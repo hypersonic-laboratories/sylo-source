@@ -70,6 +70,9 @@ const REFUSALS_TO_FORGET: u32 = 2;
 pub const PROBE_WITHIN_MS: u64 = 8_000;
 /// A token that expires sooner than this isn't used to connect: the host asks the page for a fresh one.
 pub const TOKEN_MARGIN_MS: u64 = 30_000;
+/// A host whose ask for a token has gone unanswered this long asks again, and says so in its log: a page that never answers (its window frozen, its
+/// mint hung, nobody signed in) is seen, and the ask reaches a page that has since woken, instead of the host waiting for one answer for ever.
+pub const ASK_AGAIN_MS: u64 = 30_000;
 /// The host's app and version, for the server's logs, and the mark of the changes it carries after them (device-host change `host-unpaced`: it takes the
 /// numbers of more than one program, programs of an hour and files of 64 MiB; a server that does not know a mark ignores it).
 pub const APP: &str = concat!("sylo-mac/", env!("CARGO_PKG_VERSION"), "+host-unpaced");
@@ -377,6 +380,9 @@ pub struct Connection {
     opened_at: u64,
     // When the page was asked for a token, to tell how long it took.
     asked_at: Option<u64>,
+    /// When the ask for a token, unanswered, is made again, and how many times it has been.
+    ask_due: u64,
+    asks: u32,
     // How many 1013 closes in a row got the flat wait; a taken `host_hello` starts it over.
     try_later: u32,
     // The data plane's channels, when this host serves one: it says so in `host_hello` and hands its frames on.
@@ -430,6 +436,8 @@ impl Connection {
             learned: None,
             opened_at: 0,
             asked_at: None,
+            ask_due: u64::MAX,
+            asks: 1,
             try_later: 0,
             data: None,
             said_plane: false,
@@ -769,7 +777,8 @@ impl Connection {
     pub fn tick(&mut self, now: u64) -> Vec<Action> {
         self.expire(now);
         match self.phase {
-            Phase::Waiting { until } if now >= until => return self.try_connect(now),
+            Phase::Waiting { .. } if self.wants_token && now >= self.ask_due => return self.ask_again(now),
+            Phase::Waiting { until } if now >= until && !self.wants_token => return self.try_connect(now),
             Phase::Connecting { since } if now >= since.saturating_add(OPEN_WITHIN_MS) => return self.give_up(now),
             Phase::Hello { since } if now >= since.saturating_add(WELCOME_WITHIN_MS) => return self.give_up(now),
             Phase::HostHello { since } if now >= since.saturating_add(REFUSAL_WITHIN_MS) => self.settle(),
@@ -824,7 +833,7 @@ impl Connection {
     /// When `tick` next has something to do, if ever.
     pub fn next_tick(&self) -> Option<u64> {
         let phase = match self.phase {
-            Phase::Waiting { until } => (!self.wants_token).then_some(until),
+            Phase::Waiting { until } => Some(if self.wants_token { self.ask_due } else { until }),
             Phase::Connecting { since } => Some(since.saturating_add(OPEN_WITHIN_MS)),
             Phase::Hello { since } => Some(since.saturating_add(WELCOME_WITHIN_MS).min(self.next_ping)),
             Phase::HostHello { since } => Some(since.saturating_add(REFUSAL_WITHIN_MS).min(self.next_ping).min(self.status_due)),
@@ -1009,6 +1018,14 @@ impl Connection {
         matches!(self.phase, Phase::HostHello { .. } | Phase::Open { .. })
     }
 
+    fn ask_again(&mut self, now: u64) -> Vec<Action> {
+        self.asks = self.asks.saturating_add(1);
+        self.ask_due = now.saturating_add(ASK_AGAIN_MS);
+        let waited = self.asked_at.map_or(0, |asked| now.saturating_sub(asked));
+        log::event("hands.link.token_unanswered", &[("ms", waited), ("asks", u64::from(self.asks))]);
+        vec![Action::WantToken]
+    }
+
     fn try_connect(&mut self, now: u64) -> Vec<Action> {
         if self.identity.is_none() {
             self.enter(Phase::NotLinked);
@@ -1046,6 +1063,8 @@ impl Connection {
             }
             self.wants_token = true;
             self.asked_at = Some(now);
+            self.ask_due = now.saturating_add(ASK_AGAIN_MS);
+            self.asks = 1;
             log::event("hands.link.token_asked", &[("failures", u64::from(self.failures))]);
             return vec![Action::WantToken];
         };
@@ -1404,9 +1423,9 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::{
-        Action, CLOSE_POLICY, Connection, FIRST_RETRY_MS, Failure, KEEP_RESULTS_MS, LAST_RETRY_MS, MAX_HELD, OPEN_WITHIN_MS, PING_EVERY_MS, PROBE_WITHIN_MS,
-        REFUSAL_RECHECK_MS, REFUSAL_WITHIN_MS, RESTART_RETRY_MS, Route, STATUS_EVERY_MS, State, Status, TOKEN_MARGIN_MS, TRY_LATER_MS, TRY_LATER_SPREAD_MS,
-        TRY_LATER_TRIES, UNITS_EVERY_MS, WELCOME_WITHIN_MS,
+        ASK_AGAIN_MS, Action, CLOSE_POLICY, Connection, FIRST_RETRY_MS, Failure, KEEP_RESULTS_MS, LAST_RETRY_MS, MAX_HELD, OPEN_WITHIN_MS, PING_EVERY_MS,
+        PROBE_WITHIN_MS, REFUSAL_RECHECK_MS, REFUSAL_WITHIN_MS, RESTART_RETRY_MS, Route, STATUS_EVERY_MS, State, Status, TOKEN_MARGIN_MS, TRY_LATER_MS,
+        TRY_LATER_SPREAD_MS, TRY_LATER_TRIES, UNITS_EVERY_MS, WELCOME_WITHIN_MS,
     };
     use crate::hands::code::handover::{Candidate, Handover};
     use crate::hands::link::tests::{ENV, NOW, linked, with};
@@ -2665,12 +2684,27 @@ mod tests {
         assert_eq!(connection.failed(1, Failure::Refused, T), []);
         assert_eq!(connection.tick(T + FIRST_RETRY_MS), [Action::WantToken]);
         assert_eq!(connection.tick(T + FIRST_RETRY_MS + 1), [], "asked once");
-        assert_eq!(connection.next_tick(), None);
+        assert_eq!(connection.next_tick(), Some(T + FIRST_RETRY_MS + ASK_AGAIN_MS), "an ask nobody answers is made again");
         assert!(matches!(connection.token(token, T + 2000).as_slice(), [Action::Open { attempt: 2, .. }]));
         // A token about to expire isn't used either.
         let mut connection = Connection::new(status(HostState::Ready), 7);
         connection.link(link.identity().cloned().expect("an identity"), T);
         assert_eq!(connection.token(token_until(&link, T + TOKEN_MARGIN_MS), T), [Action::WantToken]);
+    }
+
+    #[test]
+    fn a_token_ask_nobody_answers_is_made_again_until_one_comes() {
+        let (link, token) = linked(1);
+        let mut connection = Connection::new(status(HostState::Ready), 7);
+        assert_eq!(connection.link(link.identity().cloned().expect("an identity"), T), [Action::WantToken]);
+        assert_eq!(connection.next_tick(), Some(T + ASK_AGAIN_MS));
+        assert_eq!(connection.tick(T + ASK_AGAIN_MS - 1), []);
+        for round in 1..=5 {
+            let at = T + ASK_AGAIN_MS * round;
+            assert_eq!(connection.tick(at), [Action::WantToken], "round {round}");
+            assert!(connection.wants_token());
+        }
+        assert!(matches!(connection.token(token, T + ASK_AGAIN_MS * 5 + 40).as_slice(), [Action::Open { .. }]), "the late answer connects at once");
     }
 
     #[test]

@@ -16,6 +16,8 @@ const RETRY_MS = 5000;
 /** A host that wants a token the session couldn't renew (the network isn't back yet after a sleep) is handed one as soon as it can: 2 s, doubling, to 30 s. */
 export const RENEW_RETRY_FIRST_MS = 2000;
 export const RENEW_RETRY_LAST_MS = 30_000;
+/** One hand-over (renewing the token, reading the device, the host taking it) that takes longer than this is given up and tried again: a step that hangs must not hold every later one off. */
+export const MINT_WITHIN_MS = 45_000;
 
 /** How long to wait before the `failures`th try again of a renewal that failed. */
 export function renewWait(failures: number): number {
@@ -49,6 +51,7 @@ export function startHandsLink(options: HandsLinkOptions): HandsLink {
   const now = options.now ?? Date.now;
   const sleep = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const retryAfter = options.retryAfter ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const giveUpAfter = options.giveUpAfter ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   let stopped = false;
   let current: HandsState | undefined;
   let memo: TokenMemo | undefined;
@@ -91,7 +94,9 @@ export function startHandsLink(options: HandsLinkOptions): HandsLink {
     return current;
   };
 
-  let renewing = false;
+  // The hand-over in flight, as a number, so one given up on can't clear the flag of the one that replaced it.
+  let renewing = 0;
+  let renewals = 0;
   let retrying = false;
   let failures = 0;
   // Whether the host was handed a token, or had no need of one now: false only when it wants one and the session couldn't give it.
@@ -101,11 +106,12 @@ export function startHandsLink(options: HandsLinkOptions): HandsLink {
       return true;
     }
     memo ??= { since: now(), handedAt: undefined, handedFor: undefined };
-    if (renewing || !tokenDue(state, memo, now())) {
+    if (renewing !== 0 || !tokenDue(state, memo, now())) {
       return true;
     }
-    renewing = true;
-    try {
+    const mine = ++renewals;
+    renewing = mine;
+    const handOver = async (): Promise<boolean> => {
       const token = await freshToken();
       // Renewing a token takes a moment, and the page may have read a newer status meanwhile: a token goes only to a host still linked.
       if (stopped || current?.linked !== true) {
@@ -120,8 +126,14 @@ export function startHandsLink(options: HandsLinkOptions): HandsLink {
       const device = await hostDevice();
       await hands.token(token, device);
       return true;
+    };
+    try {
+      // A step that never answers is a failed renewal: the retry loop asks again, instead of the flag holding every later hand-over off for good.
+      return await Promise.race([handOver(), giveUpAfter(MINT_WITHIN_MS).then(() => false)]);
     } finally {
-      renewing = false;
+      if (renewing === mine) {
+        renewing = 0;
+      }
     }
   };
 
@@ -189,7 +201,18 @@ export function startHandsLink(options: HandsLinkOptions): HandsLink {
       }
     }
   };
-  run().catch(() => undefined);
+  // A read or wait that throws ends one pass, not the loop: a page whose loop died never hands the host a token again.
+  const keepRunning = async (): Promise<void> => {
+    while (!stopped) {
+      try {
+        await run();
+        return;
+      } catch {
+        await sleep(RETRY_MS);
+      }
+    }
+  };
+  keepRunning().catch(() => undefined);
 
   return {
     refresh: read,

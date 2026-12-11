@@ -7,7 +7,16 @@ import { filePathOf } from "../../../test-support/file-path.ts";
 import { windowHands as phoneHands } from "./hands.ts";
 import { windowHands } from "./hands.web.ts";
 import { HANDS_COMMANDS, type Hands, type HandsState, handsOver, type Invoke, MAX_TOKEN, readState } from "./hands-commands.ts";
-import { RENEW_RETRY_FIRST_MS, RENEW_RETRY_LAST_MS, renewWait, startHandsLink, TOKEN_AGAIN_MS, TOKEN_EVERY_MS, tokenDue } from "./hands-link.web.ts";
+import {
+  MINT_WITHIN_MS,
+  RENEW_RETRY_FIRST_MS,
+  RENEW_RETRY_LAST_MS,
+  renewWait,
+  startHandsLink,
+  TOKEN_AGAIN_MS,
+  TOKEN_EVERY_MS,
+  tokenDue,
+} from "./hands-link.web.ts";
 import { DEVICE_COMMANDS } from "./native-door.ts";
 
 // TypeScript's own reader: the app's tests have no Node types. On Windows a file URL's path is /B:/..., read without that slash.
@@ -881,6 +890,64 @@ describe("the host's token", () => {
     renewed("edge-slow");
     await mac.settle();
     expect(mac.tokens).toEqual(["edge-slow"]);
+    link.stop();
+  });
+
+  it("gives up a hand-over that hangs and asks again, so one stuck step never holds the host's token off for good", async () => {
+    const mac = linkedHost({ linked: true, wantsToken: true });
+    let tries = 0;
+    const giveUps: number[] = [];
+    let giveUp: () => void = () => undefined;
+    let release: () => void = () => undefined;
+    const source = () => {
+      tries += 1;
+      return tries === 1 ? new Promise<string>(() => undefined) : mac.source();
+    };
+    const link = startHandsLink({
+      hands: mac.hands,
+      token: () => source,
+      onState: () => undefined,
+      now: () => mac.clock.now,
+      sleep: () => Promise.resolve(),
+      giveUpAfter: (ms) =>
+        new Promise<void>((resolve) => {
+          giveUps.push(ms);
+          giveUp = resolve;
+        }),
+      retryAfter: () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    });
+    await mac.settle();
+    expect(tries).toBe(1);
+    expect(mac.tokens).toEqual([]);
+    expect(giveUps[0]).toBe(MINT_WITHIN_MS);
+    giveUp();
+    await mac.settle();
+    release();
+    await mac.settle();
+    expect(mac.tokens).toEqual(["edge-1"]);
+    link.stop();
+  });
+
+  it("keeps handing the host tokens after the loop's own read throws once", async () => {
+    const mac = linkedHost({ linked: true, wantsToken: true });
+    const state = mac.hands.state;
+    let reads = 0;
+    mac.hands.state = () => {
+      reads += 1;
+      return reads === 1 ? Promise.reject(new Error("invoke failed")) : state();
+    };
+    const link = startHandsLink({
+      hands: mac.hands,
+      token: () => mac.source,
+      onState: () => undefined,
+      now: () => mac.clock.now,
+      sleep: () => Promise.resolve(),
+    });
+    await mac.settle();
+    expect(mac.tokens).toEqual(["edge-1"]);
     link.stop();
   });
 

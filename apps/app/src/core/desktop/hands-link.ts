@@ -15,6 +15,8 @@ export interface HandsLinkOptions {
   readonly now?: () => number;
   readonly sleep?: (ms: number) => Promise<void>;
   /** The wait before a renewal the session couldn't make is tried again (hands-link.web.ts): its own, so the loop's short pauses stay the tests'. */
+  /** The wait after which a hand-over that hasn't answered is given up on (hands-link.web.ts): its own, as `retryAfter` is. */
+  readonly giveUpAfter?: (ms: number) => Promise<void>;
   readonly retryAfter?: (ms: number) => Promise<void>;
 }
 
