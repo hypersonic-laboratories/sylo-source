@@ -1,0 +1,17 @@
+sylo app run --tool todoist.tasks: List the person's open Todoist tasks, with what's due.
+Completed tasks aren't listed. A filter is Todoist's own syntax; one it can't read fails.
+
+Gate: read. Changes nothing.
+Usage: sylo app run --tool todoist.tasks [--arg filter=<text>] [--arg limit=<n>]
+
+Args:
+  filter (at most 200 chars): A Todoist filter, such as today | overdue, or #Groceries.
+  limit (default 20, 1 to 50): Most tasks to list.
+
+Output: up to 6000 characters; longer output is cut.
+
+Examples:
+  sylo app run --tool todoist.tasks --arg "filter=today | overdue"
+    What's due today or late.
+  sylo app run --tool todoist.tasks
+    Every open task, up to 20.

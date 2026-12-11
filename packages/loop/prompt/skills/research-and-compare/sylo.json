@@ -1,0 +1,39 @@
+{
+  "sylo": 1,
+  "id": "research-and-compare",
+  "kind": "skill",
+  "version": 2,
+  "title": "Research and compare",
+  "subtitle": "Find out, narrow down and recommend, with where each claim is from",
+  "description": "Find out, compare and recommend with every fact linked to the page that says it: a question, the best place for something, an event, a price check",
+  "by": "Sylo",
+  "can": ["Looks things up and narrows them to a few good picks", "Says where every claim comes from"],
+  "cannot": ["Book or buy what it recommends unless they ask", "Pad the answer with a long list"],
+  "skill": {
+    "asks": [
+      "Compare the Kindle and the Kobo",
+      "What is the best espresso machine under 300",
+      "When did the Lisbon Oceanarium open and who designed it? Link each fact",
+      "What is on in Lisbon this weekend"
+    ],
+    "words": [
+      "research",
+      "compare",
+      "best",
+      "recommend",
+      "review",
+      "which",
+      "find out",
+      "cheapest",
+      "sources",
+      "source",
+      "link each",
+      "event",
+      "events",
+      "things to do",
+      "concert",
+      "show"
+    ],
+    "tasks": ["lab-web-research-two-sources", "lab-admin-quick-compare", "lab-multi-research-to-mail", "lab-multi-crawl-count", "lab-cite-each-fact"]
+  }
+}

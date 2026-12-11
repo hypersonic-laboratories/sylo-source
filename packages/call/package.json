@@ -1,0 +1,130 @@
+{
+  "name": "@sylo/call",
+  "private": true,
+  "type": "module",
+  "description": "Real phone calls' pure logic: who may be called, the call's prompt and transcript, the turn's wire shape, pacing, asks, the meter, the fixed lines, the per-call token, the audio and the recording's parts.",
+  "sideEffects": false,
+  "exports": {
+    "./area-codes": {
+      "@sylo/source": "./src/area-codes.ts",
+      "types": "./dist/area-codes.d.ts",
+      "default": "./dist/area-codes.js"
+    },
+    "./asks": {
+      "@sylo/source": "./src/asks.ts",
+      "types": "./dist/asks.d.ts",
+      "default": "./dist/asks.js"
+    },
+    "./completions": {
+      "@sylo/source": "./src/completions.ts",
+      "types": "./dist/completions.d.ts",
+      "default": "./dist/completions.js"
+    },
+    "./contract": {
+      "@sylo/source": "./src/contract.ts",
+      "types": "./dist/contract.d.ts",
+      "default": "./dist/contract.js"
+    },
+    "./dial-policy": {
+      "@sylo/source": "./src/dial-policy.ts",
+      "types": "./dist/dial-policy.d.ts",
+      "default": "./dist/dial-policy.js"
+    },
+    "./lines": {
+      "@sylo/source": "./src/lines.ts",
+      "types": "./dist/lines.d.ts",
+      "default": "./dist/lines.js"
+    },
+    "./meter": {
+      "@sylo/source": "./src/meter.ts",
+      "types": "./dist/meter.d.ts",
+      "default": "./dist/meter.js"
+    },
+    "./mulaw": {
+      "@sylo/source": "./src/mulaw.ts",
+      "types": "./dist/mulaw.d.ts",
+      "default": "./dist/mulaw.js"
+    },
+    "./outcome": {
+      "@sylo/source": "./src/outcome.ts",
+      "types": "./dist/outcome.d.ts",
+      "default": "./dist/outcome.js"
+    },
+    "./pace": {
+      "@sylo/source": "./src/pace.ts",
+      "types": "./dist/pace.d.ts",
+      "default": "./dist/pace.js"
+    },
+    "./passage": {
+      "@sylo/source": "./src/passage.ts",
+      "types": "./dist/passage.d.ts",
+      "default": "./dist/passage.js"
+    },
+    "./passage-check": {
+      "@sylo/source": "./src/passage-check.ts",
+      "types": "./dist/passage-check.d.ts",
+      "default": "./dist/passage-check.js"
+    },
+    "./prompt": {
+      "@sylo/source": "./src/prompt.ts",
+      "types": "./dist/prompt.d.ts",
+      "default": "./dist/prompt.js"
+    },
+    "./recording": {
+      "@sylo/source": "./src/recording.ts",
+      "types": "./dist/recording.d.ts",
+      "default": "./dist/recording.js"
+    },
+    "./sfu-packet": {
+      "@sylo/source": "./src/sfu-packet.ts",
+      "types": "./dist/sfu-packet.d.ts",
+      "default": "./dist/sfu-packet.js"
+    },
+    "./stream": {
+      "@sylo/source": "./src/stream.ts",
+      "types": "./dist/stream.d.ts",
+      "default": "./dist/stream.js"
+    },
+    "./token": {
+      "@sylo/source": "./src/token.ts",
+      "types": "./dist/token.d.ts",
+      "default": "./dist/token.js"
+    },
+    "./tracks": {
+      "@sylo/source": "./src/tracks.ts",
+      "types": "./dist/tracks.d.ts",
+      "default": "./dist/tracks.js"
+    },
+    "./transcript": {
+      "@sylo/source": "./src/transcript.ts",
+      "types": "./dist/transcript.d.ts",
+      "default": "./dist/transcript.js"
+    },
+    "./turn-key": {
+      "@sylo/source": "./src/turn-key.ts",
+      "types": "./dist/turn-key.d.ts",
+      "default": "./dist/turn-key.js"
+    },
+    "./upsample": {
+      "@sylo/source": "./src/upsample.ts",
+      "types": "./dist/upsample.d.ts",
+      "default": "./dist/upsample.js"
+    },
+    "./wav": {
+      "@sylo/source": "./src/wav.ts",
+      "types": "./dist/wav.d.ts",
+      "default": "./dist/wav.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "@sylo/protocol": "workspace:*"
+  },
+  "devDependencies": {
+    "@sylo/crypto": "workspace:*",
+    "@sylo/growth": "workspace:*",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

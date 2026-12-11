@@ -1,0 +1,19 @@
+{"type":"user","uuid":"a1","timestamp":"2026-02-01T10:00:00.000Z","isSidechain":false,"origin":{"kind":"human"},"message":{"role":"user","content":"fix the build"}}
+{"type":"assistant","uuid":"a2","timestamp":"2026-02-01T10:00:01.000Z","message":{"role":"assistant","model":"claude-x","stop_reason":"tool_use","content":[{"type":"thinking","thinking":"look at the logs first"},{"type":"text","text":"Looking."},{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"ls"}}]}}
+{"type":"user","uuid":"a3","timestamp":"2026-02-01T10:00:02.000Z","toolUseResult":{"stdout":"a.rs\n","stderr":""},"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"a.rs\n"}]}}
+{"type":"user","uuid":"a4","timestamp":"2026-02-01T10:00:03.000Z","toolUseResult":{"filePath":"/w/a.rs","oldString":"x","newString":"y"},"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_2","content":[{"type":"text","text":"edited"}]}]}}
+{"type":"user","uuid":"a5","timestamp":"2026-02-01T10:00:04.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_3","is_error":true,"content":"[Tool call interrupted by restart]"}]}}
+{"type":"assistant","uuid":"a6","timestamp":"2026-02-01T10:00:05.000Z","message":{"role":"assistant","model":"claude-x","stop_reason":"end_turn","content":[{"type":"text","text":"Done."}]}}
+{"type":"assistant","uuid":"a7","timestamp":"2026-02-01T10:00:06.000Z","message":{"role":"assistant","model":"<synthetic>","content":[{"type":"text","text":"No response requested."}]}}
+{"type":"user","uuid":"a8","timestamp":"2026-02-01T10:00:07.000Z","message":{"role":"user","content":"[Request interrupted by user]"}}
+{"type":"queue-operation","timestamp":"2026-02-01T10:00:08.000Z","operation":"enqueue","content":"also run the tests"}
+{"type":"queue-operation","timestamp":"2026-02-01T10:00:08.500Z","operation":"enqueue","content":"<task-notification><task-id>x</task-id></task-notification>"}
+{"type":"system","uuid":"a9","timestamp":"2026-02-01T10:00:09.000Z","subtype":"compact_boundary","content":""}
+{"type":"system","uuid":"b1","timestamp":"2026-02-01T10:00:09.500Z","subtype":"microcompact_boundary","content":"trimmed"}
+{"type":"user","uuid":"b2","timestamp":"2026-02-01T10:00:10.000Z","isCompactSummary":true,"message":{"role":"user","content":"This session is being continued ..."}}
+{"type":"user","uuid":"b3","timestamp":"2026-02-01T10:00:11.000Z","origin":{"kind":"task-notification"},"message":{"role":"user","content":"[SYSTEM NOTIFICATION - NOT USER INPUT]<task-notification></task-notification>"}}
+{"type":"user","uuid":"b4","timestamp":"2026-02-01T10:00:12.000Z","message":{"role":"user","content":[{"type":"text","text":"look at this"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"iVBORw0KGgo="}}]}}
+{"type":"user","uuid":"b5","timestamp":"2026-02-01T10:00:13.000Z","message":{"role":"user","content":"[Image: source: /private/tmp/claude-501/p/s/images/1.png]"}}
+{"type":"user","uuid":"b6","timestamp":"2026-02-01T10:00:14.000Z","message":{"role":"user","content":[{"type":"document","title":"n.txt","source":{"type":"text","media_type":"text/plain","data":"hi"}},{"type":"video","x":1}]}}
+{"type":"attachment","uuid":"b7","timestamp":"2026-02-01T10:00:15.000Z"}
+not json at all

@@ -1,0 +1,5 @@
+language js
+
+or { JsBigintLiteralExpression(), `BigInt($_)` } as $big where {
+  register_diagnostic(span = $big, message = "No BigInt in TypeScript: integers stay below 2^53, and larger values are parse errors.")
+}

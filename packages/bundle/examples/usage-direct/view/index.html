@@ -1,0 +1,109 @@
+<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { color-scheme: light dark; --ink: #1c1c1e; --soft: #6b6b73; --line: #e6e6ec; --track: #ececf2; --ok: #2f9e6b; --warn: #d98a1f; --bad: #d4453b; --bg: #fff; --card: #f7f7fb; }
+  @media (prefers-color-scheme: dark) { :root { --ink: #f2f2f7; --soft: #9a9aa3; --line: #2c2c31; --track: #2a2a31; --ok: #4cc38a; --warn: #f0a63a; --bad: #f2695e; --bg: #000; --card: #121216; } }
+  body { margin: 0; padding: 16px 16px 32px; font: 15px/1.35 -apple-system, system-ui, sans-serif; color: var(--ink); background: var(--bg); }
+  h1 { font-size: 22px; margin: 4px 0 2px; }
+  .sub { color: var(--soft); font-size: 13px; margin-bottom: 14px; }
+  .card { background: var(--card); border-radius: 16px; padding: 14px; margin-bottom: 10px; box-shadow: inset 0 0 0 1px var(--line); }
+  .top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+  .name { font-weight: 600; overflow-wrap: anywhere; }
+  .tag { color: var(--soft); font-size: 12px; white-space: nowrap; }
+  .meter { margin-top: 8px; }
+  .meter .row { display: flex; justify-content: space-between; font-size: 12px; color: var(--soft); margin-bottom: 4px; }
+  .bar { height: 8px; border-radius: 4px; background: var(--track); overflow: hidden; }
+  .fill { height: 100%; border-radius: 4px; background: var(--ok); }
+  .none { color: var(--soft); font-size: 12px; margin-top: 8px; }
+  .error { padding: 18px; border-radius: 16px; background: var(--card); box-shadow: inset 0 0 0 1px var(--bad); }
+  .error b { color: var(--bad); }
+  button { font: inherit; margin-top: 10px; padding: 8px 14px; border-radius: 12px; border: 1px solid var(--line); background: transparent; color: inherit; }
+</style>
+<h1>Usage</h1>
+<div class="sub" id="stamp">Reading...</div>
+<div id="out"></div>
+<script>
+  const ACCOUNTS = [["claude", "Claude"], ["codex", "ChatGPT"]];
+  const out = document.getElementById("out");
+  const stamp = document.getElementById("stamp");
+  const tone = (p) => (p >= 95 ? "var(--bad)" : p >= 75 ? "var(--warn)" : "var(--ok)");
+  function resets(iso) {
+    const ms = Date.parse(iso) - Date.now();
+    if (!Number.isFinite(ms)) return "";
+    if (ms <= 0) return "resetting";
+    const mins = Math.round(ms / 60000);
+    if (mins < 60) return "resets in " + mins + " min";
+    const hours = Math.floor(mins / 60);
+    return hours < 48 ? "resets in " + hours + " h " + (mins % 60) + " min" : "resets in " + Math.round(hours / 24) + " days";
+  }
+  function meter(label, win) {
+    const box = document.createElement("div");
+    box.className = win ? "meter" : "none";
+    if (!win) {
+      box.textContent = label + ": no reading";
+      return box;
+    }
+    const head = document.createElement("div");
+    head.className = "row";
+    const left = document.createElement("span");
+    left.textContent = label + " " + Math.round(win.percent) + "%";
+    const right = document.createElement("span");
+    right.textContent = resets(win.resetsAt);
+    head.append(left, right);
+    const bar = document.createElement("div");
+    bar.className = "bar";
+    const fill = document.createElement("div");
+    fill.className = "fill";
+    fill.style.width = Math.max(0, Math.min(100, win.percent)) + "%";
+    fill.style.background = tone(win.percent);
+    bar.append(fill);
+    box.append(head, bar);
+    return box;
+  }
+  function card(name, reading) {
+    const box = document.createElement("div");
+    box.className = "card";
+    const top = document.createElement("div");
+    top.className = "top";
+    const title = document.createElement("span");
+    title.className = "name";
+    title.textContent = name;
+    const tag = document.createElement("span");
+    tag.className = "tag";
+    tag.textContent = reading ? "updated " + new Date(reading.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+    top.append(title, tag);
+    box.append(top);
+    if (!reading) {
+      const none = document.createElement("div");
+      none.className = "none";
+      none.textContent = "Not read yet. It reads every 30 minutes while Sylo is open.";
+      box.append(none);
+    } else if (reading.status !== 200) {
+      const none = document.createElement("div");
+      none.className = "none";
+      none.textContent = "The sign-in was refused (" + reading.status + "). Paste it again in Keys and sign-ins.";
+      box.append(none);
+    } else {
+      box.append(meter("5 hours", reading.five), meter("7 days", reading.seven));
+    }
+    return box;
+  }
+  async function load() {
+    const status = await sylo.call("secrets.status", {});
+    const set = new Set(status.items.filter((item) => item.set).map((item) => item.name));
+    out.textContent = "";
+    for (const [key, name] of ACCOUNTS) {
+      if (!set.has(key)) continue;
+      out.append(card(name, await sylo.call("kv.get", { key })));
+    }
+    if (out.childNodes.length === 0) {
+      const ask = document.createElement("button");
+      ask.textContent = "Add a sign-in";
+      ask.onclick = () => sylo.call("secrets.ask", { name: "claude" });
+      out.append(ask);
+    }
+    stamp.textContent = "Checked " + new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  }
+  load();
+  setInterval(load, 60000);
+</script>

@@ -1,0 +1,5 @@
+# The module's native sources are its own, unlike the app's generated android/ and ios/ projects that apps/app/.gitignore leaves out.
+!/android/
+!/ios/
+/android/build/
+/android/.cxx/

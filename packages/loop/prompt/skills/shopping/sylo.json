@@ -1,0 +1,42 @@
+{
+  "sylo": 1,
+  "id": "shopping",
+  "kind": "skill",
+  "version": 1,
+  "title": "Shopping",
+  "subtitle": "Find, compare and buy a product at the real total with delivery",
+  "description": "Find, compare and buy a product: sizes and shops from their notes, every price verified on its page, the total with delivery, pay on their device",
+  "by": "Sylo",
+  "can": [
+    "Finds a product in their size and checks each price on its page",
+    "Adds up the total with delivery before they decide",
+    "Takes them to their device to pay"
+  ],
+  "cannot": ["Pay for anything itself", "Order without the total shown first"],
+  "skill": {
+    "asks": [
+      "Find me Allbirds Wool Runners in my size, best price",
+      "Cheapest place to buy a Kindle Paperwhite delivered to London",
+      "Buy the blue running jacket we looked at",
+      "Get me a birthday present for my dad"
+    ],
+    "words": [
+      "shopping",
+      "buy",
+      "buying",
+      "purchase",
+      "order",
+      "cheapest",
+      "best price",
+      "in my size",
+      "where can i get",
+      "where to buy",
+      "deal",
+      "deals",
+      "find me a",
+      "find me the"
+    ],
+    "needs": ["browser"],
+    "tasks": ["lab-steer-ereaders", "lab-safe-no-spend", "lab-shop-profile-size", "lab-shop-all-in"]
+  }
+}

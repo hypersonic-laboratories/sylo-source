@@ -1,0 +1,29 @@
+{
+  "display_information": {
+    "name": "Sylo",
+    "description": "Your own Sylo, in Slack. DM it, or @mention it in a thread.",
+    "long_description": "Sylo in Slack is a door to your own Sylo. Link your Sylo account once, then send Sylo a direct message or @mention it in a channel thread: your own Sylo answers in that thread, and can run Sylo Code on your own computer if you have switched that on there. Each person's messages reach only that person's Sylo. Sylo receives only direct messages and messages that mention it. Payments, calls and Vault items are never approved from Slack.",
+    "background_color": "#1d1d1f"
+  },
+  "features": {
+    "app_home": { "home_tab_enabled": false, "messages_tab_enabled": true, "messages_tab_read_only_enabled": false },
+    "bot_user": { "display_name": "Sylo", "always_online": true }
+  },
+  "oauth_config": {
+    "redirect_urls": ["https://<EDGE>/slack/oauth/callback", "https://<EDGE>/slack/link/callback"],
+    "scopes": {
+      "bot": ["app_mentions:read", "channels:history", "groups:history", "im:history", "chat:write", "chat:write.customize", "reactions:write", "users:read"],
+      "user": ["openid", "profile"]
+    }
+  },
+  "settings": {
+    "event_subscriptions": {
+      "request_url": "https://<EDGE>/slack/events",
+      "bot_events": ["app_mention", "message.im", "app_uninstalled", "tokens_revoked"]
+    },
+    "interactivity": { "is_enabled": false },
+    "org_deploy_enabled": false,
+    "socket_mode_enabled": false,
+    "token_rotation_enabled": false
+  }
+}

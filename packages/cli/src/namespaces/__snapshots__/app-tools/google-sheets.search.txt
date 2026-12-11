@@ -1,0 +1,15 @@
+sylo app run --tool google-sheets.search: Find spreadsheets in the person's Google Sheets by name.
+Names are matched from their start.
+
+Gate: read. Changes nothing.
+Usage: sylo app run --tool google-sheets.search --arg query=<text> [--arg limit=<n>]
+
+Args:
+  query (required, at most 200 chars): The start of the spreadsheet's name, such as Budget.
+  limit (default 10, 1 to 30): Most spreadsheets to list.
+
+Output: up to 5000 characters; longer output is cut.
+
+Examples:
+  sylo app run --tool google-sheets.search --arg query=Budget
+    The budget spreadsheets.

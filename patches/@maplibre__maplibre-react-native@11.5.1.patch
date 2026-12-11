@@ -1,0 +1,251 @@
+diff --git a/android/src/main/java/org/maplibre/reactnative/MLRNPackage.kt b/android/src/main/java/org/maplibre/reactnative/MLRNPackage.kt
+index bb43851..e6e1bc9 100644
+--- a/android/src/main/java/org/maplibre/reactnative/MLRNPackage.kt
++++ b/android/src/main/java/org/maplibre/reactnative/MLRNPackage.kt
+@@ -83,7 +83,7 @@ class MLRNPackage : BaseReactPackage() {
+                     MLRNMapViewModule.NAME,
+                     MLRNMapViewModule.NAME,
+                     canOverrideExistingModule = false,
+-                    needsEagerInit = true,
++                    needsEagerInit = false,
+                     isCxxModule = false,
+                     isTurboModule = true,
+                 )
+diff --git a/android/src/main/java/org/maplibre/reactnative/components/mapview/MLRNAndroidTextureMapViewManager.kt b/android/src/main/java/org/maplibre/reactnative/components/mapview/MLRNAndroidTextureMapViewManager.kt
+index e4f6bfd..23ef247 100644
+--- a/android/src/main/java/org/maplibre/reactnative/components/mapview/MLRNAndroidTextureMapViewManager.kt
++++ b/android/src/main/java/org/maplibre/reactnative/components/mapview/MLRNAndroidTextureMapViewManager.kt
+@@ -3,6 +3,7 @@ package org.maplibre.reactnative.components.mapview
+ import com.facebook.react.bridge.ReactApplicationContext
+ import com.facebook.react.module.annotations.ReactModule
+ import com.facebook.react.uimanager.ThemedReactContext
++import org.maplibre.android.MapLibre
+ import org.maplibre.android.maps.MapLibreMapOptions
+ 
+ @ReactModule(name = MLRNAndroidTextureMapViewManager.REACT_CLASS)
+@@ -12,6 +13,7 @@ class MLRNAndroidTextureMapViewManager(
+     override fun getName(): String = REACT_CLASS
+ 
+     override fun createViewInstance(themedReactContext: ThemedReactContext): MLRNAndroidTextureMapView {
++        MapLibre.getInstance(themedReactContext.applicationContext)
+         val options = MapLibreMapOptions.createFromAttributes(themedReactContext)
+         options.textureMode(true)
+ 
+diff --git a/android/src/main/java/org/maplibre/reactnative/components/mapview/MLRNMapViewManager.kt b/android/src/main/java/org/maplibre/reactnative/components/mapview/MLRNMapViewManager.kt
+index 2179f0b..717cd6f 100644
+--- a/android/src/main/java/org/maplibre/reactnative/components/mapview/MLRNMapViewManager.kt
++++ b/android/src/main/java/org/maplibre/reactnative/components/mapview/MLRNMapViewManager.kt
+@@ -14,6 +14,7 @@ import com.facebook.react.uimanager.ViewManagerDelegate
+ import com.facebook.react.uimanager.annotations.ReactProp
+ import com.facebook.react.viewmanagers.MLRNMapViewManagerDelegate
+ import com.facebook.react.viewmanagers.MLRNMapViewManagerInterface
++import org.maplibre.android.MapLibre
+ 
+ @ReactModule(name = MLRNMapViewManager.REACT_CLASS)
+ open class MLRNMapViewManager(
+@@ -69,7 +70,11 @@ open class MLRNMapViewManager(
+         parent.removeFeature(index)
+     }
+ 
+-    override fun createViewInstance(themedReactContext: ThemedReactContext): MLRNMapView = MLRNMapView(themedReactContext, options = null)
++    // MapLibre (and libmaplibre.so) starts with the first map drawn, not with the app: the package used to start it at launch.
++    override fun createViewInstance(themedReactContext: ThemedReactContext): MLRNMapView {
++        MapLibre.getInstance(themedReactContext.applicationContext)
++        return MLRNMapView(themedReactContext, options = null)
++    }
+ 
+     override fun onDropViewInstance(mapView: MLRNMapView) {
+         val reactTag = mapView.id
+diff --git a/android/src/main/java/org/maplibre/reactnative/components/mapview/MLRNMapViewModule.kt b/android/src/main/java/org/maplibre/reactnative/components/mapview/MLRNMapViewModule.kt
+index 961d649..13e272b 100644
+--- a/android/src/main/java/org/maplibre/reactnative/components/mapview/MLRNMapViewModule.kt
++++ b/android/src/main/java/org/maplibre/reactnative/components/mapview/MLRNMapViewModule.kt
+@@ -5,7 +5,6 @@ import com.facebook.react.bridge.Promise
+ import com.facebook.react.bridge.ReactApplicationContext
+ import com.facebook.react.bridge.ReadableArray
+ import com.facebook.react.module.annotations.ReactModule
+-import org.maplibre.android.MapLibre
+ import org.maplibre.reactnative.NativeMapViewModuleSpec
+ import org.maplibre.reactnative.utils.ConvertUtils
+ import org.maplibre.reactnative.utils.ExpressionParser
+@@ -22,12 +21,6 @@ class MLRNMapViewModule(
+         const val NAME = "MLRNMapViewModule"
+     }
+ 
+-    override fun initialize() {
+-        reactApplicationContext.runOnUiQueueThread {
+-            MapLibre.getInstance(reactApplicationContext.applicationContext)
+-        }
+-    }
+-
+     private fun withViewportOnUIThread(
+         reactTag: ReactTag,
+         promise: Promise,
+diff --git a/android/src/main/java/org/maplibre/reactnative/modules/MLRNNetworkModule.kt b/android/src/main/java/org/maplibre/reactnative/modules/MLRNNetworkModule.kt
+index 6b7f906..1148e46 100644
+--- a/android/src/main/java/org/maplibre/reactnative/modules/MLRNNetworkModule.kt
++++ b/android/src/main/java/org/maplibre/reactnative/modules/MLRNNetworkModule.kt
+@@ -19,6 +19,7 @@ class MLRNNetworkModule(
+ 
+     override fun setConnected(connected: Boolean) {
+         context.runOnUiQueueThread {
++            MapLibre.getInstance(context)
+             MapLibre.setConnected(connected)
+         }
+     }
+diff --git a/android/src/main/java/org/maplibre/reactnative/modules/MLRNOfflineModule.kt b/android/src/main/java/org/maplibre/reactnative/modules/MLRNOfflineModule.kt
+index b3ae99a..aa4a443 100644
+--- a/android/src/main/java/org/maplibre/reactnative/modules/MLRNOfflineModule.kt
++++ b/android/src/main/java/org/maplibre/reactnative/modules/MLRNOfflineModule.kt
+@@ -21,7 +21,10 @@ import org.maplibre.android.offline.OfflineTilePyramidRegionDefinition
+ import org.maplibre.android.storage.FileSource
+ import org.maplibre.reactnative.NativeOfflineModuleSpec
+ import org.maplibre.reactnative.utils.GeoJSONUtils
++import org.maplibre.reactnative.utils.MapLibreStart
+ import java.util.UUID
++import java.util.concurrent.CountDownLatch
++import java.util.concurrent.TimeUnit
+ 
+ class MLRNOfflineModule(
+     reactContext: ReactApplicationContext,
+@@ -38,9 +41,29 @@ class MLRNOfflineModule(
+ 
+     private val regions = HashMap<String, OfflineRegion>()
+ 
+-    override fun initialize() {
+-        Handler(Looper.getMainLooper()).post {
+-            runMigrations()
++    // Migrations (and so libmaplibre.so) wait for the first offline call: they ran at every launch. That call waits for them to finish.
++    private var migrated = false
++    private val migrationDone = CountDownLatch(1)
++
++    private fun migrateOnce() {
++        val first =
++            synchronized(this) {
++                val wasMigrated = migrated
++                migrated = true
++                !wasMigrated
++            }
++        if (first) {
++            Handler(Looper.getMainLooper()).post {
++                try {
++                    runMigrations()
++                } catch (e: RuntimeException) {
++                    Log.e(NAME, "Migration failed: ${e.localizedMessage}")
++                    migrationDone.countDown()
++                }
++            }
++        }
++        if (Looper.myLooper() != Looper.getMainLooper()) {
++            migrationDone.await(10, TimeUnit.SECONDS)
+         }
+     }
+ 
+@@ -50,6 +73,8 @@ class MLRNOfflineModule(
+         options: ReadableMap,
+         promise: Promise,
+     ) {
++        MapLibreStart.ensure(context)
++        migrateOnce()
+         val offlineManager = OfflineManager.getInstance(context)
+ 
+         val packId = UUID.randomUUID().toString()
+@@ -409,6 +434,7 @@ class MLRNOfflineModule(
+     }
+ 
+     override fun setTileCountLimit(limit: Double) {
++        MapLibreStart.ensure(context)
+         val offlineManager = OfflineManager.getInstance(context)
+         offlineManager.setOfflineMapboxTileCountLimit(limit.toLong())
+     }
+@@ -446,6 +472,7 @@ class MLRNOfflineModule(
+                 override fun onList(offlineRegions: Array<OfflineRegion>?) {
+                     if (offlineRegions == null) {
+                         Log.e(NAME, "No packs found for migration")
++                        migrationDone.countDown()
+ 
+                         return
+                     }
+@@ -460,6 +487,7 @@ class MLRNOfflineModule(
+ 
+                     if (regionsToMigrate.isEmpty()) {
+                         Log.d(NAME, "No packs need migration")
++                        migrationDone.countDown()
+ 
+                         return
+                     }
+@@ -469,10 +497,12 @@ class MLRNOfflineModule(
+                     for (region in regionsToMigrate) {
+                         migrateRegion(region)
+                     }
++                    migrationDone.countDown()
+                 }
+ 
+                 override fun onError(error: String) {
+                     Log.e(NAME, "Failed to list packs for migration: $error")
++                    migrationDone.countDown()
+                 }
+             },
+         )
+@@ -647,6 +677,8 @@ class MLRNOfflineModule(
+     }
+ 
+     private fun activateFileSource() {
++        MapLibreStart.ensure(context)
++        migrateOnce()
+         val fileSource = FileSource.getInstance(context)
+         fileSource.activate()
+     }
+diff --git a/android/src/main/java/org/maplibre/reactnative/modules/MLRNStaticMapModule.kt b/android/src/main/java/org/maplibre/reactnative/modules/MLRNStaticMapModule.kt
+index a799a56..186d9a3 100644
+--- a/android/src/main/java/org/maplibre/reactnative/modules/MLRNStaticMapModule.kt
++++ b/android/src/main/java/org/maplibre/reactnative/modules/MLRNStaticMapModule.kt
+@@ -32,6 +32,7 @@ class MLRNStaticMapModule(
+         readableMap: ReadableMap,
+         promise: Promise,
+     ) {
++        org.maplibre.reactnative.utils.MapLibreStart.ensure(reactContext)
+         org.maplibre.android.storage.FileSource
+             .getInstance(reactContext)
+             .activate()
+diff --git a/android/src/main/java/org/maplibre/reactnative/utils/MapLibreStart.kt b/android/src/main/java/org/maplibre/reactnative/utils/MapLibreStart.kt
+new file mode 100644
+index 0000000..b1a5d25
+--- /dev/null
++++ b/android/src/main/java/org/maplibre/reactnative/utils/MapLibreStart.kt
+@@ -0,0 +1,35 @@
++package org.maplibre.reactnative.utils
++
++import android.content.Context
++import android.os.Handler
++import android.os.Looper
++import org.maplibre.android.MapLibre
++import java.util.concurrent.CountDownLatch
++import java.util.concurrent.TimeUnit
++
++/** MapLibre must start on the main thread (debuggable builds throw otherwise); module methods run on a native-modules thread. */
++object MapLibreStart {
++    @Volatile
++    private var started = false
++
++    @JvmStatic
++    fun ensure(context: Context) {
++        if (started) return
++        val app = context.applicationContext
++        if (Looper.myLooper() == Looper.getMainLooper()) {
++            MapLibre.getInstance(app)
++            started = true
++            return
++        }
++        val done = CountDownLatch(1)
++        Handler(Looper.getMainLooper()).post {
++            try {
++                MapLibre.getInstance(app)
++                started = true
++            } finally {
++                done.countDown()
++            }
++        }
++        done.await(10, TimeUnit.SECONDS)
++    }
++}

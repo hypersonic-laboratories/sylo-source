@@ -1,0 +1,30 @@
+{
+  "name": "@sylo/tools",
+  "private": true,
+  "type": "module",
+  "description": "Repository checks: the Node pin, the copy lint, the dependency allowlist, the tests of the Biome rules and the test run's exit code; the prompt measure later. And keyrelease-secret, which makes the key-release Worker's secrets, and the maintainers' Composio commands (pnpm composio).",
+  "scripts": {
+    "keyrelease-secret": "node --conditions=@sylo/source src/keyrelease-secret.ts",
+    "ingest-eval": "node --conditions=@sylo/source src/ingest-eval/main.ts",
+    "mepedia-eval": "node --conditions=@sylo/source src/mepedia-eval/main.ts",
+    "mepedia-replay": "node --conditions=@sylo/source src/mepedia/replay.ts",
+    "own-page-check": "node --conditions=@sylo/source src/mepedia/own-page-check.ts",
+    "lost-action-eval": "node --conditions=@sylo/source src/lost-action-eval/main.ts",
+    "one-reply-rig": "node --conditions=@sylo/source src/one-reply-rig/main.ts",
+    "lost-action-probe": "node --conditions=@sylo/source src/lost-action-eval/probe.ts"
+  },
+  "dependencies": {
+    "@sylo/chat": "workspace:*",
+    "@sylo/cli": "workspace:*",
+    "@sylo/connectors": "workspace:*",
+    "@sylo/crypto": "workspace:*",
+    "@sylo/loop": "workspace:*",
+    "@sylo/protocol": "workspace:*"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "catalog:",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

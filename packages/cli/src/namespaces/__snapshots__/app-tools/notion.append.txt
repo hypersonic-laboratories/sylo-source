@@ -1,0 +1,15 @@
+sylo app draft --tool notion.append: Add lines to the end of a Notion page, leaving what is there.
+One line is one block; start a line with #, -, 1., [ ] or > for a heading, bullet, number, to-do or quote.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo app draft --tool notion.append --arg page=<text> --arg text=<text>
+
+Args:
+  page (required, at most 64 chars): The page's id, from notion.search or notion.children.
+  text (required, at most 20000 chars): The lines to add.
+
+Output: up to 500 characters; longer output is cut.
+
+Examples:
+  sylo app draft --tool notion.append --arg page=11111111-2222-4333-8444-555555555555 --arg "text=second line"
+    Add a line to a page.

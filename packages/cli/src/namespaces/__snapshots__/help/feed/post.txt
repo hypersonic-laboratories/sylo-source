@@ -1,0 +1,17 @@
+sylo feed post: Put a post in the person's feed when they ask you to.
+For something the person asked to find in their feed, such as a summary of what you just talked about. It has no web sources and says so; to cover something from the web, change the brief. At most a few a day.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo feed post --title <text> --body <text> --why <text> [--topic <text>]
+
+Flags:
+  --title <text> (required, at most 90 chars): The headline, one line.
+  --body <text> (required, at most 600 chars): Two or three sentences in plain words.
+  --why <text> (required, at most 280 chars): Why it is there, in the first person: "I put this here because you asked."
+  --topic <text> (at most 32 chars): A short label for it, such as Travel. Without one it is filed as From your Sylo.
+
+Output: up to 400 characters; longer output is cut.
+
+Examples:
+  sylo feed post --title "Your Lisbon plan" --body "Flights on the 12th, the hotel by the river, dinner at eight." --why "I put this here because you asked for it."
+    Something they asked to keep in the feed.

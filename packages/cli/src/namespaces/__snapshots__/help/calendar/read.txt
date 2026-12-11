@@ -1,0 +1,16 @@
+sylo calendar read: Read one event: its time, place, organizer, guests and note.
+
+Gate: read. Changes nothing.
+Usage: sylo calendar read --id <text> [--zone <text>] [--account <text>] [--offset <n>]
+
+Flags:
+  --id <text> (required, at most 1024 chars): The event's id, from sylo calendar list.
+  --zone <text> (at most 64 chars): The time zone the times are in, by its IANA name, such as Europe/Lisbon; the person's own when absent.
+  --account <text> (at most 320 chars): The connected account to use, by its address; needed when several are connected.
+  --offset <n> (default 0, at least 0): Where to start reading the output, in characters.
+
+Output: up to 8000 characters per call; continue longer output with --offset.
+
+Examples:
+  sylo calendar read --id event0001
+    Read an event from sylo calendar list.

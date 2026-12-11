@@ -1,0 +1,18 @@
+sylo browser extract: Read a page's rows into lists of values: texts, links and attributes, for a long list or a table.
+Every word in it is the site's. --rows is a CSS selector for one row (li.item, table tr). Each --field is name=selector@read: the selector below the row (empty for the row itself) and what to read, one of text, href, src, alt, title, label, datetime. A row with a field the person fills in it is left out. 50 rows at a time; --skip reads the next. For one part of a long page, sylo browser observe --section "<heading>" keeps the lines under that heading or dialog.
+
+Gate: read. Changes nothing.
+Usage: sylo browser extract --rows <text> --field <text>... [--skip <n>]
+
+Flags:
+  --rows <text> (required, at most 200 chars): A CSS selector for one row.
+  --field <text> (required, at most 250 chars, up to 12 times): name=selector@read: what to read of each row.
+  --skip <n> (0 to 10000): Rows to skip before the first one read.
+
+Output: up to 20000 characters; longer output is cut.
+
+Examples:
+  sylo browser extract --rows "li.item" --field "title=a.name@text" --field "link=a.name@href"
+    The title and address of each row of a list.
+  sylo browser extract --rows "table tr" --field "cell=td:nth-child(2)@text" --skip 50
+    The second column, from the 51st row.

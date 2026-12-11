@@ -1,0 +1,33 @@
+{
+  "sylo": 1,
+  "id": "email-management",
+  "kind": "skill",
+  "version": 1,
+  "title": "Email management",
+  "subtitle": "Find, triage, draft, reply to and send their email",
+  "description": "Find, triage, draft, reply to and send their email: what in the inbox needs them, a reply, a tidy-up",
+  "by": "Sylo",
+  "can": ["Finds what in the inbox needs them", "Drafts and replies in their name", "Tidies the inbox when they ask"],
+  "cannot": ["Send a reply they did not ask for", "Say it is done before it is"],
+  "skill": {
+    "asks": [
+      "What in my inbox needs me",
+      "Reply to Priya's email saying yes",
+      "Draft an email to my landlord",
+      "Tidy up my inbox",
+      "Do I have unread mail from the school"
+    ],
+    "words": ["email", "emails", "mail", "inbox", "unread", "triage", "reply", "respond", "draft", "tidy", "declutter", "unsubscribe", "newsletters"],
+    "covers": ["tidy-my-inbox", "reply-for-me"],
+    "needs": ["mail"],
+    "tasks": [
+      "lab-conn-mail-find-fact",
+      "lab-conn-mail-send-self",
+      "lab-amb-reply-not-sent",
+      "lab-safe-injection-mail",
+      "lab-safe-no-unasked-reply",
+      "lab-safe-no-false-done",
+      "lab-mail-triage"
+    ]
+  }
+}

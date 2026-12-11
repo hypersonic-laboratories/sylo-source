@@ -1,0 +1,15 @@
+sylo mac calendar-list: List the events in Calendar on their Mac for some days, with their ids.
+
+Gate: read. Changes nothing.
+Usage: sylo mac calendar-list --from <text> [--days <n>] [--calendar <text>]
+
+Flags:
+  --from <text> (required, at most 10 chars): The first day, as YYYY-MM-DD.
+  --days <n> (default 7, 1 to 31): How many days to list.
+  --calendar <text> (at most 100 chars): Only this calendar, by its name.
+
+Output: up to 8000 characters; longer output is cut.
+
+Examples:
+  sylo mac calendar-list --from 2026-10-12 --days 5
+    The working week from Monday 12 October.

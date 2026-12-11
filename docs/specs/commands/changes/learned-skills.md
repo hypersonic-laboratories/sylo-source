@@ -1,0 +1,6 @@
+# Your Sylo's own review may install a skill it made
+
+- **PR:** #4558
+- **Rules:** none added; 242 amended in place (who may install a made skill); no command, flag, error code or wire change; lab only, where a deployment sets `LEARNED_SKILLS`; deep-gated (a write to the bundle registry with no turn behind it)
+
+Rule 242 lets `started` work draft, put and install, and `own` work replace and remove. From this change one more writer installs a made skill: the review of learned skills (`docs/architecture/learned-skills.md`), which is code, not work, and runs no command. It installs only a bundle of kind `skill`, from `made`, never marked as holding outside words (it is shown the names of commands and the person's own messages, never a result), through the same check an install runs; it replaces only a skill the review itself made, at the next `version`, and one that a turn has since written again is the person's and no longer its to replace; it removes only a skill it made itself that has gone 30 days unread, and keeps that skill whole to be put back. The limits of rule 242 hold for it as for any install (48 items, 16 MiB, 30 installs a day). A skill a turn made, and anything installed from the Hub, a link or a file, it never replaces or removes.

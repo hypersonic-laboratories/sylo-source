@@ -1,0 +1,13 @@
+sylo schedule resume: Resume a paused routine from its next time.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo schedule resume --id <text>
+
+Flags:
+  --id <text> (required, at most 22 chars): The routine's id, from sylo schedule list.
+
+Output: up to 300 characters; longer output is cut.
+
+Examples:
+  sylo schedule resume --id morningBriefOnWeekdays
+    Start it again.

@@ -1,0 +1,6 @@
+# rustup reads this from the current directory upwards, so run cargo from crypto/. A bump is a PR of its own, with rust-version in Cargo.toml.
+[toolchain]
+channel = "1.99.0"
+profile = "minimal"
+components = ["rustfmt", "clippy"]
+targets = ["wasm32-unknown-unknown"]

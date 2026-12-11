@@ -1,0 +1,26 @@
+// Hosts that give each of their unrelated customers a host of their own and that the Public Suffix List names no rule for (crypto objects
+// spec, rule 181, change login-site-shared-hosts): under one of these a login takes in only its own host and its `www.` twin. One host per
+// line, lowercase A-labels, sorted by their bytes. None is a rule of the list, as a rule, a `*.` rule or a `!` rule, at the commit named
+// below; moved on only in a change of its own, or with the pin, whose refresh re-checks it (refresh.py).
+// Who keeps it (owner, 2026-11-18; change allow-origin-site-once): an entry is added or removed only by a deep-gated pull request that states the
+// vendor's tenancy (each customer gets its own subdomain under the entry). The whole list is checked again at each move of the pin, in the pin's
+// own pull request, as refresh.py says.
+// version 1
+// checked-against 5dd321ffe02039e2431382a095cf80e27ff5eb94
+atlassian.net
+auth0.com
+force.com
+freshdesk.com
+freshservice.com
+my.salesforce.com
+my.site.com
+myfreshworks.com
+okta-emea.com
+okta.com
+oktapreview.com
+onelogin.com
+service-now.com
+sharepoint.com
+slack.com
+wordpress.com
+zendesk.com

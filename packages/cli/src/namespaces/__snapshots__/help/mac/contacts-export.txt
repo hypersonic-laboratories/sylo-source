@@ -1,0 +1,11 @@
+sylo mac contacts-export: Write all their Contacts to one vCard file on their Mac, and say how many.
+For copying or syncing every contact: then `sylo browser upload --ref <file field> --mac-file "~/Sylo/contacts.vcf"` on the other service's import page. Never the Contacts window.
+
+Gate: read. Changes nothing.
+Usage: sylo mac contacts-export
+
+Output: up to 300 characters; longer output is cut.
+
+Examples:
+  sylo mac contacts-export
+    Writes ~/Sylo/contacts.vcf.

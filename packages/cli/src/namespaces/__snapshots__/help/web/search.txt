@@ -1,0 +1,18 @@
+sylo web search: Search the web and list the top results.
+Each result gives a page's title, its address and a short snippet; read a page in full with sylo web read.
+
+Gate: read. Changes nothing.
+Usage: sylo web search --query <text> [--limit <n>] [--site <text>...]
+
+Flags:
+  --query <text> (required, at most 400 chars): What to search for.
+  --limit <n> (default 5, 1 to 10): Most results to list.
+  --site <text> (at most 253 chars, up to 3 times): Only results from this site, such as example.com.
+
+Output: up to 7000 characters; longer output is cut.
+
+Examples:
+  sylo web search --query "opening hours Museo del Prado"
+    Search the whole web.
+  sylo web search --query "opening hours" --site example.com --limit 3
+    Three results from one site.

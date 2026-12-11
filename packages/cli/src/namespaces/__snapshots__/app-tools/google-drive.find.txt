@@ -1,0 +1,15 @@
+sylo app run --tool google-drive.find: Find files and folders in the person's Google Drive by their words.
+Matches names and what files hold. Read a document with google-docs.read, a spreadsheet with google-sheets.read.
+
+Gate: read. Changes nothing.
+Usage: sylo app run --tool google-drive.find --arg query=<text> [--arg limit=<n>]
+
+Args:
+  query (required, at most 200 chars): Words to find, such as lease 2026.
+  limit (default 10, 1 to 30): Most files to list.
+
+Output: up to 5000 characters; longer output is cut.
+
+Examples:
+  sylo app run --tool google-drive.find --arg "query=lease"
+    Files about the lease.

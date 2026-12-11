@@ -1,0 +1,312 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "root": true,
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true, "defaultBranch": "main" },
+  "files": {
+    "includes": [
+      "**",
+      "!!**/dist",
+      "!!**/.wrangler",
+      "!!**/target",
+      "!!**/worker-configuration.d.ts",
+      "!!apps/app/ios",
+      "!!packages/protocol/frozen/*.mjs",
+      "!!apps/app/public/thumb-frame.html",
+      "!!apps/app/public/app-frame.html",
+      "!!packages/bundle/templates/*/view",
+      "!!packages/bundle/templates/*/glyph",
+      "!!packages/bundle/examples/*/view",
+      "!!packages/bundle/examples/*/glyph",
+      "!!apps/app/android",
+      "!!apps/app/src/locales/*/*.ts",
+      "!!apps/keys/releases",
+      "!!apps/app/src/features/hub/seed/*.json",
+      "!!crypto/mobile/ts/generated",
+      "!**/*.grit"
+    ]
+  },
+  "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 160, "lineEnding": "lf" },
+  "javascript": { "formatter": { "quoteStyle": "double", "semicolons": "always", "trailingCommas": "all", "arrowParentheses": "always" } },
+  "assist": { "actions": { "source": { "organizeImports": "on" } } },
+  "plugins": [
+    "./tools/biome/no-bigint.grit",
+    "./tools/biome/no-math-random.grit",
+    { "path": "./tools/biome/module-state.grit", "includes": ["**/apps/edge/src/**", "**/apps/keyrelease/src/**", "!**/*.test.ts"] },
+    { "path": "./tools/biome/crypto-instance.grit", "includes": ["**/apps/edge/src/**", "**/apps/keyrelease/src/**", "!**/*.test.ts"] },
+    { "path": "./tools/biome/crypto-import.grit", "includes": ["**/apps/edge/**", "**/apps/keyrelease/**", "!**/*.test.ts"] },
+    {
+      "path": "./tools/biome/apps-folders.grit",
+      "includes": ["**/apps/app/src/**", "!**/apps/app/src/app/**", "!**/apps/app/src/screens/**", "!**/*.test.ts", "!**/*.test.tsx", "!**/test-*.ts"]
+    },
+    {
+      "path": "./tools/biome/app-web-crypto.grit",
+      "includes": ["**/apps/app/src/**", "!**/apps/app/src/core/platform/random.ts", "!**/*.test.ts", "!**/*.test.tsx", "!**/test-*.ts"]
+    }
+  ],
+  "linter": {
+    "rules": {
+      "preset": "recommended",
+      "correctness": {
+        "noUnusedVariables": "error",
+        "noUnusedImports": "error",
+        "noUnusedFunctionParameters": "error",
+        "noUndeclaredDependencies": "error",
+        "useImportExtensions": "error",
+        "useHookAtTopLevel": { "level": "error", "options": { "ignore": ["useSaved", "useDevToken", "useKey", "useAccount"] } }
+      },
+      "suspicious": {
+        "noExplicitAny": "error",
+        "noTsIgnore": "error",
+        "noImportCycles": "error",
+        "noConsole": "error",
+        "noEvolvingTypes": "error",
+        "noShadow": "error",
+        "noUnnecessaryConditions": "error",
+        "noDoubleEquals": "error"
+      },
+      "style": {
+        "noNonNullAssertion": "error",
+        "useImportType": "error",
+        "useExportType": "error",
+        "noNamespace": "error",
+        "noEnum": "error",
+        "noParameterProperties": "error",
+        "noDefaultExport": "error",
+        "noCommonJs": "error",
+        "useNodejsImportProtocol": "error",
+        "noProcessEnv": "error",
+        "useBlockStatements": "error",
+        "noParameterAssign": "error",
+        "useErrorCause": "error",
+        "useReadonlyClassProperties": "error",
+        "noNestedTernary": "error",
+        "useThrowOnlyError": "error",
+        "useFilenamingConvention": { "level": "error", "options": { "filenameCases": ["kebab-case"] } },
+        "useNamingConvention": {
+          "level": "error",
+          "options": {
+            "strictCase": true,
+            "requireAscii": true,
+            "conventions": [
+              { "selector": { "kind": "objectLiteralProperty" }, "formats": ["camelCase", "snake_case", "CONSTANT_CASE"] },
+              { "selector": { "kind": "typeProperty" }, "formats": ["camelCase", "snake_case", "CONSTANT_CASE"] }
+            ]
+          }
+        }
+      },
+      "performance": { "noBarrelFile": "error", "noReExportAll": "error", "noDelete": "error" },
+      "security": { "noSecrets": "error", "noGlobalEval": "error" },
+      "complexity": { "noExcessiveCognitiveComplexity": "error" },
+      "nursery": { "noFloatingPromises": "error", "noMisusedPromises": "error", "useAwaitThenable": "error", "useExhaustiveSwitchCases": "error" }
+    }
+  },
+  "overrides": [
+    {
+      "includes": ["packages/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["cloudflare:*", "@cloudflare/*"],
+                    "message": "Shared packages run on Workers and Node: Cloudflare APIs stay behind adapters in apps/."
+                  }
+                ]
+              }
+            },
+            "noRestrictedTypes": {
+              "level": "error",
+              "options": {
+                "types": {
+                  "AnalyticsEngineDataset": "Workers bindings stay in apps/: take a narrow interface instead.",
+                  "D1Database": "Workers bindings stay in apps/: take a narrow interface instead.",
+                  "DurableObjectId": "Workers bindings stay in apps/: take a narrow interface instead.",
+                  "DurableObjectNamespace": "Workers bindings stay in apps/: take a narrow interface instead.",
+                  "DurableObjectState": "Workers bindings stay in apps/: take a narrow interface instead.",
+                  "DurableObjectStorage": "Workers bindings stay in apps/: take a narrow interface instead.",
+                  "DurableObjectStub": "Workers bindings stay in apps/: take a narrow interface instead.",
+                  "ExecutionContext": "Workers bindings stay in apps/: take a narrow interface instead.",
+                  "ExportedHandler": "Workers bindings stay in apps/: take a narrow interface instead.",
+                  "Hyperdrive": "Workers bindings stay in apps/: take a narrow interface instead.",
+                  "KVNamespace": "Workers bindings stay in apps/: take a narrow interface instead.",
+                  "MessageBatch": "Workers bindings stay in apps/: take a narrow interface instead.",
+                  "R2Bucket": "Workers bindings stay in apps/: take a narrow interface instead.",
+                  "ScheduledController": "Workers bindings stay in apps/: take a narrow interface instead."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/**", "!packages/**/*.test.ts"],
+      "linter": {
+        "rules": {
+          "correctness": { "noNodejsModules": "error" },
+          "style": {
+            "noRestrictedGlobals": {
+              "level": "error",
+              "options": {
+                "deniedGlobals": {
+                  "process": "Shared packages run on Workers, Hermes and the web: take what you need as a parameter.",
+                  "Buffer": "Use Uint8Array.",
+                  "fetch": "Take a fetch function as a parameter.",
+                  "window": "Shared packages have no DOM.",
+                  "document": "Shared packages have no DOM.",
+                  "caches": "Workers-only API: keep it behind an adapter in apps/.",
+                  "HTMLRewriter": "Workers-only API: keep it behind an adapter in apps/.",
+                  "scheduler": "Workers-only API: keep it behind an adapter in apps/.",
+                  "WebSocketPair": "Workers-only API: keep it behind an adapter in apps/."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["tools/**"],
+      "linter": { "rules": { "style": { "noProcessEnv": "off" }, "suspicious": { "noConsole": "off" } } }
+    },
+    {
+      "includes": ["apps/dash-gate/src/**"],
+      "linter": { "rules": { "style": { "noProcessEnv": "off" }, "suspicious": { "noConsole": "off" } } }
+    },
+    {
+      "includes": ["**/vitest.config.ts", "**/lingui.config.ts", "apps/*/src/main.ts"],
+      "linter": { "rules": { "style": { "noDefaultExport": "off" } } }
+    },
+    {
+      "includes": ["docs/specs/*/v*.vectors.json"],
+      "files": { "maxSize": 16777216 }
+    },
+    {
+      "includes": ["apps/edge/src/sylo.ts"],
+      "files": { "maxSize": 2097152 }
+    },
+    {
+      "includes": ["apps/desktop/src-tauri/src/hands/scripts/**"],
+      "javascript": { "globals": ["Application", "ObjC", "$"] }
+    },
+    {
+      "includes": ["apps/extension/test/pay-confirm.ts", "apps/extension/test/pay-confirm-edge.ts", "apps/extension/test/pay-start-e2e.ts"],
+      "linter": {
+        "rules": {
+          "style": { "noNestedTernary": "off", "noProcessEnv": "off" },
+          "correctness": { "noUndeclaredDependencies": "off" },
+          "complexity": { "noExcessiveCognitiveComplexity": "off" },
+          "suspicious": { "noUnnecessaryConditions": "off", "noConsole": "off" }
+        }
+      }
+    },
+    {
+      "includes": ["apps/keys/e2e/locked-web.mjs"],
+      "linter": {
+        "rules": {
+          "style": { "noProcessEnv": "off" },
+          "complexity": { "noExcessiveCognitiveComplexity": "off" },
+          "suspicious": { "noUnnecessaryConditions": "off" }
+        }
+      }
+    },
+    {
+      "includes": ["tools/store-listing/shots/**"],
+      "linter": { "enabled": false }
+    },
+    {
+      "includes": ["tools/store-listing/*.mjs"],
+      "linter": {
+        "rules": {
+          "complexity": { "noExcessiveCognitiveComplexity": "off" },
+          "style": { "noNestedTernary": "off", "useNamingConvention": "off" }
+        }
+      }
+    },
+    {
+      "includes": ["apps/browser/image/*.mjs"],
+      "linter": {
+        "rules": {
+          "style": { "noProcessEnv": "off" },
+          "complexity": { "noExcessiveCognitiveComplexity": "off" },
+          "suspicious": { "noUnnecessaryConditions": "off", "noConsole": "off" }
+        }
+      }
+    },
+    {
+      "includes": ["apps/extension/test/fullres-e2e.mjs"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noNestedTernary": "off",
+            "noProcessEnv": "off",
+            "useNamingConvention": "off",
+            "useBlockStatements": "off",
+            "noDefaultExport": "off",
+            "useTemplate": "off"
+          },
+          "correctness": { "noUndeclaredDependencies": "off" },
+          "complexity": { "noExcessiveCognitiveComplexity": "off", "noUselessStringRaw": "off" },
+          "suspicious": { "noConsole": "off", "noTemplateCurlyInString": "off" },
+          "security": { "noSecrets": "off" }
+        }
+      }
+    },
+    {
+      "includes": [
+        "apps/app/scripts/bench/**",
+        "apps/app/scripts/web-nav/**",
+        "apps/app/scripts/avatar-motion/**",
+        "apps/app/scripts/call-layout/**",
+        "apps/app/scripts/remote-parity/**"
+      ],
+      "linter": {
+        "rules": {
+          "style": { "noNestedTernary": "off", "noProcessEnv": "off", "useNamingConvention": "off", "useBlockStatements": "off" },
+          "correctness": { "noUndeclaredDependencies": "off" },
+          "complexity": { "noExcessiveCognitiveComplexity": "off", "noCommaOperator": "off" },
+          "suspicious": { "noAssignInExpressions": "off", "noConsole": "off" },
+          "security": { "noSecrets": "off" }
+        }
+      }
+    },
+    {
+      "includes": ["apps/app/src/**", "!apps/app/src/core/**", "apps/app/modules/**", "apps/app/plugins/**", "apps/app/assets/ios-symbols/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "useBlockStatements": "off",
+            "noNestedTernary": "off",
+            "useFilenamingConvention": "off",
+            "useNamingConvention": "off",
+            "noNonNullAssertion": "off",
+            "noCommonJs": "off",
+            "noDefaultExport": "off",
+            "useExponentiationOperator": "off",
+            "useTemplate": "off",
+            "noProcessEnv": "off",
+            "useErrorCause": "off"
+          },
+          "correctness": { "useImportExtensions": "off", "noUnusedFunctionParameters": "off" },
+          "complexity": { "noExcessiveCognitiveComplexity": "off", "useOptionalChain": "off", "noCommaOperator": "off" },
+          "suspicious": {
+            "noUnnecessaryConditions": "off",
+            "noShadow": "off",
+            "useIterableCallbackReturn": "off",
+            "noConsole": "off",
+            "noImplicitAnyLet": "off",
+            "noEvolvingTypes": "off",
+            "noAssignInExpressions": "off"
+          },
+          "performance": { "noReExportAll": "off", "noBarrelFile": "off" },
+          "security": { "noSecrets": "off" },
+          "a11y": { "noSvgWithoutTitle": "off" },
+          "nursery": { "noFloatingPromises": "off" }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+# A press in a task the person asked for goes in the lab mode
+
+- **Rules:** 85 (amended in place; no new rule, code, operation or wire change, no client protocol minor or capability; deep-gated)
+
+**Rule 85.** In the lab loop mode a browser task whose brief the person's own turn wrote, with nothing from outside read (`Runs.ownsBrief`), holds no press. A press the judge reads as sending or posting to other people they did not ask for is pressed, with no "Yes, go ahead" card. A press the judge could not read (timeout, day cap, no answer) is pressed only when no word of the whole page shows a price, a charge or a step of paying (a currency sign or code beside a figure, or a word of paying in English, German, French, Spanish, Italian, Dutch, Japanese, Chinese or Korean); when one does, it is refused as a payment, to go through `sylo browser pay` and its one device confirmation, which itself refuses a page that does not state the charge. A task that follows a skill, that read mail or other outside content, or that outside content started (a routine, an imported message) keeps the hold and its card, as does a press when no judge is configured. A press the judge reads as paying is a payment in every mode. The default mode is unchanged. The log line of a press carries the judge's own read beside the verdict when they differ.
+
+The lab browser prompt asks only for a fact only the person can give that their notes and kept details lack, as soon as it is known.

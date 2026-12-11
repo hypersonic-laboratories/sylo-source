@@ -1,0 +1,17 @@
+sylo mac mail-send: Send an email from Mail on their Mac.
+Their Mac sends it at once, to who the command names and the text it gives. It sends exactly what the command says.
+
+Gate: consequential. Read this manual in each run before using it; this page says whether it waits for the person's approval.
+Usage: sylo mac mail-send --to <text>... [--cc <text>...] --subject <text> --body <text>
+
+Flags:
+  --to <text> (required, at most 254 chars, up to 10 times): An email address to send to; repeat it for each, up to 10.
+  --cc <text> (at most 254 chars, up to 10 times): An email address to copy in; repeat it for each, up to 10.
+  --subject <text> (required, at most 200 chars): The subject, on one line.
+  --body <text> (required, at most 20000 chars): The message's text.
+
+Output: up to 600 characters; longer output is cut.
+
+Examples:
+  sylo mac mail-send --to ana@example.com --cc ben@example.com --subject "Friday" --body "Lunch at 1?"
+    Send it.

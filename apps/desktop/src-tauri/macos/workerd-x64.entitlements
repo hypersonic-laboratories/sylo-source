@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Your Sylo's runtime for Intel Macs, workerd (src/home/component.rs), is signed with these two entitlements and no other: JIT, as on Apple
+     Silicon, and unsigned executable memory, because V8 on Intel makes its code pages executable with mprotect rather than in MAP_JIT memory,
+     which the hardened runtime refuses without it (the isolate stops at its first start: CodeRange::InitReservation). Sylo.app itself has
+     neither (Sylo.entitlements). tools/ci/rust.sh desktop home-component signs with them and checks the signature carries exactly them; the
+     agent refuses a runtime signed with anything more or less. -->
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.cs.allow-jit</key>
+  <true/>
+  <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+  <true/>
+</dict>
+</plist>

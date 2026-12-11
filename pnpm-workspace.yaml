@@ -1,0 +1,213 @@
+# pnpm 11 reads its settings only from this file; .npmrc holds registry and auth.
+packages:
+  - apps/*
+  - crypto/mobile
+  - crypto/mobile-check
+  - crypto/wasm
+  - packages/*
+  - tools
+  - tools/chat
+
+# Exact pins, each at least 7 days old when added. vitest stays on 4.1 until @cloudflare/vitest-pool-workers supports 5.
+catalog:
+  "@babel/core": 7.29.7
+  "@biomejs/biome": 2.5.14
+  "@cloudflare/vitest-pool-workers": 0.22.0
+  "@cosmos.gl/graph": 3.5.1
+  "@earendil-works/pi-agent-core": 1.0.4
+  "@earendil-works/pi-ai": 1.0.4
+  "@expo/metro-runtime": 57.0.16
+  "@hono/node-server": 2.1.3
+  "@imagemagick/magick-wasm": 0.0.45
+  "@legendapp/list": 3.6.0
+  "@lingui/babel-plugin-lingui-macro": 6.11.0
+  "@lingui/cli": 6.11.0
+  "@lingui/core": 6.11.0
+  "@lingui/format-po": 6.11.0
+  "@lingui/react": 6.11.0
+  "@luma.gl/core": 9.3.6
+  "@luma.gl/engine": 9.3.6
+  "@luma.gl/shadertools": 9.3.6
+  "@luma.gl/webgl": 9.3.6
+  "@maplibre/maplibre-react-native": 11.5.1
+  "@react-navigation/native": 7.5.0
+  "@react-navigation/native-stack": 7.20.0
+  "@sentry/cloudflare": 11.1.0
+  "@sentry/core": 11.1.0
+  "@sentry/react-native": 8.27.0
+  "@shopify/react-native-skia": 2.13.1
+  "@tauri-apps/cli": 2.12.3
+  "@types/node": 26.6.3
+  "@types/pg": 8.23.1
+  "@types/react": 19.2.18
+  "@ubjs/core": 0.31.0-6
+  '@xterm/addon-fit': 0.11.0
+  '@xterm/xterm': 6.0.0
+  embedded-postgres: 18.4.0-beta.17
+  expo: 57.0.26
+  expo-application: 57.0.3
+  expo-asset: 57.0.18
+  expo-audio: 57.0.5
+  expo-blur: 57.0.3
+  expo-camera: 57.0.6
+  expo-clipboard: 57.0.2
+  expo-constants: 57.0.20
+  expo-device: 57.0.2
+  expo-document-picker: 57.0.3
+  expo-file-system: 57.0.7
+  expo-font: 57.0.4
+  expo-glass-effect: 57.0.4
+  expo-haptics: 57.0.3
+  expo-image: 57.0.5
+  expo-image-manipulator: 57.0.20
+  expo-image-picker: 57.0.20
+  expo-linear-gradient: 57.0.2
+  expo-linking: 57.0.11
+  expo-local-authentication: 57.0.3
+  expo-localization: 57.0.2
+  expo-location: 57.0.20
+  expo-media-library: 57.0.5
+  expo-notifications: 57.0.21
+  expo-router: 57.0.24
+  expo-screen-orientation: 57.0.2
+  expo-secure-store: 57.0.4
+  expo-sharing: 57.0.22
+  expo-splash-screen: 57.0.9
+  expo-status-bar: 57.0.1
+  expo-symbols: 57.0.3
+  expo-system-ui: 57.0.4
+  expo-updates: 57.0.24
+  expo-video: 57.0.5
+  expo-web-browser: 57.0.3
+  fflate: 0.8.3
+  hono: 4.13.11
+  jpeg-js: 0.4.4
+  maplibre-gl: 5.24.0
+  modern-screenshot: 4.7.0
+  pg: 8.23.0
+  railway: 3.12.0
+  react: 19.2.3
+  react-dom: 19.2.3
+  react-native: 0.86.3
+  react-native-gesture-handler: 3.2.1
+  react-native-keyboard-controller: 1.22.4
+  react-native-maps: 1.27.2
+  react-native-mmkv: 4.3.2
+  react-native-nitro-modules: 0.37.1
+  react-native-reanimated: 4.5.1
+  react-native-safe-area-context: 5.7.0
+  react-native-screens: 4.26.2
+  react-native-svg: 15.15.5
+  react-native-web: 0.21.3
+  react-native-webrtc: 124.0.8
+  react-native-webview: 13.16.1
+  react-native-worklets: 0.10.1
+  react-reconciler: 0.31.0
+  toqr: 0.1.1
+  typescript: 6.0.3
+  uniffi-bindgen-react-native: 0.31.0-6
+  vitest: 4.1.11
+  wrangler: 4.143.0
+  zod: 4.6.6
+  zustand: 5.0.15
+
+savePrefix: ""
+engineStrict: true
+minimumReleaseAge: 10080 # minutes: 7 days
+trustPolicy: no-downgrade
+# name@exact-version only, each one reviewed by a maintainer. semver 6.3.1: babel needs ^6.3.1, no other 6.x fits it (6.3.0 has the ReDoS bug),
+# and it reads as a downgrade only because semver 7.5.1 gained provenance before 6.3.1 was published.
+# expo-location 57.0.20: the SDK 57 line, which the app is on, is published from Expo's release branch without provenance, while a 58.x release
+# published earlier had it; the version is the newest of the SDK 57 line whose dependencies are already in the lockfile.
+trustPolicyExclude:
+  - "semver@6.3.1"
+  - "expo-location@57.0.20"
+blockExoticSubdeps: true
+strictDepBuilds: true
+# name: true only after review. esbuild and workerd (wrangler's bundler and Workers runtime) check their native binary. The test Postgres
+# binaries recreate the library symlinks npm can't pack (scripts/hydrate-symlinks.js reads native/pg-symlinks.json; no network).
+# false: reviewed and never run. @sentry/cli's script fetches the CLI that uploads source maps to Sentry, which the app never does.
+allowBuilds:
+  "@embedded-postgres/darwin-arm64": true
+  "@embedded-postgres/darwin-x64": true
+  "@embedded-postgres/linux-arm64": true
+  "@embedded-postgres/linux-x64": true
+  "@embedded-postgres/windows-x64": true
+  "@sentry/cli": false
+  esbuild: true
+  workerd: true
+strictPeerDependencies: true
+# Small fixes to native packages the app carries until upstream ships them; each patch says what it changes.
+patchedDependencies:
+  # The Music player (apps/app/src/audio) owns its queue, so the lock screen's, the notification's and a headset's next and previous must
+  # reach it as events, not seek inside the one item expo-audio plays. Behind the new lock-screen option `showTrackButtons` (default false), so voice
+  # playback is unchanged: Android keeps the four track commands through a ForwardingPlayer that emits `remoteNext`/`remotePrevious`, leaves both button
+  # lists empty so media3 advertises the standard previous and next actions the card draws, and adds the legacy notification actions; iOS registers the next/previous remote commands the same way.
+  expo-audio@57.0.5: patches/expo-audio@57.0.5.patch
+  # The headless Tabs re-ran getStateFromPath for every tab and rebuilt every screen element on each render, twice per tab switch (once for the
+  # navigator's state, once for the route info). It keeps that result until its triggers change, and follows the route info only for a relative href.
+  # And its stack (build/react-navigation/native-stack/views/NativeStackView.js, the copy the app's stacks run) hid the screen under a pushed one with `display: none` on the web,
+  # which zeroes its layout: its lists measured every row at 0 x 0, and it lost its scroll. It is now transparent and `inert`, still laid out, as nav/TabScreens.tsx holds a
+  # hidden tab. Web only (the native view is untouched).
+  # And the web's history (build/fork/createMemoryHistory.js) follows the browser's own Back and Forward: it kept counting from the entry it had written last, so a
+  # step back it was asked for was taken from the wrong entry and went one past the app's first, to about:blank (nav/web-history.guard.test.ts).
+  # And keeps its list of the entries (and the screen state of the latest) in the tab's session storage, so a reload leaves the
+  # entries behind the page its own: the first Back after one landed on a stranger entry and rewrote the address of every entry behind the page.
+  # And the iOS system tab bar (NativeTabs, nav/NativeShell.ios.tsx): a hidden trigger is still a route (build/layouts/withLayoutContext.js), where it had
+  # been dropped from the navigator like a protected screen, so a link to an app not in the bar went nowhere; and a hidden route in front is drawn while it
+  # is (build/native-tabs/NativeBottomTabsNavigator.js), where dev threw and production showed the first tab.
+  expo-router@57.0.24: patches/expo-router@57.0.24.patch
+  # Android draws a symbol as text in a fixed box: it must not scale with the system font size, or it outgrows its box and clips.
+  expo-symbols@57.0.3: patches/expo-symbols@57.0.3.patch
+  react-native-gesture-handler@3.2.1: patches/react-native-gesture-handler@3.2.1.patch
+  react-native-keyboard-controller@1.22.4: patches/react-native-keyboard-controller@1.22.4.patch
+  # Android answers a stream's H.264 offer only from a hardware MediaCodec decoder; a device without one (an emulator, some phones) turned the video down
+  # and the live view never started. It now falls back to the platform's software H.264 decoder, and a hardware one is still used where there is one.
+  react-native-webrtc@124.0.8: patches/react-native-webrtc@124.0.8.patch
+  # A list read in the middle kept no place when the text size or the width changed (Legend List 3.6's clearCaches zeroed every size). This is 3.7.1's anchor
+  # in 3.6.0: clearCaches({ mode: "sizes" }) holds the row at the top of the screen, and how far into it the top sits, through the list's own correction while the
+  # rows are measured again; a person's scroll or a new scroll request lets go of it. And a changed header size moves the rows on a phone as it did on the web
+  # (3.7.1 itself blanked Chat at its end on Android at the largest text size). A list read near its end that gets shorter is moved once: the scroll view's own clamp counts as part of the correction (it went twice as far). Remove it when a Legend List that has both and does not blank Chat ships.
+  # The web build (react-native.web.mjs and .js) also never takes the box of an element that is not rendered (under a `display: none` ancestor) as a row's size: it
+  # read 0 x 0. The row keeps the size it is known by.
+  "@legendapp/list@3.6.0": patches/@legendapp__list@3.6.0.patch
+  # Adds one prop, `blockNetwork`, that makes the engine itself refuse every network load of the view: Android WebSettings.setBlockNetworkLoads, and on iOS and macOS a block-all
+  # WKContentRuleList (about: only) that must exist before the first page, else no page loads. The apps host (features/apps-host) sets it: an app has no network of its own.
+  react-native-webview@13.16.1: patches/react-native-webview@13.16.1.patch
+  # Reanimated replays its whole props registry through NativeProxy.synchronouslyUpdateUIProps on every event (a touch, a scroll end) on React Native 0.86, and a view that has
+  # gone is still in it: each threw, and its stack trace was written to the log on the main thread, about 90 ms a touch that stops a fling in Chat on the Xiaomi (2320 traces in
+  # six swipes). It now skips a view MountingManager no longer has and logs a failure in one line. Upstream #10435; remove it with a Reanimated that has it (4.7 has).
+  react-native-reanimated@4.5.1: patches/react-native-reanimated@4.5.1.patch
+  # WorkletsModule (Android) implements LifecycleEventListener to pause the UI runtime's animation frame queue, but never registered itself, so the queue kept a Choreographer
+  # callback posted every vsync with Sylo behind Home: 60 frames a second, 13.4% of a core and about 4300 wakeups a minute, measured on a phone. It registers in initialize() and
+  # lets go in invalidate(), as Reanimated's own module does and as react-native-worklets main now does. Remove it when a release with that ships.
+  react-native-worklets@0.10.1: patches/react-native-worklets@0.10.1.patch
+  # A native-stack screen (Your Sylo, Settings, every pushed page) slid in and out drawn straight, so each frame put its boxShadows at a new subpixel offset and
+  # Skia cached a new blurred mask per shadow per offset, held until its 500 MB budget filled: Graphics went 104 to 610 MiB (about 146 to 185 with the layer, n=3) over three opens
+  # of Your Sylo and Settings on the Xiaomi. The screen now draws into a hardware layer for the length of its animation, as rn-screens' tab container already does (Screen.setTransitioning), and skips only a screen holding a WebView: skipping SurfaceViews too left the chat screen (its header face is one) ratcheting under every sheet.
+  # Guard: tools/src/screens-transition-layer-patch.test.ts.
+  react-native-screens@4.26.2: patches/react-native-screens@4.26.2.patch
+  # The Map card's MapLibre started at every launch (its map module is eager, and its offline module ran its migrations at start), which loads libmaplibre.so and builds the
+  # engine with no map on screen. It now starts with the first map view drawn (or the first offline, snapshot or network call). Guard: tools/src/maplibre-patch.test.ts.
+  '@maplibre/maplibre-react-native@11.5.1': patches/@maplibre__maplibre-react-native@11.5.1.patch
+catalogMode: strict
+verifyDepsBeforeRun: error
+# "-" removes a dependency. pi-ai's provider SDKs, proxy agents and telemetry contracts are loaded only by code we never import: the Worker
+# imports pi-ai's root, whose module graph reaches none of them, and our own stream function replaces the providers.
+overrides:
+  # One Reanimated everywhere: expo-router's optional peer would otherwise pull the newest into packages that don't list it, against the
+  # worklets the app pins.
+  react-native-reanimated: "catalog:"
+  # The Workers test pool runs the tests on the workerd its miniflare brings; its own pins lag the wrangler that builds and runs the edge, and a
+  # wrangler-built bundle doesn't start on the older workerd. So the pool takes wrangler's. Guard: tools/src/test-workerd.test.ts. Drop both
+  # overrides once @cloudflare/vitest-pool-workers pins a miniflare whose workerd is wrangler's.
+  "@cloudflare/vitest-pool-workers>wrangler": "catalog:"
+  "@cloudflare/vitest-pool-workers>miniflare": 5.20260926.0-alpha
+  "@earendil-works/pi-ai>@anthropic-ai/sdk": "-"
+  "@earendil-works/pi-ai>@aws-sdk/client-bedrock-runtime": "-"
+  "@earendil-works/pi-ai>@earendil-works/pi-telemetry": "-"
+  "@earendil-works/pi-ai>@google/genai": "-"
+  "@earendil-works/pi-ai>@smithy/node-http-handler": "-"
+  "@earendil-works/pi-ai>http-proxy-agent": "-"
+  "@earendil-works/pi-ai>https-proxy-agent": "-"
+  "@earendil-works/pi-ai>openai": "-"

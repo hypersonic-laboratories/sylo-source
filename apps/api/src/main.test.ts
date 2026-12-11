@@ -1,0 +1,146 @@
+import { once } from "node:events";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { readMigrations } from "./db/migrate.ts";
+import { openEdition } from "./edition-open.ts";
+import { createTestDatabase, type TestDatabase } from "./test/database.ts";
+import { entryFile, freePort, KEYS, killLaunched, launch as launchEntry, run as runEntry } from "./test/entry.ts";
+
+// The process as the image's default command runs it: the open edition.
+const MAIN = entryFile("main.ts");
+const PASSWORD = "not-a-real-password";
+// What the open edition says of a variable of another's it finds set.
+const FOREIGN = "a variable of another edition, which this one refuses to start beside: start that edition's entry, or unset it";
+
+afterEach(killLaunched);
+
+const launch = (args: readonly string[], env: Record<string, string>) => launchEntry(MAIN, args, env);
+const run = (args: readonly string[], env: Record<string, string>) => runEntry(MAIN, args, env);
+
+describe("main", () => {
+  let db: TestDatabase;
+  let env: Record<string, string>;
+  beforeAll(async () => {
+    db = await createTestDatabase();
+    const { user, password, host, port, database } = db.config;
+    env = { ...KEYS, SYLO_ENV: "local", DATABASE_URL: `postgres://${user}:${password}@${host}:${port}/${database}`, DATABASE_TLS: "off" };
+  });
+  afterAll(async () => {
+    await db.drop();
+  });
+
+  it("refuses to start on a bad environment, naming the variables but never a value", async () => {
+    const { code, lines } = await run([], {
+      ...KEYS,
+      SYLO_ENV: "local",
+      DATABASE_URL: `postgres://u:${PASSWORD}@example.invalid/db?sslmode=disable`,
+      PORT: "x",
+    });
+    expect(code).toBe(1);
+    expect(lines).toEqual([{ event: "config.invalid", variables: "DATABASE_TLS,DATABASE_URL,PORT", details: expect.any(String) }]);
+    expect(JSON.stringify(lines)).not.toContain(PASSWORD);
+  });
+
+  it("migrates as its own command, once, and fails the deploy on a database it doesn't know", async () => {
+    const count = (await readMigrations(new URL("../migrations/", import.meta.url))).length;
+    const first = await run(["migrate"], env);
+    expect(first.code).toBe(0);
+    expect(first.lines.at(-1)).toMatchObject({ event: "migrate.done", applied: count, version: count });
+    const second = await run(["migrate"], env);
+    expect(second.code).toBe(0);
+    expect(second.lines).toEqual([{ event: "migrate.done", applied: 0, version: count, ms: expect.any(Number) }]);
+    const client = await db.connect();
+    await client
+      .query("INSERT INTO api.schema_migrations (version, name, checksum) VALUES ($1, 'from_a_newer_build', repeat('0', 64))", [count + 1])
+      .finally(() => client.end());
+    const older = await run(["migrate"], env);
+    expect(older.code).toBe(1);
+    expect(older.lines).toEqual([{ event: "migrate.failed", err_name: "MigrateError", err_code: "migrate.unknown_version", detail: expect.any(String) }]);
+  });
+
+  it("serves /health, and stops cleanly on SIGTERM", async () => {
+    const port = await freePort();
+    const { child, lines } = launch([], { ...env, PORT: String(port), HOST: "127.0.0.1" });
+    await expect.poll(() => lines.find((line) => line.event === "server.listening"), { timeout: 10_000 }).toMatchObject({ port, deployment: "local" });
+    const response = await fetch(`http://127.0.0.1:${port}/health`);
+    expect(await response.text()).toBe("ok");
+    // Windows has no SIGTERM: kill() there ends the process outright, so only the exit is checked.
+    child.kill("SIGTERM");
+    const [code] = await once(child, "exit");
+    if (process.platform !== "win32") {
+      expect(code).toBe(0);
+      expect(lines.at(-1)).toMatchObject({ event: "server.stopped", forced: false });
+    }
+  });
+});
+
+describe("the open edition's process", () => {
+  const databases: TestDatabase[] = [];
+  afterAll(async () => {
+    await Promise.all(databases.map((db) => db.drop()));
+  });
+
+  /** A local deployment's variables, on a fresh database of its own. */
+  async function deployment(): Promise<Record<string, string>> {
+    const db = await createTestDatabase();
+    databases.push(db);
+    const { user, password, host, port, database } = db.config;
+    return { ...KEYS, SYLO_ENV: "local", DATABASE_URL: `postgres://${user}:${password}@${host}:${port}/${database}`, DATABASE_TLS: "off" };
+  }
+
+  it.each([
+    ["names the open edition", { SYLO_EDITION: "open" }],
+    ["names none", {}],
+  ])("migrates and serves where SYLO_EDITION %s, its startup line naming it with billing and the counts off", async (_, named) => {
+    const env = { ...(await deployment()), ...named };
+    const migrated = await run(["migrate"], env);
+    expect(migrated.code).toBe(0);
+    expect(migrated.lines.at(-1)).toMatchObject({ event: "migrate.done" });
+    const port = await freePort();
+    const { lines } = launch([], { ...env, PORT: String(port), HOST: "127.0.0.1" });
+    const listening = () => lines.find((line) => line.event === "server.listening");
+    await expect.poll(listening, { timeout: 10_000 }).toMatchObject({ port });
+    expect(listening()).toMatchObject({ event: "server.listening", deployment: "local", edition: "open", billing: "off", counts_pull: "off" });
+    expect(lines.filter((line) => line.event === "config.invalid")).toEqual([]);
+  });
+
+  it("refuses to serve or migrate where SYLO_EDITION names the commercial edition, before it reaches the database", async () => {
+    const env = { ...(await deployment()), SYLO_EDITION: "commercial" };
+    const refusal = {
+      event: "config.invalid",
+      variables: "SYLO_EDITION",
+      details: "SYLO_EDITION: names the commercial edition, and this entry starts the open one",
+    };
+    const [serving, migrating] = await Promise.all([run([], env), run(["migrate"], env)]);
+    expect(serving).toEqual({ code: 1, lines: [refusal] });
+    expect(migrating).toEqual({ code: 1, lines: [refusal] });
+  });
+
+  it.each(openEdition().variables.foreign)(
+    "refuses to serve or migrate where %s, another edition's variable, is set, before it reaches the database",
+    async (name) => {
+      const env = { ...(await deployment()), [name]: "set" };
+      const refusal = { event: "config.invalid", variables: name, details: `${name}: ${FOREIGN}` };
+      const [serving, migrating] = await Promise.all([run([], env), run(["migrate"], env)]);
+      expect(serving).toEqual({ code: 1, lines: [refusal] });
+      expect(migrating).toEqual({ code: 1, lines: [refusal] });
+    },
+  );
+
+  it("names every variable of another edition's that is set in one refusal, beside a bad one of its own", async () => {
+    const names = openEdition().variables.foreign;
+    const env = { ...(await deployment()), ...Object.fromEntries(names.map((name) => [name, "set"])), PORT: "x" };
+    const { code, lines } = await run(["migrate"], env);
+    expect(code).toBe(1);
+    expect(lines).toEqual([{ event: "config.invalid", variables: ["PORT", ...names].sort().join(","), details: expect.any(String) }]);
+    for (const name of names) {
+      expect(lines[0]?.details).toContain(`${name}: ${FOREIGN}`);
+    }
+  });
+
+  it("migrates where each of another edition's variables is set but empty, as unset", async () => {
+    const env = { ...(await deployment()), ...Object.fromEntries(openEdition().variables.foreign.map((name) => [name, ""])) };
+    const migrated = await run(["migrate"], env);
+    expect(migrated.code).toBe(0);
+    expect(migrated.lines.at(-1)).toMatchObject({ event: "migrate.done" });
+  });
+});

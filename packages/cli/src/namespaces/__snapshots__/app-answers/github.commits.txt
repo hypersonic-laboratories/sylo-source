@@ -1,0 +1,7 @@
+Latest commits of example/garden, newest first:
+
+1. Water the tomatoes
+   1111111, by ana-example, 2026-10-22 14:03 UTC
+
+2. Fix the gate
+   by Bo Example, 2026-10-21 09:00 UTC

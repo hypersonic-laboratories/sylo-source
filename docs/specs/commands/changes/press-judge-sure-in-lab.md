@@ -1,0 +1,11 @@
+# In the lab loop mode, a press is judged by reads that agree before it is held
+
+- **Rules:** 85 (the judge's reads and when a held verdict is read again; amended in place, lab loop mode only; no new rule number, no wire change, no client protocol minor or capability; deep-gated)
+
+**Rule 85, in the lab loop mode and the modes spread from it (`LoopMode.pressJudge: "sure"`).** A press is judged by reads of the model that agree: two start together; the verdict is the first value two answered reads agree on; when the two differ a third decides; when three agree on nothing, the strictest (a payment over a send they did not ask for over one that goes). A read that gave no answer is repeated, with at most five reads in all and 20 seconds overall (each read keeps its 8 seconds); when the time is up a lone answer is the verdict (as the single read is in the default mode), two that differ give the stricter, and none is the unread refusal as before. A press that should be held is let through only by two reads that pass it, or by the one read that alone answered in time, which is what the single read was: never weaker than it. The press judge's day cap counts reads: in these modes it allows three for each of the 1,500 judgements a day.
+
+**A verdict that held a press is read again.** In these modes a kept verdict that held the press (`other`, `pays`) is dropped once the task has been handed any letter (the person's, the conversation's, an outcome); a verdict that let it go is kept as before.
+
+**The person's own words are the last the judge cuts.** In these modes the request the judge reads is what the run keeps (its brief when it is the person's, and their answers since), then the words the person said to the task in their own turns, and the judge keeps the newest 3,000 characters of it, so their words are the last to go. Words the conversation passes on count only as before; a turn that read outside content still never makes its own words the person's request.
+
+**The default mode** (an account with no mode, production) is as before: one read, tried once more when it gave no answer; a kept verdict stays for the task; the person's words come first in the request; the day cap is 1,500 reads.

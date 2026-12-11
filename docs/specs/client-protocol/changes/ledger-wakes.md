@@ -1,0 +1,6 @@
+# A due hold wakes the chat it was set in
+
+- **PR:** (this PR)
+- **Rules:** 1033 and 1034 (amended in place; no new rule number, no wire change, no capability, no client protocol minor)
+
+A hold row may carry `wake` (the instant it falls due) and `woke` (when the chat was taken for it); both are sealed with the row, and no frame or field of the wire changes. A hold that is due, because its time came or because the task it waited for ended well, is handed to the conversation as an outcome of the object, in the same inbox as a task's result, which starts an ordinary turn in the thread the hold was set in. The words that turn reads are built at the moment a turn takes it, from the rows as they are then (the hold's own words and the board), and never stored. A hold is taken once: a turn that failed before telling gives it back, one that did not close it leaves it due on the board of the next message. A hold marked `outside` never wakes anything, and nor does one that fell due more than a day ago and was never taken; both stay on the board as before. A turn that took no message of the person's sets no hold (rule 1033, the named-messages rule), so a woken turn cannot set another. An object that restarts sets its alarm again for the earliest time a hold waits for.

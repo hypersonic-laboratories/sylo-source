@@ -1,0 +1,26 @@
+{
+  "name": "@sylo/crypto-mobile-check",
+  "private": true,
+  "description": "A phone app that runs the crypto core's vectors and a phone's flow through @sylo/crypto-mobile, on CI's emulator and simulator.",
+  "main": "index.ts",
+  "dependencies": {
+    "@sylo/crypto": "workspace:*",
+    "@sylo/crypto-mobile": "workspace:*",
+    "expo": "catalog:",
+    "react": "catalog:",
+    "react-native": "catalog:"
+  },
+  "devDependencies": {
+    "@types/react": "catalog:",
+    "typescript": "catalog:"
+  },
+  "expo": {
+    "autolinking": {
+      "nativeModulesDir": "../../apps/app/modules",
+      "exclude": [
+        "sylo-glass",
+        "sylo-notify"
+      ]
+    }
+  }
+}

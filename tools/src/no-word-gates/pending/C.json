@@ -1,0 +1,272 @@
+[
+  {
+    "file": "apps/edge/src/box/named-site.ts",
+    "symbol": "signInVerb",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "apps/edge/src/box/signin-errand.ts",
+    "symbol": "SAID",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "apps/edge/src/box/signin-errand.ts",
+    "symbol": "namesChrome",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "apps/edge/src/box/signin-errand.ts",
+    "symbol": "namesWayIn",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "apps/edge/src/box/signin-errand.ts",
+    "symbol": "verbWords",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "apps/edge/src/calls.ts",
+    "symbol": "CallsDesk",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "apps/edge/src/feed.ts",
+    "symbol": "asksLocal",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "apps/edge/src/mac-pick.ts",
+    "symbol": "THIS_WORDS",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "apps/edge/src/model/geocode.ts",
+    "symbol": "KIND_WORDS",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "apps/edge/src/model/news-gnews.ts",
+    "symbol": "plainQuery",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "apps/edge/src/model/places.ts",
+    "symbol": "FILLER",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "apps/edge/src/model/places.ts",
+    "symbol": "KINDS",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "apps/edge/src/model/places.ts",
+    "symbol": "singular",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "apps/edge/src/model/task-head.ts",
+    "symbol": "ENGLISH_WORD",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "apps/edge/src/model/task-head.ts",
+    "symbol": "FIRST_PERSON",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "apps/edge/src/session-control.ts",
+    "symbol": "SESSIONS",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "apps/edge/src/skills/search.ts",
+    "symbol": "CHATTER",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "apps/edge/src/skills/search.ts",
+    "symbol": "FILLER",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "apps/edge/src/skills/search.ts",
+    "symbol": "stem",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "apps/edge/src/skills/search.ts",
+    "symbol": "withoutNoteNames",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/cli/src/contacts-note.ts",
+    "symbol": "contactsIfAsked",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/about-ask.ts",
+    "symbol": "ABOUT_ASK",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/account-ids.ts",
+    "symbol": "COMMON_WORDS",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/account-ids.ts",
+    "symbol": "NOUNS",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/app-ask.ts",
+    "symbol": "APP_ASK",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/app-ask.ts",
+    "symbol": "APP_PLACE",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/app-ask.ts",
+    "symbol": "APP_THAT",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/app-ask.ts",
+    "symbol": "BARE_APP_ASK",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/app-ask.ts",
+    "symbol": "HUB_LINK",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/app-ask.ts",
+    "symbol": "PURPOSE",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/app-ask.ts",
+    "symbol": "statesAppPurpose",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/feed-taste.ts",
+    "symbol": "FILLER",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/feed-taste.ts",
+    "symbol": "LEAVE_OUT",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/feed-taste.ts",
+    "symbol": "LISTED",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/feed-taste.ts",
+    "symbol": "RATED_BASIS",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/feed-taste.ts",
+    "symbol": "TRAILING",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/hub-ask.ts",
+    "symbol": "HUB_ASK",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/hub-ask.ts",
+    "symbol": "HUB_PAGE_LINK",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/idea-start.ts",
+    "symbol": "COVERED",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/recall.ts",
+    "symbol": "asksHistory",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/routine-defaults.ts",
+    "symbol": "BRIEF_WHEN",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/routine-defaults.ts",
+    "symbol": "briefShape",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/same-job.ts",
+    "symbol": "stemOf",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/stop-request.ts",
+    "symbol": "FILLER",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/stop-request.ts",
+    "symbol": "STOP_PHRASES",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/watch-verdict.ts",
+    "symbol": "AFTER",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/watch-verdict.ts",
+    "symbol": "BEFORE",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/watch-verdict.ts",
+    "symbol": "replyPrice",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/question-lines.ts",
+    "symbol": "CHILD_LIKE",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/question-lines.ts",
+    "symbol": "CHILD_OTHER",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/question-lines.ts",
+    "symbol": "CHILD_SELF",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/question-lines.ts",
+    "symbol": "EXPLAIN_ASK",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/runs.ts",
+    "symbol": "QUESTION_START",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/runs.ts",
+    "symbol": "isQuestion",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  }
+]

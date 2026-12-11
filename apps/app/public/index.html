@@ -1,0 +1,69 @@
+<!doctype html>
+<!--
+  The web document (the web shell baseline). Sylo on web is a client SPA (app.json web.output
+  "single"): nothing is rendered on a server, so the first paint can't disagree with the browser's
+  theme, window size, clock or saved state (no hydration). Expo fills in the lang and title
+  placeholders below (first occurrence only: never repeat them in a comment) and appends the scripts.
+-->
+<!-- biome-ignore lint/a11y/useValidLang: Expo fills in the language when it exports the page -->
+<html lang="%LANG_ISO_CODE%">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <!-- never user-scalable=no: viewport-fit=cover only, so env(safe-area-inset-*) is real -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <!-- iOS Safari would turn a run of digits (a count, a date, an amount) into a tap-to-call or calendar link; the app makes its own links -->
+    <meta name="format-detection" content="telephone=no, date=no, email=no, address=no" />
+    <!-- bg.canvas light / dark from src/design/tokens.ts (keep in step) -->
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FFFFFF" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0B0B0C" />
+    <title>%WEB_TITLE%</title>
+    <!-- the react-native-web reset (what expo-router's ScrollViewStyleReset emits) -->
+    <style id="expo-reset">#root,body,html{height:100%}body{overflow:hidden}#root{display:flex}</style>
+    <!-- the canvas before any JavaScript runs, per scheme, so a dark visitor never sees a white page
+         (Safari 26 also tints its toolbars and chin from it) -->
+    <style id="sylo-shell">
+      html, body { background-color: #FFFFFF; color-scheme: light dark; -webkit-tap-highlight-color: transparent; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
+      /* Inter on the web is ONE family with real weight descriptors (core/theme/inter-faces.ts, registered at the app's entry), so the weight picks the face and nothing is
+         synthesized for it. This is the safeguard behind that: a face the app names by its own name (core/theme/tokens.ts FONTS: Inter-SemiBold and its kin, which expo-font
+         registers with no weight) asked for a heavier weight would otherwise get a second, synthetic bold in WebKit (the desktop shell's webview on a Mac, and Safari), which
+         is why the desktop's titles and tabs were heavier than the web's. Slant is still synthesized (Inter has no italic file, and a reply's emphasis needs one). */
+      html, body { font-synthesis: style small-caps; }
+      @media (prefers-color-scheme: dark) { html, body { background-color: #0B0B0C; } }
+      /* every text field draws its own focus ring on its rounded face (Field, CodeField, the phone and
+         name plates, the composer): the browser's square outline around the inner input fought it (a
+         rectangle inside a pill; a box around all six code wells besides the active well's ring) */
+      input:focus, textarea:focus { outline: none; }
+      /* a field the browser autofilled (your number, picked from its suggestions) was painted a flat
+         blue-grey box over the rounded plate. The browser forces that colour, so hold its change off
+         for good: the plate keeps its own face */
+      input:-webkit-autofill, input:-webkit-autofill:hover, input:-webkit-autofill:focus, textarea:-webkit-autofill,
+      input:autofill, textarea:autofill { transition: background-color 100000s 0s, color 100000s 0s; }
+      /* the skip link's target is focused by script, not a control: no ring around the whole page (controls keep theirs) */
+      #sylo-main:focus { outline: none; }
+      /* the ONE scrollbar of every scroll surface on the web and the desktop shell (the chat, the sidebar, sheets, lists): thin, a rounded thumb with no track:
+         a 7 px thumb, white at 36% on dark. No screen styles its own (scrollbar.guard.test.ts). Chromium and WebKit take the
+         ::-webkit-scrollbar parts; the standard properties are for engines without them (Firefox), as Chromium ignores the parts where they are set. The thumb
+         reads the page's colour-scheme (set from the Light/Dark choice, src/design/documentScheme.ts); the plain grey above it is for an engine without light-dark(). */
+      ::-webkit-scrollbar { width: 9px; height: 9px; background: transparent; }
+      ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+      ::-webkit-scrollbar-thumb { min-height: 36px; border: 1px solid transparent; border-radius: 99px; background-clip: padding-box; background-color: rgba(128, 128, 128, 0.45); }
+      ::-webkit-scrollbar-thumb:hover { background-color: rgba(128, 128, 128, 0.7); }
+      @supports (color: light-dark(black, white)) {
+        ::-webkit-scrollbar-thumb { background-color: light-dark(rgba(0, 0, 0, 0.3), rgba(255, 255, 255, 0.36)); }
+        ::-webkit-scrollbar-thumb:hover { background-color: light-dark(rgba(0, 0, 0, 0.5), rgba(255, 255, 255, 0.56)); }
+      }
+      @supports not selector(::-webkit-scrollbar) { * { scrollbar-width: thin; scrollbar-color: rgba(128, 128, 128, 0.5) transparent; } }
+      /* a tab's page (nav/frame.ts PAGE_SCROLL) keeps the scrollbar's room at both edges whether or not it scrolls: the bar takes room of its own, so a page long enough
+         to scroll stood half a bar to the left of one that fits its window, and the title stepped sideways between tabs and when a page's rows arrived */
+      /* from the width the sidebar stands beside the page (nav/sylonav/desk.ts `breakpoint`): there the frame's arithmetic leaves this room out (nav/frame.ts PAGE_SCROLL_ROOM) */
+      @media (min-width: 756px) { [data-sylo-page] { scrollbar-gutter: stable both-edges; } }
+      /* images are part of the interface, never dragged out as a ghost picture */
+      img { -webkit-user-drag: none; }
+    </style>
+  </head>
+  <body>
+    <noscript>Sylo needs JavaScript to run.</noscript>
+    <div id="root"></div>
+  </body>
+</html>

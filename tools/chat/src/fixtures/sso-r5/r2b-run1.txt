@@ -1,0 +1,7 @@
+# edge eaf764f0005ded5f5ee3c684b56cdd4510ffc480 newest 365901 gap false
+# run nQNw7uAw lines 5 from 2026-11-12T06:55:49.707Z last run_end
+365848 2026-11-12T06:55:49.707Z box.signin step=hold_run run=nQNw7uAw state=working
+365849 2026-11-12T06:55:49.707Z box.signin step=start run=nQNw7uAw attempt=T1QMIh6r
+365850 2026-11-12T06:55:49.707Z box.signin step=errand run=nQNw7uAw where=chrome via=google site_bound=refused named=not_own_brief stage=verify_start attempt=T1QMIh6r
+365851 2026-11-12T06:55:49.707Z box.signin step=told run=nQNw7uAw outcome=stopped live=yes
+365862 2026-11-12T06:55:53.186Z box.signin step=run_end run=nQNw7uAw result=done

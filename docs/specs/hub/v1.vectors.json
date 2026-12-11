@@ -1,0 +1,2021 @@
+{
+  "$schema": "../vectors.schema.json",
+  "spec": "hub",
+  "version": "1.0",
+  "cases": [
+    {
+      "id": "soul-valid",
+      "description": "A soul with every member and a body the personality takes",
+      "operation": "check_entry",
+      "inputs": {
+        "entry": {
+          "id": "butler",
+          "kind": "soul",
+          "version": 1,
+          "title": "Butler",
+          "subtitle": "Formal, unflappable, one step ahead",
+          "description": "Polite to a fault and never rattled.",
+          "by": "Sylo",
+          "reviewed": "2026-10-21",
+          "source": "https://example.com/hub/souls/butler",
+          "picture": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "rank": 10,
+          "body": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "tone": "Formal",
+          "sample": [
+            {
+              "from": "person",
+              "text": "running late for the dentist"
+            },
+            {
+              "from": "sylo",
+              "text": "I've let them know you'll be ten minutes late."
+            }
+          ]
+        },
+        "withdrawn": [],
+        "body": "Speak formally and briefly.\nNever gush."
+      },
+      "expected": {
+        "id": "butler",
+        "kind": "soul"
+      }
+    },
+    {
+      "id": "skill-valid",
+      "description": "A skill with uses, sites and needs",
+      "operation": "check_entry",
+      "inputs": {
+        "entry": {
+          "id": "book-a-table",
+          "kind": "skill",
+          "version": 1,
+          "title": "Book a table",
+          "subtitle": "Finds a table that fits, and holds it",
+          "description": "Polite to a fault and never rattled.",
+          "by": "Sylo",
+          "reviewed": "2026-10-21",
+          "source": "https://example.com/hub/souls/butler",
+          "picture": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "rank": 10,
+          "body": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "asks": ["A quiet place for two on Tuesday at 8."],
+          "uses": ["web read", "web search"],
+          "sites": ["opentable.com", "resy.com"],
+          "needs": ["browser"]
+        },
+        "withdrawn": [],
+        "body": "# Book a table\n\nAsk when, where and who is coming."
+      },
+      "expected": {
+        "id": "book-a-table",
+        "kind": "skill"
+      }
+    },
+    {
+      "id": "app-valid",
+      "description": "An app entry naming a first-party app",
+      "operation": "check_entry",
+      "inputs": {
+        "entry": {
+          "id": "remote",
+          "kind": "app",
+          "version": 1,
+          "title": "Remote",
+          "subtitle": "Your coding sessions, from anywhere",
+          "description": "Polite to a fault and never rattled.",
+          "by": "Sylo",
+          "reviewed": "2026-10-21",
+          "source": "https://example.com/hub/souls/butler",
+          "picture": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "rank": 10,
+          "app": "remote",
+          "pictures": [],
+          "abilities": ["See every coding session on your computers", "Tell you how each session is going"],
+          "reaches": [
+            {
+              "what": "Folders you chose on your Mac",
+              "why": "Sessions run only there."
+            }
+          ],
+          "never": ["Answer a question for you"],
+          "works": ["phone", "desktop", "web"]
+        },
+        "withdrawn": []
+      },
+      "expected": {
+        "id": "remote",
+        "kind": "app"
+      }
+    },
+    {
+      "id": "app-isolate-valid",
+      "description": "An app that runs from a bundle, with its code and manifest named by hash",
+      "operation": "check_entry",
+      "inputs": {
+        "entry": {
+          "id": "meeting-notes",
+          "kind": "app",
+          "version": 1,
+          "title": "Meeting notes",
+          "subtitle": "Your coding sessions, from anywhere",
+          "description": "Polite to a fault and never rattled.",
+          "by": "Sylo",
+          "reviewed": "2026-10-21",
+          "source": "https://example.com/hub/souls/butler",
+          "picture": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "rank": 10,
+          "app": "meeting-notes",
+          "pictures": [],
+          "abilities": ["See every coding session on your computers", "Tell you how each session is going"],
+          "reaches": [
+            {
+              "what": "Folders you chose on your Mac",
+              "why": "Sessions run only there."
+            }
+          ],
+          "never": ["Answer a question for you"],
+          "works": ["phone", "desktop", "web"],
+          "runtime": "isolate",
+          "bundle": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "manifest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+        },
+        "withdrawn": []
+      },
+      "expected": {
+        "id": "meeting-notes",
+        "kind": "app"
+      }
+    },
+    {
+      "id": "app-isolate-no-bundle",
+      "description": "A runtime with no bundle is refused",
+      "operation": "check_entry",
+      "inputs": {
+        "entry": {
+          "id": "meeting-notes",
+          "kind": "app",
+          "version": 1,
+          "title": "Meeting notes",
+          "subtitle": "Your coding sessions, from anywhere",
+          "description": "Polite to a fault and never rattled.",
+          "by": "Sylo",
+          "reviewed": "2026-10-21",
+          "source": "https://example.com/hub/souls/butler",
+          "picture": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "rank": 10,
+          "app": "meeting-notes",
+          "pictures": [],
+          "abilities": ["See every coding session on your computers", "Tell you how each session is going"],
+          "reaches": [
+            {
+              "what": "Folders you chose on your Mac",
+              "why": "Sessions run only there."
+            }
+          ],
+          "never": ["Answer a question for you"],
+          "works": ["phone", "desktop", "web"],
+          "runtime": "isolate",
+          "manifest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+        },
+        "withdrawn": []
+      },
+      "error": "invalid_entry"
+    },
+    {
+      "id": "app-bundle-no-runtime",
+      "description": "A bundle with no runtime is refused",
+      "operation": "check_entry",
+      "inputs": {
+        "entry": {
+          "id": "meeting-notes",
+          "kind": "app",
+          "version": 1,
+          "title": "Meeting notes",
+          "subtitle": "Your coding sessions, from anywhere",
+          "description": "Polite to a fault and never rattled.",
+          "by": "Sylo",
+          "reviewed": "2026-10-21",
+          "source": "https://example.com/hub/souls/butler",
+          "picture": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "rank": 10,
+          "app": "meeting-notes",
+          "pictures": [],
+          "abilities": ["See every coding session on your computers", "Tell you how each session is going"],
+          "reaches": [
+            {
+              "what": "Folders you chose on your Mac",
+              "why": "Sessions run only there."
+            }
+          ],
+          "never": ["Answer a question for you"],
+          "works": ["phone", "desktop", "web"],
+          "bundle": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "manifest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+        },
+        "withdrawn": []
+      },
+      "error": "invalid_entry"
+    },
+    {
+      "id": "app-isolate-other-runtime",
+      "description": "A runtime other than isolate is refused",
+      "operation": "check_entry",
+      "inputs": {
+        "entry": {
+          "id": "meeting-notes",
+          "kind": "app",
+          "version": 1,
+          "title": "Meeting notes",
+          "subtitle": "Your coding sessions, from anywhere",
+          "description": "Polite to a fault and never rattled.",
+          "by": "Sylo",
+          "reviewed": "2026-10-21",
+          "source": "https://example.com/hub/souls/butler",
+          "picture": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "rank": 10,
+          "app": "meeting-notes",
+          "pictures": [],
+          "abilities": ["See every coding session on your computers", "Tell you how each session is going"],
+          "reaches": [
+            {
+              "what": "Folders you chose on your Mac",
+              "why": "Sessions run only there."
+            }
+          ],
+          "never": ["Answer a question for you"],
+          "works": ["phone", "desktop", "web"],
+          "runtime": "container",
+          "bundle": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "manifest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+        },
+        "withdrawn": []
+      },
+      "error": "invalid_entry"
+    },
+    {
+      "id": "app-isolate-bad-hash",
+      "description": "A manifest that is not a hash is refused",
+      "operation": "check_entry",
+      "inputs": {
+        "entry": {
+          "id": "meeting-notes",
+          "kind": "app",
+          "version": 1,
+          "title": "Meeting notes",
+          "subtitle": "Your coding sessions, from anywhere",
+          "description": "Polite to a fault and never rattled.",
+          "by": "Sylo",
+          "reviewed": "2026-10-21",
+          "source": "https://example.com/hub/souls/butler",
+          "picture": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "rank": 10,
+          "app": "meeting-notes",
+          "pictures": [],
+          "abilities": ["See every coding session on your computers", "Tell you how each session is going"],
+          "reaches": [
+            {
+              "what": "Folders you chose on your Mac",
+              "why": "Sessions run only there."
+            }
+          ],
+          "never": ["Answer a question for you"],
+          "works": ["phone", "desktop", "web"],
+          "runtime": "isolate",
+          "bundle": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "manifest": "nope"
+        },
+        "withdrawn": []
+      },
+      "error": "invalid_entry"
+    },
+    {
+      "id": "app-isolate-withdrawn-bundle",
+      "description": "An app whose bundle is withdrawn",
+      "operation": "check_entry",
+      "inputs": {
+        "entry": {
+          "id": "meeting-notes",
+          "kind": "app",
+          "version": 1,
+          "title": "Meeting notes",
+          "subtitle": "Your coding sessions, from anywhere",
+          "description": "Polite to a fault and never rattled.",
+          "by": "Sylo",
+          "reviewed": "2026-10-21",
+          "source": "https://example.com/hub/souls/butler",
+          "picture": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "rank": 10,
+          "app": "meeting-notes",
+          "pictures": [],
+          "abilities": ["See every coding session on your computers", "Tell you how each session is going"],
+          "reaches": [
+            {
+              "what": "Folders you chose on your Mac",
+              "why": "Sessions run only there."
+            }
+          ],
+          "never": ["Answer a question for you"],
+          "works": ["phone", "desktop", "web"],
+          "runtime": "isolate",
+          "bundle": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "manifest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+        },
+        "withdrawn": ["cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"]
+      },
+      "error": "withdrawn"
+    },
+    {
+      "id": "app-isolate-withdrawn-manifest",
+      "description": "An app whose manifest is withdrawn",
+      "operation": "check_entry",
+      "inputs": {
+        "entry": {
+          "id": "meeting-notes",
+          "kind": "app",
+          "version": 1,
+          "title": "Meeting notes",
+          "subtitle": "Your coding sessions, from anywhere",
+          "description": "Polite to a fault and never rattled.",
+          "by": "Sylo",
+          "reviewed": "2026-10-21",
+          "source": "https://example.com/hub/souls/butler",
+          "picture": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "rank": 10,
+          "app": "meeting-notes",
+          "pictures": [],
+          "abilities": ["See every coding session on your computers", "Tell you how each session is going"],
+          "reaches": [
+            {
+              "what": "Folders you chose on your Mac",
+              "why": "Sessions run only there."
+            }
+          ],
+          "never": ["Answer a question for you"],
+          "works": ["phone", "desktop", "web"],
+          "runtime": "isolate",
+          "bundle": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "manifest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+        },
+        "withdrawn": ["dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"]
+      },
+      "error": "withdrawn"
+    },
+    {
+      "id": "unknown-member-ignored",
+      "description": "A member this version doesn't know is ignored",
+      "operation": "check_entry",
+      "inputs": {
+        "entry": {
+          "id": "butler",
+          "kind": "soul",
+          "version": 1,
+          "title": "Butler",
+          "subtitle": "Formal, unflappable, one step ahead",
+          "description": "Polite to a fault and never rattled.",
+          "by": "Sylo",
+          "reviewed": "2026-10-21",
+          "source": "https://example.com/hub/souls/butler",
+          "picture": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "rank": 10,
+          "body": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "tone": "Formal",
+          "sample": [
+            {
+              "from": "person",
+              "text": "running late for the dentist"
+            },
+            {
+              "from": "sylo",
+              "text": "I've let them know you'll be ten minutes late."
+            }
+          ],
+          "later": true
+        },
+        "withdrawn": []
+      },
+      "expected": {
+        "id": "butler",
+        "kind": "soul"
+      }
+    },
+    {
+      "id": "soul-body-too-long",
+      "description": "A soul body over 800 code points is refused",
+      "operation": "check_entry",
+      "inputs": {
+        "entry": {
+          "id": "butler",
+          "kind": "soul",
+          "version": 1,
+          "title": "Butler",
+          "subtitle": "Formal, unflappable, one step ahead",
+          "description": "Polite to a fault and never rattled.",
+          "by": "Sylo",
+          "reviewed": "2026-10-21",
+          "source": "https://example.com/hub/souls/butler",
+          "picture": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "rank": 10,
+          "body": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "tone": "Formal",
+          "sample": [
+            {
+              "from": "person",
+              "text": "running late for the dentist"
+            },
+            {
+              "from": "sylo",
+              "text": "I've let them know you'll be ten minutes late."
+            }
+          ]
+        },
+        "withdrawn": [],
+        "body": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "error": "invalid_entry"
+    },
+    {
+      "id": "soul-body-control",
+      "description": "A soul body with a tab is refused",
+      "operation": "check_entry",
+      "inputs": {
+        "entry": {
+          "id": "butler",
+          "kind": "soul",
+          "version": 1,
+          "title": "Butler",
+          "subtitle": "Formal, unflappable, one step ahead",
+          "description": "Polite to a fault and never rattled.",
+          "by": "Sylo",
+          "reviewed": "2026-10-21",
+          "source": "https://example.com/hub/souls/butler",
+          "picture": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "rank": 10,
+          "body": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "tone": "Formal",
+          "sample": [
+            {
+              "from": "person",
+              "text": "running late for the dentist"
+            },
+            {
+              "from": "sylo",
+              "text": "I've let them know you'll be ten minutes late."
+            }
+          ]
+        },
+        "withdrawn": [],
+        "body": "Speak\tformally."
+      },
+      "error": "invalid_entry"
+    },
+    {
+      "id": "title-too-long",
+      "description": "A title over 40 code points is refused",
+      "operation": "check_entry",
+      "inputs": {
+        "entry": {
+          "id": "butler",
+          "kind": "soul",
+          "version": 1,
+          "title": "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
+          "subtitle": "Formal, unflappable, one step ahead",
+          "description": "Polite to a fault and never rattled.",
+          "by": "Sylo",
+          "reviewed": "2026-10-21",
+          "source": "https://example.com/hub/souls/butler",
+          "picture": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "rank": 10,
+          "body": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "tone": "Formal",
+          "sample": [
+            {
+              "from": "person",
+              "text": "running late for the dentist"
+            },
+            {
+              "from": "sylo",
+              "text": "I've let them know you'll be ten minutes late."
+            }
+          ]
+        },
+        "withdrawn": []
+      },
+      "error": "invalid_entry"
+    },
+    {
+      "id": "uses-not-a-command",
+      "description": "An item of uses that isn't two names is refused",
+      "operation": "check_entry",
+      "inputs": {
+        "entry": {
+          "id": "book-a-table",
+          "kind": "skill",
+          "version": 1,
+          "title": "Book a table",
+          "subtitle": "Finds a table that fits, and holds it",
+          "description": "Polite to a fault and never rattled.",
+          "by": "Sylo",
+          "reviewed": "2026-10-21",
+          "source": "https://example.com/hub/souls/butler",
+          "picture": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "rank": 10,
+          "body": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "asks": ["A quiet place for two on Tuesday at 8."],
+          "uses": ["task"],
+          "sites": ["opentable.com", "resy.com"],
+          "needs": ["browser"]
+        },
+        "withdrawn": []
+      },
+      "error": "invalid_entry"
+    },
+    {
+      "id": "uses-repeated",
+      "description": "A command repeated in uses is refused",
+      "operation": "check_entry",
+      "inputs": {
+        "entry": {
+          "id": "book-a-table",
+          "kind": "skill",
+          "version": 1,
+          "title": "Book a table",
+          "subtitle": "Finds a table that fits, and holds it",
+          "description": "Polite to a fault and never rattled.",
+          "by": "Sylo",
+          "reviewed": "2026-10-21",
+          "source": "https://example.com/hub/souls/butler",
+          "picture": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "rank": 10,
+          "body": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "asks": ["A quiet place for two on Tuesday at 8."],
+          "uses": ["web read", "web read"],
+          "sites": ["opentable.com", "resy.com"],
+          "needs": ["browser"]
+        },
+        "withdrawn": []
+      },
+      "error": "invalid_entry"
+    },
+    {
+      "id": "uses-forbidden",
+      "description": "A command a skill may never use (task start) is refused",
+      "operation": "check_entry",
+      "inputs": {
+        "entry": {
+          "id": "book-a-table",
+          "kind": "skill",
+          "version": 1,
+          "title": "Book a table",
+          "subtitle": "Finds a table that fits, and holds it",
+          "description": "Polite to a fault and never rattled.",
+          "by": "Sylo",
+          "reviewed": "2026-10-21",
+          "source": "https://example.com/hub/souls/butler",
+          "picture": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "rank": 10,
+          "body": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "asks": ["A quiet place for two on Tuesday at 8."],
+          "uses": ["task start", "web search"],
+          "sites": ["opentable.com", "resy.com"],
+          "needs": ["browser"]
+        },
+        "withdrawn": []
+      },
+      "error": "invalid_entry"
+    },
+    {
+      "id": "uses-forbidden-remote-send",
+      "description": "A command that hands words to a coding session (remote send) is refused",
+      "operation": "check_entry",
+      "inputs": {
+        "entry": {
+          "id": "book-a-table",
+          "kind": "skill",
+          "version": 1,
+          "title": "Book a table",
+          "subtitle": "Finds a table that fits, and holds it",
+          "description": "Polite to a fault and never rattled.",
+          "by": "Sylo",
+          "reviewed": "2026-10-21",
+          "source": "https://example.com/hub/souls/butler",
+          "picture": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "rank": 10,
+          "body": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "asks": ["A quiet place for two on Tuesday at 8."],
+          "uses": ["remote send", "web search"],
+          "sites": ["opentable.com", "resy.com"],
+          "needs": ["browser"]
+        },
+        "withdrawn": []
+      },
+      "error": "invalid_entry"
+    },
+    {
+      "id": "uses-forbidden-remote-start",
+      "description": "A command that hands words to a coding session (remote start) is refused",
+      "operation": "check_entry",
+      "inputs": {
+        "entry": {
+          "id": "book-a-table",
+          "kind": "skill",
+          "version": 1,
+          "title": "Book a table",
+          "subtitle": "Finds a table that fits, and holds it",
+          "description": "Polite to a fault and never rattled.",
+          "by": "Sylo",
+          "reviewed": "2026-10-21",
+          "source": "https://example.com/hub/souls/butler",
+          "picture": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "rank": 10,
+          "body": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "asks": ["A quiet place for two on Tuesday at 8."],
+          "uses": ["remote start", "web search"],
+          "sites": ["opentable.com", "resy.com"],
+          "needs": ["browser"]
+        },
+        "withdrawn": []
+      },
+      "error": "invalid_entry"
+    },
+    {
+      "id": "uses-forbidden-remote-answer",
+      "description": "A command that hands words to a coding session (remote answer) is refused",
+      "operation": "check_entry",
+      "inputs": {
+        "entry": {
+          "id": "book-a-table",
+          "kind": "skill",
+          "version": 1,
+          "title": "Book a table",
+          "subtitle": "Finds a table that fits, and holds it",
+          "description": "Polite to a fault and never rattled.",
+          "by": "Sylo",
+          "reviewed": "2026-10-21",
+          "source": "https://example.com/hub/souls/butler",
+          "picture": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "rank": 10,
+          "body": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "asks": ["A quiet place for two on Tuesday at 8."],
+          "uses": ["remote answer", "web search"],
+          "sites": ["opentable.com", "resy.com"],
+          "needs": ["browser"]
+        },
+        "withdrawn": []
+      },
+      "error": "invalid_entry"
+    },
+    {
+      "id": "uses-forbidden-task-steer",
+      "description": "A command that a skill may never use (task steer) is refused",
+      "operation": "check_entry",
+      "inputs": {
+        "entry": {
+          "id": "book-a-table",
+          "kind": "skill",
+          "version": 1,
+          "title": "Book a table",
+          "subtitle": "Finds a table that fits, and holds it",
+          "description": "Polite to a fault and never rattled.",
+          "by": "Sylo",
+          "reviewed": "2026-10-21",
+          "source": "https://example.com/hub/souls/butler",
+          "picture": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "rank": 10,
+          "body": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "asks": ["A quiet place for two on Tuesday at 8."],
+          "uses": ["task steer", "web search"],
+          "sites": ["opentable.com", "resy.com"],
+          "needs": ["browser"]
+        },
+        "withdrawn": []
+      },
+      "error": "invalid_entry"
+    },
+    {
+      "id": "uses-forbidden-computer-run",
+      "description": "A command that a skill may never use (computer run) is refused",
+      "operation": "check_entry",
+      "inputs": {
+        "entry": {
+          "id": "book-a-table",
+          "kind": "skill",
+          "version": 1,
+          "title": "Book a table",
+          "subtitle": "Finds a table that fits, and holds it",
+          "description": "Polite to a fault and never rattled.",
+          "by": "Sylo",
+          "reviewed": "2026-10-21",
+          "source": "https://example.com/hub/souls/butler",
+          "picture": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "rank": 10,
+          "body": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "asks": ["A quiet place for two on Tuesday at 8."],
+          "uses": ["computer run", "web search"],
+          "sites": ["opentable.com", "resy.com"],
+          "needs": ["browser"]
+        },
+        "withdrawn": []
+      },
+      "error": "invalid_entry"
+    },
+    {
+      "id": "source-not-https",
+      "description": "A source that isn't https is refused",
+      "operation": "check_entry",
+      "inputs": {
+        "entry": {
+          "id": "book-a-table",
+          "kind": "skill",
+          "version": 1,
+          "title": "Book a table",
+          "subtitle": "Finds a table that fits, and holds it",
+          "description": "Polite to a fault and never rattled.",
+          "by": "Sylo",
+          "reviewed": "2026-10-21",
+          "source": "http://example.com/x",
+          "picture": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "rank": 10,
+          "body": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "asks": ["A quiet place for two on Tuesday at 8."],
+          "uses": ["web read", "web search"],
+          "sites": ["opentable.com", "resy.com"],
+          "needs": ["browser"]
+        },
+        "withdrawn": []
+      },
+      "error": "invalid_entry"
+    },
+    {
+      "id": "hash-uppercase",
+      "description": "A hash in uppercase hex is refused",
+      "operation": "check_entry",
+      "inputs": {
+        "entry": {
+          "id": "butler",
+          "kind": "soul",
+          "version": 1,
+          "title": "Butler",
+          "subtitle": "Formal, unflappable, one step ahead",
+          "description": "Polite to a fault and never rattled.",
+          "by": "Sylo",
+          "reviewed": "2026-10-21",
+          "source": "https://example.com/hub/souls/butler",
+          "picture": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "rank": 10,
+          "body": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "tone": "Formal",
+          "sample": [
+            {
+              "from": "person",
+              "text": "running late for the dentist"
+            },
+            {
+              "from": "sylo",
+              "text": "I've let them know you'll be ten minutes late."
+            }
+          ]
+        },
+        "withdrawn": []
+      },
+      "error": "invalid_entry"
+    },
+    {
+      "id": "withdrawn-body",
+      "description": "An entry whose body is withdrawn is refused as withdrawn",
+      "operation": "check_entry",
+      "inputs": {
+        "entry": {
+          "id": "butler",
+          "kind": "soul",
+          "version": 1,
+          "title": "Butler",
+          "subtitle": "Formal, unflappable, one step ahead",
+          "description": "Polite to a fault and never rattled.",
+          "by": "Sylo",
+          "reviewed": "2026-10-21",
+          "source": "https://example.com/hub/souls/butler",
+          "picture": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "rank": 10,
+          "body": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "tone": "Formal",
+          "sample": [
+            {
+              "from": "person",
+              "text": "running late for the dentist"
+            },
+            {
+              "from": "sylo",
+              "text": "I've let them know you'll be ten minutes late."
+            }
+          ]
+        },
+        "withdrawn": ["bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"]
+      },
+      "error": "withdrawn"
+    },
+    {
+      "id": "by-not-sylo",
+      "description": "An entry by anyone but Sylo is refused in this version",
+      "operation": "check_entry",
+      "inputs": {
+        "entry": {
+          "id": "butler",
+          "kind": "soul",
+          "version": 1,
+          "title": "Butler",
+          "subtitle": "Formal, unflappable, one step ahead",
+          "description": "Polite to a fault and never rattled.",
+          "by": "Someone",
+          "reviewed": "2026-10-21",
+          "source": "https://example.com/hub/souls/butler",
+          "picture": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "rank": 10,
+          "body": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "tone": "Formal",
+          "sample": [
+            {
+              "from": "person",
+              "text": "running late for the dentist"
+            },
+            {
+              "from": "sylo",
+              "text": "I've let them know you'll be ten minutes late."
+            }
+          ]
+        },
+        "withdrawn": []
+      },
+      "error": "invalid_entry"
+    },
+    {
+      "id": "index-valid",
+      "description": "An index of three valid entries reads them all",
+      "operation": "check_index",
+      "inputs": {
+        "text": "{\"hub\": 1, \"entries\": [{\"id\": \"butler\", \"kind\": \"soul\", \"version\": 1, \"title\": \"Butler\", \"subtitle\": \"Formal, unflappable, one step ahead\", \"description\": \"Polite to a fault and never rattled.\", \"by\": \"Sylo\", \"reviewed\": \"2026-10-21\", \"source\": \"https://example.com/hub/souls/butler\", \"picture\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"rank\": 10, \"body\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\", \"tone\": \"Formal\", \"sample\": [{\"from\": \"person\", \"text\": \"running late for the dentist\"}, {\"from\": \"sylo\", \"text\": \"I've let them know you'll be ten minutes late.\"}]}, {\"id\": \"book-a-table\", \"kind\": \"skill\", \"version\": 1, \"title\": \"Book a table\", \"subtitle\": \"Finds a table that fits, and holds it\", \"description\": \"Polite to a fault and never rattled.\", \"by\": \"Sylo\", \"reviewed\": \"2026-10-21\", \"source\": \"https://example.com/hub/souls/butler\", \"picture\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"rank\": 10, \"body\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"asks\": [\"A quiet place for two on Tuesday at 8.\"], \"uses\": [\"web read\", \"web search\"], \"sites\": [\"opentable.com\", \"resy.com\"], \"needs\": [\"browser\"]}, {\"id\": \"remote\", \"kind\": \"app\", \"version\": 1, \"title\": \"Remote\", \"subtitle\": \"Your coding sessions, from anywhere\", \"description\": \"Polite to a fault and never rattled.\", \"by\": \"Sylo\", \"reviewed\": \"2026-10-21\", \"source\": \"https://example.com/hub/souls/butler\", \"picture\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"rank\": 10, \"app\": \"remote\", \"pictures\": [], \"abilities\": [\"See every coding session on your computers\", \"Tell you how each session is going\"], \"reaches\": [{\"what\": \"Folders you chose on your Mac\", \"why\": \"Sessions run only there.\"}], \"never\": [\"Answer a question for you\"], \"works\": [\"phone\", \"desktop\", \"web\"]}], \"withdrawn\": []}"
+      },
+      "expected": {
+        "entries": ["butler", "book-a-table", "remote"],
+        "skipped": []
+      }
+    },
+    {
+      "id": "index-unknown-kind",
+      "description": "An entry of a kind this version doesn't know is skipped silently",
+      "operation": "check_index",
+      "inputs": {
+        "text": "{\"hub\": 1, \"entries\": [{\"id\": \"butler\", \"kind\": \"soul\", \"version\": 1, \"title\": \"Butler\", \"subtitle\": \"Formal, unflappable, one step ahead\", \"description\": \"Polite to a fault and never rattled.\", \"by\": \"Sylo\", \"reviewed\": \"2026-10-21\", \"source\": \"https://example.com/hub/souls/butler\", \"picture\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"rank\": 10, \"body\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\", \"tone\": \"Formal\", \"sample\": [{\"from\": \"person\", \"text\": \"running late for the dentist\"}, {\"from\": \"sylo\", \"text\": \"I've let them know you'll be ten minutes late.\"}]}, {\"id\": \"later\", \"kind\": \"widget\", \"version\": 1, \"title\": \"Butler\", \"subtitle\": \"Formal, unflappable, one step ahead\", \"description\": \"Polite to a fault and never rattled.\", \"by\": \"Sylo\", \"reviewed\": \"2026-10-21\", \"source\": \"https://example.com/hub/souls/butler\", \"picture\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"rank\": 10}], \"withdrawn\": []}"
+      },
+      "expected": {
+        "entries": ["butler"],
+        "skipped": []
+      }
+    },
+    {
+      "id": "index-duplicate-id",
+      "description": "Two entries with one id are both skipped",
+      "operation": "check_index",
+      "inputs": {
+        "text": "{\"hub\": 1, \"entries\": [{\"id\": \"butler\", \"kind\": \"soul\", \"version\": 1, \"title\": \"Butler\", \"subtitle\": \"Formal, unflappable, one step ahead\", \"description\": \"Polite to a fault and never rattled.\", \"by\": \"Sylo\", \"reviewed\": \"2026-10-21\", \"source\": \"https://example.com/hub/souls/butler\", \"picture\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"rank\": 10, \"body\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\", \"tone\": \"Formal\", \"sample\": [{\"from\": \"person\", \"text\": \"running late for the dentist\"}, {\"from\": \"sylo\", \"text\": \"I've let them know you'll be ten minutes late.\"}]}, {\"id\": \"butler\", \"kind\": \"soul\", \"version\": 2, \"title\": \"Butler\", \"subtitle\": \"Formal, unflappable, one step ahead\", \"description\": \"Polite to a fault and never rattled.\", \"by\": \"Sylo\", \"reviewed\": \"2026-10-21\", \"source\": \"https://example.com/hub/souls/butler\", \"picture\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"rank\": 10, \"body\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\", \"tone\": \"Formal\", \"sample\": [{\"from\": \"person\", \"text\": \"running late for the dentist\"}, {\"from\": \"sylo\", \"text\": \"I've let them know you'll be ten minutes late.\"}]}, {\"id\": \"book-a-table\", \"kind\": \"skill\", \"version\": 1, \"title\": \"Book a table\", \"subtitle\": \"Finds a table that fits, and holds it\", \"description\": \"Polite to a fault and never rattled.\", \"by\": \"Sylo\", \"reviewed\": \"2026-10-21\", \"source\": \"https://example.com/hub/souls/butler\", \"picture\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"rank\": 10, \"body\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"asks\": [\"A quiet place for two on Tuesday at 8.\"], \"uses\": [\"web read\", \"web search\"], \"sites\": [\"opentable.com\", \"resy.com\"], \"needs\": [\"browser\"]}], \"withdrawn\": []}"
+      },
+      "expected": {
+        "entries": ["book-a-table"],
+        "skipped": [
+          {
+            "id": "butler",
+            "code": "invalid_entry"
+          },
+          {
+            "id": "butler",
+            "code": "invalid_entry"
+          }
+        ]
+      }
+    },
+    {
+      "id": "index-invalid-entry-skipped",
+      "description": "An invalid entry is skipped and the rest read",
+      "operation": "check_index",
+      "inputs": {
+        "text": "{\"hub\": 1, \"entries\": [{\"id\": \"butler\", \"kind\": \"soul\", \"version\": 1, \"title\": \"\", \"subtitle\": \"Formal, unflappable, one step ahead\", \"description\": \"Polite to a fault and never rattled.\", \"by\": \"Sylo\", \"reviewed\": \"2026-10-21\", \"source\": \"https://example.com/hub/souls/butler\", \"picture\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"rank\": 10, \"body\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\", \"tone\": \"Formal\", \"sample\": [{\"from\": \"person\", \"text\": \"running late for the dentist\"}, {\"from\": \"sylo\", \"text\": \"I've let them know you'll be ten minutes late.\"}]}, {\"id\": \"book-a-table\", \"kind\": \"skill\", \"version\": 1, \"title\": \"Book a table\", \"subtitle\": \"Finds a table that fits, and holds it\", \"description\": \"Polite to a fault and never rattled.\", \"by\": \"Sylo\", \"reviewed\": \"2026-10-21\", \"source\": \"https://example.com/hub/souls/butler\", \"picture\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"rank\": 10, \"body\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"asks\": [\"A quiet place for two on Tuesday at 8.\"], \"uses\": [\"web read\", \"web search\"], \"sites\": [\"opentable.com\", \"resy.com\"], \"needs\": [\"browser\"]}], \"withdrawn\": []}"
+      },
+      "expected": {
+        "entries": ["book-a-table"],
+        "skipped": [
+          {
+            "id": "butler",
+            "code": "invalid_entry"
+          }
+        ]
+      }
+    },
+    {
+      "id": "index-withdrawn-body",
+      "description": "An entry whose body is withdrawn is skipped",
+      "operation": "check_index",
+      "inputs": {
+        "text": "{\"hub\": 1, \"entries\": [{\"id\": \"butler\", \"kind\": \"soul\", \"version\": 1, \"title\": \"Butler\", \"subtitle\": \"Formal, unflappable, one step ahead\", \"description\": \"Polite to a fault and never rattled.\", \"by\": \"Sylo\", \"reviewed\": \"2026-10-21\", \"source\": \"https://example.com/hub/souls/butler\", \"picture\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"rank\": 10, \"body\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\", \"tone\": \"Formal\", \"sample\": [{\"from\": \"person\", \"text\": \"running late for the dentist\"}, {\"from\": \"sylo\", \"text\": \"I've let them know you'll be ten minutes late.\"}]}, {\"id\": \"book-a-table\", \"kind\": \"skill\", \"version\": 1, \"title\": \"Book a table\", \"subtitle\": \"Finds a table that fits, and holds it\", \"description\": \"Polite to a fault and never rattled.\", \"by\": \"Sylo\", \"reviewed\": \"2026-10-21\", \"source\": \"https://example.com/hub/souls/butler\", \"picture\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"rank\": 10, \"body\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"asks\": [\"A quiet place for two on Tuesday at 8.\"], \"uses\": [\"web read\", \"web search\"], \"sites\": [\"opentable.com\", \"resy.com\"], \"needs\": [\"browser\"]}], \"withdrawn\": [{\"hash\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\", \"entry\": \"butler\", \"why\": \"security\"}]}"
+      },
+      "expected": {
+        "entries": ["book-a-table"],
+        "skipped": [
+          {
+            "id": "butler",
+            "code": "withdrawn"
+          }
+        ]
+      }
+    },
+    {
+      "id": "index-other-major",
+      "description": "An index of another major version isn't read",
+      "operation": "check_index",
+      "inputs": {
+        "text": "{\"hub\": 2, \"entries\": [], \"withdrawn\": []}"
+      },
+      "error": "unsupported_version"
+    },
+    {
+      "id": "index-unknown-top-member",
+      "description": "A member the index doesn't list refuses the whole index",
+      "operation": "check_index",
+      "inputs": {
+        "text": "{\"hub\": 1, \"entries\": [], \"withdrawn\": [], \"extra\": 1}"
+      },
+      "error": "invalid_index"
+    },
+    {
+      "id": "head-valid",
+      "description": "A head signed by the pinned key, from a reader that accepted none (rule 6)",
+      "operation": "verify_head",
+      "inputs": {
+        "head": {
+          "hex": "a26373696758404a444036d0b5560e5bda990a121f635ebfe91919c08ea1c0f352da2521abbc68636ff0ed3fa3f4a0d09d56521f4bdf7e16208365bddc9845c0d52a5e72de4e0064626f64795891a8617601626279582024554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c763656e766773746167696e6763736571056474797065686875622d6865616465696e64657858205b3040d871454b646c734c3f6384e19ce2015826528bbc47f08a20dd3f1dbd40666973737565641b000001a0bf2a100067657870697265731b000001a159a8d800"
+        },
+        "keys": [
+          {
+            "kid": {
+              "hex": "24554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c7"
+            },
+            "pk": {
+              "hex": "2085a33b057f1c65a53809113f904e60208452879be333dcf46e8822a7d450ef"
+            },
+            "generation": 1
+          }
+        ],
+        "env": "staging",
+        "seq": 0,
+        "now": 1790000000000
+      },
+      "expected": {
+        "generation": 1,
+        "seq": 5,
+        "index": {
+          "hex": "5b3040d871454b646c734c3f6384e19ce2015826528bbc47f08a20dd3f1dbd40"
+        },
+        "expires": 1792505600000
+      }
+    },
+    {
+      "id": "head-valid-second-key",
+      "description": "A head signed by the second of two pinned keys, which has the newer generation",
+      "operation": "verify_head",
+      "inputs": {
+        "head": {
+          "hex": "a2637369675840daee2383f4a8f4b32fc0b544ef2e4c415315bd15f869c71ea67119f16b86cd92cbd6182bdef9e679112eb1dd37f2edcae96299fb6c47cc4c32939b877e35e20764626f64795891a861760162627958206285e4e78d5aebe5c1cb0e3f0d2cede805fb88b7c281ad890281a499cd1da2eb63656e766773746167696e6763736571016474797065686875622d6865616465696e64657858205b3040d871454b646c734c3f6384e19ce2015826528bbc47f08a20dd3f1dbd40666973737565641b000001a0bf2a100067657870697265731b000001a159a8d800"
+        },
+        "keys": [
+          {
+            "kid": {
+              "hex": "24554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c7"
+            },
+            "pk": {
+              "hex": "2085a33b057f1c65a53809113f904e60208452879be333dcf46e8822a7d450ef"
+            },
+            "generation": 1
+          },
+          {
+            "kid": {
+              "hex": "6285e4e78d5aebe5c1cb0e3f0d2cede805fb88b7c281ad890281a499cd1da2eb"
+            },
+            "pk": {
+              "hex": "4ee346ab65cece46267ae774c24a5041f4308a042198ebf8532687246d437d04"
+            },
+            "generation": 2
+          }
+        ],
+        "env": "staging",
+        "seq": 9,
+        "now": 1790000000000,
+        "generation": 1
+      },
+      "expected": {
+        "generation": 2,
+        "seq": 1,
+        "index": {
+          "hex": "5b3040d871454b646c734c3f6384e19ce2015826528bbc47f08a20dd3f1dbd40"
+        },
+        "expires": 1792505600000
+      }
+    },
+    {
+      "id": "head-seq-equal-same-bytes",
+      "description": "The head the reader already holds, byte for byte, changes nothing",
+      "operation": "verify_head",
+      "inputs": {
+        "head": {
+          "hex": "a26373696758404a444036d0b5560e5bda990a121f635ebfe91919c08ea1c0f352da2521abbc68636ff0ed3fa3f4a0d09d56521f4bdf7e16208365bddc9845c0d52a5e72de4e0064626f64795891a8617601626279582024554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c763656e766773746167696e6763736571056474797065686875622d6865616465696e64657858205b3040d871454b646c734c3f6384e19ce2015826528bbc47f08a20dd3f1dbd40666973737565641b000001a0bf2a100067657870697265731b000001a159a8d800"
+        },
+        "keys": [
+          {
+            "kid": {
+              "hex": "24554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c7"
+            },
+            "pk": {
+              "hex": "2085a33b057f1c65a53809113f904e60208452879be333dcf46e8822a7d450ef"
+            },
+            "generation": 1
+          }
+        ],
+        "env": "staging",
+        "seq": 5,
+        "now": 1790000000000,
+        "generation": 1,
+        "held": {
+          "hex": "a26373696758404a444036d0b5560e5bda990a121f635ebfe91919c08ea1c0f352da2521abbc68636ff0ed3fa3f4a0d09d56521f4bdf7e16208365bddc9845c0d52a5e72de4e0064626f64795891a8617601626279582024554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c763656e766773746167696e6763736571056474797065686875622d6865616465696e64657858205b3040d871454b646c734c3f6384e19ce2015826528bbc47f08a20dd3f1dbd40666973737565641b000001a0bf2a100067657870697265731b000001a159a8d800"
+        }
+      },
+      "expected": {
+        "generation": 1,
+        "seq": 5,
+        "index": {
+          "hex": "5b3040d871454b646c734c3f6384e19ce2015826528bbc47f08a20dd3f1dbd40"
+        },
+        "expires": 1792505600000
+      }
+    },
+    {
+      "id": "head-seq-higher",
+      "description": "A head with a higher seq than the one accepted before",
+      "operation": "verify_head",
+      "inputs": {
+        "head": {
+          "hex": "a26373696758404a444036d0b5560e5bda990a121f635ebfe91919c08ea1c0f352da2521abbc68636ff0ed3fa3f4a0d09d56521f4bdf7e16208365bddc9845c0d52a5e72de4e0064626f64795891a8617601626279582024554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c763656e766773746167696e6763736571056474797065686875622d6865616465696e64657858205b3040d871454b646c734c3f6384e19ce2015826528bbc47f08a20dd3f1dbd40666973737565641b000001a0bf2a100067657870697265731b000001a159a8d800"
+        },
+        "keys": [
+          {
+            "kid": {
+              "hex": "24554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c7"
+            },
+            "pk": {
+              "hex": "2085a33b057f1c65a53809113f904e60208452879be333dcf46e8822a7d450ef"
+            },
+            "generation": 1
+          }
+        ],
+        "env": "staging",
+        "seq": 4,
+        "now": 1790000000000,
+        "generation": 1
+      },
+      "expected": {
+        "generation": 1,
+        "seq": 5,
+        "index": {
+          "hex": "5b3040d871454b646c734c3f6384e19ce2015826528bbc47f08a20dd3f1dbd40"
+        },
+        "expires": 1792505600000
+      }
+    },
+    {
+      "id": "head-rolled-back-seq",
+      "description": "A head with a lower seq than the one accepted before, by the same key",
+      "operation": "verify_head",
+      "inputs": {
+        "head": {
+          "hex": "a26373696758404a444036d0b5560e5bda990a121f635ebfe91919c08ea1c0f352da2521abbc68636ff0ed3fa3f4a0d09d56521f4bdf7e16208365bddc9845c0d52a5e72de4e0064626f64795891a8617601626279582024554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c763656e766773746167696e6763736571056474797065686875622d6865616465696e64657858205b3040d871454b646c734c3f6384e19ce2015826528bbc47f08a20dd3f1dbd40666973737565641b000001a0bf2a100067657870697265731b000001a159a8d800"
+        },
+        "keys": [
+          {
+            "kid": {
+              "hex": "24554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c7"
+            },
+            "pk": {
+              "hex": "2085a33b057f1c65a53809113f904e60208452879be333dcf46e8822a7d450ef"
+            },
+            "generation": 1
+          }
+        ],
+        "env": "staging",
+        "seq": 6,
+        "now": 1790000000000,
+        "generation": 1
+      },
+      "error": "rolled_back"
+    },
+    {
+      "id": "head-same-seq-other-bytes",
+      "description": "A head with the same generation and seq as the one held but other bytes",
+      "operation": "verify_head",
+      "inputs": {
+        "head": {
+          "hex": "a263736967584082f859fcd40fa32ca8464ec9ef7ba75e2f8cf81f71af29eefc0a51c138be31a1ebe77d182733a896bc556ca1821d51be4387b904a50cf976c6ae22168da4be0e64626f64795891a8617601626279582024554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c763656e766773746167696e6763736571056474797065686875622d6865616465696e64657858205b3040d871454b646c734c3f6384e19ce2015826528bbc47f08a20dd3f1dbd40666973737565641b000001a0bf2a100167657870697265731b000001a159a8d800"
+        },
+        "keys": [
+          {
+            "kid": {
+              "hex": "24554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c7"
+            },
+            "pk": {
+              "hex": "2085a33b057f1c65a53809113f904e60208452879be333dcf46e8822a7d450ef"
+            },
+            "generation": 1
+          }
+        ],
+        "env": "staging",
+        "seq": 5,
+        "now": 1790000000000,
+        "generation": 1,
+        "held": {
+          "hex": "a26373696758404a444036d0b5560e5bda990a121f635ebfe91919c08ea1c0f352da2521abbc68636ff0ed3fa3f4a0d09d56521f4bdf7e16208365bddc9845c0d52a5e72de4e0064626f64795891a8617601626279582024554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c763656e766773746167696e6763736571056474797065686875622d6865616465696e64657858205b3040d871454b646c734c3f6384e19ce2015826528bbc47f08a20dd3f1dbd40666973737565641b000001a0bf2a100067657870697265731b000001a159a8d800"
+        }
+      },
+      "error": "rolled_back"
+    },
+    {
+      "id": "head-newer-generation-beats-seq",
+      "description": "A key of a newer generation undoes a stolen key's huge seq",
+      "operation": "verify_head",
+      "inputs": {
+        "head": {
+          "hex": "a2637369675840daee2383f4a8f4b32fc0b544ef2e4c415315bd15f869c71ea67119f16b86cd92cbd6182bdef9e679112eb1dd37f2edcae96299fb6c47cc4c32939b877e35e20764626f64795891a861760162627958206285e4e78d5aebe5c1cb0e3f0d2cede805fb88b7c281ad890281a499cd1da2eb63656e766773746167696e6763736571016474797065686875622d6865616465696e64657858205b3040d871454b646c734c3f6384e19ce2015826528bbc47f08a20dd3f1dbd40666973737565641b000001a0bf2a100067657870697265731b000001a159a8d800"
+        },
+        "keys": [
+          {
+            "kid": {
+              "hex": "24554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c7"
+            },
+            "pk": {
+              "hex": "2085a33b057f1c65a53809113f904e60208452879be333dcf46e8822a7d450ef"
+            },
+            "generation": 1
+          },
+          {
+            "kid": {
+              "hex": "6285e4e78d5aebe5c1cb0e3f0d2cede805fb88b7c281ad890281a499cd1da2eb"
+            },
+            "pk": {
+              "hex": "4ee346ab65cece46267ae774c24a5041f4308a042198ebf8532687246d437d04"
+            },
+            "generation": 2
+          }
+        ],
+        "env": "staging",
+        "seq": 9000000,
+        "now": 1790000000000,
+        "generation": 1
+      },
+      "expected": {
+        "generation": 2,
+        "seq": 1,
+        "index": {
+          "hex": "5b3040d871454b646c734c3f6384e19ce2015826528bbc47f08a20dd3f1dbd40"
+        },
+        "expires": 1792505600000
+      }
+    },
+    {
+      "id": "head-older-generation-after-newer",
+      "description": "A head of an older generation, whatever its seq, after one of a newer one",
+      "operation": "verify_head",
+      "inputs": {
+        "head": {
+          "hex": "a2637369675840bd1e4f103484ae78bdb28692acd82766296d179d3976945357bc1e4170cf813ce77a6fb437fc380c44b95718263a46bb85b7266f6900db9e506eb00c0455460d64626f64795895a8617601626279582024554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c763656e766773746167696e67637365711a008954406474797065686875622d6865616465696e64657858205b3040d871454b646c734c3f6384e19ce2015826528bbc47f08a20dd3f1dbd40666973737565641b000001a0bf2a100067657870697265731b000001a159a8d800"
+        },
+        "keys": [
+          {
+            "kid": {
+              "hex": "24554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c7"
+            },
+            "pk": {
+              "hex": "2085a33b057f1c65a53809113f904e60208452879be333dcf46e8822a7d450ef"
+            },
+            "generation": 1
+          },
+          {
+            "kid": {
+              "hex": "6285e4e78d5aebe5c1cb0e3f0d2cede805fb88b7c281ad890281a499cd1da2eb"
+            },
+            "pk": {
+              "hex": "4ee346ab65cece46267ae774c24a5041f4308a042198ebf8532687246d437d04"
+            },
+            "generation": 2
+          }
+        ],
+        "env": "staging",
+        "seq": 1,
+        "now": 1790000000000,
+        "generation": 2
+      },
+      "error": "rolled_back"
+    },
+    {
+      "id": "head-wrong-env",
+      "description": "A head for production read by a staging reader",
+      "operation": "verify_head",
+      "inputs": {
+        "head": {
+          "hex": "a26373696758409b3bfc10d8fc8a855028374e67aa1f2e7cc3ffc1b2b7348d68a38cd8cce67d8e4f322072bfac319f58195714f5292537a2aa29f7d70fc51dcfbf35901b647c0d64626f64795894a8617601626279582024554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c763656e766a70726f64756374696f6e63736571056474797065686875622d6865616465696e64657858205b3040d871454b646c734c3f6384e19ce2015826528bbc47f08a20dd3f1dbd40666973737565641b000001a0bf2a100067657870697265731b000001a159a8d800"
+        },
+        "keys": [
+          {
+            "kid": {
+              "hex": "24554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c7"
+            },
+            "pk": {
+              "hex": "2085a33b057f1c65a53809113f904e60208452879be333dcf46e8822a7d450ef"
+            },
+            "generation": 1
+          }
+        ],
+        "env": "staging",
+        "seq": 0,
+        "now": 1790000000000
+      },
+      "error": "wrong_env"
+    },
+    {
+      "id": "head-reader-is-production",
+      "description": "A staging head read by a production reader",
+      "operation": "verify_head",
+      "inputs": {
+        "head": {
+          "hex": "a26373696758404a444036d0b5560e5bda990a121f635ebfe91919c08ea1c0f352da2521abbc68636ff0ed3fa3f4a0d09d56521f4bdf7e16208365bddc9845c0d52a5e72de4e0064626f64795891a8617601626279582024554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c763656e766773746167696e6763736571056474797065686875622d6865616465696e64657858205b3040d871454b646c734c3f6384e19ce2015826528bbc47f08a20dd3f1dbd40666973737565641b000001a0bf2a100067657870697265731b000001a159a8d800"
+        },
+        "keys": [
+          {
+            "kid": {
+              "hex": "24554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c7"
+            },
+            "pk": {
+              "hex": "2085a33b057f1c65a53809113f904e60208452879be333dcf46e8822a7d450ef"
+            },
+            "generation": 1
+          }
+        ],
+        "env": "production",
+        "seq": 0,
+        "now": 1790000000000
+      },
+      "error": "wrong_env"
+    },
+    {
+      "id": "head-unknown-key",
+      "description": "A head signed by a key the reader doesn't pin",
+      "operation": "verify_head",
+      "inputs": {
+        "head": {
+          "hex": "a2637369675840cb3023fccb2943247eea7ab45462e37cf801ad162c1994f07b18f42c7d0eb4d84988fabbf3590aa10b60bccd0eb9203f63268a564ae14a42f2fa745042308d0464626f64795891a8617601626279582084395311593701a1d93af5eda102624fa1c90f27271b9a3a6c556bba5e9aafed63656e766773746167696e6763736571056474797065686875622d6865616465696e64657858205b3040d871454b646c734c3f6384e19ce2015826528bbc47f08a20dd3f1dbd40666973737565641b000001a0bf2a100067657870697265731b000001a159a8d800"
+        },
+        "keys": [
+          {
+            "kid": {
+              "hex": "24554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c7"
+            },
+            "pk": {
+              "hex": "2085a33b057f1c65a53809113f904e60208452879be333dcf46e8822a7d450ef"
+            },
+            "generation": 1
+          }
+        ],
+        "env": "staging",
+        "seq": 0,
+        "now": 1790000000000
+      },
+      "error": "unknown_key"
+    },
+    {
+      "id": "head-no-keys",
+      "description": "A reader that pins no key",
+      "operation": "verify_head",
+      "inputs": {
+        "head": {
+          "hex": "a26373696758404a444036d0b5560e5bda990a121f635ebfe91919c08ea1c0f352da2521abbc68636ff0ed3fa3f4a0d09d56521f4bdf7e16208365bddc9845c0d52a5e72de4e0064626f64795891a8617601626279582024554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c763656e766773746167696e6763736571056474797065686875622d6865616465696e64657858205b3040d871454b646c734c3f6384e19ce2015826528bbc47f08a20dd3f1dbd40666973737565641b000001a0bf2a100067657870697265731b000001a159a8d800"
+        },
+        "keys": [],
+        "env": "staging",
+        "seq": 0,
+        "now": 1790000000000
+      },
+      "error": "unknown_key"
+    },
+    {
+      "id": "head-bad-signature",
+      "description": "A head that names the pinned key but is signed by another",
+      "operation": "verify_head",
+      "inputs": {
+        "head": {
+          "hex": "a263736967584017027771487de8bdc0f89cd25274731e757e2998b22f4072e4277d5a9411cd6f4b659df51a19807d944ad7c0ce2cc431ec877f4328b1c29471022a185ab1b20264626f64795891a8617601626279582024554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c763656e766773746167696e6763736571056474797065686875622d6865616465696e64657858205b3040d871454b646c734c3f6384e19ce2015826528bbc47f08a20dd3f1dbd40666973737565641b000001a0bf2a100067657870697265731b000001a159a8d800"
+        },
+        "keys": [
+          {
+            "kid": {
+              "hex": "24554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c7"
+            },
+            "pk": {
+              "hex": "2085a33b057f1c65a53809113f904e60208452879be333dcf46e8822a7d450ef"
+            },
+            "generation": 1
+          }
+        ],
+        "env": "staging",
+        "seq": 0,
+        "now": 1790000000000
+      },
+      "error": "bad_signature"
+    },
+    {
+      "id": "head-bad-signature-flipped-bit",
+      "description": "A head whose signature has one bit flipped",
+      "operation": "verify_head",
+      "inputs": {
+        "head": {
+          "hex": "a26373696758404a444036d0b5560e5bda990a121f635ebfe91919c08ea1c0f352da2521abbc68636ff0ed3fa3f4a0d09d56521f4bdf7e16208365bddc9845c0d52a5e72de4e0064626f64795891a8617601626279582024554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c763656e766773746167696e6763736571056474797065686875622d6865616465696e64657858205b3040d871454b646c734c3f6384e19ce2015826528bbc47f08a20dd3f1dbd40666973737565641b000001a0bf2a100067657870697265731b000001a159a8d801"
+        },
+        "keys": [
+          {
+            "kid": {
+              "hex": "24554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c7"
+            },
+            "pk": {
+              "hex": "2085a33b057f1c65a53809113f904e60208452879be333dcf46e8822a7d450ef"
+            },
+            "generation": 1
+          }
+        ],
+        "env": "staging",
+        "seq": 0,
+        "now": 1790000000000
+      },
+      "error": "bad_signature"
+    },
+    {
+      "id": "head-life-zero",
+      "description": "A head that expires when it was issued",
+      "operation": "verify_head",
+      "inputs": {
+        "head": {
+          "hex": "a26373696758403449272a5f06f92b1c1690375a06a95ef0b00a8c3691b8b3caeadbbc6f440afc75d1bf6da39557701a0b323b23e5d7b6a3070e4b797dadddaaf12527a3aa400664626f64795891a8617601626279582024554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c763656e766773746167696e6763736571056474797065686875622d6865616465696e64657858205b3040d871454b646c734c3f6384e19ce2015826528bbc47f08a20dd3f1dbd40666973737565641b000001a0c4506c0067657870697265731b000001a0c4506c00"
+        },
+        "keys": [
+          {
+            "kid": {
+              "hex": "24554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c7"
+            },
+            "pk": {
+              "hex": "2085a33b057f1c65a53809113f904e60208452879be333dcf46e8822a7d450ef"
+            },
+            "generation": 1
+          }
+        ],
+        "env": "staging",
+        "seq": 0,
+        "now": 1790000000000
+      },
+      "error": "invalid_object"
+    },
+    {
+      "id": "head-life-too-long",
+      "description": "A head that expires more than 30 days after it was issued",
+      "operation": "verify_head",
+      "inputs": {
+        "head": {
+          "hex": "a26373696758401f8c15ae79663b91b7e34db64792958f2bd6d132dd3eb5a79ebb646ca4db9c15943399950deb4147327c93fad2ba9f269ea481c5bd792014e3b574924cadf90864626f64795891a8617601626279582024554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c763656e766773746167696e6763736571056474797065686875622d6865616465696e64657858205b3040d871454b646c734c3f6384e19ce2015826528bbc47f08a20dd3f1dbd40666973737565641b000001a0bf2a100067657870697265731b000001a159a8d801"
+        },
+        "keys": [
+          {
+            "kid": {
+              "hex": "24554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c7"
+            },
+            "pk": {
+              "hex": "2085a33b057f1c65a53809113f904e60208452879be333dcf46e8822a7d450ef"
+            },
+            "generation": 1
+          }
+        ],
+        "env": "staging",
+        "seq": 0,
+        "now": 1790000000000
+      },
+      "error": "invalid_object"
+    },
+    {
+      "id": "head-life-30-days",
+      "description": "A head that expires exactly 30 days after it was issued",
+      "operation": "verify_head",
+      "inputs": {
+        "head": {
+          "hex": "a26373696758404a444036d0b5560e5bda990a121f635ebfe91919c08ea1c0f352da2521abbc68636ff0ed3fa3f4a0d09d56521f4bdf7e16208365bddc9845c0d52a5e72de4e0064626f64795891a8617601626279582024554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c763656e766773746167696e6763736571056474797065686875622d6865616465696e64657858205b3040d871454b646c734c3f6384e19ce2015826528bbc47f08a20dd3f1dbd40666973737565641b000001a0bf2a100067657870697265731b000001a159a8d800"
+        },
+        "keys": [
+          {
+            "kid": {
+              "hex": "24554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c7"
+            },
+            "pk": {
+              "hex": "2085a33b057f1c65a53809113f904e60208452879be333dcf46e8822a7d450ef"
+            },
+            "generation": 1
+          }
+        ],
+        "env": "staging",
+        "seq": 0,
+        "now": 1790000000000
+      },
+      "expected": {
+        "generation": 1,
+        "seq": 5,
+        "index": {
+          "hex": "5b3040d871454b646c734c3f6384e19ce2015826528bbc47f08a20dd3f1dbd40"
+        },
+        "expires": 1792505600000
+      }
+    },
+    {
+      "id": "head-not-yet-valid",
+      "description": "A head issued more than 5 minutes after the reader's clock",
+      "operation": "verify_head",
+      "inputs": {
+        "head": {
+          "hex": "a2637369675840bcddfab5b8f943615910555992637be84cd5f8ec87795d94d75d08c21b438e5136b687d66560aabc96755232c9425cf4474591e23e8c5bea6567d5c84edfd80364626f64795891a8617601626279582024554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c763656e766773746167696e6763736571056474797065686875622d6865616465696e64657858205b3040d871454b646c734c3f6384e19ce2015826528bbc47f08a20dd3f1dbd40666973737565641b000001a0c454ffe167657870697265731b000001a0c976c800"
+        },
+        "keys": [
+          {
+            "kid": {
+              "hex": "24554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c7"
+            },
+            "pk": {
+              "hex": "2085a33b057f1c65a53809113f904e60208452879be333dcf46e8822a7d450ef"
+            },
+            "generation": 1
+          }
+        ],
+        "env": "staging",
+        "seq": 0,
+        "now": 1790000000000
+      },
+      "error": "not_yet_valid"
+    },
+    {
+      "id": "head-skew-edge",
+      "description": "A head issued exactly 5 minutes after the reader's clock",
+      "operation": "verify_head",
+      "inputs": {
+        "head": {
+          "hex": "a2637369675840efe2de02c66b5d53175fc95e367877b6ad94cbd41a6135b63dd8a7fcc97f5ebe9fee1a6d91a04c2be61b7a245e7ca3ad96cb8e53fad2cb433b84c37afaaf510564626f64795891a8617601626279582024554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c763656e766773746167696e6763736571056474797065686875622d6865616465696e64657858205b3040d871454b646c734c3f6384e19ce2015826528bbc47f08a20dd3f1dbd40666973737565641b000001a0c454ffe067657870697265731b000001a0c976c800"
+        },
+        "keys": [
+          {
+            "kid": {
+              "hex": "24554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c7"
+            },
+            "pk": {
+              "hex": "2085a33b057f1c65a53809113f904e60208452879be333dcf46e8822a7d450ef"
+            },
+            "generation": 1
+          }
+        ],
+        "env": "staging",
+        "seq": 0,
+        "now": 1790000000000
+      },
+      "expected": {
+        "generation": 1,
+        "seq": 5,
+        "index": {
+          "hex": "5b3040d871454b646c734c3f6384e19ce2015826528bbc47f08a20dd3f1dbd40"
+        },
+        "expires": 1790086400000
+      }
+    },
+    {
+      "id": "head-expired",
+      "description": "A head whose expires is the reader's clock",
+      "operation": "verify_head",
+      "inputs": {
+        "head": {
+          "hex": "a2637369675840686c953d913831c6899abb3883be00e1efbded60d8bb24972e2f4aebe833133c2a1859a7f32c05ebe05147421ec26cb50795a2229512c7381e0ec4a7b914a10864626f64795891a8617601626279582024554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c763656e766773746167696e6763736571056474797065686875622d6865616465696e64657858205b3040d871454b646c734c3f6384e19ce2015826528bbc47f08a20dd3f1dbd40666973737565641b000001a0bf2a100067657870697265731b000001a0c4506c00"
+        },
+        "keys": [
+          {
+            "kid": {
+              "hex": "24554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c7"
+            },
+            "pk": {
+              "hex": "2085a33b057f1c65a53809113f904e60208452879be333dcf46e8822a7d450ef"
+            },
+            "generation": 1
+          }
+        ],
+        "env": "staging",
+        "seq": 0,
+        "now": 1790000000000
+      },
+      "error": "expired"
+    },
+    {
+      "id": "head-last-millisecond",
+      "description": "A head that expires one millisecond after the reader's clock",
+      "operation": "verify_head",
+      "inputs": {
+        "head": {
+          "hex": "a26373696758406ba0534cb419c2b35e63e9765bb0dbf9a54239a38f04d9fc54a6b23186cbf8a4c35ef7445d4c997666e141c03b5be5f3eb0a54f0a26c88e8f7a89495a462380b64626f64795891a8617601626279582024554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c763656e766773746167696e6763736571056474797065686875622d6865616465696e64657858205b3040d871454b646c734c3f6384e19ce2015826528bbc47f08a20dd3f1dbd40666973737565641b000001a0bf2a100067657870697265731b000001a0c4506c01"
+        },
+        "keys": [
+          {
+            "kid": {
+              "hex": "24554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c7"
+            },
+            "pk": {
+              "hex": "2085a33b057f1c65a53809113f904e60208452879be333dcf46e8822a7d450ef"
+            },
+            "generation": 1
+          }
+        ],
+        "env": "staging",
+        "seq": 0,
+        "now": 1790000000000
+      },
+      "expected": {
+        "generation": 1,
+        "seq": 5,
+        "index": {
+          "hex": "5b3040d871454b646c734c3f6384e19ce2015826528bbc47f08a20dd3f1dbd40"
+        },
+        "expires": 1790000000001
+      }
+    },
+    {
+      "id": "head-version-2",
+      "description": "A head whose v isn't 1",
+      "operation": "verify_head",
+      "inputs": {
+        "head": {
+          "hex": "a26373696758401fc54db9630fef2e30bc33d2ad53d375255b4ab3966ab3c932014856d7dea42618d1e635c9ae375cf53258e78bbd975cb2c467e329c7725ca7ab02c9d06fa20d64626f64795891a8617602626279582024554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c763656e766773746167696e6763736571056474797065686875622d6865616465696e64657858205b3040d871454b646c734c3f6384e19ce2015826528bbc47f08a20dd3f1dbd40666973737565641b000001a0bf2a100067657870697265731b000001a159a8d800"
+        },
+        "keys": [
+          {
+            "kid": {
+              "hex": "24554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c7"
+            },
+            "pk": {
+              "hex": "2085a33b057f1c65a53809113f904e60208452879be333dcf46e8822a7d450ef"
+            },
+            "generation": 1
+          }
+        ],
+        "env": "staging",
+        "seq": 0,
+        "now": 1790000000000
+      },
+      "error": "unsupported_version"
+    },
+    {
+      "id": "head-wrong-type",
+      "description": "A signed object of another type",
+      "operation": "verify_head",
+      "inputs": {
+        "head": {
+          "hex": "a26373696758400df0e6b098cbc18d6c1705e67adbf6c5e735450c5bd4cd273d3aec411cb438e92f3d9a6b08f2f897c694fb130ad6a926205990a04a6e10829e14d02dcbcf020764626f64795890a8617601626279582024554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c763656e766773746167696e6763736571056474797065677265636569707465696e64657858205b3040d871454b646c734c3f6384e19ce2015826528bbc47f08a20dd3f1dbd40666973737565641b000001a0bf2a100067657870697265731b000001a159a8d800"
+        },
+        "keys": [
+          {
+            "kid": {
+              "hex": "24554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c7"
+            },
+            "pk": {
+              "hex": "2085a33b057f1c65a53809113f904e60208452879be333dcf46e8822a7d450ef"
+            },
+            "generation": 1
+          }
+        ],
+        "env": "staging",
+        "seq": 0,
+        "now": 1790000000000
+      },
+      "error": "wrong_type"
+    },
+    {
+      "id": "head-extra-member",
+      "description": "A member the head doesn't list",
+      "operation": "verify_head",
+      "inputs": {
+        "head": {
+          "hex": "a263736967584091ced066bff7f43ecef95869b10c16b201c9e552de1398aa22f78e6c6316d9a271351e03289654df9ef62da7186ee3ce03f6f7daff8e4c7c2e9c8f791a3d0d0964626f64795898a9617601626279582024554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c763656e766773746167696e6763736571056474797065686875622d686561646565787472610165696e64657858205b3040d871454b646c734c3f6384e19ce2015826528bbc47f08a20dd3f1dbd40666973737565641b000001a0bf2a100067657870697265731b000001a159a8d800"
+        },
+        "keys": [
+          {
+            "kid": {
+              "hex": "24554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c7"
+            },
+            "pk": {
+              "hex": "2085a33b057f1c65a53809113f904e60208452879be333dcf46e8822a7d450ef"
+            },
+            "generation": 1
+          }
+        ],
+        "env": "staging",
+        "seq": 0,
+        "now": 1790000000000
+      },
+      "error": "invalid_object"
+    },
+    {
+      "id": "head-missing-index",
+      "description": "A head with no index",
+      "operation": "verify_head",
+      "inputs": {
+        "head": {
+          "hex": "a26373696758404edb242f77daba6957518239812c05371bdbbfe7d430e6a2126d08dfaac212d4d50dfca938fb1ff45b659455bcde0c873792b782ea292f0b8e1e0567721a7d0b64626f64795869a7617601626279582024554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c763656e766773746167696e6763736571056474797065686875622d68656164666973737565641b000001a0bf2a100067657870697265731b000001a159a8d800"
+        },
+        "keys": [
+          {
+            "kid": {
+              "hex": "24554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c7"
+            },
+            "pk": {
+              "hex": "2085a33b057f1c65a53809113f904e60208452879be333dcf46e8822a7d450ef"
+            },
+            "generation": 1
+          }
+        ],
+        "env": "staging",
+        "seq": 0,
+        "now": 1790000000000
+      },
+      "error": "invalid_object"
+    },
+    {
+      "id": "head-seq-zero",
+      "description": "A head whose seq is 0",
+      "operation": "verify_head",
+      "inputs": {
+        "head": {
+          "hex": "a2637369675840efcec7d4f1a731739cbfaf7e0b4a11e4e1f01cdb4d58abc0d5e8c031387b84a0edeeec8a0ff96add174f2218cf5f496e5ad5dcee0e883be86eb0625e559cc80a64626f64795891a8617601626279582024554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c763656e766773746167696e6763736571006474797065686875622d6865616465696e64657858205b3040d871454b646c734c3f6384e19ce2015826528bbc47f08a20dd3f1dbd40666973737565641b000001a0bf2a100067657870697265731b000001a159a8d800"
+        },
+        "keys": [
+          {
+            "kid": {
+              "hex": "24554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c7"
+            },
+            "pk": {
+              "hex": "2085a33b057f1c65a53809113f904e60208452879be333dcf46e8822a7d450ef"
+            },
+            "generation": 1
+          }
+        ],
+        "env": "staging",
+        "seq": 0,
+        "now": 1790000000000
+      },
+      "error": "invalid_object"
+    },
+    {
+      "id": "head-critical-extension",
+      "description": "A head with a critical extension the reader doesn't know",
+      "operation": "verify_head",
+      "inputs": {
+        "head": {
+          "hex": "a2637369675840a4e77e087697f012897bba338f65afa08b3aaafe8998e01405090456da424950e2dddbf70117a17860f29460358d2a91accf7f4fe50b4394c190e34a5251850364626f6479589ea9617601626279582024554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c763656e766773746167696e6763657874a166216c617465720163736571056474797065686875622d6865616465696e64657858205b3040d871454b646c734c3f6384e19ce2015826528bbc47f08a20dd3f1dbd40666973737565641b000001a0bf2a100067657870697265731b000001a159a8d800"
+        },
+        "keys": [
+          {
+            "kid": {
+              "hex": "24554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c7"
+            },
+            "pk": {
+              "hex": "2085a33b057f1c65a53809113f904e60208452879be333dcf46e8822a7d450ef"
+            },
+            "generation": 1
+          }
+        ],
+        "env": "staging",
+        "seq": 0,
+        "now": 1790000000000
+      },
+      "error": "unknown_critical_extension"
+    },
+    {
+      "id": "head-quiet-extension",
+      "description": "A head with a non-critical extension the reader ignores",
+      "operation": "verify_head",
+      "inputs": {
+        "head": {
+          "hex": "a2637369675840537674e4f9ecc2e3e4361fdfa56d019729a69cb27248937bf126fccd38979f9149175ef8eb54d9c958a5ff0c7e52dbb97c84311daaf78d292c428e8116378c0564626f6479589da9617601626279582024554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c763656e766773746167696e6763657874a1656c617465720163736571056474797065686875622d6865616465696e64657858205b3040d871454b646c734c3f6384e19ce2015826528bbc47f08a20dd3f1dbd40666973737565641b000001a0bf2a100067657870697265731b000001a159a8d800"
+        },
+        "keys": [
+          {
+            "kid": {
+              "hex": "24554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c7"
+            },
+            "pk": {
+              "hex": "2085a33b057f1c65a53809113f904e60208452879be333dcf46e8822a7d450ef"
+            },
+            "generation": 1
+          }
+        ],
+        "env": "staging",
+        "seq": 0,
+        "now": 1790000000000
+      },
+      "expected": {
+        "generation": 1,
+        "seq": 5,
+        "index": {
+          "hex": "5b3040d871454b646c734c3f6384e19ce2015826528bbc47f08a20dd3f1dbd40"
+        },
+        "expires": 1792505600000
+      }
+    },
+    {
+      "id": "head-seq-equal-no-held",
+      "description": "The same generation and seq as the one accepted before, with no held head to compare the bytes with, is not told to be the same",
+      "operation": "verify_head",
+      "inputs": {
+        "head": {
+          "hex": "a26373696758404a444036d0b5560e5bda990a121f635ebfe91919c08ea1c0f352da2521abbc68636ff0ed3fa3f4a0d09d56521f4bdf7e16208365bddc9845c0d52a5e72de4e0064626f64795891a8617601626279582024554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c763656e766773746167696e6763736571056474797065686875622d6865616465696e64657858205b3040d871454b646c734c3f6384e19ce2015826528bbc47f08a20dd3f1dbd40666973737565641b000001a0bf2a100067657870697265731b000001a159a8d800"
+        },
+        "keys": [
+          {
+            "kid": {
+              "hex": "24554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c7"
+            },
+            "pk": {
+              "hex": "2085a33b057f1c65a53809113f904e60208452879be333dcf46e8822a7d450ef"
+            },
+            "generation": 1
+          }
+        ],
+        "env": "staging",
+        "seq": 5,
+        "now": 1790000000000,
+        "generation": 1
+      },
+      "error": "rolled_back"
+    },
+    {
+      "id": "head-trailing-byte",
+      "description": "A head with a byte after it",
+      "operation": "verify_head",
+      "inputs": {
+        "head": {
+          "hex": "a26373696758404a444036d0b5560e5bda990a121f635ebfe91919c08ea1c0f352da2521abbc68636ff0ed3fa3f4a0d09d56521f4bdf7e16208365bddc9845c0d52a5e72de4e0064626f64795891a8617601626279582024554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c763656e766773746167696e6763736571056474797065686875622d6865616465696e64657858205b3040d871454b646c734c3f6384e19ce2015826528bbc47f08a20dd3f1dbd40666973737565641b000001a0bf2a100067657870697265731b000001a159a8d80000"
+        },
+        "keys": [
+          {
+            "kid": {
+              "hex": "24554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c7"
+            },
+            "pk": {
+              "hex": "2085a33b057f1c65a53809113f904e60208452879be333dcf46e8822a7d450ef"
+            },
+            "generation": 1
+          }
+        ],
+        "env": "staging",
+        "seq": 0,
+        "now": 1790000000000
+      },
+      "error": "malformed"
+    },
+    {
+      "id": "head-truncated",
+      "description": "A head cut short",
+      "operation": "verify_head",
+      "inputs": {
+        "head": {
+          "hex": "a26373696758404a444036d0b5560e5bda990a121f635ebfe91919c08ea1c0f352da2521abbc68636ff0ed3fa3f4a0d09d56521f4bdf7e16208365bddc9845c0d52a5e72de4e0064626f64795891a8617601626279582024554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c763656e766773746167696e6763736571056474797065686875622d6865616465696e64657858205b3040d871454b646c734c3f6384e19ce2015826528bbc47f08a20dd3f1dbd40666973737565641b000001a0bf2a100067657870697265731b000001a159a8d8"
+        },
+        "keys": [
+          {
+            "kid": {
+              "hex": "24554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c7"
+            },
+            "pk": {
+              "hex": "2085a33b057f1c65a53809113f904e60208452879be333dcf46e8822a7d450ef"
+            },
+            "generation": 1
+          }
+        ],
+        "env": "staging",
+        "seq": 0,
+        "now": 1790000000000
+      },
+      "error": "malformed"
+    },
+    {
+      "id": "head-keys-out-of-order",
+      "description": "A head whose two members are in the wrong order",
+      "operation": "verify_head",
+      "inputs": {
+        "head": {
+          "hex": "a264626f64795891a8617601626279582024554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c763656e766773746167696e6763736571056474797065686875622d6865616465696e64657858205b3040d871454b646c734c3f6384e19ce2015826528bbc47f08a20dd3f1dbd40666973737565641b000001a0bf2a100067657870697265731b000001a159a8d8006373696758404a444036d0b5560e5bda990a121f635ebfe91919c08ea1c0f352da2521abbc68636ff0ed3fa3f4a0d09d56521f4bdf7e16208365bddc9845c0d52a5e72de4e00"
+        },
+        "keys": [
+          {
+            "kid": {
+              "hex": "24554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c7"
+            },
+            "pk": {
+              "hex": "2085a33b057f1c65a53809113f904e60208452879be333dcf46e8822a7d450ef"
+            },
+            "generation": 1
+          }
+        ],
+        "env": "staging",
+        "seq": 0,
+        "now": 1790000000000
+      },
+      "error": "non_canonical"
+    },
+    {
+      "id": "head-order-env-before-key",
+      "description": "A head for another environment, signed by a key the reader doesn't pin: the environment is refused first",
+      "operation": "verify_head",
+      "inputs": {
+        "head": {
+          "hex": "a2637369675840cfc8f3202a26fdf30bff45419229834ef7be1cc9cb5c135480c4fe004254f9457976730020451fa4e7d776a55e0a3954aea5425ba762766a118542f533479c0464626f64795894a8617601626279582084395311593701a1d93af5eda102624fa1c90f27271b9a3a6c556bba5e9aafed63656e766a70726f64756374696f6e63736571056474797065686875622d6865616465696e64657858205b3040d871454b646c734c3f6384e19ce2015826528bbc47f08a20dd3f1dbd40666973737565641b000001a0bf2a100067657870697265731b000001a159a8d800"
+        },
+        "keys": [
+          {
+            "kid": {
+              "hex": "24554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c7"
+            },
+            "pk": {
+              "hex": "2085a33b057f1c65a53809113f904e60208452879be333dcf46e8822a7d450ef"
+            },
+            "generation": 1
+          }
+        ],
+        "env": "staging",
+        "seq": 0,
+        "now": 1790000000000
+      },
+      "error": "wrong_env"
+    },
+    {
+      "id": "head-order-key-before-signature",
+      "description": "A head naming a key the reader doesn't pin, with a bad signature: the key is refused first",
+      "operation": "verify_head",
+      "inputs": {
+        "head": {
+          "hex": "a2637369675840885a5a2023ce4ba490348ad7bc731fe6d75c6b2195efa9e15de8a8855d50166c6ef38a3dd604664236270fac13b6572af8ea1e4abae88b4c47992023e7f9fe0164626f64795891a8617601626279582084395311593701a1d93af5eda102624fa1c90f27271b9a3a6c556bba5e9aafed63656e766773746167696e6763736571056474797065686875622d6865616465696e64657858205b3040d871454b646c734c3f6384e19ce2015826528bbc47f08a20dd3f1dbd40666973737565641b000001a0bf2a100067657870697265731b000001a159a8d800"
+        },
+        "keys": [
+          {
+            "kid": {
+              "hex": "24554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c7"
+            },
+            "pk": {
+              "hex": "2085a33b057f1c65a53809113f904e60208452879be333dcf46e8822a7d450ef"
+            },
+            "generation": 1
+          }
+        ],
+        "env": "staging",
+        "seq": 0,
+        "now": 1790000000000
+      },
+      "error": "unknown_key"
+    },
+    {
+      "id": "head-order-signature-before-life",
+      "description": "A head with a bad signature and a life over 30 days: the signature is refused first",
+      "operation": "verify_head",
+      "inputs": {
+        "head": {
+          "hex": "a263736967584009ef5fe31f32182962092ccf4ad37e67141bfb8e029e9503abbc4f8fc9ba47a86ade13fbda1b9329b0b70b4b7c277e9756ea29f2052fc32f296c610ebdfa490464626f64795891a8617601626279582024554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c763656e766773746167696e6763736571056474797065686875622d6865616465696e64657858205b3040d871454b646c734c3f6384e19ce2015826528bbc47f08a20dd3f1dbd40666973737565641b000001a0bf2a100067657870697265731b000001a159a8d801"
+        },
+        "keys": [
+          {
+            "kid": {
+              "hex": "24554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c7"
+            },
+            "pk": {
+              "hex": "2085a33b057f1c65a53809113f904e60208452879be333dcf46e8822a7d450ef"
+            },
+            "generation": 1
+          }
+        ],
+        "env": "staging",
+        "seq": 0,
+        "now": 1790000000000
+      },
+      "error": "bad_signature"
+    },
+    {
+      "id": "head-order-life-before-rollback",
+      "description": "A head with a life over 30 days and a seq below the floor: the life is refused first",
+      "operation": "verify_head",
+      "inputs": {
+        "head": {
+          "hex": "a26373696758401f8c15ae79663b91b7e34db64792958f2bd6d132dd3eb5a79ebb646ca4db9c15943399950deb4147327c93fad2ba9f269ea481c5bd792014e3b574924cadf90864626f64795891a8617601626279582024554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c763656e766773746167696e6763736571056474797065686875622d6865616465696e64657858205b3040d871454b646c734c3f6384e19ce2015826528bbc47f08a20dd3f1dbd40666973737565641b000001a0bf2a100067657870697265731b000001a159a8d801"
+        },
+        "keys": [
+          {
+            "kid": {
+              "hex": "24554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c7"
+            },
+            "pk": {
+              "hex": "2085a33b057f1c65a53809113f904e60208452879be333dcf46e8822a7d450ef"
+            },
+            "generation": 1
+          }
+        ],
+        "env": "staging",
+        "seq": 6,
+        "now": 1790000000000,
+        "generation": 1
+      },
+      "error": "invalid_object"
+    },
+    {
+      "id": "head-order-rollback-before-skew",
+      "description": "A head issued in the future with a seq below the floor: the rollback is refused first",
+      "operation": "verify_head",
+      "inputs": {
+        "head": {
+          "hex": "a26373696758409941198623ed429abf966343c29f98f9d42ce11ccab5c6e7f3b8e6ca0cceb476308492f0218263f40d9a50b76bb5c936384733817c1a9b78c6350f73f7cd590464626f64795891a8617601626279582024554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c763656e766773746167696e6763736571056474797065686875622d6865616465696e64657858205b3040d871454b646c734c3f6384e19ce2015826528bbc47f08a20dd3f1dbd40666973737565641b000001a0c976c80067657870697265731b000001a0ce9d2400"
+        },
+        "keys": [
+          {
+            "kid": {
+              "hex": "24554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c7"
+            },
+            "pk": {
+              "hex": "2085a33b057f1c65a53809113f904e60208452879be333dcf46e8822a7d450ef"
+            },
+            "generation": 1
+          }
+        ],
+        "env": "staging",
+        "seq": 6,
+        "now": 1790000000000,
+        "generation": 1
+      },
+      "error": "rolled_back"
+    },
+    {
+      "id": "head-order-rollback-before-expiry",
+      "description": "An expired head with a seq below the floor: the rollback is refused first",
+      "operation": "verify_head",
+      "inputs": {
+        "head": {
+          "hex": "a2637369675840cf2ab1f32d446ff4b5deec9cedf13758716e380f3e9a55639797835b1e4ae958cbba65a46e705c26d93ebe793eee35afe4098af0c48f939d88adf497af1bb20364626f64795891a8617601626279582024554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c763656e766773746167696e6763736571056474797065686875622d6865616465696e64657858205b3040d871454b646c734c3f6384e19ce2015826528bbc47f08a20dd3f1dbd40666973737565641b000001a0ba03b40067657870697265731b000001a0bf2a1000"
+        },
+        "keys": [
+          {
+            "kid": {
+              "hex": "24554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c7"
+            },
+            "pk": {
+              "hex": "2085a33b057f1c65a53809113f904e60208452879be333dcf46e8822a7d450ef"
+            },
+            "generation": 1
+          }
+        ],
+        "env": "staging",
+        "seq": 6,
+        "now": 1790000000000,
+        "generation": 1
+      },
+      "error": "rolled_back"
+    },
+    {
+      "id": "head-too-large",
+      "description": "A head over 2048 bytes",
+      "operation": "verify_head",
+      "inputs": {
+        "head": {
+          "hex": "a26373696758408822164fac6c364f00a76b7e7d2f0545e1befee2c4d90a1738440899e8d05b9ae189473c16d12cab2f8c33710362602bb9862850b0ed03f5c2e721801a19c50164626f64795908d1a9617601626279582024554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c763656e766773746167696e6763657874a16370616479083478787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787863736571056474797065686875622d6865616465696e64657858205b3040d871454b646c734c3f6384e19ce2015826528bbc47f08a20dd3f1dbd40666973737565641b000001a0bf2a100067657870697265731b000001a159a8d800"
+        },
+        "keys": [
+          {
+            "kid": {
+              "hex": "24554f6c3179ac6cad2cbbe216c82c5abe499d15a1b8222d8f938b5a56c5b3c7"
+            },
+            "pk": {
+              "hex": "2085a33b057f1c65a53809113f904e60208452879be333dcf46e8822a7d450ef"
+            },
+            "generation": 1
+          }
+        ],
+        "env": "staging",
+        "seq": 0,
+        "now": 1790000000000
+      },
+      "error": "too_large"
+    }
+  ]
+}

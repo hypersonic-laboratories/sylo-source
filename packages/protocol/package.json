@@ -1,0 +1,751 @@
+{
+  "name": "@sylo/protocol",
+  "private": true,
+  "type": "module",
+  "description": "Wire types for the client, device-host, browser-box, edge-to-backend and key-release protocols.",
+  "sideEffects": false,
+  "exports": {
+    "./vectors/words-key.json": "./vectors/words-key.json",
+    "./api/auth": {
+      "@sylo/source": "./src/api/auth.ts",
+      "types": "./dist/api/auth.d.ts",
+      "default": "./dist/api/auth.js"
+    },
+    "./api/billing": {
+      "@sylo/source": "./src/api/billing.ts",
+      "types": "./dist/api/billing.d.ts",
+      "default": "./dist/api/billing.js"
+    },
+    "./api/dev-name": {
+      "@sylo/source": "./src/api/dev-name.ts",
+      "types": "./dist/api/dev-name.d.ts",
+      "default": "./dist/api/dev-name.js"
+    },
+    "./api/openapi": {
+      "@sylo/source": "./src/api/openapi.ts",
+      "types": "./dist/api/openapi.d.ts",
+      "default": "./dist/api/openapi.js"
+    },
+    "./api/pairing": {
+      "@sylo/source": "./src/api/pairing.ts",
+      "types": "./dist/api/pairing.d.ts",
+      "default": "./dist/api/pairing.js"
+    },
+    "./api/routes": {
+      "@sylo/source": "./src/api/routes.ts",
+      "types": "./dist/api/routes.d.ts",
+      "default": "./dist/api/routes.js"
+    },
+    "./api/rules": {
+      "@sylo/source": "./src/api/rules.ts",
+      "types": "./dist/api/rules.d.ts",
+      "default": "./dist/api/rules.js"
+    },
+    "./api/service": {
+      "@sylo/source": "./src/api/service.ts",
+      "types": "./dist/api/service.d.ts",
+      "default": "./dist/api/service.js"
+    },
+    "./api/session-token": {
+      "@sylo/source": "./src/api/session-token.ts",
+      "types": "./dist/api/session-token.d.ts",
+      "default": "./dist/api/session-token.js"
+    },
+    "./box/checkout": {
+      "@sylo/source": "./src/box/checkout.ts",
+      "types": "./dist/box/checkout.d.ts",
+      "default": "./dist/box/checkout.js"
+    },
+    "./box/extract": {
+      "@sylo/source": "./src/box/extract.ts",
+      "types": "./dist/box/extract.d.ts",
+      "default": "./dist/box/extract.js"
+    },
+    "./box/chrome-config": {
+      "@sylo/source": "./src/box/chrome-config.ts",
+      "types": "./dist/box/chrome-config.d.ts",
+      "default": "./dist/box/chrome-config.js"
+    },
+    "./box/desired": {
+      "@sylo/source": "./src/box/desired.ts",
+      "types": "./dist/box/desired.d.ts",
+      "default": "./dist/box/desired.js"
+    },
+    "./box/downloads": {
+      "@sylo/source": "./src/box/downloads.ts",
+      "types": "./dist/box/downloads.d.ts",
+      "default": "./dist/box/downloads.js"
+    },
+    "./box/fill-steps": {
+      "@sylo/source": "./src/box/fill-steps.ts",
+      "types": "./dist/box/fill-steps.d.ts",
+      "default": "./dist/box/fill-steps.js"
+    },
+    "./box/frames": {
+      "@sylo/source": "./src/box/frames.ts",
+      "types": "./dist/box/frames.d.ts",
+      "default": "./dist/box/frames.js"
+    },
+    "./box/home-link": {
+      "@sylo/source": "./src/box/home-link.ts",
+      "types": "./dist/box/home-link.d.ts",
+      "default": "./dist/box/home-link.js"
+    },
+    "./box/identity-pages": {
+      "@sylo/source": "./src/box/identity-pages.ts",
+      "types": "./dist/box/identity-pages.d.ts",
+      "default": "./dist/box/identity-pages.js"
+    },
+    "./box/jpeg": {
+      "@sylo/source": "./src/box/jpeg.ts",
+      "types": "./dist/box/jpeg.d.ts",
+      "default": "./dist/box/jpeg.js"
+    },
+    "./box/lane-scripts": {
+      "@sylo/source": "./src/box/lane-scripts.ts",
+      "types": "./dist/box/lane-scripts.d.ts",
+      "default": "./dist/box/lane-scripts.js"
+    },
+    "./box/page-moves": {
+      "@sylo/source": "./src/box/page-moves.ts",
+      "types": "./dist/box/page-moves.d.ts",
+      "default": "./dist/box/page-moves.js"
+    },
+    "./box/observation": {
+      "@sylo/source": "./src/box/observation.ts",
+      "types": "./dist/box/observation.d.ts",
+      "default": "./dist/box/observation.js"
+    },
+    "./box/ops": {
+      "@sylo/source": "./src/box/ops.ts",
+      "types": "./dist/box/ops.d.ts",
+      "default": "./dist/box/ops.js"
+    },
+    "./box/pay-heads": {
+      "@sylo/source": "./src/box/pay-heads.ts",
+      "types": "./dist/box/pay-heads.d.ts",
+      "default": "./dist/box/pay-heads.js"
+    },
+    "./box/recognisers": {
+      "@sylo/source": "./src/box/recognisers.ts",
+      "types": "./dist/box/recognisers.d.ts",
+      "default": "./dist/box/recognisers.js"
+    },
+    "./box/registrable-domain": {
+      "@sylo/source": "./src/box/registrable-domain.ts",
+      "types": "./dist/box/registrable-domain.d.ts",
+      "default": "./dist/box/registrable-domain.js"
+    },
+    "./box/scope": {
+      "@sylo/source": "./src/box/scope.ts",
+      "types": "./dist/box/scope.d.ts",
+      "default": "./dist/box/scope.js"
+    },
+    "./box/sign-in-words": {
+      "@sylo/source": "./src/box/sign-in-words.ts",
+      "types": "./dist/box/sign-in-words.d.ts",
+      "default": "./dist/box/sign-in-words.js"
+    },
+    "./box/standing": {
+      "@sylo/source": "./src/box/standing.ts",
+      "types": "./dist/box/standing.d.ts",
+      "default": "./dist/box/standing.js"
+    },
+    "./box/sylo-config": {
+      "@sylo/source": "./src/box/sylo-config.ts",
+      "types": "./dist/box/sylo-config.d.ts",
+      "default": "./dist/box/sylo-config.js"
+    },
+    "./box/totals": {
+      "@sylo/source": "./src/box/totals.ts",
+      "types": "./dist/box/totals.d.ts",
+      "default": "./dist/box/totals.js"
+    },
+    "./box/view": {
+      "@sylo/source": "./src/box/view.ts",
+      "types": "./dist/box/view.d.ts",
+      "default": "./dist/box/view.js"
+    },
+    "./base64url": {
+      "@sylo/source": "./src/base64url.ts",
+      "types": "./dist/base64url.d.ts",
+      "default": "./dist/base64url.js"
+    },
+    "./client/artifacts": {
+      "@sylo/source": "./src/client/artifacts.ts",
+      "types": "./dist/client/artifacts.d.ts",
+      "default": "./dist/client/artifacts.js"
+    },
+    "./client/builtin-skills": {
+      "@sylo/source": "./src/client/builtin-skills.ts",
+      "types": "./dist/client/builtin-skills.d.ts",
+      "default": "./dist/client/builtin-skills.js"
+    },
+    "./client/caps": {
+      "@sylo/source": "./src/client/caps.ts",
+      "types": "./dist/client/caps.d.ts",
+      "default": "./dist/client/caps.js"
+    },
+    "./client/drive-locked": {
+      "@sylo/source": "./src/client/drive-locked.ts",
+      "types": "./dist/client/drive-locked.d.ts",
+      "default": "./dist/client/drive-locked.js"
+    },
+    "./client/custom-connectors": {
+      "@sylo/source": "./src/client/custom-connectors.ts",
+      "types": "./dist/client/custom-connectors.d.ts",
+      "default": "./dist/client/custom-connectors.js"
+    },
+    "./client/ghost": {
+      "@sylo/source": "./src/client/ghost.ts",
+      "types": "./dist/client/ghost.d.ts",
+      "default": "./dist/client/ghost.js"
+    },
+    "./client/look-recipe": {
+      "@sylo/source": "./src/client/look-recipe.ts",
+      "types": "./dist/client/look-recipe.d.ts",
+      "default": "./dist/client/look-recipe.js"
+    },
+    "./client/lock-password": {
+      "@sylo/source": "./src/client/lock-password.ts",
+      "types": "./dist/client/lock-password.d.ts",
+      "default": "./dist/client/lock-password.js"
+    },
+    "./client/drive-locked-pw": {
+      "@sylo/source": "./src/client/drive-locked-pw.ts",
+      "types": "./dist/client/drive-locked-pw.d.ts",
+      "default": "./dist/client/drive-locked-pw.js"
+    },
+    "./client/code-reports": {
+      "@sylo/source": "./src/client/code-reports.ts",
+      "types": "./dist/client/code-reports.d.ts",
+      "default": "./dist/client/code-reports.js"
+    },
+    "./client/hub-item": {
+      "@sylo/source": "./src/client/hub-item.ts",
+      "types": "./dist/client/hub-item.d.ts",
+      "default": "./dist/client/hub-item.js"
+    },
+    "./client/pod-bundles": {
+      "@sylo/source": "./src/client/pod-bundles.ts",
+      "types": "./dist/client/pod-bundles.d.ts",
+      "default": "./dist/client/pod-bundles.js"
+    },
+    "./client/signin-by-itself": {
+      "@sylo/source": "./src/client/signin-by-itself.ts",
+      "types": "./dist/client/signin-by-itself.d.ts",
+      "default": "./dist/client/signin-by-itself.js"
+    },
+    "./client/typed-code": {
+      "@sylo/source": "./src/client/typed-code.ts",
+      "types": "./dist/client/typed-code.d.ts",
+      "default": "./dist/client/typed-code.js"
+    },
+    "./client/vault-look": {
+      "@sylo/source": "./src/client/vault-look.ts",
+      "types": "./dist/client/vault-look.d.ts",
+      "default": "./dist/client/vault-look.js"
+    },
+    "./client/plain-dashes": {
+      "@sylo/source": "./src/client/plain-dashes.ts",
+      "types": "./dist/client/plain-dashes.d.ts",
+      "default": "./dist/client/plain-dashes.js"
+    },
+    "./client/plain-title": {
+      "@sylo/source": "./src/client/plain-title.ts",
+      "types": "./dist/client/plain-title.d.ts",
+      "default": "./dist/client/plain-title.js"
+    },
+    "./client/thumbs": {
+      "@sylo/source": "./src/client/thumbs.ts",
+      "types": "./dist/client/thumbs.d.ts",
+      "default": "./dist/client/thumbs.js"
+    },
+    "./client/home": {
+      "@sylo/source": "./src/client/home.ts",
+      "types": "./dist/client/home.d.ts",
+      "default": "./dist/client/home.js"
+    },
+    "./client/reminders": {
+      "@sylo/source": "./src/client/reminders.ts",
+      "types": "./dist/client/reminders.d.ts",
+      "default": "./dist/client/reminders.js"
+    },
+    "./client/client-log": {
+      "@sylo/source": "./src/client/client-log.ts",
+      "types": "./dist/client/client-log.d.ts",
+      "default": "./dist/client/client-log.js"
+    },
+    "./client/audit": {
+      "@sylo/source": "./src/client/audit.ts",
+      "types": "./dist/client/audit.d.ts",
+      "default": "./dist/client/audit.js"
+    },
+    "./client/audit-sink": {
+      "@sylo/source": "./src/client/audit-sink.ts",
+      "types": "./dist/client/audit-sink.d.ts",
+      "default": "./dist/client/audit-sink.js"
+    },
+    "./client/attachments": {
+      "@sylo/source": "./src/client/attachments.ts",
+      "types": "./dist/client/attachments.d.ts",
+      "default": "./dist/client/attachments.js"
+    },
+    "./client/call-held": {
+      "@sylo/source": "./src/client/call-held.ts",
+      "types": "./dist/client/call-held.d.ts",
+      "default": "./dist/client/call-held.js"
+    },
+    "./client/call-kept": {
+      "@sylo/source": "./src/client/call-kept.ts",
+      "types": "./dist/client/call-kept.d.ts",
+      "default": "./dist/client/call-kept.js"
+    },
+    "./client/watch": {
+      "@sylo/source": "./src/client/watch.ts",
+      "types": "./dist/client/watch.d.ts",
+      "default": "./dist/client/watch.js"
+    },
+    "./client/model": {
+      "@sylo/source": "./src/client/model.ts",
+      "types": "./dist/client/model.d.ts",
+      "default": "./dist/client/model.js"
+    },
+    "./client/call": {
+      "@sylo/source": "./src/client/call.ts",
+      "types": "./dist/client/call.d.ts",
+      "default": "./dist/client/call.js"
+    },
+    "./client/routine-allow": {
+      "@sylo/source": "./src/client/routine-allow.ts",
+      "types": "./dist/client/routine-allow.d.ts",
+      "default": "./dist/client/routine-allow.js"
+    },
+    "./client/routine-title": {
+      "@sylo/source": "./src/client/routine-title.ts",
+      "types": "./dist/client/routine-title.d.ts",
+      "default": "./dist/client/routine-title.js"
+    },
+    "./client/codec": {
+      "@sylo/source": "./src/client/codec.ts",
+      "types": "./dist/client/codec.d.ts",
+      "default": "./dist/client/codec.js"
+    },
+    "./client/frames": {
+      "@sylo/source": "./src/client/frames.ts",
+      "types": "./dist/client/frames.d.ts",
+      "default": "./dist/client/frames.js"
+    },
+    "./client/history": {
+      "@sylo/source": "./src/client/history.ts",
+      "types": "./dist/client/history.d.ts",
+      "default": "./dist/client/history.js"
+    },
+    "./client/imports": {
+      "@sylo/source": "./src/client/imports.ts",
+      "types": "./dist/client/imports.d.ts",
+      "default": "./dist/client/imports.js"
+    },
+    "./client/journal": {
+      "@sylo/source": "./src/client/journal.ts",
+      "types": "./dist/client/journal.d.ts",
+      "default": "./dist/client/journal.js"
+    },
+    "./client/keeping": {
+      "@sylo/source": "./src/client/keeping.ts",
+      "types": "./dist/client/keeping.d.ts",
+      "default": "./dist/client/keeping.js"
+    },
+    "./client/feed": {
+      "@sylo/source": "./src/client/feed.ts",
+      "types": "./dist/client/feed.d.ts",
+      "default": "./dist/client/feed.js"
+    },
+    "./client/connector-permissions": {
+      "@sylo/source": "./src/client/connector-permissions.ts",
+      "types": "./dist/client/connector-permissions.d.ts",
+      "default": "./dist/client/connector-permissions.js"
+    },
+    "./client/preapproval": {
+      "@sylo/source": "./src/client/preapproval.ts",
+      "types": "./dist/client/preapproval.d.ts",
+      "default": "./dist/client/preapproval.js"
+    },
+    "./client/music": {
+      "@sylo/source": "./src/client/music.ts",
+      "types": "./dist/client/music.d.ts",
+      "default": "./dist/client/music.js"
+    },
+    "./client/uncensored": {
+      "@sylo/source": "./src/client/uncensored.ts",
+      "types": "./dist/client/uncensored.d.ts",
+      "default": "./dist/client/uncensored.js"
+    },
+    "./client/music-plan": {
+      "@sylo/source": "./src/client/music-plan.ts",
+      "types": "./dist/client/music-plan.d.ts",
+      "default": "./dist/client/music-plan.js"
+    },
+    "./client/files": {
+      "@sylo/source": "./src/client/files.ts",
+      "types": "./dist/client/files.d.ts",
+      "default": "./dist/client/files.js"
+    },
+    "./client/drive": {
+      "@sylo/source": "./src/client/drive.ts",
+      "types": "./dist/client/drive.d.ts",
+      "default": "./dist/client/drive.js"
+    },
+    "./client/feed-held": {
+      "@sylo/source": "./src/client/feed-held.ts",
+      "types": "./dist/client/feed-held.d.ts",
+      "default": "./dist/client/feed-held.js"
+    },
+    "./client/notice": {
+      "@sylo/source": "./src/client/notice.ts",
+      "types": "./dist/client/notice.d.ts",
+      "default": "./dist/client/notice.js"
+    },
+    "./client/notes": {
+      "@sylo/source": "./src/client/notes.ts",
+      "types": "./dist/client/notes.d.ts",
+      "default": "./dist/client/notes.js"
+    },
+    "./client/sources": {
+      "@sylo/source": "./src/client/sources.ts",
+      "types": "./dist/client/sources.d.ts",
+      "default": "./dist/client/sources.js"
+    },
+    "./client/pages": {
+      "@sylo/source": "./src/client/pages.ts",
+      "types": "./dist/client/pages.d.ts",
+      "default": "./dist/client/pages.js"
+    },
+    "./client/pictures": {
+      "@sylo/source": "./src/client/pictures.ts",
+      "types": "./dist/client/pictures.d.ts",
+      "default": "./dist/client/pictures.js"
+    },
+    "./client/relay": {
+      "@sylo/source": "./src/client/relay.ts",
+      "types": "./dist/client/relay.d.ts",
+      "default": "./dist/client/relay.js"
+    },
+    "./client/search": {
+      "@sylo/source": "./src/client/search.ts",
+      "types": "./dist/client/search.d.ts",
+      "default": "./dist/client/search.js"
+    },
+    "./client/session": {
+      "@sylo/source": "./src/client/session.ts",
+      "types": "./dist/client/session.d.ts",
+      "default": "./dist/client/session.js"
+    },
+    "./client/starters": {
+      "@sylo/source": "./src/client/starters.ts",
+      "types": "./dist/client/starters.d.ts",
+      "default": "./dist/client/starters.js"
+    },
+    "./client/stickers": {
+      "@sylo/source": "./src/client/stickers.ts",
+      "types": "./dist/client/stickers.d.ts",
+      "default": "./dist/client/stickers.js"
+    },
+    "./client/task-emoji": {
+      "@sylo/source": "./src/client/task-emoji.ts",
+      "types": "./dist/client/task-emoji.d.ts",
+      "default": "./dist/client/task-emoji.js"
+    },
+    "./client/journal-items": {
+      "@sylo/source": "./src/client/journal-items.ts",
+      "types": "./dist/client/journal-items.d.ts",
+      "default": "./dist/client/journal-items.js"
+    },
+    "./client/work-source": {
+      "@sylo/source": "./src/client/work-source.ts",
+      "types": "./dist/client/work-source.d.ts",
+      "default": "./dist/client/work-source.js"
+    },
+    "./client/to-do": {
+      "@sylo/source": "./src/client/to-do.ts",
+      "types": "./dist/client/to-do.d.ts",
+      "default": "./dist/client/to-do.js"
+    },
+    "./client/remote-setup": {
+      "@sylo/source": "./src/client/remote-setup.ts",
+      "types": "./dist/client/remote-setup.d.ts",
+      "default": "./dist/client/remote-setup.js"
+    },
+    "./client/remote-said": {
+      "@sylo/source": "./src/client/remote-said.ts",
+      "types": "./dist/client/remote-said.d.ts",
+      "default": "./dist/client/remote-said.js"
+    },
+    "./client/remote-files": {
+      "@sylo/source": "./src/client/remote-files.ts",
+      "types": "./dist/client/remote-files.d.ts",
+      "default": "./dist/client/remote-files.js"
+    },
+    "./client/todos": {
+      "@sylo/source": "./src/client/todos.ts",
+      "types": "./dist/client/todos.d.ts",
+      "default": "./dist/client/todos.js"
+    },
+    "./client/turns": {
+      "@sylo/source": "./src/client/turns.ts",
+      "types": "./dist/client/turns.d.ts",
+      "default": "./dist/client/turns.js"
+    },
+    "./client/voice": {
+      "@sylo/source": "./src/client/voice.ts",
+      "types": "./dist/client/voice.d.ts",
+      "default": "./dist/client/voice.js"
+    },
+    "./client/words": {
+      "@sylo/source": "./src/client/words.ts",
+      "types": "./dist/client/words.d.ts",
+      "default": "./dist/client/words.js"
+    },
+    "./client/ui": {
+      "@sylo/source": "./src/client/ui.ts",
+      "types": "./dist/client/ui.d.ts",
+      "default": "./dist/client/ui.js"
+    },
+    "./connectors/custom-port": {
+      "@sylo/source": "./src/connectors/custom-port.ts",
+      "types": "./dist/connectors/custom-port.d.ts",
+      "default": "./dist/connectors/custom-port.js"
+    },
+    "./connectors/custom-record": {
+      "@sylo/source": "./src/connectors/custom-record.ts",
+      "types": "./dist/connectors/custom-record.d.ts",
+      "default": "./dist/connectors/custom-record.js"
+    },
+    "./connectors/record": {
+      "@sylo/source": "./src/connectors/record.ts",
+      "types": "./dist/connectors/record.d.ts",
+      "default": "./dist/connectors/record.js"
+    },
+    "./host/ops": {
+      "@sylo/source": "./src/host/ops.ts",
+      "types": "./dist/host/ops.d.ts",
+      "default": "./dist/host/ops.js"
+    },
+    "./data-plane": {
+      "@sylo/source": "./src/data-plane.ts",
+      "types": "./dist/data-plane.d.ts",
+      "default": "./dist/data-plane.js"
+    },
+    "./ids": {
+      "@sylo/source": "./src/ids.ts",
+      "types": "./dist/ids.d.ts",
+      "default": "./dist/ids.js"
+    },
+    "./visible-text": {
+      "@sylo/source": "./src/visible-text.ts",
+      "types": "./dist/visible-text.d.ts",
+      "default": "./dist/visible-text.js"
+    },
+    "./work-ledger": {
+      "@sylo/source": "./src/work-ledger.ts",
+      "types": "./dist/work-ledger.d.ts",
+      "default": "./dist/work-ledger.js"
+    },
+    "./cross-note": {
+      "@sylo/source": "./src/cross-note.ts",
+      "types": "./dist/cross-note.d.ts",
+      "default": "./dist/cross-note.js"
+    },
+    "./work-ledger-text": {
+      "@sylo/source": "./src/work-ledger-text.ts",
+      "types": "./dist/work-ledger-text.d.ts",
+      "default": "./dist/work-ledger-text.js"
+    },
+    "./volume": {
+      "@sylo/source": "./src/volume.ts",
+      "types": "./dist/volume.d.ts",
+      "default": "./dist/volume.js"
+    },
+    "./tokens": {
+      "@sylo/source": "./src/tokens.ts",
+      "types": "./dist/tokens.d.ts",
+      "default": "./dist/tokens.js"
+    },
+    "./origin": {
+      "@sylo/source": "./src/origin.ts",
+      "types": "./dist/origin.d.ts",
+      "default": "./dist/origin.js"
+    },
+    "./jitless": {
+      "@sylo/source": "./src/jitless.ts",
+      "types": "./dist/jitless.d.ts",
+      "default": "./dist/jitless.js"
+    },
+    "./json": {
+      "@sylo/source": "./src/json.ts",
+      "types": "./dist/json.d.ts",
+      "default": "./dist/json.js"
+    },
+    "./keyrelease/binding": {
+      "@sylo/source": "./src/keyrelease/binding.ts",
+      "types": "./dist/keyrelease/binding.d.ts",
+      "default": "./dist/keyrelease/binding.js"
+    },
+    "./keyrelease/key-set": {
+      "@sylo/source": "./src/keyrelease/key-set.ts",
+      "types": "./dist/keyrelease/key-set.d.ts",
+      "default": "./dist/keyrelease/key-set.js"
+    },
+    "./keyrelease/schedule": {
+      "@sylo/source": "./src/keyrelease/schedule.ts",
+      "types": "./dist/keyrelease/schedule.d.ts",
+      "default": "./dist/keyrelease/schedule.js"
+    },
+    "./deployments": {
+      "@sylo/source": "./src/deployments.ts",
+      "types": "./dist/deployments.d.ts",
+      "default": "./src/deployments.ts"
+    },
+    "./deployments-dev": {
+      "@sylo/source": "./src/deployments-dev.ts",
+      "types": "./dist/deployments-dev.d.ts",
+      "default": "./src/deployments-dev.ts"
+    },
+    "./extension-store": {
+      "@sylo/source": "./src/extension-store.ts",
+      "types": "./dist/extension-store.d.ts",
+      "default": "./src/extension-store.ts"
+    },
+    "./invite-link": {
+      "@sylo/source": "./src/invite-link.ts",
+      "types": "./dist/invite-link.d.ts",
+      "default": "./dist/invite-link.js"
+    },
+    "./pairing-code": {
+      "@sylo/source": "./src/pairing-code.ts",
+      "types": "./dist/pairing-code.d.ts",
+      "default": "./dist/pairing-code.js"
+    },
+    "./recovery-words": {
+      "@sylo/source": "./src/recovery-words.ts",
+      "types": "./dist/recovery-words.d.ts",
+      "default": "./dist/recovery-words.js"
+    },
+    "./client/details": {
+      "@sylo/source": "./src/client/details.ts",
+      "types": "./dist/client/details.d.ts",
+      "default": "./dist/client/details.js"
+    },
+    "./client/doc-page": {
+      "@sylo/source": "./src/client/doc-page.ts",
+      "types": "./dist/client/doc-page.d.ts",
+      "default": "./dist/client/doc-page.js"
+    },
+    "./client/vault-requests": {
+      "@sylo/source": "./src/client/vault-requests.ts",
+      "types": "./dist/client/vault-requests.d.ts",
+      "default": "./dist/client/vault-requests.js"
+    },
+    "./client/remote-budget": {
+      "@sylo/source": "./src/client/remote-budget.ts",
+      "types": "./dist/client/remote-budget.d.ts",
+      "default": "./dist/client/remote-budget.js"
+    },
+    "./client/remote-models": {
+      "@sylo/source": "./src/client/remote-models.ts",
+      "types": "./dist/client/remote-models.d.ts",
+      "default": "./dist/client/remote-models.js"
+    },
+    "./client/apps": {
+      "@sylo/source": "./src/client/apps.ts",
+      "types": "./dist/client/apps.d.ts",
+      "default": "./dist/client/apps.js"
+    },
+    "./client/app-schema": {
+      "@sylo/source": "./src/client/app-schema.ts",
+      "types": "./dist/client/app-schema.d.ts",
+      "default": "./dist/client/app-schema.js"
+    },
+    "./client/hub-app": {
+      "@sylo/source": "./src/client/hub-app.ts",
+      "types": "./dist/client/hub-app.d.ts",
+      "default": "./dist/client/hub-app.js"
+    },
+    "./client/visibility": {
+      "@sylo/source": "./src/client/visibility.ts",
+      "types": "./dist/client/visibility.d.ts",
+      "default": "./dist/client/visibility.js"
+    },
+    "./client/library-thumbs": {
+      "@sylo/source": "./src/client/library-thumbs.ts",
+      "types": "./dist/client/library-thumbs.d.ts",
+      "default": "./dist/client/library-thumbs.js"
+    },
+    "./client/message-states": {
+      "@sylo/source": "./src/client/message-states.ts",
+      "types": "./dist/client/message-states.d.ts",
+      "default": "./dist/client/message-states.js"
+    },
+    "./client/prefs": {
+      "@sylo/source": "./src/client/prefs.ts",
+      "types": "./dist/client/prefs.d.ts",
+      "default": "./dist/client/prefs.js"
+    },
+    "./client/know-how": {
+      "@sylo/source": "./src/client/know-how.ts",
+      "types": "./dist/client/know-how.d.ts",
+      "default": "./dist/client/know-how.js"
+    },
+    "./client/receipts": {
+      "@sylo/source": "./src/client/receipts.ts",
+      "types": "./dist/client/receipts.d.ts",
+      "default": "./dist/client/receipts.js"
+    },
+    "./client/todo-receipts": {
+      "@sylo/source": "./src/client/todo-receipts.ts",
+      "types": "./dist/client/todo-receipts.d.ts",
+      "default": "./dist/client/todo-receipts.js"
+    },
+    "./client/ideas": {
+      "@sylo/source": "./src/client/ideas.ts",
+      "types": "./dist/client/ideas.d.ts",
+      "default": "./dist/client/ideas.js"
+    },
+    "./client/ideas-held": {
+      "@sylo/source": "./src/client/ideas-held.ts",
+      "types": "./dist/client/ideas-held.d.ts",
+      "default": "./dist/client/ideas-held.js"
+    },
+    "./client/phone-countries": {
+      "@sylo/source": "./src/client/phone-countries.ts",
+      "types": "./dist/client/phone-countries.d.ts",
+      "default": "./dist/client/phone-countries.js"
+    },
+    "./client/pay-held": {
+      "@sylo/source": "./src/client/pay-held.ts",
+      "types": "./dist/client/pay-held.d.ts",
+      "default": "./dist/client/pay-held.js"
+    },
+    "./frozen/7dfc93a": {
+      "types": "./frozen/protocol-7dfc93a.d.mts",
+      "default": "./frozen/protocol-7dfc93a.mjs"
+    },
+    "./frozen/f3c63d6": {
+      "types": "./frozen/protocol-f3c63d6.d.mts",
+      "default": "./frozen/protocol-f3c63d6.mjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "openapi": "node --conditions=@sylo/source scripts/openapi.ts"
+  },
+  "dependencies": {
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@sylo/growth": "workspace:*",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

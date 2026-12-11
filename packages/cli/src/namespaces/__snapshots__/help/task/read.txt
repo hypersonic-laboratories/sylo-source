@@ -1,0 +1,22 @@
+sylo task read: Read the whole of a task's work, or of a result that was cut short.
+A task's id gives what it wrote and ran so far, step by step, as it held it; work/<id>, the id a cut result names, gives the whole of that result. Read it before you tell them what a task did or wrote, instead of trusting your memory of it. Long ones come in pages: continue with --offset. A kept result that is a list or an object is read in part: --items picks items by their number, --fields keeps only the fields named (of an object, without --items, its own fields), and --list names which list of an object the items are of.
+
+Gate: read. Changes nothing.
+Usage: sylo task read --id <text> [--items <text>] [--fields <text>] [--list <text>] [--offset <n>]
+
+Flags:
+  --id <text> (required, at most 64 chars): A task's id from sylo task peek, or work/<id> as a cut result names it.
+  --items <text> (at most 16 chars): Of a kept list: the items to read, counted from 1, as 1-20, 7, or 21- for the rest.
+  --fields <text> (at most 400 chars): Of a kept list or object: only these fields, names with commas between them.
+  --list <text> (at most 120 chars): Of a kept object with several lists: the list the items are of, by its name there.
+  --offset <n> (default 0, at least 0): Where to start reading the output, in characters.
+
+Output: up to 8000 characters per call; continue longer output with --offset.
+
+Examples:
+  sylo task read --id 3f9a2c1b
+    What that task did, step by step.
+  sylo task read --id work/wk3p9a0x2m --offset 8000
+    The rest of a result that was cut short.
+  sylo task read --id work/wk3p9a0x2m --items 1-20 --fields subject,from,date
+    Three fields of a kept list's first 20 items.

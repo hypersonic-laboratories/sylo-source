@@ -1,0 +1,8 @@
+{
+  "identifier": "im.sylo.desktop.staging",
+  "productName": "Sylo Staging",
+  "mainBinaryName": "sylo-desktop-staging",
+  "bundle": {
+    "icon": ["icons/staging/icon.png", "icons/staging/icon.ico"]
+  }
+}

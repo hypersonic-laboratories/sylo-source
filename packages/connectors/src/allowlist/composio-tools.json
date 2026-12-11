@@ -1,0 +1,441 @@
+{
+  "source": "GET https://backend.composio.dev/api/v3.1/toolkits/{toolkit} and /tools?toolkit_slug={toolkit}, recorded by hand",
+  "recorded": "2026-10-24",
+  "toolkits": {
+    "notion": {
+      "version": "20261018_00",
+      "managed": ["OAUTH2"],
+      "tools": {
+        "NOTION_SEARCH_NOTION_PAGE": {
+          "versions": ["20261018_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "NOTION_GET_PAGE_MARKDOWN": {
+          "versions": ["20261018_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "NOTION_CREATE_NOTION_PAGE": {
+          "versions": ["20261018_00"],
+          "readOnly": false,
+          "destructive": false
+        },
+        "NOTION_INSERT_ROW_DATABASE": {
+          "versions": ["20261018_00"],
+          "readOnly": false,
+          "destructive": false
+        },
+        "NOTION_FETCH_BLOCK_CONTENTS": {
+          "versions": ["20261018_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "NOTION_QUERY_DATABASE_WITH_FILTER": {
+          "versions": ["20261018_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "NOTION_ADD_MULTIPLE_PAGE_CONTENT": {
+          "versions": ["20261018_00"],
+          "readOnly": false,
+          "destructive": false
+        },
+        "NOTION_UPDATE_PAGE_MARKDOWN": {
+          "versions": ["20261018_00"],
+          "readOnly": false,
+          "destructive": false
+        }
+      }
+    },
+    "todoist": {
+      "version": "20260731_00",
+      "managed": ["OAUTH2"],
+      "tools": {
+        "TODOIST_GET_ALL_TASKS": {
+          "versions": ["20260731_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "TODOIST_GET_ALL_PROJECTS": {
+          "versions": ["20260731_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "TODOIST_CREATE_TASK": {
+          "versions": ["20260731_00"],
+          "readOnly": false,
+          "destructive": false
+        },
+        "TODOIST_CLOSE_TASK_V1": {
+          "versions": ["20260731_00"],
+          "readOnly": false,
+          "destructive": false
+        },
+        "TODOIST_DELETE_TASK": {
+          "versions": ["20260731_00"],
+          "readOnly": false,
+          "destructive": true
+        }
+      }
+    },
+    "github": {
+      "version": "20261023_00",
+      "managed": ["OAUTH2"],
+      "tools": {
+        "GITHUB_LIST_REPOSITORIES_FOR_THE_AUTHENTICATED_USER": {
+          "versions": ["20261023_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "GITHUB_SEARCH_ISSUES_AND_PULL_REQUESTS": {
+          "versions": ["20261023_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "GITHUB_GET_AN_ISSUE": {
+          "versions": ["20261023_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "GITHUB_CREATE_AN_ISSUE": {
+          "versions": ["20261023_00"],
+          "readOnly": false,
+          "destructive": false
+        },
+        "GITHUB_CREATE_AN_ISSUE_COMMENT": {
+          "versions": ["20261023_00"],
+          "readOnly": false,
+          "destructive": false
+        },
+        "GITHUB_LIST_COMMITS": {
+          "versions": ["20261023_00"],
+          "readOnly": true,
+          "destructive": false
+        }
+      }
+    },
+    "googledrive": {
+      "version": "20261022_00",
+      "managed": ["OAUTH2"],
+      "tools": {
+        "GOOGLEDRIVE_FIND_FILE": {
+          "versions": ["20261022_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "GOOGLEDRIVE_GET_FILE_METADATA": {
+          "versions": ["20261022_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "GOOGLEDRIVE_CREATE_FILE_FROM_TEXT": {
+          "versions": ["20261022_00"],
+          "readOnly": false,
+          "destructive": false
+        }
+      }
+    },
+    "googledocs": {
+      "version": "20261008_00",
+      "managed": ["OAUTH2"],
+      "tools": {
+        "GOOGLEDOCS_SEARCH_DOCUMENTS": {
+          "versions": ["20261008_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "GOOGLEDOCS_GET_DOCUMENT_PLAINTEXT": {
+          "versions": ["20261008_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "GOOGLEDOCS_CREATE_DOCUMENT_MARKDOWN": {
+          "versions": ["20261008_00"],
+          "readOnly": false,
+          "destructive": false
+        }
+      }
+    },
+    "googlesheets": {
+      "version": "20261018_00",
+      "managed": ["OAUTH2"],
+      "tools": {
+        "GOOGLESHEETS_SEARCH_SPREADSHEETS": {
+          "versions": ["20261018_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "GOOGLESHEETS_VALUES_GET": {
+          "versions": ["20261018_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "GOOGLESHEETS_SPREADSHEETS_VALUES_APPEND": {
+          "versions": ["20261018_00"],
+          "readOnly": false,
+          "destructive": false
+        }
+      }
+    },
+    "googletasks": {
+      "version": "20260911_00",
+      "managed": ["OAUTH2"],
+      "tools": {
+        "GOOGLETASKS_LIST_TASK_LISTS": {
+          "versions": ["20260911_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "GOOGLETASKS_LIST_TASKS": {
+          "versions": ["20260911_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "GOOGLETASKS_INSERT_TASK": {
+          "versions": ["20260911_00"],
+          "readOnly": false,
+          "destructive": false
+        },
+        "GOOGLETASKS_PATCH_TASK": {
+          "versions": ["20260911_00"],
+          "readOnly": false,
+          "destructive": false
+        }
+      }
+    },
+    "one_drive": {
+      "version": "20261013_00",
+      "managed": ["OAUTH2"],
+      "tools": {
+        "ONE_DRIVE_SEARCH_ITEMS": {
+          "versions": ["20261013_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "ONE_DRIVE_GET_ITEM": {
+          "versions": ["20261013_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "ONE_DRIVE_ONEDRIVE_CREATE_FOLDER": {
+          "versions": ["20261013_00"],
+          "readOnly": false,
+          "destructive": false
+        }
+      }
+    },
+    "dropbox": {
+      "version": "20261001_00",
+      "managed": ["OAUTH2"],
+      "tools": {
+        "DROPBOX_SEARCH_FILE_OR_FOLDER": {
+          "versions": ["20261001_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "DROPBOX_GET_METADATA": {
+          "versions": ["20261001_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "DROPBOX_CREATE_FOLDER": {
+          "versions": ["20261001_00"],
+          "readOnly": false,
+          "destructive": false
+        }
+      }
+    },
+    "slack": {
+      "version": "20261101_00",
+      "managed": ["OAUTH2"],
+      "tools": {
+        "SLACK_FIND_CHANNELS": {
+          "versions": ["20261023_00", "20261101_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "SLACK_LIST_ALL_CHANNELS": {
+          "versions": ["20261101_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "SLACK_LIST_CONVERSATIONS": {
+          "versions": ["20261101_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "SLACK_RETRIEVE_CONVERSATION_INFORMATION": {
+          "versions": ["20261101_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "SLACK_RETRIEVE_CONVERSATION_MEMBERS_LIST": {
+          "versions": ["20261101_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "SLACK_FETCH_CONVERSATION_HISTORY": {
+          "versions": ["20261101_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "SLACK_FETCH_MESSAGE_THREAD_FROM_A_CONVERSATION": {
+          "versions": ["20261101_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "SLACK_RETRIEVE_MESSAGE_PERMALINK_URL": {
+          "versions": ["20261101_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "SLACK_SEARCH_MESSAGES": {
+          "versions": ["20261101_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "SLACK_SEARCH_FILES": {
+          "versions": ["20261101_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "SLACK_SEARCH_ALL": {
+          "versions": ["20261101_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "SLACK_ASSISTANT_SEARCH_CONTEXT": {
+          "versions": ["20261101_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "SLACK_FIND_USERS": {
+          "versions": ["20261101_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "SLACK_FIND_USER_BY_EMAIL_ADDRESS": {
+          "versions": ["20261101_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "SLACK_LIST_ALL_USERS": {
+          "versions": ["20261101_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "SLACK_RETRIEVE_DETAILED_USER_INFORMATION": {
+          "versions": ["20261101_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "SLACK_RETRIEVE_USER_PROFILE_INFORMATION": {
+          "versions": ["20261101_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "SLACK_GET_USER_PRESENCE": {
+          "versions": ["20261101_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "SLACK_GET_USER_DND_STATUS": {
+          "versions": ["20261101_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "SLACK_RETRIEVE_CURRENT_USER_DND_STATUS": {
+          "versions": ["20261101_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "SLACK_FETCH_TEAM_INFO": {
+          "versions": ["20261101_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "SLACK_LIST_USER_GROUPS": {
+          "versions": ["20261101_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "SLACK_LIST_USER_GROUP_MEMBERS": {
+          "versions": ["20261101_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "SLACK_LIST_PINNED_ITEMS": {
+          "versions": ["20261101_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "SLACK_LIST_STARRED_ITEMS": {
+          "versions": ["20261101_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "SLACK_LIST_USER_REACTIONS": {
+          "versions": ["20261101_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "SLACK_FETCH_ITEM_REACTIONS": {
+          "versions": ["20261101_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "SLACK_LIST_REMINDERS": {
+          "versions": ["20261101_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "SLACK_GET_REMINDER": {
+          "versions": ["20261101_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "SLACK_LIST_SCHEDULED_MESSAGES": {
+          "versions": ["20261101_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "SLACK_LIST_FILES_WITH_FILTERS_IN_SLACK": {
+          "versions": ["20261101_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "SLACK_RETRIEVE_DETAILED_INFORMATION_ABOUT_A_FILE": {
+          "versions": ["20261101_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "SLACK_LIST_CUSTOM_EMOJIS": {
+          "versions": ["20261101_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "SLACK_LIST_REMOTE_FILES": {
+          "versions": ["20261101_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "SLACK_GET_REMOTE_FILE": {
+          "versions": ["20261101_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "SLACK_LIST_SLACK_LIST_ITEMS": {
+          "versions": ["20261101_00"],
+          "readOnly": true,
+          "destructive": false
+        },
+        "SLACK_GET_SLACK_LIST_ITEM": {
+          "versions": ["20261101_00"],
+          "readOnly": true,
+          "destructive": false
+        }
+      }
+    }
+  }
+}

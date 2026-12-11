@@ -1,0 +1,17 @@
+sylo mac mail-draft: Write an email in Mail on their Mac and save it to Drafts, open for the person to see. Nothing is sent.
+The Mac does it, or asks them on the Mac first and waits for their answer, or refuses.
+
+Gate: consequential. Read this manual in each run before using it; this page says whether it waits for the person's approval.
+Usage: sylo mac mail-draft --to <text>... [--cc <text>...] --subject <text> --body <text>
+
+Flags:
+  --to <text> (required, at most 254 chars, up to 10 times): An email address to send to; repeat it for each, up to 10.
+  --cc <text> (at most 254 chars, up to 10 times): An email address to copy in; repeat it for each, up to 10.
+  --subject <text> (required, at most 200 chars): The subject, on one line.
+  --body <text> (required, at most 20000 chars): The message's text.
+
+Output: up to 600 characters; longer output is cut.
+
+Examples:
+  sylo mac mail-draft --to ana@example.com --subject "Friday" --body "Lunch at 1?"
+    A draft to Ana.

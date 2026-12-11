@@ -1,0 +1,18 @@
+sylo browser press: Press a key, such as enter, tab or escape, with ctrl, alt or shift if needed.
+Without --ref the key goes to what has the focus. Enter and Space are judged as a click is.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo browser press --keys <text> [--times <n>] [--ref <text>]
+
+Flags:
+  --keys <text> (required, at most 40 chars): The key, after any modifiers joined by +, such as enter or ctrl+a.
+  --times <n> (1 to 20): How many times to press it.
+  --ref <text> (at most 7 chars): The element to focus first, by its ref.
+
+Output: up to 20000 characters; longer output is cut.
+
+Examples:
+  sylo browser press --keys enter --ref e4
+    Press Enter in field e4.
+  sylo browser press --keys down --times 3
+    Press the down arrow three times.

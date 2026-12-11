@@ -1,0 +1,7 @@
+# rustup reads this from the current directory upwards, so run cargo from here. The same release as crypto/rust-toolchain.toml, which
+# tools/ci/rust.sh checks: a bump changes both, with rust-version in each Cargo.toml.
+[toolchain]
+channel = "1.99.0"
+profile = "minimal"
+components = ["rustfmt", "clippy"]
+targets = ["wasm32-unknown-unknown"]

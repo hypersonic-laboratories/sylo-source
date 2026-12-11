@@ -1,0 +1,20 @@
+sylo mac code-exec: Run a shell or Python program on their Mac and get its output: how you look at their files, folders, disk and system.
+Anything a program can find out or do there: list, sort, search, measure. Not your cloud computer: it runs on the Mac as them, in ~/Sylo unless --folder names a folder in their home. Stops at --seconds (30 unless set, 120 at most); gives the output, errors and how it ended. Without --changes it can read but not write a file or reach the network. With --changes it can, and runs at once.
+
+Gate: consequential. Read this manual in each run before using it; this page says whether it waits for the person's approval.
+Usage: sylo mac code-exec [--language <shell|python>] [--code <text>] [--folder <text>] [--seconds <n>] [--changes]
+
+Flags:
+  --language <shell|python>: shell for a zsh program, python for a Python 3 one.
+  --code <text> (at most 12000 chars): The whole program, exactly as it runs.
+  --folder <text> (at most 1024 chars): The folder it runs in; the Sylo folder without it. A path on their Mac, starting with ~/, inside their home folder.
+  --seconds <n> (default 30, 1 to 120): The longest it may run before it is stopped.
+  --changes: It writes files or uses the network. Leave it out for a program that only looks.
+
+Output: up to 12000 characters; longer output is cut.
+
+Examples:
+  sylo mac code-exec --language python --code "print(sum(range(10)))"
+    Run a small Python program on their Mac.
+  sylo mac code-exec --language shell --code "ls -la" --folder "~/Developer/app"
+    List a project folder there.

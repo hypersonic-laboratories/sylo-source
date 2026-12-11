@@ -1,0 +1,16 @@
+sylo task step: Inside a task only: show the person what you're doing now, and how far along you are.
+Call it at the start of each stage of long work you can count, such as the 12th of 40 pages. The step before it shows as done. Give a percent only when you know it; never guess one, and it never goes back.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo task step --label <text> [--percent <n>] [--title <text>]
+
+Flags:
+  --label <text> (required, at most 80 chars): What you're doing now, as a short line a person reads in a timeline: no I, me or my; for example Reading page 12 of 40.
+  --percent <n> (0 to 100): How far along the whole task is.
+  --title <text> (at most 80 chars): Only when what they told you changes what the job is about (a corrected name): the new title, in a few words.
+
+Output: up to 200 characters; longer output is cut.
+
+Examples:
+  sylo task step --label "Reading page 12 of 40" --percent 30
+    Show a stage and the progress so far.

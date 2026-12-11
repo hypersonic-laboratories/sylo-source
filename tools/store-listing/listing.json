@@ -1,0 +1,63 @@
+{
+  "name": "Sylo: Private Personal AI",
+  "shortDescription": "Your own private personal AI that knows you, works for you, and tells no one.",
+  "subtitle": "Your AI, not theirs.",
+  "promotionalText": "Meet Sylo, the personal AI that's actually yours. Your Sylo knows your world, gets things done and keeps every word private. No ads. Never sold.",
+  "keywords": "chat,memory,secure,encrypted,planner,reminders,inbox,email,booking,journal,brain,notes,private",
+  "description": "Meet Sylo, the personal AI that's actually yours.\n\nOther AIs are built by companies that want to know everything about you, and keep it. Your Sylo is built the other way around. Your Sylo learns your world only to help you, works for you alone, and keeps every word private.\n\nKnows you. Works for you. Tells no one.\n\nKNOWS YOU\nYour Sylo learns your world: your people, plans, routines and the little things you mention once. Everything your Sylo knows lives in Mepedia, an encyclopedia of your life that you can read any time. Tap any fact to see where it came from, then edit or delete it.\n\nWORKS FOR YOU\n\"Find me a flight to Tokyo next month.\" \"Reply to my landlord.\" \"Anything I'm forgetting this week?\" Your Sylo books, fills in, compares, follows up and keeps watch, and checks with you before paying or sending anything.\n\nTELLS NO ONE\n{{privacy}}No ads. We never sell your data. Your chats never train AI. Sylo is open source, so anyone can check.\n\nSAVES YOU MONEY\nA heads-up before a free trial charges you, when a bill goes up, or when a price drops on something you wanted.\n\nYOU'RE IN CONTROL\nChoose how much your Sylo does on its own, from asking before every step to handling routine tasks for you. Edit or delete any message, memory or your whole account, any time.\n\nMAKE IT YOURS\nName your Sylo, pick a look (hedgehog, fox, bunny, bear, penguin or owl) and choose a personality.\n\nPERSONAL APPS, MADE JUST FOR YOU\nAsk for any app and your Sylo makes it, right inside Sylo. Browse apps other people made and change anything.\n\nBRING YOUR HISTORY\nImport what ChatGPT, Claude or Gemini already know about you, and your Sylo builds your Mepedia from day one.\n\n{{plan}}Use your own AI subscriptions or API keys if you like. Sylo is for people 18 and over.\n\nPrivacy policy: https://sylo.im/app/privacy\nTerms: https://sylo.im/app/terms",
+  "plan": {
+    "play": "Free to start, with Sylo Plus for heavier use. ",
+    "apple": ""
+  },
+  "urls": {
+    "support": "https://sylo.im/support",
+    "marketing": "https://sylo.im",
+    "privacy": "https://sylo.im/app/privacy"
+  },
+  "screenshots": {
+    "ios": [1, 2, 3, 4, 6, 7, 8, 9],
+    "play": [1, 2, 3, 4, 6, 7, 8, 9],
+    "frames": [
+      {
+        "headline": "Your AI.|Not theirs.",
+        "subline": "Your own personal AI that|gets things done and stays private."
+      },
+      {
+        "headline": "Learns your world.",
+        "subline": "Remembers what matters.|Edit or delete anything it knows about you."
+      },
+      {
+        "headline": "Works for you.",
+        "subline": "Books flights, tables and errands.|You give the final OK."
+      },
+      {
+        "headline": "Tells no one.",
+        "subline": "No tracking. No ads. Never sold.|Fully encrypted with keys only you hold."
+      },
+      {
+        "headline": "Saves you money.",
+        "subline": "Heads-ups on trials, bills and price drops."
+      },
+      {
+        "headline": "You’re always in control.",
+        "subline": "Choose how much your Sylo knows and does.|Delete anything permanently. Gone means gone."
+      },
+      {
+        "headline": "Make it yours.",
+        "subline": "Give your Sylo a name,|a look and a personality."
+      },
+      {
+        "headline": "Your own apps.",
+        "subline": "Describe any app.|Your Sylo builds it just for you."
+      },
+      {
+        "headline": "Bring your history.",
+        "subline": "Import from ChatGPT, Claude or Gemini.|Encrypted so only you can read it."
+      }
+    ]
+  },
+  "privacy": {
+    "play": "Your chats, memories and files are encrypted with keys that live on your devices, so no one else can read them, including us. ",
+    "apple": "Your chats, memories and files are stored encrypted, with keys that live on your devices. To reply, your Sylo sends your message to the AI providers named in the app. "
+  }
+}

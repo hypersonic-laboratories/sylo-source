@@ -1,0 +1,22 @@
+sylo remote send: Ask or tell one of their coding sessions something. Its answer is read with sylo remote read.
+Give every part of what they asked to pass on, in their words, including a request to say when it is done. In some chats the person's own message goes in place of your words; the result says so. The session answers in its lines: the result says where to read them. The folder's setting on their computer may ask them there too. Tell them about it in plain words: their computer by its name, a folder as ~/name, a mode as full access, accept edits or ask each time, never a flag, path or mode id, and only what the result shows.
+
+Gate: consequential. Read this manual in each run before using it; this page says whether it waits for the person's approval.
+Usage: sylo remote send --session <text> [--text <text>] [--their-words] [--model <opus|sonnet|haiku>] [--mode <default|accept-edits>]
+
+Flags:
+  --session <text> (required, at most 100 chars): The session's name or id, as sylo remote list shows it.
+  --text <text> (at most 12000 chars): The words, exactly as they go. Or --their-words.
+  --their-words: The person's own message, word for word, in place of --text.
+  --model <opus|sonnet|haiku>: A run you started takes the words with this model, as Code's model sheet does.
+  --mode <default|accept-edits>: A run you started takes the words in this mode: default or accept-edits.
+
+Output: up to 1600 characters; longer output is cut.
+
+Examples:
+  sylo remote send --session "QUOLL Coordinator" --text "What is the link to the latest build?"
+    Ask a session something, by its name.
+  sylo remote send --session r0000000000000001 --text "Run the tests again"
+    Ask a run to go on.
+  sylo remote send --session r0000000000000001 --their-words
+    Give it the person's own message.

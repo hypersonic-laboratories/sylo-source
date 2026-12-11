@@ -1,0 +1,26 @@
+sylo browser click: Click an element by its ref, or a point of the latest picture.
+A press that sends something to other people runs when they asked for it, and is held for them otherwise; one that pays goes through sylo browser pay. Any other press runs. --x and --y instead of --ref click a point of the latest sylo browser look picture; a control under the point is pressed as its ref would be. The browser answers Cancel to a page's own confirm or prompt and tells you what it asked; the same click again with --dialog accept answers OK to that question.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo browser click [--ref <text>] [--x <n>] [--y <n>] [--double] [--right] [--hold <n>] [--dialog <accept|dismiss>]
+
+Flags:
+  --ref <text> (at most 7 chars): The element's ref from the latest look at the page, such as e12.
+  --x <n> (0 to 20000): A point's distance from the left of the latest picture, in its pixels.
+  --y <n> (0 to 20000): A point's distance from the top of the latest picture, in its pixels.
+  --double: With --ref, click twice as a double click, to open a file or edit a cell or a word. Not for a button, a link or a switch: those are pressed once.
+  --right: With --ref, click the right button, for the page's own menu of the element.
+  --hold <n> (1 to 10): With --x and --y, keep the button down this many seconds before letting go, for a check that asks to press and hold.
+  --dialog <accept|dismiss>: With --ref, what to answer the page's own confirm or prompt: accept answers OK to the question this click was last answered Cancel for.
+
+Output: up to 20000 characters; longer output is cut.
+
+Examples:
+  sylo browser click --ref e12
+    Click element e12.
+  sylo browser click --x 212 --y 140
+    Click that point of the latest picture.
+  sylo browser click --ref e12 --right
+    Open the page's own menu for element e12.
+  sylo browser click --x 640 --y 412 --hold 10
+    Press and hold that point for 10 seconds.

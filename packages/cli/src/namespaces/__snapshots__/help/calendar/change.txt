@@ -1,0 +1,24 @@
+sylo calendar change: Change an event the person organizes: its title, start, length, place or note.
+Its guests stay as they are and are told of the change by the calendar, and the result names them. An all-day event stays all day: give its --start as a day and its length in --days.
+
+Gate: consequential. Read this manual in each run before using it; this page says whether it waits for the person's approval.
+Usage: sylo calendar change --id <text> [--title <text>] [--start <text>] [--minutes <n>] [--days <n>] [--place <text>] [--note <text>] [--zone <text>] [--account <text>]
+
+Flags:
+  --id <text> (required, at most 1024 chars): The event's id, from sylo calendar list.
+  --title <text> (at most 300 chars): Its new title, on one line.
+  --start <text> (at most 16 chars): Its new start, on the clock of --zone: YYYY-MM-DDTHH:MM; an all-day event's first day, YYYY-MM-DD.
+  --minutes <n> (1 to 10080): How long it now lasts.
+  --days <n> (1 to 366): How many days an all-day event now lasts.
+  --place <text> (at most 300 chars): Its new place, on one line.
+  --note <text> (at most 4000 chars): Its new note, in place of the old one.
+  --zone <text> (at most 64 chars): The time zone the times are in, by its IANA name, such as Europe/Lisbon; the person's own when absent.
+  --account <text> (at most 320 chars): The connected account to use, by its address; needed when several are connected.
+
+Output: up to 600 characters; longer output is cut.
+
+Examples:
+  sylo calendar change --id event0001 --start 2026-10-14T10:00
+    Move that event to ten o'clock.
+  sylo calendar change --id event0002 --start 2026-10-20 --days 2
+    Move an all-day event to two days from Tuesday 20 October.

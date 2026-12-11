@@ -1,0 +1,28 @@
+{
+  "identifier": "hands",
+  "description": "The page's commands for Computer use on this Mac, opening at login, keeping the Mac awake, taking the code the Sylo extension hands this Mac and reopening the app, for the window main at the app's own address only.",
+  "windows": ["main"],
+  "permissions": [
+    "allow-hands-state",
+    "allow-hands-wait",
+    "allow-hands-activity",
+    "allow-hands-request-permission",
+    "allow-hands-open-settings",
+    "allow-hands-set-policy",
+    "allow-hands-pause",
+    "allow-hands-choose",
+    "allow-hands-token",
+    "allow-hands-unlink",
+    "allow-login-item-get",
+    "allow-login-item-set",
+    "allow-app-relaunch",
+    "allow-window-tint",
+    "allow-hands-set-keep-awake",
+    "allow-hands-take-join",
+    "allow-hands-reset-permission",
+    "allow-hands-set-remote",
+    "allow-hands-relink",
+    "allow-hands-place",
+    "allow-hands-set-slack-code"
+  ]
+}

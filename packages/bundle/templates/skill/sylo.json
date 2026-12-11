@@ -1,0 +1,18 @@
+{
+  "sylo": 1,
+  "kind": "skill",
+  "id": "weekly-review",
+  "version": 1,
+  "title": "Weekly review",
+  "subtitle": "Sunday wrap-up of the week",
+  "description": "Looks back over the week's to-dos, journal and calendar and drafts next week's three priorities.",
+  "by": "Your Sylo",
+  "can": ["Read your to-dos and calendar"],
+  "cannot": ["Send or share anything"],
+  "skill": {
+    "asks": ["Do my weekly review"],
+    "words": ["weekly review", "week in review"],
+    "uses": ["todo list", "journal list", "calendar list"],
+    "needs": ["calendar"]
+  }
+}

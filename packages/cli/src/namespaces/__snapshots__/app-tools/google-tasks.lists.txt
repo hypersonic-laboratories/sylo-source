@@ -1,0 +1,10 @@
+sylo app run --tool google-tasks.lists: List the person's Google Tasks lists, with their ids.
+
+Gate: read. Changes nothing.
+Usage: sylo app run --tool google-tasks.lists
+
+Output: up to 3000 characters; longer output is cut.
+
+Examples:
+  sylo app run --tool google-tasks.lists
+    Every task list.

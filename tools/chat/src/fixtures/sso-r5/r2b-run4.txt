@@ -1,0 +1,15 @@
+$ pnpm --filter @sylo/chat start lab record --since 6 --run SRdP7DVy
+$ node --conditions=@sylo/source src/main.ts lab record --since 6 --run SRdP7DVy
+# edge eaf764f0005ded5f5ee3c684b56cdd4510ffc480 newest 366604 gap false
+# run SRdP7DVy lines 11 from 2026-11-12T06:58:48.891Z last run_end
+366441 2026-11-12T06:58:48.891Z box.signin step=hold_run run=SRdP7DVy state=working
+366442 2026-11-12T06:58:48.891Z box.signin step=start run=SRdP7DVy attempt=jmQ8kof6
+366443 2026-11-12T06:58:48.891Z box.signin step=errand run=SRdP7DVy where=chrome via=none site_bound=refused named=not_own_brief stage=verify_start attempt=jmQ8kof6
+366444 2026-11-12T06:58:48.891Z box.signin step=told run=SRdP7DVy outcome=stopped live=yes
+366463 2026-11-12T06:58:57.314Z box.signin step=start run=SRdP7DVy attempt=6aAgh6G3
+366464 2026-11-12T06:58:57.314Z box.signin step=errand run=SRdP7DVy where=chrome via=none site_bound=refused named=not_own_brief stage=verify_start attempt=6aAgh6G3
+366465 2026-11-12T06:58:57.314Z box.signin step=told run=SRdP7DVy outcome=stopped live=yes
+366504 2026-11-12T06:59:09.541Z box.signin step=start run=SRdP7DVy attempt=joXY-jFH
+366505 2026-11-12T06:59:09.541Z box.signin step=errand run=SRdP7DVy where=chrome via=none site_bound=refused named=not_own_brief stage=verify_start attempt=joXY-jFH
+366506 2026-11-12T06:59:09.541Z box.signin step=told run=SRdP7DVy outcome=stopped live=yes
+366574 2026-11-12T06:59:13.636Z box.signin step=run_end run=SRdP7DVy result=done

@@ -1,0 +1,6 @@
+{
+  "identifier": "code-local",
+  "description": "The window's own path to its computer's Code sessions: attach with the linked account's token, data frames of a session, page, blob or list, and the person's own typed words and a new session's first words, for the window main at the app's own address only.",
+  "windows": ["main"],
+  "permissions": ["allow-code-local-attach", "allow-code-local-data", "allow-code-local-send", "allow-code-local-start"]
+}

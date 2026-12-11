@@ -1,0 +1,18 @@
+sylo app draft --tool notion.add-row: Add a row to a Notion database: its title, a tag or status, other columns and a body.
+First run notion.query-database: its Columns line gives each column's name and type. Photos can't be attached: describe them.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo app draft --tool notion.add-row --arg database=<text> --arg title=<text> [--arg set=<text>] [--arg title-column=<text>] [--arg text=<text>]
+
+Args:
+  database (required, at most 64 chars): The database's id, from notion.search kind=database.
+  title (required, at most 200 chars): The row's title.
+  set (at most 2000 chars): Columns as Column (type): value, joined by ;. Tags (multi_select): Paint This. Copy option names exactly: a new name adds an option, a status must exist.
+  title-column (at most 100 chars): The column marked (title), if not Name.
+  text (at most 20000 chars): The row's page text, a block a line (# heading, - bullet, [ ] to-do, > quote).
+
+Output: up to 500 characters; longer output is cut.
+
+Examples:
+  sylo app draft --tool notion.add-row --arg database=11111111-2222-4333-8444-555555555555 --arg "title=Bay at dusk" --arg "set=Tags (multi_select): Paint This"
+    Add a row to the Paint This queue.

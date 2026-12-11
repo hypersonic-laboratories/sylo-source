@@ -1,0 +1,22 @@
+sylo browser wait: Wait for the page, a few seconds or until something shows or goes, then look at it.
+Give at most one thing to wait for: --text (words that show), --gone (words that go), or --ref with --until (an element that becomes enabled or visible, or goes). It stops at --seconds either way and says which.
+
+Gate: read. Changes nothing.
+Usage: sylo browser wait [--seconds <n>] [--text <text>] [--gone <text>] [--ref <text>] [--until <enabled|gone|visible>]
+
+Flags:
+  --seconds <n> (default 5, 1 to 30): The most seconds to wait.
+  --text <text> (at most 100 chars): Stop waiting once the page shows this.
+  --gone <text> (at most 100 chars): Stop waiting once the page no longer shows this, such as Loading.
+  --ref <text> (at most 7 chars): The element to wait for, by its ref, with --until.
+  --until <enabled|gone|visible>: With --ref, what to wait for of the element.
+
+Output: up to 20000 characters; longer output is cut.
+
+Examples:
+  sylo browser wait --text "Results" --seconds 10
+    Wait up to 10 s for results to show.
+  sylo browser wait --gone "Loading"
+    Wait until the page stops saying Loading.
+  sylo browser wait --ref e9 --until enabled
+    Wait until button e9 can be pressed.

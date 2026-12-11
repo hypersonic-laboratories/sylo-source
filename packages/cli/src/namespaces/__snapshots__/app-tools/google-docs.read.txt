@@ -1,0 +1,13 @@
+sylo app run --tool google-docs.read: Read one Google Doc's whole text, tables included.
+
+Gate: read. Changes nothing.
+Usage: sylo app run --tool google-docs.read --arg document=<text>
+
+Args:
+  document (required, at most 100 chars): The document's id, from google-docs.search.
+
+Output: up to 8000 characters; longer output is cut.
+
+Examples:
+  sylo app run --tool google-docs.read --arg document=1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    Read a document.

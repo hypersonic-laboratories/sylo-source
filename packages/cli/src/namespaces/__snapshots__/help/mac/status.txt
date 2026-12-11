@@ -1,0 +1,11 @@
+sylo mac status: Say which of the person's Macs are online, and what the one in use allows.
+Lists each Mac as ready, locked, paused or offline. For the Mac a command would go to, adds that Mac's own report: its permissions, which files it reaches, and the folders set apart with their settings.
+
+Gate: read. Changes nothing.
+Usage: sylo mac status
+
+Output: up to 4000 characters; longer output is cut.
+
+Examples:
+  sylo mac status
+    See whether a Mac is online, and what's allowed there.

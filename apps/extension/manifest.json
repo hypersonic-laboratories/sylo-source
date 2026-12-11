@@ -1,0 +1,30 @@
+{
+  "manifest_version": 3,
+  "name": "Sylo",
+  "version": "0.1.16",
+  "description": "Let your Sylo control your browser.",
+  "icons": {
+    "16": "icon-16.png",
+    "32": "icon-32.png",
+    "48": "icon-48.png",
+    "128": "icon-128.png"
+  },
+  "minimum_chrome_version": "126",
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Sylo",
+    "default_icon": {
+      "16": "icon-16.png",
+      "32": "icon-32.png",
+      "48": "icon-48.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "permissions": ["debugger", "tabGroups", "storage", "unlimitedStorage", "declarativeNetRequest", "nativeMessaging", "system.display"],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  }
+}

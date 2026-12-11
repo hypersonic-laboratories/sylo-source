@@ -1,0 +1,10 @@
+# Remote is turned on from the Hub with one signed grant
+
+- **PR:** #3470
+- **Rules:** 1095 added (`remote_grant_set`, the Remote entry's `grant`); 253 (device-only frames) and 837 (the `apps` frame) amended in place; capability `remote_grant` (`CAPS`), no new minor; device-host change `host-remote-grant` (rule 122); deep-gated (the read gate)
+
+**1095. Turning Remote on and off.** A full device that says `remote_grant` may send `remote_grant_set { grant }`, `grant` the base64url of a signed Remote grant that the Rust core made (the crypto objects spec): `{ kind: "remote", account, on, seq, nbf, bundle }` signed by a device key. A grant that turns Remote on is signed only after the person's own confirmation on that device (a passkey check with user verification); one that turns it off may be signed with the device's background key. A browser's companion never sends it: it is a device-only frame (rule 253).
+The server decodes the object through the core (it checks no signature: each computer verifies the object itself), refuses it when its account is not the person's or its `seq` is not above the one it holds, and otherwise keeps the object whole in the person's own object, content-free, and tells every device. A refused grant changes nothing and is answered with the grant that stands.
+**The Remote entry.** The `apps` frame's entry for `remote` may carry `grant: { on, seq, signer }`: what stands now, `signer` the id of the device that signed it. It is never the signed object. A device that wants to turn Remote on or off signs `seq + 1`. A grant stays in force after its signer device is removed, until a newer one replaces it.
+**Computers.** The server hands each connected computer that said `remote_grant` the signed object at welcome and when it changes (device-host rule 122). A computer serves Remote only for a grant it verified itself.
+A connection that does not say `remote_grant` is sent the `apps` frame without `grant` and may not send `remote_grant_set` (`unknown_frame`).

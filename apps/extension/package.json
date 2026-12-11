@@ -1,0 +1,22 @@
+{
+  "name": "@sylo/extension",
+  "private": true,
+  "type": "module",
+  "description": "Your Sylo in your own Chrome: the browser box's ops in tab groups of Sylo's own, over chrome.debugger.",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@sylo/app": "workspace:*",
+    "@sylo/crypto": "workspace:*",
+    "@sylo/protocol": "workspace:*"
+  },
+  "devDependencies": {
+    "@sylo/chat": "workspace:*",
+    "@types/node": "catalog:",
+    "esbuild": "0.28.1",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

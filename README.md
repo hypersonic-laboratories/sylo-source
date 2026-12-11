@@ -1,0 +1,126 @@
+<div align="center">
+
+<img src="assets/brand/sylo-logo.svg" alt="Sylo" width="88" height="99" />
+
+# Sylo
+
+**Someone you text, who takes care of life admin for you and keeps what you share private.**
+
+[Website](https://sylo.im) · [How it works](docs/architecture/README.md) · [Specs](docs/specs/README.md) · [Contributing](CONTRIBUTING.md)
+
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
+[![CI](https://github.com/hypersonic-laboratories/sylo-source/actions/workflows/ci.yml/badge.svg)](https://github.com/hypersonic-laboratories/sylo-source/actions/workflows/ci.yml)
+
+</div>
+
+---
+
+## What Sylo is
+
+Sylo is one companion, "your Sylo", that you talk to like a person. Tell it what's on your plate and it keeps track. Ask it to remind you,
+look something up, write something or handle a longer job, and it gets on with it and tells you when it's done.
+
+This repository is the whole product: the apps, the server, the crypto and the specs they follow. It's published so anyone can read
+exactly how Sylo handles their data, check it, and run it themselves.
+
+## What it can do
+
+- **Chat** by text, voice message or photo, on iPhone, Android, the web, macOS, Windows and Linux.
+- **Remember what matters,** in Mepedia: an encyclopedia of your life you can read, correct and download.
+- **Get things done:** reminders, routines, web search, documents, and longer tasks that run in the background.
+- **Work with your accounts,** such as Gmail and Google Calendar, only if you connect them.
+- **Use a browser for you,** which you can watch and take over at any time.
+- **Wait for you on payments:** anything that pays needs your approval on your own device.
+
+## Private by design
+
+| | |
+|---|---|
+| **Your keys stay with you** | Keys live on your devices. Our backend stores your data only as ciphertext and never holds a key that opens it. |
+| **Access you can see** | Your Sylo reads your data only under an *intent* one of your devices signed, naming what, for what, and until when. Background work shows in your Unlock Log. |
+| **One Sylo per person** | Each person's Sylo runs in its own isolated instance, never shared with anyone else's. |
+| **No retention by the model** | Replies are written on model hosts that keep none of what they're sent, checked before each call leaves. Video clips and voice notes are the exceptions, explained in [the architecture](docs/architecture/README.md). |
+| **Approvals the model can't fake** | Payments need an approval signed on your device, which the model can't grant. Saved passwords and cards never reach the model. |
+| **Run it where you want** | In our cloud, or on your own computer, from the same code. |
+
+[`docs/architecture/README.md`](docs/architecture/README.md) explains who can see what, component by component.
+
+## What's in this repository
+
+| Path | What it is |
+|---|---|
+| [`apps/app`](apps/app/README.md) | The app for iOS, Android and the web (Expo, React Native) |
+| [`apps/desktop`](apps/desktop/README.md) | The desktop app for macOS, Windows and Linux (Tauri) |
+| [`apps/edge`](apps/edge/README.md) | Your Sylo itself, one per person, on Cloudflare |
+| [`apps/api`](apps/api/README.md) | The backend that stores sealed data (Node, Postgres) |
+| [`apps/home`](apps/home/README.md) | Your Sylo on your own computer |
+| [`apps/keyrelease`](apps/keyrelease/README.md) | Hands keys to background work, only when it's due |
+| [`apps/browser`](apps/browser/README.md) | The browser your Sylo uses, which you can watch and take over |
+| [`crypto`](crypto/README.md) | The Rust crypto core and its WebAssembly build |
+| [`packages`](packages) | The loop, the `sylo` command line, the protocol and shared code |
+| [`docs`](docs) | Architecture and the specs the code implements |
+| [`tools`](tools) | Repository checks, and a terminal client for chatting with your Sylo |
+
+## Run it yourself
+
+You'll need **Node 26.10** (see [`.nvmrc`](.nvmrc)), **pnpm 11.28.2**, **rustup**, **Python 3.11+** and **bash 4.4+** (macOS ships an older
+one, so install a newer bash on your `PATH`).
+
+### Set up
+
+Install, then build the crypto core, which the rest of the code loads:
+
+```sh
+pnpm install --frozen-lockfile
+
+cd crypto && rustup toolchain install && cd ..   # Rust 1.99.0 and the wasm32 target, from crypto/rust-toolchain.toml
+pnpm gates:rust                                  # the crate checks (the first run takes a few minutes)
+pnpm build:wasm                                  # the WebAssembly module the rest of the code loads
+```
+
+### Start your Sylo
+
+```sh
+pnpm dev   # serves it at http://127.0.0.1:8787; no Cloudflare account needed
+```
+
+For replies, put a model key of your own in `apps/edge/.dev.vars` as `OPENROUTER_API_KEY=...`. That file is ignored by git, so it is never
+committed.
+
+### Say hello
+
+```sh
+pnpm --filter @sylo/chat dev-users --env local --dev-vars dev-me   # make a local user, then restart pnpm dev
+pnpm chat                                                          # chat in your terminal
+```
+
+**Going further:** run the backend ([`apps/api`](apps/api/README.md)), the app on a phone or the web ([`apps/app`](apps/app/README.md)),
+or the terminal client against other setups ([`tools/chat`](tools/chat/README.md)).
+
+**Checks:** `pnpm check` runs the formatter, linters, type checks and tests. Run `pnpm check:rust` as well when you change `crypto/`.
+
+## Learn more
+
+- [How Sylo works](docs/architecture/README.md): every component, and who can see what
+- [Your Sylo on your own computer](docs/architecture/home.md)
+- [Memory and Mepedia](docs/architecture/mepedia.md)
+- [The specs](docs/specs/README.md): the contracts the code follows, with test vectors
+- [The crypto core](crypto/README.md)
+
+## Contributing
+
+Contributions are welcome. Read [`CONTRIBUTING.md`](CONTRIBUTING.md) first: before your first pull request can be merged, you sign our
+Contributor License Agreement, once. Run `pnpm check` before you open a pull request.
+
+## Security
+
+If you find a security problem, please don't open a public issue. Email **hello@sylo.im** with the details and we'll get back to you.
+
+## License
+
+Sylo is licensed under the [GNU Affero General Public License v3.0](LICENSE). `packages/bundle` is MIT-licensed, so what you build on it
+isn't bound by the AGPL. See [`NOTICE`](NOTICE).
+
+<div align="center">
+<sub>Made by Hypersonic Laboratories</sub>
+</div>

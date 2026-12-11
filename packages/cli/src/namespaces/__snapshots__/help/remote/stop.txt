@@ -1,0 +1,14 @@
+sylo remote stop: End a coding run you started, for good.
+Only a run you started: a session they started at their computer is theirs to stop there.
+
+Gate: consequential. Read this manual in each run before using it; this page says whether it waits for the person's approval.
+Usage: sylo remote stop --session <text>
+
+Flags:
+  --session <text> (required, at most 100 chars): The session's name or id, as sylo remote list shows it.
+
+Output: up to 600 characters; longer output is cut.
+
+Examples:
+  sylo remote stop --session r0000000000000001
+    End that run.

@@ -1,0 +1,22 @@
+sylo mac calendar-add: Add an event to Calendar on their Mac.
+Give --minutes with a start time, or --all-day with a start date. The Mac does it, or asks them on the Mac first and waits for their answer, or refuses.
+
+Gate: consequential. Read this manual in each run before using it; this page says whether it waits for the person's approval.
+Usage: sylo mac calendar-add --title <text> --start <text> [--minutes <n>] [--all-day] [--place <text>] [--note <text>] [--calendar <text>]
+
+Flags:
+  --title <text> (required, at most 200 chars): The event's title, on one line.
+  --start <text> (required, at most 16 chars): When it starts, on the Mac's clock: YYYY-MM-DDTHH:MM, or YYYY-MM-DD with --all-day.
+  --minutes <n> (1 to 10080): How long it lasts.
+  --all-day: An all-day event.
+  --place <text> (at most 200 chars): Where it is, on one line.
+  --note <text> (at most 4000 chars): A note to keep with it.
+  --calendar <text> (at most 100 chars): The calendar to add it to, by its name; the default calendar when left out.
+
+Output: up to 300 characters; longer output is cut.
+
+Examples:
+  sylo mac calendar-add --title Dentist --start 2026-10-14T09:30 --minutes 45
+    A 45-minute visit on Wednesday morning.
+  sylo mac calendar-add --title "Ana's birthday" --start 2026-05-12 --all-day
+    An all-day event.

@@ -1,0 +1,37 @@
+{
+  "sylo": 1,
+  "id": "plan-my-day",
+  "kind": "skill",
+  "version": 1,
+  "title": "Plan my day",
+  "subtitle": "Plan a day, a trip, a packing list or a checklist, laid out to follow",
+  "description": "Plan a day, a trip, a packing list or a checklist, laid out to follow",
+  "by": "Sylo",
+  "can": ["Lays out a day, a trip or a week to follow", "Makes packing lists and checklists", "Does the bookings in it when they asked for them"],
+  "cannot": ["Book anything they did not ask for", "Plan around a calendar it cannot read"],
+  "skill": {
+    "asks": ["Plan my day tomorrow", "Plan a four day trip to Kyoto", "Make me a packing list for Berlin", "Help me get organised for my move"],
+    "words": [
+      "plan",
+      "plan my day",
+      "trip",
+      "itinerary",
+      "pack",
+      "packing",
+      "list",
+      "checklist",
+      "goal",
+      "goals",
+      "organise",
+      "organize",
+      "prepare",
+      "interview",
+      "moving",
+      "hosting"
+    ],
+    "covers": ["pack-for-a-trip"],
+    "needs": ["calendar"],
+    "aliases": ["plan-and-list"],
+    "tasks": ["lab-admin-plan-day", "lab-mem-pref-unprompted", "lab-amb-help-me-plan"]
+  }
+}

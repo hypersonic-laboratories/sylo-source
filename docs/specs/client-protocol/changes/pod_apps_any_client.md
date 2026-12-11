@@ -1,0 +1,9 @@
+# A signed-in browser runs pod apps
+
+- **PR:** #3348
+- **Rules:** 1087 to 1090 amended in place (a companion is refused their frames "except on a connection that named `pod_apps_any_client`"); capability `pod_apps_any_client` (`CAPS`), no new minor, no new rule number, no new frame or member; deep-gated; lab only
+
+The capability is version negotiation, not a grant: it is fixed by the connection's `hello` and `welcome`. Your Sylo names it in a `welcome` only where the account's loop mode offers pod bundles (the lab family, on a deployment that honours modes); production and the default mode never name it, even to a `hello` that asked. On a connection whose `welcome` named it, a browser's companion sends `bundle_get`, `bundle_remove`, `app_call`, `app_activity_list`, `app_grant`, `app_secret_set` and `app_secret_clear` as a full device does, is told the registry, the grants and the keys' state in its sync, and your Sylo takes each frame as it takes a device's. The codec, not the screen, is where a companion without the capability is refused (`device_required`, rule 253).
+`app_routine` stays a full device's: a schedule that runs while every client is closed needs a routine intent signed with a presence key (rule 1094), which a browser does not hold. A companion's Allow grants `background` all the same, and the app's schedule then runs while any client is connected, an open browser tab included, under the awake caps; a full device that said `pod_app_routines` signs it for while Sylo is closed.
+An `app_grant` from a companion is the person's consent in lab, as a device's is. The sealed grant entry records `by: "companion"` (no content). A key typed on a companion travels only in `app_secret_set` and is sealed to `core`, as on a device.
+A companion on a connection that did not name the capability (an older Sylo, or any outside lab) keeps today's refusal, and the client shows that apps open on a phone or computer.

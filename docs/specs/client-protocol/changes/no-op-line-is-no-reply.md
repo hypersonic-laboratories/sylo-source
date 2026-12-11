@@ -1,0 +1,6 @@
+# A line that only says there is nothing to add is no reply, whatever verb it takes
+
+- **PR:** #2864
+- **Rules:** 128 (amended in place; no new rule number, no wire change, no capability, no client protocol minor)
+
+Where a reply that says nothing is no message (rule 128 and the places that read it: a reaction turn, a turn whose first line went out, the step a check sent back), a model asked to answer "Nothing to add." wrote it with the verb of what it was weighing ("Nothing to reply here.", "Nothing to send.", "Understood, nothing to add there."), and the person read that as your Sylo's answer while the card its turn opened waited (the 2026-11-10 bench, 15 runs). Such a reply is now nothing written when it is one sentence that only says there is nothing to add, reply, say, send, save, answer or respond, alone, dated ("yet", "for now", "till it lands", "here", "there", "on my end") or set after an acknowledgment ("Understood,", "Got it.", "Okay —"). A reply that goes on to say something stays whole, and "Nothing to report" and "Nothing to do" are answers. The cut of a last line of real words is unchanged: only "Nothing to add." and its dated forms. A turn whose first line did not go out is no longer offered "Nothing to add.": its reply is the person's one answer. No frame or field changes.

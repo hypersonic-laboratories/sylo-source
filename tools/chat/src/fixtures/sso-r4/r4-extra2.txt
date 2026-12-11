@@ -1,0 +1,12 @@
+336534 2026-11-12T02:08:25.195Z box.signin step=hold_run run=eFRK032V state=working
+336535 2026-11-12T02:08:25.195Z box.signin step=start run=eFRK032V attempt=b6Z9jA6P
+336536 2026-11-12T02:08:25.195Z box.signin step=errand run=eFRK032V where=chrome via=none site_bound=asked stage=verify_start attempt=b6Z9jA6P
+336537 2026-11-12T02:08:25.195Z box.signin step=told run=eFRK032V outcome=stopped live=yes
+336555 2026-11-12T02:08:33.941Z box.signin step=start run=eFRK032V attempt=s_knlVUj
+336556 2026-11-12T02:08:33.941Z box.signin step=errand run=eFRK032V where=chrome via=none site_bound=asked stage=verify_start attempt=s_knlVUj
+336557 2026-11-12T02:08:33.941Z box.signin step=told run=eFRK032V outcome=stopped live=yes
+336621 2026-11-12T02:08:49.068Z box.signin step=start run=eFRK032V attempt=pi2DDt1W
+336622 2026-11-12T02:08:49.068Z box.signin step=errand run=eFRK032V where=chrome via=none site_bound=asked stage=verify_start attempt=pi2DDt1W
+336623 2026-11-12T02:08:49.068Z box.signin step=told run=eFRK032V outcome=stopped live=yes
+336645 2026-11-12T02:08:53.007Z box.signin step=hold_run run=eFRK032V state=waiting
+336658 2026-11-12T02:08:55.525Z box.signin step=run_end run=eFRK032V result=stopped

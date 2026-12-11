@@ -1,0 +1,12 @@
+{
+  // Type-checks the tests and scripts with Node's types; tsconfig.json checks the shipped code without them. Nothing is emitted.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "noEmit": true,
+    "types": ["node"],
+    "rootDir": "."
+  },
+  "include": ["src", "scripts"],
+  "references": [{ "path": "../growth" }]
+}

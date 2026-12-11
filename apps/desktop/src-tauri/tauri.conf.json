@@ -1,0 +1,90 @@
+{
+  "productName": "Sylo",
+  "identifier": "im.sylo.desktop",
+  "build": {
+    "frontendDist": "../../app/dist/web"
+  },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [
+      {
+        "label": "main",
+        "create": false,
+        "title": "Sylo",
+        "width": 1280,
+        "height": 840,
+        "minWidth": 400,
+        "minHeight": 600,
+        "center": true,
+        "useHttpsScheme": true,
+        "dragDropEnabled": false,
+        "backgroundThrottling": "disabled",
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": { "x": 11, "y": 28 },
+        "acceptFirstMouse": true
+      }
+    ],
+    "security": {
+      "csp": {
+        "default-src": "'self'",
+        "script-src": "'self' 'wasm-unsafe-eval' https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/",
+        "style-src": "'self' 'unsafe-inline'",
+        "img-src": "'self' data: blob: https://edge.sylo.im https://edge.staging.sylo.im https://edge.dev.sylo.im",
+        "font-src": "'self' data:",
+        "media-src": "'self' data: blob:",
+        "connect-src": "'self' https: wss: http://127.0.0.1:* ws://127.0.0.1:* sylo://localhost https://sylo.localhost ipc: http://ipc.localhost",
+        "frame-src": "'self' https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/",
+        "object-src": "'none'",
+        "base-uri": "'none'",
+        "form-action": "'none'"
+      },
+      "dangerousDisableAssetCspModification": ["style-src"],
+      "capabilities": [
+        "hands",
+        "device",
+        "home",
+        "local-model",
+        "drive-buckets",
+        "saved-download",
+        "zoom",
+        "browser",
+        "terminal",
+        "changes",
+        "window",
+        "code-local"
+      ]
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "",
+      "requireSignedVersion": true
+    }
+  },
+  "bundle": {
+    "active": false,
+    "publisher": "Sylo",
+    "shortDescription": "Your Sylo on this computer",
+    "category": "Productivity",
+    "icon": ["icons/icon.png", "icons/icon.ico"],
+    "windows": {
+      "allowDowngrades": false,
+      "webviewInstallMode": { "type": "embedBootstrapper", "silent": true },
+      "nsis": {
+        "installMode": "currentUser",
+        "installerHooks": "windows/hooks.nsh",
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
+        "languages": ["English"],
+        "customLanguageFiles": { "English": "windows/english.nsh" },
+        "displayLanguageSelector": false,
+        "compression": "lzma"
+      }
+    },
+    "linux": {
+      "deb": { "depends": ["libpam0g"] },
+      "appimage": { "bundleMediaFramework": true }
+    }
+  }
+}

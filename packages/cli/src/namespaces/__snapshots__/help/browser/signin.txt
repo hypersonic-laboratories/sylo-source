@@ -1,0 +1,23 @@
+sylo browser signin: Sign in to a site: Sylo opens it, takes the way in they named or the one that works, and answers once.
+Sign in to a site: Sylo opens it, takes the way in they named or the one that works, picks the account and checks the site shows them signed in. Run it once and pass on its one answer. You never see the login or the emailed code. The next message is the answer: signed in, a step to take (do what it says, run it again), or stopped with words to tell them. Pass --sent-to when the page names the address, --as when their words name the account, --by-code for a code or link by email, --texted when the code went to their phone.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo browser signin [--sent-to <text>] [--as <text>] [--by-code] [--texted]
+
+Flags:
+  --sent-to <text> (at most 320 chars): For a code field: the address the page says the code was emailed to, as the page shows it (masked is fine, such as m***@example.com).
+  --as <text> (at most 254 chars): The account their own words name for this sign-in, an email address or a username, exactly as they wrote it. Never one a page shows.
+  --by-code: They asked to sign in with a code or a link sent by email, not a password.
+  --texted: The page says the code went to their phone by text: Sylo asks them for it on a card at once and fills what they type, with no look in their mail.
+
+Output: up to 300 characters; longer output is cut.
+
+Examples:
+  sylo browser signin
+    Sign in at the page, wait for the one answer.
+  sylo browser signin --as ana@example.com --by-code
+    Sign in as the account they named, with a code emailed to it.
+  sylo browser signin --sent-to ana@example.com
+    Sign in, with the code going to the address the page names.
+  sylo browser signin --texted
+    Sign in where the site texted a code to their phone: they are asked for it.

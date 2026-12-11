@@ -1,0 +1,16 @@
+sylo doc delete: Move documents you wrote to Trash.
+--doc up to 30 times. Each goes to Trash for 30 days; one line says what became of each.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo doc delete --doc <text>...
+
+Flags:
+  --doc <text> (required, at most 23 chars, up to 30 times): The document's id, as sylo doc list shows it, with or without the #.
+
+Output: up to 6000 characters; longer output is cut.
+
+Examples:
+  sylo doc delete --doc k3J9x0Qm1uV2aB7cD4eF5g
+    Delete one document.
+  sylo doc delete --doc k3J9x0Qm1uV2aB7cD4eF5g --doc Zx8Yw7Vu6Ts5Rq4Po3Nm2L
+    Delete two.

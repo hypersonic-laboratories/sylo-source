@@ -1,0 +1,6 @@
+{
+  "identifier": "window",
+  "description": "Moving the window by the page's title row: on a Mac the window's title bar is an overlay, so the page draws that row and a press on its empty parts starts the window's drag (Tauri's data-tauri-drag-region). The one command, for the window main at the app's own address only.",
+  "windows": ["main"],
+  "permissions": ["core:window:allow-start-dragging"]
+}

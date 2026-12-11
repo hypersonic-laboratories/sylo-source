@@ -1,0 +1,597 @@
+{
+  "$schema": "../vectors.schema.json",
+  "spec": "pairing-code",
+  "version": "1.0",
+  "cases": [
+    {
+      "id": "write-code",
+      "description": "A lookup and a secret give the code with its check and its shown form",
+      "operation": "write_code",
+      "inputs": {
+        "lookup": "K7MP",
+        "secret": "Q9WX4"
+      },
+      "expected": {
+        "code": "K7MPQ9WX4J",
+        "display": "K7MPQ-9WX4J"
+      }
+    },
+    {
+      "id": "write-code-lowest",
+      "description": "Every symbol of value 0 gives a check of value 0",
+      "operation": "write_code",
+      "inputs": {
+        "lookup": "2222",
+        "secret": "22222"
+      },
+      "expected": {
+        "code": "2222222222",
+        "display": "22222-22222"
+      }
+    },
+    {
+      "id": "write-code-highest",
+      "description": "Every symbol of value 30 gives the check P",
+      "operation": "write_code",
+      "inputs": {
+        "lookup": "ZZZZ",
+        "secret": "ZZZZZ"
+      },
+      "expected": {
+        "code": "ZZZZZZZZZP",
+        "display": "ZZZZZ-ZZZZP"
+      }
+    },
+    {
+      "id": "write-code-other",
+      "description": "Another lookup and secret",
+      "operation": "write_code",
+      "inputs": {
+        "lookup": "AB3D",
+        "secret": "7K9MP"
+      },
+      "expected": {
+        "code": "AB3D7K9MPG",
+        "display": "AB3D7-K9MPG"
+      }
+    },
+    {
+      "id": "write-code-left-out-letter",
+      "description": "A lookup holding O, which the alphabet leaves out",
+      "operation": "write_code",
+      "inputs": {
+        "lookup": "K7MO",
+        "secret": "Q9WX4"
+      },
+      "error": "bad_character"
+    },
+    {
+      "id": "write-code-lower-case",
+      "description": "A secret in lower case is refused: only reading typed text folds case",
+      "operation": "write_code",
+      "inputs": {
+        "lookup": "K7MP",
+        "secret": "q9wx4"
+      },
+      "error": "bad_character"
+    },
+    {
+      "id": "write-code-short-lookup",
+      "description": "A lookup of 3 symbols",
+      "operation": "write_code",
+      "inputs": {
+        "lookup": "K7M",
+        "secret": "Q9WX4"
+      },
+      "error": "wrong_length"
+    },
+    {
+      "id": "write-code-long-secret",
+      "description": "A secret of 6 symbols",
+      "operation": "write_code",
+      "inputs": {
+        "lookup": "K7MP",
+        "secret": "Q9WX42"
+      },
+      "error": "wrong_length"
+    },
+    {
+      "id": "write-code-character-before-length",
+      "description": "A character the alphabet leaves out is reported before a wrong count",
+      "operation": "write_code",
+      "inputs": {
+        "lookup": "K71",
+        "secret": "Q9WX4"
+      },
+      "error": "bad_character"
+    },
+    {
+      "id": "read-code",
+      "description": "The code as written",
+      "operation": "read_code",
+      "inputs": {
+        "text": "K7MPQ9WX4J"
+      },
+      "expected": {
+        "code": "K7MPQ9WX4J",
+        "lookup": "K7MP",
+        "secret": "Q9WX4"
+      }
+    },
+    {
+      "id": "read-code-shown",
+      "description": "The code as shown, with its hyphen",
+      "operation": "read_code",
+      "inputs": {
+        "text": "K7MPQ-9WX4J"
+      },
+      "expected": {
+        "code": "K7MPQ9WX4J",
+        "lookup": "K7MP",
+        "secret": "Q9WX4"
+      }
+    },
+    {
+      "id": "read-code-lower-case",
+      "description": "Lower case reads as upper case",
+      "operation": "read_code",
+      "inputs": {
+        "text": "k7mpq-9wx4j"
+      },
+      "expected": {
+        "code": "K7MPQ9WX4J",
+        "lookup": "K7MP",
+        "secret": "Q9WX4"
+      }
+    },
+    {
+      "id": "read-code-spaces",
+      "description": "Spaces anywhere, at the ends included, are dropped",
+      "operation": "read_code",
+      "inputs": {
+        "text": " K7MP Q9WX 4J "
+      },
+      "expected": {
+        "code": "K7MPQ9WX4J",
+        "lookup": "K7MP",
+        "secret": "Q9WX4"
+      }
+    },
+    {
+      "id": "read-code-hyphens",
+      "description": "Hyphens anywhere are dropped",
+      "operation": "read_code",
+      "inputs": {
+        "text": "K7-MP-Q9-WX-4J"
+      },
+      "expected": {
+        "code": "K7MPQ9WX4J",
+        "lookup": "K7MP",
+        "secret": "Q9WX4"
+      }
+    },
+    {
+      "id": "read-code-lowest",
+      "description": "A code of value 0 throughout",
+      "operation": "read_code",
+      "inputs": {
+        "text": "22222-22222"
+      },
+      "expected": {
+        "code": "2222222222",
+        "lookup": "2222",
+        "secret": "22222"
+      }
+    },
+    {
+      "id": "read-code-highest",
+      "description": "A code of the highest values",
+      "operation": "read_code",
+      "inputs": {
+        "text": "ZZZZZ-ZZZZP"
+      },
+      "expected": {
+        "code": "ZZZZZZZZZP",
+        "lookup": "ZZZZ",
+        "secret": "ZZZZZ"
+      }
+    },
+    {
+      "id": "read-code-zero",
+      "description": "A zero, which the alphabet leaves out",
+      "operation": "read_code",
+      "inputs": {
+        "text": "K7MP0-9WX4J"
+      },
+      "error": "bad_character"
+    },
+    {
+      "id": "read-code-one",
+      "description": "A one, which the alphabet leaves out",
+      "operation": "read_code",
+      "inputs": {
+        "text": "K7MP1-9WX4J"
+      },
+      "error": "bad_character"
+    },
+    {
+      "id": "read-code-i",
+      "description": "An I, which the alphabet leaves out",
+      "operation": "read_code",
+      "inputs": {
+        "text": "K7MPI-9WX4J"
+      },
+      "error": "bad_character"
+    },
+    {
+      "id": "read-code-l",
+      "description": "An L, which the alphabet leaves out, typed in lower case",
+      "operation": "read_code",
+      "inputs": {
+        "text": "K7MPl-9WX4J"
+      },
+      "error": "bad_character"
+    },
+    {
+      "id": "read-code-o",
+      "description": "An O, which the alphabet leaves out",
+      "operation": "read_code",
+      "inputs": {
+        "text": "K7MPO-9WX4J"
+      },
+      "error": "bad_character"
+    },
+    {
+      "id": "read-code-tab",
+      "description": "A tab is not a separator",
+      "operation": "read_code",
+      "inputs": {
+        "text": "K7MPQ\t9WX4J"
+      },
+      "error": "bad_character"
+    },
+    {
+      "id": "read-code-en-dash",
+      "description": "An en dash is not a separator",
+      "operation": "read_code",
+      "inputs": {
+        "text": "K7MPQ\u20139WX4J"
+      },
+      "error": "bad_character"
+    },
+    {
+      "id": "read-code-fullwidth",
+      "description": "A fullwidth letter is not a symbol",
+      "operation": "read_code",
+      "inputs": {
+        "text": "\uff2b7MPQ9WX4J"
+      },
+      "error": "bad_character"
+    },
+    {
+      "id": "read-code-nine",
+      "description": "Nine symbols",
+      "operation": "read_code",
+      "inputs": {
+        "text": "K7MPQ9WX4"
+      },
+      "error": "wrong_length"
+    },
+    {
+      "id": "read-code-eleven",
+      "description": "Eleven symbols",
+      "operation": "read_code",
+      "inputs": {
+        "text": "K7MPQ9WX4J2"
+      },
+      "error": "wrong_length"
+    },
+    {
+      "id": "read-code-empty",
+      "description": "Nothing typed",
+      "operation": "read_code",
+      "inputs": {
+        "text": ""
+      },
+      "error": "wrong_length"
+    },
+    {
+      "id": "read-code-separators-only",
+      "description": "Separators alone leave no symbol",
+      "operation": "read_code",
+      "inputs": {
+        "text": " - "
+      },
+      "error": "wrong_length"
+    },
+    {
+      "id": "read-code-character-before-length",
+      "description": "A character the alphabet leaves out is reported before a wrong count",
+      "operation": "read_code",
+      "inputs": {
+        "text": "K7MP0"
+      },
+      "error": "bad_character"
+    },
+    {
+      "id": "read-code-length-before-check",
+      "description": "A wrong count is reported before the check",
+      "operation": "read_code",
+      "inputs": {
+        "text": "K7MPQ9WX4K2"
+      },
+      "error": "wrong_length"
+    },
+    {
+      "id": "read-code-substituted",
+      "description": "One symbol changed fails the check",
+      "operation": "read_code",
+      "inputs": {
+        "text": "K7NPQ9WX4J"
+      },
+      "error": "bad_check"
+    },
+    {
+      "id": "read-code-substituted-check",
+      "description": "The check symbol changed fails the check",
+      "operation": "read_code",
+      "inputs": {
+        "text": "K7MPQ9WX4K"
+      },
+      "error": "bad_check"
+    },
+    {
+      "id": "read-code-swapped",
+      "description": "Two neighbours swapped fail the check",
+      "operation": "read_code",
+      "inputs": {
+        "text": "K7MQP9WX4J"
+      },
+      "error": "bad_check"
+    },
+    {
+      "id": "read-code-swapped-check",
+      "description": "The check swapped with its neighbour fails the check",
+      "operation": "read_code",
+      "inputs": {
+        "text": "K7MPQ9WXJ4"
+      },
+      "error": "bad_check"
+    },
+    {
+      "id": "write-link-pairing",
+      "description": "The pairing link holds the code in its fragment",
+      "operation": "write_link",
+      "inputs": {
+        "form": "pairing",
+        "host": "link.sylo.im",
+        "code": "K7MPQ9WX4J"
+      },
+      "expected": {
+        "url": "https://link.sylo.im/p#K7MPQ9WX4J"
+      }
+    },
+    {
+      "id": "write-link-staging",
+      "description": "The pairing link on the staging link host",
+      "operation": "write_link",
+      "inputs": {
+        "form": "pairing",
+        "host": "link.staging.sylo.im",
+        "code": "AB3D7K9MPG"
+      },
+      "expected": {
+        "url": "https://link.staging.sylo.im/p#AB3D7K9MPG"
+      }
+    },
+    {
+      "id": "write-link-web",
+      "description": "The web login link, on the web app host",
+      "operation": "write_link",
+      "inputs": {
+        "form": "web",
+        "host": "app.staging.sylo.im",
+        "code": "K7MPQ9WX4J"
+      },
+      "expected": {
+        "url": "https://app.staging.sylo.im/pair#K7MPQ9WX4J"
+      }
+    },
+    {
+      "id": "write-link-shown-code",
+      "description": "A code with its hyphen is not written into a link",
+      "operation": "write_link",
+      "inputs": {
+        "form": "pairing",
+        "host": "link.sylo.im",
+        "code": "K7MPQ-9WX4J"
+      },
+      "error": "bad_character"
+    },
+    {
+      "id": "write-link-bad-check",
+      "description": "A code whose check fails is not written into a link",
+      "operation": "write_link",
+      "inputs": {
+        "form": "pairing",
+        "host": "link.sylo.im",
+        "code": "K7MPQ9WX4K"
+      },
+      "error": "bad_check"
+    },
+    {
+      "id": "write-link-short",
+      "description": "Nine symbols are not written into a link",
+      "operation": "write_link",
+      "inputs": {
+        "form": "pairing",
+        "host": "link.sylo.im",
+        "code": "K7MPQ9WX4"
+      },
+      "error": "wrong_length"
+    },
+    {
+      "id": "read-link-pairing",
+      "description": "A pairing link gives its code",
+      "operation": "read_link",
+      "inputs": {
+        "url": "https://link.sylo.im/p#K7MPQ9WX4J",
+        "link_host": "link.sylo.im",
+        "web_host": "app.staging.sylo.im"
+      },
+      "expected": {
+        "form": "pairing",
+        "code": "K7MPQ9WX4J"
+      }
+    },
+    {
+      "id": "read-link-web",
+      "description": "A web login link gives its code",
+      "operation": "read_link",
+      "inputs": {
+        "url": "https://app.staging.sylo.im/pair#AB3D7K9MPG",
+        "link_host": "link.staging.sylo.im",
+        "web_host": "app.staging.sylo.im"
+      },
+      "expected": {
+        "form": "web",
+        "code": "AB3D7K9MPG"
+      }
+    },
+    {
+      "id": "read-link-fragment-read-as-typed",
+      "description": "A fragment is read as typed text is",
+      "operation": "read_link",
+      "inputs": {
+        "url": "https://link.sylo.im/p#k7mpq-9wx4j",
+        "link_host": "link.sylo.im",
+        "web_host": "app.staging.sylo.im"
+      },
+      "expected": {
+        "form": "pairing",
+        "code": "K7MPQ9WX4J"
+      }
+    },
+    {
+      "id": "read-link-fragment-bad-check",
+      "description": "A fragment whose check fails",
+      "operation": "read_link",
+      "inputs": {
+        "url": "https://link.sylo.im/p#K7MPQ9WX4K",
+        "link_host": "link.sylo.im",
+        "web_host": "app.staging.sylo.im"
+      },
+      "error": "bad_check"
+    },
+    {
+      "id": "read-link-fragment-short",
+      "description": "A fragment of nine symbols",
+      "operation": "read_link",
+      "inputs": {
+        "url": "https://link.sylo.im/p#K7MPQ9WX4",
+        "link_host": "link.sylo.im",
+        "web_host": "app.staging.sylo.im"
+      },
+      "error": "wrong_length"
+    },
+    {
+      "id": "read-link-no-fragment",
+      "description": "A link with no fragment",
+      "operation": "read_link",
+      "inputs": {
+        "url": "https://link.sylo.im/p",
+        "link_host": "link.sylo.im",
+        "web_host": "app.staging.sylo.im"
+      },
+      "error": "not_a_pairing_link"
+    },
+    {
+      "id": "read-link-query",
+      "description": "A query before the fragment",
+      "operation": "read_link",
+      "inputs": {
+        "url": "https://link.sylo.im/p?x=1#K7MPQ9WX4J",
+        "link_host": "link.sylo.im",
+        "web_host": "app.staging.sylo.im"
+      },
+      "error": "not_a_pairing_link"
+    },
+    {
+      "id": "read-link-trailing-slash",
+      "description": "Another path",
+      "operation": "read_link",
+      "inputs": {
+        "url": "https://link.sylo.im/p/#K7MPQ9WX4J",
+        "link_host": "link.sylo.im",
+        "web_host": "app.staging.sylo.im"
+      },
+      "error": "not_a_pairing_link"
+    },
+    {
+      "id": "read-link-port",
+      "description": "A port after the host",
+      "operation": "read_link",
+      "inputs": {
+        "url": "https://link.sylo.im:443/p#K7MPQ9WX4J",
+        "link_host": "link.sylo.im",
+        "web_host": "app.staging.sylo.im"
+      },
+      "error": "not_a_pairing_link"
+    },
+    {
+      "id": "read-link-http",
+      "description": "Plain http",
+      "operation": "read_link",
+      "inputs": {
+        "url": "http://link.sylo.im/p#K7MPQ9WX4J",
+        "link_host": "link.sylo.im",
+        "web_host": "app.staging.sylo.im"
+      },
+      "error": "not_a_pairing_link"
+    },
+    {
+      "id": "read-link-upper-case-host",
+      "description": "A host in upper case",
+      "operation": "read_link",
+      "inputs": {
+        "url": "https://LINK.SYLO.IM/p#K7MPQ9WX4J",
+        "link_host": "link.sylo.im",
+        "web_host": "app.staging.sylo.im"
+      },
+      "error": "not_a_pairing_link"
+    },
+    {
+      "id": "read-link-other-environment",
+      "description": "A pairing link of another environment's host",
+      "operation": "read_link",
+      "inputs": {
+        "url": "https://link.staging.sylo.im/p#K7MPQ9WX4J",
+        "link_host": "link.sylo.im",
+        "web_host": "app.staging.sylo.im"
+      },
+      "error": "not_a_pairing_link"
+    },
+    {
+      "id": "read-link-web-path-on-link-host",
+      "description": "The web login path on the link host",
+      "operation": "read_link",
+      "inputs": {
+        "url": "https://link.sylo.im/pair#K7MPQ9WX4J",
+        "link_host": "link.sylo.im",
+        "web_host": "app.staging.sylo.im"
+      },
+      "error": "not_a_pairing_link"
+    },
+    {
+      "id": "read-link-pairing-path-on-web-host",
+      "description": "The pairing path on the web app host",
+      "operation": "read_link",
+      "inputs": {
+        "url": "https://app.staging.sylo.im/p#K7MPQ9WX4J",
+        "link_host": "link.sylo.im",
+        "web_host": "app.staging.sylo.im"
+      },
+      "error": "not_a_pairing_link"
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+sylo mac messages-open: Show a chat in Messages on their Mac, in the front, which can mark it read.
+Then sylo mac look --app Messages reads what it shows. The Mac does it, or asks them on the Mac first and waits for their answer, or refuses.
+
+Gate: consequential. Read this manual in each run before using it; this page says whether it waits for the person's approval.
+Usage: sylo mac messages-open --chat <text>
+
+Flags:
+  --chat <text> (required, at most 254 chars): The chat's id, from sylo mac messages-chats.
+
+Output: up to 300 characters; longer output is cut.
+
+Examples:
+  sylo mac messages-open --chat 42
+    Show chat 42 in Messages.

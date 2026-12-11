@@ -1,0 +1,20 @@
+sylo calc run: Run code on figures or text, offline: totals, counts, conversions, picking out fields.
+For any total, count, average, sort, conversion or pulling values out of text that takes more than one sum: write the code, print every figure the question needs in one run, quote what it printed. It runs alone and offline, safe after reading a page: no network, no files, nothing of theirs, only your --code and your --input, whose text is the variable INPUT. JavaScript (console.log) or Python (print), standard language only. A few seconds of work and little memory; at most 4000 characters shown. Nothing it does is kept or sent: put the answer in your reply or a doc yourself.
+
+Gate: read. Changes nothing.
+Usage: sylo calc run --code <text> [--language <javascript|python>] [--input <text>]
+
+Flags:
+  --code <text> (required, at most 8000 chars): The code. Print what you want to read.
+  --language <javascript|python> (default javascript): What the code is written in.
+  --input <text> (at most 20000 chars): Text the code reads as INPUT, such as a CSV or the lines of a page.
+
+Output: up to 4600 characters; longer output is cut.
+
+Examples:
+  sylo calc run --code "const t=[6.5,84.12,2.5].reduce((a,b)=>a+Math.round(b*100),0); console.log(t/100)"
+    A total in whole cents.
+  sylo calc run --code "for (const years of [10, 20]) { const r = 0.05 / 12, n = years * 12, p = 200000 * r / (1 - (1 + r) ** -n); console.log(years, p.toFixed(2), (p * n - 200000).toFixed(2)) }"
+    Two loans in one run: each one's monthly payment and total interest.
+  sylo calc run --language python --input "Coffee 6.50" --code "name, amount = INPUT.split(); print(name, round(float(amount) * 3, 2))"
+    Text read from INPUT.

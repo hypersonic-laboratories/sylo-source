@@ -1,0 +1,20 @@
+sylo remote read: Read what one coding session said and did, such as its answer to what you sent it, a page of lines at a time.
+Lines are numbered as its computer described them, ended sessions and ones you did not start included. With no --after, its newest lines (and its background tasks); read on with --after set to the number next: gives, or from its start with --after 0; when nothing is newer the newest lines come back anyway. With --task, one background task's lines. With --at, the lines around that line of any session in a folder they chose, such as a hit of sylo remote search, tool calls and results included.
+
+Gate: read. Changes nothing.
+Usage: sylo remote read --session <text> [--after <n>] [--at <n>] [--computer <text>] [--task <text>]
+
+Flags:
+  --session <text> (required, at most 100 chars): The session's name or id, as sylo remote list shows it.
+  --after <n> (0 to 1000000): Only the lines after this number; left out, the newest lines.
+  --at <n> (1 to 10000000): Read around this line, as a search hit gives it; not with --after.
+  --computer <text> (at most 40 chars): With --at, the computer the session is on, by its name as sylo remote list shows it.
+  --task <text> (at most 64 chars): A background task's id.
+
+Output: up to 13000 characters; longer output is cut.
+
+Examples:
+  sylo remote read --session r0000000000000001 --after 12
+    What it did after line 12.
+  sylo remote read --session 0a1b2c3d-0000-4000-8000-000000000001 --at 212
+    The lines around a search hit.

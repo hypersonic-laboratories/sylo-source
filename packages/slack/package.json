@@ -1,0 +1,30 @@
+{
+  "name": "@sylo/slack",
+  "private": true,
+  "type": "module",
+  "description": "The Slack gateway's pure logic shared by the edge's door and the Durable Object's desk: the contract between them, the addressing parse of a message, the reply formatting and its limits.",
+  "sideEffects": false,
+  "exports": {
+    "./addressing": {
+      "@sylo/source": "./src/addressing.ts",
+      "types": "./dist/addressing.d.ts",
+      "default": "./dist/addressing.js"
+    },
+    "./contract": {
+      "@sylo/source": "./src/contract.ts",
+      "types": "./dist/contract.d.ts",
+      "default": "./dist/contract.js"
+    },
+    "./format": {
+      "@sylo/source": "./src/format.ts",
+      "types": "./dist/format.d.ts",
+      "default": "./dist/format.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

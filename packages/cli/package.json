@@ -1,0 +1,307 @@
+{
+  "name": "@sylo/cli",
+  "private": true,
+  "type": "module",
+  "description": "The sylo command catalogue, parser, help pages and adapters.",
+  "sideEffects": false,
+  "exports": {
+    "./about": {
+      "@sylo/source": "./src/namespaces/about.ts",
+      "types": "./dist/namespaces/about.d.ts",
+      "default": "./dist/namespaces/about.js"
+    },
+    "./app": {
+      "@sylo/source": "./src/namespaces/app.ts",
+      "types": "./dist/namespaces/app.d.ts",
+      "default": "./dist/namespaces/app.js"
+    },
+    "./app-tool": {
+      "@sylo/source": "./src/namespaces/app-tool.ts",
+      "types": "./dist/namespaces/app-tool.d.ts",
+      "default": "./dist/namespaces/app-tool.js"
+    },
+    "./approval": {
+      "@sylo/source": "./src/approval.ts",
+      "types": "./dist/approval.d.ts",
+      "default": "./dist/approval.js"
+    },
+    "./autonomy": {
+      "@sylo/source": "./src/autonomy.ts",
+      "types": "./dist/autonomy.d.ts",
+      "default": "./dist/autonomy.js"
+    },
+    "./catalog": {
+      "@sylo/source": "./src/namespaces/catalog.ts",
+      "types": "./dist/namespaces/catalog.d.ts",
+      "default": "./dist/namespaces/catalog.js"
+    },
+    "./hub-app": {
+      "@sylo/source": "./src/namespaces/hub-app.ts",
+      "types": "./dist/namespaces/hub-app.d.ts",
+      "default": "./dist/namespaces/hub-app.js"
+    },
+    "./challenge": {
+      "@sylo/source": "./src/challenge.ts",
+      "types": "./dist/challenge.d.ts",
+      "default": "./dist/challenge.js"
+    },
+    "./sign-in-page": {
+      "@sylo/source": "./src/sign-in-page.ts",
+      "types": "./dist/sign-in-page.d.ts",
+      "default": "./dist/sign-in-page.js"
+    },
+    "./check": {
+      "@sylo/source": "./src/check.ts",
+      "types": "./dist/check.d.ts",
+      "default": "./dist/check.js"
+    },
+    "./command": {
+      "@sylo/source": "./src/command.ts",
+      "types": "./dist/command.d.ts",
+      "default": "./dist/command.js"
+    },
+    "./command-line": {
+      "@sylo/source": "./src/command-line.ts",
+      "types": "./dist/command-line.d.ts",
+      "default": "./dist/command-line.js"
+    },
+    "./computer": {
+      "@sylo/source": "./src/namespaces/computer.ts",
+      "types": "./dist/namespaces/computer.d.ts",
+      "default": "./dist/namespaces/computer.js"
+    },
+    "./own-state-refusal": {
+      "@sylo/source": "./src/own-state-refusal.ts",
+      "types": "./dist/own-state-refusal.d.ts",
+      "default": "./dist/own-state-refusal.js"
+    },
+    "./context": {
+      "@sylo/source": "./src/context.ts",
+      "types": "./dist/context.d.ts",
+      "default": "./dist/context.js"
+    },
+    "./context-probe": {
+      "@sylo/source": "./src/context-probe.ts",
+      "types": "./dist/context-probe.d.ts",
+      "default": "./dist/context-probe.js"
+    },
+    "./definition": {
+      "@sylo/source": "./src/definition.ts",
+      "types": "./dist/definition.d.ts",
+      "default": "./dist/definition.js"
+    },
+    "./fake-gmail": {
+      "@sylo/source": "./src/namespaces/fake-gmail.ts",
+      "types": "./dist/namespaces/fake-gmail.d.ts",
+      "default": "./dist/namespaces/fake-gmail.js"
+    },
+    "./fake-google-calendar": {
+      "@sylo/source": "./src/namespaces/fake-google-calendar.ts",
+      "types": "./dist/namespaces/fake-google-calendar.d.ts",
+      "default": "./dist/namespaces/fake-google-calendar.js"
+    },
+    "./fake-graph": {
+      "@sylo/source": "./src/namespaces/fake-graph.ts",
+      "types": "./dist/namespaces/fake-graph.d.ts",
+      "default": "./dist/namespaces/fake-graph.js"
+    },
+    "./claim-key": {
+      "@sylo/source": "./src/claim-key.ts",
+      "types": "./dist/claim-key.d.ts",
+      "default": "./dist/claim-key.js"
+    },
+    "./flag-schema": {
+      "@sylo/source": "./src/flag-schema.ts",
+      "types": "./dist/flag-schema.d.ts",
+      "default": "./dist/flag-schema.js"
+    },
+    "./flags": {
+      "@sylo/source": "./src/flags.ts",
+      "types": "./dist/flags.d.ts",
+      "default": "./dist/flags.js"
+    },
+    "./gmail": {
+      "@sylo/source": "./src/namespaces/gmail.ts",
+      "types": "./dist/namespaces/gmail.d.ts",
+      "default": "./dist/namespaces/gmail.js"
+    },
+    "./geocode": {
+      "@sylo/source": "./src/geocode.ts",
+      "types": "./dist/geocode.d.ts",
+      "default": "./dist/geocode.js"
+    },
+    "./hq": {
+      "@sylo/source": "./src/hq.ts",
+      "types": "./dist/hq.d.ts",
+      "default": "./dist/hq.js"
+    },
+    "./hq-fixture": {
+      "@sylo/source": "./src/hq-fixture.ts",
+      "types": "./dist/hq-fixture.d.ts",
+      "default": "./dist/hq-fixture.js"
+    },
+    "./guarded-fetch": {
+      "@sylo/source": "./src/guarded-fetch.ts",
+      "types": "./dist/guarded-fetch.d.ts",
+      "default": "./dist/guarded-fetch.js"
+    },
+    "./mail-revise": {
+      "@sylo/source": "./src/namespaces/mail-revise.ts",
+      "types": "./dist/namespaces/mail-revise.d.ts",
+      "default": "./dist/namespaces/mail-revise.js"
+    },
+    "./mail-strip": {
+      "@sylo/source": "./src/namespaces/mail-strip.ts",
+      "types": "./dist/namespaces/mail-strip.d.ts",
+      "default": "./dist/namespaces/mail-strip.js"
+    },
+    "./namespaces/browser": {
+      "@sylo/source": "./src/namespaces/browser.ts",
+      "types": "./dist/namespaces/browser.d.ts",
+      "default": "./dist/namespaces/browser.js"
+    },
+    "./namespaces/web": {
+      "@sylo/source": "./src/namespaces/web.ts",
+      "types": "./dist/namespaces/web.d.ts",
+      "default": "./dist/namespaces/web.js"
+    },
+    "./help": {
+      "@sylo/source": "./src/help.ts",
+      "types": "./dist/help.d.ts",
+      "default": "./dist/help.js"
+    },
+    "./note-dates": {
+      "@sylo/source": "./src/note-dates.ts",
+      "types": "./dist/note-dates.d.ts",
+      "default": "./dist/note-dates.js"
+    },
+    "./note-fact": {
+      "@sylo/source": "./src/note-fact.ts",
+      "types": "./dist/note-fact.d.ts",
+      "default": "./dist/note-fact.js"
+    },
+    "./note-marks": {
+      "@sylo/source": "./src/note-marks.ts",
+      "types": "./dist/note-marks.d.ts",
+      "default": "./dist/note-marks.js"
+    },
+    "./note-search": {
+      "@sylo/source": "./src/note-search.ts",
+      "types": "./dist/note-search.d.ts",
+      "default": "./dist/note-search.js"
+    },
+    "./fence-outside": {
+      "@sylo/source": "./src/fence-outside.ts",
+      "types": "./dist/fence-outside.d.ts",
+      "default": "./dist/fence-outside.js"
+    },
+    "./outlook-mail": {
+      "@sylo/source": "./src/namespaces/outlook-mail.ts",
+      "types": "./dist/namespaces/outlook-mail.d.ts",
+      "default": "./dist/namespaces/outlook-mail.js"
+    },
+    "./output": {
+      "@sylo/source": "./src/output.ts",
+      "types": "./dist/output.d.ts",
+      "default": "./dist/output.js"
+    },
+    "./mac-in-the-way": {
+      "@sylo/source": "./src/mac-in-the-way.ts",
+      "types": "./dist/mac-in-the-way.d.ts",
+      "default": "./dist/mac-in-the-way.js"
+    },
+    "./mac-window": {
+      "@sylo/source": "./src/mac-window.ts",
+      "types": "./dist/mac-window.d.ts",
+      "default": "./dist/mac-window.js"
+    },
+    "./page-diff": {
+      "@sylo/source": "./src/page-diff.ts",
+      "types": "./dist/page-diff.d.ts",
+      "default": "./dist/page-diff.js"
+    },
+    "./parse": {
+      "@sylo/source": "./src/parse.ts",
+      "types": "./dist/parse.d.ts",
+      "default": "./dist/parse.js"
+    },
+    "./pod-app": {
+      "@sylo/source": "./src/namespaces/pod-app.ts",
+      "types": "./dist/namespaces/pod-app.d.ts",
+      "default": "./dist/namespaces/pod-app.js"
+    },
+    "./pod-bundles": {
+      "@sylo/source": "./src/pod-bundles.ts",
+      "types": "./dist/pod-bundles.d.ts",
+      "default": "./dist/pod-bundles.js"
+    },
+    "./profile-slots": {
+      "@sylo/source": "./src/profile-slots.ts",
+      "types": "./dist/profile-slots.d.ts",
+      "default": "./dist/profile-slots.js"
+    },
+    "./remote": {
+      "@sylo/source": "./src/namespaces/remote.ts",
+      "types": "./dist/namespaces/remote.d.ts",
+      "default": "./dist/namespaces/remote.js"
+    },
+    "./remote-names": {
+      "@sylo/source": "./src/remote-names.ts",
+      "types": "./dist/remote-names.d.ts",
+      "default": "./dist/remote-names.js"
+    },
+    "./result-shape": {
+      "@sylo/source": "./src/result-shape.ts",
+      "types": "./dist/result-shape.d.ts",
+      "default": "./dist/result-shape.js"
+    },
+    "./run": {
+      "@sylo/source": "./src/run.ts",
+      "types": "./dist/run.d.ts",
+      "default": "./dist/run.js"
+    },
+    "./skills": {
+      "@sylo/source": "./src/skills.ts",
+      "types": "./dist/skills.d.ts",
+      "default": "./dist/skills.js"
+    },
+    "./testing": {
+      "@sylo/source": "./src/testing.ts",
+      "types": "./dist/testing.d.ts",
+      "default": "./dist/testing.js"
+    },
+    "./tool": {
+      "@sylo/source": "./src/tool.ts",
+      "types": "./dist/tool.d.ts",
+      "default": "./dist/tool.js"
+    },
+    "./transcendence": {
+      "@sylo/source": "./src/transcendence.ts",
+      "types": "./dist/transcendence.d.ts",
+      "default": "./dist/transcendence.js"
+    },
+    "./ui": {
+      "@sylo/source": "./src/namespaces/ui.ts",
+      "types": "./dist/namespaces/ui.d.ts",
+      "default": "./dist/namespaces/ui.js"
+    },
+    "./ui-page": {
+      "@sylo/source": "./src/ui-page.ts",
+      "types": "./dist/ui-page.d.ts",
+      "default": "./dist/ui-page.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "@sylo/call": "workspace:*",
+    "@sylo/mepedia": "workspace:*",
+    "@sylo/protocol": "workspace:*",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@sylo/growth": "workspace:*",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

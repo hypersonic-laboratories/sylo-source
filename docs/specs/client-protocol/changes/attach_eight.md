@@ -1,0 +1,11 @@
+# Eight pictures and files to a message, in the chat and in Remote
+
+- **PR:** #2739
+- **Rules:** 547, 548, 551 and 844 (`send`, a person's `message` and `messages_page`, `remote_send`, `remote_start`, `remote_result`) amended in place; capability `attach_eight` (`CAPS`), no new minor, no new frame, no new member and no new rule number; device-host spec change `host-attach-eight`; deep-gated
+
+A message carries up to 8 attachments, in the main chat and in Remote, where it carried 6 in the chat and 4 in Remote. Total bytes are as they were: 10 MiB a file, 250 MiB kept for a person, and the computer's 8 MiB for one message, so eight large files together are still refused `too_large`.
+A connection says `attach_eight` in its `hello` to send and be sent more: a `send` with 7 or 8 `attachments`, and a `remote_send` or a `remote_start` with 5 to 8, are refused `invalid_frame` from a connection that did not say it (`CAP_CLIENT_CHECKS`), as 7 always was; the schema stops at 8 for every connection.
+A person's `message` and the messages of a `messages_page` that carry more than 6 attachments are sent to a connection that did not say it with the first 6 (`CAP_LOWERINGS`); the others are as they were.
+In Remote the server also asks the computer: more than 4 attachments go to a computer that lists `code_attach_eight` (device-host change `host-attach-eight`) and to no other. For an older computer the `remote_send` or `remote_start` is answered `remote_result` `refused`, `unsupported`, detail `attach_count`, before any call to the computer and before anything is read from the store; the computer needs an update, or the person sends 4 or fewer.
+A client takes the limit from what the connection said: 8 when its `welcome` named `attach_eight`, else 6 (4 in Remote).
+A client does not send what its connection would refuse: a `remote_send` or `remote_start` with more attachments than that (5 to 8 without `attach_eight`) is not sent, and the session's own `remote_not_sent` event for its `requestId` carries `code` `attach_count` at once (it never crosses the wire), so the person is told the count is the problem and nothing waits on an answer. In Remote the composer also offers 4, not 8, for a computer that answered a send of more `unsupported`, detail `attach_count`, and says so (a message holds up to 4 until Sylo is updated).

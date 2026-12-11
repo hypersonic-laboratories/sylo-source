@@ -1,0 +1,66 @@
+# run IOt4d0yh lines 65 from 2026-11-11T20:07:09.547Z last fill_end
+297874 2026-11-11T20:07:09.547Z box.signin step=hold_run run=IOt4d0yh state=working
+297875 2026-11-11T20:07:09.547Z box.signin step=start run=IOt4d0yh attempt=AuCY2yjO
+297876 2026-11-11T20:07:09.547Z box.signin step=read_page run=IOt4d0yh attempt=AuCY2yjO
+297877 2026-11-11T20:07:09.547Z box.signin step=level run=IOt4d0yh at=transcendence store=seen
+297881 2026-11-11T20:07:09.588Z box.signin step=fill_identifier run=IOt4d0yh attempt=AuCY2yjO
+297883 2026-11-11T20:07:09.636Z box.signin step=holders run=IOt4d0yh full=1 vault=0 marked=1
+297884 2026-11-11T20:07:09.636Z box.signin step=push run=IOt4d0yh sent=no why=in_front
+297885 2026-11-11T20:07:09.636Z box.signin step=opened run=IOt4d0yh field=password
+297886 2026-11-11T20:07:10.313Z box.signin step=holder run=IOt4d0yh why=not_exact_site
+297888 2026-11-11T20:07:10.313Z box.signin step=own_email run=IOt4d0yh source=connected
+297889 2026-11-11T20:07:10.313Z box.signin step=ended run=IOt4d0yh
+297890 2026-11-11T20:07:10.313Z box.signin step=fill_identifier run=IOt4d0yh why=own_email attempt=AuCY2yjO
+297891 2026-11-11T20:07:10.313Z box.signin step=read_page run=IOt4d0yh attempt=AuCY2yjO
+297893 2026-11-11T20:07:10.368Z box.signin step=fill_identifier run=IOt4d0yh why=own_email attempt=AuCY2yjO
+297897 2026-11-11T20:07:15.739Z box.signin step=read_page run=IOt4d0yh attempt=AuCY2yjO
+297899 2026-11-11T20:07:15.773Z box.signin step=submit run=IOt4d0yh attempt=AuCY2yjO
+297900 2026-11-11T20:07:17.273Z box.signin step=read_page run=IOt4d0yh attempt=AuCY2yjO
+297936 2026-11-11T20:07:33.962Z box.signin step=read_page_end run=IOt4d0yh n=12
+297937 2026-11-11T20:07:33.962Z box.signin step=signed_in run=IOt4d0yh attempt=AuCY2yjO
+297938 2026-11-11T20:07:33.962Z box.signin step=told run=IOt4d0yh outcome=signed_in live=yes
+297965 2026-11-11T20:07:44.603Z box.signin step=start run=IOt4d0yh attempt=-1uvpl0-
+297966 2026-11-11T20:07:44.603Z box.signin step=read_page run=IOt4d0yh attempt=-1uvpl0-
+297967 2026-11-11T20:07:44.603Z box.signin step=level run=IOt4d0yh at=transcendence store=seen
+297971 2026-11-11T20:07:44.639Z box.signin step=fill_identifier run=IOt4d0yh attempt=-1uvpl0-
+297973 2026-11-11T20:07:44.675Z box.signin step=holders run=IOt4d0yh full=1 vault=0 marked=1
+297974 2026-11-11T20:07:44.675Z box.signin step=push run=IOt4d0yh sent=no why=in_front
+297975 2026-11-11T20:07:44.675Z box.signin step=opened run=IOt4d0yh field=password
+297976 2026-11-11T20:07:45.325Z box.signin step=holder run=IOt4d0yh why=not_exact_site
+297977 2026-11-11T20:07:45.325Z box.signin step=ended run=IOt4d0yh
+297978 2026-11-11T20:07:45.325Z box.signin step=fill_identifier run=IOt4d0yh why=own_email attempt=-1uvpl0-
+297979 2026-11-11T20:07:45.325Z box.signin step=read_page run=IOt4d0yh attempt=-1uvpl0-
+297982 2026-11-11T20:07:45.394Z box.signin step=fill_identifier run=IOt4d0yh why=own_email attempt=-1uvpl0-
+297990 2026-11-11T20:07:51.694Z box.signin step=read_page run=IOt4d0yh attempt=-1uvpl0-
+297992 2026-11-11T20:07:51.727Z box.signin step=submit run=IOt4d0yh attempt=-1uvpl0-
+297993 2026-11-11T20:07:53.227Z box.signin step=read_page run=IOt4d0yh attempt=-1uvpl0-
+298019 2026-11-11T20:08:08.349Z box.signin step=read_page_end run=IOt4d0yh n=12
+298020 2026-11-11T20:08:08.349Z box.signin step=link_sent run=IOt4d0yh attempt=-1uvpl0-
+298022 2026-11-11T20:08:08.349Z box.signin step=holders run=IOt4d0yh full=1 vault=0 marked=1
+298023 2026-11-11T20:08:08.349Z box.signin step=push run=IOt4d0yh sent=no why=in_front
+298024 2026-11-11T20:08:08.349Z box.signin step=opened run=IOt4d0yh field=link
+298025 2026-11-11T20:08:08.349Z box.signin step=open_link run=IOt4d0yh attempt=-1uvpl0-
+298026 2026-11-11T20:08:08.586Z box.signin step=auto_look run=IOt4d0yh
+298027 2026-11-11T20:08:08.586Z box.signin step=look_start run=IOt4d0yh by=device_clear
+298063 2026-11-11T20:08:38.349Z box.signin step=holder_silent run=IOt4d0yh ms=30000
+299029 2026-11-11T20:14:08.586Z box.signin step=mail_none run=IOt4d0yh why=no_code seen=0 refused=0 links=0 read=1 ms=360000
+299031 2026-11-11T20:14:08.642Z box.signin step=stopped run=IOt4d0yh why=no_code:link_none attempt=-1uvpl0-
+299032 2026-11-11T20:14:08.642Z box.signin step=ended run=IOt4d0yh
+299033 2026-11-11T20:14:08.642Z box.signin step=told run=IOt4d0yh outcome=stopped live=yes
+299061 2026-11-11T20:14:14.297Z box.signin step=start run=IOt4d0yh attempt=7vV-SFys
+299062 2026-11-11T20:14:14.297Z box.signin step=read_page run=IOt4d0yh attempt=7vV-SFys
+299063 2026-11-11T20:14:14.297Z box.signin step=level run=IOt4d0yh at=transcendence store=seen
+299074 2026-11-11T20:14:14.857Z box.signin step=fill_password run=IOt4d0yh attempt=7vV-SFys
+299077 2026-11-11T20:14:14.918Z box.signin step=not_offered run=IOt4d0yh why=wrong_kind
+299078 2026-11-11T20:14:14.918Z box.signin step=link_sent run=IOt4d0yh attempt=7vV-SFys
+299079 2026-11-11T20:14:14.918Z box.signin step=holders run=IOt4d0yh full=1 vault=0 marked=1
+299080 2026-11-11T20:14:14.918Z box.signin step=push run=IOt4d0yh sent=no why=in_front
+299081 2026-11-11T20:14:14.918Z box.signin step=opened run=IOt4d0yh field=link
+299082 2026-11-11T20:14:14.918Z box.signin step=open_link run=IOt4d0yh attempt=7vV-SFys
+299091 2026-11-11T20:14:15.152Z box.signin step=auto_look run=IOt4d0yh
+299092 2026-11-11T20:14:15.152Z box.signin step=look_start run=IOt4d0yh by=device_clear
+299393 2026-11-11T20:14:44.918Z box.signin step=holder_silent run=IOt4d0yh ms=30000
+299849 2026-11-11T20:16:30.540Z box.signin step=run_end run=IOt4d0yh result=stopped
+299850 2026-11-11T20:16:30.540Z box.signin step=ended run=IOt4d0yh
+299853 2026-11-11T20:16:30.540Z box.signin step=mail_stopped run=IOt4d0yh read=1 ms=135388
+299865 2026-11-11T20:16:30.573Z box.signin step=fill_end run=IOt4d0yh outcome=done

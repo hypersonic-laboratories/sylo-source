@@ -1,0 +1,34 @@
+{
+  "sylo": 1,
+  "id": "prep-a-meeting",
+  "kind": "skill",
+  "version": 1,
+  "title": "Prep for a meeting",
+  "subtitle": "Walk into a meeting ready: who is coming, last time, what to raise",
+  "description": "Walk into a meeting ready: who is coming, what was said last time and three things worth raising",
+  "by": "Sylo",
+  "can": ["Finds who is coming and what was said last time", "Gives three things worth raising on one page"],
+  "cannot": ["Write up a meeting that already happened", "Send anything to the people in it"],
+  "skill": {
+    "asks": [
+      "Prep me for my meeting with Dana tomorrow",
+      "Brief me before my 11 o'clock",
+      "Get me ready for the sync with Ana",
+      "What should I raise in tomorrow's meeting"
+    ],
+    "words": [
+      "prep me",
+      "prep for",
+      "prepare for my meeting",
+      "meeting prep",
+      "brief me",
+      "ready for my meeting",
+      "agenda for",
+      "before my meeting",
+      "prep a meeting"
+    ],
+    "covers": ["prep-a-meeting"],
+    "needs": ["calendar", "mail"],
+    "tasks": ["lab-meet-prep"]
+  }
+}

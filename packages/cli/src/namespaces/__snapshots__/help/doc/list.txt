@@ -1,0 +1,14 @@
+sylo doc list: List the documents you wrote for the person, newest first.
+Each line: the id after #, the title quoted, its version and state, its size and when it last changed. Read one with sylo doc read.
+
+Gate: read. Changes nothing.
+Usage: sylo doc list [--limit <n>]
+
+Flags:
+  --limit <n> (default 10, 1 to 30): Most documents to list.
+
+Output: up to 6000 characters; longer output is cut.
+
+Examples:
+  sylo doc list
+    The ten newest documents.

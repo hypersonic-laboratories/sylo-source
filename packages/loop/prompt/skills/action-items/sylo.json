@@ -1,0 +1,35 @@
+{
+  "sylo": 1,
+  "id": "action-items",
+  "kind": "skill",
+  "version": 1,
+  "title": "Action items",
+  "subtitle": "What they have to do from a letter, bill or document, with dates",
+  "description": "What they have to do from a letter, contract, bill, school mail or document, each with its date and the sentence it rests on",
+  "by": "Sylo",
+  "can": ["Reads a letter, contract, bill or school mail", "Lists what they must do, each with its date and source sentence"],
+  "cannot": ["Add to their list without being asked", "Guess a date the text does not give"],
+  "skill": {
+    "asks": [
+      "What do I actually have to do from this tenancy email, with dates",
+      "List the deadlines in this letter",
+      "What does this contract ask of me",
+      "What do I need to do from the school email"
+    ],
+    "words": [
+      "what do i have to do",
+      "what do i need to do",
+      "action items",
+      "obligations",
+      "deadlines",
+      "due dates",
+      "what's due",
+      "renewal",
+      "contract",
+      "letter",
+      "what does it ask"
+    ],
+    "needs": ["mail"],
+    "tasks": ["lab-doc-actions", "lab-multi-two-dates"]
+  }
+}

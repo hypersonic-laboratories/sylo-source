@@ -1,0 +1,14 @@
+sylo todo add: Add an item to their Tasks, under To Do, where they tick it off.
+The title is what they will read: one line, up to 120 characters, in their words. Not for a reminder at a time (use sylo remind), and not for a note to remember. An item already under To Do is left as it is.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo todo add --title <text>
+
+Flags:
+  --title <text> (required, at most 400 chars): What there is to do, in a line.
+
+Output: up to 480 characters; longer output is cut.
+
+Examples:
+  sylo todo add --title "Renew passport"
+    They asked you to put renewing their passport on their list.

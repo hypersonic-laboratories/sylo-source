@@ -1,0 +1,115 @@
+
+# cargo-vet audits file
+
+[[audits.autocfg]]
+who = "Sylo Security <security@sylo.im>"
+criteria = "safe-to-deploy"
+delta = "1.5.0 -> 1.5.1"
+notes = "Read the whole delta: src/ is unchanged. The wrappers test now runs its own binary as a no-op RUSTC_WRAPPER instead of the shell script tests/wrap_ignored, which is removed, and Cargo.toml declares the test targets. Tests only: nothing in it runs in a dependent's build."
+
+[[audits.cfg-if]]
+who = "Sylo Security <security@sylo.im>"
+criteria = "safe-to-deploy"
+delta = "1.0.4 -> 1.0.5"
+notes = "Read the whole delta: a deprecation note pointing to cfg_select! in the README and crate docs, the changelog, the version, and actions/checkout pins in the repository's CI workflows, which aren't built. No code change, no build script."
+
+[[audits.chacha20]]
+who = "Sylo Security <security@sylo.im>"
+criteria = "safe-to-deploy"
+delta = "0.10.0 -> 0.10.2"
+notes = "Read the whole delta. The NEON backend computes 8 blocks per batch instead of 4: block k takes counter + k, the state advances by 8 after the batch, and writes stay within the 8 destination blocks. The SSE2 backend drops _mm_extract_epi32, an SSE4.1 instruction, and stores the counter row back whole; the backend never changes its nonce lanes. The rest: ChaCha20LegacyCore and Nonce exports, moved type aliases, docs, a test and a doc fix in rng.rs. Rounds, constants and the soft, AVX2 and AVX-512 backends are untouched; no build script, no I/O."
+
+[[audits.rand_core]]
+who = "Sylo Security <security@sylo.im>"
+criteria = "safe-to-deploy"
+delta = "0.10.0 -> 0.10.1"
+notes = "Read the whole delta: a doc link in TryRng's docs (rand::Rng to rand::RngExt), the changelog and the version. No code change, no unsafe, no build script."
+
+[[audits.universal-hash]]
+who = "Sylo Security <security@sylo.im>"
+criteria = "safe-to-deploy"
+delta = "0.5.1 -> 0.6.1"
+notes = "Read the whole delta of src/lib.rs and the manifests: hybrid-array (through crypto-common 0.2) replaces generic-array and ctutils replaces subtle; the one unsafe block (to_blocks) gives way to Array::slice_as_chunks and the crate now forbids unsafe code. verify still compares the tag in constant time (ctutils' CtEq); padding and block handling are unchanged. No build script, no I/O. hybrid-array and ctutils need audits of their own."
+
+[[audits.zeroize_derive]]
+who = "Sylo Security <security@sylo.im>"
+criteria = "safe-to-deploy"
+delta = "1.4.2 -> 1.5.0"
+notes = "Read the whole delta of src/lib.rs and the manifests: edition 2024, inline format arguments, two if-then-panic blocks turned into the equivalent assert!, and the generated match arms allow unused_assignments as well as unused_variables. The zeroize calls it generates are unchanged. Still forbid(unsafe_code), no build script, no I/O, the same dependencies."
+
+[[trusted.itoa]]
+criteria = "safe-to-run"
+user-id = 3618 # David Tolnay (dtolnay)
+start = "2019-05-02"
+end = "2027-10-08"
+notes = "David Tolnay (dtolnay), its sole crates.io owner, published 1.0.18 (checked on crates.io against Cargo.lock's checksum). serde_json's integer formatting. Only the test-only vector loader builds it, so safe-to-run is enough. Mozilla, ISRG and the Bytecode Alliance have trusted him for it."
+
+[[trusted.libc]]
+criteria = "safe-to-deploy"
+user-id = 55123 # rust-lang-owner
+start = "2024-08-15"
+end = "2027-10-08"
+notes = "rust-lang-owner, the Rust project's publishing account and libc's sole crates.io owner, published 0.2.189 (checked on crates.io against Cargo.lock's checksum). cpufeatures reads CPU features through it on aarch64 and loongarch64. ISRG, Mozilla and the Bytecode Alliance trust this account for libc."
+
+[[trusted.memchr]]
+criteria = "safe-to-run"
+user-id = 189 # Andrew Gallant (BurntSushi)
+start = "2019-07-07"
+end = "2027-10-08"
+notes = "Andrew Gallant (BurntSushi), its sole crates.io owner, published 2.8.3 (checked on crates.io against Cargo.lock's checksum). serde_json's byte search. Only the test-only vector loader builds it, so safe-to-run is enough. Mozilla, ISRG and the Bytecode Alliance have trusted him for it."
+
+[[trusted.proc-macro2]]
+criteria = "safe-to-deploy"
+user-id = 3618 # David Tolnay (dtolnay)
+start = "2019-04-23"
+end = "2027-10-08"
+notes = "David Tolnay (dtolnay), its sole crates.io owner, published 1.0.107 (checked on crates.io against Cargo.lock's checksum). The token layer under syn and quote: it runs inside every proc macro the core builds. ISRG, Mozilla and the Bytecode Alliance trust him for it."
+
+[[trusted.serde]]
+criteria = "safe-to-deploy"
+user-id = 3618 # David Tolnay (dtolnay)
+start = "2019-03-01"
+end = "2027-10-08"
+notes = "David Tolnay (dtolnay), an owner with the serde-rs publish team, published 1.0.228 (checked on crates.io against Cargo.lock's checksum). The vector loader reads the JSON vectors through it, and uniffi's proc macros read uniffi.toml through it whenever the mobile binding builds, so it runs in that build: safe-to-deploy, as for syn. ISRG, Mozilla and the Bytecode Alliance trust him for it."
+
+[[trusted.serde_core]]
+criteria = "safe-to-deploy"
+user-id = 3618 # David Tolnay (dtolnay)
+start = "2025-09-13"
+end = "2027-10-08"
+notes = "David Tolnay (dtolnay), an owner with the serde-rs publish team, published 1.0.228 (checked on crates.io against Cargo.lock's checksum). serde's traits, under serde and serde_json, and under toml in the mobile binding's proc macros: safe-to-deploy, as for syn. ISRG, Mozilla and the Bytecode Alliance trust him for it."
+
+[[trusted.serde_derive]]
+criteria = "safe-to-deploy"
+user-id = 3618 # David Tolnay (dtolnay)
+start = "2019-03-01"
+end = "2027-10-08"
+notes = "David Tolnay (dtolnay), an owner with the serde-rs publish team, published 1.0.228 (checked on crates.io against Cargo.lock's checksum). serde's derive macros, a proc macro under serde_core, which runs in every build of the mobile binding through uniffi's proc macros: safe-to-deploy, as for syn. ISRG, Mozilla and the Bytecode Alliance trust him for it."
+
+[[trusted.serde_json]]
+criteria = "safe-to-run"
+user-id = 3618 # David Tolnay (dtolnay)
+start = "2019-02-28"
+end = "2027-10-08"
+notes = "David Tolnay (dtolnay), an owner with the serde-rs publish team, published 1.0.151 (checked on crates.io against Cargo.lock's checksum). Parses the JSON test vectors. Only the test-only vector loader builds it, so safe-to-run is enough. ISRG, Mozilla and the Bytecode Alliance trust him for it."
+
+[[trusted.syn]]
+criteria = "safe-to-deploy"
+user-id = 3618 # David Tolnay (dtolnay)
+start = "2019-03-01"
+end = "2027-10-08"
+notes = "David Tolnay (dtolnay), syn's sole crates.io owner, published 2.0.119 (checked on crates.io against Cargo.lock's checksum). It builds zeroize_derive and curve25519-dalek-derive, so it runs in every build of the core, and serde_derive, for the vector loader and the mobile binding's proc macros. ISRG, Mozilla and the Bytecode Alliance trust him for syn."
+
+[[trusted.unicode-ident]]
+criteria = "safe-to-deploy"
+user-id = 3618 # David Tolnay (dtolnay)
+start = "2021-10-02"
+end = "2027-10-08"
+notes = "David Tolnay (dtolnay), its sole crates.io owner, published 1.0.26 (checked on crates.io against Cargo.lock's checksum). The identifier tables syn and proc-macro2 use at build time. Mozilla and the Bytecode Alliance trust him for it."
+
+[[trusted.zmij]]
+criteria = "safe-to-run"
+user-id = 3618 # David Tolnay (dtolnay)
+start = "2025-12-18"
+end = "2027-10-08"
+notes = "David Tolnay (dtolnay), its sole crates.io owner, published 1.0.23 (checked on crates.io against Cargo.lock's checksum). serde_json's float formatting. Only the test-only vector loader builds it, so safe-to-run is enough. ISRG trusts him for it."

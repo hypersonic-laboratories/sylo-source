@@ -1,0 +1,16 @@
+sylo remote mark: Archive, unarchive, delete or rename a coding session.
+Any session of theirs, whoever started it. --set archived puts it away (list tags it; search and read still reach it), unarchived brings it back, deleted removes it from Code's lists for good while its transcript stays on their computer. --name renames it. Lab only.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo remote mark --session <text> [--set <text>] [--name <text>]
+
+Flags:
+  --session <text> (required, at most 100 chars): The session's name or id, as sylo remote list shows it.
+  --set <text> (at most 12 chars): archived, unarchived or deleted.
+  --name <text> (at most 40 chars): Its new name, one line.
+
+Output: up to 400 characters; longer output is cut.
+
+Examples:
+  sylo remote mark --session r0000000000000001 --set archived
+    Archive it.

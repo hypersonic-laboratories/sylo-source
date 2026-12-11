@@ -1,0 +1,18 @@
+sylo computer edit: Replace one exact piece of text in a file of ~/Sylo on your computer.
+Replaces --old with --new in the file, only when --old is in it exactly once (add the lines around it to make it so). The change is made on the computer, so the rest of the file stays as it was.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo computer edit --path <text> [--in <text>] [--computer <text>] --old <text> --new <text>
+
+Flags:
+  --path <text> (required, at most 240 chars): The file: its path in ~/Sylo, such as tidepool/index.html.
+  --in <text> (at most 80 chars): A folder of ~/Sylo the --path is in, such as tidepool, as sylo computer exec --in takes it.
+  --computer <text> (at most 80 chars): One of their connected computers, by the name sylo mac status gives, to run it there; --in is then its folder. Default: your own computer.
+  --old <text> (required, at most 6000 chars): The text to replace, exactly as the file has it.
+  --new <text> (required, at most 6000 chars): The text that takes its place.
+
+Output: up to 600 characters; longer output is cut.
+
+Examples:
+  sylo computer edit --path tidepool/index.html --old "<h1>Tidepool</h1>" --new "<h1>Tide pool</h1>"
+    Change a heading.

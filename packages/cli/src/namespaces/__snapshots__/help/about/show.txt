@@ -1,0 +1,23 @@
+sylo about show: Tell what this app has, where each part is, and what you can do for the person.
+Without a topic it lists the topics. Answer the person from a topic in your own words; asked what you can or won't do, --tell shows them the words as they are.
+
+Gate: read. Changes nothing.
+Usage: sylo about show [--topic <sylo|chat|side-chats|voice-and-files|things|feed|ideas|mepedia|your-sylo|routines|approvals|settings|emergency-kit|plan|connectors|browser|what-i-can-do>] [--tell <short|whole|limits|buying|sign-ins|contacts|calls>]
+
+Flags:
+  --topic <sylo|chat|side-chats|voice-and-files|things|feed|ideas|mepedia|your-sylo|routines|approvals|settings|emergency-kit|plan|connectors|browser|what-i-can-do>: One topic, such as side-chats or routines.
+  --tell <short|whole|limits|buying|sign-ins|contacts|calls>: Show them, as it is, what you can or won't do: short (in general), whole (the full list), limits, or the one thing they asked about: buying, sign-ins, contacts or calls.
+
+Output: up to 2000 characters; longer output is cut.
+
+Examples:
+  sylo about show
+    The topics.
+  sylo about show --topic side-chats
+    What side chats are and how to start one.
+  sylo about show --tell short
+    Show them what you can do, as it is.
+  sylo about show --tell limits
+    Show them what you won't or can't do.
+  sylo about show --tell calls
+    Show them a yes to phone calls, as it is.

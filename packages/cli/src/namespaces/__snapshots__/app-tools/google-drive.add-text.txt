@@ -1,0 +1,16 @@
+sylo app draft --tool google-drive.add-text: Add a plain text file to the person's Google Drive.
+In a folder when given, otherwise at the top of My Drive. The person can change or remove it there.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo app draft --tool google-drive.add-text --arg name=<text> --arg text=<text> [--arg folder=<text>]
+
+Args:
+  name (required, at most 200 chars): The file's name, such as Packing list.txt.
+  text (required, at most 20000 chars): What the file holds.
+  folder (at most 100 chars): A folder's id, from google-drive.find.
+
+Output: up to 500 characters; longer output is cut.
+
+Examples:
+  sylo app draft --tool google-drive.add-text --arg "name=Packing list.txt" --arg "text=Passport, charger"
+    Add a short list.

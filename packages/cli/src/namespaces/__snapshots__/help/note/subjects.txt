@@ -1,0 +1,17 @@
+sylo note subjects: List who and what the person's notes are about, most noted first.
+Each line: a name, then how many notes name it.
+
+Gate: read. Changes nothing.
+Usage: sylo note subjects [--limit <n>] [--page <n>]
+
+Flags:
+  --limit <n> (default 30, 1 to 50): Most subjects per page.
+  --page <n> (default 1, 1 to 10000): Which page, from 1 for the most noted.
+
+Output: up to 8000 characters; longer output is cut.
+
+Examples:
+  sylo note subjects
+    The 30 most noted.
+  sylo note subjects --page 2
+    The ones after those.

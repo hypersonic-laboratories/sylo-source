@@ -1,0 +1,5 @@
+# Build output: the Rust core's libraries (scripts/build.sh) and the native builds' own folders.
+android/src/main/jniLibs/
+android/build/
+android/.cxx/
+build/

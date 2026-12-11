@@ -1,0 +1,21 @@
+sylo call start: Phone a business for the person; your Sylo talks, then reports back.
+US and Canadian business lines, 8am to 8pm theirs. The call says first it is an AI calling for the person. It waits for the person's approval on their device. Their call settings pick the voice, voicemail and recording.
+
+Gate: consequential. Read this manual in each run before using it; this page says whether it waits for the person's approval.
+Usage: sylo call start --to <text> --name <text> --topic <text> --purpose <text> [--share <text>...] [--minutes <n>]
+
+Flags:
+  --to <text> (required, at most 32 chars): The business's number.
+  --name <text> (required, at most 100 chars): The business's name.
+  --topic <text> (required, at most 80 chars): What the call is about, in a few words.
+  --purpose <text> (required, at most 500 chars): What to get done, and what not to agree to.
+  --share <text> (at most 200 chars, up to 12 times): A fact it may give beyond their name and the topic.
+  --minutes <n> (default 10, 1 to 15): The longest the call may last.
+
+Output: up to 1000 characters; longer output is cut.
+
+Examples:
+  sylo call start --to "+1 415 555 0123" --name "Bella Pasta" --topic "Table for 4" --purpose "Book a table for 4 on Friday at 7pm; 6 to 8 is fine."
+    Book a table.
+  sylo call start --to "+1 312 555 0142" --name "Acme Power" --topic "October bill" --purpose "Ask why the bill doubled; agree to nothing." --share "Account 4417-22"
+    Ask about a bill, giving the account number.

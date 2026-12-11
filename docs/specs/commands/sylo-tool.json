@@ -1,0 +1,10 @@
+{
+  "name": "sylo",
+  "description": "Run one sylo command line, such as sylo help. Quote values that hold spaces.",
+  "parameters": {
+    "type": "object",
+    "properties": { "command": { "type": "string" } },
+    "required": ["command"],
+    "additionalProperties": false
+  }
+}

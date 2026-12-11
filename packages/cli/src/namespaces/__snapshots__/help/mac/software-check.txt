@@ -1,0 +1,15 @@
+sylo mac software-check: Say whether a package is installed on their Mac, and the version.
+Reads only the package manager's own list. Run it before sylo mac software-install, so you don't ask the person for what is already there. Says too whether the manager itself is on their Mac.
+
+Gate: read. Changes nothing.
+Usage: sylo mac software-check --manager <text> --name <text>
+
+Flags:
+  --manager <text> (required, at most 10 chars): brew for a Homebrew formula (a command-line tool), brew-cask for a Homebrew cask (a Mac app), npm for a Node package.
+  --name <text> (required, at most 130 chars): The package's name, exactly as its manager spells it.
+
+Output: up to 600 characters; longer output is cut.
+
+Examples:
+  sylo mac software-check --manager brew --name wget
+    Is wget installed?

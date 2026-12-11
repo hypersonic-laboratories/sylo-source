@@ -1,0 +1,23 @@
+{
+  "sylo": 1,
+  "id": "flight-booking",
+  "kind": "skill",
+  "version": 2,
+  "title": "Flight booking",
+  "subtitle": "Find, compare and book a flight at the real total with the bag",
+  "description": "Find, compare and book a flight at the real total: nonstop or not, the bag in the price, the airline's own page, pay on their device",
+  "by": "Sylo",
+  "can": ["Compares flights by the real total, nonstop or not", "Checks the airline's own page for the bag and the fare", "Takes them to their device to pay"],
+  "cannot": ["Pay for the ticket itself", "Quote a fare it did not read on a page"],
+  "skill": {
+    "asks": [
+      "Compare nonstop flights London to Lisbon on the first Friday of next month with a cabin bag",
+      "Book me a flight to New York on the 12th",
+      "Cheapest way to fly to Berlin next weekend"
+    ],
+    "words": ["flight", "flights", "fly", "flying", "airfare", "airline", "nonstop", "book a flight", "plane ticket", "fare", "cabin bag"],
+    "covers": ["book-a-flight"],
+    "needs": ["browser"],
+    "tasks": ["lab-mem-pref-unprompted", "lab-flight-compare"]
+  }
+}

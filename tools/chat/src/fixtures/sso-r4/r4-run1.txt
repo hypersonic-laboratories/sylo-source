@@ -1,0 +1,42 @@
+332977 2026-11-12T01:55:30.323Z box.signin step=hold_run run=t-9DJLK2 state=working
+332978 2026-11-12T01:55:30.323Z box.signin step=start run=t-9DJLK2 attempt=JDJwNfdK
+332979 2026-11-12T01:55:30.323Z box.signin step=errand run=t-9DJLK2 where=chrome via=none site_bound=no stage=provider attempt=JDJwNfdK
+332980 2026-11-12T01:55:30.323Z box.signin step=read_page run=t-9DJLK2 attempt=JDJwNfdK
+332981 2026-11-12T01:55:30.323Z box.signin step=level run=t-9DJLK2 at=transcendence store=seen
+332986 2026-11-12T01:55:30.605Z box.signin step=page run=t-9DJLK2 kind=site_fields attempt=JDJwNfdK
+332987 2026-11-12T01:55:30.605Z box.signin step=fill_identifier run=t-9DJLK2 attempt=JDJwNfdK
+332989 2026-11-12T01:55:30.865Z box.signin step=holders run=t-9DJLK2 full=1 vault=0 marked=1
+332990 2026-11-12T01:55:30.865Z box.signin step=push run=t-9DJLK2 sent=no why=in_front
+332991 2026-11-12T01:55:30.865Z box.signin step=opened run=t-9DJLK2 field=password
+332997 2026-11-12T01:55:31.468Z box.signin step=holder run=t-9DJLK2 why=not_exact_site
+332998 2026-11-12T01:55:31.468Z box.signin step=own_email run=t-9DJLK2 source=connected
+332999 2026-11-12T01:55:31.468Z box.signin step=ended run=t-9DJLK2
+333000 2026-11-12T01:55:31.468Z box.signin step=fill_identifier run=t-9DJLK2 why=own_email attempt=JDJwNfdK
+333001 2026-11-12T01:55:31.468Z box.signin step=way run=t-9DJLK2 pick=own_email attempt=JDJwNfdK
+333002 2026-11-12T01:55:31.468Z box.signin step=read_page run=t-9DJLK2 attempt=JDJwNfdK
+333004 2026-11-12T01:55:31.768Z box.signin step=fill_identifier run=t-9DJLK2 why=own_email attempt=JDJwNfdK
+333007 2026-11-12T01:55:37.736Z box.signin step=read_page run=t-9DJLK2 attempt=JDJwNfdK
+333019 2026-11-12T01:55:41.877Z box.signin step=read_page_end run=t-9DJLK2 n=2
+333020 2026-11-12T01:55:41.877Z box.signin step=ask_code run=t-9DJLK2 attempt=JDJwNfdK
+333022 2026-11-12T01:55:45.466Z box.signin step=read_page run=t-9DJLK2 attempt=JDJwNfdK
+333035 2026-11-12T01:55:45.944Z box.signin step=page run=t-9DJLK2 kind=site_link_sent attempt=JDJwNfdK
+333036 2026-11-12T01:55:45.944Z box.signin step=read_page_end run=t-9DJLK2 n=2
+333037 2026-11-12T01:55:45.944Z box.signin step=link_sent run=t-9DJLK2 attempt=JDJwNfdK
+333038 2026-11-12T01:55:45.944Z box.signin step=holders run=t-9DJLK2 full=1 vault=0 marked=1
+333039 2026-11-12T01:55:45.944Z box.signin step=push run=t-9DJLK2 sent=no why=in_front
+333040 2026-11-12T01:55:45.944Z box.signin step=opened run=t-9DJLK2 field=link
+333041 2026-11-12T01:55:45.944Z box.signin step=open_link run=t-9DJLK2 attempt=JDJwNfdK
+333043 2026-11-12T01:55:46.246Z box.signin step=auto_look run=t-9DJLK2
+333044 2026-11-12T01:55:46.246Z box.signin step=look_start run=t-9DJLK2 by=device_clear
+333067 2026-11-12T01:55:59.194Z box.signin step=mail_found run=t-9DJLK2 read=1 ms=12948
+333071 2026-11-12T01:56:01.187Z box.signin step=filled run=t-9DJLK2
+333076 2026-11-12T01:56:02.687Z box.signin step=read_page run=t-9DJLK2 attempt=JDJwNfdK
+333078 2026-11-12T01:56:02.917Z box.signin step=page run=t-9DJLK2 kind=site_other attempt=JDJwNfdK
+333105 2026-11-12T01:56:08.561Z box.signin step=verify run=t-9DJLK2 at=end result=signed_out reads=2 attempt=JDJwNfdK
+333106 2026-11-12T01:56:08.561Z box.signin step=needs_step run=t-9DJLK2 attempt=JDJwNfdK
+333157 2026-11-12T01:56:20.976Z box.signin step=start run=t-9DJLK2 attempt=JDJwNfdK
+333158 2026-11-12T01:56:20.976Z box.signin step=read_page run=t-9DJLK2 attempt=JDJwNfdK
+333177 2026-11-12T01:56:26.415Z box.signin step=verify run=t-9DJLK2 at=end result=signed_out reads=2 attempt=JDJwNfdK
+333178 2026-11-12T01:56:26.415Z box.signin step=needs_step run=t-9DJLK2 attempt=JDJwNfdK
+333219 2026-11-12T01:56:31.686Z box.signin step=run_end run=t-9DJLK2 result=done
+333227 2026-11-12T01:56:32.036Z box.signin step=fill_end run=t-9DJLK2 outcome=done

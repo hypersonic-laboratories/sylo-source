@@ -1,0 +1,223 @@
+diff --git a/server/internal/capture/keyframe_test.go b/server/internal/capture/keyframe_test.go
+new file mode 100644
+index 0000000..f6d9598
+--- /dev/null
++++ b/server/internal/capture/keyframe_test.go
+@@ -0,0 +1,57 @@
++package capture
++
++import (
++	"sync/atomic"
++	"testing"
++	"time"
++
++	"github.com/m1k1o/neko/server/pkg/types"
++	"github.com/m1k1o/neko/server/pkg/types/codec"
++)
++
++type emitCountingPipeline struct {
++	fakeSinkPipeline
++	emits *atomic.Int32
++}
++
++func (p *emitCountingPipeline) EmitVideoKeyframe() bool {
++	p.emits.Add(1)
++	return true
++}
++
++func TestRequestKeyframe(t *testing.T) {
++	var emits atomic.Int32
++	s := newTestSink(t, codec.VP8())
++	s.pipelineFactory = func(string) (sinkPipeline, error) {
++		return &emitCountingPipeline{fakeSinkPipeline{make(chan types.Sample), func() {}}, &emits}, nil
++	}
++
++	sub := subscribe(t, s, &sampleCounter{})
++	if got := emits.Load(); got != 1 {
++		t.Fatalf("keyframes when the first viewer subscribed = %d, want 1", got)
++	}
++
++	// A request when none was forced for the interval is answered at once; one that follows within it waits for the interval to pass,
++	// and the requests that arrive meanwhile join it.
++	sub.RequestKeyframe()
++	if got := emits.Load(); got != 2 {
++		t.Fatalf("keyframes after the first request = %d, want 2 (at once)", got)
++	}
++	sub.RequestKeyframe()
++	sub.RequestKeyframe()
++	if got := emits.Load(); got != 2 {
++		t.Fatalf("keyframes right after another = %d, want 2 (waiting)", got)
++	}
++	time.Sleep(minKeyframeInterval + 100*time.Millisecond)
++	if got := emits.Load(); got != 3 {
++		t.Fatalf("keyframes once the interval passed = %d, want 3 (the waiting requests joined as one)", got)
++	}
++
++	// A closed subscription asks for nothing.
++	checkError(t, sub.Close())
++	sub.RequestKeyframe()
++	time.Sleep(minKeyframeInterval + 100*time.Millisecond)
++	if got := emits.Load(); got != 3 {
++		t.Fatalf("keyframes after a closed subscription asked = %d, want 3", got)
++	}
++}
+diff --git a/server/internal/capture/streamsink.go b/server/internal/capture/streamsink.go
+index 86e8795..f41d756 100644
+--- a/server/internal/capture/streamsink.go
++++ b/server/internal/capture/streamsink.go
+@@ -19,6 +19,11 @@ import (
+ 
+ var moveSinkSubscriptionMu sync.Mutex
+ 
++// minKeyframeInterval is the least time between the keyframes viewers ask for. A viewer asks when its connection is up and
++// whenever it cannot decode (a lost packet, a stream it joined mid-GOP); a link that keeps losing would otherwise ask for a
++// keyframe per round trip. A keyframe every half second is what the encoder's own key-int-max (15 at 30 fps) already costs.
++const minKeyframeInterval = 500 * time.Millisecond
++
+ type sinkPipeline interface {
+ 	Sample() chan types.Sample
+ 	AttachAppsink(string)
+@@ -50,6 +55,11 @@ type StreamSinkManagerCtx struct {
+ 	listenersKf       map[*streamSubscription]types.SampleConsumer // keyframe lobby
+ 	listenersSnapshot atomic.Value                                 // read without listenersMu
+ 
++	// Serializes the keyframes viewers ask for: when the last one was forced, and the one waiting for the interval to pass.
++	keyframeMu    sync.Mutex
++	keyframeLast  time.Time
++	keyframeTimer *time.Timer
++
+ 	// Protects bitrate accounting, reads, and resets.
+ 	bitrateMu sync.Mutex
+ 	bitrate   uint64
+@@ -224,6 +234,18 @@ func (subscription *streamSubscription) Switch(stream types.EncodedStream) error
+ 	return nil
+ }
+ 
++// RequestKeyframe asks the stream's encoder for a keyframe now: a viewer that joins, or that lost a picture, can decode nothing until one comes.
++func (subscription *streamSubscription) RequestKeyframe() {
++	subscription.mu.Lock()
++	stream := subscription.stream
++	closed := subscription.closed
++	subscription.mu.Unlock()
++
++	if stream != nil && !closed {
++		stream.requestKeyframe()
++	}
++}
++
+ func (subscription *streamSubscription) Close() error {
+ 	subscription.mu.Lock()
+ 	defer subscription.mu.Unlock()
+@@ -295,6 +317,44 @@ func (manager *StreamSinkManagerCtx) addSubscriptionToMaps(subscription *streamS
+ 	}
+ }
+ 
++// requestKeyframe forces a keyframe in the encoder, at once when none was forced in the last minKeyframeInterval, otherwise when
++// that has passed; requests that arrive while one waits join it.
++func (manager *StreamSinkManagerCtx) requestKeyframe() {
++	manager.keyframeMu.Lock()
++	defer manager.keyframeMu.Unlock()
++
++	if manager.keyframeTimer != nil {
++		return
++	}
++
++	wait := minKeyframeInterval - time.Since(manager.keyframeLast)
++	if wait <= 0 {
++		manager.emitKeyframeLocked()
++		return
++	}
++
++	manager.keyframeTimer = time.AfterFunc(wait, func() {
++		manager.keyframeMu.Lock()
++		defer manager.keyframeMu.Unlock()
++
++		manager.keyframeTimer = nil
++		manager.emitKeyframeLocked()
++	})
++}
++
++// emitKeyframeLocked needs keyframeMu. The pipeline lock is held across the call so the pipeline cannot be destroyed under it.
++func (manager *StreamSinkManagerCtx) emitKeyframeLocked() {
++	manager.pipelineMu.Lock()
++	defer manager.pipelineMu.Unlock()
++
++	if manager.pipeline == nil {
++		return
++	}
++
++	manager.keyframeLast = time.Now()
++	manager.pipeline.EmitVideoKeyframe()
++}
++
+ func (manager *StreamSinkManagerCtx) removeSubscriptionFromMaps(subscription *streamSubscription) {
+ 	manager.listenersMu.Lock()
+ 	delete(manager.listeners, subscription)
+diff --git a/server/internal/webrtc/manager.go b/server/internal/webrtc/manager.go
+index 1a0c71e..dda024f 100644
+--- a/server/internal/webrtc/manager.go
++++ b/server/internal/webrtc/manager.go
+@@ -509,6 +509,9 @@ func (manager *WebRTCManagerCtx) CreatePeer(session types.Session) (*webrtc.Sess
+ 		switch state {
+ 		case webrtc.PeerConnectionStateConnected:
+ 			session.SetWebRTCConnected(peer, true)
++			// The encoder's keyframe from when the track subscribed is long gone (the connection took seconds), and nothing
++			// the viewer receives decodes before the next: ask for one now.
++			videoTrack.RequestKeyframe()
+ 		case webrtc.PeerConnectionStateDisconnected,
+ 			webrtc.PeerConnectionStateFailed:
+ 			peer.Destroy()
+diff --git a/server/internal/webrtc/track.go b/server/internal/webrtc/track.go
+index 39b6bca..12059d2 100644
+--- a/server/internal/webrtc/track.go
++++ b/server/internal/webrtc/track.go
+@@ -87,6 +87,14 @@ func (t *Track) rtcpReader(sender *webrtc.RTPSender) {
+ 			continue
+ 		}
+ 
++		// A viewer that sends a picture loss or full intra request cannot decode: it needs a keyframe now, not at the encoder's next one.
++		for _, packet := range packets {
++			switch packet.(type) {
++			case *rtcp.PictureLossIndication, *rtcp.FullIntraRequest:
++				t.RequestKeyframe()
++			}
++		}
++
+ 		if t.rtcpCh != nil {
+ 			t.rtcpCh <- packets
+ 		}
+@@ -126,6 +134,21 @@ func (t *Track) WriteSample(sample types.Sample) {
+ 
+ // --- stream ---
+ 
++// RequestKeyframe asks the video stream's encoder for a keyframe; no-op for audio, and for a track with no subscription (paused or no stream).
++func (t *Track) RequestKeyframe() {
++	if t.track.Kind() != webrtc.RTPCodecTypeVideo {
++		return
++	}
++
++	t.streamMu.Lock()
++	subscription := t.subscription
++	t.streamMu.Unlock()
++
++	if subscription != nil {
++		subscription.RequestKeyframe()
++	}
++}
++
+ func (t *Track) SetStream(stream types.EncodedStream) (bool, error) {
+ 	t.streamMu.Lock()
+ 	defer t.streamMu.Unlock()
+diff --git a/server/pkg/types/capture.go b/server/pkg/types/capture.go
+index f63f5e4..a4ace6c 100644
+--- a/server/pkg/types/capture.go
++++ b/server/pkg/types/capture.go
+@@ -48,6 +48,8 @@ type EncodedStream interface {
+ type StreamSubscription interface {
+ 	Stream() EncodedStream
+ 	Switch(EncodedStream) error
++	// RequestKeyframe asks the stream's encoder for a keyframe: a viewer that joined, or lost a picture, can decode nothing before one.
++	RequestKeyframe()
+ 	Close() error
+ }
+ 

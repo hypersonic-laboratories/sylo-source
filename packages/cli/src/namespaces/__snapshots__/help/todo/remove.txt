@@ -1,0 +1,15 @@
+sylo todo remove: Take an item off their Tasks altogether, as they ask to delete or remove it.
+For "done" or "tick it off" use sylo todo done, which leaves it under Done. Name it by its words with --title ("oat milk" finds "Buy oat milk"), or by --id from sylo todo list. The item leaves To Do and Done; sylo todo undo --title puts it back if they change their mind within 30 days; after that it is erased. A reminder is cancelled with sylo remind cancel, and the app's own first steps stay.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo todo remove [--title <text>] [--id <text>]
+
+Flags:
+  --title <text> (at most 400 chars): The item by its words, as the person says it ("oat milk" finds "Buy oat milk"). Or give --id.
+  --id <text> (at most 16 chars): The item's id, from sylo todo list. Or give --title.
+
+Output: up to 480 characters; longer output is cut.
+
+Examples:
+  sylo todo remove --title "dry cleaning"
+    They said to delete the dry cleaning to-do.

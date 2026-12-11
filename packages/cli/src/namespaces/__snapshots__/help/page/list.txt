@@ -1,0 +1,17 @@
+sylo page list: List the person's Mepedia pages, most recently changed first.
+Each line: a page's address, its title, and when and by whom it last changed (you, them, or an import). Read one with sylo page read --page <address>.
+
+Gate: read. Changes nothing.
+Usage: sylo page list [--limit <n>] [--from <n>]
+
+Flags:
+  --limit <n> (default 30, 1 to 50): Most pages to list.
+  --from <n> (default 1, 1 to 2000): Where to start, from 1 for the most recently changed.
+
+Output: up to 8000 characters; longer output is cut.
+
+Examples:
+  sylo page list
+    The 30 most recently changed.
+  sylo page list --from 31
+    The ones after those.

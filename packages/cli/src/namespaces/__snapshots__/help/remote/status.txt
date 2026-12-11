@@ -1,0 +1,15 @@
+sylo remote status: Say what each coding session is doing now: its latest lines and any question it asks.
+The update when they ask how things are going: one call, no skill. At most 20 sessions that haven't ended, each with its 3 latest lines and a line for each question waiting on the person's card. To find one session by name, use sylo remote list.
+
+Gate: read. Changes nothing.
+Usage: sylo remote status [--host <text>] [--session <text>]
+
+Flags:
+  --host <text> (at most 40 chars): Their computer, by its name as sylo remote list shows it.
+  --session <text> (at most 100 chars): Only this session, by its name or id as sylo remote list shows it.
+
+Output: up to 6000 characters; longer output is cut.
+
+Examples:
+  sylo remote status
+    How every session is doing now.

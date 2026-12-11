@@ -1,0 +1,21 @@
+sylo video make: Make a clip from words or a picture.
+Makes a five second clip and keeps it in the person's Files; say in a line what you made. It takes about a minute, and costs Sparks, about 40% of a free week: make one when asked, tell them first if they ask for a second, never to decorate. At most 2 a turn or task. Describe who or what, what they do, where, the light and how the camera moves, one moment only. To bring a picture to life, give --from with its id (one you made or they attached) and say what moves; the picture is the clip's first frame. --style gives it a look. If refused, change the words.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo video make --prompt <text> [--from <text>] [--shape <wide|tall|square>] [--style <cinematic|anime|claymation|watercolour|vintage-film|3d-animation|sketch>]
+
+Flags:
+  --prompt <text> (required, at most 1500 chars): The scene, or what moves in the --from picture and how.
+  --from <text> (at most 65 chars): A picture to bring to life: its id from sylo image make or from the person's message.
+  --shape <wide|tall|square> (default wide): The clip's shape.
+  --style <cinematic|anime|claymation|watercolour|vintage-film|3d-animation|sketch>: A look for the clip; leave out to keep the person's own words.
+
+Output: up to 400 characters; longer output is cut.
+
+Examples:
+  sylo video make --prompt "A paper boat drifting down a rainy street at dusk, the camera follows slowly"
+    A new clip.
+  sylo video make --from k3J9x0Qm1uV2aB7cD4eF5g --prompt "The dog's ears go up and its tail wags, the camera stays still"
+    A picture comes to life.
+  sylo video make --style claymation --shape tall --prompt "A hedgehog waving from a window"
+    A clip with a look.

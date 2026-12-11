@@ -1,0 +1,20 @@
+sylo app draft --tool todoist.add-task: Add a task to the person's Todoist, to their inbox or a project.
+Say when it's due in words, such as tomorrow at 9. The person can change or remove it in Todoist.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo app draft --tool todoist.add-task --arg task=<text> [--arg due=<text>] [--arg notes=<text>] [--arg priority=<n>] [--arg project=<text>]
+
+Args:
+  task (required, at most 500 chars): What to do, short.
+  due (at most 100 chars): When it's due, in words, such as every friday or tomorrow at 9.
+  notes (at most 2000 chars): More about it.
+  priority (default 1, 1 to 4): 4 is urgent, 1 is normal.
+  project (at most 32 chars): A project's id, from todoist.projects; the inbox when absent.
+
+Output: up to 500 characters; longer output is cut.
+
+Examples:
+  sylo app draft --tool todoist.add-task --arg "task=Buy milk"
+    Add a task to the inbox.
+  sylo app draft --tool todoist.add-task --arg "task=Call the dentist" --arg "due=tomorrow at 9"
+    Add a task due tomorrow morning.

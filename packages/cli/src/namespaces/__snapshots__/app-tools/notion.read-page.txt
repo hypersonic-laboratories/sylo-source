@@ -1,0 +1,13 @@
+sylo app run --tool notion.read-page: Read one Notion page's whole text.
+
+Gate: read. Changes nothing.
+Usage: sylo app run --tool notion.read-page --arg page=<text>
+
+Args:
+  page (required, at most 64 chars): The page's id, from notion.search or notion.children.
+
+Output: up to 8000 characters; longer output is cut.
+
+Examples:
+  sylo app run --tool notion.read-page --arg page=11111111-2222-4333-8444-555555555555
+    Read a page found by search.

@@ -1,0 +1,26 @@
+diff --git a/src/components/KeyboardChatScrollView/useExtraContentPadding/index.ts b/src/components/KeyboardChatScrollView/useExtraContentPadding/index.ts
+index c9c93f330db9ad02d09fd59c217550db45da3b3d..5c8da3c06212507194a1501d41509e978a82c0fa 100644
+--- a/src/components/KeyboardChatScrollView/useExtraContentPadding/index.ts
++++ b/src/components/KeyboardChatScrollView/useExtraContentPadding/index.ts
+@@ -73,10 +73,18 @@ function useExtraContentPadding(options: UseExtraContentPaddingOptions): void {
+         requestAnimationFrame(() => {
+           // check that view is still mounted and ref is actual
+           // otherwise it may lead to a crash
+-          if (!scrollViewRef()) {
+-            return;
++          // sylo: the check is not enough. When the list unmounts (New chat, sign-out) between the
++          // reaction and this frame, the AnimatedRef is already released on the UI runtime and
++          // `scrollViewRef()` itself throws "TypeError: Object is not a function" in the worklets
++          // frame queue, which is a fatal exception on Android. A scroll for a view that is gone is a no-op.
++          try {
++            if (!scrollViewRef()) {
++              return;
++            }
++            scrollTo(scrollViewRef, 0, target, false);
++          } catch (e) {
++            console.warn("[sylo] keyboard scroll skipped, the list is gone: " + String(e));
+           }
+-          scrollTo(scrollViewRef, 0, target, false);
+         });
+       } else {
+         scrollTo(scrollViewRef, 0, target, false);

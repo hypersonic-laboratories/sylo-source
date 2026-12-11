@@ -1,0 +1,16 @@
+sylo mac type: Type text into the focused field of an app on their Mac, or into one element.
+Types one line where the caret is, or into the element --ref names after focusing it. Line breaks aren't typed: press Return with sylo mac key. Password fields are never typed into. It stops at once if the person uses the mouse or keyboard.
+
+Gate: consequential. Read this manual in each run before using it; this page says whether it waits for the person's approval.
+Usage: sylo mac type --app <text> --text <text> [--ref <text>]
+
+Flags:
+  --app <text> (required, at most 64 chars): The app, by the name the Mac shows, such as Notes.
+  --text <text> (required, at most 4000 chars): The text, on one line.
+  --ref <text> (at most 5 chars): The field's number from sylo mac look, such as e7.
+
+Output: up to 600 characters; longer output is cut.
+
+Examples:
+  sylo mac type --app Notes --ref e7 --text "Eggs, oat milk"
+    Type into Notes' field e7.

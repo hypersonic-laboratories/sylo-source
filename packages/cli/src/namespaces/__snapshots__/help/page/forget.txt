@@ -1,0 +1,15 @@
+sylo page forget: Remove one page's whole article when the person asks you to forget it.
+The notes it cites stay: sylo note remove forgets those, one at a time. A page holding what the person wrote goes only when they ask in their own message. Its words leave their pages at once: say that, never that they are gone everywhere or can't come back.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo page forget --page <text> --check <text>
+
+Flags:
+  --page <text> (required, at most 120 chars): The page: its address as sylo page list shows it (person/ana-souza), a subject as kind/Name (person/Ana Souza), or you.
+  --check <text> (required, at most 4 chars): The page's check, from sylo page read: it shows you read the page as it is now.
+
+Output: up to 12500 characters; longer output is cut.
+
+Examples:
+  sylo page forget --page person/ana-souza --check 1a2b
+    They asked you to forget Ana's page.

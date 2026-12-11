@@ -1,0 +1,20 @@
+sylo browser scroll: Scroll the page by screens, or bring an element into view.
+--ref with --direction scrolls the panel or list that element is in; --screens only with --direction.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo browser scroll [--direction <up|down|left|right>] [--screens <n>] [--ref <text>]
+
+Flags:
+  --direction <up|down|left|right>: Which way to scroll.
+  --screens <n> (1 to 10): How many screens.
+  --ref <text> (at most 7 chars): The element to bring into view, or whose panel to scroll.
+
+Output: up to 20000 characters; longer output is cut.
+
+Examples:
+  sylo browser scroll --direction down --screens 2
+    Scroll down two screens.
+  sylo browser scroll --ref e30
+    Bring element e30 into view.
+  sylo browser scroll --ref e41 --direction down
+    Scroll the list e41 is in.

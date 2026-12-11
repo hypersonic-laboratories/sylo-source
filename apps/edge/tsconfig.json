@@ -1,0 +1,26 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "noEmit": true,
+    "rootDir": ".",
+    // The tests' `cloudflare:test` module; the Worker's own code never imports it.
+    "types": ["@cloudflare/vitest-pool-workers/types"]
+  },
+  "include": ["src", "worker-configuration.d.ts"],
+  "references": [
+    { "path": "../../crypto/wasm" },
+    { "path": "../../packages/bundle" },
+    { "path": "../../packages/call" },
+    { "path": "../../packages/cli" },
+    { "path": "../../packages/connectors" },
+    { "path": "../../packages/diagnostics" },
+    { "path": "../../packages/domain" },
+    { "path": "../../packages/growth" },
+    { "path": "../../packages/loop" },
+    { "path": "../../packages/mepedia" },
+    { "path": "../../packages/protocol" },
+    { "path": "../../packages/slack" },
+    { "path": "../../packages/vectors" }
+  ]
+}

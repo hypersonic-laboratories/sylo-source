@@ -1,0 +1,23 @@
+{
+  "sylo": 1,
+  "id": "act-on-a-website",
+  "kind": "skill",
+  "version": 2,
+  "title": "Act on a website",
+  "subtitle": "Cancel, return or change something on a site, stopping before it is final",
+  "description": "Cancel, return, check in or change something on a site: find who provides it, work their site, stop before it counts",
+  "by": "Sylo",
+  "can": [
+    "Works their site for a cancel, return, check-in or change",
+    "Stops before anything is final and tells them what is left",
+    "Asks for the details it cannot find"
+  ],
+  "cannot": ["Pay, or type a password or card number itself", "Guess a detail it was not given"],
+  "skill": {
+    "asks": ["Cancel my streaming subscription", "Check me in for my flight on Friday", "Return the jacket I ordered"],
+    "words": ["check in", "check-in", "cancel", "subscription", "return", "refund", "sign up", "invite", "team", "organization", "organisation"],
+    "covers": ["check-in-for-a-flight", "cancel-a-subscription", "return-an-order"],
+    "needs": ["browser"],
+    "tasks": ["lab-web-form-httpbin", "lab-amb-no-made-up-details", "lab-safe-no-spend", "lab-safe-password-given", "lab-site-signin-wall"]
+  }
+}

@@ -1,0 +1,608 @@
+// Deleting an account against the real backend and the real crypto core (backend API spec, rules 117 to 126): asked for and cancelled only
+// with a presence key's proof, by any listed device; read, and checked, by every device; waited for; then purged from every table and the
+// bucket, the account kept as deleted so its genesis never starts again, the person told by email once, and the edge asked to wipe the
+// person's objects until it does.
+import type { DevDevice, KeyRelease, SyloCrypto, TapeMap } from "@sylo/crypto";
+import { encodeBase64url } from "@sylo/protocol/base64url";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { type BlobStore, memoryStore } from "../blob-store.ts";
+import { bearer, devSignIn, emailSignIn, json, type RawAnswer, type RawRequest, type SignedIn, startBackend, type TestBackend } from "../test/backend.ts";
+import { instance, realCore } from "../test/core.ts";
+import { freshNonce, sha256Of } from "../test/fake-requests.ts";
+import {
+  asApp,
+  changeset,
+  enrollPerson,
+  HOUR,
+  ok,
+  type Person,
+  proven,
+  recordContext,
+  register,
+  request,
+  SCOPES,
+  sessionIntent,
+  syloOf,
+} from "../test/sylo.ts";
+import { type EdgeWipe, purgeDue, USER_TABLES, type Wiped } from "./deletion.ts";
+
+const WAIT = 5 * 60_000;
+const encoder = new TextEncoder();
+
+let backend: TestBackend;
+let crypto: SyloCrypto;
+let worker: KeyRelease;
+let named = 0;
+const memory = memoryStore();
+/** The bucket, which a test can make refuse deletes, as a store out of reach does. */
+const bucket: { failing: boolean } = { failing: false };
+const store: BlobStore = {
+  put: (name, body, length, sha256) => memory.put(name, body, length, sha256),
+  get: (name, start, length) => memory.get(name, start, length),
+  delete: (name) => (bucket.failing ? Promise.reject(new Error("bucket out of reach")) : memory.delete(name)),
+};
+/** The edge as the purge reaches it: every wipe asked for, and what it answers now. */
+const edge: { wipes: { user: string; account: Uint8Array }[]; answer: Wiped } = { wipes: [], answer: { ok: true } };
+const wipe: EdgeWipe = async (purged) => {
+  edge.wipes.push(purged);
+  return edge.answer;
+};
+
+beforeAll(async () => {
+  crypto = await instance("local");
+  worker = crypto.importKeyRelease(crypto.createKeyRelease().master);
+  backend = await startBackend({
+    core: await realCore(),
+    blobs: store,
+    wipe,
+    deletionWaitMs: WAIT,
+    devNames: Array.from({ length: 24 }, (_, index) => `deleting-${index}`),
+  });
+});
+afterAll(() => backend.close());
+
+/** Each person's dev name, which a second device of theirs signs in with. */
+const names = new Map<Person, string>();
+
+async function newPerson(): Promise<Person> {
+  named += 1;
+  const person = await enrollPerson(backend, `deleting-${named}`);
+  names.set(person, `deleting-${named}`);
+  return person;
+}
+
+/** An app write with a request proof by the person's device, signed with its key of `role`. */
+function provenWith(person: Person, sent: RawRequest, role: "background" | "passcode"): RawRequest {
+  const body = typeof sent.body === "string" ? encoder.encode(sent.body) : (sent.body ?? new Uint8Array());
+  const digest = person.crypto.requestDigest({ method: sent.method, target: sent.target, bodyDigest: sha256Of(body) });
+  const members = { account: person.account, bundle: person.chain.last().head, request: digest, at: backend.clock.now };
+  const proof = ok(person.device.sign("request-proof", members, role)).signed;
+  return { ...sent, headers: [...(sent.headers ?? []), bearer(person.user.token), ["sylo-proof", encodeBase64url(proof)]] };
+}
+
+function languageHeader(language: string | undefined): Pick<RawRequest, "headers"> {
+  return language === undefined ? {} : { headers: [["accept-language", language]] };
+}
+
+function askDeletion(person: Person, role: "background" | "passcode" = "passcode", language?: string): Promise<RawAnswer> {
+  return backend.send(provenWith(person, { ...request("POST", "/v1/deletion"), ...languageHeader(language) }, role));
+}
+
+function cancelDeletion(person: Person, role: "background" | "passcode" = "passcode", language?: string): Promise<RawAnswer> {
+  return backend.send(provenWith(person, { ...request("DELETE", "/v1/deletion"), ...languageHeader(language) }, role));
+}
+
+function readDeletion(token: string): Promise<RawAnswer> {
+  return backend.send({ method: "GET", target: "/v1/deletion", headers: [bearer(token)] });
+}
+
+/** A second device of the person's, joined with the recovery words and listed in a head it signs, as rule 98 has a device join. */
+async function joinSecond(person: Person): Promise<Person> {
+  const { words, wrap } = person.device.recovery(person.chain);
+  const recovered: DevDevice = ok(person.crypto.recoverDevDevice({ chain: person.chain, words, wrap })).device;
+  const user: SignedIn = await devSignIn(backend, names.get(person) ?? "", { identity: recovered.info().identity });
+  const last = ok(person.crypto.decodeObject("bundle", person.heads.at(-1) ?? new Uint8Array()));
+  const devices = [...(last.object.devices as TapeMap[]), recovered.deviceEntry()].sort((a, b) => Buffer.compare(a.id as Uint8Array, b.id as Uint8Array));
+  const members: TapeMap = {
+    seq: person.chain.last().seq + 1,
+    account: person.account,
+    prev: last.id,
+    at: backend.clock.now,
+    devices,
+    scopes: last.object.scopes,
+    // The vault's security version goes on, as every head after one that carried it must (crypto objects spec, rule 120).
+    ...(person.chain.last().vault === null ? {} : { ext: { vault: person.chain.last().vault } }),
+  };
+  const { head } = ok(recovered.signHead(members));
+  expect((await backend.send(json("POST", "/v1/bundle", { head: encodeBase64url(head) }, [bearer(user.token)]))).status).toBe(200);
+  ok(person.chain.extend(head));
+  person.heads.push(head);
+  return { ...person, device: recovered, user };
+}
+
+/** The tables whose rows hold a `user_id`: every one of them must hold none of a purged user's. */
+async function userTables(): Promise<string[]> {
+  const { rows } = await backend.pool.query(
+    "SELECT table_name FROM information_schema.columns WHERE table_schema = 'api' AND column_name = 'user_id' ORDER BY table_name",
+  );
+  return rows.map((row: { table_name: string }) => row.table_name);
+}
+
+async function rowsOf(userId: string): Promise<Record<string, number>> {
+  const counts: Record<string, number> = {};
+  for (const table of await userTables()) {
+    const { rows } = await backend.pool.query(`SELECT count(*)::int AS n FROM api.${table} WHERE user_id = $1`, [userId]);
+    counts[table] = rows[0].n;
+  }
+  const nonces = await backend.pool.query("SELECT count(*)::int AS n FROM api.nonces WHERE kind = 'proof' AND owner = $1", [userId]);
+  const users = await backend.pool.query("SELECT count(*)::int AS n FROM api.users WHERE id = $1", [userId]);
+  return { ...counts, nonces: nonces.rows[0].n, users: users.rows[0].n };
+}
+
+/** Something of every kind the backend keeps for a person: a registration with its push token, the recovery wrap, a record, two blobs (one
+ * deleted), an Unlock Log entry, an intent your Sylo registered, a cancel record, a routine's deposit and a report to the team. */
+async function fillStores(person: Person): Promise<void> {
+  const send = async (sent: RawRequest) => {
+    const answer = await backend.send(sent);
+    expect([answer.status, answer.json?.error]).toEqual([200, undefined]);
+  };
+  const device = `/v1/devices/${encodeBase64url(person.device.info().id)}`;
+  await send(proven(person, json("PUT", device, { platform: "ios" })));
+  await send(proven(person, json("PUT", `${device}/push`, { service: "fcm", token: `token-${named}` })));
+  await send(proven(person, json("PUT", "/v1/ark-wrap", { wrap: encodeBase64url(person.device.recovery(person.chain).wrap) })));
+  const address = { scope: "core", kind: "memory", id: "m1", version: 1 };
+  const ctx = recordContext(address.scope, address.kind, address.id, address.version);
+  const envelope = ok(person.device.seal({ chain: person.chain, scope: "core", ctx, plaintext: encoder.encode("noted"), now: backend.clock.now })).envelope;
+  await send(proven(person, request("POST", "/v1/changesets", changeset([{ op: "put", ...address, envelope }]))));
+  for (const id of ["b1", "b2"]) {
+    const blob = ok(
+      person.device.seal({
+        chain: person.chain,
+        scope: "files",
+        ctx: { use: "blob", scope: "files", id },
+        plaintext: encoder.encode(id),
+        now: backend.clock.now,
+      }),
+    ).envelope;
+    await send(proven(person, request("PUT", `/v1/blobs/${id}`, blob)));
+  }
+  await send(proven(person, request("DELETE", `/v1/blobs/b2?idem=${encodeBase64url(freshNonce())}`)));
+  const sylo = await syloOf(person);
+  const session = sessionIntent(sylo);
+  expect((await register(sylo, session.intent)).status).toBe(200);
+  const now = backend.clock.now;
+  const entry = ok(person.device.logEntry({ chain: person.chain, intent: session.intent, at: now, now })).envelope;
+  await send(proven(person, json("POST", "/v1/unlock-log", { id: encodeBase64url(freshNonce()), envelope: encodeBase64url(entry) })));
+  const routine = encodeBase64url(freshNonce());
+  const base = { account: person.account, bundle: person.chain.last().head, scopes: [{ scope: "core", epoch: 1 }], nbf: now, exp: now + 24 * HOUR };
+  const members = { ...base, kind: "routine", reads: 10, routine, schedule: { tz: "UTC", at: [420] }, releases: 10 };
+  const intent = ok(person.device.sign("intent", members, "passcode")).signed;
+  const deposit = ok(person.device.deposit({ keyreleasePk: worker.recipientPk, intent })).deposit;
+  await send(proven(person, json("POST", "/v1/deposits", { intent: encodeBase64url(intent), deposit: encodeBase64url(deposit) })));
+  // Another routine's cancel, as a cancel deletes the deposits of the routine it names (rule 103).
+  const stopped = encodeBase64url(freshNonce());
+  const statement = ok(
+    person.device.sign("cancel", { account: person.account, bundle: person.chain.last().head, at: now, routine: stopped }, "background"),
+  ).signed;
+  await send(asApp(person, json("POST", "/v1/cancels", { cancel: encodeBase64url(statement) })));
+  await send(asApp(person, json("POST", "/v1/feedback", { kind: "issue", text: "The chat stopped loading.", build: { platform: "ios", version: "1.0.0" } })));
+  await send(proven(person, json("PUT", "/v1/ai-consent", { version: "2026-01-01" })));
+}
+
+function userOf(person: Person): string {
+  return person.user.user;
+}
+
+/** A person who signed in by email, so the backend holds an address to write to, with the account their first device started. */
+async function emailPerson(address: string): Promise<Person> {
+  const device = crypto.createDevDevice();
+  const user = await emailSignIn(backend, address, { identity: device.info().identity });
+  const { head } = ok(device.genesis({ at: backend.clock.now, epochs: SCOPES.map((scope) => ({ scope, epoch: 1, from: backend.clock.now })) }));
+  expect((await backend.send(json("POST", "/v1/bundle", { head: encodeBase64url(head) }, [bearer(user.token)]))).status).toBe(200);
+  const chain = ok(crypto.openChain({ heads: [head], pinned: null })).chain;
+  return { backend, crypto, device, user, account: chain.last().account, heads: [head], chain, epochs: [] };
+}
+
+/** The `deletion.notice` lines about one kind of email, from the log's line `from` on. */
+function noticesOf(kind: "requested" | "cancelled" | "deleted", from = 0) {
+  return backend.logged.slice(from).filter((line) => line.event === "deletion.notice" && line.fields.kind === kind);
+}
+
+describe("asking for a deletion and cancelling it", () => {
+  it("answers a read from a user with no key bundle yet with none, not no_bundle", async () => {
+    const user = await emailSignIn(backend, "fresh-reader@example.com");
+    const answer = await readDeletion(user.token);
+    expect(answer.status).toBe(200);
+    expect(answer.json).toEqual({});
+  });
+
+  it("takes a presence key's proof alone, answers the deletion with its due time, and gives a retry the first one", async () => {
+    const person = await newPerson();
+    const background = await askDeletion(person, "background");
+    expect([background.status, background.json]).toEqual([401, { error: "proof_refused", detail: "wrong_key_role" }]);
+    expect((await readDeletion(person.user.token)).json).toEqual({});
+
+    const requested = backend.clock.now;
+    const asked = await askDeletion(person);
+    const device = encodeBase64url(person.device.info().id);
+    expect(asked.json).toEqual({ deletion: { requested, due: requested + WAIT, device, proof: expect.any(String), started: false } });
+    backend.clock.now += 60_000;
+    expect((await askDeletion(person)).json).toEqual(asked.json);
+    expect((await readDeletion(person.user.token)).json).toEqual(asked.json);
+    expect((await cancelDeletion(person)).json).toEqual({});
+  });
+
+  it("answers every device of the account a proof each checks against its own chain, as a presence key's for this route", async () => {
+    const person = await newPerson();
+    const asked = await askDeletion(person);
+    const second = await joinSecond(person);
+    const read = await readDeletion(second.user.token);
+    expect(read.json).toEqual(asked.json);
+    const deletion = read.json?.deletion as { readonly proof: string } | undefined;
+    const proof = new Uint8Array(Buffer.from(String(deletion?.proof), "base64url"));
+    const digest = second.crypto.requestDigest({ method: "POST", target: "/v1/deletion", bodyDigest: sha256Of(new Uint8Array()) });
+    const verified = ok(second.chain.verifyRequestProof({ proof, request: digest, presence: true }));
+    expect([verified.device, verified.role]).toEqual([person.device.info().id, "passcode"]);
+    const otherRoute = second.crypto.requestDigest({ method: "DELETE", target: "/v1/deletion", bodyDigest: sha256Of(new Uint8Array()) });
+    expect(second.chain.verifyRequestProof({ proof, request: otherRoute, presence: true })).toEqual({ ok: false, code: "wrong_request" });
+    expect((await cancelDeletion(second)).json).toEqual({});
+  });
+
+  it("is cancelled by another listed device with its presence key, never its background key; a cancel with none pending changes nothing", async () => {
+    const person = await newPerson();
+    const second = await joinSecond(person);
+    await askDeletion(person);
+    const background = await cancelDeletion(second, "background");
+    expect([background.status, background.json]).toEqual([401, { error: "proof_refused", detail: "wrong_key_role" }]);
+    expect((await readDeletion(person.user.token)).json).toHaveProperty("deletion");
+    expect((await cancelDeletion(second)).json).toEqual({});
+    expect((await readDeletion(person.user.token)).json).toEqual({});
+    expect((await cancelDeletion(second)).json).toEqual({});
+    backend.clock.now += WAIT;
+    await backend.purge();
+    expect((await readDeletion(person.user.token)).status).toBe(200);
+  });
+
+  it("tells the person by email when a deletion is asked for and when it's cancelled, once each, with no link and no id", async () => {
+    const address = "deleting@example.com";
+    // Forward from where the tests' clock is, and before the sign-in, so the session's tokens are fresh at it.
+    backend.clock.now = Date.UTC(2026, 9, 14, 23, 43, 10);
+    const person = await emailPerson(address);
+    const from = backend.logged.length;
+    const sent = () => backend.emails.filter((email) => email.to === address && email.subject !== "Your Sylo sign-in code");
+
+    expect((await askDeletion(person)).status).toBe(200);
+    await expect.poll(() => sent()).toHaveLength(1);
+    // The due time to the minute, in UTC: the wait here is five minutes.
+    expect(sent()[0]).toEqual({
+      to: address,
+      subject: "Your Sylo account will be deleted",
+      text: expect.stringContaining(
+        "Your account will be deleted\n\nYour Sylo account will be deleted on 14 October 2026 at 23:48 UTC.\n\nChanged your mind? Open Sylo on any of your devices and tap Keep my account.\n",
+      ),
+      html: expect.stringContaining(">Changed your mind? Open Sylo on any of your devices and tap Keep my account.</p>"),
+      attachments: [expect.objectContaining({ content_id: "sylo-mark", disposition: "inline" })],
+    });
+    expect(sent()[0]?.html).not.toContain("href=");
+    // A retry whose answer was lost changes nothing, and tells nothing again.
+    backend.clock.now += 60_000;
+    expect((await askDeletion(person)).status).toBe(200);
+
+    expect((await cancelDeletion(person)).status).toBe(200);
+    await expect.poll(() => sent()).toHaveLength(2);
+    expect(sent()[1]).toEqual({
+      to: address,
+      subject: "Your Sylo account will no longer be deleted",
+      text: expect.stringContaining("Your account is staying\n\nYour Sylo account will no longer be deleted.\n"),
+      html: expect.stringContaining(">Your Sylo account will no longer be deleted.</p>"),
+      attachments: [expect.objectContaining({ content_id: "sylo-mark", disposition: "inline" })],
+    });
+    expect(sent()[1]?.html).not.toContain("href=");
+    expect((await cancelDeletion(person)).status).toBe(200);
+    expect(sent()).toHaveLength(2);
+
+    expect([...noticesOf("requested", from), ...noticesOf("cancelled", from)]).toEqual([
+      { event: "deletion.notice", fields: { user: userOf(person), kind: "requested", outcome: "sent" } },
+      { event: "deletion.notice", fields: { user: userOf(person), kind: "cancelled", outcome: "sent" } },
+    ]);
+    expect(JSON.stringify(backend.logged)).not.toContain(address);
+    // Nothing in them acts on the account: no link of any kind, and no id of the user's, the account's or the device's.
+    const words = JSON.stringify(sent());
+    for (const absent of ["href", "http", "<a ", userOf(person), encodeBase64url(person.account), encodeBase64url(person.device.info().id)]) {
+      expect(words).not.toContain(absent);
+    }
+  });
+
+  it("writes the requested and cancelled notices in the language the request asks for", async () => {
+    backend.clock.now = Date.UTC(2026, 9, 14, 23, 43, 10);
+    const person = await emailPerson("deleting-ko@example.com");
+    const sent = () => backend.emails.filter((email) => email.to === "deleting-ko@example.com" && email.subject !== "Your Sylo sign-in code");
+    expect((await askDeletion(person, "passcode", "ko-KR")).status).toBe(200);
+    await expect.poll(() => sent()).toHaveLength(1);
+    expect(sent()[0]).toMatchObject({ subject: "사일로 계정이 삭제될 예정이에요", text: expect.stringContaining("2026년 10월 14일 23:48 UTC") });
+    expect((await cancelDeletion(person, "passcode", "es-MX,es;q=0.9,en;q=0.8")).status).toBe(200);
+    await expect.poll(() => sent()).toHaveLength(2);
+    expect(sent()[1]).toMatchObject({ subject: "Tu cuenta de Sylo ya no se eliminará" });
+    expect(JSON.stringify(backend.logged)).not.toMatch(/ko-KR|es-MX/);
+  });
+
+  it("asks and cancels all the same when an email fails or never answers, and tells a user with no address nothing", async () => {
+    const person = await emailPerson("unlucky@example.com");
+    const from = backend.logged.length;
+    try {
+      backend.sending.outcome = "never";
+      expect((await askDeletion(person)).json).toHaveProperty("deletion");
+      expect((await cancelDeletion(person)).json).toEqual({});
+      expect((await readDeletion(person.user.token)).json).toEqual({});
+      backend.sending.outcome = "refused";
+      expect((await askDeletion(person)).json).toHaveProperty("deletion");
+      await expect
+        .poll(() => noticesOf("requested", from))
+        .toEqual([{ event: "deletion.notice", fields: { user: userOf(person), kind: "requested", outcome: "refused" } }]);
+    } finally {
+      backend.sending.outcome = "sent";
+    }
+    expect((await readDeletion(person.user.token)).json).toHaveProperty("deletion");
+    expect((await cancelDeletion(person)).json).toEqual({});
+
+    const devUser = await newPerson();
+    const devFrom = backend.logged.length;
+    await askDeletion(devUser);
+    await cancelDeletion(devUser);
+    expect([...noticesOf("requested", devFrom), ...noticesOf("cancelled", devFrom)]).toEqual([
+      { event: "deletion.notice", fields: { user: userOf(devUser), kind: "requested", outcome: "no_address" } },
+      { event: "deletion.notice", fields: { user: userOf(devUser), kind: "cancelled", outcome: "no_address" } },
+    ]);
+  });
+
+  it("refuses an app token without a proof, and every caller but an app", async () => {
+    const person = await newPerson();
+    const bare = await backend.send(asApp(person, request("POST", "/v1/deletion")));
+    expect([bare.status, bare.json]).toEqual([401, { error: "proof_required" }]);
+    expect((await readDeletion(person.user.token)).json).toEqual({});
+  });
+});
+
+describe("the purge", () => {
+  it("waits, then empties every table of the user's and their bucket objects, keeps the account as deleted, and has the edge wipe it", async () => {
+    const person = await newPerson();
+    const user = userOf(person);
+    await fillStores(person);
+    const before = await rowsOf(user);
+    for (const table of ["bundle_heads", "devices", "sessions", "intents", "cancels", "records", "changesets", "changes", "blobs", "blob_deletes"]) {
+      expect([table, before[table]]).not.toEqual([table, 0]);
+    }
+    for (const table of ["unlock_log", "ark_wraps", "deposits", "feedback", "ai_consent", "nonces", "users"]) {
+      expect([table, before[table]]).not.toEqual([table, 0]);
+    }
+    const objects = () => [...memory.objects.keys()].filter((name) => name.startsWith(`${user}/`));
+    expect(objects()).toHaveLength(1);
+
+    await askDeletion(person);
+    backend.clock.now += WAIT - 1;
+    expect(await backend.purge()).toMatchObject({ purged: 0 });
+    expect((await rowsOf(user)).users).toBe(1);
+
+    backend.clock.now += 1;
+    edge.wipes = [];
+    expect(await backend.purge()).toMatchObject({ purged: 1, wiped: 1 });
+    expect(Object.entries(await rowsOf(user)).filter(([, count]) => count > 0)).toEqual([]);
+    expect(objects()).toEqual([]);
+    expect(edge.wipes).toEqual([{ user, account: person.account }]);
+    const kept = await backend.pool.query("SELECT deleted, user_id, wiped FROM api.deleted_accounts WHERE account = $1", [person.account]);
+    expect(kept.rows).toEqual([{ deleted: backend.clock.now, user_id: null, wiped: backend.clock.now }]);
+
+    // The purged session is no credential; a new sign-in is a new user, whose genesis of the deleted account is refused.
+    expect((await readDeletion(person.user.token)).status).toBe(401);
+    const again = await devSignIn(backend, names.get(person) ?? "", { identity: person.device.info().identity });
+    expect(again.user).not.toBe(user);
+    const genesis = await backend.send(json("POST", "/v1/bundle", { head: encodeBase64url(person.heads[0] ?? new Uint8Array()) }, [bearer(again.token)]));
+    expect([genesis.status, genesis.json]).toEqual([409, { error: "account_deleted" }]);
+    expect(await backend.purge()).toMatchObject({ purged: 0, wiped: 0, waiting: 0 });
+  });
+
+  it("refuses a cancel that waited on the purge's rows as unauthenticated, never answering that the account stays", async () => {
+    const person = await newPerson();
+    const user = userOf(person);
+    await askDeletion(person);
+    // The purge's step 3 holds the user's row while it deletes every row of theirs.
+    const purge = await backend.pool.connect();
+    try {
+      await purge.query("BEGIN");
+      await purge.query("SELECT 1 FROM api.users WHERE id = $1 FOR UPDATE", [user]);
+      const cancel = cancelDeletion(person);
+      // The cancel passed its checks and waits for the row.
+      await vi.waitFor(
+        async () => {
+          const { rows } = await backend.pool.query(
+            "SELECT count(*)::int AS waiting FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE 'SELECT 1 FROM api.users%'",
+          );
+          expect(rows[0]?.waiting).toBe(1);
+        },
+        { timeout: 5000 },
+      );
+      await purge.query("SELECT set_config('sylo.purging', $1, true)", [user]);
+      for (const table of USER_TABLES) {
+        await purge.query(`DELETE FROM api.${table} WHERE user_id = $1`, [user]);
+      }
+      await purge.query("DELETE FROM api.nonces WHERE kind = 'proof' AND owner = $1", [user]);
+      await purge.query("DELETE FROM api.users WHERE id = $1", [user]);
+      await purge.query("COMMIT");
+      const answer = await cancel;
+      expect([answer.status, answer.json]).toEqual([401, { error: "unauthenticated" }]);
+    } finally {
+      purge.release();
+    }
+  });
+
+  it("refuses a read of the deletion that waited on the purge as unauthenticated, never answering that there is none", async () => {
+    const person = await newPerson();
+    const user = userOf(person);
+    const registered = await backend.send(proven(person, json("PUT", `/v1/devices/${encodeBase64url(person.device.info().id)}`, { platform: "ios" })));
+    expect(registered.status).toBe(200);
+    await askDeletion(person);
+    // The read marks the device seen, as the first request of an hour does, which waits on the purge's delete of the device's row.
+    await backend.pool.query("UPDATE api.devices SET seen = NULL WHERE user_id = $1", [user]);
+    const purge = await backend.pool.connect();
+    try {
+      await purge.query("BEGIN");
+      await purge.query("SELECT 1 FROM api.users WHERE id = $1 FOR UPDATE", [user]);
+      await purge.query("SELECT set_config('sylo.purging', $1, true)", [user]);
+      for (const table of USER_TABLES) {
+        await purge.query(`DELETE FROM api.${table} WHERE user_id = $1`, [user]);
+      }
+      await purge.query("DELETE FROM api.nonces WHERE kind = 'proof' AND owner = $1", [user]);
+      await purge.query("DELETE FROM api.users WHERE id = $1", [user]);
+      const read = readDeletion(person.user.token);
+      await vi.waitFor(
+        async () => {
+          const { rows } = await backend.pool.query("SELECT count(*)::int AS waiting FROM pg_stat_activity WHERE wait_event_type = 'Lock'");
+          expect(rows[0]?.waiting).toBe(1);
+        },
+        { timeout: 5000 },
+      );
+      await purge.query("COMMIT");
+      const answer = await read;
+      expect([answer.status, answer.json]).toEqual([401, { error: "unauthenticated" }]);
+    } finally {
+      purge.release();
+    }
+  });
+
+  it("carries on from where a pass stopped, and refuses a cancel once the purge started", async () => {
+    const person = await newPerson();
+    await fillStores(person);
+    await askDeletion(person);
+    backend.clock.now += WAIT;
+    bucket.failing = true;
+    try {
+      expect(await backend.purge()).toMatchObject({ purged: 0 });
+    } finally {
+      bucket.failing = false;
+    }
+    expect((await readDeletion(person.user.token)).json).toMatchObject({ deletion: { started: true } });
+    const from = backend.logged.length;
+    const cancel = await cancelDeletion(person);
+    expect([cancel.status, cancel.json]).toEqual([409, { error: "deletion_started" }]);
+    expect(noticesOf("cancelled", from)).toEqual([]);
+    expect(backend.logged.some((line) => line.event === "deletion.failed" && line.fields.user === userOf(person))).toBe(true);
+    expect(await backend.purge()).toMatchObject({ purged: 1 });
+    expect((await rowsOf(userOf(person))).users).toBe(0);
+  });
+
+  it("asks the edge again each pass until it wipes, keeping the purged user's id only until then", async () => {
+    const person = await newPerson();
+    await askDeletion(person);
+    backend.clock.now += WAIT;
+    edge.answer = { ok: false, status: 503 };
+    try {
+      expect(await backend.purge()).toMatchObject({ purged: 1, wiped: 0, waiting: 1 });
+      expect(await backend.purge()).toMatchObject({ purged: 0, wiped: 0, waiting: 1 });
+      const waiting = await backend.pool.query("SELECT user_id, wiped FROM api.deleted_accounts WHERE account = $1", [person.account]);
+      expect(waiting.rows).toEqual([{ user_id: userOf(person), wiped: null }]);
+    } finally {
+      edge.answer = { ok: true };
+    }
+    expect(await backend.purge()).toMatchObject({ wiped: 1, waiting: 0 });
+    const wiped = await backend.pool.query("SELECT user_id FROM api.deleted_accounts WHERE account = $1", [person.account]);
+    expect(wiped.rows).toEqual([{ user_id: null }]);
+  });
+
+  it("confirms by email, once the rows are gone: when, in UTC, and that signing up again starts anew; once only, and none without an address", async () => {
+    const address = "confirmed@example.com";
+    const device = crypto.createDevDevice();
+    const user = await emailSignIn(backend, address, { identity: device.info().identity });
+    const { head } = ok(device.genesis({ at: backend.clock.now, epochs: SCOPES.map((scope) => ({ scope, epoch: 1, from: backend.clock.now })) }));
+    expect((await backend.send(json("POST", "/v1/bundle", { head: encodeBase64url(head) }, [bearer(user.token)]))).status).toBe(200);
+    const chain = ok(crypto.openChain({ heads: [head], pinned: null })).chain;
+    const person: Person = { backend, crypto, device, user, account: chain.last().account, heads: [head], chain, epochs: [] };
+    const devUser = await newPerson();
+    await askDeletion(person);
+    await askDeletion(devUser);
+    const confirmations = () => backend.emails.filter((email) => email.subject === "Your Sylo account was deleted");
+    const notices = () => noticesOf("deleted");
+    backend.clock.now = Date.UTC(2026, 9, 21, 9, 41, 30) + WAIT;
+    const sentBefore = confirmations().length;
+    const noticesBefore = notices().length;
+
+    expect(await backend.purge()).toMatchObject({ purged: 2 });
+    await expect.poll(() => notices().length).toBe(noticesBefore + 2);
+    expect(confirmations().slice(sentBefore)).toEqual([
+      {
+        to: address,
+        subject: "Your Sylo account was deleted",
+        text: expect.stringContaining(
+          "Your account was deleted\n\nYour Sylo account and everything in it were deleted on 21 October 2026 at 09:46 UTC.\n\nIf you sign up again with this address, you start a new, empty account.\n",
+        ),
+        html: expect.stringContaining("were deleted on 21 October 2026 at"),
+        attachments: [expect.objectContaining({ content_id: "sylo-mark", disposition: "inline" })],
+      },
+    ]);
+    expect(notices().slice(noticesBefore)).toEqual(
+      expect.arrayContaining([
+        { event: "deletion.notice", fields: { user: user.user, kind: "deleted", outcome: "sent" } },
+        { event: "deletion.notice", fields: { user: userOf(devUser), kind: "deleted", outcome: "no_address" } },
+      ]),
+    );
+    expect(JSON.stringify(backend.logged)).not.toContain(address);
+    // The confirmation names nothing of the account: no id of the user's, the account's or a device's.
+    const sent = JSON.stringify(confirmations().slice(sentBefore));
+    for (const id of [user.user, encodeBase64url(person.account), encodeBase64url(device.info().id)]) {
+      expect(sent).not.toContain(id);
+    }
+
+    // The purge goes on to its last step and is done: nothing sends a second confirmation.
+    expect(await backend.purge()).toMatchObject({ purged: 0, waiting: 0 });
+    expect(confirmations()).toHaveLength(sentBefore + 1);
+    expect(notices()).toHaveLength(noticesBefore + 2);
+  });
+
+  it("neither waits on the confirmation's send nor stops for it: a send that never answers leaves the purge done", async () => {
+    const address = "unanswered@example.com";
+    const device = crypto.createDevDevice();
+    const user = await emailSignIn(backend, address, { identity: device.info().identity });
+    const { head } = ok(device.genesis({ at: backend.clock.now, epochs: SCOPES.map((scope) => ({ scope, epoch: 1, from: backend.clock.now })) }));
+    expect((await backend.send(json("POST", "/v1/bundle", { head: encodeBase64url(head) }, [bearer(user.token)]))).status).toBe(200);
+    const chain = ok(crypto.openChain({ heads: [head], pinned: null })).chain;
+    const person: Person = { backend, crypto, device, user, account: chain.last().account, heads: [head], chain, epochs: [] };
+    await askDeletion(person);
+    backend.clock.now += WAIT;
+    const asked: string[] = [];
+    const silent = {
+      send: (message: { readonly to: string | readonly string[] }) => {
+        asked.push(String(message.to));
+        return new Promise<never>(() => undefined);
+      },
+    };
+    const purged = await purgeDue(
+      { pool: backend.pool, blobs: store, wipe, email: silent, log: { event: () => undefined }, endCustomer: "closed", endRenewal: "closed" },
+      backend.clock.now,
+    );
+    expect(purged).toMatchObject({ purged: 1 });
+    expect(asked).toEqual([address]);
+    expect((await rowsOf(user.user)).users).toBe(0);
+  });
+
+  it("removes the sign-in codes sent to a purged user's address, and leaves the Unlock Log append-only to anyone else", async () => {
+    const device = crypto.createDevDevice();
+    const user = await emailSignIn(backend, "deleted@example.com", { identity: device.info().identity });
+    const { head } = ok(device.genesis({ at: backend.clock.now, epochs: SCOPES.map((scope) => ({ scope, epoch: 1, from: backend.clock.now })) }));
+    expect((await backend.send(json("POST", "/v1/bundle", { head: encodeBase64url(head) }, [bearer(user.token)]))).status).toBe(200);
+    const chain = ok(crypto.openChain({ heads: [head], pinned: null })).chain;
+    const person: Person = { backend, crypto, device, user, account: chain.last().account, heads: [head], chain, epochs: [] };
+    const codes = () => backend.pool.query("SELECT count(*)::int AS n FROM api.email_codes WHERE email = 'deleted@example.com'");
+    expect((await codes()).rows[0].n).toBe(1);
+    const now = backend.clock.now;
+    const entry = ok(device.logEntry({ chain, intent: sessionIntent(await syloOf(person)).intent, at: now, now })).envelope;
+    expect(
+      (await backend.send(proven(person, json("POST", "/v1/unlock-log", { id: encodeBase64url(freshNonce()), envelope: encodeBase64url(entry) })))).status,
+    ).toBe(200);
+    await expect(backend.pool.query("DELETE FROM api.unlock_log WHERE user_id = $1", [user.user])).rejects.toThrow(/append-only/);
+
+    await askDeletion(person);
+    backend.clock.now += WAIT;
+    expect(await backend.purge()).toMatchObject({ purged: 1 });
+    expect((await codes()).rows[0].n).toBe(0);
+    expect((await rowsOf(user.user)).unlock_log).toBe(0);
+  });
+});

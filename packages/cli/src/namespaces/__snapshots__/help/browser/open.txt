@@ -1,0 +1,16 @@
+sylo browser open: Open a page in the browser, in this tab or a new one.
+Answers with what it did and the page as it is then.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo browser open --url <text> [--new] [--in <text>]
+
+Flags:
+  --url <text> (required, at most 2048 chars): The page's full address, starting with https://, or http://localhost:<port> for one on your computer.
+  --new: Open it in a new tab.
+  --in <text> (at most 100 chars): The browser to open it in: cloud for yours, chrome for theirs, or the name of one of theirs. Without it, where this tab is.
+
+Output: up to 20000 characters; longer output is cut.
+
+Examples:
+  sylo browser open --url https://example.com/
+    Open a page in this tab.

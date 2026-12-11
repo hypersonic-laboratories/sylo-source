@@ -1,0 +1,112 @@
+{
+  "$schema": "../vectors.schema.json",
+  "spec": "base64url",
+  "version": "1.0",
+  "cases": [
+    {
+      "id": "encode-empty",
+      "description": "No bytes encode to no text",
+      "operation": "encode",
+      "inputs": { "bytes": { "hex": "" } },
+      "expected": { "text": "" }
+    },
+    {
+      "id": "encode-one-byte",
+      "description": "A final group of one byte writes two characters and no padding",
+      "operation": "encode",
+      "inputs": { "bytes": { "hex": "66" } },
+      "expected": { "text": "Zg" }
+    },
+    {
+      "id": "encode-two-bytes",
+      "description": "A final group of two bytes writes three characters and no padding",
+      "operation": "encode",
+      "inputs": { "bytes": { "hex": "666f" } },
+      "expected": { "text": "Zm8" }
+    },
+    {
+      "id": "encode-whole-groups",
+      "description": "Each group of three bytes writes four characters",
+      "operation": "encode",
+      "inputs": { "bytes": { "hex": "666f6f626172" } },
+      "expected": { "text": "Zm9vYmFy" }
+    },
+    {
+      "id": "encode-every-character",
+      "description": "These 48 bytes write the whole alphabet in order, so every value maps to its character",
+      "operation": "encode",
+      "inputs": { "bytes": { "hex": "00108310518720928b30d38f41149351559761969b71d79f8218a39259a7a29aabb2dbafc31cb3d35db7e39ebbf3dfbf" } },
+      "expected": { "text": "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_" }
+    },
+    {
+      "id": "decode-empty",
+      "description": "No text decodes to no bytes",
+      "operation": "decode",
+      "inputs": { "text": "" },
+      "expected": { "bytes": { "hex": "" } }
+    },
+    {
+      "id": "decode-partial-group",
+      "description": "Two final characters decode to one byte",
+      "operation": "decode",
+      "inputs": { "text": "Zm9vYg" },
+      "expected": { "bytes": { "hex": "666f6f62" } }
+    },
+    {
+      "id": "decode-url-safe-characters",
+      "description": "- and _ decode to the values 62 and 63",
+      "operation": "decode",
+      "inputs": { "text": "-_8" },
+      "expected": { "bytes": { "hex": "fbff" } }
+    },
+    {
+      "id": "decode-padding-refused",
+      "description": "Padding is not part of the alphabet",
+      "operation": "decode",
+      "inputs": { "text": "Zg==" },
+      "error": "invalid_character"
+    },
+    {
+      "id": "decode-standard-alphabet-refused",
+      "description": "+ and / belong to standard base64, not to this alphabet",
+      "operation": "decode",
+      "inputs": { "text": "+/8" },
+      "error": "invalid_character"
+    },
+    {
+      "id": "decode-whitespace-refused",
+      "description": "A line break inside the text is refused, not skipped",
+      "operation": "decode",
+      "inputs": { "text": "Zm9v\nYmFy" },
+      "error": "invalid_character"
+    },
+    {
+      "id": "decode-character-checked-before-length",
+      "description": "A non-ASCII character is reported before the length, which is also wrong",
+      "operation": "decode",
+      "inputs": { "text": "Zm9v\u00e9" },
+      "error": "invalid_character"
+    },
+    {
+      "id": "decode-length-refused",
+      "description": "A single final character can't hold a whole byte",
+      "operation": "decode",
+      "inputs": { "text": "Zm9vY" },
+      "error": "invalid_length"
+    },
+    {
+      "id": "decode-trailing-bits-after-one-byte",
+      "description": "The last 4 bits of two final characters must be zero (Zg is the canonical text)",
+      "operation": "decode",
+      "inputs": { "text": "Zh" },
+      "error": "non_canonical"
+    },
+    {
+      "id": "decode-trailing-bits-after-two-bytes",
+      "description": "The last 2 bits of three final characters must be zero (Zm8 is the canonical text)",
+      "operation": "decode",
+      "inputs": { "text": "Zm9" },
+      "error": "non_canonical"
+    }
+  ]
+}

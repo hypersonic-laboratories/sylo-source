@@ -1,0 +1,9 @@
+# A host says how its Remote stands, that it is going to sleep, and which sessions another program is writing
+
+- **PR:** #3470
+- **Rules:** 61 and 63 amended in place; no new rule number, op, argument or code; the gate is the capability `host_readiness` of the client protocol (change `host_readiness`); deep-gated (it shows what the read gate says)
+
+A host that names `host_readiness` in its `host_hello` caps, and whose `welcome` names it back, may send two members in a `host_status`: `remote`, `{ state, until? }`, how Remote stands on the computer in the words the client protocol's change `remote_readiness` lists (`until` a time, only with `limit`), and `away`, `asleep`. The server held `host_status` to `state`, `ops` and `label` before; from a host that did not name the capability the members are `invalid_frame`, so a host sends them only when the welcome named it.
+The host computes one `remote` word from its own observations and sends it whole, again whenever it changes; the server interprets none of it (rule 107's setup states, and what the program says of the account, are folded into it by the host in the order the client protocol's change lists).
+**Sleep.** When the computer is about to sleep the host sends `host_status { state, away: "asleep" }` and only then lets the link drop; the server keeps `away` with the link beside `since` until the host's next `host_hello`. A link that closed with no such word is plainly offline.
+**Elsewhere.** A line of `code_sessions` (rule 63) may carry `elsewhere`, and `elsewhere=<program>` with a program of `terminal`, `claude_app`, `ide` or `rs`, when another process is writing that session and none of the host's own runs is. The host refuses `code_session_send`, `code_session_type`, a carry on and a fork into place for such a session with `not_allowed` and the detail `running_elsewhere`, before it writes anything; reads and follow stay.

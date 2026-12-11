@@ -1,0 +1,14 @@
+sylo schedule run: Run a routine now, outside its times, when the person asks for it.
+It runs in the background and texts them what it finds. Its times stay as they were.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo schedule run --id <text>
+
+Flags:
+  --id <text> (required, at most 22 chars): The routine's id, from sylo schedule list.
+
+Output: up to 300 characters; longer output is cut.
+
+Examples:
+  sylo schedule run --id morningBriefOnWeekdays
+    Run that routine now.

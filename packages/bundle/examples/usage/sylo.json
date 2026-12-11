@@ -1,0 +1,20 @@
+{
+  "sylo": 1,
+  "kind": "app",
+  "id": "usage",
+  "version": 1,
+  "title": "Usage",
+  "subtitle": "Claude and Codex limits at a glance",
+  "description": "Reads HyperRouter on your Mac and shows each account's 5-hour and 7-day use and when it resets.",
+  "by": "Your Sylo",
+  "can": ["Read HyperRouter's status from your Mac", "Show use and resets per account"],
+  "cannot": ["Sign in to any account", "Change HyperRouter's settings", "Send anything anywhere"],
+  "app": {
+    "view": "view/index.html",
+    "place": "tab",
+    "glyph": "gauge",
+    "capabilities": [{ "api": "host.fetch", "why": "Read http://127.0.0.1:4317/api/profiles on your Mac" }],
+    "actions": { "read": { "says": "Each account's 5-hour and 7-day use and when it resets, as the screen shows it.", "kind": "read" } },
+    "server": { "entry": "server/index.js", "functions": ["read"] }
+  }
+}

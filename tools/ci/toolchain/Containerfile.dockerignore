@@ -1,0 +1,4 @@
+# The toolchain image takes two files of the checkout; without its own ignore file the repository root's .dockerignore (the box and bench images') would drop them.
+*
+!tools/ci/toolchain.sh
+!tools/ci/toolchain/lock.json

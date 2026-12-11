@@ -1,0 +1,523 @@
+diff --git a/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewManagerImpl.kt b/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewManagerImpl.kt
+index f83033b3597a425da159555233bacce250ccfce0..594cf9148c668ce8597c965adeabf48cdc7c579f 100644
+--- a/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewManagerImpl.kt
++++ b/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewManagerImpl.kt
+@@ -7,6 +7,8 @@ import android.graphics.Color
+ import android.net.Uri
+ import android.os.Build
+ import android.os.Environment
++import android.os.Handler
++import android.os.Looper
+ import android.util.Log
+ import android.view.View
+ import android.view.ViewGroup
+@@ -15,19 +17,25 @@ import android.webkit.CookieManager
+ import android.webkit.DownloadListener
+ import android.webkit.WebSettings
+ import android.webkit.WebView
++import androidx.webkit.ProxyConfig
++import androidx.webkit.ProxyController
+ import androidx.webkit.WebSettingsCompat
+ import androidx.webkit.WebViewFeature
++import com.facebook.react.bridge.Arguments
+ import com.facebook.react.bridge.ReadableArray
+ import com.facebook.react.bridge.ReadableMap
+ import com.facebook.react.common.MapBuilder
+ import com.facebook.react.common.build.ReactBuildConfig
+ import com.facebook.react.uimanager.ThemedReactContext
++import com.facebook.react.uimanager.UIManagerHelper
++import com.reactnativecommunity.webview.events.TopLoadingErrorEvent
+ import org.json.JSONException
+ import org.json.JSONObject
+ import java.io.UnsupportedEncodingException
+ import java.net.MalformedURLException
+ import java.net.URL
+ import java.util.Locale
++import java.util.concurrent.Executor
+ 
+ val invalidCharRegex = "[\\\\/%\"]".toRegex()
+ 
+@@ -269,13 +277,21 @@ class RNCWebViewManagerImpl(private val newArch: Boolean = false) {
+     }
+ 
+     fun onAfterUpdateTransaction(viewWrapper: RNCWebViewWrapper) {
+-        mPendingSource?.let { source ->
++        val source = mPendingSource
++        mPendingSource = null
++        if (source == null) {
++            return
++        }
++        // Sylo patch: a view that asked for blockNetwork loads its page only once the proxy override is in force (never, if it cannot be)
++        if (NetworkSink.holds(viewWrapper)) {
++            NetworkSink.whenInForce(viewWrapper) { loadSource(viewWrapper, source) }
++        } else {
+             loadSource(viewWrapper, source)
+         }
+-        mPendingSource = null
+     }
+ 
+     fun onDropViewInstance(viewWrapper: RNCWebViewWrapper) {
++        NetworkSink.release(viewWrapper)
+         val webView = viewWrapper.webView
+         webView.themedReactContext.removeLifecycleEventListener(webView)
+         webView.cleanupCallbacksAndDestroy()
+@@ -547,6 +563,23 @@ class RNCWebViewManagerImpl(private val newArch: Boolean = false) {
+         view.settings.javaScriptEnabled = enabled
+     }
+ 
++    // Sylo patch: `blockNetwork` is the engine's own switch for "this view reaches nothing on the network", in two layers. WebSettings.setBlockNetworkLoads refuses every
++    // resource load the page asks for (a frame, image, script, link or form), whatever the page's own policy says; a page given as HTML (loadDataWithBaseURL) is not one,
++    // so it still renders. It does not govern a socket the engine opens on its own (measured: <link rel=preconnect>, a TURN server over TCP), so the second layer sends
++    // every address, loopback too, to a proxy nothing listens at: the connect goes there and fails, and the name is never looked up. The proxy override belongs to the process,
++    // not to a view (Android has no other scope), so NetworkSink keeps it exactly as long as a view that asked for blockNetwork is alive, and no page of such a view is loaded
++    // before the override is in force. A WebView that cannot override its proxy loads nothing for such a view (it fails closed, as iOS does). Neither layer carries UDP: see
++    // apps-host/surface.ts for what that means on Android.
++    fun setBlockNetwork(viewWrapper: RNCWebViewWrapper, value: Boolean) {
++        val view = viewWrapper.webView
++        view.settings.blockNetworkLoads = value
++        if (value) {
++            NetworkSink.acquire(viewWrapper)
++        } else {
++            NetworkSink.release(viewWrapper)
++        }
++    }
++
+     fun setAllowFileAccess(viewWrapper: RNCWebViewWrapper, allowFileAccess: Boolean) {
+         val view = viewWrapper.webView
+         view.settings.allowFileAccess = allowFileAccess;
+@@ -722,3 +755,114 @@ class RNCWebViewManagerImpl(private val newArch: Boolean = false) {
+         }
+     }
+ }
++
++/**
++ * Sylo patch: the process-wide proxy override behind `blockNetwork`, kept for the life of the views that asked for it. It is the one place that sets or clears the
++ * override: set when the first such view appears, cleared when the last one is dropped (or turns the prop off), so the other WebViews of the app (Expo's DOM components,
++ * say) have their network back as soon as no app frame is open. While it is set they have none: that is the cost of a switch Android only gives to the whole process.
++ * Everything runs on the main thread (view props and drops arrive there, and the executor below posts there). `generation` ties a listener to the call that made it, so
++ * an override that was cleared or set again in the meantime never starts a page.
++ */
++internal object NetworkSink {
++    private const val TAG = "RNCNetworkSink"
++    // where every address is sent: the discard port of this device, which nothing listens at
++    private const val SINK_PROXY = "http://127.0.0.1:9"
++    // the description of the error event that says the view will not be loaded; the iOS side says the same word
++    private const val REFUSED = "im.sylo.block-network-unavailable"
++
++    private val main = Handler(Looper.getMainLooper())
++    private val onMain = Executor { command -> main.post(command) }
++    private val holders = LinkedHashSet<RNCWebViewWrapper>()
++    private val waiting = LinkedHashMap<RNCWebViewWrapper, () -> Unit>()
++    private var generation = 0
++    private var inForce = false
++
++    private fun supported(): Boolean = WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)
++
++    /** Views that asked for blockNetwork and are alive. */
++    fun count(): Int = holders.size
++
++    fun holds(view: RNCWebViewWrapper): Boolean = holders.contains(view)
++
++    fun acquire(view: RNCWebViewWrapper) {
++        if (!holders.add(view)) {
++            return
++        }
++        if (holders.size == 1) {
++            set()
++        }
++    }
++
++    fun release(view: RNCWebViewWrapper) {
++        waiting.remove(view)
++        if (holders.remove(view) && holders.isEmpty()) {
++            clear()
++        }
++    }
++
++    /** Runs `load` once the override is in force: at once if it is, later if it is being set, never if this WebView cannot override its proxy. */
++    fun whenInForce(view: RNCWebViewWrapper, load: () -> Unit) {
++        if (!supported()) {
++            Log.e(TAG, "blockNetwork: this WebView cannot override its proxy, so no page is loaded")
++            refuse(view)
++            return
++        }
++        if (inForce) {
++            load()
++        } else {
++            waiting[view] = load
++        }
++    }
++
++    /**
++     * Tells the view's JS side that no page will be loaded, through the error event every view already has (`onError`): code -1, description REFUSED. A host reads it to say
++     * where the app opens in place of a blank view.
++     */
++    private fun refuse(view: RNCWebViewWrapper) {
++        val webView = view.webView
++        val tag = RNCWebViewWrapper.getReactTagFromWebView(webView)
++        val data = Arguments.createMap()
++        data.putDouble("target", tag.toDouble())
++        data.putString("url", "about:blank")
++        data.putString("title", "")
++        data.putBoolean("loading", false)
++        data.putBoolean("canGoBack", false)
++        data.putBoolean("canGoForward", false)
++        data.putDouble("code", -1.0)
++        data.putString("description", REFUSED)
++        UIManagerHelper.getEventDispatcherForReactTag(webView.themedReactContext, tag)?.dispatchEvent(TopLoadingErrorEvent(tag, data))
++    }
++
++    private fun set() {
++        if (!supported()) {
++            return
++        }
++        val mine = ++generation
++        inForce = false
++        val config = ProxyConfig.Builder().addProxyRule(SINK_PROXY).removeImplicitRules().build()
++        ProxyController.getInstance().setProxyOverride(config, onMain, Runnable {
++            if (mine != generation || holders.isEmpty()) {
++                return@Runnable
++            }
++            inForce = true
++            Log.i(TAG, "blockNetwork: every address goes to $SINK_PROXY (${holders.size} view(s))")
++            val ready = waiting.entries.map { it.key to it.value }
++            waiting.clear()
++            for ((view, load) in ready) {
++                if (holders.contains(view)) {
++                    load()
++                }
++            }
++        })
++    }
++
++    private fun clear() {
++        generation++
++        inForce = false
++        waiting.clear()
++        if (!supported()) {
++            return
++        }
++        ProxyController.getInstance().clearProxyOverride(onMain, Runnable { Log.i(TAG, "blockNetwork: the proxy override is cleared") })
++    }
++}
+diff --git a/android/src/newarch/com/reactnativecommunity/webview/RNCWebViewManager.java b/android/src/newarch/com/reactnativecommunity/webview/RNCWebViewManager.java
+index 4709e2822499067cef3a4ce571991b96f844e085..d5272c2771ead165b313a5d880713b55a779c28b 100644
+--- a/android/src/newarch/com/reactnativecommunity/webview/RNCWebViewManager.java
++++ b/android/src/newarch/com/reactnativecommunity/webview/RNCWebViewManager.java
+@@ -63,6 +63,12 @@ public class RNCWebViewManager extends ViewGroupManager<RNCWebViewWrapper>
+         return mRNCWebViewManagerImpl.createViewInstance(context);
+     }
+ 
++    @Override
++    @ReactProp(name = "blockNetwork")
++    public void setBlockNetwork(RNCWebViewWrapper view, boolean value) {
++        mRNCWebViewManagerImpl.setBlockNetwork(view, value);
++    }
++
+     @Override
+     @ReactProp(name = "allowFileAccess")
+     public void setAllowFileAccess(RNCWebViewWrapper view, boolean value) {
+diff --git a/android/src/oldarch/com/reactnativecommunity/webview/RNCWebViewManager.java b/android/src/oldarch/com/reactnativecommunity/webview/RNCWebViewManager.java
+index 974337f41ce01a5102eeafa6e54fbb3b949c48d7..bdb888687e7b1d296eb9b2dd3515a2fe92e1bac9 100644
+--- a/android/src/oldarch/com/reactnativecommunity/webview/RNCWebViewManager.java
++++ b/android/src/oldarch/com/reactnativecommunity/webview/RNCWebViewManager.java
+@@ -46,6 +46,11 @@ public class RNCWebViewManager extends ViewGroupManager<RNCWebViewWrapper> {
+       return mRNCWebViewManagerImpl.createViewInstance(context, view);
+     }
+ 
++    @ReactProp(name = "blockNetwork")
++    public void setBlockNetwork(RNCWebViewWrapper view, boolean value) {
++        mRNCWebViewManagerImpl.setBlockNetwork(view, value);
++    }
++
+     @ReactProp(name = "allowFileAccess")
+     public void setAllowFileAccess(RNCWebViewWrapper view, boolean value) {
+         mRNCWebViewManagerImpl.setAllowFileAccess(view, value);
+diff --git a/apple/RNCWebView.mm b/apple/RNCWebView.mm
+index c0816b6320820a8586f3735b7971790cac8704fa..24cb8cd8a51f603680d8f4f2d46f27e64f0b6843 100644
+--- a/apple/RNCWebView.mm
++++ b/apple/RNCWebView.mm
+@@ -309,6 +309,7 @@ - (void)updateProps:(Props::Shared const &)props oldProps:(Props::Shared const &
+     REMAP_WEBVIEW_PROP(hideKeyboardAccessoryView)
+     REMAP_WEBVIEW_PROP(allowsBackForwardNavigationGestures)
+     REMAP_WEBVIEW_PROP(incognito)
++    REMAP_WEBVIEW_PROP(blockNetwork)
+     REMAP_WEBVIEW_PROP(pagingEnabled)
+     REMAP_WEBVIEW_STRING_PROP(applicationNameForUserAgent)
+     REMAP_WEBVIEW_PROP(cacheEnabled)
+diff --git a/apple/RNCWebViewImpl.h b/apple/RNCWebViewImpl.h
+index 1f6bbfd697a4e0b0aef2db344386b786839a1969..4c596adb91a661233ca2923c4830aa0d824dded4 100644
+--- a/apple/RNCWebViewImpl.h
++++ b/apple/RNCWebViewImpl.h
+@@ -91,6 +91,8 @@ shouldStartLoadForRequest:(NSMutableDictionary<NSString *, id> *)request
+ @property (nonatomic, assign) BOOL hideKeyboardAccessoryView;
+ @property (nonatomic, assign) BOOL allowsBackForwardNavigationGestures;
+ @property (nonatomic, assign) BOOL incognito;
++// Sylo patch: every network load of this view is refused by the engine (a block-all WKContentRuleList); read when the view is made, so set it before the view is shown.
++@property (nonatomic, assign) BOOL blockNetwork;
+ @property (nonatomic, assign) BOOL useSharedProcessPool;
+ @property (nonatomic, copy) NSString * _Nullable userAgent;
+ @property (nonatomic, copy) NSString * _Nullable applicationNameForUserAgent;
+diff --git a/apple/RNCWebViewImpl.m b/apple/RNCWebViewImpl.m
+index 7f5c24d6e2cfb26eddbc513bf17a81c24a7273e2..797a69a00887442673e38185a04eabb2cdcad189 100644
+--- a/apple/RNCWebViewImpl.m
++++ b/apple/RNCWebViewImpl.m
+@@ -114,6 +114,18 @@ - (void)scrollWheel:(NSEvent *)theEvent {
+ #endif // TARGET_OS_OSX
+ @end
+ 
++// Sylo patch: what `blockNetwork` is on Apple's engine. Every load is blocked, then about: is let through again (the page given as HTML and the frames it holds are
++// about:blank and about:srcdoc). The list is compiled once per process; a view that asks for it is not made until it exists, and if it cannot be made no view is made at all:
++// the failure is a blank page, never a page with a network.
++static NSString *const RNCBlockNetworkRuleListIdentifier = @"im.sylo.block-network";
++static NSString *const RNCBlockNetworkRules = @"[{\"trigger\":{\"url-filter\":\".*\"},\"action\":{\"type\":\"block\"}},{\"trigger\":{\"url-filter\":\"^about:\"},\"action\":{\"type\":\"ignore-previous-rules\"}}]";
++static WKContentRuleList *RNCBlockNetworkRuleList = nil;
++// Once this process has seen WebKit not turn WebRTC off (the read-back or the page check below), no view that asks for blockNetwork is made again: the flag is the process's,
++// not a view's, because Fabric recycles the component view (and with it this object) and a refusal that lived on the object would come back with the next mount.
++static BOOL RNCBlockNetworkRefused = NO;
++// What the view tells its JS side (through onError, whose code is -1 and whose domain is im.sylo.block-network) when it will not be made: the host says where the app opens in place of a blank view.
++static NSString *const RNCBlockNetworkRefusedDescription = @"im.sylo.block-network-unavailable";
++
+ @interface RNCWebViewImpl () <WKUIDelegate, WKNavigationDelegate, WKScriptMessageHandler, WKHTTPCookieStoreObserver,
+ #if !TARGET_OS_OSX
+ UIScrollViewDelegate,
+@@ -126,6 +138,9 @@ @interface RNCWebViewImpl () <WKUIDelegate, WKNavigationDelegate, WKScriptMessag
+ @property (nonatomic, strong) WKUserScript *injectedObjectJsonScript;
+ @property (nonatomic, strong) WKUserScript *atStartScript;
+ @property (nonatomic, strong) WKUserScript *atEndScript;
++@property (nonatomic, assign) BOOL makingBlockNetworkRules;
++@property (nonatomic, assign) BOOL blockNetworkUnavailable;
++@property (nonatomic, assign) BOOL blockNetworkChecked;
+ @end
+ 
+ @implementation RNCWebViewImpl
+@@ -456,6 +471,22 @@ - (WKWebViewConfiguration *)setUpWkWebViewConfig
+     }
+   }
+ #endif
++  if (_blockNetwork) {
++    // WebRTC reaches a STUN or TURN server over UDP, which no content rule list sees, and a script can make it a new window to have it in. WebKit's own switch removes
++    // RTCPeerConnection from every frame and realm (measured on macOS: the main frame, a srcdoc frame read at once, a declarative shadow tree's frame). The key is WebKit's
++    // preference, set by name as this file sets the others it needs; if a WebKit does not have it, no page is made.
++    @try {
++      [prefs setValue:@NO forKey:@"peerConnectionEnabled"];
++      // a WebKit that keeps the setter but stopped honouring it would pass the line above: read the value back, and see it in a page below
++      if ([[prefs valueForKey:@"peerConnectionEnabled"] boolValue]) {
++        @throw [NSException exceptionWithName:@"RNCBlockNetworkIgnored" reason:@"the preference does not hold" userInfo:nil];
++      }
++      _prefsUsed = YES;
++    } @catch (NSException *exception) {
++      RCTLogError(@"RNCWebView: WebRTC cannot be turned off in this WebKit (%@): no page is loaded", exception.reason);
++      [self refuseBlockNetwork];
++    }
++  }
+   if (_prefsUsed) {
+     wkWebViewConfig.preferences = prefs;
+   }
+@@ -468,6 +499,9 @@ - (WKWebViewConfiguration *)setUpWkWebViewConfig
+     wkWebViewConfig.processPool = [[RNCWKProcessPoolManager sharedManager] sharedProcessPool];
+   }
+   wkWebViewConfig.userContentController = [WKUserContentController new];
++  if (_blockNetwork && RNCBlockNetworkRuleList != nil) {
++    [wkWebViewConfig.userContentController addContentRuleList:RNCBlockNetworkRuleList];
++  }
+ 
+ #if defined(__IPHONE_OS_VERSION_MAX_ALLOWED) && __IPHONE_OS_VERSION_MAX_ALLOWED >= 130000 /* iOS 13 */
+   if (@available(iOS 13.0, *)) {
+@@ -512,11 +546,53 @@ - (WKWebViewConfiguration *)setUpWkWebViewConfig
+   return wkWebViewConfig;
+ }
+ 
++- (void)makeBlockNetworkRuleListThenMoveToWindow
++{
++  if (self.makingBlockNetworkRules) {
++    return;
++  }
++  self.makingBlockNetworkRules = YES;
++  __weak RNCWebViewImpl *weakSelf = self;
++  [[WKContentRuleListStore defaultStore] compileContentRuleListForIdentifier:RNCBlockNetworkRuleListIdentifier
++                                                       encodedContentRuleList:RNCBlockNetworkRules
++                                                            completionHandler:^(WKContentRuleList *list, NSError *error) {
++    dispatch_async(dispatch_get_main_queue(), ^{
++      RNCWebViewImpl *strongSelf = weakSelf;
++      if (list != nil) {
++        RNCBlockNetworkRuleList = list;
++      } else {
++        RCTLogError(@"RNCWebView: the block-network rules could not be made (%@): no page is loaded", error);
++        [strongSelf reportBlockNetworkRefused];
++      }
++      if (strongSelf != nil) {
++        strongSelf.makingBlockNetworkRules = NO;
++        if (list != nil) {
++          [strongSelf didMoveToWindow];
++        }
++      }
++    });
++  }];
++}
++
+ - (void)didMoveToWindow
+ {
+   if (self.window != nil && _webView == nil) {
++    if (_blockNetwork && RNCBlockNetworkRefused) {
++      [self refuseBlockNetwork];
++      return;
++    }
++    if (_blockNetwork && RNCBlockNetworkRuleList == nil) {
++      [self makeBlockNetworkRuleListThenMoveToWindow];
++      return;
++    }
+     WKWebViewConfiguration *wkWebViewConfig = [self setUpWkWebViewConfig];
++    if (_blockNetwork && (self.blockNetworkUnavailable || RNCBlockNetworkRefused)) {
++      [self refuseBlockNetwork];
++      return;
++    }
+     _webView = [[RNCWKWebView alloc] initWithFrame:self.bounds configuration: wkWebViewConfig];
++    // the page check runs once for every WKWebView this object makes, not once for the object
++    self.blockNetworkChecked = NO;
+     [self setBackgroundColor: _savedBackgroundColor];
+ #if !TARGET_OS_OSX
+     _webView.menuItems = _menuItems;
+@@ -613,6 +689,10 @@ - (void)destroyWebView
+ - (void)removeFromSuperview
+ #endif
+ {
++  // Sylo patch: this object is recycled (Fabric), so what it knows of one mount's refusal is cleared here and a later mount, which may not ask for blockNetwork at all, starts clean.
++  // The process's refusal (RNCBlockNetworkRefused) stays: a mount that asks for blockNetwork still meets it.
++  self.blockNetworkUnavailable = NO;
++  self.blockNetworkChecked = NO;
+   if (_webView) {
+     [_webView.configuration.userContentController removeScriptMessageHandlerForName:HistoryShimName];
+     [_webView.configuration.userContentController removeScriptMessageHandlerForName:MessageHandlerName];
+@@ -775,6 +855,9 @@ - (void)setAutomaticallyAdjustsScrollIndicatorInsets:(BOOL)automaticallyAdjustsS
+ - (void)userContentController:(WKUserContentController *)userContentController
+       didReceiveScriptMessage:(WKScriptMessage *)message
+ {
++  if (_blockNetwork && (self.blockNetworkUnavailable || RNCBlockNetworkRefused)) {
++    return;
++  }
+   if ([message.name isEqualToString:HistoryShimName]) {
+     if (_onLoadingFinish) {
+       NSMutableDictionary<NSString *, id> *event = [self baseEvent];
+@@ -1575,6 +1658,62 @@ - (void)webView:(WKWebView *)webView
+   if (_onLoadingFinish) {
+     _onLoadingFinish([self baseEvent]);
+   }
++  [self verifyBlockNetworkSwitch];
++}
++
++// Sylo patch: WebKit did not turn WebRTC off, or no longer can. The refusal is the process's (RNCBlockNetworkRefused), this view stays blank and says so to its JS side.
++- (void)refuseBlockNetwork
++{
++  RNCBlockNetworkRefused = YES;
++  // a mount tells its JS side once, however many of the checks above and below refuse it
++  if (self.blockNetworkUnavailable) {
++    return;
++  }
++  self.blockNetworkUnavailable = YES;
++  [self reportBlockNetworkRefused];
++}
++
++- (void)reportBlockNetworkRefused
++{
++  if (_onLoadingError == nil) {
++    return;
++  }
++  NSMutableDictionary<NSString *, id> *event = [self baseEvent];
++  [event addEntriesFromDictionary:@{
++    @"domain": @"im.sylo.block-network",
++    @"code": @(-1),
++    @"description": RNCBlockNetworkRefusedDescription,
++  }];
++  _onLoadingError(event);
++}
++
++// Sylo patch: after the first page of a WKWebView that asked for blockNetwork, the engine is asked whether RTCPeerConnection exists (the preference applies to every realm, so
++// the main frame stands for all of them). The question runs in the app's own content world, not the page's: that world has globals of its own, so a page that deletes or
++// replaces `RTCPeerConnection` in its world cannot make the answer "undefined". If the interface is there, or the answer cannot be had (no content worlds, an error), the view is
++// refused for the rest of the process: it is stopped, sent to about:blank, hears no more from the page, and no later view is made. The check runs once per WKWebView.
++- (void)verifyBlockNetworkSwitch
++{
++  if (!_blockNetwork || self.blockNetworkChecked || _webView == nil) {
++    return;
++  }
++  self.blockNetworkChecked = YES;
++  __weak RNCWebViewImpl *weakSelf = self;
++  void (^answer)(id, NSError *) = ^(id result, NSError *error) {
++    RNCWebViewImpl *strongSelf = weakSelf;
++    if (strongSelf == nil || ([result isKindOfClass:[NSString class]] && [result isEqualToString:@"undefined"])) {
++      return;
++    }
++    RCTLogError(@"RNCWebView: WebRTC is still in the page (%@): the view is refused", result ?: error);
++    [strongSelf refuseBlockNetwork];
++    [strongSelf.webView stopLoading];
++    strongSelf.webView.hidden = YES;
++    [strongSelf.webView loadHTMLString:@"" baseURL:nil];
++  };
++  if (@available(iOS 14.0, macOS 11.0, *)) {
++    [_webView evaluateJavaScript:@"typeof RTCPeerConnection" inFrame:nil inContentWorld:WKContentWorld.defaultClientWorld completionHandler:answer];
++  } else {
++    answer(nil, nil);
++  }
+ }
+ 
+ - (void)cookiesDidChangeInCookieStore:(WKHTTPCookieStore *)cookieStore
+diff --git a/apple/RNCWebViewManager.mm b/apple/RNCWebViewManager.mm
+index f8f375f23b12039b64b7900034c8978e0235a8e7..bf8a2434a4dcef54882c147470fe6497abccfe99 100644
+--- a/apple/RNCWebViewManager.mm
++++ b/apple/RNCWebViewManager.mm
+@@ -73,6 +73,7 @@ - (RNCView *)view
+ RCT_EXPORT_VIEW_PROPERTY(hideKeyboardAccessoryView, BOOL)
+ RCT_EXPORT_VIEW_PROPERTY(allowsBackForwardNavigationGestures, BOOL)
+ RCT_EXPORT_VIEW_PROPERTY(incognito, BOOL)
++RCT_EXPORT_VIEW_PROPERTY(blockNetwork, BOOL)
+ RCT_EXPORT_VIEW_PROPERTY(pagingEnabled, BOOL)
+ RCT_EXPORT_VIEW_PROPERTY(applicationNameForUserAgent, NSString)
+ RCT_EXPORT_VIEW_PROPERTY(cacheEnabled, BOOL)
+diff --git a/lib/WebViewTypes.d.ts b/lib/WebViewTypes.d.ts
+index 998cc88f03f3fbcd0a47f227c01f738dbf4c58bf..7d23d189b074fe79fab9458af4b915a82a0cf4df 100644
+--- a/lib/WebViewTypes.d.ts
++++ b/lib/WebViewTypes.d.ts
+@@ -962,6 +962,12 @@ export interface AndroidWebViewProps extends WebViewSharedProps {
+     onLoadSubResourceError?: (event: WebViewErrorEvent) => void;
+ }
+ export interface WebViewSharedProps extends ViewProps {
++    /**
++     * Sylo patch. The engine refuses every network load the view makes (Android: WebSettings.setBlockNetworkLoads; iOS and macOS: a block-all
++     * WKContentRuleList that lets only about: through, applied before the first page, with nothing shown if it cannot be made). A page given as `source.html` still renders.
++     * @platform android, ios
++     */
++    blockNetwork?: boolean;
+     /**
+      * Loads static html or a uri (with optional headers) in the WebView.
+      */
+diff --git a/src/RNCWebViewNativeComponent.ts b/src/RNCWebViewNativeComponent.ts
+index 7f4e6c4f73506efa9517314a3ff89f91b097763e..ecb3c35f930a6066fd00cb22068f43361f6b5bc2 100644
+--- a/src/RNCWebViewNativeComponent.ts
++++ b/src/RNCWebViewNativeComponent.ts
+@@ -143,6 +143,8 @@ type WebViewDownloadEvent = Readonly<{
+ // type MenuItem = Readonly<{label: string, key: string}>;
+ 
+ export interface NativeProps extends ViewProps {
++  // Sylo patch: the engine refuses every network load of this view (Android WebSettings.setBlockNetworkLoads, iOS a block-all WKContentRuleList)
++  blockNetwork?: WithDefault<boolean, false>;
+   // Android only
+   allowFileAccess?: boolean;
+   allowsProtectedMedia?: boolean;
+diff --git a/src/WebViewTypes.ts b/src/WebViewTypes.ts
+index eca81415ab48676da18fc2be13b84e60fe5cb3f5..746e28233decf220c5b2a088b11952a0bcb3ded8 100644
+--- a/src/WebViewTypes.ts
++++ b/src/WebViewTypes.ts
+@@ -1171,6 +1171,12 @@ export interface AndroidWebViewProps extends WebViewSharedProps {
+ }
+ 
+ export interface WebViewSharedProps extends ViewProps {
++  /**
++   * Sylo patch. The engine refuses every network load the view makes (Android: WebSettings.setBlockNetworkLoads; iOS and macOS: a block-all
++   * WKContentRuleList that lets only about: through, applied before the first page, with nothing shown if it cannot be made). A page given as `source.html` still renders.
++   * @platform android, ios
++   */
++  blockNetwork?: boolean;
+   /**
+    * Loads static html or a uri (with optional headers) in the WebView.
+    */

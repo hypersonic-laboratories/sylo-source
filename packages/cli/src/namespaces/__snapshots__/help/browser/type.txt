@@ -1,0 +1,16 @@
+sylo browser type: Type text into a field by its ref.
+Never presses Enter; use sylo browser press for that. --clear empties the field first. Text with line breaks goes into a field that takes several lines, such as a message box, as it is written, and sends nothing.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo browser type --ref <text> --text <text> [--clear]
+
+Flags:
+  --ref <text> (required, at most 7 chars): The element's ref from the latest look at the page, such as e12.
+  --text <text> (required, at most 4000 chars): What to type: one line, or several for a field that takes them.
+  --clear: Empty the field first.
+
+Output: up to 20000 characters; longer output is cut.
+
+Examples:
+  sylo browser type --ref e4 --text "Lisbon" --clear
+    Replace what field e4 holds.

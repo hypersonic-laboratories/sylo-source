@@ -1,0 +1,14 @@
+sylo mac notes-delete: Delete a note in Notes on their Mac.
+Their Mac deletes it at once. A deleted note goes to Recently Deleted in Notes, where they can get it back for 30 days.
+
+Gate: consequential. Read this manual in each run before using it; this page says whether it waits for the person's approval.
+Usage: sylo mac notes-delete --id <text>
+
+Flags:
+  --id <text> (required, at most 254 chars): The note's id, from sylo mac notes-search.
+
+Output: up to 300 characters; longer output is cut.
+
+Examples:
+  sylo mac notes-delete --id n-48
+    Delete that note.

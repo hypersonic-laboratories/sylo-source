@@ -1,0 +1,1058 @@
+{
+  "$schema": "../vectors.schema.json",
+  "spec": "bundle",
+  "version": "1.0",
+  "cases": [
+    {
+      "id": "app-valid",
+      "description": "A small app with both required glyphs passes",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"app\",\"app\":{\"view\":\"view/index.html\"}}",
+          "view/index.html": "<p>hi</p>",
+          "glyph/idle.svg": "<svg viewBox=\"0 0 24 24\"><path d=\"M5 19V9m7 10V5m7 14v-6\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+          "glyph/selected.svg": "<svg viewBox=\"0 0 24 24\"><rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"3\" fill=\"currentColor\"/></svg>"
+        }
+      },
+      "expected": {
+        "valid": true,
+        "kind": "app",
+        "rules": []
+      }
+    },
+    {
+      "id": "app-chrome-valid",
+      "description": "An app that names its frame's background and its own bottom navigation passes",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"app\",\"app\":{\"view\":\"view/index.html\",\"chrome\":{\"background\":\"#0E1A2B\",\"nav\":\"own\"}}}",
+          "view/index.html": "<p>hi</p>",
+          "glyph/idle.svg": "<svg viewBox=\"0 0 24 24\"><path d=\"M5 19V9m7 10V5m7 14v-6\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+          "glyph/selected.svg": "<svg viewBox=\"0 0 24 24\"><rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"3\" fill=\"currentColor\"/></svg>"
+        }
+      },
+      "expected": {
+        "valid": true,
+        "kind": "app",
+        "rules": []
+      }
+    },
+    {
+      "id": "app-chrome-colour",
+      "description": "A frame background that is not # and six hex digits is refused",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"app\",\"app\":{\"view\":\"view/index.html\",\"chrome\":{\"background\":\"navy\",\"nav\":\"own\"}}}",
+          "view/index.html": "<p>hi</p>",
+          "glyph/idle.svg": "<svg viewBox=\"0 0 24 24\"><path d=\"M5 19V9m7 10V5m7 14v-6\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+          "glyph/selected.svg": "<svg viewBox=\"0 0 24 24\"><rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"3\" fill=\"currentColor\"/></svg>"
+        }
+      },
+      "expected": {
+        "valid": false,
+        "rules": [48]
+      }
+    },
+    {
+      "id": "skill-valid",
+      "description": "A skill with a body passes",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"skill\",\"skill\":{\"asks\":[\"Do it\"],\"words\":[\"do it\"]}}",
+          "SKILL.md": "# Demo\n\nDoes the demo job.\n\n## Before you start\n\nRead what is needed.\n\n## The job\n\nDo it.\n\n## Ask\n\nAsk only what is missing.\n\n## Done when\n\nThe job is done.\n\n## Sources\n\nThe person's own data.\n\n## Better results\n\nKeep it short.\n"
+        }
+      },
+      "expected": {
+        "valid": true,
+        "kind": "skill",
+        "rules": []
+      }
+    },
+    {
+      "id": "skill-placeholder-in-code-valid",
+      "description": "A <word> placeholder inside an inline code span or a fenced block is not HTML",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"skill\",\"skill\":{\"asks\":[\"Do it\"],\"words\":[\"do it\"]}}",
+          "SKILL.md": "# Demo\n\nDoes the demo job.\n\n## Before you start\n\nRead what is needed.\n\n## The job\n\nRun `sylo thing --id <id>`.\n\n```\nsylo thing --id <id>\n```\n\n## Ask\n\nAsk only what is missing.\n\n## Done when\n\nThe job is done.\n\n## Sources\n\nThe person's own data.\n\n## Better results\n\nKeep it short.\n"
+        }
+      },
+      "expected": {
+        "valid": true,
+        "kind": "skill",
+        "rules": []
+      }
+    },
+    {
+      "id": "skill-html-outside-code",
+      "description": "A <word> outside code is HTML, even when another sits in code",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"skill\",\"skill\":{\"asks\":[\"Do it\"],\"words\":[\"do it\"]}}",
+          "SKILL.md": "# Demo\n\nDoes the demo job.\n\n## Before you start\n\nRead what is needed.\n\n## The job\n\nRun `sylo thing --id <id>` then <b>stop</b>.\n\n## Ask\n\nAsk only what is missing.\n\n## Done when\n\nThe job is done.\n\n## Sources\n\nThe person's own data.\n\n## Better results\n\nKeep it short.\n"
+        }
+      },
+      "expected": {
+        "valid": false,
+        "rules": [25]
+      }
+    },
+    {
+      "id": "skill-reference-html-outside-code",
+      "description": "A reference with HTML outside code is refused",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"skill\",\"skill\":{\"asks\":[\"Do it\"],\"words\":[\"do it\"]}}",
+          "SKILL.md": "# Demo\n\nDoes the demo job.\n\n## Before you start\n\nRead what is needed.\n\n## The job\n\nDo it.\n\n## Ask\n\nAsk only what is missing.\n\n## Done when\n\nThe job is done.\n\n## Sources\n\nThe person's own data.\n\n## Better results\n\nKeep it short.\n",
+          "references/notes.md": "Use <b>this</b>."
+        }
+      },
+      "expected": {
+        "valid": false,
+        "rules": [26]
+      }
+    },
+    {
+      "id": "skill-reference-placeholder-in-code-valid",
+      "description": "A reference with a placeholder in code passes",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"skill\",\"skill\":{\"asks\":[\"Do it\"],\"words\":[\"do it\"]}}",
+          "SKILL.md": "# Demo\n\nDoes the demo job.\n\n## Before you start\n\nRead what is needed.\n\n## The job\n\nDo it.\n\n## Ask\n\nAsk only what is missing.\n\n## Done when\n\nThe job is done.\n\n## Sources\n\nThe person's own data.\n\n## Better results\n\nKeep it short.\n",
+          "references/notes.md": "Run `sylo thing --id <id>`."
+        }
+      },
+      "expected": {
+        "valid": true,
+        "kind": "skill",
+        "rules": []
+      }
+    },
+    {
+      "id": "soul-valid",
+      "description": "A soul with a body passes",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"soul\",\"soul\":{\"tone\":\"Kind\",\"sample\":[{\"from\":\"person\",\"text\":\"hi\"}]}}",
+          "SOUL.md": "Short and kind."
+        }
+      },
+      "expected": {
+        "valid": true,
+        "kind": "soul",
+        "rules": []
+      }
+    },
+    {
+      "id": "unlisted-files-ignored",
+      "description": "Files outside the layout are ignored",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"skill\",\"skill\":{\"asks\":[\"Do it\"],\"words\":[\"do it\"]}}",
+          "SKILL.md": "# Demo\n\nDoes the demo job.\n\n## Before you start\n\nRead what is needed.\n\n## The job\n\nDo it.\n\n## Ask\n\nAsk only what is missing.\n\n## Done when\n\nThe job is done.\n\n## Sources\n\nThe person's own data.\n\n## Better results\n\nKeep it short.\n",
+          "notes/x.txt": "ignored",
+          "LICENSE": "MIT"
+        }
+      },
+      "expected": {
+        "valid": true,
+        "kind": "skill",
+        "rules": []
+      }
+    },
+    {
+      "id": "path-dotdot",
+      "description": "A path with a .. part is refused",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"skill\",\"skill\":{\"asks\":[\"Do it\"],\"words\":[\"do it\"]}}",
+          "SKILL.md": "# Demo\n\nDoes the demo job.\n\n## Before you start\n\nRead what is needed.\n\n## The job\n\nDo it.\n\n## Ask\n\nAsk only what is missing.\n\n## Done when\n\nThe job is done.\n\n## Sources\n\nThe person's own data.\n\n## Better results\n\nKeep it short.\n",
+          "../evil": "x"
+        }
+      },
+      "expected": {
+        "valid": false,
+        "rules": [1]
+      }
+    },
+    {
+      "id": "manifest-missing",
+      "description": "A bundle with no sylo.json is refused",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "SKILL.md": "x"
+        }
+      },
+      "expected": {
+        "valid": false,
+        "rules": [4]
+      }
+    },
+    {
+      "id": "manifest-not-json",
+      "description": "A manifest that is not JSON is refused",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{nope"
+        }
+      },
+      "expected": {
+        "valid": false,
+        "rules": [4]
+      }
+    },
+    {
+      "id": "kind-unknown",
+      "description": "An unknown kind is refused",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"widget\"}"
+        }
+      },
+      "expected": {
+        "valid": false,
+        "rules": [5]
+      }
+    },
+    {
+      "id": "format-version-two",
+      "description": "A format version other than 1 is refused",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":2,\"id\":\"demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"skill\",\"skill\":{\"asks\":[\"a\"]}}",
+          "SKILL.md": "# Demo\n\nDoes the demo job.\n\n## Before you start\n\nRead what is needed.\n\n## The job\n\nDo it.\n\n## Ask\n\nAsk only what is missing.\n\n## Done when\n\nThe job is done.\n\n## Sources\n\nThe person's own data.\n\n## Better results\n\nKeep it short.\n"
+        }
+      },
+      "expected": {
+        "valid": false,
+        "rules": [5]
+      }
+    },
+    {
+      "id": "id-uppercase",
+      "description": "An id with capitals is refused",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"Demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"skill\",\"skill\":{\"asks\":[\"a\"]}}",
+          "SKILL.md": "# Demo\n\nDoes the demo job.\n\n## Before you start\n\nRead what is needed.\n\n## The job\n\nDo it.\n\n## Ask\n\nAsk only what is missing.\n\n## Done when\n\nThe job is done.\n\n## Sources\n\nThe person's own data.\n\n## Better results\n\nKeep it short.\n"
+        }
+      },
+      "expected": {
+        "valid": false,
+        "rules": [6]
+      }
+    },
+    {
+      "id": "version-zero",
+      "description": "Version 0 is refused",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":0,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"skill\",\"skill\":{\"asks\":[\"a\"]}}",
+          "SKILL.md": "# Demo\n\nDoes the demo job.\n\n## Before you start\n\nRead what is needed.\n\n## The job\n\nDo it.\n\n## Ask\n\nAsk only what is missing.\n\n## Done when\n\nThe job is done.\n\n## Sources\n\nThe person's own data.\n\n## Better results\n\nKeep it short.\n"
+        }
+      },
+      "expected": {
+        "valid": false,
+        "rules": [7]
+      }
+    },
+    {
+      "id": "title-empty",
+      "description": "An empty title is refused",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":1,\"title\":\"\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"skill\",\"skill\":{\"asks\":[\"a\"]}}",
+          "SKILL.md": "Do the job."
+        }
+      },
+      "expected": {
+        "valid": false,
+        "rules": [8]
+      }
+    },
+    {
+      "id": "cannot-empty",
+      "description": "An empty cannot list is refused",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[],\"kind\":\"skill\",\"skill\":{\"asks\":[\"a\"]}}",
+          "SKILL.md": "# Demo\n\nDoes the demo job.\n\n## Before you start\n\nRead what is needed.\n\n## The job\n\nDo it.\n\n## Ask\n\nAsk only what is missing.\n\n## Done when\n\nThe job is done.\n\n## Sources\n\nThe person's own data.\n\n## Better results\n\nKeep it short.\n"
+        }
+      },
+      "expected": {
+        "valid": false,
+        "rules": [9]
+      }
+    },
+    {
+      "id": "source-http",
+      "description": "A source that is not https is refused",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"source\":\"http://example.com/x\",\"kind\":\"skill\",\"skill\":{\"asks\":[\"a\"]}}",
+          "SKILL.md": "# Demo\n\nDoes the demo job.\n\n## Before you start\n\nRead what is needed.\n\n## The job\n\nDo it.\n\n## Ask\n\nAsk only what is missing.\n\n## Done when\n\nThe job is done.\n\n## Sources\n\nThe person's own data.\n\n## Better results\n\nKeep it short.\n"
+        }
+      },
+      "expected": {
+        "valid": false,
+        "rules": [10]
+      }
+    },
+    {
+      "id": "capability-unknown",
+      "description": "An unknown capability is refused",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"app\",\"app\":{\"view\":\"view/index.html\",\"capabilities\":[{\"api\":\"root\",\"why\":\"x\"}]}}",
+          "view/index.html": "<p>hi</p>",
+          "glyph/idle.svg": "<svg viewBox=\"0 0 24 24\"><path d=\"M5 19V9m7 10V5m7 14v-6\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+          "glyph/selected.svg": "<svg viewBox=\"0 0 24 24\"><rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"3\" fill=\"currentColor\"/></svg>"
+        }
+      },
+      "expected": {
+        "valid": false,
+        "rules": [12]
+      }
+    },
+    {
+      "id": "capability-twice",
+      "description": "A capability named twice is refused",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"app\",\"app\":{\"actions\":{\"read\":{\"says\":\"What the screen shows.\",\"kind\":\"read\"}},\"view\":\"view/index.html\",\"capabilities\":[{\"api\":\"ai\",\"why\":\"a\"},{\"api\":\"ai\",\"why\":\"b\"}]}}",
+          "view/index.html": "<p>hi</p>",
+          "glyph/idle.svg": "<svg viewBox=\"0 0 24 24\"><path d=\"M5 19V9m7 10V5m7 14v-6\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+          "glyph/selected.svg": "<svg viewBox=\"0 0 24 24\"><rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"3\" fill=\"currentColor\"/></svg>"
+        }
+      },
+      "expected": {
+        "valid": false,
+        "rules": [12]
+      }
+    },
+    {
+      "id": "net-without-origins",
+      "description": "net with no origins is refused",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"app\",\"app\":{\"actions\":{\"read\":{\"says\":\"What the screen shows.\",\"kind\":\"read\"}},\"view\":\"view/index.html\",\"capabilities\":[{\"api\":\"net\",\"why\":\"x\"}]}}",
+          "view/index.html": "<p>hi</p>",
+          "glyph/idle.svg": "<svg viewBox=\"0 0 24 24\"><path d=\"M5 19V9m7 10V5m7 14v-6\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+          "glyph/selected.svg": "<svg viewBox=\"0 0 24 24\"><rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"3\" fill=\"currentColor\"/></svg>"
+        }
+      },
+      "expected": {
+        "valid": false,
+        "rules": [13]
+      }
+    },
+    {
+      "id": "net-with-origins",
+      "description": "net with an https origin passes",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"app\",\"app\":{\"actions\":{\"read\":{\"says\":\"What the screen shows.\",\"kind\":\"read\"}},\"view\":\"view/index.html\",\"capabilities\":[{\"api\":\"net\",\"why\":\"Weather\",\"origins\":[\"https://api.example.com\"]}]}}",
+          "view/index.html": "<p>hi</p>",
+          "glyph/idle.svg": "<svg viewBox=\"0 0 24 24\"><path d=\"M5 19V9m7 10V5m7 14v-6\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+          "glyph/selected.svg": "<svg viewBox=\"0 0 24 24\"><rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"3\" fill=\"currentColor\"/></svg>"
+        }
+      },
+      "expected": {
+        "valid": true,
+        "kind": "app",
+        "rules": []
+      }
+    },
+    {
+      "id": "view-missing",
+      "description": "An app with no screen is refused",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"app\",\"app\":{\"view\":\"view/index.html\"}}",
+          "glyph/idle.svg": "<svg viewBox=\"0 0 24 24\"><path d=\"M5 19V9m7 10V5m7 14v-6\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+          "glyph/selected.svg": "<svg viewBox=\"0 0 24 24\"><rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"3\" fill=\"currentColor\"/></svg>"
+        }
+      },
+      "expected": {
+        "valid": false,
+        "rules": [16]
+      }
+    },
+    {
+      "id": "view-extension",
+      "description": "A screen file of another type is refused",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"app\",\"app\":{\"view\":\"view/index.html\"}}",
+          "view/index.html": "<p>hi</p>",
+          "glyph/idle.svg": "<svg viewBox=\"0 0 24 24\"><path d=\"M5 19V9m7 10V5m7 14v-6\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+          "glyph/selected.svg": "<svg viewBox=\"0 0 24 24\"><rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"3\" fill=\"currentColor\"/></svg>",
+          "view/run.exe": "x"
+        }
+      },
+      "expected": {
+        "valid": false,
+        "rules": [16]
+      }
+    },
+    {
+      "id": "glyph-missing",
+      "description": "An app with no idle glyph is refused",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"app\",\"app\":{\"view\":\"view/index.html\"}}",
+          "view/index.html": "<p>hi</p>",
+          "glyph/selected.svg": "<svg viewBox=\"0 0 24 24\"><rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"3\" fill=\"currentColor\"/></svg>"
+        }
+      },
+      "expected": {
+        "valid": false,
+        "rules": [17]
+      }
+    },
+    {
+      "id": "glyph-id-ok",
+      "description": "An app that names a glyph of the pack needs no glyph files",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"app\",\"app\":{\"view\":\"view/index.html\",\"glyph\":\"gauge\"}}",
+          "view/index.html": "<p>hi</p>"
+        }
+      },
+      "expected": {
+        "valid": true,
+        "kind": "app",
+        "rules": []
+      }
+    },
+    {
+      "id": "glyph-id-unknown",
+      "description": "An app that names an id the pack does not hold is refused",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"app\",\"app\":{\"view\":\"view/index.html\",\"glyph\":\"my-own-picture\"}}",
+          "view/index.html": "<p>hi</p>"
+        }
+      },
+      "expected": {
+        "valid": false,
+        "rules": [47]
+      }
+    },
+    {
+      "id": "glyph-script",
+      "description": "A glyph with a script is refused",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"app\",\"app\":{\"view\":\"view/index.html\"}}",
+          "view/index.html": "<p>hi</p>",
+          "glyph/idle.svg": "<svg viewBox=\"0 0 24 24\"><script>x</script></svg>",
+          "glyph/selected.svg": "<svg viewBox=\"0 0 24 24\"><rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"3\" fill=\"currentColor\"/></svg>"
+        }
+      },
+      "expected": {
+        "valid": false,
+        "rules": [18]
+      }
+    },
+    {
+      "id": "icon-not-square",
+      "description": "A picture that is not square is refused",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"app\",\"app\":{\"view\":\"view/index.html\"}}",
+          "view/index.html": "<p>hi</p>",
+          "glyph/idle.svg": "<svg viewBox=\"0 0 24 24\"><path d=\"M5 19V9m7 10V5m7 14v-6\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+          "glyph/selected.svg": "<svg viewBox=\"0 0 24 24\"><rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"3\" fill=\"currentColor\"/></svg>",
+          "icon.png": {
+            "hex": "89504e470d0a1a0a0000000d494844520000020000000100000000000000000000"
+          }
+        }
+      },
+      "expected": {
+        "valid": false,
+        "rules": [22]
+      }
+    },
+    {
+      "id": "icon-square",
+      "description": "A square 512 picture passes",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"app\",\"app\":{\"view\":\"view/index.html\"}}",
+          "view/index.html": "<p>hi</p>",
+          "glyph/idle.svg": "<svg viewBox=\"0 0 24 24\"><path d=\"M5 19V9m7 10V5m7 14v-6\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+          "glyph/selected.svg": "<svg viewBox=\"0 0 24 24\"><rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"3\" fill=\"currentColor\"/></svg>",
+          "icon.png": {
+            "hex": "89504e470d0a1a0a0000000d494844520000020000000200000000000000000000"
+          }
+        }
+      },
+      "expected": {
+        "valid": true,
+        "kind": "app",
+        "rules": []
+      }
+    },
+    {
+      "id": "skill-html",
+      "description": "A skill body with HTML is refused",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"skill\",\"skill\":{\"asks\":[\"Do it\"],\"words\":[\"do it\"]}}",
+          "SKILL.md": "Do <b>it</b>."
+        }
+      },
+      "expected": {
+        "valid": false,
+        "rules": [25]
+      }
+    },
+    {
+      "id": "skill-front-matter",
+      "description": "A skill body with front matter is refused",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"skill\",\"skill\":{\"asks\":[\"Do it\"],\"words\":[\"do it\"]}}",
+          "SKILL.md": "---\nname: x\n---\nDo it."
+        }
+      },
+      "expected": {
+        "valid": false,
+        "rules": [25]
+      }
+    },
+    {
+      "id": "skill-layout-valid-pitfalls",
+      "description": "A skill with the optional last Pitfalls section passes",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"skill\",\"skill\":{\"asks\":[\"Do it\"],\"words\":[\"do it\"]}}",
+          "SKILL.md": "# Demo\n\nDoes the demo job.\n\n## Before you start\n\nRead what is needed.\n\n## The job\n\nDo it.\n\n## Ask\n\nAsk only what is missing.\n\n## Done when\n\nThe job is done.\n\n## Sources\n\nThe person's own data.\n\n## Better results\n\nKeep it short.\n\n## Pitfalls\n\nDo not guess.\n"
+        }
+      },
+      "expected": {
+        "valid": true,
+        "kind": "skill",
+        "rules": []
+      }
+    },
+    {
+      "id": "skill-layout-heading-in-fence-ignored",
+      "description": "A heading inside a fenced code block is not read as a heading",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"skill\",\"skill\":{\"asks\":[\"Do it\"],\"words\":[\"do it\"]}}",
+          "SKILL.md": "# Demo\n\nDoes the demo job.\n\n## Before you start\n\nRead what is needed.\n\n## The job\n\nDo it, like this:\n\n```\n## Done when\n## Elsewhere\n```\n\n## Ask\n\nAsk only what is missing.\n\n## Done when\n\nThe job is done.\n\n## Sources\n\nThe person's own data.\n\n## Better results\n\nKeep it short.\n"
+        }
+      },
+      "expected": {
+        "valid": true,
+        "kind": "skill",
+        "rules": []
+      }
+    },
+    {
+      "id": "skill-layout-missing-done-when",
+      "description": "A skill with no Done when section is refused under rule 45",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"skill\",\"skill\":{\"asks\":[\"Do it\"],\"words\":[\"do it\"]}}",
+          "SKILL.md": "# Demo\n\nDoes the demo job.\n\n## Before you start\n\nRead what is needed.\n\n## The job\n\nDo it.\n\n## Ask\n\nAsk only what is missing.\n\n## Sources\n\nThe person's own data.\n\n## Better results\n\nKeep it short.\n"
+        }
+      },
+      "expected": {
+        "valid": false,
+        "rules": [45]
+      }
+    },
+    {
+      "id": "skill-layout-out-of-order",
+      "description": "A skill whose Sources comes before Done when is refused under rule 45",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"skill\",\"skill\":{\"asks\":[\"Do it\"],\"words\":[\"do it\"]}}",
+          "SKILL.md": "# Demo\n\nDoes the demo job.\n\n## Before you start\n\nRead what is needed.\n\n## The job\n\nDo it.\n\n## Ask\n\nAsk only what is missing.\n\n## Sources\n\nThe person's own data.\n\n## Done when\n\nThe job is done.\n\n## Better results\n\nKeep it short.\n"
+        }
+      },
+      "expected": {
+        "valid": false,
+        "rules": [45]
+      }
+    },
+    {
+      "id": "skill-layout-title-mismatch",
+      "description": "A skill whose first line is not the manifest title is refused under rule 45",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"skill\",\"skill\":{\"asks\":[\"Do it\"],\"words\":[\"do it\"]}}",
+          "SKILL.md": "# Another name\n\nDoes the demo job.\n\n## Before you start\n\nRead what is needed.\n\n## The job\n\nDo it.\n\n## Ask\n\nAsk only what is missing.\n\n## Done when\n\nThe job is done.\n\n## Sources\n\nThe person's own data.\n\n## Better results\n\nKeep it short.\n"
+        }
+      },
+      "expected": {
+        "valid": false,
+        "rules": [45]
+      }
+    },
+    {
+      "id": "skill-layout-no-job",
+      "description": "A skill with no job section between Before you start and Ask is refused under rule 45",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"skill\",\"skill\":{\"asks\":[\"Do it\"],\"words\":[\"do it\"]}}",
+          "SKILL.md": "# Demo\n\nDoes the demo job.\n\n## Before you start\n\nRead what is needed.\n\n## Ask\n\nAsk only what is missing.\n\n## Done when\n\nThe job is done.\n\n## Sources\n\nThe person's own data.\n\n## Better results\n\nKeep it short.\n"
+        }
+      },
+      "expected": {
+        "valid": false,
+        "rules": [45]
+      }
+    },
+    {
+      "id": "skill-members-valid",
+      "description": "A skill with covers, needs, aliases and tasks passes",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"skill\",\"skill\":{\"asks\":[\"Do it\"],\"words\":[\"do it\"],\"covers\":[\"book-a-flight\"],\"needs\":[\"browser\",\"app:notes\"],\"aliases\":[\"old-demo\"],\"tasks\":[\"demo-check\"]}}",
+          "SKILL.md": "# Demo\n\nDoes the demo job.\n\n## Before you start\n\nRead what is needed.\n\n## The job\n\nDo it.\n\n## Ask\n\nAsk only what is missing.\n\n## Done when\n\nThe job is done.\n\n## Sources\n\nThe person's own data.\n\n## Better results\n\nKeep it short.\n"
+        }
+      },
+      "expected": {
+        "valid": true,
+        "kind": "skill",
+        "rules": []
+      }
+    },
+    {
+      "id": "skill-needs-unknown",
+      "description": "A needs entry outside the Hub's vocabulary is rule 24",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"skill\",\"skill\":{\"asks\":[\"Do it\"],\"needs\":[\"telepathy\"]}}",
+          "SKILL.md": "# Demo\n\nDoes the demo job.\n\n## Before you start\n\nRead what is needed.\n\n## The job\n\nDo it.\n\n## Ask\n\nAsk only what is missing.\n\n## Done when\n\nThe job is done.\n\n## Sources\n\nThe person's own data.\n\n## Better results\n\nKeep it short.\n"
+        }
+      },
+      "expected": {
+        "valid": false,
+        "rules": [24]
+      }
+    },
+    {
+      "id": "skill-words-too-many",
+      "description": "25 words is rule 24",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"skill\",\"skill\":{\"asks\":[\"Do it\"],\"words\":[\"word0\",\"word1\",\"word2\",\"word3\",\"word4\",\"word5\",\"word6\",\"word7\",\"word8\",\"word9\",\"word10\",\"word11\",\"word12\",\"word13\",\"word14\",\"word15\",\"word16\",\"word17\",\"word18\",\"word19\",\"word20\",\"word21\",\"word22\",\"word23\",\"word24\"]}}",
+          "SKILL.md": "# Demo\n\nDoes the demo job.\n\n## Before you start\n\nRead what is needed.\n\n## The job\n\nDo it.\n\n## Ask\n\nAsk only what is missing.\n\n## Done when\n\nThe job is done.\n\n## Sources\n\nThe person's own data.\n\n## Better results\n\nKeep it short.\n"
+        }
+      },
+      "expected": {
+        "valid": false,
+        "rules": [24]
+      }
+    },
+    {
+      "id": "soul-too-long",
+      "description": "A soul body over 800 code points is refused",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"soul\",\"soul\":{\"tone\":\"Kind\",\"sample\":[{\"from\":\"person\",\"text\":\"hi\"}]}}",
+          "SOUL.md": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      },
+      "expected": {
+        "valid": false,
+        "rules": [28]
+      }
+    },
+    {
+      "id": "soul-heavy",
+      "description": "A soul body under 800 code points but over 280 estimated tokens is refused",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"soul\",\"soul\":{\"tone\":\"Kind\",\"sample\":[{\"from\":\"person\",\"text\":\"hi\"}]}}",
+          "SOUL.md": "한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한"
+        }
+      },
+      "expected": {
+        "valid": false,
+        "rules": [28]
+      }
+    },
+    {
+      "id": "soul-crlf",
+      "description": "A soul body with a carriage return is refused",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"soul\",\"soul\":{\"tone\":\"Kind\",\"sample\":[{\"from\":\"person\",\"text\":\"hi\"}]}}",
+          "SOUL.md": "one\r\ntwo"
+        }
+      },
+      "expected": {
+        "valid": false,
+        "rules": [28]
+      }
+    },
+    {
+      "id": "glyph-ok",
+      "description": "A stroke glyph in house style passes",
+      "operation": "check_glyph",
+      "inputs": {
+        "svg": "<svg viewBox=\"0 0 24 24\"><path d=\"M5 19V9m7 10V5m7 14v-6\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+        "state": "idle"
+      },
+      "expected": {
+        "valid": true,
+        "rules": []
+      }
+    },
+    {
+      "id": "glyph-stroke-width",
+      "description": "A stroke width other than 1.75 is refused",
+      "operation": "check_glyph",
+      "inputs": {
+        "svg": "<svg viewBox=\"0 0 24 24\"><path d=\"M5 19V9m7 10V5m7 14v-6\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+        "state": "idle"
+      },
+      "expected": {
+        "valid": false,
+        "rules": [19]
+      }
+    },
+    {
+      "id": "glyph-colour",
+      "description": "A colour other than currentColor is refused",
+      "operation": "check_glyph",
+      "inputs": {
+        "svg": "<svg viewBox=\"0 0 24 24\"><path d=\"M5 19V9m7 10V5m7 14v-6\" fill=\"none\" stroke=\"#f00\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+        "state": "idle"
+      },
+      "expected": {
+        "valid": false,
+        "rules": [18]
+      }
+    },
+    {
+      "id": "glyph-box",
+      "description": "A drawing outside 1.25 to 22.75 is refused",
+      "operation": "check_glyph",
+      "inputs": {
+        "svg": "<svg viewBox=\"0 0 24 24\"><path d=\"M0.5 19V9m7 10V5m7 14v-6\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+        "state": "idle"
+      },
+      "expected": {
+        "valid": false,
+        "rules": [20]
+      }
+    },
+    {
+      "id": "glyph-arc-bulge",
+      "description": "An arc is measured by its bulge, not its end points",
+      "operation": "check_glyph",
+      "inputs": {
+        "svg": "<svg viewBox=\"0 0 24 24\"><path d=\"M12 2A12 12 0 0 1 12 30\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+        "state": "idle"
+      },
+      "expected": {
+        "valid": false,
+        "rules": [20]
+      }
+    },
+    {
+      "id": "glyph-selected-solid",
+      "description": "A selected glyph filled with currentColor passes",
+      "operation": "check_glyph",
+      "inputs": {
+        "svg": "<svg viewBox=\"0 0 24 24\"><rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"3\" fill=\"currentColor\"/></svg>",
+        "state": "selected"
+      },
+      "expected": {
+        "valid": true,
+        "rules": []
+      }
+    },
+    {
+      "id": "glyph-selected-outline",
+      "description": "A selected glyph that is only an outline is refused",
+      "operation": "check_glyph",
+      "inputs": {
+        "svg": "<svg viewBox=\"0 0 24 24\"><path d=\"M5 19V9m7 10V5m7 14v-6\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+        "state": "selected"
+      },
+      "expected": {
+        "valid": false,
+        "rules": [19]
+      }
+    },
+    {
+      "id": "glyph-transform",
+      "description": "A transform on a group is refused",
+      "operation": "check_glyph",
+      "inputs": {
+        "svg": "<svg viewBox=\"0 0 24 24\"><g transform=\"scale(2)\"><path d=\"M5 5L9 9\"/></g></svg>",
+        "state": "idle"
+      },
+      "expected": {
+        "valid": false,
+        "rules": [18]
+      }
+    },
+    {
+      "id": "action-declared-call",
+      "description": "A call of a declared custom and a generated action passes",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"app\",\"app\":{\"view\":\"view/index.html\",\"tables\":{\"items\":{\"fields\":{\"text\":{\"type\":\"text\"}}}},\"actions\":{\"refresh\":{\"says\":\"Reloads\",\"kind\":\"read\"}}}}",
+          "view/index.html": "<script>sylo.app.call(\"refresh\",{});sylo.app.call(\"add\",{table:\"items\",row:{}})</script>",
+          "glyph/idle.svg": "<svg viewBox=\"0 0 24 24\"><path d=\"M5 19V9m7 10V5m7 14v-6\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+          "glyph/selected.svg": "<svg viewBox=\"0 0 24 24\"><rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"3\" fill=\"currentColor\"/></svg>"
+        }
+      },
+      "expected": {
+        "valid": true,
+        "kind": "app",
+        "rules": []
+      }
+    },
+    {
+      "id": "action-custom-named-add",
+      "description": "A custom action named like a generated one is refused",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"app\",\"app\":{\"view\":\"view/index.html\",\"actions\":{\"add\":{\"says\":\"Adds\",\"kind\":\"write\"}}}}",
+          "view/index.html": "<p>x</p>",
+          "glyph/idle.svg": "<svg viewBox=\"0 0 24 24\"><path d=\"M5 19V9m7 10V5m7 14v-6\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+          "glyph/selected.svg": "<svg viewBox=\"0 0 24 24\"><rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"3\" fill=\"currentColor\"/></svg>"
+        }
+      },
+      "expected": {
+        "valid": false,
+        "rules": [35]
+      }
+    },
+    {
+      "id": "action-bad-shape",
+      "description": "An action with no says and an unknown kind is refused",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"app\",\"app\":{\"view\":\"view/index.html\",\"actions\":{\"go\":{\"says\":\"\",\"kind\":\"maybe\"}}}}",
+          "view/index.html": "<p>x</p>",
+          "glyph/idle.svg": "<svg viewBox=\"0 0 24 24\"><path d=\"M5 19V9m7 10V5m7 14v-6\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+          "glyph/selected.svg": "<svg viewBox=\"0 0 24 24\"><rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"3\" fill=\"currentColor\"/></svg>"
+        }
+      },
+      "expected": {
+        "valid": false,
+        "rules": [34]
+      }
+    },
+    {
+      "id": "view-undeclared-action",
+      "description": "A call of an action the manifest lacks is refused",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"app\",\"app\":{\"view\":\"view/index.html\",\"tables\":{\"items\":{\"fields\":{\"text\":{\"type\":\"text\"}}}},\"actions\":{\"refresh\":{\"says\":\"Reloads\",\"kind\":\"read\"}}}}",
+          "view/index.html": "<script>sylo.app.call(\"nuke\",{})</script>",
+          "glyph/idle.svg": "<svg viewBox=\"0 0 24 24\"><path d=\"M5 19V9m7 10V5m7 14v-6\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+          "glyph/selected.svg": "<svg viewBox=\"0 0 24 24\"><rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"3\" fill=\"currentColor\"/></svg>"
+        }
+      },
+      "expected": {
+        "valid": false,
+        "rules": [36]
+      }
+    },
+    {
+      "id": "view-kv-write",
+      "description": "A kv write no uiOnly prefix covers is refused",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"app\",\"app\":{\"view\":\"view/index.html\"}}",
+          "view/index.html": "<script>sylo.kv.set(\"theme\",\"dark\")</script>",
+          "glyph/idle.svg": "<svg viewBox=\"0 0 24 24\"><path d=\"M5 19V9m7 10V5m7 14v-6\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+          "glyph/selected.svg": "<svg viewBox=\"0 0 24 24\"><rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"3\" fill=\"currentColor\"/></svg>"
+        }
+      },
+      "expected": {
+        "valid": false,
+        "rules": [37]
+      }
+    },
+    {
+      "id": "view-kv-write-covered",
+      "description": "A kv write under a uiOnly prefix passes",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"app\",\"app\":{\"view\":\"view/index.html\",\"kv\":{\"uiOnly\":[{\"prefix\":\"ui.\",\"why\":\"Remembers the colour\"}]}}}",
+          "view/index.html": "<script>sylo.kv.set(\"ui.theme\",\"dark\")</script>",
+          "glyph/idle.svg": "<svg viewBox=\"0 0 24 24\"><path d=\"M5 19V9m7 10V5m7 14v-6\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+          "glyph/selected.svg": "<svg viewBox=\"0 0 24 24\"><rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"3\" fill=\"currentColor\"/></svg>"
+        }
+      },
+      "expected": {
+        "valid": true,
+        "kind": "app",
+        "rules": []
+      }
+    },
+    {
+      "id": "view-undeclared-table",
+      "description": "Use of a table the manifest lacks is refused",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"app\",\"app\":{\"view\":\"view/index.html\",\"tables\":{\"items\":{\"fields\":{\"text\":{\"type\":\"text\"}}}}}}",
+          "view/index.html": "<script>sylo.db.table(\"secrets\").add({})</script>",
+          "glyph/idle.svg": "<svg viewBox=\"0 0 24 24\"><path d=\"M5 19V9m7 10V5m7 14v-6\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+          "glyph/selected.svg": "<svg viewBox=\"0 0 24 24\"><rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"3\" fill=\"currentColor\"/></svg>"
+        }
+      },
+      "expected": {
+        "valid": false,
+        "rules": [37]
+      }
+    },
+    {
+      "id": "app-server-valid",
+      "description": "An app with server code, a schedule and a key passes",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"app\",\"app\":{\"actions\":{\"read\":{\"says\":\"What the screen shows.\",\"kind\":\"read\"}},\"view\":\"view/index.html\",\"capabilities\":[{\"api\":\"net\",\"why\":\"x\",\"origins\":[\"https://example.com\"]},{\"api\":\"background\",\"why\":\"x\"}],\"server\":{\"entry\":\"server/index.js\",\"functions\":[\"go\"],\"schedule\":[{\"run\":\"go\",\"every\":\"30m\"}]},\"secrets\":[{\"name\":\"k\",\"label\":\"Key\",\"origins\":[\"https://example.com\"]}]}}",
+          "view/index.html": "<p>hi</p>",
+          "glyph/idle.svg": "<svg viewBox=\"0 0 24 24\"><path d=\"M5 19V9m7 10V5m7 14v-6\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+          "glyph/selected.svg": "<svg viewBox=\"0 0 24 24\"><rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"3\" fill=\"currentColor\"/></svg>",
+          "server/index.js": "export function go() {}"
+        }
+      },
+      "expected": {
+        "valid": true,
+        "kind": "app",
+        "rules": []
+      }
+    },
+    {
+      "id": "app-server-secret-origin",
+      "description": "A key sent to an origin net does not list is refused",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"app\",\"app\":{\"actions\":{\"read\":{\"says\":\"What the screen shows.\",\"kind\":\"read\"}},\"view\":\"view/index.html\",\"capabilities\":[{\"api\":\"net\",\"why\":\"x\",\"origins\":[\"https://example.com\"]},{\"api\":\"background\",\"why\":\"x\"}],\"server\":{\"entry\":\"server/index.js\",\"functions\":[\"go\"],\"schedule\":[{\"run\":\"go\",\"every\":\"30m\"}]},\"secrets\":[{\"name\":\"k\",\"label\":\"Key\",\"origins\":[\"https://other.example\"]}]}}",
+          "view/index.html": "<p>hi</p>",
+          "glyph/idle.svg": "<svg viewBox=\"0 0 24 24\"><path d=\"M5 19V9m7 10V5m7 14v-6\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+          "glyph/selected.svg": "<svg viewBox=\"0 0 24 24\"><rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"3\" fill=\"currentColor\"/></svg>",
+          "server/index.js": "export function go() {}"
+        }
+      },
+      "expected": {
+        "valid": false,
+        "rules": [42]
+      }
+    },
+    {
+      "id": "app-server-schedule-run",
+      "description": "A schedule that runs a function not in functions is refused",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"app\",\"app\":{\"actions\":{\"read\":{\"says\":\"What the screen shows.\",\"kind\":\"read\"}},\"view\":\"view/index.html\",\"capabilities\":[{\"api\":\"net\",\"why\":\"x\",\"origins\":[\"https://example.com\"]},{\"api\":\"background\",\"why\":\"x\"}],\"server\":{\"entry\":\"server/index.js\",\"functions\":[\"go\"],\"schedule\":[{\"run\":\"nope\",\"every\":\"30m\"}]},\"secrets\":[{\"name\":\"k\",\"label\":\"Key\",\"origins\":[\"https://example.com\"]}]}}",
+          "view/index.html": "<p>hi</p>",
+          "glyph/idle.svg": "<svg viewBox=\"0 0 24 24\"><path d=\"M5 19V9m7 10V5m7 14v-6\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+          "glyph/selected.svg": "<svg viewBox=\"0 0 24 24\"><rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"3\" fill=\"currentColor\"/></svg>",
+          "server/index.js": "export function go() {}"
+        }
+      },
+      "expected": {
+        "valid": false,
+        "rules": [41]
+      }
+    },
+    {
+      "id": "app-server-needs-background",
+      "description": "A schedule without background is refused",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"app\",\"app\":{\"actions\":{\"read\":{\"says\":\"What the screen shows.\",\"kind\":\"read\"}},\"view\":\"view/index.html\",\"capabilities\":[{\"api\":\"net\",\"why\":\"x\",\"origins\":[\"https://example.com\"]}],\"server\":{\"entry\":\"server/index.js\",\"functions\":[\"go\"],\"schedule\":[{\"run\":\"go\",\"every\":\"30m\"}]},\"secrets\":[{\"name\":\"k\",\"label\":\"Key\",\"origins\":[\"https://example.com\"]}]}}",
+          "view/index.html": "<p>hi</p>",
+          "glyph/idle.svg": "<svg viewBox=\"0 0 24 24\"><path d=\"M5 19V9m7 10V5m7 14v-6\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+          "glyph/selected.svg": "<svg viewBox=\"0 0 24 24\"><rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"3\" fill=\"currentColor\"/></svg>",
+          "server/index.js": "export function go() {}"
+        }
+      },
+      "expected": {
+        "valid": false,
+        "rules": [43]
+      }
+    },
+    {
+      "id": "app-server-entry-missing",
+      "description": "A server member without its entry is refused",
+      "operation": "check_bundle",
+      "inputs": {
+        "files": {
+          "sylo.json": "{\"sylo\":1,\"id\":\"demo\",\"version\":1,\"title\":\"Demo\",\"subtitle\":\"A demo\",\"description\":\"A demo.\",\"by\":\"Me\",\"can\":[\"Do it\"],\"cannot\":[\"Do more\"],\"kind\":\"app\",\"app\":{\"actions\":{\"read\":{\"says\":\"What the screen shows.\",\"kind\":\"read\"}},\"view\":\"view/index.html\",\"capabilities\":[{\"api\":\"net\",\"why\":\"x\",\"origins\":[\"https://example.com\"]},{\"api\":\"background\",\"why\":\"x\"}],\"server\":{\"entry\":\"server/index.js\",\"functions\":[\"go\"],\"schedule\":[{\"run\":\"go\",\"every\":\"30m\"}]},\"secrets\":[{\"name\":\"k\",\"label\":\"Key\",\"origins\":[\"https://example.com\"]}]}}",
+          "view/index.html": "<p>hi</p>",
+          "glyph/idle.svg": "<svg viewBox=\"0 0 24 24\"><path d=\"M5 19V9m7 10V5m7 14v-6\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+          "glyph/selected.svg": "<svg viewBox=\"0 0 24 24\"><rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"3\" fill=\"currentColor\"/></svg>"
+        }
+      },
+      "expected": {
+        "valid": false,
+        "rules": [40]
+      }
+    }
+  ]
+}

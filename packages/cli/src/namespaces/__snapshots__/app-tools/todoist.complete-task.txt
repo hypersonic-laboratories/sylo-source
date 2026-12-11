@@ -1,0 +1,14 @@
+sylo app draft --tool todoist.complete-task: Mark one of the person's Todoist tasks done.
+A repeating task moves to its next date. The person can reopen it in Todoist.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo app draft --tool todoist.complete-task --arg task=<text>
+
+Args:
+  task (required, at most 32 chars): The task's id, from todoist.tasks.
+
+Output: up to 300 characters; longer output is cut.
+
+Examples:
+  sylo app draft --tool todoist.complete-task --arg task=task00000001
+    Complete a task from the list.

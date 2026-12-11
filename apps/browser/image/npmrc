@@ -1,0 +1,3 @@
+# npm in the box (/usr/local/etc/npmrc, Node's global config): the box's user's global installs go to ~/.local, so `npm install -g` and
+# `npx` work with no sudo and what they install is kept with the home folder; its programs land in ~/.local/bin.
+prefix=${HOME}/.local

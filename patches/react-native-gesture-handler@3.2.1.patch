@@ -1,0 +1,23 @@
+diff --git a/apple/RNGestureHandlerDetector.mm b/apple/RNGestureHandlerDetector.mm
+index af3d46fe3122bab31aeb9ce13a79fc18d03d4b01..34b120218fc63f641bf2977c0694c02964e479d0 100644
+--- a/apple/RNGestureHandlerDetector.mm
++++ b/apple/RNGestureHandlerDetector.mm
+@@ -144,6 +144,18 @@ - (void)prepareForRecycle
+ {
+   [super prepareForRecycle];
+ 
++  // Sylo patch: a detector recycled before it ever reached a window never got willMoveToWindow:nil,
++  // so its registry observations outlived it; a handler registered later called attachReadyHandler
++  // with the module id reset to -1 below and hit the "non-existent handler manager" assert (debug).
++  // Cancel them, and detach what it attached, while the module id still names the manager.
++  RNGestureHandlerManager *handlerManager = [RNGestureHandlerModule handlerManagerForModuleId:_moduleId];
++  if (handlerManager != nullptr) {
++    [handlerManager.registry cancelAllObservationsForOwner:self];
++    for (NSNumber *handlerTag in _attachedHandlers) {
++      [handlerManager.registry detachHandlerWithTag:handlerTag fromHostDetector:self];
++    }
++  }
++
+   [self setDefaultProps];
+ }
+ 

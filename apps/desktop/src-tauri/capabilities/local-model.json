@@ -1,0 +1,6 @@
+{
+  "identifier": "local-model",
+  "description": "The page's commands for the model apps on this computer, for the window main at the app's own address only: which of Ollama and LM Studio answer and which of their models Sylo could use, the same for an app at an address the person typed on this computer (this computer or its home network, never a name), a real test of one model with a tool, choosing one for Sylo to call, and forgetting the choice. The page never reaches the apps' addresses itself.",
+  "windows": ["main"],
+  "permissions": ["allow-local-model-probe", "allow-local-model-probe-address", "allow-local-model-test", "allow-local-model-use", "allow-local-model-forget"]
+}

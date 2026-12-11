@@ -1,0 +1,19 @@
+sylo browser upload: Put files in a page by the ref of its file field or the button that opens its picker: documents, Files, Mac files.
+Give --doc (a document's id, as a text file), --file (a file of theirs from Files, with its own bytes) or --mac-file (the whole path of a file on their Mac, up to 10 MB each, read where their folder settings let you see it), each as often as there are files; a field takes several only if it says so. The page sends them only when its form is sent.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo browser upload --ref <text> [--doc <text>...] [--file <text>...] [--mac-file <text>...]
+
+Flags:
+  --ref <text> (required, at most 7 chars): The element's ref from the latest look at the page, such as e12.
+  --doc <text> (at most 23 chars, up to 20 times): A document's id: the 22 characters after #.
+  --file <text> (at most 22 chars, up to 20 times): A file's id from Files, such as an attachment they sent.
+  --mac-file <text> (at most 1024 chars, up to 20 times): A file on their Mac by its whole path, such as ~/Documents/cv.pdf.
+
+Output: up to 20000 characters; longer output is cut.
+
+Examples:
+  sylo browser upload --ref e9 --doc k3J9x0Qm1uV2aB7cD4eF5g
+    Put that document in file field e9.
+  sylo browser upload --ref e9 --mac-file "~/Documents/a.jpg" --mac-file "~/Documents/b.jpg"
+    Put two photos from their Mac in e9.

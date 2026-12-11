@@ -1,0 +1,23 @@
+sylo schedule create: Propose a routine: work done at set times, even while they sleep; they sign it.
+Their device asks them to sign it; nothing runs until they do, and the outcome comes later. Ask what you still need (a price, a place) first, never beside the card. --allow takes mail send, calendar add, calendar change or app act, then to=<address> for each one it may reach, account=<label>, tool=<tool> and arg=<name>=<value> for app act, per-run=<n> (1 without it) and per-day=<n>; no value holds a space.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo schedule create --title <text> --instructions <text> --at <text>... [--days <mon|tue|wed|thu|fri|sat|sun|weekdays|weekend|daily>...] [--dates <text>...] [--tz <text>] [--reads <core|conversation|connectors|files|profile>...] [--allow <text>...] [--same-as <text>] [--new]
+
+Flags:
+  --title <text> (required, at most 80 chars): What it does, in their language; it heads the card they sign: name the thing.
+  --instructions <text> (required, at most 2000 chars): Each run's task, written to yourself: it can't see this conversation.
+  --at <text> (required, at most 10 chars, up to 48 times): A time it runs, HH:MM or 5:56 AM.
+  --days <mon|tue|wed|thu|fri|sat|sun|weekdays|weekend|daily> (up to 7 times): Which days: weekdays, weekend, daily or such as mon. Daily without it.
+  --dates <text> (at most 4 chars, up to 32 times): Days of the month, for a monthly one: 1 to 31 or last. Not with --days.
+  --tz <text> (at most 64 chars): An IANA time zone; theirs from your settings line when absent.
+  --reads <core|conversation|connectors|files|profile> (up to 5 times): Only what it must read beyond your notes. None for a price watch.
+  --allow <text> (at most 400 chars, up to 4 times): An action it may take without asking, signed with it: a command, then its options.
+  --same-as <text> (at most 64 chars): The waiting card or routine this is the same as: no second card.
+  --new: Only when told a routine exists at these times and yours is another.
+
+Output: up to 1200 characters; longer output is cut.
+
+Examples:
+  sylo schedule create --title "Evening summary to Ana" --instructions "Email Ana a summary of the day's orders." --at 18:00 --tz Europe/Lisbon --reads connectors --allow "mail send to=ana@example.com"
+    Daily at 6pm; emails Ana without asking.

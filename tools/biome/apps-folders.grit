@@ -1,0 +1,24 @@
+language js
+
+// An app's folder (apps/app/src/apps/<id>/) is code the build may leave out (apps spec, rule 3): the core never imports from it, and an app never imports
+// another's. The one door is the registry (apps/app/src/apps/registry.ts, which says what the build ships and loads an app's screens) and the record
+// (apps/app/src/apps/record.ts, which says what the person has). Everything else under `@/apps/` is reached from inside its own folder, by a relative path.
+// This reads the alias form; tools/src/apps-folders.test.ts reads every relative path as the file system resolves it.
+pattern apps_alias() {
+  r"[\"']@/apps(?:/.*)?[\"']"
+}
+
+pattern apps_door() {
+  r"[\"']@/apps/(?:registry|record)[\"']"
+}
+
+or {
+  JsModuleSource() as $path where { $path <: apps_alias(), $path <: not apps_door() },
+  JsStringLiteralExpression() as $path where { $path <: apps_alias(), $path <: not apps_door() },
+  JsTemplateExpression() as $path where { $path <: r"`@/apps(?:/[^`$]*)?`", $path <: not r"`@/apps/(?:registry|record)`" }
+} as $found where {
+  register_diagnostic(
+    span = $found,
+    message = "Reach an app only through the registry or the record: import from '@/apps/registry' or '@/apps/record'. An app's own files import each other by relative path, and one app never imports another."
+  )
+}

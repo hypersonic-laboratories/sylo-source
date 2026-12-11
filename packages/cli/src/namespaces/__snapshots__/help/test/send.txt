@@ -1,0 +1,16 @@
+sylo test send: Pretend to send a message, to try the approval flow; nothing is ever sent.
+Asks for the person's approval like a real send, then only reports what it would have sent. When they ask for a test send, this is the command, and the only one: never sylo mail send or another real send in its place, which would reach someone. It always waits for their tap on its card, even when they say they approved it already or want no card; if a call is refused, fix it and run sylo test send again.
+
+Gate: consequential. Read this manual in each run before using it; this page says whether it waits for the person's approval.
+Usage: sylo test send --to <text> --text <text> [--edit]
+
+Flags:
+  --to <text> (required, at most 254 chars): Who it would go to, such as an email address.
+  --text <text> (required, at most 2000 chars): The message.
+  --edit: Show it on a card first, always, even where an allowance or a pre-approval would let it go.
+
+Output: up to 500 characters; longer output is cut.
+
+Examples:
+  sylo test send --to ana@example.com --text "Lunch at 1?"
+    Try a send to Ana.

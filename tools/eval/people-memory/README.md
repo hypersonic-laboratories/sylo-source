@@ -1,0 +1,9 @@
+# People memory on staging
+
+The owner's people script, rerun on the staging server's own model with throwaway accounts, one per width (default six: 390, 1280, 390, 1280, 390, 1280). Every account has to pass every check.
+
+What one account is told, in order: its family in one message (a wife, a mom with a surname, a brother who is only "Dan"), a request for their birthdays as a table, a repeat of the wife's birthday under her first name alone, Dan taken out in Personal Info, a question about Dan, an explicit ask to keep him again, a passport for the wife and one for themselves, then their own full name and birthday, a move from Boston to Austin and a liking for Thai food.
+
+`checks.mjs` holds the pure checks (claims about what is kept against what Personal Info shows, one entry per person under any spelling, no surname they never said, a removed person still out after a question and back after an ask, no reminder nobody asked for, no table flattened to one line, no em dash or the words agent, assistant or bot). `driver.mjs` is the browser script; it runs under the browser rig, which supplies `../hfs-lib.mjs` (sign-up by email code, page text, taps) and copies `driver.mjs` and `checks.mjs` side by side. A check that reads a page counts only when that page really loaded (`whenLanded`): a page that never opened fails its check instead of passing it. What Personal Info shows is judged by the values kept (the wife's passport on her own row, the person's own on theirs), never by how many rows the page draws, and the reply that has to hand a refused passport back is read for the wording people use (`declinedPassport`). A run prints `SUMMARY` with each account's `pass` and `failed` checks and writes `results.json`, the screenshots and the log under the rig's output directory.
+
+`tools/src/people-memory-checks.test.ts` tests the checks themselves, so they can come back different when the thing is broken.

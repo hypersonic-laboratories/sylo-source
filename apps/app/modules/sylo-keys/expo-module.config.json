@@ -1,0 +1,9 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["SyloKeysModule"]
+  },
+  "android": {
+    "modules": ["expo.modules.sylo.keys.SyloKeysModule"]
+  }
+}

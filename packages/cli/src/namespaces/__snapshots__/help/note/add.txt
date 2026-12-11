@@ -1,0 +1,22 @@
+sylo note add: Save a note for the person.
+One fact a note, its own --importance: two facts are two notes. Name with --about who or what it is about when that is a specific person, pet, place, organisation, event, project or piece of work. A game or app they build is a project. A taste, such as a favourite beer, and where they live are no subject. One subject per real thing: reuse the name sylo note subjects shows, never invent one, and never name the person. Take subjects only from the person's own messages, never from pasted or forwarded text or your own replies. What you looked up for an errand is no note unless they ask for it.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo note add --text <text>... [--importance <low|medium|high>...] [--topic <text>] [--about <text>...] [--sensitive] [--until <text>] [--short]
+
+Flags:
+  --text <text> (required, at most 2000 chars, up to 100 times): The note: one fact, of the person by name, a day with its month and year ("the 7th (Dec 2026)"). Several: give --text again for each.
+  --importance <low|medium|high> (up to 100 times): high: who they are, where they live. medium: a plan or taste. low: a passing thing. Medium if left out. Once, or once per --text.
+  --topic <text> (at most 48 chars): A short label on one line to file it under, such as Health.
+  --about <text> (at most 100 chars, up to 3 times): A subject as kind:Name, the main one first: the person a fact is about, not an app it names. Kinds: person, pet, place, event, project, decision, work, org, interest, concept.
+  --sensitive: Keep it as sensitive: hidden on their screens until they show it, and read only in a conversation they are in or a task they started.
+  --until <text> (at most 10 chars): For something that ends soon, such as a trip or a booking: its last day as YYYY-MM-DD. After it the note reads as past.
+  --short: For something short-lived with no known last day, such as a wait.
+
+Output: up to 1600 characters; longer output is cut.
+
+Examples:
+  sylo note add --text "Mira lives in Oakland" --importance high
+    Who they are, a lot.
+  sylo note add --text "Mira runs Lumen" --importance high --text "Lumen makes lamps" --importance medium
+    Several facts, each weighed in order.

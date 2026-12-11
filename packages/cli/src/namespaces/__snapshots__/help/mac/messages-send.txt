@@ -1,0 +1,15 @@
+sylo mac messages-send: Send a message in Messages on their Mac, by iMessage or text.
+Their Mac sends it at once, to who the command names and the text it gives.
+
+Gate: consequential. Read this manual in each run before using it; this page says whether it waits for the person's approval.
+Usage: sylo mac messages-send --to <text> --text <text>
+
+Flags:
+  --to <text> (required, at most 254 chars): A phone number with its country code, such as +351912345678, or an email address.
+  --text <text> (required, at most 4000 chars): The message's text.
+
+Output: up to 300 characters; longer output is cut.
+
+Examples:
+  sylo mac messages-send --to +351912345678 --text "On my way"
+    Send it.

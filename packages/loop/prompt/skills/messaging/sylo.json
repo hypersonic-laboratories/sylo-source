@@ -1,0 +1,39 @@
+{
+  "sylo": 1,
+  "id": "messaging",
+  "kind": "skill",
+  "version": 1,
+  "title": "Messaging",
+  "subtitle": "Message someone on Slack or a web messenger, sent once",
+  "description": "Message someone on Slack or a web messenger: the right person, the thread read first, sent once and confirmed from the thread",
+  "by": "Sylo",
+  "can": ["Finds the right person and reads the thread first", "Sends once and confirms from the thread"],
+  "cannot": ["Send an email or place a call", "Message someone you did not name"],
+  "skill": {
+    "asks": [
+      "Post a one-line reminder in my Slack DM",
+      "Tell Ana I'll be ten minutes late on Slack",
+      "Message my landlord on WhatsApp",
+      "Ping the team in the lab channel"
+    ],
+    "words": [
+      "slack",
+      "dm",
+      "a text to",
+      "text my",
+      "direct message",
+      "whatsapp",
+      "telegram",
+      "messenger",
+      "text her",
+      "text him",
+      "text them",
+      "ping",
+      "post in",
+      "tell ana",
+      "message ana"
+    ],
+    "needs": ["app:slack", "browser"],
+    "tasks": ["lab-conn-slack-post-self", "lab-conn-slack-read", "lab-admin-draft-landlord", "lab-steer-burst-three-asks", "lab-msg-send-once"]
+  }
+}

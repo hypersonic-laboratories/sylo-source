@@ -1,0 +1,54 @@
+# gitleaks' default rules, plus what they miss.
+[extend]
+useDefault = true
+
+# Stateless GitHub App installation tokens (ghs_<app id>_<JWT>): the default rule wants 36 alphanumerics right after ghs_.
+[[rules]]
+id = "github-app-token-stateless"
+description = "Stateless GitHub App installation token"
+regex = '''\bghs_[A-Za-z0-9_.\-]{36,}'''
+keywords = ["ghs_"]
+
+# The device host's masking tests hold made-up secrets for it to mask: a token= value that spells "foobarbaz…" in base64, and PEM lines around a
+# few made-up characters, with no key in them. Only those strings, and only in that file, where it is now and where history has it: anything
+# else there is still found.
+[[allowlists]]
+description = "Made-up secrets in the device host's masking tests"
+targetRules = ["generic-api-key", "private-key"]
+condition = "AND"
+regexTarget = "match"
+paths = ['''^apps/desktop/src-tauri/host-core/src/redact\.rs$''', '''^apps/desktop/src-tauri/src/hands/redact\.rs$''']
+regexes = [
+  '''token[=]Zm9vYmFyYmF6cXV4cXV1eGNvcmdlZ3JhdWx0''',
+  '''-----BEGIN OPENSSH PRIVATE KEY-----\\nb3Blbn\+/=\\n-----END OPENSSH PRIVATE KEY-----''',
+  # a made-up key's three lines as three items of a list, to show a key split over items is still masked
+  '''listed\("n2 ", "MIIE", ""\)''',
+]
+
+# Composio auth config ids (ac_...) in the edge's vars name which of the project's auth configs a connector uses: not secrets, as the scoped key
+# that reaches them is a Worker secret. Only those vars, only in that file.
+[[allowlists]]
+description = "Composio auth config ids in the edge's vars"
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexTarget = "match"
+paths = ['''^apps/edge/wrangler\.jsonc$''']
+regexes = ['''COMPOSIO_AUTH_[A-Z_]+":\s*"ac_[A-Za-z0-9_-]{8,24}"''']
+
+# A made-up key in the local-model bridge's test, to show a key is sent only as typed. Only that key, only in that file.
+[[allowlists]]
+description = "A made-up key in the local-model bridge's test"
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexTarget = "match"
+paths = ['''^apps/app/src/core/desktop/local-model\.test\.ts$''']
+regexes = ['''key: "sk-local-0123456789"''']
+
+# Names of the core chain's test vectors ("chain-bound-keys-257") read as a generic key: a name, not a secret. Only those names, only in that file.
+[[allowlists]]
+description = "Core chain test vector names"
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexTarget = "match"
+paths = ['''^apps/api/src/v1/core-vectors\.test\.ts$''']
+regexes = ['''chain-bound-keys-\d+''']

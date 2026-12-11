@@ -1,0 +1,49 @@
+{
+  "name": "@sylo/crypto-mobile",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The Rust crypto core on iOS and Android through uniffi: @sylo/crypto's surface over a native instance, for the app's phone builds.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/hypersonic-laboratories/sylo-cloud.git",
+    "directory": "crypto/mobile"
+  },
+  "exports": {
+    ".": {
+      "@sylo/source": "./ts/index.ts",
+      "default": "./ts/index.ts"
+    },
+    "./adapter": {
+      "@sylo/source": "./ts/adapter.ts",
+      "default": "./ts/adapter.ts"
+    },
+    "./package.json": "./package.json"
+  },
+  "react-native": "ts/index.ts",
+  "codegenConfig": {
+    "name": "SyloCryptoMobileSpec",
+    "type": "modules",
+    "jsSrcsDir": "ts",
+    "android": {
+      "javaPackageName": "im.sylo.crypto.mobile"
+    }
+  },
+  "scripts": {
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@sylo/crypto": "workspace:*",
+    "@ubjs/core": "catalog:",
+    "uniffi-bindgen-react-native": "catalog:"
+  },
+  "peerDependencies": {
+    "react-native": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "react-native": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

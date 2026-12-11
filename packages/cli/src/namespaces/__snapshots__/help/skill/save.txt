@@ -1,0 +1,15 @@
+sylo skill save: Save a skill for the person, so it wins a close tie when you look for one.
+A preference of theirs, for when they ask you to save or remove a skill. It changes nothing a skill may do.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo skill save --name <text> [--off]
+
+Flags:
+  --name <text> (required, at most 48 chars): The skill's id, as sylo skill search gives it.
+  --off: Take it out of their saved skills.
+
+Output: up to 200 characters; longer output is cut.
+
+Examples:
+  sylo skill save --name book-a-flight
+    Save it.

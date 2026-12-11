@@ -1,0 +1,19 @@
+sylo web read: Read a web page, or a document at an address, as plain text.
+Gives the page's title, its address after redirects and its readable text, without markup; a link's address follows its words in brackets, so you can read that page next. An address that holds a document (PDF, Word, Excel, PowerPoint, OpenDocument, EPUB and RTF files, up to 2 MB) gives its words. Only public http and https addresses. A page that shows its text only once its scripts run, or that answers with a bot check, is read in a browser, which takes longer.
+
+Gate: read. Changes nothing.
+Usage: sylo web read --url <text> [--offset <n>]
+
+Flags:
+  --url <text> (required, at most 2000 chars): The page's full address, starting with https://.
+  --offset <n> (default 0, at least 0): Where to start reading the output, in characters.
+
+Output: up to 8000 characters per call; continue longer output with --offset.
+
+Examples:
+  sylo web read --url https://example.com/opening-hours
+    Read a page from the start.
+  sylo web read --url https://example.com/opening-hours --offset 8000
+    Read on where the last part stopped.
+  sylo web read --url https://example.com/menu.pdf
+    Read a PDF's words.

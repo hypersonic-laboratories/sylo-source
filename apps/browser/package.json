@@ -1,0 +1,22 @@
+{
+  "name": "@sylo/browser",
+  "private": true,
+  "type": "module",
+  "description": "The browser box's image: Google Chrome on neko's display, one container per person, and a runner that starts a box in local Docker.",
+  "exports": {
+    "./box": "./src/box.ts"
+  },
+  "scripts": {
+    "box": "node src/main.ts",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@sylo/crypto": "workspace:*",
+    "@sylo/protocol": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

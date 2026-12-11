@@ -1,0 +1,34 @@
+[package]
+name = "sylo-crypto-native"
+description = "The crypto core as one native instance, for the phones (through crypto/mobile's uniffi) and the desktop app: keys behind handles."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+include = ["Cargo.toml", "examples/**", "src/**"]
+
+# No uniffi, and no binding of any kind: each platform's binding wraps this crate (crypto/mobile for iOS and Android; the desktop app links
+# it as a path crate), so the instance, its refusals and its HTTPS client are one piece of code wherever the core runs natively.
+[dependencies]
+getrandom.workspace = true
+rustls.workspace = true
+sylo-crypto-core.workspace = true
+sylo-crypto-wasm = { workspace = true, features = ["card-pay"] }
+webpki-roots.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+# The platform's keys in the card store's flow: P-256 keys of the library stand in for the hardware's, signing outside the core.
+p256.workspace = true
+# The tests' local server speaks TLS 1.2 where a test needs a host the client refuses; a dev-dependency's features reach test builds alone.
+rustls = { workspace = true, features = ["tls12"] }
+# The tests run in the test build, as they did inside the mobile binding: the core's vector dispatcher and test-only inputs on.
+sylo-crypto-wasm = { workspace = true, features = ["vectors"] }
+
+[features]
+# The test build: the core's vector dispatcher and its test-only inputs, for the vector runners on phones and simulators. The release
+# build leaves both out.
+vectors = ["sylo-crypto-wasm/vectors"]
+
+[lints]
+workspace = true

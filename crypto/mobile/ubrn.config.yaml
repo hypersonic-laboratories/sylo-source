@@ -1,0 +1,37 @@
+# How uniffi-bindgen-react-native generates this package's bindings and turbo module, and where the Rust libraries go. scripts/build.sh
+# builds the libraries itself, so ubrn only generates: see README.md.
+rust:
+  directory: ..
+  manifestPath: mobile/Cargo.toml
+bindings:
+  cpp: cpp/generated
+  ts: ts/generated
+  uniffiToml: uniffi.toml
+android:
+  directory: android
+  targets:
+    - arm64-v8a
+    - x86_64
+  apiLevel: 24
+  jniLibs: src/main/jniLibs
+ios:
+  directory: ios
+  targets:
+    - aarch64-apple-ios
+    - aarch64-apple-ios-sim
+  frameworkName: build/SyloCryptoMobile
+turboModule:
+  cpp: cpp
+  ts: ts
+  spec: NativeSyloCryptoMobile
+  entrypoint: ts/index.ts
+# Ours, written once from ubrn's templates and kept: the entry point and the codegen spec, and the build files that find ubrn's headers and
+# our libraries.
+noOverwrite:
+  - ts/index.ts
+  - ts/NativeCryptoMobile.ts
+  - android/src/main/AndroidManifest.xml
+  - ios/CryptoMobile.h
+  - android/CMakeLists.txt
+  - android/build.gradle
+  - "*.podspec"

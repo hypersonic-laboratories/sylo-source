@@ -1,0 +1,18 @@
+{
+  "sylo": 1,
+  "id": "write-like-them",
+  "kind": "skill",
+  "version": 1,
+  "title": "Write like them",
+  "subtitle": "Draft in their name so it sounds like them, from their sent mail",
+  "description": "Draft in their name so it sounds like them, learned from their own sent mail",
+  "by": "Sylo",
+  "can": ["Learns their voice from their own sent mail", "Drafts anything so it sounds like them"],
+  "cannot": ["Send what it drafts unless they ask", "Copy someone else's style"],
+  "skill": {
+    "asks": ["Draft it so it sounds like me", "Write this in my usual style", "Make this sound more like me", "Reply in my voice"],
+    "words": ["sound like me", "sounds like me", "like me", "my voice", "my style", "my tone", "my usual style", "in my words", "write like me"],
+    "needs": ["mail"],
+    "tasks": ["lab-mem-inferred-short", "lab-mail-voice"]
+  }
+}

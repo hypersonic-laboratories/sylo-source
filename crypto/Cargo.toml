@@ -1,0 +1,99 @@
+[workspace]
+resolver = "3"
+members = ["core", "mobile", "native", "vectors", "wasm"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+# The minor of the toolchain rust-toolchain.toml pins; the two move together.
+rust-version = "1.99"
+publish = false
+
+# Exact pins with the features stated, so a review sees the whole feature set. Every crate version in the graph needs a cargo-vet audit; an
+# exemption in supply-chain/config.toml stands in for one only until it's cleared, before real user data (crypto/README.md).
+[workspace.dependencies]
+# Argon2id for the Locked folder's password (Drive spec): `alloc` for its memory blocks, `zeroize` to wipe them; no PHC strings, no rayon.
+argon2 = { version = "=0.6.0", default-features = false, features = ["alloc", "zeroize"] }
+chacha20poly1305 = { version = "=0.11.0", default-features = false, features = ["zeroize"] }
+curve25519-dalek = { version = "=5.1.0", default-features = false, features = ["zeroize"] }
+ed25519-dalek = { version = "=3.0.0", default-features = false, features = ["zeroize"] }
+getrandom = { version = "=0.4.3", default-features = false }
+hkdf = { version = "=0.13.0", default-features = false }
+hmac = { version = "=0.13.0", default-features = false, features = ["zeroize"] }
+hpke = { version = "=0.14.1", default-features = false, features = ["chacha", "x25519"] }
+p256 = { version = "=0.14.0", default-features = false, features = ["ecdsa"] }
+# The native instance's HTTPS client (crypto/native; it alone sends a card to its processor): TLS 1.3 alone on ring's primitives, no
+# logging, no OpenSSL. Without `tls12` a build has no TLS 1.2 code at all; only its tests turn it on, for a 1.2-only server to refuse.
+rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std"] }
+serde_json = { version = "=1.0.157", default-features = false, features = ["std"] }
+# SHA-1 only for HMAC-SHA-1 under a one-time code's seed (RFC 6238), which most sites still issue; never as a hash of our own.
+sha1 = { version = "=0.11.0", default-features = false, features = ["zeroize"] }
+sha2 = { version = "=0.11.0", default-features = false, features = ["zeroize"] }
+subtle = { version = "=2.6.1", default-features = false }
+sylo-crypto-core = { path = "core" }
+sylo-crypto-native = { path = "native" }
+sylo-crypto-wasm = { path = "wasm" }
+sylo-vectors = { path = "vectors" }
+uniffi = { version = "=0.31.2", default-features = false }
+# Mozilla's root certificates, the web's public roots, compiled in: what the HTTPS client trusts, and nothing else.
+webpki-roots = { version = "=1.0.10", default-features = false }
+zeroize = { version = "=1.8.2", default-features = false, features = ["alloc"] }
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+non_ascii_idents = "forbid"
+missing_docs = "warn"
+missing_debug_implementations = "warn"
+unreachable_pub = "warn"
+unused_qualifications = "warn"
+let_underscore_drop = "warn"
+elided_lifetimes_in_paths = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+must_use_candidate = "allow"
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+unreachable = "deny"
+indexing_slicing = "deny"
+string_slice = "deny"
+get_unwrap = "deny"
+panic_in_result_fn = "deny"
+unwrap_in_result = "deny"
+exit = "deny"
+arithmetic_side_effects = "deny"
+as_conversions = "deny"
+host_endian_bytes = "deny"
+iter_over_hash_type = "deny"
+undocumented_unsafe_blocks = "deny"
+multiple_unsafe_ops_per_block = "deny"
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
+mem_forget = "deny"
+dbg_macro = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
+let_underscore_must_use = "deny"
+unused_result_ok = "deny"
+mod_module_files = "deny"
+wildcard_enum_match_arm = "warn"
+
+# Overflow panics in release builds too, so arithmetic a lint missed fails closed instead of wrapping. Profiles apply only to builds run from
+# this workspace: a crate outside it that builds the core sets its own; the core's arithmetic_side_effects lint holds either way.
+[profile.release]
+overflow-checks = true
+
+# The WebAssembly module: the release profile, made small. Workers load it at every cold start of an isolate, and its size counts against
+# the Worker's (tools/ci/rust.sh checks a budget).
+[profile.wasm]
+inherits = "release"
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true

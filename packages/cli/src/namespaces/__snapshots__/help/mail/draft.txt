@@ -1,0 +1,22 @@
+sylo mail draft: Save a draft in their mail's drafts, only when they ask for a draft in their mail.
+This saves it without sending, for them to finish in their mail. List saved drafts with sylo mail search --query in:drafts; to change one, give its --id with the whole new message, and it is changed in place, never saved again beside it. To send a saved draft, use sylo mail send --id. For an email they want to see and change before it goes, use sylo mail send --edit. With --reply it answers that message, in its thread.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo mail draft [--to <text>...] [--cc <text>...] [--subject <text>] --body <text> [--reply <text>] [--id <text>] [--account <text>]
+
+Flags:
+  --to <text> (at most 254 chars, up to 20 times): A recipient's email address, such as ana@example.com. With --reply, leave it out to answer the thread as Reply All would.
+  --cc <text> (at most 254 chars, up to 20 times): An address to copy.
+  --subject <text> (at most 200 chars): The subject line. With --reply, leave it out to keep the thread's.
+  --body <text> (required, at most 20000 chars): The message, as plain text.
+  --reply <text> (at most 200 chars): The id of the message this answers, from sylo mail search or read.
+  --id <text> (at most 200 chars): A saved draft's id, from sylo mail search --query in:drafts: changed in place to this message.
+  --account <text> (at most 320 chars): The connected account to use, by its address; needed when several are connected.
+
+Output: up to 500 characters; longer output is cut.
+
+Examples:
+  sylo mail draft --to ana@example.com --subject Friday --body "Lunch at 1?"
+    Draft a note to Ana.
+  sylo mail draft --id AAMkAD00000001 --to ana@example.com --subject Friday --body "Lunch at 2?"
+    Change that saved draft to say 2.

@@ -1,0 +1,16 @@
+sylo mac use: Choose which of the person's Macs this run works on, by its id.
+Needed only when more than one of their Macs is online. The choice lasts for the rest of this run, and is never swapped for another Mac; choose again to work on the other one. Pick by the id sylo mac status lists, which no two Macs share; "this" is the computer the person is writing from, when status marks one.
+
+Gate: read. Changes nothing.
+Usage: sylo mac use --mac <text>
+
+Flags:
+  --mac <text> (required, at most 64 chars): The Mac's id from sylo mac status, or "this" for the computer the person is writing from; a name works when only one Mac goes by it.
+
+Output: up to 300 characters; longer output is cut.
+
+Examples:
+  sylo mac use --mac this
+    Work on the computer the person is writing from.
+  sylo mac use --mac "MacBook Air"
+    Work on the MacBook Air from here on.

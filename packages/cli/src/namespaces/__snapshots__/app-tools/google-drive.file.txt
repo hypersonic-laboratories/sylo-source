@@ -1,0 +1,13 @@
+sylo app run --tool google-drive.file: One Google Drive file's details: its name, kind, sharing and last change.
+
+Gate: read. Changes nothing.
+Usage: sylo app run --tool google-drive.file --arg file=<text>
+
+Args:
+  file (required, at most 100 chars): The file's id, from google-drive.find.
+
+Output: up to 1500 characters; longer output is cut.
+
+Examples:
+  sylo app run --tool google-drive.file --arg file=1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    A file's details.

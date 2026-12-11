@@ -1,0 +1,7 @@
+# With their Mac closed to a run, work on a website goes on in a browser
+
+- **Rules:** none new (the answer's hint only; no new flag, code or operation, no wire change, no client protocol minor or capability; not deep-gated)
+
+Change `a-mac-the-person-keeps-using-is-closed-to-the-run` closes `sylo mac` to a lab run after three commands in a row are turned away by the person's own use of their Mac, and told the model to say that it needs the Mac for a minute and stop. That ended work that never needed the Mac: a chat turn that had reached for `sylo mac` to read a site the person is signed in to told them to step away, though a browser task works in their Chrome (rule 268) or in your own browser while they use the computer. On the real model, a chat turn at that answer went on in a browser task 1 time of 20 and ended on words about their Mac 13 of 20.
+
+From this change the answer's hint depends on what the run can do. A chat turn, which starts tasks (`RunLimits.macClosedStarts`), reads that work on a website goes on now in a browser task, `sylo task start --browser`, and that telling the person it needs their Mac is for an app or a file on the Mac (19 of 20 then go on in a browser task, none ends on the Mac). A task, which starts none, reads the answer as it was, with one sentence more: for a website it says that a browser task can do it without their Mac. The message, the code (`limit_reached`), the count and what ends it are unchanged.

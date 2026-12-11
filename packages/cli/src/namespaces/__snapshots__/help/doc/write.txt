@@ -1,0 +1,23 @@
+sylo doc write: Write a document for the person, such as a report in Markdown or a web page in HTML, or revise one you wrote.
+For what is worth opening and keeping: a report, a plan, a summary, or with --format html a web page (a chart, a little tool). Not for a short answer; say that in the chat. The person sees a card and opens it: Markdown as a document, HTML as the page itself, its scripts running. A page is self-contained: CSS, scripts, pictures and fonts inline. A long one goes in pieces: --more on every piece but the last, then --doc <id> --append. A Markdown one is already a .md file in their Drive: never write or copy it again another way. Then say in a line what you made. At most 5 new ones a turn or task.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo doc write [--title <text>] --text <text> [--format <md|html>] [--doc <text>] [--append] [--more]
+
+Flags:
+  --title <text> (at most 120 chars): A human title, one line. Needed for a new document.
+  --text <text> (required, at most 20000 chars): The Markdown, or the HTML with --format html, at most 20000 characters a write. In Markdown, \n is a line break; a text with real line breaks keeps \n as written.
+  --format <md|html> (default md): What a new document is: md (Markdown) or html (a web page). A revise keeps it.
+  --doc <text> (at most 23 chars): Revise this document instead of making a new one.
+  --append: Add --text after what the document says, instead of replacing it. Needs --doc.
+  --more: More follows: the card says it is still being written until a write without it.
+
+Output: up to 400 characters; longer output is cut.
+
+Examples:
+  sylo doc write --title "Lisbon trip plan" --text "# Lisbon\n\nFlights on the 12th."
+    A new document.
+  sylo doc write --doc k3J9x0Qm1uV2aB7cD4eF5g --append --text "## Day 2\n\nThe river."
+    Add to the one before.
+  sylo doc write --format html --title "Tip calculator" --text "<!doctype html><title>Tips</title><input id=b> ..."
+    A web page they open and use.

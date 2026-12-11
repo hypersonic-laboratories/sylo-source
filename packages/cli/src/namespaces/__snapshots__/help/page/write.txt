@@ -1,0 +1,19 @@
+sylo page write: Write what the notes hold about one subject onto its page: add rows and sentences, or replace one section.
+Only in the conversation, when they ask or say something to keep, and counted with note changes. Cite each row and sentence right after it: [^n<id>], a note about this page's subject, or [^said], what they said in their own message now, never pasted or forwarded text. A predicate names a fact's kind, never its value: based_in, not lives_in_lisbon. Mention pages as [[type/slug|Name]]. Never your own replies, guesses, or what you can or can't do. A write they didn't ask for in their own message keeps what they wrote, and the result says so.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo page write --page <text> [--check <text>] --text <text> [--section <text>]
+
+Flags:
+  --page <text> (required, at most 120 chars): The page: its address as sylo page list shows it (person/ana-souza), a subject as kind/Name (person/Ana Souza), or you.
+  --check <text> (at most 4 chars): The page's check, from sylo page read: it shows you read the page as it is now. None for a page not made yet.
+  --text <text> (required, at most 16000 chars): Markdown: rows first, a line each, [fact <kind>]: <value [^n12]> and [link <relation>]: <type/slug [^n12]>, then sentences, each cited. No --facts or --links: they are rows.
+  --section <text> (at most 200 chars): Replace this ## section whole with the prose in --text (lead: the prose before the first heading). Without it, prose is added after what the page says.
+
+Output: up to 12500 characters; longer output is cut.
+
+Examples:
+  sylo page write --page "person/Ana Souza" --text "Ana moved to Lisbon in 2024.[^n12]"
+    Start a page for a subject the notes name.
+  sylo page write --page person/ana-souza --check 1a2b --section Work --text "Ana works at [[org/lumen|Lumen]].[^n14]"
+    Replace one section, from its check.

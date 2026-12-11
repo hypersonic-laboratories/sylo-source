@@ -1,0 +1,17 @@
+sylo app act --tool github.comment: Comment on a GitHub issue or pull request, as the person.
+Everyone who sees the issue sees it, and its watchers are told; it waits for the person's approval on their device.
+
+Gate: consequential. Read this manual in each run before using it; this page says whether it waits for the person's approval.
+Usage: sylo app act --tool github.comment --arg owner=<text> --arg repo=<text> --arg number=<n> --arg body=<text>
+
+Args:
+  owner (required, at most 100 chars): The repository's owner, a user or an organization.
+  repo (required, at most 100 chars): The repository's name.
+  number (required, at least 1): The issue's or pull request's number.
+  body (required, at most 20000 chars): The comment, as Markdown.
+
+Output: up to 500 characters; longer output is cut.
+
+Examples:
+  sylo app act --tool github.comment --arg owner=example --arg repo=garden --arg number=12 --arg "body=Done today."
+    Ask to comment on issue 12.

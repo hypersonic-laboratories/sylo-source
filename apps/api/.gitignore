@@ -1,0 +1,4 @@
+# A local run's settings, which hold keys: only .env.example is committed.
+.env
+# The email previews `pnpm mail-preview` writes (src/mail/preview.ts).
+mail-previews/

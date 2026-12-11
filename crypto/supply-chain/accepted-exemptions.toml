@@ -1,0 +1,471 @@
+# The cargo-vet exemptions a release may ship on. supply-chain/config.toml exempts each crate version below without an audit; the release
+# guard (tools/ci/rust.sh guard) passes only while the exemptions the shipped packages stand on are exactly these, so a new one, or an
+# entry an audit has since covered, fails a release until this file changes in a reviewed change. Nothing here is audited: each entry
+# says why the crate is in the graph, and its audit (an imported one, a trust entry or our own) is due at the security pass, when the
+# entry goes. Where the exempted version doesn't ship itself, `ships` names the shipped version that audits vet from it. cargo-vet
+# doesn't read this file; crypto/README.md says how the guard does.
+
+[[accepted.aead]]
+version = "0.6.1"
+criteria = "safe-to-deploy"
+reason = "In every shipped build, under chacha20poly1305, hpke. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.anyhow]]
+version = "1.0.104"
+criteria = "safe-to-deploy"
+reason = "In the mobile binding alone, under uniffi, uniffi_core, uniffi_internal_macros, uniffi_meta, uniffi_pipeline. It has a build script. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.argon2]]
+version = "0.6.0"
+criteria = "safe-to-deploy"
+reason = "In every shipped build, under sylo-crypto-core. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.base16ct]]
+version = "1.0.0"
+criteria = "safe-to-deploy"
+reason = "In every shipped build, under elliptic-curve, sec1. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.base64ct]]
+version = "1.8.3"
+criteria = "safe-to-deploy"
+reason = "In every shipped build, under argon2. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.bitflags]]
+version = "2.13.2"
+criteria = "safe-to-deploy"
+reason = "In the mobile binding alone, under rustix. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.blake2]]
+version = "0.11.0"
+criteria = "safe-to-deploy"
+reason = "In every shipped build, under argon2. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.block-buffer]]
+version = "0.12.1"
+criteria = "safe-to-deploy"
+reason = "In every shipped build, under cipher, digest. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.bytes]]
+version = "1.12.1"
+criteria = "safe-to-deploy"
+reason = "In the mobile binding alone, under uniffi_core. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.cc]]
+version = "1.6.0"
+criteria = "safe-to-deploy"
+reason = "In the native instance (the mobile binding and the desktop app), at build time, under ring. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.chacha20poly1305]]
+version = "0.11.0"
+criteria = "safe-to-deploy"
+reason = "In every shipped build, under hpke, sylo-crypto-core. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.cipher]]
+version = "0.5.2"
+criteria = "safe-to-deploy"
+reason = "In every shipped build, under chacha20, chacha20poly1305. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.cmov]]
+version = "0.5.4"
+criteria = "safe-to-deploy"
+reason = "In every shipped build, under ctutils. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.const-oid]]
+version = "0.10.2"
+criteria = "safe-to-deploy"
+reason = "In every shipped build, under der, digest. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.cpubits]]
+version = "0.1.1"
+criteria = "safe-to-deploy"
+reason = "In every shipped build, under crypto-bigint. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.crypto-bigint]]
+version = "0.7.9"
+criteria = "safe-to-deploy"
+reason = "In every shipped build, under elliptic-curve, primefield, rfc6979. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.crypto-common]]
+version = "0.2.2"
+criteria = "safe-to-deploy"
+reason = "In every shipped build, under aead, cipher, digest, elliptic-curve, primefield, universal-hash. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.ctutils]]
+version = "0.4.5"
+criteria = "safe-to-deploy"
+reason = "In every shipped build, under crypto-bigint, digest, sec1, universal-hash. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.curve25519-dalek]]
+version = "5.1.0"
+criteria = "safe-to-deploy"
+reason = "In every shipped build, under ed25519-dalek, sylo-crypto-core, x25519-dalek. It has a build script. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.curve25519-dalek-derive]]
+version = "0.1.0"
+ships = "0.1.1"
+criteria = "safe-to-deploy"
+reason = "In every shipped build, under curve25519-dalek. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.der]]
+version = "0.8.2"
+criteria = "safe-to-deploy"
+reason = "In every shipped build, under ecdsa, sec1. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.digest]]
+version = "0.11.3"
+criteria = "safe-to-deploy"
+reason = "In every shipped build, under blake2, curve25519-dalek, ecdsa, elliptic-curve, hmac, sha1, sha2, signature. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.ecdsa]]
+version = "0.17.1"
+criteria = "safe-to-deploy"
+reason = "In every shipped build, under p256. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.ed25519]]
+version = "3.0.0"
+criteria = "safe-to-deploy"
+reason = "In every shipped build, under ed25519-dalek. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.ed25519-dalek]]
+version = "3.0.0"
+criteria = "safe-to-deploy"
+reason = "In every shipped build, under sylo-crypto-core. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.elliptic-curve]]
+version = "0.14.3"
+criteria = "safe-to-deploy"
+reason = "In every shipped build, under ecdsa, p256, primeorder. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.fastrand]]
+version = "2.5.0"
+criteria = "safe-to-deploy"
+reason = "In the mobile binding alone, under tempfile. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.ff]]
+version = "0.14.0"
+criteria = "safe-to-deploy"
+reason = "In every shipped build, under elliptic-curve, group, primefield, wnaf. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.find-msvc-tools]]
+version = "0.1.14"
+criteria = "safe-to-deploy"
+reason = "In the native instance (the mobile binding and the desktop app), at build time, under cc. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.fs-err]]
+version = "2.11.0"
+criteria = "safe-to-deploy"
+reason = "In the mobile binding alone, under uniffi_macros. It has a build script. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.getrandom]]
+version = "0.2.17"
+criteria = "safe-to-deploy"
+reason = "In the native instance (the mobile binding and the desktop app), under ring. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.getrandom]]
+version = "0.4.3"
+criteria = "safe-to-deploy"
+reason = "In the native instance (the mobile binding and the desktop app), under sylo-crypto-native, tempfile. It has a build script. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.group]]
+version = "0.14.0"
+criteria = "safe-to-deploy"
+reason = "In every shipped build, under elliptic-curve, wnaf. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.hashbrown]]
+version = "0.17.1"
+criteria = "safe-to-deploy"
+reason = "In the mobile binding alone, under indexmap. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.hkdf]]
+version = "0.13.0"
+criteria = "safe-to-deploy"
+reason = "In every shipped build, under hpke, sylo-crypto-core. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.hmac]]
+version = "0.13.0"
+criteria = "safe-to-deploy"
+reason = "In every shipped build, under hkdf, rfc6979, sylo-crypto-core. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.hpke]]
+version = "0.14.1"
+criteria = "safe-to-deploy"
+reason = "In every shipped build, under sylo-crypto-core. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.hybrid-array]]
+version = "0.4.15"
+criteria = "safe-to-deploy"
+reason = "In every shipped build, under block-buffer, crypto-bigint, crypto-common, elliptic-curve, hpke, inout, sec1, wnaf. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.indexmap]]
+version = "2.14.2"
+criteria = "safe-to-deploy"
+reason = "In the mobile binding alone, under uniffi_internal_macros, uniffi_pipeline. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.linux-raw-sys]]
+version = "0.12.1"
+criteria = "safe-to-deploy"
+reason = "In the mobile binding alone, under rustix. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.once_cell]]
+version = "1.21.4"
+criteria = "safe-to-deploy"
+reason = "In the native instance (the mobile binding and the desktop app), under rustls, tempfile, uniffi_core, uniffi_macros. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.p256]]
+version = "0.14.0"
+criteria = "safe-to-deploy"
+reason = "In every shipped build, under sylo-crypto-core. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.poly1305]]
+version = "0.9.1"
+criteria = "safe-to-deploy"
+reason = "In every shipped build, under chacha20poly1305. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.primefield]]
+version = "0.14.0"
+criteria = "safe-to-deploy"
+reason = "In every shipped build, under p256, primeorder, wnaf. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.primeorder]]
+version = "0.14.0"
+criteria = "safe-to-deploy"
+reason = "In every shipped build, under p256. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.r-efi]]
+version = "6.0.0"
+criteria = "safe-to-deploy"
+reason = "In the native instance (the mobile binding and the desktop app), under getrandom. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.rfc6979]]
+version = "0.6.0"
+criteria = "safe-to-deploy"
+reason = "In every shipped build, under ecdsa. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.ring]]
+version = "0.17.14"
+criteria = "safe-to-deploy"
+reason = "In the native instance (the mobile binding and the desktop app), under rustls, rustls-webpki. It has a build script. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.rustix]]
+version = "1.1.6"
+criteria = "safe-to-deploy"
+reason = "In the mobile binding alone, under tempfile. It has a build script. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.rustls]]
+version = "0.23.37"
+ships = "0.23.46"
+criteria = "safe-to-deploy"
+reason = "In the native instance (the mobile binding and the desktop app), under sylo-crypto-native. It has a build script. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.rustls-pki-types]]
+version = "1.15.1"
+criteria = "safe-to-deploy"
+reason = "In the native instance (the mobile binding and the desktop app), under rustls, rustls-webpki, webpki-roots. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.rustls-webpki]]
+version = "0.103.16"
+criteria = "safe-to-deploy"
+reason = "In the native instance (the mobile binding and the desktop app), under rustls. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.sec1]]
+version = "0.8.1"
+criteria = "safe-to-deploy"
+reason = "In every shipped build, under elliptic-curve. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.sha1]]
+version = "0.11.0"
+criteria = "safe-to-deploy"
+reason = "In every shipped build, under sylo-crypto-core. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.sha2]]
+version = "0.11.0"
+criteria = "safe-to-deploy"
+reason = "In every shipped build, under ed25519-dalek, hpke, p256, sylo-crypto-core. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.signature]]
+version = "3.0.0"
+criteria = "safe-to-deploy"
+reason = "In every shipped build, under ecdsa, ed25519. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.siphasher]]
+version = "1.0.4"
+criteria = "safe-to-deploy"
+reason = "In the mobile binding alone, under uniffi_meta. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.tempfile]]
+version = "3.27.0"
+criteria = "safe-to-deploy"
+reason = "In the mobile binding alone, under uniffi_pipeline. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.toml]]
+version = "0.9.12+spec-1.1.0"
+criteria = "safe-to-deploy"
+reason = "In the mobile binding alone, under uniffi_macros. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.toml_parser]]
+version = "1.0.9+spec-1.1.0"
+criteria = "safe-to-deploy"
+reason = "In the mobile binding alone, under toml. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.typenum]]
+version = "1.20.1"
+criteria = "safe-to-deploy"
+reason = "In every shipped build, under hybrid-array. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.wasi]]
+version = "0.11.0+wasi-snapshot-preview1"
+ships = "0.11.1+wasi-snapshot-preview1"
+criteria = "safe-to-deploy"
+reason = "In the native instance (the mobile binding and the desktop app), under getrandom. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.webpki-roots]]
+version = "1.0.10"
+criteria = "safe-to-deploy"
+reason = "In the native instance (the mobile binding and the desktop app), under sylo-crypto-native. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.windows-sys]]
+version = "0.52.0"
+criteria = "safe-to-deploy"
+reason = "In the native instance (the mobile binding and the desktop app), under ring. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.windows-sys]]
+version = "0.61.2"
+criteria = "safe-to-deploy"
+reason = "In the mobile binding alone, under errno, rustix, tempfile. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.windows-targets]]
+version = "0.52.6"
+criteria = "safe-to-deploy"
+reason = "In the native instance (the mobile binding and the desktop app), under windows-sys. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.windows_aarch64_gnullvm]]
+version = "0.52.6"
+criteria = "safe-to-deploy"
+reason = "In the native instance (the mobile binding and the desktop app), under windows-targets. It has a build script. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.windows_aarch64_msvc]]
+version = "0.52.6"
+criteria = "safe-to-deploy"
+reason = "In the native instance (the mobile binding and the desktop app), under windows-targets. It has a build script. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.windows_i686_gnu]]
+version = "0.52.6"
+criteria = "safe-to-deploy"
+reason = "In the native instance (the mobile binding and the desktop app), under windows-targets. It has a build script. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.windows_i686_gnullvm]]
+version = "0.52.6"
+criteria = "safe-to-deploy"
+reason = "In the native instance (the mobile binding and the desktop app), under windows-targets. It has a build script. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.windows_i686_msvc]]
+version = "0.52.6"
+criteria = "safe-to-deploy"
+reason = "In the native instance (the mobile binding and the desktop app), under windows-targets. It has a build script. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.windows_x86_64_gnu]]
+version = "0.52.6"
+criteria = "safe-to-deploy"
+reason = "In the native instance (the mobile binding and the desktop app), under windows-targets. It has a build script. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.windows_x86_64_gnullvm]]
+version = "0.52.6"
+criteria = "safe-to-deploy"
+reason = "In the native instance (the mobile binding and the desktop app), under windows-targets. It has a build script. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.windows_x86_64_msvc]]
+version = "0.52.6"
+criteria = "safe-to-deploy"
+reason = "In the native instance (the mobile binding and the desktop app), under windows-targets. It has a build script. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.winnow]]
+version = "0.7.15"
+criteria = "safe-to-deploy"
+reason = "In the mobile binding alone, under toml, toml_parser. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.wnaf]]
+version = "0.14.1"
+criteria = "safe-to-deploy"
+reason = "In every shipped build, under primeorder. No imported audit covers it."
+due = "the security pass"
+
+[[accepted.x25519-dalek]]
+version = "3.0.0"
+criteria = "safe-to-deploy"
+reason = "In every shipped build, under hpke. No imported audit covers it."
+due = "the security pass"

@@ -1,0 +1,17 @@
+sylo remote list: Find a coding session by its title and folder, on their computers. Use this, not status or read, to find one.
+Each session is a line: its id, its computer, its folder, its first words, its state, when it was last active, and run (you started it) or theirs (they did, at the computer). Each computer says whether Claude Code is ready there. Find the one they mean by its first words or folder, then give its id or name to send, read or status. In lab, sylo remote mark --session <id> --set archived|unarchived|deleted (or --name <new name>) does to any session what Archive, Delete and Rename do in Code; an archived one is tagged here.
+
+Gate: read. Changes nothing.
+Usage: sylo remote list [--host <text>] [--ended]
+
+Flags:
+  --host <text> (at most 40 chars): Their computer, by its name as sylo remote list shows it.
+  --ended: Also the sessions that ended in the last 7 days.
+
+Output: up to 6000 characters; longer output is cut.
+
+Examples:
+  sylo remote list
+    Every session going on their computers: find the one they mean here.
+  sylo remote list --ended
+    Those that ended this week too.

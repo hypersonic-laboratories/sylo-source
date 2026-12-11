@@ -1,0 +1,14 @@
+sylo note forget: Forget a person or a subject when the person asks: removes the notes that name it and leaves it out from now on.
+Only in a turn their own message started, and not once it read anything from outside. The topic joins the topics they leave out (at most 8), so their notes and chats that name it stop coming up in search and recall and nothing new about it is noted; it shows in their Settings. The notes that name it are removed, newest first. Matching is by the words written: a name, never what it means.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo note forget --about <text>
+
+Flags:
+  --about <text> (required, at most 100 chars): Who or what to forget, as they name it: a name or a few words, up to 32 characters.
+
+Output: up to 1200 characters; longer output is cut.
+
+Examples:
+  sylo note forget --about "Marco"
+    They asked you to forget everything about Marco.

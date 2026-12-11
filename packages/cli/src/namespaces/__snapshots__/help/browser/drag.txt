@@ -1,0 +1,17 @@
+sylo browser drag: Drag from one point of the latest picture to another.
+Moves as a hand does, for a slider or a piece to put in place in a check for people. The points are the latest picture's pixels.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo browser drag --x <n> --y <n> --to-x <n> --to-y <n>
+
+Flags:
+  --x <n> (required, 0 to 20000): Where it starts: the distance from the left of the latest picture, in its pixels.
+  --y <n> (required, 0 to 20000): Where it starts: the distance from the top of the latest picture, in its pixels.
+  --to-x <n> (required, 0 to 20000): Where it ends: the distance from the left of the latest picture, in its pixels.
+  --to-y <n> (required, 0 to 20000): Where it ends: the distance from the top of the latest picture, in its pixels.
+
+Output: up to 20000 characters; longer output is cut.
+
+Examples:
+  sylo browser drag --x 30 --y 200 --to-x 180 --to-y 200
+    Drag a slider's handle to the right.

@@ -1,0 +1,26 @@
+sylo mail send: Send an email from the person's connected account; with --edit, show it on a card for them to change first.
+Add --edit only when they ask to see or change it before it goes: it opens a card they edit and send. An email they ask you to write and send somewhere, themselves included, goes without it. Every address comes from them, the thread, their contacts or mail, or a page you read; never one you work out: ask them. With --reply and no --to it answers as Reply All would, in its thread; add no address the email only mentions.
+
+Gate: consequential. Read this manual in each run before using it; this page says whether it waits for the person's approval.
+Usage: sylo mail send [--to <text>...] [--cc <text>...] [--subject <text>] [--body <text>] [--reply <text>] [--id <text>] [--attach <text>...] [--edit] [--account <text>]
+
+Flags:
+  --to <text> (at most 254 chars, up to 20 times): A recipient's email address, such as ana@example.com. With --reply, leave it out to answer the thread as Reply All would.
+  --cc <text> (at most 254 chars, up to 20 times): An address to copy.
+  --subject <text> (at most 200 chars): The subject line. With --reply, leave it out to keep the thread's.
+  --body <text> (at most 20000 chars): The message, as plain text; needed unless --id.
+  --reply <text> (at most 200 chars): The id of the message this answers, from sylo mail search or read.
+  --id <text> (at most 200 chars): A saved draft's id, from sylo mail search --query in:drafts: sent as it stands, then out of their drafts.
+  --attach <text> (at most 22 chars, up to 20 times): A file to attach, by its id from sylo files list; up to 20 files and 18 MB together.
+  --edit: Show it on a card for them to change first, always, even where they let you send without asking.
+  --account <text> (at most 320 chars): The connected account to use, by its address; needed when several are connected.
+
+Output: up to 500 characters; longer output is cut.
+
+Examples:
+  sylo mail send --to ana@example.com --subject Friday --body "Lunch at 1?"
+    Ask Ana about lunch.
+  sylo mail send --to ana@example.com --subject "2025 return" --body "Report attached." --attach f111111111111111111111
+    Send Ana a file from Files.
+  sylo mail send --reply 18c0000000000001 --body "1 works."
+    Answer Ana's message in its thread, to the people on it.

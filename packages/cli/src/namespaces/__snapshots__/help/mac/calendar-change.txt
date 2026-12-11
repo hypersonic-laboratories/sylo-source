@@ -1,0 +1,19 @@
+sylo mac calendar-change: Change an event in Calendar on their Mac: its title, start, length, place or note.
+Give the event's id and at least one change. The Mac does it, or asks them on the Mac first and waits for their answer, or refuses.
+
+Gate: consequential. Read this manual in each run before using it; this page says whether it waits for the person's approval.
+Usage: sylo mac calendar-change --id <text> [--title <text>] [--start <text>] [--minutes <n>] [--place <text>] [--note <text>]
+
+Flags:
+  --id <text> (required, at most 254 chars): The event's id, from sylo mac calendar-list.
+  --title <text> (at most 200 chars): Its new title, on one line.
+  --start <text> (at most 16 chars): Its new start, on the Mac's clock: YYYY-MM-DDTHH:MM.
+  --minutes <n> (1 to 10080): How long it now lasts.
+  --place <text> (at most 200 chars): Its new place, on one line.
+  --note <text> (at most 4000 chars): Its new note.
+
+Output: up to 300 characters; longer output is cut.
+
+Examples:
+  sylo mac calendar-change --id ev-7 --start 2026-10-14T10:00
+    Move that event to ten o'clock.

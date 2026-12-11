@@ -1,0 +1,18 @@
+sylo files list: List the files the person keeps, newest first.
+Each line: the id after #, the name quoted, its folder, type and size, where it came from and when. --query matches names, folders and where they came from, never the words in them: read those with sylo files read.
+
+Gate: read. Changes nothing.
+Usage: sylo files list [--query <text>] [--path <text>] [--limit <n>]
+
+Flags:
+  --query <text> (at most 200 chars): Keep files whose name, folder or origin has these words.
+  --path <text> (at most 4096 chars): Only this folder and those under it.
+  --limit <n> (default 10, 1 to 30): Most files to list.
+
+Output: up to 20000 characters; longer output is cut.
+
+Examples:
+  sylo files list
+    The ten newest files.
+  sylo files list --query tax --path Taxes/2025
+    Files about tax in that folder.

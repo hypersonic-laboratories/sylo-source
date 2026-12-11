@@ -1,0 +1,6 @@
+# In the lab mode your Sylo keeps what you tell it to remember, codes included
+
+- **PR:** #2933
+- **Rules:** none new; rules 105 and 163 to 165 are unchanged for the default mode and every deployment that does not run the lab mode; no wire change, no client protocol minor or capability; deep-gated
+
+In the lab mode, and only there, a locker, door, gate or wifi code or a PIN that the person tells their Sylo to remember is saved with `sylo note add` like any other fact, marked sensitive, and read back when they ask. Four checks that dropped such words give way in that mode: the lab prompt no longer says never to keep codes; an import is read with an instruction that skips contact data and secrets in a different form (a card, bank or passport number still stays out); the Journal's key scrub keeps the person's words and cuts only token-shaped strings; and `sylo note add` makes no own-state check. `sylo about show` says it in the person's words ("Codes you tell me in the chat, like a locker or gate code, I keep in your notes. Passwords and card numbers go in your Vault, where I never see them."). Passwords and card numbers are still typed only into the Vault and the Wallet on the person's device, and never reach the chat record or the model; the default mode keeps every refusal it had, byte for byte, and production never runs the mode.

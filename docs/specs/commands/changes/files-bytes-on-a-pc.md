@@ -1,0 +1,14 @@
+# `sylo mac files-share` and `sylo browser upload --mac-file` on a PC
+
+- **PR:** this one
+- **Rules:** 131 amended in place (a `--mac-file` refusal is worded as rule 197 words it for the computer that answered); 197 amended in place (two rows from a computer that isn't a Mac: `not_allowed` with the details `secret_store` and `hard_link`); 218 amended in place (a computer that isn't a Mac that lists `files_read_bytes` takes `files-share` as a Mac does, `sylo mac status` names it there, and the result says whose computer it came from); no new rule, code, op, flag or frame member, no client protocol minor, no capability; not deep-gated (words alone: what a PC hands out is the device-host change `host-windows-files-bytes`, which is)
+- **On a Mac nothing changes:** every definition, help page, result and refusal reads byte for byte as before, and so do the typed tools and the prompt's size. The new words are read only from a computer that isn't a Mac.
+
+A Windows PC that lists `files_read_bytes` (the device-host spec, "Other platforms", change `host-windows-files-bytes`) hands out the bytes of a file in its user folder as a Mac does from its home folder. `sylo mac files-share` and `sylo browser upload --mac-file` reach it as they reach a Mac, and what the model reads of a PC's refusals says what a PC refuses:
+
+- **The actions.** `files-share` and `--mac-file` keep their definitions, flags, gates, checks and limits, and the person's naming of the file is decided before the computer is called, as before. Their descriptions, help pages and the flag's name still say Mac, and the typed tools too. `sylo mac status` names `files-share` among what works on their PC where `files_read_bytes` is listed, and only there; a PC whose host is older lists no such op, so the action is not named.
+- **A file a PC keeps to itself** (`not_allowed`, `secret_store`): `That file is one their PC keeps to itself (AppData, a hidden, system or dot folder, Sylo's own folders, outside the user folder, or a password or mail file), so Sylo doesn't hand it out.` with the hint `Don't try another way to reach it. If the person means to give it, they can copy it into their user folder and name that copy.`
+- **A file with another name** (`not_allowed`, `hard_link`): `That file has another name elsewhere on their PC (a hard link), so Sylo doesn't hand it out.` with the hint `If the person means to give it, they can copy it and name the copy.`
+- **A file kept online** (`not_found`, `not_downloaded`): read as rule 197's row for any files action from a computer that isn't a Mac, so a PC's file is never said to be in iCloud.
+- **The result.** `files-share` says `from their PC` where a Mac's says `from their Mac`, and `from their computer` for another kind of computer.
+- **Not changed.** The device-host op's arguments, the help pages of every action and the namespace's line in the prompt's index.

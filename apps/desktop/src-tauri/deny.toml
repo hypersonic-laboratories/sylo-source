@@ -1,0 +1,478 @@
+# cargo-deny's policy for the desktop app: RustSec advisories, licences, banned crates and build-time code, and crates.io as the only source.
+# crypto/deny.toml's, with what Tauri needs added here alone, each with its reason; the crypto core's policy doesn't change. tools/ci/rust.sh
+# runs it before anything compiles (`desktop gates`), at the version it pins; `tools/ci/rust.sh desktop deny check` runs that same version here.
+
+[graph]
+# Every feature of our own crate on (`cargo metadata --all-features`). A dependency's optional features count only once something turns them on.
+all-features = true
+# The targets the app is built for, so the policy reads what compiles: a crate only Android, iOS or the GNU Windows toolchain uses (jni, ndk,
+# the winapi-*-gnu import libraries) never builds here. deps-check.ts and cargo-vet still read every crate in Cargo.lock. A new target goes here.
+targets = [
+  "aarch64-apple-darwin",
+  "x86_64-apple-darwin",
+  "aarch64-pc-windows-msvc",
+  "x86_64-pc-windows-msvc",
+  "aarch64-unknown-linux-gnu",
+  "x86_64-unknown-linux-gnu",
+]
+
+[advisories]
+# Vulnerabilities and notices always fail. These make yanked versions, and unsound or unmaintained crates anywhere in the graph, fail too.
+yanked = "deny"
+unmaintained = "all"
+unsound = "all"
+# Each entry is { id = "RUSTSEC-...", reason = "..." }, removed when the advisory no longer applies. Both are in gtk-rs 0.18, which
+# webkit2gtk (wry's web view on Linux) is built on; Tauri's Linux stack hasn't moved to gtk-rs 0.20 yet.
+ignore = [
+  { id = "RUSTSEC-2024-0429", reason = "glib 0.18's VariantStrIter, Linux only: no crate in the graph calls it or array_iter_str, which makes one, and our code doesn't; fixed in glib 0.20" },
+  { id = "RUSTSEC-2024-0370", reason = "proc-macro-error, unmaintained: build time only, inside glib-macros and gtk3-macros (gtk-rs 0.18, Linux only); its code runs in the compiler, never in the app" },
+]
+unused-ignored-advisory = "deny"
+
+[licenses]
+# Permissive licences only, as crypto/'s: what's built here ships in our app. A licence just one crate needs goes in `exceptions` for that
+# crate, never here.
+allow = ["Apache-2.0", "BSD-3-Clause", "ISC", "MIT", "Unicode-3.0"]
+confidence-threshold = 0.93
+# This list is the policy, not an inventory of the graph.
+unused-allowed-license = "allow"
+# MPL-2.0 is copyleft per file, as for crypto/'s uniffi: those files stay MPL-2.0 with their source available (it is, unchanged, on
+# crates.io), while our own code keeps its licence. cssparser, cssparser-macros, dtoa-short and selectors parse the app's bundled HTML at
+# build time (tauri-utils, through dom_query) and never ship; option-ext ships, through dirs. Zlib and the LLVM exception are permissive; zlib-rs is flate2's inflater, which hayro-syntax (the PDF check's parser) turns on.
+# webpki-roots is Mozilla's root list as data under CDLA-Permissive-2.0, a permissive licence for data, as in crypto/deny.toml: the crypto
+# core's HTTPS client compiles it in.
+exceptions = [
+  { crate = "cssparser", allow = ["MPL-2.0"] },
+  { crate = "cssparser-macros", allow = ["MPL-2.0"] },
+  { crate = "dtoa-short", allow = ["MPL-2.0"] },
+  { crate = "foldhash", allow = ["Zlib"] },
+  { crate = "option-ext", allow = ["MPL-2.0"] },
+  { crate = "selectors", allow = ["MPL-2.0"] },
+  { crate = "target-lexicon", allow = ["Apache-2.0 WITH LLVM-exception"] },
+  { crate = "webpki-roots", allow = ["CDLA-Permissive-2.0"] },
+  { crate = "zlib-rs", allow = ["Zlib"] },
+]
+
+[licenses.private]
+# Our crates (the app's, and the crypto core's it links) set no licence yet and are never published.
+ignore = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
+
+[bans]
+multiple-versions = "deny"
+wildcards = "deny"
+allow-wildcard-paths = true
+highlight = "all"
+# A duplicate goes here only with a reason, until its dependents agree on one version. Each names who takes which version, and where the
+# skipped one is built: most are gtk-rs 0.18's (Linux), Windows' import libraries, or crates no desktop build compiles.
+skip = [
+  { crate = "base64@0.21.7", reason = "0.21.7 for swift-rs; 0.23.1 for hyper-util, plist, reqwest among others; this one build time only" },
+  { crate = "base64@0.22.1", reason = "0.22.1 for tauri-codegen, tauri-plugin-updater, wry; 0.23.1 for hyper-util, plist, reqwest among others; this one ships on every platform, in the updater" },
+  { crate = "bitflags@1.3.2", reason = "1.3.2 for defmt, javascriptcore-rs, png 0.17.16 among others; 2.13.2 for cairo-rs, core-graphics, core-graphics-types among others; this one ships on Linux only" },
+  { crate = "block-buffer@0.10.4", reason = "0.10.4 for digest 0.10.7; 0.12.1 for cipher, digest 0.11.3 (the crypto core's); this one build time only" },
+  { crate = "cpufeatures@0.2.17", reason = "0.2.17 for sha2 0.10.9; 0.3.1 for chacha20, curve25519-dalek, poly1305 among others (the crypto core's); this one build time only" },
+  { crate = "crypto-common@0.1.7", reason = "0.1.7 for digest 0.10.7; 0.2.2 for aead, cipher, digest 0.11.3 among others (the crypto core's); this one build time only" },
+  { crate = "digest@0.10.7", reason = "0.10.7 for sha2 0.10.9; 0.11.3 for curve25519-dalek, ecdsa, hmac among others (the crypto core's); this one build time only" },
+  { crate = "getrandom@0.2.17", reason = "0.2.17 for ring; 0.3.4 for tauri; 0.4.3 for sylo-crypto-native, tempfile, uuid; this one ships on every platform, where ring draws only the updater's TLS randoms from it" },
+  { crate = "getrandom@0.3.4", reason = "0.3.4 for tauri; 0.2.17 for ring; 0.4.3 for sylo-crypto-native, tempfile, uuid; this one ships on every platform" },
+  { crate = "hashbrown@0.12.3", reason = "0.12.3 for indexmap 1.9.3; 0.17.1 for indexmap 2.14.2; this one build time only" },
+  { crate = "heck@0.4.1", reason = "0.4.1 for glib-macros; 0.5.0 for system-deps, tauri, tauri-build among others; this one build time only, on Linux" },
+  { crate = "indexmap@1.9.3", reason = "1.9.3 for schemars 0.8.22, serde_with; 2.14.2 for plist, serde_with, toml 1.1.6+spec-1.1.0 among others; this one build time only" },
+  { crate = "miniz_oxide@0.8.9", reason = "0.8.9 for png 0.17.16, png 0.18.1; 0.9.1 for flate2; this one ships on macOS and Linux only" },
+  { crate = "png@0.17.16", reason = "0.17.16 for ico; 0.18.1 for muda, tauri-codegen, tray-icon; this one build time only" },
+  { crate = "proc-macro-crate@1.3.1", reason = "1.3.1 for gtk3-macros; 3.5.0 for num_enum_derive; this one build time only, on Linux" },
+  { crate = "proc-macro-crate@2.0.2", reason = "2.0.2 for glib-macros; 3.5.0 for num_enum_derive; this one build time only, on Linux" },
+  { crate = "serde_spanned@0.6.9", reason = "0.6.9 for toml 0.8.2, toml_edit 0.20.2; 1.1.1 for toml 1.1.6+spec-1.1.0; this one build time only, on Linux" },
+  { crate = "sha2@0.10.9", reason = "0.10.9 for tauri-codegen (and wry on Android alone); 0.11.0 for ed25519-dalek, hpke, p256 and sylo-crypto-core; this one build time only" },
+  { crate = "syn@1.0.109", reason = "1.0.109 for proc-macro-error; 3.0.6 for darling_core, darling_macro, displaydoc among others; this one build time only, on Linux" },
+  { crate = "syn@2.0.119", reason = "2.0.119 for defmt-macros, derive_more-impl, dlopen2_derive among others; 3.0.6 for cssparser-macros, darling_core, darling_macro among others; this one build time only" },
+  { crate = "thiserror@1.0.69", reason = "1.0.69 for cairo-rs, gio, glib among others; 2.0.21 for cargo_metadata, defmt-parser, json-patch among others; this one ships on Linux only" },
+  { crate = "thiserror-impl@1.0.69", reason = "1.0.69 for thiserror 1.0.69; 2.0.21 for thiserror 2.0.21; this one build time only, on Linux" },
+  { crate = "toml@0.8.2", reason = "0.8.2 for system-deps; 1.1.6+spec-1.1.0 for cargo_toml, embed-resource, tauri-utils among others; this one build time only, on Linux" },
+  { crate = "toml_datetime@0.6.3", reason = "0.6.3 for proc-macro-crate 2.0.2, toml 0.8.2, toml_edit 0.19.15 among others; 1.1.1+spec-1.1.0 for toml 1.1.6+spec-1.1.0, toml_edit 0.25.15+spec-1.1.0; this one build time only, on Linux" },
+  { crate = "toml_edit@0.19.15", reason = "0.19.15 for proc-macro-crate 1.3.1; 0.25.15+spec-1.1.0 for proc-macro-crate 3.5.0; this one build time only, on Linux" },
+  { crate = "toml_edit@0.20.2", reason = "0.20.2 for proc-macro-crate 2.0.2, toml 0.8.2; 0.25.15+spec-1.1.0 for proc-macro-crate 3.5.0; this one build time only, on Linux" },
+  { crate = "windows-sys@0.52.0", reason = "0.52.0 for ring; 0.61.2 for dirs-sys, errno, mio among others; this one ships on aarch64 Windows only, where ring takes it" },
+  { crate = "windows-sys@0.59.0", reason = "0.59.0 for winreg; 0.61.2 for dirs-sys, errno, mio among others; this one build time only, on Windows (embed-resource's winreg)" },
+  { crate = "winnow@0.5.40", reason = "0.5.40 for toml_edit 0.19.15, toml_edit 0.20.2; 1.0.4 for toml 1.1.6+spec-1.1.0, toml_edit 0.25.15+spec-1.1.0, toml_parser; this one build time only, on Linux" },
+]
+skip-tree = []
+deny = [
+  { crate = "openssl-sys", reason = "TLS comes from the system's own web view and network stack, and the updater's from rustls with ring; nothing in the app links OpenSSL" },
+]
+
+[bans.workspace-dependencies]
+duplicates = "deny"
+include-path-dependencies = true
+unused = "deny"
+
+# Crates that run code at build time (build scripts, proc macros) and everything they depend on are scanned for native executables, scripts and
+# archives. The scan finds files, not malice: cargo-vet's audits are what review the code.
+[bans.build]
+executables = "deny"
+interpreted = "deny"
+enable-builtin-globs = true
+include-dependencies = true
+include-archives = true
+include-workspace = true
+# Every crate allowed a build script, at its exact version, so a new release's build script needs a reviewed line here. By what they do:
+# - finding the system's GTK and WebKitGTK libraries with pkg-config, on Linux: atk-sys, gdk-pixbuf-sys, gdk-sys, gdkx11-sys, gio-sys, glib-sys,
+#   gobject-sys, gtk-sys, javascriptcore-rs-sys, pango-sys, soup3-sys, webkit2gtk-sys;
+# - pointing the linker at Windows' import libraries: windows_aarch64_gnullvm, windows_aarch64_msvc, windows_i686_gnu, windows_i686_gnullvm,
+#   windows_i686_msvc, windows_x86_64_gnu, windows_x86_64_gnullvm, windows_x86_64_msvc;
+# - Tauri's own, which generate code from its config and permission files: tauri, tauri-runtime, tauri-runtime-wry, tauri-plugin-updater
+#   (its permission files and its page script's path, through tauri-plugin), and this app's,
+#   sylo-desktop, which runs tauri-build on tauri.conf.json (and on Windows compiles the icon and manifest into the executable);
+# - probing the compiler, target or system for what to compile, or generating code: anyhow, cairo-sys-rs, camino, cookie, crc32fast, crossbeam-utils,
+#   erased-serde, field-offset, generic-array, getrandom, gio, gtk, httparse, icu_normalizer_data, icu_properties_data, indexmap, jni-sys, libc,
+#   memoffset, muda, objc2, objc2-exception-helper, parking_lot_core, proc-macro-error, proc-macro-error-attr, proc-macro2, quote, rustix,
+#   rustversion, schemars, selectors, serde, serde_core, serde_json, swift-rs, syn, target-lexicon, thiserror, tray-icon, typeid, vswhom-sys,
+#   wasm-bindgen, wasm-bindgen-shared, web_atoms, webview2-com-sys, winapi, winapi-i686-pc-windows-gnu, winapi-x86_64-pc-windows-gnu, wit-bindgen,
+#   wry, x11, x11-dl, zmij;
+# - the updater's TLS, as crypto/'s HTTPS client: ring compiles its C and assembly with cc (its perlasm sources stay unrun), and rustls's is
+#   empty without its nightly-only feature;
+# - the crypto core's, as in crypto/deny.toml: curve25519-dalek picks its backend, and num-traits probes the compiler (under crypto-bigint).
+allow-build-scripts = [
+  "anyhow@1.0.104",
+  "atk-sys@0.18.2",
+  "cairo-sys-rs@0.18.2",
+  "camino@1.2.6",
+  "cookie@0.18.3",
+  "crc32fast@1.5.2",
+  "crossbeam-utils@0.8.23",
+  "curve25519-dalek@5.1.0",
+  "erased-serde@0.4.10",
+  "field-offset@0.3.6",
+  "gdk-pixbuf-sys@0.18.0",
+  "gdk-sys@0.18.2",
+  "gdkx11-sys@0.18.2",
+  "generic-array@0.14.7",
+  "getrandom@0.3.4",
+  "getrandom@0.4.3",
+  "gio-sys@0.18.1",
+  "gio@0.18.4",
+  "glib-sys@0.18.1",
+  "gobject-sys@0.18.0",
+  "gtk-sys@0.18.2",
+  "gtk@0.18.2",
+  "httparse@1.10.1",
+  "icu_normalizer_data@2.3.0",
+  "icu_properties_data@2.3.0",
+  "indexmap@1.9.3",
+  "javascriptcore-rs-sys@1.1.1",
+  "jni-sys@0.3.1",
+  "libc@0.2.190",
+  "memoffset@0.9.1",
+  "muda@0.20.0",
+  "num-traits@0.2.19",
+  "objc2-exception-helper@0.1.1",
+  "objc2@0.6.4",
+  "pango-sys@0.18.0",
+  "parking_lot_core@0.9.12",
+  "proc-macro-error-attr@1.0.4",
+  "proc-macro-error@1.0.4",
+  "proc-macro2@1.0.107",
+  "quote@1.0.47",
+  "ring@0.17.14",
+  "rustix@1.1.6",
+  "rustls@0.23.46",
+  "rustversion@1.0.23",
+  "schemars@0.8.22",
+  "selectors@0.38.0",
+  "serde@1.0.228",
+  "serde_core@1.0.228",
+  "serde_json@1.0.157",
+  "soup3-sys@0.5.0",
+  "swift-rs@1.0.8",
+  "sylo-desktop@0.0.0",
+  "syn@1.0.109",
+  "target-lexicon@0.12.16",
+  "tauri-plugin-updater@2.14.0",
+  "tauri-runtime-wry@2.12.1",
+  "tauri-runtime@2.12.1",
+  "tauri@2.12.1",
+  "thiserror@1.0.69",
+  "thiserror@2.0.21",
+  "tray-icon@0.25.1",
+  "typeid@1.0.3",
+  "vswhom-sys@0.1.3",
+  "wasm-bindgen-shared@0.2.129",
+  "wasm-bindgen@0.2.129",
+  "web_atoms@0.2.6",
+  "webkit2gtk-sys@2.0.2",
+  "webview2-com-sys@0.39.1",
+  "winapi-i686-pc-windows-gnu@0.4.0",
+  "winapi-x86_64-pc-windows-gnu@0.4.0",
+  "winapi@0.3.9",
+  "windows_aarch64_gnullvm@0.42.2",
+  "windows_aarch64_gnullvm@0.52.6",
+  "windows_aarch64_msvc@0.42.2",
+  "windows_aarch64_msvc@0.52.6",
+  "windows_i686_gnu@0.42.2",
+  "windows_i686_gnu@0.52.6",
+  "windows_i686_gnullvm@0.52.6",
+  "windows_i686_msvc@0.42.2",
+  "windows_i686_msvc@0.52.6",
+  "windows_x86_64_gnu@0.42.2",
+  "windows_x86_64_gnu@0.52.6",
+  "windows_x86_64_gnullvm@0.42.2",
+  "windows_x86_64_gnullvm@0.52.6",
+  "windows_x86_64_msvc@0.42.2",
+  "windows_x86_64_msvc@0.52.6",
+  "wit-bindgen@0.57.1",
+  "wry@0.57.0",
+  "x11-dl@2.21.0",
+  "x11@2.21.0",
+  "zmij@1.0.23",
+]
+
+# Files the scan flags in crates that build here, none of which a build script runs (each crate's build script was read for them); pinned by
+# sha256, so a changed file fails the scan again.
+# A maintainer's test script.
+[[bans.build.bypass]]
+crate = "bit-vec@0.8.0"
+allow = [{ path = "crusader.sh", checksum = "e656dcb62d5122a64d55f837992e63cfd3beee37cf74c5ab6ff178a3c7ef943e" }]
+
+# A maintainer's test script.
+[[bans.build.bypass]]
+crate = "cookie@0.18.3"
+allow = [{ path = "scripts/test.sh", checksum = "a76191d56d96c32efcb6883e0983e86beb4c6842e6e5c5a8bfded4c8183ff6f6" }]
+
+# A maintainer's test script (as in crypto/deny.toml).
+[[bans.build.bypass]]
+crate = "curve25519-dalek@5.1.0"
+allow = [{ path = "tests/build_tests.sh", checksum = "7adcf715a27bb24482a9828be3a44f93a944756f7b80042d032a34fb10565f51" }]
+
+# A maintainer's test script.
+[[bans.build.bypass]]
+crate = "darling@0.24.1"
+allow = [{ path = "compiletests.sh", checksum = "03b5044e4de686b5d62424771e7120546b77e2b991b1b8348ec11a52c05c59ad" }]
+
+# A maintainer's code generator, whose output is in the crate's source.
+[[bans.build.bypass]]
+crate = "keyboard-types@0.8.3"
+allow = [{ path = "convert.py", checksum = "a03cfd35a2ddc2bc89ca96f895eb1d5fec558d0c5189ba8994d029f34c77c4dc" }]
+
+# Two Windows libraries its own tests load, which no build here reads or runs.
+[[bans.build.bypass]]
+crate = "libloading@0.7.4"
+allow = [
+  { path = "tests/nagisa32.dll", checksum = "5c69b2bd9c8a6ad04165c221075fc9fade1dd66ca697399ace528a5a62328e36" },
+  { path = "tests/nagisa64.dll", checksum = "e20b95e3036f3289421abd100760874d4f455afd33c3b5b64fec56b191f7d477" },
+]
+
+# ring's perlasm sources, what its pregenerated assembly was made from: its build script runs no Perl when built from crates.io (as in
+# crypto/deny.toml).
+[[bans.build.bypass]]
+crate = "ring@0.17.14"
+allow = [
+  { path = "crypto/chacha/asm/chacha-armv4.pl", checksum = "25100401cfe20d6f39cf71a3f3ffe54b5a2d2b93828f84a104c0599d1c30c9c4" },
+  { path = "crypto/chacha/asm/chacha-armv8.pl", checksum = "05fe6547dab17296cb7e0b8b9253a860a39c7c931569ab22cd420e0083505fe6" },
+  { path = "crypto/chacha/asm/chacha-x86.pl", checksum = "c3b133032416211ffddd63485636ada3ee9783d2a41deb39da59f6cb09b9feab" },
+  { path = "crypto/chacha/asm/chacha-x86_64.pl", checksum = "24e536daad8464a6daea17de527b02f9c3ebe1f09356dd5e48cfdfa04abb955a" },
+  { path = "crypto/cipher/asm/chacha20_poly1305_armv8.pl", checksum = "a7f58ba7d3dd189fe2f1acde2357d62fce89f311509c7a058ead468cd6796de4" },
+  { path = "crypto/cipher/asm/chacha20_poly1305_x86_64.pl", checksum = "48f2a06a297d3575a760d01e219b0b8d8f8733c1e7b6d2aa6e7949cc12c1a9ae" },
+  { path = "crypto/fipsmodule/aes/asm/aes-gcm-avx2-x86_64.pl", checksum = "981415091853018d18144f6b3f3459e5ecf5cddd962d2706f1c7391a48fa6722" },
+  { path = "crypto/fipsmodule/aes/asm/aesni-gcm-x86_64.pl", checksum = "e85c2ddf728eb6253562f24d2db6fb305ed7808110f18949cdcd597e6c52c532" },
+  { path = "crypto/fipsmodule/aes/asm/aesni-x86.pl", checksum = "c08d6b755f541256190730274fde1d8634165760856bf05d1a0300f7f1313e91" },
+  { path = "crypto/fipsmodule/aes/asm/aesni-x86_64.pl", checksum = "74e331f10e9e97ae998a1929cacd7f6653b4826158a9269a82d5780ccfad72c8" },
+  { path = "crypto/fipsmodule/aes/asm/aesv8-armx.pl", checksum = "989b4086b368c8df4085dc433d020e463a9c24716e59b473fdbcc751d8357e21" },
+  { path = "crypto/fipsmodule/aes/asm/aesv8-gcm-armv8.pl", checksum = "e2f7e1a1147f711255e974f5942be63139da27db8da0706b0e7bfe23e4ef4c48" },
+  { path = "crypto/fipsmodule/aes/asm/bsaes-armv7.pl", checksum = "b262de8ca1d88c83de3319a926c637ae51781d530b710904bafd3ad360f52929" },
+  { path = "crypto/fipsmodule/aes/asm/ghash-armv4.pl", checksum = "d1a0f8100031e2c6babc97eacc8b05cb076952a2d63d07487ceebbb8ce176e18" },
+  { path = "crypto/fipsmodule/aes/asm/ghash-neon-armv8.pl", checksum = "6530524ab8c968cfc2867355cda5021da30ebd256e229e52b8936419a1f968d5" },
+  { path = "crypto/fipsmodule/aes/asm/ghash-x86.pl", checksum = "4487fc642997d6741981381da74f7e72cbf9297682e5b7ada9bb57cc1101f786" },
+  { path = "crypto/fipsmodule/aes/asm/ghash-x86_64.pl", checksum = "889157ff342fae29cec2e84f5d767e8c2e39910626a113ede4ffb526cd757f04" },
+  { path = "crypto/fipsmodule/aes/asm/ghashv8-armx.pl", checksum = "081ec51966fee94ee0bd5710e82a581c5b131deec40347d79587a6db9ae8c6a8" },
+  { path = "crypto/fipsmodule/aes/asm/vpaes-armv7.pl", checksum = "0cccfba4deebf93ae317c4e14c2986ec8abac58e4a8557924248eebaa975139e" },
+  { path = "crypto/fipsmodule/aes/asm/vpaes-armv8.pl", checksum = "7c0e738f4166f38f39bb709ca0bde1a3cec009708646c7c94971dce28b3fa9c9" },
+  { path = "crypto/fipsmodule/aes/asm/vpaes-x86.pl", checksum = "ef5252558dc5b23b7550800f53ab3d7c508f2a4fe71c717c5b35b05a971ec3d6" },
+  { path = "crypto/fipsmodule/aes/asm/vpaes-x86_64.pl", checksum = "b54f198a0faac2cc144f98a6c14019fe6d58d897124c7d69aebb2535a0102de9" },
+  { path = "crypto/fipsmodule/bn/asm/armv4-mont.pl", checksum = "2cb2a0a84c4281a9dda17945b94e76b5a9656dc2df6d8c2c1e62be7ff59e3b12" },
+  { path = "crypto/fipsmodule/bn/asm/armv8-mont.pl", checksum = "8993f64606360cbc1b688a1ec3ffd7011464ea78823a126df10e29bd94adaf13" },
+  { path = "crypto/fipsmodule/bn/asm/x86-mont.pl", checksum = "3a7085a9c8de3d7fd684de75d397e1aa4b74ca0386e9bc4d353626e06b6be3ab" },
+  { path = "crypto/fipsmodule/bn/asm/x86_64-mont.pl", checksum = "14cd1cb9fa1dd08473afa943e90ce98a43fbb4a9323d3101871f6724fb6b27ac" },
+  { path = "crypto/fipsmodule/bn/asm/x86_64-mont5.pl", checksum = "c0529d1a7faefd26c065601d5cfdc081c314c04294fd2c69589696681edf867c" },
+  { path = "crypto/fipsmodule/ec/asm/p256-armv8-asm.pl", checksum = "029ce13a55ccf289f3cb58271ab6e1602f4b68ec244c3cbe739cc0858944ad50" },
+  { path = "crypto/fipsmodule/ec/asm/p256-x86_64-asm.pl", checksum = "454c278064dbae0f718bb2e415efee97e31a38958776623574632961b24e34ca" },
+  { path = "crypto/fipsmodule/sha/asm/sha256-armv4.pl", checksum = "1a9cc7c77921fb44912bf6e946d002a59a66ead474d0dc8b2bc581492dd941c5" },
+  { path = "crypto/fipsmodule/sha/asm/sha512-armv4.pl", checksum = "d900f16d6ecc4187a5a5ee35f1e7cf932ca5fe934ddeb4e0e55a8a05ff8393b7" },
+  { path = "crypto/fipsmodule/sha/asm/sha512-armv8.pl", checksum = "3db10ef65179656aa709cdab607ca3c5a2f5244d33071984385eb5990f7b404e" },
+  { path = "crypto/fipsmodule/sha/asm/sha512-x86_64.pl", checksum = "ab4c2e2cd6425b26d7df080bf363e938242016bfc929e523aa3318c6d352a098" },
+  { path = "crypto/perlasm/arm-xlate.pl", checksum = "18c99bd9639d132b091bd360af7a1cfc57148b46cabcc7d20224c68a35d432bf" },
+  { path = "crypto/perlasm/x86_64-xlate.pl", checksum = "783d46f1a12d150a60d51b44e3c1141b19ff65268f8d85e9bb4a44cdf32b9caa" },
+  { path = "crypto/perlasm/x86asm.pl", checksum = "99a3123e5135486546b36cf32c8e91f3635451cb9d926acdc6ac4d82aa652ed5" },
+  { path = "crypto/perlasm/x86gas.pl", checksum = "48bd5fb1f764137fe58dac82e86b8876bc9bdfd041ff53b5706ba2ad46bf6d80" },
+  { path = "crypto/perlasm/x86nasm.pl", checksum = "15383baac0a53850322e304b8f2ff9f210bed8c0d080ae938d329d71ed93d71e" },
+]
+
+# A generator of the benchmark's test text, which a maintainer runs by hand and no build reads.
+[[bans.build.bypass]]
+crate = "brotli-decompressor@5.0.3"
+allow = [
+  { path = "src/bin/ipsum_gen.py", checksum = "9b4824588a75449acfbc6d87a5217aa225384e0d4523cb6228c89064762201d4" },
+]
+
+# A maintainer's generator of the operator table, which a maintainer runs by hand and no build reads.
+[[bans.build.bypass]]
+crate = "hayro-syntax@0.8.0"
+allow = [
+  { path = "src/content/gen_ops.py", checksum = "44c2b67960dd887bc27c04fe5b542dde4f923745ea9b61a0f7bee40a5af8c540" },
+]
+
+# Maintainers' generators of the glyph-name and font-table sources, which a maintainer runs by hand and no build reads.
+[[bans.build.bypass]]
+crate = "read-fonts@0.43.3"
+allow = [
+  { path = "scripts/gen_agl.py", checksum = "1294752d1fe81f774665c545475a6c0f19cf38340da3c96b4aabba4440830952" },
+  { path = "scripts/gen_tables.py", checksum = "983a34f477712de6630bf29873c6b5f8d1db58c3bf582048deb671e03cc9d4b1" },
+]
+
+# A maintainer's generator of the auto-hinter's style table, which a maintainer runs by hand and no build reads.
+[[bans.build.bypass]]
+crate = "skrifa@0.46.2"
+allow = [
+  { path = "scripts/gen_autohint_styles.py", checksum = "df891e37f348898e124c5199ba13e9b6bb6d2f6d4b2e2bb3858753e3ea073fdd" },
+]
+
+# A Go program that made its tests' certificates, which no build compiles or runs.
+[[bans.build.bypass]]
+crate = "rustls-platform-verifier@0.7.1"
+allow = [{ path = "src/tests/verification_mock/ca.go", checksum = "6c3bec898f4a94cfc7ee0cd53d2aa416ae431d1f2f134c855b98fd9b2fdc80a2" }]
+
+# A test's script.
+[[bans.build.bypass]]
+crate = "serialize-to-javascript@0.1.2"
+allow = [{ path = "tests/keygen.js", checksum = "a0431369a9881b8895c1ecd47f5d17eb3afc5fd8e78903b8d8877b62378bba0a" }]
+
+# This app's own build output: the crate is its workspace's root, so cargo's target/ sits inside it and the scan would read every compiled
+# build script and library there (CI restores them from main's cache). Never source; the stamp of the gates' pass is there too.
+# And the device host's own scripts, which the app compiles in as text and hands to the system's script runner (src/hands/scripted.rs): the
+# build script neither reads nor runs them. Pinned like every other, so a changed script fails the scan until its new sum is put here.
+[[bans.build.bypass]]
+crate = "sylo-desktop"
+allow-globs = ["target/**"]
+allow = [
+  { path = "src/hands/scripts/calendar.js", checksum = "2d370d2c9f16219b47a64931f36a310a311169f83407e7bfc8e8872b5690b957" },
+  { path = "src/hands/scripts/contacts.js", checksum = "befc6af85a6fa32588bd0f7b570200cfd54544de311c9ad82251ae32bee6af90" },
+  { path = "src/hands/scripts/mail.js", checksum = "020ae2a3c751aeaf56627d9e89876a152d496e9c50f4d7266e0be25f85a438e0" },
+  { path = "src/hands/scripts/messages.js", checksum = "47e808bfb430ac70fa5a94e41c1d534c83d3199e2cefd2556c835ad3ea2339e0" },
+  { path = "src/hands/scripts/notes.js", checksum = "1176f3bff60e24406ab2f9539a2470fd1ed524fcda3ce1a246f413eaf730fe5b" },
+  { path = "src/hands/scripts/ocr.js", checksum = "dbcc3040e26fa84bbacc015626c980ed16a1aeff1c4ad23bcd18923be167b43e" },
+  { path = "src/hands/scripts/pdf.js", checksum = "d75cc639ba2ac998c39a3e278e1e338eb4037ed5d9a787e5ec7e4d76cacc82ca" },
+]
+
+# The crypto core's own crates, scanned from their folders under crypto/ as the app's path dependencies: the Public Suffix List's refresh
+# script, which a maintainer runs by hand and no build reads; and beside the dispatcher's crate its npm package's installs and builds
+# (node_modules/, and the WebAssembly module in dist/), which Cargo never reads.
+[[bans.build.bypass]]
+crate = "sylo-crypto-core"
+allow = [{ path = "src/psl/refresh.py", checksum = "78106369e58cae435803390a4c9ff8c02fdca7e523ee0b4026f553a8934abf62" }]
+
+[[bans.build.bypass]]
+crate = "sylo-crypto-wasm"
+allow-globs = ["dist/**", "node_modules/**"]
+
+# A maintainer's script and a CI action.
+[[bans.build.bypass]]
+crate = "target-lexicon@0.12.16"
+allow = [
+  { path = ".github/actions/install-rust/main.js", checksum = "a3b72c6946e2e8f159ffd7d5bac33e578f48034b971a6f40f57c540b90fc34bd" },
+  { path = "scripts/rust-targets.sh", checksum = "89564342916321c5bc35e772d374a7f0af22cc9ae6dcc0027eca48d2269f18cb" },
+]
+
+# The updater's page script, which Tauri compiles into the app only with app.withGlobalTauri, off in tauri.conf.json; its build script only
+# records the path.
+[[bans.build.bypass]]
+crate = "tauri-plugin-updater@2.14.0"
+allow = [{ path = "api-iife.js", checksum = "2b06134e561371bb2568c6024a90c2cd98362a2f9486d5de682f775abb999f53" }]
+
+# The isolation pattern's script, compiled in as text for a feature the app doesn't turn on.
+[[bans.build.bypass]]
+crate = "tauri-utils@2.10.1"
+allow = [{ path = "src/pattern/isolation.js", checksum = "de0f027c5ae314b1a9c03da8fa1c0cb7e961fe1b076d0dd763e10f277e5f14a9" }]
+
+# The scripts Tauri compiles into the app as text (include_str!) and injects into the web view; its build script only records one's path.
+[[bans.build.bypass]]
+crate = "tauri@2.12.1"
+allow = [
+  { path = "scripts/bundle.global.js", checksum = "a5354c0a20fdc756bd5357695aac0620964a42241cd397530437fb8991c5bd74" },
+  { path = "scripts/core.js", checksum = "71056442a732cca1f03572ccae96d68e16104c3a591c64de9618cd304e063070" },
+  { path = "scripts/freeze_prototype.js", checksum = "599745f0da51f0ba6c7dcbb7c770d6f538f337f6df7f1bf420e4043b9e4b6bf9" },
+  { path = "scripts/init.js", checksum = "2a062abc65bc99ac458dd9a78701a8a9e3f473aa1f25afa64dc810036932f973" },
+  { path = "scripts/ipc-protocol.js", checksum = "68ae690606006f733bde75dd8bb6748464954a22c7e83914a93b1abc221d7072" },
+  { path = "scripts/ipc.js", checksum = "3e3766fc90efa68003096cbf0a07c6a00cb31c5756d55b5a68ebbfd2930c4865" },
+  { path = "scripts/isolation.js", checksum = "58e79828ba6d68c79eceb276d62f766710f77df70c5fec1f79176bd6aa6d0ae1" },
+  { path = "scripts/pattern.js", checksum = "149570459687f1636c02e41ede8b40efe52378965eeddb6dbfebc0c525a3551b" },
+  { path = "scripts/process-ipc-message-fn.js", checksum = "d51917f89e4d3d318d63f1f4f5a7ac7ea1399a5b85c81a840c4d606597f29132" },
+  { path = "src/event/init.js", checksum = "8946488895cc9879f2bf8fee98be454d0f21949b946c264b47d2a2fc84eb1df0" },
+  { path = "src/path/init.js", checksum = "6ecfef8c9078a591f04c5eb7ed355721efcba1eb820a0b5067be1dcca7748ef3" },
+  { path = "src/webview/scripts/print.js", checksum = "2a7c344c3c7285cc30ae14b741484db1acf24f03a22bda6ffe6c6d16d8acbf0b" },
+  { path = "src/webview/scripts/toggle-devtools.js", checksum = "433c08901992823a37396ce72a695636bd034c1b960364b7d9c75f261f771770" },
+  { path = "src/webview/scripts/zoom-hotkey.js", checksum = "3a29990c1551bbb7bbca34e318dd6a044963c6d8b7cc14c1600db6e6f45fdc97" },
+  { path = "src/window/scripts/drag.js", checksum = "2d47d2e302512024af4ded95b89f8b1f5c8d83530d287c252052112901a59888" },
+]
+
+# A maintainer's test script.
+[[bans.build.bypass]]
+crate = "tracing@0.1.44"
+allow = [{ path = "test-macros/bin/macro-results.sh", checksum = "86cc594cd5988829226e5558f97463c709820ee33b85355aadf06e61d6e242ec" }]
+
+# A maintainer's build and test scripts (as in crypto/deny.toml).
+[[bans.build.bypass]]
+crate = "untrusted@0.9.0"
+allow = [
+  { path = "mk/cargo.sh", checksum = "766c00df2767ac0998000e9b55d076b6dbbeb05ecf4c4d9b317df8551fae1bbe" },
+  { path = "mk/install-build-tools.sh", checksum = "90ec3cce41b1660b5103a37803e537ff167bae17badaca2d89f492116555919d" },
+  { path = "mk/runner", checksum = "471602c60f4243f87ebf952f8e69c07dfa29d8c69f2ef3885a4c61a2d6bf3b33" },
+]
+
+# A maintainer's benchmark script.
+[[bans.build.bypass]]
+crate = "walkdir@2.5.0"
+allow = [{ path = "compare/walk.py", checksum = "d49e26d0b8b2b201d00f2f46bf1f9db46f873c27332da679c9a7adbbf54462d2" }]
+
+# Microsoft's WebView2 loader, which its build script copies and hands the linker on Windows.
+[[bans.build.bypass]]
+crate = "webview2-com-sys@0.39.1"
+allow = [
+  { path = "arm64/WebView2Loader.dll", checksum = "a0de1844933a10c898f833771a85f0ab9a0e3c745d4715f63d2d9730f9416025" },
+  { path = "arm64/WebView2Loader.dll.lib", checksum = "d70271daa44507865ca0696cd1c1ede5e58e694eec74cb2d06e17dbbe205e9a2" },
+  { path = "arm64/WebView2LoaderStatic.lib", checksum = "4a1ca4b518337c508aa0d778b220c6e59558fce21f4fd0d79a6ea944dd9d5208" },
+  { path = "x64/WebView2Loader.dll", checksum = "86545b66cdb0603bc26b626fb9ad610cb6e71f28d468f5ea66df23b03dda96d5" },
+  { path = "x64/WebView2Loader.dll.lib", checksum = "bfc8ccaaa056be95243a5b66a827e5849d2bb39676fca4dcc2053796d8e15c6d" },
+  { path = "x64/WebView2LoaderStatic.lib", checksum = "89c6b872783b8f6c3cedbff618adb42082d455c615453ae10cfc753f1e8f25d8" },
+  { path = "x86/WebView2Loader.dll", checksum = "161dc6673084a31f64670ace8e61cb0e1b55af815b6c7c8217a0cdd8503454e2" },
+  { path = "x86/WebView2Loader.dll.lib", checksum = "a3ec0ee539d58fe72391f2e89cb814f96fab721c6d8d30953d152ea95dffad49" },
+  { path = "x86/WebView2LoaderStatic.lib", checksum = "0513f7e61304321f2d91e1851475be07e091042aa3640597e660608f72521e6c" },
+]
+
+# Windows' import library, which the linker reads on Windows.
+[[bans.build.bypass]]
+crate = "windows_aarch64_msvc@0.52.6"
+allow = [{ path = "lib/windows.0.52.0.lib", checksum = "ca85dd7757f338ba00d0bc19229f176ee426a707425ee4fcf205ec491a95bd5a" }]
+
+# Windows' import library, which the linker reads on Windows.
+[[bans.build.bypass]]
+crate = "windows_x86_64_gnu@0.52.6"
+allow = [{ path = "lib/libwindows.0.52.0.a", checksum = "33f0f658b3d2108a4b7ba7809e2dcb5ad0431d9c474be5adc5efa2944f24f665" }]
+
+# Windows' import library, which the linker reads on Windows.
+[[bans.build.bypass]]
+crate = "windows_x86_64_msvc@0.52.6"
+allow = [{ path = "lib/windows.0.52.0.lib", checksum = "24d8cbc445955b0d48041948a3c71ce2cddb948c089b25ec7106fadd9f3efde0" }]
+
+# An example's script, which no build compiles or runs.
+[[bans.build.bypass]]
+crate = "wry@0.57.0"
+allow = [{ path = "examples/custom_protocol/script.js", checksum = "6e08b96e8e1e0a3acb924a4ea63d45f45544ed82b253b8b9e33aace1e323656e" }]
+
+# A CI script that runs the tests on an Android device.
+[[bans.build.bypass]]
+crate = "xattr@1.6.1"
+allow = [{ path = ".github/workflows/run-on-host.sh", checksum = "1a96781236b34e9bb4df9245a0b6d5fe9ebe7c460e9521b556b57485bf8f6251" }]

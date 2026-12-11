@@ -1,0 +1,18 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- Handing a downloaded, verified APK to the system package installer. Google Play restricts this permission for apps that update
+       themselves, so it lives in this module alone, and the module is linked only into builds made to update themselves (app.plugin.js). -->
+  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+  <application>
+    <!-- Hears the system's DownloadManager finish the build, with the app closed (UpdateDownloadReceiver). Exported because the system sends it
+         from outside; only a sender holding SEND_DOWNLOAD_COMPLETED_INTENTS (the system's download service) reaches it, it acts only on the one transfer
+         this app started, and it checks the file again whatever it is told. -->
+    <receiver
+      android:name="expo.modules.sylo.updater.UpdateDownloadReceiver"
+      android:exported="true"
+      android:permission="android.permission.SEND_DOWNLOAD_COMPLETED_INTENTS">
+      <intent-filter>
+        <action android:name="android.intent.action.DOWNLOAD_COMPLETE" />
+      </intent-filter>
+    </receiver>
+  </application>
+</manifest>

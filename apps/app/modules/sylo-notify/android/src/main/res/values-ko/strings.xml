@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Korean: values/strings.xml says what these are. -->
+<resources>
+  <string name="sylo_alert_title">내 사일로</string>
+  <string name="sylo_alert_message">내 사일로에게서 메시지가 왔어요</string>
+  <string name="sylo_alert_card">내 사일로가 확인을 기다려요</string>
+  <string name="sylo_alert_task">내 사일로가 작업을 마쳤어요</string>
+  <string name="sylo_alert_login">브라우저에서 내 사일로에 로그인했어요</string>
+  <string name="sylo_alert_device">내 사일로에 기기가 추가됐어요</string>
+  <string name="sylo_alert_join">기기 하나가 내 사일로에 연결하려고 해요</string>
+  <string name="sylo_alert_review">계정에 관한 사일로의 안내가 있어요</string>
+  <string name="sylo_alert_people">누군가 무언가를 보냈어요</string>
+  <string name="sylo_alert_ask">누군가 질문을 보냈어요</string>
+  <string name="sylo_alert_group">그룹에 새 소식이 있어요</string>
+  <string name="sylo_alert_card_from">%1$s: 확인이 필요해요</string>
+  <string name="sylo_alert_channel">내 사일로의 메시지</string>
+</resources>

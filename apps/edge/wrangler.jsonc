@@ -1,0 +1,881 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  // The top level is local dev and the tests. Its name is no deployed Worker's, so a deploy without `--env` finds no token that covers it.
+  "name": "sylo-edge-local",
+  "main": "src/main.ts",
+  // Not past the newest date the test pool's workerd supports; move both together.
+  "compatibility_date": "2026-08-15",
+  "compatibility_flags": ["nodejs_compat"],
+  // Workspace packages are bundled from source, like the tests and the type checker take them through the `@sylo/source` export condition.
+  // Wrangler's bundler takes no custom condition from its config, so each subpath the Worker imports is mapped here; applies to every environment.
+  "alias": {
+    "@sylo/bundle/actions": "../../packages/bundle/src/actions.ts",
+    "@sylo/bundle/api": "../../packages/bundle/src/api.ts",
+    "@sylo/bundle/check": "../../packages/bundle/src/check.ts",
+    "@sylo/bundle/glyph-pack": "../../packages/bundle/src/glyph-pack.ts",
+    "@sylo/bundle/manifest": "../../packages/bundle/src/manifest.ts",
+    "@sylo/bundle/schedule": "../../packages/bundle/src/schedule.ts",
+    "@sylo/bundle/templates": "../../packages/bundle/src/templates.ts",
+    "@sylo/bundle/zip": "../../packages/bundle/src/zip.ts",
+    "@sylo/call/area-codes": "../../packages/call/src/area-codes.ts",
+    "@sylo/call/asks": "../../packages/call/src/asks.ts",
+    "@sylo/call/completions": "../../packages/call/src/completions.ts",
+    "@sylo/call/contract": "../../packages/call/src/contract.ts",
+    "@sylo/call/dial-policy": "../../packages/call/src/dial-policy.ts",
+    "@sylo/call/lines": "../../packages/call/src/lines.ts",
+    "@sylo/call/meter": "../../packages/call/src/meter.ts",
+    "@sylo/call/mulaw": "../../packages/call/src/mulaw.ts",
+    "@sylo/call/outcome": "../../packages/call/src/outcome.ts",
+    "@sylo/call/pace": "../../packages/call/src/pace.ts",
+    "@sylo/call/passage": "../../packages/call/src/passage.ts",
+    "@sylo/call/passage-check": "../../packages/call/src/passage-check.ts",
+    "@sylo/call/prompt": "../../packages/call/src/prompt.ts",
+    "@sylo/call/recording": "../../packages/call/src/recording.ts",
+    "@sylo/call/sfu-packet": "../../packages/call/src/sfu-packet.ts",
+    "@sylo/call/stream": "../../packages/call/src/stream.ts",
+    "@sylo/call/token": "../../packages/call/src/token.ts",
+    "@sylo/call/tracks": "../../packages/call/src/tracks.ts",
+    "@sylo/call/transcript": "../../packages/call/src/transcript.ts",
+    "@sylo/call/turn-key": "../../packages/call/src/turn-key.ts",
+    "@sylo/call/upsample": "../../packages/call/src/upsample.ts",
+    "@sylo/call/wav": "../../packages/call/src/wav.ts",
+    "@sylo/cli/app": "../../packages/cli/src/namespaces/app.ts",
+    "@sylo/cli/approval": "../../packages/cli/src/approval.ts",
+    "@sylo/cli/autonomy": "../../packages/cli/src/autonomy.ts",
+    "@sylo/cli/catalog": "../../packages/cli/src/namespaces/catalog.ts",
+    "@sylo/cli/challenge": "../../packages/cli/src/challenge.ts",
+    "@sylo/cli/command": "../../packages/cli/src/command.ts",
+    "@sylo/cli/command-line": "../../packages/cli/src/command-line.ts",
+    "@sylo/cli/computer": "../../packages/cli/src/namespaces/computer.ts",
+    "@sylo/cli/context": "../../packages/cli/src/context.ts",
+    "@sylo/cli/fence-outside": "../../packages/cli/src/fence-outside.ts",
+    "@sylo/cli/flag-schema": "../../packages/cli/src/flag-schema.ts",
+    "@sylo/cli/flags": "../../packages/cli/src/flags.ts",
+    "@sylo/cli/geocode": "../../packages/cli/src/geocode.ts",
+    "@sylo/cli/gmail": "../../packages/cli/src/namespaces/gmail.ts",
+    "@sylo/cli/guarded-fetch": "../../packages/cli/src/guarded-fetch.ts",
+    "@sylo/cli/hq": "../../packages/cli/src/hq.ts",
+    "@sylo/cli/hq-fixture": "../../packages/cli/src/hq-fixture.ts",
+    "@sylo/cli/mail-strip": "../../packages/cli/src/namespaces/mail-strip.ts",
+    "@sylo/cli/mail-revise": "../../packages/cli/src/namespaces/mail-revise.ts",
+    "@sylo/cli/mac-in-the-way": "../../packages/cli/src/mac-in-the-way.ts",
+    "@sylo/cli/mac-window": "../../packages/cli/src/mac-window.ts",
+    "@sylo/cli/namespaces/browser": "../../packages/cli/src/namespaces/browser.ts",
+    "@sylo/cli/namespaces/web": "../../packages/cli/src/namespaces/web.ts",
+    "@sylo/cli/note-dates": "../../packages/cli/src/note-dates.ts",
+    "@sylo/cli/note-fact": "../../packages/cli/src/note-fact.ts",
+    "@sylo/cli/note-search": "../../packages/cli/src/note-search.ts",
+    "@sylo/cli/note-marks": "../../packages/cli/src/note-marks.ts",
+    "@sylo/cli/outlook-mail": "../../packages/cli/src/namespaces/outlook-mail.ts",
+    "@sylo/cli/output": "../../packages/cli/src/output.ts",
+    "@sylo/cli/own-state-refusal": "../../packages/cli/src/own-state-refusal.ts",
+    "@sylo/cli/page-diff": "../../packages/cli/src/page-diff.ts",
+    "@sylo/cli/parse": "../../packages/cli/src/parse.ts",
+    "@sylo/cli/pod-bundles": "../../packages/cli/src/pod-bundles.ts",
+    "@sylo/cli/remote": "../../packages/cli/src/namespaces/remote.ts",
+    "@sylo/cli/remote-names": "../../packages/cli/src/remote-names.ts",
+    "@sylo/cli/run": "../../packages/cli/src/run.ts",
+    "@sylo/cli/sign-in-page": "../../packages/cli/src/sign-in-page.ts",
+    "@sylo/cli/skills": "../../packages/cli/src/skills.ts",
+    "@sylo/cli/hub-app": "../../packages/cli/src/namespaces/hub-app.ts",
+    "@sylo/cli/pod-app": "../../packages/cli/src/namespaces/pod-app.ts",
+    "@sylo/cli/claim-key": "../../packages/cli/src/claim-key.ts",
+    "@sylo/cli/profile-slots": "../../packages/cli/src/profile-slots.ts",
+    "@sylo/cli/tool": "../../packages/cli/src/tool.ts",
+    "@sylo/cli/transcendence": "../../packages/cli/src/transcendence.ts",
+    "@sylo/cli/ui-page": "../../packages/cli/src/ui-page.ts",
+    "@sylo/connectors/catalogue": "../../packages/connectors/src/catalogue.ts",
+    "@sylo/connectors/catalogue-entry": "../../packages/connectors/src/catalogue-entry.ts",
+    "@sylo/connectors/composio": "../../packages/connectors/src/composio.ts",
+    "@sylo/connectors/connection": "../../packages/connectors/src/connection.ts",
+    "@sylo/connectors/consent": "../../packages/connectors/src/consent.ts",
+    "@sylo/connectors/custom/call": "../../packages/connectors/src/custom/call.ts",
+    "@sylo/connectors/custom/caller": "../../packages/connectors/src/custom/caller.ts",
+    "@sylo/connectors/custom/consent": "../../packages/connectors/src/custom/consent.ts",
+    "@sylo/connectors/custom/discovery": "../../packages/connectors/src/custom/discovery.ts",
+    "@sylo/connectors/custom/origin": "../../packages/connectors/src/custom/origin.ts",
+    "@sylo/connectors/custom/register": "../../packages/connectors/src/custom/register.ts",
+    "@sylo/connectors/custom/tools": "../../packages/connectors/src/custom/tools.ts",
+    "@sylo/connectors/definition": "../../packages/connectors/src/definition.ts",
+    "@sylo/connectors/entry": "../../packages/connectors/src/entry.ts",
+    "@sylo/connectors/form": "../../packages/connectors/src/form.ts",
+    "@sylo/connectors/mcp": "../../packages/connectors/src/mcp.ts",
+    "@sylo/connectors/oauth": "../../packages/connectors/src/oauth.ts",
+    "@sylo/connectors/permissions": "../../packages/connectors/src/permissions.ts",
+    "@sylo/connectors/providers": "../../packages/connectors/src/providers.ts",
+    "@sylo/connectors/scopes": "../../packages/connectors/src/scopes.ts",
+    "@sylo/crypto": "../../crypto/wasm/ts/index.ts",
+    "@sylo/diagnostics/error-event": "../../packages/diagnostics/src/error-event.ts",
+    "@sylo/diagnostics/stack": "../../packages/diagnostics/src/stack.ts",
+    "@sylo/domain/music/tags": "../../packages/domain/src/music/tags.ts",
+    "@sylo/loop/account-ids": "../../packages/loop/src/account-ids.ts",
+    "@sylo/loop/act-judge": "../../packages/loop/src/act-judge.ts",
+    "@sylo/loop/activity-store": "../../packages/loop/src/activity-store.ts",
+    "@sylo/loop/agent-run": "../../packages/loop/src/agent-run.ts",
+    "@sylo/loop/ask-readable": "../../packages/loop/src/ask-readable.ts",
+    "@sylo/loop/artifact-store": "../../packages/loop/src/artifact-store.ts",
+    "@sylo/loop/attachment-extract": "../../packages/loop/src/attachment-extract.ts",
+    "@sylo/loop/cleanup": "../../packages/loop/src/cleanup.ts",
+    "@sylo/loop/code-reply": "../../packages/loop/src/code-reply.ts",
+    "@sylo/loop/card-notes": "../../packages/loop/src/card-notes.ts",
+    "@sylo/loop/chats": "../../packages/loop/src/chats.ts",
+    "@sylo/loop/checkpoint": "../../packages/loop/src/checkpoint.ts",
+    "@sylo/loop/chips": "../../packages/loop/src/chips.ts",
+    "@sylo/loop/claimed": "../../packages/loop/src/claimed.ts",
+    "@sylo/loop/core-memory": "../../packages/loop/src/core-memory.ts",
+    "@sylo/loop/core-memory-review": "../../packages/loop/src/core-memory-review.ts",
+    "@sylo/loop/core-memory-scan": "../../packages/loop/src/core-memory-scan.ts",
+    "@sylo/loop/code-job": "../../packages/loop/src/code-job.ts",
+    "@sylo/loop/goal-check": "../../packages/loop/src/goal-check.ts",
+    "@sylo/loop/client-log-store": "../../packages/loop/src/client-log-store.ts",
+    "@sylo/loop/attachment-image": "../../packages/loop/src/attachment-image.ts",
+    "@sylo/loop/attachment-store": "../../packages/loop/src/attachment-store.ts",
+    "@sylo/loop/attachment-turn": "../../packages/loop/src/attachment-turn.ts",
+    "@sylo/loop/brief": "../../packages/loop/src/brief.ts",
+    "@sylo/loop/learned-skills": "../../packages/loop/src/learned-skills.ts",
+    "@sylo/loop/routine-defaults": "../../packages/loop/src/routine-defaults.ts",
+    "@sylo/loop/heads-up": "../../packages/loop/src/heads-up.ts",
+    "@sylo/loop/proactive-words": "../../packages/loop/src/proactive-words.ts",
+    "@sylo/loop/brief-compose": "../../packages/loop/src/brief-compose.ts",
+    "@sylo/loop/browser-watch": "../../packages/loop/src/browser-watch.ts",
+    "@sylo/loop/day-plan": "../../packages/loop/src/day-plan.ts",
+    "@sylo/loop/routine-raised": "../../packages/loop/src/routine-raised.ts",
+    "@sylo/loop/look-reads": "../../packages/loop/src/look-reads.ts",
+    "@sylo/loop/extract": "../../packages/loop/src/extract.ts",
+    "@sylo/loop/keep": "../../packages/loop/src/keep.ts",
+    "@sylo/loop/masked-reads": "../../packages/loop/src/masked-reads.ts",
+    "@sylo/loop/filing": "../../packages/loop/src/filing.ts",
+    "@sylo/loop/general-memory": "../../packages/loop/src/general-memory.ts",
+    "@sylo/loop/profiles": "../../packages/loop/src/profiles.ts",
+    "@sylo/loop/on-file": "../../packages/loop/src/on-file.ts",
+    "@sylo/loop/feed-budget": "../../packages/loop/src/feed-budget.ts",
+    "@sylo/loop/feed-card": "../../packages/loop/src/feed-card.ts",
+    "@sylo/loop/feed-choose": "../../packages/loop/src/feed-choose.ts",
+    "@sylo/loop/feed-checks": "../../packages/loop/src/feed-checks.ts",
+    "@sylo/loop/feed-curate": "../../packages/loop/src/feed-curate.ts",
+    "@sylo/loop/feed-dedup": "../../packages/loop/src/feed-dedup.ts",
+    "@sylo/loop/feed-fill": "../../packages/loop/src/feed-fill.ts",
+    "@sylo/loop/feed-image-check": "../../packages/loop/src/feed-image-check.ts",
+    "@sylo/loop/feed-media": "../../packages/loop/src/feed-media.ts",
+    "@sylo/loop/feed-plan": "../../packages/loop/src/feed-plan.ts",
+    "@sylo/loop/feed-store": "../../packages/loop/src/feed-store.ts",
+    "@sylo/loop/feed-taste": "../../packages/loop/src/feed-taste.ts",
+    "@sylo/loop/greeting": "../../packages/loop/src/greeting.ts",
+    "@sylo/loop/import-status": "../../packages/loop/src/import-status.ts",
+    "@sylo/loop/import-status-text": "../../packages/loop/src/import-status-text.ts",
+    "@sylo/loop/onboarding": "../../packages/loop/src/onboarding.ts",
+    "@sylo/loop/outcomes": "../../packages/loop/src/outcomes.ts",
+    "@sylo/loop/hosts": "../../packages/loop/src/hosts.ts",
+    "@sylo/loop/idea-budget": "../../packages/loop/src/idea-budget.ts",
+    "@sylo/loop/idea-choose": "../../packages/loop/src/idea-choose.ts",
+    "@sylo/loop/idea-sources": "../../packages/loop/src/idea-sources.ts",
+    "@sylo/loop/idea-start": "../../packages/loop/src/idea-start.ts",
+    "@sylo/loop/idea-store": "../../packages/loop/src/idea-store.ts",
+    "@sylo/loop/import-labels": "../../packages/loop/src/import-labels.ts",
+    "@sylo/loop/forgotten": "../../packages/loop/src/forgotten.ts",
+    "@sylo/loop/history": "../../packages/loop/src/history.ts",
+    "@sylo/loop/work-history": "../../packages/loop/src/work-history.ts",
+    "@sylo/loop/work-folder": "../../packages/loop/src/work-folder.ts",
+    "@sylo/loop/import-source": "../../packages/loop/src/import-source.ts",
+    "@sylo/loop/journal-items": "../../packages/loop/src/journal-items.ts",
+    "@sylo/loop/journal-items-store": "../../packages/loop/src/journal-items-store.ts",
+    "@sylo/loop/journal-periods": "../../packages/loop/src/journal-periods.ts",
+    "@sylo/loop/journal-reads": "../../packages/loop/src/journal-reads.ts",
+    "@sylo/loop/journal-store": "../../packages/loop/src/journal-store.ts",
+    "@sylo/loop/journal-summary": "../../packages/loop/src/journal-summary.ts",
+    "@sylo/loop/journal-summary-prompt": "../../packages/loop/src/journal-summary-prompt.ts",
+    "@sylo/loop/know-how": "../../packages/loop/src/know-how.ts",
+    "@sylo/loop/lately": "../../packages/loop/src/lately.ts",
+    "@sylo/loop/typed-command": "../../packages/loop/src/typed-command.ts",
+    "@sylo/loop/prompt": "../../packages/loop/src/prompt.ts",
+    "@sylo/loop/memory-index": "../../packages/loop/src/memory-index.ts",
+    "@sylo/loop/receipt-store": "../../packages/loop/src/receipt-store.ts",
+    "@sylo/loop/work-ledger-store": "../../packages/loop/src/work-ledger-store.ts",
+    "@sylo/loop/work-ledger-desk": "../../packages/loop/src/work-ledger-desk.ts",
+    "@sylo/loop/remote-lane-wake": "../../packages/loop/src/remote-lane-wake.ts",
+    "@sylo/loop/loop-ways": "../../packages/loop/src/loop-ways.ts",
+    "@sylo/loop/morning-brief": "../../packages/loop/src/morning-brief.ts",
+    "@sylo/loop/mode-skills": "../../packages/loop/src/mode-skills.ts",
+    "@sylo/loop/reply-facts": "../../packages/loop/src/reply-facts.ts",
+    "@sylo/loop/reply-sources": "../../packages/loop/src/reply-sources.ts",
+    "@sylo/loop/skill-pack": "../../packages/loop/src/skill-pack.ts",
+    "@sylo/loop/sensitive": "../../packages/loop/src/sensitive.ts",
+    "@sylo/loop/personality": "../../packages/loop/src/personality.ts",
+    "@sylo/loop/unpriced": "../../packages/loop/src/unpriced.ts",
+    "@sylo/loop/quote": "../../packages/loop/src/quote.ts",
+    "@sylo/loop/own-words": "../../packages/loop/src/own-words.ts",
+    "@sylo/loop/near-note": "../../packages/loop/src/near-note.ts",
+    "@sylo/loop/page-public": "../../packages/loop/src/page-public.ts",
+    "@sylo/loop/article-grounding": "../../packages/loop/src/article-grounding.ts",
+    "@sylo/loop/page-articles": "../../packages/loop/src/page-articles.ts",
+    "@sylo/loop/dreaming": "../../packages/loop/src/dreaming.ts",
+    "@sylo/loop/fact-merge": "../../packages/loop/src/fact-merge.ts",
+    "@sylo/loop/folder-words": "../../packages/loop/src/folder-words.ts",
+    "@sylo/loop/page-refile": "../../packages/loop/src/page-refile.ts",
+    "@sylo/loop/page-links": "../../packages/loop/src/page-links.ts",
+    "@sylo/loop/page-identity": "../../packages/loop/src/page-identity.ts",
+    "@sylo/loop/lead-rules": "../../packages/loop/src/lead-rules.ts",
+    "@sylo/loop/page-lead": "../../packages/loop/src/page-lead.ts",
+    "@sylo/loop/page-own-body": "../../packages/loop/src/page-own-body.ts",
+    "@sylo/loop/page-own-trace": "../../packages/loop/src/page-own-trace.ts",
+    "@sylo/loop/page-family": "../../packages/loop/src/page-family.ts",
+    "@sylo/loop/page-wikipedia": "../../packages/loop/src/page-wikipedia.ts",
+    "@sylo/loop/page-writer": "../../packages/loop/src/page-writer.ts",
+    "@sylo/loop/page-gate": "../../packages/loop/src/page-gate.ts",
+    "@sylo/loop/page-change": "../../packages/loop/src/page-change.ts",
+    "@sylo/loop/page-subjects": "../../packages/loop/src/page-subjects.ts",
+    "@sylo/loop/picture-clean": "../../packages/loop/src/picture-clean.ts",
+    "@sylo/loop/picture-store": "../../packages/loop/src/picture-store.ts",
+    "@sylo/loop/recall": "../../packages/loop/src/recall.ts",
+    "@sylo/loop/tastes": "../../packages/loop/src/tastes.ts",
+    "@sylo/loop/reaction-turns": "../../packages/loop/src/reaction-turns.ts",
+    "@sylo/loop/rejudge": "../../packages/loop/src/rejudge.ts",
+    "@sylo/loop/chrome-gate": "../../packages/loop/src/chrome-gate.ts",
+    "@sylo/loop/details-move": "../../packages/loop/src/details-move.ts",
+    "@sylo/loop/note-own-state": "../../packages/loop/src/note-own-state.ts",
+    "@sylo/loop/note-weight": "../../packages/loop/src/note-weight.ts",
+    "@sylo/loop/recite": "../../packages/loop/src/recite.ts",
+    "@sylo/loop/renote": "../../packages/loop/src/renote.ts",
+    "@sylo/loop/runs": "../../packages/loop/src/runs.ts",
+    "@sylo/loop/steps": "../../packages/loop/src/steps.ts",
+    "@sylo/loop/secret-shapes": "../../packages/loop/src/secret-shapes.ts",
+    "@sylo/loop/salience": "../../packages/loop/src/salience.ts",
+    "@sylo/loop/side-chats": "../../packages/loop/src/side-chats.ts",
+    "@sylo/loop/sources": "../../packages/loop/src/sources.ts",
+    "@sylo/loop/standing": "../../packages/loop/src/standing.ts",
+    "@sylo/loop/instruction-writer": "../../packages/loop/src/instruction-writer.ts",
+    "@sylo/loop/standing-instruction": "../../packages/loop/src/standing-instruction.ts",
+    "@sylo/loop/offer-end": "../../packages/loop/src/offer-end.ts",
+    "@sylo/loop/stop-request": "../../packages/loop/src/stop-request.ts",
+    "@sylo/loop/person-record": "../../packages/loop/src/person-record.ts",
+    "@sylo/loop/store": "../../packages/loop/src/store.ts",
+    "@sylo/loop/subject-index": "../../packages/loop/src/subject-index.ts",
+    "@sylo/loop/sweep": "../../packages/loop/src/sweep.ts",
+    "@sylo/loop/sweep-judge": "../../packages/loop/src/sweep-judge.ts",
+    "@sylo/loop/told": "../../packages/loop/src/told.ts",
+    "@sylo/loop/sylo-tool": "../../packages/loop/src/sylo-tool.ts",
+    "@sylo/loop/task-going": "../../packages/loop/src/task-going.ts",
+    "@sylo/loop/task-naming": "../../packages/loop/src/task-naming.ts",
+    "@sylo/loop/turns": "../../packages/loop/src/turns.ts",
+    "@sylo/loop/typed-secret": "../../packages/loop/src/typed-secret.ts",
+    "@sylo/loop/voice-store": "../../packages/loop/src/voice-store.ts",
+    "@sylo/mepedia/address": "../../packages/mepedia/src/address.ts",
+    "@sylo/mepedia/article": "../../packages/mepedia/src/article.ts",
+    "@sylo/mepedia/fact-keys": "../../packages/mepedia/src/fact-keys.ts",
+    "@sylo/mepedia/infobox": "../../packages/mepedia/src/infobox.ts",
+    "@sylo/mepedia/limits": "../../packages/mepedia/src/limits.ts",
+    "@sylo/mepedia/own-name": "../../packages/mepedia/src/own-name.ts",
+    "@sylo/mepedia/names": "../../packages/mepedia/src/names.ts",
+    "@sylo/mepedia/person-voice": "../../packages/mepedia/src/person-voice.ts",
+    "@sylo/mepedia/relations": "../../packages/mepedia/src/relations.ts",
+    "@sylo/mepedia/relevance": "../../packages/mepedia/src/relevance.ts",
+    "@sylo/mepedia/seed": "../../packages/mepedia/src/seed.ts",
+    "@sylo/mepedia/seed-guide": "../../packages/mepedia/src/seed-guide.ts",
+    "@sylo/mepedia/sentences": "../../packages/mepedia/src/sentences.ts",
+    "@sylo/mepedia/touch": "../../packages/mepedia/src/touch.ts",
+    "@sylo/mepedia/voice": "../../packages/mepedia/src/voice.ts",
+    "@sylo/mepedia/write": "../../packages/mepedia/src/write.ts",
+    "@sylo/protocol/api/routes": "../../packages/protocol/src/api/routes.ts",
+    "@sylo/protocol/api/rules": "../../packages/protocol/src/api/rules.ts",
+    "@sylo/protocol/api/service": "../../packages/protocol/src/api/service.ts",
+    "@sylo/protocol/api/session-token": "../../packages/protocol/src/api/session-token.ts",
+    "@sylo/protocol/base64url": "../../packages/protocol/src/base64url.ts",
+    "@sylo/protocol/data-plane": "../../packages/protocol/src/data-plane.ts",
+    "@sylo/protocol/deployments": "../../packages/protocol/src/deployments.ts",
+    "@sylo/protocol/box/chrome-config": "../../packages/protocol/src/box/chrome-config.ts",
+    "@sylo/protocol/box/checkout": "../../packages/protocol/src/box/checkout.ts",
+    "@sylo/protocol/box/desired": "../../packages/protocol/src/box/desired.ts",
+    "@sylo/protocol/box/extract": "../../packages/protocol/src/box/extract.ts",
+    "@sylo/protocol/box/downloads": "../../packages/protocol/src/box/downloads.ts",
+    "@sylo/protocol/box/fill-steps": "../../packages/protocol/src/box/fill-steps.ts",
+    "@sylo/protocol/box/frames": "../../packages/protocol/src/box/frames.ts",
+    "@sylo/protocol/box/home-link": "../../packages/protocol/src/box/home-link.ts",
+    "@sylo/protocol/box/identity-pages": "../../packages/protocol/src/box/identity-pages.ts",
+    "@sylo/protocol/box/jpeg": "../../packages/protocol/src/box/jpeg.ts",
+    "@sylo/protocol/box/lane-scripts": "../../packages/protocol/src/box/lane-scripts.ts",
+    "@sylo/protocol/box/observation": "../../packages/protocol/src/box/observation.ts",
+    "@sylo/protocol/box/ops": "../../packages/protocol/src/box/ops.ts",
+    "@sylo/protocol/box/page-moves": "../../packages/protocol/src/box/page-moves.ts",
+    "@sylo/protocol/box/pay-heads": "../../packages/protocol/src/box/pay-heads.ts",
+    "@sylo/protocol/box/recognisers": "../../packages/protocol/src/box/recognisers.ts",
+    "@sylo/protocol/box/registrable-domain": "../../packages/protocol/src/box/registrable-domain.ts",
+    "@sylo/protocol/box/scope": "../../packages/protocol/src/box/scope.ts",
+    "@sylo/protocol/box/sign-in-words": "../../packages/protocol/src/box/sign-in-words.ts",
+    "@sylo/protocol/box/view": "../../packages/protocol/src/box/view.ts",
+    "@sylo/protocol/client/artifacts": "../../packages/protocol/src/client/artifacts.ts",
+    "@sylo/protocol/client/attachments": "../../packages/protocol/src/client/attachments.ts",
+    "@sylo/protocol/client/audit": "../../packages/protocol/src/client/audit.ts",
+    "@sylo/protocol/client/builtin-skills": "../../packages/protocol/src/client/builtin-skills.ts",
+    "@sylo/protocol/client/audit-sink": "../../packages/protocol/src/client/audit-sink.ts",
+    "@sylo/protocol/client/call": "../../packages/protocol/src/client/call.ts",
+    "@sylo/protocol/client/client-log": "../../packages/protocol/src/client/client-log.ts",
+    "@sylo/protocol/client/codec": "../../packages/protocol/src/client/codec.ts",
+    "@sylo/protocol/client/connector-permissions": "../../packages/protocol/src/client/connector-permissions.ts",
+    "@sylo/protocol/client/pod-bundles": "../../packages/protocol/src/client/pod-bundles.ts",
+    "@sylo/protocol/client/preapproval": "../../packages/protocol/src/client/preapproval.ts",
+    "@sylo/protocol/client/routine-allow": "../../packages/protocol/src/client/routine-allow.ts",
+    "@sylo/protocol/client/code-reports": "../../packages/protocol/src/client/code-reports.ts",
+    "@sylo/protocol/client/typed-code": "../../packages/protocol/src/client/typed-code.ts",
+    "@sylo/protocol/client/thumbs": "../../packages/protocol/src/client/thumbs.ts",
+    "@sylo/protocol/client/watch": "../../packages/protocol/src/client/watch.ts",
+    "@sylo/protocol/client/home": "../../packages/protocol/src/client/home.ts",
+    "@sylo/protocol/client/reminders": "../../packages/protocol/src/client/reminders.ts",
+    "@sylo/protocol/client/routine-title": "../../packages/protocol/src/client/routine-title.ts",
+    "@sylo/protocol/client/feed": "../../packages/protocol/src/client/feed.ts",
+    "@sylo/protocol/client/files": "../../packages/protocol/src/client/files.ts",
+    "@sylo/protocol/client/music": "../../packages/protocol/src/client/music.ts",
+    "@sylo/protocol/client/music-plan": "../../packages/protocol/src/client/music-plan.ts",
+    "@sylo/protocol/client/uncensored": "../../packages/protocol/src/client/uncensored.ts",
+    "@sylo/protocol/client/apps": "../../packages/protocol/src/client/apps.ts",
+    "@sylo/protocol/client/app-schema": "../../packages/protocol/src/client/app-schema.ts",
+    "@sylo/protocol/client/caps": "../../packages/protocol/src/client/caps.ts",
+    "@sylo/protocol/client/ghost": "../../packages/protocol/src/client/ghost.ts",
+    "@sylo/protocol/client/look-recipe": "../../packages/protocol/src/client/look-recipe.ts",
+    "@sylo/protocol/client/hub-app": "../../packages/protocol/src/client/hub-app.ts",
+    "@sylo/protocol/client/prefs": "../../packages/protocol/src/client/prefs.ts",
+    "@sylo/protocol/client/remote-models": "../../packages/protocol/src/client/remote-models.ts",
+    "@sylo/protocol/client/remote-said": "../../packages/protocol/src/client/remote-said.ts",
+    "@sylo/protocol/client/remote-budget": "../../packages/protocol/src/client/remote-budget.ts",
+    "@sylo/protocol/client/library-thumbs": "../../packages/protocol/src/client/library-thumbs.ts",
+    "@sylo/protocol/client/visibility": "../../packages/protocol/src/client/visibility.ts",
+    "@sylo/protocol/client/message-states": "../../packages/protocol/src/client/message-states.ts",
+    "@sylo/protocol/client/frames": "../../packages/protocol/src/client/frames.ts",
+    "@sylo/protocol/client/history": "../../packages/protocol/src/client/history.ts",
+    "@sylo/protocol/client/imports": "../../packages/protocol/src/client/imports.ts",
+    "@sylo/protocol/client/ideas": "../../packages/protocol/src/client/ideas.ts",
+    "@sylo/protocol/client/journal": "../../packages/protocol/src/client/journal.ts",
+    "@sylo/protocol/client/journal-items": "../../packages/protocol/src/client/journal-items.ts",
+    "@sylo/protocol/client/keeping": "../../packages/protocol/src/client/keeping.ts",
+    "@sylo/protocol/client/model": "../../packages/protocol/src/client/model.ts",
+    "@sylo/protocol/client/notice": "../../packages/protocol/src/client/notice.ts",
+    "@sylo/protocol/client/know-how": "../../packages/protocol/src/client/know-how.ts",
+    "@sylo/protocol/client/receipts": "../../packages/protocol/src/client/receipts.ts",
+    "@sylo/protocol/client/details": "../../packages/protocol/src/client/details.ts",
+    "@sylo/protocol/client/doc-page": "../../packages/protocol/src/client/doc-page.ts",
+    "@sylo/protocol/client/drive": "../../packages/protocol/src/client/drive.ts",
+    "@sylo/protocol/client/drive-locked": "../../packages/protocol/src/client/drive-locked.ts",
+    "@sylo/protocol/client/vault-requests": "../../packages/protocol/src/client/vault-requests.ts",
+    "@sylo/protocol/client/pictures": "../../packages/protocol/src/client/pictures.ts",
+    "@sylo/protocol/client/hub-item": "../../packages/protocol/src/client/hub-item.ts",
+    "@sylo/protocol/client/plain-dashes": "../../packages/protocol/src/client/plain-dashes.ts",
+    "@sylo/protocol/client/plain-title": "../../packages/protocol/src/client/plain-title.ts",
+    "@sylo/protocol/client/search": "../../packages/protocol/src/client/search.ts",
+    "@sylo/protocol/client/session": "../../packages/protocol/src/client/session.ts",
+    "@sylo/protocol/client/starters": "../../packages/protocol/src/client/starters.ts",
+    "@sylo/protocol/client/stickers": "../../packages/protocol/src/client/stickers.ts",
+    "@sylo/protocol/client/task-emoji": "../../packages/protocol/src/client/task-emoji.ts",
+    "@sylo/protocol/client/to-do": "../../packages/protocol/src/client/to-do.ts",
+    "@sylo/protocol/client/todo-receipts": "../../packages/protocol/src/client/todo-receipts.ts",
+    "@sylo/protocol/client/todos": "../../packages/protocol/src/client/todos.ts",
+    "@sylo/protocol/client/ui": "../../packages/protocol/src/client/ui.ts",
+    "@sylo/protocol/client/voice": "../../packages/protocol/src/client/voice.ts",
+    "@sylo/protocol/client/words": "../../packages/protocol/src/client/words.ts",
+    "@sylo/protocol/client/work-source": "../../packages/protocol/src/client/work-source.ts",
+    "@sylo/protocol/connectors/custom-port": "../../packages/protocol/src/connectors/custom-port.ts",
+    "@sylo/protocol/connectors/custom-record": "../../packages/protocol/src/connectors/custom-record.ts",
+    "@sylo/protocol/connectors/record": "../../packages/protocol/src/connectors/record.ts",
+    "@sylo/protocol/host/ops": "../../packages/protocol/src/host/ops.ts",
+    "@sylo/protocol/ids": "../../packages/protocol/src/ids.ts",
+    "@sylo/protocol/visible-text": "../../packages/protocol/src/visible-text.ts",
+    "@sylo/protocol/cross-note": "../../packages/protocol/src/cross-note.ts",
+    "@sylo/protocol/work-ledger": "../../packages/protocol/src/work-ledger.ts",
+    "@sylo/protocol/work-ledger-text": "../../packages/protocol/src/work-ledger-text.ts",
+    "@sylo/protocol/json": "../../packages/protocol/src/json.ts",
+    "@sylo/protocol/keyrelease/binding": "../../packages/protocol/src/keyrelease/binding.ts",
+    "@sylo/protocol/keyrelease/key-set": "../../packages/protocol/src/keyrelease/key-set.ts",
+    "@sylo/protocol/keyrelease/schedule": "../../packages/protocol/src/keyrelease/schedule.ts",
+    "@sylo/protocol/tokens": "../../packages/protocol/src/tokens.ts",
+    "@sylo/protocol/volume": "../../packages/protocol/src/volume.ts",
+    "@sylo/slack/addressing": "../../packages/slack/src/addressing.ts",
+    "@sylo/slack/contract": "../../packages/slack/src/contract.ts",
+    "@sylo/slack/format": "../../packages/slack/src/format.ts"
+  },
+  // No usage metrics to Cloudflare from the CLI.
+  "send_metrics": false,
+  // Inherited by every environment: each one serves only on its custom domain, with no workers.dev or per-version preview URL.
+  "workers_dev": false,
+  "preview_urls": false,
+  // Inherited by every environment: five minutes of CPU per invocation, the most Workers allow, for a run's slice in one alarm. And the room
+  // for its outbound calls: a Workers Paid invocation is held to 10,000 subrequests unless the config says more, and once it is spent every
+  // fetch of that invocation throws, the person's chat turn's model call with the tasks'. The turns and the runs are driven in the same alarm
+  // (`#drive` in sylo.ts), so the number is set well above the default.
+  "limits": { "cpu_ms": 300000, "subrequests": 200000 },
+  // Workers Logs keep 7 days on Workers Paid and can't be shortened, so they get no per-request invocation lines: only what the code logs,
+  // which must stay content-free.
+  "observability": {
+    "enabled": true,
+    "logs": { "invocation_logs": false }
+  },
+  // Your Sylo, one object per person; and each phone call's own object (src/phone/call-object.ts), one per call, created near the line in
+  // North America, which takes the call's media stream and holds nothing that opens the person's data. Migrations are inherited by every
+  // environment; bindings aren't, so each one repeats them. `v5` deletes the class each background task's computer had, `CodeSandbox`, with
+  // its objects and their storage: the computer is the person's browser box now (src/computer/).
+  "durable_objects": {
+    "bindings": [
+      { "name": "SYLO", "class_name": "Sylo" },
+      { "name": "PHONE_CALL", "class_name": "PhoneCall" },
+      { "name": "NEWS_POOL", "class_name": "NewsPool" }
+    ]
+  },
+  // The key-release Worker, reached only through this binding (key release spec, rule 25): locally a `wrangler dev` of apps/keyrelease. Staging
+  // has it only in its `staging-keyrelease` environment, which the deploy uses once the Worker exists (repository variable KEYRELEASE_DEPLOY),
+  // since a binding to a Worker that doesn't exist fails the deploy; production always has it, so its key-release Worker deploys first. No
+  // key-release secret is ever bound here: a repo test keeps it so.
+  "services": [{ "binding": "KEYRELEASE", "service": "sylo-cloud-keyrelease-local" }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["Sylo"] },
+    { "tag": "v2", "new_sqlite_classes": ["CodeSandbox"] },
+    { "tag": "v3", "new_sqlite_classes": ["PhoneCall"] },
+    { "tag": "v4", "new_sqlite_classes": ["NewsPool"] },
+    { "tag": "v5", "deleted_classes": ["CodeSandbox"] }
+  ],
+  // Cloudflare Images, for the feed's pictures (src/images.ts): measures a fetched picture and re-encodes it to WebP outside the isolate that
+  // holds people's keys. Bindings aren't inherited, so each environment repeats it. Transformations must also be enabled on the Worker's zone,
+  // or the binding answers the original bytes, which the adapter refuses; without the binding a post is written without pictures.
+  "images": { "binding": "IMAGES" },
+  // The anonymous product counts (src/analytics/, docs/architecture/counts.md): data points of enums and numbers, never an id or a word. A home binds none and sends none.
+  "analytics_engine_datasets": [{ "binding": "COUNTS", "dataset": "sylo_counts_local" }],
+  // The Dynamic Worker loader (src/hub-apps, src/sandbox.ts): an installed Hub app runs under it, and `sylo calc run` makes a Worker for one call with no network
+  // (`globalOutbound: null`), no binding and no data of the person's. Local runs get it so either can be tried before staging; bindings aren't inherited, so every
+  // environment repeats it. `sylo calc run` is offered only where `offersSandbox` says so (src/cli/catalog.ts).
+  "worker_loaders": [{ "binding": "LOADER" }],
+  // The box's home folder kept between starts (src/box/home.ts; the browser-box spec, rules 171 to 180): one R2 bucket per environment, in that
+  // environment's jurisdiction (staging: EU; production: US), written and read only by the outbound route the box's container reaches
+  // (src/box/home-route.ts). Not inherited, so each environment names its own; locally and in the tests, Miniflare's (docs/ops/cloudflare.md).
+  "r2_buckets": [{ "binding": "BOX_BACKUPS", "bucket_name": "sylo-cloud-box-backups-local" }],
+  // SYLO_ENV names the deployment. Session tokens, which the backend signs, are checked against the Worker secret SESSION_TOKEN_KEYS (the
+  // backend's public keys by name), which staging and production can't serve without. Only local takes dev tokens, from the Worker secret
+  // DEV_TOKENS (a JSON object from token to user id); production refuses to serve with that secret bound.
+  // The one model, OpenAI-compatible. Its key is the Worker secret OPENROUTER_API_KEY, set per environment outside the repo; without it the
+  // Worker still deploys and serves, but no turn or run starts: messages wait in the queue, and each drive logs model.unconfigured naming the
+  // missing or malformed binding. Vars aren't inherited, so each environment repeats them.
+  // `sylo web search` uses the same endpoint and key through OpenRouter's web search tool; an optional SEARCH_ENGINE var (exa, parallel or
+  // perplexity) picks its engine, exa when unset.
+  // The Feed writes an edition from a news search (src/model/news-search.ts) in one model call when the Worker secret GNEWS_API_KEY (GNews) or BRAVE_API_KEY
+  // (Brave News) is set. GNews is asked first; with both keys set, a topic GNews cannot answer is asked of Brave. Without either the Feed reads the web
+  // topic by topic with `sylo web search` above, which costs several times as much and takes minutes.
+  // Errors go to our own GlitchTip once the Worker secret GLITCHTIP_DSN is set; their release is the commit, SYLO_RELEASE, which the deploy passes with --var.
+  // An account's Sylo is sealed: it reads its key bundle from the backend and sends its records there, at the Worker secret BACKEND_URL (the
+  // backend's https origin, kept out of the repository), signing each request with the Worker secret EDGE_SERVICE_KEY. Staging and production
+  // can't serve without both.
+  // A routine's release is checked with the key-release Worker's public keys the build carries (key release spec, rule 5): staging's and
+  // production's are built into @sylo/protocol/keyrelease/key-set; local's is the var KEYRELEASE_KEY_SET (rule 4's text), set in .dev.vars.
+  // Connecting an account (docs/specs/connectors/v1.md): CONNECT_CALLBACK_URL is this edge's /oauth/callback, every provider client's only
+  // redirect URI; the callback sends the browser on to CONNECT_RETURN_WEB (the web app) or CONNECT_RETURN_NATIVE (the native apps' scheme).
+  // CONNECT_RETURN_SCHEMES lists the schemes of the environment's other phone builds (a staging build's, Sylo Dev's): a request that names one
+  // of them gets its native return in it, and any other gets CONNECT_RETURN_NATIVE as it is. Production lists none, so it is not named there. Each
+  // provider's client is the var <ID>_CLIENT_ID (GMAIL_CLIENT_ID) and, for a confidential one, the Worker secret <ID>_CLIENT_SECRET; a provider
+  // without its client here can't be connected (unknown_provider). A connection through Composio calls with the Worker secret COMPOSIO_API_KEY,
+  // a scoped project key (docs/ops/secrets.md); without it, its calls fail unavailable and nothing is sent. The Worker secret HOME_TOKEN_KEY keys
+  // the HMACs of the codes and refresh tokens our clients gave each account, which a home's gateway holds its token calls to; without it a home
+  // exchanges and renews nothing (docs/specs/home/v1.md, rule 72).
+  // A connector's new connections go through Composio where CONNECTOR_<ID> is "composio" (CONNECTOR_GMAIL), each level made with its auth
+  // config, COMPOSIO_AUTH_<ID>_<LEVEL> (COMPOSIO_AUTH_GMAIL_READ, _DRAFT, _ACT); a level without one isn't offered.
+  // Diagnostic traces (client protocol, rules 649 to 653): for the accounts the deployment lists and no others. DEBUG_TEAM_RECIPIENT is the trace
+  // key's public half, DEBUG_READ_HASH the hash of the token `pnpm debug:trace` reads with, both printed by `pnpm debug:keygen`, whose key file
+  // only the owner keeps. DEBUG_ACCOUNTS (comma-separated account ids, at most 16) names whose Sylo keeps traces; unset, nobody's does, and there
+  // is no switch in the app. Production may list only its internal accounts who agreed (the team, and family), with a trace key of its own, never
+  // staging's: DEBUG_ACCOUNTS and DEBUG_READ_HASH are Worker secrets there, never written in its section, and DEBUG_TEAM_RECIPIENT is written there,
+  // never a secret (the deploy stops on one), and is no other section's (tools/src/production-never.ts holds both); given staging's, production's edge keeps nothing and fails its health check
+  // (trace_key_of_staging). It sets none today. Locally, put a key of your own in .dev.vars.
+  // US_SYLOS (staging only, a Worker secret, comma-separated account ids, at most 16) names the accounts whose Sylo, and so its browser box, is created in the
+  // United States' jurisdiction instead of staging's EU one (src/env.ts, syloJurisdictionFor): the bench accounts, so a bench run browses from where production's
+  // box does. An account moved there starts over (another object, none of the first one's storage); every other deployment ignores it.
+  // Phone calls (src/phone/, src/calls.ts) stay off until CALLS is "on", or "testers" for the accounts the Worker secret CALL_TEST_ACCOUNTS lists alone
+  // (account ids as ADMIN_ACCOUNTS takes them, at most 16, read only on staging and locally; everyone else's calls are coming soon). Staging sets
+  // "testers" and production sets neither. With it on they also need the Worker
+  // secrets TELNYX_API_KEY, TELNYX_PUBLIC_KEY, TELNYX_LLM_SECRET and CALL_TOKEN_KEY and the vars TELNYX_CONNECTION_ID, TELNYX_ASSISTANT_ID,
+  // CALL_EDGE_ORIGIN and CALL_NUMBERS, with CALL_VOICES beside them (docs/ops/secrets.md); a deployment switched on without them fails its
+  // health check. Listening in on a call also needs the Realtime SFU app's id, the var REALTIME_APP_ID, its secret, the Worker secret
+  // REALTIME_APP_SECRET, and the TURN key (TURN_KEY_ID and TURN_KEY_API_TOKEN); without them a call still records, and nobody can listen in.
+  // Lab's place search (`sylo web places`, loop modes' `caps`, staging and locally only) asks Photon's point-of-interest search, which takes no secret, through src/model/places.ts
+  // and the account's guard; a provider that needs a key (FOURSQUARE_API_KEY) replaces it in that one file. Flight status will read the Worker secret AEROAPI_KEY the same way;
+  // production sets none and offers neither. A home has no such secret: its answer is `notHere("home")`.
+  // The optional Worker secret CALL_DRAIN_TOKEN lets a deploy ask how many calls are up (GET /phone/live), to wait for them to end.
+  // ADMIN_ACCOUNTS (comma-separated account ids, at most 16, a Worker secret like DEBUG_ACCOUNTS so a deploy keeps it) keeps those accounts on the Max plan
+  // whatever the backend's plan says, until they have moved there:
+  // 10B Sparks a week and a $20 day. Unset, nobody is. Ids apart by commas, semicolons, spaces or new lines; an entry that names no account
+  // (on a deployed edge, anything but an account's whole 43-character id) fails the health check (admin_accounts_invalid).
+  // SPEND_TEST_ACCOUNTS (comma-separated account ids, at most 16, a Worker secret like ADMIN_ACCOUNTS) raises those test accounts' day ceiling to SPEND_TEST_DAY_USD
+  // (a var, 200 unless it says a number up to 1000) and their week to seven such days. Staging and locally only: production, a home and an unknown deployment ignore it in
+  // code and log that once. Per-feature caps and every other limit stay as they are, and every paid call is still metered. Unset, nobody's.
+  // HQ, the team's company dashboard (`sylo hq`, src/hq.ts): only the accounts the Worker secret HQ_ACCOUNTS lists (account ids as ADMIN_ACCOUNTS takes them, at most 16) have the
+  // namespace, reaching HQ at HQ_URL (a var, https://admin.sylo.im unless set, and only that on production) with Sylo's Access service token, the Worker secrets HQ_ACCESS_CLIENT_ID and HQ_ACCESS_CLIENT_SECRET;
+  // accounts listed without both fail the health check (hq_unconfigured). HQ_FIXTURE_ACCOUNTS (a Worker secret, the same form) gives the bench's users a made-up company's HQ
+  // instead, on staging and locally only: production fails its health check while it is set (hq_fixture_in_production). Unset, nobody has `sylo hq`.
+  // Songs (lab's `music` capability, staging and locally only): the Worker secret ELEVENLABS_API_KEY pays for them (src/model/music-make.ts alone reads it), and the vars
+  // MUSIC_ZERO_RETENTION ("on" once the account has zero retention), MUSIC_PROVIDER ("fake": a stand-in provider that books the real price, set only for a local run and the
+  // personal dev environment; the edge allows it only where SYLO_ENV is local, dev or staging) and MUSIC_FAKE_DELAY_MS (how long the fake takes, 20000 unless set).
+  "vars": {
+    "SYLO_ENV": "local",
+    "MUSIC_PROVIDER": "fake",
+    "MODEL_ID": "deepseek/deepseek-v4.1-flash-1017",
+    "BACKGROUND_MODEL_ID": "deepseek/deepseek-v4.1-flash-1017",
+    "BACKGROUND_FALLBACK_MODEL_ID": "openai/gpt-oss-120b",
+    // A turn tries this at once when the primary model refuses it (out of credit, rate limit, down), so a person is not left waiting.
+    "TURN_FALLBACK_MODEL_ID": "openai/gpt-oss-120b",
+    // TURN_TEMPERATURE (a var, 0 to 2) is the temperature of a turn's reply to the person on these models (src/model/config.ts): the turn's own calls alone, never a
+    // helper or background call, and the home gateway ignores it. Unset in every environment, so a turn sends none and the provider's default stands; set it in
+    // .dev.vars or a bench deployment to try a lower one. With tools the request requires every parameter, so it narrows endpoints to those that take a temperature.
+    "MODEL_BASE_URL": "https://openrouter.ai/api/v1",
+    "CONNECT_CALLBACK_URL": "http://127.0.0.1:8787/oauth/callback",
+    "CONNECT_RETURN_WEB": "http://localhost:8081/connected",
+    "CONNECT_RETURN_NATIVE": "sylo://connected",
+    "CONNECT_RETURN_SCHEMES": "sylo-staging,sylo-dev"
+  },
+  // Your Sylo's browser box (src/box/): the container each Sylo owns, under the `durable_object` scheduling policy, in public beta and fixed for
+  // the class for good: the object picks the image and instance at each start. Not inherited, so each deployed environment repeats it; the top
+  // level has none, as `wrangler dev` runs no container here, and locally a box in Docker stands in. The deploy builds the image from
+  // apps/browser's Dockerfile with Docker and pushes it to the account's registry, so no account id is written here. Your Sylo's computer
+  // (src/computer/) runs in the same box.
+  // `edge_place`'s limit (src/place.ts): 30 a minute per source, in each Cloudflare location apart. Bindings aren't inherited, so each environment
+  // names it, under an account-wide namespace of its own, as bindings naming one share its counters (staging's two are one Worker). Local has none.
+  // The tunnel's upgrades (`HOME_LIMIT`, src/main.ts; the home spec, rule 1): the same, 30 a minute per source, in a namespace of its own.
+  "env": {
+    "staging": {
+      // Wrangler would derive the same name from the environment's; spelled out because the deploy token covers only this Worker.
+      "name": "sylo-edge-staging",
+      "routes": [{ "pattern": "edge.staging.sylo.im", "custom_domain": true }],
+      // Staging only: the previews of a pull request (`wrangler preview`, docs/ops/cloudflare.md) are served on preview URLs, which this setting turns
+      // on for the Worker; the Worker itself stays on its custom domain, with no workers.dev address. Production keeps them off.
+      "preview_urls": true,
+      // The shared story pool's refresh (src/news-pool.ts), staging only: the outlets' feeds and the aggregators every five minutes, GNews every fourth run.
+      "triggers": { "crons": ["*/5 * * * *"] },
+      "durable_objects": {
+        "bindings": [
+          { "name": "SYLO", "class_name": "Sylo" },
+          { "name": "PHONE_CALL", "class_name": "PhoneCall" },
+          { "name": "NEWS_POOL", "class_name": "NewsPool" }
+        ]
+      },
+      "images": { "binding": "IMAGES" },
+      "analytics_engine_datasets": [{ "binding": "COUNTS", "dataset": "sylo_counts_staging" }],
+      // The Dynamic Worker loader (src/hub-apps, the apps spec rule 15; src/sandbox.ts for `sylo calc run`): one isolate per call, no network. Every environment
+      // declares it, and a repo test holds them to the same line (docs/ops/cloudflare.md).
+      "worker_loaders": [{ "binding": "LOADER" }],
+      // Workers AI, used only where IMAGE_MODEL_ID pins FLUX.2 [klein] (src/model/picture-make.ts; off by default): in this account, no AI Gateway, no key.
+      "ai": { "binding": "AI" },
+      "containers": [
+        {
+          "class_name": "Sylo",
+          "scheduling_policy": "durable_object",
+          "images": { "box": { "dockerfile": "../browser/image/Dockerfile", "build_context": "../.." } }
+        }
+      ],
+      "ratelimits": [
+        { "name": "PLACE_LIMIT", "namespace_id": "7201", "simple": { "limit": 30, "period": 60 } },
+        { "name": "HOME_LIMIT", "namespace_id": "7203", "simple": { "limit": 30, "period": 60 } }
+      ],
+      "r2_buckets": [{ "binding": "BOX_BACKUPS", "bucket_name": "sylo-cloud-box-backups-staging", "jurisdiction": "eu" }],
+      "vars": {
+        "SYLO_ENV": "staging",
+        "UNCENSORED_MODEL_ID": "deepseek-v4.1-flash-1017-uncensored",
+        "UNCENSORED_DEV_ACCOUNTS": "*",
+        // Phone calls (docs/ops/phone.md): the testers' alone (the accounts in the Worker secret CALL_TEST_ACCOUNTS) until calls are ready, everyone
+        // else's coming soon; "on" turns them on for everyone. The same in both staging environments.
+        "CALLS": "testers",
+        "CALL_EDGE_ORIGIN": "https://edge.staging.sylo.im",
+        // Your Sylo's twelve voices at the line, a family's three together (docs/ops/phone.md): ids, not secrets.
+        "CALL_VOICES": "aster=Telnyx.Ultra.02a924f6-bb49-4177-8fbb-52238c5056d6,hazel=Telnyx.Ultra.0c8ed86e-6c64-40f0-b252-b773911de6bb,linden=Telnyx.Ultra.0834f3df-e650-4766-a20c-5a93a43aa6e3,rowan=Telnyx.Ultra.03b1c65d-4b7f-4c09-91a8-e2f6f78cb2c9,robin=Telnyx.Ultra.156fb8d2-335b-4950-9cb3-a2d33befec77,finch=Telnyx.Ultra.18f8d87b-0da9-4efa-b504-4580e303f7db,sage=Telnyx.Ultra.00a77add-48d5-4ef6-8157-71e5437b282d,cedar=Telnyx.Ultra.0d42f0f6-c019-4082-b250-1c16133d1c82,moss=Telnyx.Ultra.17488b72-f815-44d8-bdd9-869971c3ec06,wren=Telnyx.Ultra.01eaafa9-308a-4276-a017-6ab0cf061b1f,alder=Telnyx.Ultra.1628cfcd-a161-4e47-98ff-46bffa4ab290,heron=Telnyx.Ultra.1df0b2fe-acb0-4484-8f32-9e231d9e7a90",
+        // The one-time move of the reference page to the one titled "Sylo" (the person's own facts about Sylo go under "You and Sylo"), and of the Sylo page's role note to "primary Sylo" (only where the seed's own words are untouched): `dry` counts and writes nothing, then `apply`, then the variable is removed.
+        "GUIDE_MIGRATE": "dry",
+        // The person's page and the primary Sylo's page keep the names as the tokens {user} and {sylo} when this is "on", so a rename in Settings changes both. On in staging and in production; turning it off again stops new tokens (what was written keeps reading right).
+        "NAME_TOKENS": "on",
+        // The one-time move of the seed's own two pages, written with the names, to the tokens (only while NAME_TOKENS is on; notes and pages the person or the model wrote are never touched): `dry` counts and writes nothing, then `apply`, then the variable is removed.
+        "NAMES_MIGRATE": "dry",
+        "CONNECTOR_GMAIL": "composio",
+        "COMPOSIO_AUTH_GMAIL_READ": "ac_GxgPZw7_fNib",
+        "COMPOSIO_AUTH_GMAIL_DRAFT": "ac_GxgPZw7_fNib",
+        "COMPOSIO_AUTH_GMAIL_ACT": "ac_GxgPZw7_fNib",
+        "CONNECTOR_GOOGLE_CALENDAR": "composio",
+        "COMPOSIO_AUTH_GOOGLE_CALENDAR_READ": "ac_929LYAomYKlU",
+        "COMPOSIO_AUTH_GOOGLE_CALENDAR_ACT": "ac_929LYAomYKlU",
+        "CONNECTOR_OUTLOOK": "composio",
+        "COMPOSIO_AUTH_OUTLOOK_READ": "ac_j55UXvJv_nvm",
+        "COMPOSIO_AUTH_OUTLOOK_DRAFT": "ac_j55UXvJv_nvm",
+        "COMPOSIO_AUTH_OUTLOOK_ACT": "ac_j55UXvJv_nvm",
+        "CONNECTOR_NOTION": "native",
+        "NOTION_CLIENT_ID": "P1E1N4amzbeMcm9x",
+        "COMPOSIO_AUTH_NOTION_READ": "ac_eti22IY1jNNv",
+        "COMPOSIO_AUTH_NOTION_DRAFT": "ac_eti22IY1jNNv",
+        "CONNECTOR_TODOIST": "composio",
+        "COMPOSIO_AUTH_TODOIST_READ": "ac_PUrqVUPyzeKP",
+        "COMPOSIO_AUTH_TODOIST_DRAFT": "ac_PUrqVUPyzeKP",
+        "COMPOSIO_AUTH_TODOIST_ACT": "ac_PUrqVUPyzeKP",
+        "CONNECTOR_GITHUB": "composio",
+        "COMPOSIO_AUTH_GITHUB_READ": "ac_msaQa0Pu_ZnW",
+        "COMPOSIO_AUTH_GITHUB_ACT": "ac_msaQa0Pu_ZnW",
+        "CONNECTOR_GOOGLE_DRIVE": "composio",
+        "COMPOSIO_AUTH_GOOGLE_DRIVE_READ": "ac_462Lv08JRFk-",
+        "COMPOSIO_AUTH_GOOGLE_DRIVE_DRAFT": "ac_462Lv08JRFk-",
+        "CONNECTOR_GOOGLE_DOCS": "composio",
+        "COMPOSIO_AUTH_GOOGLE_DOCS_READ": "ac_09ivxTxMANRY",
+        "COMPOSIO_AUTH_GOOGLE_DOCS_DRAFT": "ac_09ivxTxMANRY",
+        "CONNECTOR_GOOGLE_SHEETS": "composio",
+        "COMPOSIO_AUTH_GOOGLE_SHEETS_READ": "ac_mUcweaWyx6CT",
+        "COMPOSIO_AUTH_GOOGLE_SHEETS_DRAFT": "ac_mUcweaWyx6CT",
+        "CONNECTOR_GOOGLE_TASKS": "composio",
+        "COMPOSIO_AUTH_GOOGLE_TASKS_READ": "ac_ZSjl8HOmiFG1",
+        "COMPOSIO_AUTH_GOOGLE_TASKS_DRAFT": "ac_ZSjl8HOmiFG1",
+        "CONNECTOR_ONEDRIVE": "composio",
+        "COMPOSIO_AUTH_ONEDRIVE_READ": "ac_qJ84136c33nH",
+        "COMPOSIO_AUTH_ONEDRIVE_DRAFT": "ac_qJ84136c33nH",
+        "CONNECTOR_DROPBOX": "composio",
+        "COMPOSIO_AUTH_DROPBOX_READ": "ac_gLDCHhG8PRhY",
+        "COMPOSIO_AUTH_DROPBOX_DRAFT": "ac_gLDCHhG8PRhY",
+        "CONNECTOR_SLACK": "composio",
+        "COMPOSIO_AUTH_SLACK_READ": "ac_4sdnQ0sKYaxS",
+        "COMPOSIO_SCOPES_SLACK_READ": "9300723df5d764ae",
+        "COMPOSIO_AUTH_SLACK_ACT": "ac_y4dXyY0bsafi",
+        "COMPOSIO_SCOPES_SLACK_ACT": "0a1044a6fb4d9095",
+        // The Composio catalogue (connectors rules 132 to 137): the sign-in kinds any toolkit of it connects with, its auth config found or made at Composio by name. Staging and dev only; production leaves it unset, which is none.
+        "COMPOSIO_CATALOGUE": "managed,open",
+        "DEBUG_TEAM_RECIPIENT": "juPj0kiV6wE04JOlh9uXzXV7j7tKk0qk_RHIWmeulQQ",
+        "DEBUG_READ_HASH": "170GIrSz1g1E45FPxvKBDFwFbalxrTZjfCQ9FO-KA1s",
+        "MODEL_ID": "deepseek/deepseek-v4.1-flash-1017",
+        "BACKGROUND_MODEL_ID": "deepseek/deepseek-v4.1-flash-1017",
+        "BACKGROUND_FALLBACK_MODEL_ID": "openai/gpt-oss-120b",
+        // A turn tries this at once when the primary model refuses it (out of credit, rate limit, down), so a person is not left waiting.
+        "TURN_FALLBACK_MODEL_ID": "openai/gpt-oss-120b",
+        // Mepedia's second page writer, its filing pass and its nightly update (src/page-articles.ts, @sylo/loop/page-writer, page-refile): "2" turns them on, unset is the first writer. The pages are written by the turn model, thinking off (no `MEPEDIA_WRITER_MODEL_ID`: on 11 sample pages without the web About, blind-judged on Wikipedia form against the real articles, DeepSeek flash scored about 2.9 of 5 and gemini-4-argon about 3.0 on the 5 pages both wrote, at about five times the cost a page; a writer set at low thinking fails 2 of 8 pages at the draft). The checker is the model of the writer's support call, of another family than the writer's (gpt-oss-120b flagged as many unsupported sentences as gemini-4-argon on a strict re-read, at a twentieth of the cost, and answered every batch; DeepSeek checking itself flagged none and answered too few); unset, the writer's own model checks.
+        "MEPEDIA_WRITER": "2",
+        "MEPEDIA_MERGE": "1",
+        // Core memory (src/core-memory-desk.ts): "1" offers `sylo memory`, carries its two lists in the prompt and runs its review, in lab-family loop modes.
+        "CORE_MEMORY": "1",
+        // Learned skills (src/learned-skills-desk.ts): "1" runs the review and the upkeep of the skills your Sylo makes, where the loop mode offers bundles.
+        "LEARNED_SKILLS": "1",
+        "MEPEDIA_CHECK_MODEL_ID": "openai/gpt-oss-120b",
+        "MODEL_BASE_URL": "https://openrouter.ai/api/v1",
+        // The providers the Model screen offers a person who adds their own key. Staging offers all five key providers (ChatGPT is `MODEL_CHATGPT_LINK`, not this) to try each with a live key; unset (OpenRouter alone) in production until each has been.
+        "MODEL_OWN_PROVIDERS": "openrouter,openai,anthropic,google,xai",
+        "CONNECT_CALLBACK_URL": "https://edge.staging.sylo.im/oauth/callback",
+        "CONNECT_RETURN_WEB": "https://app.staging.sylo.im/connected",
+        "CONNECT_RETURN_NATIVE": "sylo://connected",
+        "CONNECT_RETURN_SCHEMES": "sylo-staging,sylo-dev"
+      }
+    },
+    // Staging with the key-release Worker's binding: exactly `staging` and the binding, which a repo test holds to. The deploy takes it once
+    // KEYRELEASE_DEPLOY is on and the key-release Worker deployed first.
+    "staging-keyrelease": {
+      "name": "sylo-edge-staging",
+      "routes": [{ "pattern": "edge.staging.sylo.im", "custom_domain": true }],
+      // Staging only: the previews of a pull request (`wrangler preview`, docs/ops/cloudflare.md) are served on preview URLs, which this setting turns
+      // on for the Worker; the Worker itself stays on its custom domain, with no workers.dev address. Production keeps them off.
+      "preview_urls": true,
+      // The shared story pool's refresh (src/news-pool.ts), staging only: the outlets' feeds and the aggregators every five minutes, GNews every fourth run.
+      "triggers": { "crons": ["*/5 * * * *"] },
+      "durable_objects": {
+        "bindings": [
+          { "name": "SYLO", "class_name": "Sylo" },
+          { "name": "PHONE_CALL", "class_name": "PhoneCall" },
+          { "name": "NEWS_POOL", "class_name": "NewsPool" }
+        ]
+      },
+      "images": { "binding": "IMAGES" },
+      "analytics_engine_datasets": [{ "binding": "COUNTS", "dataset": "sylo_counts_staging" }],
+      // The Dynamic Worker loader (src/hub-apps, the apps spec rule 15; src/sandbox.ts for `sylo calc run`): one isolate per call, no network. Every environment
+      // declares it, and a repo test holds them to the same line (docs/ops/cloudflare.md).
+      "worker_loaders": [{ "binding": "LOADER" }],
+      // Workers AI, as in staging (used only where IMAGE_MODEL_ID pins FLUX.2 [klein]; off by default).
+      "ai": { "binding": "AI" },
+      "containers": [
+        {
+          "class_name": "Sylo",
+          "scheduling_policy": "durable_object",
+          "images": { "box": { "dockerfile": "../browser/image/Dockerfile", "build_context": "../.." } }
+        }
+      ],
+      "ratelimits": [
+        { "name": "PLACE_LIMIT", "namespace_id": "7201", "simple": { "limit": 30, "period": 60 } },
+        { "name": "HOME_LIMIT", "namespace_id": "7203", "simple": { "limit": 30, "period": 60 } }
+      ],
+      "r2_buckets": [{ "binding": "BOX_BACKUPS", "bucket_name": "sylo-cloud-box-backups-staging", "jurisdiction": "eu" }],
+      "services": [{ "binding": "KEYRELEASE", "service": "sylo-cloud-keyrelease-staging" }],
+      "vars": {
+        "SYLO_ENV": "staging",
+        "UNCENSORED_MODEL_ID": "deepseek-v4.1-flash-1017-uncensored",
+        "UNCENSORED_DEV_ACCOUNTS": "*",
+        // Phone calls (docs/ops/phone.md): the testers' alone (the accounts in the Worker secret CALL_TEST_ACCOUNTS) until calls are ready, everyone
+        // else's coming soon; "on" turns them on for everyone. The same in both staging environments.
+        "CALLS": "testers",
+        "CALL_EDGE_ORIGIN": "https://edge.staging.sylo.im",
+        // Your Sylo's twelve voices at the line, a family's three together (docs/ops/phone.md): ids, not secrets.
+        "CALL_VOICES": "aster=Telnyx.Ultra.02a924f6-bb49-4177-8fbb-52238c5056d6,hazel=Telnyx.Ultra.0c8ed86e-6c64-40f0-b252-b773911de6bb,linden=Telnyx.Ultra.0834f3df-e650-4766-a20c-5a93a43aa6e3,rowan=Telnyx.Ultra.03b1c65d-4b7f-4c09-91a8-e2f6f78cb2c9,robin=Telnyx.Ultra.156fb8d2-335b-4950-9cb3-a2d33befec77,finch=Telnyx.Ultra.18f8d87b-0da9-4efa-b504-4580e303f7db,sage=Telnyx.Ultra.00a77add-48d5-4ef6-8157-71e5437b282d,cedar=Telnyx.Ultra.0d42f0f6-c019-4082-b250-1c16133d1c82,moss=Telnyx.Ultra.17488b72-f815-44d8-bdd9-869971c3ec06,wren=Telnyx.Ultra.01eaafa9-308a-4276-a017-6ab0cf061b1f,alder=Telnyx.Ultra.1628cfcd-a161-4e47-98ff-46bffa4ab290,heron=Telnyx.Ultra.1df0b2fe-acb0-4484-8f32-9e231d9e7a90",
+        // The one-time move of the reference page to the one titled "Sylo" (the person's own facts about Sylo go under "You and Sylo"), and of the Sylo page's role note to "primary Sylo" (only where the seed's own words are untouched): `dry` counts and writes nothing, then `apply`, then the variable is removed.
+        "GUIDE_MIGRATE": "dry",
+        // The person's page and the primary Sylo's page keep the names as the tokens {user} and {sylo} when this is "on", so a rename in Settings changes both. On in staging and in production; turning it off again stops new tokens (what was written keeps reading right).
+        "NAME_TOKENS": "on",
+        // The one-time move of the seed's own two pages, written with the names, to the tokens (only while NAME_TOKENS is on; notes and pages the person or the model wrote are never touched): `dry` counts and writes nothing, then `apply`, then the variable is removed.
+        "NAMES_MIGRATE": "dry",
+        "CONNECTOR_GMAIL": "composio",
+        "COMPOSIO_AUTH_GMAIL_READ": "ac_GxgPZw7_fNib",
+        "COMPOSIO_AUTH_GMAIL_DRAFT": "ac_GxgPZw7_fNib",
+        "COMPOSIO_AUTH_GMAIL_ACT": "ac_GxgPZw7_fNib",
+        "CONNECTOR_GOOGLE_CALENDAR": "composio",
+        "COMPOSIO_AUTH_GOOGLE_CALENDAR_READ": "ac_929LYAomYKlU",
+        "COMPOSIO_AUTH_GOOGLE_CALENDAR_ACT": "ac_929LYAomYKlU",
+        "CONNECTOR_OUTLOOK": "composio",
+        "COMPOSIO_AUTH_OUTLOOK_READ": "ac_j55UXvJv_nvm",
+        "COMPOSIO_AUTH_OUTLOOK_DRAFT": "ac_j55UXvJv_nvm",
+        "COMPOSIO_AUTH_OUTLOOK_ACT": "ac_j55UXvJv_nvm",
+        "CONNECTOR_NOTION": "native",
+        "NOTION_CLIENT_ID": "P1E1N4amzbeMcm9x",
+        "COMPOSIO_AUTH_NOTION_READ": "ac_eti22IY1jNNv",
+        "COMPOSIO_AUTH_NOTION_DRAFT": "ac_eti22IY1jNNv",
+        "CONNECTOR_TODOIST": "composio",
+        "COMPOSIO_AUTH_TODOIST_READ": "ac_PUrqVUPyzeKP",
+        "COMPOSIO_AUTH_TODOIST_DRAFT": "ac_PUrqVUPyzeKP",
+        "COMPOSIO_AUTH_TODOIST_ACT": "ac_PUrqVUPyzeKP",
+        "CONNECTOR_GITHUB": "composio",
+        "COMPOSIO_AUTH_GITHUB_READ": "ac_msaQa0Pu_ZnW",
+        "COMPOSIO_AUTH_GITHUB_ACT": "ac_msaQa0Pu_ZnW",
+        "CONNECTOR_GOOGLE_DRIVE": "composio",
+        "COMPOSIO_AUTH_GOOGLE_DRIVE_READ": "ac_462Lv08JRFk-",
+        "COMPOSIO_AUTH_GOOGLE_DRIVE_DRAFT": "ac_462Lv08JRFk-",
+        "CONNECTOR_GOOGLE_DOCS": "composio",
+        "COMPOSIO_AUTH_GOOGLE_DOCS_READ": "ac_09ivxTxMANRY",
+        "COMPOSIO_AUTH_GOOGLE_DOCS_DRAFT": "ac_09ivxTxMANRY",
+        "CONNECTOR_GOOGLE_SHEETS": "composio",
+        "COMPOSIO_AUTH_GOOGLE_SHEETS_READ": "ac_mUcweaWyx6CT",
+        "COMPOSIO_AUTH_GOOGLE_SHEETS_DRAFT": "ac_mUcweaWyx6CT",
+        "CONNECTOR_GOOGLE_TASKS": "composio",
+        "COMPOSIO_AUTH_GOOGLE_TASKS_READ": "ac_ZSjl8HOmiFG1",
+        "COMPOSIO_AUTH_GOOGLE_TASKS_DRAFT": "ac_ZSjl8HOmiFG1",
+        "CONNECTOR_ONEDRIVE": "composio",
+        "COMPOSIO_AUTH_ONEDRIVE_READ": "ac_qJ84136c33nH",
+        "COMPOSIO_AUTH_ONEDRIVE_DRAFT": "ac_qJ84136c33nH",
+        "CONNECTOR_DROPBOX": "composio",
+        "COMPOSIO_AUTH_DROPBOX_READ": "ac_gLDCHhG8PRhY",
+        "COMPOSIO_AUTH_DROPBOX_DRAFT": "ac_gLDCHhG8PRhY",
+        "CONNECTOR_SLACK": "composio",
+        "COMPOSIO_AUTH_SLACK_READ": "ac_4sdnQ0sKYaxS",
+        "COMPOSIO_SCOPES_SLACK_READ": "9300723df5d764ae",
+        "COMPOSIO_AUTH_SLACK_ACT": "ac_y4dXyY0bsafi",
+        "COMPOSIO_SCOPES_SLACK_ACT": "0a1044a6fb4d9095",
+        // The Composio catalogue (connectors rules 132 to 137): the sign-in kinds any toolkit of it connects with, its auth config found or made at Composio by name. Staging and dev only; production leaves it unset, which is none.
+        "COMPOSIO_CATALOGUE": "managed,open",
+        "DEBUG_TEAM_RECIPIENT": "juPj0kiV6wE04JOlh9uXzXV7j7tKk0qk_RHIWmeulQQ",
+        "DEBUG_READ_HASH": "170GIrSz1g1E45FPxvKBDFwFbalxrTZjfCQ9FO-KA1s",
+        "MODEL_ID": "deepseek/deepseek-v4.1-flash-1017",
+        "BACKGROUND_MODEL_ID": "deepseek/deepseek-v4.1-flash-1017",
+        "BACKGROUND_FALLBACK_MODEL_ID": "openai/gpt-oss-120b",
+        // A turn tries this at once when the primary model refuses it (out of credit, rate limit, down), so a person is not left waiting.
+        "TURN_FALLBACK_MODEL_ID": "openai/gpt-oss-120b",
+        // Mepedia's second page writer, its filing pass and its nightly update (src/page-articles.ts, @sylo/loop/page-writer, page-refile): "2" turns them on, unset is the first writer. The pages are written by the turn model, thinking off (no `MEPEDIA_WRITER_MODEL_ID`: on 11 sample pages without the web About, blind-judged on Wikipedia form against the real articles, DeepSeek flash scored about 2.9 of 5 and gemini-4-argon about 3.0 on the 5 pages both wrote, at about five times the cost a page; a writer set at low thinking fails 2 of 8 pages at the draft). The checker is the model of the writer's support call, of another family than the writer's (gpt-oss-120b flagged as many unsupported sentences as gemini-4-argon on a strict re-read, at a twentieth of the cost, and answered every batch; DeepSeek checking itself flagged none and answered too few); unset, the writer's own model checks.
+        "MEPEDIA_WRITER": "2",
+        "MEPEDIA_MERGE": "1",
+        // Core memory (src/core-memory-desk.ts): "1" offers `sylo memory`, carries its two lists in the prompt and runs its review, in lab-family loop modes.
+        "CORE_MEMORY": "1",
+        // Learned skills (src/learned-skills-desk.ts): "1" runs the review and the upkeep of the skills your Sylo makes, where the loop mode offers bundles.
+        "LEARNED_SKILLS": "1",
+        "MEPEDIA_CHECK_MODEL_ID": "openai/gpt-oss-120b",
+        "MODEL_BASE_URL": "https://openrouter.ai/api/v1",
+        // The providers the Model screen offers a person who adds their own key. Staging offers all five key providers (ChatGPT is `MODEL_CHATGPT_LINK`, not this) to try each with a live key; unset (OpenRouter alone) in production until each has been.
+        "MODEL_OWN_PROVIDERS": "openrouter,openai,anthropic,google,xai",
+        "CONNECT_CALLBACK_URL": "https://edge.staging.sylo.im/oauth/callback",
+        "CONNECT_RETURN_WEB": "https://app.staging.sylo.im/connected",
+        "CONNECT_RETURN_NATIVE": "sylo://connected",
+        "CONNECT_RETURN_SCHEMES": "sylo-staging,sylo-dev"
+      }
+    },
+    // Production (docs/ops/cloudflare.md, "Production"). Its deploy comes after the key-release Worker's and the backups' bucket exist, as a binding
+    // to either fails the deploy without it. No dev tokens, per-account loop modes, test-account lists or trace keys: a repo test holds it to that.
+    "production": {
+      "name": "sylo-edge",
+      "routes": [{ "pattern": "edge.sylo.im", "custom_domain": true }],
+      // The look at whether the model account still has credit (src/model/credit.ts). The same handler refreshes the story pool, which is not bound here.
+      "triggers": { "crons": ["*/5 * * * *"] },
+      "durable_objects": {
+        "bindings": [{ "name": "SYLO", "class_name": "Sylo" }, { "name": "PHONE_CALL", "class_name": "PhoneCall" }]
+      },
+      "images": { "binding": "IMAGES" },
+      "analytics_engine_datasets": [{ "binding": "COUNTS", "dataset": "sylo_counts" }],
+      // The Dynamic Worker loader an installed Hub app runs under, as in staging, over production's own Hub seed (src/skills/seed.ts, docs/ops/cloudflare.md).
+      "worker_loaders": [{ "binding": "LOADER" }],
+      // Workers AI, used only where IMAGE_MODEL_ID pins FLUX.2 [klein] (src/model/picture-make.ts; off by default): in this account, no AI Gateway, no key.
+      "ai": { "binding": "AI" },
+      "containers": [
+        {
+          "class_name": "Sylo",
+          "scheduling_policy": "durable_object",
+          "images": { "box": { "dockerfile": "../browser/image/Dockerfile", "build_context": "../.." } }
+        }
+      ],
+      "ratelimits": [
+        { "name": "PLACE_LIMIT", "namespace_id": "7202", "simple": { "limit": 30, "period": 60 } },
+        { "name": "HOME_LIMIT", "namespace_id": "7204", "simple": { "limit": 30, "period": 60 } }
+      ],
+      "r2_buckets": [{ "binding": "BOX_BACKUPS", "bucket_name": "sylo-cloud-box-backups", "jurisdiction": "us" }],
+      "services": [{ "binding": "KEYRELEASE", "service": "sylo-cloud-keyrelease" }],
+      "vars": {
+        "SYLO_ENV": "production",
+        // The two switches the loop reads.
+        "CORE_MEMORY": "1",
+        "LEARNED_SKILLS": "1",
+        // The names as tokens from the first page the seed writes here, so no page ever needs the move (no NAMES_MIGRATE).
+        "NAME_TOKENS": "on",
+        // Every connector's backend is named, so none falls to our own client, which an unset CONNECTOR_<ID> chooses where the entry has one: a
+        // connector goes native here only once its provider has reviewed our app. The auth configs (COMPOSIO_AUTH_<ID>_<LEVEL>, and Slack's
+        // COMPOSIO_SCOPES_SLACK_<LEVEL>) are those of production's own Composio project, one per toolkit but Slack's one per level; never staging's ids.
+        // Gmail goes through Composio's managed app like the rest, by the code owner's decision (docs/ops/composio.md says what that asks of a person).
+        "CONNECTOR_GMAIL": "composio",
+        "COMPOSIO_AUTH_GMAIL_READ": "ac_Joi6m1tV1HQa",
+        "COMPOSIO_AUTH_GMAIL_DRAFT": "ac_Joi6m1tV1HQa",
+        "COMPOSIO_AUTH_GMAIL_ACT": "ac_Joi6m1tV1HQa",
+        "CONNECTOR_GOOGLE_CALENDAR": "composio",
+        "COMPOSIO_AUTH_GOOGLE_CALENDAR_READ": "ac_dgv6guZ2DH9z",
+        "COMPOSIO_AUTH_GOOGLE_CALENDAR_ACT": "ac_dgv6guZ2DH9z",
+        "CONNECTOR_OUTLOOK": "composio",
+        "COMPOSIO_AUTH_OUTLOOK_READ": "ac_amUVg_ULVfGF",
+        "COMPOSIO_AUTH_OUTLOOK_DRAFT": "ac_amUVg_ULVfGF",
+        "COMPOSIO_AUTH_OUTLOOK_ACT": "ac_amUVg_ULVfGF",
+        "CONNECTOR_NOTION": "composio",
+        "COMPOSIO_AUTH_NOTION_READ": "ac_SEPJWnTVI6uh",
+        "COMPOSIO_AUTH_NOTION_DRAFT": "ac_SEPJWnTVI6uh",
+        "CONNECTOR_TODOIST": "composio",
+        "COMPOSIO_AUTH_TODOIST_READ": "ac_fUyPk59yvBCA",
+        "COMPOSIO_AUTH_TODOIST_DRAFT": "ac_fUyPk59yvBCA",
+        "COMPOSIO_AUTH_TODOIST_ACT": "ac_fUyPk59yvBCA",
+        "CONNECTOR_GITHUB": "composio",
+        "COMPOSIO_AUTH_GITHUB_READ": "ac_zJBu-DX-8nIf",
+        "COMPOSIO_AUTH_GITHUB_ACT": "ac_zJBu-DX-8nIf",
+        "CONNECTOR_GOOGLE_DRIVE": "composio",
+        "COMPOSIO_AUTH_GOOGLE_DRIVE_READ": "ac_jsQ7AEzqfc4o",
+        "COMPOSIO_AUTH_GOOGLE_DRIVE_DRAFT": "ac_jsQ7AEzqfc4o",
+        "CONNECTOR_GOOGLE_DOCS": "composio",
+        "COMPOSIO_AUTH_GOOGLE_DOCS_READ": "ac_32IDGtPctGyv",
+        "COMPOSIO_AUTH_GOOGLE_DOCS_DRAFT": "ac_32IDGtPctGyv",
+        "CONNECTOR_GOOGLE_SHEETS": "composio",
+        "COMPOSIO_AUTH_GOOGLE_SHEETS_READ": "ac_3qK6V9F7M9JL",
+        "COMPOSIO_AUTH_GOOGLE_SHEETS_DRAFT": "ac_3qK6V9F7M9JL",
+        "CONNECTOR_GOOGLE_TASKS": "composio",
+        "COMPOSIO_AUTH_GOOGLE_TASKS_READ": "ac_cts8pbo19sKO",
+        "COMPOSIO_AUTH_GOOGLE_TASKS_DRAFT": "ac_cts8pbo19sKO",
+        "CONNECTOR_ONEDRIVE": "composio",
+        "COMPOSIO_AUTH_ONEDRIVE_READ": "ac_5jJIhGAOyE5-",
+        "COMPOSIO_AUTH_ONEDRIVE_DRAFT": "ac_5jJIhGAOyE5-",
+        "CONNECTOR_DROPBOX": "composio",
+        "COMPOSIO_AUTH_DROPBOX_READ": "ac_v_cT9ox6rMZR",
+        "COMPOSIO_AUTH_DROPBOX_DRAFT": "ac_v_cT9ox6rMZR",
+        "CONNECTOR_SLACK": "composio",
+        "COMPOSIO_AUTH_SLACK_READ": "ac_p9MsfrwgHthd",
+        "COMPOSIO_SCOPES_SLACK_READ": "9300723df5d764ae",
+        "COMPOSIO_AUTH_SLACK_ACT": "ac_ftq2EHbtHkOi",
+        "COMPOSIO_SCOPES_SLACK_ACT": "0a1044a6fb4d9095",
+        "MODEL_ID": "deepseek/deepseek-v4.1-flash-1017",
+        "BACKGROUND_MODEL_ID": "deepseek/deepseek-v4.1-flash-1017",
+        "BACKGROUND_FALLBACK_MODEL_ID": "openai/gpt-oss-120b",
+        // A turn tries this at once when the primary model refuses it (out of credit, rate limit, down), so a person is not left waiting.
+        "TURN_FALLBACK_MODEL_ID": "openai/gpt-oss-120b",
+        // Mepedia's second page writer, its filing pass and its nightly update (src/page-articles.ts, @sylo/loop/page-writer, page-refile): "2" turns them on, unset is the first writer. The pages are written by the turn model, thinking off (no `MEPEDIA_WRITER_MODEL_ID`: on 11 sample pages without the web About, blind-judged on Wikipedia form against the real articles, DeepSeek flash scored about 2.9 of 5 and gemini-4-argon about 3.0 on the 5 pages both wrote, at about five times the cost a page; a writer set at low thinking fails 2 of 8 pages at the draft). The checker is the model of the writer's support call, of another family than the writer's (gpt-oss-120b flagged as many unsupported sentences as gemini-4-argon on a strict re-read, at a twentieth of the cost, and answered every batch; DeepSeek checking itself flagged none and answered too few); unset, the writer's own model checks.
+        "MEPEDIA_WRITER": "2",
+        "MEPEDIA_MERGE": "1",
+        "MEPEDIA_CHECK_MODEL_ID": "openai/gpt-oss-120b",
+        "MODEL_BASE_URL": "https://openrouter.ai/api/v1",
+        "CONNECT_CALLBACK_URL": "https://edge.sylo.im/oauth/callback",
+        "CONNECT_RETURN_WEB": "https://app.sylo.im/connected",
+        "CONNECT_RETURN_NATIVE": "sylo://connected"
+      }
+    }
+  }
+}

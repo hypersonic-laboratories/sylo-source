@@ -1,0 +1,20 @@
+sylo browser tabs: List the tabs, or switch to, open or close one.
+Give at most one of --switch, --new and --close; --url only with --new. With none, it lists the tabs.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo browser tabs [--switch <text>] [--new] [--url <text>] [--close <text>] [--in <text>]
+
+Flags:
+  --switch <text> (at most 5 chars): Switch to this tab. A tab's name from the page's tab list, such as t2.
+  --new: Open a new tab, blank or at --url.
+  --url <text> (at most 2048 chars): With --new, the page to open in it, starting with https://, or http://localhost:<port> for one on your computer.
+  --close <text> (at most 5 chars): Close this tab. A tab's name from the page's tab list, such as t2.
+  --in <text> (at most 100 chars): With --new, the browser to open it in: cloud for yours, chrome for theirs, or the name of one of theirs.
+
+Output: up to 20000 characters; longer output is cut.
+
+Examples:
+  sylo browser tabs
+    List the tabs.
+  sylo browser tabs --switch t2
+    Switch to tab t2.

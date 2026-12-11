@@ -1,0 +1,20 @@
+{
+  "name": "@sylo/keyrelease",
+  "private": true,
+  "type": "module",
+  "description": "The key-release Worker and its per-person Durable Object (Cloudflare).",
+  "scripts": {
+    "dev": "node ../../tools/src/crypto-module.ts && wrangler dev"
+  },
+  "dependencies": {
+    "@sylo/crypto": "workspace:*",
+    "@sylo/protocol": "workspace:*"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-pool-workers": "catalog:",
+    "@sylo/vectors": "workspace:*",
+    "typescript": "catalog:",
+    "vitest": "catalog:",
+    "wrangler": "catalog:"
+  }
+}

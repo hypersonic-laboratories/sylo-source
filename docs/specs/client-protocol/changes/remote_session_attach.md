@@ -1,0 +1,8 @@
+# Remote sends pictures and files to any session
+
+- **PR:** #2478
+- **Rules:** 844 and the `remote_send` and `remote_start` table rows amended in place (member `attachments`); capability `remote_session_attach` (`CAPS`), no new minor and no new rule number; device-host spec change `host-session-attach`; deep-gated
+
+`remote_send` may carry `attachments` to a session of the person's own (`session`), and `remote_start` may carry them with its prompt, from a connection that says `remote_session_attach` as well as `remote_attach`. The ids, the limits and the refusals are those of change `remote_attach`: at most 4, none twice, read from the person's own store, `too_large` before anything is sent.
+For a session the edge hands each attachment to the computer with `code_session_attach`, one after another and in parts, then gives the words to `code_session_send` with `attached`. The computer writes the files inside the session's own working folder (under `.sylo-attachments`, where the program reads without asking at the computer), after the send has passed the checks it has without files, and appends words that name where they are (device-host change `host-session-attach`); a session that fails the send guard gets nothing written. For a start the edge holds each attachment for the start's key and gives the prompt to `code_run` with `attached`, and the program is handed them with its first words.
+A computer that does not list `code_session_attach` is `unsupported`: the edge sends it no attachment. A connection that does not say `remote_session_attach` is refused `invalid_frame` for the member with `session` or in a `remote_start`, and never offers a way to attach there.

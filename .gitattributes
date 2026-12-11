@@ -1,0 +1,9 @@
+# LF everywhere, so files committed from Windows behave the same on Linux runners. Windows batch files are the exception.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.node binary
+*.wasm binary
+*.der binary
+# wrangler types output: committed, but collapsed in diffs.
+apps/*/worker-configuration.d.ts linguist-generated=true

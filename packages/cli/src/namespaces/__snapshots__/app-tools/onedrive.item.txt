@@ -1,0 +1,13 @@
+sylo app run --tool onedrive.item: One OneDrive file's or folder's details.
+
+Gate: read. Changes nothing.
+Usage: sylo app run --tool onedrive.item --arg item=<text>
+
+Args:
+  item (required, at most 128 chars): The item's id, from onedrive.search.
+
+Output: up to 1500 characters; longer output is cut.
+
+Examples:
+  sylo app run --tool onedrive.item --arg item=AAAA0000AAAA0000!101
+    An item's details.

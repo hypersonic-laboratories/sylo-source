@@ -1,0 +1,11 @@
+{
+  "expo": {
+    "name": "CryptoCheck",
+    "slug": "sylo-crypto-check",
+    "version": "0.0.0",
+    "orientation": "portrait",
+    "ios": { "bundleIdentifier": "im.sylo.crypto.check" },
+    "android": { "package": "im.sylo.crypto.check" },
+    "plugins": [["../../apps/app/modules/sylo-keys/app.plugin.js", { "softwareFallback": true }]]
+  }
+}

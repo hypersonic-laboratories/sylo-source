@@ -1,0 +1,21 @@
+sylo mail tidy: Trash, archive, label or mark read the messages a search finds, or messages by id: their cleanup, in bulk.
+Runs when they ask for it in their own words, with no card. Trash is not forever: Gmail empties it after 30 days, and --do untrash brings a message back. One call changes up to 500 messages of one search and says how many more match: run it again until none do. To stop mail like it arriving, use sylo mail filter. Say plainly what was changed and how many; never say a cleanup was done that this did not do.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo mail tidy [--query <text>] [--id <text>...] --do <trash|untrash|archive|read|unread|spam|label|unlabel> [--label <text>] [--limit <n>] [--account <text>]
+
+Flags:
+  --query <text> (at most 400 chars): Which messages, as a search: from:ana@example.com older_than:14d, or in:inbox is:unread. Needed unless --id.
+  --id <text> (at most 200 chars, up to 100 times): A message's id, from sylo mail search; repeat it for several.
+  --do <trash|untrash|archive|read|unread|spam|label|unlabel> (required): What to do to them: trash (to Trash, which empties itself in 30 days), untrash, archive (out of the inbox), read, unread, spam, label or unlabel (with --label).
+  --label <text> (at most 100 chars): The label's name, for --do label or unlabel; label makes it when the account has none.
+  --limit <n> (1 to 500): Most messages to change in this call; 100 if not given. Say how many more match: run it again for them.
+  --account <text> (at most 320 chars): The connected account to use, by its address; needed when several are connected.
+
+Output: up to 600 characters; longer output is cut.
+
+Examples:
+  sylo mail tidy --query "from:notifications@plane.so newer_than:14d" --do trash --limit 500
+    Trash two weeks of Plane's notifications.
+  sylo mail tidy --id 18c0000000000001 --do archive
+    Archive one message.

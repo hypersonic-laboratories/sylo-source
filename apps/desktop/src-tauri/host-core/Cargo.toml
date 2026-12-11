@@ -1,0 +1,63 @@
+[package]
+name = "sylo-host-core"
+description = "The device host's portable core: the ops, the person's settings and the pipeline's decision, the host's frames, and the coding runs."
+# The desktop app's own version, which a Codex run names itself by (`code::codex`).
+version = "0.0.0"
+edition = "2024"
+# The minor of the toolchain rust-toolchain.toml pins, as the app's.
+rust-version = "1.99"
+publish = false
+
+[lib]
+name = "sylo_host_core"
+
+# Exact pins with the features stated, as the app's (../README.md says what each leaves out and why).
+[dependencies]
+# NFKC and Default_Ignorable_Code_Point for the sensitive words, with the compiled data url's idna already ships at these versions.
+icu_normalizer = { version = "=2.3.0", default-features = false, features = ["compiled_data"] }
+icu_properties = { version = "=2.3.0", default-features = false, features = ["compiled_data"] }
+# The PDF engine the check reads a page through (`code::carried::engine`): a pure-Rust interpreter of PDF content streams that reports every glyph a
+# page draws, in draw order, with where it is and the Unicode its font gives it. Its fonts and the 61 predefined CMaps are compiled in, as a viewer
+# has them; without them a glyph of a standard font is not reported at all.
+hayro-interpret = { version = "=0.8.0", default-features = false, features = ["embed-fonts", "embed-cmaps"] }
+# The geometry the engine hands out (its transforms and paths), at the version it takes.
+kurbo = { version = "=0.13.1", default-features = false, features = ["std"] }
+serde.workspace = true
+serde_json.workspace = true
+
+# The worker a PDF or Office file is read in (`code::carried::isolate`): its limits on itself (setrlimit) and its way out when the memory cap is
+# reached (`_exit`). The workspace's own pin, which the lockfile already holds.
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+# The job a worker runs in on Windows (`code::carried::isolate::job`): a limit on its memory, no second process and the end of it with the host. The
+# workspace's own pin, which the lockfile already holds (`Win32_System_Memory` is for the test that the job's limit holds).
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = ["Win32_Foundation", "Win32_Security", "Win32_System_IO", "Win32_System_JobObjects", "Win32_System_Memory", "Win32_System_Threading"] }
+
+# What a host's own tests take from this crate's (temporary folders, the vectors' sample arguments, a fake program and gate); never a build
+# that ships.
+[features]
+test-support = []
+# The parity harness's replay program (`src/bin/sylo-host-replay.rs`): the data plane over a fixture folder.
+rig = ["test-support"]
+
+[[bin]]
+name = "sylo-host-replay"
+path = "src/bin/sylo-host-replay.rs"
+required-features = ["rig"]
+
+# The chat masking over stdin, for the dev QA host (`pnpm dev:remote-host`).
+[[bin]]
+name = "sylo-host-mask"
+path = "src/bin/sylo-host-mask.rs"
+required-features = ["rig"]
+
+# The device host enforces the person's settings, so it holds no unsafe code, but for the bounds of the worker that reads a hostile file
+# (`code::carried::cap`: an allocator that counts and ends the process at a limit, and `_exit`; `code::carried::isolate`: `setrlimit`), each block with a
+# SAFETY comment.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"

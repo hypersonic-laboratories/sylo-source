@@ -1,0 +1,19 @@
+# Dependencies, build output and local tool state.
+node_modules/
+dist/
+target/
+.wrangler/
+*.tsbuildinfo
+coverage/
+.dev.vars*
+# Written for a moment by `pnpm dev:deploy`, the dev environment's config derived from staging's.
+wrangler.dev-env.jsonc
+# Each developer's own coding-agent settings.
+.claude/
+# Written by `pnpm run worktree env`: the shared-cache environment of one lane worktree.
+.lane-env
+
+# Python bytecode (tools/ci/rust_checks.py runs under python3 -I from a checkout)
+__pycache__/
+*.pyc
+tools/store-listing/out/

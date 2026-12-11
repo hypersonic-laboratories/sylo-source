@@ -1,0 +1,109 @@
+{
+  "name": "@sylo/chat",
+  "private": true,
+  "type": "module",
+  "description": "sylo-chat, the terminal client.",
+  "exports": {
+    "./connection": {
+      "@sylo/source": "./src/connection.ts",
+      "types": "./dist/connection.d.ts",
+      "default": "./dist/connection.js"
+    },
+    "./credentials": {
+      "@sylo/source": "./src/credentials.ts",
+      "types": "./dist/credentials.d.ts",
+      "default": "./dist/credentials.js"
+    },
+    "./enroll": {
+      "@sylo/source": "./src/enroll.ts",
+      "types": "./dist/enroll.d.ts",
+      "default": "./dist/enroll.js"
+    },
+    "./fake-sylo": {
+      "@sylo/source": "./src/fake-sylo.ts",
+      "types": "./dist/fake-sylo.d.ts",
+      "default": "./dist/fake-sylo.js"
+    },
+    "./history-file": {
+      "@sylo/source": "./src/history-file.ts",
+      "types": "./dist/history-file.d.ts",
+      "default": "./dist/history-file.js"
+    },
+    "./history-import": {
+      "@sylo/source": "./src/history-import.ts",
+      "types": "./dist/history-import.d.ts",
+      "default": "./dist/history-import.js"
+    },
+    "./history-read": {
+      "@sylo/source": "./src/history-read.ts",
+      "types": "./dist/history-read.d.ts",
+      "default": "./dist/history-read.js"
+    },
+    "./lab-device": {
+      "@sylo/source": "./src/lab-device.ts",
+      "types": "./dist/lab-device.d.ts",
+      "default": "./dist/lab-device.js"
+    },
+    "./lab-client": {
+      "@sylo/source": "./src/lab-client.ts",
+      "types": "./dist/lab-client.d.ts",
+      "default": "./dist/lab-client.js"
+    },
+    "./lab-templates": {
+      "@sylo/source": "./src/lab-templates.ts",
+      "types": "./dist/lab-templates.d.ts",
+      "default": "./dist/lab-templates.js"
+    },
+    "./media": {
+      "@sylo/source": "./src/media.ts",
+      "types": "./dist/media.d.ts",
+      "default": "./dist/media.js"
+    },
+    "./dev-env": {
+      "@sylo/source": "./src/dev-env.ts",
+      "types": "./dist/dev-env.d.ts",
+      "default": "./dist/dev-env.js"
+    },
+    "./options": {
+      "@sylo/source": "./src/options.ts",
+      "types": "./dist/options.d.ts",
+      "default": "./dist/options.js"
+    },
+    "./reset": {
+      "@sylo/source": "./src/reset.ts",
+      "types": "./dist/reset.d.ts",
+      "default": "./dist/reset.js"
+    },
+    "./sign-in": {
+      "@sylo/source": "./src/sign-in.ts",
+      "types": "./dist/sign-in.d.ts",
+      "default": "./dist/sign-in.js"
+    },
+    "./stills": {
+      "@sylo/source": "./src/stills.ts",
+      "types": "./dist/stills.d.ts",
+      "default": "./dist/stills.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "start": "node --conditions=@sylo/source src/main.ts",
+    "dev-key": "node --conditions=@sylo/source src/dev-key.ts",
+    "dev-users": "node --conditions=@sylo/source src/dev-users.ts",
+    "errors:check": "node --conditions=@sylo/source src/error-check.ts",
+    "debug-trace": "node --conditions=@sylo/source src/debug-trace.ts",
+    "call-smoke": "node --conditions=@sylo/source src/call-smoke-main.ts",
+    "edge-tail": "node --conditions=@sylo/source src/edge-tail-main.ts",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@sylo/crypto": "workspace:*",
+    "@sylo/mepedia": "workspace:*",
+    "@sylo/protocol": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

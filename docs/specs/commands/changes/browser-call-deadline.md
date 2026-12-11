@@ -1,0 +1,6 @@
+# A browser call of a task answers within its budget and 45 seconds, wherever it waits
+
+- **PR:** #2421
+- **Rules:** 86 (amended in place; no new rule number, action, flag or code on the wire, no capability, no client protocol minor; deep-gated)
+
+Rule 86's wait of up to 10 minutes for a call the box refused `person_active` is replaced by a deadline on the whole call. Every browser call of a task, in their Chrome and in the cloud box alike, has one end-to-end deadline: its op's budget (the browser-box spec, rule 20) and 45 seconds. It covers the wait in the queue for the task's window, every try (the `person_active` retry every 3 seconds), the check of the window and the opening of a lost one. Past it the call is answered `deadline` and nothing more is sent for it: for their Chrome `Their Chrome did not answer in time. Look at the page again with sylo browser observe; if that fails too, tell them and end your reply.`, for the cloud box the same with `The browser`; the run logs `box.task step=deadline`. A task's wait or queue turn that ends this way holds nothing, so no other task waits behind it. The person holding THIS task's browser is no wait of this: it keeps its own words and is not cut by the deadline, and the deadline does not run out while they hold it. A refusal that carries a `detail` is unchanged.

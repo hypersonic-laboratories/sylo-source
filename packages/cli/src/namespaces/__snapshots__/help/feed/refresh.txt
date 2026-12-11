@@ -1,0 +1,11 @@
+sylo feed refresh: Ask for an update to the feed, as the person's pull to refresh does.
+Taken 20 seconds after the last update began at the earliest, and within a few an hour. The posts arrive in the feed when it ends.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo feed refresh
+
+Output: up to 300 characters; longer output is cut.
+
+Examples:
+  sylo feed refresh
+    When they ask for fresh posts.

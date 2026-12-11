@@ -1,0 +1,20 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'im.sylo.scroll'
+version = '0.0.0'
+
+android {
+  namespace "expo.modules.sylo.scroll"
+  defaultConfig {
+    versionCode 1
+    versionName '0.0.0'
+  }
+}
+
+dependencies {
+  // React Native's own scroll view and its view manager, which SyloScrollView and SyloScrollViewManager extend
+  implementation "com.facebook.react:react-android"
+}

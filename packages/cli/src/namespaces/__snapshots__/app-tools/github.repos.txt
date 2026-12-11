@@ -1,0 +1,13 @@
+sylo app run --tool github.repos: List the person's GitHub repositories, newest work first.
+
+Gate: read. Changes nothing.
+Usage: sylo app run --tool github.repos [--arg limit=<n>]
+
+Args:
+  limit (default 20, 1 to 50): Most repositories to list.
+
+Output: up to 4000 characters; longer output is cut.
+
+Examples:
+  sylo app run --tool github.repos
+    The person's repositories.

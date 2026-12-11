@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Spanish: values/strings.xml says what these are. -->
+<resources>
+  <string name="sylo_alert_title">Tu Sylo</string>
+  <string name="sylo_alert_message">Tu Sylo tiene un mensaje</string>
+  <string name="sylo_alert_card">Tu Sylo te necesita</string>
+  <string name="sylo_alert_task">Tu Sylo terminó una tarea</string>
+  <string name="sylo_alert_login">Un navegador inició sesión en tu Sylo</string>
+  <string name="sylo_alert_device">Se agregó un dispositivo a tu Sylo</string>
+  <string name="sylo_alert_join">Un dispositivo quiere unirse a tu Sylo</string>
+  <string name="sylo_alert_review">Una nota de Sylo sobre tu cuenta</string>
+  <string name="sylo_alert_people">Alguien te envió algo</string>
+  <string name="sylo_alert_ask">Alguien te preguntó algo</string>
+  <string name="sylo_alert_group">Novedades en un grupo</string>
+  <string name="sylo_alert_card_from">%1$s te necesita</string>
+  <string name="sylo_alert_channel">Mensajes de tu Sylo</string>
+</resources>

@@ -1,0 +1,511 @@
+{
+  "$schema": "../vectors.schema.json",
+  "spec": "people",
+  "version": "1.0",
+  "cases": [
+    {
+      "id": "write-person-link",
+      "description": "A person's invite link: the version, the id, the secret and the inviter in the fragment",
+      "operation": "write_invite_link",
+      "inputs": {
+        "host": "link.sylo.im",
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd816818" },
+        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" }
+      },
+      "expected": {
+        "url": "https://link.sylo.im/i#1.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA"
+      }
+    },
+    {
+      "id": "write-staging-link",
+      "description": "The same invite on staging's link host",
+      "operation": "write_invite_link",
+      "inputs": {
+        "host": "link.staging.sylo.im",
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd816818" },
+        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" }
+      },
+      "expected": {
+        "url": "https://link.staging.sylo.im/i#1.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA"
+      }
+    },
+    {
+      "id": "write-short-secret",
+      "description": "A secret of 31 bytes is refused",
+      "operation": "write_invite_link",
+      "inputs": {
+        "host": "link.sylo.im",
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd8168" },
+        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" }
+      },
+      "error": "malformed_invite"
+    },
+    {
+      "id": "write-long-id",
+      "description": "An invite id of 17 bytes is refused",
+      "operation": "write_invite_link",
+      "inputs": {
+        "host": "link.sylo.im",
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e76600" },
+        "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd816818" },
+        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" }
+      },
+      "error": "malformed_invite"
+    },
+    {
+      "id": "write-short-inviter",
+      "description": "An inviter of 31 bytes is refused",
+      "operation": "write_invite_link",
+      "inputs": {
+        "host": "link.sylo.im",
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd816818" },
+        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055" }
+      },
+      "error": "malformed_invite"
+    },
+    {
+      "id": "read-person-link",
+      "description": "A person's invite link reads back as written",
+      "operation": "read_invite_link",
+      "inputs": {
+        "url": "https://link.sylo.im/i#1.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA",
+        "link_host": "link.sylo.im"
+      },
+      "expected": {
+        "kind": "person",
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd816818" },
+        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" }
+      }
+    },
+    {
+      "id": "read-staging-link",
+      "description": "A staging build reads a staging link",
+      "operation": "read_invite_link",
+      "inputs": {
+        "url": "https://link.staging.sylo.im/i#1.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA",
+        "link_host": "link.staging.sylo.im"
+      },
+      "expected": {
+        "kind": "person",
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd816818" },
+        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" }
+      }
+    },
+    {
+      "id": "read-other-environment",
+      "description": "A staging link is not a production build's invite link",
+      "operation": "read_invite_link",
+      "inputs": {
+        "url": "https://link.staging.sylo.im/i#1.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA",
+        "link_host": "link.sylo.im"
+      },
+      "error": "not_an_invite_link"
+    },
+    {
+      "id": "read-pairing-path",
+      "description": "The pairing path is not an invite link",
+      "operation": "read_invite_link",
+      "inputs": {
+        "url": "https://link.sylo.im/p#1.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA",
+        "link_host": "link.sylo.im"
+      },
+      "error": "not_an_invite_link"
+    },
+    {
+      "id": "read-query",
+      "description": "A query before the fragment is refused",
+      "operation": "read_invite_link",
+      "inputs": {
+        "url": "https://link.sylo.im/i?from=x#1.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA",
+        "link_host": "link.sylo.im"
+      },
+      "error": "not_an_invite_link"
+    },
+    {
+      "id": "read-trailing-slash",
+      "description": "A trailing slash on the path is refused",
+      "operation": "read_invite_link",
+      "inputs": {
+        "url": "https://link.sylo.im/i/#1.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA",
+        "link_host": "link.sylo.im"
+      },
+      "error": "not_an_invite_link"
+    },
+    {
+      "id": "read-port",
+      "description": "A port on the host is refused",
+      "operation": "read_invite_link",
+      "inputs": {
+        "url": "https://link.sylo.im:443/i#1.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA",
+        "link_host": "link.sylo.im"
+      },
+      "error": "not_an_invite_link"
+    },
+    {
+      "id": "read-upper-case-host",
+      "description": "A host in upper case is refused",
+      "operation": "read_invite_link",
+      "inputs": {
+        "url": "https://LINK.SYLO.IM/i#1.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA",
+        "link_host": "link.sylo.im"
+      },
+      "error": "not_an_invite_link"
+    },
+    {
+      "id": "read-http",
+      "description": "A link over http is refused",
+      "operation": "read_invite_link",
+      "inputs": {
+        "url": "http://link.sylo.im/i#1.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA",
+        "link_host": "link.sylo.im"
+      },
+      "error": "not_an_invite_link"
+    },
+    {
+      "id": "read-no-fragment",
+      "description": "The invite path with no fragment is not an invite link",
+      "operation": "read_invite_link",
+      "inputs": { "url": "https://link.sylo.im/i", "link_host": "link.sylo.im" },
+      "error": "not_an_invite_link"
+    },
+    {
+      "id": "read-group-link",
+      "description": "A group link is reserved and its fragment never read",
+      "operation": "read_invite_link",
+      "inputs": {
+        "url": "https://link.sylo.im/g#1.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA",
+        "link_host": "link.sylo.im"
+      },
+      "error": "groups_not_yet"
+    },
+    {
+      "id": "read-group-link-empty",
+      "description": "A group link with nothing after the hash is reserved too",
+      "operation": "read_invite_link",
+      "inputs": { "url": "https://link.sylo.im/g#", "link_host": "link.sylo.im" },
+      "error": "groups_not_yet"
+    },
+    {
+      "id": "read-version-2",
+      "description": "A link of version 2 is a later app's",
+      "operation": "read_invite_link",
+      "inputs": {
+        "url": "https://link.sylo.im/i#2.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA",
+        "link_host": "link.sylo.im"
+      },
+      "error": "unknown_invite_version"
+    },
+    {
+      "id": "read-version-0",
+      "description": "Version 0 is no version",
+      "operation": "read_invite_link",
+      "inputs": {
+        "url": "https://link.sylo.im/i#0.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA",
+        "link_host": "link.sylo.im"
+      },
+      "error": "malformed_invite"
+    },
+    {
+      "id": "read-version-leading-zero",
+      "description": "A version with a leading zero is refused",
+      "operation": "read_invite_link",
+      "inputs": {
+        "url": "https://link.sylo.im/i#01.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA",
+        "link_host": "link.sylo.im"
+      },
+      "error": "malformed_invite"
+    },
+    {
+      "id": "read-empty-fragment",
+      "description": "Nothing after the hash",
+      "operation": "read_invite_link",
+      "inputs": { "url": "https://link.sylo.im/i#", "link_host": "link.sylo.im" },
+      "error": "malformed_invite"
+    },
+    {
+      "id": "read-three-parts",
+      "description": "A fragment without the inviter",
+      "operation": "read_invite_link",
+      "inputs": { "url": "https://link.sylo.im/i#1.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg", "link_host": "link.sylo.im" },
+      "error": "malformed_invite"
+    },
+    {
+      "id": "read-five-parts",
+      "description": "A fragment with a fifth part",
+      "operation": "read_invite_link",
+      "inputs": {
+        "url": "https://link.sylo.im/i#1.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA.x",
+        "link_host": "link.sylo.im"
+      },
+      "error": "malformed_invite"
+    },
+    {
+      "id": "read-padding",
+      "description": "Padding after an id is refused",
+      "operation": "read_invite_link",
+      "inputs": {
+        "url": "https://link.sylo.im/i#1.4ZxvjY9zhtB4coTNiBPnZg==.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA",
+        "link_host": "link.sylo.im"
+      },
+      "error": "malformed_invite"
+    },
+    {
+      "id": "read-standard-alphabet",
+      "description": "Base64's + and / are not base64url",
+      "operation": "read_invite_link",
+      "inputs": {
+        "url": "https://link.sylo.im/i#1.4ZxvjY9zhtB4coTNiBPnZg.+/yekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA",
+        "link_host": "link.sylo.im"
+      },
+      "error": "malformed_invite"
+    },
+    {
+      "id": "read-non-canonical-id",
+      "description": "An id whose last character carries bits past its 16 bytes is refused",
+      "operation": "read_invite_link",
+      "inputs": {
+        "url": "https://link.sylo.im/i#1.4ZxvjY9zhtB4coTNiBPnZh.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA",
+        "link_host": "link.sylo.im"
+      },
+      "error": "malformed_invite"
+    },
+    {
+      "id": "read-short-inviter",
+      "description": "An inviter of 31 bytes is refused",
+      "operation": "read_invite_link",
+      "inputs": {
+        "url": "https://link.sylo.im/i#1.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVQ",
+        "link_host": "link.sylo.im"
+      },
+      "error": "malformed_invite"
+    },
+    {
+      "id": "read-edited-inviter",
+      "description": "A link whose inviter was edited still reads: the keys it derives are what fail",
+      "operation": "read_invite_link",
+      "inputs": {
+        "url": "https://link.sylo.im/i#1.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.6hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA",
+        "link_host": "link.sylo.im"
+      },
+      "expected": {
+        "kind": "person",
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd816818" },
+        "inviter": { "hex": "ea13071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" }
+      }
+    },
+    {
+      "id": "keys-person",
+      "description": "The lookup key, its hash and the MAC key of an invite",
+      "operation": "invite_keys",
+      "inputs": {
+        "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd816818" },
+        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" }
+      },
+      "expected": {
+        "lookup_key": { "hex": "b73ae1c13d5d54c154d2d3ba219aa3afd6cde82c73aa2a7a59ee08898bb74e20" },
+        "lookup": { "hex": "6bd097749f17f46adb75c793e7500cc70445cc85f6afed2c9a8b8e3908ce00d6" },
+        "mac_key": { "hex": "930d1273d7c19bace1425bf891b5941ddf7a0d244085bf79c176883ce061649c" }
+      }
+    },
+    {
+      "id": "keys-edited-inviter",
+      "description": "The same secret and id with an edited inviter derive other keys and another lookup",
+      "operation": "invite_keys",
+      "inputs": {
+        "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd816818" },
+        "inviter": { "hex": "ea13071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" }
+      },
+      "expected": {
+        "lookup_key": { "hex": "e76bed1870a366723703d698e39b4eaff197f95776f4d7e49edb2051d03fef7a" },
+        "lookup": { "hex": "d9f27caa50a7286dbd042242d0a0129efff23b887213bd9ed718bc2363c25c12" },
+        "mac_key": { "hex": "b0216385674ed0b82aa4359d3ad21de080a2ecf8c5b9344236ba8442eafe9481" }
+      }
+    },
+    {
+      "id": "keys-other-id",
+      "description": "The same secret and inviter with another id derive other keys",
+      "operation": "invite_keys",
+      "inputs": {
+        "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd816818" },
+        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "61cca9396c4149aadd309ca4850b3f42" }
+      },
+      "expected": {
+        "lookup_key": { "hex": "48c6237ca0a529ea106301665fd7498b18cfe295ba5d3a7f70c99f6c98996002" },
+        "lookup": { "hex": "526c3bcf9a49814cee9982fbbe5fac23fd5894e2f63da63adfc3f99fdd595ca5" },
+        "mac_key": { "hex": "85df2d071c15a51cf35b20532bf99600c80c39912e99f4e3ce49fdcc7e9716d7" }
+      }
+    },
+    {
+      "id": "keys-short-secret",
+      "description": "A secret of 31 bytes is refused",
+      "operation": "invite_keys",
+      "inputs": {
+        "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd8168" },
+        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" }
+      },
+      "error": "malformed_invite"
+    },
+    {
+      "id": "keys-short-id",
+      "description": "An invite id of 15 bytes is refused",
+      "operation": "invite_keys",
+      "inputs": {
+        "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd816818" },
+        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e7" }
+      },
+      "error": "malformed_invite"
+    },
+    {
+      "id": "join-proof",
+      "description": "The redeemer's join proof: the MAC over the inviter, the id and the redeemer",
+      "operation": "join_proof",
+      "inputs": {
+        "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd816818" },
+        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "redeemer": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" }
+      },
+      "expected": { "mac": { "hex": "01de62cbe5105859019b9b15902584608e4d01bfea0acdd5a684d0173350815e" } }
+    },
+    {
+      "id": "join-proof-other-redeemer",
+      "description": "Another redeemer's proof for the same invite differs",
+      "operation": "join_proof",
+      "inputs": {
+        "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd816818" },
+        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "redeemer": { "hex": "a896d2dd6d531fc347446c48dd22b2dbadb272d29430332dd48639230337ce1f" }
+      },
+      "expected": { "mac": { "hex": "7c030a066cd06bffe6685e30a135a3f4b5f44c69127ba584a4d03557abc77649" } }
+    },
+    {
+      "id": "join-proof-short-redeemer",
+      "description": "A redeemer of 31 bytes is refused",
+      "operation": "join_proof",
+      "inputs": {
+        "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd816818" },
+        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "redeemer": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3" }
+      },
+      "error": "malformed_invite"
+    },
+    {
+      "id": "check-join-proof",
+      "description": "The inviter checks the redeemer's proof",
+      "operation": "check_join_proof",
+      "inputs": {
+        "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd816818" },
+        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "redeemer": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+        "mac": { "hex": "01de62cbe5105859019b9b15902584608e4d01bfea0acdd5a684d0173350815e" }
+      },
+      "expected": { "valid": true }
+    },
+    {
+      "id": "check-edited-inviter",
+      "description": "A proof made from a link whose inviter was edited fails at the real inviter",
+      "operation": "check_join_proof",
+      "inputs": {
+        "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd816818" },
+        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "redeemer": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+        "mac": { "hex": "e24808135033817ba759e28d49d54e88a660c96e4a3733473d52a9da801fea3c" }
+      },
+      "error": "bad_join_proof"
+    },
+    {
+      "id": "check-other-redeemer",
+      "description": "A proof checked against another account than the one it names fails",
+      "operation": "check_join_proof",
+      "inputs": {
+        "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd816818" },
+        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "redeemer": { "hex": "a896d2dd6d531fc347446c48dd22b2dbadb272d29430332dd48639230337ce1f" },
+        "mac": { "hex": "01de62cbe5105859019b9b15902584608e4d01bfea0acdd5a684d0173350815e" }
+      },
+      "error": "bad_join_proof"
+    },
+    {
+      "id": "check-other-id",
+      "description": "A proof checked against another invite fails",
+      "operation": "check_join_proof",
+      "inputs": {
+        "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd816818" },
+        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "61cca9396c4149aadd309ca4850b3f42" },
+        "redeemer": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+        "mac": { "hex": "01de62cbe5105859019b9b15902584608e4d01bfea0acdd5a684d0173350815e" }
+      },
+      "error": "bad_join_proof"
+    },
+    {
+      "id": "check-first-byte",
+      "description": "A proof with its first byte changed fails",
+      "operation": "check_join_proof",
+      "inputs": {
+        "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd816818" },
+        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "redeemer": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+        "mac": { "hex": "00de62cbe5105859019b9b15902584608e4d01bfea0acdd5a684d0173350815e" }
+      },
+      "error": "bad_join_proof"
+    },
+    {
+      "id": "check-last-byte",
+      "description": "A proof with its last byte changed fails",
+      "operation": "check_join_proof",
+      "inputs": {
+        "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd816818" },
+        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "redeemer": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+        "mac": { "hex": "01de62cbe5105859019b9b15902584608e4d01bfea0acdd5a684d0173350815f" }
+      },
+      "error": "bad_join_proof"
+    },
+    {
+      "id": "check-short-mac",
+      "description": "A proof of 31 bytes fails",
+      "operation": "check_join_proof",
+      "inputs": {
+        "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd816818" },
+        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "redeemer": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+        "mac": { "hex": "01de62cbe5105859019b9b15902584608e4d01bfea0acdd5a684d017335081" }
+      },
+      "error": "bad_join_proof"
+    },
+    {
+      "id": "check-short-secret",
+      "description": "A secret of 31 bytes is refused before any MAC is computed",
+      "operation": "check_join_proof",
+      "inputs": {
+        "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd8168" },
+        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "redeemer": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+        "mac": { "hex": "01de62cbe5105859019b9b15902584608e4d01bfea0acdd5a684d0173350815e" }
+      },
+      "error": "malformed_invite"
+    }
+  ]
+}

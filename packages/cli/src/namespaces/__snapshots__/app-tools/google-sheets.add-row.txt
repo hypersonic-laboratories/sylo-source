@@ -1,0 +1,16 @@
+sylo app draft --tool google-sheets.add-row: Add one row at the end of a table in a Google Sheet.
+Cells are separated by |, and written as text, never as formulas. The person can remove the row there.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo app draft --tool google-sheets.add-row --arg sheet=<text> --arg range=<text> --arg row=<text>
+
+Args:
+  sheet (required, at most 100 chars): The spreadsheet's id, from google-sheets.search.
+  range (required, at most 100 chars): The table, in A1 notation, such as Sheet1!A:D.
+  row (required, at most 5000 chars): The cells, such as 2026-10-22 | Groceries | 42.50.
+
+Output: up to 500 characters; longer output is cut.
+
+Examples:
+  sylo app draft --tool google-sheets.add-row --arg sheet=1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --arg range=Sheet1!A:C --arg "row=2026-10-22 | Groceries | 42.50"
+    Add a spending row.

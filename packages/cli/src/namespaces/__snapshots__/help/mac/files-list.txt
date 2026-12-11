@@ -1,0 +1,17 @@
+sylo mac files-list: List what a folder on their Mac holds, where code-exec can't run: names, kinds, sizes and when each changed.
+For a computer that can't run sylo mac code-exec: where code-exec is offered, it is how to list, sort and search. Without --folder, the Sylo folder (~/Sylo), or the home folder when there is none. Folders come first. Hidden files and Library never show.
+
+Gate: read. Changes nothing.
+Usage: sylo mac files-list [--folder <text>] [--limit <n>]
+
+Flags:
+  --folder <text> (at most 1024 chars): The folder. A path on their Mac, starting with ~/, inside their home folder.
+  --limit <n> (default 50, 1 to 200): Most entries to list.
+
+Output: up to 8000 characters; longer output is cut.
+
+Examples:
+  sylo mac files-list
+    What the Sylo folder holds.
+  sylo mac files-list --folder "~/Documents"
+    A folder in the home folder.

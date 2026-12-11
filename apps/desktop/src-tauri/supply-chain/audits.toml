@@ -1,0 +1,26 @@
+
+# cargo-vet audits file
+
+[[audits.cookie]]
+who = "Sylo Security <security@sylo.im>"
+criteria = "safe-to-deploy"
+delta = "0.18.2 -> 0.18.3"
+notes = "Read the whole delta: the version, a changelog entry, and one line in src/secure/private.rs, where the nonce for a private cookie's AES-GCM now comes from rand's OsRng instead of thread_rng (RUSTSEC-2026-0594: thread_rng's state could repeat nonces across a fork). Private cookies are behind the private feature, which nothing in this graph turns on. No new dependency, no build script change, no unsafe code added."
+
+[[audits.form_urlencoded]]
+who = "Sylo Security <security@sylo.im>"
+criteria = "safe-to-deploy"
+delta = "1.2.2 -> 1.2.3"
+notes = "Read the whole delta: Serializer::for_suffix clamps a start_position past the target's length to that length instead of panicking, the percent-encoding requirement rises to 2.3.2 (already the version locked here), and the bundled Cargo.lock drops its version line. No unsafe code, no build script, no I/O."
+
+[[audits.universal-hash]]
+who = "Sylo Security <security@sylo.im>"
+criteria = "safe-to-deploy"
+delta = "0.5.1 -> 0.6.1"
+notes = "Read the whole delta of src/lib.rs and the manifests: hybrid-array (through crypto-common 0.2) replaces generic-array and ctutils replaces subtle; the one unsafe block (to_blocks) gives way to Array::slice_as_chunks and the crate now forbids unsafe code. verify still compares the tag in constant time (ctutils' CtEq); padding and block handling are unchanged. No build script, no I/O. hybrid-array and ctutils need audits of their own."
+
+[[audits.zeroize_derive]]
+who = "Sylo Security <security@sylo.im>"
+criteria = "safe-to-deploy"
+delta = "1.4.2 -> 1.5.0"
+notes = "Read the whole delta of src/lib.rs and the manifests: edition 2024, inline format arguments, two if-then-panic blocks turned into the equivalent assert!, and the generated match arms allow unused_assignments as well as unused_variables. The zeroize calls it generates are unchanged. Still forbid(unsafe_code), no build script, no I/O, the same dependencies."

@@ -1,0 +1,14 @@
+sylo mac wait: In a background task, wait until one of the person's Macs is online.
+Only a task can wait: in the conversation, start a task that waits and then does the work. The task pauses after this step and carries on by itself when a Mac connects or the minutes run out.
+
+Gate: read. Changes nothing.
+Usage: sylo mac wait [--minutes <n>]
+
+Flags:
+  --minutes <n> (default 60, 1 to 1440): The longest to wait.
+
+Output: up to 300 characters; longer output is cut.
+
+Examples:
+  sylo mac wait --minutes 120
+    Wait up to two hours for a Mac.

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- An owner's development build's entitlements when this Mac holds a development provisioning profile for the build's identifier: the two every
+     build has, and the three that let it keep Secure Enclave keys in the data protection Keychain, which the system allows only to an app whose
+     embedded profile grants them. TEAM_ID is the profile's team and APP_ID the build's identifier, both written in at bundle time by
+     tools/ci/rust.sh (rust_checks.py stamp entitlements). A build with no such profile is signed with Sylo.entitlements alone, as a restricted
+     entitlement without its profile kills an app at launch. Keep this comment free of hyphens: the system's entitlement parser refuses a comment
+     that holds one. -->
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.automation.apple-events</key>
+  <true/>
+  <key>com.apple.security.device.audio-input</key>
+  <true/>
+  <key>com.apple.application-identifier</key>
+  <string>TEAM_ID.APP_ID</string>
+  <key>com.apple.developer.team-identifier</key>
+  <string>TEAM_ID</string>
+  <key>keychain-access-groups</key>
+  <array>
+    <string>TEAM_ID.APP_ID</string>
+  </array>
+</dict>
+</plist>

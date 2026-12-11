@@ -1,0 +1,28 @@
+{
+  "name": "@sylo/vectors",
+  "private": true,
+  "type": "module",
+  "description": "Parses the shared test-vector files under docs/specs, for tests on Node and on Workers.",
+  "exports": {
+    "./vectors": {
+      "@sylo/source": "./src/vectors.ts",
+      "types": "./dist/vectors.d.ts",
+      "default": "./dist/vectors.js"
+    },
+    "./volume-conformance": {
+      "@sylo/source": "./src/volume-conformance.ts",
+      "types": "./dist/volume-conformance.d.ts",
+      "default": "./dist/volume-conformance.js"
+    },
+    "./coverage.json": "./coverage.json",
+    "./package.json": "./package.json"
+  },
+  "devDependencies": {
+    "@sylo/bundle": "workspace:*",
+    "@sylo/cli": "workspace:*",
+    "@sylo/protocol": "workspace:*",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

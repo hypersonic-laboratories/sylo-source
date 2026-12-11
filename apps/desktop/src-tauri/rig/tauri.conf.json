@@ -1,0 +1,8 @@
+{
+  "productName": "Sylo Code Rig",
+  "version": "0.0.0",
+  "identifier": "im.sylo.rig",
+  "build": { "frontendDist": "frontend" },
+  "app": { "windows": [], "security": { "csp": null } },
+  "bundle": { "active": false, "icon": ["../icons/icon.png"] }
+}

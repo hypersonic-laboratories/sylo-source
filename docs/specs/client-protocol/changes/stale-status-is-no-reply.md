@@ -1,0 +1,6 @@
+# A turn's word on where a task stands is not written once the task's own reply has overtaken it
+
+- **PR:** #2874
+- **Rules:** 57 (amended in place; no new rule number, no wire change, no capability, no client protocol minor)
+
+A turn reads the chat as it was when it began. When a task of the chat ends while the turn thinks, the task's reply lands first and the turn's line follows it: "Still working, it's about halfway through", "I've kicked off a browser task…", "I haven't found any restaurants yet" under the full answer (the 2026-11-10 bench). A message turn's reply held whole (its words never outgrew the 400 UTF-16 units a reply is held for) that tells where background work stands (started, still going, part way, due in a while, to be reported later, not done yet, or never run) is now not written at all, no `delta` and no message, when a task of the turn's chat ended since the turn began and none of the chat's tasks is still going: the task's own reply, already in the chat, answers it. The words are read by fixed rules on English phrasing; a reply they miss is written as before. A reaction turn and a greeting are never held so, and a reply that outgrew the hold has already streamed and is written as always. No frame or field changes.

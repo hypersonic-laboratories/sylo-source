@@ -1,0 +1,5 @@
+language js
+
+`Math.random()` as $call where {
+  register_diagnostic(span = $call, message = "Math.random() is predictable: use crypto.randomUUID() or crypto.getRandomValues().")
+}

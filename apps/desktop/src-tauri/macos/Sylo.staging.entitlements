@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The staging app's entitlements when it is signed with the team's Developer ID: the two every build has, and the three that let it keep
+     Secure Enclave keys in the data protection Keychain, which the system allows only to an app whose embedded provisioning profile
+     (macos/profiles/) grants them. TEAM_ID is the profile's team, written in at bundle time by tools/ci/rust.sh (rust_checks.py
+     stamp entitlements), so the team is never repeated here. Every other build is signed with Sylo.entitlements, which claims none of them,
+     as a restricted entitlement without its profile kills an app at launch. No App Sandbox, JIT, disabled library validation or task
+     access. Keep this comment free of hyphens: the system's entitlement parser refuses a comment that holds one. -->
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.automation.apple-events</key>
+  <true/>
+  <key>com.apple.security.device.audio-input</key>
+  <true/>
+  <key>com.apple.application-identifier</key>
+  <string>TEAM_ID.im.sylo.desktop.staging</string>
+  <key>com.apple.developer.team-identifier</key>
+  <string>TEAM_ID</string>
+  <key>keychain-access-groups</key>
+  <array>
+    <string>TEAM_ID.im.sylo.desktop.staging</string>
+  </array>
+</dict>
+</plist>

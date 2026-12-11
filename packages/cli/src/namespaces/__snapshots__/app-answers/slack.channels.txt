@@ -1,0 +1,7 @@
+1. #design (public, 12 members)
+   Id C0123ABCDEF
+   Design reviews and critiques
+2. #design-leads (private, 3 members)
+   Id G0123ABCDEF
+   short
+3. #design-old (public, archived, 1 member)

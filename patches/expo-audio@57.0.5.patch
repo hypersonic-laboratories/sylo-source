@@ -1,0 +1,372 @@
+diff --git a/android/src/main/java/expo/modules/audio/AudioPlayer.kt b/android/src/main/java/expo/modules/audio/AudioPlayer.kt
+index c76a9fd..31580a2 100644
+--- a/android/src/main/java/expo/modules/audio/AudioPlayer.kt
++++ b/android/src/main/java/expo/modules/audio/AudioPlayer.kt
+@@ -24,6 +24,8 @@ import java.lang.ref.WeakReference
+ 
+ private const val PLAYBACK_STATUS_UPDATE = "playbackStatusUpdate"
+ private const val AUDIO_SAMPLE_UPDATE = "audioSampleUpdate"
++private const val REMOTE_NEXT = "remoteNext"
++private const val REMOTE_PREVIOUS = "remotePrevious"
+ private const val SEEK_JUMP_INTERVAL_MS: Long = 10_000
+ 
+ @UnstableApi
+@@ -224,6 +226,11 @@ class AudioPlayer(
+     mediaSession = buildBasicMediaSession(context, ref)
+   }
+ 
++  // Called from the media session's player wrapper, which runs on the main looper; the JS side decides what next and previous mean.
++  fun emitRemote(next: Boolean) {
++    emit(if (next) REMOTE_NEXT else REMOTE_PREVIOUS, emptyMap<String, Any>())
++  }
++
+   private fun sendAudioSampleUpdate(sample: List<Float>) {
+     val body = mapOf(
+       "channels" to listOf(
+diff --git a/android/src/main/java/expo/modules/audio/AudioRecords.kt b/android/src/main/java/expo/modules/audio/AudioRecords.kt
+index 86880d9..43c98b2 100644
+--- a/android/src/main/java/expo/modules/audio/AudioRecords.kt
++++ b/android/src/main/java/expo/modules/audio/AudioRecords.kt
+@@ -110,7 +110,8 @@ enum class AndroidAudioEncoder(val value: String) : Enumerable {
+ class AudioLockScreenOptions(
+   @Field val showSeekForward: Boolean,
+   @Field val showSeekBackward: Boolean,
+-  @Field val isLiveStream: Boolean? = null
++  @Field val isLiveStream: Boolean? = null,
++  @Field val showTrackButtons: Boolean = false
+ ) : Record
+ 
+ enum class InterruptionMode(val value: String) : Enumerable {
+diff --git a/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt b/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt
+index 196a5d5..ebe1462 100644
+--- a/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt
++++ b/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt
+@@ -90,6 +90,8 @@ class AudioControlsService : MediaSessionService() {
+ 
+         ACTION_SEEK_FORWARD -> currentPlayerRef.seekTo(currentPlayerRef.currentPosition + SEEK_INTERVAL_MS)
+         ACTION_SEEK_BACKWARD -> currentPlayerRef.seekTo(currentPlayerRef.currentPosition - SEEK_INTERVAL_MS)
++        ACTION_PREVIOUS -> currentPlayer?.emitRemote(false)
++        ACTION_NEXT -> currentPlayer?.emitRemote(true)
+       }
+     }
+ 
+@@ -192,6 +194,18 @@ class AudioControlsService : MediaSessionService() {
+       val compactViewIndices = mutableListOf<Int>()
+       var currentIndex = 0
+ 
++      if (currentOptions?.showTrackButtons == true) {
++        builder.addAction(
++          NotificationCompat.Action(
++            androidx.media3.session.R.drawable.media3_icon_previous,
++            "Previous",
++            buildActionPendingIntent(ACTION_PREVIOUS)
++          )
++        )
++        compactViewIndices.add(currentIndex)
++        currentIndex++
++      }
++
+       if (currentOptions?.showSeekBackward == true) {
+         builder.addAction(
+           NotificationCompat.Action(
+@@ -227,6 +241,18 @@ class AudioControlsService : MediaSessionService() {
+           )
+         )
+         compactViewIndices.add(currentIndex)
++        currentIndex++
++      }
++
++      if (currentOptions?.showTrackButtons == true) {
++        builder.addAction(
++          NotificationCompat.Action(
++            androidx.media3.session.R.drawable.media3_icon_next,
++            "Next",
++            buildActionPendingIntent(ACTION_NEXT)
++          )
++        )
++        compactViewIndices.add(currentIndex)
+       }
+ 
+       style.setShowActionsInCompactView(*compactViewIndices.toIntArray())
+@@ -240,6 +266,13 @@ class AudioControlsService : MediaSessionService() {
+     val session = mediaSession ?: return
+     val mediaButtons = mutableListOf<CommandButton>()
+ 
++    // media3 hides the standard previous and next actions when a button preference holds their slot, and the card draws only those actions.
++    if (currentOptions?.showTrackButtons == true) {
++      session.setCustomLayout(emptyList())
++      session.setMediaButtonPreferences(emptyList())
++      return
++    }
++
+     // Add seek backward button if enabled
+     if (currentOptions?.showSeekBackward == true) {
+       mediaButtons.add(
+@@ -322,16 +355,32 @@ class AudioControlsService : MediaSessionService() {
+ 
+   private fun resolveSessionPlayer(player: AudioPlayer, options: AudioLockScreenOptions?): Player {
+     val isLive = options?.isLiveStream ?: player.isLive
+-    if (!isLive) {
++    val trackButtons = options?.showTrackButtons == true
++    val owner = player
++    if (!isLive && !trackButtons) {
+       return player.ref
+     }
+ 
+     return object : ForwardingPlayer(player.ref) {
+       override fun getAvailableCommands(): Player.Commands {
+-        return super.getAvailableCommands().buildUpon()
+-          .remove(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
+-          .build()
++        val builder = super.getAvailableCommands().buildUpon()
++        if (isLive) builder.remove(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
++        if (trackButtons) builder.addAll(*TRACK_COMMANDS)
++        return builder.build()
+       }
++
++      override fun isCommandAvailable(command: Int): Boolean {
++        if (trackButtons && command in TRACK_COMMANDS) return true
++        return availableCommands.contains(command)
++      }
++
++      // The player has one item, so these become events: the app owns the queue.
++      override fun seekToNext() = owner.emitRemote(true)
++      override fun seekToNextMediaItem() = owner.emitRemote(true)
++      override fun seekToPrevious() = owner.emitRemote(false)
++      override fun seekToPreviousMediaItem() = owner.emitRemote(false)
++      override fun hasNextMediaItem(): Boolean = trackButtons || super.hasNextMediaItem()
++      override fun hasPreviousMediaItem(): Boolean = trackButtons || super.hasPreviousMediaItem()
+     }
+   }
+ 
+@@ -371,7 +420,7 @@ class AudioControlsService : MediaSessionService() {
+           updateMetadata(metadata)
+         }
+         val session = MediaSession.Builder(context, sessionPlayer)
+-          .setCallback(AudioMediaSessionCallback())
++          .setCallback(AudioMediaSessionCallback(options?.showTrackButtons == true))
+           .build()
+ 
+         // Replace the basic media session with a session connected to our playback service.
+@@ -452,7 +501,7 @@ class AudioControlsService : MediaSessionService() {
+           updateMetadata(metadata)
+         }
+         val session = MediaSession.Builder(context, sessionPlayer)
+-          .setCallback(AudioMediaSessionCallback())
++          .setCallback(AudioMediaSessionCallback(options?.showTrackButtons == true))
+           .build()
+ 
+         player.mediaSession.release()
+@@ -558,6 +607,15 @@ class AudioControlsService : MediaSessionService() {
+ 
+     const val ACTION_SEEK_FORWARD = "expo.modules.audio.action.SEEK_FORWARD"
+     const val ACTION_SEEK_BACKWARD = "expo.modules.audio.action.SEEK_BACKWARD"
++    const val ACTION_PREVIOUS = "expo.modules.audio.action.PREVIOUS"
++    const val ACTION_NEXT = "expo.modules.audio.action.NEXT"
++
++    private val TRACK_COMMANDS = intArrayOf(
++      Player.COMMAND_SEEK_TO_NEXT,
++      Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
++      Player.COMMAND_SEEK_TO_PREVIOUS,
++      Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM
++    )
+ 
+     const val SEEK_INTERVAL_MS = 10000L
+   }
+diff --git a/android/src/main/java/expo/modules/audio/service/AudioMediaSessionCallback.kt b/android/src/main/java/expo/modules/audio/service/AudioMediaSessionCallback.kt
+index 839aaef..38bfbe4 100644
+--- a/android/src/main/java/expo/modules/audio/service/AudioMediaSessionCallback.kt
++++ b/android/src/main/java/expo/modules/audio/service/AudioMediaSessionCallback.kt
+@@ -10,7 +10,7 @@ import androidx.media3.common.util.UnstableApi
+ import com.google.common.util.concurrent.ListenableFuture
+ 
+ @OptIn(UnstableApi::class)
+-class AudioMediaSessionCallback : MediaSession.Callback {
++class AudioMediaSessionCallback(private val showTrackButtons: Boolean = false) : MediaSession.Callback {
+   override fun onConnect(
+     session: MediaSession,
+     controller: MediaSession.ControllerInfo
+@@ -24,11 +24,20 @@ class AudioMediaSessionCallback : MediaSession.Callback {
+             .add(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
+             .add(Player.COMMAND_SEEK_FORWARD)
+             .add(Player.COMMAND_SEEK_BACK)
+-            // Remove track navigation commands
+-            .remove(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+-            .remove(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
+-            .remove(Player.COMMAND_SEEK_TO_PREVIOUS)
+-            .remove(Player.COMMAND_SEEK_TO_NEXT)
++            // Track navigation commands stay only when the app asked for track buttons
++            .apply {
++              if (showTrackButtons) {
++                add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
++                add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
++                add(Player.COMMAND_SEEK_TO_PREVIOUS)
++                add(Player.COMMAND_SEEK_TO_NEXT)
++              } else {
++                remove(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
++                remove(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
++                remove(Player.COMMAND_SEEK_TO_PREVIOUS)
++                remove(Player.COMMAND_SEEK_TO_NEXT)
++              }
++            }
+             .build()
+         )
+         .setAvailableSessionCommands(
+diff --git a/build/AudioConstants.d.ts b/build/AudioConstants.d.ts
+index cfd92ad..1d0de54 100644
+--- a/build/AudioConstants.d.ts
++++ b/build/AudioConstants.d.ts
+@@ -10,6 +10,11 @@ export type AudioLockScreenOptions = {
+      * Whether the seek backward button should be displayed on the lock screen.
+      */
+     showSeekBackward?: boolean;
++    /**
++     * Whether the lock screen and notification show previous and next buttons. Pressing one (or a headset's or car's key) fires `remoteNext` or
++     * `remotePrevious` on the player and moves nothing by itself. Defaults to `false`.
++     */
++    showTrackButtons?: boolean;
+     /**
+      * Whether the audio is a live stream. When `true`, the lock screen will hide the duration
+      * and scrub bar, and disable seek controls.
+diff --git a/build/AudioModule.types.d.ts b/build/AudioModule.types.d.ts
+index f3ae4ee..b3544ee 100644
+--- a/build/AudioModule.types.d.ts
++++ b/build/AudioModule.types.d.ts
+@@ -222,6 +222,10 @@ export type AudioEvents = {
+     playbackStatusUpdate(status: AudioStatus): void;
+     /** Fired when audio sampling is enabled and new sample data is available. */
+     audioSampleUpdate(data: AudioSample): void;
++    /** Fired when the lock screen, notification or a headset asks for the next track (needs `showTrackButtons`). */
++    remoteNext(): void;
++    /** Fired when the lock screen, notification or a headset asks for the previous track (needs `showTrackButtons`). */
++    remotePrevious(): void;
+ };
+ export declare class AudioRecorder extends SharedObject<RecordingEvents> {
+     /**
+diff --git a/ios/AudioPlayer.swift b/ios/AudioPlayer.swift
+index 0742943..d8bae50 100644
+--- a/ios/AudioPlayer.swift
++++ b/ios/AudioPlayer.swift
+@@ -4,6 +4,8 @@ import Combine
+ private enum AudioConstants {
+   static let playbackStatus = "playbackStatusUpdate"
+   static let audioSample = "audioSampleUpdate"
++  static let remoteNext = "remoteNext"
++  static let remotePrevious = "remotePrevious"
+ }
+ 
+ public class AudioPlayer: SharedRef<AVPlayer>, Playable {
+@@ -164,6 +166,11 @@ public class AudioPlayer: SharedRef<AVPlayer>, Playable {
+     }
+   }
+ 
++  // The JS side owns the queue, so the lock screen's next and previous become events.
++  func emitRemote(next: Bool) {
++    self.emit(event: next ? AudioConstants.remoteNext : AudioConstants.remotePrevious, payload: [String: Any]())
++  }
++
+   func updateStatus(with dict: [String: Any]) {
+     var arguments = currentStatus()
+     arguments.merge(dict) { _, new in
+diff --git a/ios/AudioRecords.swift b/ios/AudioRecords.swift
+index 33db27c..5438e2a 100644
+--- a/ios/AudioRecords.swift
++++ b/ios/AudioRecords.swift
+@@ -70,6 +70,7 @@ struct LockScreenOptions: Record {
+   @Field var showSeekForward: Bool = false
+   @Field var showSeekBackward: Bool = false
+   @Field var isLiveStream: Bool? = false
++  @Field var showTrackButtons: Bool = false
+ }
+ 
+ enum BitRateStrategy: String, Enumerable {
+diff --git a/ios/MediaController.swift b/ios/MediaController.swift
+index e977f57..4a65dee 100644
+--- a/ios/MediaController.swift
++++ b/ios/MediaController.swift
+@@ -14,6 +14,7 @@ class MediaController {
+   private var artworkLoadToken: UUID?
+   private var currentArtworkItemIdentifier: ObjectIdentifier?
+   private var isLiveStream = false
++  private var trackTargets: [(MPRemoteCommand, Any)] = []
+ 
+   func setActivePlayer(_ player: AudioPlayer?, options: LockScreenOptions? = nil) {
+     performOnMain {
+@@ -303,6 +304,27 @@ class MediaController {
+       return .success
+     }
+ 
++    removeTrackTargets()
++    if options?.showTrackButtons == true {
++      let next = remoteCommandCenter.nextTrackCommand.addTarget { [weak self] _ in
++        guard let player = self?.activePlayer else {
++          return .commandFailed
++        }
++        player.emitRemote(next: true)
++        return .success
++      }
++      let previous = remoteCommandCenter.previousTrackCommand.addTarget { [weak self] _ in
++        guard let player = self?.activePlayer else {
++          return .commandFailed
++        }
++        player.emitRemote(next: false)
++        return .success
++      }
++      trackTargets = [(remoteCommandCenter.nextTrackCommand, next), (remoteCommandCenter.previousTrackCommand, previous)]
++    }
++    remoteCommandCenter.nextTrackCommand.isEnabled = options?.showTrackButtons ?? false
++    remoteCommandCenter.previousTrackCommand.isEnabled = options?.showTrackButtons ?? false
++
+     remoteCommandCenter.playCommand.isEnabled = true
+     remoteCommandCenter.pauseCommand.isEnabled = true
+     remoteCommandCenter.togglePlayPauseCommand.isEnabled = true
+@@ -311,7 +333,18 @@ class MediaController {
+     remoteCommandCenter.skipBackwardCommand.isEnabled = options?.showSeekBackward ?? false
+   }
+ 
++  // Closure targets are removed by their token: removeTarget(self) does not remove them.
++  private func removeTrackTargets() {
++    for (command, token) in trackTargets {
++      command.removeTarget(token)
++    }
++    trackTargets = []
++  }
++
+   private func disableRemoteCommands() {
++    removeTrackTargets()
++    remoteCommandCenter.nextTrackCommand.isEnabled = false
++    remoteCommandCenter.previousTrackCommand.isEnabled = false
+     remoteCommandCenter.playCommand.isEnabled = false
+     remoteCommandCenter.pauseCommand.isEnabled = false
+     remoteCommandCenter.togglePlayPauseCommand.isEnabled = false
+diff --git a/src/AudioConstants.ts b/src/AudioConstants.ts
+index dcc0452..a620382 100644
+--- a/src/AudioConstants.ts
++++ b/src/AudioConstants.ts
+@@ -11,6 +11,11 @@ export type AudioLockScreenOptions = {
+    * Whether the seek backward button should be displayed on the lock screen.
+    */
+   showSeekBackward?: boolean;
++  /**
++   * Whether the lock screen and notification show previous and next buttons. Pressing one (or a headset's or car's key) fires `remoteNext` or
++   * `remotePrevious` on the player and moves nothing by itself. Defaults to `false`.
++   */
++  showTrackButtons?: boolean;
+   /**
+    * Whether the audio is a live stream. When `true`, the lock screen will hide the duration
+    * and scrub bar, and disable seek controls.
+diff --git a/src/AudioModule.types.ts b/src/AudioModule.types.ts
+index 7e75371..832450a 100644
+--- a/src/AudioModule.types.ts
++++ b/src/AudioModule.types.ts
+@@ -280,6 +280,10 @@ export type AudioEvents = {
+   playbackStatusUpdate(status: AudioStatus): void;
+   /** Fired when audio sampling is enabled and new sample data is available. */
+   audioSampleUpdate(data: AudioSample): void;
++  /** Fired when the lock screen, notification or a headset asks for the next track (needs `showTrackButtons`). */
++  remoteNext(): void;
++  /** Fired when the lock screen, notification or a headset asks for the previous track (needs `showTrackButtons`). */
++  remotePrevious(): void;
+ };
+ 
+ export declare class AudioRecorder extends SharedObject<RecordingEvents> {

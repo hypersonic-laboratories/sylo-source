@@ -1,0 +1,14 @@
+sylo mac messages-chats: List the chats in Messages on their Mac, latest first: ids, names and who is in each, not the messages.
+With Full Disk Access a chat's id is a number, which sylo mac messages-read takes.
+
+Gate: read. Changes nothing.
+Usage: sylo mac messages-chats [--limit <n>]
+
+Flags:
+  --limit <n> (default 20, 1 to 50): Most chats to list.
+
+Output: up to 6000 characters; longer output is cut.
+
+Examples:
+  sylo mac messages-chats --limit 10
+    The ten latest chats.

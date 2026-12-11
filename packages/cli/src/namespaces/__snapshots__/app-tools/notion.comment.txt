@@ -1,0 +1,15 @@
+sylo app draft --tool notion.comment: Comment on a Notion page.
+Plain words, with no mention of anyone. Other members read it. Only when they asked for this comment.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo app draft --tool notion.comment --arg page=<text> --arg text=<text>
+
+Args:
+  page (required, at most 64 chars): The page's id, from notion.search or notion.children.
+  text (required, at most 2000 chars): The comment, in plain words.
+
+Output: up to 500 characters; longer output is cut.
+
+Examples:
+  sylo app draft --tool notion.comment --arg page=11111111-2222-4333-8444-555555555555 --arg "text=Checked, all good."
+    Comment on a page.

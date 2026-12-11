@@ -1,0 +1,316 @@
+// Deleting an account from a phone, as the app does it (backend API spec, rules 117 to 124): this device built as on a phone (the crypto
+// core's binding stood in for by the WebAssembly module, the key module by Node's keys), on a phone that holds two accounts' devices, and a
+// second phone of the deleted account joined with the recovery words, against a backend of several people (core/device/test-accounts.ts).
+import { type InstanceOptions, SyloCrypto } from "@sylo/crypto";
+import { loadModule } from "@sylo/crypto/node";
+import { encodeBase64url } from "@sylo/protocol/base64url";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SessionRefusals } from "../auth/refusals.ts";
+import { SessionTokenSource } from "../auth/session-tokens.ts";
+import { enrollOrSignInAgain } from "../auth/sign-in-again.ts";
+import { SignInClient } from "../auth/sign-in-client.ts";
+import type { KeyPurpose } from "../device/key-store.ts";
+import { shelved } from "../device/shelf.ts";
+import { type AccountsBackend, accountsBackend, DELETION_WAIT_MS } from "../device/test-accounts.ts";
+import { fakeKeys } from "../device/test-keys.ts";
+import { thisDevice } from "../device/this-device.ts";
+import { type DeviceStore, memoryStore } from "../platform/device-store.ts";
+import { asOnPhone, withWebCrypto } from "../platform/test-hermes.ts";
+import { platformKitStore } from "../recovery/kit-store.ts";
+import { knownStanding } from "../recovery/standing.ts";
+import { fakeNativeKitStore } from "../recovery/test-kit-store.ts";
+import { takeDeletedNotice } from "./deleted-notice.ts";
+import { DeletionCore } from "./deletion-core.ts";
+import { DELETION_WORDS, problemWords } from "./words.ts";
+
+const phone = vi.hoisted(() => ({ module: undefined as object | undefined, native: undefined as object | undefined }));
+
+// biome-ignore lint/style/useNamingConvention: React Native's own names.
+vi.mock("react-native", () => ({ Platform: { OS: "ios" } }));
+vi.mock("@sentry/react-native", () => ({ init: () => undefined, captureException: () => "a".repeat(32) }));
+vi.mock("../errors/reporting.ts", () => ({ reportError: () => undefined }));
+// As Metro builds the app for a phone: the native seams, not the web build's.
+vi.mock("../device/crypto", () => import("../device/crypto.native.ts"));
+vi.mock("../device/platform-keys", () => import("../device/platform-keys.native.ts"));
+vi.mock("@sylo/crypto-mobile", () => ({
+  createSyloCrypto: (options: InstanceOptions): SyloCrypto => withWebCrypto(() => SyloCrypto.instantiate(phone.module ?? {}, options)),
+}));
+vi.mock("../../../modules/sylo-keys/index.ts", () => ({
+  // biome-ignore lint/style/useNamingConvention: the key module's own export.
+  get SyloKeys() {
+    return phone.native;
+  },
+}));
+
+const ORIGIN = "https://api.example.com";
+const NOW = Date.UTC(2026, 9, 13, 9, 0, 0);
+phone.module = await loadModule();
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+/** The key module as an iPhone answers it; while `checking` says no, the person cancels Face ID's sheet. */
+function keyModule(checking: { allow: boolean } = { allow: true }) {
+  const keys = fakeKeys();
+  return {
+    keys,
+    generate: (alias: string, purpose: KeyPurpose) => keys.generate(alias, purpose),
+    publicKey: (alias: string) => keys.publicKey(alias) ?? null,
+    signNow: (alias: string, message: Uint8Array) => keys.signNow(alias, message),
+    sign: async (alias: string, message: Uint8Array) => {
+      if (!checking.allow) {
+        throw Object.assign(new Error("cancelled"), { code: "ERR_CANCELLED" });
+      }
+      return keys.signNow(alias, message);
+    },
+    agree: (alias: string, point: Uint8Array) => keys.agree(alias, point),
+    remove: (alias: string) => keys.remove(alias),
+    store: (name: string, bytes: Uint8Array) => keys.store(name, bytes),
+    load: (name: string) => keys.load(name) ?? null,
+    erase: (name: string) => keys.erase(name),
+    biometrics: () => "available",
+    softwareFallback: () => false,
+  };
+}
+
+function backend(): AccountsBackend {
+  return accountsBackend(withWebCrypto(() => SyloCrypto.instantiate(phone.module ?? {}, { environment: "staging" })));
+}
+
+/**
+ * A launch of the app on a phone, as SessionBridge wires it: this device, and sign-ins on it, each with its deletion's core, which hears every
+ * 401 the session's renewals and this device's calls get, and what the chat's connection tells `refusals`.
+ */
+function launch(store: DeviceStore, server: AccountsBackend, kit?: ReturnType<typeof platformKitStore>) {
+  asOnPhone();
+  vi.stubGlobal("fetch", server.fetch);
+  const refusals = new SessionRefusals();
+  const device = thisDevice(store, "staging", ORIGIN, { fetch: refusals.watching(), ...(kit === undefined ? {} : { kit }) });
+  const client = new SignInClient(ORIGIN, refusals.watching(server.fetch));
+  const enroll = enrollOrSignInAgain(device.enroll, { store, identity: () => device.identity(), signInAgain: () => undefined });
+  const signIn = async (email: string) => {
+    const { session, user } = server.signIn(email, await device.identity());
+    const tokens = new SessionTokenSource(client, session, { enroll });
+    const backendToken = () => tokens.backendToken();
+    const sources = { account: () => device.account(), edgeToken: () => tokens.edgeToken(), useAccount: (account: string) => device.useAccount(account) };
+    const signedOut = vi.fn();
+    const source = device.deletion(backendToken, signedOut);
+    if (source === undefined) {
+      throw new Error("a phone build with a backend can delete its account");
+    }
+    return {
+      standing: () => knownStanding(store, user, sources),
+      recovery: () => device.recovery(backendToken, () => undefined),
+      deletion: new DeletionCore({ ...source, refusals }),
+      // what a removed phone erases through (devices-core's eraseRemoved), the account living on for the person's other devices
+      devices: () => device.devices(backendToken, "https://edge.example.com"),
+      signedOut,
+    };
+  };
+  return { device, signIn, refusals };
+}
+
+async function accountOn(app: { readonly device: { account(): Promise<Uint8Array | undefined> } }): Promise<string> {
+  return encodeBase64url((await app.device.account()) ?? new Uint8Array());
+}
+
+describe("deleting an account from a phone", () => {
+  it("asks with Face ID, shows the wait on every device of the account, and is kept by another of them with its own check", async () => {
+    const server = backend();
+    phone.native = keyModule();
+    const app = launch(memoryStore(), server);
+    const a = await app.signIn("a@example.com");
+    expect(await a.standing()).toBe("on");
+    const words = await a.recovery()?.show();
+    expect(await words?.save()).toEqual({ ok: true });
+
+    // A's second phone joins with the words.
+    const second = launch(memoryStore(), server);
+    const onSecond = await second.signIn("a@example.com");
+    expect(await onSecond.standing()).toBe("off");
+    expect(await onSecond.recovery()?.join(words?.words.join(" ") ?? "")).toEqual({ ok: true });
+
+    expect(await a.deletion.ask()).toEqual({ ok: true });
+    const due = NOW + DELETION_WAIT_MS;
+    expect(a.deletion.getSnapshot()).toEqual({ status: "pending", requested: NOW, due, started: false });
+    // The second phone shows it only once the proof, signed on the first phone, checks out against its own chain.
+    await onSecond.deletion.refresh();
+    expect(onSecond.deletion.getSnapshot()).toEqual({ status: "pending", requested: NOW, due, started: false });
+
+    expect(await onSecond.deletion.cancel()).toEqual({ ok: true });
+    expect(server.person("a@example.com").deletion).toBeUndefined();
+    await a.deletion.refresh();
+    expect(a.deletion.getSnapshot()).toEqual({ status: "none" });
+    expect(server.answered.filter((line) => line.includes("/v1/deletion"))).toEqual([
+      "POST /v1/deletion 200",
+      "GET /v1/deletion 200",
+      "DELETE /v1/deletion 200",
+      "GET /v1/deletion 200",
+    ]);
+  });
+
+  it("sends nothing when the person cancels the phone's check, and says nothing of it", async () => {
+    const server = backend();
+    const checking = { allow: false };
+    phone.native = keyModule(checking);
+    const a = await launch(memoryStore(), server).signIn("a@example.com");
+    expect(await a.standing()).toBe("on");
+    expect(await a.deletion.ask()).toEqual({ ok: false, problem: "cancelled" });
+    expect(problemWords("cancelled")).toBeUndefined();
+    expect(server.answered.filter((line) => line.includes("/v1/deletion"))).toEqual([]);
+    expect(a.deletion.getSnapshot()).toMatchObject({ status: "unknown", problem: "cancelled" });
+  });
+
+  it("once purged, erases the deleted account's device and keys alone, keeps the other account's, and signs out", async () => {
+    const store = memoryStore();
+    const server = backend();
+    const keys = keyModule();
+    phone.native = keys;
+    const app = launch(store, server);
+    const b = await app.signIn("b@example.com");
+    expect(await b.standing()).toBe("on");
+    const bAccount = await accountOn(app);
+    const a = await app.signIn("a@example.com");
+    expect(await a.standing()).toBe("on");
+    const aAccount = await accountOn(app);
+    const aTag = JSON.parse((await store.get("sylo.device")) ?? "{}").platform as string;
+    expect((await shelved(store)).map((entry) => entry.account)).toEqual([bAccount]);
+
+    expect(await a.deletion.ask()).toEqual({ ok: true });
+    // A session that ends before the wait does erases nothing: it ended some other way, and there is no deletion to tell of.
+    server.purge("a@example.com");
+    await a.deletion.refresh();
+    expect(a.signedOut).not.toHaveBeenCalled();
+    expect(await store.get("sylo.device")).toBeDefined();
+    expect(await takeDeletedNotice(store)).toBe(false);
+
+    vi.setSystemTime(NOW + DELETION_WAIT_MS);
+    await a.deletion.refresh();
+    expect(a.deletion.getSnapshot()).toEqual({ status: "deleted" });
+    expect(a.signedOut).toHaveBeenCalledOnce();
+    // The person is told once, where they land after the sign-out, then never again; the note says nothing of whose account it was.
+    expect(await store.get("sylo.deletion.notice")).toBe("deleted");
+    expect(DELETION_WORDS.deleted).toBe("Your account was deleted.");
+    expect(await takeDeletedNotice(store)).toBe(true);
+    expect(await takeDeletedNotice(store)).toBe(false);
+    expect(await store.get("sylo.device")).toBeUndefined();
+    expect(keys.keys.publicKey(`sylo.${aTag}.background`)).toBeUndefined();
+    expect(keys.keys.load(`sylo.vault.${aTag}`)).toBeUndefined();
+    // B's device is where it was, the index names it alone, and B's sign-in takes it up with no words.
+    expect((await shelved(store)).map((entry) => entry.account)).toEqual([bAccount]);
+    const bAgain = await app.signIn("b@example.com");
+    expect(await bAgain.standing()).toBe("on");
+    expect(await accountOn(app)).toBe(bAccount);
+    expect(aAccount).not.toBe(bAccount);
+  });
+
+  it("once purged, deletes the Emergency Kit saved for the deleted account, and keeps the other account's", async () => {
+    const store = memoryStore();
+    const server = backend();
+    phone.native = keyModule();
+    const kitStore = fakeNativeKitStore();
+    const app = launch(store, server, platformKitStore(kitStore));
+    // each account saves its Kit through its own session, as "Save it for me" does: under the account's id
+    const kept = async (email: string) => {
+      const session = await app.signIn(email);
+      expect(await session.standing()).toBe("on");
+      const shown = await session.recovery()?.show();
+      expect(await shown?.save()).toEqual({ ok: true });
+      expect(await shown?.keep?.()).toEqual({ ok: true, keeping: "synced" });
+      return { session, account: await accountOn(app), words: shown?.words.join(" ") };
+    };
+    const b = await kept("b@example.com");
+    const a = await kept("a@example.com");
+    expect([...kitStore.items].sort()).toEqual(
+      [
+        [a.account, a.words],
+        [b.account, b.words],
+      ].sort(),
+    );
+
+    expect(await a.session.deletion.ask()).toEqual({ ok: true });
+    server.purge("a@example.com");
+    vi.setSystemTime(NOW + DELETION_WAIT_MS);
+    await a.session.deletion.refresh();
+    expect(a.session.signedOut).toHaveBeenCalledOnce();
+    expect([...kitStore.items]).toEqual([[b.account, b.words]]);
+  });
+
+  it("keeps the Emergency Kit when only a removed phone erases its keys: the item is synced to every phone on the Apple or Google account", async () => {
+    const store = memoryStore();
+    const server = backend();
+    phone.native = keyModule();
+    const kitStore = fakeNativeKitStore();
+    const app = launch(store, server, platformKitStore(kitStore));
+    const session = await app.signIn("a@example.com");
+    expect(await session.standing()).toBe("on");
+    const shown = await session.recovery()?.show();
+    expect(await shown?.save()).toEqual({ ok: true });
+    expect(await shown?.keep?.()).toEqual({ ok: true, keeping: "synced" });
+    const account = await accountOn(app);
+    await session.devices()?.erase(account);
+    expect(kitStore.items.get(account)).toBe(shown?.words.join(" "));
+    expect(kitStore.calls.some((call) => call.startsWith("forget:"))).toBe(false);
+  });
+
+  it("once purged, is told by the first of the app's calls the backend refuses, and lands there without waiting for its timer", async () => {
+    const store = memoryStore();
+    const server = backend();
+    phone.native = keyModule();
+    const app = launch(store, server);
+    const a = await app.signIn("a@example.com");
+    expect(await a.standing()).toBe("on");
+    expect(await a.deletion.ask()).toEqual({ ok: true });
+    a.deletion.start();
+    try {
+      // The read it starts with, joined: the next is its timer's, a minute away.
+      await a.deletion.refresh();
+      expect(a.deletion.getSnapshot()).toMatchObject({ status: "pending" });
+      const reads = () => server.answered.filter((line) => line.startsWith("GET /v1/deletion")).length;
+      const before = reads();
+
+      // The wait ends, the backend purges, and the next thing the app asks of it, keeping the recovery words here, is refused.
+      const words = await a.recovery()?.show();
+      server.purge("a@example.com");
+      vi.setSystemTime(NOW + DELETION_WAIT_MS);
+      expect(await words?.save()).not.toEqual({ ok: true });
+      await vi.waitFor(() => expect(a.deletion.getSnapshot()).toEqual({ status: "deleted" }));
+      expect(reads()).toBeGreaterThan(before);
+      expect(a.signedOut).toHaveBeenCalledOnce();
+      expect(await store.get("sylo.device")).toBeUndefined();
+      expect(await takeDeletedNotice(store)).toBe(true);
+    } finally {
+      a.deletion.dispose();
+    }
+  });
+
+  it("once purged, is told by your Sylo that the backend holds no such account, and lands there without waiting for its timer", async () => {
+    const store = memoryStore();
+    const server = backend();
+    phone.native = keyModule();
+    const app = launch(store, server);
+    const a = await app.signIn("a@example.com");
+    expect(await a.standing()).toBe("on");
+    expect(await a.deletion.ask()).toEqual({ ok: true });
+    a.deletion.start();
+    try {
+      await a.deletion.refresh();
+      expect(a.deletion.getSnapshot()).toMatchObject({ status: "pending" });
+      server.purge("a@example.com");
+      vi.setSystemTime(NOW + DELETION_WAIT_MS);
+      // What SessionBridge does when the chat's connection hears `unknown_account` (client protocol, rule 262): no call of the app's was refused.
+      app.refusals.tell();
+      await vi.waitFor(() => expect(a.deletion.getSnapshot()).toEqual({ status: "deleted" }));
+      expect(a.signedOut).toHaveBeenCalledOnce();
+      expect(await store.get("sylo.device")).toBeUndefined();
+    } finally {
+      a.deletion.dispose();
+    }
+  });
+});

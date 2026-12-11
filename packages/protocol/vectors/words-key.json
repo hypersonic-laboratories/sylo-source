@@ -1,0 +1,17 @@
+{
+  "about": "The digest the person's typed words are written under: hex(sha256(\"remote-send:\" + requestId)). The edge derives it (remote.ts wordsKey) and the app's blockKeyOf must agree.",
+  "vectors": [
+    {
+      "requestId": "a1b2c3d4-0000-4000-8000-000000000001",
+      "digest": "0e177bde34cd3bfc942a94913627297d3c3ebf533993f164076c7e8a0f7d2a84"
+    },
+    {
+      "requestId": "req-1",
+      "digest": "93a50f5e333dcf2f5496aeb342258e3f769970339382ab55a6bc55033f575109"
+    },
+    {
+      "requestId": "send-key-of-the-first-words",
+      "digest": "e27900f0de00d99ab87c8226bc1e76d666337fc54eb1bd21e1097813a30c9a33"
+    }
+  ]
+}

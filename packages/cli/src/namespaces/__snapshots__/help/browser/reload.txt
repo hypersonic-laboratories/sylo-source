@@ -1,0 +1,14 @@
+sylo browser reload: Load this page again.
+A page that came from a form is not loaded again unless you say --resend, because that sends the form again; it is then judged as pressing Enter in that form is.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo browser reload [--resend]
+
+Flags:
+  --resend: Load it again even though that sends the page's form again.
+
+Output: up to 20000 characters; longer output is cut.
+
+Examples:
+  sylo browser reload
+    Load the page again.

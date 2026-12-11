@@ -1,0 +1,6 @@
+{
+  "identifier": "changes",
+  "description": "The page's commands for the Changes pane beside a coding session: what git says changed in the session's folder on this computer, and one changed file's diff. Git runs with fixed arguments only, hooks and external drivers off (src/changes.rs). For the window main at the app's own address only.",
+  "windows": ["main"],
+  "permissions": ["allow-changes-review", "allow-changes-diff"]
+}

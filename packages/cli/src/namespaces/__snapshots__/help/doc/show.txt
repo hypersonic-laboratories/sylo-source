@@ -1,0 +1,11 @@
+sylo doc show: Show how to write a page: when one is worth it, the head, the sections, the limits.
+Read it before you write a page in a run: a document with a head and sections, which opens full screen from its card. It writes nothing.
+
+Gate: read. Changes nothing.
+Usage: sylo doc show
+
+Output: up to 2700 characters; longer output is cut.
+
+Examples:
+  sylo doc show
+    How to write a page.

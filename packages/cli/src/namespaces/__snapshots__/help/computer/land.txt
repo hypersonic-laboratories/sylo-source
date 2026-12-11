@@ -1,0 +1,14 @@
+sylo computer land: Put the commits you made in your copy of a repo back into the repo.
+A task works in its own copy of a git repo it names with sylo computer run --in. Commit there, then land puts those commits into the repo by fast-forward only; nothing else of the repo changes. If the repo moved on since the copy was made, its latest is branch sylo/base in your copy: merge or rebase onto it there, run the tests, then land again.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo computer land --in <text>
+
+Flags:
+  --in <text> (required, at most 80 chars): The repo, as you named it with --in, such as tidepool.
+
+Output: up to 1000 characters; longer output is cut.
+
+Examples:
+  sylo computer land --in tidepool
+    Put this task's commits in its copy of tidepool back into tidepool.

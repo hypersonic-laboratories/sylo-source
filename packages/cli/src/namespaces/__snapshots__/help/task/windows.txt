@@ -1,0 +1,11 @@
+sylo task windows: List Sylo's windows in their Chrome.
+Each window a task opened there, with the task it belongs to and its tabs (site and title). Only Sylo's windows, never the person's own tabs. Use it to tell them whether a window is open and what it shows.
+
+Gate: read. Changes nothing.
+Usage: sylo task windows
+
+Output: up to 2000 characters; longer output is cut.
+
+Examples:
+  sylo task windows
+    Which windows Sylo has open in their Chrome.

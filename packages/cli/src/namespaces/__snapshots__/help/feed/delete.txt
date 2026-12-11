@@ -1,0 +1,14 @@
+sylo feed delete: Delete one post from the feed when the person asks.
+The person can undo it from the app. What they delete steers the next editions away from it.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo feed delete --id <text>
+
+Flags:
+  --id <text> (required, at most 26 chars): The post's id: the letters and digits after # in sylo feed list.
+
+Output: up to 200 characters; longer output is cut.
+
+Examples:
+  sylo feed delete --id 01J9Z3K8M0Q5R7S2T4V6W8X0YA
+    The post with that id.

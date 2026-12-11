@@ -1,0 +1,16 @@
+# run AwWb2Qzr lines 15 from 2026-11-11T18:07:02.694Z last fill_end
+288997 2026-11-11T18:07:02.694Z box.signin step=hold_run run=AwWb2Qzr state=working
+288998 2026-11-11T18:07:02.694Z box.signin step=start run=AwWb2Qzr attempt=Qbj__zth
+288999 2026-11-11T18:07:02.694Z box.signin step=read_page run=AwWb2Qzr attempt=Qbj__zth
+289000 2026-11-11T18:07:02.694Z box.signin step=level run=AwWb2Qzr at=transcendence store=seen
+289004 2026-11-11T18:07:02.766Z box.signin step=fill_identifier run=AwWb2Qzr attempt=Qbj__zth
+289006 2026-11-11T18:07:02.847Z box.signin step=holders run=AwWb2Qzr full=2 vault=0 marked=2
+289007 2026-11-11T18:07:02.847Z box.signin step=push run=AwWb2Qzr sent=no why=in_front
+289008 2026-11-11T18:07:02.847Z box.signin step=opened run=AwWb2Qzr field=password
+289011 2026-11-11T18:07:03.174Z box.signin step=holder run=AwWb2Qzr why=not_exact_site
+289012 2026-11-11T18:07:03.174Z box.signin step=own_email_skip run=AwWb2Qzr why=identity_page
+289013 2026-11-11T18:07:03.174Z box.signin step=stopped run=AwWb2Qzr why=no_login_here:holder attempt=Qbj__zth
+289014 2026-11-11T18:07:03.174Z box.signin step=ended run=AwWb2Qzr
+289015 2026-11-11T18:07:03.174Z box.signin step=told run=AwWb2Qzr outcome=stopped live=yes
+289048 2026-11-11T18:07:09.960Z box.signin step=run_end run=AwWb2Qzr result=done
+289057 2026-11-11T18:07:09.997Z box.signin step=fill_end run=AwWb2Qzr outcome=done

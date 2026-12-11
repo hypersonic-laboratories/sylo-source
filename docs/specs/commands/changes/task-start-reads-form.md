@@ -1,0 +1,14 @@
+# `sylo task start` reads a value's form instead of refusing it: `--url` on any task, an address as written, a long title cut, the first emoji kept
+
+- **PR:** (set at merge)
+- **Rules:** 100 and 114 (amended in place); no new rule, action or flag, no wire change, no client protocol minor, no capability name
+
+On the staging bench (Nov 9) about 15 of 700 runs had `sylo task start` refused `invalid_flag_value`, often two or three times before one went through; one run gave up and one started two tasks. The bench keeps only the code, so the checks were read against what the prompt teaches (`--url "<https address>" for the page it begins on`, `--emoji "<one emoji>"`, `--title "<up to 6 words>"`). A refusal about a value's form, not its meaning, now reads the value and starts the task the first time.
+
+**Rule 100.** `--url` without `--open` is the page the task starts on, a browser task's or any other's: the brief ends with the same blank line and `Start on this page: <url>` line a browser task's had. Before, `--url` without `--browser` was refused (`--url goes with --open or --browser.`), though the address in the brief was always the fix. Before any check, `--url` is read as the address it writes: white space around it and one pair of angle brackets taken off; when the box's type still refuses it, an address with no scheme (`www.example.com/menu`) is given `https://`, and the whole is read and written back as a WHATWG URL (host lowercased or in its ASCII form, a space or a letter outside ASCII in the path escaped). The scheme is never changed: an `http` page of the web, an address with a login in it, and an `http` page of your Sylo's computer with `--in` naming their browser are still refused. A title without `--open` is cut, never refused, to its first 6 words and then to 24 bytes of characters outside ASCII, by whole words where the script has spaces (the conversation's intake already cut the titles it writes this way); before, a title past either was refused with its words numbered.
+
+**Rule 114.** An `--emoji` that is not one emoji is read, never refused: trimmed, a value that is one emoji is kept, else its first grapheme that is one emoji (U+FE0E read as U+FE0F), else the task starts with no emoji. Only a grapheme that holds to the wire's rule is kept, so nothing hidden goes with it.
+
+**Kept.** `--brief` with `--open`, `--long` with `--open`, `--accounts` without `--long`, `--in` without `--browser` or `--open` or with no name, `http://` to their Chrome, an address the box's type refuses as read, a title of no words, and the flags' own lengths.
+
+**Help.** `--url`'s description drops `With --browser or --open,`. **Vectors.** `error-task-start-url-alone`, the older `error-task-start-url-without-open` and `error-task-start-emoji-not-one` are removed with their refusals.

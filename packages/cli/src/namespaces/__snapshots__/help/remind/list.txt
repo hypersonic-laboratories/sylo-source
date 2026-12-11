@@ -1,0 +1,10 @@
+sylo remind list: List the person's reminders: when each fires and what it says, soonest first, then those fired in the last 48 hours.
+
+Gate: read. Changes nothing.
+Usage: sylo remind list
+
+Output: up to 4000 characters; longer output is cut.
+
+Examples:
+  sylo remind list
+    Every reminder they have set.

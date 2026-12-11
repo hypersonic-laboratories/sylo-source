@@ -1,0 +1,14 @@
+sylo mac notes-read: Read one note in Notes on their Mac: its title, folder and text.
+
+Gate: read. Changes nothing.
+Usage: sylo mac notes-read --id <text> [--offset <n>]
+
+Flags:
+  --id <text> (required, at most 254 chars): The note's id, from sylo mac notes-search.
+  --offset <n> (default 0, at least 0): Where to start reading the output, in characters.
+
+Output: up to 6000 characters per call; continue longer output with --offset.
+
+Examples:
+  sylo mac notes-read --id n-48
+    Read the note with that id.

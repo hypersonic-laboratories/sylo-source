@@ -1,0 +1,55 @@
+{
+  "input": {
+    "from": "file",
+    "conversations": [
+      {
+        "day": "2023-05-20",
+        "messages": [
+          {
+            "role": "person",
+            "text": "I enjoy hiking the coast path."
+          },
+          {
+            "role": "other",
+            "text": "The coast path is lovely in May. Which stretch do you walk most?"
+          },
+          {
+            "role": "person",
+            "text": "Mostly the stretch past the lighthouse. I enjoy birdwatching there too."
+          },
+          {
+            "role": "other",
+            "text": "Bring binoculars for the terns."
+          }
+        ]
+      },
+      {
+        "day": "2023-05-22",
+        "messages": [
+          {
+            "role": "other",
+            "text": "Welcome back. What can I help with?"
+          },
+          {
+            "role": "person",
+            "text": "I enjoy baking sourdough.\n```\nflour = 500\n```"
+          },
+          {
+            "role": "person",
+            "text": "What time does the pharmacy close?"
+          }
+        ]
+      },
+      {
+        "day": "2023-05-22",
+        "messages": [
+          {
+            "role": "person",
+            "text": "I enjoy slow mornings."
+          }
+        ]
+      }
+    ]
+  },
+  "body": "{\"history\":1,\"from\":\"file\",\"messages\":5,\"conversations\":3}\n{\"c\":0,\"at\":1684584000000,\"t\":\"I enjoy hiking the coast path.\"}\n{\"c\":0,\"at\":1684584000000,\"t\":\"Mostly the stretch past the lighthouse. I enjoy birdwatching there too.\",\"r\":\"The coast path is lovely in May. Which stretch do you walk most?\"}\n{\"c\":1,\"at\":1684756800000,\"t\":\"I enjoy baking sourdough.\",\"r\":\"Welcome back. What can I help with?\"}\n{\"c\":1,\"at\":1684756800000,\"t\":\"What time does the pharmacy close?\"}\n{\"c\":2,\"at\":1684756800000,\"t\":\"I enjoy slow mornings.\"}\n"
+}

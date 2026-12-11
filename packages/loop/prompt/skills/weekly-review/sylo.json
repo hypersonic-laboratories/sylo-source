@@ -1,0 +1,18 @@
+{
+  "sylo": 1,
+  "id": "weekly-review",
+  "kind": "skill",
+  "version": 1,
+  "title": "Weekly review",
+  "subtitle": "A look back at last week, what is open, and a plan for next week",
+  "description": "A look back at last week, what is open or slipping, and a plan for next week",
+  "by": "Sylo",
+  "can": ["Looks back at last week from their mail and calendar", "Shows what is open or slipping and plans next week"],
+  "cannot": ["Plan only today: that is a day plan", "Send or change anything without being asked"],
+  "skill": {
+    "asks": ["Do my weekly review", "Plan my week", "What's slipping this week", "Help me reset for the week ahead"],
+    "words": ["weekly", "weekly review", "review my week", "plan my week", "what's slipping", "week ahead", "sunday reset", "monday reset", "next week plan"],
+    "needs": ["calendar", "mail"],
+    "tasks": ["lab-admin-plan-day", "lab-week-review"]
+  }
+}

@@ -1,0 +1,8 @@
+# `sylo browser signin --site` starts where the task is when that is a page of the site (lab)
+
+- **PR:** #3357
+- **Rules:** none new; `sylo browser signin --site` amended in place for the lab mode; no wire change, no client protocol minor or capability; deep-gated (sign-in); lab loop mode and staging only, the default mode and production behave as before
+
+`sylo browser signin --site <domain>` opened `https://<domain>/` first, from any page. A person who names a sign-in address (`the-internet.herokuapp.com/login`) had that page replaced by the site's root, where the errand then looked for the site's own way in: a root with none (a list of examples, a search box) ended the errand with `no_way_in`, and the Vault was never asked.
+
+The command now opens the site's root unless the task's last page is the site's own sign-in page: an https address on the site's host (or its `www.`) with the default port, no user, query or fragment, whose path (read percent-decoded) ends in a sign-in name (`/login`, `/sign_in`, `/Login.action`) and holds no word of a step that acts when it is loaded (a sign-out, a callback, a one-time link, a sign-up, a reset). A blank tab, another site, a look-alike, a sub-domain of a shared host, a page that is not https, an identity provider's page and any page that is no sign-in page open the root as before. On the sign-in page the errand starts there: the first check goes to the site's root where the page's path is a sign-in step (`landingOf`) to see whether the person is signed in, and then returns to the sign-in page it began on (`isSignInPage`, the same reading, `@sylo/cli/sign-in-page`). The first-open binding of the site (`signin-errand-words`) is unchanged: a page of the site the task is on is an earlier open.

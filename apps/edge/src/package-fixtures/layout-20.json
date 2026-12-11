@@ -1,0 +1,627 @@
+{
+  "storage": 20,
+  "tables": [
+    {
+      "name": "activity",
+      "sql": "CREATE TABLE activity (\n    seq INTEGER PRIMARY KEY,\n    at INTEGER NOT NULL,\n    record TEXT NOT NULL UNIQUE,\n    version INTEGER NOT NULL,\n    sealed BLOB NOT NULL\n  )",
+      "indexes": ["CREATE INDEX activity_by_time ON activity (at)"]
+    },
+    {
+      "name": "app_kv",
+      "sql": "CREATE TABLE app_kv (\n    record TEXT PRIMARY KEY,\n    app TEXT NOT NULL,\n    bucket INTEGER NOT NULL CHECK (bucket >= 0 AND bucket < 16),\n    version INTEGER NOT NULL,\n    n INTEGER NOT NULL,\n    bytes INTEGER NOT NULL,\n    sealed BLOB NOT NULL,\n    UNIQUE (app, bucket)\n  )",
+      "indexes": []
+    },
+    {
+      "name": "approval_cards",
+      "sql": "CREATE TABLE approval_cards (\n    id INTEGER PRIMARY KEY AUTOINCREMENT,\n    card_id TEXT NOT NULL UNIQUE,\n    state TEXT NOT NULL CHECK (state IN ('open', 'approved', 'declined', 'expired', 'closed')),\n    outcome TEXT CHECK (outcome IN ('done', 'failed', 'interrupted')),\n    kind TEXT NOT NULL,\n    command TEXT NOT NULL,\n    connection TEXT NOT NULL,\n    origin TEXT NOT NULL CHECK (origin IN ('turn', 'run')),\n    work TEXT NOT NULL,\n    thread TEXT,\n    opened_at INTEGER NOT NULL,\n    expires INTEGER NOT NULL,\n    settled_at INTEGER,\n    inbox TEXT NOT NULL CHECK (inbox IN ('turn', 'run')),\n    told INTEGER NOT NULL DEFAULT 0 CHECK (told IN (0, 1)),\n    record TEXT NOT NULL,\n    version INTEGER NOT NULL,\n    sealed BLOB NOT NULL\n  , scope TEXT NOT NULL DEFAULT 'conversation' CHECK (scope IN ('conversation', 'core')), always INTEGER NOT NULL DEFAULT 0 CHECK (always IN (0, 1)))",
+      "indexes": []
+    },
+    {
+      "name": "approval_uses",
+      "sql": "CREATE TABLE approval_uses (approval TEXT PRIMARY KEY, used INTEGER NOT NULL)",
+      "indexes": []
+    },
+    {
+      "name": "apps_record",
+      "sql": "CREATE TABLE apps_record (\n    id INTEGER PRIMARY KEY CHECK (id = 1),\n    record TEXT NOT NULL,\n    version INTEGER NOT NULL,\n    sealed BLOB NOT NULL\n  )",
+      "indexes": []
+    },
+    {
+      "name": "artifact_bodies",
+      "sql": "CREATE TABLE artifact_bodies (\n    id TEXT PRIMARY KEY,\n    record TEXT NOT NULL UNIQUE,\n    rev INTEGER NOT NULL,\n    sealed BLOB NOT NULL\n  )",
+      "indexes": []
+    },
+    {
+      "name": "artifact_thumbs",
+      "sql": "CREATE TABLE artifact_thumbs (\n    id TEXT PRIMARY KEY,\n    made_of TEXT NOT NULL,\n    r INTEGER NOT NULL,\n    kind TEXT NOT NULL CHECK (kind IN ('image', 'text')),\n    bytes INTEGER NOT NULL,\n    record TEXT NOT NULL UNIQUE,\n    rev INTEGER NOT NULL,\n    sealed BLOB NOT NULL\n  )",
+      "indexes": []
+    },
+    {
+      "name": "artifacts",
+      "sql": "CREATE TABLE artifacts (\n    id TEXT PRIMARY KEY,\n    at INTEGER NOT NULL,\n    changed INTEGER NOT NULL,\n    version INTEGER NOT NULL,\n    state TEXT NOT NULL CHECK (state IN ('writing', 'ready', 'failed')),\n    kept INTEGER NOT NULL CHECK (kept IN (0, 1)),\n    bytes INTEGER NOT NULL,\n    seq INTEGER,\n    run_id TEXT,\n    thread TEXT,\n    record TEXT NOT NULL UNIQUE,\n    rev INTEGER NOT NULL,\n    sealed BLOB NOT NULL,\n    picture INTEGER CHECK (picture IN (0, 1)),\n    app TEXT\n  )",
+      "indexes": [
+        "CREATE INDEX artifacts_by_change ON artifacts (changed, id)",
+        "CREATE INDEX artifacts_by_seq ON artifacts (seq)",
+        "CREATE INDEX artifacts_by_thread ON artifacts (thread)"
+      ]
+    },
+    {
+      "name": "attachment_chunks",
+      "sql": "CREATE TABLE attachment_chunks (\n    id TEXT NOT NULL,\n    part TEXT NOT NULL CHECK (part IN ('main', 'thumb', 'text')),\n    idx INTEGER NOT NULL,\n    record TEXT NOT NULL UNIQUE,\n    version INTEGER NOT NULL,\n    sealed BLOB NOT NULL,\n    PRIMARY KEY (id, part, idx)\n  )",
+      "indexes": []
+    },
+    {
+      "name": "attachments",
+      "sql": "CREATE TABLE attachments (\n    id TEXT PRIMARY KEY,\n    at INTEGER NOT NULL,\n    by TEXT,\n    bytes INTEGER NOT NULL,\n    record TEXT NOT NULL UNIQUE,\n    version INTEGER NOT NULL,\n    sealed BLOB NOT NULL\n  )",
+      "indexes": ["CREATE INDEX attachments_by_message ON attachments (by)", "CREATE INDEX attachments_by_time ON attachments (at)"]
+    },
+    {
+      "name": "autonomy",
+      "sql": "CREATE TABLE autonomy (\n    id INTEGER PRIMARY KEY CHECK (id = 1),\n    record TEXT NOT NULL,\n    version INTEGER NOT NULL,\n    rev INTEGER NOT NULL,\n    sealed BLOB NOT NULL,\n    asks INTEGER CHECK (asks IN (0, 1))\n  )",
+      "indexes": []
+    },
+    {
+      "name": "box_stills",
+      "sql": "CREATE TABLE box_stills (\n    run TEXT PRIMARY KEY,\n    thread TEXT,\n    at INTEGER NOT NULL,\n    w INTEGER NOT NULL,\n    h INTEGER NOT NULL,\n    kept_until INTEGER NOT NULL,\n    sealed BLOB NOT NULL\n  )",
+      "indexes": []
+    },
+    {
+      "name": "box_thumbs",
+      "sql": "CREATE TABLE box_thumbs (\n    run TEXT PRIMARY KEY,\n    thread TEXT,\n    at INTEGER NOT NULL,\n    w INTEGER NOT NULL,\n    h INTEGER NOT NULL,\n    kept_until INTEGER NOT NULL,\n    sealed BLOB NOT NULL\n  )",
+      "indexes": []
+    },
+    {
+      "name": "brief",
+      "sql": "CREATE TABLE brief (\n    id INTEGER PRIMARY KEY CHECK (id = 1),\n    record TEXT NOT NULL,\n    version INTEGER NOT NULL,\n    rev INTEGER NOT NULL,\n    sealed BLOB NOT NULL\n  )",
+      "indexes": []
+    },
+    {
+      "name": "call_asks",
+      "sql": "CREATE TABLE call_asks (\n    call_id TEXT NOT NULL,\n    ask_id INTEGER NOT NULL,\n    card_id TEXT NOT NULL UNIQUE,\n    state TEXT NOT NULL CHECK (state IN ('open', 'answered', 'timed_out')),\n    late INTEGER NOT NULL DEFAULT 0,\n    chosen TEXT,\n    opened_at INTEGER NOT NULL,\n    until INTEGER NOT NULL,\n    followed INTEGER NOT NULL DEFAULT 0,\n    version INTEGER NOT NULL,\n    waiting INTEGER NOT NULL DEFAULT 0,\n    sealed BLOB NOT NULL,\n    PRIMARY KEY (call_id, ask_id)\n  )",
+      "indexes": []
+    },
+    {
+      "name": "call_blob_deletes",
+      "sql": "CREATE TABLE call_blob_deletes (blob TEXT PRIMARY KEY, idem TEXT NOT NULL, at INTEGER NOT NULL)",
+      "indexes": []
+    },
+    {
+      "name": "call_checkpoints",
+      "sql": "CREATE TABLE call_checkpoints (call_id TEXT PRIMARY KEY, version INTEGER NOT NULL, sealed BLOB NOT NULL)",
+      "indexes": []
+    },
+    {
+      "name": "call_envelope",
+      "sql": "CREATE TABLE call_envelope (\n    slot INTEGER PRIMARY KEY CHECK (slot = 1),\n    version INTEGER NOT NULL,\n    at INTEGER NOT NULL,\n    envelope_id TEXT,\n    expires INTEGER,\n    sealed BLOB\n  )",
+      "indexes": []
+    },
+    {
+      "name": "call_envelope_uses",
+      "sql": "CREATE TABLE call_envelope_uses (\n    call_id TEXT PRIMARY KEY,\n    envelope_id TEXT NOT NULL,\n    at INTEGER NOT NULL\n  )",
+      "indexes": []
+    },
+    {
+      "name": "call_events",
+      "sql": "CREATE TABLE call_events (call_id TEXT NOT NULL, event_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (call_id, event_id))",
+      "indexes": []
+    },
+    {
+      "name": "call_lookups",
+      "sql": "CREATE TABLE call_lookups (at INTEGER NOT NULL)",
+      "indexes": []
+    },
+    {
+      "name": "call_outcomes",
+      "sql": "CREATE TABLE call_outcomes (\n    id INTEGER PRIMARY KEY AUTOINCREMENT,\n    call_id TEXT NOT NULL,\n    thread TEXT,\n    at INTEGER NOT NULL,\n    told INTEGER NOT NULL DEFAULT 0,\n    text TEXT NOT NULL\n  )",
+      "indexes": []
+    },
+    {
+      "name": "call_part_chunks",
+      "sql": "CREATE TABLE call_part_chunks (\n    blob TEXT NOT NULL,\n    kind TEXT NOT NULL CHECK (kind IN ('part', 'envelope')),\n    idx INTEGER NOT NULL,\n    bytes BLOB NOT NULL,\n    PRIMARY KEY (blob, kind, idx)\n  )",
+      "indexes": []
+    },
+    {
+      "name": "call_parts",
+      "sql": "CREATE TABLE call_parts (\n    call TEXT NOT NULL,\n    part TEXT NOT NULL,\n    sequence INTEGER NOT NULL,\n    offset_ms INTEGER NOT NULL,\n    length_ms INTEGER NOT NULL,\n    blob TEXT NOT NULL UNIQUE,\n    size INTEGER NOT NULL,\n    state TEXT NOT NULL CHECK (state IN ('waiting', 'sealed', 'stored', 'failed')),\n    code TEXT,\n    PRIMARY KEY (call, part)\n  )",
+      "indexes": []
+    },
+    {
+      "name": "call_prepared",
+      "sql": "CREATE TABLE call_prepared (idem TEXT PRIMARY KEY, call_id TEXT NOT NULL, line TEXT NOT NULL, at INTEGER NOT NULL)",
+      "indexes": []
+    },
+    {
+      "name": "call_records",
+      "sql": "CREATE TABLE call_records (\n    call_id TEXT PRIMARY KEY,\n    opened_at INTEGER NOT NULL,\n    seconds INTEGER NOT NULL,\n    outcome TEXT NOT NULL,\n    audio INTEGER NOT NULL DEFAULT 0,\n    version INTEGER NOT NULL,\n    waiting INTEGER NOT NULL DEFAULT 0,\n    sealed BLOB NOT NULL\n  )",
+      "indexes": []
+    },
+    {
+      "name": "call_settings",
+      "sql": "CREATE TABLE call_settings (\n    slot INTEGER PRIMARY KEY CHECK (slot = 1),\n    version INTEGER NOT NULL,\n    at INTEGER NOT NULL,\n    auto_delete INTEGER NOT NULL DEFAULT 0,\n    sealed BLOB NOT NULL\n  )",
+      "indexes": []
+    },
+    {
+      "name": "call_voice",
+      "sql": "CREATE TABLE call_voice (\n    slot INTEGER PRIMARY KEY CHECK (slot = 1),\n    state TEXT NOT NULL CHECK (state IN ('making', 'ready', 'failed', 'deleting')),\n    made_at INTEGER,\n    until INTEGER,\n    clone_id TEXT,\n    clone_name TEXT,\n    voice TEXT,\n    asked_at INTEGER,\n    polled_at INTEGER,\n    take_version INTEGER,\n    take_format TEXT\n  )",
+      "indexes": []
+    },
+    {
+      "name": "call_voice_consents",
+      "sql": "CREATE TABLE call_voice_consents (id TEXT PRIMARY KEY, at INTEGER NOT NULL, sealed BLOB NOT NULL)",
+      "indexes": []
+    },
+    {
+      "name": "call_voice_gone",
+      "sql": "CREATE TABLE call_voice_gone (clone_id TEXT PRIMARY KEY, at INTEGER NOT NULL)",
+      "indexes": []
+    },
+    {
+      "name": "call_voice_take",
+      "sql": "CREATE TABLE call_voice_take (idx INTEGER PRIMARY KEY, bytes BLOB NOT NULL)",
+      "indexes": []
+    },
+    {
+      "name": "call_voice_takes",
+      "sql": "CREATE TABLE call_voice_takes (at INTEGER NOT NULL)",
+      "indexes": []
+    },
+    {
+      "name": "calls",
+      "sql": "CREATE TABLE calls (\n    call_id TEXT PRIMARY KEY,\n    state TEXT NOT NULL,\n    opened_at INTEGER NOT NULL,\n    placed TEXT CHECK (placed IN ('approval', 'envelope')),\n    origin TEXT NOT NULL CHECK (origin IN ('turn', 'run')),\n    work TEXT NOT NULL,\n    thread TEXT,\n    run_id TEXT,\n    to_mac TEXT,\n    pool TEXT,\n    minutes INTEGER NOT NULL,\n    voicemail_ok INTEGER NOT NULL DEFAULT 0,\n    dial_key TEXT,\n    dialed_at INTEGER,\n    control_id TEXT,\n    answered_at INTEGER,\n    machine INTEGER NOT NULL DEFAULT 0,\n    booked_ms INTEGER NOT NULL DEFAULT 0,\n    meter_closed INTEGER NOT NULL DEFAULT 0,\n    usd REAL NOT NULL DEFAULT 0,\n    cap_step TEXT,\n    wrap_at INTEGER,\n    end_by TEXT,\n    end_at INTEGER,\n    hung_at INTEGER,\n    ended_at INTEGER,\n    outcome TEXT,\n    seconds INTEGER,\n    reason TEXT,\n    left_voicemail INTEGER NOT NULL DEFAULT 0,\n    version INTEGER NOT NULL,\n    waiting INTEGER NOT NULL DEFAULT 0,\n    sealed BLOB NOT NULL,\n    ask_wait INTEGER,\n    hold_minutes INTEGER,\n    hold_since INTEGER\n  )",
+      "indexes": []
+    },
+    {
+      "name": "cancel_records",
+      "sql": "CREATE TABLE cancel_records (names TEXT NOT NULL, target TEXT NOT NULL, statement BLOB, PRIMARY KEY (names, target))",
+      "indexes": []
+    },
+    {
+      "name": "checkpoints",
+      "sql": "CREATE TABLE checkpoints (key TEXT PRIMARY KEY, record TEXT NOT NULL, version INTEGER NOT NULL, sealed BLOB NOT NULL)",
+      "indexes": []
+    },
+    {
+      "name": "chrome_grants",
+      "sql": "CREATE TABLE chrome_grants (grant_id TEXT PRIMARY KEY, device TEXT NOT NULL, exp INTEGER NOT NULL, label TEXT NOT NULL, first_at INTEGER NOT NULL, ended_at INTEGER, reason TEXT, grant BLOB)",
+      "indexes": []
+    },
+    {
+      "name": "client_logs",
+      "sql": "CREATE TABLE client_logs (\n    seq INTEGER PRIMARY KEY,\n    at INTEGER NOT NULL,\n    bytes INTEGER NOT NULL,\n    record TEXT NOT NULL UNIQUE,\n    version INTEGER NOT NULL,\n    sealed BLOB NOT NULL\n  )",
+      "indexes": ["CREATE INDEX client_logs_by_time ON client_logs (at)"]
+    },
+    {
+      "name": "composio_deletions",
+      "sql": "CREATE TABLE composio_deletions (account TEXT PRIMARY KEY, revoke INTEGER NOT NULL CHECK (revoke IN (0, 1)))",
+      "indexes": []
+    },
+    {
+      "name": "connect_flows",
+      "sql": "CREATE TABLE connect_flows (\n    nonce TEXT PRIMARY KEY,\n    connect_id TEXT NOT NULL,\n    provider TEXT NOT NULL,\n    level TEXT NOT NULL,\n    return_kind TEXT NOT NULL CHECK (return_kind IN ('web', 'native')),\n    expires INTEGER NOT NULL,\n    state TEXT NOT NULL CHECK (state IN ('consent', 'matched', 'exchanging')),\n    verifier BLOB,\n    code BLOB,\n    backend TEXT NOT NULL DEFAULT 'native' CHECK (backend IN ('native', 'composio')),\n    account TEXT,\n    auth TEXT,\n    returned TEXT,\n    status TEXT\n  )",
+      "indexes": []
+    },
+    {
+      "name": "connect_results",
+      "sql": "CREATE TABLE connect_results (\n    connect_id TEXT PRIMARY KEY,\n    at INTEGER NOT NULL,\n    outcome TEXT NOT NULL,\n    connection TEXT,\n    level TEXT,\n    code TEXT\n  )",
+      "indexes": []
+    },
+    {
+      "name": "connections",
+      "sql": "CREATE TABLE connections (\n    id TEXT PRIMARY KEY,\n    version INTEGER NOT NULL,\n    envelope BLOB,\n    pending INTEGER NOT NULL CHECK (pending IN (0, 1)),\n    connector TEXT,\n    backend TEXT,\n    lapsed INTEGER\n  )",
+      "indexes": []
+    },
+    {
+      "name": "debug_traces",
+      "sql": "CREATE TABLE debug_traces (\n    id TEXT PRIMARY KEY,\n    at INTEGER NOT NULL,\n    kind TEXT NOT NULL CHECK (kind IN ('turn', 'run', 'event')),\n    bytes INTEGER NOT NULL,\n    sealed BLOB NOT NULL\n  )",
+      "indexes": ["CREATE INDEX debug_traces_by_time ON debug_traces (at)"]
+    },
+    {
+      "name": "device_seen",
+      "sql": "CREATE TABLE device_seen (device TEXT PRIMARY KEY, seen INTEGER NOT NULL)",
+      "indexes": []
+    },
+    {
+      "name": "diagnostics",
+      "sql": "CREATE TABLE diagnostics (\n    n INTEGER PRIMARY KEY AUTOINCREMENT,\n    at INTEGER NOT NULL,\n    event TEXT NOT NULL,\n    fields TEXT NOT NULL\n  )",
+      "indexes": []
+    },
+    {
+      "name": "disconnects",
+      "sql": "CREATE TABLE disconnects (connect_id TEXT PRIMARY KEY, connection TEXT NOT NULL, expires INTEGER NOT NULL)",
+      "indexes": []
+    },
+    {
+      "name": "erasures",
+      "sql": "CREATE TABLE erasures (seq INTEGER PRIMARY KEY, at INTEGER NOT NULL, thread TEXT NOT NULL, record TEXT NOT NULL UNIQUE)",
+      "indexes": []
+    },
+    {
+      "name": "feed_media",
+      "sql": "CREATE TABLE feed_media (\n    id TEXT PRIMARY KEY,\n    post TEXT NOT NULL,\n    at INTEGER NOT NULL,\n    record TEXT NOT NULL UNIQUE,\n    version INTEGER NOT NULL,\n    sealed BLOB NOT NULL\n  )",
+      "indexes": ["CREATE INDEX feed_media_by_post ON feed_media (post, at)", "CREATE INDEX feed_media_by_time ON feed_media (at)"]
+    },
+    {
+      "name": "feed_posts",
+      "sql": "CREATE TABLE feed_posts (\n    id TEXT PRIMARY KEY,\n    at INTEGER NOT NULL,\n    gone INTEGER,\n    place INTEGER,\n    record TEXT NOT NULL UNIQUE,\n    version INTEGER NOT NULL,\n    sealed BLOB NOT NULL\n  )",
+      "indexes": ["CREATE INDEX feed_posts_by_time ON feed_posts (at, id)"]
+    },
+    {
+      "name": "feed_state",
+      "sql": "CREATE TABLE feed_state (\n    id INTEGER PRIMARY KEY CHECK (id = 1),\n    record TEXT NOT NULL,\n    version INTEGER NOT NULL,\n    sealed BLOB NOT NULL\n  )",
+      "indexes": []
+    },
+    {
+      "name": "file_attached",
+      "sql": "CREATE TABLE file_attached (\n    att TEXT PRIMARY KEY,\n    thread TEXT NOT NULL,\n    file TEXT,\n    released INTEGER NOT NULL DEFAULT 0 CHECK (released IN (0, 1)),\n    message TEXT\n  )",
+      "indexes": [
+        "CREATE INDEX file_attached_by_file ON file_attached (file) WHERE file IS NOT NULL",
+        "CREATE INDEX file_attached_by_thread ON file_attached (thread)"
+      ]
+    },
+    {
+      "name": "file_orphans",
+      "sql": "CREATE TABLE file_orphans (\n    blob TEXT PRIMARY KEY,\n    at INTEGER NOT NULL,\n    pending INTEGER NOT NULL DEFAULT 0 CHECK (pending IN (0, 1))\n  )",
+      "indexes": []
+    },
+    {
+      "name": "file_pinned",
+      "sql": "CREATE TABLE file_pinned (\n    file TEXT PRIMARY KEY\n  )",
+      "indexes": []
+    },
+    {
+      "name": "file_waiting",
+      "sql": "CREATE TABLE file_waiting (\n    id TEXT NOT NULL,\n    idx INTEGER NOT NULL,\n    blob TEXT NOT NULL,\n    authed INTEGER NOT NULL CHECK (authed IN (0, 1)),\n    sealed BLOB NOT NULL,\n    PRIMARY KEY (id, idx)\n  )",
+      "indexes": []
+    },
+    {
+      "name": "files",
+      "sql": "CREATE TABLE files (\n    id TEXT PRIMARY KEY,\n    at INTEGER NOT NULL,\n    bytes INTEGER NOT NULL,\n    version INTEGER NOT NULL,\n    state TEXT NOT NULL CHECK (state IN ('stored', 'waiting')),\n    synced INTEGER NOT NULL CHECK (synced IN (0, 1)),\n    authed INTEGER NOT NULL CHECK (authed IN (0, 1)),\n    sealed BLOB NOT NULL,\n    work TEXT,\n    class TEXT CHECK (class IN ('files', 'photos')),\n    run TEXT,\n    app TEXT,\n    held INTEGER CHECK (held >= 0)\n  )",
+      "indexes": ["CREATE INDEX files_by_time ON files (at, id)", "CREATE INDEX files_by_work ON files (work) WHERE work IS NOT NULL"]
+    },
+    {
+      "name": "grant_logs",
+      "sql": "CREATE TABLE grant_logs (receipt TEXT PRIMARY KEY, body BLOB NOT NULL, logged INTEGER NOT NULL DEFAULT 0)",
+      "indexes": []
+    },
+    {
+      "name": "home_blob_deletes",
+      "sql": "CREATE TABLE home_blob_deletes (idem TEXT PRIMARY KEY, id TEXT NOT NULL)",
+      "indexes": []
+    },
+    {
+      "name": "home_blobs",
+      "sql": "CREATE TABLE home_blobs (id TEXT PRIMARY KEY, scope TEXT NOT NULL, size INTEGER NOT NULL, digest BLOB NOT NULL, at INTEGER NOT NULL, deleted_idem TEXT)",
+      "indexes": []
+    },
+    {
+      "name": "home_changes",
+      "sql": "CREATE TABLE home_changes (cursor INTEGER NOT NULL, place INTEGER NOT NULL, scope TEXT NOT NULL, kind TEXT NOT NULL, id TEXT NOT NULL, version INTEGER NOT NULL, at INTEGER NOT NULL, deleted INTEGER NOT NULL, PRIMARY KEY (cursor, place))",
+      "indexes": []
+    },
+    {
+      "name": "home_changesets",
+      "sql": "CREATE TABLE home_changesets (id TEXT PRIMARY KEY, digest BLOB NOT NULL, cursor INTEGER NOT NULL, at INTEGER NOT NULL)",
+      "indexes": []
+    },
+    {
+      "name": "home_records",
+      "sql": "CREATE TABLE home_records (scope TEXT NOT NULL, kind TEXT NOT NULL, id TEXT NOT NULL, version INTEGER NOT NULL, at INTEGER NOT NULL, envelope BLOB, PRIMARY KEY (scope, kind, id))",
+      "indexes": []
+    },
+    {
+      "name": "idea_state",
+      "sql": "CREATE TABLE idea_state (\n    id INTEGER PRIMARY KEY CHECK (id = 1),\n    record TEXT NOT NULL,\n    version INTEGER NOT NULL,\n    sealed BLOB NOT NULL\n  )",
+      "indexes": []
+    },
+    {
+      "name": "ideas",
+      "sql": "CREATE TABLE ideas (\n    id TEXT PRIMARY KEY,\n    at INTEGER NOT NULL,\n    expires INTEGER NOT NULL,\n    state TEXT NOT NULL CHECK (state IN ('open', 'chatted', 'dismissed')),\n    record TEXT NOT NULL UNIQUE,\n    version INTEGER NOT NULL,\n    sealed BLOB NOT NULL\n  )",
+      "indexes": ["CREATE INDEX ideas_by_time ON ideas (at, id)"]
+    },
+    {
+      "name": "import_begun",
+      "sql": "CREATE TABLE import_begun (at INTEGER NOT NULL)",
+      "indexes": ["CREATE INDEX import_begun_at ON import_begun (at)"]
+    },
+    {
+      "name": "import_heads",
+      "sql": "CREATE TABLE import_heads (\n    import TEXT PRIMARY KEY,\n    origin TEXT NOT NULL,\n    recognised TEXT NOT NULL,\n    total INTEGER NOT NULL,\n    parts INTEGER NOT NULL,\n    first_at INTEGER NOT NULL,\n    last_at INTEGER NOT NULL,\n    source TEXT,\n    history INTEGER NOT NULL DEFAULT 0\n  )",
+      "indexes": []
+    },
+    {
+      "name": "import_known",
+      "sql": "CREATE TABLE import_known (\n    source TEXT NOT NULL,\n    start INTEGER NOT NULL,\n    count INTEGER NOT NULL,\n    PRIMARY KEY (source, start)\n  )",
+      "indexes": []
+    },
+    {
+      "name": "import_ops",
+      "sql": "CREATE TABLE import_ops (\n    op TEXT PRIMARY KEY,\n    at INTEGER NOT NULL,\n    result TEXT NOT NULL\n  )",
+      "indexes": ["CREATE INDEX import_ops_at ON import_ops (at)"]
+    },
+    {
+      "name": "import_parts",
+      "sql": "CREATE TABLE import_parts (\n    import TEXT NOT NULL,\n    part INTEGER NOT NULL,\n    at INTEGER NOT NULL,\n    bytes INTEGER NOT NULL,\n    sealed BLOB NOT NULL,\n    PRIMARY KEY (import, part)\n  )",
+      "indexes": []
+    },
+    {
+      "name": "import_read",
+      "sql": "CREATE TABLE import_read (\n    source TEXT NOT NULL,\n    seq INTEGER NOT NULL,\n    sealed BLOB NOT NULL,\n    PRIMARY KEY (source, seq)\n  )",
+      "indexes": []
+    },
+    {
+      "name": "inbox_watch",
+      "sql": "CREATE TABLE inbox_watch (k TEXT PRIMARY KEY, sealed BLOB NOT NULL)",
+      "indexes": []
+    },
+    {
+      "name": "journal",
+      "sql": "CREATE TABLE journal (\n    seq INTEGER PRIMARY KEY,\n    at INTEGER NOT NULL,\n    day TEXT NOT NULL,\n    thread TEXT,\n    notable INTEGER NOT NULL CHECK (notable IN (0, 1)),\n    record TEXT NOT NULL UNIQUE,\n    version INTEGER NOT NULL,\n    waiting INTEGER NOT NULL CHECK (waiting IN (0, 1)),\n    sealed BLOB NOT NULL\n  )",
+      "indexes": ["CREATE INDEX journal_by_day ON journal (day, seq)"]
+    },
+    {
+      "name": "journal_days",
+      "sql": "CREATE TABLE journal_days (\n    day TEXT PRIMARY KEY,\n    summarized_seq INTEGER NOT NULL,\n    summarized_at INTEGER NOT NULL,\n    record TEXT NOT NULL,\n    version INTEGER NOT NULL,\n    sealed BLOB NOT NULL\n  )",
+      "indexes": []
+    },
+    {
+      "name": "journal_items",
+      "sql": "CREATE TABLE journal_items (\n    seq INTEGER PRIMARY KEY,\n    day TEXT NOT NULL,\n    at INTEGER NOT NULL,\n    updated_at INTEGER NOT NULL,\n    thread TEXT,\n    grp TEXT NOT NULL,\n    record TEXT NOT NULL UNIQUE,\n    version INTEGER NOT NULL,\n    sealed BLOB NOT NULL,\n    scope TEXT,\n    lo INTEGER,\n    hi INTEGER,\n    from_at INTEGER,\n    to_at INTEGER\n  )",
+      "indexes": ["CREATE INDEX journal_items_by_day ON journal_items (day, seq)"]
+    },
+    {
+      "name": "journal_periods",
+      "sql": "CREATE TABLE journal_periods (\n    kind TEXT NOT NULL CHECK (kind IN ('day', 'week', 'month', 'year')),\n    key TEXT NOT NULL,\n    at INTEGER NOT NULL,\n    stale INTEGER NOT NULL CHECK (stale IN (0, 1)),\n    record TEXT NOT NULL UNIQUE,\n    version INTEGER NOT NULL,\n    sealed BLOB NOT NULL,\n    PRIMARY KEY (kind, key)\n  )",
+      "indexes": []
+    },
+    {
+      "name": "keeping",
+      "sql": "CREATE TABLE keeping (\n    id INTEGER PRIMARY KEY CHECK (id = 1),\n    record TEXT NOT NULL,\n    version INTEGER NOT NULL,\n    rev INTEGER NOT NULL,\n    sealed BLOB NOT NULL\n  )",
+      "indexes": []
+    },
+    {
+      "name": "know_how",
+      "sql": "CREATE TABLE know_how (\n    id INTEGER PRIMARY KEY CHECK (id = 1),\n    record TEXT NOT NULL,\n    version INTEGER NOT NULL,\n    sealed BLOB NOT NULL\n  )",
+      "indexes": []
+    },
+    {
+      "name": "logins",
+      "sql": "CREATE TABLE logins (grant_id TEXT PRIMARY KEY, device TEXT NOT NULL, exp INTEGER NOT NULL, first_at INTEGER NOT NULL, last_at INTEGER, ended_at INTEGER, reason TEXT, intent BLOB NOT NULL)",
+      "indexes": []
+    },
+    {
+      "name": "memory_journal",
+      "sql": "CREATE TABLE memory_journal (\n    id INTEGER PRIMARY KEY,\n    item_version INTEGER NOT NULL,\n    version INTEGER NOT NULL,\n    record TEXT NOT NULL,\n    sealed BLOB NOT NULL\n  )",
+      "indexes": []
+    },
+    {
+      "name": "memory_messages",
+      "sql": "CREATE TABLE memory_messages (\n    seq INTEGER NOT NULL REFERENCES transcript (seq) ON DELETE CASCADE,\n    part INTEGER NOT NULL,\n    version INTEGER NOT NULL,\n    record TEXT NOT NULL,\n    sealed BLOB,\n    PRIMARY KEY (seq, part)\n  )",
+      "indexes": []
+    },
+    {
+      "name": "memory_notes",
+      "sql": "CREATE TABLE memory_notes (\n    id INTEGER PRIMARY KEY,\n    note_version INTEGER NOT NULL,\n    version INTEGER NOT NULL,\n    record TEXT NOT NULL,\n    sealed BLOB NOT NULL\n  )",
+      "indexes": []
+    },
+    {
+      "name": "note_ops",
+      "sql": "CREATE TABLE note_ops (\n    op TEXT PRIMARY KEY,\n    at INTEGER NOT NULL,\n    result TEXT NOT NULL\n  )",
+      "indexes": ["CREATE INDEX note_ops_at ON note_ops (at)"]
+    },
+    {
+      "name": "notes",
+      "sql": "CREATE TABLE notes (\n    id INTEGER PRIMARY KEY,\n    at INTEGER NOT NULL,\n    record TEXT NOT NULL UNIQUE,\n    sealed BLOB NOT NULL,\n    version INTEGER NOT NULL DEFAULT 1,\n    rev INTEGER NOT NULL DEFAULT 1,\n    gone INTEGER,\n    op TEXT NOT NULL DEFAULT 'put' CHECK (op IN ('put', 'delete', 'none')),\n    batch TEXT\n  )",
+      "indexes": []
+    },
+    {
+      "name": "outbox",
+      "sql": "CREATE TABLE outbox (\n    id INTEGER PRIMARY KEY AUTOINCREMENT,\n    op TEXT NOT NULL DEFAULT 'put' CHECK (op IN ('put', 'delete')),\n    scope TEXT NOT NULL,\n    kind TEXT NOT NULL,\n    record TEXT NOT NULL,\n    version INTEGER NOT NULL,\n    envelope BLOB NOT NULL,\n    batch TEXT,\n    apart INTEGER NOT NULL DEFAULT 0 CHECK (apart IN (0, 1)),\n    retaken INTEGER NOT NULL DEFAULT 0 CHECK (retaken IN (0, 1)),\n    together INTEGER NOT NULL DEFAULT 0 CHECK (together IN (0, 1))\n  )",
+      "indexes": []
+    },
+    {
+      "name": "outbox_batches",
+      "sql": "CREATE TABLE outbox_batches (id TEXT PRIMARY KEY, body BLOB NOT NULL, remade INTEGER NOT NULL DEFAULT 0 CHECK (remade IN (0, 1)))",
+      "indexes": []
+    },
+    {
+      "name": "own_connection",
+      "sql": "CREATE TABLE own_connection (\n    provider TEXT PRIMARY KEY,\n    state TEXT NOT NULL,\n    state_at INTEGER NOT NULL,\n    last_ok INTEGER\n  )",
+      "indexes": []
+    },
+    {
+      "name": "own_link",
+      "sql": "CREATE TABLE own_link (\n    provider TEXT PRIMARY KEY,\n    version INTEGER NOT NULL,\n    at INTEGER NOT NULL,\n    signed_out INTEGER NOT NULL DEFAULT 0,\n    sealed BLOB NOT NULL\n  )",
+      "indexes": []
+    },
+    {
+      "name": "own_model",
+      "sql": "CREATE TABLE own_model (\n    slot INTEGER PRIMARY KEY CHECK (slot = 1),\n    version INTEGER NOT NULL,\n    at INTEGER NOT NULL,\n    use_key INTEGER NOT NULL DEFAULT 0,\n    fallback INTEGER NOT NULL DEFAULT 1,\n    problem TEXT,\n    problem_at INTEGER,\n    problem_fell INTEGER,\n    sealed BLOB NOT NULL\n  , noticed INTEGER NOT NULL DEFAULT 0)",
+      "indexes": []
+    },
+    {
+      "name": "page_article_bases",
+      "sql": "CREATE TABLE page_article_bases (\n    page TEXT PRIMARY KEY,\n    basis TEXT NOT NULL,\n    store TEXT NOT NULL,\n    outcome TEXT NOT NULL,\n    checks INTEGER NOT NULL,\n    tries INTEGER NOT NULL,\n    rest TEXT,\n    links TEXT,\n    seen INTEGER,\n    wrote INTEGER\n  )",
+      "indexes": []
+    },
+    {
+      "name": "page_articles",
+      "sql": "CREATE TABLE page_articles (\n    basis TEXT PRIMARY KEY,\n    store TEXT NOT NULL,\n    outcome TEXT NOT NULL,\n    at INTEGER NOT NULL\n  , checks INTEGER NOT NULL DEFAULT 0, tries INTEGER NOT NULL DEFAULT 3)",
+      "indexes": ["CREATE INDEX page_articles_at ON page_articles (at)"]
+    },
+    {
+      "name": "page_ops",
+      "sql": "CREATE TABLE page_ops (\n    op TEXT PRIMARY KEY,\n    at INTEGER NOT NULL,\n    result TEXT NOT NULL\n  )",
+      "indexes": ["CREATE INDEX page_ops_at ON page_ops (at)"]
+    },
+    {
+      "name": "page_picture_lookups",
+      "sql": "CREATE TABLE page_picture_lookups (\n    day TEXT PRIMARY KEY,\n    lookups INTEGER NOT NULL\n  )",
+      "indexes": []
+    },
+    {
+      "name": "page_pictures",
+      "sql": "CREATE TABLE page_pictures (\n    key TEXT PRIMARY KEY,\n    at INTEGER NOT NULL,\n    bytes INTEGER NOT NULL,\n    record TEXT NOT NULL UNIQUE,\n    version INTEGER NOT NULL,\n    sealed BLOB NOT NULL\n  )",
+      "indexes": []
+    },
+    {
+      "name": "page_pictures_looked",
+      "sql": "CREATE TABLE page_pictures_looked (\n    page TEXT PRIMARY KEY,\n    outcome TEXT NOT NULL,\n    at INTEGER NOT NULL\n  )",
+      "indexes": []
+    },
+    {
+      "name": "pages",
+      "sql": "CREATE TABLE pages (\n    id TEXT PRIMARY KEY,\n    at INTEGER NOT NULL,\n    record TEXT NOT NULL UNIQUE,\n    sealed BLOB NOT NULL,\n    version INTEGER NOT NULL,\n    rev INTEGER NOT NULL\n  )",
+      "indexes": []
+    },
+    {
+      "name": "preapproval_holds",
+      "sql": "CREATE TABLE preapproval_holds (\n    held_id TEXT PRIMARY KEY,\n    state TEXT NOT NULL CHECK (state IN ('holding', 'sending', 'cancelled', 'sent', 'stopped')),\n    outcome TEXT CHECK (outcome IN ('done', 'failed', 'interrupted')),\n    connection TEXT NOT NULL,\n    origin TEXT NOT NULL CHECK (origin IN ('turn', 'run')),\n    work TEXT NOT NULL,\n    thread TEXT,\n    until INTEGER NOT NULL,\n    ended_at INTEGER,\n    scope TEXT NOT NULL CHECK (scope IN ('conversation', 'core')),\n    sealed BLOB NOT NULL\n  )",
+      "indexes": []
+    },
+    {
+      "name": "preapproval_uses",
+      "sql": "CREATE TABLE preapproval_uses (\n    action_id TEXT PRIMARY KEY,\n    connection TEXT NOT NULL,\n    preapproval TEXT NOT NULL,\n    at INTEGER NOT NULL\n  )",
+      "indexes": ["CREATE INDEX preapproval_uses_by_connection ON preapproval_uses (connection, at)"]
+    },
+    {
+      "name": "preapprovals",
+      "sql": "CREATE TABLE preapprovals (\n    connection TEXT PRIMARY KEY,\n    id TEXT NOT NULL,\n    object BLOB NOT NULL,\n    renewal BLOB,\n    first INTEGER NOT NULL,\n    period INTEGER NOT NULL,\n    per_day INTEGER NOT NULL,\n    perms INTEGER NOT NULL,\n    exp INTEGER NOT NULL\n  )",
+      "indexes": []
+    },
+    {
+      "name": "profile",
+      "sql": "CREATE TABLE profile (id INTEGER PRIMARY KEY CHECK (id = 1), record TEXT NOT NULL, version INTEGER NOT NULL, sealed BLOB NOT NULL)",
+      "indexes": []
+    },
+    {
+      "name": "purchase_records",
+      "sql": "CREATE TABLE purchase_records (\n    record TEXT PRIMARY KEY,\n    run TEXT NOT NULL,\n    kept_until INTEGER NOT NULL,\n    sealed BLOB NOT NULL\n  )",
+      "indexes": []
+    },
+    {
+      "name": "queue",
+      "sql": "CREATE TABLE queue (seq INTEGER PRIMARY KEY REFERENCES transcript (seq))",
+      "indexes": []
+    },
+    {
+      "name": "reactions",
+      "sql": "CREATE TABLE reactions (\n    seq INTEGER PRIMARY KEY REFERENCES transcript (seq),\n    at INTEGER NOT NULL,\n    record TEXT NOT NULL UNIQUE,\n    version INTEGER NOT NULL,\n    sealed BLOB NOT NULL\n  )",
+      "indexes": []
+    },
+    {
+      "name": "receipts",
+      "sql": "CREATE TABLE receipts (\n    seq INTEGER PRIMARY KEY,\n    at INTEGER NOT NULL,\n    record TEXT NOT NULL UNIQUE,\n    version INTEGER NOT NULL,\n    sealed BLOB NOT NULL\n  )",
+      "indexes": []
+    },
+    {
+      "name": "reminder_notices",
+      "sql": "CREATE TABLE reminder_notices (\n    id TEXT NOT NULL,\n    fire_at INTEGER NOT NULL,\n    nid TEXT NOT NULL,\n    envelope TEXT NOT NULL,\n    era TEXT NOT NULL,\n    PRIMARY KEY (id, fire_at)\n  )",
+      "indexes": []
+    },
+    {
+      "name": "reminder_turns",
+      "sql": "CREATE TABLE reminder_turns (\n    turn TEXT PRIMARY KEY,\n    n INTEGER NOT NULL,\n    at INTEGER NOT NULL\n  )",
+      "indexes": []
+    },
+    {
+      "name": "reminders",
+      "sql": "CREATE TABLE reminders (\n    id TEXT PRIMARY KEY,\n    state TEXT NOT NULL CHECK (state IN ('active', 'fired')),\n    zone TEXT NOT NULL,\n    repeat TEXT CHECK (repeat IN ('daily', 'weekdays', 'weekly')),\n    schedule TEXT,\n    next INTEGER,\n    owed_at INTEGER,\n    sealed BLOB NOT NULL,\n    created_at INTEGER NOT NULL\n  )",
+      "indexes": []
+    },
+    {
+      "name": "routine_allow_uses",
+      "sql": "CREATE TABLE routine_allow_uses (\n    action_id TEXT PRIMARY KEY,\n    routine TEXT NOT NULL,\n    intent_id TEXT NOT NULL,\n    allowance INTEGER NOT NULL,\n    run TEXT NOT NULL,\n    at INTEGER NOT NULL\n  )",
+      "indexes": ["CREATE INDEX routine_allow_uses_by_allowance ON routine_allow_uses (intent_id, allowance, at)"]
+    },
+    {
+      "name": "routine_cards",
+      "sql": "CREATE TABLE routine_cards (\n    id INTEGER PRIMARY KEY AUTOINCREMENT,\n    card_id TEXT NOT NULL UNIQUE,\n    state TEXT NOT NULL CHECK (state IN ('open', 'signed', 'declined', 'expired', 'closed')),\n    routine TEXT,\n    is_change INTEGER NOT NULL CHECK (is_change IN (0, 1)),\n    schedule TEXT NOT NULL,\n    scopes TEXT NOT NULL,\n    origin TEXT NOT NULL CHECK (origin IN ('turn', 'run')),\n    work TEXT NOT NULL,\n    thread TEXT,\n    opened_at INTEGER NOT NULL,\n    expires INTEGER NOT NULL,\n    settled_at INTEGER,\n    inbox TEXT NOT NULL CHECK (inbox IN ('turn', 'run')),\n    told INTEGER NOT NULL DEFAULT 0 CHECK (told IN (0, 1)),\n    record TEXT NOT NULL,\n    sealed BLOB NOT NULL\n  , allow_id TEXT, allow_state TEXT CHECK (allow_state IN ('offered', 'kept', 'dropped')), skills TEXT, watch INTEGER NOT NULL DEFAULT 0, slot TEXT, paused INTEGER NOT NULL DEFAULT 0)",
+      "indexes": []
+    },
+    {
+      "name": "routine_logs",
+      "sql": "CREATE TABLE routine_logs (\n    receipt TEXT PRIMARY KEY,\n    routine TEXT NOT NULL,\n    body BLOB NOT NULL,\n    logged INTEGER NOT NULL DEFAULT 0 CHECK (logged IN (0, 1))\n  )",
+      "indexes": []
+    },
+    {
+      "name": "routine_runs",
+      "sql": "CREATE TABLE routine_runs (\n    routine TEXT PRIMARY KEY,\n    occurrence INTEGER NOT NULL,\n    until INTEGER NOT NULL,\n    retry_at INTEGER NOT NULL,\n    tries INTEGER NOT NULL DEFAULT 0,\n    run_id TEXT,\n    status TEXT,\n    run BLOB,\n    checkpoint_key TEXT,\n    checkpoint BLOB\n  , kind TEXT NOT NULL DEFAULT 'due' CHECK (kind IN ('due', 'now')), reserved REAL NOT NULL DEFAULT 0)",
+      "indexes": []
+    },
+    {
+      "name": "routines",
+      "sql": "CREATE TABLE routines (\n    routine TEXT PRIMARY KEY,\n    root BLOB NOT NULL,\n    root_id TEXT NOT NULL,\n    root_nbf INTEGER NOT NULL,\n    exp INTEGER NOT NULL,\n    intent BLOB NOT NULL,\n    intent_id TEXT NOT NULL,\n    intent_nbf INTEGER NOT NULL,\n    schedule TEXT NOT NULL,\n    scopes TEXT NOT NULL,\n    state TEXT NOT NULL CHECK (state IN ('active', 'paused', 'stopping')),\n    next INTEGER,\n    needs TEXT CHECK (needs IN ('renewal', 'deposit')),\n    last_due INTEGER,\n    registered INTEGER NOT NULL DEFAULT 0 CHECK (registered IN (0, 1)),\n    record TEXT NOT NULL,\n    sealed BLOB NOT NULL,\n    created_at INTEGER NOT NULL\n  , resign_at INTEGER, outcome TEXT, register_tries INTEGER NOT NULL DEFAULT 0, register_at INTEGER, register_refused TEXT, allow_id TEXT, skills TEXT, watch INTEGER NOT NULL DEFAULT 0, slot TEXT)",
+      "indexes": []
+    },
+    {
+      "name": "run_mail",
+      "sql": "CREATE TABLE run_mail (\n    id INTEGER PRIMARY KEY AUTOINCREMENT,\n    run_id TEXT NOT NULL,\n    at INTEGER NOT NULL,\n    seq INTEGER REFERENCES transcript (seq),\n    record TEXT,\n    sealed BLOB,\n    CHECK ((seq IS NULL) = (sealed IS NOT NULL))\n  )",
+      "indexes": ["CREATE INDEX run_mail_by_run ON run_mail (run_id, id)"]
+    },
+    {
+      "name": "runs",
+      "sql": "CREATE TABLE runs (\n    run_id TEXT PRIMARY KEY,\n    kind TEXT NOT NULL CHECK (kind IN ('making', 'working')),\n    status TEXT NOT NULL CHECK (status IN ('running', 'waiting', 'done', 'failed', 'stopped')),\n    started_at INTEGER NOT NULL,\n    ended_at INTEGER,\n    version INTEGER NOT NULL,\n    sealed BLOB NOT NULL\n  )",
+      "indexes": []
+    },
+    {
+      "name": "source_bodies",
+      "sql": "CREATE TABLE source_bodies (\n    source TEXT NOT NULL,\n    part INTEGER NOT NULL,\n    record TEXT NOT NULL UNIQUE,\n    bytes INTEGER NOT NULL,\n    version INTEGER NOT NULL,\n    sealed BLOB NOT NULL,\n    PRIMARY KEY (source, part)\n  )",
+      "indexes": []
+    },
+    {
+      "name": "source_ops",
+      "sql": "CREATE TABLE source_ops (\n    op TEXT PRIMARY KEY,\n    at INTEGER NOT NULL,\n    result TEXT NOT NULL\n  )",
+      "indexes": ["CREATE INDEX source_ops_at ON source_ops (at)"]
+    },
+    {
+      "name": "sources",
+      "sql": "CREATE TABLE sources (\n    id TEXT PRIMARY KEY,\n    at INTEGER NOT NULL,\n    record TEXT NOT NULL UNIQUE,\n    sealed BLOB NOT NULL,\n    version INTEGER NOT NULL,\n    rev INTEGER NOT NULL,\n    state TEXT NOT NULL CHECK (state IN ('kept', 'deleted')),\n    deleted_at INTEGER\n  )",
+      "indexes": ["CREATE INDEX sources_by_time ON sources (at, id)"]
+    },
+    {
+      "name": "stickers",
+      "sql": "CREATE TABLE stickers (\n    id INTEGER PRIMARY KEY CHECK (id = 1),\n    record TEXT NOT NULL,\n    version INTEGER NOT NULL,\n    rev INTEGER NOT NULL,\n    sealed BLOB NOT NULL\n  )",
+      "indexes": []
+    },
+    {
+      "name": "sylo_reactions",
+      "sql": "CREATE TABLE sylo_reactions (\n    seq INTEGER PRIMARY KEY REFERENCES transcript (seq) ON DELETE CASCADE,\n    at INTEGER NOT NULL,\n    record TEXT NOT NULL UNIQUE,\n    version INTEGER NOT NULL,\n    sealed BLOB NOT NULL\n  )",
+      "indexes": []
+    },
+    {
+      "name": "task_keys",
+      "sql": "CREATE TABLE task_keys (\n    task TEXT PRIMARY KEY,\n    run_id TEXT NOT NULL UNIQUE,\n    state TEXT NOT NULL CHECK (state IN ('asked', 'held', 'ended')),\n    request_id TEXT NOT NULL,\n    scopes TEXT NOT NULL,\n    days INTEGER NOT NULL,\n    asked_at INTEGER NOT NULL,\n    intent BLOB,\n    intent_id TEXT,\n    exp INTEGER,\n    idle INTEGER NOT NULL DEFAULT 0 CHECK (idle IN (0, 1)),\n    registered INTEGER NOT NULL DEFAULT 0 CHECK (registered IN (0, 1)),\n    tries INTEGER NOT NULL DEFAULT 0,\n    retry_at INTEGER NOT NULL DEFAULT 0,\n    ended_at INTEGER\n  )",
+      "indexes": []
+    },
+    {
+      "name": "task_logs",
+      "sql": "CREATE TABLE task_logs (\n    receipt TEXT PRIMARY KEY,\n    task TEXT NOT NULL,\n    body BLOB NOT NULL,\n    logged INTEGER NOT NULL DEFAULT 0 CHECK (logged IN (0, 1))\n  )",
+      "indexes": []
+    },
+    {
+      "name": "threads",
+      "sql": "CREATE TABLE threads (\n    thread TEXT PRIMARY KEY,\n    at INTEGER NOT NULL,\n    record TEXT NOT NULL UNIQUE,\n    version INTEGER NOT NULL,\n    sealed BLOB NOT NULL\n  )",
+      "indexes": []
+    },
+    {
+      "name": "todos",
+      "sql": "CREATE TABLE todos (\n    id INTEGER PRIMARY KEY CHECK (id = 1),\n    record TEXT NOT NULL,\n    version INTEGER NOT NULL,\n    rev INTEGER NOT NULL,\n    sealed BLOB NOT NULL\n  )",
+      "indexes": []
+    },
+    {
+      "name": "transcript",
+      "sql": "CREATE TABLE transcript (\n    seq INTEGER PRIMARY KEY,\n    at INTEGER NOT NULL,\n    author TEXT NOT NULL CHECK (author IN ('person', 'sylo')),\n    client_message_id TEXT UNIQUE,\n    message_id TEXT UNIQUE,\n    run_id TEXT,\n    card_id TEXT,\n    record TEXT NOT NULL UNIQUE,\n    sealed BLOB NOT NULL,\n    waiting INTEGER NOT NULL CHECK (waiting IN (0, 1)),\n    thread TEXT,\n    sent TEXT\n  )",
+      "indexes": ["CREATE INDEX transcript_by_thread ON transcript (thread, seq)"]
+    },
+    {
+      "name": "voice_clips",
+      "sql": "CREATE TABLE voice_clips (\n    id TEXT PRIMARY KEY,\n    at INTEGER NOT NULL,\n    thread TEXT,\n    bytes INTEGER NOT NULL,\n    record TEXT NOT NULL UNIQUE,\n    version INTEGER NOT NULL,\n    sealed BLOB NOT NULL\n  )",
+      "indexes": ["CREATE INDEX voice_clips_by_thread ON voice_clips (thread)"]
+    },
+    {
+      "name": "work_ledger",
+      "sql": "CREATE TABLE work_ledger (\n    id TEXT PRIMARY KEY,\n    kind TEXT NOT NULL CHECK (kind IN ('ask', 'lane', 'hold', 'question')),\n    open INTEGER NOT NULL CHECK (open IN (0, 1)),\n    thread TEXT,\n    froms TEXT NOT NULL,\n    seen TEXT,\n    at INTEGER NOT NULL,\n    updated INTEGER NOT NULL,\n    record TEXT NOT NULL UNIQUE,\n    version INTEGER NOT NULL,\n    sealed BLOB NOT NULL\n  )",
+      "indexes": ["CREATE INDEX work_ledger_by_open ON work_ledger (open, at)", "CREATE INDEX work_ledger_by_thread ON work_ledger (thread)"]
+    }
+  ]
+}

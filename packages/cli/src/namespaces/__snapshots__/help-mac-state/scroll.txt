@@ -1,0 +1,17 @@
+sylo mac scroll: Scroll an app's window on their Mac, or one element in it.
+Scrolls the window's middle, or the element --ref names, by --amount lines (5 when left out). It stops at once if the person uses the mouse or keyboard. Answers with the window once it settles.
+
+Gate: consequential. Read this manual in each run before using it; this page says whether it waits for the person's approval.
+Usage: sylo mac scroll --app <text> --direction <up|down|left|right> [--amount <n>] [--ref <text>]
+
+Flags:
+  --app <text> (required, at most 64 chars): The app, by the name the Mac shows, such as Notes.
+  --direction <up|down|left|right> (required): up, down, left or right.
+  --amount <n> (1 to 50): How many lines.
+  --ref <text> (at most 5 chars): The element's number from sylo mac look, such as e3.
+
+Output: up to 20000 characters; longer output is cut.
+
+Examples:
+  sylo mac scroll --app Safari --direction down --amount 10
+    Scroll Safari's page down.

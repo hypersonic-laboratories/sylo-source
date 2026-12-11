@@ -1,0 +1,26 @@
+{
+  "identifier": "device",
+  "description": "The page's commands for this computer as a device: the app's own update (where it stands, checking now, restarting into a downloaded build, and for a .deb opening the one download page the app made), the system's notifications and the setting their words follow, the app's own error reports, making its keys, a presence key's signature after the system's own check of the person (one at a time, or two under one check), a vault key's ECDH, the Locked folder's copy kept and opened after the same check, a card's send from the crypto core's native instance, the pick of an export file to import (the system's chooser, then its erase), and opening one of the page's links in the system's browser (a web, mail or phone address), for the window main at the app's own address only.",
+  "windows": ["main"],
+  "permissions": [
+    "allow-update-state",
+    "allow-update-install",
+    "allow-update-check",
+    "allow-update-open-download",
+    "allow-notify-show",
+    "allow-notify-previews-get",
+    "allow-notify-previews-set",
+    "allow-diagnostics-take",
+    "allow-keys-generate",
+    "allow-keys-sign",
+    "allow-keys-hold-sign",
+    "allow-keys-agree",
+    "allow-lock-keep",
+    "allow-lock-open",
+    "allow-lock-forget",
+    "allow-crypto-card-pay",
+    "allow-crypto-import-pick",
+    "allow-crypto-import-erase",
+    "allow-link-open"
+  ]
+}

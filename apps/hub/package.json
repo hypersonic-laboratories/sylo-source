@@ -1,0 +1,29 @@
+{
+  "name": "@sylo/hub",
+  "private": true,
+  "type": "module",
+  "description": "The Hub's content (souls, skills and app pages), the tool that builds and checks it, and how it is signed.",
+  "scripts": {
+    "build": "node --conditions=@sylo/source src/main.ts build",
+    "check": "node --conditions=@sylo/source src/main.ts check",
+    "keygen": "node --conditions=@sylo/source src/main.ts keygen",
+    "sign": "node --conditions=@sylo/source src/main.ts sign",
+    "signer": "node --conditions=@sylo/source src/signer/main.ts",
+    "verify-key": "node --conditions=@sylo/source src/verify-key.ts",
+    "seed": "node --conditions=@sylo/source src/main.ts seed",
+    "bundle": "node --conditions=@sylo/source src/main.ts bundle",
+    "mirror": "node --conditions=@sylo/source src/main.ts mirror",
+    "submit-check": "node --conditions=@sylo/source src/submit/cli.ts"
+  },
+  "dependencies": {
+    "@sylo/bundle": "workspace:*",
+    "@sylo/cli": "workspace:*",
+    "@sylo/crypto": "workspace:*",
+    "@sylo/protocol": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

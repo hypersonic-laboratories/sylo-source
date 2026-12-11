@@ -1,0 +1,60 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  // The top level is local dev and the tests. Its name is no deployed Worker's, so a deploy without `--env` finds no token that covers it.
+  "name": "sylo-cloud-keyrelease-local",
+  "main": "src/main.ts",
+  // Not past the newest date the test pool's workerd supports; move both together, with the edge's.
+  "compatibility_date": "2026-08-15",
+  // Workspace packages are bundled from source, as the tests and the type checker take them through the `@sylo/source` export condition.
+  // Wrangler's bundler takes no custom condition from its config, so each subpath the Worker imports is mapped here; applies to every environment.
+  "alias": {
+    "@sylo/crypto": "../../crypto/wasm/ts/index.ts",
+    "@sylo/protocol/api/service": "../../packages/protocol/src/api/service.ts",
+    "@sylo/protocol/base64url": "../../packages/protocol/src/base64url.ts",
+    "@sylo/protocol/keyrelease/binding": "../../packages/protocol/src/keyrelease/binding.ts",
+    "@sylo/protocol/keyrelease/key-set": "../../packages/protocol/src/keyrelease/key-set.ts",
+    "@sylo/protocol/keyrelease/schedule": "../../packages/protocol/src/keyrelease/schedule.ts"
+  },
+  // No usage metrics to Cloudflare from the CLI.
+  "send_metrics": false,
+  // No public route, in every environment (key release spec, rule 25): no workers.dev or preview address, no route, no custom domain. The edge
+  // Worker's service binding is the only way in; a repo test keeps it so.
+  "workers_dev": false,
+  "preview_urls": false,
+  // Workers Logs keep only what the code logs, which is content-free: the route, the status, the code and the duration.
+  "observability": {
+    "enabled": true,
+    "logs": { "invocation_logs": false }
+  },
+  // One object per person (account and slot `main`), in its deployment's jurisdiction (src/env.ts: staging the EU, production the United States). Migrations are inherited by every environment; bindings aren't.
+  "durable_objects": { "bindings": [{ "name": "PERSON", "class_name": "PersonObject" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PersonObject"] }],
+  // SYLO_ENV names the deployment. SIGNING_GENERATION is the generation whose key signs receipts (rule 6). The Worker's secrets, set outside
+  // the repo with `pnpm --filter @sylo/tools keyrelease-secret` (docs/ops/secrets.md): MASTER_SECRET_<n> for each generation it holds, and
+  // KEYRELEASE_SERVICE_KEY; and BACKEND_URL, the backend's origin. Locally they go in .dev.vars, with KEYRELEASE_KEY_SET, the local key set,
+  // which the Worker checks its signing generation against. Without them it serves no redemption (503 `unavailable`).
+  "vars": {
+    "SYLO_ENV": "local",
+    "SIGNING_GENERATION": "1"
+  },
+  "env": {
+    "staging": {
+      // Spelled out because the deploy token covers only this Worker. Its deploy job runs only once the repository variable KEYRELEASE_DEPLOY is on.
+      "name": "sylo-cloud-keyrelease-staging",
+      "durable_objects": { "bindings": [{ "name": "PERSON", "class_name": "PersonObject" }] },
+      "vars": {
+        "SYLO_ENV": "staging",
+        "SIGNING_GENERATION": "1"
+      }
+    },
+    // Not deployed yet: production's Worker, its secrets and its token come with the production setup.
+    "production": {
+      "name": "sylo-cloud-keyrelease",
+      "durable_objects": { "bindings": [{ "name": "PERSON", "class_name": "PersonObject" }] },
+      "vars": {
+        "SYLO_ENV": "production",
+        "SIGNING_GENERATION": "1"
+      }
+    }
+  }
+}

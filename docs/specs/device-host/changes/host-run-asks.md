@@ -1,0 +1,18 @@
+# A run is made to ask before every change, so a tainted run can be let on
+
+- **Rules:** 57 and 76 amended in place, the op tables (arguments, class, result) gain a row; one op, `code_ask`, appended last (after `code_session_fork`); no new rule number or code; no client protocol minor and no capability name (the gate is the op in the host's `ops`, as for `code_session_fork`); the host minor follows that precedent; deep-gated
+
+The commands spec (rule 175) denies the tool requests of a run that read outside content or works where limited work wrote. A request is only what the program asks of the person: in `acceptEdits` the program asks for nothing it may do in its folder, so a run that has read a page could still write that folder, and run the shell commands that mode allows, with no request for anyone to deny. The edge now lets nothing into such a run (no outside read allowed, no word sent) until the host has made the run ask before every change.
+
+`code_ask { run }` marks the run and switches the program that runs, then answers.
+
+- **The mark.** A file `asks` (0600) in the run's folder, written before anything else and never removed (a carry-on keeps it). A marked run is never started again, by a carry-on or a `code_run` that resumes it, in `acceptEdits`, and never switched into it: a `code_send` that names `acceptEdits` for it is refused `not_allowed` with the detail `asks`, with nothing written, the words included. What the run is set to now (rule 57) is `default` whatever its record and the program's answers say.
+- **The switch.** If a program of Claude Code runs in `acceptEdits`, the host writes the program's own `set_permission_mode` request for `default` on its input, with the same id, wait (4 seconds) and answer as a send's `mode`, and answers `done` only once the program said it applied it. The program reads it while a question of its own is open, so the request is written while the very question that brought the run here is unanswered.
+- **No program, or one that asks already** (the mode `default`): `done` at once, the mark written. A run whose program has ended is carried on later in `default`.
+- **Refused.** `unsupported` with the detail `control`: the person's Codex in `acceptEdits` (its sandbox profile is fixed for a thread and cannot be switched in a turn), a Claude Code that lists no control requests, a run no one steers. `not_allowed` with the detail `mode`: a run started to ask nothing (`bypassPermissions`), which is never switched and never marked. `failed`: the program turned the request down, did not answer in time, or the pipe could not be written; the run is marked all the same. `not_found`: no such run.
+
+The box's code host lists `code_ask` too. The class is `change`, with no floor, no setting and no folder, like `code_interrupt`: the run is the host's own.
+
+**The edge** calls `code_ask` before it allows the first outside read of a run, before it sends words to a run that is tainted and has not been confirmed, and when a run turns tainted at a request (for that run, anything but `done` also ends it with `code_stop`). Anything but `done`, a host that does not list the op included, denies the read and refuses the words (`not_allowed`, detail `asks`). A run that starts tainted starts in `default`. The confirmation is kept with the run record, so a restart asks nothing twice.
+
+**Also changed.** The program's answer to a request of the host's no longer counts as the last event of a turn, so a run that waited for words is still waiting after `code_ask` (and after a send's mode request, whose words now mark the time a turn begins after the answers).

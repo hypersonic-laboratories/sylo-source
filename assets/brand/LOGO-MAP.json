@@ -1,0 +1,448 @@
+{
+  "source": {
+    "path": "assets/brand/sylo-logo.svg",
+    "sha256": "db4e8cb5b23e81a9a0f31eedfecce69367b1dea796a1d26180e347610ebdec76",
+    "viewBox": "213 121 182 205"
+  },
+  "generator": "tools/make-logo.py",
+  "incomplete": [],
+  "targets": [
+    {
+      "path": "apps/app/assets/images/icon.png",
+      "kind": "file",
+      "format": "PNG (RGB, no alpha)",
+      "size": "1024x1024",
+      "role": "Expo's `icon`, for a platform without one of its own (the iPhone has ios-icon-light and ios-icon-dark)",
+      "recipe": "the mark on a white square, 76% of the height, optical centre 50.5% down; the OS draws the rounded mask",
+      "sha256": "d077d04c51cb3b8c42d14aea0a3747a104be19e4e54275ebac050dab5c441e10"
+    },
+    {
+      "path": "apps/app/assets/images/ios-icon-light.png",
+      "kind": "file",
+      "format": "PNG (RGB, no alpha)",
+      "size": "1024x1024",
+      "role": "iOS app icon in light mode, and the App Store's (app.json ios.icon.light)",
+      "recipe": "the mark, 70% of the height, over a soft shadow on the app's morning sky (9:30) with two soft clouds; the OS draws the rounded mask",
+      "sha256": "d56d167544ffb51a2e699b452608ae353d6146757f8e2bd5569371a63fddf4c7"
+    },
+    {
+      "path": "apps/app/assets/images/ios-icon-dark.png",
+      "kind": "file",
+      "format": "PNG (RGB, no alpha)",
+      "size": "1024x1024",
+      "role": "iOS app icon in dark mode (app.json ios.icon.dark)",
+      "recipe": "the mark, 70% of the height, over a soft shadow on the app's night sky (21:30) with its stars; the OS draws the rounded mask",
+      "sha256": "7bcf8df7729bda3fdd9292e75f8ac80756defd59ba3b2c2dce099ffe9ba60b4a"
+    },
+    {
+      "path": "assets/brand/play-store-icon.png",
+      "kind": "file",
+      "format": "PNG (RGB, no alpha)",
+      "size": "512x512",
+      "role": "Play Console's listing icon (uploaded by hand in the store's dashboard)",
+      "recipe": "the iPhone's light-mode icon at 512 px: the mark, 70% of the height, over a soft shadow on the morning sky; Google Play draws the rounded mask",
+      "sha256": "1df65e68394c6a662948b41c7a1f13d1dcc13500c025f75d9128103b182df6da"
+    },
+    {
+      "path": "apps/app/assets/images/android-icon-foreground.png",
+      "kind": "file",
+      "format": "PNG (RGBA)",
+      "size": "1024x1024",
+      "role": "Android adaptive icon, foreground layer",
+      "recipe": "the mark over its soft shadow on transparent, 50% of the height; the safe-zone check asserts every point of the mark sits inside the 66 dp circle",
+      "sha256": "aeb5b881b320ca029a2707cb1f0dd047338cf9d59d1fe780f7d56c6d2778a292"
+    },
+    {
+      "path": "apps/app/assets/images/android-icon-background.png",
+      "kind": "file",
+      "format": "PNG (RGB, no alpha)",
+      "size": "1024x1024",
+      "role": "Android adaptive icon, background layer (app.json adaptiveIcon.backgroundImage)",
+      "recipe": "the morning sky (9:30) of the iPhone's light-mode icon, laid out in the 72 dp a launcher shows, its light centred behind the foreground's mark",
+      "sha256": "7e4d04152bb60cde6e4b943d2337734ab0b02bc0fca5a064188e7d8ef64051be"
+    },
+    {
+      "path": "apps/app/assets/images/android-icon-monochrome.png",
+      "kind": "file",
+      "format": "PNG (RGBA)",
+      "size": "1024x1024",
+      "role": "Android 13 themed icon (the launcher tints it)",
+      "recipe": "the same placement as the foreground, one colour (white), the seam knocked out",
+      "sha256": "0a0d90137b03c8cee594640c911a5f729d7bd0e990b6e183426b3e6f2d2b99be"
+    },
+    {
+      "path": "apps/app/assets/images/channels/staging/icon.png",
+      "kind": "file",
+      "format": "PNG (RGB, no alpha)",
+      "size": "1024x1024",
+      "role": "Expo's `icon` for the staging channel's builds (app.config.ts picks it)",
+      "recipe": "icon.png with a #F59E0B band across its bottom 22% carrying STAGING in white Inter SemiBold, tracked, a little above the band's middle; the OS draws the rounded mask",
+      "sha256": "9b7eacf881154b7e3aa0bd82cb64f358e271b3a6a486301a2652da3f999d2177"
+    },
+    {
+      "path": "apps/app/assets/images/channels/staging/ios-icon-light.png",
+      "kind": "file",
+      "format": "PNG (RGB, no alpha)",
+      "size": "1024x1024",
+      "role": "iOS app icon in light mode for the staging channel's builds (app.config.ts picks it)",
+      "recipe": "ios-icon-light.png with a #F59E0B band across its bottom 22% carrying STAGING in white Inter SemiBold, tracked, a little above the band's middle; the OS draws the rounded mask",
+      "sha256": "7803fb2f2d11694490de11138a5bbf21910900caecfcee92d98f938d1656f2d6"
+    },
+    {
+      "path": "apps/app/assets/images/channels/staging/ios-icon-dark.png",
+      "kind": "file",
+      "format": "PNG (RGB, no alpha)",
+      "size": "1024x1024",
+      "role": "iOS app icon in dark mode for the staging channel's builds (app.config.ts picks it)",
+      "recipe": "ios-icon-dark.png with a #F59E0B band across its bottom 22% carrying STAGING in white Inter SemiBold, tracked, a little above the band's middle; the OS draws the rounded mask",
+      "sha256": "f2427416c62974601b9577106498b87087f87d2ee65096ae389164a5c43a00ce"
+    },
+    {
+      "path": "apps/app/assets/images/channels/staging/android-icon-foreground.png",
+      "kind": "file",
+      "format": "PNG (RGBA)",
+      "size": "1024x1024",
+      "role": "Android adaptive icon, foreground layer, for the staging channel's builds (app.config.ts; the background and monochrome layers are production's)",
+      "recipe": "android-icon-foreground.png with a #F59E0B band from 672 px to the layer's bottom edge, edge to edge so every mask shows it, carrying STAGING in white Inter SemiBold; the safe-zone check asserts the whole word sits inside the 66 dp circle",
+      "sha256": "781654c7a4360a38363822f1a1f93af5c2d99a9e5064e810e2407b7b6dbf28f7"
+    },
+    {
+      "path": "apps/app/assets/images/channels/dev/icon.png",
+      "kind": "file",
+      "format": "PNG (RGB, no alpha)",
+      "size": "1024x1024",
+      "role": "Expo's `icon` for the dev channel's builds (app.config.ts picks it)",
+      "recipe": "icon.png with a #7C3AED band across its bottom 22% carrying DEV in white Inter SemiBold, tracked, a little above the band's middle; the OS draws the rounded mask",
+      "sha256": "23caf3746467438719cfbd2e504ff4286943f343930184b22d1f677e34c060e6"
+    },
+    {
+      "path": "apps/app/assets/images/channels/dev/ios-icon-light.png",
+      "kind": "file",
+      "format": "PNG (RGB, no alpha)",
+      "size": "1024x1024",
+      "role": "iOS app icon in light mode for the dev channel's builds (app.config.ts picks it)",
+      "recipe": "ios-icon-light.png with a #7C3AED band across its bottom 22% carrying DEV in white Inter SemiBold, tracked, a little above the band's middle; the OS draws the rounded mask",
+      "sha256": "8195517ee66073df2ac09eaa7d36774c7dd497053db817cf8f69fd6d8ea0c926"
+    },
+    {
+      "path": "apps/app/assets/images/channels/dev/ios-icon-dark.png",
+      "kind": "file",
+      "format": "PNG (RGB, no alpha)",
+      "size": "1024x1024",
+      "role": "iOS app icon in dark mode for the dev channel's builds (app.config.ts picks it)",
+      "recipe": "ios-icon-dark.png with a #7C3AED band across its bottom 22% carrying DEV in white Inter SemiBold, tracked, a little above the band's middle; the OS draws the rounded mask",
+      "sha256": "31548c1d07c755ef9b51fa4def807cdd6acc62e4a6242737d4a0bb0c775abbc0"
+    },
+    {
+      "path": "apps/app/assets/images/channels/dev/android-icon-foreground.png",
+      "kind": "file",
+      "format": "PNG (RGBA)",
+      "size": "1024x1024",
+      "role": "Android adaptive icon, foreground layer, for the dev channel's builds (app.config.ts; the background and monochrome layers are production's)",
+      "recipe": "android-icon-foreground.png with a #7C3AED band from 672 px to the layer's bottom edge, edge to edge so every mask shows it, carrying DEV in white Inter SemiBold; the safe-zone check asserts the whole word sits inside the 66 dp circle",
+      "sha256": "85ad26386450e4621daf3e7ca7fc878c122de0941e3e319ad9efc33d13bc21ab"
+    },
+    {
+      "path": "apps/app/assets/images/favicon.png",
+      "kind": "file",
+      "format": "PNG (RGBA)",
+      "size": "96x96",
+      "role": "Expo web favicon and its manifest icon",
+      "recipe": "the mark alone on transparent, 92% of the height, so it reads on a light or a dark tab strip",
+      "sha256": "f69e5b705d7ffa343f1718904ec9b4203a5e94c56b659e798adfa82aaf65d83c"
+    },
+    {
+      "path": "apps/app/assets/images/splash-icon.png",
+      "kind": "file",
+      "format": "PNG (RGBA)",
+      "size": "456x514",
+      "role": "Launch screen (expo-splash-screen, drawn 76 pt wide)",
+      "recipe": "the logo's own viewBox filling the canvas (182:205), so it is the in-app LogoMark's first frame pixel for pixel (design/splash.ts)",
+      "sha256": "0005db6a35aad20ca089ba77f441a70fd60a3409fe13a40b146fb351371b0737"
+    },
+    {
+      "path": "apps/app/modules/sylo-notify/android/src/main/res/drawable-mdpi/ic_stat_sylo.png",
+      "kind": "file",
+      "format": "PNG (RGBA)",
+      "size": "24x24",
+      "role": "Android status-bar notification icon (mdpi)",
+      "recipe": "one colour (white) silhouette filling the 24 dp box (92% of the height, 1 dp of padding), the seam knocked out and thickened for the size",
+      "sha256": "c12372238b457533e47c98269364111a98320a31e28c4c9d890d80d49df08fe0"
+    },
+    {
+      "path": "apps/app/modules/sylo-notify/android/src/main/res/drawable-hdpi/ic_stat_sylo.png",
+      "kind": "file",
+      "format": "PNG (RGBA)",
+      "size": "36x36",
+      "role": "Android status-bar notification icon (hdpi)",
+      "recipe": "one colour (white) silhouette filling the 24 dp box (92% of the height, 1 dp of padding), the seam knocked out and thickened for the size",
+      "sha256": "d314915bbc176cede79edbc52e10055b39314b038db00957339ef6fccc8f4ffa"
+    },
+    {
+      "path": "apps/app/modules/sylo-notify/android/src/main/res/drawable-xhdpi/ic_stat_sylo.png",
+      "kind": "file",
+      "format": "PNG (RGBA)",
+      "size": "48x48",
+      "role": "Android status-bar notification icon (xhdpi)",
+      "recipe": "one colour (white) silhouette filling the 24 dp box (92% of the height, 1 dp of padding), the seam knocked out and thickened for the size",
+      "sha256": "316484ded832dea5c40cfbd2d78dadeedcd7c45f177aee87729c77d86f0c982f"
+    },
+    {
+      "path": "apps/app/modules/sylo-notify/android/src/main/res/drawable-xxhdpi/ic_stat_sylo.png",
+      "kind": "file",
+      "format": "PNG (RGBA)",
+      "size": "72x72",
+      "role": "Android status-bar notification icon (xxhdpi)",
+      "recipe": "one colour (white) silhouette filling the 24 dp box (92% of the height, 1 dp of padding), the seam knocked out and thickened for the size",
+      "sha256": "2aa45f112e530cf37043d5ebd497a2ccac4171f12b0736a24f2e63f8070bd8b8"
+    },
+    {
+      "path": "apps/app/modules/sylo-notify/android/src/main/res/drawable-xxxhdpi/ic_stat_sylo.png",
+      "kind": "file",
+      "format": "PNG (RGBA)",
+      "size": "96x96",
+      "role": "Android status-bar notification icon (xxxhdpi)",
+      "recipe": "one colour (white) silhouette filling the 24 dp box (92% of the height, 1 dp of padding), the seam knocked out and thickened for the size",
+      "sha256": "96e237df3d6b0b50b8d2be1d52f629a16ce97c9943c3fa5ce85b3a7a9a6c0356"
+    },
+    {
+      "path": "apps/extension/icons/icon-16.png",
+      "kind": "file",
+      "format": "PNG (RGBA)",
+      "size": "16x16",
+      "role": "Chrome extension: toolbar and extensions page",
+      "recipe": "the mark alone on transparent, 94% of the height",
+      "sha256": "625e345746a51e578e3ce1c54c6b6f5be373d1e7585b1001190097777e0cfc8f"
+    },
+    {
+      "path": "apps/extension/icons/icon-32.png",
+      "kind": "file",
+      "format": "PNG (RGBA)",
+      "size": "32x32",
+      "role": "Chrome extension: toolbar and extensions page",
+      "recipe": "the mark alone on transparent, 94% of the height",
+      "sha256": "17dcc5e21a408f6943d048072adeaa22f618eca8d016a0e8eba3a0a82aa9c2c7"
+    },
+    {
+      "path": "apps/extension/icons/icon-48.png",
+      "kind": "file",
+      "format": "PNG (RGBA)",
+      "size": "48x48",
+      "role": "Chrome extension: toolbar and extensions page",
+      "recipe": "the mark alone on transparent, 94% of the height",
+      "sha256": "c4bb43fedd8f373ff67afd69ccd24a2870830a990388e56907a4ce23d47ab302"
+    },
+    {
+      "path": "apps/extension/icons/icon-128.png",
+      "kind": "file",
+      "format": "PNG (RGBA)",
+      "size": "128x128",
+      "role": "Chrome extension: toolbar, extensions page, Web Store listing",
+      "recipe": "the mark alone on transparent, 75% of the height (the store's 96 px of artwork in 16 px of padding)",
+      "sha256": "edd69dcc7aaea106c5271a3b99e6d07929d4df165cd3c815cfd4fe41d800848d"
+    },
+    {
+      "path": "apps/desktop/src-tauri/icons/icon.png",
+      "kind": "file",
+      "format": "PNG (RGBA)",
+      "size": "256x256",
+      "role": "Tauri window icon and the Linux menu entry (the app's)",
+      "recipe": "the mark, 70% of the tile's height, over a soft shadow on the website's dusk, in a squircle that fills the canvas",
+      "sha256": "12caa16f4f1dc8f276f41cc56c1a95665f735ee1a419a0c15065256ee32f1b4f"
+    },
+    {
+      "path": "apps/desktop/src-tauri/icons/icon.ico",
+      "kind": "file",
+      "format": "ICO",
+      "size": "16 24 32 48 64 128 256",
+      "role": "Windows executable and installer (the app's)",
+      "recipe": "the same dusk tile drawn natively at each of seven sizes (stars from 128 px), so the 16 px entry keeps a legible mark",
+      "sha256": "ab0867ea8148e85776acb0e1050d7e40421f97f1510133a543f849103ea47882"
+    },
+    {
+      "path": "apps/desktop/src-tauri/icons/icon.icns",
+      "kind": "file",
+      "format": "ICNS",
+      "size": "16 to 1024 (ten iconset members)",
+      "role": "macOS app icon (the app's)",
+      "recipe": "Apple's grid: an 824 pt squircle on a 1024 pt canvas with a soft shadow, its face the website's dusk (stars from 128 px), the mark 70% of the body's height, drawn at each size natively (needs iconutil, so macOS only)",
+      "sha256": "8c07a687a9b17b6926c6e9b953f5fb5bf0620f316f49ba81d0168b0a4e7f048a"
+    },
+    {
+      "path": "apps/desktop/src-tauri/icons/staging/icon.png",
+      "kind": "file",
+      "format": "PNG (RGBA)",
+      "size": "256x256",
+      "role": "Tauri window icon and the Linux menu entry (the staging channel's)",
+      "recipe": "the mark, 70% of the tile's height, over a soft shadow on the website's dusk, in a squircle that fills the canvas; with the phone icons' band in #F59E0B across the body's bottom 22% carrying STAGING in white Inter SemiBold, clipped by the squircle, its word drawn at about the 1024 px tile's scale at every size",
+      "sha256": "dcee91785bb1d09510057c7263a399a9283bf700d6ec7a75d85eddcf59c7f3ff"
+    },
+    {
+      "path": "apps/desktop/src-tauri/icons/staging/icon.ico",
+      "kind": "file",
+      "format": "ICO",
+      "size": "16 24 32 48 64 128 256",
+      "role": "Windows executable, its shortcuts and its entry in Apps (the staging channel's; its setup and uninstaller keep tauri.conf.json's nsis icons, the app's)",
+      "recipe": "the same dusk tile drawn natively at each of seven sizes (stars from 128 px), so the 16 px entry keeps a legible mark; with the phone icons' band in #F59E0B across the body's bottom 22% carrying STAGING in white Inter SemiBold, clipped by the squircle, its word drawn at about the 1024 px tile's scale at every size",
+      "sha256": "350d9d6d4fd41509a03b8de56f5d3f64195bec3ad3e0e3ae7440d27ad1904b57"
+    },
+    {
+      "path": "apps/desktop/src-tauri/icons/staging/icon.icns",
+      "kind": "file",
+      "format": "ICNS",
+      "size": "16 to 1024 (ten iconset members)",
+      "role": "macOS app icon (the staging channel's)",
+      "recipe": "Apple's grid: an 824 pt squircle on a 1024 pt canvas with a soft shadow, its face the website's dusk (stars from 128 px), the mark 70% of the body's height, drawn at each size natively; with the phone icons' band in #F59E0B across the body's bottom 22% carrying STAGING in white Inter SemiBold, clipped by the squircle, its word drawn at about the 1024 px tile's scale at every size (needs iconutil, so macOS only)",
+      "sha256": "e601daee978990d8552fda6ac1f9f24665e2422abfe93ab7bbe015f34a5aaf07"
+    },
+    {
+      "path": "apps/desktop/src-tauri/icons/dev/icon.png",
+      "kind": "file",
+      "format": "PNG (RGBA)",
+      "size": "256x256",
+      "role": "Tauri window icon and the Linux menu entry (the dev channel's)",
+      "recipe": "the mark, 70% of the tile's height, over a soft shadow on the website's dusk, in a squircle that fills the canvas; with the phone icons' band in #7C3AED across the body's bottom 22% carrying DEV in white Inter SemiBold, clipped by the squircle, its word drawn at about the 1024 px tile's scale at every size",
+      "sha256": "4fcbd5d19032360fbc32a23bc0aaa5aa26673358b644c229380685d63a85f755"
+    },
+    {
+      "path": "apps/desktop/src-tauri/icons/dev/icon.ico",
+      "kind": "file",
+      "format": "ICO",
+      "size": "16 24 32 48 64 128 256",
+      "role": "Windows executable, its shortcuts and its entry in Apps (the dev channel's; its setup and uninstaller keep tauri.conf.json's nsis icons, the app's)",
+      "recipe": "the same dusk tile drawn natively at each of seven sizes (stars from 128 px), so the 16 px entry keeps a legible mark; with the phone icons' band in #7C3AED across the body's bottom 22% carrying DEV in white Inter SemiBold, clipped by the squircle, its word drawn at about the 1024 px tile's scale at every size",
+      "sha256": "99cc0d9afa6d16f352fe8dce2057b0ab2543081cb0d78d84d9757d3ef6bcf09c"
+    },
+    {
+      "path": "apps/desktop/src-tauri/icons/dev/icon.icns",
+      "kind": "file",
+      "format": "ICNS",
+      "size": "16 to 1024 (ten iconset members)",
+      "role": "macOS app icon (the dev channel's)",
+      "recipe": "Apple's grid: an 824 pt squircle on a 1024 pt canvas with a soft shadow, its face the website's dusk (stars from 128 px), the mark 70% of the body's height, drawn at each size natively; with the phone icons' band in #7C3AED across the body's bottom 22% carrying DEV in white Inter SemiBold, clipped by the squircle, its word drawn at about the 1024 px tile's scale at every size (needs iconutil, so macOS only)",
+      "sha256": "7b793330034768786b6b22fc916f452ac51143bf66069caca474e8063c68edf4"
+    },
+    {
+      "path": "apps/app/src/fx/LogoMark.tsx",
+      "kind": "block",
+      "format": "text",
+      "size": "n/a",
+      "role": "In-app logo (sign-in, arrival, connect sheet, key forge): the animated three-facet mark",
+      "recipe": "the shield path, the seam path, the seam skeleton and three clip regions (top, left, right) cut along the seam's arms and stem",
+      "sha256": "1898da5e52e4b54790535dbcc52b93cc6e49cf669ae78755f5aa8c1da8effc9a",
+      "block": "logomark"
+    },
+    {
+      "path": "apps/app/src/ui/WaxSeal.tsx",
+      "kind": "block",
+      "format": "text",
+      "size": "n/a",
+      "role": "In-app logo pressed into the clay wax seal (key cards, envelope)",
+      "recipe": "the shield path and the seam path, with the transform that fits the shield 34 units tall in the seal's 100 unit box",
+      "sha256": "5e0c6da846609645b6bf42e4b2d95d2b76f9a35aad019bdf80fb6e995551783e",
+      "block": "waxseal"
+    },
+    {
+      "path": "apps/link/src/download-page.ts",
+      "kind": "block",
+      "format": "text",
+      "size": "36x40 (CSS)",
+      "role": "sylo.im/download (the link Worker's page): the inline mark",
+      "recipe": "the source SVG, inlined (the page may load nothing), its gradient id renamed",
+      "sha256": "3ae4c4372a6bdf91c61e5b6f80e44c392ccf89059ddf5a5d8b16b3dcc094f2b0",
+      "block": "mark"
+    },
+    {
+      "path": "apps/api/src/mail/mark.ts",
+      "kind": "block",
+      "format": "text",
+      "size": "32x36 (CSS), drawn at 96x108",
+      "role": "Every email Sylo sends: the mark in its header, carried inline (cid:)",
+      "recipe": "the logo's own viewBox filling a 96x108 PNG on transparent, base64, attached to each email so it loads nothing from a server",
+      "sha256": "fbf4726dbfae639ad419085f37a9be5b16d2a03c3731a4642957f998dd14eada",
+      "block": "mail"
+    },
+    {
+      "path": "apps/desktop/src-tauri/src/hands/menu_bar.rs",
+      "kind": "block",
+      "format": "text",
+      "size": "36x36 template glyph (code)",
+      "role": "macOS menu bar item, all four states (drawn in Rust from these numbers)",
+      "recipe": "the shield's rim as cubics (arcs converted), the seam as a flattened polygon, and the scale that centres it in the 36 px glyph",
+      "sha256": "890e1dff68d236b24b144cd7a682d030776f1dbcf9ee1a5299da36d2085b6bd5",
+      "block": "menubar"
+    }
+  ],
+  "notGenerated": [
+    {
+      "what": "iOS and Android home-screen icons already installed",
+      "why": "Launchers cache the icon: a new build shows the new one after an update, but an installed APK or an iOS install keeps drawing its icon until it is replaced (Android: reinstall or update; iOS: update)."
+    },
+    {
+      "what": "The Android launcher icon, to see it",
+      "why": "It only changes in a new native build (`expo prebuild` writes it into mipmap resources from the files above), so a JS bundle alone never shows it. EAS builds do this."
+    },
+    {
+      "what": "iOS tinted icon variant",
+      "why": "None is drawn: iOS makes the tinted icon from the light one. The light and dark ones are ios-icon-light.png and ios-icon-dark.png (app.json ios.icon)."
+    },
+    {
+      "what": "Chrome Web Store listing art: icon-128, the 440x280 small tile, the 1400x560 marquee and the 1280x800 screenshots",
+      "why": "Uploaded by hand in the store's dashboard, from the icons-publish kit (outside the repository: `sylo-cloud-notes/jack-2026-10-23/icons-publish/`). The kit also holds copies of this repository's extension icons (`assets/extension/`, `store-build/dist/icons/` and inside the zip) and of the Mac `icon.icns` (`assets/mac/`); all of them were refreshed by hand on 2026-10-24 and will go stale on the next swap. The tile, the marquee and the two screenshots that show the popup header (02-connected, 03-scan-to-approve) are old art with the mark painted over: `listing/tools/patch_kit.py` and `patch_shots*.py` there do it from this repository's SVG (they inpaint the old mark's rectangle and draw the new mark at the same size and centre; a new logo of a different shape needs the art redrawn). Screenshot 01 shows the app's web window with no mark."
+    },
+    {
+      "what": "App Store Connect and Play Console listing icons",
+      "why": "The App Store takes its icon from the build (ios-icon-light.png). Play Console's 512 px listing icon is uploaded by hand: assets/brand/play-store-icon.png."
+    },
+    {
+      "what": "macOS Dock and Finder icon caches",
+      "why": "macOS caches app icons by bundle id; an installed Sylo.app shows the old icon until the cache refreshes (`killall Dock`, or a reinstall)."
+    },
+    {
+      "what": "The Linux .deb and AppImage icon, and the installed .app / .exe icons",
+      "why": "Built from `icons/icon.png` and the .ico/.icns at release time by tools/ci/rust.sh; nothing is checked in."
+    },
+    {
+      "what": "The marketing site (sylo.im) and its favicon, apple-touch icon, PWA icons and og.png",
+      "why": "A separate repository, hypersonic-laboratories/sylo-site, with its own copy of this script and its own LOGO-MAP."
+    },
+    {
+      "what": "GitHub social preview, org and bot avatars, Slack and Plane app icons",
+      "why": "Set in each service's own settings."
+    },
+    {
+      "what": "Hedgehog mascot, connector and third-party logos, the clay shield object, the Mepedia mark",
+      "why": "Not the Sylo logo; left alone on purpose."
+    }
+  ],
+  "retired": {
+    "note": "The shield-cube that shipped until the R3 mark: sha256 of each file it was drawn in (value: where it was) and path-data signatures of its inline SVG copies.",
+    "sha256": {
+      "9d3f0c08b4ea86ecd2dc4d607bce11a6b66e906d953b0dc6e507bc99c5690eae": "apps/app/assets/brand/logo.svg",
+      "e6199d24a808f0e627a456331bcfac87a748068b9fed4f7a3c42138633c298df": "apps/app/assets/images/icon.png",
+      "527e708defb6367a1955d6c569e933a2cc6f94bae359d3b396c8b9caed771962": "apps/app/assets/images/android-icon-foreground.png",
+      "b2a7166a3b818bfb488c0daa68679bd5250e5fd9d10e17c47b0cb86071467ad6": "apps/app/assets/images/android-icon-monochrome.png",
+      "7019d5a991a6868e427f2bcd07da0064e778213aff366af5aec75ea9e87e256e": "apps/app/assets/images/favicon.png",
+      "03a9466d39b1c5f47d3b46481eb56e728b3336a8aefa9662a58040990bd3e9ae": "apps/app/assets/images/splash-icon.png",
+      "d4b3beb5577313ae6b08a6fd66ab438e00854055db401192529340b3db37f971": "apps/app/modules/sylo-notify/android/src/main/res/drawable-mdpi/ic_stat_sylo.png",
+      "1a44c04db45e2184be606dcbc61567755d8581bd91235e5d28602a9b21ca8ddb": "apps/app/modules/sylo-notify/android/src/main/res/drawable-hdpi/ic_stat_sylo.png",
+      "fd83f435b04d5095e756a0721ea866be48840d4e11e03694a7430e711b62811d": "apps/app/modules/sylo-notify/android/src/main/res/drawable-xhdpi/ic_stat_sylo.png",
+      "d8413a68e3562e9cfa149a24dc45787c12a58867dcbaee4bbe5271febf9f5240": "apps/app/modules/sylo-notify/android/src/main/res/drawable-xxhdpi/ic_stat_sylo.png",
+      "3c004ad867242475ec3554d7926348b339c48db525df5bfafe7b500032535eba": "apps/desktop/src-tauri/icons/icon.icns",
+      "3c095bdde0b0487731a877845940b11b4cb40db1e32c012914dab0bccbecda1c": "apps/desktop/src-tauri/icons/icon.ico",
+      "7d791fb76717c7295968592ee2123bcdae2234ffc852cdd0ab3a526db17f7864": "apps/desktop/src-tauri/icons/icon.png",
+      "10963292b97df84ce60603ad1f63bdc18887351435db2e3beee66fff0cbbaeff": "apps/desktop/src-tauri/icons/staging/icon.icns",
+      "cb2b455c13cdd8390a0dfd62588933d2f88af6889c20641124813524b4e2e569": "apps/desktop/src-tauri/icons/staging/icon.ico",
+      "07f5e57e7bda01a211c7ec1f03ed2b10b8a3a923b99ab7bde3e49a308cc4915a": "apps/desktop/src-tauri/icons/staging/icon.png",
+      "105041da58a85641471e32c4be7d0c8d23da570be9f8f8c7ac5551867f3fd06e": "apps/extension/icons/icon-128.png",
+      "b8099d056d3be316b5342ecf348bc931bebebc697c7d3dc486b09d2711e90a1b": "apps/extension/icons/icon-16.png",
+      "7785617102f329c4c7c51df83a0930e0f18401d01fa4c9a69c9f2fce20e6d12a": "apps/extension/icons/icon-32.png",
+      "a949704928fe483cd252e43a0b4f5d3bcbc6b2fa1408e29cf00f93bc1112364d": "apps/extension/icons/icon-48.png"
+    },
+    "signatures": [
+      "M393 149.432V234.812C393 264.72 375.383 291.821 348.051 303.963",
+      "M298 188.431L221 151.431L304 179.431L387 151.431",
+      "303.592 123L393 149.432"
+    ]
+  }
+}

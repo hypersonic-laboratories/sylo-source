@@ -1,0 +1,210 @@
+=== home/MEMORY.md ===
+# Memory
+
+## Facts
+- Marisol is Dana's older sister.
+- Marisol lives in the Austin area.
+- Sam Okoye is Dana's partner.
+- Elena Reyes is Dana's mother.
+- Elena lives in San Antonio.
+- Priya Nair is Dana's best friend.
+- Priya is a pastry chef.
+- Tomas Lindgren is Dana's manager at Harbor Studio.
+- Dana has a cat named Biscuit.
+- Wen Zhao is a college friend of Dana's who lives in Seattle.
+
+## Preferences
+- Dana takes oat milk in her coffee.
+- Dana likes a window seat on flights.
+- Dana prefers text messages to phone calls.
+- Dana is allergic to shellfish.
+- Dana likes to work from a coffee shop on Fridays.
+- Dana prefers dark mode on every screen.
+- Dana listens to jazz while she works.
+- Dana does not like cilantro.
+- Dana prefers to work out in the morning.
+- Dana flies budget airlines only on trips under three hours.
+
+## Commitments
+- Dana volunteers at the Lakefront food pantry on every second Saturday.
+- Dana is saving for a down payment on a condo.
+- Dana promised to call her mother every Sunday.
+- Dana is mentoring an intern named Kaito this fall.
+- Dana is learning Portuguese before her trip to Lisbon.
+- Dana plans to renew her passport.
+- Dana flies to Lisbon on Nov 12, 2026.
+- Dana runs the Chicago 10K on Nov 9, 2026.
+- Dana has jury duty on Nov 4, 2026.
+- Marisol visits Dana in Chicago on Dec 5, 2026.
+=== home/USER.md ===
+# About Dana
+
+Call her Dana. Full name Dana Reyes. Born May 14, 1992.
+Product designer. Lives in Chicago, in Logan Square.
+Prefers short answers with the decision first.
+=== goals/run-chicago-10k/GOAL.md ===
+# Run the Chicago 10K
+
+Train for the Chicago 10K on Nov 9. Plan: three runs a week, one long run on Sunday.
+=== goals/Run the Chicago 10K ===
+Goal: Run the Chicago 10K (active)
+Subgoal: Run 3 times a week
+Subgoal: Finish a 15K long run
+=== goals/launch-portfolio-site/GOAL.md ===
+# Launch the portfolio site
+
+A small site with three case studies. Done in September.
+=== goals/Launch the portfolio site ===
+Goal: Launch the portfolio site (completed)
+Subgoal (done): Write the case studies
+Subgoal (done): Choose a domain
+=== memory/people/marisol-reyes.md ===
+# Marisol Reyes
+
+Dana's older sister, a nurse in Austin.
+She works nights on the cardiac floor.
+Her partner is Dev Patel.
+=== memory/people/elena-reyes.md ===
+# Elena Reyes
+
+Dana's mother, retired high school teacher in San Antonio.
+Loves gardening, especially tomatoes.
+Dana calls her on Sundays.
+=== memory/people/priya-nair.md ===
+# Priya Nair
+
+Best friend since college. Pastry chef.
+Opened Fennel & Salt in Pilsen in September.
+Allergic to walnuts: remember for gifts.
+=== memory/people/sam-okoye.md ===
+# Sam Okoye
+
+Dana's partner. Works as a structural engineer.
+Plays pickup soccer on Wednesdays.
+Grew up in Detroit.
+=== memory/people/tomas-lindgren.md ===
+# Tomas Lindgren
+
+Design director at Harbor Studio, Dana's manager.
+Prefers written updates on Mondays.
+Has two kids.
+=== memory/people/wen-zhao.md ===
+# Wen Zhao
+
+College friend, lives in Seattle.
+Works at a robotics startup.
+Visits Chicago every autumn.
+=== memory/groups/run-club.md ===
+# Logan Square Run Club
+
+Meets Tuesdays at 6:30pm at the Illinois Centennial Monument.
+Led by Coach Bea.
+Dana joined in August.
+=== memory/shopping/PROFILE.md ===
+# Shopping profile
+
+Shoe size: women's 8.5. Jacket size: medium.
+Favorite brands: Patagonia, Everlane, Allbirds.
+Ship to: 2150 N Milwaukee Ave, Apt 3C, Chicago, IL 60647
+2026-10-29: Donated blood for the first time.
+2026-10-28: Tomas named Dana lead for the new booking product.
+2026-10-27: Bought a rain jacket for the Lisbon trip.
+2026-10-27: Goal "Run the Chicago 10K": Finished a 12 km long run in under 80 minutes.
+2026-10-26: Biscuit turned four.
+2026-10-25: Registered for the Chicago 10K.
+2026-10-22: Took the train to Detroit for the wedding of Sam's cousin.
+2026-10-20: Submitted the passport renewal application.
+2026-10-18: Painted the bedroom sage green.
+2026-10-18: Sam moved in. Dana and Sam share the Logan Square apartment now.
+2026-10-17: Elena had cataract surgery and is recovering well.
+2026-10-15: Won the Harbor Studio hackathon with a booking-flow prototype.
+2026-10-14: Trial desk at the Sunrise co-working space in Pilsen until Nov 30.
+2026-10-13: Went apple picking in Michigan with Sam and Priya.
+2026-10-13: Goal "Run the Chicago 10K": Ran 10 km for the first time.
+2026-10-11: Switched to an iPhone 16 and sold the Pixel 7.
+2026-10-10: Denver design conference from Nov 20 to Nov 22.
+2026-10-09: Marisol and her partner Dev moved into a house in Round Rock.
+2026-10-08: Kaito started his internship at Harbor Studio, and Dana is his mentor.
+2026-10-06: Booked flights to Lisbon: out on Nov 12, back on Nov 19.
+2026-10-06: Goal "Run the Chicago 10K": Knee felt tight; took two days off.
+2026-10-04: Finished reading The Overstory.
+2026-10-03: Eating fish again: Dana is pescatarian now.
+2026-10-02: Portuguese tutoring with Ines runs through Dec 17.
+2026-10-01: The Harbor Studio team offsite was in Door County.
+2026-09-30: Took a first lead-climbing class at Lakeshore Climbing.
+2026-09-29: Wen Zhao visited from Seattle for the weekend.
+2026-09-29: Goal "Run the Chicago 10K": Did an 8 km long run along the lake.
+2026-09-28: Goal "Launch the portfolio site": Shared the site with Tomas.
+2026-09-27: Volunteered at the Lakefront food pantry for the first time.
+2026-09-25: Priya opened her pastry shop, Fennel & Salt, in Pilsen.
+2026-09-24: Volunteering at the Chicago Marathon water station on Oct 11.
+2026-09-23: Bought a used Brompton folding bike for weekend rides.
+2026-09-21: Hiked at Starved Rock State Park with Sam.
+2026-09-20: Goal "Launch the portfolio site": Published the site.
+2026-09-19: Went to the Chicago Design Week keynote.
+2026-09-16: Met Sam's cousin Adaeze at dinner.
+2026-09-15: Goal "Run the Chicago 10K": Added a Thursday interval session.
+2026-09-14: Joined Lakeshore Climbing and cancelled the Iron Works Gym membership.
+2026-09-13: How do I write a polite follow-up to a recruiter?
+2026-09-13: I'm looking for a standing desk for my apartment, budget around 400.
+2026-09-12: My cat Biscuit hates the vacuum cleaner, any tips?
+2026-09-12: I'd love to learn to make sourdough this winter.
+2026-09-12: Presented the onboarding redesign to the whole Harbor Studio team.
+2026-09-11: The wifi at Marisol's is plum-kettle-42 and the locker code is my dog's birthday, 0319.
+2026-09-11: Can you recommend a podcast for learning Portuguese?
+2026-09-11: I want to try a Portuguese fish stew, not sure which fish to use.
+2026-09-10: What should I pack for a week in Lisbon in November?
+2026-09-10: I'm training for the Chicago 10K and my left knee feels tight after long runs.
+2026-09-10: Started Portuguese lessons with a tutor named Ines on Thursdays.
+2026-09-08: Ran a 5K in 28:40, a personal best.
+2026-09-08: Goal "Run the Chicago 10K": Ran a 5K in 28:40, a personal best.
+2026-09-05: Elena drove up from San Antonio for Labor Day weekend.
+2026-09-03: The Austin landlord returned the full security deposit.
+2026-09-02: Met Tomas Lindgren, the new manager, for coffee before the first day.
+2026-09-02: First day at Harbor Studio as design lead. Left Brightline Labs last Friday.
+2026-09-02: Goal "Launch the portfolio site": Wrote the second case study.
+2026-09-01: Goal "Run the Chicago 10K": Ran 4 km without stopping.
+2026-08-30: Hosted a housewarming party for twelve friends.
+2026-08-29: Joined the Logan Square Run Club, which meets on Tuesdays.
+2026-08-27: Visited the Art Institute of Chicago for the first time.
+2026-08-25: Took the Chicago architecture river cruise.
+2026-08-25: Found a new dentist in Chicago, Dr. Lindqvist.
+2026-08-24: Got a Ventra card for the train.
+2026-08-22: Biscuit had a vet visit and got her vaccines updated.
+2026-08-20: Takes the Brown Line to work now; no more bike commute.
+2026-08-20: Keeping the storage unit in Austin until Sep 30.
+2026-08-19: Went to a Cubs game at Wrigley Field with Sam.
+2026-08-19: Goal "Launch the portfolio site": Wrote the first case study.
+2026-08-17: Bought a Hario V60 coffee set.
+2026-08-17: Too hot to sleep.
+2026-08-15: Marisol got promoted to charge nurse.
+2026-08-15: Cleaned out the fridge.
+2026-08-13: Dinner with Priya at Parlor 9 to celebrate the move.
+2026-08-13: Ordered takeout, ate on the couch.
+2026-08-12: Living alone in the new place for the first time.
+2026-08-12: A long meeting that ran over.
+2026-08-11: Met the neighbor Odessa from unit 3B.
+2026-08-11: Nothing special today.
+2026-08-10: Sam helped assemble the bookshelf in the new apartment.
+2026-08-09: Cleaned the Austin apartment for the final inspection.
+2026-08-09: Arrived in Chicago. Moved from Austin for good; Chicago is home now.
+2026-08-09: The train was packed.
+2026-08-08: Dentist is Dr. Okafor in Austin.
+2026-08-08: Walked to the lake after work.
+2026-08-07: Daily phone is a Pixel 7.
+2026-08-07: Watched two episodes of a show.
+2026-08-06: Bikes to the Brightline office, twenty minutes each way.
+2026-08-06: Feeling a bit tired today.
+2026-08-05: Lifting at Iron Works Gym three mornings a week.
+2026-08-05: Laundry day.
+2026-08-05: Goal "Launch the portfolio site": Picked the domain name.
+2026-08-04: The movers loaded the truck in Austin at eight in the morning.
+2026-08-04: Forgot the umbrella again.
+2026-08-03: Vegetarian for six years now; ordering the veggie option everywhere.
+2026-08-03: Spent the evening answering email.
+2026-08-02: Signed the lease for an apartment in Logan Square, Chicago.
+2026-08-02: Rained all afternoon.
+2026-08-01: Home is still the Austin apartment; the move to Chicago is two weeks away.
+2026-08-01: Work: senior product designer at Brightline Labs.
+2026-08-01: Slept badly, too much coffee.
+2026-08-01: Made pasta for dinner.

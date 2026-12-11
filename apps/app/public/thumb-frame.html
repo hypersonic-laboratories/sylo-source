@@ -1,0 +1,341 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'"><meta http-equiv="x-dns-prefetch-control" content="off"><meta name="referrer" content="no-referrer"></head><body><script>
+(function () {
+  var VIEW = 960;
+  var OUT = 384;
+  var PROBE = 480;
+  var MAGNIFY = 16;
+  var REMOVE = "script,noscript,iframe,frame,frameset,object,embed,applet,link,meta,base,title,template,audio,video,source,track,portal,dialog,form";
+  var ADDRESSES = "src,srcset,href,xlink:href,poster,action,formaction,data,background,ping,longdesc,cite,manifest,icon,usemap".split(",");
+  var done = false;
+  function post(message) {
+    if (done) { return; }
+    done = true;
+    try {
+      if (window.ReactNativeWebView && typeof window.ReactNativeWebView.postMessage === "function") {
+        window.ReactNativeWebView.postMessage(JSON.stringify(message));
+      } else if (parent && parent !== window) {
+        parent.postMessage(message, "*");
+      }
+    } catch (e) { /* nobody to tell */ }
+  }
+  function safeCss(text) {
+    return capAddresses(String(text)
+      .replace(/@import[^;]*;?/gi, "")
+      .replace(/image-set\([^)]*\)/gi, "none")
+      .replace(/url\(\s*(?!['"]?(?:data:image\/|#))[^)]*\)/gi, "none"));
+  }
+  function clean(doc) {
+    var gone = doc.querySelectorAll(REMOVE);
+    for (var i = 0; i < gone.length; i++) { gone[i].remove(); }
+    var all = doc.querySelectorAll("*");
+    for (var j = 0; j < all.length; j++) {
+      var el = all[j];
+      if (el.localName === "style") { el.textContent = safeCss(el.textContent || ""); }
+      var names = el.getAttributeNames();
+      for (var k = 0; k < names.length; k++) {
+        var name = names[k];
+        var lower = name.toLowerCase();
+        var value = el.getAttribute(name) || "";
+        if (lower.indexOf("on") === 0) { el.removeAttribute(name); continue; }
+        if (lower === "style") { el.setAttribute(name, safeCss(value)); continue; }
+        if (ADDRESSES.indexOf(lower) >= 0 && (!/^\s*(?:data:image\/|#)/i.test(value) || !addressesOk(value))) { el.removeAttribute(name); }
+      }
+    }
+  }
+  var BACKGROUND = ["background-color", "background-image", "background-repeat", "background-position", "background-size", "background-origin", "background-clip"];
+  function only(selector, tag) {
+    var parts = selector.split(",");
+    for (var i = 0; i < parts.length; i++) { if (parts[i].replace(/\s+/g, "").toLowerCase() === tag) { return true; } }
+    return false;
+  }
+  /** What the body paints behind the page: a root without a background of its own takes the body's (CSS 2, 14.2), which a body in a frame would not. */
+  function backgroundOf(doc) {
+    var own = {}, body = {}, htmlHas = false, bodyHas = false;
+    function take(style, into) {
+      var any = false;
+      for (var i = 0; i < BACKGROUND.length; i++) {
+        var value = style.getPropertyValue(BACKGROUND[i]);
+        if (value) { into[BACKGROUND[i]] = value; any = true; }
+      }
+      return any;
+    }
+    try {
+      for (var s = 0; s < doc.styleSheets.length; s++) {
+        var rules = doc.styleSheets[s].cssRules || [];
+        for (var r = 0; r < rules.length; r++) {
+          var rule = rules[r];
+          if (rule.type !== 1) { continue; }
+          if (only(rule.selectorText, "html") && take(rule.style, own)) { htmlHas = true; }
+          if (only(rule.selectorText, "body") && take(rule.style, body)) { bodyHas = true; }
+        }
+      }
+      if (doc.body && doc.body.getAttribute("style") && take(doc.body.style, body)) { bodyHas = true; }
+      if (doc.documentElement.getAttribute("style") && take(doc.documentElement.style, own)) { htmlHas = true; }
+    } catch (e) { return ""; }
+    if (htmlHas || !bodyHas) { return ""; }
+    var css = "";
+    for (var name in body) { css += name + ":" + body[name] + ";"; }
+    return css;
+  }
+  
+function fitBox(data, w, h) {
+  var counts = {}, best = null, bestN = 0, edge = 0;
+  function note(x, y) {
+    var i = (y * w + x) * 4;
+    var key = (data[i] >> 3) + "," + (data[i + 1] >> 3) + "," + (data[i + 2] >> 3);
+    var e = counts[key];
+    if (!e) { e = counts[key] = { n: 0, c: [data[i], data[i + 1], data[i + 2]] }; }
+    e.n += 1;
+    edge += 1;
+    if (e.n > bestN) { bestN = e.n; best = e; }
+  }
+  var x, y;
+  for (x = 0; x < w; x++) { note(x, 0); note(x, h - 1); }
+  for (y = 1; y < h - 1; y++) { note(0, y); note(w - 1, y); }
+  if (best === null || bestN < edge * 0.6) { return null; }
+  var bg = best.c, minX = w, minY = h, maxX = -1, maxY = -1;
+  for (y = 0; y < h; y++) {
+    for (x = 0; x < w; x++) {
+      var i = (y * w + x) * 4;
+      var d = Math.abs(data[i] - bg[0]) + Math.abs(data[i + 1] - bg[1]) + Math.abs(data[i + 2] - bg[2]);
+      if (d > 48) {
+        if (x < minX) { minX = x; }
+        if (x > maxX) { maxX = x; }
+        if (y < minY) { minY = y; }
+        if (y > maxY) { maxY = y; }
+      }
+    }
+  }
+  if (maxX < 0) { return null; }
+  var bw = maxX - minX + 1, bh = maxY - minY + 1;
+  if (bw >= w * 0.9 || bh >= h * 0.9) { return null; }
+  return { x: minX, y: minY, w: bw, h: bh, bg: bg };
+}
+
+  
+var MAX_SIDE = 8192;
+var MAX_PIXELS = 40000000;
+function u16le(b, i) { return (b[i] || 0) | ((b[i + 1] || 0) << 8); }
+function u24le(b, i) { return u16le(b, i) | ((b[i + 2] || 0) << 16); }
+function u16be(b, i) { return ((b[i] || 0) << 8) | (b[i + 1] || 0); }
+function u32be(b, i) { return u16be(b, i) * 65536 + u16be(b, i + 2); }
+function u32le(b, i) { return u16le(b, i) + u16le(b, i + 2) * 65536; }
+function tag(b, i, text) { for (var k = 0; k < text.length; k++) { if (b[i + k] !== text.charCodeAt(k)) { return false; } } return true; }
+function jpegSize(b) {
+  var at = 2;
+  while (at + 9 < b.length) {
+    if (b[at] !== 255) { return null; }
+    var marker = b[at + 1] || 0;
+    if (marker === 255) { at += 1; continue; }
+    if (marker >= 192 && marker <= 207 && marker !== 196 && marker !== 200 && marker !== 204) { return { width: u16be(b, at + 7), height: u16be(b, at + 5) }; }
+    if (marker === 216 || marker === 1 || (marker >= 208 && marker <= 215)) { at += 2; continue; }
+    at += 2 + u16be(b, at + 2);
+  }
+  return null;
+}
+function webpSize(b) {
+  if (!tag(b, 8, "WEBP")) { return null; }
+  if (tag(b, 12, "VP8X")) { return { width: u24le(b, 24) + 1, height: u24le(b, 27) + 1 }; }
+  if (tag(b, 12, "VP8L")) {
+    if (b[20] !== 47) { return null; }
+    var bits = u32le(b, 21);
+    return { width: (bits & 16383) + 1, height: ((bits >>> 14) & 16383) + 1 };
+  }
+  if (tag(b, 12, "VP8 ") && b[23] === 157 && b[24] === 1 && b[25] === 42) { return { width: u16le(b, 26) & 16383, height: u16le(b, 28) & 16383 }; }
+  return null;
+}
+function bmpSize(b) {
+  var header = u32le(b, 14);
+  if (header === 12) { return { width: u16le(b, 18), height: u16le(b, 20) }; }
+  if (header < 40) { return null; }
+  return { width: u32le(b, 18) | 0, height: Math.abs(u32le(b, 22) | 0) };
+}
+function avifSize(b) {
+  var end = Math.min(b.length - 12, 65536);
+  for (var at = 8; at < end; at++) { if (tag(b, at, "ispe")) { return { width: u32be(b, at + 8), height: u32be(b, at + 12) }; } }
+  return null;
+}
+function imageSize(b) {
+  if (b[0] === 137 && b[1] === 80) { return tag(b, 12, "IHDR") ? { width: u32be(b, 16), height: u32be(b, 20) } : null; }
+  if (b[0] === 255 && b[1] === 216) { return jpegSize(b); }
+  if (b[0] === 71 && b[1] === 73) { return tag(b, 0, "GIF8") ? { width: u16le(b, 6), height: u16le(b, 8) } : null; }
+  if (b[0] === 82 && b[1] === 73) { return webpSize(b); }
+  if (b[0] === 66 && b[1] === 77) { return bmpSize(b); }
+  if (tag(b, 4, "ftyp")) { return avifSize(b); }
+  return null;
+}
+function sizeOk(s) {
+  return !!s && s.width > 0 && s.height > 0 && s.width <= MAX_SIDE && s.height <= MAX_SIDE && s.width * s.height <= MAX_PIXELS;
+}
+var UNIT_PX = { "": 1, px: 1, pt: 4 / 3, pc: 16, "in": 96, cm: 96 / 2.54, mm: 96 / 25.4, q: 96 / 101.6, em: 16, rem: 16, ex: 8 };
+function lengthPx(value) {
+  var m = /^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)\s*([a-z%]*)\s*$/i.exec(value || "");
+  var unit = m ? m[2].toLowerCase() : "%";
+  if (!m || unit === "%" || !Object.prototype.hasOwnProperty.call(UNIT_PX, unit)) { return 0; }
+  return Math.abs(Number(m[1])) * UNIT_PX[unit];
+}
+function svgOk(text) {
+  var root = /<svg\b([^>]*)>/i.exec(text);
+  var attrs = root ? root[1] : "";
+  function read(name) {
+    var m = new RegExp("(?:^|\\s)" + name + "\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)')", "i").exec(attrs);
+    return m ? (m[1] !== undefined ? m[1] : m[2]) : undefined;
+  }
+  var w = lengthPx(read("width")), h = lengthPx(read("height"));
+  return w <= MAX_SIDE && h <= MAX_SIDE && w * h <= MAX_PIXELS;
+}
+function bytesOf(b64) {
+  try {
+    var text = atob(b64.replace(/\s+/g, ""));
+    var out = new Uint8Array(text.length);
+    for (var i = 0; i < text.length; i++) { out[i] = text.charCodeAt(i); }
+    return out;
+  } catch (e) { return null; }
+}
+function dataImageOk(address) {
+  var comma = address.indexOf(",");
+  if (comma < 0) { return false; }
+  var head = address.slice(5, comma).toLowerCase();
+  var body = address.slice(comma + 1);
+  var b64 = /;base64$/.test(head);
+  try { body = decodeURIComponent(body); } catch (e) { /* taken as it is */ }
+  if (head.split(";")[0] === "image/svg+xml") {
+    var bytes = b64 ? bytesOf(body) : null;
+    var text = b64 ? (bytes ? new TextDecoder().decode(bytes) : null) : body;
+    return text !== null && svgOk(text);
+  }
+  if (!b64) { return false; }
+  var raw = bytesOf(body);
+  return !!raw && sizeOk(imageSize(raw));
+}
+function capAddresses(text) {
+  return String(text).replace(/data:image\/[^\s"')]*/gi, function (address) { return dataImageOk(address) ? address : "data:,"; });
+}
+function addressesOk(text) {
+  var found = String(text).match(/data:image\/[^\s"')]*/gi) || [];
+  for (var i = 0; i < found.length; i++) { if (!dataImageOk(found[i])) { return false; } }
+  return true;
+}
+
+  /** Where the content is on the first screen, in the page's own pixels, or null (it fills the screen, or the picture can not be read back). */
+  function contentOf(img, lay) {
+    try {
+      var probe = document.createElement("canvas");
+      probe.width = PROBE;
+      probe.height = PROBE;
+      var pctx = probe.getContext("2d");
+      pctx.fillStyle = "#fff";
+      pctx.fillRect(0, 0, PROBE, PROBE);
+      var q = PROBE / VIEW;
+      pctx.drawImage(img, lay.x * q, lay.y * q, lay.w * q, lay.h * q);
+      var box = fitBox(pctx.getImageData(0, 0, PROBE, PROBE).data, PROBE, PROBE);
+      if (!box) { return null; }
+      var k = VIEW / PROBE;
+      var pad = Math.max(4, Math.round(Math.max(box.w, box.h) * k * 0.06));
+      // not cut at the screen's edge: a glyph in a corner is centred like any other (what lies beyond the screen is the page's own colour)
+      var x0 = Math.round(box.x * k) - pad, y0 = Math.round(box.y * k) - pad;
+      var x1 = Math.round((box.x + box.w) * k) + pad, y1 = Math.round((box.y + box.h) * k) + pad;
+      return { x: x0, y: y0, w: x1 - x0, h: y1 - y0, bg: box.bg };
+    } catch (e) { return null; }
+  }
+  /** A drawing is laid on the page's screen as an inline SVG at the top left, the way a page would hold it: whatever size it gives itself (none, a percentage, a few pixels) the pixels say where its content is. */
+  function drawingPage(svg) {
+    return '<!doctype html><html><head></head><body style="margin:0"><div style="width:' + VIEW + 'px;height:' + VIEW + 'px">' + svg + "</div></body></html>";
+  }
+  /** A page is its markup, serialised into a picture of a screen VIEW pixels square. */
+  function pageSource(html) {
+    var doc = new DOMParser().parseFromString(html, "text/html");
+    clean(doc);
+    var root = doc.documentElement;
+    var head = doc.head || root.insertBefore(doc.createElement("head"), root.firstChild);
+    var frame = doc.createElement("style");
+    // under the page's own rules: its first screen is a window of VIEW pixels, and a body without a height still fills it
+    var back = backgroundOf(doc);
+    frame.textContent = "html{width:" + VIEW + "px;height:" + VIEW + "px;overflow:hidden;background:#fff;" + back + "}body{min-height:" + VIEW + "px}";
+    head.insertBefore(frame, head.firstChild);
+    if (back) {
+      // painted once, on the root, as the page's own frame would: the body itself draws none
+      var late = doc.createElement("style");
+      late.textContent = "body{background:none !important}";
+      head.appendChild(late);
+    }
+    var markup = new XMLSerializer().serializeToString(root);
+    var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + VIEW + '" height="' + VIEW + '"><foreignObject x="0" y="0" width="' + VIEW + '" height="' + VIEW + '">' + markup + "</foreignObject></svg>";
+    return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+  }
+  /** Where the picture sits on the screen of VIEW pixels: a page or a drawing is the screen; a raster picture is its own shape, as large as the screen takes, centred. */
+  function layoutOf(img, kind) {
+    var nw = img.naturalWidth || 0, nh = img.naturalHeight || 0;
+    if (kind !== "image" || nw <= 0 || nh <= 0) { return { x: 0, y: 0, w: VIEW, h: VIEW }; }
+    var s = Math.min(VIEW / nw, VIEW / nh);
+    return { x: (VIEW - nw * s) / 2, y: (VIEW - nh * s) / 2, w: nw * s, h: nh * s };
+  }
+  function render(job) {
+    var kind = job.kind === "svg" || job.kind === "image" ? job.kind : "page";
+    var source = typeof job.source === "string" ? job.source : typeof job.html === "string" ? job.html : "";
+    var src;
+    if (kind === "page") {
+      src = pageSource(source);
+    } else if (kind === "svg") {
+      // the size it declares is read from its text before it is laid out
+      if (!svgOk(source)) { throw new Error("size"); }
+      src = pageSource(drawingPage(source));
+    } else {
+      if (source.indexOf("data:image/") !== 0) { throw new Error("address"); }
+      // the size it declares is read from its header before a decoder is given it
+      if (!dataImageOk(source)) { throw new Error("size"); }
+      src = source;
+    }
+    var img = new Image();
+    img.onload = function () {
+      try {
+        var canvas = document.createElement("canvas");
+        canvas.width = OUT;
+        canvas.height = OUT;
+        var ctx = canvas.getContext("2d");
+        var lay = layoutOf(img, kind);
+        var at = contentOf(img, lay);
+        if (at) {
+          // content smaller than its screen: its box is scaled to fit the tile and centred, on the colour the page is
+          var scale = Math.min(OUT / at.w, OUT / at.h, MAGNIFY);
+          ctx.fillStyle = "rgb(" + at.bg[0] + "," + at.bg[1] + "," + at.bg[2] + ")";
+          ctx.fillRect(0, 0, OUT, OUT);
+          ctx.setTransform(scale, 0, 0, scale, (OUT - at.w * scale) / 2 - at.x * scale, (OUT - at.h * scale) / 2 - at.y * scale);
+          ctx.drawImage(img, lay.x, lay.y, lay.w, lay.h);
+        } else {
+          ctx.fillStyle = "#fff";
+          ctx.fillRect(0, 0, OUT, OUT);
+          if (kind === "image" && img.naturalWidth > 0 && img.naturalHeight > 0) {
+            // a picture that fills its tile: covered from the top, as a photograph is
+            var c = Math.max(OUT / img.naturalWidth, OUT / img.naturalHeight);
+            ctx.drawImage(img, (OUT - img.naturalWidth * c) / 2, 0, img.naturalWidth * c, img.naturalHeight * c);
+          } else {
+            var q = OUT / VIEW;
+            ctx.drawImage(img, lay.x * q, lay.y * q, lay.w * q, lay.h * q);
+          }
+        }
+        post({ id: job.id, ok: true, uri: canvas.toDataURL("image/jpeg", 0.8) });
+      } catch (e) {
+        post({ id: job.id, ok: false, why: "canvas" });
+      }
+    };
+    img.onerror = function () { post({ id: job.id, ok: false, why: "image" }); };
+    img.src = src;
+    setTimeout(function () { post({ id: job.id, ok: false, why: "time" }); }, 12000);
+  }
+  function take(job) {
+    try { render(job); } catch (e) { post({ id: job && job.id, ok: false, why: "parse" }); }
+  }
+  if (window.__SYLO_THUMB__) {
+    take(window.__SYLO_THUMB__);
+  } else {
+    addEventListener("message", function once(event) {
+      var data = event.data;
+      if (event.source !== parent || parent === window || !data || (typeof data.source !== "string" && typeof data.html !== "string")) { return; }
+      removeEventListener("message", once);
+      take(data);
+    });
+    try { parent.postMessage({ ready: true }, "*"); } catch (e) { /* no parent */ }
+  }
+})();
+</script></body></html>

@@ -1,0 +1,19 @@
+sylo app run --tool notion.query-database: List a Notion database's rows with how many there are in all; match, filter and sort them.
+Counts up to 100 rows. Also gives the column names.
+
+Gate: read. Changes nothing.
+Usage: sylo app run --tool notion.query-database --arg database=<text> [--arg match=<text>] [--arg filter=<text>] [--arg sort=<text>] [--arg count=<true|false>] [--arg limit=<n>]
+
+Args:
+  database (required, at most 64 chars): The database's id, from notion.search kind=database.
+  match (at most 200 chars): Only rows with these words in any column, such as an id.
+  filter (at most 2000 chars): Notion's filter as JSON only, such as {"property":"Done","checkbox":{"equals":false}}; for words use match.
+  sort (at most 200 chars): Column:asc or Column:desc; edited and created sort by time. Comma for more.
+  count: Say only how many rows.
+  limit (default 20, 1 to 100): Most rows to list.
+
+Output: up to 8000 characters; longer output is cut.
+
+Examples:
+  sylo app run --tool notion.query-database --arg database=11111111-2222-4333-8444-555555555555 --arg match=KB-H004
+    Count the rows and find one.

@@ -1,0 +1,127 @@
+{
+  "expo": {
+    "name": "Sylo",
+    "slug": "sylo-cloud",
+    "scheme": "sylo",
+    "version": "1.0.0",
+    "icon": "./assets/images/icon.png",
+    "userInterfaceStyle": "automatic",
+    "backgroundColor": "#FCFCFC",
+    "ios": {
+      "bundleIdentifier": "im.sylo.app",
+      "icon": { "light": "./assets/images/ios-icon-light.png", "dark": "./assets/images/ios-icon-dark.png" },
+      "supportsTablet": true,
+      "infoPlist": {
+        "LSApplicationQueriesSchemes": ["chatgpt", "claude", "googlegemini"],
+        "UISupportedInterfaceOrientations": ["UIInterfaceOrientationPortrait", "UIInterfaceOrientationLandscapeLeft", "UIInterfaceOrientationLandscapeRight"],
+        "UISupportedInterfaceOrientations~ipad": [
+          "UIInterfaceOrientationPortrait",
+          "UIInterfaceOrientationPortraitUpsideDown",
+          "UIInterfaceOrientationLandscapeLeft",
+          "UIInterfaceOrientationLandscapeRight"
+        ]
+      }
+    },
+    "android": {
+      "package": "im.sylo.app",
+      "permissions": ["android.permission.ACCESS_NETWORK_STATE"],
+      "blockedPermissions": [
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.ACCESS_BACKGROUND_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION"
+      ],
+      "backgroundColor": "#FFFFFF",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/images/android-icon-foreground.png",
+        "monochromeImage": "./assets/images/android-icon-monochrome.png",
+        "backgroundImage": "./assets/images/android-icon-background.png"
+      }
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single",
+      "favicon": "./assets/images/favicon.png",
+      "name": "Sylo",
+      "shortName": "Sylo",
+      "description": "Someone you text, who takes care of things for you and keeps what you share private.",
+      "themeColor": "#FCFCFC",
+      "backgroundColor": "#FCFCFC"
+    },
+    "plugins": [
+      "expo-router",
+      ["expo-screen-orientation", { "initialOrientation": "PORTRAIT_UP" }],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/images/splash-icon.png",
+          "imageWidth": 76,
+          "resizeMode": "contain",
+          "backgroundColor": "#FFFFFF",
+          "dark": {
+            "backgroundColor": "#0B0B0C"
+          }
+        }
+      ],
+      "expo-font",
+      "expo-secure-store",
+      "expo-video",
+      "expo-sharing",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Sylo uses the microphone to record your voice when you tap the record button, for example to send a voice message in your chat or to dictate one. A recording you stop or send is sent to your Sylo and turned into text, and a voice message you send is kept encrypted so you can play it back.",
+          "recordAudioAndroid": true,
+          "enableBackgroundPlayback": false
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Sylo uses the camera to scan the code your other device shows, to add a device to your account, to scan an authenticator code into your Vault, and when you take a photo to send in your chat. What the camera sees stays on this device until you send it.",
+          "microphonePermission": "Sylo uses the microphone to record your voice when you tap the record button, for example to send a voice message in your chat or to dictate one. A recording you stop or send is sent to your Sylo and turned into text, and a voice message you send is kept encrypted so you can play it back.",
+          "recordAudioAndroid": true
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "microphonePermission": "Sylo uses the microphone to record your voice when you tap the record button, for example to send a voice message in your chat or to dictate one. A recording you stop or send is sent to your Sylo and turned into text, and a voice message you send is kept encrypted so you can play it back.",
+          "cameraPermission": "Sylo uses the camera to scan the code your other device shows, to add a device to your account, to scan an authenticator code into your Vault, and when you take a photo to send in your chat. What the camera sees stays on this device until you send it.",
+          "photosPermission": "Sylo shows your newest photos at the top of the attach sheet, so you can add one to your message with one tap. They stay on this device; only the ones you tap are sent."
+        }
+      ],
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "Sylo shows your newest photos at the top of the attach sheet, so you can add one to your message with one tap. They stay on this device; only the ones you tap are sent.",
+          "savePhotosPermission": "Sylo adds a picture to your photo library only when you choose Save Image in the share sheet, for example to keep a picture from your files in Sylo. It never saves anything there by itself.",
+          "granularPermissions": ["photo"]
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Sylo uses your location once, when you turn on location, to learn which city you are in for local answers such as weather, places nearby and your time zone. Only the city, region and country are kept; the position itself stays on this device.",
+          "locationAlwaysAndWhenInUsePermission": "Sylo uses your location once, when you turn on location, to learn which city you are in for local answers such as weather, places nearby and your time zone. It never follows your location in the background.",
+          "locationAlwaysPermission": "Sylo uses your location once, when you turn on location, to learn which city you are in for local answers such as weather, places nearby and your time zone. It never follows your location in the background.",
+          "motionUsagePermission": "Sylo does not track your motion or activity. Its location feature only learns which city you are in, once, when you turn it on.",
+          "isAndroidBackgroundLocationEnabled": false,
+          "isIosBackgroundLocationEnabled": false
+        }
+      ],
+      "./plugins/withSyloSymbols.js",
+      "./plugins/with-sylo-android-chrome.js",
+      "./plugins/with-sylo-android-window-background.js",
+      "./plugins/with-sylo-android-text-size.js",
+      "./plugins/with-sylo-android-new-intent.js",
+      "./plugins/with-sylo-scroll-keys.js",
+      "./plugins/with-sylo-android-network.js",
+      "./plugins/with-sylo-android-scroll.js",
+      "./plugins/with-apk-size.js"
+    ],
+    "experiments": {
+      "reactCompiler": true
+    }
+  }
+}

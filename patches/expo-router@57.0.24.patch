@@ -1,0 +1,326 @@
+diff --git a/build/ui/Tabs.js b/build/ui/Tabs.js
+index 9757518842656cb14ee4abfdd49084c0addf789d..9db322ef99cbae41bb29ac6d0ad47c78729fa158 100644
+--- a/build/ui/Tabs.js
++++ b/build/ui/Tabs.js
+@@ -28,7 +28,9 @@ const TabTrigger_1 = require("./TabTrigger");
+ const common_1 = require("./common");
+ const useComponent_1 = require("./useComponent");
+ const Route_1 = require("../Route");
+-const hooks_1 = require("../hooks");
++const routeInfoCache_1 = require("../global-state/routeInfoCache");
++const store_1 = require("../global-state/store");
++const PreviewRouteContext_1 = require("../link/preview/PreviewRouteContext");
+ const href_1 = require("../link/href");
+ const native_1 = require("../react-navigation/native");
+ const url_1 = require("../utils/url");
+@@ -109,12 +111,18 @@ function useTabsWithTriggers(options) {
+     const routeNode = (0, Route_1.useRouteNode)();
+     const contextKey = (0, Route_1.useContextKey)();
+     const linking = (0, react_1.use)(native_1.LinkingContext).options;
+-    const routeInfo = (0, hooks_1.useRouteInfo)();
++    // The route info only resolves a relative href. With every href absolute (the usual case) a route change must not re-render the
++    // navigator for it, so the subscription is held only while a relative href needs it.
++    const needsRouteInfo = triggers.some((trigger) => trigger.type !== 'external' && (0, href_1.resolveHref)(trigger.href).startsWith('.'));
++    const routeInfo = useRouteInfoWhenNeeded(needsRouteInfo);
+     if (!routeNode || !linking) {
+         throw new Error('No RouteNode. This is likely a bug in expo-router.');
+     }
+     const initialRouteName = routeNode.initialRouteName;
+-    const { children, triggerMap } = (0, common_1.triggersToScreens)(triggers, routeNode, linking, initialRouteName, parentTriggerMap, routeInfo, contextKey);
++    // triggersToScreens runs the linking config's getStateFromPath once per trigger and builds new screen elements: that is the navigator's
++    // whole render cost, and its result only changes with the triggers themselves, so it is kept until they (or the route they sit in) change.
++    const triggersKey = JSON.stringify(triggers);
++    const { children, triggerMap } = (0, react_1.useMemo)(() => (0, common_1.triggersToScreens)(triggers, routeNode, linking, initialRouteName, parentTriggerMap, routeInfo, contextKey), [triggersKey, routeNode, linking, initialRouteName, parentTriggerMap, routeInfo, contextKey]);
+     const navigatorContext = (0, native_1.useNavigationBuilder)(TabRouter_1.ExpoTabRouter, {
+         children,
+         ...rest,
+@@ -131,6 +139,39 @@ function useTabsWithTriggers(options) {
+     const NavigationContent = (0, useComponent_1.useComponent)((children) => ((0, jsx_runtime_1.jsx)(TabContext_1.TabTriggerMapContext.Provider, { value: triggerMap, children: (0, jsx_runtime_1.jsx)(Navigator_1.NavigatorContext.Provider, { value: navigatorContextValue, children: (0, jsx_runtime_1.jsx)(RNNavigationContent, { children: children }) }) })));
+     return { state, descriptors, navigation, NavigationContent, describe };
+ }
++const NO_ROUTE_INFO = Object.freeze({
++    pathname: '',
++    segments: [],
++    unstable_globalHref: '',
++    params: {},
++    searchParams: new URLSearchParams(),
++    pathnameWithParams: '',
++    isIndex: false,
++});
++const getNoRouteInfo = () => NO_ROUTE_INFO;
++/**
++ * `useRouteInfo()`, except that it subscribes to route changes only when `needed`; otherwise it returns a constant and a route change does
++ * not re-render the caller. The hooks it calls are the same on every render.
++ */
++function useRouteInfoWhenNeeded(needed) {
++    const routeInfo = (0, react_1.useSyncExternalStore)(routeInfoCache_1.routeInfoSubscribe, needed ? store_1.store.getRouteInfo : getNoRouteInfo, needed ? store_1.store.getRouteInfo : getNoRouteInfo);
++    const { isPreview, segments, params, pathname } = (0, PreviewRouteContext_1.usePreviewInfo)();
++    if (!needed) {
++        return NO_ROUTE_INFO;
++    }
++    if (isPreview) {
++        return {
++            pathname: pathname ?? '',
++            segments: segments ?? [],
++            unstable_globalHref: '',
++            params: params ?? {},
++            searchParams: new URLSearchParams(),
++            pathnameWithParams: pathname ?? '',
++            isIndex: false,
++        };
++    }
++    return routeInfo;
++}
+ function parseTriggersFromChildren(children, screenTriggers = [], isInTabList = false) {
+     react_1.Children.forEach(children, (child) => {
+         if (!child || !(0, react_1.isValidElement)(child) || (0, TabSlot_1.isTabSlot)(child)) {
+diff --git a/build/react-navigation/native-stack/views/NativeStackView.js b/build/react-navigation/native-stack/views/NativeStackView.js
+index c79e1fe..c5fb39d 100644
+--- a/build/react-navigation/native-stack/views/NativeStackView.js
++++ b/build/react-navigation/native-stack/views/NativeStackView.js
+@@ -68,7 +68,11 @@ function NativeStackView({ state, descriptors, describe }) {
+             const { header, headerShown, headerBackIcon, headerBackImageSource, headerLeft, headerTransparent, headerBackTitle, presentation, contentStyle, ...rest } = options;
+             const nextPresentation = nextDescriptor?.options.presentation;
+             const isPreloaded = preloadedDescriptors[route.key] !== undefined && descriptors[route.key] === undefined;
+-            return ((0, jsx_runtime_1.jsx)(elements_1.Screen, { focused: isFocused, route: route, navigation: navigation, headerShown: headerShown, headerTransparent: headerTransparent, header: header !== undefined ? (header({
++            const shown = (isFocused ||
++                (nextPresentation != null &&
++                    TRANSPARENT_PRESENTATIONS.includes(nextPresentation))) &&
++                !isPreloaded;
++            return ((0, jsx_runtime_1.jsx)(HiddenScreen, { shown: shown, children: (0, jsx_runtime_1.jsx)(elements_1.Screen, { focused: isFocused, route: route, navigation: navigation, headerShown: headerShown, headerTransparent: headerTransparent, header: header !== undefined ? (header({
+                     back: headerBack,
+                     options,
+                     route,
+@@ -84,20 +88,22 @@ function NativeStackView({ state, descriptors, describe }) {
+                                     : undefined, onPress: navigation.goBack }))
+                             : headerLeft, headerTransparent: headerTransparent })), style: [
+                     react_native_1.StyleSheet.absoluteFill,
+-                    {
+-                        display: (isFocused ||
+-                            (nextPresentation != null &&
+-                                TRANSPARENT_PRESENTATIONS.includes(nextPresentation))) &&
+-                            !isPreloaded
+-                            ? 'flex'
+-                            : 'none',
+-                    },
+                     presentation != null && TRANSPARENT_PRESENTATIONS.includes(presentation)
+                         ? { backgroundColor: 'transparent' }
+                         : null,
+-                ], children: (0, jsx_runtime_1.jsx)(elements_1.HeaderBackContext.Provider, { value: headerBack, children: (0, jsx_runtime_1.jsx)(AnimatedHeaderHeightProvider, { children: (0, jsx_runtime_1.jsx)(react_native_1.View, { style: [styles.contentContainer, contentStyle], children: render() }) }) }) }, route.key));
++                ], children: (0, jsx_runtime_1.jsx)(elements_1.HeaderBackContext.Provider, { value: headerBack, children: (0, jsx_runtime_1.jsx)(AnimatedHeaderHeightProvider, { children: (0, jsx_runtime_1.jsx)(react_native_1.View, { style: [styles.contentContainer, contentStyle], children: render() }) }) }) }) }, route.key));
+         }) }));
+ }
++// Sylo: a screen under a push is not `display: none` on the web (see patches/expo-router@57.0.24.patch).
++function HiddenScreen({ shown, children }) {
++    const ref = React.useRef(null);
++    React.useLayoutEffect(() => {
++        const el = ref.current;
++        if (react_native_1.Platform.OS === 'web' && el)
++            el.inert = !shown;
++    }, [shown]);
++    return ((0, jsx_runtime_1.jsx)(react_native_1.View, { ref: ref, style: shown ? styles.fill : styles.hidden, "aria-hidden": shown ? undefined : true, children: children }));
++}
+ const AnimatedHeaderHeightProvider = ({ children }) => {
+     const headerHeight = (0, elements_1.useHeaderHeight)();
+     const [animatedHeaderHeight] = React.useState(() => new react_native_1.Animated.Value(headerHeight));
+@@ -107,6 +113,14 @@ const AnimatedHeaderHeightProvider = ({ children }) => {
+     return ((0, jsx_runtime_1.jsx)(useAnimatedHeaderHeight_1.AnimatedHeaderHeightContext.Provider, { value: animatedHeaderHeight, children: children }));
+ };
+ const styles = react_native_1.StyleSheet.create({
++    fill: {
++        ...react_native_1.StyleSheet.absoluteFillObject,
++    },
++    hidden: {
++        ...react_native_1.StyleSheet.absoluteFillObject,
++        opacity: 0,
++        pointerEvents: 'none',
++    },
+     contentContainer: {
+         flex: 1,
+     },
+diff --git a/build/fork/createMemoryHistory.js b/build/fork/createMemoryHistory.js
+index c26fcb9..18cd3ef 100644
+--- a/build/fork/createMemoryHistory.js
++++ b/build/fork/createMemoryHistory.js
+@@ -7,8 +7,24 @@ exports.createMemoryHistory = createMemoryHistory;
+ // Currently no forked behaviour.
+ const non_secure_1 = require("nanoid/non-secure");
+ function createMemoryHistory() {
+-    let index = 0;
++    // START FORK (Sylo)
++    // The browser keeps a tab's entries across a reload; this module's list of them (`items`) did not, so after a reload the entries behind the page were
++    // strangers to it: a Back onto one was read as "an entry I do not know", which replaced the whole list and rewrote the entry's address. The list is
++    // now kept in the tab's session storage (the id, which is what `history.state` holds, the path, and for the latest entries the navigation state) and
++    // restored here, so a reloaded page finds its place among the entries it, or an earlier load of it, made, and a Back onto one restores the screen it was.
++    // A load on an entry that is not in it (an address typed in, an id it lost) starts the list again.
+     let items = [];
++    let index = 0;
++    const saved = readSaved();
++    if (saved) {
++        items = saved;
++        const at = items.findIndex((item) => item.id === window.history.state?.id);
++        if (at > -1) {
++            index = at;
++        }
++    }
++    const save = () => writeSaved(items);
++    // END FORK
+     // Pending callbacks for `history.go(n)`
+     // We might modify the callback stored if it was interrupted, so we have a ref to identify it
+     const pending = [];
+@@ -21,6 +37,20 @@ function createMemoryHistory() {
+             it.cb = () => cb(true);
+         });
+     };
++    // START FORK (Sylo)
++    // `index` is where this module thinks the browser is. The browser's own Back and Forward move it without going through go(), so it follows
++    // the document's entry (the id in history.state) on every popstate. Left behind, a later go(-1) was counted from the wrong entry and the
++    // browser went one entry past the first the app made: out of the app, to about:blank.
++    if (typeof window !== 'undefined') {
++        window.addEventListener('popstate', () => {
++            const at = items.findIndex((item) => item.id === window.history.state?.id);
++            if (at > -1) {
++                index = at;
++                save();
++            }
++        });
++    }
++    // END FORK
+     const history = {
+         get index() {
+             // We store an id in the state instead of an index
+@@ -58,6 +88,7 @@ function createMemoryHistory() {
+             // - browsers have limits on how big it can be, and we don't control the size
+             // - while not recommended, there could be non-serializable data in state
+             window.history.pushState({ id }, '', path);
++            save();
+         },
+         replace({ path, state }) {
+             interrupt();
+@@ -84,6 +115,7 @@ function createMemoryHistory() {
+                 items[index] = { path, state, id };
+             }
+             window.history.replaceState({ id }, '', pathWithHash);
++            save();
+         },
+         // `history.go(n)` is asynchronous, there are couple of things to keep in mind:
+         // - it won't do anything if we can't go `n` steps, the `popstate` event won't fire.
+@@ -156,6 +188,7 @@ function createMemoryHistory() {
+                     // Fix createMemoryHistory.index variable's value
+                     // as it may go out of sync when navigating in the browser.
+                     index = Math.max(currentIndex, 0);
++                    save();
+                     const last = pending.pop();
+                     window.removeEventListener('popstate', onPopState);
+                     last?.cb();
+@@ -181,4 +214,38 @@ function createMemoryHistory() {
+     };
+     return history;
+ }
+-//# sourceMappingURL=createMemoryHistory.js.map
+\ No newline at end of file
++// START FORK (Sylo)
++const STORAGE_KEY = 'sylo.memoryHistory';
++// the oldest entries go first when a tab's session outgrows this
++const MAX_SAVED = 300;
++// and how many of the latest keep their navigation state with them
++const MAX_SAVED_STATES = 40;
++function readSaved() {
++    try {
++        const raw = window.sessionStorage.getItem(STORAGE_KEY);
++        const saved = raw ? JSON.parse(raw) : null;
++        if (!saved || !Array.isArray(saved.items)) {
++            return null;
++        }
++        return saved.items
++            .filter((item) => item && typeof item.id === 'string' && typeof item.path === 'string')
++            .map(({ id, path, state }) => (state && typeof state === 'object' ? { id, path, state } : { id, path }));
++    }
++    catch {
++        return null;
++    }
++}
++function writeSaved(items) {
++    try {
++        const kept = items.slice(-MAX_SAVED).map(({ id, path, state }, i, all) => {
++            // the navigation state of the entries nearest the end, which are the ones a Back comes to first; an older one is restored from its address
++            return i >= all.length - MAX_SAVED_STATES && state ? { id, path, state } : { id, path };
++        });
++        window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ items: kept }));
++    }
++    catch {
++        // no session storage (a private window that refuses it, a full quota), or a state that is not plain data: the list is then kept for this load only
++    }
++}
++// END FORK
++//# sourceMappingURL=createMemoryHistory.js.map
+diff --git a/build/layouts/withLayoutContext.js b/build/layouts/withLayoutContext.js
+index 0789db6..953f6dc 100644
+--- a/build/layouts/withLayoutContext.js
++++ b/build/layouts/withLayoutContext.js
+@@ -31,18 +31,12 @@ function useFilterScreenChildren(children, { isCustomNavigator, contextKey, } =
+                 }
+                 else {
+                     const options = (0, NativeTabTrigger_1.convertTabPropsToOptions)(child.props);
+-                    if (options.hidden === false) {
+-                        screens.push({
+-                            ...child.props,
+-                            options,
+-                        });
+-                    }
+-                    else {
+-                        // - hidden = undefined -> then the route was not specified in navigator
+-                        // - hidden = true -> then the route is hidden
+-                        // In this cases we should treat the tab as protected
+-                        protectedScreens.add(child.props.name);
+-                    }
++                    // Sylo: a hidden trigger is still a route (its options say hidden, so the bar draws no item for it). Treated as
++                    // protected it left the navigator: a link or router.navigate() to it was dropped as an unhandled action.
++                    screens.push({
++                        ...child.props,
++                        options,
++                    });
+                 }
+                 return;
+             }
+diff --git a/build/native-tabs/NativeBottomTabsNavigator.js b/build/native-tabs/NativeBottomTabsNavigator.js
+index 76a6b95..1e8770d 100644
+--- a/build/native-tabs/NativeBottomTabsNavigator.js
++++ b/build/native-tabs/NativeBottomTabsNavigator.js
+@@ -88,16 +88,22 @@ function NativeTabsNavigator({ children, backBehavior = defaultBackBehavior, lab
+         },
+     });
+     const { routes } = state;
++    const focusedKey = routes[state.index]?.key;
+     const visibleTabs = (0, react_2.useMemo)(() => routes
+         // The <NativeTab.Trigger> always sets `hidden` to defined boolean value.
+         // If it is not defined, then it was not specified, and we should hide the tab.
+-        .filter((route) => descriptors[route.key].options?.hidden !== true)
++        // Sylo: a hidden route in front is drawn while it is, rather than throwing (dev) or showing the first tab (production).
++        .filter((route) => descriptors[route.key].options?.hidden !== true || route.key === focusedKey)
++        // Sylo: and never more than five. An iPhone's tab bar given a sixth builds a More tab of its own, with a black page of rows behind it.
++        // The shell hands over five at most (nav/systemBar.ts); should a route it did not expect be in front all the same, the route in front
++        // and the first four are drawn (the first five when it is one of them), so that page can never be reached.
++        .filter((route, index, shown) => shown.length <= 5 || route.key === focusedKey || index < (shown.findIndex((r) => r.key === focusedKey) < 5 ? 5 : 4))
+         .map((route) => ({
+         options: descriptors[route.key].options,
+         routeKey: route.key,
+         name: route.name,
+         contentRenderer: () => descriptors[route.key].render(),
+-    })), [routes, descriptors]);
++    })), [routes, descriptors, focusedKey]);
+     const visibleFocusedTabIndex = (0, react_2.useMemo)(() => visibleTabs.findIndex((tab) => tab.routeKey === routes[state.index].key), [visibleTabs, routes, state.index]);
+     const visibleTabsKeys = (0, react_2.useMemo)(() => visibleTabs.map((tab) => tab.routeKey).join(';'), [visibleTabs]);
+     if (visibleFocusedTabIndex < 0) {
+@@ -143,7 +149,10 @@ function NativeTabsNavigator({ children, backBehavior = defaultBackBehavior, lab
+             });
+         }
+     }, [descriptors, navigation, state.key]);
+-    return ((0, jsx_runtime_1.jsx)(NavigationContent, { children: (0, jsx_runtime_1.jsx)(exports.NativeTabsContext, { value: true, children: (0, react_1.createElement)(NativeTabsView_1.NativeTabsView, { ...rest, key: visibleTabsKeys, focusedIndex: focusedIndex, 
++    // Sylo: no key from the tabs drawn. With one, a change of the tabs drawn (the slot's app giving the last docked app its place back as you leave it,
++    // nav/systemBar.ts) remounted the view and every tab's screens with it: a task opened from a Mepedia page in the bar's More spot was lost on the way,
++    // and Tasks showed only its list (staging build 11, iPhone). The tabs are keyed by route, and react-native-screens' host takes tabs coming and going.
++    return ((0, jsx_runtime_1.jsx)(NavigationContent, { children: (0, jsx_runtime_1.jsx)(exports.NativeTabsContext, { value: true, children: (0, react_1.createElement)(NativeTabsView_1.NativeTabsView, { ...rest, focusedIndex: focusedIndex, 
+                 // Provenance should only be sent with updates, and updates
+                 // on JS side are only triggered by rerender, so passing ref
+                 // here is ok.

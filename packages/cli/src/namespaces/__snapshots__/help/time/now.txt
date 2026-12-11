@@ -1,0 +1,15 @@
+sylo time now: Tell the current date, time and weekday.
+
+Gate: read. Changes nothing.
+Usage: sylo time now [--zone <text>]
+
+Flags:
+  --zone <text> (at most 64 chars): A time zone by its IANA name, such as Europe/Lisbon; the person's own when absent, else UTC.
+
+Output: up to 200 characters; longer output is cut.
+
+Examples:
+  sylo time now
+    The time where the person is.
+  sylo time now --zone Europe/Lisbon
+    The time in Lisbon.

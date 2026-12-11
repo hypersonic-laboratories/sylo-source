@@ -1,0 +1,8 @@
+# The sign-in record says which browser a run used, what kind of page it read and what each mail check did, and a checker names the endings it must never write
+
+- **PR:** #3211
+- **Rules:** none numbered (record lines only: no new flag, no wire change, no client protocol minor or capability; deep-gated; the `errand` and `page` lines are written in every mode, the other new lines only in lab loop mode; `--check` does not flag a page of the kind `other`)
+
+The `box.signin` record (client protocol, rules 166 to 170) gains lines whose every value is a fixed word or a whole number: `errand where=<cloud|chrome> via=<word> site_bound=<word> stage=<word>` once at the start of an attempt, `page kind=<kind>` once per page, and, on a look in the mail that took no link, `mail_links links=<n> off_site=<n> refused_word=<n> callback=<n> over_cap=<0|1> html_only=<0|1>` before `mail_none` (each link found counted once, at the first check that refused it). Lines `way`, `move` and `verify` have their closed sets here and are written by the sign-in errand and the signed-in check that follow. A word or number outside its set is written `other`, so no page, mail or person can put a word of its own into these lines.
+
+`pnpm chat lab record --check` names, as `FLAG run=<tag> n=<entry> rule=<rule>`, each line of a run that breaks a rule: the Vault asked in an errand that named a provider before a chooser or identifier page was read, `signed_in` or a told outcome of signed in or already with no verified check before it, a run's end with no verified check, a look in the mail that took nothing, and a value written as `other`. With files (`--check <file>...`) it reads saved printouts of the record and needs no lab device; it exits 1 when any run is flagged.

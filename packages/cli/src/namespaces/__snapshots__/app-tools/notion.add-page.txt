@@ -1,0 +1,16 @@
+sylo app draft --tool notion.add-page: Add a page in the person's Notion, under a page they shared.
+The text is Markdown. The person can change or remove the page in Notion.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo app draft --tool notion.add-page --arg title=<text> --arg parent=<text> [--arg text=<text>]
+
+Args:
+  title (required, at most 200 chars): The page's title.
+  parent (required, at most 64 chars): The id of the page to add it under, from notion.search.
+  text (at most 20000 chars): The page's text, as Markdown.
+
+Output: up to 500 characters; longer output is cut.
+
+Examples:
+  sylo app draft --tool notion.add-page --arg "title=Packing list" --arg parent=11111111-2222-4333-8444-555555555555
+    Add an empty page under a shared page.

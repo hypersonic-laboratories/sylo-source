@@ -1,0 +1,15 @@
+{
+  "id": "sylo-dash-a84lubbm1p",
+  "kind": "app",
+  "version": 28,
+  "title": "Sylo Dash",
+  "subtitle": "Usage counts and releases at a glance",
+  "description": "The Hypersonic team's dashboard. It shows the product's aggregate usage counts and the release timeline, read with your own dash key. It only reads, and it reaches no address but the dash.",
+  "reviewed": "2026-11-18",
+  "rank": 900,
+  "app": "sylo-dash",
+  "pod": "app.sylo",
+  "listed": false,
+  "works": ["phone", "desktop", "web"],
+  "category": "Productivity"
+}

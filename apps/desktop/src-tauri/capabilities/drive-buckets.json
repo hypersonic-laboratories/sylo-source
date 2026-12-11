@@ -1,0 +1,6 @@
+{
+  "identifier": "drive-buckets",
+  "description": "The page's commands for a storage bucket the person brings, for the window main at the app's own address only: checking a bucket with a real test file and keeping it with its keys on this computer, listing the buckets without their addresses or keys, and marking one to be emptied and removed. No command answers a key.",
+  "windows": ["main"],
+  "permissions": ["allow-drive-bucket-add", "allow-drive-bucket-list", "allow-drive-bucket-remove"]
+}

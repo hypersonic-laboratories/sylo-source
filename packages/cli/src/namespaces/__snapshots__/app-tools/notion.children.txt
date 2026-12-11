@@ -1,0 +1,15 @@
+sylo app run --tool notion.children: List what is on a Notion page: its sub-pages and databases with ids, and its blocks.
+Finds a page that search misses, under a page the person shared.
+
+Gate: read. Changes nothing.
+Usage: sylo app run --tool notion.children --arg page=<text> [--arg limit=<n>]
+
+Args:
+  page (required, at most 64 chars): The page's id, from notion.search or notion.children.
+  limit (default 50, 1 to 100): Most blocks to list.
+
+Output: up to 6000 characters; longer output is cut.
+
+Examples:
+  sylo app run --tool notion.children --arg page=11111111-2222-4333-8444-555555555555
+    What is under a page.

@@ -1,0 +1,20 @@
+sylo image make: Make a picture from words, or change one.
+Draws what the person asks for and keeps it in their library; they see it under your next message, so say in a line what you made. It costs Sparks, about 4% of a free week, or 14% to change a picture or follow others: make one when asked, not to decorate. At most 4 a turn or task. Describe subject, setting and style; put text that must appear in quotes. To change a picture, give --from with its id (one you made or they attached) and say what to change. For something like several, give up to 4 ids and say what to take from "image 1", "image 2". If refused, change the words.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo image make --prompt <text> [--from <text>] [--shape <square|wide|tall>]
+
+Flags:
+  --prompt <text> (required, at most 1500 chars): What to draw, or how to change the --from picture.
+  --from <text> (at most 520 chars): A picture to change, or up to 4 to make something like: ids from sylo image make or from the person's message, comma-separated.
+  --shape <square|wide|tall> (default square): The picture's shape.
+
+Output: up to 400 characters; longer output is cut.
+
+Examples:
+  sylo image make --prompt "A hedgehog reading a newspaper in an armchair, soft light, watercolour"
+    A new picture.
+  sylo image make --from k3J9x0Qm1uV2aB7cD4eF5g --prompt "Make it night, with a lamp"
+    Change the one before.
+  sylo image make --from k3J9x0Qm1uV2aB7cD4eF5g,Zp8Lq2Rw5nT0yH6sJ1kM3a --prompt "The dog of image 1 in the room of image 2, same light"
+    A new picture from two.

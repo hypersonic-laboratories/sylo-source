@@ -1,0 +1,15 @@
+sylo task steer: Pass a correction or a detail on to a task that's still going, not a second one; it stays in its browser.
+The task reads it at its next step and carries on in the same tab; a task waiting on the person takes it as their answer. It never changes browser: for the other one, start a new task there.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo task steer --id <text> --text <text>
+
+Flags:
+  --id <text> (required, at most 64 chars): The task's id, from sylo task start or sylo task peek.
+  --text <text> (required, at most 2000 chars): What to tell the task, written as the request itself, as in the example: they see it in the task, so never about them by name or as he or she.
+
+Output: up to 300 characters; longer output is cut.
+
+Examples:
+  sylo task steer --id 3f9a2c1b --text "Only flights after 10am."
+    Pass on a change of plan.

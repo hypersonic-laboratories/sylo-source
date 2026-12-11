@@ -1,0 +1,15 @@
+sylo mac files-find: Find files on their computer by name, and on a Mac by the words in them too, where code-exec can't run.
+For a computer that can't run sylo mac code-exec: where code-exec is offered, it is how to list, sort and search. Looks in --folder and the folders inside it, or the Sylo folder (the home folder when there is none); --folder "~" is the whole home folder. Lists up to 50 paths.
+
+Gate: read. Changes nothing.
+Usage: sylo mac files-find --query <text> [--folder <text>]
+
+Flags:
+  --query <text> (required, at most 200 chars): The name or words to look for, on one line.
+  --folder <text> (at most 1024 chars): Where to look. A path on their Mac, starting with ~/, inside their home folder.
+
+Output: up to 6000 characters; longer output is cut.
+
+Examples:
+  sylo mac files-find --query "lease renewal"
+    Files in the Sylo folder about the lease.

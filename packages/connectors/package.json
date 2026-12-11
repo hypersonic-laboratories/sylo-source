@@ -1,0 +1,124 @@
+{
+  "name": "@sylo/connectors",
+  "private": true,
+  "type": "module",
+  "description": "The connector framework: connector entries and their backends, provider definitions and their table, consent URLs, the token endpoint, and the connection that makes a provider's calls.",
+  "sideEffects": false,
+  "exports": {
+    "./catalogue": {
+      "@sylo/source": "./src/catalogue.ts",
+      "types": "./dist/catalogue.d.ts",
+      "default": "./dist/catalogue.js"
+    },
+    "./catalogue-entry": {
+      "@sylo/source": "./src/catalogue-entry.ts",
+      "types": "./dist/catalogue-entry.d.ts",
+      "default": "./dist/catalogue-entry.js"
+    },
+    "./composio": {
+      "@sylo/source": "./src/composio.ts",
+      "types": "./dist/composio.d.ts",
+      "default": "./dist/composio.js"
+    },
+    "./connection": {
+      "@sylo/source": "./src/connection.ts",
+      "types": "./dist/connection.d.ts",
+      "default": "./dist/connection.js"
+    },
+    "./consent": {
+      "@sylo/source": "./src/consent.ts",
+      "types": "./dist/consent.d.ts",
+      "default": "./dist/consent.js"
+    },
+    "./custom/call": {
+      "@sylo/source": "./src/custom/call.ts",
+      "types": "./dist/custom/call.d.ts",
+      "default": "./dist/custom/call.js"
+    },
+    "./custom/caller": {
+      "@sylo/source": "./src/custom/caller.ts",
+      "types": "./dist/custom/caller.d.ts",
+      "default": "./dist/custom/caller.js"
+    },
+    "./custom/consent": {
+      "@sylo/source": "./src/custom/consent.ts",
+      "types": "./dist/custom/consent.d.ts",
+      "default": "./dist/custom/consent.js"
+    },
+    "./custom/discovery": {
+      "@sylo/source": "./src/custom/discovery.ts",
+      "types": "./dist/custom/discovery.d.ts",
+      "default": "./dist/custom/discovery.js"
+    },
+    "./custom/origin": {
+      "@sylo/source": "./src/custom/origin.ts",
+      "types": "./dist/custom/origin.d.ts",
+      "default": "./dist/custom/origin.js"
+    },
+    "./custom/register": {
+      "@sylo/source": "./src/custom/register.ts",
+      "types": "./dist/custom/register.d.ts",
+      "default": "./dist/custom/register.js"
+    },
+    "./custom/tools": {
+      "@sylo/source": "./src/custom/tools.ts",
+      "types": "./dist/custom/tools.d.ts",
+      "default": "./dist/custom/tools.js"
+    },
+    "./definition": {
+      "@sylo/source": "./src/definition.ts",
+      "types": "./dist/definition.d.ts",
+      "default": "./dist/definition.js"
+    },
+    "./entry": {
+      "@sylo/source": "./src/entry.ts",
+      "types": "./dist/entry.d.ts",
+      "default": "./dist/entry.js"
+    },
+    "./form": {
+      "@sylo/source": "./src/form.ts",
+      "types": "./dist/form.d.ts",
+      "default": "./dist/form.js"
+    },
+    "./mcp": {
+      "@sylo/source": "./src/mcp.ts",
+      "types": "./dist/mcp.d.ts",
+      "default": "./dist/mcp.js"
+    },
+    "./oauth": {
+      "@sylo/source": "./src/oauth.ts",
+      "types": "./dist/oauth.d.ts",
+      "default": "./dist/oauth.js"
+    },
+    "./permissions": {
+      "@sylo/source": "./src/permissions.ts",
+      "types": "./dist/permissions.d.ts",
+      "default": "./dist/permissions.js"
+    },
+    "./providers": {
+      "@sylo/source": "./src/providers.ts",
+      "types": "./dist/providers.d.ts",
+      "default": "./dist/providers.js"
+    },
+    "./scopes": {
+      "@sylo/source": "./src/scopes.ts",
+      "types": "./dist/scopes.d.ts",
+      "default": "./dist/scopes.js"
+    },
+    "./testing": {
+      "@sylo/source": "./src/testing.ts",
+      "types": "./dist/testing.d.ts",
+      "default": "./dist/testing.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "@sylo/protocol": "workspace:*"
+  },
+  "devDependencies": {
+    "@sylo/vectors": "workspace:*",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

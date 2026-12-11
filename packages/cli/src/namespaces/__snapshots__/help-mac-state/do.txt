@@ -1,0 +1,16 @@
+sylo mac do: Do a few actions in one app's window on their Mac in one go, then see the window.
+Give --steps, a JSON array of 1 to 8 steps {"verb","ref","text"}: click (ref, or x and y) | type (text; ref optional) | key (text is the keys) | scroll (text is the direction) | menu (text is the path) | wait (text is seconds). Refs are of the latest look, and only before the first click, key, menu, scroll or type (fields typed into at the start excepted). Each step is its own command, with its checks and the Mac's own asking. It stops at the first step not done, says which and why, and answers with the window.
+
+Gate: consequential. Read this manual in each run before using it; this page says whether it waits for the person's approval.
+Usage: sylo mac do --app <text> --steps <text> [--find <text>]
+
+Flags:
+  --app <text> (required, at most 64 chars): The app, by the name the Mac shows, such as Notes.
+  --steps <text> (required, at most 3200 chars): A JSON array of steps, such as [{"verb":"click","ref":"e12"},{"verb":"type","text":"Eggs"}].
+  --find <text> (at most 100 chars): Narrow the window it answers with, as look --find does.
+
+Output: up to 20000 characters; longer output is cut.
+
+Examples:
+  sylo mac do --app Notes --steps '[{"verb":"key","text":"cmd+n"},{"verb":"type","text":"Groceries"},{"verb":"key","text":"return"}]'
+    A new note with a title, in one go.

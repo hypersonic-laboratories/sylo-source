@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Your Sylo's runtime for Apple Silicon, workerd (src/home/component.rs), is signed with this one entitlement and no other: V8 compiles
+     JavaScript and WebAssembly as it runs, into MAP_JIT memory. Sylo.app itself has none of it (Sylo.entitlements). tools/ci/rust.sh desktop
+     home-component signs with it and checks the signature carries exactly it; the agent refuses a runtime signed with anything more or less. -->
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.cs.allow-jit</key>
+  <true/>
+</dict>
+</plist>

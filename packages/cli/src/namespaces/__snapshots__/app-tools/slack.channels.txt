@@ -1,0 +1,14 @@
+sylo app run --tool slack.channels: Find the person's Slack channels by name, topic or purpose; gives each channel's id.
+
+Gate: read. Changes nothing.
+Usage: sylo app run --tool slack.channels --arg query=<text> [--arg limit=<n>]
+
+Args:
+  query (required, at most 100 chars): Words in the channel's name or purpose, such as design.
+  limit (default 10, 1 to 30): Most channels to list.
+
+Output: up to 4000 characters; longer output is cut.
+
+Examples:
+  sylo app run --tool slack.channels --arg query=design
+    Find the design channels.

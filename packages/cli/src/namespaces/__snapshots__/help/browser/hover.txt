@@ -1,0 +1,14 @@
+sylo browser hover: Move the pointer over an element by its ref, without pressing.
+For a menu or a tip that shows only under the pointer. Answers with the page as it is then.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo browser hover --ref <text>
+
+Flags:
+  --ref <text> (required, at most 7 chars): The element's ref from the latest look at the page, such as e12.
+
+Output: up to 20000 characters; longer output is cut.
+
+Examples:
+  sylo browser hover --ref e12
+    Bring the pointer over element e12.

@@ -1,0 +1,15 @@
+sylo browser pay: Pay at a checkout by the ref of the button that pays: they approve on their device what the page charges.
+The page's merchant and total are read from the page and shown on their device; once they approve, the button is pressed for you. Never click it yourself.
+
+Gate: consequential. Read this manual in each run before using it; this page says whether it waits for the person's approval.
+Usage: sylo browser pay --ref <text> [--again]
+
+Flags:
+  --ref <text> (required, at most 7 chars): The element's ref from the latest look at the page, such as e12.
+  --again: Only when a message of theirs after this payment clearly asks for another one; the check that holds a repeat tells you when.
+
+Output: up to 20000 characters; longer output is cut.
+
+Examples:
+  sylo browser pay --ref e30
+    Pay with button e30, once they approve.

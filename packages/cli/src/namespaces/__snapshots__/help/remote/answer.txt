@@ -1,0 +1,19 @@
+sylo remote answer: Say yes or no for the person to a tool a coding run asks to use.
+With --deny the run is told no at once and its card closes. With --allow (not when its requests are being denied) it is told yes at once and its card closes. With neither nothing is sent: the question waits for the person's card.
+
+Gate: consequential. Read this manual in each run before using it; this page says whether it waits for the person's approval.
+Usage: sylo remote answer --session <text> [--request <text>] [--deny] [--allow]
+
+Flags:
+  --session <text> (required, at most 100 chars): The session's name or id, as sylo remote list shows it.
+  --request <text> (at most 22 chars): The question's id, as sylo remote status shows it; needed when it asks more than one.
+  --deny: Say no to it, for the person.
+  --allow: Say yes to it, for the person.
+
+Output: up to 600 characters; longer output is cut.
+
+Examples:
+  sylo remote answer --session r0000000000000001 --deny
+    Tell the run no to the tool it asks for.
+  sylo remote answer --session r0000000000000001 --allow
+    Tell the run yes to the tool it asks for.

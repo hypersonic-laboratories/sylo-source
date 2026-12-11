@@ -1,0 +1,14 @@
+sylo mac app-launch: Open an app on their Mac, by its name as the Mac shows it.
+Only opens the app; it does nothing in it. Use it before sylo mac look when the app isn't open yet. A few apps (password managers, System Settings, Sylo itself) never open.
+
+Gate: consequential. Read this manual in each run before using it; this page says whether it waits for the person's approval.
+Usage: sylo mac app-launch --app <text>
+
+Flags:
+  --app <text> (required, at most 64 chars): The app's name as the Mac shows it, such as Numbers, or its bundle id.
+
+Output: up to 300 characters; longer output is cut.
+
+Examples:
+  sylo mac app-launch --app Numbers
+    Open Numbers.

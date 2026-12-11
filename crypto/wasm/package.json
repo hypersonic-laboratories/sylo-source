@@ -1,0 +1,32 @@
+{
+  "name": "@sylo/crypto",
+  "private": true,
+  "type": "module",
+  "description": "The Rust crypto core as WebAssembly for Workers and Node: one instance per holder of keys, keys behind handles.",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "@sylo/source": "./ts/index.ts",
+      "types": "./dist/ts/index.d.ts",
+      "default": "./dist/ts/index.js"
+    },
+    "./node": {
+      "@sylo/source": "./ts/node.ts",
+      "types": "./dist/ts/node.d.ts",
+      "default": "./dist/ts/node.js"
+    },
+    "./sylo_crypto.wasm": "./dist/wasm/sylo_crypto.wasm",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-pool-workers": "catalog:",
+    "@sylo/protocol": "workspace:*",
+    "@sylo/vectors": "workspace:*",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

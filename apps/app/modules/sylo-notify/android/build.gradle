@@ -1,0 +1,26 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'im.sylo.notify'
+version = '0.0.0'
+
+android {
+  namespace "expo.modules.sylo.notify"
+  defaultConfig {
+    versionCode 1
+    versionName '0.0.0'
+  }
+}
+
+dependencies {
+  // The headless task service and its arguments (react-native), and expo-notifications' own service this one hands every other message to.
+  implementation "com.facebook.react:react-android"
+  // Expo 57 ships it prebuilt (a local maven publication autolinking registers), not as a project; the app brings it at run time.
+  compileOnly "host.exp.exponent:expo.modules.notifications:+"
+  // The same Cloud Messaging version expo-notifications carries, for the message class.
+  implementation "com.google.firebase:firebase-messaging:25.0.1"
+  // The first-letter rules (Grapheme.kt) are plain Kotlin, tested on the JVM.
+  testImplementation "junit:junit:4.13.2"
+}

@@ -1,0 +1,17 @@
+sylo app draft --tool google-tasks.add-task: Add a task to one of the person's Google Tasks lists.
+Google Tasks keeps a due day, never a time. The person can change or remove it there.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo app draft --tool google-tasks.add-task --arg task=<text> [--arg due=<text>] [--arg notes=<text>] [--arg list=<text>]
+
+Args:
+  task (required, at most 1000 chars): What to do, short.
+  due (at most 10 chars): The day it's due, as YYYY-MM-DD.
+  notes (at most 8000 chars): More about it.
+  list (at most 100 chars): A list's id, from google-tasks.lists; the person's own list when absent.
+
+Output: up to 500 characters; longer output is cut.
+
+Examples:
+  sylo app draft --tool google-tasks.add-task --arg "task=Buy milk" --arg due=2026-10-23
+    A task due tomorrow.

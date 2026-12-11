@@ -1,0 +1,30 @@
+{
+  "name": "@sylo/diagnostics",
+  "private": true,
+  "type": "module",
+  "description": "Content-free diagnostics for the Workers and the backend: the field rule logs and error events share, and the error-event scrubber.",
+  "sideEffects": false,
+  "exports": {
+    "./error-event": {
+      "@sylo/source": "./src/error-event.ts",
+      "types": "./dist/error-event.d.ts",
+      "default": "./dist/error-event.js"
+    },
+    "./fields": {
+      "@sylo/source": "./src/fields.ts",
+      "types": "./dist/fields.d.ts",
+      "default": "./dist/fields.js"
+    },
+    "./stack": {
+      "@sylo/source": "./src/stack.ts",
+      "types": "./dist/stack.d.ts",
+      "default": "./dist/stack.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

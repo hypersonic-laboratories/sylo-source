@@ -1,0 +1,11 @@
+3 pages found.
+
+1. Trip to Lisbon (page, edited 2026-10-20 09:15 UTC)
+   Id 11111111-2222-4333-8444-555555555555
+
+2. Trips (database, edited 2026-10-18 17:00 UTC)
+   Id 66666666-7777-4888-8999-aaaaaaaaaaaa
+
+3. Login code 482913 (page)
+
+Your Sylo sees only the Notion pages shared with it. To share a page, open it in Notion, choose ••• then Connections and add the connection; or connect Notion again in the app and pick the page.

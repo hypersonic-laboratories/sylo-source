@@ -1,0 +1,26 @@
+sylo computer mcp: Use an MCP server on your computer: register it, list its tools and call one.
+An MCP server is a program that offers tools over its standard input and output, such as one npx starts; install what it needs first with sylo computer run. --name with --command registers it (--secret KEY=kept-name hands it a key kept with sylo browser keep, --env KEY=value a plain variable); with --tools lists its tools, with --tool one schema; with --call <tool> and --args '{"json":"object"}' calls it; with --remove forgets it. With no flag, lists what is registered. Each call starts the server and stops it after, within 90 s.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo computer mcp [--name <text>] [--command <text>] [--secret <text>] [--env <text>] [--tools] [--tool <text>] [--call <text>] [--args <text>] [--remove]
+
+Flags:
+  --name <text> (at most 32 chars): The server's name: lower-case letters, digits, - and _, from a letter.
+  --command <text> (at most 2000 chars): With --name, the command line that starts it, such as npx -y @scope/server.
+  --secret <text> (at most 1000 chars): With --command, KEY=kept-name pairs: each key kept with sylo browser keep reaches the server as the variable KEY.
+  --env <text> (at most 1000 chars): With --command, KEY=value pairs for plain variables, with no secret in them.
+  --tools: With --name, list the server's tools.
+  --tool <text> (at most 64 chars): With --tools, show this one tool's whole schema.
+  --call <text> (at most 64 chars): With --name, the tool to call.
+  --args <text> (at most 20000 chars): With --call, the tool's arguments as a JSON object.
+  --remove: With --name, forget the server.
+
+Output: up to 7000 characters; longer output is cut.
+
+Examples:
+  sylo computer mcp --name files --command "npx -y @modelcontextprotocol/server-filesystem /home/neko/Sylo"
+    Register a server.
+  sylo computer mcp --name files --tools
+    What it offers.
+  sylo computer mcp --name files --call list_directory --args '{"path":"/home/neko/Sylo"}'
+    Call one of its tools.

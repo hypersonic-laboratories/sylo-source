@@ -1,0 +1,18 @@
+sylo files save: Keep a copy of one of your documents in a folder of the person's Files.
+Only for a copy the person asked to have in a folder. A document is already in their Drive (a Markdown one is a .md file there, named from its title), so without --path nothing is kept. The document stays as it is. It keeps the document's Markdown as it is now, named from its title unless --name says. It sends nothing anywhere.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo files save --doc <text> [--name <text>] [--path <text>]
+
+Flags:
+  --doc <text> (required, at most 23 chars): The document's id, as sylo doc list shows it, with or without the #.
+  --name <text> (at most 255 chars): Its name. Without it, the document's title and .md.
+  --path <text> (at most 4096 chars): Its folder, such as Taxes/2025. Needed: a copy is for a folder.
+
+Output: up to 1400 characters; longer output is cut.
+
+Examples:
+  sylo files save --doc k3J9x0Qm1uV2aB7cD4eF5g --path Trips/Lisbon
+    A copy in a folder.
+  sylo files save --doc k3J9x0Qm1uV2aB7cD4eF5g --path Trips/Lisbon --name "Plan.md"
+    In a folder, under a name.

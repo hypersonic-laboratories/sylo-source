@@ -1,0 +1,55 @@
+{
+  "cli": { "version": ">= 24.8.0", "appVersionSource": "remote" },
+  "build": {
+    "base": {
+      "node": "26.10.0",
+      "pnpm": "11.28.2",
+      "env": { "EXPO_NO_TELEMETRY": "1", "DISABLE_EAS_ANALYTICS": "1" }
+    },
+    "staging": {
+      "extends": "base",
+      "distribution": "internal",
+      "channel": "staging",
+      "environment": "production",
+      "env": {
+        "EXPO_NO_TELEMETRY": "1",
+        "DISABLE_EAS_ANALYTICS": "1",
+        "SYLO_APP_PROFILE": "staging",
+        "EXPO_PUBLIC_SYLO_ENV": "staging",
+        "SOURCEMAP_FILE": "dist/embedded/main.jsbundle.map",
+        "COMPOSE_SOURCEMAP_PATH": "scripts/compose-source-maps.mjs"
+      },
+      "android": { "buildType": "apk" }
+    },
+    "testflight": {
+      "extends": "staging",
+      "distribution": "store",
+      "env": { "EXPO_PUBLIC_SYLO_STORE": "1" },
+      "autoIncrement": true
+    },
+    "play": {
+      "extends": "staging",
+      "distribution": "store",
+      "env": { "EXPO_PUBLIC_SYLO_STORE": "1" },
+      "autoIncrement": true,
+      "android": { "buildType": "app-bundle" }
+    },
+    "review": {
+      "extends": "staging",
+      "distribution": "store",
+      "env": { "EXPO_PUBLIC_SYLO_STORE": "1" },
+      "autoIncrement": true,
+      "channel": "review",
+      "android": { "buildType": "app-bundle" }
+    },
+    "sylo-dev": {
+      "extends": "staging",
+      "env": { "SYLO_APP_VARIANT": "dev" }
+    }
+  },
+  "submit": {
+    "testflight": { "ios": { "ascAppId": "6839401012" } },
+    "play": { "android": { "track": "internal", "releaseStatus": "completed" } },
+    "review": { "ios": { "ascAppId": "6839401012" }, "android": { "track": "internal", "releaseStatus": "completed" } }
+  }
+}

@@ -1,0 +1,28 @@
+# edge c4fce850c09936e42e04211211b74d29f2e518ff newest 389306 gap false
+# run PETnDrvy lines 26 from 2026-11-12T11:42:32.893Z last told
+389096 2026-11-12T11:42:32.893Z box.signin step=hold_run run=PETnDrvy state=working
+389097 2026-11-12T11:42:32.893Z box.signin step=start run=PETnDrvy attempt=8oP7oRxc
+389098 2026-11-12T11:42:32.893Z box.signin step=errand run=PETnDrvy where=chrome via=google site_bound=brand own_brief=no where_from=words stage=verify_start attempt=8oP7oRxc
+389099 2026-11-12T11:42:32.893Z box.signin step=read_page run=PETnDrvy attempt=8oP7oRxc
+389100 2026-11-12T11:42:32.893Z box.signin step=level run=PETnDrvy at=transcendence store=seen
+389112 2026-11-12T11:42:35.540Z box.signin step=page run=PETnDrvy kind=site_fields attempt=8oP7oRxc
+389114 2026-11-12T11:42:35.540Z box.signin step=errand run=PETnDrvy where=chrome via=google site_bound=brand own_brief=no where_from=words stage=entry attempt=8oP7oRxc
+389195 2026-11-12T11:42:46.468Z box.signin step=verify run=PETnDrvy at=start result=signed_out reads=5 basis=none out_cue=field attempt=8oP7oRxc
+389197 2026-11-12T11:42:46.779Z box.signin step=errand run=PETnDrvy where=chrome via=google site_bound=brand own_brief=no where_from=words stage=way attempt=8oP7oRxc
+389198 2026-11-12T11:42:46.779Z box.signin step=way run=PETnDrvy pick=named attempt=8oP7oRxc
+389215 2026-11-12T11:42:53.529Z box.signin step=page run=PETnDrvy kind=chooser attempt=8oP7oRxc
+389217 2026-11-12T11:42:53.529Z box.signin step=errand run=PETnDrvy where=chrome via=google site_bound=brand own_brief=no where_from=words stage=provider attempt=8oP7oRxc
+389218 2026-11-12T11:42:53.529Z box.signin step=read_page_end run=PETnDrvy n=4
+389219 2026-11-12T11:42:53.529Z box.signin step=pick_account run=PETnDrvy why=own attempt=8oP7oRxc
+389229 2026-11-12T11:42:58.259Z box.signin step=read_page run=PETnDrvy attempt=8oP7oRxc
+389231 2026-11-12T11:42:58.470Z box.signin step=pick_account run=PETnDrvy why=own attempt=8oP7oRxc
+389233 2026-11-12T11:42:58.690Z box.signin step=stopped run=PETnDrvy why=no_way_in:pick attempt=8oP7oRxc
+389234 2026-11-12T11:42:58.690Z box.signin step=told run=PETnDrvy outcome=stopped live=yes
+389265 2026-11-12T11:43:05.854Z box.signin step=start run=PETnDrvy attempt=IZt2_Ugl
+389266 2026-11-12T11:43:05.854Z box.signin step=errand run=PETnDrvy where=chrome via=none site_bound=none where_from=default stage=provider attempt=IZt2_Ugl
+389267 2026-11-12T11:43:05.854Z box.signin step=read_page run=PETnDrvy attempt=IZt2_Ugl
+389268 2026-11-12T11:43:05.854Z box.signin step=level run=PETnDrvy at=transcendence store=seen
+389273 2026-11-12T11:43:06.073Z box.signin step=page run=PETnDrvy kind=chooser attempt=IZt2_Ugl
+389274 2026-11-12T11:43:06.073Z box.signin step=pick_account run=PETnDrvy why=own attempt=IZt2_Ugl
+389276 2026-11-12T11:43:06.286Z box.signin step=stopped run=PETnDrvy why=no_way_in:pick attempt=IZt2_Ugl
+389277 2026-11-12T11:43:06.286Z box.signin step=told run=PETnDrvy outcome=stopped live=yes

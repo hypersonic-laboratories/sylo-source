@@ -1,0 +1,17 @@
+sylo mac open: Bring an app to the front on their Mac, or show them a page.
+With --app, an app comes to the front, and the command answers with its window as sylo mac look shows it. With --url, an https page opens in their browser for them to look at. Work on a website, in their Chrome too, is sylo browser, not this.
+
+Gate: consequential. Read this manual in each run before using it; this page says whether it waits for the person's approval.
+Usage: sylo mac open [--app <text>] [--url <text>]
+
+Flags:
+  --app <text> (at most 64 chars): The app, by the name the Mac shows, such as Notes.
+  --url <text> (at most 2048 chars): The page's https address.
+
+Output: up to 20000 characters; longer output is cut.
+
+Examples:
+  sylo mac open --app Notes
+    Bring Notes to the front.
+  sylo mac open --url https://example.com/tickets
+    Show them that page.

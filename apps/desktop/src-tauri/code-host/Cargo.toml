@@ -1,0 +1,31 @@
+[package]
+name = "sylo-code-host"
+description = "The code host in the person's box: the device host's coding runs on Linux, which your Sylo's Durable Object connects to."
+version = "0.0.0"
+edition = "2024"
+# The minor of the toolchain rust-toolchain.toml pins, as the app's.
+rust-version = "1.99"
+publish = false
+
+[[bin]]
+name = "sylo-code-host"
+path = "src/main.rs"
+
+# The core it runs, and what Linux's own calls need: each crate one the workspace locks already.
+[dependencies]
+serde_json.workspace = true
+sylo-host-core.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc.workspace = true
+
+[dev-dependencies]
+sylo-host-core = { workspace = true, features = ["test-support"] }
+
+# The host enforces the person's settings, so it holds no unsafe code; `system`, which calls the system's C, allows it alone, with a SAFETY
+# comment on every block.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"

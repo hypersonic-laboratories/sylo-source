@@ -1,0 +1,14 @@
+sylo chat skip: While getting them started: they said they don't want a step, so skip it.
+Only when they say in words that they don't want to connect email or bring in memories now. The next step is said for you, in its own words and with its own card, so don't write it. It approves nothing; they can still do the step later.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo chat skip --step <email|import>
+
+Flags:
+  --step <email|import> (required): Which step they don't want.
+
+Output: up to 200 characters; longer output is cut.
+
+Examples:
+  sylo chat skip --step email
+    They said they'd rather not connect their email.

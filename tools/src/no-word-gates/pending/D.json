@@ -1,0 +1,517 @@
+[
+  {
+    "file": "apps/edge/src/notes.ts",
+    "symbol": "NOT_A_THING",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/cli/src/claim-key.ts",
+    "symbol": "KEY_FILLER_PHRASES",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/cli/src/claim-key.ts",
+    "symbol": "KEY_FILLER_WORDS",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/cli/src/claim-key.ts",
+    "symbol": "KEY_FUNCTION_WORDS",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/cli/src/claim-key.ts",
+    "symbol": "NEGATOR",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/cli/src/claim-key.ts",
+    "symbol": "RELATION_WORD",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/cli/src/profile-slots.ts",
+    "symbol": "ENDED",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/cli/src/profile-slots.ts",
+    "symbol": "NOT_CURRENT",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/cli/src/profile-slots.ts",
+    "symbol": "PAST_EVENT",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/cli/src/profile-slots.ts",
+    "symbol": "SCOPE_CLAUSE",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/cli/src/profile-slots.ts",
+    "symbol": "SLOTS",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/cli/src/profile-slots.ts",
+    "symbol": "statedAsCurrent",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/cli/src/profile-slots.ts",
+    "symbol": "stem",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/cli/src/profile-slots.ts",
+    "symbol": "subjectOf",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/cleanup.ts",
+    "symbol": "NEVER_PLAN",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/cleanup.ts",
+    "symbol": "PLAN_WORDS",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/cleanup.ts",
+    "symbol": "STOP",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/cleanup.ts",
+    "symbol": "TURNS",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/cleanup.ts",
+    "symbol": "stem",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/domains.ts",
+    "symbol": "CLAUSES",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/extract.ts",
+    "symbol": "ADDRESS_CUE",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/extract.ts",
+    "symbol": "GROUP_WORDS",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/extract.ts",
+    "symbol": "INSTRUCTION_LIKE",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/extract.ts",
+    "symbol": "KIN_OWNER",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/extract.ts",
+    "symbol": "LEADS",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/extract.ts",
+    "symbol": "NAMED_OWNER",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/extract.ts",
+    "symbol": "PERSON_WORDS",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/extract.ts",
+    "symbol": "REFERENCE_NUMBER",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/extract.ts",
+    "symbol": "STREET_ADDRESS",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/extract.ts",
+    "symbol": "STREET_ADDRESSES",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/extract.ts",
+    "symbol": "withKeptCodes",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/filing.ts",
+    "symbol": "ME",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/filing.ts",
+    "symbol": "TRANSIENT",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/filing.ts",
+    "symbol": "statedOf",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/forgotten.ts",
+    "symbol": "FORGET_ASK",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/general-memory.ts",
+    "symbol": "ABOUT_KEYS",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/general-memory.ts",
+    "symbol": "PREFERENCE_WORDS",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/general-memory.ts",
+    "symbol": "lineWords",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/import-labels.ts",
+    "symbol": "AFTER_APPOSITE",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/import-labels.ts",
+    "symbol": "AFTER_TOP",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/import-labels.ts",
+    "symbol": "ALSO_CALLED",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/import-labels.ts",
+    "symbol": "BEFORE_APPOSITE",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/import-labels.ts",
+    "symbol": "BEFORE_ROLE",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/import-labels.ts",
+    "symbol": "CONDITIONAL",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/import-labels.ts",
+    "symbol": "CO_BEFORE",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/import-labels.ts",
+    "symbol": "CO_ROLE",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/import-labels.ts",
+    "symbol": "FOUNDED_BY",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/import-labels.ts",
+    "symbol": "GOES_BY",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/import-labels.ts",
+    "symbol": "NOT_THE_PERSON",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/import-labels.ts",
+    "symbol": "OPENS_ON_YOU",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/import-labels.ts",
+    "symbol": "SELF_ASIDE",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/import-labels.ts",
+    "symbol": "SPEAKS_TO_PERSON",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/import-labels.ts",
+    "symbol": "TOP_ROLE",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/import-labels.ts",
+    "symbol": "YOUR_HANDLE",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/import-labels.ts",
+    "symbol": "YOU_ARE",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/import-labels.ts",
+    "symbol": "YOU_ARE_IMPORT",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/import-labels.ts",
+    "symbol": "isTopOf",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/journal-keys.ts",
+    "symbol": "SETTING",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/journal-keys.ts",
+    "symbol": "SPOKEN",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/keep.ts",
+    "symbol": "NOTE_LEAD",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/keep.ts",
+    "symbol": "PARTNER_WORD",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/keep.ts",
+    "symbol": "RELATION_ENDED",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/keep.ts",
+    "symbol": "SPEAKS_AS_OR_TO",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/keep.ts",
+    "symbol": "endedRelation",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/keep.ts",
+    "symbol": "subjectOf",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/keep.ts",
+    "symbol": "thingWords",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/know-how.ts",
+    "symbol": "ABOUT_SOMEONE",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/know-how.ts",
+    "symbol": "LOOSENING",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/morning-brief.ts",
+    "symbol": "HOME_IN",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/morning-brief.ts",
+    "symbol": "saidOfThem",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/morning-brief.ts",
+    "symbol": "zoneCity",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/near-note.ts",
+    "symbol": "TIME_WORDS",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/renote.ts",
+    "symbol": "CORRECTION",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/renote.ts",
+    "symbol": "FILLER",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/renote.ts",
+    "symbol": "REMEMBER",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/standing-cue.ts",
+    "symbol": "ACKNOWLEDGEMENT",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/standing-cue.ts",
+    "symbol": "ASKS_AFTER",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/standing-cue.ts",
+    "symbol": "BARE_FORGET",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/standing-cue.ts",
+    "symbol": "CHANGE_CUE",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/standing-cue.ts",
+    "symbol": "CLAIM",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/standing-cue.ts",
+    "symbol": "GRANTS",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/standing-cue.ts",
+    "symbol": "NOT_TO_KEEP",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/standing-cue.ts",
+    "symbol": "ONE_OFF_CUE",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/standing-cue.ts",
+    "symbol": "RAIL",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/standing-cue.ts",
+    "symbol": "STANDING_CUE",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/standing-cue.ts",
+    "symbol": "hasForgetWord",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/standing-cue.ts",
+    "symbol": "isBareForget",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/standing-instruction.ts",
+    "symbol": "FRAME_WORDS",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/standing-instruction.ts",
+    "symbol": "THE_USER",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/subject-cues.ts",
+    "symbol": "wordsOf",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/subject-index.ts",
+    "symbol": "personLines",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/subject-index.ts",
+    "symbol": "withoutName",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/sweep-recall.ts",
+    "symbol": "IN_FACT",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/sweep-recall.ts",
+    "symbol": "IN_MESSAGE",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/sweep-recall.ts",
+    "symbol": "RELATION_GROUPS",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/sweep-recall.ts",
+    "symbol": "besides",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/sweep.ts",
+    "symbol": "COMMON_WORDS",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/sweep.ts",
+    "symbol": "FILLER",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/sweep.ts",
+    "symbol": "GUESS_PRIVATE",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/sweep.ts",
+    "symbol": "HEDGED",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/sweep.ts",
+    "symbol": "REPLACES_DETAIL",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/sweep.ts",
+    "symbol": "surerWith",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/sweep.ts",
+    "symbol": "unhedged",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  }
+]

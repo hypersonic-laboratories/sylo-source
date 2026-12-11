@@ -1,0 +1,3368 @@
+[
+  {
+    "file": "apps/app/src/features/chat/Transcript.web.tsx",
+    "symbol": "Transcript",
+    "class": "syntax",
+    "why": "`Transcript`: a file, MIME, DOM, markup or style format, not a person's words (matches: INPUT TEXTAREA SELECT)"
+  },
+  {
+    "file": "apps/app/src/features/chat/approval/live.ts",
+    "symbol": "commitWords",
+    "class": "own-line",
+    "why": "`commitWords`: parses a line or copy our own code wrote (matches: startsWith(add))"
+  },
+  {
+    "file": "apps/app/src/features/chat/attachments/FileReader.tsx",
+    "symbol": "FileReader",
+    "class": "syntax",
+    "why": "`FileReader`: a file, MIME, DOM, markup or style format, not a person's words (matches: markdown)"
+  },
+  {
+    "file": "apps/app/src/features/chat/attachments/dev-attach.ts",
+    "symbol": "begin",
+    "class": "mock",
+    "why": "`begin`: dev-only pretend Sylo (matches: startsWith(slow-))"
+  },
+  {
+    "file": "apps/app/src/features/chat/attachments/drop-stage.ts",
+    "symbol": "CHAT_ROUTES",
+    "class": "syntax",
+    "why": "`CHAT_ROUTES`: a file, MIME, DOM, markup or style format, not a person's words (matches: chat task idea browser)"
+  },
+  {
+    "file": "apps/app/src/features/chat/attachments/drop-stage.ts",
+    "symbol": "REMOTE_THREAD_ROUTE",
+    "class": "syntax",
+    "why": "`REMOTE_THREAD_ROUTE`: a file, MIME, DOM, markup or style format, not a person's words (matches: code new settings)"
+  },
+  {
+    "file": "apps/app/src/features/chat/attachments/limits.ts",
+    "symbol": "isSvg",
+    "class": "syntax",
+    "why": "`isSvg`: a file, MIME, DOM, markup or style format, not a person's words (matches: svg)"
+  },
+  {
+    "file": "apps/app/src/features/chat/attachments/paste.ts",
+    "symbol": "dragCarriesFiles",
+    "class": "syntax",
+    "why": "`dragCarriesFiles`: a file, MIME, DOM, markup or style format, not a person's words (matches: includes(Files))"
+  },
+  {
+    "file": "apps/app/src/features/chat/attachments/paste.ts",
+    "symbol": "extensionOf",
+    "class": "syntax",
+    "why": "`extensionOf`: a file, MIME, DOM, markup or style format, not a person's words (matches: image)"
+  },
+  {
+    "file": "apps/app/src/features/chat/attachments/paste.ts",
+    "symbol": "namePasted",
+    "class": "syntax",
+    "why": "`namePasted`: a file, MIME, DOM, markup or style format, not a person's words (matches: image blob)"
+  },
+  {
+    "file": "apps/app/src/features/chat/attachments/paste.ts",
+    "symbol": "pastedFiles",
+    "class": "syntax",
+    "why": "`pastedFiles`: a file, MIME, DOM, markup or style format, not a person's words (matches: table)"
+  },
+  {
+    "file": "apps/app/src/features/chat/attachments/pick-types.ts",
+    "symbol": "extensionOfType",
+    "class": "syntax",
+    "why": "`extensionOfType`: a file, MIME, DOM, markup or style format, not a person's words (matches: image)"
+  },
+  {
+    "file": "apps/app/src/features/chat/attachments/pick-types.ts",
+    "symbol": "isOpaqueName",
+    "class": "syntax",
+    "why": "`isOpaqueName`: a file, MIME, DOM, markup or style format, not a person's words (matches: image picker image picker ImagePicker cropped)"
+  },
+  {
+    "file": "apps/app/src/features/chat/attachments/pick-types.ts",
+    "symbol": "kindOfType",
+    "class": "syntax",
+    "why": "`kindOfType`: a file, MIME, DOM, markup or style format, not a person's words (matches: startsWith(image/))"
+  },
+  {
+    "file": "apps/app/src/features/chat/attachments/preview/csv.ts",
+    "symbol": "guessDelimiter",
+    "class": "syntax",
+    "why": "`guessDelimiter`: a file, MIME, DOM, markup or style format, not a person's words (matches: tsv)"
+  },
+  {
+    "file": "apps/app/src/features/chat/attachments/preview/office.ts",
+    "symbol": "docxToMarkdown",
+    "class": "syntax",
+    "why": "`docxToMarkdown`: a file, MIME, DOM, markup or style format, not a person's words (matches: tbl tbl)"
+  },
+  {
+    "file": "apps/app/src/features/chat/attachments/preview/office.ts",
+    "symbol": "paragraphText",
+    "class": "syntax",
+    "why": "`paragraphText`: a file, MIME, DOM, markup or style format, not a person's words (matches: tab)"
+  },
+  {
+    "file": "apps/app/src/features/chat/attachments/preview/office.ts",
+    "symbol": "readOffice",
+    "class": "syntax",
+    "why": "`readOffice`: a file, MIME, DOM, markup or style format, not a person's words (matches: worksheets xml)"
+  },
+  {
+    "file": "apps/app/src/features/chat/attachments/preview/office.ts",
+    "symbol": "sheetToTable",
+    "class": "syntax",
+    "why": "`sheetToTable`: a file, MIME, DOM, markup or style format, not a person's words (matches: row row)"
+  },
+  {
+    "file": "apps/app/src/features/chat/attachments/preview/office.ts",
+    "symbol": "xlsxSheets",
+    "class": "syntax",
+    "why": "`xlsxSheets`: a file, MIME, DOM, markup or style format, not a person's words (matches: Relationship)"
+  },
+  {
+    "file": "apps/app/src/features/chat/browser/live/live.ts",
+    "symbol": "localBox",
+    "class": "syntax",
+    "why": "`localBox`: a file, MIME, DOM, markup or style format, not a person's words (matches: turns)"
+  },
+  {
+    "file": "apps/app/src/features/chat/browser/live/waiting.ts",
+    "symbol": "chromeExitText",
+    "class": "own-line",
+    "why": "`chromeExitText`: parses a line or copy our own code wrote (matches: Chrome)"
+  },
+  {
+    "file": "apps/app/src/features/chat/browser/pages.ts",
+    "symbol": "pageFor",
+    "class": "mock",
+    "why": "`pageFor`: the pretend browser pages the dev chat draws (matches: sign log)"
+  },
+  {
+    "file": "apps/app/src/features/chat/browser/pages.ts",
+    "symbol": "parseAction",
+    "class": "mock",
+    "why": "`parseAction`: the pretend browser pages the dev chat draws (matches: Clicked)"
+  },
+  {
+    "file": "apps/app/src/features/chat/cards/artifacts/documentExport.ts",
+    "symbol": "documentFile",
+    "class": "syntax",
+    "why": "`documentFile`: a file, MIME, DOM, markup or style format, not a person's words (matches: svg)"
+  },
+  {
+    "file": "apps/app/src/features/chat/cards/artifacts/html.ts",
+    "symbol": "htmlWords",
+    "class": "syntax",
+    "why": "`htmlWords`: a file, MIME, DOM, markup or style format, not a person's words (matches: script style template svg noscript)"
+  },
+  {
+    "file": "apps/app/src/features/chat/cards/artifacts/syntax.ts",
+    "symbol": "RULES",
+    "class": "syntax",
+    "why": "`RULES`: a file, MIME, DOM, markup or style format, not a person's words (matches: rem deg)"
+  },
+  {
+    "file": "apps/app/src/features/chat/cards/parts.tsx",
+    "symbol": "unbroken",
+    "class": "syntax",
+    "why": "`unbroken`: a file, MIME, DOM, markup or style format, not a person's words (matches: min)"
+  },
+  {
+    "file": "apps/app/src/features/chat/cards/phone/handoff.ts",
+    "symbol": "bodyJoin",
+    "class": "syntax",
+    "why": "`bodyJoin`: a file, MIME, DOM, markup or style format, not a person's words (matches: iPhone iPad iPod Macintosh)"
+  },
+  {
+    "file": "apps/app/src/features/chat/cards/phone/handoff.ts",
+    "symbol": "phoneApps",
+    "class": "syntax",
+    "why": "`phoneApps`: a file, MIME, DOM, markup or style format, not a person's words (matches: iPhone iPad iPod Android)"
+  },
+  {
+    "file": "apps/app/src/features/chat/cards/requests/FileCard.tsx",
+    "symbol": "FileBody",
+    "class": "syntax",
+    "why": "`FileBody`: a file, MIME, DOM, markup or style format, not a person's words (matches: includes(photo))"
+  },
+  {
+    "file": "apps/app/src/features/chat/cards/requests/FileCard.tsx",
+    "symbol": "Preview",
+    "class": "syntax",
+    "why": "`Preview`: a file, MIME, DOM, markup or style format, not a person's words (matches: pdf)"
+  },
+  {
+    "file": "apps/app/src/features/chat/cards/requests/FileCard.tsx",
+    "symbol": "tidy",
+    "class": "syntax",
+    "why": "`tidy`: a file, MIME, DOM, markup or style format, not a person's words (matches: JPE HEIC PNG)"
+  },
+  {
+    "file": "apps/app/src/features/chat/chips-row.ts",
+    "symbol": "CHIPS_ROW",
+    "class": "syntax",
+    "why": "`CHIPS_ROW`: a file, MIME, DOM, markup or style format, not a person's words (matches: root Stack Buttons Button Button)"
+  },
+  {
+    "file": "apps/app/src/features/chat/composerCatch.ts",
+    "symbol": "strayPasteText",
+    "class": "syntax",
+    "why": "`strayPasteText`: a file, MIME, DOM, markup or style format, not a person's words (matches: includes(Files))"
+  },
+  {
+    "file": "apps/app/src/features/chat/confirm/words.ts",
+    "symbol": "confirmRows",
+    "class": "own-line",
+    "why": "`confirmRows`: parses a line or copy our own code wrote (matches: startsWith(note ))"
+  },
+  {
+    "file": "apps/app/src/features/chat/dev/asks.ts",
+    "symbol": "lookedUp",
+    "class": "mock",
+    "why": "`lookedUp`: dev-only pretend Sylo (matches: startsWith(2026 return))"
+  },
+  {
+    "file": "apps/app/src/features/chat/dev/stress-data.ts",
+    "symbol": "WORDS",
+    "class": "mock",
+    "why": "`WORDS`: dev-only pretend Sylo (matches: the|a|flight|hotel|dentist|Tuesday|train|booking|reminder...)"
+  },
+  {
+    "file": "apps/app/src/features/chat/dev/talk-text.ts",
+    "symbol": "WORDS",
+    "class": "mock",
+    "why": "`WORDS`: dev-only pretend Sylo (matches: the|a|flight|hotel|dentist|Tuesday|train|booking|reminder...)"
+  },
+  {
+    "file": "apps/app/src/features/chat/model-notice.ts",
+    "symbol": "FELL_BACK",
+    "class": "own-line",
+    "why": "`FELL_BACK`: parses a line or copy our own code wrote (matches: Having trouble reaching … … … Grok OpenRouter Falling bac...)"
+  },
+  {
+    "file": "apps/app/src/features/chat/model-notice.ts",
+    "symbol": "UNREACHABLE",
+    "class": "own-line",
+    "why": "`UNREACHABLE`: parses a line or copy our own code wrote (matches: Having trouble reaching the your model)"
+  },
+  {
+    "file": "apps/app/src/features/chat/noted/dev-receipts.ts",
+    "symbol": "answer",
+    "class": "mock",
+    "why": "`answer`: dev-only pretend Sylo (matches: change actually)"
+  },
+  {
+    "file": "apps/app/src/features/chat/paste/context.ts",
+    "symbol": "importCardShown",
+    "class": "own-line",
+    "why": "`importCardShown`: parses a line or copy our own code wrote (matches: includes(Import))"
+  },
+  {
+    "file": "apps/app/src/features/chat/paste/dev-paste.ts",
+    "symbol": "standInPaste",
+    "class": "mock",
+    "why": "`standInPaste`: dev-only pretend Sylo (matches: startsWith(Can you))"
+  },
+  {
+    "file": "apps/app/src/features/chat/paste/import-words.ts",
+    "symbol": "bubbleText",
+    "class": "own-line",
+    "why": "`bubbleText`: parses a line or copy our own code wrote (matches: Pasted lines from)"
+  },
+  {
+    "file": "apps/app/src/features/chat/reference.ts",
+    "symbol": "KIND_AND_ID",
+    "class": "own-line",
+    "why": "`KIND_AND_ID`: parses a line or copy our own code wrote (matches: skill soul app)"
+  },
+  {
+    "file": "apps/app/src/features/chat/reference.ts",
+    "symbol": "readReferenceQuote",
+    "class": "own-line",
+    "why": "`readReferenceQuote`: parses a line or copy our own code wrote (matches: About this fact routine idea post task document hub item)"
+  },
+  {
+    "file": "apps/app/src/features/chat/select-start.ts",
+    "symbol": "argbOf",
+    "class": "syntax",
+    "why": "`argbOf`: a file, MIME, DOM, markup or style format, not a person's words (matches: rgba)"
+  },
+  {
+    "file": "apps/app/src/features/chat/step-tense.ts",
+    "symbol": "NOT_VERBS",
+    "class": "display",
+    "why": "`NOT_VERBS`: cosmetic tense shaping of our own step lines (matches: anything|awning|boarding|bring|ceiling|clothing|dining|du...)"
+  },
+  {
+    "file": "apps/app/src/features/chat/step-tense.ts",
+    "symbol": "pastOf",
+    "class": "display",
+    "why": "`pastOf`: cosmetic tense shaping of our own step lines (matches: ing)"
+  },
+  {
+    "file": "apps/app/src/features/chat/sylo-reaction.ts",
+    "symbol": "sampleReaction",
+    "class": "mock",
+    "why": "`sampleReaction`: dev-only pretend Sylo (matches: includes(?))"
+  },
+  {
+    "file": "apps/app/src/features/chat/ui/blocks.ts",
+    "symbol": "ROOT_LINE",
+    "class": "syntax",
+    "why": "`ROOT_LINE`: a file, MIME, DOM, markup or style format, not a person's words (matches: root Stack)"
+  },
+  {
+    "file": "apps/app/src/features/chat/ui/picks.ts",
+    "symbol": "AMOUNT",
+    "class": "date-number",
+    "why": "`AMOUNT`: reads amounts, currencies and dates from structured fields the model filled (matches: USD EUR GBP CAD AUD CHF JPY)"
+  },
+  {
+    "file": "apps/app/src/features/chat/ui/picks.ts",
+    "symbol": "DATES",
+    "class": "date-number",
+    "why": "`DATES`: reads amounts, currencies and dates from structured fields the model filled (matches: Jan Feb Mar Apr May Jun Jul Aug Sep Sept Oct Nov Dec thro...)"
+  },
+  {
+    "file": "apps/app/src/features/chat/ui/picks.ts",
+    "symbol": "amountOf",
+    "class": "date-number",
+    "why": "`amountOf`: reads amounts, currencies and dates from structured fields the model filled (matches: USD EUR GBP CAD AUD CHF JPY)"
+  },
+  {
+    "file": "apps/app/src/features/chat/ui/picks.ts",
+    "symbol": "minutesOf",
+    "class": "date-number",
+    "why": "`minutesOf`: reads amounts, currencies and dates from structured fields the model filled (matches: ours utes)"
+  },
+  {
+    "file": "apps/app/src/features/chat/ui/picks.ts",
+    "symbol": "photoSource",
+    "class": "syntax",
+    "why": "`photoSource`: an image address (matches: localhost)"
+  },
+  {
+    "file": "apps/app/src/features/chat/useComposerCatch.web.ts",
+    "symbol": "useComposerCatch",
+    "class": "syntax",
+    "why": "`useComposerCatch`: a file, MIME, DOM, markup or style format, not a person's words (matches: includes(Files))"
+  },
+  {
+    "file": "apps/app/src/features/chat/useEndFollower.ts",
+    "symbol": "usePinLatch",
+    "class": "syntax",
+    "why": "`usePinLatch`: a file, MIME, DOM, markup or style format, not a person's words (matches: endsWith(onScrollBeginDrag))"
+  },
+  {
+    "file": "apps/edge/src/alarm-steps.ts",
+    "symbol": "AlarmSteps",
+    "class": "own-line",
+    "why": "`AlarmSteps`: parses a line, tool name or key our own code wrote (matches: startsWith(pass:))"
+  },
+  {
+    "file": "apps/edge/src/analytics/events.ts",
+    "symbol": "clientOf",
+    "class": "syntax",
+    "why": "`clientOf`: a format, header, route, id, file type or provider string, not a person's words (matches: startsWith(sylo-app-store/))"
+  },
+  {
+    "file": "apps/edge/src/analytics/events.ts",
+    "symbol": "STOP_REASONS",
+    "class": "syntax",
+    "why": "`STOP_REASONS`: pi's own stop-reason codes for a count's closed list, never a person's words; it decides nothing but which word a count carries (matches: stop|toolUse|length|error|aborted)"
+  },
+  {
+    "file": "apps/edge/src/analytics/events.ts",
+    "symbol": "modelOf",
+    "class": "syntax",
+    "why": "`modelOf`: reads a model id from the deployment's config (MODEL_ID) into its family for a count, never a person's words; it decides nothing but the count's word (matches: deepseek/deepseek-v4.1-flash)"
+  },
+  {
+    "file": "apps/edge/src/approvals.ts",
+    "symbol": "errorOf",
+    "class": "syntax",
+    "why": "`errorOf` matches a third party's error text (error) to classify a failure; the string is the provider's, not a person's words."
+  },
+  {
+    "file": "apps/edge/src/at-home/channel-records.ts",
+    "symbol": "ChannelRecords",
+    "class": "syntax",
+    "why": "`ChannelRecords`: a format, header, route, id, file type or provider string, not a person's words (matches: includes(vault))"
+  },
+  {
+    "file": "apps/edge/src/at-home/keeper.ts",
+    "symbol": "keeperWaitMs",
+    "class": "syntax",
+    "why": "`keeperWaitMs`: a format, header, route, id, file type or provider string, not a person's words (matches: startsWith(/v1/blobs/))"
+  },
+  {
+    "file": "apps/edge/src/box/browser-tasks.ts",
+    "symbol": "BrowserTasks",
+    "class": "own-line",
+    "why": "`BrowserTasks`: parses a line our own task wrote (matches: startsWith(Page: ))"
+  },
+  {
+    "file": "apps/edge/src/box/browser-tasks.ts",
+    "symbol": "guardClosedBy",
+    "class": "own-line",
+    "why": "`guardClosedBy`: parses a line our own task wrote (matches: guard)"
+  },
+  {
+    "file": "apps/edge/src/box/browser-tasks.ts",
+    "symbol": "withNote",
+    "class": "own-line",
+    "why": "`withNote`: parses a line our own task wrote (matches: startsWith(Page: ))"
+  },
+  {
+    "file": "apps/edge/src/box/chrome-window-stand-in.ts",
+    "symbol": "Extension",
+    "class": "own-line",
+    "why": "`Extension`: parses a line, tool name or key our own code wrote (matches: startsWith(view_))"
+  },
+  {
+    "file": "apps/edge/src/box/home-route.ts",
+    "symbol": "BEARER",
+    "class": "syntax",
+    "why": "`BEARER`: a format, header, route, id, file type or provider string, not a person's words (matches: Bearer)"
+  },
+  {
+    "file": "apps/edge/src/box/home-route.ts",
+    "symbol": "END",
+    "class": "syntax",
+    "why": "`END`: a format, header, route, id, file type or provider string, not a person's words (matches: backup end)"
+  },
+  {
+    "file": "apps/edge/src/box/home-route.ts",
+    "symbol": "PART",
+    "class": "syntax",
+    "why": "`PART`: a format, header, route, id, file type or provider string, not a person's words (matches: backup)"
+  },
+  {
+    "file": "apps/edge/src/box/home-route.ts",
+    "symbol": "UPLOAD",
+    "class": "syntax",
+    "why": "`UPLOAD`: a format, header, route, id, file type or provider string, not a person's words (matches: backup)"
+  },
+  {
+    "file": "apps/edge/src/box/mac-link.ts",
+    "symbol": "lostFrame",
+    "class": "syntax",
+    "why": "`lostFrame`: a format, header, route, id, file type or provider string, not a person's words (matches: includes(box_lost))"
+  },
+  {
+    "file": "apps/edge/src/box/relay.ts",
+    "symbol": "TURN_URL",
+    "class": "syntax",
+    "why": "`TURN_URL`: a format, header, route, id, file type or provider string, not a person's words (matches: turns transport udp tcp)"
+  },
+  {
+    "file": "apps/edge/src/box/relay.ts",
+    "symbol": "viewerUrls",
+    "class": "syntax",
+    "why": "`viewerUrls`: a format, header, route, id, file type or provider string, not a person's words (matches: turn transport udp)"
+  },
+  {
+    "file": "apps/edge/src/box/restart-world.ts",
+    "symbol": "Chrome.receive",
+    "class": "own-line",
+    "why": "`Chrome.receive`: parses a line, tool name or key our own code wrote (matches: view window)"
+  },
+  {
+    "file": "apps/edge/src/box/signin-record.ts",
+    "symbol": "DOTTED_WORD",
+    "class": "own-line",
+    "why": "`DOTTED_WORD`: parses a line, tool name or key our own code wrote (matches: focus ready)"
+  },
+  {
+    "file": "apps/edge/src/box/signin-record.ts",
+    "symbol": "PROVIDER_WORDS",
+    "class": "model-struct",
+    "why": "`PROVIDER_WORDS`: the fixed provider tokens the sign-in record schema allows (matches: none|unknown|google|apple|microsoft|facebook|github|disco...)"
+  },
+  {
+    "file": "apps/edge/src/call-testing.ts",
+    "symbol": "readAnswer",
+    "class": "mock",
+    "why": "`readAnswer`: test and bench harness (matches: endsWith(data: [DONE]\n\n))"
+  },
+  {
+    "file": "apps/edge/src/cli/places.ts",
+    "symbol": "drawMaps",
+    "class": "own-line",
+    "why": "`drawMaps`: parses a line, tool name or key our own code wrote (matches: includes(Map())"
+  },
+  {
+    "file": "apps/edge/src/connect.ts",
+    "symbol": "desktopPlatformOf",
+    "class": "syntax",
+    "why": "`desktopPlatformOf`: a format, header, route, id, file type or provider string, not a person's words (matches: Macintosh)"
+  },
+  {
+    "file": "apps/edge/src/connect.ts",
+    "symbol": "deviceAgentOf",
+    "class": "syntax",
+    "why": "`deviceAgentOf`: a format, header, route, id, file type or provider string, not a person's words (matches: Edg iOS)"
+  },
+  {
+    "file": "apps/edge/src/connectors/composio/client.ts",
+    "symbol": "ComposioClient.type",
+    "class": "syntax",
+    "why": "`ComposioClient.type`: a format, header, route, id, file type or provider string, not a person's words (matches: boundary)"
+  },
+  {
+    "file": "apps/edge/src/connectors/composio/client.ts",
+    "symbol": "FILE_HOST",
+    "class": "syntax",
+    "why": "`FILE_HOST`: a format, header, route, id, file type or provider string, not a person's words (matches: cloudflarestorage com)"
+  },
+  {
+    "file": "apps/edge/src/connectors/composio/client.ts",
+    "symbol": "failureOf",
+    "class": "syntax",
+    "why": "`failureOf` matches a third party's error text (includes(connectedaccount)) to classify a failure; the string is the provider's, not a person's words."
+  },
+  {
+    "file": "apps/edge/src/connectors/composio/client.ts",
+    "symbol": "proxyBody",
+    "class": "syntax",
+    "why": "`proxyBody`: a format, header, route, id, file type or provider string, not a person's words (matches: includes(authorization))"
+  },
+  {
+    "file": "apps/edge/src/connectors/composio/client.ts",
+    "symbol": "toolOf",
+    "class": "syntax",
+    "why": "`toolOf`: a format, header, route, id, file type or provider string, not a person's words (matches: hint)"
+  },
+  {
+    "file": "apps/edge/src/connectors/composio/client.ts",
+    "symbol": "CONFIG_NAME",
+    "class": "own-line",
+    "why": "`CONFIG_NAME`: checks the name our own code gives an auth config it makes at Composio, never a person's words (matches: managed open key)"
+  },
+  {
+    "file": "apps/edge/src/connectors/settings.ts",
+    "symbol": "ConnectSettings",
+    "class": "syntax",
+    "why": "`ConnectSettings`: a format, header, route, id, file type or provider string, not a person's words (matches: oauth callback)"
+  },
+  {
+    "file": "apps/edge/src/connectors/settings.ts",
+    "symbol": "ConnectSettings.returnAddress",
+    "class": "syntax",
+    "why": "`ConnectSettings.returnAddress`: a format, header, route, id, file type or provider string, not a person's words (matches: includes(?))"
+  },
+  {
+    "file": "apps/edge/src/connectors/store.ts",
+    "symbol": "widenFlows",
+    "class": "syntax",
+    "why": "`widenFlows`: a format, header, route, id, file type or provider string, not a person's words (matches: includes(backend))"
+  },
+  {
+    "file": "apps/edge/src/credential-mask.ts",
+    "symbol": "privateKey",
+    "class": "secret",
+    "why": "`privateKey`: keeps credentials, codes and card numbers out of the model, the chat and logs (matches: BEGIN PRIVATE KEY END PRIVATE KEY)"
+  },
+  {
+    "file": "apps/edge/src/debug-route.ts",
+    "symbol": "BEARER",
+    "class": "syntax",
+    "why": "`BEARER`: a format, header, route, id, file type or provider string, not a person's words (matches: Bearer)"
+  },
+  {
+    "file": "apps/edge/src/debug-trace-text.ts",
+    "symbol": "APP_PASSWORD",
+    "class": "secret",
+    "why": "`APP_PASSWORD`: keeps credentials, codes and card numbers out of the model, the chat and logs (matches: app lication specific password)"
+  },
+  {
+    "file": "apps/edge/src/debug-trace-text.ts",
+    "symbol": "AUTH_HEADER",
+    "class": "secret",
+    "why": "`AUTH_HEADER`: keeps credentials, codes and card numbers out of the model, the chat and logs (matches: authorization)"
+  },
+  {
+    "file": "apps/edge/src/debug-trace-text.ts",
+    "symbol": "BEARER",
+    "class": "secret",
+    "why": "`BEARER`: keeps credentials, codes and card numbers out of the model, the chat and logs (matches: bearer basic)"
+  },
+  {
+    "file": "apps/edge/src/debug-trace-text.ts",
+    "symbol": "CARD_CODE",
+    "class": "secret",
+    "why": "`CARD_CODE`: keeps credentials, codes and card numbers out of the model, the chat and logs (matches: cvv cvc csc security code)"
+  },
+  {
+    "file": "apps/edge/src/debug-trace-text.ts",
+    "symbol": "CODE_AFTER_WORD",
+    "class": "secret",
+    "why": "`CODE_AFTER_WORD`: keeps credentials, codes and card numbers out of the model, the chat and logs (matches: code codes otp passcode pin verification verify one time ...)"
+  },
+  {
+    "file": "apps/edge/src/debug-trace-text.ts",
+    "symbol": "CODE_ASSIGNED",
+    "class": "secret",
+    "why": "`CODE_ASSIGNED`: keeps credentials, codes and card numbers out of the model, the chat and logs (matches: code otp pin)"
+  },
+  {
+    "file": "apps/edge/src/debug-trace-text.ts",
+    "symbol": "CODE_BEFORE_WORD",
+    "class": "secret",
+    "why": "`CODE_BEFORE_WORD`: keeps credentials, codes and card numbers out of the model, the chat and logs (matches: code codes otp passcode pin verification verify one time ...)"
+  },
+  {
+    "file": "apps/edge/src/debug-trace-text.ts",
+    "symbol": "COOKIE",
+    "class": "secret",
+    "why": "`COOKIE`: keeps credentials, codes and card numbers out of the model, the chat and logs (matches: set cookie)"
+  },
+  {
+    "file": "apps/edge/src/debug-trace-text.ts",
+    "symbol": "ENV_SECRET",
+    "class": "secret",
+    "why": "`ENV_SECRET`: keeps credentials, codes and card numbers out of the model, the chat and logs (matches: secret token password)"
+  },
+  {
+    "file": "apps/edge/src/debug-trace-text.ts",
+    "symbol": "JWT",
+    "class": "secret",
+    "why": "`JWT`: keeps credentials, codes and card numbers out of the model, the chat and logs (matches: eyJ)"
+  },
+  {
+    "file": "apps/edge/src/debug-trace-text.ts",
+    "symbol": "KEY_PREFIX",
+    "class": "secret",
+    "why": "`KEY_PREFIX`: keeps credentials, codes and card numbers out of the model, the chat and logs (matches: ghp gho ghs ghu ghr github pat glpat xox AKIA ASIA AIza)"
+  },
+  {
+    "file": "apps/edge/src/debug-trace-text.ts",
+    "symbol": "LOGIN_PAIR",
+    "class": "secret",
+    "why": "`LOGIN_PAIR`: keeps credentials, codes and card numbers out of the model, the chat and logs (matches: login credentials creds)"
+  },
+  {
+    "file": "apps/edge/src/debug-trace-text.ts",
+    "symbol": "PASSWORD_LINE",
+    "class": "secret",
+    "why": "`PASSWORD_LINE`: keeps credentials, codes and card numbers out of the model, the chat and logs (matches: pass word phrase pwd)"
+  },
+  {
+    "file": "apps/edge/src/debug-trace-text.ts",
+    "symbol": "PRIVATE_KEY",
+    "class": "secret",
+    "why": "`PRIVATE_KEY`: keeps credentials, codes and card numbers out of the model, the chat and logs (matches: BEGIN PRIVATE KEY END PRIVATE KEY)"
+  },
+  {
+    "file": "apps/edge/src/debug-trace-text.ts",
+    "symbol": "QUERY_SECRET",
+    "class": "secret",
+    "why": "`QUERY_SECRET`: keeps credentials, codes and card numbers out of the model, the chat and logs (matches: token access token token refresh token key api key apikey...)"
+  },
+  {
+    "file": "apps/edge/src/debug-trace-text.ts",
+    "symbol": "SECRET_ASSIGNED",
+    "class": "secret",
+    "why": "`SECRET_ASSIGNED`: keeps credentials, codes and card numbers out of the model, the chat and logs (matches: pass word phrase code pwd secret api key access token aut...)"
+  },
+  {
+    "file": "apps/edge/src/debug-trace-text.ts",
+    "symbol": "SECRET_FLAG",
+    "class": "secret",
+    "why": "`SECRET_FLAG`: keeps credentials, codes and card numbers out of the model, the chat and logs (matches: pass word phrase secret token api key key otp code)"
+  },
+  {
+    "file": "apps/edge/src/debug-trace-text.ts",
+    "symbol": "USE_NUMBER",
+    "class": "secret",
+    "why": "`USE_NUMBER`: keeps credentials, codes and card numbers out of the model, the chat and logs (matches: use enter type input)"
+  },
+  {
+    "file": "apps/edge/src/details-stated.ts",
+    "symbol": "dateForms",
+    "class": "date-number",
+    "why": "`dateForms`: reads a date form in a value the person stated (matches: jan uary feb ruary mar apr may june july aug ust sep embe...)"
+  },
+  {
+    "file": "apps/edge/src/egress.ts",
+    "symbol": "CLICK_STEP",
+    "class": "secret",
+    "why": "`CLICK_STEP`: keeps credentials, codes and card numbers out of the model, the chat and logs (matches: click)"
+  },
+  {
+    "file": "apps/edge/src/egress.ts",
+    "symbol": "PRESS_STEP",
+    "class": "secret",
+    "why": "`PRESS_STEP`: keeps credentials, codes and card numbers out of the model, the chat and logs (matches: press)"
+  },
+  {
+    "file": "apps/edge/src/egress.ts",
+    "symbol": "TYPE_STEP",
+    "class": "secret",
+    "why": "`TYPE_STEP`: keeps credentials, codes and card numbers out of the model, the chat and logs (matches: type)"
+  },
+  {
+    "file": "apps/edge/src/errors.ts",
+    "symbol": "GENERATED_HOST",
+    "class": "syntax",
+    "why": "`GENERATED_HOST`: a format, header, route, id, file type or provider string, not a person's words (matches: railway app)"
+  },
+  {
+    "file": "apps/edge/src/fast-frames.ts",
+    "symbol": "mayBeHello",
+    "class": "syntax",
+    "why": "`mayBeHello`: a format, header, route, id, file type or provider string, not a person's words (matches: includes(\"hello\"))"
+  },
+  {
+    "file": "apps/edge/src/fast-frames.ts",
+    "symbol": "mayBeStop",
+    "class": "syntax",
+    "why": "`mayBeStop`: a format, header, route, id, file type or provider string, not a person's words (matches: includes(\"stop\"))"
+  },
+  {
+    "file": "apps/edge/src/favicon.ts",
+    "symbol": "declaredIcon",
+    "class": "syntax",
+    "why": "`declaredIcon`: HTML markup, a `<link>` tag and the `icon` and `apple-touch-icon` link types of a site's page, not a person's words (matches: link icon apple-touch-icon)"
+  },
+  {
+    "file": "apps/edge/src/favicon.ts",
+    "symbol": "readHead",
+    "class": "syntax",
+    "why": "`readHead`: HTML markup, the `</head>` end tag of a site's page, not a person's words (matches: includes(</head))"
+  },
+  {
+    "file": "apps/edge/src/feed-tools.ts",
+    "symbol": "TITLE_LINE",
+    "class": "syntax",
+    "why": "`TITLE_LINE`: a format, header, route, id, file type or provider string, not a person's words (matches: Title)"
+  },
+  {
+    "file": "apps/edge/src/feed-tools.ts",
+    "symbol": "pictureCandidates",
+    "class": "syntax",
+    "why": "`pictureCandidates`: a format, header, route, id, file type or provider string, not a person's words (matches: html)"
+  },
+  {
+    "file": "apps/edge/src/feed.ts",
+    "symbol": "FeedDesk.personNames",
+    "class": "own-line",
+    "why": "`FeedDesk.personNames`: parses a subject key our own code wrote (matches: startsWith(person/))"
+  },
+  {
+    "file": "apps/edge/src/feed.ts",
+    "symbol": "FeedDesk.places",
+    "class": "own-line",
+    "why": "`FeedDesk.places`: parses a subject key our own code wrote (matches: startsWith(place/))"
+  },
+  {
+    "file": "apps/edge/src/files/drive-usage.ts",
+    "symbol": "classOfMedia",
+    "class": "syntax",
+    "why": "`classOfMedia`: a format, header, route, id, file type or provider string, not a person's words (matches: image video)"
+  },
+  {
+    "file": "apps/edge/src/files/file-record.ts",
+    "symbol": "refOf",
+    "class": "syntax",
+    "why": "`refOf`: a format, header, route, id, file type or provider string, not a person's words (matches: startsWith(app:))"
+  },
+  {
+    "file": "apps/edge/src/files/files-desk.ts",
+    "symbol": "FilesDesk",
+    "class": "syntax",
+    "why": "`FilesDesk`: a format, header, route, id, file type or provider string, not a person's words (matches: endsWith(.webp))"
+  },
+  {
+    "file": "apps/edge/src/files/uploads.ts",
+    "symbol": "UploadDesk.visual",
+    "class": "syntax",
+    "why": "`UploadDesk.visual`: a format, header, route, id, file type or provider string, not a person's words (matches: startsWith(image/))"
+  },
+  {
+    "file": "apps/edge/src/history-guard.ts",
+    "symbol": "readsMail",
+    "class": "own-line",
+    "why": "`readsMail`: parses a line, tool name or key our own code wrote (matches: mail)"
+  },
+  {
+    "file": "apps/edge/src/home/back.ts",
+    "symbol": "MANIFEST_ID",
+    "class": "syntax",
+    "why": "`MANIFEST_ID`: a format, header, route, id, file type or provider string, not a person's words (matches: pkg)"
+  },
+  {
+    "file": "apps/edge/src/home/back.ts",
+    "symbol": "PACKAGE_BLOB",
+    "class": "syntax",
+    "why": "`PACKAGE_BLOB`: a format, header, route, id, file type or provider string, not a person's words (matches: pkg)"
+  },
+  {
+    "file": "apps/edge/src/home/relay.ts",
+    "symbol": "addAsideColumn",
+    "class": "syntax",
+    "why": "`addAsideColumn`: a format, header, route, id, file type or provider string, not a person's words (matches: includes(aside))"
+  },
+  {
+    "file": "apps/edge/src/home/wipe.ts",
+    "symbol": "wipeAllButRelay",
+    "class": "syntax",
+    "why": "`wipeAllButRelay`: a format, header, route, id, file type or provider string, not a person's words (matches: startsWith(sqlite_))"
+  },
+  {
+    "file": "apps/edge/src/hosts.ts",
+    "symbol": "HostBridge",
+    "class": "syntax",
+    "why": "`HostBridge`: a format, header, route, id, file type or provider string, not a person's words (matches: includes(code_exec))"
+  },
+  {
+    "file": "apps/edge/src/hosts.ts",
+    "symbol": "HostBridge.chan",
+    "class": "syntax",
+    "why": "`HostBridge.chan`: a format, header, route, id, file type or provider string, not a person's words (matches: chan)"
+  },
+  {
+    "file": "apps/edge/src/hosts.ts",
+    "symbol": "HostBridge.type",
+    "class": "syntax",
+    "why": "`HostBridge.type`: a format, header, route, id, file type or provider string, not a person's words (matches: type)"
+  },
+  {
+    "file": "apps/edge/src/hub-apps/desk.ts",
+    "symbol": "HubAppsDesk",
+    "class": "syntax",
+    "why": "`HubAppsDesk`: a format, header, route, id, file type or provider string, not a person's words (matches: includes(notify))"
+  },
+  {
+    "file": "apps/edge/src/hub-apps/desk.ts",
+    "symbol": "HubAppsDesk.files",
+    "class": "syntax",
+    "why": "`HubAppsDesk.files`: a format, header, route, id, file type or provider string, not a person's words (matches: includes(files))"
+  },
+  {
+    "file": "apps/edge/src/hub-apps/desk.ts",
+    "symbol": "HubAppsDesk.run",
+    "class": "syntax",
+    "why": "`HubAppsDesk.run`: a format, header, route, id, file type or provider string, not a person's words (matches: includes(task))"
+  },
+  {
+    "file": "apps/edge/src/hub-apps/files.ts",
+    "symbol": "MARKUP",
+    "class": "syntax",
+    "why": "`MARKUP`: a format, header, route, id, file type or provider string, not a person's words (matches: svg html script iframe object embed doctype xml)"
+  },
+  {
+    "file": "apps/edge/src/journal-actions.ts",
+    "symbol": "postThing",
+    "class": "own-line",
+    "why": "`postThing`: parses a line, tool name or key our own code wrote (matches: includes(comment))"
+  },
+  {
+    "file": "apps/edge/src/journal-items-partition.ts",
+    "symbol": "restsOfTurn",
+    "class": "own-line",
+    "why": "`restsOfTurn`: parses a line, tool name or key our own code wrote (matches: startsWith(chat:))"
+  },
+  {
+    "file": "apps/edge/src/keyrelease.ts",
+    "symbol": "isKeyReleaseRoute",
+    "class": "syntax",
+    "why": "`isKeyReleaseRoute`: a format, header, route, id, file type or provider string, not a person's words (matches: startsWith(/v1/cancel/))"
+  },
+  {
+    "file": "apps/edge/src/log.ts",
+    "symbol": "CREDENTIAL_SHAPES",
+    "class": "secret",
+    "why": "`CREDENTIAL_SHAPES`: keeps credentials, codes and card numbers out of the model, the chat and logs (matches: bearer)"
+  },
+  {
+    "file": "apps/edge/src/main.ts",
+    "symbol": "BEARER",
+    "class": "syntax",
+    "why": "`BEARER`: a format, header, route, id, file type or provider string, not a person's words (matches: Bearer)"
+  },
+  {
+    "file": "apps/edge/src/map-route.ts",
+    "symbol": "FONT",
+    "class": "syntax",
+    "why": "`FONT`: a format, header, route, id, file type or provider string, not a person's words (matches: fonts Noto Sans Regular Bold Italic pbf)"
+  },
+  {
+    "file": "apps/edge/src/map-route.ts",
+    "symbol": "STYLE",
+    "class": "syntax",
+    "why": "`STYLE`: a format, header, route, id, file type or provider string, not a person's words (matches: style light dark)"
+  },
+  {
+    "file": "apps/edge/src/map-route.ts",
+    "symbol": "TEMPLATE",
+    "class": "syntax",
+    "why": "`TEMPLATE`: a format, header, route, id, file type or provider string, not a person's words (matches: tiles openfreemap org planet pbf)"
+  },
+  {
+    "file": "apps/edge/src/map-route.ts",
+    "symbol": "TILE",
+    "class": "syntax",
+    "why": "`TILE`: a format, header, route, id, file type or provider string, not a person's words (matches: tiles pbf)"
+  },
+  {
+    "file": "apps/edge/src/mepedia-seed.ts",
+    "symbol": "FIRST_SYLO",
+    "class": "own-line",
+    "why": "`FIRST_SYLO`: parses a line, tool name or key our own code wrote (matches: first)"
+  },
+  {
+    "file": "apps/edge/src/model/anthropic.ts",
+    "symbol": "DATA_PICTURE",
+    "class": "syntax",
+    "why": "`DATA_PICTURE`: a provider's request, error or markup format, never a person's words (matches: image png jpeg gif webp)"
+  },
+  {
+    "file": "apps/edge/src/model/cache-trace.ts",
+    "symbol": "declaredBy",
+    "class": "syntax",
+    "why": "`declaredBy`: a provider's request, error or markup format, never a person's words (matches: startsWith(message:))"
+  },
+  {
+    "file": "apps/edge/src/model/carry-judge.ts",
+    "symbol": "carriedNumbers",
+    "class": "model-struct",
+    "why": "`carriedNumbers`: reads a token or field a prompt asked the model for (matches: none)"
+  },
+  {
+    "file": "apps/edge/src/model/chatgpt.ts",
+    "symbol": "MODEL_WORDS",
+    "class": "syntax",
+    "why": "`MODEL_WORDS` matches a third party's error text (model not supported unsupported not found does not exist ...) to classify a failure; the string is the provider's, not a person's words."
+  },
+  {
+    "file": "apps/edge/src/model/chatgpt.ts",
+    "symbol": "PLAN_WORDS",
+    "class": "syntax",
+    "why": "`PLAN_WORDS` matches a third party's error text (plan subscription eligib entitle) to classify a failure; the string is the provider's, not a person's words."
+  },
+  {
+    "file": "apps/edge/src/model/cost-words.ts",
+    "symbol": "LINE",
+    "class": "model-struct",
+    "why": "`LINE`: reads a token or field a prompt asked the model for (matches: yes)"
+  },
+  {
+    "file": "apps/edge/src/model/errors.ts",
+    "symbol": "REPLAY_REJECTED",
+    "class": "syntax",
+    "why": "`REPLAY_REJECTED` matches a third party's error text (reasoning text content item details pass back) to classify a failure; the string is the provider's, not a person's words."
+  },
+  {
+    "file": "apps/edge/src/model/local.ts",
+    "symbol": "MODEL_MISSING",
+    "class": "syntax",
+    "why": "`MODEL_MISSING` matches a third party's error text (not found such model does not support try pulling unknown...) to classify a failure; the string is the provider's, not a person's words."
+  },
+  {
+    "file": "apps/edge/src/model/mail-link-judge.ts",
+    "symbol": "linkChoice",
+    "class": "model-struct",
+    "why": "`linkChoice`: reads a token or field a prompt asked the model for (matches: none)"
+  },
+  {
+    "file": "apps/edge/src/model/native-markup.ts",
+    "symbol": "ACTION_FENCE",
+    "class": "syntax",
+    "why": "`ACTION_FENCE`: a provider's request, error or markup format, never a person's words (matches: Action)"
+  },
+  {
+    "file": "apps/edge/src/model/native-markup.ts",
+    "symbol": "ARG_KEYED",
+    "class": "syntax",
+    "why": "`ARG_KEYED`: a provider's request, error or markup format, never a person's words (matches: arg key arg key arg value arg value)"
+  },
+  {
+    "file": "apps/edge/src/model/native-markup.ts",
+    "symbol": "ARG_PAIR",
+    "class": "syntax",
+    "why": "`ARG_PAIR`: a provider's request, error or markup format, never a person's words (matches: arg key arg key arg value arg value)"
+  },
+  {
+    "file": "apps/edge/src/model/native-markup.ts",
+    "symbol": "CHANNEL",
+    "class": "syntax",
+    "why": "`CHANNEL`: a provider's request, error or markup format, never a person's words (matches: functions)"
+  },
+  {
+    "file": "apps/edge/src/model/native-markup.ts",
+    "symbol": "EQUALS_PARAMETER",
+    "class": "syntax",
+    "why": "`EQUALS_PARAMETER`: a provider's request, error or markup format, never a person's words (matches: parameter parameter)"
+  },
+  {
+    "file": "apps/edge/src/model/native-markup.ts",
+    "symbol": "FUNCTION",
+    "class": "syntax",
+    "why": "`FUNCTION`: a provider's request, error or markup format, never a person's words (matches: function function)"
+  },
+  {
+    "file": "apps/edge/src/model/native-markup.ts",
+    "symbol": "INVOKE",
+    "class": "syntax",
+    "why": "`INVOKE`: a provider's request, error or markup format, never a person's words (matches: DSML invoke name DSML invoke)"
+  },
+  {
+    "file": "apps/edge/src/model/native-markup.ts",
+    "symbol": "MarkupWatch",
+    "class": "syntax",
+    "why": "`MarkupWatch`: a provider's request, error or markup format, never a person's words (matches: dsml tool python tag)"
+  },
+  {
+    "file": "apps/edge/src/model/native-markup.ts",
+    "symbol": "PARAMETER",
+    "class": "syntax",
+    "why": "`PARAMETER`: a provider's request, error or markup format, never a person's words (matches: DSML parameter name string true false DSML parameter)"
+  },
+  {
+    "file": "apps/edge/src/model/native-markup.ts",
+    "symbol": "PYTHON_TAG",
+    "class": "syntax",
+    "why": "`PYTHON_TAG`: a provider's request, error or markup format, never a person's words (matches: python tag)"
+  },
+  {
+    "file": "apps/edge/src/model/native-markup.ts",
+    "symbol": "START",
+    "class": "syntax",
+    "why": "`START`: a provider's request, error or markup format, never a person's words (matches: DSML tool python tag channel invoke function calls tool c...)"
+  },
+  {
+    "file": "apps/edge/src/model/native-markup.ts",
+    "symbol": "TAGGED",
+    "class": "syntax",
+    "why": "`TAGGED`: a provider's request, error or markup format, never a person's words (matches: tool call function call)"
+  },
+  {
+    "file": "apps/edge/src/model/native-markup.ts",
+    "symbol": "TOKEN_CALL",
+    "class": "syntax",
+    "why": "`TOKEN_CALL`: a provider's request, error or markup format, never a person's words (matches: tool call begin function tool sep tool sep tool call end)"
+  },
+  {
+    "file": "apps/edge/src/model/native-markup.ts",
+    "symbol": "TOOL_CALLS",
+    "class": "syntax",
+    "why": "`TOOL_CALLS`: a provider's request, error or markup format, never a person's words (matches: TOOL CALLS)"
+  },
+  {
+    "file": "apps/edge/src/model/native-markup.ts",
+    "symbol": "openingsOf",
+    "class": "syntax",
+    "why": "`openingsOf`: a provider's request, error or markup format, never a person's words (matches: ction)"
+  },
+  {
+    "file": "apps/edge/src/model/native-markup.ts",
+    "symbol": "toolTags",
+    "class": "syntax",
+    "why": "`toolTags`: a provider's request, error or markup format, never a person's words (matches: call)"
+  },
+  {
+    "file": "apps/edge/src/model/news-gnews.ts",
+    "symbol": "gnewsSearch",
+    "class": "syntax",
+    "why": "`gnewsSearch`: a provider's request, error or markup format, never a person's words (matches: news search answered)"
+  },
+  {
+    "file": "apps/edge/src/model/news-gnews.ts",
+    "symbol": "text",
+    "class": "syntax",
+    "why": "`text`: a provider's request, error or markup format, never a person's words (matches: amp quot nbsp)"
+  },
+  {
+    "file": "apps/edge/src/model/news-search.ts",
+    "symbol": "text",
+    "class": "syntax",
+    "why": "`text`: a provider's request, error or markup format, never a person's words (matches: amp quot nbsp)"
+  },
+  {
+    "file": "apps/edge/src/model/own-check.ts",
+    "symbol": "NEEDS_THINKING",
+    "class": "syntax",
+    "why": "`NEEDS_THINKING` matches a third party's error text (reasoning mandatory required cannot disabled can disabled...) to classify a failure; the string is the provider's, not a person's words."
+  },
+  {
+    "file": "apps/edge/src/model/picture-judge.ts",
+    "symbol": "verdictOf",
+    "class": "model-struct",
+    "why": "`verdictOf`: reads a token or field a prompt asked the model for (matches: yes)"
+  },
+  {
+    "file": "apps/edge/src/model/picture-make.ts",
+    "symbol": "DATA_URL",
+    "class": "syntax",
+    "why": "`DATA_URL`: a provider's request, error or markup format, never a person's words (matches: image png jpeg webp)"
+  },
+  {
+    "file": "apps/edge/src/model/picture-make.ts",
+    "symbol": "WORKERS_FLAGGED",
+    "class": "syntax",
+    "why": "`WORKERS_FLAGGED` matches a third party's error text (flagged safety not allowed) to classify a failure; the string is the provider's, not a person's words."
+  },
+  {
+    "file": "apps/edge/src/model/picture-make.ts",
+    "symbol": "WORKERS_OUTPUT_FLAGGED",
+    "class": "syntax",
+    "why": "`WORKERS_OUTPUT_FLAGGED` matches a third party's error text (output flagged) to classify a failure; the string is the provider's, not a person's words."
+  },
+  {
+    "file": "apps/edge/src/model/picture-make.ts",
+    "symbol": "WORKERS_TRANSIENT",
+    "class": "syntax",
+    "why": "`WORKERS_TRANSIENT` matches a third party's error text (internal server error) to classify a failure; the string is the provider's, not a person's words."
+  },
+  {
+    "file": "apps/edge/src/model/picture-make.ts",
+    "symbol": "pictureOnly",
+    "class": "syntax",
+    "why": "`pictureOnly`: a provider's request, error or markup format, never a person's words (matches: startsWith(microsoft/mai-image-))"
+  },
+  {
+    "file": "apps/edge/src/model/picture-make.ts",
+    "symbol": "workersFailure",
+    "class": "syntax",
+    "why": "`workersFailure` matches a third party's error text (capacity too many) to classify a failure; the string is the provider's, not a person's words."
+  },
+  {
+    "file": "apps/edge/src/model/press-judge.ts",
+    "symbol": "verdictOf",
+    "class": "model-struct",
+    "why": "`verdictOf`: reads a token or field a prompt asked the model for (matches: yes yes yes)"
+  },
+  {
+    "file": "apps/edge/src/model/press-judge.ts",
+    "symbol": "yesOrNo",
+    "class": "model-struct",
+    "why": "`yesOrNo`: reads a token or field a prompt asked the model for (matches: yes)"
+  },
+  {
+    "file": "apps/edge/src/model/providers.ts",
+    "symbol": "BALANCED",
+    "class": "syntax",
+    "why": "`BALANCED`: a provider's request, error or markup format, never a person's words (matches: sonnet)"
+  },
+  {
+    "file": "apps/edge/src/model/providers.ts",
+    "symbol": "BUSY",
+    "class": "syntax",
+    "why": "`BUSY` matches a third party's error text (overload slow down capacity high demand temporarily unava...) to classify a failure; the string is the provider's, not a person's words."
+  },
+  {
+    "file": "apps/edge/src/model/providers.ts",
+    "symbol": "COSTLY",
+    "class": "syntax",
+    "why": "`COSTLY`: a provider's request, error or markup format, never a person's words (matches: astra opus pro pro pro ultra max)"
+  },
+  {
+    "file": "apps/edge/src/model/providers.ts",
+    "symbol": "FAST_WORDS",
+    "class": "syntax",
+    "why": "`FAST_WORDS`: a provider's request, error or markup format, never a person's words (matches: flash|mini|nano|haiku|luna|lite|small|instant|turbo)"
+  },
+  {
+    "file": "apps/edge/src/model/providers.ts",
+    "symbol": "KEY_INVALID",
+    "class": "syntax",
+    "why": "`KEY_INVALID` matches a third party's error text (API KEY INVALID API key not valid expired valid API key I...) to classify a failure; the string is the provider's, not a person's words."
+  },
+  {
+    "file": "apps/edge/src/model/providers.ts",
+    "symbol": "MODEL_GONE",
+    "class": "syntax",
+    "why": "`MODEL_GONE` matches a third party's error text (model not found endpoints found not valid model unknown i...) to classify a failure; the string is the provider's, not a person's words."
+  },
+  {
+    "file": "apps/edge/src/model/providers.ts",
+    "symbol": "MONEY",
+    "class": "syntax",
+    "why": "`MONEY` matches a third party's error text (insufficient quota insufficient credits billing credit ba...) to classify a failure; the string is the provider's, not a person's words."
+  },
+  {
+    "file": "apps/edge/src/model/providers.ts",
+    "symbol": "NOT_CHAT",
+    "class": "syntax",
+    "why": "`NOT_CHAT`: a provider's request, error or markup format, never a person's words (matches: audio realtime transcribe tts image imagen imagine video ...)"
+  },
+  {
+    "file": "apps/edge/src/model/providers.ts",
+    "symbol": "PACE",
+    "class": "syntax",
+    "why": "`PACE` matches a third party's error text (rate limit too many requests per min PerMinute requests p...) to classify a failure; the string is the provider's, not a person's words."
+  },
+  {
+    "file": "apps/edge/src/model/providers.ts",
+    "symbol": "REASONING_FAMILY",
+    "class": "syntax",
+    "why": "`REASONING_FAMILY`: a provider's request, error or markup format, never a person's words (matches: gpt)"
+  },
+  {
+    "file": "apps/edge/src/model/providers.ts",
+    "symbol": "TOO_LONG",
+    "class": "syntax",
+    "why": "`TOO_LONG` matches a third party's error text (context length context window maximum context prompt too ...) to classify a failure; the string is the provider's, not a person's words."
+  },
+  {
+    "file": "apps/edge/src/model/providers.ts",
+    "symbol": "VENDORS",
+    "class": "syntax",
+    "why": "`VENDORS`: a provider's request, error or markup format, never a person's words (matches: … … google deepseek meta llama qwen mistralai moonshotai ...)"
+  },
+  {
+    "file": "apps/edge/src/model/providers.ts",
+    "symbol": "choiceOf",
+    "class": "syntax",
+    "why": "`choiceOf`: a provider's request, error or markup format, never a person's words (matches: models)"
+  },
+  {
+    "file": "apps/edge/src/model/providers.ts",
+    "symbol": "classifyStreamError",
+    "class": "syntax",
+    "why": "`classifyStreamError` matches a third party's error text (overloaded) to classify a failure; the string is the provider's, not a person's words."
+  },
+  {
+    "file": "apps/edge/src/model/providers.ts",
+    "symbol": "effortFor",
+    "class": "syntax",
+    "why": "`effortFor`: a provider's request, error or markup format, never a person's words (matches: grok mini)"
+  },
+  {
+    "file": "apps/edge/src/model/providers.ts",
+    "symbol": "limitKind",
+    "class": "syntax",
+    "why": "`limitKind` matches a third party's error text (insufficient quota) to classify a failure; the string is the provider's, not a person's words."
+  },
+  {
+    "file": "apps/edge/src/model/providers.ts",
+    "symbol": "outputLimits",
+    "class": "syntax",
+    "why": "`outputLimits`: a provider's request, error or markup format, never a person's words (matches: models)"
+  },
+  {
+    "file": "apps/edge/src/model/providers.ts",
+    "symbol": "parsePublicModels",
+    "class": "syntax",
+    "why": "`parsePublicModels`: a provider's request, error or markup format, never a person's words (matches: batch free extended thinking online)"
+  },
+  {
+    "file": "apps/edge/src/model/providers.ts",
+    "symbol": "runsSylo",
+    "class": "syntax",
+    "why": "`runsSylo`: a provider's request, error or markup format, never a person's words (matches: includes(text))"
+  },
+  {
+    "file": "apps/edge/src/model/providers.ts",
+    "symbol": "shapeRequest",
+    "class": "syntax",
+    "why": "`shapeRequest`: a provider's request, error or markup format, never a person's words (matches: …)"
+  },
+  {
+    "file": "apps/edge/src/model/request.ts",
+    "symbol": "DROPS_TOOL_CALLS",
+    "class": "syntax",
+    "why": "`DROPS_TOOL_CALLS`: a provider's request, error or markup format, never a person's words (matches: deepseek deepseek flash)"
+  },
+  {
+    "file": "apps/edge/src/model/request.ts",
+    "symbol": "EMPTY_BACKGROUND_ANSWERS",
+    "class": "syntax",
+    "why": "`EMPTY_BACKGROUND_ANSWERS`: a provider's request, error or markup format, never a person's words (matches: deepseek deepseek flash)"
+  },
+  {
+    "file": "apps/edge/src/model/request.ts",
+    "symbol": "LISTED_EFFORTS",
+    "class": "syntax",
+    "why": "`LISTED_EFFORTS`: model ids from the deployment's config, matched to the thinking levels each model lists; never a person's words (matches: deepseek deepseek flash; anthropic claude haiku; openai gpt oss)"
+  },
+  {
+    "file": "apps/edge/src/model/request.ts",
+    "symbol": "needsReasoningContent",
+    "class": "syntax",
+    "why": "`needsReasoningContent`: a provider's request, error or markup format, never a person's words (matches: deepseek)"
+  },
+  {
+    "file": "apps/edge/src/model/request.ts",
+    "symbol": "requestChars",
+    "class": "syntax",
+    "why": "`requestChars`: a provider's request, error or markup format, never a person's words (matches: startsWith(data:image/))"
+  },
+  {
+    "file": "apps/edge/src/model/sessions-asked-judge.ts",
+    "symbol": "verdictOf",
+    "class": "model-struct",
+    "why": "`verdictOf`: reads a token or field a prompt asked the model for (matches: send start other)"
+  },
+  {
+    "file": "apps/edge/src/model/shown-value.ts",
+    "symbol": "quoted",
+    "class": "model-struct",
+    "why": "`quoted`: reads a token or field a prompt asked the model for (matches: check)"
+  },
+  {
+    "file": "apps/edge/src/model/shown-value.ts",
+    "symbol": "shownAnswer",
+    "class": "model-struct",
+    "why": "`shownAnswer`: reads a token or field a prompt asked the model for (matches: answer yes)"
+  },
+  {
+    "file": "apps/edge/src/model/stream-fn.ts",
+    "symbol": "REASONING_MANDATORY",
+    "class": "syntax",
+    "why": "`REASONING_MANDATORY` matches a third party's error text (reasoning mandatory required cannot disabled can disabled...) to classify a failure; the string is the provider's, not a person's words."
+  },
+  {
+    "file": "apps/edge/src/model/stream-fn.ts",
+    "symbol": "SCHEMA_REFUSED",
+    "class": "syntax",
+    "why": "`SCHEMA_REFUSED` matches a third party's error text (response format structured output schema endpoints found ...) to classify a failure; the string is the provider's, not a person's words."
+  },
+  {
+    "file": "apps/edge/src/model/transcribe.ts",
+    "symbol": "WHISPER",
+    "class": "syntax",
+    "why": "`WHISPER`: a provider's request, error or markup format, never a person's words (matches: … whisper)"
+  },
+  {
+    "file": "apps/edge/src/music/desk.ts",
+    "symbol": "MusicDesk",
+    "class": "syntax",
+    "why": "`MusicDesk`: a format, header, route, id, file type or provider string, not a person's words (matches: startsWith(audio/))"
+  },
+  {
+    "file": "apps/edge/src/news-pool-fetch.ts",
+    "symbol": "linkOf",
+    "class": "syntax",
+    "why": "`linkOf`: a format, header, route, id, file type or provider string, not a person's words (matches: rel alternate)"
+  },
+  {
+    "file": "apps/edge/src/news-pool-fetch.ts",
+    "symbol": "markupImage",
+    "class": "syntax",
+    "why": "`markupImage`: a format, header, route, id, file type or provider string, not a person's words (matches: img)"
+  },
+  {
+    "file": "apps/edge/src/news-pool-fetch.ts",
+    "symbol": "offeredBy",
+    "class": "syntax",
+    "why": "`offeredBy`: a format, header, route, id, file type or provider string, not a person's words (matches: medium image type image jpe png webp)"
+  },
+  {
+    "file": "apps/edge/src/news-pool-fetch.ts",
+    "symbol": "parseTechmeme",
+    "class": "syntax",
+    "why": "`parseTechmeme`: a format, header, route, id, file type or provider string, not a person's words (matches: CDATA)"
+  },
+  {
+    "file": "apps/edge/src/news-pool-fetch.ts",
+    "symbol": "plainOf",
+    "class": "syntax",
+    "why": "`plainOf`: a format, header, route, id, file type or provider string, not a person's words (matches: CDATA)"
+  },
+  {
+    "file": "apps/edge/src/news-pool-fetch.ts",
+    "symbol": "widened",
+    "class": "syntax",
+    "why": "`widened`: a format, header, route, id, file type or provider string, not a person's words (matches: ichef bbci ace standard)"
+  },
+  {
+    "file": "apps/edge/src/news-pool-pictures.ts",
+    "symbol": "NOT_A_PHOTO",
+    "class": "syntax",
+    "why": "`NOT_A_PHOTO`: a format, header, route, id, file type or provider string, not a person's words (matches: svg ico gif bmp)"
+  },
+  {
+    "file": "apps/edge/src/news-pool-pictures.ts",
+    "symbol": "headOf",
+    "class": "syntax",
+    "why": "`headOf`: a format, header, route, id, file type or provider string, not a person's words (matches: head)"
+  },
+  {
+    "file": "apps/edge/src/news-pool-pictures.ts",
+    "symbol": "namedIn",
+    "class": "syntax",
+    "why": "`namedIn`: a format, header, route, id, file type or provider string, not a person's words (matches: meta link)"
+  },
+  {
+    "file": "apps/edge/src/news-pool-pictures.ts",
+    "symbol": "take",
+    "class": "syntax",
+    "why": "`take`: a format, header, route, id, file type or provider string, not a person's words (matches: image src)"
+  },
+  {
+    "file": "apps/edge/src/news-pool.ts",
+    "symbol": "Pool",
+    "class": "syntax",
+    "why": "`Pool`: a format, header, route, id, file type or provider string, not a person's words (matches: html)"
+  },
+  {
+    "file": "apps/edge/src/outcome-desk.ts",
+    "symbol": "originOf",
+    "class": "own-line",
+    "why": "`originOf`: parses a line, tool name or key our own code wrote (matches: run)"
+  },
+  {
+    "file": "apps/edge/src/outside-met.ts",
+    "symbol": "OWN_READS",
+    "class": "own-line",
+    "why": "`OWN_READS`: parses a line, tool name or key our own code wrote (matches: note list|note search|note subjects|doc list|doc read|doc...)"
+  },
+  {
+    "file": "apps/edge/src/own-model.ts",
+    "symbol": "OwnModelDesk",
+    "class": "syntax",
+    "why": "`OwnModelDesk`: a format, header, route, id, file type or provider string, not a person's words (matches: includes(…))"
+  },
+  {
+    "file": "apps/edge/src/own-model.ts",
+    "symbol": "PICKED",
+    "class": "syntax",
+    "why": "`PICKED`: a format, header, route, id, file type or provider string, not a person's words (matches: auto default best plan)"
+  },
+  {
+    "file": "apps/edge/src/package.ts",
+    "symbol": "SQLITE_CODE",
+    "class": "syntax",
+    "why": "`SQLITE_CODE` matches a third party's error text (SQLITE extended SQLITE) to classify a failure; the string is the provider's, not a person's words."
+  },
+  {
+    "file": "apps/edge/src/package.ts",
+    "symbol": "plannedIndex",
+    "class": "syntax",
+    "why": "`plannedIndex`: a format, header, route, id, file type or provider string, not a person's words (matches: CREATE UNIQUE INDEX)"
+  },
+  {
+    "file": "apps/edge/src/package.ts",
+    "symbol": "plannedTable",
+    "class": "syntax",
+    "why": "`plannedTable`: a format, header, route, id, file type or provider string, not a person's words (matches: CREATE TABLE)"
+  },
+  {
+    "file": "apps/edge/src/package.ts",
+    "symbol": "shapeOf",
+    "class": "syntax",
+    "why": "`shapeOf`: a format, header, route, id, file type or provider string, not a person's words (matches: WITHOUT ROWID)"
+  },
+  {
+    "file": "apps/edge/src/page-articles.ts",
+    "symbol": "ArticlesDesk",
+    "class": "own-line",
+    "why": "`ArticlesDesk`: parses a line, tool name or key our own code wrote (matches: startsWith(application/json))"
+  },
+  {
+    "file": "apps/edge/src/page-articles.ts",
+    "symbol": "ArticlesDesk.notes",
+    "class": "own-line",
+    "why": "`ArticlesDesk.notes`: parses a line, tool name or key our own code wrote (matches: The person)"
+  },
+  {
+    "file": "apps/edge/src/page-articles.ts",
+    "symbol": "withStartDate",
+    "class": "own-line",
+    "why": "`withStartDate`: parses a line, tool name or key our own code wrote (matches: includes([fact member_since]))"
+  },
+  {
+    "file": "apps/edge/src/phone-desk.ts",
+    "symbol": "ACCOUNT_SYLO",
+    "class": "syntax",
+    "why": "`ACCOUNT_SYLO`: a format, header, route, id, file type or provider string, not a person's words (matches: main)"
+  },
+  {
+    "file": "apps/edge/src/phone/call-object.ts",
+    "symbol": "PhoneCall.fetch",
+    "class": "syntax",
+    "why": "`PhoneCall.fetch`: a format, header, route, id, file type or provider string, not a person's words (matches: listen)"
+  },
+  {
+    "file": "apps/edge/src/phone/routes.ts",
+    "symbol": "bearerMatches",
+    "class": "syntax",
+    "why": "`bearerMatches`: a format, header, route, id, file type or provider string, not a person's words (matches: Bearer)"
+  },
+  {
+    "file": "apps/edge/src/slack/ingress.ts",
+    "symbol": "isSlackRoute",
+    "class": "syntax",
+    "why": "`isSlackRoute`: a format, header, route, id, file type or provider string, not a person's words (matches: startsWith(/slack/))"
+  },
+  {
+    "file": "apps/edge/src/slack/mirror.ts",
+    "symbol": "neutralisePings",
+    "class": "syntax",
+    "why": "`neutralisePings`: Slack's own mass-ping markup (<!channel>, <!here>, <!everyone>, user groups) in text going out, rewritten so it notifies no one; a format, not a decision about anyone's words"
+  },
+  {
+    "file": "apps/edge/src/slack/oauth.ts",
+    "symbol": "verified",
+    "class": "syntax",
+    "why": "`verified`: a format, header, route, id, file type or provider string, not a person's words (matches: startsWith(xoxb-), the bot token's prefix in Slack's own oauth.v2.access answer)"
+  },
+  {
+    "file": "apps/edge/src/phone/routes.ts",
+    "symbol": "isPhoneRoute",
+    "class": "syntax",
+    "why": "`isPhoneRoute`: a format, header, route, id, file type or provider string, not a person's words (matches: startsWith(/phone/))"
+  },
+  {
+    "file": "apps/edge/src/phone/telnyx.ts",
+    "symbol": "ASSISTANT_PATH",
+    "class": "syntax",
+    "why": "`ASSISTANT_PATH`: a format, header, route, id, file type or provider string, not a person's words (matches: assistants)"
+  },
+  {
+    "file": "apps/edge/src/phone/telnyx.ts",
+    "symbol": "privacyProblem",
+    "class": "syntax",
+    "why": "`privacyProblem`: a format, header, route, id, file type or provider string, not a person's words (matches: record)"
+  },
+  {
+    "file": "apps/edge/src/plain-store.ts",
+    "symbol": "addArtifactPictureColumn",
+    "class": "syntax",
+    "why": "`addArtifactPictureColumn`: a format, header, route, id, file type or provider string, not a person's words (matches: includes(picture))"
+  },
+  {
+    "file": "apps/edge/src/plain-store.ts",
+    "symbol": "addAttachmentsColumn",
+    "class": "syntax",
+    "why": "`addAttachmentsColumn`: a format, header, route, id, file type or provider string, not a person's words (matches: includes(attachments))"
+  },
+  {
+    "file": "apps/edge/src/plain-store.ts",
+    "symbol": "addReplyToColumn",
+    "class": "syntax",
+    "why": "`addReplyToColumn`: a format, header, route, id, file type or provider string, not a person's words (matches: includes(reply_to))"
+  },
+  {
+    "file": "apps/edge/src/pod-bundles/commands.ts",
+    "symbol": "isCommonJs",
+    "class": "syntax",
+    "why": "`isCommonJs`: a format, header, route, id, file type or provider string, not a person's words (matches: module exports exports require)"
+  },
+  {
+    "file": "apps/edge/src/pod-bundles/commands.ts",
+    "symbol": "okOf",
+    "class": "syntax",
+    "why": "`okOf`: a format, header, route, id, file type or provider string, not a person's words (matches: includes(net))"
+  },
+  {
+    "file": "apps/edge/src/pod-bundles/commands.ts",
+    "symbol": "runnableManifest",
+    "class": "syntax",
+    "why": "`runnableManifest`: a format, header, route, id, file type or provider string, not a person's words (matches: includes(read))"
+  },
+  {
+    "file": "apps/edge/src/pod-bundles/commands.ts",
+    "symbol": "selfTestOf",
+    "class": "syntax",
+    "why": "`selfTestOf`: a format, header, route, id, file type or provider string, not a person's words (matches: server)"
+  },
+  {
+    "file": "apps/edge/src/pod-bundles/desk.ts",
+    "symbol": "WorkBundles.put",
+    "class": "syntax",
+    "why": "`WorkBundles.put`: a format, header, route, id, file type or provider string, not a person's words (matches: icon webp png)"
+  },
+  {
+    "file": "apps/edge/src/pod-bundles/desk.ts",
+    "symbol": "scriptsOf",
+    "class": "syntax",
+    "why": "`scriptsOf`: a format, header, route, id, file type or provider string, not a person's words (matches: import export)"
+  },
+  {
+    "file": "apps/edge/src/pod-bundles/fetch.ts",
+    "symbol": "FILE_NAME",
+    "class": "syntax",
+    "why": "`FILE_NAME`: a format, header, route, id, file type or provider string, not a person's words (matches: zip)"
+  },
+  {
+    "file": "apps/edge/src/pod-bundles/fetch.ts",
+    "symbol": "targetOf",
+    "class": "syntax",
+    "why": "`targetOf`: a format, header, route, id, file type or provider string, not a person's words (matches: git)"
+  },
+  {
+    "file": "apps/edge/src/pod-bundles/grants.ts",
+    "symbol": "PodGrants.granted",
+    "class": "syntax",
+    "why": "`PodGrants.granted`: a format, header, route, id, file type or provider string, not a person's words (matches: includes(net))"
+  },
+  {
+    "file": "apps/edge/src/pod-bundles/grants.ts",
+    "symbol": "PodGrants.set",
+    "class": "syntax",
+    "why": "`PodGrants.set`: a format, header, route, id, file type or provider string, not a person's words (matches: includes(net))"
+  },
+  {
+    "file": "apps/edge/src/pod-bundles/net.ts",
+    "symbol": "FORBIDDEN_HEADER",
+    "class": "syntax",
+    "why": "`FORBIDDEN_HEADER`: a format, header, route, id, file type or provider string, not a person's words (matches: host content length connection upgrade transfer encoding ...)"
+  },
+  {
+    "file": "apps/edge/src/pod-bundles/net.ts",
+    "symbol": "picked",
+    "class": "syntax",
+    "why": "`picked`: a format, header, route, id, file type or provider string, not a person's words (matches: startsWith(query:))"
+  },
+  {
+    "file": "apps/edge/src/pod-bundles/registry.ts",
+    "symbol": "PodRegistry.put",
+    "class": "syntax",
+    "why": "`PodRegistry.put`: a format, header, route, id, file type or provider string, not a person's words (matches: icon)"
+  },
+  {
+    "file": "apps/edge/src/pod-bundles/server-sandbox.ts",
+    "symbol": "faultOf",
+    "class": "syntax",
+    "why": "`faultOf`: a format, header, route, id, file type or provider string, not a person's words (matches: includes(not_found))"
+  },
+  {
+    "file": "apps/edge/src/pod-bundles/server-sandbox.ts",
+    "symbol": "parseFailure",
+    "class": "syntax",
+    "why": "`parseFailure` matches a third party's error text (strict mode) to classify a failure; the string is the provider's, not a person's words."
+  },
+  {
+    "file": "apps/edge/src/pod-bundles/triggers.ts",
+    "symbol": "AppSchedules.tick",
+    "class": "syntax",
+    "why": "`AppSchedules.tick`: a format, header, route, id, file type or provider string, not a person's words (matches: includes(background))"
+  },
+  {
+    "file": "apps/edge/src/purge.ts",
+    "symbol": "BEARER",
+    "class": "syntax",
+    "why": "`BEARER`: a format, header, route, id, file type or provider string, not a person's words (matches: Bearer)"
+  },
+  {
+    "file": "apps/edge/src/purge.ts",
+    "symbol": "isPurgeRoute",
+    "class": "syntax",
+    "why": "`isPurgeRoute`: a format, header, route, id, file type or provider string, not a person's words (matches: startsWith(/v1/purge/))"
+  },
+  {
+    "file": "apps/edge/src/reminders.ts",
+    "symbol": "whyOfEnd",
+    "class": "own-line",
+    "why": "`whyOfEnd`: parses a line, tool name or key our own code wrote (matches: todo remind note add edit)"
+  },
+  {
+    "file": "apps/edge/src/remote-bench.ts",
+    "symbol": "act",
+    "class": "mock",
+    "why": "`act`: test and bench harness (matches: startsWith(error help_required:))"
+  },
+  {
+    "file": "apps/edge/src/remote-fake-host.ts",
+    "symbol": "entriesOf",
+    "class": "mock",
+    "why": "`entriesOf`: test and bench harness (matches: startsWith(you said: ))"
+  },
+  {
+    "file": "apps/edge/src/remote-fake-host.ts",
+    "symbol": "hostSay",
+    "class": "mock",
+    "why": "`hostSay`: test and bench harness (matches: uses tool returned tool failed)"
+  },
+  {
+    "file": "apps/edge/src/remote-stream.ts",
+    "symbol": "RemoteStream",
+    "class": "own-line",
+    "why": "`RemoteStream`: parses a line, tool name or key our own code wrote (matches: startsWith(path:))"
+  },
+  {
+    "file": "apps/edge/src/remote.ts",
+    "symbol": "FACTS_ROW",
+    "class": "own-line",
+    "why": "`FACTS_ROW`: parses a result our own remote desk wrote (matches: Facts)"
+  },
+  {
+    "file": "apps/edge/src/remote.ts",
+    "symbol": "FOLDER_PROJECT",
+    "class": "own-line",
+    "why": "`FOLDER_PROJECT`: parses a result our own remote desk wrote (matches: project)"
+  },
+  {
+    "file": "apps/edge/src/remote.ts",
+    "symbol": "FOLDER_SESSION",
+    "class": "own-line",
+    "why": "`FOLDER_SESSION`: parses a result our own remote desk wrote (matches: session last active minutes ago)"
+  },
+  {
+    "file": "apps/edge/src/remote.ts",
+    "symbol": "FOOTER_ROW",
+    "class": "own-line",
+    "why": "`FOOTER_ROW`: parses a result our own remote desk wrote (matches: Next after Earlier before Model Times Tasks Task Facts Th...)"
+  },
+  {
+    "file": "apps/edge/src/remote.ts",
+    "symbol": "LOCAL_TOOLS",
+    "class": "own-line",
+    "why": "`LOCAL_TOOLS`: parses a result our own remote desk wrote (matches: Read Write Edit MultiEdit NotebookEdit Glob Grep TodoWrit...)"
+  },
+  {
+    "file": "apps/edge/src/remote.ts",
+    "symbol": "RemoteDesk",
+    "class": "own-line",
+    "why": "`RemoteDesk`: parses a result our own remote desk wrote (matches: picture png jpg gif webp)"
+  },
+  {
+    "file": "apps/edge/src/remote.ts",
+    "symbol": "SESSION_LINE",
+    "class": "own-line",
+    "why": "`SESSION_LINE`: parses a result our own remote desk wrote (matches: working waiting asking needs computer ended last active m...)"
+  },
+  {
+    "file": "apps/edge/src/remote.ts",
+    "symbol": "SHELL_BOXED",
+    "class": "own-line",
+    "why": "`SHELL_BOXED`: parses a result our own remote desk wrote (matches: Shell boxed)"
+  },
+  {
+    "file": "apps/edge/src/remote.ts",
+    "symbol": "TASK_ROW",
+    "class": "own-line",
+    "why": "`TASK_ROW`: parses a result our own remote desk wrote (matches: Task agent shell running finished failed stopped)"
+  },
+  {
+    "file": "apps/edge/src/remote.ts",
+    "symbol": "callTarget",
+    "class": "own-line",
+    "why": "`callTarget`: parses a result our own remote desk wrote (matches: code)"
+  },
+  {
+    "file": "apps/edge/src/remote.ts",
+    "symbol": "deliveryOf",
+    "class": "own-line",
+    "why": "`deliveryOf`: parses a result our own remote desk wrote (matches: startsWith(Queued for the session ))"
+  },
+  {
+    "file": "apps/edge/src/remote.ts",
+    "symbol": "modelRow",
+    "class": "own-line",
+    "why": "`modelRow`: parses a result our own remote desk wrote (matches: startsWith(Model: ))"
+  },
+  {
+    "file": "apps/edge/src/remote.ts",
+    "symbol": "parseRead",
+    "class": "own-line",
+    "why": "`parseRead`: parses a result our own remote desk wrote (matches: The run session)"
+  },
+  {
+    "file": "apps/edge/src/remote.ts",
+    "symbol": "parseSearch",
+    "class": "own-line",
+    "why": "`parseSearch`: parses a result our own remote desk wrote (matches: Searched sessions the folders you chose)"
+  },
+  {
+    "file": "apps/edge/src/remote.ts",
+    "symbol": "parseSetup",
+    "class": "own-line",
+    "why": "`parseSetup`: parses a result our own remote desk wrote (matches: Remote setup)"
+  },
+  {
+    "file": "apps/edge/src/remote.ts",
+    "symbol": "scanRows",
+    "class": "own-line",
+    "why": "`scanRows`: parses a result our own remote desk wrote (matches: Next after more read now)"
+  },
+  {
+    "file": "apps/edge/src/remote.ts",
+    "symbol": "takeRows",
+    "class": "own-line",
+    "why": "`takeRows`: parses a result our own remote desk wrote (matches: Next after more read now)"
+  },
+  {
+    "file": "apps/edge/src/remote.ts",
+    "symbol": "taskRows",
+    "class": "own-line",
+    "why": "`taskRows`: parses a result our own remote desk wrote (matches: Tasks)"
+  },
+  {
+    "file": "apps/edge/src/remote.ts",
+    "symbol": "timesRow",
+    "class": "own-line",
+    "why": "`timesRow`: parses a result our own remote desk wrote (matches: startsWith(Times: ))"
+  },
+  {
+    "file": "apps/edge/src/routines.ts",
+    "symbol": "RoutineDesk",
+    "class": "syntax",
+    "why": "`RoutineDesk`: a format, header, route, id, file type or provider string, not a person's words (matches: includes(background))"
+  },
+  {
+    "file": "apps/edge/src/routines.ts",
+    "symbol": "RoutineDesk.scopes",
+    "class": "syntax",
+    "why": "`RoutineDesk.scopes`: a format, header, route, id, file type or provider string, not a person's words (matches: includes(files))"
+  },
+  {
+    "file": "apps/edge/src/routines.ts",
+    "symbol": "checkDraft",
+    "class": "syntax",
+    "why": "`checkDraft`: a format, header, route, id, file type or provider string, not a person's words (matches: includes(core))"
+  },
+  {
+    "file": "apps/edge/src/routines.ts",
+    "symbol": "sameScopes",
+    "class": "syntax",
+    "why": "`sameScopes`: a format, header, route, id, file type or provider string, not a person's words (matches: includes(profile))"
+  },
+  {
+    "file": "apps/edge/src/sandbox.ts",
+    "symbol": "attempt",
+    "class": "syntax",
+    "why": "`attempt` matches a third party's error text (Failed start Worker) to classify a failure; the string is the provider's, not a person's words."
+  },
+  {
+    "file": "apps/edge/src/sandbox.ts",
+    "symbol": "ended",
+    "class": "syntax",
+    "why": "`ended` matches a third party's error text (cpu) to classify a failure; the string is the provider's, not a person's words."
+  },
+  {
+    "file": "apps/edge/src/sealed-journal-items.ts",
+    "symbol": "grownWindow",
+    "class": "own-line",
+    "why": "`grownWindow`: parses a line, tool name or key our own code wrote (matches: startsWith(run:))"
+  },
+  {
+    "file": "apps/edge/src/sealed-journal-items.ts",
+    "symbol": "owedBy",
+    "class": "own-line",
+    "why": "`owedBy`: parses a line, tool name or key our own code wrote (matches: startsWith(run:))"
+  },
+  {
+    "file": "apps/edge/src/sealed-journal-items.ts",
+    "symbol": "provenanceColumns",
+    "class": "own-line",
+    "why": "`provenanceColumns`: parses a line, tool name or key our own code wrote (matches: startsWith(run:))"
+  },
+  {
+    "file": "apps/edge/src/sealed-store.ts",
+    "symbol": "OWNER_LITERAL",
+    "class": "syntax",
+    "why": "`OWNER_LITERAL`: a format, header, route, id, file type or provider string, not a person's words (matches: The person)"
+  },
+  {
+    "file": "apps/edge/src/sealed-store.ts",
+    "symbol": "Outbox.conflicted",
+    "class": "syntax",
+    "why": "`Outbox.conflicted`: a format, header, route, id, file type or provider string, not a person's words (matches: includes(again))"
+  },
+  {
+    "file": "apps/edge/src/services/hub.ts",
+    "symbol": "PATH",
+    "class": "syntax",
+    "why": "`PATH`: a format, header, route, id, file type or provider string, not a person's words (matches: head index blob)"
+  },
+  {
+    "file": "apps/edge/src/signed-line.ts",
+    "symbol": "signedLine",
+    "class": "own-line",
+    "why": "`signedLine`: parses a line, tool name or key our own code wrote (matches: next runs today tomorrow)"
+  },
+  {
+    "file": "apps/edge/src/skills/follow.ts",
+    "symbol": "followBlock",
+    "class": "own-line",
+    "why": "`followBlock`: parses a line, tool name or key our own code wrote (matches: startsWith(browser ))"
+  },
+  {
+    "file": "apps/edge/src/slack-desk.ts",
+    "symbol": "codeSays",
+    "class": "own-line",
+    "why": "`codeSays`: parses a line our own host wrote (`says: ...` in `code_events`, device-host rule 45), the structure of a transcript row, not a reading of a person's words (matches: startsWith(says: ))"
+  },
+  {
+    "file": "apps/edge/src/slack-desk.ts",
+    "symbol": "CODE_PREFIX",
+    "class": "syntax",
+    "why": "`CODE_PREFIX`: the command grammar the Slack gateway spec mandates (`code:` / `code in <folder>:` anchored at the start of the text), structure of a command line, not a reading of what a message means (matches: code)"
+  },
+  {
+    "file": "apps/edge/src/sparks.ts",
+    "symbol": "readAdminConfig",
+    "class": "syntax",
+    "why": "`readAdminConfig`: a format, header, route, id, file type or provider string, not a person's words (matches: main)"
+  },
+  {
+    "file": "apps/edge/src/store-contract.ts",
+    "symbol": "describeStoreContract",
+    "class": "mock",
+    "why": "`describeStoreContract`: test and bench harness (matches: includes(Berlin))"
+  },
+  {
+    "file": "apps/edge/src/sylo.ts",
+    "symbol": "Sylo.entries",
+    "class": "own-line",
+    "why": "`Sylo.entries`: parses a line our own ledger or host wrote (matches: includes(background))"
+  },
+  {
+    "file": "apps/edge/src/sylo.ts",
+    "symbol": "Sylo.host",
+    "class": "display",
+    "why": "`Sylo.host`: counts the question marks in the last words of an ask for a log field, which decides nothing (matches: match([?？؟]))"
+  },
+  {
+    "file": "apps/edge/src/sylo.ts",
+    "symbol": "Sylo.left",
+    "class": "own-line",
+    "why": "`Sylo.left`: parses a line our own ledger or host wrote (matches: startsWith(pass:))"
+  },
+  {
+    "file": "apps/edge/src/sylo.ts",
+    "symbol": "Sylo.shared",
+    "class": "own-line",
+    "why": "`Sylo.shared`: parses a line our own ledger or host wrote (matches: startsWith(vault.))"
+  },
+  {
+    "file": "apps/edge/src/sylo.ts",
+    "symbol": "Sylo.tool",
+    "class": "own-line",
+    "why": "`Sylo.tool`: parses a line our own ledger or host wrote (matches: includes(connectors))"
+  },
+  {
+    "file": "apps/edge/src/sylo.ts",
+    "symbol": "Sylo.workMarks",
+    "class": "own-line",
+    "why": "`Sylo.workMarks`: parses a line our own ledger or host wrote (matches: startsWith((This result is not kept))"
+  },
+  {
+    "file": "apps/edge/src/thread-title.ts",
+    "symbol": "readTitle",
+    "class": "syntax",
+    "why": "`readTitle`: a format, header, route, id, file type or provider string, not a person's words (matches: title)"
+  },
+  {
+    "file": "apps/edge/src/turn-host.ts",
+    "symbol": "requiresThinking",
+    "class": "syntax",
+    "why": "`requiresThinking` matches a third party's error text (reasoning mandatory required cannot disabled can disabled...) to classify a failure; the string is the provider's, not a person's words."
+  },
+  {
+    "file": "apps/edge/src/vault-requests.ts",
+    "symbol": "ASKS_AFTER",
+    "class": "own-line",
+    "why": "`ASKS_AFTER`: parses a line, tool name or key our own code wrote (matches: vault|ui|time|about)"
+  },
+  {
+    "file": "apps/edge/src/web-vault.ts",
+    "symbol": "VaultDesk",
+    "class": "own-line",
+    "why": "`VaultDesk`: parses a line, tool name or key our own code wrote (matches: includes(web_vault))"
+  },
+  {
+    "file": "packages/cli/src/command-line.ts",
+    "symbol": "CommandLine",
+    "class": "syntax",
+    "why": "`CommandLine`: a command line, provider API, URL, file or mail format, not a person's words (matches: includes(--help))"
+  },
+  {
+    "file": "packages/cli/src/command-line.ts",
+    "symbol": "CommandLine.holdOf",
+    "class": "syntax",
+    "why": "`CommandLine.holdOf`: a command line, provider API, URL, file or mail format, not a person's words (matches: includes(--help))"
+  },
+  {
+    "file": "packages/cli/src/command-line.ts",
+    "symbol": "PAGE_TEXT_OPEN",
+    "class": "syntax",
+    "why": "`PAGE_TEXT_OPEN`: a command line, provider API, URL, file or mail format, not a person's words (matches: doc write text text)"
+  },
+  {
+    "file": "packages/cli/src/command-line.ts",
+    "symbol": "WRITES_DOC",
+    "class": "syntax",
+    "why": "`WRITES_DOC`: a command line, provider API, URL, file or mail format, not a person's words (matches: doc write)"
+  },
+  {
+    "file": "packages/cli/src/command-line.ts",
+    "symbol": "checkExamples",
+    "class": "syntax",
+    "why": "`checkExamples`: a command line, provider API, URL, file or mail format, not a person's words (matches: includes(--help))"
+  },
+  {
+    "file": "packages/cli/src/command-line.ts",
+    "symbol": "readsAsAction",
+    "class": "syntax",
+    "why": "`readsAsAction`: a command line, provider API, URL, file or mail format, not a person's words (matches: includes(--help))"
+  },
+  {
+    "file": "packages/cli/src/command-line.ts",
+    "symbol": "unknownFlagOf",
+    "class": "syntax",
+    "why": "`unknownFlagOf`: a command line, provider API, URL, file or mail format, not a person's words (matches: endsWith(has no such flag.))"
+  },
+  {
+    "file": "packages/cli/src/context.ts",
+    "symbol": "START_PAGE_ADDRESS",
+    "class": "syntax",
+    "why": "`START_PAGE_ADDRESS`: a command line, provider API, URL, file or mail format, not a person's words (matches: Start this page)"
+  },
+  {
+    "file": "packages/cli/src/fence-outside.ts",
+    "symbol": "LOOKALIKE",
+    "class": "syntax",
+    "why": "`LOOKALIKE`: a command line, provider API, URL, file or mail format, not a person's words (matches: end outside content)"
+  },
+  {
+    "file": "packages/cli/src/namespaces/app-github.ts",
+    "symbol": "ISSUE_URL",
+    "class": "syntax",
+    "why": "`ISSUE_URL`: a command line, provider API, URL, file or mail format, not a person's words (matches: github com issues pull)"
+  },
+  {
+    "file": "packages/cli/src/namespaces/app-google-tasks.ts",
+    "symbol": "TASKS_ID",
+    "class": "syntax",
+    "why": "`TASKS_ID`: a command line, provider API, URL, file or mail format, not a person's words (matches: default)"
+  },
+  {
+    "file": "packages/cli/src/namespaces/app-notion-write.ts",
+    "symbol": "PAGE_TAG",
+    "class": "syntax",
+    "why": "`PAGE_TAG`: a command line, provider API, URL, file or mail format, not a person's words (matches: page database mention)"
+  },
+  {
+    "file": "packages/cli/src/namespaces/app-notion-write.ts",
+    "symbol": "RESERVED_COLUMN",
+    "class": "syntax",
+    "why": "`RESERVED_COLUMN`: a command line, provider API, URL, file or mail format, not a person's words (matches: date place userDefined)"
+  },
+  {
+    "file": "packages/cli/src/namespaces/app-notion-write.ts",
+    "symbol": "columnKey",
+    "class": "syntax",
+    "why": "`columnKey`: a command line, provider API, URL, file or mail format, not a person's words (matches: url)"
+  },
+  {
+    "file": "packages/cli/src/namespaces/app.ts",
+    "symbol": "LACKS_PERMISSION",
+    "class": "syntax",
+    "why": "`LACKS_PERMISSION` matches a third party's error text (missing insufficient lacks needs requires without paramet...) to classify a failure; the string is the provider's, not a person's words."
+  },
+  {
+    "file": "packages/cli/src/namespaces/app.ts",
+    "symbol": "found",
+    "class": "syntax",
+    "why": "`found`: a command line, provider API, URL, file or mail format, not a person's words (matches: startsWith(GITHUB_))"
+  },
+  {
+    "file": "packages/cli/src/namespaces/app.ts",
+    "symbol": "nameOf",
+    "class": "syntax",
+    "why": "`nameOf`: a command line, provider API, URL, file or mail format, not a person's words (matches: startsWith(google ))"
+  },
+  {
+    "file": "packages/cli/src/namespaces/app.ts",
+    "symbol": "whyFailed",
+    "class": "syntax",
+    "why": "`whyFailed` matches a third party's error text (rate limit too many requests quota limit has been have be...) to classify a failure; the string is the provider's, not a person's words."
+  },
+  {
+    "file": "packages/cli/src/namespaces/browser-act.ts",
+    "symbol": "parseStep",
+    "class": "syntax",
+    "why": "`parseStep`: a command line, provider API, URL, file or mail format, not a person's words (matches: !$)"
+  },
+  {
+    "file": "packages/cli/src/namespaces/browser-point.ts",
+    "symbol": "controlAt",
+    "class": "syntax",
+    "why": "`controlAt`: a command line, provider API, URL, file or mail format, not a person's words (matches: control)"
+  },
+  {
+    "file": "packages/cli/src/namespaces/browser-round.ts",
+    "symbol": "OUTCOME",
+    "class": "syntax",
+    "why": "`OUTCOME` reads the browser box's own outcome sentence (browser-box spec, rule 32) once every quoted string is emptied: a fixed format the box writes, never a person's or a page's words."
+  },
+  {
+    "file": "packages/cli/src/namespaces/bundle.ts",
+    "symbol": "installedText",
+    "class": "syntax",
+    "why": "`installedText`: a command line, provider API, URL, file or mail format, not a person's words (matches: startsWith(ok, but ))"
+  },
+  {
+    "file": "packages/cli/src/namespaces/calc.ts",
+    "symbol": "readToken",
+    "class": "syntax",
+    "why": "`readToken`: a command line, provider API, URL, file or mail format, not a person's words (matches: ^\\d{3}(?!\\d))"
+  },
+  {
+    "file": "packages/cli/src/namespaces/computer-connected.ts",
+    "symbol": "reach",
+    "class": "syntax",
+    "why": "`reach`: reads the computer's own list of ops it announced, not a person's words (matches: includes(code_exec))"
+  },
+  {
+    "file": "packages/cli/src/namespaces/computer.ts",
+    "symbol": "FIXED_MCP",
+    "class": "syntax",
+    "why": "`FIXED_MCP`: a command line, provider API, URL, file or mail format, not a person's words (matches: mcp list remove)"
+  },
+  {
+    "file": "packages/cli/src/namespaces/computer.ts",
+    "symbol": "HEADER",
+    "class": "syntax",
+    "why": "`HEADER`: an HTTP header's name in what a program printed, hidden as a secret, not a person's words (matches: proxy authorization set cookie cookie)"
+  },
+  {
+    "file": "packages/cli/src/namespaces/computer.ts",
+    "symbol": "TOKEN",
+    "class": "syntax",
+    "why": "`TOKEN`: a command line, provider API, URL, file or mail format, not a person's words (matches: github pat glpat xox npm)"
+  },
+  {
+    "file": "packages/cli/src/namespaces/computer.ts",
+    "symbol": "isWebPage",
+    "class": "syntax",
+    "why": "`isWebPage`: a command line, provider API, URL, file or mail format, not a person's words (matches: html)"
+  },
+  {
+    "file": "packages/cli/src/namespaces/details.ts",
+    "symbol": "PLACES",
+    "class": "syntax",
+    "why": "`PLACES`: a command line, provider API, URL, file or mail format, not a person's words (matches: home work office billing shipping delivery mailing postal...)"
+  },
+  {
+    "file": "packages/cli/src/namespaces/files-look.ts",
+    "symbol": "filesLook",
+    "class": "syntax",
+    "why": "`filesLook`: a command line, provider API, URL, file or mail format, not a person's words (matches: startsWith(image/))"
+  },
+  {
+    "file": "packages/cli/src/namespaces/gmail-batch.ts",
+    "symbol": "batchOutcome",
+    "class": "syntax",
+    "why": "`batchOutcome`: a command line, provider API, URL, file or mail format, not a person's words (matches: messages threads)"
+  },
+  {
+    "file": "packages/cli/src/namespaces/gmail-batch.ts",
+    "symbol": "isLimited",
+    "class": "syntax",
+    "why": "`isLimited` matches a third party's error text (rateLimitExceeded userRateLimitExceeded quotaExceeded dai...) to classify a failure; the string is the provider's, not a person's words."
+  },
+  {
+    "file": "packages/cli/src/namespaces/gmail-batch.ts",
+    "symbol": "partOf",
+    "class": "syntax",
+    "why": "`partOf`: a command line, provider API, URL, file or mail format, not a person's words (matches: content response item)"
+  },
+  {
+    "file": "packages/cli/src/namespaces/gmail-batch.ts",
+    "symbol": "partsOf",
+    "class": "syntax",
+    "why": "`partsOf`: a command line, provider API, URL, file or mail format, not a person's words (matches: boundary)"
+  },
+  {
+    "file": "packages/cli/src/namespaces/gmail.ts",
+    "symbol": "ABOUT_SPAM_TRASH",
+    "class": "syntax",
+    "why": "`ABOUT_SPAM_TRASH`: a command line, provider API, URL, file or mail format, not a person's words (matches: spam junk trash)"
+  },
+  {
+    "file": "packages/cli/src/namespaces/gmail.ts",
+    "symbol": "ASKS_SPAM_TRASH",
+    "class": "syntax",
+    "why": "`ASKS_SPAM_TRASH`: a command line, provider API, URL, file or mail format, not a person's words (matches: spam trash anywhere)"
+  },
+  {
+    "file": "packages/cli/src/namespaces/gmail.ts",
+    "symbol": "FOLDER_TOKEN",
+    "class": "syntax",
+    "why": "`FOLDER_TOKEN`: a command line, provider API, URL, file or mail format, not a person's words (matches: label folder category)"
+  },
+  {
+    "file": "packages/cli/src/namespaces/gmail.ts",
+    "symbol": "NAMES_FOLDER",
+    "class": "syntax",
+    "why": "`NAMES_FOLDER`: a command line, provider API, URL, file or mail format, not a person's words (matches: label)"
+  },
+  {
+    "file": "packages/cli/src/namespaces/gmail.ts",
+    "symbol": "decodeSnippet",
+    "class": "syntax",
+    "why": "`decodeSnippet`: a command line, provider API, URL, file or mail format, not a person's words (matches: amp quot)"
+  },
+  {
+    "file": "packages/cli/src/namespaces/gmail.ts",
+    "symbol": "isBody",
+    "class": "syntax",
+    "why": "`isBody`: a command line, provider API, URL, file or mail format, not a person's words (matches: startsWith(attachment))"
+  },
+  {
+    "file": "packages/cli/src/namespaces/gmail.ts",
+    "symbol": "receivedChecked",
+    "class": "syntax",
+    "why": "`receivedChecked`: a command line, provider API, URL, file or mail format, not a person's words (matches: google com with SMTP)"
+  },
+  {
+    "file": "packages/cli/src/namespaces/gmail.ts",
+    "symbol": "senderChecked",
+    "class": "syntax",
+    "why": "`senderChecked`: a command line, provider API, URL, file or mail format, not a person's words (matches: google com)"
+  },
+  {
+    "file": "packages/cli/src/namespaces/google-calendar.ts",
+    "symbol": "VIDEO_HOSTS",
+    "class": "syntax",
+    "why": "`VIDEO_HOSTS`: a command line, provider API, URL, file or mail format, not a person's words (matches: zoom zoomgov com)"
+  },
+  {
+    "file": "packages/cli/src/namespaces/google-calendar.ts",
+    "symbol": "refuseReadOnly",
+    "class": "syntax",
+    "why": "`refuseReadOnly` matches a third party's error text (insufficient Permissions authentication scopes ACCESS TOK...) to classify a failure; the string is the provider's, not a person's words."
+  },
+  {
+    "file": "packages/cli/src/namespaces/ledger.ts",
+    "symbol": "GAP",
+    "class": "syntax",
+    "why": "`GAP`: a command line, provider API, URL, file or mail format, not a person's words (matches: min mins minute minutes hrs hour hours day days)"
+  },
+  {
+    "file": "packages/cli/src/namespaces/mac-state.ts",
+    "symbol": "LOOK_AGAIN",
+    "class": "syntax",
+    "why": "`LOOK_AGAIN`: a command line, provider API, URL, file or mail format, not a person's words (matches: Look again see what changed)"
+  },
+  {
+    "file": "packages/cli/src/namespaces/mac-state.ts",
+    "symbol": "MORE_NOT_SHOWN",
+    "class": "syntax",
+    "why": "`MORE_NOT_SHOWN`: a command line, provider API, URL, file or mail format, not a person's words (matches: more not shown)"
+  },
+  {
+    "file": "packages/cli/src/namespaces/mac.ts",
+    "symbol": "notesOnly",
+    "class": "syntax",
+    "why": "`notesOnly`: a command line, provider API, URL, file or mail format, not a person's words (matches: notes)"
+  },
+  {
+    "file": "packages/cli/src/namespaces/mac.ts",
+    "symbol": "offers",
+    "class": "syntax",
+    "why": "`offers`: a command line, provider API, URL, file or mail format, not a person's words (matches: includes(code_exec))"
+  },
+  {
+    "file": "packages/cli/src/namespaces/mac.ts",
+    "symbol": "status",
+    "class": "syntax",
+    "why": "`status`: a command line, provider API, URL, file or mail format, not a person's words (matches: includes(status))"
+  },
+  {
+    "file": "packages/cli/src/namespaces/mac.ts",
+    "symbol": "withoutCodeExec",
+    "class": "syntax",
+    "why": "`withoutCodeExec`: a command line, provider API, URL, file or mail format, not a person's words (matches: includes(code_exec))"
+  },
+  {
+    "file": "packages/cli/src/namespaces/mail-query.ts",
+    "symbol": "ANYWHERE",
+    "class": "syntax",
+    "why": "`ANYWHERE`: a search operator the model writes (in:anywhere), read as the provider's whole mail with Junk Email, not a person's words (matches: anywhere)"
+  },
+  {
+    "file": "packages/cli/src/namespaces/mail-query.ts",
+    "symbol": "DRAFTS_FOLDER",
+    "class": "syntax",
+    "why": "`DRAFTS_FOLDER`: a search operator the model writes, read as the provider's Drafts folder, not a person's words (matches: drafts draft label)"
+  },
+  {
+    "file": "packages/cli/src/namespaces/mail-query.ts",
+    "symbol": "JUNK_FOLDER",
+    "class": "syntax",
+    "why": "`JUNK_FOLDER`: a search operator the model writes, read as the provider's Junk Email folder, not a person's words (matches: label folder category spam junk)"
+  },
+  {
+    "file": "packages/cli/src/namespaces/mail-query.ts",
+    "symbol": "OUTLOOK_DROPS",
+    "class": "syntax",
+    "why": "`OUTLOOK_DROPS`: a command line, provider API, URL, file or mail format, not a person's words (matches: label category folder)"
+  },
+  {
+    "file": "packages/cli/src/namespaces/mail-query.ts",
+    "symbol": "gmailScoped",
+    "class": "syntax",
+    "why": "`gmailScoped`: a command line, provider API, URL, file or mail format, not a person's words (matches: after before newer older)"
+  },
+  {
+    "file": "packages/cli/src/namespaces/mail-query.ts",
+    "symbol": "outlookWord",
+    "class": "syntax",
+    "why": "`outlookWord`: a command line, provider API, URL, file or mail format, not a person's words (matches: has attachments)"
+  },
+  {
+    "file": "packages/cli/src/namespaces/mail-query.ts",
+    "symbol": "receivedDay",
+    "class": "syntax",
+    "why": "`receivedDay`: a command line, provider API, URL, file or mail format, not a person's words (matches: newer than older than)"
+  },
+  {
+    "file": "packages/cli/src/namespaces/mail-query.ts",
+    "symbol": "tidied",
+    "class": "syntax",
+    "why": "`tidied`: a command line, provider API, URL, file or mail format, not a person's words (matches: AND AND)"
+  },
+  {
+    "file": "packages/cli/src/namespaces/outlook-mail.ts",
+    "symbol": "NAMES_FOLDER",
+    "class": "syntax",
+    "why": "`NAMES_FOLDER`: a search operator the model writes, read for whether a search named a folder, not a person's words (matches: label folder category spam junk drafts)"
+  },
+  {
+    "file": "packages/cli/src/namespaces/mail.ts",
+    "symbol": "LEADERS",
+    "class": "syntax",
+    "why": "`LEADERS`: a command line, provider API, URL, file or mail format, not a person's words (matches: fwd antw rif res)"
+  },
+  {
+    "file": "packages/cli/src/namespaces/note.ts",
+    "symbol": "replacementSaid",
+    "class": "syntax",
+    "why": "`replacementSaid`: a command line, provider API, URL, file or mail format, not a person's words (matches: startsWith(Note #))"
+  },
+  {
+    "file": "packages/cli/src/namespaces/provider-answer.ts",
+    "symbol": "limitedBy403",
+    "class": "syntax",
+    "why": "`limitedBy403` matches a third party's error text (rateLimitExceeded userRateLimitExceeded quotaExceeded dai...) to classify a failure; the string is the provider's, not a person's words."
+  },
+  {
+    "file": "packages/cli/src/namespaces/provider-answer.ts",
+    "symbol": "scopeLackedBy403",
+    "class": "syntax",
+    "why": "`scopeLackedBy403` compares the reason codes in the `reason` fields of a provider's JSON error (ACCESS_TOKEN_SCOPE_INSUFFICIENT insufficientPermissions) to classify a failure; codes of the provider's format, never its message text or a person's words."
+  },
+  {
+    "file": "packages/cli/src/namespaces/readable.ts",
+    "symbol": "ACCENTED",
+    "class": "syntax",
+    "why": "`ACCENTED`: a command line, provider API, URL, file or mail format, not a person's words (matches: grave acute circ tilde uml ring cedil)"
+  },
+  {
+    "file": "packages/cli/src/namespaces/readable.ts",
+    "symbol": "charsetOf",
+    "class": "syntax",
+    "why": "`charsetOf`: a command line, provider API, URL, file or mail format, not a person's words (matches: charset)"
+  },
+  {
+    "file": "packages/cli/src/namespaces/readable.ts",
+    "symbol": "readTag",
+    "class": "syntax",
+    "why": "`readTag`: a command line, provider API, URL, file or mail format, not a person's words (matches: startsWith(<![CDATA[))"
+  },
+  {
+    "file": "packages/cli/src/namespaces/readable.ts",
+    "symbol": "sniff",
+    "class": "syntax",
+    "why": "`sniff`: a command line, provider API, URL, file or mail format, not a person's words (matches: startsWith(<?xml))"
+  },
+  {
+    "file": "packages/cli/src/namespaces/remind.ts",
+    "symbol": "GAP",
+    "class": "date-number",
+    "why": "`GAP`: reads dates, clocks and units from structured fields (matches: hrs hour hours min mins minute minutes)"
+  },
+  {
+    "file": "packages/cli/src/namespaces/remind.ts",
+    "symbol": "repeatWords",
+    "class": "date-number",
+    "why": "`repeatWords`: reads dates, clocks and units from structured fields (matches: startsWith(every ))"
+  },
+  {
+    "file": "packages/cli/src/namespaces/remind.ts",
+    "symbol": "scheduleOfDays",
+    "class": "date-number",
+    "why": "`scheduleOfDays`: reads dates, clocks and units from structured fields (matches: includes(daily))"
+  },
+  {
+    "file": "packages/cli/src/namespaces/remote.ts",
+    "symbol": "NOT_TAKEN",
+    "class": "own-line",
+    "why": "`NOT_TAKEN`: our own refusal sentence, matched as written (matches: That session is holding your message|That session decline...)"
+  },
+  {
+    "file": "packages/cli/src/namespaces/remote.ts",
+    "symbol": "startFolder",
+    "class": "syntax",
+    "why": "`startFolder`: a folder path's own format (/Users/<name>/x and /home/<name>/x taken as ~/x), not a person's words (matches: Users home)"
+  },
+  {
+    "file": "packages/cli/src/namespaces/remote.ts",
+    "symbol": "startModel",
+    "class": "syntax",
+    "why": "`startModel`: the value of the model flag of a command, read as a family name, never the person's words (matches: opus sonnet haiku)"
+  },
+  {
+    "file": "packages/cli/src/namespaces/schedule.ts",
+    "symbol": "scheduleOf",
+    "class": "syntax",
+    "why": "`scheduleOf`: a command line, provider API, URL, file or mail format, not a person's words (matches: includes(daily))"
+  },
+  {
+    "file": "packages/cli/src/namespaces/task-look.ts",
+    "symbol": "CODE_PAGE",
+    "class": "secret",
+    "why": "`CODE_PAGE`: keeps card and code fields out of what a task shows the model (matches: code verif sign log one time security code confirmation c...)"
+  },
+  {
+    "file": "packages/cli/src/namespaces/task-look.ts",
+    "symbol": "SECRET_FIELD",
+    "class": "secret",
+    "why": "`SECRET_FIELD`: keeps card and code fields out of what a task shows the model (matches: card number num credit debit num exp csc cvv cvv cvc csc ...)"
+  },
+  {
+    "file": "packages/cli/src/namespaces/vault.ts",
+    "symbol": "holds",
+    "class": "syntax",
+    "why": "`holds`: a command line, provider API, URL, file or mail format, not a person's words (matches: gender)"
+  },
+  {
+    "file": "packages/cli/src/namespaces/vault.ts",
+    "symbol": "stillMissing",
+    "class": "syntax",
+    "why": "`stillMissing`: a command line, provider API, URL, file or mail format, not a person's words (matches: includes(email))"
+  },
+  {
+    "file": "packages/cli/src/namespaces/web.ts",
+    "symbol": "heard",
+    "class": "syntax",
+    "why": "`heard`: a command line, provider API, URL, file or mail format, not a person's words (matches: Title Address)"
+  },
+  {
+    "file": "packages/cli/src/note-dates.ts",
+    "symbol": "RESOLVED_SPAN",
+    "class": "date-number",
+    "why": "`RESOLVED_SPAN`: reads dates, clocks and units from structured fields (matches: last next this week weekend month year one two three four...)"
+  },
+  {
+    "file": "packages/cli/src/note-dates.ts",
+    "symbol": "STATED_TODAY",
+    "class": "date-number",
+    "why": "`STATED_TODAY`: reads dates, clocks and units from structured fields (matches: today today the monday tuesday wednesday thursday friday ...)"
+  },
+  {
+    "file": "packages/cli/src/note-dates.ts",
+    "symbol": "dayOffset",
+    "class": "date-number",
+    "why": "`dayOffset`: reads dates, clocks and units from structured fields (matches: this morning afternoon evening)"
+  },
+  {
+    "file": "packages/cli/src/note-dates.ts",
+    "symbol": "spanOf",
+    "class": "date-number",
+    "why": "`spanOf`: reads dates, clocks and units from structured fields (matches: week month year ago)"
+  },
+  {
+    "file": "packages/cli/src/note-search.ts",
+    "symbol": "STOPWORDS",
+    "class": "retrieval",
+    "why": "`STOPWORDS`: stopwords that only order search candidates a model then reads (matches: a|an|and|are|as|at|be|been|but|by|can|did|do|does|for|fro...)"
+  },
+  {
+    "file": "packages/cli/src/output.ts",
+    "symbol": "KEPT_HEADER",
+    "class": "syntax",
+    "why": "`KEPT_HEADER`: a command line, provider API, URL, file or mail format, not a person's words (matches: whole result kept work characters)"
+  },
+  {
+    "file": "packages/cli/src/output.ts",
+    "symbol": "zoneName",
+    "class": "syntax",
+    "why": "`zoneName`: a command line, provider API, URL, file or mail format, not a person's words (matches: UTC GMT Etc)"
+  },
+  {
+    "file": "packages/cli/src/skills.ts",
+    "symbol": "ALWAYS_ALLOWED",
+    "class": "own-line",
+    "why": "`ALWAYS_ALLOWED`: a fixed set of our own command names (matches: skill search|skill read|task start|task ask|task step)"
+  },
+  {
+    "file": "packages/cli/src/skills.ts",
+    "symbol": "NEVER",
+    "class": "own-line",
+    "why": "`NEVER`: a fixed set of our own command names (matches: task steer|remote send|remote start|remote answer|compute...)"
+  },
+  {
+    "file": "packages/cli/src/skills.ts",
+    "symbol": "skillAllowsCommand",
+    "class": "own-line",
+    "why": "`skillAllowsCommand`: a fixed set of our own command names (matches: startsWith(browser ))"
+  },
+  {
+    "file": "packages/loop/src/attachment-extract-office.ts",
+    "symbol": "SLIDE_RULES",
+    "class": "syntax",
+    "why": "`SLIDE_RULES`: parses a file or page format (matches: startsWith(slidenum))"
+  },
+  {
+    "file": "packages/loop/src/attachment-extract-office.ts",
+    "symbol": "extractEpub",
+    "class": "syntax",
+    "why": "`extractEpub`: parses a file or page format (matches: xhtml html htm)"
+  },
+  {
+    "file": "packages/loop/src/attachment-extract-office.ts",
+    "symbol": "extractPptx",
+    "class": "syntax",
+    "why": "`extractPptx`: parses a file or page format (matches: ppt slides slide xml)"
+  },
+  {
+    "file": "packages/loop/src/attachment-extract-office.ts",
+    "symbol": "sheetRefs",
+    "class": "syntax",
+    "why": "`sheetRefs`: parses a file or page format (matches: worksheets sheet xml)"
+  },
+  {
+    "file": "packages/loop/src/attachment-extract-pdf-font.ts",
+    "symbol": "ASCII_NAMES",
+    "class": "syntax",
+    "why": "`ASCII_NAMES`: parses a file or page format (matches: space exclam quotedbl numbersign dollar percent ampersand...)"
+  },
+  {
+    "file": "packages/loop/src/attachment-extract-pdf-font.ts",
+    "symbol": "LATIN1_NAMES",
+    "class": "syntax",
+    "why": "`LATIN1_NAMES`: parses a file or page format (matches: space exclamdown cent sterling currency yen brokenbar sec...)"
+  },
+  {
+    "file": "packages/loop/src/attachment-extract-pdf-font.ts",
+    "symbol": "glyphText",
+    "class": "syntax",
+    "why": "`glyphText`: parses a file or page format (matches: uni)"
+  },
+  {
+    "file": "packages/loop/src/attachment-extract-pdf-font.ts",
+    "symbol": "parseCharMap",
+    "class": "syntax",
+    "why": "`parseCharMap`: parses a file or page format (matches: startsWith(end))"
+  },
+  {
+    "file": "packages/loop/src/attachment-extract.ts",
+    "symbol": "archiveFormat",
+    "class": "syntax",
+    "why": "`archiveFormat`: parses a file or page format (matches: xhtml)"
+  },
+  {
+    "file": "packages/loop/src/attachment-extract.ts",
+    "symbol": "extractPlain",
+    "class": "syntax",
+    "why": "`extractPlain`: parses a file or page format (matches: startsWith(text/html))"
+  },
+  {
+    "file": "packages/loop/src/attachment-extract.ts",
+    "symbol": "isEnvFile",
+    "class": "syntax",
+    "why": "`isEnvFile`: parses a file or page format (matches: startsWith(.env.))"
+  },
+  {
+    "file": "packages/loop/src/attachment-extract.ts",
+    "symbol": "looksLikeText",
+    "class": "syntax",
+    "why": "`looksLikeText`: parses a file or page format (matches: startsWith(text/))"
+  },
+  {
+    "file": "packages/loop/src/browser-context.ts",
+    "symbol": "FILE_LOOK_FENCE",
+    "class": "own-line",
+    "why": "`FILE_LOOK_FENCE`: parses a line, id or fence our own code wrote (matches: outside content from files look not message from the person)"
+  },
+  {
+    "file": "packages/loop/src/browser-context.ts",
+    "symbol": "FENCE_OPEN",
+    "class": "own-line",
+    "why": "`FENCE_OPEN`: parses a line, id or fence our own code wrote (matches: outside content from not message from the person)"
+  },
+  {
+    "file": "packages/loop/src/browser-context.ts",
+    "symbol": "FENCE_CLOSE",
+    "class": "own-line",
+    "why": "`FENCE_CLOSE`: parses a line, id or fence our own code wrote (matches: end outside content)"
+  },
+  {
+    "file": "packages/loop/src/browser-context.ts",
+    "symbol": "isFilePictureLine",
+    "class": "own-line",
+    "why": "`isFilePictureLine`: parses a line, id or fence our own code wrote (matches: startsWith((The picture of their file that was here is left out:))"
+  },
+  {
+    "file": "packages/loop/src/browser-context.ts",
+    "symbol": "cutOf",
+    "class": "own-line",
+    "why": "`cutOf`: parses a line, id or fence our own code wrote (matches: indexOf(Tabs:))"
+  },
+  {
+    "file": "packages/loop/src/claimed.ts",
+    "symbol": "isReadLine",
+    "class": "own-line",
+    "why": "`isReadLine`: reads a line our own ledger wrote (matches: startsWith(read: ))"
+  },
+  {
+    "file": "packages/loop/src/code-job.ts",
+    "symbol": "startedSessionIn",
+    "class": "own-line",
+    "why": "`startedSessionIn`: reads the command line the model wrote (`sylo remote start`) and its result, never the person's words (matches: remote start)"
+  },
+  {
+    "file": "packages/loop/src/code-job.ts",
+    "symbol": "BEFORE_START",
+    "class": "syntax",
+    "why": "The namespace and action names of a parsed command the code job's gate lets run before its start; never the person's or the model's words (matches: remote list, remote status, remote start, mac wait)"
+  },
+  {
+    "file": "packages/loop/src/code-reply.ts",
+    "symbol": "noteText",
+    "class": "own-line",
+    "why": "`noteText`: parses a receipt line our own note command wrote (matches: Saved Already kept)"
+  },
+  {
+    "file": "packages/loop/src/code-reply.ts",
+    "symbol": "namesWallet",
+    "class": "secret",
+    "why": "`namesWallet`: keeps the wallet line out of the model and the chat (matches: wallet)"
+  },
+  {
+    "file": "packages/loop/src/code-reply.ts",
+    "symbol": "CARD_CLAIM",
+    "class": "secret",
+    "why": "A reply that claims a refused card number was kept is replaced by the fixed Wallet line: keeps a card number out of the chat as a claim."
+  },
+  {
+    "file": "packages/loop/src/connected-apps-measure.ts",
+    "symbol": "MEASURED_APPS",
+    "class": "copy",
+    "why": "`MEASURED_APPS`: words we write out or a fixed list of our own names (matches: Gmail|Google Calendar|Google Drive|Google Docs|Google She...)"
+  },
+  {
+    "file": "packages/loop/src/core-memory.ts",
+    "symbol": "folded",
+    "class": "retrieval",
+    "why": "`folded`: stems words only to rank candidates (matches: endsWith(ies))"
+  },
+  {
+    "file": "packages/loop/src/extract-fixtures.ts",
+    "symbol": "FOODS",
+    "class": "mock",
+    "why": "`FOODS`: test and eval fixtures shipped beside the loop (matches: miso soup|dark chocolate|sourdough toast|mango lassi|pick...)"
+  },
+  {
+    "file": "packages/loop/src/extract-fixtures.ts",
+    "symbol": "HOBBIES",
+    "class": "mock",
+    "why": "`HOBBIES`: test and eval fixtures shipped beside the loop (matches: bouldering|film photography|the cello|pottery|trail runni...)"
+  },
+  {
+    "file": "packages/loop/src/extract-fixtures.ts",
+    "symbol": "JOBS",
+    "class": "mock",
+    "why": "`JOBS`: test and eval fixtures shipped beside the loop (matches: nurse|carpenter|chemistry teacher|bakery owner|civil engi...)"
+  },
+  {
+    "file": "packages/loop/src/extract-fixtures.ts",
+    "symbol": "PLACES",
+    "class": "mock",
+    "why": "`PLACES`: test and eval fixtures shipped beside the loop (matches: the Algarve|Lake Bled|the Scottish Highlands|Hokkaido|Pat...)"
+  },
+  {
+    "file": "packages/loop/src/extract-fixtures.ts",
+    "symbol": "REAL_TEMPLATES",
+    "class": "mock",
+    "why": "`REAL_TEMPLATES`: test and eval fixtures shipped beside the loop (matches: chemistry|graphic design|economics|nursing|music|civil en...)"
+  },
+  {
+    "file": "packages/loop/src/extract-fixtures.ts",
+    "symbol": "SCHOOLS",
+    "class": "mock",
+    "why": "`SCHOOLS`: test and eval fixtures shipped beside the loop (matches: Northfield College|the University of Leeds|Lakeside High|...)"
+  },
+  {
+    "file": "packages/loop/src/extract-fixtures.ts",
+    "symbol": "TRIVIA_TEMPLATES",
+    "class": "mock",
+    "why": "`TRIVIA_TEMPLATES`: test and eval fixtures shipped beside the loop (matches: pharmacy|post office|bank|library|bakery)"
+  },
+  {
+    "file": "packages/loop/src/extract-fixtures.ts",
+    "symbol": "denseLinesIn",
+    "class": "mock",
+    "why": "`denseLinesIn`: test and eval fixtures shipped beside the loop (matches: own item the)"
+  },
+  {
+    "file": "packages/loop/src/feed-choose.ts",
+    "symbol": "stem",
+    "class": "retrieval",
+    "why": "`stem`: stems words only to rank candidates (matches: endsWith(ies))"
+  },
+  {
+    "file": "packages/loop/src/hosts.ts",
+    "symbol": "appOfCall",
+    "class": "own-line",
+    "why": "`appOfCall`: parses a line, id or fence our own code wrote (matches: startsWith(tabs_))"
+  },
+  {
+    "file": "packages/loop/src/hub-item.ts",
+    "symbol": "HUB_REFERENCE",
+    "class": "own-line",
+    "why": "`HUB_REFERENCE`: parses a line, id or fence our own code wrote (matches: About this hub item skill soul app)"
+  },
+  {
+    "file": "packages/loop/src/idea-choose.ts",
+    "symbol": "withoutIds",
+    "class": "syntax",
+    "why": "`withoutIds`: strips source ids, a format we define (matches: and)"
+  },
+  {
+    "file": "packages/loop/src/import-source.ts",
+    "symbol": "FIXED_MESSAGE",
+    "class": "own-line",
+    "why": "`FIXED_MESSAGE`: parses a line, id or fence our own code wrote (matches: Pasted lines from … … … Meta … file)"
+  },
+  {
+    "file": "packages/loop/src/intake.ts",
+    "symbol": "ACK_HEAD",
+    "class": "own-line",
+    "why": "`ACK_HEAD`: parses a line our own board or ledger wrote (a lane, a closed task, a receipt), never the person's words (matches: ack)"
+  },
+  {
+    "file": "packages/loop/src/intake.ts",
+    "symbol": "ACT_GAP",
+    "class": "date-number",
+    "why": "`ACT_GAP`: reads a clock or day from a field the plan filled (matches: min mins minute minutes hrs hour hours)"
+  },
+  {
+    "file": "packages/loop/src/intake.ts",
+    "symbol": "FILED_ID",
+    "class": "own-line",
+    "why": "`FILED_ID`: parses a line our own board or ledger wrote (a lane, a closed task, a receipt), never the person's words (matches: Filed)"
+  },
+  {
+    "file": "packages/loop/src/intake.ts",
+    "symbol": "INTAKE_ACTIONS",
+    "class": "syntax",
+    "why": "`INTAKE_ACTIONS`: the model's own command names, a fixed token set (matches: task start|task steer|task cancel|ledger ask|ledger again...)"
+  },
+  {
+    "file": "packages/loop/src/intake.ts",
+    "symbol": "LANE_ENTRY",
+    "class": "own-line",
+    "why": "`LANE_ENTRY`: parses a line our own board or ledger wrote (a lane, a closed task, a receipt), never the person's words (matches: going waiting done FAILED stopped unknown)"
+  },
+  {
+    "file": "packages/loop/src/intake.ts",
+    "symbol": "LOOSE_LANE",
+    "class": "own-line",
+    "why": "`LOOSE_LANE`: parses a line our own board or ledger wrote (a lane, a closed task, a receipt), never the person's words (matches: going waiting done FAILED stopped)"
+  },
+  {
+    "file": "packages/loop/src/intake.ts",
+    "symbol": "NOT_KEPT",
+    "class": "own-line",
+    "why": "`NOT_KEPT`: parses a line our own board or ledger wrote (a lane, a closed task, a receipt), never the person's words (matches: Not kept)"
+  },
+  {
+    "file": "packages/loop/src/intake.ts",
+    "symbol": "OPEN_ASK",
+    "class": "own-line",
+    "why": "`OPEN_ASK`: parses a line our own board or ledger wrote (a lane, a closed task, a receipt), never the person's words (matches: just now min days ago asked times)"
+  },
+  {
+    "file": "packages/loop/src/intake.ts",
+    "symbol": "OPEN_ASK_HEAD",
+    "class": "own-line",
+    "why": "`OPEN_ASK_HEAD`: parses a line our own board or ledger wrote (a lane, a closed task, a receipt), never the person's words (matches: just now min days ago asked times)"
+  },
+  {
+    "file": "packages/loop/src/intake.ts",
+    "symbol": "REFUSAL_LEAD",
+    "class": "own-line",
+    "why": "`REFUSAL_LEAD`: parses a line our own board or ledger wrote (a lane, a closed task, a receipt), never the person's words (matches: Not done started set)"
+  },
+  {
+    "file": "packages/loop/src/intake.ts",
+    "symbol": "SESSION_WHERE",
+    "class": "own-line",
+    "why": "`SESSION_WHERE`: parses a line our own board or ledger wrote (a lane, a closed task, a receipt), never the person's words (matches: their computer)"
+  },
+  {
+    "file": "packages/loop/src/intake.ts",
+    "symbol": "SIDE_CHAT_TAG",
+    "class": "own-line",
+    "why": "`SIDE_CHAT_TAG`: parses a line our own board or ledger wrote (a lane, a closed task, a receipt), never the person's words (matches: side chat side chat)"
+  },
+  {
+    "file": "packages/loop/src/intake.ts",
+    "symbol": "STARTED_ID",
+    "class": "own-line",
+    "why": "`STARTED_ID`: parses a line our own board or ledger wrote (a lane, a closed task, a receipt), never the person's words (matches: never for them)"
+  },
+  {
+    "file": "packages/loop/src/intake.ts",
+    "symbol": "boardOf",
+    "class": "own-line",
+    "why": "`boardOf`: parses a line our own board or ledger wrote (a lane, a closed task, a receipt), never the person's words (matches: startsWith(Closed lately))"
+  },
+  {
+    "file": "packages/loop/src/intake.ts",
+    "symbol": "chatOnly",
+    "class": "own-line",
+    "why": "`chatOnly`: parses a line our own board or ledger wrote (a lane, a closed task, a receipt), never the person's words (matches: startsWith(sylo ledger))"
+  },
+  {
+    "file": "packages/loop/src/intake.ts",
+    "symbol": "doneWords",
+    "class": "own-line",
+    "why": "`doneWords`: parses a line our own board or ledger wrote (a lane, a closed task, a receipt), never the person's words (matches: startsWith(sylo ledger))"
+  },
+  {
+    "file": "packages/loop/src/intake.ts",
+    "symbol": "failedWork",
+    "class": "own-line",
+    "why": "`failedWork`: parses a line our own board or ledger wrote (a lane, a closed task, a receipt), never the person's words (matches: startsWith(sylo ledger))"
+  },
+  {
+    "file": "packages/loop/src/intake.ts",
+    "symbol": "isOwnAsk",
+    "class": "own-line",
+    "why": "`isOwnAsk`: parses a line our own board or ledger wrote (a lane, a closed task, a receipt), never the person's words (matches: startsWith( (outside;))"
+  },
+  {
+    "file": "packages/loop/src/intake.ts",
+    "symbol": "keptLine",
+    "class": "own-line",
+    "why": "`keptLine`: parses a line our own board or ledger wrote (a lane, a closed task, a receipt), never the person's words (matches: startsWith(Not changed for this message))"
+  },
+  {
+    "file": "packages/loop/src/intake.ts",
+    "symbol": "noteAddTexts",
+    "class": "own-line",
+    "why": "`noteAddTexts`: parses a line our own board or ledger wrote (a lane, a closed task, a receipt), never the person's words (matches: startsWith(--text=))"
+  },
+  {
+    "file": "packages/loop/src/intake.ts",
+    "symbol": "repeatsKept",
+    "class": "own-line",
+    "why": "`repeatsKept`: parses a line our own board or ledger wrote (a lane, a closed task, a receipt), never the person's words (matches: startsWith(sylo note add))"
+  },
+  {
+    "file": "packages/loop/src/journal-items-store.ts",
+    "symbol": "familyOf",
+    "class": "own-line",
+    "why": "`familyOf`: parses a line, id or fence our own code wrote (matches: startsWith(routine:))"
+  },
+  {
+    "file": "packages/loop/src/journal-items-store.ts",
+    "symbol": "restOfUnit",
+    "class": "own-line",
+    "why": "`restOfUnit`: parses a line, id or fence our own code wrote (matches: startsWith(chat:))"
+  },
+  {
+    "file": "packages/loop/src/keep.ts",
+    "symbol": "BANK_CUED",
+    "class": "secret",
+    "why": "`BANK_CUED`: recognises card, bank and code numbers so they are never kept (matches: account acct routing aba number num acct sort code bsb)"
+  },
+  {
+    "file": "packages/loop/src/keep.ts",
+    "symbol": "BANK_LABELLED",
+    "class": "secret",
+    "why": "`BANK_LABELLED`: recognises card, bank and passport numbers so they are never kept (matches: account routing sort code iban)"
+  },
+  {
+    "file": "packages/loop/src/keep.ts",
+    "symbol": "CARD_TAIL",
+    "class": "secret",
+    "why": "`CARD_TAIL`: recognises card, bank and code numbers so they are never kept (matches: exp iry ires valid thru cvc cvv cid security code)"
+  },
+  {
+    "file": "packages/loop/src/keep.ts",
+    "symbol": "IBAN_CUE",
+    "class": "secret",
+    "why": "`IBAN_CUE`: recognises card, bank and code numbers so they are never kept (matches: iban number)"
+  },
+  {
+    "file": "packages/loop/src/keep.ts",
+    "symbol": "PASSPORT_LABELLED",
+    "class": "secret",
+    "why": "`PASSPORT_LABELLED`: recognises a passport number written after its label so it is never kept in a note; the label word decides only that the number beside it is withheld, never what the work does (matches: passport)"
+  },
+  {
+    "file": "packages/loop/src/keep.ts",
+    "symbol": "isCode",
+    "class": "secret",
+    "why": "`isCode`: recognises card, bank and code numbers so they are never kept (matches: code pin passcode passphrase password combination)"
+  },
+  {
+    "file": "packages/loop/src/keep.ts",
+    "symbol": "paymentNumbersIn",
+    "class": "secret",
+    "why": "`paymentNumbersIn`: recognises card, bank and passport numbers so they are never kept (matches: iban)"
+  },
+  {
+    "file": "packages/loop/src/late-results.ts",
+    "symbol": "lostAbout",
+    "class": "own-line",
+    "why": "`lostAbout`: parses a line, id or fence our own code wrote (matches: mac)"
+  },
+  {
+    "file": "packages/loop/src/making-guides.ts",
+    "symbol": "MAKING_GUIDES",
+    "class": "copy",
+    "why": "`MAKING_GUIDES`: words we write out or a fixed list of our own names (matches: make me an app|make an app|build me an app|build an app|c...)"
+  },
+  {
+    "file": "packages/loop/src/mode-skills.ts",
+    "symbol": "NAMED",
+    "class": "own-line",
+    "why": "`NAMED`: parses a line, id or fence our own code wrote (matches: name)"
+  },
+  {
+    "file": "packages/loop/src/mode-skills.ts",
+    "symbol": "SKILL_FILE",
+    "class": "own-line",
+    "why": "`SKILL_FILE`: parses a line, id or fence our own code wrote (matches: references)"
+  },
+  {
+    "file": "packages/loop/src/page-own-body.ts",
+    "symbol": "DATED",
+    "class": "date-number",
+    "why": "a dated one-off told apart in a fact's text (not a person's message): the weekday, date and obligation words of spec v4 2.3; errs towards keeping, and a model's reading replaces it"
+  },
+  {
+    "file": "packages/loop/src/page-own-body.ts",
+    "symbol": "HABIT",
+    "class": "date-number",
+    "why": "a dated one-off told apart in a fact's text (not a person's message): the weekday, date and obligation words of spec v4 2.3; errs towards keeping, and a model's reading replaces it"
+  },
+  {
+    "file": "packages/loop/src/page-own-body.ts",
+    "symbol": "OBLIGED",
+    "class": "date-number",
+    "why": "a dated one-off told apart in a fact's text (not a person's message): the weekday, date and obligation words of spec v4 2.3; errs towards keeping, and a model's reading replaces it"
+  },
+  {
+    "file": "packages/loop/src/page-own-body.ts",
+    "symbol": "ROW_VALUE",
+    "class": "syntax",
+    "why": "`ROW_VALUE`: reads the page's own box-row markup, not a person's words (matches: fact)"
+  },
+  {
+    "file": "packages/loop/src/page-own-body.ts",
+    "symbol": "ownComplete",
+    "class": "syntax",
+    "why": "`ownComplete`: reads the page's own box-row markup, not a person's words (matches: fact)"
+  },
+  {
+    "file": "packages/loop/src/page-writer.ts",
+    "symbol": "RELATION_ROW",
+    "class": "syntax",
+    "why": "`RELATION_ROW`: reads the page's own box-row markup, not a person's words (matches: fact subject_connection)"
+  },
+  {
+    "file": "packages/loop/src/picture-store.ts",
+    "symbol": "CREDIT_PAGE",
+    "class": "syntax",
+    "why": "`CREDIT_PAGE`: parses a file or page format (matches: wikipedia org wiki)"
+  },
+  {
+    "file": "packages/loop/src/proactive-words.ts",
+    "symbol": "KOREAN_PLAN",
+    "class": "copy",
+    "why": "`KOREAN_PLAN`: words we write out or a fixed list of our own names (matches: 일요일|월요일|화요일|수요일|목요일|금요일|토요일)"
+  },
+  {
+    "file": "packages/loop/src/profiles.ts",
+    "symbol": "renderPreload",
+    "class": "own-line",
+    "why": "`renderPreload`: parses a line, id or fence our own code wrote (matches: startsWith(Nothing kept))"
+  },
+  {
+    "file": "packages/loop/src/prompt-text.ts",
+    "symbol": "LAB_SKILL_MANIFESTS",
+    "class": "copy",
+    "why": "`LAB_SKILL_MANIFESTS`: example phrases written into a skill manifest for the model to read (matches: what do i have to do|what do i need to do|action items|ob...)"
+  },
+  {
+    "file": "packages/loop/src/prompt.ts",
+    "symbol": "START_PAGE_TAIL",
+    "class": "own-line",
+    "why": "`START_PAGE_TAIL`: parses a line, id or fence our own code wrote (matches: Start this page)"
+  },
+  {
+    "file": "packages/loop/src/prompt.ts",
+    "symbol": "WHERE_CODE_RUNS",
+    "class": "own-line",
+    "why": "`WHERE_CODE_RUNS`: parses a line, id or fence our own code wrote (matches: run)"
+  },
+  {
+    "file": "packages/loop/src/prompt.ts",
+    "symbol": "WHERE_MAIN_THREAD",
+    "class": "own-line",
+    "why": "`WHERE_MAIN_THREAD`: parses a line, id or fence our own code wrote: the prompt file's own `{{main:...}}` slot, never a person's words (matches: main)"
+  },
+  {
+    "file": "packages/loop/src/prompt.ts",
+    "symbol": "WHERE_REMINDER",
+    "class": "own-line",
+    "why": "`WHERE_REMINDER`: parses a line, id or fence our own code wrote: the prompt file's own `{{remind:...}}` slot, never a person's words (matches: remind)"
+  },
+  {
+    "file": "packages/loop/src/prompt.ts",
+    "symbol": "WHERE_REMOTE",
+    "class": "own-line",
+    "why": "`WHERE_REMOTE`: parses a line, id or fence our own code wrote (matches: remote)"
+  },
+  {
+    "file": "packages/loop/src/prompt.ts",
+    "symbol": "indexHasRemind",
+    "class": "own-line",
+    "why": "`indexHasRemind`: parses a line, id or fence our own code wrote: the command index's own `remind:` row, never a person's words (matches: includes(\n  remind: ))"
+  },
+  {
+    "file": "packages/loop/src/prompt.ts",
+    "symbol": "indexHasRemote",
+    "class": "own-line",
+    "why": "`indexHasRemote`: parses a line, id or fence our own code wrote (matches: includes(\n  remote: ))"
+  },
+  {
+    "file": "packages/loop/src/prompt.ts",
+    "symbol": "isUnfinishedPageNote",
+    "class": "own-line",
+    "why": "`isUnfinishedPageNote`: parses a line, id or fence our own code wrote (matches: startsWith(The page #))"
+  },
+  {
+    "file": "packages/loop/src/quote.ts",
+    "symbol": "isReferenceQuote",
+    "class": "own-line",
+    "why": "`isReferenceQuote`: parses a line, id or fence our own code wrote (matches: About this)"
+  },
+  {
+    "file": "packages/loop/src/quote.ts",
+    "symbol": "withoutTaskReference",
+    "class": "own-line",
+    "why": "`withoutTaskReference`: parses a line, id or fence our own code wrote (matches: About this task)"
+  },
+  {
+    "file": "packages/loop/src/recall-cues.ts",
+    "symbol": "KIND_WORDS",
+    "class": "retrieval",
+    "why": "`KIND_WORDS`: lexical cues that only order candidates a model reads (matches: fly|flies|flying|flight|airport|airline|plane|departure|d...)"
+  },
+  {
+    "file": "packages/loop/src/recall.ts",
+    "symbol": "plainVerb",
+    "class": "retrieval",
+    "why": "`plainVerb`: stems words only to rank candidates a model then reads (matches: endsWith(ied))"
+  },
+  {
+    "file": "packages/loop/src/recall.ts",
+    "symbol": "singular",
+    "class": "retrieval",
+    "why": "`singular`: stems words only to rank candidates a model then reads (matches: endsWith(ies))"
+  },
+  {
+    "file": "packages/loop/src/recall.ts",
+    "symbol": "unended",
+    "class": "retrieval",
+    "why": "`unended`: stems words only to rank candidates a model then reads (matches: endsWith(ing))"
+  },
+  {
+    "file": "packages/loop/src/runs.ts",
+    "symbol": "PASSWORD_GIVEN",
+    "class": "secret",
+    "why": "`PASSWORD_GIVEN`: keeps a typed password out of the model (matches: password passcode passwd pwd and box but field for from h...)"
+  },
+  {
+    "file": "packages/loop/src/runs.ts",
+    "symbol": "Runs.domains",
+    "class": "own-line",
+    "why": "`Runs.domains`: parses a line our own ledger wrote (matches: skill read name)"
+  },
+  {
+    "file": "packages/loop/src/runs.ts",
+    "symbol": "Runs.stallSkip",
+    "class": "own-line",
+    "why": "`Runs.stallSkip`: parses a line our own ledger wrote (matches: browser)"
+  },
+  {
+    "file": "packages/loop/src/runs.ts",
+    "symbol": "speaksForItself",
+    "class": "model-struct",
+    "why": "`speaksForItself`: reads a field a prompt asked the model for (matches: startsWith(model_))"
+  },
+  {
+    "file": "packages/loop/src/secret-shapes.ts",
+    "symbol": "AWS_ID",
+    "class": "secret",
+    "why": "`AWS_ID`: recognises key and token shapes (matches: AKIA ASIA ABIA ACCA)"
+  },
+  {
+    "file": "packages/loop/src/secret-shapes.ts",
+    "symbol": "PEM_OPEN",
+    "class": "secret",
+    "why": "`PEM_OPEN`: recognises key and token shapes (matches: BEGIN PRIVATE KEY BLOCK)"
+  },
+  {
+    "file": "packages/loop/src/secret-shapes.ts",
+    "symbol": "PEM_WHOLE",
+    "class": "secret",
+    "why": "`PEM_WHOLE`: recognises key and token shapes (matches: BEGIN PRIVATE KEY BLOCK END PRIVATE KEY BLOCK)"
+  },
+  {
+    "file": "packages/loop/src/secret-shapes.ts",
+    "symbol": "SCHEME",
+    "class": "secret",
+    "why": "`SCHEME`: recognises key and token shapes (matches: bearer basic)"
+  },
+  {
+    "file": "packages/loop/src/secret-shapes.ts",
+    "symbol": "WEBHOOK",
+    "class": "secret",
+    "why": "`WEBHOOK`: recognises key and token shapes (matches: hooks slack com services triggers workflows discord disco...)"
+  },
+  {
+    "file": "packages/loop/src/slack-tier.ts",
+    "symbol": "CHANNEL",
+    "class": "syntax",
+    "why": "`CHANNEL`: the table of command classes (namespace and action names of a parsed command) a Slack channel turn's tier lets run; never the person's or the model's words (matches: web read, web search, web places, chat reply, chat react, chat skip)"
+  },
+  {
+    "file": "packages/loop/src/slack-tier.ts",
+    "symbol": "DM",
+    "class": "syntax",
+    "why": "`DM`: the table of command classes (namespace and action names of a parsed command) a Slack turn's tier lets run; never the person's or the model's words (matches: app act, app draft, app help, app run, app search, bundle actions)"
+  },
+  {
+    "file": "packages/loop/src/steps.ts",
+    "symbol": "CONTROL_WORDS",
+    "class": "display",
+    "why": "`CONTROL_WORDS`: cosmetic shaping of text or a fallback title; changes no behaviour (matches: sign|log|in|out|up|continue|next|back|submit|verify|menu|...)"
+  },
+  {
+    "file": "packages/loop/src/steps.ts",
+    "symbol": "COUNT_WORD",
+    "class": "display",
+    "why": "`COUNT_WORD`: cosmetic shaping of text or a fallback title; changes no behaviour (matches: characters)"
+  },
+  {
+    "file": "packages/loop/src/steps.ts",
+    "symbol": "MODEL_TO_SYLO",
+    "class": "display",
+    "why": "`MODEL_TO_SYLO`: cosmetic shaping of text or a fallback title; changes no behaviour (matches: yourself)"
+  },
+  {
+    "file": "packages/loop/src/steps.ts",
+    "symbol": "NOT_VERBS",
+    "class": "display",
+    "why": "`NOT_VERBS`: cosmetic shaping of text or a fallback title; changes no behaviour (matches: always|sometimes|perhaps|this|his|its|as|us|yes|thus|besi...)"
+  },
+  {
+    "file": "packages/loop/src/steps.ts",
+    "symbol": "TO_YOU",
+    "class": "display",
+    "why": "`TO_YOU`: cosmetic shaping of text or a fallback title; changes no behaviour (matches: the person)"
+  },
+  {
+    "file": "packages/loop/src/steps.ts",
+    "symbol": "browserStep",
+    "class": "display",
+    "why": "`browserStep`: cosmetic shaping of text or a fallback title; changes no behaviour (matches: tab)"
+  },
+  {
+    "file": "packages/loop/src/steps.ts",
+    "symbol": "forYou",
+    "class": "display",
+    "why": "`forYou`: cosmetic shaping of text or a fallback title; changes no behaviour (matches: endsWith(ies))"
+  },
+  {
+    "file": "packages/loop/src/steps.ts",
+    "symbol": "macStep",
+    "class": "display",
+    "why": "`macStep`: cosmetic shaping of text or a fallback title; changes no behaviour (matches: includes(--help))"
+  },
+  {
+    "file": "packages/loop/src/steps.ts",
+    "symbol": "toThem",
+    "class": "display",
+    "why": "`toThem`: cosmetic shaping of text or a fallback title; changes no behaviour (matches: are have were)"
+  },
+  {
+    "file": "packages/loop/src/sylo-tool.ts",
+    "symbol": "isMacDo",
+    "class": "own-line",
+    "why": "`isMacDo`: parses a line, id or fence our own code wrote (matches: startsWith(sylo mac do ))"
+  },
+  {
+    "file": "packages/loop/src/sylo-tool.ts",
+    "symbol": "namedLine",
+    "class": "own-line",
+    "why": "`namedLine`: parses a line, id or fence our own code wrote (matches: includes(--help))"
+  },
+  {
+    "file": "packages/loop/src/sylo-tool.ts",
+    "symbol": "syloAgentTool",
+    "class": "own-line",
+    "why": "`syloAgentTool`: parses a line, id or fence our own code wrote (matches: startsWith(mac ))"
+  },
+  {
+    "file": "packages/loop/src/sylo-tool.ts",
+    "symbol": "readsManualOnly",
+    "class": "syntax",
+    "why": "`readsManualOnly`: reads the `--help` flag of a parsed command line the model wrote, never the person's words (matches: includes(--help))"
+  },
+  {
+    "file": "packages/loop/src/task-going.ts",
+    "symbol": "GOING_ERROR",
+    "class": "own-line",
+    "why": "`GOING_ERROR`: parses a line our own code wrote (the start door's fixed refusal naming a going task), never a person's words (matches: error task going Task already working this)"
+  },
+  {
+    "file": "packages/loop/src/task-naming.ts",
+    "symbol": "ENGLISH_WORDS",
+    "class": "display",
+    "why": "`ENGLISH_WORDS`: cosmetic shaping of text or a fallback title; changes no behaviour (matches: the|and|to|of|for|with|my|is|are|which|each|this|that|fro...)"
+  },
+  {
+    "file": "packages/loop/src/task-naming.ts",
+    "symbol": "OTHER_LATIN_WORDS",
+    "class": "display",
+    "why": "`OTHER_LATIN_WORDS`: cosmetic shaping of text or a fallback title; changes no behaviour (matches: du|et|pour|dans|avec|une|vous|mois|que|para|der|und|mit|f...)"
+  },
+  {
+    "file": "packages/loop/src/testing.ts",
+    "symbol": "firstAsked",
+    "class": "mock",
+    "why": "`firstAsked`: test and eval fixtures shipped beside the loop (matches: Your task)"
+  },
+  {
+    "file": "packages/loop/src/testing.ts",
+    "symbol": "outcomeCalls",
+    "class": "mock",
+    "why": "`outcomeCalls`: test and eval fixtures shipped beside the loop (matches: startsWith(sylo task result --id ))"
+  },
+  {
+    "file": "packages/loop/src/testing.ts",
+    "symbol": "splitModel",
+    "class": "mock",
+    "why": "`splitModel`: test and eval fixtures shipped beside the loop (matches: startsWith(Your task:))"
+  },
+  {
+    "file": "packages/loop/src/turns.ts",
+    "symbol": "KEPT_SENSITIVE",
+    "class": "own-line",
+    "why": "`KEPT_SENSITIVE`: parses a line our own ledger or receipt wrote (matches: kept sensitive)"
+  },
+  {
+    "file": "packages/loop/src/turns.ts",
+    "symbol": "RAIL_REFUSED",
+    "class": "own-line",
+    "why": "`RAIL_REFUSED`: parses a line our own ledger or receipt wrote (matches: Not kept would let payment card)"
+  },
+  {
+    "file": "packages/loop/src/turns.ts",
+    "symbol": "SAVED_NOTE",
+    "class": "own-line",
+    "why": "`SAVED_NOTE`: parses a line our own ledger or receipt wrote (matches: Saved note Saved That already your notes)"
+  },
+  {
+    "file": "packages/loop/src/turns.ts",
+    "symbol": "STANDING_REFUSED",
+    "class": "own-line",
+    "why": "`STANDING_REFUSED`: parses a line our own ledger or receipt wrote (matches: Not kept that standing instruction)"
+  },
+  {
+    "file": "packages/loop/src/turns.ts",
+    "symbol": "ChatTurns.domains",
+    "class": "own-line",
+    "why": "`ChatTurns.domains`: parses a line our own ledger or receipt wrote (matches: skill read name)"
+  },
+  {
+    "file": "packages/loop/src/turns.ts",
+    "symbol": "looksAtWorkers",
+    "class": "own-line",
+    "why": "`looksAtWorkers`: parses a line our own ledger or receipt wrote (matches: task peek)"
+  },
+  {
+    "file": "packages/loop/src/turns.ts",
+    "symbol": "outcomeLine",
+    "class": "own-line",
+    "why": "`outcomeLine`: parses a line our own ledger or receipt wrote (matches: Already kept kept sensitive)"
+  },
+  {
+    "file": "packages/loop/src/turns.ts",
+    "symbol": "startsPlainHelper",
+    "class": "own-line",
+    "why": "`startsPlainHelper`: parses a line our own ledger or receipt wrote (matches: task start)"
+  },
+  {
+    "file": "packages/loop/src/turns.ts",
+    "symbol": "startsWorker",
+    "class": "own-line",
+    "why": "`startsWorker`: parses a line our own ledger or receipt wrote (matches: task start)"
+  },
+  {
+    "file": "packages/loop/src/turns.ts",
+    "symbol": "steersWorker",
+    "class": "own-line",
+    "why": "`steersWorker`: parses a line our own ledger or receipt wrote (matches: task steer)"
+  },
+  {
+    "file": "packages/loop/src/typed-secret.ts",
+    "symbol": "CUES",
+    "class": "secret",
+    "why": "`CUES`: recognises a typed password or code so it is kept from the model (matches: password|passwd|pw|pwd|pass|passcode|pin|contraseña|clave...)"
+  },
+  {
+    "file": "packages/loop/src/typed-secret.ts",
+    "symbol": "PAIR_INTROS",
+    "class": "secret",
+    "why": "`PAIR_INTROS`: the word before a typed user and password, so the password is kept from the model; it decides nothing else (matches: with|using|as|login|username|con|usuario|...)"
+  },
+  {
+    "file": "packages/loop/src/typed-secret.ts",
+    "symbol": "plausible",
+    "class": "secret",
+    "why": "`plausible`: recognises a typed password or code so it is kept from the model (matches: startsWith([password))"
+  },
+  {
+    "file": "packages/loop/src/typed-secret.ts",
+    "symbol": "SIGN_IN",
+    "class": "secret",
+    "why": "`SIGN_IN`: where a typed user and password may stand, so the password is kept from the model; the shape of the words decides it (matches: log in|sign in|login|credentials|...)"
+  },
+  {
+    "file": "packages/loop/src/work-folder.ts",
+    "symbol": "TASK_ID",
+    "class": "own-line",
+    "why": "`TASK_ID`: parses a line, id or fence our own code wrote (matches: task)"
+  },
+  {
+    "file": "packages/cli/src/hq-fixture.ts",
+    "symbol": "hqFixture",
+    "class": "display",
+    "why": "`hqFixture`: the made-up company's report, its column heads written for the model to read; it decides nothing (matches: Pull Title By Ready for CI)"
+  },
+  {
+    "file": "packages/cli/src/hq-fixture.ts",
+    "symbol": "paramsOf",
+    "class": "syntax",
+    "why": "`paramsOf`: a URL's query, not a person's words (matches: ^\\?)"
+  },
+  {
+    "file": "packages/cli/src/namespaces/hq.ts",
+    "symbol": "withZone",
+    "class": "syntax",
+    "why": "`withZone`: whether a URL path already has a query, not a person's words (matches: includes(?))"
+  },
+  {
+    "file": "apps/edge/src/own-acts.ts",
+    "symbol": "clockTimesIn",
+    "class": "date-number",
+    "why": "`clockTimesIn`: reads clock times as a format, to compare the plan's time with one the person wrote (matches: noon midnight)"
+  }
+]

@@ -1,0 +1,19 @@
+sylo browser fill: Sign in at a field: their Vault, their mail or their device fills it, and you never see it.
+Run it at an email or username, password or code field (the look marks them fills-username, fills-password, fills-code). Their autonomy level decides whether they're asked first; you never decide that, and you never tell them signing in is theirs before this has answered. A code from their mail is looked for in their mail for 3 minutes; when the page names the address it was emailed to, pass it as --sent-to. For any other field, use sylo browser type. When the page says a sign-in link was emailed to them, run it with no ref: their device opens that link in this browser, and you never see it.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo browser fill [--ref <text>] [--sent-to <text>]
+
+Flags:
+  --ref <text> (at most 7 chars): The element's ref from the latest look at the page, such as e12.
+  --sent-to <text> (at most 320 chars): For a code field: the address the page says the code was emailed to, as the page shows it (masked is fine, such as m***@example.com).
+
+Output: up to 300 characters; longer output is cut.
+
+Examples:
+  sylo browser fill --ref e5
+    Have their device fill sign-in field e5.
+  sylo browser fill --ref e7 --sent-to ana@example.com
+    Have their mail fill code field e7 from the inbox the page says the code went to.
+  sylo browser fill
+    Have their device open the sign-in link the page says it emailed.

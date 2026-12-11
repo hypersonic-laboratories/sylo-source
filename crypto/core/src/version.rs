@@ -1,0 +1,14 @@
+//! The core's own version: what a device reports with its registration (backend API spec, rule 24), so that a device about to write what an
+//! older core refuses can first see whether every other device of the account can follow it.
+
+/// The version of what this core verifies, a whole number from 1 that only goes up. It goes up by one in the change that teaches the core
+/// something a verifier must know before another device may write it: a critical extension, an object type or a statement in a head. A core
+/// that predates the number reports none. It names no build, says nothing about the person, and holds no key: every core of one version
+/// answers it alike.
+///
+/// 2: the crypto objects spec's change `rotate` (rules 330 to 343): `!rotate` on a head, trust and rotate statements, and what they guard.
+///
+/// 3: its change `peers` (rules 344 to 358): the scope `peers`, the peer card, the peer item, the contact pin and the line's statements.
+/// A device publishes its account's first line statement only once every full device the last head lists reports this number or above
+/// (rule 357): a core below it can make no line statement, and so none of the heads a line holds to one.
+pub const CORE_VERSION: u32 = 3;

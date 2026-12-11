@@ -1,0 +1,8 @@
+{
+  "identifier": "im.sylo.desktop",
+  "productName": "Sylo",
+  "mainBinaryName": "sylo-desktop",
+  "bundle": {
+    "icon": ["icons/icon.png", "icons/icon.ico"]
+  }
+}

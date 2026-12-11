@@ -1,0 +1,11 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "noEmit": true,
+    "rootDir": ".",
+    // The tests' `cloudflare:test` module; the Worker's own code never imports it.
+    "types": ["@cloudflare/vitest-pool-workers/types"]
+  },
+  "include": ["src", "worker-configuration.d.ts"]
+}

@@ -1,0 +1,20 @@
+{
+  "name": "@sylo/domain",
+  "private": true,
+  "type": "module",
+  "description": "Domain schemas and pure logic.",
+  "sideEffects": false,
+  "exports": {
+    "./music/tags": {
+      "@sylo/source": "./src/music/tags.ts",
+      "types": "./dist/music/tags.d.ts",
+      "default": "./dist/music/tags.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

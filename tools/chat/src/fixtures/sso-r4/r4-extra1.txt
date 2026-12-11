@@ -1,0 +1,9 @@
+336284 2026-11-12T02:07:08.433Z box.signin step=hold_run run=pSjgrWga state=working
+336285 2026-11-12T02:07:08.433Z box.signin step=start run=pSjgrWga attempt=usllY47x
+336286 2026-11-12T02:07:08.433Z box.signin step=errand run=pSjgrWga where=chrome via=none site_bound=no stage=provider attempt=usllY47x
+336287 2026-11-12T02:07:08.433Z box.signin step=read_page run=pSjgrWga attempt=usllY47x
+336288 2026-11-12T02:07:08.433Z box.signin step=level run=pSjgrWga at=transcendence store=seen
+336292 2026-11-12T02:07:08.745Z box.signin step=page run=pSjgrWga kind=site_other attempt=usllY47x
+336323 2026-11-12T02:07:15.024Z box.signin step=verify run=pSjgrWga at=start result=unknown reads=2 attempt=usllY47x
+336324 2026-11-12T02:07:15.024Z box.signin step=needs_step run=pSjgrWga attempt=usllY47x
+336336 2026-11-12T02:07:21.363Z box.signin step=run_end run=pSjgrWga result=done

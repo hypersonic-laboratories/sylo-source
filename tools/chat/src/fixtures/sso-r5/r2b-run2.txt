@@ -1,0 +1,12 @@
+$ pnpm --filter @sylo/chat start lab record --since 5 --run obv9occM
+$ node --conditions=@sylo/source src/main.ts lab record --since 5 --run obv9occM
+# edge eaf764f0005ded5f5ee3c684b56cdd4510ffc480 newest 366131 gap false
+# run obv9occM lines 8 from 2026-11-12T06:56:46.823Z last run_end
+365997 2026-11-12T06:56:46.823Z box.signin step=hold_run run=obv9occM state=working
+365998 2026-11-12T06:56:46.823Z box.signin step=start run=obv9occM attempt=Roh95ICy
+365999 2026-11-12T06:56:46.823Z box.signin step=errand run=obv9occM where=chrome via=none site_bound=refused named=not_own_brief stage=verify_start attempt=Roh95ICy
+366000 2026-11-12T06:56:46.823Z box.signin step=told run=obv9occM outcome=stopped live=yes
+366013 2026-11-12T06:56:51.064Z box.signin step=start run=obv9occM attempt=wWkMRNvj
+366014 2026-11-12T06:56:51.064Z box.signin step=errand run=obv9occM where=chrome via=none site_bound=refused named=not_own_brief stage=verify_start attempt=wWkMRNvj
+366015 2026-11-12T06:56:51.064Z box.signin step=told run=obv9occM outcome=stopped live=yes
+366037 2026-11-12T06:56:57.242Z box.signin step=run_end run=obv9occM result=done

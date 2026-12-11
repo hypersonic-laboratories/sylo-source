@@ -1,0 +1,102 @@
+:root {
+  color-scheme: light dark;
+  font:
+    16px / 1.4 system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
+}
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: transparent;
+}
+body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.sheet {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 420px;
+  padding: 24px;
+  text-align: center;
+}
+.status {
+  margin: 0 0 12px;
+}
+.note {
+  margin: 0 0 12px;
+  opacity: 0.7;
+  font-size: 0.875rem;
+}
+.code {
+  margin: 0;
+  font-size: 2rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  font-variant-numeric: tabular-nums;
+  user-select: all;
+}
+.action {
+  font: inherit;
+  font-weight: 600;
+  padding: 12px 20px;
+  border: 0;
+  border-radius: 12px;
+  background: #1d6ef2;
+  color: #fff;
+  cursor: pointer;
+}
+.action:focus-visible {
+  outline: 3px solid #8ab4ff;
+  outline-offset: 2px;
+}
+.action:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.offers {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+.offer {
+  font: inherit;
+  font-weight: 600;
+  padding: 12px 16px;
+  border: 0;
+  border-radius: 12px;
+  background: #1d6ef2;
+  color: #fff;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.later {
+  font: inherit;
+  padding: 10px 16px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  opacity: 0.7;
+  cursor: pointer;
+}
+.offer:focus-visible,
+.later:focus-visible {
+  outline: 3px solid #8ab4ff;
+  outline-offset: 2px;
+}
+.offer:disabled,
+.later:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sheet {
+    transition: opacity 120ms;
+  }
+}

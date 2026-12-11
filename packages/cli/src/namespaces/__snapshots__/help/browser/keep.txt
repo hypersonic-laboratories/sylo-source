@@ -1,0 +1,15 @@
+sylo browser keep: Keep a key or token a page shows on your computer under a name, unseen.
+The box writes the text of the element --ref names (a field's value, or the text of a block that shows a key) to a file on your computer under --as, and tells you only the name, the site it came from and how long it is: you never see it. In code on your computer, sylo-secret <name> gives it, for example helix config set token "$(sylo-secret helix)"; whatever your code prints of it is hidden. Use it for an API key or client token a page makes for you; a password, a card or a code stays their device's.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo browser keep --ref <text> --as <text>
+
+Flags:
+  --ref <text> (required, at most 7 chars): The element's ref from the latest look at the page, such as e12.
+  --as <text> (required, at most 32 chars): The name to keep it under: lower-case letters, digits, - and _, from a letter.
+
+Output: up to 600 characters; longer output is cut.
+
+Examples:
+  sylo browser keep --ref e14 --as helix
+    Keep the key element e14 shows as helix, to use on your computer.

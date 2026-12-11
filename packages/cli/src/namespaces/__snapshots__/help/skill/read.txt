@@ -1,0 +1,17 @@
+sylo skill read: Read a reviewed skill: its instructions, and the commands it lists.
+Gives the skill's instructions to follow for the job. A task that reads it, or that you start after it, is held to the commands it lists until the task ends; in the person's own turn it limits nothing. A run follows one skill. --file gives one of the further files it lists.
+
+Gate: read. Changes nothing.
+Usage: sylo skill read --name <text> [--file <text>]
+
+Flags:
+  --name <text> (required, at most 48 chars): The skill's id, as sylo skill search gives it.
+  --file <text> (at most 60 chars): One of the further files the skill lists, such as references/names.md.
+
+Output: up to 20000 characters; longer output is cut.
+
+Examples:
+  sylo skill read --name book-a-flight
+    Read the skill and follow it.
+  sylo skill read --name book-a-flight --file references/fares.md
+    Open a further file it lists.

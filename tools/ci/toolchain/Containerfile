@@ -1,0 +1,60 @@
+# The Rust toolchain image: the release, components and targets of tools/ci/toolchain/lock.json, rustup, and the two tools the crate gates run
+# (cargo-deny from its release archive, cargo-vet built from its crates.io source), every one checked against the lock's hash while it is made. A
+# job gets the toolchain from this image and installs nothing at use (docs/ops/ci.md, "The toolchain"); `toolchain.sh verify` proves it did.
+# Build from the repository's root, which is the context:
+#   docker build --file tools/ci/toolchain/Containerfile --tag <repository>:<lock digest, 12 characters> .
+# toolchain.yml builds it when the lock, this file or toolchain.sh changes. The base's digest is the lock's `image.base`; a test holds them equal.
+FROM ubuntu:24.04@sha256:73b999393d07f2bf65a40373778a44dc9a6d54ad7718d29247d8ff9413c4d6a8
+
+ENV DEBIAN_FRONTEND=noninteractive
+# What cargo and the crates' build scripts need: a C toolchain and OpenSSL headers, git for a git dependency, Python for the vector checks, and
+# the archive tools. Node comes from the job's own setup step (.nvmrc).
+RUN apt-get update \
+  && apt-get install --yes --no-install-recommends \
+    build-essential ca-certificates curl git jq libssl-dev pkg-config python3 python3-pip python3-venv unzip xz-utils zip \
+  && rm -rf /var/lib/apt/lists/*
+# IPv4 first: a runner whose IPv6 route stalls waited out every connect (deps:check on an owned Linux runner); this keeps an IPv6-only host working.
+RUN printf 'precedence ::ffff:0:0/96  100\n' >>/etc/gai.conf
+
+ENV RUSTUP_HOME=/opt/rust/rustup CARGO_HOME=/opt/rust/cargo
+ENV PATH=/opt/rust/cargo/bin:/opt/sylo-tools/bin:${PATH}
+ENV SYLO_TOOLS_DIR=/opt/sylo-tools/bin
+COPY tools/ci/toolchain.sh /opt/sylo/toolchain.sh
+COPY tools/ci/toolchain/lock.json /opt/sylo/toolchain/lock.json
+# rustup and the release, installed by the script a runner runs, so an image and a Mac are made the same way.
+RUN /opt/sylo/toolchain.sh ensure
+
+# cargo-deny: the release archive for this architecture, its sha256 from the lock.
+RUN set -eu; \
+  lock=/opt/sylo/toolchain.sh; \
+  version="$($lock get tools.cargo-deny.version)"; \
+  triple="$(uname -m)-unknown-linux-musl"; \
+  sha="$($lock get "tools.cargo-deny.assetSha256.${triple}")"; \
+  name="cargo-deny-${version}-${triple}"; \
+  mkdir -p /opt/sylo-tools/bin /tmp/deny; \
+  curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location --retry 8 --retry-all-errors --connect-timeout 20 --max-time 600 \
+    --output "/tmp/deny/${name}.tar.gz" "https://github.com/EmbarkStudios/cargo-deny/releases/download/${version}/${name}.tar.gz"; \
+  echo "${sha}  /tmp/deny/${name}.tar.gz" | sha256sum --check --strict; \
+  tar -xzf "/tmp/deny/${name}.tar.gz" -C /tmp/deny --strip-components=1 "${name}/cargo-deny"; \
+  install -m 0755 /tmp/deny/cargo-deny /opt/sylo-tools/bin/cargo-deny; \
+  rm -rf /tmp/deny; \
+  test "$(/opt/sylo-tools/bin/cargo-deny --version)" = "cargo-deny ${version}"
+
+# cargo-vet has no prebuilt binaries: built once here from its .crate (sha256 from the lock) with the crate's own Cargo.lock, so no job builds it.
+RUN set -eu; \
+  lock=/opt/sylo/toolchain.sh; \
+  version="$($lock get tools.cargo-vet.version)"; \
+  sha="$($lock get tools.cargo-vet.crateSha256)"; \
+  mkdir -p /tmp/vet; \
+  curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location --retry 8 --retry-all-errors --connect-timeout 20 --max-time 600 \
+    --output "/tmp/vet/cargo-vet.crate" "https://static.crates.io/crates/cargo-vet/cargo-vet-${version}.crate"; \
+  echo "${sha}  /tmp/vet/cargo-vet.crate" | sha256sum --check --strict; \
+  tar -xzf /tmp/vet/cargo-vet.crate -C /tmp/vet; \
+  cargo install --locked --quiet --path "/tmp/vet/cargo-vet-${version}" --root /tmp/vet/root --target-dir /tmp/vet/target; \
+  install -m 0755 /tmp/vet/root/bin/cargo-vet /opt/sylo-tools/bin/cargo-vet; \
+  rm -rf /tmp/vet "${CARGO_HOME}/registry" "${CARGO_HOME}/git"; \
+  test "$(/opt/sylo-tools/bin/cargo-vet --version)" = "cargo-vet ${version}"
+
+# The lock this image was made from, and the proof it holds it.
+RUN /opt/sylo/toolchain.sh digest >/opt/sylo/lock.digest && /opt/sylo/toolchain.sh verify
+LABEL org.opencontainers.image.title="sylo-rust"

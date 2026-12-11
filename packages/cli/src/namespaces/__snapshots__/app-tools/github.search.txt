@@ -1,0 +1,15 @@
+sylo app run --tool github.search: Search GitHub issues and pull requests the person can see; says how many match in all.
+The query is GitHub's search syntax; @me is the person. Such as is:issue is:open, is:pr, repo:owner/name, author:login.
+
+Gate: read. Changes nothing.
+Usage: sylo app run --tool github.search --arg query=<text> [--arg limit=<n>]
+
+Args:
+  query (required, at most 256 chars): Such as is:issue is:open assignee:@me, or repo:owner/name crash.
+  limit (default 10, 1 to 30): Most results to list; the count covers them all.
+
+Output: up to 5000 characters; longer output is cut.
+
+Examples:
+  sylo app run --tool github.search --arg "query=is:open assignee:@me"
+    What's open and assigned to the person.

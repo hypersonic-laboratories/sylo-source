@@ -1,0 +1,6 @@
+{
+  "identifier": "terminal",
+  "description": "The page's commands for the Terminal pane beside a coding session: starting the person's own login shell in a pseudo-terminal on this computer (in the session's folder when this computer has it, else the home folder), typing into it, sizing it, reading what it printed and ending it. At most eight shells (src/terminal.rs). For the window main at the app's own address only: no capability names a remote address, so a page in the built-in browser reaches none of these.",
+  "windows": ["main"],
+  "permissions": ["allow-terminal-open", "allow-terminal-write", "allow-terminal-resize", "allow-terminal-read", "allow-terminal-close"]
+}

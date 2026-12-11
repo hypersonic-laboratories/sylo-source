@@ -1,0 +1,1850 @@
+diff --git a/react-native.d.ts b/react-native.d.ts
+index 32a4fd883c5090a156ebe6cf39c5830d790f3b67..65ca2e3d445f6f0ea448bae6fe1f8e6f538def74 100644
+--- a/react-native.d.ts
++++ b/react-native.d.ts
+@@ -193,6 +193,12 @@ interface LegendListSpecificProps<ItemT, TItemType extends string | undefined> {
+         height: number;
+         width: number;
+     };
++    /**
++     * Sylo: the scroll view applies the content offset it was mounted with once its content is laid out, so a list whose first pass is final (viewport and sizes known) on
++     * Android finishes without scrolling there. Only the app's own scroll view (apps/app/modules/sylo-scroll) does; leave it false otherwise.
++     * @default false
++     */
++    contentOffsetAtLayout?: boolean;
+     /**
+      * Extra data to trigger re-rendering when changed.
+      */
+@@ -672,6 +678,11 @@ type LegendListRef$1 = {
+         /** Alignment used only when the item exceeds the viewport. Omit to preserve viewPosition. */
+         viewPositionFallback?: "start" | "end";
+     }): Promise<void>;
++    /**
++     * Gives the rows at an offset their containers without moving the view (null: lets go of them), so that a following jump to that offset shows them in its first frame.
++     * @param offset - The pixel offset whose rows are to be drawn, or null.
++     */
++    windowAt(offset: number | null): void;
+     /**
+      * Scrolls to a specific offset in pixels.
+      * @param params - Parameters for scrolling.
+diff --git a/react-native.js b/react-native.js
+index 0b730ecae1086eae294f5fad7938502557f9569e..1abb89c9c19c6ac327564386d498c9b70c4328a1 100644
+--- a/react-native.js
++++ b/react-native.js
+@@ -472,6 +472,7 @@ function cancelScrollCompletionChecks({ scheduledWork }) {
+   scheduledWork.cancel("checkFinishedScrollRetryFrame");
+   scheduledWork.cancel("checkFinishedScrollFallback");
+   scheduledWork.cancel("platformScrollCompletion");
++  scheduledWork.cancel("scrollToQuiet");
+ }
+ function settlePendingImperativeScroll(state) {
+   var _a3, _b;
+@@ -1146,6 +1147,8 @@ function updateContentMetricsState(ctx) {
+     } else if (!isMaintainExpected) {
+       set$(ctx, "alignItemsAtEndPadding", nextPadding);
+     }
++    notifyPlaceListeners(ctx, "padding");
++    scheduleHeldPass(ctx, "padding");
+   }
+ }
+ 
+@@ -1426,6 +1429,180 @@ function getScrollRequestTracker(ctx) {
+ }
+ 
+ // src/utils/requestAdjust.ts
++// Sylo patch: how far the scroll view's own clamp has moved (or is about to move) a list scrolled past its new end, when its content got shorter. The scroll
++// position we hold follows it (the native scroll events say the same a frame later). Android only: it is where the clamp and the native maintainVisibleContentPosition
++// were seen to both move the list.
++function absorbNativeClamp(ctx) {
++  const state = ctx.state;
++  if (Platform.OS !== "android") return 0;
++  const max = Math.max(0, getContentSize(ctx) - state.scrollLength);
++  // the clamp is the view's, and it acts on the offset the view stands at: the last one it reported. Our own `scroll` can already be the shorter end (it follows a size
++  // change before the view has clamped), and measured from it the clamp came out as nothing, so the keeping of the place moved the view a second time, by the whole of it
++  const at = state.lastNativeScroll !== void 0 ? Math.max(state.scroll, state.lastNativeScroll) : state.scroll;
++  const clamp = Math.min(0, max - at);
++  if (clamp < 0) {
++    state.scroll = Math.min(state.scroll, max);
++    state.scrollForNextCalculateItemsInView = void 0;
++  }
++  return clamp;
++}
++// Sylo patch: the held place. A list is asked to hold ONE reading place (its end, or a row and how far into the row the top of the viewport sits, the header and
++// the padding not counted) through a relayout of any cause, and puts it back as an ABSOLUTE position on every layout pass until it is let go. The target is read
++// from the positions as they are now (positions[key] + into + the start offset, or the end of the content), never a difference from a remembered scroll, so a stale
++// scroll, a header that moved or the scroll view's own clamp cannot add up to an error. The app's place keeper (apps/app/src/ui/list-place) decides when to hold and
++// when to let go; the list lets go by itself when a person drags, when a scroll is asked for, when anything else scrolls the list (`taken`), and a few seconds after the last hold (a keeper that went away).
++var PLACE_END_SLOP = 4;
++var PLACE_HOLD_MAX_MS = 5e3;
++function placeProbeOn() {
++  return globalThis.__SYLO_PLACE_PROBE === true;
++}
++// Sylo patch: every scroll the list itself asks the scroll view for is declared where it is made, with the offset it asks for, before the view moves: its initial scroll to
++// the end it believes in (and each retry of it), a maintained end, a scroll the app asked for through the handle. The app's pin tells a reader's scroll from the list's
++// own by these declarations; the end the list believes in can be short of the end the content has by the time the scroll lands (rows measured again), and that fall was
++// taken for a reader's (the Android twin session, rig history-3/rig/h3-pin-diag3-twin).
++function declareScrollTo(ctx, offset, animated) {
++  const listeners = ctx.state.scrollListeners;
++  if (listeners && listeners.size > 0) {
++    const from = ctx.state.lastNativeScroll !== void 0 ? ctx.state.lastNativeScroll : ctx.state.scroll;
++    for (const listener of [...listeners]) listener(from, offset, !!animated);
++  }
++}
++// Sylo patch: the app's pin is the one truth about whether the reader follows the end, and it lives on the UI thread. This list follows the end by itself too (its initial
++// scroll to the end is retargeted and dispatched again at every change of the data while `initialScrollAtEnd` is set), deciding from the offset the JS thread last heard
++// of, which is a wheel notch or a key behind: the new row of the live session came in the 90 ms between the notch and the JS thread hearing of it, and the list put the
++// reader back at the end (rig history-4/rig/h4-pin-diag-wheel3, three of eight such runs). Once the placement is over, a list the app says the reader holds follows nothing.
++function readerHoldsTheList(ctx) {
++  const state = ctx.state;
++  return !!state.didFinishInitialScroll && typeof state.readerHoldsCheck === "function" && state.readerHoldsCheck() === true;
++}
++function notifyPlaceListeners(ctx, cause, detail) {
++  const listeners = ctx.state.placeListeners;
++  if (listeners && listeners.size > 0) {
++    for (const listener of [...listeners]) listener(cause, detail);
++  }
++}
++function releaseHeldPlace(ctx, why) {
++  const state = ctx.state;
++  if (state.heldPlace) {
++    state.heldPlace = void 0;
++    state.heldScale = void 0;
++    if (placeProbeOn()) console.log("P release " + why);
++  }
++}
++// Sylo patch: a native scroll that moves the list away from where the hold put it is somebody else's (a wheel notch, a key, the scroll bar, TalkBack: whatever scrolls the
++// list wins against a hold, as a drag does), and the hold lets go and tells its listeners (`taken`) instead of putting the place back on the next frame. The list's own
++// write is not one: its event arrives at the offset the list already moved to (a delta of nothing), a stale one inside `ignoreScrollFromMVCP` never gets this far, and the
++// native clamp (the content became shorter than the offset: a text size, a row shrinking) is told apart below.
++var PLACE_TAKEN_SLOP = 1;
++function isNativeClamp(ctx, prevScroll, newScroll) {
++  const state = ctx.state;
++  return newScroll < prevScroll && prevScroll > Math.max(0, getContentSize(ctx) - state.scrollLength - getContentInsetEnd(ctx)) + PLACE_TAKEN_SLOP;
++}
++// Sylo patch: the hold's correction has settled and events were swallowed inside its window. The list's real offset is the last native one. It is where the correction put
++// it (`state.scroll`, the offset the hold expected), or where it stood before the correction (`from`: the correction has not been seen to land: the hold goes on and is put
++// back), or somewhere else: that is somebody's scroll that the window swallowed (a wheel notch landed inside it, a key, the scroll bar), and it wins, as a drag does: the hold
++// lets go and tells its listeners (`taken`) instead of putting the place back over it. The view's clamp is the view's own (isNativeClamp).
++function resyncHeldPlace(ctx, from) {
++  const state = ctx.state;
++  const expected = state.scroll;
++  const native = state.lastNativeScroll;
++  state.scroll = native;
++  state.scrollForNextCalculateItemsInView = void 0;
++  const unmoved = from !== void 0 && Math.abs(native - from) <= PLACE_TAKEN_SLOP;
++  if (!unmoved && Math.abs(native - expected) > PLACE_TAKEN_SLOP && !isNativeClamp(ctx, expected, native)) {
++    releaseHeldPlace(ctx, "taken");
++    notifyPlaceListeners(ctx, "taken");
++    return "taken";
++  }
++  scheduleHeldPass(ctx, "resync");
++  return "resync";
++}
++// Sylo patch: how tall a row is, as far as the list knows: measured at the layout it is in now, or what it last measured.
++function rowSizeNow(state, key) {
++  const known = state.sizesKnown.get(key);
++  return known !== void 0 ? known : state.sizes.get(key);
++}
++// Sylo patch: px from the top of the held row to the top of the viewport. The row is as tall as its text is, so after the layout itself changed (holdPlace with
++// relayout: a text size, a width) the same px is another line of it: the reader keeps the line, the same SHARE of the row (what the row is, measured again at the
++// new layout, over what it was when the place was read). It is worked out once, when the row is first measured again, and then stays: a row that grows by a
++// streamed word afterwards is not a change of layout and the place must not creep with it.
++function heldInto(ctx, place) {
++  const state = ctx.state;
++  const scale = state.heldScale;
++  if (!scale || scale.key !== place.key) return place.into;
++  if (scale.factor === void 0) {
++    const known = state.sizesKnown.get(scale.key);
++    if (known !== void 0 && known > 0 && scale.from > 0) scale.factor = known / scale.from;
++  }
++  return place.into * (scale.factor === void 0 ? 1 : scale.factor);
++}
++function getPlaceSample(ctx) {
++  const state = ctx.state;
++  const data = state.props.data;
++  if (!state.didContainersLayout || state.scrollingTo || !(state.scrollLength > 0) || !data || data.length === 0) return null;
++  const distanceFromEnd = getContentSize(ctx) - state.scroll - state.scrollLength - getContentInsetEnd(ctx);
++  if (distanceFromEnd <= PLACE_END_SLOP) return { kind: "end" };
++  const viewportStart = state.scroll - getStartOffsetAdjustment(ctx);
++  // the top of the screen is above the first row (in the header, or the padding): the place is an offset from the top, as a header that changes size never moved it
++  if (viewportStart < 0) return { kind: "top", offset: state.scroll };
++  const index = findVisibleItemIndex(ctx, viewportStart, viewportStart + state.scrollLength);
++  if (index === void 0 || state.positions[index] === void 0) return null;
++  return {
++    kind: "row",
++    key: getId(state, index),
++    into: viewportStart - state.positions[index],
++    size: rowSizeNow(state, getId(state, index)),
++    before: index > 0 ? getId(state, index - 1) : void 0,
++    after: index + 1 < data.length ? getId(state, index + 1) : void 0
++  };
++}
++function getHeldTarget(ctx, place) {
++  const state = ctx.state;
++  const maxScroll = Math.max(0, getContentSize(ctx) - state.scrollLength - getContentInsetEnd(ctx));
++  // iOS scrolls under an automatic top inset (a large title): its top is below zero
++  const minScroll = Math.min(0, -((state.nativeContentInset && state.nativeContentInset.top) || 0));
++  if (place.kind === "end") return maxScroll;
++  if (place.kind === "top") return Math.max(minScroll, Math.min(maxScroll, place.offset));
++  let index = state.indexByKey.get(place.key);
++  let into = heldInto(ctx, place);
++  if (index === void 0) {
++    for (const key of [place.before, place.after]) {
++      if (key !== void 0 && state.indexByKey.get(key) !== void 0) {
++        index = state.indexByKey.get(key);
++        into = 0;
++        break;
++      }
++    }
++  }
++  const top = index === void 0 ? void 0 : state.positions[index];
++  if (top === void 0) return void 0;
++  return Math.max(minScroll, Math.min(maxScroll, top + into + getStartOffsetAdjustment(ctx)));
++}
++function applyHeldPlace(ctx, source, cause) {
++  const state = ctx.state;
++  const place = state.heldPlace;
++  if (!place) return;
++  if (Date.now() - (state.heldPlaceAt || 0) > PLACE_HOLD_MAX_MS) {
++    releaseHeldPlace(ctx, "expired");
++    return;
++  }
++  if (state.scrollingTo || state.isDragging || !state.didContainersLayout || !(state.scrollLength > 0)) return;
++  absorbNativeClamp(ctx);
++  const target = getHeldTarget(ctx, place);
++  if (target === void 0) return;
++  const diff = target - state.scroll;
++  if (placeProbeOn()) {
++    console.log(
++      "P " + cause + " " + (place.kind === "end" ? "end" : place.kind === "top" ? "top" : place.key + " " + Math.round(heldInto(ctx, place))) + " target " + Math.round(target) + " scroll " + Math.round(state.scroll) + " diff " + Math.round(diff) + " content " + Math.round(getContentSize(ctx)) + " view " + Math.round(state.scrollLength)
++    );
++  }
++  if (Math.abs(diff) > Math.max(0.5, NATIVE_LAYOUT_MEASUREMENT_EPSILON)) requestAdjust(ctx, diff, source);
++}
++function scheduleHeldPass(ctx, cause) {
++  const state = ctx.state;
++  if (!state.heldPlace) return;
++  state.scheduledWork.frame(() => applyHeldPlace(ctx, "held", cause), "heldPlace");
++}
+ function requestAdjust(ctx, positionDiff, source) {
+   const state = ctx.state;
+   if (Math.abs(positionDiff) > 0.1) {
+@@ -1449,7 +1626,7 @@ function requestAdjust(ctx, positionDiff, source) {
+       if (Platform.OS !== "web" && source !== "item-size") {
+         const threshold = state.scroll - positionDiff / 2;
+         if (!state.ignoreScrollFromMVCP) {
+-          state.ignoreScrollFromMVCP = {};
++          state.ignoreScrollFromMVCP = { from: state.scroll - positionDiff };
+         }
+         if (positionDiff > 0) {
+           state.ignoreScrollFromMVCP.lt = threshold;
+@@ -1460,7 +1637,11 @@ function requestAdjust(ctx, positionDiff, source) {
+         state.scheduledWork.timeout(
+           () => {
+             var _a3;
++            const ignored = state.ignoreScrollFromMVCP;
+             state.ignoreScrollFromMVCP = void 0;
++            if (state.heldPlace && state.ignoreScrollFromMVCPIgnored && state.lastNativeScroll !== void 0) {
++              resyncHeldPlace(ctx, ignored == null ? void 0 : ignored.from);
++            }
+             const shouldForceUpdate = state.ignoreScrollFromMVCPIgnored && state.scrollProcessingEnabled !== false;
+             if (shouldForceUpdate) {
+               state.ignoreScrollFromMVCPIgnored = false;
+@@ -1638,11 +1819,16 @@ function prepareMVCP(ctx, dataChanged, adjustmentSource) {
+   const scrollTarget = scrollingTo == null ? void 0 : scrollingTo.index;
+   const scrollingToViewPosition = scrollingTo == null ? void 0 : scrollingTo.viewPosition;
+   const isEndAnchoredScrollTarget = scrollTarget !== void 0 && state.props.data.length > 0 && scrollTarget >= state.props.data.length - 1 && (scrollingToViewPosition != null ? scrollingToViewPosition : 0) > 0;
+-  const shouldMVCP = dataChanged ? mvcpData : mvcpScroll;
++  const heldPlace = state.heldPlace;
++  const shouldMVCP = !!heldPlace || (dataChanged ? mvcpData : mvcpScroll);
+   const indexByKey = state.indexByKey;
+   const prevScroll = state.scroll;
+   const prevTotalSize = getContentSize(ctx);
+   if (shouldMVCP) {
++    // Sylo patch: a held place is put back as an absolute position once the positions are known again, whatever changed (the sizes of rows, new rows, the data)
++    if (heldPlace && scrollTarget === void 0 && !isWeb) {
++      return () => applyHeldPlace(ctx, "held", dataChanged ? "data" : "calc");
++    }
+     if (!isWeb && state.pendingNativeMVCPAdjust && scrollTarget === void 0) {
+       maybeApplyPredictedNativeMVCPAdjust(ctx);
+       return void 0;
+@@ -1783,7 +1969,19 @@ function prepareMVCP(ctx, dataChanged, adjustmentSource) {
+       if (Math.abs(positionDiff) > MVCP_POSITION_EPSILON) {
+         const shouldSkipAdjustForMaintainedEnd = (state.maintainingScrollAtEnd === "pending-animated" || state.maintainingScrollAtEnd === "animated") && peek$(ctx, "isWithinMaintainScrollAtEndThreshold");
+         if (!shouldSkipAdjustForMaintainedEnd) {
+-          requestAdjust(ctx, positionDiff, dataChanged && mvcpData ? "data" : adjustmentSource);
++          let nativeAdjust = positionDiff;
++          // Sylo patch: rows above the screen got shorter (a text size, a width), so the content got shorter, and the scroll view has already pulled a list that
++          // was read near its end up to the new end by itself (it clamps). Its native maintainVisibleContentPosition then moves it again by the whole of
++          // positionDiff, so the list went by the clamp and by the correction, twice as far as the rows moved. The clamp is part of the correction.
++          if (!dataChanged && positionDiff < 0 && state.props.maintainVisibleContentPosition.size) {
++            const clamp = absorbNativeClamp(ctx);
++            if (clamp < 0) {
++              nativeAdjust = Math.min(0, positionDiff - clamp);
++            }
++          }
++          if (Math.abs(nativeAdjust) > MVCP_POSITION_EPSILON) {
++            requestAdjust(ctx, nativeAdjust, dataChanged && mvcpData ? "data" : adjustmentSource);
++          }
+         }
+       }
+     };
+@@ -1884,6 +2082,15 @@ function updateScroll(ctx, newScroll, forceUpdate, options) {
+   if (isUserScrollEvent) {
+     state.scrollBufferDirection = newScroll > prevScroll ? 1 : -1;
+   }
++  let placeTaken = false;
++  if (state.heldPlace && !!(options == null ? void 0 : options.fromNativeScrollEvent) && scrollDelta > 0.1 && scrollingTo === void 0) {
++    if (state.isDragging) releaseHeldPlace(ctx, "drag");
++    else if (scrollDelta > PLACE_TAKEN_SLOP && !state.pendingNativeMVCPAdjust && !isNativeClamp(ctx, prevScroll, newScroll)) {
++      releaseHeldPlace(ctx, "taken");
++      placeTaken = true;
++    } else scheduleHeldPass(ctx, "scroll");
++  }
++  if (options && options.fromNativeScrollEvent) notifyPlaceListeners(ctx, placeTaken ? "taken" : "scroll");
+   const didCancelMaintainScrollAtEnd = Platform.OS === "web" && isUserScrollEvent && newScroll < prevScroll && !!(state.maintainingScrollAtEnd || state.pendingMaintainScrollAtEnd);
+   if (didCancelMaintainScrollAtEnd) {
+     finishMaintainScrollAtEnd(ctx);
+@@ -2106,6 +2313,26 @@ function finishScrollTo(ctx) {
+   }
+ }
+ 
++// Sylo patch: a scroll the app asked for cannot outlive its movement. `scrollingTo` ends only when a native scroll event finds the list at the target, and an end
++// target moves with the layout: after the text size changed mid-scroll it was never reached again (46 s later it was still set). While it is set on Android every
++// adjustment is parked in `scrollAdjustPending` and every container is drawn that far from its row (a transcript that drew nothing), and no held place is applied.
++// A scroll that has not moved for SCROLL_QUIET_MS is over (finishScrollTo commits the parked adjustment); `supersedeScrollTo` ends one on purpose, for a layout
++// that made its target meaningless.
++var SCROLL_QUIET_MS = 1000;
++function armScrollToQuiet(ctx) {
++  const state = ctx.state;
++  const target = state.scrollingTo;
++  if (!target || target.isInitialScroll) return;
++  state.scheduledWork.timeout(() => {
++    // a finger holding still is not a scroll that ended: the next scroll event arms it again
++    if (state.scrollingTo === target && !state.isDragging) finishScrollTo(ctx);
++  }, SCROLL_QUIET_MS, "scrollToQuiet");
++}
++function supersedeScrollTo(ctx) {
++  const target = ctx.state.scrollingTo;
++  if (target && !target.isInitialScroll) finishScrollTo(ctx);
++}
++
+ // src/core/checkFinishedScroll.ts
+ var INITIAL_SCROLL_MAX_FALLBACK_CHECKS = 20;
+ var INITIAL_SCROLL_COMPLETION_TARGET_EPSILON = 1;
+@@ -2202,6 +2429,7 @@ function checkFinishedScrollFrame(ctx) {
+ }
+ function scrollToFallbackOffset(ctx, offset) {
+   var _a3;
++  declareScrollTo(ctx, offset, false);
+   (_a3 = ctx.state.refScroller.current) == null ? void 0 : _a3.scrollTo({
+     animated: false,
+     x: ctx.state.props.horizontal ? offset : 0,
+@@ -2227,6 +2455,12 @@ function checkFinishedScrollFallback(ctx) {
+     var _a3, _b, _c, _d;
+     const isStillScrollingTo = state.scrollingTo;
+     if (isStillScrollingTo) {
++      // Sylo patch: the watchdog of an initial scroll brings the list back to its target every 100 ms until it is there (up to 20 times): it fought the reader's offset that the app
++      // wrote back over the list's first scroll to the end (rig history-4/rig/h4-pin-fix2-wheel runs 9 and 13), so it ends when a reader holds the list
++      if (isStillScrollingTo.isInitialScroll && readerHoldsTheList(ctx)) {
++        finishScrollTo(ctx);
++        return;
++      }
+       numChecks++;
+       const isNativeInitialPending = isNativeInitialNonZeroTarget(state) && !state.hasScrolled;
+       const maxChecks = silentInitialDispatch ? 5 : isNativeInitialPending ? INITIAL_SCROLL_MAX_FALLBACK_CHECKS : 5;
+@@ -2278,6 +2512,7 @@ function doScrollTo(ctx, params) {
+   if (!scroller) {
+     return;
+   }
++  if (!horizontal) declareScrollTo(ctx, offset, isAnimated);
+   const isHorizontal = !!horizontal;
+   const contentSize = isHorizontal ? getContentSize(ctx) : void 0;
+   const nativeOffset = toNativeHorizontalOffset(state, offset, contentSize);
+@@ -2350,6 +2585,32 @@ function findPositionIndexAtOrBeforeOffset(ctx, offset) {
+   }
+   return match;
+ }
++function findVisibleItemIndex(ctx, viewportStart, viewportEnd) {
++  const state = ctx.state;
++  const dataLength = state.props.data.length;
++  let low = 0;
++  let high = dataLength - 1;
++  let match;
++  while (low <= high) {
++    const mid = Math.floor((low + high) / 2);
++    const top = state.positions[mid];
++    if (top !== void 0 && top <= viewportStart) {
++      match = mid;
++      low = mid + 1;
++    } else {
++      high = mid - 1;
++    }
++  }
++  let index = match != null ? match : 0;
++  while (index > 0 && state.positions[index - 1] === state.positions[index]) index--;
++  for (; index < state.props.data.length; index++) {
++    const top = state.positions[index];
++    if (top === void 0 || top >= viewportEnd) break;
++    const bottom = getItemBottom(ctx, index) - ctx.scrollAxisGap;
++    if (bottom > viewportStart && bottom > top) return index;
++  }
++  return void 0;
++}
+ function getItemBottom(ctx, index) {
+   var _a3;
+   const top = ctx.state.positions[index];
+@@ -2428,6 +2689,10 @@ function scrollTo(ctx, params) {
+     props: { horizontal }
+   } = state;
+   cancelScrollCompletionChecks(state);
++  if (!isInitialScroll) {
++    releaseHeldPlace(ctx, "scrollTo");
++    notifyPlaceListeners(ctx, "scrollrequest");
++  }
+   const requestedOffset = precomputedWithViewOffset ? scrollTargetOffset : calculateOffsetWithOffsetPosition(ctx, scrollTargetOffset, scrollTarget);
+   const shouldPreserveRawInitialOffsetRequest = !!isInitialScroll && ((_a3 = state.initialScrollSession) == null ? void 0 : _a3.kind) === "offset";
+   const targetOffset = clampScrollOffset(ctx, requestedOffset, scrollTarget);
+@@ -2466,6 +2731,8 @@ function scrollTo(ctx, params) {
+   } else {
+     state.scroll = offset;
+   }
++  // (a scroll that only corrects the clamp, noScrollingTo, cancelled the deadline above and leaves the scroll in flight armed again)
++  armScrollToQuiet(ctx);
+ }
+ 
+ // src/core/scrollToIndex.ts
+@@ -2898,7 +3165,7 @@ function getObservedBootstrapInitialScrollOffset(state) {
+ function getPreservedEndAnchorOffsetDiff(ctx) {
+   const state = ctx.state;
+   const initialScroll = state.initialScroll;
+-  if (!state.didFinishInitialScroll || state.scrollingTo || state.pendingScrollResolve || state.maintainingScrollAtEnd || state.isDragging || !initialScroll || initialScroll.viewPosition !== 1 || state.props.data.length === 0 || isOffsetInitialScrollSession(state)) {
++  if (!state.didFinishInitialScroll || readerHoldsTheList(ctx) || state.scrollingTo || state.pendingScrollResolve || state.maintainingScrollAtEnd || state.isDragging || !initialScroll || initialScroll.viewPosition !== 1 || state.props.data.length === 0 || isOffsetInitialScrollSession(state)) {
+     return;
+   }
+   const currentOffset = Platform.OS !== "web" && typeof state.lastNativeScroll === "number" && Number.isFinite(state.lastNativeScroll) ? state.lastNativeScroll : getObservedBootstrapInitialScrollOffset(state);
+@@ -2993,6 +3260,10 @@ function handleBootstrapInitialScrollDataChange(ctx, options) {
+   if (isOffsetInitialScrollSession(state) || !initialScroll) {
+     return;
+   }
++  if (readerHoldsTheList(ctx)) {
++    clearBootstrapInitialScrollSession(state);
++    return;
++  }
+   const shouldResetDidFinish = !!(state.didFinishInitialScroll && previousDataLength === 0 && dataLength > 0 && initialScroll.index !== void 0);
+   const bootstrapInitialScroll = getBootstrapInitialScrollSession(state);
+   const shouldClearFinishedResizePreservation = !initialScrollAtEnd && didDataChange && dataLength > 0 && state.didFinishInitialScroll && !bootstrapInitialScroll && !shouldResetDidFinish;
+@@ -3061,7 +3332,7 @@ function handleBootstrapInitialScrollFooterLayout(ctx, options) {
+   if (isOffsetInitialScrollSession(state) || dataLength === 0 || !initialScroll) {
+     return;
+   }
+-  const shouldProcessFooterLayout = !!getBootstrapInitialScrollSession(state) || shouldPreserveInitialScrollForFooterLayout(initialScroll);
++  const shouldProcessFooterLayout = !readerHoldsTheList(ctx) && (!!getBootstrapInitialScrollSession(state) || shouldPreserveInitialScrollForFooterLayout(initialScroll));
+   if (!shouldProcessFooterLayout) {
+     return;
+   }
+@@ -3103,6 +3374,9 @@ function handleBootstrapInitialScrollLayoutChange(ctx) {
+   const state = ctx.state;
+   const initialScroll = state.initialScroll;
+   const bootstrapInitialScroll = getBootstrapInitialScrollSession(state);
++  if (readerHoldsTheList(ctx)) {
++    return;
++  }
+   if (initialScroll && state.props.data.length > 0 && !isOffsetInitialScrollSession(state) && (bootstrapInitialScroll || initialScroll.viewPosition === 1)) {
+     const resolvedOffset = resolveInitialScrollOffset(ctx, initialScroll);
+     const scrollingTo = ((_a3 = state.scrollingTo) == null ? void 0 : _a3.isInitialScroll) ? state.scrollingTo : void 0;
+@@ -3140,6 +3414,10 @@ function evaluateBootstrapInitialScroll(ctx) {
+   if (!bootstrapInitialScroll || !initialScroll || isOffsetInitialScrollSession(state) || ((_a3 = state.scrollingTo) == null ? void 0 : _a3.isInitialScroll)) {
+     return;
+   }
++  if (readerHoldsTheList(ctx)) {
++    clearBootstrapInitialScrollSession(state);
++    return;
++  }
+   bootstrapInitialScroll.passCount += 1;
+   if (abortBootstrapRevealIfNeeded(ctx, {
+     mountFrameCount: bootstrapInitialScroll.mountFrameCount,
+@@ -3183,12 +3461,17 @@ function evaluateBootstrapInitialScroll(ctx) {
+   if (!areMountedBufferedIndicesMeasured || !areVisibleIndicesMeasured) {
+     return;
+   }
+-  const didRevealSettle = previousResolvedOffset !== void 0 && Math.abs(previousResolvedOffset - resolvedOffset) <= DEFAULT_BOOTSTRAP_REVEAL_EPSILON && doVisibleIndicesMatch(previousVisibleIndices, visibleIndices);
++  const isFirstPassFinal = previousResolvedOffset === void 0 && Platform.OS === "android" && state.scrollLength > 0 && state.props.contentOffsetAtLayout === true;
++  const didRevealSettle = isFirstPassFinal || previousResolvedOffset !== void 0 && Math.abs(previousResolvedOffset - resolvedOffset) <= DEFAULT_BOOTSTRAP_REVEAL_EPSILON && doVisibleIndicesMatch(previousVisibleIndices, visibleIndices);
+   if (!didRevealSettle) {
+     queueBootstrapInitialScrollReevaluation(state);
+     return;
+   }
+-  if (Platform.OS !== "web" && Platform.OS !== "android" && Math.abs(bootstrapInitialScroll.seedContentOffset - resolvedOffset) <= 1 && Math.abs(getObservedBootstrapInitialScrollOffset(state) - resolvedOffset) <= 1) {
++  // Sylo patch: the phone's scroll view applies the content offset it was mounted with once its content is laid out (apps/app/modules/sylo-scroll; the app says so with
++  // contentOffsetAtLayout, never a guess), so a first pass that is final (viewport known, every size read known) and whose offset is the one the view was mounted with
++  // finishes as iOS does: no scrollTo sent, no scroll event awaited, the rows reach the first frame at the end.
++  const offsetAtLayout = isFirstPassFinal && state.props.contentOffsetAtLayout === true && Math.abs(bootstrapInitialScroll.seedContentOffset - resolvedOffset) <= 1;
++  if (offsetAtLayout || Platform.OS !== "web" && Platform.OS !== "android" && Math.abs(bootstrapInitialScroll.seedContentOffset - resolvedOffset) <= 1 && Math.abs(getObservedBootstrapInitialScrollOffset(state) - resolvedOffset) <= 1) {
+     finishBootstrapInitialScrollWithoutScroll(ctx, resolvedOffset);
+   } else {
+     clearBootstrapInitialScrollSession(state);
+@@ -3667,7 +3950,7 @@ function updateItemPositions(ctx, dataChanged, {
+   const shouldOptimize = !forceFullUpdate && !dataChanged && (optimizeForVisibleWindow || Math.abs(velocity) > 0 || Platform.OS === "web" && state.scrollLength > 0 && lastScrollDelta > state.scrollLength);
+   const maxVisibleArea = scrollBottomBuffered + 1e3;
+   const useAverageSize = true;
+-  const preferCachedSize = !doMVCP || dataChanged || state.scrollAdjustHandler.getAdjust() !== 0 || ((_b = peek$(ctx, "scrollAdjustPending")) != null ? _b : 0) !== 0;
++  const preferCachedSize = !!state.heldPlace || !doMVCP || dataChanged || state.scrollAdjustHandler.getAdjust() !== 0 || ((_b = peek$(ctx, "scrollAdjustPending")) != null ? _b : 0) !== 0;
+   const notifyTotalSizeWhileCachingSizes = false;
+   let currentRowTop = 0;
+   let column = 1;
+@@ -5070,6 +5353,8 @@ function flushItemSizeUpdates(ctx, result) {
+   }
+   if (result.didChange) {
+     maybeUpdateAnchoredEndSpace(ctx);
++    notifyPlaceListeners(ctx, "rows");
++    scheduleHeldPass(ctx, "rows");
+   }
+   if (result.didChange && result.shouldMaintainScrollAtEnd) {
+     doMaintainScrollAtEnd(ctx);
+@@ -6214,7 +6499,7 @@ function shouldAdjustForHeaderSizeChange(ctx, previousHeaderSize, nextHeaderSize
+   const sizeDiff = nextHeaderSize - previousHeaderSize;
+   const leadingPadding = props.horizontal ? props.stylePaddingLeft : props.stylePaddingTop;
+   const previousHeaderEnd = (leadingPadding || 0) + previousHeaderSize;
+-  return Platform.OS === "web" && props.maintainVisibleContentPosition.size && didContainersLayout && didFinishInitialScroll && !scrollingTo && scroll >= previousHeaderEnd - SCROLL_ADJUST_EPSILON && Math.abs(sizeDiff) > SCROLL_ADJUST_EPSILON;
++  return props.maintainVisibleContentPosition.size && didContainersLayout && didFinishInitialScroll && !scrollingTo && scroll >= previousHeaderEnd - SCROLL_ADJUST_EPSILON && Math.abs(sizeDiff) > SCROLL_ADJUST_EPSILON;
+ }
+ function setHeaderSize(ctx, size) {
+   const { state } = ctx;
+@@ -6224,8 +6509,15 @@ function setHeaderSize(ctx, size) {
+   if (didChange) {
+     set$(ctx, "headerSize", size);
+     updateContentMetricsState(ctx);
+-    if (hasMeasuredOrEstimatedHeaderBaseline && shouldAdjustForHeaderSizeChange(ctx, previousHeaderSize, size)) {
+-      requestAdjust(ctx, size - previousHeaderSize);
++    notifyPlaceListeners(ctx, "header");
++    if (state.heldPlace) {
++      applyHeldPlace(ctx, "held", "header");
++      scheduleHeldPass(ctx, "header");
++    } else if (hasMeasuredOrEstimatedHeaderBaseline && shouldAdjustForHeaderSizeChange(ctx, previousHeaderSize, size)) {
++      const headerShift = size - previousHeaderSize;
++      const headerClamp = headerShift < 0 ? absorbNativeClamp(ctx) : 0;
++      const headerMove = headerClamp < 0 ? Math.min(0, headerShift - headerClamp) : headerShift;
++      if (Math.abs(headerMove) > MVCP_POSITION_EPSILON) requestAdjust(ctx, headerMove);
+     }
+   }
+   state.didMeasureHeader = true;
+@@ -6672,9 +6964,14 @@ function handleLayout(ctx, layoutParam, setCanRender) {
+     state.lastBatchingAction = Date.now();
+     state.scrollForNextCalculateItemsInView = void 0;
+     const didAllocate = scrollLength > 0 && doInitialAllocateContainers(ctx);
++    if (scrollLength !== previousLength && previousLength > 0) notifyPlaceListeners(ctx, "viewport");
+     if (needsCalculate && (!didAllocate || state.initialScroll)) {
+       calculateItemsInView(ctx, { doMVCP: true });
+     }
++    if (scrollLength !== previousLength && state.heldPlace) {
++      applyHeldPlace(ctx, "held", "viewport");
++      scheduleHeldPass(ctx, "viewport");
++    }
+     const scrollTarget = state.scrollingTo;
+     if (scrollLength !== previousLength && (scrollTarget == null ? void 0 : scrollTarget.viewPositionFallback) && !scrollTarget.isInitialScroll && scrollTarget.index !== void 0) {
+       scrollToIndex(ctx, { ...scrollTarget, forceScroll: true, index: scrollTarget.index });
+@@ -6776,6 +7073,7 @@ function onScroll(ctx, event) {
+   trackInitialScrollNativeProgress(state, newScroll);
+   clearFinishedBootstrapInitialScrollTargetIfMovedAway(ctx);
+   if (state.scrollingTo) {
++    armScrollToQuiet(ctx);
+     checkFinishedScroll(ctx);
+   }
+   if (state.props.onScroll) {
+@@ -6872,6 +7170,9 @@ var ScrollAdjustHandler = class {
+     } else {
+       this.appliedAdjust += add;
+       set$(this.ctx, "scrollAdjust", this.appliedAdjust);
++      // Sylo patch: the offset is about to move by `add` to keep the reader's place (the native keeping of the visible content follows the spacer this moves): said before the scroll
++      // event that shows it, so the app's pin does not take that event for the reader's scroll
++      notifyPlaceListeners(this.ctx, "keepshift", add);
+     }
+     if (this.ctx.state.scrollingTo) {
+       checkFinishedScroll(this.ctx);
+@@ -6900,6 +7201,7 @@ var ScrollAdjustHandler = class {
+           state.scroll = targetScroll;
+           state.scrollForNextCalculateItemsInView = void 0;
+           set$(this.ctx, "scrollAdjust", this.appliedAdjust);
++          notifyPlaceListeners(this.ctx, "keepshift", adjustment);
+         }
+         set$(this.ctx, "scrollAdjustPending", 0);
+         calculateItemsInView(this.ctx);
+@@ -6937,6 +7239,8 @@ function updateContentInsetEndAdjustment(ctx, previousContentInsetEndAdjustment)
+   const nextContentInsetEnd = getContentInsetEnd(ctx);
+   const insetDiff = nextContentInsetEnd - previousContentInsetEnd;
+   if (insetDiff !== 0) {
++    notifyPlaceListeners(ctx, "padding");
++    scheduleHeldPass(ctx, "padding");
+     const wasWithinEndThreshold = !!peek$(ctx, "isWithinMaintainScrollAtEndThreshold");
+     updateScroll(ctx, state.scroll, true, { markHasScrolled: false });
+     const didRetargetInitialScroll = retargetActiveInitialScrollAtEnd(ctx);
+@@ -7118,7 +7422,8 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+   const clearCaches = (options) => {
+     var _a3, _b;
+     const mode = (_a3 = options == null ? void 0 : options.mode) != null ? _a3 : "sizes";
+-    state.sizes.clear();
++    // Sylo patch: "sizes" forgets what the rows measured and keeps them as estimates (the total is not zeroed). It reads no place: the caller holds the place it
++    // recorded while the list was at rest (holdPlace) before it asks, and the list puts that place back on every pass (applyHeldPlace) until it is let go.
+     state.sizesKnown.clear();
+     invalidateContainerFixedItemSizes(state);
+     for (const key in state.averageSizes) {
+@@ -7127,9 +7432,12 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+     state.positionRecalculationStartIndex = 0;
+     state.scrollForNextCalculateItemsInView = void 0;
+     state.pendingTotalSize = void 0;
+-    state.totalSize = 0;
+-    set$(ctx, "totalSize", 0);
+     if (mode === "full") {
++      state.heldPlace = void 0;
++      state.heldScale = void 0;
++      state.sizes.clear();
++      state.totalSize = 0;
++      set$(ctx, "totalSize", 0);
+       state.indexByKey.clear();
+       state.idCache.length = 0;
+       state.positions.length = 0;
+@@ -7137,10 +7445,56 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+       state.columnSpans.length = 0;
+     }
+     triggerMountedContainerLayouts(ctx);
+-    (_b = state.triggerCalculateItemsInView) == null ? void 0 : _b.call(state, { forceFullItemPositions: true });
++    (_b = state.triggerCalculateItemsInView) == null ? void 0 : _b.call(state, { doMVCP: mode === "sizes", forceFullItemPositions: true });
++  };
++  const holdPlace = (place, options) => {
++    if (Platform.OS === "web" || !place) return;
++    state.heldPlace = place;
++    state.heldPlaceAt = Date.now();
++    // the layout itself changed: the row the place is in is about to measure at another height, and the place keeps its line in it (heldInto). A hold for any
++    // other cause leaves the scale as it is.
++    if (options && options.relayout) {
++      state.heldScale = place.kind === "row" && place.size > 0 ? { key: place.key, from: place.size, factor: void 0 } : void 0;
++      if (place.kind === "row") state.sizesKnown.delete(place.key);
++    }
++    // the hold is the one writer: a native adjustment predicted for a data change is not also applied
++    state.pendingNativeMVCPAdjust = void 0;
++    applyHeldPlace(ctx, "held", "hold");
++  };
++  const releasePlace = () => releaseHeldPlace(ctx, "release");
++  // Sylo patch: the layout itself changed, so the target of a scroll in flight means nothing now (see armScrollToQuiet)
++  const supersedeScroll = () => supersedeScrollTo(ctx);
++  const getPlace = () => getPlaceSample(ctx);
++  const listenPlace = (listener) => {
++    if (!state.placeListeners) state.placeListeners = /* @__PURE__ */ new Set();
++    state.placeListeners.add(listener);
++    return () => {
++      state.placeListeners.delete(listener);
++    };
++  };
++  // Sylo patch: the app says when a reader holds the list (read where the list would follow its end by itself: readerHoldsTheList)
++  const yieldWhen = (check) => {
++    state.readerHoldsCheck = check;
++    return () => {
++      if (state.readerHoldsCheck === check) state.readerHoldsCheck = void 0;
++    };
++  };
++  const listenScrolls = (listener) => {
++    if (!state.scrollListeners) state.scrollListeners = /* @__PURE__ */ new Set();
++    state.scrollListeners.add(listener);
++    return () => {
++      state.scrollListeners.delete(listener);
++    };
+   };
+   return {
+     clearCaches,
++    getPlace,
++    holdPlace,
++    listenPlace,
++    listenScrolls,
++    yieldWhen,
++    releasePlace,
++    supersedeScroll,
+     flashScrollIndicators: () => refScroller.current.flashScrollIndicators(),
+     getAnimatableRef: () => {
+       var _a3, _b, _c;
+@@ -7232,6 +7586,20 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+       }
+       return false;
+     }),
++    // Sylo patch: give the rows at `offset` their containers now, without moving the view (null: let go of them). A move the list makes by scrollToOffset sends the view
++    // there in the same turn as it sets its containers, but the containers only reach the screen with the React commit that follows, a few ms later and often a frame
++    // later: the view shows the distance it jumped over containers still holding the rows it left, an empty screen (measured on the GPU emulator, one frame, 10 of 10
++    // jumps). The app asks for the containers first, and moves the view once they are committed.
++    windowAt: (offset) => {
++      if (offset === null || offset === void 0) {
++        state.scrollTargetPinnedRange = void 0;
++      } else {
++        pinScrollTargetRenderRange(ctx, clampScrollOffset(ctx, offset));
++      }
++      state.scrollForNextCalculateItemsInView = void 0;
++      state.scrollLastCalculate = void 0;
++      state.triggerCalculateItemsInView == null ? void 0 : state.triggerCalculateItemsInView();
++    },
+     scrollToOffset: (params) => runScrollWithPromise(() => {
+       scrollTo(ctx, params);
+       return true;
+@@ -7394,11 +7762,19 @@ function setPaddingTop(ctx, { stylePaddingTop }) {
+       let prevTotalSize = peek$(ctx, "totalSize") || 0;
+       set$(ctx, "totalSize", prevTotalSize + prevStylePaddingTop);
+       state.timeoutSetPaddingTop = setTimeout(() => {
+-        prevTotalSize = peek$(ctx, "totalSize") || 0;
+-        set$(ctx, "totalSize", prevTotalSize - prevStylePaddingTop);
++        var _a3, _b;
++        state.timeoutSetPaddingTop = void 0;
++        // sylo: back to the list's own total, not the value now less the padding. A total that came in meanwhile (rows measured again after a text
++        // size change) replaced the temporary one already, and taking the padding off that one left the content short by the padding for good.
++        set$(ctx, "totalSize", (_b = (_a3 = state.pendingTotalSize) != null ? _a3 : state.totalSize) != null ? _b : 0);
++        scheduleHeldPass(ctx, "padding");
+       }, 16);
+     }
+     set$(ctx, "stylePaddingTop", stylePaddingTop);
++    if (stylePaddingTop !== prevStylePaddingTop) {
++      notifyPlaceListeners(ctx, "padding");
++      scheduleHeldPass(ctx, "padding");
++    }
+   }
+ }
+ function useThrottleDebounce(mode) {
+@@ -7483,6 +7859,7 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+     columnWrapperStyle,
+     contentContainerStyle: contentContainerStyleProp,
+     contentInset,
++    contentOffsetAtLayout = false,
+     data: dataProp = [],
+     dataKey,
+     dataVersion,
+@@ -7770,6 +8147,7 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+     contentContainerAlignItems: contentContainerStyle.alignItems,
+     contentInset,
+     contentInsetEndAdjustment: contentInsetEndAdjustmentResolved,
++    contentOffsetAtLayout,
+     data: dataProp,
+     dataKey,
+     dataVersion,
+@@ -7832,9 +8210,14 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+     set$(ctx, "lastItemKeys", memoizedLastItemKeys);
+     set$(ctx, "numColumns", numColumnsProp);
+     const prevPaddingTop = peek$(ctx, "stylePaddingTop");
++    const prevPaddingBottom = refState.current.props.stylePaddingBottom;
+     setPaddingTop(ctx, { stylePaddingTop: stylePaddingTopState });
+     refState.current.props.stylePaddingBottom = stylePaddingBottomState;
+     updateContentMetricsState(ctx);
++    if (prevPaddingBottom !== void 0 && prevPaddingBottom !== stylePaddingBottomState) {
++      notifyPlaceListeners(ctx, "padding");
++      scheduleHeldPass(ctx, "padding");
++    }
+     let paddingDiff = stylePaddingTopState - prevPaddingTop;
+     if (shouldAdjustPadding && maintainVisibleContentPositionConfig.size && paddingDiff && prevPaddingTop !== void 0 && Platform.OS === "ios") {
+       if (state.scroll < 0) {
+@@ -8082,6 +8465,7 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+       getRenderedItem: (key, containerId) => getRenderedItem(ctx, key, containerId),
+       onMomentumScrollEnd: (event) => {
+         checkFinishedScrollFallback(ctx);
++        notifyPlaceListeners(ctx, "momentum");
+         if (state.props.onMomentumScrollEnd) {
+           state.props.onMomentumScrollEnd(event);
+         }
+@@ -8090,6 +8474,8 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+       onScrollBeginDrag: (event) => {
+         var _a4, _b2;
+         state.isDragging = true;
++        releaseHeldPlace(ctx, "drag");
++        notifyPlaceListeners(ctx, "dragbegin");
+         interruptMaintainScrollAtEnd(ctx);
+         prepareReachedEdgeForNextUserScroll(ctx);
+         (_b2 = (_a4 = state.props).onScrollBeginDrag) == null ? void 0 : _b2.call(_a4, event);
+@@ -8098,6 +8484,7 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+       onScrollEndDrag: (event) => {
+         var _a4, _b2;
+         state.isDragging = false;
++        notifyPlaceListeners(ctx, "dragend");
+         (_b2 = (_a4 = state.props).onScrollEndDrag) == null ? void 0 : _b2.call(_a4, event);
+       }
+     }),
+diff --git a/react-native.mjs b/react-native.mjs
+index a3d8d9a3939b11d410dbc04d5bc54df820a90534..78a2f04861ccb2e3bcebe79be4f9e15c0ae4438e 100644
+--- a/react-native.mjs
++++ b/react-native.mjs
+@@ -451,6 +451,7 @@ function cancelScrollCompletionChecks({ scheduledWork }) {
+   scheduledWork.cancel("checkFinishedScrollRetryFrame");
+   scheduledWork.cancel("checkFinishedScrollFallback");
+   scheduledWork.cancel("platformScrollCompletion");
++  scheduledWork.cancel("scrollToQuiet");
+ }
+ function settlePendingImperativeScroll(state) {
+   var _a3, _b;
+@@ -1125,6 +1126,8 @@ function updateContentMetricsState(ctx) {
+     } else if (!isMaintainExpected) {
+       set$(ctx, "alignItemsAtEndPadding", nextPadding);
+     }
++    notifyPlaceListeners(ctx, "padding");
++    scheduleHeldPass(ctx, "padding");
+   }
+ }
+ 
+@@ -1405,6 +1408,180 @@ function getScrollRequestTracker(ctx) {
+ }
+ 
+ // src/utils/requestAdjust.ts
++// Sylo patch: how far the scroll view's own clamp has moved (or is about to move) a list scrolled past its new end, when its content got shorter. The scroll
++// position we hold follows it (the native scroll events say the same a frame later). Android only: it is where the clamp and the native maintainVisibleContentPosition
++// were seen to both move the list.
++function absorbNativeClamp(ctx) {
++  const state = ctx.state;
++  if (Platform.OS !== "android") return 0;
++  const max = Math.max(0, getContentSize(ctx) - state.scrollLength);
++  // the clamp is the view's, and it acts on the offset the view stands at: the last one it reported. Our own `scroll` can already be the shorter end (it follows a size
++  // change before the view has clamped), and measured from it the clamp came out as nothing, so the keeping of the place moved the view a second time, by the whole of it
++  const at = state.lastNativeScroll !== void 0 ? Math.max(state.scroll, state.lastNativeScroll) : state.scroll;
++  const clamp = Math.min(0, max - at);
++  if (clamp < 0) {
++    state.scroll = Math.min(state.scroll, max);
++    state.scrollForNextCalculateItemsInView = void 0;
++  }
++  return clamp;
++}
++// Sylo patch: the held place. A list is asked to hold ONE reading place (its end, or a row and how far into the row the top of the viewport sits, the header and
++// the padding not counted) through a relayout of any cause, and puts it back as an ABSOLUTE position on every layout pass until it is let go. The target is read
++// from the positions as they are now (positions[key] + into + the start offset, or the end of the content), never a difference from a remembered scroll, so a stale
++// scroll, a header that moved or the scroll view's own clamp cannot add up to an error. The app's place keeper (apps/app/src/ui/list-place) decides when to hold and
++// when to let go; the list lets go by itself when a person drags, when a scroll is asked for, when anything else scrolls the list (`taken`), and a few seconds after the last hold (a keeper that went away).
++var PLACE_END_SLOP = 4;
++var PLACE_HOLD_MAX_MS = 5e3;
++function placeProbeOn() {
++  return globalThis.__SYLO_PLACE_PROBE === true;
++}
++// Sylo patch: every scroll the list itself asks the scroll view for is declared where it is made, with the offset it asks for, before the view moves: its initial scroll to
++// the end it believes in (and each retry of it), a maintained end, a scroll the app asked for through the handle. The app's pin tells a reader's scroll from the list's
++// own by these declarations; the end the list believes in can be short of the end the content has by the time the scroll lands (rows measured again), and that fall was
++// taken for a reader's (the Android twin session, rig history-3/rig/h3-pin-diag3-twin).
++function declareScrollTo(ctx, offset, animated) {
++  const listeners = ctx.state.scrollListeners;
++  if (listeners && listeners.size > 0) {
++    const from = ctx.state.lastNativeScroll !== void 0 ? ctx.state.lastNativeScroll : ctx.state.scroll;
++    for (const listener of [...listeners]) listener(from, offset, !!animated);
++  }
++}
++// Sylo patch: the app's pin is the one truth about whether the reader follows the end, and it lives on the UI thread. This list follows the end by itself too (its initial
++// scroll to the end is retargeted and dispatched again at every change of the data while `initialScrollAtEnd` is set), deciding from the offset the JS thread last heard
++// of, which is a wheel notch or a key behind: the new row of the live session came in the 90 ms between the notch and the JS thread hearing of it, and the list put the
++// reader back at the end (rig history-4/rig/h4-pin-diag-wheel3, three of eight such runs). Once the placement is over, a list the app says the reader holds follows nothing.
++function readerHoldsTheList(ctx) {
++  const state = ctx.state;
++  return !!state.didFinishInitialScroll && typeof state.readerHoldsCheck === "function" && state.readerHoldsCheck() === true;
++}
++function notifyPlaceListeners(ctx, cause, detail) {
++  const listeners = ctx.state.placeListeners;
++  if (listeners && listeners.size > 0) {
++    for (const listener of [...listeners]) listener(cause, detail);
++  }
++}
++function releaseHeldPlace(ctx, why) {
++  const state = ctx.state;
++  if (state.heldPlace) {
++    state.heldPlace = void 0;
++    state.heldScale = void 0;
++    if (placeProbeOn()) console.log("P release " + why);
++  }
++}
++// Sylo patch: a native scroll that moves the list away from where the hold put it is somebody else's (a wheel notch, a key, the scroll bar, TalkBack: whatever scrolls the
++// list wins against a hold, as a drag does), and the hold lets go and tells its listeners (`taken`) instead of putting the place back on the next frame. The list's own
++// write is not one: its event arrives at the offset the list already moved to (a delta of nothing), a stale one inside `ignoreScrollFromMVCP` never gets this far, and the
++// native clamp (the content became shorter than the offset: a text size, a row shrinking) is told apart below.
++var PLACE_TAKEN_SLOP = 1;
++function isNativeClamp(ctx, prevScroll, newScroll) {
++  const state = ctx.state;
++  return newScroll < prevScroll && prevScroll > Math.max(0, getContentSize(ctx) - state.scrollLength - getContentInsetEnd(ctx)) + PLACE_TAKEN_SLOP;
++}
++// Sylo patch: the hold's correction has settled and events were swallowed inside its window. The list's real offset is the last native one. It is where the correction put
++// it (`state.scroll`, the offset the hold expected), or where it stood before the correction (`from`: the correction has not been seen to land: the hold goes on and is put
++// back), or somewhere else: that is somebody's scroll that the window swallowed (a wheel notch landed inside it, a key, the scroll bar), and it wins, as a drag does: the hold
++// lets go and tells its listeners (`taken`) instead of putting the place back over it. The view's clamp is the view's own (isNativeClamp).
++function resyncHeldPlace(ctx, from) {
++  const state = ctx.state;
++  const expected = state.scroll;
++  const native = state.lastNativeScroll;
++  state.scroll = native;
++  state.scrollForNextCalculateItemsInView = void 0;
++  const unmoved = from !== void 0 && Math.abs(native - from) <= PLACE_TAKEN_SLOP;
++  if (!unmoved && Math.abs(native - expected) > PLACE_TAKEN_SLOP && !isNativeClamp(ctx, expected, native)) {
++    releaseHeldPlace(ctx, "taken");
++    notifyPlaceListeners(ctx, "taken");
++    return "taken";
++  }
++  scheduleHeldPass(ctx, "resync");
++  return "resync";
++}
++// Sylo patch: how tall a row is, as far as the list knows: measured at the layout it is in now, or what it last measured.
++function rowSizeNow(state, key) {
++  const known = state.sizesKnown.get(key);
++  return known !== void 0 ? known : state.sizes.get(key);
++}
++// Sylo patch: px from the top of the held row to the top of the viewport. The row is as tall as its text is, so after the layout itself changed (holdPlace with
++// relayout: a text size, a width) the same px is another line of it: the reader keeps the line, the same SHARE of the row (what the row is, measured again at the
++// new layout, over what it was when the place was read). It is worked out once, when the row is first measured again, and then stays: a row that grows by a
++// streamed word afterwards is not a change of layout and the place must not creep with it.
++function heldInto(ctx, place) {
++  const state = ctx.state;
++  const scale = state.heldScale;
++  if (!scale || scale.key !== place.key) return place.into;
++  if (scale.factor === void 0) {
++    const known = state.sizesKnown.get(scale.key);
++    if (known !== void 0 && known > 0 && scale.from > 0) scale.factor = known / scale.from;
++  }
++  return place.into * (scale.factor === void 0 ? 1 : scale.factor);
++}
++function getPlaceSample(ctx) {
++  const state = ctx.state;
++  const data = state.props.data;
++  if (!state.didContainersLayout || state.scrollingTo || !(state.scrollLength > 0) || !data || data.length === 0) return null;
++  const distanceFromEnd = getContentSize(ctx) - state.scroll - state.scrollLength - getContentInsetEnd(ctx);
++  if (distanceFromEnd <= PLACE_END_SLOP) return { kind: "end" };
++  const viewportStart = state.scroll - getStartOffsetAdjustment(ctx);
++  // the top of the screen is above the first row (in the header, or the padding): the place is an offset from the top, as a header that changes size never moved it
++  if (viewportStart < 0) return { kind: "top", offset: state.scroll };
++  const index = findVisibleItemIndex(ctx, viewportStart, viewportStart + state.scrollLength);
++  if (index === void 0 || state.positions[index] === void 0) return null;
++  return {
++    kind: "row",
++    key: getId(state, index),
++    into: viewportStart - state.positions[index],
++    size: rowSizeNow(state, getId(state, index)),
++    before: index > 0 ? getId(state, index - 1) : void 0,
++    after: index + 1 < data.length ? getId(state, index + 1) : void 0
++  };
++}
++function getHeldTarget(ctx, place) {
++  const state = ctx.state;
++  const maxScroll = Math.max(0, getContentSize(ctx) - state.scrollLength - getContentInsetEnd(ctx));
++  // iOS scrolls under an automatic top inset (a large title): its top is below zero
++  const minScroll = Math.min(0, -((state.nativeContentInset && state.nativeContentInset.top) || 0));
++  if (place.kind === "end") return maxScroll;
++  if (place.kind === "top") return Math.max(minScroll, Math.min(maxScroll, place.offset));
++  let index = state.indexByKey.get(place.key);
++  let into = heldInto(ctx, place);
++  if (index === void 0) {
++    for (const key of [place.before, place.after]) {
++      if (key !== void 0 && state.indexByKey.get(key) !== void 0) {
++        index = state.indexByKey.get(key);
++        into = 0;
++        break;
++      }
++    }
++  }
++  const top = index === void 0 ? void 0 : state.positions[index];
++  if (top === void 0) return void 0;
++  return Math.max(minScroll, Math.min(maxScroll, top + into + getStartOffsetAdjustment(ctx)));
++}
++function applyHeldPlace(ctx, source, cause) {
++  const state = ctx.state;
++  const place = state.heldPlace;
++  if (!place) return;
++  if (Date.now() - (state.heldPlaceAt || 0) > PLACE_HOLD_MAX_MS) {
++    releaseHeldPlace(ctx, "expired");
++    return;
++  }
++  if (state.scrollingTo || state.isDragging || !state.didContainersLayout || !(state.scrollLength > 0)) return;
++  absorbNativeClamp(ctx);
++  const target = getHeldTarget(ctx, place);
++  if (target === void 0) return;
++  const diff = target - state.scroll;
++  if (placeProbeOn()) {
++    console.log(
++      "P " + cause + " " + (place.kind === "end" ? "end" : place.kind === "top" ? "top" : place.key + " " + Math.round(heldInto(ctx, place))) + " target " + Math.round(target) + " scroll " + Math.round(state.scroll) + " diff " + Math.round(diff) + " content " + Math.round(getContentSize(ctx)) + " view " + Math.round(state.scrollLength)
++    );
++  }
++  if (Math.abs(diff) > Math.max(0.5, NATIVE_LAYOUT_MEASUREMENT_EPSILON)) requestAdjust(ctx, diff, source);
++}
++function scheduleHeldPass(ctx, cause) {
++  const state = ctx.state;
++  if (!state.heldPlace) return;
++  state.scheduledWork.frame(() => applyHeldPlace(ctx, "held", cause), "heldPlace");
++}
+ function requestAdjust(ctx, positionDiff, source) {
+   const state = ctx.state;
+   if (Math.abs(positionDiff) > 0.1) {
+@@ -1428,7 +1605,7 @@ function requestAdjust(ctx, positionDiff, source) {
+       if (Platform.OS !== "web" && source !== "item-size") {
+         const threshold = state.scroll - positionDiff / 2;
+         if (!state.ignoreScrollFromMVCP) {
+-          state.ignoreScrollFromMVCP = {};
++          state.ignoreScrollFromMVCP = { from: state.scroll - positionDiff };
+         }
+         if (positionDiff > 0) {
+           state.ignoreScrollFromMVCP.lt = threshold;
+@@ -1439,7 +1616,11 @@ function requestAdjust(ctx, positionDiff, source) {
+         state.scheduledWork.timeout(
+           () => {
+             var _a3;
++            const ignored = state.ignoreScrollFromMVCP;
+             state.ignoreScrollFromMVCP = void 0;
++            if (state.heldPlace && state.ignoreScrollFromMVCPIgnored && state.lastNativeScroll !== void 0) {
++              resyncHeldPlace(ctx, ignored == null ? void 0 : ignored.from);
++            }
+             const shouldForceUpdate = state.ignoreScrollFromMVCPIgnored && state.scrollProcessingEnabled !== false;
+             if (shouldForceUpdate) {
+               state.ignoreScrollFromMVCPIgnored = false;
+@@ -1617,11 +1798,16 @@ function prepareMVCP(ctx, dataChanged, adjustmentSource) {
+   const scrollTarget = scrollingTo == null ? void 0 : scrollingTo.index;
+   const scrollingToViewPosition = scrollingTo == null ? void 0 : scrollingTo.viewPosition;
+   const isEndAnchoredScrollTarget = scrollTarget !== void 0 && state.props.data.length > 0 && scrollTarget >= state.props.data.length - 1 && (scrollingToViewPosition != null ? scrollingToViewPosition : 0) > 0;
+-  const shouldMVCP = dataChanged ? mvcpData : mvcpScroll;
++  const heldPlace = state.heldPlace;
++  const shouldMVCP = !!heldPlace || (dataChanged ? mvcpData : mvcpScroll);
+   const indexByKey = state.indexByKey;
+   const prevScroll = state.scroll;
+   const prevTotalSize = getContentSize(ctx);
+   if (shouldMVCP) {
++    // Sylo patch: a held place is put back as an absolute position once the positions are known again, whatever changed (the sizes of rows, new rows, the data)
++    if (heldPlace && scrollTarget === void 0 && !isWeb) {
++      return () => applyHeldPlace(ctx, "held", dataChanged ? "data" : "calc");
++    }
+     if (!isWeb && state.pendingNativeMVCPAdjust && scrollTarget === void 0) {
+       maybeApplyPredictedNativeMVCPAdjust(ctx);
+       return void 0;
+@@ -1762,7 +1948,19 @@ function prepareMVCP(ctx, dataChanged, adjustmentSource) {
+       if (Math.abs(positionDiff) > MVCP_POSITION_EPSILON) {
+         const shouldSkipAdjustForMaintainedEnd = (state.maintainingScrollAtEnd === "pending-animated" || state.maintainingScrollAtEnd === "animated") && peek$(ctx, "isWithinMaintainScrollAtEndThreshold");
+         if (!shouldSkipAdjustForMaintainedEnd) {
+-          requestAdjust(ctx, positionDiff, dataChanged && mvcpData ? "data" : adjustmentSource);
++          let nativeAdjust = positionDiff;
++          // Sylo patch: rows above the screen got shorter (a text size, a width), so the content got shorter, and the scroll view has already pulled a list that
++          // was read near its end up to the new end by itself (it clamps). Its native maintainVisibleContentPosition then moves it again by the whole of
++          // positionDiff, so the list went by the clamp and by the correction, twice as far as the rows moved. The clamp is part of the correction.
++          if (!dataChanged && positionDiff < 0 && state.props.maintainVisibleContentPosition.size) {
++            const clamp = absorbNativeClamp(ctx);
++            if (clamp < 0) {
++              nativeAdjust = Math.min(0, positionDiff - clamp);
++            }
++          }
++          if (Math.abs(nativeAdjust) > MVCP_POSITION_EPSILON) {
++            requestAdjust(ctx, nativeAdjust, dataChanged && mvcpData ? "data" : adjustmentSource);
++          }
+         }
+       }
+     };
+@@ -1863,6 +2061,15 @@ function updateScroll(ctx, newScroll, forceUpdate, options) {
+   if (isUserScrollEvent) {
+     state.scrollBufferDirection = newScroll > prevScroll ? 1 : -1;
+   }
++  let placeTaken = false;
++  if (state.heldPlace && !!(options == null ? void 0 : options.fromNativeScrollEvent) && scrollDelta > 0.1 && scrollingTo === void 0) {
++    if (state.isDragging) releaseHeldPlace(ctx, "drag");
++    else if (scrollDelta > PLACE_TAKEN_SLOP && !state.pendingNativeMVCPAdjust && !isNativeClamp(ctx, prevScroll, newScroll)) {
++      releaseHeldPlace(ctx, "taken");
++      placeTaken = true;
++    } else scheduleHeldPass(ctx, "scroll");
++  }
++  if (options && options.fromNativeScrollEvent) notifyPlaceListeners(ctx, placeTaken ? "taken" : "scroll");
+   const didCancelMaintainScrollAtEnd = Platform.OS === "web" && isUserScrollEvent && newScroll < prevScroll && !!(state.maintainingScrollAtEnd || state.pendingMaintainScrollAtEnd);
+   if (didCancelMaintainScrollAtEnd) {
+     finishMaintainScrollAtEnd(ctx);
+@@ -2085,6 +2292,26 @@ function finishScrollTo(ctx) {
+   }
+ }
+ 
++// Sylo patch: a scroll the app asked for cannot outlive its movement. `scrollingTo` ends only when a native scroll event finds the list at the target, and an end
++// target moves with the layout: after the text size changed mid-scroll it was never reached again (46 s later it was still set). While it is set on Android every
++// adjustment is parked in `scrollAdjustPending` and every container is drawn that far from its row (a transcript that drew nothing), and no held place is applied.
++// A scroll that has not moved for SCROLL_QUIET_MS is over (finishScrollTo commits the parked adjustment); `supersedeScrollTo` ends one on purpose, for a layout
++// that made its target meaningless.
++var SCROLL_QUIET_MS = 1000;
++function armScrollToQuiet(ctx) {
++  const state = ctx.state;
++  const target = state.scrollingTo;
++  if (!target || target.isInitialScroll) return;
++  state.scheduledWork.timeout(() => {
++    // a finger holding still is not a scroll that ended: the next scroll event arms it again
++    if (state.scrollingTo === target && !state.isDragging) finishScrollTo(ctx);
++  }, SCROLL_QUIET_MS, "scrollToQuiet");
++}
++function supersedeScrollTo(ctx) {
++  const target = ctx.state.scrollingTo;
++  if (target && !target.isInitialScroll) finishScrollTo(ctx);
++}
++
+ // src/core/checkFinishedScroll.ts
+ var INITIAL_SCROLL_MAX_FALLBACK_CHECKS = 20;
+ var INITIAL_SCROLL_COMPLETION_TARGET_EPSILON = 1;
+@@ -2181,6 +2408,7 @@ function checkFinishedScrollFrame(ctx) {
+ }
+ function scrollToFallbackOffset(ctx, offset) {
+   var _a3;
++  declareScrollTo(ctx, offset, false);
+   (_a3 = ctx.state.refScroller.current) == null ? void 0 : _a3.scrollTo({
+     animated: false,
+     x: ctx.state.props.horizontal ? offset : 0,
+@@ -2206,6 +2434,12 @@ function checkFinishedScrollFallback(ctx) {
+     var _a3, _b, _c, _d;
+     const isStillScrollingTo = state.scrollingTo;
+     if (isStillScrollingTo) {
++      // Sylo patch: the watchdog of an initial scroll brings the list back to its target every 100 ms until it is there (up to 20 times): it fought the reader's offset that the app
++      // wrote back over the list's first scroll to the end (rig history-4/rig/h4-pin-fix2-wheel runs 9 and 13), so it ends when a reader holds the list
++      if (isStillScrollingTo.isInitialScroll && readerHoldsTheList(ctx)) {
++        finishScrollTo(ctx);
++        return;
++      }
+       numChecks++;
+       const isNativeInitialPending = isNativeInitialNonZeroTarget(state) && !state.hasScrolled;
+       const maxChecks = silentInitialDispatch ? 5 : isNativeInitialPending ? INITIAL_SCROLL_MAX_FALLBACK_CHECKS : 5;
+@@ -2257,6 +2491,7 @@ function doScrollTo(ctx, params) {
+   if (!scroller) {
+     return;
+   }
++  if (!horizontal) declareScrollTo(ctx, offset, isAnimated);
+   const isHorizontal = !!horizontal;
+   const contentSize = isHorizontal ? getContentSize(ctx) : void 0;
+   const nativeOffset = toNativeHorizontalOffset(state, offset, contentSize);
+@@ -2329,6 +2564,32 @@ function findPositionIndexAtOrBeforeOffset(ctx, offset) {
+   }
+   return match;
+ }
++function findVisibleItemIndex(ctx, viewportStart, viewportEnd) {
++  const state = ctx.state;
++  const dataLength = state.props.data.length;
++  let low = 0;
++  let high = dataLength - 1;
++  let match;
++  while (low <= high) {
++    const mid = Math.floor((low + high) / 2);
++    const top = state.positions[mid];
++    if (top !== void 0 && top <= viewportStart) {
++      match = mid;
++      low = mid + 1;
++    } else {
++      high = mid - 1;
++    }
++  }
++  let index = match != null ? match : 0;
++  while (index > 0 && state.positions[index - 1] === state.positions[index]) index--;
++  for (; index < state.props.data.length; index++) {
++    const top = state.positions[index];
++    if (top === void 0 || top >= viewportEnd) break;
++    const bottom = getItemBottom(ctx, index) - ctx.scrollAxisGap;
++    if (bottom > viewportStart && bottom > top) return index;
++  }
++  return void 0;
++}
+ function getItemBottom(ctx, index) {
+   var _a3;
+   const top = ctx.state.positions[index];
+@@ -2407,6 +2668,10 @@ function scrollTo(ctx, params) {
+     props: { horizontal }
+   } = state;
+   cancelScrollCompletionChecks(state);
++  if (!isInitialScroll) {
++    releaseHeldPlace(ctx, "scrollTo");
++    notifyPlaceListeners(ctx, "scrollrequest");
++  }
+   const requestedOffset = precomputedWithViewOffset ? scrollTargetOffset : calculateOffsetWithOffsetPosition(ctx, scrollTargetOffset, scrollTarget);
+   const shouldPreserveRawInitialOffsetRequest = !!isInitialScroll && ((_a3 = state.initialScrollSession) == null ? void 0 : _a3.kind) === "offset";
+   const targetOffset = clampScrollOffset(ctx, requestedOffset, scrollTarget);
+@@ -2445,6 +2710,8 @@ function scrollTo(ctx, params) {
+   } else {
+     state.scroll = offset;
+   }
++  // (a scroll that only corrects the clamp, noScrollingTo, cancelled the deadline above and leaves the scroll in flight armed again)
++  armScrollToQuiet(ctx);
+ }
+ 
+ // src/core/scrollToIndex.ts
+@@ -2877,7 +3144,7 @@ function getObservedBootstrapInitialScrollOffset(state) {
+ function getPreservedEndAnchorOffsetDiff(ctx) {
+   const state = ctx.state;
+   const initialScroll = state.initialScroll;
+-  if (!state.didFinishInitialScroll || state.scrollingTo || state.pendingScrollResolve || state.maintainingScrollAtEnd || state.isDragging || !initialScroll || initialScroll.viewPosition !== 1 || state.props.data.length === 0 || isOffsetInitialScrollSession(state)) {
++  if (!state.didFinishInitialScroll || readerHoldsTheList(ctx) || state.scrollingTo || state.pendingScrollResolve || state.maintainingScrollAtEnd || state.isDragging || !initialScroll || initialScroll.viewPosition !== 1 || state.props.data.length === 0 || isOffsetInitialScrollSession(state)) {
+     return;
+   }
+   const currentOffset = Platform.OS !== "web" && typeof state.lastNativeScroll === "number" && Number.isFinite(state.lastNativeScroll) ? state.lastNativeScroll : getObservedBootstrapInitialScrollOffset(state);
+@@ -2972,6 +3239,10 @@ function handleBootstrapInitialScrollDataChange(ctx, options) {
+   if (isOffsetInitialScrollSession(state) || !initialScroll) {
+     return;
+   }
++  if (readerHoldsTheList(ctx)) {
++    clearBootstrapInitialScrollSession(state);
++    return;
++  }
+   const shouldResetDidFinish = !!(state.didFinishInitialScroll && previousDataLength === 0 && dataLength > 0 && initialScroll.index !== void 0);
+   const bootstrapInitialScroll = getBootstrapInitialScrollSession(state);
+   const shouldClearFinishedResizePreservation = !initialScrollAtEnd && didDataChange && dataLength > 0 && state.didFinishInitialScroll && !bootstrapInitialScroll && !shouldResetDidFinish;
+@@ -3040,7 +3311,7 @@ function handleBootstrapInitialScrollFooterLayout(ctx, options) {
+   if (isOffsetInitialScrollSession(state) || dataLength === 0 || !initialScroll) {
+     return;
+   }
+-  const shouldProcessFooterLayout = !!getBootstrapInitialScrollSession(state) || shouldPreserveInitialScrollForFooterLayout(initialScroll);
++  const shouldProcessFooterLayout = !readerHoldsTheList(ctx) && (!!getBootstrapInitialScrollSession(state) || shouldPreserveInitialScrollForFooterLayout(initialScroll));
+   if (!shouldProcessFooterLayout) {
+     return;
+   }
+@@ -3082,6 +3353,9 @@ function handleBootstrapInitialScrollLayoutChange(ctx) {
+   const state = ctx.state;
+   const initialScroll = state.initialScroll;
+   const bootstrapInitialScroll = getBootstrapInitialScrollSession(state);
++  if (readerHoldsTheList(ctx)) {
++    return;
++  }
+   if (initialScroll && state.props.data.length > 0 && !isOffsetInitialScrollSession(state) && (bootstrapInitialScroll || initialScroll.viewPosition === 1)) {
+     const resolvedOffset = resolveInitialScrollOffset(ctx, initialScroll);
+     const scrollingTo = ((_a3 = state.scrollingTo) == null ? void 0 : _a3.isInitialScroll) ? state.scrollingTo : void 0;
+@@ -3119,6 +3393,10 @@ function evaluateBootstrapInitialScroll(ctx) {
+   if (!bootstrapInitialScroll || !initialScroll || isOffsetInitialScrollSession(state) || ((_a3 = state.scrollingTo) == null ? void 0 : _a3.isInitialScroll)) {
+     return;
+   }
++  if (readerHoldsTheList(ctx)) {
++    clearBootstrapInitialScrollSession(state);
++    return;
++  }
+   bootstrapInitialScroll.passCount += 1;
+   if (abortBootstrapRevealIfNeeded(ctx, {
+     mountFrameCount: bootstrapInitialScroll.mountFrameCount,
+@@ -3162,12 +3440,17 @@ function evaluateBootstrapInitialScroll(ctx) {
+   if (!areMountedBufferedIndicesMeasured || !areVisibleIndicesMeasured) {
+     return;
+   }
+-  const didRevealSettle = previousResolvedOffset !== void 0 && Math.abs(previousResolvedOffset - resolvedOffset) <= DEFAULT_BOOTSTRAP_REVEAL_EPSILON && doVisibleIndicesMatch(previousVisibleIndices, visibleIndices);
++  const isFirstPassFinal = previousResolvedOffset === void 0 && Platform.OS === "android" && state.scrollLength > 0 && state.props.contentOffsetAtLayout === true;
++  const didRevealSettle = isFirstPassFinal || previousResolvedOffset !== void 0 && Math.abs(previousResolvedOffset - resolvedOffset) <= DEFAULT_BOOTSTRAP_REVEAL_EPSILON && doVisibleIndicesMatch(previousVisibleIndices, visibleIndices);
+   if (!didRevealSettle) {
+     queueBootstrapInitialScrollReevaluation(state);
+     return;
+   }
+-  if (Platform.OS !== "web" && Platform.OS !== "android" && Math.abs(bootstrapInitialScroll.seedContentOffset - resolvedOffset) <= 1 && Math.abs(getObservedBootstrapInitialScrollOffset(state) - resolvedOffset) <= 1) {
++  // Sylo patch: the phone's scroll view applies the content offset it was mounted with once its content is laid out (apps/app/modules/sylo-scroll; the app says so with
++  // contentOffsetAtLayout, never a guess), so a first pass that is final (viewport known, every size read known) and whose offset is the one the view was mounted with
++  // finishes as iOS does: no scrollTo sent, no scroll event awaited, the rows reach the first frame at the end.
++  const offsetAtLayout = isFirstPassFinal && state.props.contentOffsetAtLayout === true && Math.abs(bootstrapInitialScroll.seedContentOffset - resolvedOffset) <= 1;
++  if (offsetAtLayout || Platform.OS !== "web" && Platform.OS !== "android" && Math.abs(bootstrapInitialScroll.seedContentOffset - resolvedOffset) <= 1 && Math.abs(getObservedBootstrapInitialScrollOffset(state) - resolvedOffset) <= 1) {
+     finishBootstrapInitialScrollWithoutScroll(ctx, resolvedOffset);
+   } else {
+     clearBootstrapInitialScrollSession(state);
+@@ -3646,7 +3929,7 @@ function updateItemPositions(ctx, dataChanged, {
+   const shouldOptimize = !forceFullUpdate && !dataChanged && (optimizeForVisibleWindow || Math.abs(velocity) > 0 || Platform.OS === "web" && state.scrollLength > 0 && lastScrollDelta > state.scrollLength);
+   const maxVisibleArea = scrollBottomBuffered + 1e3;
+   const useAverageSize = true;
+-  const preferCachedSize = !doMVCP || dataChanged || state.scrollAdjustHandler.getAdjust() !== 0 || ((_b = peek$(ctx, "scrollAdjustPending")) != null ? _b : 0) !== 0;
++  const preferCachedSize = !!state.heldPlace || !doMVCP || dataChanged || state.scrollAdjustHandler.getAdjust() !== 0 || ((_b = peek$(ctx, "scrollAdjustPending")) != null ? _b : 0) !== 0;
+   const notifyTotalSizeWhileCachingSizes = false;
+   let currentRowTop = 0;
+   let column = 1;
+@@ -5049,6 +5332,8 @@ function flushItemSizeUpdates(ctx, result) {
+   }
+   if (result.didChange) {
+     maybeUpdateAnchoredEndSpace(ctx);
++    notifyPlaceListeners(ctx, "rows");
++    scheduleHeldPass(ctx, "rows");
+   }
+   if (result.didChange && result.shouldMaintainScrollAtEnd) {
+     doMaintainScrollAtEnd(ctx);
+@@ -6193,7 +6478,7 @@ function shouldAdjustForHeaderSizeChange(ctx, previousHeaderSize, nextHeaderSize
+   const sizeDiff = nextHeaderSize - previousHeaderSize;
+   const leadingPadding = props.horizontal ? props.stylePaddingLeft : props.stylePaddingTop;
+   const previousHeaderEnd = (leadingPadding || 0) + previousHeaderSize;
+-  return Platform.OS === "web" && props.maintainVisibleContentPosition.size && didContainersLayout && didFinishInitialScroll && !scrollingTo && scroll >= previousHeaderEnd - SCROLL_ADJUST_EPSILON && Math.abs(sizeDiff) > SCROLL_ADJUST_EPSILON;
++  return props.maintainVisibleContentPosition.size && didContainersLayout && didFinishInitialScroll && !scrollingTo && scroll >= previousHeaderEnd - SCROLL_ADJUST_EPSILON && Math.abs(sizeDiff) > SCROLL_ADJUST_EPSILON;
+ }
+ function setHeaderSize(ctx, size) {
+   const { state } = ctx;
+@@ -6203,8 +6488,15 @@ function setHeaderSize(ctx, size) {
+   if (didChange) {
+     set$(ctx, "headerSize", size);
+     updateContentMetricsState(ctx);
+-    if (hasMeasuredOrEstimatedHeaderBaseline && shouldAdjustForHeaderSizeChange(ctx, previousHeaderSize, size)) {
+-      requestAdjust(ctx, size - previousHeaderSize);
++    notifyPlaceListeners(ctx, "header");
++    if (state.heldPlace) {
++      applyHeldPlace(ctx, "held", "header");
++      scheduleHeldPass(ctx, "header");
++    } else if (hasMeasuredOrEstimatedHeaderBaseline && shouldAdjustForHeaderSizeChange(ctx, previousHeaderSize, size)) {
++      const headerShift = size - previousHeaderSize;
++      const headerClamp = headerShift < 0 ? absorbNativeClamp(ctx) : 0;
++      const headerMove = headerClamp < 0 ? Math.min(0, headerShift - headerClamp) : headerShift;
++      if (Math.abs(headerMove) > MVCP_POSITION_EPSILON) requestAdjust(ctx, headerMove);
+     }
+   }
+   state.didMeasureHeader = true;
+@@ -6651,9 +6943,14 @@ function handleLayout(ctx, layoutParam, setCanRender) {
+     state.lastBatchingAction = Date.now();
+     state.scrollForNextCalculateItemsInView = void 0;
+     const didAllocate = scrollLength > 0 && doInitialAllocateContainers(ctx);
++    if (scrollLength !== previousLength && previousLength > 0) notifyPlaceListeners(ctx, "viewport");
+     if (needsCalculate && (!didAllocate || state.initialScroll)) {
+       calculateItemsInView(ctx, { doMVCP: true });
+     }
++    if (scrollLength !== previousLength && state.heldPlace) {
++      applyHeldPlace(ctx, "held", "viewport");
++      scheduleHeldPass(ctx, "viewport");
++    }
+     const scrollTarget = state.scrollingTo;
+     if (scrollLength !== previousLength && (scrollTarget == null ? void 0 : scrollTarget.viewPositionFallback) && !scrollTarget.isInitialScroll && scrollTarget.index !== void 0) {
+       scrollToIndex(ctx, { ...scrollTarget, forceScroll: true, index: scrollTarget.index });
+@@ -6755,6 +7052,7 @@ function onScroll(ctx, event) {
+   trackInitialScrollNativeProgress(state, newScroll);
+   clearFinishedBootstrapInitialScrollTargetIfMovedAway(ctx);
+   if (state.scrollingTo) {
++    armScrollToQuiet(ctx);
+     checkFinishedScroll(ctx);
+   }
+   if (state.props.onScroll) {
+@@ -6851,6 +7149,9 @@ var ScrollAdjustHandler = class {
+     } else {
+       this.appliedAdjust += add;
+       set$(this.ctx, "scrollAdjust", this.appliedAdjust);
++      // Sylo patch: the offset is about to move by `add` to keep the reader's place (the native keeping of the visible content follows the spacer this moves): said before the scroll
++      // event that shows it, so the app's pin does not take that event for the reader's scroll
++      notifyPlaceListeners(this.ctx, "keepshift", add);
+     }
+     if (this.ctx.state.scrollingTo) {
+       checkFinishedScroll(this.ctx);
+@@ -6879,6 +7180,7 @@ var ScrollAdjustHandler = class {
+           state.scroll = targetScroll;
+           state.scrollForNextCalculateItemsInView = void 0;
+           set$(this.ctx, "scrollAdjust", this.appliedAdjust);
++          notifyPlaceListeners(this.ctx, "keepshift", adjustment);
+         }
+         set$(this.ctx, "scrollAdjustPending", 0);
+         calculateItemsInView(this.ctx);
+@@ -6916,6 +7218,8 @@ function updateContentInsetEndAdjustment(ctx, previousContentInsetEndAdjustment)
+   const nextContentInsetEnd = getContentInsetEnd(ctx);
+   const insetDiff = nextContentInsetEnd - previousContentInsetEnd;
+   if (insetDiff !== 0) {
++    notifyPlaceListeners(ctx, "padding");
++    scheduleHeldPass(ctx, "padding");
+     const wasWithinEndThreshold = !!peek$(ctx, "isWithinMaintainScrollAtEndThreshold");
+     updateScroll(ctx, state.scroll, true, { markHasScrolled: false });
+     const didRetargetInitialScroll = retargetActiveInitialScrollAtEnd(ctx);
+@@ -7097,7 +7401,8 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+   const clearCaches = (options) => {
+     var _a3, _b;
+     const mode = (_a3 = options == null ? void 0 : options.mode) != null ? _a3 : "sizes";
+-    state.sizes.clear();
++    // Sylo patch: "sizes" forgets what the rows measured and keeps them as estimates (the total is not zeroed). It reads no place: the caller holds the place it
++    // recorded while the list was at rest (holdPlace) before it asks, and the list puts that place back on every pass (applyHeldPlace) until it is let go.
+     state.sizesKnown.clear();
+     invalidateContainerFixedItemSizes(state);
+     for (const key in state.averageSizes) {
+@@ -7106,9 +7411,12 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+     state.positionRecalculationStartIndex = 0;
+     state.scrollForNextCalculateItemsInView = void 0;
+     state.pendingTotalSize = void 0;
+-    state.totalSize = 0;
+-    set$(ctx, "totalSize", 0);
+     if (mode === "full") {
++      state.heldPlace = void 0;
++      state.heldScale = void 0;
++      state.sizes.clear();
++      state.totalSize = 0;
++      set$(ctx, "totalSize", 0);
+       state.indexByKey.clear();
+       state.idCache.length = 0;
+       state.positions.length = 0;
+@@ -7116,10 +7424,56 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+       state.columnSpans.length = 0;
+     }
+     triggerMountedContainerLayouts(ctx);
+-    (_b = state.triggerCalculateItemsInView) == null ? void 0 : _b.call(state, { forceFullItemPositions: true });
++    (_b = state.triggerCalculateItemsInView) == null ? void 0 : _b.call(state, { doMVCP: mode === "sizes", forceFullItemPositions: true });
++  };
++  const holdPlace = (place, options) => {
++    if (Platform.OS === "web" || !place) return;
++    state.heldPlace = place;
++    state.heldPlaceAt = Date.now();
++    // the layout itself changed: the row the place is in is about to measure at another height, and the place keeps its line in it (heldInto). A hold for any
++    // other cause leaves the scale as it is.
++    if (options && options.relayout) {
++      state.heldScale = place.kind === "row" && place.size > 0 ? { key: place.key, from: place.size, factor: void 0 } : void 0;
++      if (place.kind === "row") state.sizesKnown.delete(place.key);
++    }
++    // the hold is the one writer: a native adjustment predicted for a data change is not also applied
++    state.pendingNativeMVCPAdjust = void 0;
++    applyHeldPlace(ctx, "held", "hold");
++  };
++  const releasePlace = () => releaseHeldPlace(ctx, "release");
++  // Sylo patch: the layout itself changed, so the target of a scroll in flight means nothing now (see armScrollToQuiet)
++  const supersedeScroll = () => supersedeScrollTo(ctx);
++  const getPlace = () => getPlaceSample(ctx);
++  const listenPlace = (listener) => {
++    if (!state.placeListeners) state.placeListeners = /* @__PURE__ */ new Set();
++    state.placeListeners.add(listener);
++    return () => {
++      state.placeListeners.delete(listener);
++    };
++  };
++  // Sylo patch: the app says when a reader holds the list (read where the list would follow its end by itself: readerHoldsTheList)
++  const yieldWhen = (check) => {
++    state.readerHoldsCheck = check;
++    return () => {
++      if (state.readerHoldsCheck === check) state.readerHoldsCheck = void 0;
++    };
++  };
++  const listenScrolls = (listener) => {
++    if (!state.scrollListeners) state.scrollListeners = /* @__PURE__ */ new Set();
++    state.scrollListeners.add(listener);
++    return () => {
++      state.scrollListeners.delete(listener);
++    };
+   };
+   return {
+     clearCaches,
++    getPlace,
++    holdPlace,
++    listenPlace,
++    listenScrolls,
++    yieldWhen,
++    releasePlace,
++    supersedeScroll,
+     flashScrollIndicators: () => refScroller.current.flashScrollIndicators(),
+     getAnimatableRef: () => {
+       var _a3, _b, _c;
+@@ -7211,6 +7565,20 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+       }
+       return false;
+     }),
++    // Sylo patch: give the rows at `offset` their containers now, without moving the view (null: let go of them). A move the list makes by scrollToOffset sends the view
++    // there in the same turn as it sets its containers, but the containers only reach the screen with the React commit that follows, a few ms later and often a frame
++    // later: the view shows the distance it jumped over containers still holding the rows it left, an empty screen (measured on the GPU emulator, one frame, 10 of 10
++    // jumps). The app asks for the containers first, and moves the view once they are committed.
++    windowAt: (offset) => {
++      if (offset === null || offset === void 0) {
++        state.scrollTargetPinnedRange = void 0;
++      } else {
++        pinScrollTargetRenderRange(ctx, clampScrollOffset(ctx, offset));
++      }
++      state.scrollForNextCalculateItemsInView = void 0;
++      state.scrollLastCalculate = void 0;
++      state.triggerCalculateItemsInView == null ? void 0 : state.triggerCalculateItemsInView();
++    },
+     scrollToOffset: (params) => runScrollWithPromise(() => {
+       scrollTo(ctx, params);
+       return true;
+@@ -7373,11 +7741,19 @@ function setPaddingTop(ctx, { stylePaddingTop }) {
+       let prevTotalSize = peek$(ctx, "totalSize") || 0;
+       set$(ctx, "totalSize", prevTotalSize + prevStylePaddingTop);
+       state.timeoutSetPaddingTop = setTimeout(() => {
+-        prevTotalSize = peek$(ctx, "totalSize") || 0;
+-        set$(ctx, "totalSize", prevTotalSize - prevStylePaddingTop);
++        var _a3, _b;
++        state.timeoutSetPaddingTop = void 0;
++        // sylo: back to the list's own total, not the value now less the padding. A total that came in meanwhile (rows measured again after a text
++        // size change) replaced the temporary one already, and taking the padding off that one left the content short by the padding for good.
++        set$(ctx, "totalSize", (_b = (_a3 = state.pendingTotalSize) != null ? _a3 : state.totalSize) != null ? _b : 0);
++        scheduleHeldPass(ctx, "padding");
+       }, 16);
+     }
+     set$(ctx, "stylePaddingTop", stylePaddingTop);
++    if (stylePaddingTop !== prevStylePaddingTop) {
++      notifyPlaceListeners(ctx, "padding");
++      scheduleHeldPass(ctx, "padding");
++    }
+   }
+ }
+ function useThrottleDebounce(mode) {
+@@ -7462,6 +7838,7 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+     columnWrapperStyle,
+     contentContainerStyle: contentContainerStyleProp,
+     contentInset,
++    contentOffsetAtLayout = false,
+     data: dataProp = [],
+     dataKey,
+     dataVersion,
+@@ -7749,6 +8126,7 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+     contentContainerAlignItems: contentContainerStyle.alignItems,
+     contentInset,
+     contentInsetEndAdjustment: contentInsetEndAdjustmentResolved,
++    contentOffsetAtLayout,
+     data: dataProp,
+     dataKey,
+     dataVersion,
+@@ -7811,9 +8189,14 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+     set$(ctx, "lastItemKeys", memoizedLastItemKeys);
+     set$(ctx, "numColumns", numColumnsProp);
+     const prevPaddingTop = peek$(ctx, "stylePaddingTop");
++    const prevPaddingBottom = refState.current.props.stylePaddingBottom;
+     setPaddingTop(ctx, { stylePaddingTop: stylePaddingTopState });
+     refState.current.props.stylePaddingBottom = stylePaddingBottomState;
+     updateContentMetricsState(ctx);
++    if (prevPaddingBottom !== void 0 && prevPaddingBottom !== stylePaddingBottomState) {
++      notifyPlaceListeners(ctx, "padding");
++      scheduleHeldPass(ctx, "padding");
++    }
+     let paddingDiff = stylePaddingTopState - prevPaddingTop;
+     if (shouldAdjustPadding && maintainVisibleContentPositionConfig.size && paddingDiff && prevPaddingTop !== void 0 && Platform.OS === "ios") {
+       if (state.scroll < 0) {
+@@ -8061,6 +8444,7 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+       getRenderedItem: (key, containerId) => getRenderedItem(ctx, key, containerId),
+       onMomentumScrollEnd: (event) => {
+         checkFinishedScrollFallback(ctx);
++        notifyPlaceListeners(ctx, "momentum");
+         if (state.props.onMomentumScrollEnd) {
+           state.props.onMomentumScrollEnd(event);
+         }
+@@ -8069,6 +8453,8 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+       onScrollBeginDrag: (event) => {
+         var _a4, _b2;
+         state.isDragging = true;
++        releaseHeldPlace(ctx, "drag");
++        notifyPlaceListeners(ctx, "dragbegin");
+         interruptMaintainScrollAtEnd(ctx);
+         prepareReachedEdgeForNextUserScroll(ctx);
+         (_b2 = (_a4 = state.props).onScrollBeginDrag) == null ? void 0 : _b2.call(_a4, event);
+@@ -8077,6 +8463,7 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+       onScrollEndDrag: (event) => {
+         var _a4, _b2;
+         state.isDragging = false;
++        notifyPlaceListeners(ctx, "dragend");
+         (_b2 = (_a4 = state.props).onScrollEndDrag) == null ? void 0 : _b2.call(_a4, event);
+       }
+     }),
+diff --git a/react-native.web.js b/react-native.web.js
+index a0f962c42b7b28a49e7480ed3e16056b9e154a4c..eb284a87c0f4d2d832728a370ecac4df65f97e84 100644
+--- a/react-native.web.js
++++ b/react-native.web.js
+@@ -1171,7 +1171,7 @@ function warnDevOnce(id, text) {
+   }
+ }
+ function roundSize(size) {
+-  return Math.floor(size * 8) / 8;
++  return Math.round(size);
+ }
+ function isNullOrUndefined(value) {
+   return value === null || value === void 0;
+@@ -1580,7 +1580,10 @@ function prepareMVCP(ctx, dataChanged, adjustmentSource) {
+     } else if (scrollTarget !== void 0) {
+       targetId = getId(state, scrollTarget);
+     } else if (idsInView.length > 0 && state.didContainersLayout && !dataChanged) {
+-      targetId = idsInView.find((id) => indexByKey.get(id) !== void 0);
++      // Sylo patch: anchor on the first row in view the reader had already seen (not measured for the first time in this frame): every size change above it is
++      // then compensated, the rows that arrived and were measured in this frame included. Falls back to the first in view when none qualifies.
++      const fresh = state.mvcpFreshKeys;
++      targetId = (fresh ? idsInView.find((id) => indexByKey.get(id) !== void 0 && !fresh.has(id)) : void 0) || idsInView.find((id) => indexByKey.get(id) !== void 0);
+     }
+     if (dataChanged && idsInView.length > 0 && state.didContainersLayout) {
+       for (let i = 0; i < idsInView.length; i++) {
+@@ -3008,7 +3011,10 @@ function evaluateBootstrapInitialScroll(ctx) {
+       const id = (_a4 = state.idCache[index]) != null ? _a4 : getId(state, index);
+       return (_b2 = state.sizes.get(id)) != null ? _b2 : getItemSize(ctx, id, index, data[index]);
+     },
+-    offset: resolvedOffset,
++    // Sylo patch: `positions` are the rows' places in the content, and the resolved offset is a place in the scroll view (it adds the list's top padding and header, getStartOffsetAdjustment): the
++    // window of rows the reveal waits for is read in the same space as the positions. Read a padding too far down it names a row below the drawn range, which is never drawn, so never measured, and the
++    // reveal waited for it until the watchdog (8 frames) let it go, with the thread hidden (measured on a place kept at 1280 and at 390: 7 frames and more, blank).
++    offset: resolvedOffset - getStartOffsetAdjustment(ctx),
+     positions: state.positions,
+     scrollLength: state.scrollLength,
+     startIndex: (_b = bootstrapInitialScroll.targetIndexSeed) != null ? _b : state.startBuffered >= 0 ? state.startBuffered : void 0
+@@ -3032,6 +3038,17 @@ function evaluateBootstrapInitialScroll(ctx) {
+   }
+   const didRevealSettle = previousResolvedOffset !== void 0 && Math.abs(previousResolvedOffset - resolvedOffset) <= DEFAULT_BOOTSTRAP_REVEAL_EPSILON && doVisibleIndicesMatch(previousVisibleIndices, visibleIndices);
+   if (!didRevealSettle) {
++    // Sylo patch (web): the second look that settles the reveal is the same look at the same measured rows, so it is taken now, in this turn, where it was queued for the next frame (a
++    // frame the hidden list was painted in: 1 blank frame on every list that is opened and has its rows measured in the commit it mounted in). Once per look: if it does not settle either, the frame wait is kept.
++    if (Platform.OS === "web" && !bootstrapInitialScroll.lookingAgain && state.triggerCalculateItemsInView) {
++      bootstrapInitialScroll.lookingAgain = true;
++      try {
++        state.triggerCalculateItemsInView({ forceFullItemPositions: true });
++      } finally {
++        bootstrapInitialScroll.lookingAgain = false;
++      }
++      return;
++    }
+     queueBootstrapInitialScrollReevaluation(state);
+     return;
+   }
+@@ -3043,8 +3060,28 @@ function evaluateBootstrapInitialScroll(ctx) {
+       target: initialScroll,
+       waitForCompletionFrame: Platform.OS === "web"
+     });
++    finishLandedInitialScroll(ctx);
+   }
+ }
++// Sylo patch: the browser applies a scroll offset in the call that sets it (the scroll event comes later), so a bootstrap that has just scrolled and reads the offset it asked for has nothing left to wait
++// for: it finishes in this turn, which is the commit the list mounted in (the passes of the reveal run in its layout effects), and the list is shown in the first frame. Where the view did not take the offset
++// (a content not yet tall enough clamped it) the wait for the completion frame is kept as it was.
++function finishLandedInitialScroll(ctx) {
++  const state = ctx.state;
++  const scrollingTo = state.scrollingTo;
++  if (Platform.OS !== "web" || !scrollingTo || !scrollingTo.isInitialScroll || scrollingTo.animated) {
++    return;
++  }
++  const scroller = state.refScroller.current;
++  const observed = scroller && scroller.getCurrentScrollOffset ? scroller.getCurrentScrollOffset() : void 0;
++  const target = scrollingTo.targetOffset !== void 0 ? scrollingTo.targetOffset : scrollingTo.offset;
++  if (typeof observed !== "number" || !Number.isFinite(observed) || Math.abs(observed - target) >= 1) {
++    return;
++  }
++  state.scroll = state.scrollPending = observed;
++  scrollingTo.waitForInitialScrollCompletionFrame = false;
++  finishScrollTo(ctx);
++}
+ function finishBootstrapInitialScrollWithoutScroll(ctx, resolvedOffset) {
+   var _a3;
+   const state = ctx.state;
+@@ -5169,6 +5206,15 @@ function applyItemSize(ctx, itemKey, sizeObj, resolvedMeasurementItem) {
+   let shouldMaintainScrollAtEnd = false;
+   let positionRecalculationStartIndex;
+   const prevSizeKnown = state.sizesKnown.get(itemKey);
++  // Sylo patch: a row measured for the first time is one the reader has not seen yet (it was drawn at its guess in this frame): prepareMVCP does not anchor on it,
++  // so what it measures, and what it measures again before the frame is painted, moves the rows below it and never the rows the reader had.
++  if (prevSizeKnown === void 0 && state.props.maintainVisibleContentPosition.size) {
++    if (!state.mvcpFreshKeys) {
++      const fresh = (state.mvcpFreshKeys = new Set());
++      requestAnimationFrame(() => setTimeout(() => { if (state.mvcpFreshKeys === fresh) state.mvcpFreshKeys = void 0; }, 0));
++    }
++    state.mvcpFreshKeys.add(itemKey);
++  }
+   const diff = updateOneItemSize(ctx, itemKey, sizeObj, resolvedMeasurementItem, false);
+   const size = roundSize(horizontal ? sizeObj.width : sizeObj.height);
+   if (diff !== 0) {
+@@ -5269,6 +5315,11 @@ function updateOneItemSize(ctx, itemKey, sizeObj, resolvedMeasurementItem, notif
+ }
+ 
+ // src/core/measureContainersInLayoutEffect.ts
++// Sylo: an element with no box (under a `display: none` ancestor: a screen a push hides, a collapsed panel) reads 0 x 0, and that is not its size. A row that is
++// not rendered keeps the size it is known by, so a hidden list cannot shrink every row to 0 and measure again.
++function isElementRendered(element) {
++  return typeof element.getClientRects !== "function" || element.getClientRects().length > 0;
++}
+ function measureContainersInLayoutEffect(ctx, targetContainerIds = null) {
+   const measurements = [];
+   const containerIds = targetContainerIds != null ? targetContainerIds : ctx.viewRefs.keys();
+@@ -5276,7 +5327,7 @@ function measureContainersInLayoutEffect(ctx, targetContainerIds = null) {
+     const viewRef = ctx.viewRefs.get(containerId);
+     const itemKey = peek$(ctx, `containerItemKey${containerId}`);
+     const element = viewRef == null ? void 0 : viewRef.current;
+-    if (itemKey !== void 0 && element) {
++    if (itemKey !== void 0 && element && isElementRendered(element)) {
+       const rect = element.getBoundingClientRect();
+       setContainerLayoutBaseline(element, rect);
+       measurements.push({
+@@ -5322,7 +5373,9 @@ var getComponent = (Component) => {
+ // src/components/PositionView.tsx
+ var isRNWeb = typeof document !== "undefined" && !!document.getElementById("react-native-stylesheet");
+ var baseCss = {
+-  contain: "paint layout style",
++  // Sylo: layout and style containment only. Paint containment clipped each row to its box on the web, so a card's shadow was cut off straight
++  // at the row's edge beside and below its rounded corners; layout containment keeps the same stacking context and containing block.
++  contain: "layout style",
+   ...isRNWeb ? {
+     display: "flex",
+     flexDirection: "column"
+@@ -5775,7 +5828,7 @@ function processContainerLayout({ containerId, ctx, rectangle, ref, state }) {
+       if (state.itemKey === currentItemKey) {
+         const element = ref.current;
+         const rect = (_a4 = element == null ? void 0 : element.getBoundingClientRect) == null ? void 0 : _a4.call(element);
+-        if (rect) {
++        if (rect && isElementRendered(element)) {
+           layout = { height: rect.height, width: rect.width };
+         }
+         applyLayout();
+@@ -7908,6 +7961,20 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+       }
+       return false;
+     }),
++    // Sylo patch: give the rows at `offset` their containers now, without moving the view (null: let go of them). A move the list makes by scrollToOffset sends the view
++    // there in the same turn as it sets its containers, but the containers only reach the screen with the React commit that follows, a few ms later and often a frame
++    // later: the view shows the distance it jumped over containers still holding the rows it left, an empty screen (measured on the GPU emulator, one frame, 10 of 10
++    // jumps). The app asks for the containers first, and moves the view once they are committed.
++    windowAt: (offset) => {
++      if (offset === null || offset === void 0) {
++        state.scrollTargetPinnedRange = void 0;
++      } else {
++        pinScrollTargetRenderRange(ctx, clampScrollOffset(ctx, offset));
++      }
++      state.scrollForNextCalculateItemsInView = void 0;
++      state.scrollLastCalculate = void 0;
++      state.triggerCalculateItemsInView == null ? void 0 : state.triggerCalculateItemsInView();
++    },
+     scrollToOffset: (params) => runScrollWithPromise(() => {
+       scrollTo(ctx, params);
+       return true;
+diff --git a/react-native.web.mjs b/react-native.web.mjs
+index 9338287159778f842fa05b5a0467336bf5f50fe8..63943dc1efa2d2185dc0d00fa62a6cbd12f89c8a 100644
+--- a/react-native.web.mjs
++++ b/react-native.web.mjs
+@@ -1150,7 +1150,7 @@ function warnDevOnce(id, text) {
+   }
+ }
+ function roundSize(size) {
+-  return Math.floor(size * 8) / 8;
++  return Math.round(size);
+ }
+ function isNullOrUndefined(value) {
+   return value === null || value === void 0;
+@@ -1559,7 +1559,10 @@ function prepareMVCP(ctx, dataChanged, adjustmentSource) {
+     } else if (scrollTarget !== void 0) {
+       targetId = getId(state, scrollTarget);
+     } else if (idsInView.length > 0 && state.didContainersLayout && !dataChanged) {
+-      targetId = idsInView.find((id) => indexByKey.get(id) !== void 0);
++      // Sylo patch: anchor on the first row in view the reader had already seen (not measured for the first time in this frame): every size change above it is
++      // then compensated, the rows that arrived and were measured in this frame included. Falls back to the first in view when none qualifies.
++      const fresh = state.mvcpFreshKeys;
++      targetId = (fresh ? idsInView.find((id) => indexByKey.get(id) !== void 0 && !fresh.has(id)) : void 0) || idsInView.find((id) => indexByKey.get(id) !== void 0);
+     }
+     if (dataChanged && idsInView.length > 0 && state.didContainersLayout) {
+       for (let i = 0; i < idsInView.length; i++) {
+@@ -2987,7 +2990,10 @@ function evaluateBootstrapInitialScroll(ctx) {
+       const id = (_a4 = state.idCache[index]) != null ? _a4 : getId(state, index);
+       return (_b2 = state.sizes.get(id)) != null ? _b2 : getItemSize(ctx, id, index, data[index]);
+     },
+-    offset: resolvedOffset,
++    // Sylo patch: `positions` are the rows' places in the content, and the resolved offset is a place in the scroll view (it adds the list's top padding and header, getStartOffsetAdjustment): the
++    // window of rows the reveal waits for is read in the same space as the positions. Read a padding too far down it names a row below the drawn range, which is never drawn, so never measured, and the
++    // reveal waited for it until the watchdog (8 frames) let it go, with the thread hidden (measured on a place kept at 1280 and at 390: 7 frames and more, blank).
++    offset: resolvedOffset - getStartOffsetAdjustment(ctx),
+     positions: state.positions,
+     scrollLength: state.scrollLength,
+     startIndex: (_b = bootstrapInitialScroll.targetIndexSeed) != null ? _b : state.startBuffered >= 0 ? state.startBuffered : void 0
+@@ -3011,6 +3017,17 @@ function evaluateBootstrapInitialScroll(ctx) {
+   }
+   const didRevealSettle = previousResolvedOffset !== void 0 && Math.abs(previousResolvedOffset - resolvedOffset) <= DEFAULT_BOOTSTRAP_REVEAL_EPSILON && doVisibleIndicesMatch(previousVisibleIndices, visibleIndices);
+   if (!didRevealSettle) {
++    // Sylo patch (web): the second look that settles the reveal is the same look at the same measured rows, so it is taken now, in this turn, where it was queued for the next frame (a
++    // frame the hidden list was painted in: 1 blank frame on every list that is opened and has its rows measured in the commit it mounted in). Once per look: if it does not settle either, the frame wait is kept.
++    if (Platform.OS === "web" && !bootstrapInitialScroll.lookingAgain && state.triggerCalculateItemsInView) {
++      bootstrapInitialScroll.lookingAgain = true;
++      try {
++        state.triggerCalculateItemsInView({ forceFullItemPositions: true });
++      } finally {
++        bootstrapInitialScroll.lookingAgain = false;
++      }
++      return;
++    }
+     queueBootstrapInitialScrollReevaluation(state);
+     return;
+   }
+@@ -3022,8 +3039,28 @@ function evaluateBootstrapInitialScroll(ctx) {
+       target: initialScroll,
+       waitForCompletionFrame: Platform.OS === "web"
+     });
++    finishLandedInitialScroll(ctx);
+   }
+ }
++// Sylo patch: the browser applies a scroll offset in the call that sets it (the scroll event comes later), so a bootstrap that has just scrolled and reads the offset it asked for has nothing left to wait
++// for: it finishes in this turn, which is the commit the list mounted in (the passes of the reveal run in its layout effects), and the list is shown in the first frame. Where the view did not take the offset
++// (a content not yet tall enough clamped it) the wait for the completion frame is kept as it was.
++function finishLandedInitialScroll(ctx) {
++  const state = ctx.state;
++  const scrollingTo = state.scrollingTo;
++  if (Platform.OS !== "web" || !scrollingTo || !scrollingTo.isInitialScroll || scrollingTo.animated) {
++    return;
++  }
++  const scroller = state.refScroller.current;
++  const observed = scroller && scroller.getCurrentScrollOffset ? scroller.getCurrentScrollOffset() : void 0;
++  const target = scrollingTo.targetOffset !== void 0 ? scrollingTo.targetOffset : scrollingTo.offset;
++  if (typeof observed !== "number" || !Number.isFinite(observed) || Math.abs(observed - target) >= 1) {
++    return;
++  }
++  state.scroll = state.scrollPending = observed;
++  scrollingTo.waitForInitialScrollCompletionFrame = false;
++  finishScrollTo(ctx);
++}
+ function finishBootstrapInitialScrollWithoutScroll(ctx, resolvedOffset) {
+   var _a3;
+   const state = ctx.state;
+@@ -5148,6 +5185,15 @@ function applyItemSize(ctx, itemKey, sizeObj, resolvedMeasurementItem) {
+   let shouldMaintainScrollAtEnd = false;
+   let positionRecalculationStartIndex;
+   const prevSizeKnown = state.sizesKnown.get(itemKey);
++  // Sylo patch: a row measured for the first time is one the reader has not seen yet (it was drawn at its guess in this frame): prepareMVCP does not anchor on it,
++  // so what it measures, and what it measures again before the frame is painted, moves the rows below it and never the rows the reader had.
++  if (prevSizeKnown === void 0 && state.props.maintainVisibleContentPosition.size) {
++    if (!state.mvcpFreshKeys) {
++      const fresh = (state.mvcpFreshKeys = new Set());
++      requestAnimationFrame(() => setTimeout(() => { if (state.mvcpFreshKeys === fresh) state.mvcpFreshKeys = void 0; }, 0));
++    }
++    state.mvcpFreshKeys.add(itemKey);
++  }
+   const diff = updateOneItemSize(ctx, itemKey, sizeObj, resolvedMeasurementItem, false);
+   const size = roundSize(horizontal ? sizeObj.width : sizeObj.height);
+   if (diff !== 0) {
+@@ -5248,6 +5294,11 @@ function updateOneItemSize(ctx, itemKey, sizeObj, resolvedMeasurementItem, notif
+ }
+ 
+ // src/core/measureContainersInLayoutEffect.ts
++// Sylo: an element with no box (under a `display: none` ancestor: a screen a push hides, a collapsed panel) reads 0 x 0, and that is not its size. A row that is
++// not rendered keeps the size it is known by, so a hidden list cannot shrink every row to 0 and measure again.
++function isElementRendered(element) {
++  return typeof element.getClientRects !== "function" || element.getClientRects().length > 0;
++}
+ function measureContainersInLayoutEffect(ctx, targetContainerIds = null) {
+   const measurements = [];
+   const containerIds = targetContainerIds != null ? targetContainerIds : ctx.viewRefs.keys();
+@@ -5255,7 +5306,7 @@ function measureContainersInLayoutEffect(ctx, targetContainerIds = null) {
+     const viewRef = ctx.viewRefs.get(containerId);
+     const itemKey = peek$(ctx, `containerItemKey${containerId}`);
+     const element = viewRef == null ? void 0 : viewRef.current;
+-    if (itemKey !== void 0 && element) {
++    if (itemKey !== void 0 && element && isElementRendered(element)) {
+       const rect = element.getBoundingClientRect();
+       setContainerLayoutBaseline(element, rect);
+       measurements.push({
+@@ -5301,7 +5352,9 @@ var getComponent = (Component) => {
+ // src/components/PositionView.tsx
+ var isRNWeb = typeof document !== "undefined" && !!document.getElementById("react-native-stylesheet");
+ var baseCss = {
+-  contain: "paint layout style",
++  // Sylo: layout and style containment only. Paint containment clipped each row to its box on the web, so a card's shadow was cut off straight
++  // at the row's edge beside and below its rounded corners; layout containment keeps the same stacking context and containing block.
++  contain: "layout style",
+   ...isRNWeb ? {
+     display: "flex",
+     flexDirection: "column"
+@@ -5754,7 +5807,7 @@ function processContainerLayout({ containerId, ctx, rectangle, ref, state }) {
+       if (state.itemKey === currentItemKey) {
+         const element = ref.current;
+         const rect = (_a4 = element == null ? void 0 : element.getBoundingClientRect) == null ? void 0 : _a4.call(element);
+-        if (rect) {
++        if (rect && isElementRendered(element)) {
+           layout = { height: rect.height, width: rect.width };
+         }
+         applyLayout();
+@@ -7887,6 +7940,20 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+       }
+       return false;
+     }),
++    // Sylo patch: give the rows at `offset` their containers now, without moving the view (null: let go of them). A move the list makes by scrollToOffset sends the view
++    // there in the same turn as it sets its containers, but the containers only reach the screen with the React commit that follows, a few ms later and often a frame
++    // later: the view shows the distance it jumped over containers still holding the rows it left, an empty screen (measured on the GPU emulator, one frame, 10 of 10
++    // jumps). The app asks for the containers first, and moves the view once they are committed.
++    windowAt: (offset) => {
++      if (offset === null || offset === void 0) {
++        state.scrollTargetPinnedRange = void 0;
++      } else {
++        pinScrollTargetRenderRange(ctx, clampScrollOffset(ctx, offset));
++      }
++      state.scrollForNextCalculateItemsInView = void 0;
++      state.scrollLastCalculate = void 0;
++      state.triggerCalculateItemsInView == null ? void 0 : state.triggerCalculateItemsInView();
++    },
+     scrollToOffset: (params) => runScrollWithPromise(() => {
+       scrollTo(ctx, params);
+       return true;
+diff --git a/reanimated.d.ts b/reanimated.d.ts
+index bbc815c65cfa03fe5f937336984c4efad4d8b11d..6d8f32e9a3a17da182d4df3767f02620297b0b6a 100644
+--- a/reanimated.d.ts
++++ b/reanimated.d.ts
+@@ -194,6 +194,12 @@ interface LegendListSpecificProps<ItemT, TItemType extends string | undefined> {
+         height: number;
+         width: number;
+     };
++    /**
++     * Sylo: the scroll view applies the content offset it was mounted with once its content is laid out, so a list whose first pass is final (viewport and sizes known) on
++     * Android finishes without scrolling there. Only the app's own scroll view (apps/app/modules/sylo-scroll) does; leave it false otherwise.
++     * @default false
++     */
++    contentOffsetAtLayout?: boolean;
+     /**
+      * Extra data to trigger re-rendering when changed.
+      */
+@@ -673,6 +679,11 @@ type LegendListRef$1 = {
+         /** Alignment used only when the item exceeds the viewport. Omit to preserve viewPosition. */
+         viewPositionFallback?: "start" | "end";
+     }): Promise<void>;
++    /**
++     * Gives the rows at an offset their containers without moving the view (null: lets go of them), so that a following jump to that offset shows them in its first frame.
++     * @param offset - The pixel offset whose rows are to be drawn, or null.
++     */
++    windowAt(offset: number | null): void;
+     /**
+      * Scrolls to a specific offset in pixels.
+      * @param params - Parameters for scrolling.

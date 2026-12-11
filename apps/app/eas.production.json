@@ -1,0 +1,25 @@
+{
+  "cli": { "version": ">= 24.8.0", "appVersionSource": "remote" },
+  "build": {
+    "production": {
+      "node": "26.10.0",
+      "pnpm": "11.28.2",
+      "distribution": "store",
+      "environment": "production",
+      "autoIncrement": true,
+      "env": {
+        "EXPO_NO_TELEMETRY": "1",
+        "DISABLE_EAS_ANALYTICS": "1",
+        "SYLO_APP_PROFILE": "production",
+        "EXPO_PUBLIC_SYLO_ENV": "production",
+        "EXPO_PUBLIC_SYLO_STORE": "1",
+        "SOURCEMAP_FILE": "dist/embedded/main.jsbundle.map",
+        "COMPOSE_SOURCEMAP_PATH": "scripts/compose-source-maps.mjs"
+      },
+      "android": { "buildType": "app-bundle" }
+    }
+  },
+  "submit": {
+    "production": { "ios": { "ascAppId": "6820082193" }, "android": { "track": "internal", "releaseStatus": "draft" } }
+  }
+}

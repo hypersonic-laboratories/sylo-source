@@ -1,0 +1,10 @@
+# In lab, a task start that works on a site is a browser task, and a chat keeps one task on a site
+
+- **PR:** #2904
+- **Rules:** `sylo task start` (a new flag `--alongside`, amended in place; no client protocol minor or capability, no wire change; the flag is a model-facing command flag, so there is no `caps.ts` entry)
+
+**Lab only.** In the default mode, the one production runs, nothing changes in what a start does: no start is promoted, none is refused, and `--alongside` does nothing. Its flag is on the help page and the usage line in every mode, so the help page of `sylo task start` shortens its two example descriptions to stay within the help page limit.
+
+**Browser task.** A runtime that sets `oneTaskPerSite` (the staging lab) reads the site a `sylo task start` works on from the call alone, by a URL parse and no model: the origin of `--url` (https, or http on localhost), else the origin of the first https address in `--brief`. A start that names a site and was not given `--browser` is started as a browser task, and its answer begins `Started as a browser task, since it works on <site>.`. A start with `--open` is left as it is. The names of sites the person is signed into are not read, because the command has no source for them.
+
+**One task on a site.** When the chat already has a task going (running or waiting) that works on the same site (same protocol and host, a leading `www.` ignored), a start on that site is refused with `not_allowed`: `Not started: this chat already has a task on <site>.` and the hint `<title> already works on <site>. Give it this with sylo task steer.`. With `--alongside` the start goes ahead, and its answer ends `It goes beside <title>, as they asked.`. A task's site is read from its brief (its start page, else its first https address), or from the site it is on now. A run that cannot list its chat's tasks is not refused. `RunView.site`, the origin of a task's work site, is a read-only field of the existing `runs.peek` answer, absent when the task has none.

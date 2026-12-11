@@ -1,0 +1,27 @@
+[
+  {
+    "file": "apps/app/src/features/chat/browser/live/items.ts",
+    "symbol": "SIDE_PAGE",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "apps/app/src/features/chat/paste/paste-desk.ts",
+    "symbol": "BROUGHT_IN",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "apps/app/src/features/chat/paste/paste-desk.ts",
+    "symbol": "FROM_TITLE",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "apps/app/src/features/chat/ui/picks.ts",
+    "symbol": "airlineLetters",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "apps/app/src/features/chat/ui/quote-head.ts",
+    "symbol": "TO",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  }
+]

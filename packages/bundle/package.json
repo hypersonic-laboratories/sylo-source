@@ -1,0 +1,63 @@
+{
+  "name": "@sylo/bundle",
+  "private": true,
+  "type": "module",
+  "description": "The bundle standard: one folder layout for an app, a skill or a soul, its checker, its zip reader and the app API table. Runs on Workers and Node.",
+  "sideEffects": false,
+  "exports": {
+    "./actions": {
+      "@sylo/source": "./src/actions.ts",
+      "types": "./dist/actions.d.ts",
+      "default": "./dist/actions.js"
+    },
+    "./api": {
+      "@sylo/source": "./src/api.ts",
+      "types": "./dist/api.d.ts",
+      "default": "./dist/api.js"
+    },
+    "./check": {
+      "@sylo/source": "./src/check.ts",
+      "types": "./dist/check.d.ts",
+      "default": "./dist/check.js"
+    },
+    "./glyph": {
+      "@sylo/source": "./src/glyph.ts",
+      "types": "./dist/glyph.d.ts",
+      "default": "./dist/glyph.js"
+    },
+    "./glyph-pack": {
+      "@sylo/source": "./src/glyph-pack.ts",
+      "types": "./dist/glyph-pack.d.ts",
+      "default": "./dist/glyph-pack.js"
+    },
+    "./manifest": {
+      "@sylo/source": "./src/manifest.ts",
+      "types": "./dist/manifest.d.ts",
+      "default": "./dist/manifest.js"
+    },
+    "./schedule": {
+      "@sylo/source": "./src/schedule.ts",
+      "types": "./dist/schedule.d.ts",
+      "default": "./dist/schedule.js"
+    },
+    "./templates": {
+      "@sylo/source": "./src/templates.ts",
+      "types": "./dist/templates.d.ts",
+      "default": "./dist/templates.js"
+    },
+    "./zip": {
+      "@sylo/source": "./src/zip.ts",
+      "types": "./dist/zip.d.ts",
+      "default": "./dist/zip.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

@@ -1,0 +1,3597 @@
+{
+  "$schema": "../vectors.schema.json",
+  "spec": "key-release",
+  "version": "1.12",
+  "cases": [
+    {
+      "id": "keys-generation-one",
+      "description": "A generation's signing and recipient keys, with their key ids, from its master secret (rule 2)",
+      "operation": "derive_keyrelease",
+      "inputs": { "secret": { "hex": "6e8043b8612bdf6de7a4073103fb21af9efb9af3161cdb8f630e4473df28b6c4" } },
+      "expected": {
+        "sign": { "hex": "0fd4b57d61f20177ef3d4e8003619be0f8a1dc8a87d56727b0524bf9248edf93" },
+        "sign_kid": { "hex": "5339228f1990b172a24daeecfc8d78286d917aba3a96ffe0a1f78647869d8446" },
+        "recipient": { "hex": "c329e639385589e6fa388e07c8e039ef627077234561e7ffc55e4aef35f1d215" },
+        "recipient_kid": { "hex": "d482cce59a3fab92907cd40a5ee5822e527c77d8a028873134a3d0b764f6a9cd" }
+      }
+    },
+    {
+      "id": "keys-generation-two",
+      "description": "Another master secret gives other keys (rule 2)",
+      "operation": "derive_keyrelease",
+      "inputs": { "secret": { "hex": "3e1ad289734ae1e864b9e187671ca49f11c9519e3aafa75c149a98b865cbb80d" } },
+      "expected": {
+        "sign": { "hex": "a0b20528c0c42a4e727957abfe122bb2e4ae3db62817baf63890dc135ea9925e" },
+        "sign_kid": { "hex": "a678e4d5da0f1301d2c94d97c240fe36d817bd3715ae58f0da6524177df79ce5" },
+        "recipient": { "hex": "1c86d7451f5591a69f04484df791d2f301f62ff9b460c45a564a00f30030ae4b" },
+        "recipient_kid": { "hex": "74e96312b2d87eb1144d9467808157ab0ad173423cde2c62365d881e32379e5d" }
+      }
+    },
+    {
+      "id": "keys-zero-secret",
+      "description": "A master secret of zeros still derives both keys (rule 2)",
+      "operation": "derive_keyrelease",
+      "inputs": { "secret": { "hex": "0000000000000000000000000000000000000000000000000000000000000000" } },
+      "expected": {
+        "sign": { "hex": "18a9f9a9f4c787fecb677430b9575782ea5902582e7a1ed4a16b696b24407a8c" },
+        "sign_kid": { "hex": "3060d7190028040fcbca36bfe32ab5edf5b15ed861d91e594ecb35589540d211" },
+        "recipient": { "hex": "89283970cca1a81c53010a7a9356f9fd5a9c59c800a202b6f40b508aefd3ec59" },
+        "recipient_kid": { "hex": "6c3390ff734f6bcaa452bcfbb1a8094bdc1596782d400417f53dd0ec32a7c3b9" }
+      }
+    },
+    {
+      "id": "schedule-weekdays",
+      "description": "Weekdays at 07:00 in a zone (rule 8)",
+      "operation": "check_schedule",
+      "inputs": { "schedule": { "tz": "Europe/Madrid", "at": [420], "days": [1, 2, 3, 4, 5] } },
+      "expected": { "accepted": true }
+    },
+    {
+      "id": "schedule-every-day",
+      "description": "No days: every day, twice (rule 8)",
+      "operation": "check_schedule",
+      "inputs": { "schedule": { "tz": "UTC", "at": [0, 720] } },
+      "expected": { "accepted": true }
+    },
+    {
+      "id": "schedule-most-times",
+      "description": "48 times a day, every half hour (rule 8)",
+      "operation": "check_schedule",
+      "inputs": {
+        "schedule": {
+          "tz": "Asia/Tokyo",
+          "at": [
+            0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330, 360, 390, 420, 450, 480, 510, 540, 570, 600, 630, 660, 690, 720, 750, 780, 810, 840, 870,
+            900, 930, 960, 990, 1020, 1050, 1080, 1110, 1140, 1170, 1200, 1230, 1260, 1290, 1320, 1350, 1380, 1410
+          ]
+        }
+      },
+      "expected": { "accepted": true }
+    },
+    {
+      "id": "schedule-last-minute",
+      "description": "23:59, the last minute of a day (rule 8)",
+      "operation": "check_schedule",
+      "inputs": { "schedule": { "tz": "America/New_York", "at": [1439] } },
+      "expected": { "accepted": true }
+    },
+    {
+      "id": "schedule-every-weekday",
+      "description": "All seven days named (rule 8)",
+      "operation": "check_schedule",
+      "inputs": { "schedule": { "tz": "Europe/Madrid", "at": [420], "days": [1, 2, 3, 4, 5, 6, 7] } },
+      "expected": { "accepted": true }
+    },
+    {
+      "id": "schedule-sunday",
+      "description": "Sunday alone, as 7 (rule 8)",
+      "operation": "check_schedule",
+      "inputs": { "schedule": { "tz": "Australia/Lord_Howe", "at": [600], "days": [7] } },
+      "expected": { "accepted": true }
+    },
+    {
+      "id": "schedule-first-of-month",
+      "description": "The first of the month, alone (rule 8)",
+      "operation": "check_schedule",
+      "inputs": { "schedule": { "tz": "Europe/Madrid", "at": [540], "dates": [1] } },
+      "expected": { "accepted": true }
+    },
+    {
+      "id": "schedule-last-day-of-month",
+      "description": "The month's last day, alone, as -1 (rule 8)",
+      "operation": "check_schedule",
+      "inputs": { "schedule": { "tz": "UTC", "at": [540], "dates": [-1] } },
+      "expected": { "accepted": true }
+    },
+    {
+      "id": "schedule-several-dates",
+      "description": "Several dates and the last day, with two times (rule 8)",
+      "operation": "check_schedule",
+      "inputs": { "schedule": { "tz": "America/New_York", "at": [480, 1200], "dates": [1, 15, -1] } },
+      "expected": { "accepted": true }
+    },
+    {
+      "id": "schedule-date-thirty-first",
+      "description": "The 31st, which some months lack (rule 8)",
+      "operation": "check_schedule",
+      "inputs": { "schedule": { "tz": "UTC", "at": [540], "dates": [31] } },
+      "expected": { "accepted": true }
+    },
+    {
+      "id": "schedule-every-date",
+      "description": "All 31 dates and the last day: the most it takes (rule 8)",
+      "operation": "check_schedule",
+      "inputs": {
+        "schedule": {
+          "tz": "UTC",
+          "at": [540],
+          "dates": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, -1]
+        }
+      },
+      "expected": { "accepted": true }
+    },
+    {
+      "id": "schedule-zone-kept-under-older-name",
+      "description": "Asia/Kolkata, which some databases keep as Asia/Calcutta (rule 8)",
+      "operation": "check_schedule",
+      "inputs": { "schedule": { "tz": "Asia/Kolkata", "at": [420] } },
+      "expected": { "accepted": true }
+    },
+    {
+      "id": "schedule-zone-link",
+      "description": "Asia/Calcutta, a link's name (rule 8)",
+      "operation": "check_schedule",
+      "inputs": { "schedule": { "tz": "Asia/Calcutta", "at": [420] } },
+      "expected": { "accepted": true }
+    },
+    {
+      "id": "schedule-zone-renamed",
+      "description": "Europe/Kyiv, a zone's newer name (rule 8)",
+      "operation": "check_schedule",
+      "inputs": { "schedule": { "tz": "Europe/Kyiv", "at": [420] } },
+      "expected": { "accepted": true }
+    },
+    {
+      "id": "schedule-zone-three-parts",
+      "description": "A name in three parts (rule 8)",
+      "operation": "check_schedule",
+      "inputs": { "schedule": { "tz": "America/Argentina/Buenos_Aires", "at": [420] } },
+      "expected": { "accepted": true }
+    },
+    {
+      "id": "schedule-zone-etc-utc",
+      "description": "Etc/UTC, the zone UTC links to (rule 8)",
+      "operation": "check_schedule",
+      "inputs": { "schedule": { "tz": "Etc/UTC", "at": [420] } },
+      "expected": { "accepted": true }
+    },
+    {
+      "id": "schedule-zone-case",
+      "description": "A known zone in another case: names match without regard to case (rule 8)",
+      "operation": "check_schedule",
+      "inputs": { "schedule": { "tz": "europe/madrid", "at": [420] } },
+      "expected": { "accepted": true }
+    },
+    {
+      "id": "schedule-too-many-times",
+      "description": "49 times (rule 8)",
+      "operation": "check_schedule",
+      "inputs": {
+        "schedule": {
+          "tz": "UTC",
+          "at": [
+            0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330, 360, 390, 420, 450, 480, 510, 540, 570, 600, 630, 660, 690, 720, 750, 780, 810, 840, 870,
+            900, 930, 960, 990, 1020, 1050, 1080, 1110, 1140, 1170, 1200, 1230, 1260, 1290, 1320, 1350, 1380, 1410, 1439
+          ]
+        }
+      },
+      "error": "invalid_schedule"
+    },
+    {
+      "id": "schedule-past-midnight",
+      "description": "1440 isn't a time of day (rule 8)",
+      "operation": "check_schedule",
+      "inputs": { "schedule": { "tz": "UTC", "at": [1440] } },
+      "error": "invalid_schedule"
+    },
+    {
+      "id": "schedule-negative-time",
+      "description": "A time below 0 (rule 8)",
+      "operation": "check_schedule",
+      "inputs": { "schedule": { "tz": "UTC", "at": [-1] } },
+      "error": "invalid_schedule"
+    },
+    {
+      "id": "schedule-no-times",
+      "description": "An empty `at` (rule 8)",
+      "operation": "check_schedule",
+      "inputs": { "schedule": { "tz": "UTC", "at": [] } },
+      "error": "invalid_schedule"
+    },
+    {
+      "id": "schedule-times-out-of-order",
+      "description": "Times not increasing (rule 8)",
+      "operation": "check_schedule",
+      "inputs": { "schedule": { "tz": "UTC", "at": [720, 420] } },
+      "error": "invalid_schedule"
+    },
+    {
+      "id": "schedule-time-repeated",
+      "description": "A time twice (rule 8)",
+      "operation": "check_schedule",
+      "inputs": { "schedule": { "tz": "UTC", "at": [420, 420] } },
+      "error": "invalid_schedule"
+    },
+    {
+      "id": "schedule-time-text",
+      "description": "A time as text (rule 8)",
+      "operation": "check_schedule",
+      "inputs": { "schedule": { "tz": "UTC", "at": ["07:00"] } },
+      "error": "invalid_schedule"
+    },
+    {
+      "id": "schedule-time-boolean",
+      "description": "A time as a boolean (rule 8)",
+      "operation": "check_schedule",
+      "inputs": { "schedule": { "tz": "UTC", "at": [true] } },
+      "error": "invalid_schedule"
+    },
+    {
+      "id": "schedule-at-not-array",
+      "description": "`at` as one integer (rule 8)",
+      "operation": "check_schedule",
+      "inputs": { "schedule": { "tz": "UTC", "at": 420 } },
+      "error": "invalid_schedule"
+    },
+    {
+      "id": "schedule-day-zero",
+      "description": "Day 0 (rule 8)",
+      "operation": "check_schedule",
+      "inputs": { "schedule": { "tz": "UTC", "at": [420], "days": [0] } },
+      "error": "invalid_schedule"
+    },
+    {
+      "id": "schedule-day-eight",
+      "description": "Day 8 (rule 8)",
+      "operation": "check_schedule",
+      "inputs": { "schedule": { "tz": "UTC", "at": [420], "days": [8] } },
+      "error": "invalid_schedule"
+    },
+    {
+      "id": "schedule-days-empty",
+      "description": "An empty `days` (rule 8)",
+      "operation": "check_schedule",
+      "inputs": { "schedule": { "tz": "UTC", "at": [420], "days": [] } },
+      "error": "invalid_schedule"
+    },
+    {
+      "id": "schedule-days-repeated",
+      "description": "A day twice (rule 8)",
+      "operation": "check_schedule",
+      "inputs": { "schedule": { "tz": "UTC", "at": [420], "days": [1, 1] } },
+      "error": "invalid_schedule"
+    },
+    {
+      "id": "schedule-days-out-of-order",
+      "description": "Days not increasing (rule 8)",
+      "operation": "check_schedule",
+      "inputs": { "schedule": { "tz": "UTC", "at": [420], "days": [5, 1] } },
+      "error": "invalid_schedule"
+    },
+    {
+      "id": "schedule-dates-empty",
+      "description": "An empty `dates` (rule 8)",
+      "operation": "check_schedule",
+      "inputs": { "schedule": { "tz": "UTC", "at": [420], "dates": [] } },
+      "error": "invalid_schedule"
+    },
+    {
+      "id": "schedule-date-zero",
+      "description": "Date 0 (rule 8)",
+      "operation": "check_schedule",
+      "inputs": { "schedule": { "tz": "UTC", "at": [420], "dates": [0] } },
+      "error": "invalid_schedule"
+    },
+    {
+      "id": "schedule-date-thirty-two",
+      "description": "Date 32 (rule 8)",
+      "operation": "check_schedule",
+      "inputs": { "schedule": { "tz": "UTC", "at": [420], "dates": [32] } },
+      "error": "invalid_schedule"
+    },
+    {
+      "id": "schedule-date-minus-two",
+      "description": "-2, which isn't the last day (rule 8)",
+      "operation": "check_schedule",
+      "inputs": { "schedule": { "tz": "UTC", "at": [420], "dates": [-2] } },
+      "error": "invalid_schedule"
+    },
+    {
+      "id": "schedule-date-last-not-last",
+      "description": "-1 before another date (rule 8)",
+      "operation": "check_schedule",
+      "inputs": { "schedule": { "tz": "UTC", "at": [420], "dates": [-1, 1] } },
+      "error": "invalid_schedule"
+    },
+    {
+      "id": "schedule-date-last-alone-twice",
+      "description": "-1 twice (rule 8)",
+      "operation": "check_schedule",
+      "inputs": { "schedule": { "tz": "UTC", "at": [420], "dates": [1, -1, -1] } },
+      "error": "invalid_schedule"
+    },
+    {
+      "id": "schedule-dates-out-of-order",
+      "description": "Dates not increasing (rule 8)",
+      "operation": "check_schedule",
+      "inputs": { "schedule": { "tz": "UTC", "at": [420], "dates": [15, 1] } },
+      "error": "invalid_schedule"
+    },
+    {
+      "id": "schedule-dates-repeated",
+      "description": "A date twice (rule 8)",
+      "operation": "check_schedule",
+      "inputs": { "schedule": { "tz": "UTC", "at": [420], "dates": [1, 1] } },
+      "error": "invalid_schedule"
+    },
+    {
+      "id": "schedule-date-text",
+      "description": "A date as text (rule 8)",
+      "operation": "check_schedule",
+      "inputs": { "schedule": { "tz": "UTC", "at": [420], "dates": ["1"] } },
+      "error": "invalid_schedule"
+    },
+    {
+      "id": "schedule-date-boolean",
+      "description": "A date as a boolean (rule 8)",
+      "operation": "check_schedule",
+      "inputs": { "schedule": { "tz": "UTC", "at": [420], "dates": [true] } },
+      "error": "invalid_schedule"
+    },
+    {
+      "id": "schedule-dates-not-array",
+      "description": "`dates` as one integer (rule 8)",
+      "operation": "check_schedule",
+      "inputs": { "schedule": { "tz": "UTC", "at": [420], "dates": 1 } },
+      "error": "invalid_schedule"
+    },
+    {
+      "id": "schedule-dates-too-many",
+      "description": "33 dates (rule 8)",
+      "operation": "check_schedule",
+      "inputs": {
+        "schedule": {
+          "tz": "UTC",
+          "at": [420],
+          "dates": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, -1, -1]
+        }
+      },
+      "error": "invalid_schedule"
+    },
+    {
+      "id": "schedule-dates-with-days",
+      "description": "`dates` together with `days` (rule 8)",
+      "operation": "check_schedule",
+      "inputs": { "schedule": { "tz": "UTC", "at": [420], "days": [1], "dates": [1] } },
+      "error": "invalid_schedule"
+    },
+    {
+      "id": "schedule-no-zone",
+      "description": "No `tz` (rule 8)",
+      "operation": "check_schedule",
+      "inputs": { "schedule": { "at": [420] } },
+      "error": "invalid_schedule"
+    },
+    {
+      "id": "schedule-no-times-member",
+      "description": "No `at` (rule 8)",
+      "operation": "check_schedule",
+      "inputs": { "schedule": { "tz": "UTC" } },
+      "error": "invalid_schedule"
+    },
+    {
+      "id": "schedule-unknown-member",
+      "description": "A member this version doesn't define (rule 8)",
+      "operation": "check_schedule",
+      "inputs": { "schedule": { "tz": "UTC", "at": [420], "every": 2 } },
+      "error": "invalid_schedule"
+    },
+    {
+      "id": "schedule-zone-unknown",
+      "description": "A zone no database knows (rule 8)",
+      "operation": "check_schedule",
+      "inputs": { "schedule": { "tz": "Mars/Olympus_Mons", "at": [420] } },
+      "error": "invalid_schedule"
+    },
+    {
+      "id": "schedule-zone-offset",
+      "description": "A UTC offset, which names no zone (rule 8)",
+      "operation": "check_schedule",
+      "inputs": { "schedule": { "tz": "+05", "at": [420] } },
+      "error": "invalid_schedule"
+    },
+    {
+      "id": "schedule-zone-too-long",
+      "description": "A zone name of 65 characters (rule 8)",
+      "operation": "check_schedule",
+      "inputs": { "schedule": { "tz": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "at": [420] } },
+      "error": "invalid_schedule"
+    },
+    {
+      "id": "schedule-zone-space",
+      "description": "A zone with a space after it (rule 8)",
+      "operation": "check_schedule",
+      "inputs": { "schedule": { "tz": "Europe/Madrid ", "at": [420] } },
+      "error": "invalid_schedule"
+    },
+    {
+      "id": "schedule-zone-empty",
+      "description": "An empty zone (rule 8)",
+      "operation": "check_schedule",
+      "inputs": { "schedule": { "tz": "", "at": [420] } },
+      "error": "invalid_schedule"
+    },
+    {
+      "id": "schedule-zone-bytes",
+      "description": "A zone as bytes (rule 8)",
+      "operation": "check_schedule",
+      "inputs": { "schedule": { "tz": { "hex": "4575726f70652f4d6164726964" }, "at": [420] } },
+      "error": "invalid_schedule"
+    },
+    {
+      "id": "schedule-not-a-map",
+      "description": "An array, not a map (rule 8)",
+      "operation": "check_schedule",
+      "inputs": { "schedule": [420] },
+      "error": "invalid_schedule"
+    },
+    {
+      "id": "occurrences-weekdays",
+      "description": "Weekdays at 07:00 from a Friday at 06:00 skip the weekend (rule 9)",
+      "operation": "occurrences",
+      "inputs": { "schedule": { "tz": "Europe/Madrid", "at": [420], "days": [1, 2, 3, 4, 5] }, "from": 1791518400000, "count": 5 },
+      "expected": { "times": [1791522000000, 1791781200000, 1791867600000, 1791954000000, 1792040400000] }
+    },
+    {
+      "id": "occurrences-from-an-occurrence",
+      "description": "An occurrence at `from` itself is the first (rule 9)",
+      "operation": "occurrences",
+      "inputs": { "schedule": { "tz": "Europe/Madrid", "at": [420], "days": [1, 2, 3, 4, 5] }, "from": 1791522000000, "count": 2 },
+      "expected": { "times": [1791522000000, 1791781200000] }
+    },
+    {
+      "id": "occurrences-just-after",
+      "description": "One millisecond after an occurrence, the next is the first (rule 9)",
+      "operation": "occurrences",
+      "inputs": { "schedule": { "tz": "Europe/Madrid", "at": [420], "days": [1, 2, 3, 4, 5] }, "from": 1791522000001, "count": 1 },
+      "expected": { "times": [1791781200000] }
+    },
+    {
+      "id": "occurrences-summer-time-starts",
+      "description": "02:30 on the day the clock goes from 02:00 to 03:00 is 03:30 after the gap (rule 9)",
+      "operation": "occurrences",
+      "inputs": { "schedule": { "tz": "Europe/Madrid", "at": [150] }, "from": 1774656000000, "count": 3 },
+      "expected": { "times": [1774661400000, 1774747800000, 1774830600000] }
+    },
+    {
+      "id": "occurrences-summer-time-ends",
+      "description": "02:30 on the day the clock goes back to 02:00 is the earlier of the two (rule 9)",
+      "operation": "occurrences",
+      "inputs": { "schedule": { "tz": "Europe/Madrid", "at": [150] }, "from": 1792800000000, "count": 3 },
+      "expected": { "times": [1792801800000, 1792888200000, 1792978200000] }
+    },
+    {
+      "id": "occurrences-merged-in-gap",
+      "description": "02:30 and 03:30 name one instant on the day 02:00 jumps to 03:00 (rule 9)",
+      "operation": "occurrences",
+      "inputs": { "schedule": { "tz": "Europe/Madrid", "at": [150, 210] }, "from": 1774738800000, "count": 3 },
+      "expected": { "times": [1774747800000, 1774830600000, 1774834200000] }
+    },
+    {
+      "id": "occurrences-reordered-in-gap",
+      "description": "02:30 moves past 03:10 on the day of the gap (rule 9)",
+      "operation": "occurrences",
+      "inputs": { "schedule": { "tz": "Europe/Madrid", "at": [150, 190] }, "from": 1774738800000, "count": 3 },
+      "expected": { "times": [1774746600000, 1774747800000, 1774830600000] }
+    },
+    {
+      "id": "occurrences-half-hour-gap",
+      "description": "A zone whose clock moves half an hour: 02:15 in its gap is 02:45 (rule 9)",
+      "operation": "occurrences",
+      "inputs": { "schedule": { "tz": "Australia/Lord_Howe", "at": [135] }, "from": 1790899200000, "count": 3 },
+      "expected": { "times": [1790955900000, 1791042300000, 1791126900000] }
+    },
+    {
+      "id": "occurrences-half-hour-overlap",
+      "description": "A zone whose clock goes back half an hour: 01:45, which occurs twice, is the earlier (rule 9)",
+      "operation": "occurrences",
+      "inputs": { "schedule": { "tz": "Australia/Lord_Howe", "at": [105] }, "from": 1806624000000, "count": 3 },
+      "expected": { "times": [1806677100000, 1806763500000, 1806851700000] }
+    },
+    {
+      "id": "occurrences-weekly-across-summer-time",
+      "description": "Mondays at 09:00 in New York, across the end of summer time (rule 9)",
+      "operation": "occurrences",
+      "inputs": { "schedule": { "tz": "America/New_York", "at": [540], "days": [1] }, "from": 1792454400000, "count": 3 },
+      "expected": { "times": [1793019600000, 1793628000000, 1794232800000] }
+    },
+    {
+      "id": "occurrences-no-summer-time",
+      "description": "Twice a day in a zone without summer time (rule 9)",
+      "operation": "occurrences",
+      "inputs": { "schedule": { "tz": "Asia/Tokyo", "at": [420, 1140] }, "from": 1774656000000, "count": 4 },
+      "expected": { "times": [1774692000000, 1774735200000, 1774778400000, 1774821600000] }
+    },
+    {
+      "id": "occurrences-zone-kept-under-older-name",
+      "description": "Daily at 07:00 in Asia/Kolkata, five and a half hours ahead of UTC (rule 9)",
+      "operation": "occurrences",
+      "inputs": { "schedule": { "tz": "Asia/Kolkata", "at": [420] }, "from": 1791504000000, "count": 2 },
+      "expected": { "times": [1791509400000, 1791595800000] }
+    },
+    {
+      "id": "occurrences-zone-in-another-case",
+      "description": "Daily at 07:00 in europe/madrid, as in Europe/Madrid (rule 9)",
+      "operation": "occurrences",
+      "inputs": { "schedule": { "tz": "europe/madrid", "at": [420] }, "from": 1791518400000, "count": 2 },
+      "expected": { "times": [1791522000000, 1791608400000] }
+    },
+    {
+      "id": "occurrences-new-year",
+      "description": "Midnight in UTC, across a new year (rule 9)",
+      "operation": "occurrences",
+      "inputs": { "schedule": { "tz": "UTC", "at": [0] }, "from": 1798675200001, "count": 2 },
+      "expected": { "times": [1798761600000, 1798848000000] }
+    },
+    {
+      "id": "occurrences-first-of-month",
+      "description": "The first of every month at 09:00 in Lisbon, from the first of November (rule 9)",
+      "operation": "occurrences",
+      "inputs": { "schedule": { "tz": "Europe/Lisbon", "at": [540], "dates": [1] }, "from": 1793534400000, "count": 4 },
+      "expected": { "times": [1796115600000, 1798794000000, 1801472400000, 1803891600000] }
+    },
+    {
+      "id": "occurrences-last-day",
+      "description": "The last day of every month at 01:00, February's included (rule 9)",
+      "operation": "occurrences",
+      "inputs": { "schedule": { "tz": "UTC", "at": [60], "dates": [-1] }, "from": 1798761600000, "count": 4 },
+      "expected": { "times": [1801357200000, 1803776400000, 1806454800000, 1809046800000] }
+    },
+    {
+      "id": "occurrences-last-day-leap-february",
+      "description": "The last day of a leap year's February is the 29th (rule 9)",
+      "operation": "occurrences",
+      "inputs": { "schedule": { "tz": "UTC", "at": [60], "dates": [-1] }, "from": 1832976000000, "count": 2 },
+      "expected": { "times": [1835398800000, 1838077200000] }
+    },
+    {
+      "id": "occurrences-several-dates",
+      "description": "The 1st, the 15th and the last day at 08:00 and 20:00, from the evening before the first (rule 9)",
+      "operation": "occurrences",
+      "inputs": { "schedule": { "tz": "America/New_York", "at": [480, 1200], "dates": [1, 15, -1] }, "from": 1793448000000, "count": 5 },
+      "expected": { "times": [1793448000000, 1793491200000, 1793538000000, 1793581200000, 1794747600000] }
+    },
+    {
+      "id": "occurrences-thirty-first",
+      "description": "The 31st skips the months without one (rule 9)",
+      "operation": "occurrences",
+      "inputs": { "schedule": { "tz": "UTC", "at": [60], "dates": [31] }, "from": 1798761600000, "count": 4 },
+      "expected": { "times": [1801357200000, 1806454800000, 1811725200000, 1816995600000] }
+    },
+    {
+      "id": "occurrences-thirtieth",
+      "description": "The 30th skips February (rule 9)",
+      "operation": "occurrences",
+      "inputs": { "schedule": { "tz": "UTC", "at": [60], "dates": [30] }, "from": 1798761600000, "count": 3 },
+      "expected": { "times": [1801270800000, 1806368400000, 1809046800000] }
+    },
+    {
+      "id": "occurrences-twenty-ninth",
+      "description": "The 29th skips a February that isn't a leap year's (rule 9)",
+      "operation": "occurrences",
+      "inputs": { "schedule": { "tz": "UTC", "at": [60], "dates": [29] }, "from": 1798588800000, "count": 3 },
+      "expected": { "times": [1801184400000, 1806282000000, 1808960400000] }
+    },
+    {
+      "id": "occurrences-twenty-ninth-leap",
+      "description": "The 29th takes a leap year's February (rule 9)",
+      "operation": "occurrences",
+      "inputs": { "schedule": { "tz": "UTC", "at": [60], "dates": [29] }, "from": 1830124800000, "count": 3 },
+      "expected": { "times": [1832720400000, 1835398800000, 1837904400000] }
+    },
+    {
+      "id": "occurrences-thirty-first-and-last",
+      "description": "The 31st and the last day: the last day of April, and not the 31st of it (rule 9)",
+      "operation": "occurrences",
+      "inputs": { "schedule": { "tz": "UTC", "at": [60], "dates": [31, -1] }, "from": 1806451200000, "count": 4 },
+      "expected": { "times": [1806454800000, 1809046800000, 1811725200000, 1814317200000] }
+    },
+    {
+      "id": "occurrences-monthly-across-summer-time",
+      "description": "The last day of each month at 02:30 in Madrid, across the start and the end of summer time (rule 9)",
+      "operation": "occurrences",
+      "inputs": { "schedule": { "tz": "Europe/Madrid", "at": [150], "dates": [-1] }, "from": 1772236800000, "count": 9 },
+      "expected": {
+        "times": [1772242200000, 1774917000000, 1777509000000, 1780187400000, 1782779400000, 1785457800000, 1788136200000, 1790728200000, 1793410200000]
+      }
+    },
+    {
+      "id": "occurrences-monthly-gap-day",
+      "description": "The 29th at 02:30 on the day the clock goes from 02:00 to 03:00 is 03:30 (rule 9)",
+      "operation": "occurrences",
+      "inputs": { "schedule": { "tz": "Europe/Madrid", "at": [150], "dates": [29] }, "from": 1772323200000, "count": 2 },
+      "expected": { "times": [1774747800000, 1777422600000] }
+    },
+    {
+      "id": "occurrences-monthly-longest-gap",
+      "description": "The 31st alone, from the 31st of March at noon: the next is the 31st of May, 61 days on (rule 9)",
+      "operation": "occurrences",
+      "inputs": { "schedule": { "tz": "UTC", "at": [0], "dates": [31] }, "from": 1806494400000, "count": 2 },
+      "expected": { "times": [1811721600000, 1816992000000] }
+    },
+    {
+      "id": "occurrences-thirty-two",
+      "description": "32 weekday mornings, across the end of summer time (rule 9)",
+      "operation": "occurrences",
+      "inputs": { "schedule": { "tz": "Europe/Madrid", "at": [420], "days": [1, 2, 3, 4, 5] }, "from": 1790805600000, "count": 32 },
+      "expected": {
+        "times": [
+          1790830800000, 1790917200000, 1791176400000, 1791262800000, 1791349200000, 1791435600000, 1791522000000, 1791781200000, 1791867600000, 1791954000000,
+          1792040400000, 1792126800000, 1792386000000, 1792472400000, 1792558800000, 1792645200000, 1792731600000, 1792994400000, 1793080800000, 1793167200000,
+          1793253600000, 1793340000000, 1793599200000, 1793685600000, 1793772000000, 1793858400000, 1793944800000, 1794204000000, 1794290400000, 1794376800000,
+          1794463200000, 1794549600000
+        ]
+      }
+    },
+    {
+      "id": "occurrences-invalid-schedule",
+      "description": "A schedule rule 8 refuses has no occurrences (rule 9)",
+      "operation": "occurrences",
+      "inputs": { "schedule": { "tz": "UTC", "at": [1440] }, "from": 1767225600000, "count": 1 },
+      "error": "invalid_schedule"
+    },
+    {
+      "id": "due-on-time",
+      "description": "Due at its time; its end is six hours on, before the next morning (rule 12)",
+      "operation": "due_check",
+      "inputs": {
+        "schedule": { "tz": "Europe/Madrid", "at": [420], "days": [1, 2, 3, 4, 5] },
+        "nbf": 1791180000000,
+        "since": 1790812800000,
+        "occurrence": 1791262800000,
+        "now": 1791262800000
+      },
+      "expected": { "due": 1791262800000, "until": 1791284400000 }
+    },
+    {
+      "id": "due-two-minutes-early",
+      "description": "Due from two minutes before it (rule 12)",
+      "operation": "due_check",
+      "inputs": {
+        "schedule": { "tz": "Europe/Madrid", "at": [420], "days": [1, 2, 3, 4, 5] },
+        "nbf": 1791180000000,
+        "since": 1790812800000,
+        "occurrence": 1791262800000,
+        "now": 1791262680000
+      },
+      "expected": { "due": 1791262800000, "until": 1791284400000 }
+    },
+    {
+      "id": "due-too-early",
+      "description": "Not due a millisecond before that (rule 12)",
+      "operation": "due_check",
+      "inputs": {
+        "schedule": { "tz": "Europe/Madrid", "at": [420], "days": [1, 2, 3, 4, 5] },
+        "nbf": 1791180000000,
+        "since": 1790812800000,
+        "occurrence": 1791262800000,
+        "now": 1791262679999
+      },
+      "error": "not_due"
+    },
+    {
+      "id": "due-just-before-end",
+      "description": "Due until a millisecond before six hours late (rule 12)",
+      "operation": "due_check",
+      "inputs": {
+        "schedule": { "tz": "Europe/Madrid", "at": [420], "days": [1, 2, 3, 4, 5] },
+        "nbf": 1791180000000,
+        "since": 1790812800000,
+        "occurrence": 1791262800000,
+        "now": 1791284399999
+      },
+      "expected": { "due": 1791262800000, "until": 1791284400000 }
+    },
+    {
+      "id": "due-six-hours-late",
+      "description": "Too late at six hours (rule 12)",
+      "operation": "due_check",
+      "inputs": {
+        "schedule": { "tz": "Europe/Madrid", "at": [420], "days": [1, 2, 3, 4, 5] },
+        "nbf": 1791180000000,
+        "since": 1790812800000,
+        "occurrence": 1791262800000,
+        "now": 1791284400000
+      },
+      "error": "too_late"
+    },
+    {
+      "id": "due-next-occurrence-first",
+      "description": "On an hourly routine, due until the next occurrence (rule 12)",
+      "operation": "due_check",
+      "inputs": {
+        "schedule": {
+          "tz": "Europe/Madrid",
+          "at": [0, 60, 120, 180, 240, 300, 360, 420, 480, 540, 600, 660, 720, 780, 840, 900, 960, 1020, 1080, 1140, 1200, 1260, 1320, 1380]
+        },
+        "nbf": 1791180000000,
+        "since": 1790812800000,
+        "occurrence": 1791262800000,
+        "now": 1791266399999
+      },
+      "expected": { "due": 1791262800000, "until": 1791266400000 }
+    },
+    {
+      "id": "due-at-next-occurrence",
+      "description": "Too late once the next occurrence begins (rule 12)",
+      "operation": "due_check",
+      "inputs": {
+        "schedule": {
+          "tz": "Europe/Madrid",
+          "at": [0, 60, 120, 180, 240, 300, 360, 420, 480, 540, 600, 660, 720, 780, 840, 900, 960, 1020, 1080, 1140, 1200, 1260, 1320, 1380]
+        },
+        "nbf": 1791180000000,
+        "since": 1790812800000,
+        "occurrence": 1791262800000,
+        "now": 1791266400000
+      },
+      "error": "too_late"
+    },
+    {
+      "id": "due-off-schedule",
+      "description": "A minute after the time isn't an occurrence (rule 12)",
+      "operation": "due_check",
+      "inputs": {
+        "schedule": { "tz": "Europe/Madrid", "at": [420], "days": [1, 2, 3, 4, 5] },
+        "nbf": 1791180000000,
+        "since": 1790812800000,
+        "occurrence": 1791262860000,
+        "now": 1791262860000
+      },
+      "error": "not_an_occurrence"
+    },
+    {
+      "id": "due-weekend",
+      "description": "Saturday at 07:00 isn't one of a weekday routine's (rule 12)",
+      "operation": "due_check",
+      "inputs": {
+        "schedule": { "tz": "Europe/Madrid", "at": [420], "days": [1, 2, 3, 4, 5] },
+        "nbf": 1791180000000,
+        "since": 1790812800000,
+        "occurrence": 1791608400000,
+        "now": 1791608400000
+      },
+      "error": "not_an_occurrence"
+    },
+    {
+      "id": "due-before-nbf",
+      "description": "An occurrence before the root's nbf isn't the routine's (rule 12)",
+      "operation": "due_check",
+      "inputs": {
+        "schedule": { "tz": "Europe/Madrid", "at": [420], "days": [1, 2, 3, 4, 5] },
+        "nbf": 1791180000000,
+        "since": 1790812800000,
+        "occurrence": 1791176400000,
+        "now": 1791176400000
+      },
+      "error": "not_an_occurrence"
+    },
+    {
+      "id": "due-at-nbf",
+      "description": "An occurrence at the root's nbf is the routine's first (rule 12)",
+      "operation": "due_check",
+      "inputs": {
+        "schedule": { "tz": "Europe/Madrid", "at": [420], "days": [1, 2, 3, 4, 5] },
+        "nbf": 1791262800000,
+        "since": 1790812800000,
+        "occurrence": 1791262800000,
+        "now": 1791262800000
+      },
+      "expected": { "due": 1791262800000, "until": 1791284400000 }
+    },
+    {
+      "id": "due-before-storage",
+      "description": "An occurrence before the object's storage began is too late (rule 12)",
+      "operation": "due_check",
+      "inputs": {
+        "schedule": { "tz": "Europe/Madrid", "at": [420], "days": [1, 2, 3, 4, 5] },
+        "nbf": 1791180000000,
+        "since": 1791262800001,
+        "occurrence": 1791262800000,
+        "now": 1791262800000
+      },
+      "error": "too_late"
+    },
+    {
+      "id": "due-at-storage-start",
+      "description": "An occurrence at the storage start is served (rule 12)",
+      "operation": "due_check",
+      "inputs": {
+        "schedule": { "tz": "Europe/Madrid", "at": [420], "days": [1, 2, 3, 4, 5] },
+        "nbf": 1791180000000,
+        "since": 1791262800000,
+        "occurrence": 1791262800000,
+        "now": 1791262800000
+      },
+      "expected": { "due": 1791262800000, "until": 1791284400000 }
+    },
+    {
+      "id": "due-gap-moved",
+      "description": "On the day of the gap, 02:30 is served at the instant after it (rule 12)",
+      "operation": "due_check",
+      "inputs": {
+        "schedule": { "tz": "Europe/Madrid", "at": [150] },
+        "nbf": 1772323200000,
+        "since": 1772323200000,
+        "occurrence": 1774747800000,
+        "now": 1774747800000
+      },
+      "expected": { "due": 1774747800000, "until": 1774769400000 }
+    },
+    {
+      "id": "due-gap-unmoved",
+      "description": "On the day of the gap, 02:30 read with summer time's offset isn't an occurrence (rule 12)",
+      "operation": "due_check",
+      "inputs": {
+        "schedule": { "tz": "Europe/Madrid", "at": [150] },
+        "nbf": 1772323200000,
+        "since": 1772323200000,
+        "occurrence": 1774744200000,
+        "now": 1774744200000
+      },
+      "error": "not_an_occurrence"
+    },
+    {
+      "id": "due-overlap-later-instant",
+      "description": "The later 02:30 on the day the clock goes back isn't an occurrence (rule 12)",
+      "operation": "due_check",
+      "inputs": {
+        "schedule": { "tz": "Europe/Madrid", "at": [150] },
+        "nbf": 1790812800000,
+        "since": 1790812800000,
+        "occurrence": 1792891800000,
+        "now": 1792891800000
+      },
+      "error": "not_an_occurrence"
+    },
+    {
+      "id": "due-monthly",
+      "description": "A monthly routine's first of the month, served on time (rule 12)",
+      "operation": "due_check",
+      "inputs": {
+        "schedule": { "tz": "Europe/Madrid", "at": [540], "dates": [1, -1] },
+        "nbf": 1790812800000,
+        "since": 1790812800000,
+        "occurrence": 1793520000000,
+        "now": 1793520000000
+      },
+      "expected": { "due": 1793520000000, "until": 1793541600000 }
+    },
+    {
+      "id": "due-monthly-last-day",
+      "description": "Its last day of a month with 30 days, served (rule 12)",
+      "operation": "due_check",
+      "inputs": {
+        "schedule": { "tz": "Europe/Madrid", "at": [540], "dates": [1, -1] },
+        "nbf": 1790812800000,
+        "since": 1790812800000,
+        "occurrence": 1796025600000,
+        "now": 1796025600000
+      },
+      "expected": { "due": 1796025600000, "until": 1796047200000 }
+    },
+    {
+      "id": "due-monthly-too-late",
+      "description": "A monthly occurrence is too late at six hours, though the next is weeks off (rule 12)",
+      "operation": "due_check",
+      "inputs": {
+        "schedule": { "tz": "Europe/Madrid", "at": [540], "dates": [1, -1] },
+        "nbf": 1790812800000,
+        "since": 1790812800000,
+        "occurrence": 1793520000000,
+        "now": 1793541600000
+      },
+      "error": "too_late"
+    },
+    {
+      "id": "due-monthly-not-listed",
+      "description": "The second of the month isn't an occurrence of a routine on the first and the last (rule 12)",
+      "operation": "due_check",
+      "inputs": {
+        "schedule": { "tz": "Europe/Madrid", "at": [540], "dates": [1, -1] },
+        "nbf": 1790812800000,
+        "since": 1790812800000,
+        "occurrence": 1793606400000,
+        "now": 1793606400000
+      },
+      "error": "not_an_occurrence"
+    },
+    {
+      "id": "due-monthly-short-month",
+      "description": "The last day of November isn't an occurrence of a routine on the 31st, which November lacks (rule 12)",
+      "operation": "due_check",
+      "inputs": {
+        "schedule": { "tz": "UTC", "at": [540], "dates": [31] },
+        "nbf": 1790812800000,
+        "since": 1790812800000,
+        "occurrence": 1796029200000,
+        "now": 1796029200000
+      },
+      "error": "not_an_occurrence"
+    },
+    {
+      "id": "due-monthly-31st",
+      "description": "A routine on the 31st served on the 31st of October (rule 12)",
+      "operation": "due_check",
+      "inputs": {
+        "schedule": { "tz": "UTC", "at": [540], "dates": [31] },
+        "nbf": 1790812800000,
+        "since": 1790812800000,
+        "occurrence": 1793437200000,
+        "now": 1793437200000
+      },
+      "expected": { "due": 1793437200000, "until": 1793458800000 }
+    },
+    {
+      "id": "due-monthly-before-nbf",
+      "description": "A monthly occurrence before the root's nbf isn't the routine's (rule 12)",
+      "operation": "due_check",
+      "inputs": {
+        "schedule": { "tz": "Europe/Madrid", "at": [540], "dates": [1, -1] },
+        "nbf": 1793520000001,
+        "since": 1790812800000,
+        "occurrence": 1793520000000,
+        "now": 1793520000000
+      },
+      "error": "not_an_occurrence"
+    },
+    {
+      "id": "due-dates-with-days",
+      "description": "A schedule with both `days` and `dates` (rule 12)",
+      "operation": "due_check",
+      "inputs": {
+        "schedule": { "tz": "UTC", "at": [420], "days": [1], "dates": [1] },
+        "nbf": 1791180000000,
+        "since": 1790812800000,
+        "occurrence": 1791262800000,
+        "now": 1791262800000
+      },
+      "error": "invalid_schedule"
+    },
+    {
+      "id": "due-invalid-schedule",
+      "description": "A schedule rule 8 refuses (rule 12)",
+      "operation": "due_check",
+      "inputs": {
+        "schedule": { "tz": "UTC", "at": [420], "days": [0] },
+        "nbf": 1791180000000,
+        "since": 1790812800000,
+        "occurrence": 1791262800000,
+        "now": 1791262800000
+      },
+      "error": "invalid_schedule"
+    },
+    {
+      "id": "due-off-schedule-before-early",
+      "description": "Off the schedule and early: not an occurrence comes first (rule 12)",
+      "operation": "due_check",
+      "inputs": {
+        "schedule": { "tz": "Europe/Madrid", "at": [420], "days": [1, 2, 3, 4, 5] },
+        "nbf": 1791180000000,
+        "since": 1790812800000,
+        "occurrence": 1791262860000,
+        "now": 1791259200000
+      },
+      "error": "not_an_occurrence"
+    },
+    {
+      "id": "due-early-before-storage",
+      "description": "Early and before the storage start: not due comes first (rule 12)",
+      "operation": "due_check",
+      "inputs": {
+        "schedule": { "tz": "Europe/Madrid", "at": [420], "days": [1, 2, 3, 4, 5] },
+        "nbf": 1791180000000,
+        "since": 1791262800001,
+        "occurrence": 1791262800000,
+        "now": 1791259200000
+      },
+      "error": "not_due"
+    },
+    {
+      "id": "active-recent",
+      "description": "A listed device used an hour ago (rule 22)",
+      "operation": "inactivity",
+      "inputs": {
+        "stamps": [{ "device": { "hex": "11a54b38c3aa47e6cf80be5464ba8e33" }, "seen": 1791543600000 }],
+        "listed": [{ "hex": "11a54b38c3aa47e6cf80be5464ba8e33" }],
+        "now": 1791547200000
+      },
+      "expected": { "active": true }
+    },
+    {
+      "id": "active-just-inside",
+      "description": "Used a millisecond inside 72 hours (rule 22)",
+      "operation": "inactivity",
+      "inputs": {
+        "stamps": [{ "device": { "hex": "11a54b38c3aa47e6cf80be5464ba8e33" }, "seen": 1791288000001 }],
+        "listed": [{ "hex": "11a54b38c3aa47e6cf80be5464ba8e33" }],
+        "now": 1791547200000
+      },
+      "expected": { "active": true }
+    },
+    {
+      "id": "inactive-at-72-hours",
+      "description": "Used exactly 72 hours ago is too long (rule 22)",
+      "operation": "inactivity",
+      "inputs": {
+        "stamps": [{ "device": { "hex": "11a54b38c3aa47e6cf80be5464ba8e33" }, "seen": 1791288000000 }],
+        "listed": [{ "hex": "11a54b38c3aa47e6cf80be5464ba8e33" }],
+        "now": 1791547200000
+      },
+      "error": "inactive"
+    },
+    {
+      "id": "inactive-no-stamp",
+      "description": "No stamp at all (rule 22)",
+      "operation": "inactivity",
+      "inputs": { "stamps": [], "listed": [{ "hex": "11a54b38c3aa47e6cf80be5464ba8e33" }], "now": 1791547200000 },
+      "error": "inactive"
+    },
+    {
+      "id": "inactive-removed-device",
+      "description": "Only a device the last head no longer lists was used (rule 22)",
+      "operation": "inactivity",
+      "inputs": {
+        "stamps": [
+          { "device": { "hex": "e6a7531917d0eb61fb5092ef78cab528" }, "seen": 1791543600000 },
+          { "device": { "hex": "11a54b38c3aa47e6cf80be5464ba8e33" }, "seen": 1791201600000 }
+        ],
+        "listed": [{ "hex": "11a54b38c3aa47e6cf80be5464ba8e33" }],
+        "now": 1791547200000
+      },
+      "error": "inactive"
+    },
+    {
+      "id": "active-one-of-two",
+      "description": "One of two listed devices used recently (rule 22)",
+      "operation": "inactivity",
+      "inputs": {
+        "stamps": [
+          { "device": { "hex": "11a54b38c3aa47e6cf80be5464ba8e33" }, "seen": 1791201600000 },
+          { "device": { "hex": "e6a7531917d0eb61fb5092ef78cab528" }, "seen": 1791543600000 }
+        ],
+        "listed": [{ "hex": "11a54b38c3aa47e6cf80be5464ba8e33" }, { "hex": "e6a7531917d0eb61fb5092ef78cab528" }],
+        "now": 1791547200000
+      },
+      "expected": { "active": true }
+    },
+    {
+      "id": "redeem-release",
+      "description": "Every step passes: a release (rule 30)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "deposit": "ok",
+        "left": 2,
+        "covered": false
+      },
+      "expected": { "outcome": "release" }
+    },
+    {
+      "id": "redeem-activation-refused",
+      "description": "Not an activation key object (rule 30)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "invalid_object",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "deposit": "ok",
+        "left": 2,
+        "covered": false
+      },
+      "error": "activation_refused"
+    },
+    {
+      "id": "redeem-activation-before-chain",
+      "description": "The activation key is checked before the chain is fetched (rule 30)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "wrong_type",
+        "chain": "unavailable",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "deposit": "ok",
+        "left": 2,
+        "covered": false
+      },
+      "error": "activation_refused"
+    },
+    {
+      "id": "redeem-chain-unavailable",
+      "description": "The backend can't serve the chain (rule 30)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "unavailable",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "deposit": "ok",
+        "left": 2,
+        "covered": false
+      },
+      "error": "unavailable"
+    },
+    {
+      "id": "redeem-chain-refused",
+      "description": "The chain the backend serves is behind the object's pin (rule 30)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "stale_bundle",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "deposit": "ok",
+        "left": 2,
+        "covered": false
+      },
+      "error": "chain_refused"
+    },
+    {
+      "id": "redeem-chain-before-intent",
+      "description": "The chain comes before the intent (rule 30)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "bundle_fork",
+        "intent": "expired",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "deposit": "ok",
+        "left": 2,
+        "covered": false
+      },
+      "error": "chain_refused"
+    },
+    {
+      "id": "redeem-intent-refused",
+      "description": "A device cancelled the routine (rule 30)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "cancelled",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "deposit": "ok",
+        "left": 2,
+        "covered": false
+      },
+      "error": "intent_refused"
+    },
+    {
+      "id": "redeem-intent-before-occurrence",
+      "description": "The intent comes before the occurrence (rule 30)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "expired",
+        "occurrence": null,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "deposit": "ok",
+        "left": 2,
+        "covered": false
+      },
+      "error": "intent_refused"
+    },
+    {
+      "id": "redeem-no-occurrence",
+      "description": "A routine without an occurrence (rule 30)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": null,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "deposit": "ok",
+        "left": 2,
+        "covered": false
+      },
+      "error": "invalid_request"
+    },
+    {
+      "id": "redeem-not-due",
+      "description": "The due check: early (rule 30)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "not_due",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "deposit": "ok",
+        "left": 2,
+        "covered": false
+      },
+      "error": "not_due"
+    },
+    {
+      "id": "redeem-too-late",
+      "description": "The due check: late (rule 30)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "too_late",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "deposit": "ok",
+        "left": 2,
+        "covered": false
+      },
+      "error": "too_late"
+    },
+    {
+      "id": "redeem-not-an-occurrence",
+      "description": "The due check: off the schedule (rule 30)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "not_an_occurrence",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "deposit": "ok",
+        "left": 2,
+        "covered": false
+      },
+      "error": "not_an_occurrence"
+    },
+    {
+      "id": "redeem-invalid-schedule",
+      "description": "The due check: a schedule rule 8 refuses (rule 30)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "invalid_schedule",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "deposit": "ok",
+        "left": 2,
+        "covered": false
+      },
+      "error": "invalid_schedule"
+    },
+    {
+      "id": "redeem-due-before-inactive",
+      "description": "The due check comes before the inactivity rule (rule 30)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "too_late",
+        "active": false,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "deposit": "ok",
+        "left": 2,
+        "covered": false
+      },
+      "error": "too_late"
+    },
+    {
+      "id": "redeem-inactive",
+      "description": "No device around for 72 hours (rule 30)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": false,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "deposit": "ok",
+        "left": 2,
+        "covered": false
+      },
+      "error": "inactive"
+    },
+    {
+      "id": "redeem-inactive-before-budget",
+      "description": "The inactivity rule comes before the budget (rule 30)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": false,
+        "kept": false,
+        "known": false,
+        "served": 10,
+        "releases": 10,
+        "made": 0,
+        "deposit": "ok",
+        "left": 2,
+        "covered": false
+      },
+      "error": "inactive"
+    },
+    {
+      "id": "redeem-budget-spent",
+      "description": "A new occurrence when the root's releases are spent (rule 30)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 10,
+        "releases": 10,
+        "made": 0,
+        "deposit": "ok",
+        "left": 2,
+        "covered": false
+      },
+      "error": "budget_exhausted"
+    },
+    {
+      "id": "redeem-budget-last",
+      "description": "The last occurrence the root's releases allow (rule 30)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 9,
+        "releases": 10,
+        "made": 0,
+        "deposit": "ok",
+        "left": 2,
+        "covered": false
+      },
+      "expected": { "outcome": "release" }
+    },
+    {
+      "id": "redeem-served-occurrence-again",
+      "description": "An occurrence served before doesn't count again, even with the releases spent (rule 30)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": true,
+        "served": 10,
+        "releases": 10,
+        "made": 1,
+        "deposit": "ok",
+        "left": 2,
+        "covered": false
+      },
+      "expected": { "outcome": "release" }
+    },
+    {
+      "id": "redeem-occurrence-fourth",
+      "description": "A fourth release for one occurrence (rule 30)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": true,
+        "served": 0,
+        "releases": 10,
+        "made": 3,
+        "deposit": "ok",
+        "left": 2,
+        "covered": false
+      },
+      "expected": { "outcome": "release" }
+    },
+    {
+      "id": "redeem-occurrence-fifth",
+      "description": "A fifth release for one occurrence (rule 30)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": true,
+        "served": 0,
+        "releases": 10,
+        "made": 4,
+        "deposit": "ok",
+        "left": 2,
+        "covered": false
+      },
+      "error": "budget_exhausted"
+    },
+    {
+      "id": "redeem-budget-before-deposit",
+      "description": "The budget comes before the deposit (rule 30)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 10,
+        "releases": 10,
+        "made": 0,
+        "deposit": "none",
+        "left": 2,
+        "covered": false
+      },
+      "error": "budget_exhausted"
+    },
+    {
+      "id": "redeem-no-deposit",
+      "description": "The backend holds no deposit for the intent (rule 30)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "deposit": "none",
+        "left": 2,
+        "covered": false
+      },
+      "error": "no_deposit"
+    },
+    {
+      "id": "redeem-deposit-unavailable",
+      "description": "The backend can't serve the deposit (rule 30)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "deposit": "unavailable",
+        "left": 2,
+        "covered": false
+      },
+      "error": "unavailable"
+    },
+    {
+      "id": "redeem-deposit-refused",
+      "description": "The deposit is sealed to no recipient the Worker holds (rule 30)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "deposit": "wrong_recipient",
+        "left": 2,
+        "covered": false
+      },
+      "error": "deposit_refused"
+    },
+    {
+      "id": "redeem-deposit-before-nothing",
+      "description": "The deposit comes before what it gives (rule 30)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "deposit": "none",
+        "left": 0,
+        "covered": false
+      },
+      "error": "no_deposit"
+    },
+    {
+      "id": "redeem-nothing-released",
+      "description": "Every epoch the deposit holds has been dropped (rule 30)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "deposit": "ok",
+        "left": 0,
+        "covered": false
+      },
+      "error": "nothing_released"
+    },
+    {
+      "id": "redeem-rotated-epoch",
+      "description": "Every epoch left out, at least one for being older than its scope's rotation epoch (rule 81) (rule 30)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "deposit": "ok",
+        "left": 0,
+        "covered": false,
+        "rotated": true
+      },
+      "error": "rotated_epoch"
+    },
+    {
+      "id": "redeem-rotated-one-left",
+      "description": "An older epoch left out for a rotation, and one epoch still given: a release (rule 81) (rule 30)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "deposit": "ok",
+        "left": 1,
+        "covered": false,
+        "rotated": true
+      },
+      "expected": { "outcome": "release" }
+    },
+    {
+      "id": "redeem-rotated-false-dropped",
+      "description": "Every epoch dropped and none left out for a rotation, said outright (rule 81) (rule 30)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "deposit": "ok",
+        "left": 0,
+        "covered": false,
+        "rotated": false
+      },
+      "error": "nothing_released"
+    },
+    {
+      "id": "redeem-retry",
+      "description": "A retry from the kept receipt's activation, covering its epochs (rule 30)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": true,
+        "known": true,
+        "served": 0,
+        "releases": 10,
+        "made": 1,
+        "deposit": "ok",
+        "left": 2,
+        "covered": true
+      },
+      "expected": { "outcome": "retry" }
+    },
+    {
+      "id": "redeem-retry-skips-budget",
+      "description": "A retry is answered whatever the budgets say (rule 30)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": true,
+        "known": true,
+        "served": 10,
+        "releases": 10,
+        "made": 4,
+        "deposit": "ok",
+        "left": 2,
+        "covered": true
+      },
+      "expected": { "outcome": "retry" }
+    },
+    {
+      "id": "redeem-retry-after-drop",
+      "description": "A retry after an epoch was dropped releases afresh (rule 30)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": true,
+        "known": true,
+        "served": 0,
+        "releases": 10,
+        "made": 1,
+        "deposit": "ok",
+        "left": 2,
+        "covered": false
+      },
+      "expected": { "outcome": "release" }
+    },
+    {
+      "id": "redeem-retry-checks-due",
+      "description": "A retry still passes the due check (rule 30)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "too_late",
+        "active": true,
+        "kept": true,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "deposit": "ok",
+        "left": 2,
+        "covered": true
+      },
+      "error": "too_late"
+    },
+    {
+      "id": "redeem-retry-checks-deposit",
+      "description": "A retry still redeems the deposit (rule 30)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": true,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "deposit": "key_mismatch",
+        "left": 2,
+        "covered": true
+      },
+      "error": "deposit_refused"
+    },
+    {
+      "id": "redeem-task",
+      "description": "A task's release, with no occurrence (rule 30)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "task",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": null,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 3,
+        "made": 0,
+        "deposit": "ok",
+        "left": 2,
+        "covered": false
+      },
+      "expected": { "outcome": "release" }
+    },
+    {
+      "id": "redeem-task-occurrence",
+      "description": "A task with an occurrence (rule 30)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "task",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 3,
+        "made": 0,
+        "deposit": "ok",
+        "left": 2,
+        "covered": false
+      },
+      "error": "invalid_request"
+    },
+    {
+      "id": "redeem-task-budget",
+      "description": "A task's releases spent (rule 30)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "task",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": null,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 3,
+        "releases": 3,
+        "made": 0,
+        "deposit": "ok",
+        "left": 2,
+        "covered": false
+      },
+      "error": "budget_exhausted"
+    },
+    {
+      "id": "redeem-task-ignores-inactivity",
+      "description": "The inactivity rule never applies to a task (rule 30)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "task",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": null,
+        "due": "ok",
+        "active": false,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 3,
+        "made": 0,
+        "deposit": "ok",
+        "left": 2,
+        "covered": false
+      },
+      "expected": { "outcome": "release" }
+    },
+    {
+      "id": "redeem-task-ignores-due",
+      "description": "A task has no due check (rule 30)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "task",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": null,
+        "due": "not_due",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 3,
+        "made": 0,
+        "deposit": "ok",
+        "left": 2,
+        "covered": false
+      },
+      "expected": { "outcome": "release" }
+    },
+    {
+      "id": "redeem-task-retry",
+      "description": "A task's retry from the same activation (rule 30)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "task",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": null,
+        "due": "ok",
+        "active": true,
+        "kept": true,
+        "known": false,
+        "served": 3,
+        "releases": 3,
+        "made": 0,
+        "deposit": "ok",
+        "left": 2,
+        "covered": true
+      },
+      "expected": { "outcome": "retry" }
+    },
+    {
+      "id": "redeem-web",
+      "description": "A web intent's release, with its proof and no occurrence (rules 30 and 53)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "web",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": null,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 100000,
+        "made": 0,
+        "deposit": "ok",
+        "left": 2,
+        "covered": false,
+        "proof": "ok"
+      },
+      "expected": { "outcome": "release" }
+    },
+    {
+      "id": "redeem-web-retry",
+      "description": "A web intent's retry from the same activation, served from the kept receipt (rules 30 and 53)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "web",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": null,
+        "due": "ok",
+        "active": true,
+        "kept": true,
+        "known": false,
+        "served": 1,
+        "releases": 100000,
+        "made": 0,
+        "deposit": "ok",
+        "left": 2,
+        "covered": true,
+        "proof": "ok"
+      },
+      "expected": { "outcome": "retry" }
+    },
+    {
+      "id": "redeem-web-new-activation",
+      "description": "A new activation's release under a web intent served before (rules 30 and 53)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "web",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": null,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 1,
+        "releases": 100000,
+        "made": 0,
+        "deposit": "ok",
+        "left": 2,
+        "covered": false,
+        "proof": "ok"
+      },
+      "expected": { "outcome": "release" }
+    },
+    {
+      "id": "redeem-web-no-proof",
+      "description": "A web intent without a proof (rules 30 and 53)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "web",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": null,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 100000,
+        "made": 0,
+        "deposit": "ok",
+        "left": 2,
+        "covered": false,
+        "proof": null
+      },
+      "error": "invalid_request"
+    },
+    {
+      "id": "redeem-web-occurrence",
+      "description": "A web intent with an occurrence (rules 30 and 53)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "web",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 100000,
+        "made": 0,
+        "deposit": "ok",
+        "left": 2,
+        "covered": false,
+        "proof": "ok"
+      },
+      "error": "invalid_request"
+    },
+    {
+      "id": "redeem-routine-proof",
+      "description": "A proof with a routine intent (rule 30) (rule 30)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "deposit": "ok",
+        "left": 2,
+        "covered": false,
+        "proof": "ok"
+      },
+      "error": "invalid_request"
+    },
+    {
+      "id": "redeem-task-proof",
+      "description": "A proof with a task intent (rule 30) (rule 30)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "task",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": null,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 3,
+        "made": 0,
+        "deposit": "ok",
+        "left": 2,
+        "covered": false,
+        "proof": "ok"
+      },
+      "error": "invalid_request"
+    },
+    {
+      "id": "redeem-web-proof-malformed",
+      "description": "The proof refused: malformed (rules 30 and 53)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "web",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": null,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 100000,
+        "made": 0,
+        "deposit": "ok",
+        "left": 2,
+        "covered": false,
+        "proof": "malformed"
+      },
+      "error": "companion_refused"
+    },
+    {
+      "id": "redeem-web-proof-wrong-account",
+      "description": "The proof refused: wrong_account (rules 30 and 53)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "web",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": null,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 100000,
+        "made": 0,
+        "deposit": "ok",
+        "left": 2,
+        "covered": false,
+        "proof": "wrong_account"
+      },
+      "error": "companion_refused"
+    },
+    {
+      "id": "redeem-web-proof-wrong-intent",
+      "description": "The proof refused: wrong_intent (rules 30 and 53)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "web",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": null,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 100000,
+        "made": 0,
+        "deposit": "ok",
+        "left": 2,
+        "covered": false,
+        "proof": "wrong_intent"
+      },
+      "error": "companion_refused"
+    },
+    {
+      "id": "redeem-web-proof-unknown-key",
+      "description": "The proof refused: unknown_key (rules 30 and 53)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "web",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": null,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 100000,
+        "made": 0,
+        "deposit": "ok",
+        "left": 2,
+        "covered": false,
+        "proof": "unknown_key"
+      },
+      "error": "companion_refused"
+    },
+    {
+      "id": "redeem-web-proof-bad-signature",
+      "description": "The proof refused: bad_signature (rules 30 and 53)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "web",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": null,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 100000,
+        "made": 0,
+        "deposit": "ok",
+        "left": 2,
+        "covered": false,
+        "proof": "bad_signature"
+      },
+      "error": "companion_refused"
+    },
+    {
+      "id": "redeem-web-proof-wrong-audience",
+      "description": "The proof refused: wrong_audience (rules 30 and 53)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "web",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": null,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 100000,
+        "made": 0,
+        "deposit": "ok",
+        "left": 2,
+        "covered": false,
+        "proof": "wrong_audience"
+      },
+      "error": "companion_refused"
+    },
+    {
+      "id": "redeem-web-intent-before-proof",
+      "description": "The intent comes before the proof (rules 30 and 53)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "web",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "cancelled",
+        "occurrence": null,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 100000,
+        "made": 0,
+        "deposit": "ok",
+        "left": 2,
+        "covered": false,
+        "proof": "bad_signature"
+      },
+      "error": "intent_refused"
+    },
+    {
+      "id": "redeem-web-proof-before-budget",
+      "description": "The proof comes before the budget (rules 30 and 53)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "web",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": null,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 100000,
+        "releases": 100000,
+        "made": 0,
+        "deposit": "ok",
+        "left": 2,
+        "covered": false,
+        "proof": "wrong_audience"
+      },
+      "error": "companion_refused"
+    },
+    {
+      "id": "redeem-web-proof-before-deposit",
+      "description": "The proof comes before the deposit (rules 30 and 53)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "web",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": null,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 100000,
+        "made": 0,
+        "deposit": "none",
+        "left": 2,
+        "covered": false,
+        "proof": "bad_signature"
+      },
+      "error": "companion_refused"
+    },
+    {
+      "id": "redeem-web-ignores-inactivity",
+      "description": "The inactivity rule never applies to a web intent (rules 30 and 53)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "web",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": null,
+        "due": "ok",
+        "active": false,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 100000,
+        "made": 0,
+        "deposit": "ok",
+        "left": 2,
+        "covered": false,
+        "proof": "ok"
+      },
+      "expected": { "outcome": "release" }
+    },
+    {
+      "id": "redeem-web-ignores-due",
+      "description": "A web intent has no due check (rules 30 and 53)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "web",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": null,
+        "due": "not_due",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 100000,
+        "made": 0,
+        "deposit": "ok",
+        "left": 2,
+        "covered": false,
+        "proof": "ok"
+      },
+      "expected": { "outcome": "release" }
+    },
+    {
+      "id": "redeem-web-budget",
+      "description": "A web intent's releases spent (rules 30 and 53)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "web",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": null,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 100000,
+        "releases": 100000,
+        "made": 0,
+        "deposit": "ok",
+        "left": 2,
+        "covered": false,
+        "proof": "ok"
+      },
+      "error": "budget_exhausted"
+    },
+    {
+      "id": "redeem-web-retry-skips-budget",
+      "description": "A retry from the same activation is answered whatever the budget says (rules 30 and 53)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "web",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": null,
+        "due": "ok",
+        "active": true,
+        "kept": true,
+        "known": false,
+        "served": 100000,
+        "releases": 100000,
+        "made": 0,
+        "deposit": "ok",
+        "left": 2,
+        "covered": true,
+        "proof": "ok"
+      },
+      "expected": { "outcome": "retry" }
+    },
+    {
+      "id": "redeem-web-no-deposit",
+      "description": "The backend holds no deposit for the grant (rules 30 and 53)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "web",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": null,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 100000,
+        "made": 0,
+        "deposit": "none",
+        "left": 2,
+        "covered": false,
+        "proof": "ok"
+      },
+      "error": "no_deposit"
+    },
+    {
+      "id": "redeem-home-account",
+      "description": "The account's Sylo lives on a computer: the Worker releases nothing (rules 30 and 61)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "home",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "deposit": "ok",
+        "left": 2,
+        "covered": false
+      },
+      "error": "home_account"
+    },
+    {
+      "id": "redeem-home-before-intent",
+      "description": "A home account, before the intent's codes (rules 30 and 61)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "home",
+        "intent": "cancelled",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "deposit": "ok",
+        "left": 2,
+        "covered": false
+      },
+      "error": "home_account"
+    },
+    {
+      "id": "redeem-home-with-deposit",
+      "description": "A deposit left behind opens nothing (rules 30 and 61)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "home",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "deposit": "ok",
+        "left": 2,
+        "covered": false
+      },
+      "error": "home_account"
+    },
+    {
+      "id": "redeem-home-after-activation",
+      "description": "The activation key is checked first (rules 30 and 61)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "wrong_type",
+        "chain": "home",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "deposit": "ok",
+        "left": 2,
+        "covered": false
+      },
+      "error": "activation_refused"
+    },
+    {
+      "id": "redeem-home-after-unavailable",
+      "description": "A chain the backend can't serve tells nothing of a home (rules 30 and 61)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "unavailable",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "deposit": "ok",
+        "left": 2,
+        "covered": false
+      },
+      "error": "unavailable"
+    },
+    {
+      "id": "redeem-home-web",
+      "description": "A browser's grant for a home account (rules 30 and 61)",
+      "operation": "redeem_check",
+      "inputs": {
+        "kind": "web",
+        "activation": "ok",
+        "chain": "home",
+        "intent": "ok",
+        "occurrence": null,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 100000,
+        "made": 0,
+        "deposit": "ok",
+        "left": 2,
+        "covered": false,
+        "proof": "ok"
+      },
+      "error": "home_account"
+    },
+    {
+      "id": "home-release",
+      "description": "Every step passes, the entry logged: a release (rule 62)",
+      "operation": "home_release_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "left": 2,
+        "covered": false,
+        "clock": "ok",
+        "keys": "ok",
+        "logged": true
+      },
+      "expected": { "outcome": "release" }
+    },
+    {
+      "id": "home-release-activation-type",
+      "description": "Not an activation key object (rule 62)",
+      "operation": "home_release_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "wrong_type",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "left": 2,
+        "covered": false,
+        "clock": "ok",
+        "keys": "ok",
+        "logged": true
+      },
+      "error": "activation_refused"
+    },
+    {
+      "id": "home-release-activation-other",
+      "description": "Not the activation of the runtime the keeper started (rule 62)",
+      "operation": "home_release_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "wrong_audience",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "left": 2,
+        "covered": false,
+        "clock": "ok",
+        "keys": "ok",
+        "logged": true
+      },
+      "error": "activation_refused"
+    },
+    {
+      "id": "home-release-activation-before-clock",
+      "description": "The activation before the clock (rule 62)",
+      "operation": "home_release_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "wrong_audience",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "left": 2,
+        "covered": false,
+        "clock": "skew",
+        "keys": "ok",
+        "logged": true
+      },
+      "error": "activation_refused"
+    },
+    {
+      "id": "home-release-skew",
+      "description": "The keeper's clock more than five minutes off the edge's (rule 62)",
+      "operation": "home_release_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "left": 2,
+        "covered": false,
+        "clock": "skew",
+        "keys": "ok",
+        "logged": true
+      },
+      "error": "clock_skew"
+    },
+    {
+      "id": "home-release-no-edge-time",
+      "description": "No edge time in the last 10 minutes (rule 62)",
+      "operation": "home_release_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "left": 2,
+        "covered": false,
+        "clock": "none",
+        "keys": "ok",
+        "logged": true
+      },
+      "error": "unavailable"
+    },
+    {
+      "id": "home-release-clock-before-chain",
+      "description": "The clock before the chain (rule 62)",
+      "operation": "home_release_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "not_home",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "left": 2,
+        "covered": false,
+        "clock": "skew",
+        "keys": "ok",
+        "logged": true
+      },
+      "error": "clock_skew"
+    },
+    {
+      "id": "home-release-not-home",
+      "description": "The chain's last head names no home, or another device (rule 62)",
+      "operation": "home_release_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "not_home",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "left": 2,
+        "covered": false,
+        "clock": "ok",
+        "keys": "ok",
+        "logged": true
+      },
+      "error": "not_home"
+    },
+    {
+      "id": "home-release-chain-refused",
+      "description": "The chain behind the keeper's pin (rule 62)",
+      "operation": "home_release_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "stale_bundle",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "left": 2,
+        "covered": false,
+        "clock": "ok",
+        "keys": "ok",
+        "logged": true
+      },
+      "error": "chain_refused"
+    },
+    {
+      "id": "home-release-chain-before-intent",
+      "description": "The chain before the intent (rule 62)",
+      "operation": "home_release_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "not_home",
+        "intent": "cancelled",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "left": 2,
+        "covered": false,
+        "clock": "ok",
+        "keys": "ok",
+        "logged": true
+      },
+      "error": "not_home"
+    },
+    {
+      "id": "home-release-intent",
+      "description": "A device cancelled the routine (rule 62)",
+      "operation": "home_release_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "cancelled",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "left": 2,
+        "covered": false,
+        "clock": "ok",
+        "keys": "ok",
+        "logged": true
+      },
+      "error": "intent_refused"
+    },
+    {
+      "id": "home-release-intent-before-occurrence",
+      "description": "The intent before the occurrence (rule 62)",
+      "operation": "home_release_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "expired",
+        "occurrence": null,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "left": 2,
+        "covered": false,
+        "clock": "ok",
+        "keys": "ok",
+        "logged": true
+      },
+      "error": "intent_refused"
+    },
+    {
+      "id": "home-release-no-occurrence",
+      "description": "A routine without an occurrence (rule 62)",
+      "operation": "home_release_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": null,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "left": 2,
+        "covered": false,
+        "clock": "ok",
+        "keys": "ok",
+        "logged": true
+      },
+      "error": "invalid_request"
+    },
+    {
+      "id": "home-release-not-due",
+      "description": "The due check: early (rule 62)",
+      "operation": "home_release_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "not_due",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "left": 2,
+        "covered": false,
+        "clock": "ok",
+        "keys": "ok",
+        "logged": true
+      },
+      "error": "not_due"
+    },
+    {
+      "id": "home-release-too-late",
+      "description": "The due check: late (rule 62)",
+      "operation": "home_release_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "too_late",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "left": 2,
+        "covered": false,
+        "clock": "ok",
+        "keys": "ok",
+        "logged": true
+      },
+      "error": "too_late"
+    },
+    {
+      "id": "home-release-due-before-inactive",
+      "description": "The due check before the inactivity rule (rule 62)",
+      "operation": "home_release_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "not_due",
+        "active": false,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "left": 2,
+        "covered": false,
+        "clock": "ok",
+        "keys": "ok",
+        "logged": true
+      },
+      "error": "not_due"
+    },
+    {
+      "id": "home-release-inactive",
+      "description": "No device around for 72 hours: the computer's routines pause (rule 64) (rule 62)",
+      "operation": "home_release_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": false,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "left": 2,
+        "covered": false,
+        "clock": "ok",
+        "keys": "ok",
+        "logged": true
+      },
+      "error": "inactive"
+    },
+    {
+      "id": "home-release-inactive-before-budget",
+      "description": "The inactivity rule before the budget (rule 62)",
+      "operation": "home_release_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": false,
+        "kept": false,
+        "known": false,
+        "served": 10,
+        "releases": 10,
+        "made": 0,
+        "left": 2,
+        "covered": false,
+        "clock": "ok",
+        "keys": "ok",
+        "logged": true
+      },
+      "error": "inactive"
+    },
+    {
+      "id": "home-release-budget",
+      "description": "The root's releases spent (rule 62)",
+      "operation": "home_release_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 10,
+        "releases": 10,
+        "made": 0,
+        "left": 2,
+        "covered": false,
+        "clock": "ok",
+        "keys": "ok",
+        "logged": true
+      },
+      "error": "budget_exhausted"
+    },
+    {
+      "id": "home-release-fifth",
+      "description": "A fifth release for one occurrence (rule 62)",
+      "operation": "home_release_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": true,
+        "served": 0,
+        "releases": 10,
+        "made": 4,
+        "left": 2,
+        "covered": false,
+        "clock": "ok",
+        "keys": "ok",
+        "logged": true
+      },
+      "error": "budget_exhausted"
+    },
+    {
+      "id": "home-release-budget-before-keys",
+      "description": "The budget before the keys (rule 62)",
+      "operation": "home_release_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 10,
+        "releases": 10,
+        "made": 0,
+        "left": 2,
+        "covered": false,
+        "clock": "ok",
+        "keys": "key_mismatch",
+        "logged": true
+      },
+      "error": "budget_exhausted"
+    },
+    {
+      "id": "home-release-key-mismatch",
+      "description": "A secret the ARK gives that the chain doesn't list: the ARK isn't this account's (rule 62)",
+      "operation": "home_release_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "left": 2,
+        "covered": false,
+        "clock": "ok",
+        "keys": "key_mismatch",
+        "logged": true
+      },
+      "error": "release_refused"
+    },
+    {
+      "id": "home-release-keys-before-nothing",
+      "description": "The keys' check before what's left (rule 62)",
+      "operation": "home_release_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "left": 0,
+        "covered": false,
+        "clock": "ok",
+        "keys": "key_mismatch",
+        "logged": true
+      },
+      "error": "release_refused"
+    },
+    {
+      "id": "home-release-nothing",
+      "description": "Every epoch dropped (rule 62)",
+      "operation": "home_release_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "left": 0,
+        "covered": false,
+        "clock": "ok",
+        "keys": "ok",
+        "logged": true
+      },
+      "error": "nothing_released"
+    },
+    {
+      "id": "home-release-nothing-before-log",
+      "description": "Nothing to release, so nothing to log (rule 62)",
+      "operation": "home_release_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "left": 0,
+        "covered": false,
+        "clock": "ok",
+        "keys": "ok",
+        "logged": false
+      },
+      "error": "nothing_released"
+    },
+    {
+      "id": "home-release-not-logged",
+      "description": "The Unlock Log entry couldn't be appended: nothing opens before it's logged (rule 63) (rule 62)",
+      "operation": "home_release_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "left": 2,
+        "covered": false,
+        "clock": "ok",
+        "keys": "ok",
+        "logged": false
+      },
+      "error": "unavailable"
+    },
+    {
+      "id": "home-release-retry",
+      "description": "A retry served from the kept receipt, with no new entry (rule 66) (rule 62)",
+      "operation": "home_release_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": true,
+        "known": true,
+        "served": 0,
+        "releases": 10,
+        "made": 1,
+        "left": 2,
+        "covered": true,
+        "clock": "ok",
+        "keys": "ok",
+        "logged": false
+      },
+      "expected": { "outcome": "retry" }
+    },
+    {
+      "id": "home-release-retry-skips-budget",
+      "description": "A retry is answered whatever the budgets say (rule 62)",
+      "operation": "home_release_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": true,
+        "known": true,
+        "served": 10,
+        "releases": 10,
+        "made": 4,
+        "left": 2,
+        "covered": true,
+        "clock": "ok",
+        "keys": "ok",
+        "logged": true
+      },
+      "expected": { "outcome": "retry" }
+    },
+    {
+      "id": "home-release-retry-after-drop",
+      "description": "A retry after an epoch was dropped releases afresh, and logs (rule 62)",
+      "operation": "home_release_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": true,
+        "known": true,
+        "served": 0,
+        "releases": 10,
+        "made": 1,
+        "left": 2,
+        "covered": false,
+        "clock": "ok",
+        "keys": "ok",
+        "logged": false
+      },
+      "error": "unavailable"
+    },
+    {
+      "id": "home-release-retry-checks-clock",
+      "description": "A retry still checks the clock (rule 62)",
+      "operation": "home_release_check",
+      "inputs": {
+        "kind": "routine",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": true,
+        "known": false,
+        "served": 0,
+        "releases": 10,
+        "made": 0,
+        "left": 2,
+        "covered": true,
+        "clock": "skew",
+        "keys": "ok",
+        "logged": true
+      },
+      "error": "clock_skew"
+    },
+    {
+      "id": "home-release-task",
+      "description": "A task's release (rule 62)",
+      "operation": "home_release_check",
+      "inputs": {
+        "kind": "task",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": null,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 3,
+        "made": 0,
+        "left": 2,
+        "covered": false,
+        "clock": "ok",
+        "keys": "ok",
+        "logged": true
+      },
+      "expected": { "outcome": "release" }
+    },
+    {
+      "id": "home-release-task-occurrence",
+      "description": "A task with an occurrence (rule 62)",
+      "operation": "home_release_check",
+      "inputs": {
+        "kind": "task",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": 1791262800000,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 3,
+        "made": 0,
+        "left": 2,
+        "covered": false,
+        "clock": "ok",
+        "keys": "ok",
+        "logged": true
+      },
+      "error": "invalid_request"
+    },
+    {
+      "id": "home-release-task-ignores-inactivity",
+      "description": "The inactivity rule never applies to a task (rule 62)",
+      "operation": "home_release_check",
+      "inputs": {
+        "kind": "task",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": null,
+        "due": "ok",
+        "active": false,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 3,
+        "made": 0,
+        "left": 2,
+        "covered": false,
+        "clock": "ok",
+        "keys": "ok",
+        "logged": true
+      },
+      "expected": { "outcome": "release" }
+    },
+    {
+      "id": "home-release-web",
+      "description": "A browser's grant, with its channel's proof (rule 60) (rule 62)",
+      "operation": "home_release_check",
+      "inputs": {
+        "kind": "web",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": null,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 100000,
+        "made": 0,
+        "left": 2,
+        "covered": false,
+        "clock": "ok",
+        "keys": "ok",
+        "logged": true,
+        "proof": "ok"
+      },
+      "expected": { "outcome": "release" }
+    },
+    {
+      "id": "home-release-web-proof",
+      "description": "The channel proof refused (rule 62)",
+      "operation": "home_release_check",
+      "inputs": {
+        "kind": "web",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": null,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 100000,
+        "made": 0,
+        "left": 2,
+        "covered": false,
+        "clock": "ok",
+        "keys": "ok",
+        "logged": true,
+        "proof": "wrong_challenge"
+      },
+      "error": "companion_refused"
+    },
+    {
+      "id": "home-release-web-no-proof",
+      "description": "A web intent without its proof (rule 62)",
+      "operation": "home_release_check",
+      "inputs": {
+        "kind": "web",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": null,
+        "due": "ok",
+        "active": true,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 100000,
+        "made": 0,
+        "left": 2,
+        "covered": false,
+        "clock": "ok",
+        "keys": "ok",
+        "logged": true,
+        "proof": null
+      },
+      "error": "invalid_request"
+    },
+    {
+      "id": "home-release-web-ignores-inactivity",
+      "description": "Web intents keep rule 53: the channel proof is the presence (rule 64) (rule 62)",
+      "operation": "home_release_check",
+      "inputs": {
+        "kind": "web",
+        "activation": "ok",
+        "chain": "ok",
+        "intent": "ok",
+        "occurrence": null,
+        "due": "ok",
+        "active": false,
+        "kept": false,
+        "known": false,
+        "served": 0,
+        "releases": 100000,
+        "made": 0,
+        "left": 2,
+        "covered": false,
+        "clock": "ok",
+        "keys": "ok",
+        "logged": true,
+        "proof": "ok"
+      },
+      "expected": { "outcome": "release" }
+    }
+  ]
+}

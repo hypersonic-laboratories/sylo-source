@@ -1,0 +1,20 @@
+sylo task finish: Inside a task only: keep next steps, notes and blockers for them beside your reply.
+Call it once, just before your closing reply, only when there is something to keep: your conversation hears it with the reply, and they see it in the task's details, not under your reply. Each flag may be given up to 5 times, one line each; a flag you give replaces that list, one you leave out stays as it was. It ends nothing: your reply still ends the task and is what they get, so it still holds the answer and what it rests on (what you assumed, what you didn't find).
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo task finish [--next <text>...] [--note <text>...] [--blocker <text>...] [--met] [--price <text>]
+
+Flags:
+  --next <text> (at most 300 chars, up to 5 times): A step they could take next.
+  --note <text> (at most 300 chars, up to 5 times): A detail of the work to keep with the task.
+  --blocker <text> (at most 300 chars, up to 5 times): What stopped part of the work, that they or someone else must clear.
+  --met: A watch asked for a target that is already met now: nothing is left to watch, so the watch card is taken back.
+  --price <text> (at most 20 chars): A watch's first look: the price you read on the page, as a number (53.74). It is checked against what you read, and the watch's card opens only when the target is not yet met.
+
+Output: up to 200 characters; longer output is cut.
+
+Examples:
+  sylo task finish --next "Book the 9:40 flight before it sells out" --note "The fare shown does not include a checked bag"
+    Keep a next step and a note with the task.
+  sylo task finish --blocker "The airline site asked for a login I could not use"
+    Say what stopped part of the work.

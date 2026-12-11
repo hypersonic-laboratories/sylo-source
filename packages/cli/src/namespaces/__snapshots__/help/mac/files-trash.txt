@@ -1,0 +1,14 @@
+sylo mac files-trash: Move a file or folder on their Mac to the Trash.
+In the Trash they can put it back; nothing is ever deleted for good.
+
+Gate: consequential. Read this manual in each run before using it; this page says whether it waits for the person's approval.
+Usage: sylo mac files-trash --path <text>
+
+Flags:
+  --path <text> (required, at most 1024 chars): What to move to the Trash. A path on their Mac, starting with ~/, inside their home folder.
+
+Output: up to 1200 characters; longer output is cut.
+
+Examples:
+  sylo mac files-trash --path "~/Sylo/old-draft.txt"
+    Move that file to the Trash.

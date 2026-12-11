@@ -1,0 +1,4 @@
+Trip itinerary
+
+Day 1: Lisbon.
+Check-in code 7731 for the flat, and the sign-in link https://example.com/login?next=/trip

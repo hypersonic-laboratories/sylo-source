@@ -1,0 +1,99 @@
+{
+  "name": "@sylo/mepedia",
+  "private": true,
+  "type": "module",
+  "description": "Mepedia's article grammar: a page's address, and the pure functions that read an article into facts, links, an infobox and a summary, and write it.",
+  "sideEffects": false,
+  "exports": {
+    "./address": {
+      "@sylo/source": "./src/address.ts",
+      "types": "./dist/address.d.ts",
+      "default": "./dist/address.js"
+    },
+    "./article": {
+      "@sylo/source": "./src/article.ts",
+      "types": "./dist/article.d.ts",
+      "default": "./dist/article.js"
+    },
+    "./fact-keys": {
+      "@sylo/source": "./src/fact-keys.ts",
+      "types": "./dist/fact-keys.d.ts",
+      "default": "./dist/fact-keys.js"
+    },
+    "./infobox": {
+      "@sylo/source": "./src/infobox.ts",
+      "types": "./dist/infobox.d.ts",
+      "default": "./dist/infobox.js"
+    },
+    "./limits": {
+      "@sylo/source": "./src/limits.ts",
+      "types": "./dist/limits.d.ts",
+      "default": "./dist/limits.js"
+    },
+    "./names": {
+      "@sylo/source": "./src/names.ts",
+      "types": "./dist/names.d.ts",
+      "default": "./dist/names.js"
+    },
+    "./own-name": {
+      "@sylo/source": "./src/own-name.ts",
+      "types": "./dist/own-name.d.ts",
+      "default": "./dist/own-name.js"
+    },
+    "./person-voice": {
+      "@sylo/source": "./src/person-voice.ts",
+      "types": "./dist/person-voice.d.ts",
+      "default": "./dist/person-voice.js"
+    },
+    "./relevance": {
+      "@sylo/source": "./src/relevance.ts",
+      "types": "./dist/relevance.d.ts",
+      "default": "./dist/relevance.js"
+    },
+    "./relations": {
+      "@sylo/source": "./src/relations.ts",
+      "types": "./dist/relations.d.ts",
+      "default": "./dist/relations.js"
+    },
+    "./touch": {
+      "@sylo/source": "./src/touch.ts",
+      "types": "./dist/touch.d.ts",
+      "default": "./dist/touch.js"
+    },
+    "./voice": {
+      "@sylo/source": "./src/voice.ts",
+      "types": "./dist/voice.d.ts",
+      "default": "./dist/voice.js"
+    },
+    "./seed-guide": {
+      "@sylo/source": "./src/seed-guide.ts",
+      "types": "./dist/seed-guide.d.ts",
+      "default": "./dist/seed-guide.js"
+    },
+    "./seed": {
+      "@sylo/source": "./src/seed.ts",
+      "types": "./dist/seed.d.ts",
+      "default": "./dist/seed.js"
+    },
+    "./sentences": {
+      "@sylo/source": "./src/sentences.ts",
+      "types": "./dist/sentences.d.ts",
+      "default": "./dist/sentences.js"
+    },
+    "./write": {
+      "@sylo/source": "./src/write.ts",
+      "types": "./dist/write.d.ts",
+      "default": "./dist/write.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "@sylo/protocol": "workspace:*"
+  },
+  "devDependencies": {
+    "@sylo/growth": "workspace:*",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

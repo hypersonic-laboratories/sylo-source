@@ -1,0 +1,19 @@
+sylo computer files: List the files in ~/Sylo on your computer, put a document in, or keep a file from it for the person.
+Without a flag it lists ~/Sylo. --doc puts a document from sylo doc list in ~/Sylo as a Markdown file. --take keeps a file of ~/Sylo: a text file, such as CSV or Markdown, as a new document the person opens from its card; any other, such as a PDF or a picture, as a file in their Files. What ~/Sylo holds is kept when the computer stops.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo computer files [--doc <text>] [--take <text>]
+
+Flags:
+  --doc <text> (at most 23 chars): Put this document in ~/Sylo: its id, as sylo doc list shows it.
+  --take <text> (at most 240 chars): Keep this file of ~/Sylo for the person: its path, such as out/report.md.
+
+Output: up to 4000 characters; longer output is cut.
+
+Examples:
+  sylo computer files
+    What is in ~/Sylo.
+  sylo computer files --doc k3J9x0Qm1uV2aB7cD4eF5g
+    Put a document in.
+  sylo computer files --take report.md
+    Keep a file the code wrote.

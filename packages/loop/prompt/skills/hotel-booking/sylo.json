@@ -1,0 +1,23 @@
+{
+  "sylo": 1,
+  "id": "hotel-booking",
+  "kind": "skill",
+  "version": 1,
+  "title": "Hotel booking",
+  "subtitle": "Find, compare and book a stay by the full-stay total",
+  "description": "Find, compare and book a stay by the full-stay total with taxes and the cancellation terms, verified on the rate's own page",
+  "by": "Sylo",
+  "can": ["Compares stays by the full total with taxes", "Reads the cancellation terms on the rate's own page", "Takes them to their device to pay"],
+  "cannot": ["Pay for the stay itself", "Compare nightly prices that leave out taxes"],
+  "skill": {
+    "asks": [
+      "Three hotels in Alfama, Lisbon for 2 adults, 2 nights, total with taxes and free cancellation",
+      "Book me a hotel near the conference on the 3rd",
+      "Where should we stay in Rome for four nights"
+    ],
+    "words": ["hotel", "hotels", "stay", "accommodation", "airbnb", "room", "rooms", "nights", "book a hotel", "check-in date", "lodging"],
+    "covers": ["book-a-hotel"],
+    "needs": ["browser"],
+    "tasks": ["lab-hotel-total"]
+  }
+}

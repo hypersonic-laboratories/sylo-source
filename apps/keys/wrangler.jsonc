@@ -1,0 +1,54 @@
+{
+  // The key page's Worker (README.md). The top level is local dev only: its name is no deployed Worker's, so a deploy without `--env` finds no
+  // token that covers it. Staging's comes with the step that deploys it (README.md, "To deploy"); production's is the same with its own name and
+  // domain, and is built only once its own release key is pinned (keys/production.json).
+  "name": "sylo-cloud-keys-local",
+  "main": "src/main.ts",
+  // Not past the newest date the test pool's workerd supports; move it with the edge's.
+  "compatibility_date": "2026-08-15",
+  "send_metrics": false,
+  "workers_dev": false,
+  "preview_urls": false,
+  // The build's files (build.mjs writes dist/). The Worker runs first for every request and serves only the page and the two files it names,
+  // each with the page's headers (src/main.ts); the binding never answers a request itself.
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "html_handling": "none",
+    "not_found_handling": "none"
+  },
+  // One content-free line per request (src/main.ts); no invocation lines, which would carry each request's address and headers.
+  "observability": {
+    "enabled": true,
+    "redact_query_string": true,
+    "logs": { "invocation_logs": false }
+  },
+  "vars": {
+    "ENVIRONMENT": "local",
+    "KEY_PAGE_ORIGIN": "http://localhost:8790",
+    "APP_ORIGIN": "http://localhost:8091",
+    "API_ORIGIN": "http://localhost:8788",
+    "EDGE_ORIGIN": "http://localhost:8789"
+  },
+  "dev": { "port": 8790 },
+  "env": {
+    "staging": {
+      // Spelled out because the deploy token covers only the Workers it names. The custom domain is the one address (workers_dev and
+      // preview_urls are off above, and inherited). API_ORIGIN, the backend's generated host, is passed by the deploy as `--var` from the app's
+      // own staging build setting and is in no file; without it the Worker answers 503. The edge's and the app's origins are fixed by
+      // src/config.ts.
+      "name": "sylo-cloud-keys-staging",
+      "routes": [{ "pattern": "keys.staging.sylo.im", "custom_domain": true }],
+      "vars": { "ENVIRONMENT": "staging" }
+    },
+    // Production's origins are all the spec's own (src/config.ts), so it takes no `--var`. The build refuses `--env production` until its own
+    // release key is pinned. Wrangler uploads whatever dist/ holds, an earlier staging build included, so the deploy first checks that
+    // dist/release.json is production's (docs/ops/cloudflare.md, "Production").
+    "production": {
+      "name": "sylo-cloud-keys",
+      "routes": [{ "pattern": "keys.sylo.im", "custom_domain": true }],
+      "vars": { "ENVIRONMENT": "production" }
+    }
+  }
+}

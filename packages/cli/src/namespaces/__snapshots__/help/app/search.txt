@@ -1,0 +1,16 @@
+sylo app search: Find what the person's connected apps can do: their tools, with each one's name and class.
+Only apps the person connected are searched, every tool each app has, read or change. Without --query it lists the common ones.
+
+Gate: read. Changes nothing.
+Usage: sylo app search [--query <text>]
+
+Flags:
+  --query <text> (at most 200 chars): Words of what to do, such as add a task.
+
+Output: up to 3000 characters; longer output is cut.
+
+Examples:
+  sylo app search --query "add a task"
+    Tools that add a task.
+  sylo app search
+    Everything the connected apps can do.

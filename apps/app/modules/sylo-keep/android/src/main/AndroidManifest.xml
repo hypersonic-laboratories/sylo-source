@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <!-- A plain started service, no notification: while it runs the process stays above Android's "background" bar, which is what keeps the
+         app's connections alive for the grace. It stops itself when the grace is over (SyloKeepService). -->
+    <service android:name=".SyloKeepService" android:exported="false" />
+  </application>
+</manifest>

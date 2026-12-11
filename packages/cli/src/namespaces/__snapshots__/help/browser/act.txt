@@ -1,0 +1,15 @@
+sylo browser act: Do a few steps on this page in one go; it stops at the first one whose element changed.
+Give --steps, a JSON array of 1 to 8 steps {"verb","ref","text"}: click (ref) | type (ref, text; "clear":true empties first) | select (ref, text is the option) | press (text is the key, ref optional) | wait (text is seconds or words) | scroll (text up or down, or a ref). Refs are of the latest look. Each step has its own command's checks: a payment goes through sylo browser pay, a send they did not ask for is held, a field only they fill is theirs. Pay, fill, open, back, tabs, look and drag are never steps. All steps are checked first; it stops and shows the page when a step's element changed.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo browser act [--steps <text>] [--step <text>...]
+
+Flags:
+  --steps <text> (at most 3200 chars): A JSON array of steps, such as [{"verb":"type","ref":"e14","text":"Lisbon"},{"verb":"click","ref":"e15"}].
+  --step <text> (at most 300 chars, up to 8 times): One step as a line, such as type e14 Lisbon. Use --steps instead.
+
+Output: up to 20000 characters; longer output is cut.
+
+Examples:
+  sylo browser act --steps '[{"verb":"type","ref":"e14","text":"Lisbon"},{"verb":"click","ref":"e15"},{"verb":"click","ref":"e40"}]'
+    Type a place, open the dates and pick one, in one go.

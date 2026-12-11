@@ -1,0 +1,17 @@
+sylo app run --tool github.pulls: List a repository's pull requests by state, newest activity first, with how many there are in all.
+
+Gate: read. Changes nothing.
+Usage: sylo app run --tool github.pulls --arg owner=<text> --arg repo=<text> [--arg state=<open|closed|merged|all>] [--arg author=<text>] [--arg limit=<n>]
+
+Args:
+  owner (required, at most 100 chars): The repository's owner, a user or an organization.
+  repo (required, at most 100 chars): The repository's name.
+  state (default open): Which pull requests.
+  author (at most 100 chars): Only those opened by this login.
+  limit (default 10, 1 to 30): Most to list; the count covers them all.
+
+Output: up to 5000 characters; longer output is cut.
+
+Examples:
+  sylo app run --tool github.pulls --arg owner=example --arg repo=garden --arg state=open
+    The open pull requests and how many.

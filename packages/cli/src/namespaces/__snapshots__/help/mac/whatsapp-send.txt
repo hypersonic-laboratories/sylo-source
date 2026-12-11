@@ -1,0 +1,16 @@
+sylo mac whatsapp-send: Send a message in WhatsApp on their Mac.
+The Mac puts the text in the chat and checks it reads back exactly before sending. Their Mac sends it at once, to who the command names and the text it gives.
+
+Gate: consequential. Read this manual in each run before using it; this page says whether it waits for the person's approval.
+Usage: sylo mac whatsapp-send [--chat <text>] [--phone <text>] --text <text>
+
+Flags:
+  --chat <text> (at most 100 chars): The chat's title, exactly as WhatsApp shows it.
+  --phone <text> (at most 16 chars): Or the phone number, with its country code, such as +351912345678.
+  --text <text> (required, at most 4000 chars): The message's text.
+
+Output: up to 300 characters; longer output is cut.
+
+Examples:
+  sylo mac whatsapp-send --phone +351912345678 --text "On my way"
+    Send it.

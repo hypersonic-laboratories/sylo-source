@@ -1,0 +1,11 @@
+sylo chat act: In a turn their reaction started: do what the reaction said yes to, in a next turn with all your commands.
+Only when their reaction is on your latest message and is their yes to the one thing you offered there. Write nothing after it: your next turn starts at once and does it. It approves nothing.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo chat act
+
+Output: up to 200 characters; longer output is cut.
+
+Examples:
+  sylo chat act
+    They gave your offer to look something up a thumbs-up: go and do it.

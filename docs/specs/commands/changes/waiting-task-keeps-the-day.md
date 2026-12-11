@@ -1,0 +1,11 @@
+# A task waiting on the person never uses up the cloud browser's day, and the day's limit only stops runaways
+
+- **PR:** #2306
+- **Rules:** 88 (amended in place; no new rule number, op, code or frame, no capability, no client protocol minor; not deep-gated)
+- **Superseded:** both caps removed by `box-time-has-no-day-cap` (2026-12-04): the box's time has no limit of its own, and the account's ceiling bounds it; kept as the record of what was removed
+
+The cap in rule 88 on the box's time up in the person's UTC day was 4 hours, written as provisional. It stopped honest use: a day of sign-ins, or of tasks left on a card for the person, used it up and the next task, mid-sign-in, found no browser (`limit_reached`). It was a runaway guard sized like a budget. The budget is the person's Sparks, drawn for the box's time per second whatever the cap says, and the monthly meter beside it; the cap is only for a task or a session that keeps the box busy without end.
+
+From this change the day holds two counts, and only the first has the cap. The working time is the box's time up as before, except the time held up by nothing but a task waiting on the person (a question, a hand-over, a sign-in or payment only a device answers): that time is booked to the Sparks and the monthly meter as all box time is, and to the day's waiting time instead, so a card that waits for an answer never uses the day's working time. A waiting task that shares the box with a coding run, a `sylo computer` call, a job or a read counts as working time while it does, and so does the answer's time. The working cap is now 12 hours (a deployment's setting, `BOX_DAY_MINUTES`, still wins): two 10-site sign-in pilots and a day's ordinary tasks come to a few hours. At it, the rule 88 words are unchanged: no box starts, one running parks with its logins saved first, and a call that finds no box for that reason is `limit_reached` with the words of rule 100.
+
+The waiting time has a cap of its own of 6 hours, so a live view left open on a waiting task all night cannot run the box for hours: a box held up by a waiting task alone parks when the waiting time is used up. This never refuses a start; the person's answer starts the box again, and the working cap is as it was.

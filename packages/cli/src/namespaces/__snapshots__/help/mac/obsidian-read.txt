@@ -1,0 +1,15 @@
+sylo mac obsidian-read: Read a note in an Obsidian vault, with its frontmatter, tags and outgoing links named first.
+Notes up to 1 MB. Config, trash and attachments can't be read.
+
+Gate: read. Changes nothing.
+Usage: sylo mac obsidian-read --path <text> [--offset <n>]
+
+Flags:
+  --path <text> (required, at most 1024 chars): The note. A path on their Mac inside a linked vault, starting with ~/, as sylo mac obsidian-search shows it.
+  --offset <n> (default 0, at least 0): Where to start reading the output, in characters.
+
+Output: up to 12000 characters per call; continue longer output with --offset.
+
+Examples:
+  sylo mac obsidian-read --path "~/Documents/Notes/Projects/Roadmap.md"
+    Read that note.

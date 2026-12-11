@@ -1,0 +1,10 @@
+sylo browser forward: Go forward one page in this tab, after going back.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo browser forward
+
+Output: up to 20000 characters; longer output is cut.
+
+Examples:
+  sylo browser forward
+    Go forward.

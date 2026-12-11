@@ -1,0 +1,17 @@
+sylo app act --tool github.create-issue: Open an issue in a GitHub repository, as the person.
+Everyone who sees the repository sees it, and its watchers are told; it waits for the person's approval on their device.
+
+Gate: consequential. Read this manual in each run before using it; this page says whether it waits for the person's approval.
+Usage: sylo app act --tool github.create-issue --arg owner=<text> --arg repo=<text> --arg title=<text> [--arg body=<text>]
+
+Args:
+  owner (required, at most 100 chars): The repository's owner, a user or an organization.
+  repo (required, at most 100 chars): The repository's name.
+  title (required, at most 256 chars): The issue's title.
+  body (at most 20000 chars): The issue's text, as Markdown.
+
+Output: up to 500 characters; longer output is cut.
+
+Examples:
+  sylo app act --tool github.create-issue --arg owner=example --arg repo=garden --arg "title=Water the tomatoes"
+    Ask to open an issue.

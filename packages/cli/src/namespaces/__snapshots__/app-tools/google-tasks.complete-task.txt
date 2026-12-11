@@ -1,0 +1,15 @@
+sylo app draft --tool google-tasks.complete-task: Mark one of the person's Google Tasks done.
+The person can mark it not done again there.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo app draft --tool google-tasks.complete-task --arg task=<text> [--arg list=<text>]
+
+Args:
+  task (required, at most 100 chars): The task's id, from google-tasks.tasks.
+  list (at most 100 chars): A list's id, from google-tasks.lists; the person's own list when absent.
+
+Output: up to 300 characters; longer output is cut.
+
+Examples:
+  sylo app draft --tool google-tasks.complete-task --arg task=taskaaaaaaaaaaaa1
+    Complete a task from the list.

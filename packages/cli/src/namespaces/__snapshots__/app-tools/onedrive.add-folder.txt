@@ -1,0 +1,15 @@
+sylo app draft --tool onedrive.add-folder: Make a folder in the person's OneDrive.
+Under a folder's path when given, such as /Documents, otherwise at the top. A name in use gets a number added.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo app draft --tool onedrive.add-folder --arg name=<text> [--arg parent=<text>]
+
+Args:
+  name (required, at most 200 chars): The folder's name.
+  parent (at most 400 chars): The folder to make it in, by path from the top, such as /Documents.
+
+Output: up to 500 characters; longer output is cut.
+
+Examples:
+  sylo app draft --tool onedrive.add-folder --arg "name=Trip 2026" --arg parent=/Documents
+    A folder for the trip.

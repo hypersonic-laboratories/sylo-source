@@ -1,0 +1,15 @@
+sylo mac messages-read: Read a chat's latest messages in Messages on their Mac, without opening it, so nothing shows as read.
+Needs Full Disk Access on the Mac. Oldest first, each with when it came and who sent it. Takes the chat's number from sylo mac messages-chats.
+
+Gate: read. Changes nothing.
+Usage: sylo mac messages-read --chat <text> [--limit <n>]
+
+Flags:
+  --chat <text> (required, at most 254 chars): The chat's id, a number, from sylo mac messages-chats.
+  --limit <n> (default 20, 1 to 100): Most messages to read.
+
+Output: up to 8000 characters; longer output is cut.
+
+Examples:
+  sylo mac messages-read --chat 42
+    The latest messages in chat 42.

@@ -1,0 +1,19 @@
+sylo files move: Rename a file the person keeps, or move it to another folder.
+Give --name, --path or both; --no-folder takes it out of its folder. Only its name and folder change, not what it holds.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo files move --file <text> [--name <text>] [--path <text>] [--no-folder]
+
+Flags:
+  --file <text> (required, at most 23 chars): The file's id, as sylo files list shows it, with or without the #.
+  --name <text> (at most 255 chars): Its name, one line, with no slash.
+  --path <text> (at most 4096 chars): Its folder, such as Taxes/2025.
+  --no-folder: Take it out of its folder.
+
+Output: up to 1400 characters; longer output is cut.
+
+Examples:
+  sylo files move --file fAbCdEfGhIjKlMnOpQrStU --path Taxes/2025 --name "Return.pdf"
+    Rename and file it.
+  sylo files move --file fAbCdEfGhIjKlMnOpQrStU --no-folder
+    Out of its folder.

@@ -1,0 +1,840 @@
+{
+  "name": "@sylo/loop",
+  "private": true,
+  "type": "module",
+  "description": "Orchestration and the pi wiring, runtime-agnostic.",
+  "sideEffects": false,
+  "scripts": {
+    "measure": "node --conditions=@sylo/source scripts/measure.ts",
+    "prompt:text": "vitest run prompt-text --update"
+  },
+  "exports": {
+    "./account-ids": {
+      "@sylo/source": "./src/account-ids.ts",
+      "types": "./dist/account-ids.d.ts",
+      "default": "./dist/account-ids.js"
+    },
+    "./chats": {
+      "@sylo/source": "./src/chats.ts",
+      "types": "./dist/chats.d.ts",
+      "default": "./dist/chats.js"
+    },
+    "./code-reply": {
+      "@sylo/source": "./src/code-reply.ts",
+      "types": "./dist/code-reply.d.ts",
+      "default": "./dist/code-reply.js"
+    },
+    "./lead-rules": {
+      "@sylo/source": "./src/lead-rules.ts",
+      "types": "./dist/lead-rules.d.ts",
+      "default": "./dist/lead-rules.js"
+    },
+    "./own-words": {
+      "@sylo/source": "./src/own-words.ts",
+      "types": "./dist/own-words.d.ts",
+      "default": "./dist/own-words.js"
+    },
+    "./provoked": {
+      "@sylo/source": "./src/provoked.ts",
+      "types": "./dist/provoked.d.ts",
+      "default": "./dist/provoked.js"
+    },
+    "./card-notes": {
+      "@sylo/source": "./src/card-notes.ts",
+      "types": "./dist/card-notes.d.ts",
+      "default": "./dist/card-notes.js"
+    },
+    "./chips": {
+      "@sylo/source": "./src/chips.ts",
+      "types": "./dist/chips.d.ts",
+      "default": "./dist/chips.js"
+    },
+    "./person-record": {
+      "@sylo/source": "./src/person-record.ts",
+      "types": "./dist/person-record.d.ts",
+      "default": "./dist/person-record.js"
+    },
+    "./receipt-store": {
+      "@sylo/source": "./src/receipt-store.ts",
+      "types": "./dist/receipt-store.d.ts",
+      "default": "./dist/receipt-store.js"
+    },
+    "./client-log-store": {
+      "@sylo/source": "./src/client-log-store.ts",
+      "types": "./dist/client-log-store.d.ts",
+      "default": "./dist/client-log-store.js"
+    },
+    "./work-ledger-store": {
+      "@sylo/source": "./src/work-ledger-store.ts",
+      "types": "./dist/work-ledger-store.d.ts",
+      "default": "./dist/work-ledger-store.js"
+    },
+    "./folder-words": {
+      "@sylo/source": "./src/folder-words.ts",
+      "types": "./dist/folder-words.d.ts",
+      "default": "./dist/folder-words.js"
+    },
+    "./remote-lane-wake": {
+      "@sylo/source": "./src/remote-lane-wake.ts",
+      "types": "./dist/remote-lane-wake.d.ts",
+      "default": "./dist/remote-lane-wake.js"
+    },
+    "./work-ledger-desk": {
+      "@sylo/source": "./src/work-ledger-desk.ts",
+      "types": "./dist/work-ledger-desk.d.ts",
+      "default": "./dist/work-ledger-desk.js"
+    },
+    "./work-ledger-memory": {
+      "@sylo/source": "./src/work-ledger-memory.ts",
+      "types": "./dist/work-ledger-memory.d.ts",
+      "default": "./dist/work-ledger-memory.js"
+    },
+    "./activity-store": {
+      "@sylo/source": "./src/activity-store.ts",
+      "types": "./dist/activity-store.d.ts",
+      "default": "./dist/activity-store.js"
+    },
+    "./typed-command": {
+      "@sylo/source": "./src/typed-command.ts",
+      "types": "./dist/typed-command.d.ts",
+      "default": "./dist/typed-command.js"
+    },
+    "./agent-run": {
+      "@sylo/source": "./src/agent-run.ts",
+      "types": "./dist/agent-run.d.ts",
+      "default": "./dist/agent-run.js"
+    },
+    "./act-judge": {
+      "@sylo/source": "./src/act-judge.ts",
+      "types": "./dist/act-judge.d.ts",
+      "default": "./dist/act-judge.js"
+    },
+    "./article-grounding": {
+      "@sylo/source": "./src/article-grounding.ts",
+      "types": "./dist/article-grounding.d.ts",
+      "default": "./dist/article-grounding.js"
+    },
+    "./artifact-store": {
+      "@sylo/source": "./src/artifact-store.ts",
+      "types": "./dist/artifact-store.d.ts",
+      "default": "./dist/artifact-store.js"
+    },
+    "./attachment-extract": {
+      "@sylo/source": "./src/attachment-extract.ts",
+      "types": "./dist/attachment-extract.d.ts",
+      "default": "./dist/attachment-extract.js"
+    },
+    "./attachment-image": {
+      "@sylo/source": "./src/attachment-image.ts",
+      "types": "./dist/attachment-image.d.ts",
+      "default": "./dist/attachment-image.js"
+    },
+    "./attachment-store": {
+      "@sylo/source": "./src/attachment-store.ts",
+      "types": "./dist/attachment-store.d.ts",
+      "default": "./dist/attachment-store.js"
+    },
+    "./attachment-turn": {
+      "@sylo/source": "./src/attachment-turn.ts",
+      "types": "./dist/attachment-turn.d.ts",
+      "default": "./dist/attachment-turn.js"
+    },
+    "./brief": {
+      "@sylo/source": "./src/brief.ts",
+      "types": "./dist/brief.d.ts",
+      "default": "./dist/brief.js"
+    },
+    "./brief-compose": {
+      "@sylo/source": "./src/brief-compose.ts",
+      "types": "./dist/brief-compose.d.ts",
+      "default": "./dist/brief-compose.js"
+    },
+    "./browser-watch": {
+      "@sylo/source": "./src/browser-watch.ts",
+      "types": "./dist/browser-watch.d.ts",
+      "default": "./dist/browser-watch.js"
+    },
+    "./checkpoint": {
+      "@sylo/source": "./src/checkpoint.ts",
+      "types": "./dist/checkpoint.d.ts",
+      "default": "./dist/checkpoint.js"
+    },
+    "./extract": {
+      "@sylo/source": "./src/extract.ts",
+      "types": "./dist/extract.d.ts",
+      "default": "./dist/extract.js"
+    },
+    "./masked-reads": {
+      "@sylo/source": "./src/masked-reads.ts",
+      "types": "./dist/masked-reads.d.ts",
+      "default": "./dist/masked-reads.js"
+    },
+    "./keep": {
+      "@sylo/source": "./src/keep.ts",
+      "types": "./dist/keep.d.ts",
+      "default": "./dist/keep.js"
+    },
+    "./instruction-writer": {
+      "@sylo/source": "./src/instruction-writer.ts",
+      "types": "./dist/instruction-writer.d.ts",
+      "default": "./dist/instruction-writer.js"
+    },
+    "./standing-instruction": {
+      "@sylo/source": "./src/standing-instruction.ts",
+      "types": "./dist/standing-instruction.d.ts",
+      "default": "./dist/standing-instruction.js"
+    },
+    "./filing": {
+      "@sylo/source": "./src/filing.ts",
+      "types": "./dist/filing.d.ts",
+      "default": "./dist/filing.js"
+    },
+    "./extract-fixtures": {
+      "@sylo/source": "./src/extract-fixtures.ts",
+      "types": "./dist/extract-fixtures.d.ts",
+      "default": "./dist/extract-fixtures.js"
+    },
+    "./feed-budget": {
+      "@sylo/source": "./src/feed-budget.ts",
+      "types": "./dist/feed-budget.d.ts",
+      "default": "./dist/feed-budget.js"
+    },
+    "./feed-card": {
+      "@sylo/source": "./src/feed-card.ts",
+      "types": "./dist/feed-card.d.ts",
+      "default": "./dist/feed-card.js"
+    },
+    "./feed-checks": {
+      "@sylo/source": "./src/feed-checks.ts",
+      "types": "./dist/feed-checks.d.ts",
+      "default": "./dist/feed-checks.js"
+    },
+    "./feed-choose": {
+      "@sylo/source": "./src/feed-choose.ts",
+      "types": "./dist/feed-choose.d.ts",
+      "default": "./dist/feed-choose.js"
+    },
+    "./feed-curate": {
+      "@sylo/source": "./src/feed-curate.ts",
+      "types": "./dist/feed-curate.d.ts",
+      "default": "./dist/feed-curate.js"
+    },
+    "./feed-dedup": {
+      "@sylo/source": "./src/feed-dedup.ts",
+      "types": "./dist/feed-dedup.d.ts",
+      "default": "./dist/feed-dedup.js"
+    },
+    "./feed-fill": {
+      "@sylo/source": "./src/feed-fill.ts",
+      "types": "./dist/feed-fill.d.ts",
+      "default": "./dist/feed-fill.js"
+    },
+    "./feed-image-check": {
+      "@sylo/source": "./src/feed-image-check.ts",
+      "types": "./dist/feed-image-check.d.ts",
+      "default": "./dist/feed-image-check.js"
+    },
+    "./feed-media": {
+      "@sylo/source": "./src/feed-media.ts",
+      "types": "./dist/feed-media.d.ts",
+      "default": "./dist/feed-media.js"
+    },
+    "./feed-plan": {
+      "@sylo/source": "./src/feed-plan.ts",
+      "types": "./dist/feed-plan.d.ts",
+      "default": "./dist/feed-plan.js"
+    },
+    "./feed-taste": {
+      "@sylo/source": "./src/feed-taste.ts",
+      "types": "./dist/feed-taste.d.ts",
+      "default": "./dist/feed-taste.js"
+    },
+    "./greeting": {
+      "@sylo/source": "./src/greeting.ts",
+      "types": "./dist/greeting.d.ts",
+      "default": "./dist/greeting.js"
+    },
+    "./feed-store": {
+      "@sylo/source": "./src/feed-store.ts",
+      "types": "./dist/feed-store.d.ts",
+      "default": "./dist/feed-store.js"
+    },
+    "./forgotten": {
+      "@sylo/source": "./src/forgotten.ts",
+      "types": "./dist/forgotten.d.ts",
+      "default": "./dist/forgotten.js"
+    },
+    "./history": {
+      "@sylo/source": "./src/history.ts",
+      "types": "./dist/history.d.ts",
+      "default": "./dist/history.js"
+    },
+    "./work-history": {
+      "@sylo/source": "./src/work-history.ts",
+      "types": "./dist/work-history.d.ts",
+      "default": "./dist/work-history.js"
+    },
+    "./work-folder": {
+      "@sylo/source": "./src/work-folder.ts",
+      "types": "./dist/work-folder.d.ts",
+      "default": "./dist/work-folder.js"
+    },
+    "./day-plan": {
+      "@sylo/source": "./src/day-plan.ts",
+      "types": "./dist/day-plan.d.ts",
+      "default": "./dist/day-plan.js"
+    },
+    "./morning-brief": {
+      "@sylo/source": "./src/morning-brief.ts",
+      "types": "./dist/morning-brief.d.ts",
+      "default": "./dist/morning-brief.js"
+    },
+    "./look-reads": {
+      "@sylo/source": "./src/look-reads.ts",
+      "types": "./dist/look-reads.d.ts",
+      "default": "./dist/look-reads.js"
+    },
+    "./routine-defaults": {
+      "@sylo/source": "./src/routine-defaults.ts",
+      "types": "./dist/routine-defaults.d.ts",
+      "default": "./dist/routine-defaults.js"
+    },
+    "./near-note": {
+      "@sylo/source": "./src/near-note.ts",
+      "types": "./dist/near-note.d.ts",
+      "default": "./dist/near-note.js"
+    },
+    "./routine-raised": {
+      "@sylo/source": "./src/routine-raised.ts",
+      "types": "./dist/routine-raised.d.ts",
+      "default": "./dist/routine-raised.js"
+    },
+    "./proactive-words": {
+      "@sylo/source": "./src/proactive-words.ts",
+      "types": "./dist/proactive-words.d.ts",
+      "default": "./dist/proactive-words.js"
+    },
+    "./heads-up": {
+      "@sylo/source": "./src/heads-up.ts",
+      "types": "./dist/heads-up.d.ts",
+      "default": "./dist/heads-up.js"
+    },
+    "./inbox": {
+      "@sylo/source": "./src/inbox.ts",
+      "types": "./dist/inbox.d.ts",
+      "default": "./dist/inbox.js"
+    },
+    "./journal-reads": {
+      "@sylo/source": "./src/journal-reads.ts",
+      "types": "./dist/journal-reads.d.ts",
+      "default": "./dist/journal-reads.js"
+    },
+    "./journal-memory": {
+      "@sylo/source": "./src/journal-memory.ts",
+      "types": "./dist/journal-memory.d.ts",
+      "default": "./dist/journal-memory.js"
+    },
+    "./journal-items": {
+      "@sylo/source": "./src/journal-items.ts",
+      "types": "./dist/journal-items.d.ts",
+      "default": "./dist/journal-items.js"
+    },
+    "./journal-periods": {
+      "@sylo/source": "./src/journal-periods.ts",
+      "types": "./dist/journal-periods.d.ts",
+      "default": "./dist/journal-periods.js"
+    },
+    "./journal-items-store": {
+      "@sylo/source": "./src/journal-items-store.ts",
+      "types": "./dist/journal-items-store.d.ts",
+      "default": "./dist/journal-items-store.js"
+    },
+    "./journal-store": {
+      "@sylo/source": "./src/journal-store.ts",
+      "types": "./dist/journal-store.d.ts",
+      "default": "./dist/journal-store.js"
+    },
+    "./journal-summary": {
+      "@sylo/source": "./src/journal-summary.ts",
+      "types": "./dist/journal-summary.d.ts",
+      "default": "./dist/journal-summary.js"
+    },
+    "./journal-summary-prompt": {
+      "@sylo/source": "./src/journal-summary-prompt.ts",
+      "types": "./dist/journal-summary-prompt.d.ts",
+      "default": "./dist/journal-summary-prompt.js"
+    },
+    "./import-status": {
+      "@sylo/source": "./src/import-status.ts",
+      "types": "./dist/import-status.d.ts",
+      "default": "./dist/import-status.js"
+    },
+    "./import-status-text": {
+      "@sylo/source": "./src/import-status-text.ts",
+      "types": "./dist/import-status-text.d.ts",
+      "default": "./dist/import-status-text.js"
+    },
+    "./onboarding": {
+      "@sylo/source": "./src/onboarding.ts",
+      "types": "./dist/onboarding.d.ts",
+      "default": "./dist/onboarding.js"
+    },
+    "./outcomes": {
+      "@sylo/source": "./src/outcomes.ts",
+      "types": "./dist/outcomes.d.ts",
+      "default": "./dist/outcomes.js"
+    },
+    "./hosts": {
+      "@sylo/source": "./src/hosts.ts",
+      "types": "./dist/hosts.d.ts",
+      "default": "./dist/hosts.js"
+    },
+    "./import-source": {
+      "@sylo/source": "./src/import-source.ts",
+      "types": "./dist/import-source.d.ts",
+      "default": "./dist/import-source.js"
+    },
+    "./import-labels": {
+      "@sylo/source": "./src/import-labels.ts",
+      "types": "./dist/import-labels.d.ts",
+      "default": "./dist/import-labels.js"
+    },
+    "./know-how": {
+      "@sylo/source": "./src/know-how.ts",
+      "types": "./dist/know-how.d.ts",
+      "default": "./dist/know-how.js"
+    },
+    "./lately": {
+      "@sylo/source": "./src/lately.ts",
+      "types": "./dist/lately.d.ts",
+      "default": "./dist/lately.js"
+    },
+    "./message-nudge": {
+      "@sylo/source": "./src/message-nudge.ts",
+      "types": "./dist/message-nudge.d.ts",
+      "default": "./dist/message-nudge.js"
+    },
+    "./memory-index": {
+      "@sylo/source": "./src/memory-index.ts",
+      "types": "./dist/memory-index.d.ts",
+      "default": "./dist/memory-index.js"
+    },
+    "./loop-ways": {
+      "@sylo/source": "./src/loop-ways.ts",
+      "types": "./dist/loop-ways.d.ts",
+      "default": "./dist/loop-ways.js"
+    },
+    "./skill-pack": {
+      "@sylo/source": "./src/skill-pack.ts",
+      "types": "./dist/skill-pack.d.ts",
+      "default": "./dist/skill-pack.js"
+    },
+    "./reply-sources": {
+      "@sylo/source": "./src/reply-sources.ts",
+      "types": "./dist/reply-sources.d.ts",
+      "default": "./dist/reply-sources.js"
+    },
+    "./reply-facts": {
+      "@sylo/source": "./src/reply-facts.ts",
+      "types": "./dist/reply-facts.d.ts",
+      "default": "./dist/reply-facts.js"
+    },
+    "./mode-skills": {
+      "@sylo/source": "./src/mode-skills.ts",
+      "types": "./dist/mode-skills.d.ts",
+      "default": "./dist/mode-skills.js"
+    },
+    "./hub-item": {
+      "@sylo/source": "./src/hub-item.ts",
+      "types": "./dist/hub-item.d.ts",
+      "default": "./dist/hub-item.js"
+    },
+    "./quote": {
+      "@sylo/source": "./src/quote.ts",
+      "types": "./dist/quote.d.ts",
+      "default": "./dist/quote.js"
+    },
+    "./personality": {
+      "@sylo/source": "./src/personality.ts",
+      "types": "./dist/personality.d.ts",
+      "default": "./dist/personality.js"
+    },
+    "./unpriced": {
+      "@sylo/source": "./src/unpriced.ts",
+      "types": "./dist/unpriced.d.ts",
+      "default": "./dist/unpriced.js"
+    },
+    "./page-public": {
+      "@sylo/source": "./src/page-public.ts",
+      "types": "./dist/page-public.d.ts",
+      "default": "./dist/page-public.js"
+    },
+    "./page-articles": {
+      "@sylo/source": "./src/page-articles.ts",
+      "types": "./dist/page-articles.d.ts",
+      "default": "./dist/page-articles.js"
+    },
+    "./page-change": {
+      "@sylo/source": "./src/page-change.ts",
+      "types": "./dist/page-change.d.ts",
+      "default": "./dist/page-change.js"
+    },
+    "./page-gate": {
+      "@sylo/source": "./src/page-gate.ts",
+      "types": "./dist/page-gate.d.ts",
+      "default": "./dist/page-gate.js"
+    },
+    "./page-lead": {
+      "@sylo/source": "./src/page-lead.ts",
+      "types": "./dist/page-lead.d.ts",
+      "default": "./dist/page-lead.js"
+    },
+    "./page-own-body": {
+      "@sylo/source": "./src/page-own-body.ts",
+      "types": "./dist/page-own-body.d.ts",
+      "default": "./dist/page-own-body.js"
+    },
+    "./page-own-trace": {
+      "@sylo/source": "./src/page-own-trace.ts",
+      "types": "./dist/page-own-trace.d.ts",
+      "default": "./dist/page-own-trace.js"
+    },
+    "./page-identity": {
+      "@sylo/source": "./src/page-identity.ts",
+      "types": "./dist/page-identity.d.ts",
+      "default": "./dist/page-identity.js"
+    },
+    "./page-family": {
+      "@sylo/source": "./src/page-family.ts",
+      "types": "./dist/page-family.d.ts",
+      "default": "./dist/page-family.js"
+    },
+    "./page-links": {
+      "@sylo/source": "./src/page-links.ts",
+      "types": "./dist/page-links.d.ts",
+      "default": "./dist/page-links.js"
+    },
+    "./dreaming": {
+      "@sylo/source": "./src/dreaming.ts",
+      "types": "./dist/dreaming.d.ts",
+      "default": "./dist/dreaming.js"
+    },
+    "./fact-merge": {
+      "@sylo/source": "./src/fact-merge.ts",
+      "types": "./dist/fact-merge.d.ts",
+      "default": "./dist/fact-merge.js"
+    },
+    "./page-refile": {
+      "@sylo/source": "./src/page-refile.ts",
+      "types": "./dist/page-refile.d.ts",
+      "default": "./dist/page-refile.js"
+    },
+    "./page-subjects": {
+      "@sylo/source": "./src/page-subjects.ts",
+      "types": "./dist/page-subjects.d.ts",
+      "default": "./dist/page-subjects.js"
+    },
+    "./page-wikipedia": {
+      "@sylo/source": "./src/page-wikipedia.ts",
+      "types": "./dist/page-wikipedia.d.ts",
+      "default": "./dist/page-wikipedia.js"
+    },
+    "./page-consistency": {
+      "@sylo/source": "./src/page-consistency.ts",
+      "types": "./dist/page-consistency.d.ts",
+      "default": "./dist/page-consistency.js"
+    },
+    "./page-writer": {
+      "@sylo/source": "./src/page-writer.ts",
+      "types": "./dist/page-writer.d.ts",
+      "default": "./dist/page-writer.js"
+    },
+    "./reaction-turns": {
+      "@sylo/source": "./src/reaction-turns.ts",
+      "types": "./dist/reaction-turns.d.ts",
+      "default": "./dist/reaction-turns.js"
+    },
+    "./general-memory": {
+      "@sylo/source": "./src/general-memory.ts",
+      "types": "./dist/general-memory.d.ts",
+      "default": "./dist/general-memory.js"
+    },
+    "./domains": {
+      "@sylo/source": "./src/domains.ts",
+      "types": "./dist/domains.d.ts",
+      "default": "./dist/domains.js"
+    },
+    "./profiles": {
+      "@sylo/source": "./src/profiles.ts",
+      "types": "./dist/profiles.d.ts",
+      "default": "./dist/profiles.js"
+    },
+    "./recall": {
+      "@sylo/source": "./src/recall.ts",
+      "types": "./dist/recall.d.ts",
+      "default": "./dist/recall.js"
+    },
+    "./tastes": {
+      "@sylo/source": "./src/tastes.ts",
+      "types": "./dist/tastes.d.ts",
+      "default": "./dist/tastes.js"
+    },
+    "./core-memory": {
+      "@sylo/source": "./src/core-memory.ts",
+      "types": "./dist/core-memory.d.ts",
+      "default": "./dist/core-memory.js"
+    },
+    "./core-memory-scan": {
+      "@sylo/source": "./src/core-memory-scan.ts",
+      "types": "./dist/core-memory-scan.d.ts",
+      "default": "./dist/core-memory-scan.js"
+    },
+    "./learned-skills": {
+      "@sylo/source": "./src/learned-skills.ts",
+      "types": "./dist/learned-skills.d.ts",
+      "default": "./dist/learned-skills.js"
+    },
+    "./core-memory-review": {
+      "@sylo/source": "./src/core-memory-review.ts",
+      "types": "./dist/core-memory-review.d.ts",
+      "default": "./dist/core-memory-review.js"
+    },
+    "./prompt": {
+      "@sylo/source": "./src/prompt.ts",
+      "types": "./dist/prompt.d.ts",
+      "default": "./dist/prompt.js"
+    },
+    "./details-move": {
+      "@sylo/source": "./src/details-move.ts",
+      "types": "./dist/details-move.d.ts",
+      "default": "./dist/details-move.js"
+    },
+    "./note-weight": {
+      "@sylo/source": "./src/note-weight.ts",
+      "types": "./dist/note-weight.d.ts",
+      "default": "./dist/note-weight.js"
+    },
+    "./note-own-state": {
+      "@sylo/source": "./src/note-own-state.ts",
+      "types": "./dist/note-own-state.d.ts",
+      "default": "./dist/note-own-state.js"
+    },
+    "./rejudge": {
+      "@sylo/source": "./src/rejudge.ts",
+      "types": "./dist/rejudge.d.ts",
+      "default": "./dist/rejudge.js"
+    },
+    "./renote": {
+      "@sylo/source": "./src/renote.ts",
+      "types": "./dist/renote.d.ts",
+      "default": "./dist/renote.js"
+    },
+    "./on-file": {
+      "@sylo/source": "./src/on-file.ts",
+      "types": "./dist/on-file.d.ts",
+      "default": "./dist/on-file.js"
+    },
+    "./chrome-gate": {
+      "@sylo/source": "./src/chrome-gate.ts",
+      "types": "./dist/chrome-gate.d.ts",
+      "default": "./dist/chrome-gate.js"
+    },
+    "./task-going": {
+      "@sylo/source": "./src/task-going.ts",
+      "types": "./dist/task-going.d.ts",
+      "default": "./dist/task-going.js"
+    },
+    "./task-naming": {
+      "@sylo/source": "./src/task-naming.ts",
+      "types": "./dist/task-naming.d.ts",
+      "default": "./dist/task-naming.js"
+    },
+    "./runs": {
+      "@sylo/source": "./src/runs.ts",
+      "types": "./dist/runs.d.ts",
+      "default": "./dist/runs.js"
+    },
+    "./steps": {
+      "@sylo/source": "./src/steps.ts",
+      "types": "./dist/steps.d.ts",
+      "default": "./dist/steps.js"
+    },
+    "./side-chats": {
+      "@sylo/source": "./src/side-chats.ts",
+      "types": "./dist/side-chats.d.ts",
+      "default": "./dist/side-chats.js"
+    },
+    "./said-about": {
+      "@sylo/source": "./src/said-about.ts",
+      "types": "./dist/said-about.d.ts",
+      "default": "./dist/said-about.js"
+    },
+    "./salience": {
+      "@sylo/source": "./src/salience.ts",
+      "types": "./dist/salience.d.ts",
+      "default": "./dist/salience.js"
+    },
+    "./secret-shapes": {
+      "@sylo/source": "./src/secret-shapes.ts",
+      "types": "./dist/secret-shapes.d.ts",
+      "default": "./dist/secret-shapes.js"
+    },
+    "./sensitive": {
+      "@sylo/source": "./src/sensitive.ts",
+      "types": "./dist/sensitive.d.ts",
+      "default": "./dist/sensitive.js"
+    },
+    "./recite": {
+      "@sylo/source": "./src/recite.ts",
+      "types": "./dist/recite.d.ts",
+      "default": "./dist/recite.js"
+    },
+    "./sources": {
+      "@sylo/source": "./src/sources.ts",
+      "types": "./dist/sources.d.ts",
+      "default": "./dist/sources.js"
+    },
+    "./goal-check": {
+      "@sylo/source": "./src/goal-check.ts",
+      "types": "./dist/goal-check.d.ts",
+      "default": "./dist/goal-check.js"
+    },
+    "./claimed": {
+      "@sylo/source": "./src/claimed.ts",
+      "types": "./dist/claimed.d.ts",
+      "default": "./dist/claimed.js"
+    },
+    "./offer-end": {
+      "@sylo/source": "./src/offer-end.ts",
+      "types": "./dist/offer-end.d.ts",
+      "default": "./dist/offer-end.js"
+    },
+    "./standing": {
+      "@sylo/source": "./src/standing.ts",
+      "types": "./dist/standing.d.ts",
+      "default": "./dist/standing.js"
+    },
+    "./stop-request": {
+      "@sylo/source": "./src/stop-request.ts",
+      "types": "./dist/stop-request.d.ts",
+      "default": "./dist/stop-request.js"
+    },
+    "./store": {
+      "@sylo/source": "./src/store.ts",
+      "types": "./dist/store.d.ts",
+      "default": "./dist/store.js"
+    },
+    "./subject-index": {
+      "@sylo/source": "./src/subject-index.ts",
+      "types": "./dist/subject-index.d.ts",
+      "default": "./dist/subject-index.js"
+    },
+    "./ask-readable": {
+      "@sylo/source": "./src/ask-readable.ts",
+      "types": "./dist/ask-readable.d.ts",
+      "default": "./dist/ask-readable.js"
+    },
+    "./sweep": {
+      "@sylo/source": "./src/sweep.ts",
+      "types": "./dist/sweep.d.ts",
+      "default": "./dist/sweep.js"
+    },
+    "./cleanup": {
+      "@sylo/source": "./src/cleanup.ts",
+      "types": "./dist/cleanup.d.ts",
+      "default": "./dist/cleanup.js"
+    },
+    "./sweep-judge": {
+      "@sylo/source": "./src/sweep-judge.ts",
+      "types": "./dist/sweep-judge.d.ts",
+      "default": "./dist/sweep-judge.js"
+    },
+    "./told": {
+      "@sylo/source": "./src/told.ts",
+      "types": "./dist/told.d.ts",
+      "default": "./dist/told.js"
+    },
+    "./code-job": {
+      "@sylo/source": "./src/code-job.ts",
+      "types": "./dist/code-job.d.ts",
+      "default": "./dist/code-job.js"
+    },
+    "./sylo-tool": {
+      "@sylo/source": "./src/sylo-tool.ts",
+      "types": "./dist/sylo-tool.d.ts",
+      "default": "./dist/sylo-tool.js"
+    },
+    "./testing": {
+      "@sylo/source": "./src/testing.ts",
+      "types": "./dist/testing.d.ts",
+      "default": "./dist/testing.js"
+    },
+    "./turns": {
+      "@sylo/source": "./src/turns.ts",
+      "types": "./dist/turns.d.ts",
+      "default": "./dist/turns.js"
+    },
+    "./typed-secret": {
+      "@sylo/source": "./src/typed-secret.ts",
+      "types": "./dist/typed-secret.d.ts",
+      "default": "./dist/typed-secret.js"
+    },
+    "./picture-clean": {
+      "@sylo/source": "./src/picture-clean.ts",
+      "types": "./dist/picture-clean.d.ts",
+      "default": "./dist/picture-clean.js"
+    },
+    "./picture-store": {
+      "@sylo/source": "./src/picture-store.ts",
+      "types": "./dist/picture-store.d.ts",
+      "default": "./dist/picture-store.js"
+    },
+    "./voice-store": {
+      "@sylo/source": "./src/voice-store.ts",
+      "types": "./dist/voice-store.d.ts",
+      "default": "./dist/voice-store.js"
+    },
+    "./idea-budget": {
+      "@sylo/source": "./src/idea-budget.ts",
+      "types": "./dist/idea-budget.d.ts",
+      "default": "./dist/idea-budget.js"
+    },
+    "./idea-start": {
+      "@sylo/source": "./src/idea-start.ts",
+      "types": "./dist/idea-start.d.ts",
+      "default": "./dist/idea-start.js"
+    },
+    "./idea-store": {
+      "@sylo/source": "./src/idea-store.ts",
+      "types": "./dist/idea-store.d.ts",
+      "default": "./dist/idea-store.js"
+    },
+    "./package.json": "./package.json",
+    "./idea-choose": {
+      "@sylo/source": "./src/idea-choose.ts",
+      "types": "./dist/idea-choose.d.ts",
+      "default": "./dist/idea-choose.js"
+    },
+    "./idea-sources": {
+      "@sylo/source": "./src/idea-sources.ts",
+      "types": "./dist/idea-sources.d.ts",
+      "default": "./dist/idea-sources.js"
+    }
+  },
+  "dependencies": {
+    "@earendil-works/pi-agent-core": "catalog:",
+    "@earendil-works/pi-ai": "catalog:",
+    "@sylo/cli": "workspace:*",
+    "@sylo/mepedia": "workspace:*",
+    "@sylo/protocol": "workspace:*",
+    "jpeg-js": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@sylo/bundle": "workspace:*",
+    "@sylo/growth": "workspace:*",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

@@ -1,0 +1,10 @@
+sylo schedule list: List the person's routines: what each does, when it runs and whether it's paused.
+
+Gate: read. Changes nothing.
+Usage: sylo schedule list
+
+Output: up to 6000 characters; longer output is cut.
+
+Examples:
+  sylo schedule list
+    Every routine.

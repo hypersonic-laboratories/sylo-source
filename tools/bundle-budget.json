@@ -1,0 +1,6 @@
+{
+  "hbcBytes": 27100000,
+  "measuredBytes": 26336853,
+  "measuredOn": "ad0f4132df (lane/bundle-budget on main 9a075c2968, 2026-11-06), `expo export --platform <p> --clear` with SYLO_APP_PROFILE=staging EXPO_PUBLIC_SYLO_ENV=staging EXPO_PUBLIC_API_URL=https://app.staging.sylo.im EXPO_PUBLIC_SYLO_RELEASE=<sha>, the update job's environment: android 26,336,853 bytes, ios 26,107,208 bytes (the larger is measuredBytes)",
+  "note": "What one platform's Hermes bundle (the .hbc an update downloads whole) may weigh, in bytes: the larger of the two platforms' measurements plus about 3%, room for a day's work and not for a feature. Both platforms are held to the same number: ios was 0.2 MB under android when measured. It must be measured with the environment the update job exports (apps/app/scripts/eas-ship.sh `update`), because EXPO_PUBLIC_SYLO_ENV gates Hub, computer use, homes and more: an export without it is about 6 MB lighter and isn't what ships. A change that needs more raises it here, in the same change, and says why. Checked by tools/src/bundle-budget.ts."
+}

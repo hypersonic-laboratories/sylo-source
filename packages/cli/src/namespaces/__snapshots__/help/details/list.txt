@@ -1,0 +1,19 @@
+sylo details list: List their own details, or those of someone they book for: emails, phones, addresses, names, birthday, ids.
+What forms, bookings and orders ask for about them, with the primary of each type first. Use these, not notes, when you fill something in for them. When they book for someone else (a child, a partner, a parent), that person's details are kept apart under their name: list them with --for, and use theirs, never the person's own, to fill in a form for them. Without --for you get their own, and then the people they book for with the kinds of detail each has. What someone likes or avoids (a diet, a seat) stays a note about them, not a detail.
+
+Gate: read. Changes nothing.
+Usage: sylo details list [--type <email|phone|address|name|birthday|id|other>] [--for <text>]
+
+Flags:
+  --type <email|phone|address|name|birthday|id|other>: Only details of this type.
+  --for <text> (at most 60 chars): Whose: the name of someone they book for, as sylo details list shows it. Leave off for their own.
+
+Output: up to 6000 characters; longer output is cut.
+
+Examples:
+  sylo details list
+    Their own, and who else they book for.
+  sylo details list --type address
+    Their addresses, the primary first.
+  sylo details list --for Mia
+    What they keep for Mia, such as her passport.

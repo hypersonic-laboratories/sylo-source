@@ -1,0 +1,18 @@
+sylo note list: List the person's notes, newest first.
+Each line is one note: its words, with (they corrected this on <day>) before one the person fixed themselves (explained once under the list) and (private) after a private one. Only current notes are listed.
+
+Gate: read. Changes nothing.
+Usage: sylo note list [--limit <n>] [--page <n>] [--topic <text>]
+
+Flags:
+  --limit <n> (default 10, 1 to 50): Most notes per page.
+  --page <n> (default 1, 1 to 10000): Which page, from 1 for the newest notes.
+  --topic <text> (at most 48 chars): Only notes filed under this topic (any case): every current one.
+
+Output: up to 8000 characters; longer output is cut.
+
+Examples:
+  sylo note list
+    The ten newest notes.
+  sylo note list --page 2
+    The ten before those.

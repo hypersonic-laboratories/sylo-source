@@ -1,0 +1,7 @@
+# crypto/rustfmt.toml's settings, so the repository's Rust reads one way.
+style_edition = "2024"
+max_width = 160
+use_small_heuristics = "Max"
+newline_style = "Unix"
+use_field_init_shorthand = true
+use_try_shorthand = true

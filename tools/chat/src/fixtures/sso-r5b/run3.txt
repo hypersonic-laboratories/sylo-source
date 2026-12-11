@@ -1,0 +1,141 @@
+# edge bc2addabc17f029ceb9e0d57aec71fe4d1fd97f0 newest 392203 gap false
+# run PETnDrvy lines 28 from 2026-11-12T11:42:32.893Z last run_end
+# run REN9bZTo lines 16 from 2026-11-12T11:46:36.164Z last run_end
+# run cv_8HeJT lines 113 from 2026-11-12T11:48:08.765Z last told
+# run 6F3-UsBI lines 136 from 2026-11-12T11:48:26.837Z last told
+390517 2026-11-12T11:48:26.837Z box.signin step=hold_run run=6F3-UsBI state=working
+390518 2026-11-12T11:48:26.837Z box.signin step=start run=6F3-UsBI attempt=LGuPKq3f
+390519 2026-11-12T11:48:26.837Z box.signin step=errand run=6F3-UsBI where=chrome via=none site_bound=none where_from=default stage=provider attempt=LGuPKq3f
+390520 2026-11-12T11:48:26.837Z box.signin step=read_page run=6F3-UsBI attempt=LGuPKq3f
+390521 2026-11-12T11:48:26.837Z box.signin step=level run=6F3-UsBI at=transcendence store=seen
+390526 2026-11-12T11:48:27.045Z box.signin step=verify run=6F3-UsBI at=start result=unknown reads=0 basis=none out_cue=none attempt=LGuPKq3f
+390527 2026-11-12T11:48:27.045Z box.signin step=needs_step run=6F3-UsBI attempt=LGuPKq3f
+390560 2026-11-12T11:48:37.030Z box.signin step=start run=6F3-UsBI attempt=0IcUj5dY
+390561 2026-11-12T11:48:37.030Z box.signin step=errand run=6F3-UsBI where=chrome via=none site_bound=brand own_brief=no where_from=words stage=verify_start attempt=0IcUj5dY
+390562 2026-11-12T11:48:37.030Z box.signin step=read_page run=6F3-UsBI attempt=0IcUj5dY
+390563 2026-11-12T11:48:37.030Z box.signin step=level run=6F3-UsBI at=transcendence store=seen
+390567 2026-11-12T11:48:37.349Z box.signin step=page run=6F3-UsBI kind=site_fields attempt=0IcUj5dY
+390568 2026-11-12T11:48:37.349Z box.signin step=errand run=6F3-UsBI where=chrome via=none site_bound=brand own_brief=no where_from=words stage=entry attempt=0IcUj5dY
+390611 2026-11-12T11:48:47.987Z box.signin step=verify run=6F3-UsBI at=start result=signed_out reads=5 basis=none out_cue=entry attempt=0IcUj5dY
+390613 2026-11-12T11:48:48.295Z box.signin step=errand run=6F3-UsBI where=chrome via=none site_bound=brand own_brief=no where_from=words stage=site_steps attempt=0IcUj5dY
+390614 2026-11-12T11:48:48.295Z box.signin step=way run=6F3-UsBI pick=vault attempt=0IcUj5dY
+390615 2026-11-12T11:48:48.295Z box.signin step=read_page_end run=6F3-UsBI n=2
+390616 2026-11-12T11:48:48.295Z box.signin step=fill_password run=6F3-UsBI attempt=0IcUj5dY
+390623 2026-11-12T11:48:48.644Z box.signin step=not_offered run=6F3-UsBI why=wrong_kind
+390680 2026-11-12T11:48:59.898Z box.signin step=verify run=6F3-UsBI at=start result=signed_out reads=5 basis=none out_cue=entry attempt=0IcUj5dY
+390681 2026-11-12T11:48:59.898Z box.signin step=needs_step run=6F3-UsBI attempt=0IcUj5dY
+390753 2026-11-12T11:49:07.917Z box.signin step=start run=6F3-UsBI attempt=0IcUj5dY
+390754 2026-11-12T11:49:07.917Z box.signin step=read_page run=6F3-UsBI attempt=0IcUj5dY
+390758 2026-11-12T11:49:08.152Z box.signin step=fill_identifier run=6F3-UsBI attempt=0IcUj5dY
+390760 2026-11-12T11:49:08.391Z box.signin step=holders run=6F3-UsBI full=1 vault=0 marked=1
+390761 2026-11-12T11:49:08.391Z box.signin step=push run=6F3-UsBI sent=no why=in_front
+390762 2026-11-12T11:49:08.391Z box.signin step=opened run=6F3-UsBI field=password
+390763 2026-11-12T11:49:09.078Z box.signin step=holder run=6F3-UsBI why=not_exact_site
+390764 2026-11-12T11:49:09.078Z box.signin step=own_email run=6F3-UsBI source=connected
+390765 2026-11-12T11:49:09.078Z box.signin step=ended run=6F3-UsBI
+390766 2026-11-12T11:49:09.078Z box.signin step=fill_identifier run=6F3-UsBI why=own_email attempt=0IcUj5dY
+390767 2026-11-12T11:49:09.078Z box.signin step=way run=6F3-UsBI pick=own_email attempt=0IcUj5dY
+390768 2026-11-12T11:49:09.078Z box.signin step=read_page run=6F3-UsBI attempt=0IcUj5dY
+390770 2026-11-12T11:49:09.303Z box.signin step=fill_identifier run=6F3-UsBI why=own_email attempt=0IcUj5dY
+390790 2026-11-12T11:49:14.706Z box.signin step=read_page run=6F3-UsBI attempt=0IcUj5dY
+390792 2026-11-12T11:49:14.927Z box.signin step=submit run=6F3-UsBI attempt=0IcUj5dY
+390798 2026-11-12T11:49:16.427Z box.signin step=read_page run=6F3-UsBI attempt=0IcUj5dY
+390809 2026-11-12T11:49:24.013Z box.signin step=page run=6F3-UsBI kind=site_link_sent attempt=0IcUj5dY
+390811 2026-11-12T11:49:24.013Z box.signin step=read_page_end run=6F3-UsBI n=3
+390812 2026-11-12T11:49:24.013Z box.signin step=link_sent run=6F3-UsBI attempt=0IcUj5dY
+390813 2026-11-12T11:49:24.013Z box.signin step=holders run=6F3-UsBI full=1 vault=0 marked=1
+390814 2026-11-12T11:49:24.013Z box.signin step=push run=6F3-UsBI sent=no why=in_front
+390815 2026-11-12T11:49:24.013Z box.signin step=opened run=6F3-UsBI field=link
+390816 2026-11-12T11:49:24.013Z box.signin step=open_link run=6F3-UsBI attempt=0IcUj5dY
+390817 2026-11-12T11:49:24.255Z box.signin step=auto_look run=6F3-UsBI
+390818 2026-11-12T11:49:24.255Z box.signin step=look_start run=6F3-UsBI by=device_clear
+390852 2026-11-12T11:49:36.005Z box.signin step=mail_found run=6F3-UsBI read=1 ms=11750
+390857 2026-11-12T11:49:36.182Z box.signin step=failed run=6F3-UsBI code=unsafe_frame
+390859 2026-11-12T11:49:36.438Z box.signin step=stopped run=6F3-UsBI why=no_way_in:link attempt=0IcUj5dY
+390860 2026-11-12T11:49:36.438Z box.signin step=told run=6F3-UsBI outcome=stopped live=yes
+391193 2026-11-12T11:49:59.069Z box.signin step=hold_run run=6F3-UsBI state=working
+391194 2026-11-12T11:49:59.069Z box.signin step=start run=6F3-UsBI attempt=svnXeGZX
+391195 2026-11-12T11:49:59.069Z box.signin step=errand run=6F3-UsBI where=chrome via=none site_bound=brand own_brief=no where_from=words stage=verify_start attempt=svnXeGZX
+391196 2026-11-12T11:49:59.069Z box.signin step=read_page run=6F3-UsBI attempt=svnXeGZX
+391197 2026-11-12T11:49:59.069Z box.signin step=level run=6F3-UsBI at=transcendence store=seen
+391206 2026-11-12T11:49:59.551Z box.signin step=page run=6F3-UsBI kind=site_fields attempt=svnXeGZX
+391207 2026-11-12T11:49:59.551Z box.signin step=errand run=6F3-UsBI where=chrome via=none site_bound=brand own_brief=no where_from=words stage=entry attempt=svnXeGZX
+391269 2026-11-12T11:50:17.502Z box.signin step=verify run=6F3-UsBI at=start result=signed_out reads=5 basis=none out_cue=entry attempt=svnXeGZX
+391272 2026-11-12T11:50:17.886Z box.signin step=errand run=6F3-UsBI where=chrome via=none site_bound=brand own_brief=no where_from=words stage=site_steps attempt=svnXeGZX
+391273 2026-11-12T11:50:17.886Z box.signin step=way run=6F3-UsBI pick=vault attempt=svnXeGZX
+391274 2026-11-12T11:50:17.886Z box.signin step=read_page_end run=6F3-UsBI n=2
+391275 2026-11-12T11:50:17.886Z box.signin step=fill_password run=6F3-UsBI attempt=svnXeGZX
+391278 2026-11-12T11:50:18.250Z box.signin step=not_offered run=6F3-UsBI why=wrong_kind
+391305 2026-11-12T11:50:30.044Z box.signin step=verify run=6F3-UsBI at=start result=signed_out reads=5 basis=none out_cue=entry attempt=svnXeGZX
+391306 2026-11-12T11:50:30.044Z box.signin step=needs_step run=6F3-UsBI attempt=svnXeGZX
+391352 2026-11-12T11:50:38.660Z box.signin step=start run=6F3-UsBI attempt=svnXeGZX
+391353 2026-11-12T11:50:38.660Z box.signin step=read_page run=6F3-UsBI attempt=svnXeGZX
+391359 2026-11-12T11:50:38.894Z box.signin step=fill_identifier run=6F3-UsBI attempt=svnXeGZX
+391362 2026-11-12T11:50:39.179Z box.signin step=holders run=6F3-UsBI full=1 vault=0 marked=1
+391363 2026-11-12T11:50:39.179Z box.signin step=push run=6F3-UsBI sent=no why=in_front
+391364 2026-11-12T11:50:39.179Z box.signin step=opened run=6F3-UsBI field=password
+391367 2026-11-12T11:50:40.664Z box.signin step=holder run=6F3-UsBI why=not_exact_site
+391368 2026-11-12T11:50:40.664Z box.signin step=own_email run=6F3-UsBI source=connected
+391369 2026-11-12T11:50:40.664Z box.signin step=ended run=6F3-UsBI
+391370 2026-11-12T11:50:40.664Z box.signin step=fill_identifier run=6F3-UsBI why=own_email attempt=svnXeGZX
+391371 2026-11-12T11:50:40.664Z box.signin step=way run=6F3-UsBI pick=own_email attempt=svnXeGZX
+391372 2026-11-12T11:50:40.664Z box.signin step=read_page run=6F3-UsBI attempt=svnXeGZX
+391375 2026-11-12T11:50:41.020Z box.signin step=fill_identifier run=6F3-UsBI why=own_email attempt=svnXeGZX
+391388 2026-11-12T11:50:46.952Z box.signin step=read_page run=6F3-UsBI attempt=svnXeGZX
+391391 2026-11-12T11:50:47.108Z box.signin step=submit run=6F3-UsBI attempt=svnXeGZX
+391412 2026-11-12T11:50:48.608Z box.signin step=read_page run=6F3-UsBI attempt=svnXeGZX
+391451 2026-11-12T11:50:57.467Z box.signin step=page run=6F3-UsBI kind=site_link_sent attempt=svnXeGZX
+391453 2026-11-12T11:50:57.467Z box.signin step=read_page_end run=6F3-UsBI n=3
+391454 2026-11-12T11:50:57.467Z box.signin step=link_sent run=6F3-UsBI attempt=svnXeGZX
+391455 2026-11-12T11:50:57.467Z box.signin step=holders run=6F3-UsBI full=1 vault=0 marked=1
+391456 2026-11-12T11:50:57.467Z box.signin step=push run=6F3-UsBI sent=no why=in_front
+391457 2026-11-12T11:50:57.467Z box.signin step=opened run=6F3-UsBI field=link
+391458 2026-11-12T11:50:57.467Z box.signin step=open_link run=6F3-UsBI attempt=svnXeGZX
+391461 2026-11-12T11:50:57.747Z box.signin step=auto_look run=6F3-UsBI
+391462 2026-11-12T11:50:57.747Z box.signin step=look_start run=6F3-UsBI by=device_clear
+391507 2026-11-12T11:51:12.036Z box.signin step=mail_found run=6F3-UsBI read=1 ms=14289
+391515 2026-11-12T11:51:14.568Z box.signin step=failed run=6F3-UsBI code=unsafe_frame
+391517 2026-11-12T11:51:14.816Z box.signin step=stopped run=6F3-UsBI why=no_way_in:link attempt=svnXeGZX
+391518 2026-11-12T11:51:14.816Z box.signin step=told run=6F3-UsBI outcome=stopped live=yes
+391613 2026-11-12T11:51:37.441Z box.signin step=start run=6F3-UsBI attempt=-hCALLrV
+391614 2026-11-12T11:51:37.441Z box.signin step=errand run=6F3-UsBI where=chrome via=none site_bound=brand own_brief=no where_from=words stage=verify_start attempt=-hCALLrV
+391615 2026-11-12T11:51:37.441Z box.signin step=read_page run=6F3-UsBI attempt=-hCALLrV
+391616 2026-11-12T11:51:37.441Z box.signin step=level run=6F3-UsBI at=transcendence store=seen
+391620 2026-11-12T11:51:37.683Z box.signin step=page run=6F3-UsBI kind=site_fields attempt=-hCALLrV
+391621 2026-11-12T11:51:37.683Z box.signin step=errand run=6F3-UsBI where=chrome via=none site_bound=brand own_brief=no where_from=words stage=entry attempt=-hCALLrV
+391774 2026-11-12T11:52:04.112Z box.signin step=verify run=6F3-UsBI at=start result=signed_out reads=5 basis=none out_cue=entry attempt=-hCALLrV
+391787 2026-11-12T11:52:06.983Z box.signin step=errand run=6F3-UsBI where=chrome via=none site_bound=brand own_brief=no where_from=words stage=site_steps attempt=-hCALLrV
+391788 2026-11-12T11:52:06.983Z box.signin step=way run=6F3-UsBI pick=vault attempt=-hCALLrV
+391789 2026-11-12T11:52:06.983Z box.signin step=read_page_end run=6F3-UsBI n=2
+391790 2026-11-12T11:52:06.983Z box.signin step=fill_password run=6F3-UsBI attempt=-hCALLrV
+391799 2026-11-12T11:52:08.046Z box.signin step=not_offered run=6F3-UsBI why=wrong_kind
+391900 2026-11-12T11:52:22.213Z box.signin step=verify run=6F3-UsBI at=start result=signed_out reads=5 basis=none out_cue=entry attempt=-hCALLrV
+391901 2026-11-12T11:52:22.213Z box.signin step=needs_step run=6F3-UsBI attempt=-hCALLrV
+391997 2026-11-12T11:52:42.756Z box.signin step=start run=6F3-UsBI attempt=-hCALLrV
+391998 2026-11-12T11:52:42.756Z box.signin step=read_page run=6F3-UsBI attempt=-hCALLrV
+392002 2026-11-12T11:52:43.034Z box.signin step=fill_identifier run=6F3-UsBI attempt=-hCALLrV
+392006 2026-11-12T11:52:43.520Z box.signin step=holders run=6F3-UsBI full=1 vault=0 marked=1
+392007 2026-11-12T11:52:43.520Z box.signin step=push run=6F3-UsBI sent=no why=in_front
+392008 2026-11-12T11:52:43.520Z box.signin step=opened run=6F3-UsBI field=password
+392024 2026-11-12T11:52:43.864Z box.signin step=holder run=6F3-UsBI why=not_exact_site
+392025 2026-11-12T11:52:43.864Z box.signin step=ended run=6F3-UsBI
+392026 2026-11-12T11:52:43.864Z box.signin step=fill_identifier run=6F3-UsBI why=own_email attempt=-hCALLrV
+392027 2026-11-12T11:52:43.864Z box.signin step=way run=6F3-UsBI pick=own_email attempt=-hCALLrV
+392028 2026-11-12T11:52:43.864Z box.signin step=read_page run=6F3-UsBI attempt=-hCALLrV
+392032 2026-11-12T11:52:43.973Z box.signin step=fill_identifier run=6F3-UsBI why=own_email attempt=-hCALLrV
+392062 2026-11-12T11:52:51.469Z box.signin step=read_page run=6F3-UsBI attempt=-hCALLrV
+392064 2026-11-12T11:52:51.791Z box.signin step=submit run=6F3-UsBI attempt=-hCALLrV
+392065 2026-11-12T11:52:53.291Z box.signin step=read_page run=6F3-UsBI attempt=-hCALLrV
+392085 2026-11-12T11:52:56.281Z box.signin step=page run=6F3-UsBI kind=site_link_sent attempt=-hCALLrV
+392086 2026-11-12T11:52:56.281Z box.signin step=read_page_end run=6F3-UsBI n=3
+392087 2026-11-12T11:52:56.281Z box.signin step=link_sent run=6F3-UsBI attempt=-hCALLrV
+392088 2026-11-12T11:52:56.281Z box.signin step=holders run=6F3-UsBI full=1 vault=0 marked=1
+392089 2026-11-12T11:52:56.281Z box.signin step=push run=6F3-UsBI sent=no why=in_front
+392090 2026-11-12T11:52:56.281Z box.signin step=opened run=6F3-UsBI field=link
+392091 2026-11-12T11:52:56.281Z box.signin step=open_link run=6F3-UsBI attempt=-hCALLrV
+392093 2026-11-12T11:52:56.527Z box.signin step=auto_look run=6F3-UsBI
+392094 2026-11-12T11:52:56.527Z box.signin step=look_start run=6F3-UsBI by=device_clear
+392134 2026-11-12T11:53:08.835Z box.signin step=mail_ambiguous run=6F3-UsBI read=1 ms=12308
+392138 2026-11-12T11:53:09.398Z box.signin step=stopped run=6F3-UsBI why=no_way_in:link_ambiguous attempt=-hCALLrV
+392139 2026-11-12T11:53:09.398Z box.signin step=ended run=6F3-UsBI
+392140 2026-11-12T11:53:09.398Z box.signin step=told run=6F3-UsBI outcome=stopped live=yes

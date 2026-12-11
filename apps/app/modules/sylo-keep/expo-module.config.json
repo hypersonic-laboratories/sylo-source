@@ -1,0 +1,9 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["SyloKeepModule"]
+  },
+  "android": {
+    "modules": ["expo.modules.sylo.keep.SyloKeepModule"]
+  }
+}

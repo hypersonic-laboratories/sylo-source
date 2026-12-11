@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "image": {
+    "lock": "e895f233b04ad5b55f087f7fa189825840cfff06766b6b24ca256006ac01c1f9",
+    "digest": "sha256:662af054b1dfdfc5291de235408edc995e292009eb4268402089c24197c21e9a"
+  },
+  "node": {
+    "version": "26.10.0",
+    "sha256": {
+      "linux-x64": "ca70e9e349de048b9522abb3adc05b3bd6f43c5ffd3ec57916c7da292f59f022"
+    }
+  }
+}

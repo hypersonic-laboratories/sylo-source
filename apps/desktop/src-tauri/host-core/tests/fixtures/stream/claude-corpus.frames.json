@@ -1,0 +1,297 @@
+[
+  {
+    "blocks": [
+      {
+        "id": "2026-02-01T10:00:00.000Z#a1#0#0",
+        "kind": "text",
+        "order": "2026-02-01T10:00:00.000Z#a1#0",
+        "role": "user",
+        "text": "fix the build",
+        "ts": "2026-02-01T10:00:00.000Z"
+      }
+    ],
+    "chan": 7,
+    "epoch": 3,
+    "reset": true,
+    "seq": 1,
+    "type": "data_blocks",
+    "v": 1
+  },
+  {
+    "blocks": [
+      {
+        "id": "a2#0",
+        "kind": "thinking",
+        "order": "2026-02-01T10:00:01.000Z#a2#0",
+        "role": "assistant",
+        "text": "look at the logs first",
+        "ts": "2026-02-01T10:00:01.000Z"
+      }
+    ],
+    "chan": 7,
+    "epoch": 3,
+    "seq": 2,
+    "type": "data_blocks",
+    "v": 1
+  },
+  {
+    "blocks": [
+      {
+        "id": "a2#1",
+        "kind": "text",
+        "order": "2026-02-01T10:00:01.000Z#a2#1",
+        "role": "assistant",
+        "text": "Looking.",
+        "ts": "2026-02-01T10:00:01.000Z"
+      }
+    ],
+    "chan": 7,
+    "epoch": 3,
+    "seq": 3,
+    "type": "data_blocks",
+    "v": 1
+  },
+  {
+    "blocks": [
+      {
+        "id": "a2#2",
+        "kind": "tool_use",
+        "order": "2026-02-01T10:00:01.000Z#a2#2",
+        "role": "assistant",
+        "tool": {
+          "id": "toolu_1",
+          "input": {
+            "command": "ls"
+          },
+          "name": "Bash"
+        },
+        "ts": "2026-02-01T10:00:01.000Z"
+      }
+    ],
+    "chan": 7,
+    "epoch": 3,
+    "seq": 4,
+    "type": "data_blocks",
+    "v": 1
+  },
+  {
+    "blocks": [
+      {
+        "id": "a3#0",
+        "kind": "tool_result",
+        "order": "2026-02-01T10:00:02.000Z#a3#0",
+        "result": {
+          "stdout": "a.rs\n",
+          "summary": "a.rs\n",
+          "toolUseId": "toolu_1"
+        },
+        "role": "user",
+        "ts": "2026-02-01T10:00:02.000Z"
+      }
+    ],
+    "chan": 7,
+    "epoch": 3,
+    "seq": 5,
+    "type": "data_blocks",
+    "v": 1
+  },
+  {
+    "blocks": [
+      {
+        "id": "a4#0",
+        "kind": "tool_result",
+        "order": "2026-02-01T10:00:03.000Z#a4#0",
+        "result": {
+          "diff": "--- /w/a.rs\n+++ /w/a.rs\n-x\n+y\n",
+          "summary": "edited",
+          "toolUseId": "toolu_2"
+        },
+        "role": "user",
+        "ts": "2026-02-01T10:00:03.000Z"
+      }
+    ],
+    "chan": 7,
+    "epoch": 3,
+    "seq": 6,
+    "type": "data_blocks",
+    "v": 1
+  },
+  {
+    "blocks": [
+      {
+        "id": "a6#0",
+        "kind": "text",
+        "order": "2026-02-01T10:00:05.000Z#a6#0",
+        "role": "assistant",
+        "text": "Done.",
+        "ts": "2026-02-01T10:00:05.000Z"
+      }
+    ],
+    "chan": 7,
+    "epoch": 3,
+    "seq": 7,
+    "type": "data_blocks",
+    "v": 1
+  },
+  {
+    "blocks": [
+      {
+        "id": "2026-02-01T10:00:08.000Z##0#q",
+        "kind": "queued",
+        "order": "2026-02-01T10:00:08.000Z##0",
+        "role": "user",
+        "text": "also run the tests",
+        "ts": "2026-02-01T10:00:08.000Z"
+      }
+    ],
+    "chan": 7,
+    "epoch": 3,
+    "seq": 8,
+    "type": "data_blocks",
+    "v": 1
+  },
+  {
+    "blocks": [
+      {
+        "id": "2026-02-01T10:00:09.000Z#a9#0#s",
+        "kind": "notice",
+        "order": "2026-02-01T10:00:09.000Z#a9#0",
+        "role": "system",
+        "subtype": "compact_boundary",
+        "text": "Conversation compacted",
+        "ts": "2026-02-01T10:00:09.000Z"
+      }
+    ],
+    "chan": 7,
+    "epoch": 3,
+    "seq": 9,
+    "type": "data_blocks",
+    "v": 1
+  },
+  {
+    "blocks": [
+      {
+        "id": "2026-02-01T10:00:10.000Z#b2#0#0",
+        "kind": "envelope",
+        "order": "2026-02-01T10:00:10.000Z#b2#0",
+        "role": "user",
+        "subtype": "compact_summary",
+        "ts": "2026-02-01T10:00:10.000Z"
+      }
+    ],
+    "chan": 7,
+    "epoch": 3,
+    "seq": 10,
+    "type": "data_blocks",
+    "v": 1
+  },
+  {
+    "blocks": [
+      {
+        "id": "2026-02-01T10:00:11.000Z#b3#0#0",
+        "kind": "envelope",
+        "order": "2026-02-01T10:00:11.000Z#b3#0",
+        "role": "user",
+        "text": "[SYSTEM NOTIFICATION - NOT USER INPUT]<task-notification></task-notification>",
+        "ts": "2026-02-01T10:00:11.000Z"
+      }
+    ],
+    "chan": 7,
+    "epoch": 3,
+    "seq": 11,
+    "type": "data_blocks",
+    "v": 1
+  },
+  {
+    "blocks": [
+      {
+        "id": "b4#0",
+        "kind": "text",
+        "order": "2026-02-01T10:00:12.000Z#b4#0",
+        "role": "user",
+        "text": "look at this",
+        "ts": "2026-02-01T10:00:12.000Z"
+      }
+    ],
+    "chan": 7,
+    "epoch": 3,
+    "seq": 12,
+    "type": "data_blocks",
+    "v": 1
+  },
+  {
+    "blocks": [
+      {
+        "id": "b4#1",
+        "image": {
+          "dataUrl": "data:image/png;base64,iVBORw0KGgo=",
+          "mediaType": "image/png"
+        },
+        "kind": "image",
+        "order": "2026-02-01T10:00:12.000Z#b4#1",
+        "role": "user",
+        "ts": "2026-02-01T10:00:12.000Z"
+      }
+    ],
+    "chan": 7,
+    "epoch": 3,
+    "seq": 13,
+    "type": "data_blocks",
+    "v": 1
+  },
+  {
+    "blocks": [
+      {
+        "id": "2026-02-01T10:00:13.000Z#b5#0#0",
+        "kind": "notice",
+        "order": "2026-02-01T10:00:13.000Z#b5#0",
+        "role": "user",
+        "text": "This session attached a picture Sylo cannot show here.",
+        "ts": "2026-02-01T10:00:13.000Z"
+      }
+    ],
+    "chan": 7,
+    "epoch": 3,
+    "seq": 14,
+    "type": "data_blocks",
+    "v": 1
+  },
+  {
+    "blocks": [
+      {
+        "id": "b6#0",
+        "kind": "file",
+        "order": "2026-02-01T10:00:14.000Z#b6#0",
+        "role": "user",
+        "ts": "2026-02-01T10:00:14.000Z",
+        "file": {
+          "dataUrl": "data:text/plain;base64,aGk=",
+          "mediaType": "text/plain",
+          "title": "n.txt"
+        }
+      }
+    ],
+    "chan": 7,
+    "epoch": 3,
+    "seq": 15,
+    "type": "data_blocks",
+    "v": 1
+  },
+  {
+    "blocks": [
+      {
+        "id": "b6#1",
+        "kind": "notice",
+        "order": "2026-02-01T10:00:14.000Z#b6#1",
+        "role": "user",
+        "text": "This session attached a video Sylo does not display yet.",
+        "ts": "2026-02-01T10:00:14.000Z"
+      }
+    ],
+    "chan": 7,
+    "epoch": 3,
+    "seq": 16,
+    "type": "data_blocks",
+    "v": 1
+  }
+]

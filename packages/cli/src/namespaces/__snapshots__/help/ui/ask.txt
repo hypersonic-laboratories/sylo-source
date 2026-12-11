@@ -1,0 +1,16 @@
+sylo ui ask: Offer a card that turns on location or notifications on their device.
+For when they ask you to turn on location or notifications, or you need a place or a way to tell them and they have it off. It changes nothing: the card under your reply opens the phone's own prompt when they tap it, and they may say no.
+
+Gate: read. Changes nothing.
+Usage: sylo ui ask --for <location|notifications>
+
+Flags:
+  --for <location|notifications> (required): What the card asks the device for.
+
+Output: up to 600 characters; longer output is cut.
+
+Examples:
+  sylo ui ask --for location
+    They said to turn on location.
+  sylo ui ask --for notifications
+    They want to be told when something needs them.

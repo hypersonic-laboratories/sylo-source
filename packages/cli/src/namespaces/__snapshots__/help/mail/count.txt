@@ -1,0 +1,23 @@
+sylo mail count: Count the conversations a search finds, such as how many are unread or starred.
+One answer, not a list: the number of conversations (threads) that match, as the mail's own search finds them. It says when the number is the mail's estimate, and an estimate is the answer. --day counts one day in the person's time zone; --senders also ranks who they are from, from the newest 30 conversations, for one request each. That one call is the whole answer to "how many on a day, and from whom": don't search or count again to check it. Gmail only for now.
+
+Gate: read. Changes nothing.
+Usage: sylo mail count [--query <text>] [--day <text>] [--senders] [--account <text>]
+
+Flags:
+  --query <text> (at most 400 chars): A search as the account's mail takes it, such as is:starred or from:ana@example.com is:unread; Gmail also takes newer_than:7d, in:spam and in:trash. Needed unless --day is given.
+  --day <text> (at most 10 chars): Only mail that came in on this day, as YYYY-MM-DD, in the person's time zone.
+  --senders: Also rank who the conversations are from, for one request more per 15 conversations.
+  --account <text> (at most 320 chars): The connected account to use, by its address; needed when several are connected.
+
+Output: up to 1500 characters; longer output is cut.
+
+Examples:
+  sylo mail count --query is:starred
+    How many conversations are starred.
+  sylo mail count --query in:spam
+    How many conversations are in Spam.
+  sylo mail count --query "from:ana@example.com is:unread" --account me@example.com
+    Unread from Ana in one account.
+  sylo mail count --day 2026-10-22 --senders
+    A day's conversations and the senders with most.

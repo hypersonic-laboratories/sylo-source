@@ -1,0 +1,14 @@
+sylo app draft --tool dropbox.add-folder: Make a folder in the person's Dropbox.
+A name in use gets a number added. The person can rename or remove it there.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo app draft --tool dropbox.add-folder --arg path=<text>
+
+Args:
+  path (required, at most 400 chars): The new folder's path from the top, such as /Trips/Lisbon.
+
+Output: up to 500 characters; longer output is cut.
+
+Examples:
+  sylo app draft --tool dropbox.add-folder --arg path=/Trips/Lisbon
+    A folder for the trip.

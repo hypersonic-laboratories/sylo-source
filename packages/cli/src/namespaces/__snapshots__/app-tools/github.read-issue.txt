@@ -1,0 +1,15 @@
+sylo app run --tool github.read-issue: Read one issue or pull request by number: who opened it and when, its state, labels and text.
+
+Gate: read. Changes nothing.
+Usage: sylo app run --tool github.read-issue --arg owner=<text> --arg repo=<text> --arg number=<n>
+
+Args:
+  owner (required, at most 100 chars): The repository's owner, a user or an organization.
+  repo (required, at most 100 chars): The repository's name.
+  number (required, at least 1): The issue's or pull request's number.
+
+Output: up to 8000 characters; longer output is cut.
+
+Examples:
+  sylo app run --tool github.read-issue --arg owner=example --arg repo=garden --arg number=12
+    Read issue 12.

@@ -1,0 +1,14 @@
+sylo app run --tool google-tasks.tasks: List the tasks of one of the person's Google Tasks lists, with what's due.
+
+Gate: read. Changes nothing.
+Usage: sylo app run --tool google-tasks.tasks [--arg list=<text>] [--arg done=<true|false>]
+
+Args:
+  list (at most 100 chars): A list's id, from google-tasks.lists; the person's own list when absent.
+  done: Include the tasks already done.
+
+Output: up to 6000 characters; longer output is cut.
+
+Examples:
+  sylo app run --tool google-tasks.tasks
+    The person's own list, open tasks.

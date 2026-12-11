@@ -1,0 +1,14 @@
+sylo chat reply: Make your next message a reply that quotes a message here, theirs or yours, as they can with Reply.
+For a message that isn't their latest: an older one, one of several they sent at once, or yours that they replied to. Give a few of its words as written, then write your answer; it shows under the quote. A plain answer to their latest message needs none.
+
+Gate: read. Changes nothing.
+Usage: sylo chat reply --to <text>
+
+Flags:
+  --to <text> (required, at most 120 chars): A few words from the message, as written.
+
+Output: up to 200 characters; longer output is cut.
+
+Examples:
+  sylo chat reply --to "the dentist on friday"
+    Answer their earlier message about the dentist, quoting it.

@@ -1,0 +1,9 @@
+{
+  "name": "@sylo/desktop",
+  "private": true,
+  "type": "module",
+  "description": "Sylo for macOS, Windows and Linux (Tauri): the Tauri CLI that builds its installers. The app itself is the Rust workspace in src-tauri/.",
+  "devDependencies": {
+    "@tauri-apps/cli": "catalog:"
+  }
+}

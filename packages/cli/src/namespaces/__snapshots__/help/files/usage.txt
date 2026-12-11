@@ -1,0 +1,11 @@
+sylo files usage: Tell what is using the person's Drive.
+Their Drive's use in five parts that add up to what it holds (Files, Photos and video, Apps, Memory and Journal, Other), the most each app keeps, and what the tasks and chats of the last days kept. It names no file.
+
+Gate: read. Changes nothing.
+Usage: sylo files usage
+
+Output: up to 2000 characters; longer output is cut.
+
+Examples:
+  sylo files usage
+    What is using their space.

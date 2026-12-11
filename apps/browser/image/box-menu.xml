@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The window manager's one menu (the Dockerfile binds it to Ctrl+Alt+T and a right click on the desktop). Its one entry opens the terminal;
+     it holds nothing that changes desktops or moves windows, which would undo the person's own desktop (the browser-box spec, rule 51). -->
+<openbox_menu xmlns="http://openbox.org/3.4/menu">
+  <menu id="sylo-box" label="Box">
+    <item label="Terminal">
+      <action name="Execute"><command>/usr/local/bin/box-terminal</command></action>
+    </item>
+  </menu>
+</openbox_menu>

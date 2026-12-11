@@ -1,0 +1,14 @@
+sylo app run --tool dropbox.search: Find files and folders in the person's Dropbox by name or by what they hold.
+
+Gate: read. Changes nothing.
+Usage: sylo app run --tool dropbox.search --arg query=<text> [--arg limit=<n>]
+
+Args:
+  query (required, at most 200 chars): Words to find, such as passport scan.
+  limit (default 10, 1 to 30): Most items to list.
+
+Output: up to 5000 characters; longer output is cut.
+
+Examples:
+  sylo app run --tool dropbox.search --arg "query=passport scan"
+    Find the passport scan.

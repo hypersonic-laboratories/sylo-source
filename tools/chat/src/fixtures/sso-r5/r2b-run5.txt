@@ -1,0 +1,9 @@
+$ pnpm --filter @sylo/chat start lab record --since 4 --run IAPeSl3P
+$ node --conditions=@sylo/source src/main.ts lab record --since 4 --run IAPeSl3P
+# edge c008de36cf9bf00d2cc07ef449924d2b217a634e newest 366873 gap false
+# run IAPeSl3P lines 5 from 2026-11-12T06:59:51.938Z last run_end
+366677 2026-11-12T06:59:51.938Z box.signin step=hold_run run=IAPeSl3P state=working
+366678 2026-11-12T06:59:51.938Z box.signin step=start run=IAPeSl3P attempt=7vvsmKUM
+366679 2026-11-12T06:59:51.938Z box.signin step=errand run=IAPeSl3P where=chrome via=google site_bound=refused named=not_own_brief stage=verify_start attempt=7vvsmKUM
+366680 2026-11-12T06:59:51.938Z box.signin step=told run=IAPeSl3P outcome=stopped live=yes
+366703 2026-11-12T06:59:55.209Z box.signin step=run_end run=IAPeSl3P result=done

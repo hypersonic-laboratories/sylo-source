@@ -1,0 +1,18 @@
+sylo ui show: Show how to lay out a reply as UI: the syntax, every component, the actions and limits.
+Read it before your first block in a run. With a component it prints that one's items, limits and an example; with plan, the input a plan page is drawn from.
+
+Gate: read. Changes nothing.
+Usage: sylo ui show [--component <table|options|place|flight|map|fares|stays|checklist|timeline|stats|chart|link|buttons|quote|plan>]
+
+Flags:
+  --component <table|options|place|flight|map|fares|stays|checklist|timeline|stats|chart|link|buttons|quote|plan>: One component, such as table or options, or plan for the input of a plan page.
+
+Output: up to 1600 characters; longer output is cut.
+
+Examples:
+  sylo ui show
+    The whole page.
+  sylo ui show --component timeline
+    How to write a timeline.
+  sylo ui show --component plan
+    The input of a plan page for a day or a week.

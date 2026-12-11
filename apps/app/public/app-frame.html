@@ -1,0 +1,45 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; child-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'"><meta http-equiv="x-dns-prefetch-control" content="off"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width, initial-scale=1"><style>html,body{margin:0;height:100%;background:transparent}iframe{display:block;border:0;width:100%;height:100%}</style></head><body><iframe id="app" title="App" sandbox="allow-scripts allow-forms" allow="accelerometer 'none'; autoplay 'none'; bluetooth 'none'; camera 'none'; clipboard-read 'none'; clipboard-write 'none'; display-capture 'none'; encrypted-media 'none'; fullscreen 'none'; gamepad 'none'; geolocation 'none'; gyroscope 'none'; hid 'none'; idle-detection 'none'; magnetometer 'none'; microphone 'none'; midi 'none'; payment 'none'; publickey-credentials-get 'none'; screen-wake-lock 'none'; serial 'none'; usb 'none'; web-share 'none'; xr-spatial-tracking 'none'"></iframe><script>
+(function () {
+  var app = document.getElementById("app");
+  var max = 262144;
+  var told = {};
+  function toHost(text) {
+    var native = window.ReactNativeWebView;
+    if (native) {
+      native.postMessage(text);
+    } else if (parent !== window) {
+      parent.postMessage(text, "*");
+    }
+  }
+  function fromApp(data) {
+    var text;
+    try { text = JSON.stringify(data); } catch { return; }
+    if (typeof text !== "string") { return; }
+    if (text.length <= max) { toHost("c" + text); return; }
+    var id = data && typeof data === "object" ? data.id : undefined;
+    if (typeof id === "string" && id.length > 0 && id.length <= 64) { toHost("o" + id); }
+  }
+  addEventListener("message", function (event) {
+    if (event.source === app.contentWindow) { fromApp(event.data); return; }
+    var own = event.data && typeof event.data.syloApp === "string";
+    if (event.source === parent && parent !== window && !own) { app.contentWindow.postMessage(event.data, "*"); }
+  });
+  document.addEventListener("securitypolicyviolation", function (event) {
+    var directive = String(event.effectiveDirective).slice(0, 40);
+    if (!Object.prototype.hasOwnProperty.call(told, directive)) {
+      told[directive] = true;
+      toHost("n" + directive);
+    }
+  });
+  window.__syloReply = function (reply) { app.contentWindow.postMessage(reply, "*"); };
+})();
+</script><script>
+addEventListener("message", function take(event) {
+  var data = event.data;
+  if (event.source !== parent || parent === window || !data || typeof data.syloApp !== "string") { return; }
+  removeEventListener("message", take);
+  var frame = document.getElementById("app");
+  frame.title = typeof data.title === "string" ? data.title : "";
+  frame.srcdoc = data.syloApp;
+});
+</script></body></html>

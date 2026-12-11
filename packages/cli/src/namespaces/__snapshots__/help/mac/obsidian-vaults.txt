@@ -1,0 +1,11 @@
+sylo mac obsidian-vaults: List the Obsidian vaults the person linked on their Mac: name, path and how many notes.
+Start here. The paths it prints are what obsidian-search takes as --folder. Says so when none is linked.
+
+Gate: read. Changes nothing.
+Usage: sylo mac obsidian-vaults
+
+Output: up to 3000 characters; longer output is cut.
+
+Examples:
+  sylo mac obsidian-vaults
+    The linked vaults.

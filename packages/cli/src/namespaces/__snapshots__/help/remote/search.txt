@@ -1,0 +1,21 @@
+sylo remote search: Search their Claude Code sessions for words, on the computer they ran on.
+The search runs on their computer, over the sessions in the folders they chose there: what was asked, what Claude Code said, the tools it called and what they returned. Each hit is a session, a line, who said it, when, the folder and a short excerpt. Read around one with sylo remote read --at.
+
+Gate: read. Changes nothing.
+Usage: sylo remote search --query <text> [--from <text>] [--to <text>] [--computer <text>] [--folder <text>] [--limit <n>]
+
+Flags:
+  --query <text> (required, at most 200 chars): The words to look for, such as a name, an error or a file.
+  --from <text> (at most 10 chars): Only from this day on, YYYY-MM-DD (UTC).
+  --to <text> (at most 10 chars): Only up to and including this day, YYYY-MM-DD (UTC).
+  --computer <text> (at most 40 chars): Only this computer, by its name as sylo remote list shows it.
+  --folder <text> (at most 1024 chars): Only sessions in this folder, in ~/ form, inside one they chose.
+  --limit <n> (1 to 20): At most this many hits.
+
+Output: up to 6000 characters; longer output is cut.
+
+Examples:
+  sylo remote search --query "migration"
+    Where migrations came up, on every computer.
+  sylo remote search --query "login bug" --from 2026-11-01 --computer "Studio Mac"
+    This month, on one computer.

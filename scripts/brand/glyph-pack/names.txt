@@ -1,0 +1,17 @@
+Life|check-circle checks list-checks list-bullets list-dashes note notebook note-pencil book-open books bookmark flag star heart target trophy medal lightbulb sparkle smiley repeat fire seal-check
+Time|timer clock alarm calendar calendar-check calendar-dots hourglass clock-counter-clockwise bell bell-ringing
+Money|wallet coins money piggy-bank credit-card receipt bank currency-dollar tag shopping-cart shopping-bag storefront gift scales percent
+Health|heartbeat heart-straight pill stethoscope first-aid-kit syringe thermometer barbell person-simple-run person-simple-walk bicycle drop moon bed brain tooth eye smiley-meh
+Food|fork-knife coffee beer-bottle wine pizza hamburger cooking-pot carrot cookie ice-cream bowl-food orange-slice apple-logo egg cake knife bread
+Home|house house-line couch bed lamp plant tree-palm key lock door garage washing-machine bathtub toilet shower fan thermometer-hot lightning plug
+Weather|sun moon-stars cloud cloud-rain cloud-snow cloud-lightning wind snowflake rainbow thermometer-simple umbrella tornado flame leaf flower tree mountains waves paw-print bird fish bug
+Media|music-note music-notes headphones microphone playlist play-circle video-camera film-strip camera image images television radio vinyl-record speaker-high game-controller guitar piano-keys palette paint-brush pen-nib
+Communication|chat-circle chat-text chats envelope envelope-simple phone phone-call paper-plane-tilt at share-network megaphone newspaper rss translate hand-waving user-circle users users-three user-plus
+Work|briefcase folder folder-open file file-text files clipboard clipboard-text notepad pencil-simple pen article presentation-chart table kanban tray archive paperclip printer suitcase-simple building-office buildings handshake identification-card
+Data|chart-bar chart-line chart-line-up chart-pie chart-donut chart-polar chart-scatter trend-up trend-down gauge speedometer pulse database cpu hard-drives cloud-arrow-up cloud-arrow-down
+Travel|map-pin map-trifold compass navigation-arrow airplane-tilt car train bus boat taxi motorcycle globe globe-hemisphere-west suitcase tent campfire binoculars path signpost road-horizon
+Learning|graduation-cap student exam book-bookmark pencil-line calculator flask atom math-operations puzzle-piece chalkboard-teacher translate textbox
+Tools|code terminal git-branch bug-beetle wrench hammer gear sliders magnifying-glass funnel lightning-slash shield-check shield fingerprint link qr-code barcode robot rocket-launch toolbox
+Shapes|squares-four circle square triangle diamond hexagon star-four dots-three-circle app-window stack cube package selection grid-four rows layout
+Sport|soccer-ball basketball football tennis-ball golf boxing-glove person-simple-swim person-simple-tai-chi person-simple-ski sneaker
+Misc|dice-five confetti balloon crown ghost skull sword shield-star baby dog cat horse smiley-sticker mask-happy

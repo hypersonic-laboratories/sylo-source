@@ -1,0 +1,21 @@
+{
+  "name": "@sylo/keys",
+  "private": true,
+  "type": "module",
+  "description": "The key page: a web device's keys on their own origin, behind the person's passkey (crypto objects rules 247 to 259).",
+  "scripts": {
+    "build": "node build.mjs",
+    "release": "node src/release/cli.ts"
+  },
+  "dependencies": {
+    "@sylo/crypto": "workspace:*",
+    "@sylo/protocol": "workspace:*"
+  },
+  "devDependencies": {
+    "@sylo/chat": "workspace:*",
+    "@types/node": "catalog:",
+    "esbuild": "0.28.1",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

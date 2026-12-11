@@ -1,0 +1,15 @@
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-indexing-slicing-in-tests = true
+avoid-breaking-exported-api = false
+max-fn-params-bools = 0
+disallowed-methods = [
+  { path = "std::time::SystemTime::now", reason = "inject time; only the clock module reads it" },
+  { path = "std::env::var", reason = "configuration arrives as parameters" },
+  { path = "std::env::var_os", reason = "configuration arrives as parameters" },
+]
+disallowed-types = [
+  { path = "std::collections::HashMap", reason = "random iteration order", replacement = "std::collections::BTreeMap" },
+  { path = "std::collections::HashSet", reason = "random iteration order", replacement = "std::collections::BTreeSet" },
+]

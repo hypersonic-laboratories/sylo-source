@@ -1,0 +1,489 @@
+// Computer use is in a build only for the environments a Mac may be linked in: local, staging and production. Any other build has none.
+// Approvals are in every build, on real approvals.
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+// device storage that outlives a module reset, as a phone's does between launches (the update that has no marker reads what the launch before kept)
+const disk = vi.hoisted(() => new Map<string, string | boolean>());
+vi.mock("react-native-mmkv", () => ({
+  createMMKV: () => ({
+    getString: (key: string) => (typeof disk.get(key) === "string" ? disk.get(key) : undefined),
+    getBoolean: (key: string) => (typeof disk.get(key) === "boolean" ? disk.get(key) : undefined),
+    set: (key: string, value: string | boolean) => disk.set(key, value),
+  }),
+}));
+
+async function computerUse(env: string | undefined): Promise<boolean> {
+  vi.stubEnv("EXPO_PUBLIC_SYLO_ENV", env);
+  vi.resetModules();
+  return (await import("./release")).RELEASE.computerUse;
+}
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  disk.clear();
+});
+
+describe("RELEASE.computerUse", () => {
+  it("is on in local and staging builds", async () => {
+    expect(await computerUse(undefined)).toBe(true);
+    expect(await computerUse("")).toBe(true);
+    expect(await computerUse("local")).toBe(true);
+    expect(await computerUse("staging")).toBe(true);
+  });
+
+  it("is on in a production build, as in staging's", async () => {
+    expect(await computerUse("production")).toBe(true);
+  });
+
+  it("is off in a build for any environment it doesn't know", async () => {
+    expect(await computerUse("preview")).toBe(false);
+    expect(await computerUse("Staging")).toBe(false);
+    expect(await computerUse("staging ")).toBe(false);
+    expect(await computerUse("Production")).toBe(false);
+    expect(await computerUse("production ")).toBe(false);
+  });
+});
+
+async function yourMac(env: string | undefined): Promise<boolean> {
+  vi.stubEnv("EXPO_PUBLIC_SYLO_ENV", env);
+  vi.resetModules();
+  return (await import("./release")).RELEASE.yourMac;
+}
+
+describe("RELEASE.yourMac", () => {
+  it("is on in local and staging builds", async () => {
+    expect(await yourMac(undefined)).toBe(true);
+    expect(await yourMac("local")).toBe(true);
+    expect(await yourMac("staging")).toBe(true);
+  });
+
+  it("is on in a production build, as in staging's", async () => {
+    expect(await yourMac("production")).toBe(true);
+  });
+
+  it("is off in a build for any environment it doesn't know", async () => {
+    expect(await yourMac("preview")).toBe(false);
+    expect(await yourMac("Staging")).toBe(false);
+    expect(await yourMac("Production")).toBe(false);
+  });
+});
+
+async function release() {
+  vi.resetModules();
+  return (await import("./release")).RELEASE;
+}
+
+describe("RELEASE and approvals", () => {
+  it("has the approval card", async () => {
+    const all = await release();
+    expect(all.chat.approvals).toBe(true);
+    // Customize is the one place for the name and the look; making your own face waits for the making
+    expect(all.yourSylo.ownAvatar).toBe(false);
+    expect(all.yourSylo.customize).toBe(true);
+  });
+});
+
+describe("RELEASE.mepedia.keeping", () => {
+  it("is on in every build: the page is the one place a setting your Sylo can't read is set again, and Mepedia and Import send people to it", async () => {
+    for (const env of [undefined, "local", "staging", "production"]) {
+      vi.stubEnv("EXPO_PUBLIC_SYLO_ENV", env);
+      vi.resetModules();
+      expect((await import("./release")).RELEASE.mepedia.keeping, env ?? "unset").toBe(true);
+    }
+  });
+});
+
+describe("RELEASE.yourSylo.stickers", () => {
+  async function stickers(dev: boolean): Promise<boolean> {
+    vi.stubGlobal("__DEV__", dev);
+    vi.resetModules();
+    try {
+      return (await import("./release")).RELEASE.yourSylo.stickers;
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  }
+
+  it("is on in every build now that the book is live: the section itself waits for the book to arrive (features/sylo/Segments)", async () => {
+    expect(await stickers(false)).toBe(true);
+    expect(await stickers(true)).toBe(true);
+  });
+});
+
+describe("RELEASE.tabs", () => {
+  it("has Chat, Feed, Ideas, Tasks and Mepedia in the bar, and keeps Today's code and Library out of it", async () => {
+    const all = await release();
+    expect(all.tabs).toMatchObject({ chat: true, feed: true, ideas: true, today: false, things: true, library: false, mepedia: true });
+  });
+});
+
+describe("RELEASE.libraryRoute", () => {
+  it("opens the Library's pages without a tab for it: the iOS bar holds five", async () => {
+    const all = await release();
+    expect(all.tabs.library).toBe(false);
+    expect(all.libraryRoute).toBe(true);
+  });
+});
+
+async function hub(env: string | undefined, store?: string): Promise<boolean> {
+  vi.stubEnv("EXPO_PUBLIC_SYLO_ENV", env);
+  vi.stubEnv("EXPO_PUBLIC_SYLO_STORE", store);
+  vi.resetModules();
+  return (await import("./release")).RELEASE.hub;
+}
+
+async function lockOut(env: string | undefined, store?: string): Promise<boolean> {
+  vi.stubEnv("EXPO_PUBLIC_SYLO_ENV", env);
+  vi.stubEnv("EXPO_PUBLIC_SYLO_STORE", store);
+  vi.resetModules();
+  return (await import("./release")).RELEASE.lockOut;
+}
+
+describe("RELEASE.lockOut", () => {
+  it("is on in staging and local builds, where a rotation is tried before any real phone has run one", async () => {
+    expect(await lockOut("staging")).toBe(true);
+    expect(await lockOut("local")).toBe(true);
+  });
+
+  it("is off in production and in a build that names no environment, and a store build is no different", async () => {
+    expect(await lockOut("production")).toBe(false);
+    expect(await lockOut(undefined)).toBe(false);
+    expect(await lockOut("staging", "1")).toBe(true);
+    expect(await lockOut("local", "1")).toBe(true);
+  });
+});
+
+describe("RELEASE.peers", () => {
+  it("is on exactly where lockOut is: a rotation is what makes the keys it publishes safe to hand out", async () => {
+    for (const env of ["staging", "local", "production", undefined]) {
+      vi.stubEnv("EXPO_PUBLIC_SYLO_ENV", env);
+      vi.stubEnv("EXPO_PUBLIC_SYLO_STORE", undefined);
+      vi.resetModules();
+      const { RELEASE } = await import("./release");
+      expect(RELEASE.peers).toBe(RELEASE.lockOut);
+    }
+  });
+
+  it("is on in a staging build, a store build of it included", async () => {
+    const peers = async (env: string, store?: string): Promise<boolean> => {
+      vi.stubEnv("EXPO_PUBLIC_SYLO_ENV", env);
+      vi.stubEnv("EXPO_PUBLIC_SYLO_STORE", store);
+      vi.resetModules();
+      return (await import("./release")).RELEASE.peers;
+    };
+    expect(await peers("staging")).toBe(true);
+    expect(await peers("staging", "1")).toBe(true);
+  });
+});
+
+describe("RELEASE.hub", () => {
+  it("is on in the builds that carry a Hub seed, internal staging and local included", async () => {
+    expect(await hub("staging")).toBe(true);
+    expect(await hub("local")).toBe(true);
+  });
+
+  it("is on in production, which carries its own seed, and off in a build that names no environment", async () => {
+    expect(await hub("production")).toBe(true);
+    expect(await hub(undefined)).toBe(false);
+  });
+
+  it("is the same in a store build, which the store profiles give staging's environment", async () => {
+    expect(await hub("staging", "1")).toBe(true);
+    expect(await hub("local", "1")).toBe(true);
+    expect(await hub("production", "1")).toBe(true);
+  });
+});
+
+async function inBuild(store: string | undefined) {
+  vi.stubEnv("EXPO_PUBLIC_SYLO_ENV", "staging");
+  vi.stubEnv("EXPO_PUBLIC_SYLO_STORE", store);
+  vi.resetModules();
+  return (await import("./release")).RELEASE;
+}
+
+// A store build differs from every other in two platform rules only: no list of plans and their prices (no in-app purchase), and on Android no photo roll.
+describe("RELEASE in a store build (EXPO_PUBLIC_SYLO_STORE=1)", () => {
+  it("hides the plans list and nothing else", async () => {
+    const r = await inBuild("1");
+    expect(r.store).toEqual({ plans: false });
+    expect(r.hub).toBe(true);
+    expect(r.calls).toBe("soon");
+  });
+
+  it("keeps everything else the staging build has", async () => {
+    const store = await inBuild("1");
+    const plain = await inBuild(undefined);
+    const { store: _store, ...rest } = store;
+    const { store: _s, ...plainRest } = plain;
+    expect(rest).toEqual(plainRest);
+  });
+
+  it("leaves plans on in a build that is not for a store", async () => {
+    expect((await inBuild(undefined)).store).toEqual({ plans: true });
+  });
+
+  it("hides Messaging channels in every build", async () => {
+    expect((await inBuild("1")).settings.messaging).toBe(false);
+    expect((await inBuild(undefined)).settings.messaging).toBe(false);
+  });
+});
+
+describe("RELEASE in an update to a store build", () => {
+  it("keeps plans off when the update carries no marker, after a launch of the build's own bundle that had it", async () => {
+    const first = await inBuild("1");
+    expect(first.store).toEqual({ plans: false });
+    // an over-the-air update: the same install, a bundle with no marker
+    const update = await inBuild(undefined);
+    expect(update.store).toEqual({ plans: false });
+  });
+
+  it("does not turn a build that never had the marker into a store build", async () => {
+    await inBuild(undefined);
+    expect((await inBuild(undefined)).store).toEqual({ plans: true });
+  });
+});
+
+async function computerHomes(env: string | undefined): Promise<boolean> {
+  vi.stubEnv("EXPO_PUBLIC_SYLO_ENV", env);
+  vi.resetModules();
+  return (await import("./release")).RELEASE.computerHomes;
+}
+
+describe("RELEASE.computerHomes", () => {
+  it("offers a Sylo on a computer in local and staging builds, whatever the device", async () => {
+    expect(await computerHomes(undefined)).toBe(true);
+    expect(await computerHomes("")).toBe(true);
+    expect(await computerHomes("local")).toBe(true);
+    expect(await computerHomes("staging")).toBe(true);
+  });
+
+  it("offers one in a production build, as in staging's", async () => {
+    expect(await computerHomes("production")).toBe(true);
+  });
+
+  it("offers none in a build for any environment it doesn't know", async () => {
+    expect(await computerHomes("preview")).toBe(false);
+    expect(await computerHomes("Staging")).toBe(false);
+    expect(await computerHomes("Production")).toBe(false);
+  });
+});
+
+// Every flag a linked computer turns on, whatever else the two builds differ in: production's build shows what staging's shows.
+describe("what a linked computer adds to a build", () => {
+  async function linked(env: string, store: boolean) {
+    vi.stubEnv("EXPO_PUBLIC_SYLO_ENV", env);
+    vi.stubEnv("EXPO_PUBLIC_SYLO_STORE", store ? "1" : "");
+    vi.resetModules();
+    const { RELEASE } = await import("./release");
+    return {
+      remote: RELEASE.apps.remote,
+      computerUse: RELEASE.computerUse,
+      yourMac: RELEASE.yourMac,
+      computerHomes: RELEASE.computerHomes,
+      chromeExtension: RELEASE.chromeExtension,
+      where: RELEASE.onboarding.where,
+      wherePc: RELEASE.onboarding.wherePc,
+      whereMac: RELEASE.onboarding.whereMac,
+    };
+  }
+  const ALL_ON = { remote: true, computerUse: true, yourMac: true, computerHomes: true, chromeExtension: true, where: "on", wherePc: "on", whereMac: "on" };
+
+  it("is all of it in staging's build, a store build or not", async () => {
+    expect(await linked("staging", false)).toEqual(ALL_ON);
+    expect(await linked("staging", true)).toEqual(ALL_ON);
+  });
+
+  // Production's build adds its own Web Store item, the public one, as staging's adds staging's.
+  it("is all of it in production's build too, a store build or not, Sylo in Chrome included", async () => {
+    expect(await linked("production", false)).toEqual(ALL_ON);
+    expect(await linked("production", true)).toEqual(ALL_ON);
+  });
+
+  it("has Sylo in Chrome in a local build, which names no environment or `local`", async () => {
+    expect((await linked("", false)).chromeExtension).toBe(true);
+    expect((await linked("local", false)).chromeExtension).toBe(true);
+  });
+
+  it("is none of the environment's part in a build for an environment it doesn't know", async () => {
+    const none = { ...ALL_ON, remote: false, computerUse: false, yourMac: false, computerHomes: false, chromeExtension: false };
+    expect(await linked("preview", false)).toEqual(none);
+    expect(await linked("preview", true)).toEqual(none);
+  });
+});
+
+describe("computerHomeAvailable", () => {
+  const mac = { mac: true, macos: 14, hardware: true, channel: true } as const;
+
+  it("is on only in the desktop app on a Mac on macOS 14 or later, its keys in hardware, in a release channel's build", async () => {
+    const { computerHomeAvailable } = await import("./release");
+    expect(computerHomeAvailable(mac)).toBe(true);
+    expect(computerHomeAvailable({ ...mac, macos: 26 })).toBe(true);
+  });
+
+  it("stays off everywhere else, so the choice stays Coming soon", async () => {
+    const { computerHomeAvailable } = await import("./release");
+    expect(computerHomeAvailable(undefined)).toBe(false);
+    expect(computerHomeAvailable({ mac: false, macos: 0, hardware: false, channel: false })).toBe(false);
+    expect(computerHomeAvailable({ ...mac, mac: false })).toBe(false);
+    expect(computerHomeAvailable({ ...mac, macos: 13 })).toBe(false);
+    expect(computerHomeAvailable({ ...mac, hardware: false })).toBe(false);
+    expect(computerHomeAvailable({ ...mac, channel: false })).toBe(false);
+  });
+
+  it("takes a PC that says it can: a new enough Windows, its keys in hardware, in a build that can run it", async () => {
+    const { computerHomeAvailable, COMPUTER_HOME_MIN_WINDOWS } = await import("./release");
+    const pc = { mac: false, macos: 0, windows: COMPUTER_HOME_MIN_WINDOWS, hardware: true, channel: true } as const;
+    expect(computerHomeAvailable(pc)).toBe(true);
+    expect(computerHomeAvailable({ ...pc, windows: 26200 })).toBe(true);
+    expect(computerHomeAvailable({ ...pc, windows: COMPUTER_HOME_MIN_WINDOWS - 1 })).toBe(false);
+    expect(computerHomeAvailable({ ...pc, hardware: false })).toBe(false);
+    expect(computerHomeAvailable({ ...pc, channel: false })).toBe(false);
+    expect(computerHomeAvailable({ mac: false, macos: 0, hardware: true, channel: true })).toBe(false);
+    expect(computerHomeAvailable({ ...pc, macos: 99, windows: 0 })).toBe(false);
+  });
+
+  it("is the Mac and the PC the setup's words name, at the versions they name", async () => {
+    const { COMPUTER_HOME_MIN_MACOS, COMPUTER_HOME_MIN_WINDOWS } = await import("./release");
+    const { HOLDS } = await import("./features/onboarding/where/words");
+    expect(HOLDS.kind).toBe("Mac or PC");
+    expect(HOLDS.needs).toContain(`macOS ${COMPUTER_HOME_MIN_MACOS} or later`);
+    // Windows 11's first build is 22000: the words say the version a person knows, so a new floor changes them too
+    expect(COMPUTER_HOME_MIN_WINDOWS).toBe(22_000);
+    expect(HOLDS.needs).toContain("a PC with Windows 11 or later");
+  });
+
+  it("takes nothing from Linux's window, which says only that it is no Mac, nor from a build outside a release channel", async () => {
+    const { computerHomeAvailable } = await import("./release");
+    const { readHostFacts } = await import("./core/desktop/home-facts");
+    expect(computerHomeAvailable(readHostFacts({ mac: false }))).toBe(false);
+    expect(computerHomeAvailable(readHostFacts({ mac: false, windows: 26200, hardware: true, channel: false }))).toBe(false);
+    expect(computerHomeAvailable(readHostFacts({ mac: false, windows: 19045, hardware: true, channel: true }))).toBe(false);
+    expect(computerHomeAvailable(readHostFacts({ mac: false, windows: 26200, hardware: true, channel: true }))).toBe(true);
+  });
+
+  it("opens the computer's setup in this build, on a phone or in a browser, and in a PC's or a Mac's window", async () => {
+    vi.resetModules();
+    const { RELEASE } = await import("./release");
+    expect(RELEASE.onboarding.where).toBe("on");
+    expect(RELEASE.onboarding.wherePc).toBe("on");
+    expect(RELEASE.onboarding.whereMac).toBe("on");
+  });
+});
+
+describe("RELEASE.apps.music", () => {
+  async function music(env: string | undefined): Promise<boolean> {
+    vi.stubEnv("EXPO_PUBLIC_SYLO_ENV", env);
+    vi.resetModules();
+    return (await import("./release")).RELEASE.apps.music;
+  }
+
+  it("is in local and staging builds", async () => {
+    expect(await music(undefined)).toBe(true);
+    expect(await music("local")).toBe(true);
+    expect(await music("staging")).toBe(true);
+  });
+
+  it("is in the build for an owner's dev environment, which runs as staging", async () => {
+    // devSettings (scripts/android-build.mjs) sets EXPO_PUBLIC_SYLO_ENV to staging for the owner's build
+    expect(await music("staging")).toBe(true);
+  });
+
+  it("is in no production build and none for an environment it doesn't know", async () => {
+    expect(await music("production")).toBe(false);
+    expect(await music("preview")).toBe(false);
+  });
+
+  it("is in a store build as in any other", async () => {
+    vi.stubEnv("EXPO_PUBLIC_SYLO_STORE", "1");
+    expect(await music("staging")).toBe(true);
+    expect(await music("local")).toBe(true);
+  });
+});
+
+describe("RELEASE.settings.customConnectors", () => {
+  const custom = async (env: string | undefined, store?: string): Promise<boolean> => {
+    vi.stubEnv("EXPO_PUBLIC_SYLO_ENV", env);
+    vi.stubEnv("EXPO_PUBLIC_SYLO_STORE", store);
+    vi.resetModules();
+    return (await import("./release")).RELEASE.settings.customConnectors;
+  };
+
+  it("is on in local and staging builds, where the lab mode that runs custom connectors is", async () => {
+    expect(await custom(undefined)).toBe(true);
+    expect(await custom("local")).toBe(true);
+    expect(await custom("staging")).toBe(true);
+  });
+
+  it("is off in production and in an environment it doesn't know, and a store build is no different", async () => {
+    expect(await custom("production")).toBe(false);
+    expect(await custom("preview")).toBe(false);
+    expect(await custom("staging", "1")).toBe(true);
+    expect(await custom("local", "1")).toBe(true);
+  });
+});
+
+describe("RELEASE.uncensored", () => {
+  async function uncensored(env: string | undefined, store?: string): Promise<boolean> {
+    vi.stubEnv("EXPO_PUBLIC_SYLO_ENV", env);
+    vi.stubEnv("EXPO_PUBLIC_SYLO_STORE", store);
+    vi.resetModules();
+    return (await import("./release")).RELEASE.uncensored;
+  }
+  it("is on in a local or staging build and off in every other environment", async () => {
+    expect(await uncensored("local")).toBe(true);
+    expect(await uncensored("staging")).toBe(true);
+    expect(await uncensored("production")).toBe(false);
+    expect(await uncensored("preview")).toBe(false);
+    expect(await uncensored(undefined)).toBe(false);
+  });
+
+  it("is the same in a store build of the environment", async () => {
+    expect(await uncensored("staging", "1")).toBe(true);
+    expect(await uncensored("local", "1")).toBe(true);
+  });
+});
+
+// The gate never requires Uncensored mode's files in any environment but staging and local (the import graph is pinned in tools/src/uncensored-gate.test.ts).
+describe("Uncensored mode's files", () => {
+  it("has a gate that requires the feature in exactly the builds RELEASE.uncensored names", async () => {
+    for (const [env, store] of [
+      ["local", undefined],
+      ["staging", undefined],
+      ["production", undefined],
+      ["preview", undefined],
+      [undefined, undefined],
+      ["staging", "1"],
+      ["local", "1"],
+    ] as const) {
+      vi.stubEnv("EXPO_PUBLIC_SYLO_ENV", env);
+      vi.stubEnv("EXPO_PUBLIC_SYLO_STORE", store);
+      vi.resetModules();
+      const gate = await import("@/features/uncensored/gate");
+      expect(gate.uncensoredBuilt, `${env} ${store}`).toBe((await import("./release")).RELEASE.uncensored);
+    }
+  });
+});
+
+describe("RELEASE.settings.catalogueConnect", () => {
+  async function catalogueConnect(env: string | undefined): Promise<boolean> {
+    vi.stubEnv("EXPO_PUBLIC_SYLO_ENV", env);
+    vi.resetModules();
+    return (await import("./release")).RELEASE.settings.catalogueConnect;
+  }
+
+  it("is in local and staging builds", async () => {
+    expect(await catalogueConnect(undefined)).toBe(true);
+    expect(await catalogueConnect("local")).toBe(true);
+    expect(await catalogueConnect("staging")).toBe(true);
+  });
+
+  it("is in no production build and none for an environment it doesn't know", async () => {
+    expect(await catalogueConnect("production")).toBe(false);
+    expect(await catalogueConnect("preview")).toBe(false);
+  });
+
+  it("is in a store build as in any other", async () => {
+    vi.stubEnv("EXPO_PUBLIC_SYLO_STORE", "1");
+    expect(await catalogueConnect("staging")).toBe(true);
+  });
+});

@@ -1,0 +1,14 @@
+sylo skill search: Look for a reviewed skill for a job.
+Searches the skills in the Hub and lists up to 8, the best match first (one the person saved wins a close tie), with what each one uses. Nothing you type leaves your Sylo. Read the one that fits with sylo skill read.
+
+Gate: read. Changes nothing.
+Usage: sylo skill search --query <text>
+
+Flags:
+  --query <text> (required, at most 200 chars): The job in a few words, such as book a flight.
+
+Output: up to 3600 characters; longer output is cut.
+
+Examples:
+  sylo skill search --query "book a flight"
+    Find a skill for booking a flight.

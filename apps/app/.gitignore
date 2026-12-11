@@ -1,0 +1,9 @@
+# Expo's local state, and the native projects it generates from app.json (continuous native generation).
+.expo/
+android/
+ios/
+expo-env.d.ts
+# The crypto core's module, copied in from crypto/wasm's build for the web build to serve.
+public/sylo_crypto.wasm
+# The build settings scripts/eas-ship.sh writes for EAS's servers before a native build: never committed, but in EAS's upload (/.easignore).
+/.env

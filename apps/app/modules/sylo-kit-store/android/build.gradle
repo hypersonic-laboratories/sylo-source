@@ -1,0 +1,20 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'im.sylo.kitstore'
+version = '0.0.0'
+
+android {
+  namespace "expo.modules.sylo.kitstore"
+  defaultConfig {
+    versionCode 1
+    versionName '0.0.0'
+  }
+}
+
+dependencies {
+  // Block Store: data the person's Google account backs up end to end and restores onto a new phone. It sends nothing to us.
+  implementation "com.google.android.gms:play-services-auth-blockstore:16.4.0"
+}

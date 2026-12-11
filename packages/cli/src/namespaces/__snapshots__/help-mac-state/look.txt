@@ -1,0 +1,22 @@
+sylo mac look: Read what an app's window on their Mac shows, as a list of its elements.
+Lists the window's size, then its elements: each one's number, such as e12, its kind, its title and its value. A password field is listed without its value. Not while the Mac's screen is locked. --wait-for waits until an element holds that text, for up to --seconds, and says whether it did; either way it answers with the window.
+
+Gate: read. Changes nothing.
+Usage: sylo mac look --app <text> [--find <text>] [--ocr] [--wait-for <text>] [--seconds <n>]
+
+Flags:
+  --app <text> (required, at most 64 chars): The app, by the name the Mac shows, such as Notes.
+  --find <text> (at most 100 chars): Only elements whose title, description or value holds this text, on one line.
+  --ocr: Also read the text in a picture of the window, which stays on the Mac; each line with its place.
+  --wait-for <text> (at most 100 chars): Wait until an element holds this text.
+  --seconds <n> (1 to 30): With --wait-for, the longest to wait (5 unless set).
+
+Output: up to 20000 characters; longer output is cut.
+
+Examples:
+  sylo mac look --app Notes
+    See what the Notes window shows.
+  sylo mac look --app Safari --find "Sign in"
+    Only the elements that say Sign in.
+  sylo mac look --app Mail --wait-for "Sent" --seconds 10
+    Wait up to ten seconds for something that says Sent.

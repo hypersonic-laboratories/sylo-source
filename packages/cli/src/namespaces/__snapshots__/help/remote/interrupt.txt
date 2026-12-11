@@ -1,0 +1,14 @@
+sylo remote interrupt: End what a coding run you started is doing now; it then waits for more words.
+Only a run you started: a session they started at their computer is theirs to steer there. For when the person asks to stop what it is doing; a session that has been quiet for a while is not stuck, so never end its turn for that.
+
+Gate: consequential. Read this manual in each run before using it; this page says whether it waits for the person's approval.
+Usage: sylo remote interrupt --session <text>
+
+Flags:
+  --session <text> (required, at most 100 chars): The session's name or id, as sylo remote list shows it.
+
+Output: up to 600 characters; longer output is cut.
+
+Examples:
+  sylo remote interrupt --session r0000000000000001
+    End that run's turn.

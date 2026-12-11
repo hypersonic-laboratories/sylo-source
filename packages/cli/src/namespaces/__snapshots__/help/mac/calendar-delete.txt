@@ -1,0 +1,14 @@
+sylo mac calendar-delete: Delete an event in Calendar on their Mac.
+Their Mac deletes it at once. A deleted event can't be brought back from here, so say which one went.
+
+Gate: consequential. Read this manual in each run before using it; this page says whether it waits for the person's approval.
+Usage: sylo mac calendar-delete --id <text>
+
+Flags:
+  --id <text> (required, at most 254 chars): The event's id, from sylo mac calendar-list.
+
+Output: up to 300 characters; longer output is cut.
+
+Examples:
+  sylo mac calendar-delete --id ev-7
+    Delete that event.

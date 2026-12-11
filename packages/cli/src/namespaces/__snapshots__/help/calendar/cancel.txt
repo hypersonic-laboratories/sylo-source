@@ -1,0 +1,15 @@
+sylo calendar cancel: Cancel an event the person organizes, taking it off their calendar.
+The calendar tells its guests it was cancelled, and the result names them.
+
+Gate: consequential. Read this manual in each run before using it; this page says whether it waits for the person's approval.
+Usage: sylo calendar cancel --id <text> [--account <text>]
+
+Flags:
+  --id <text> (required, at most 1024 chars): The event's id, from sylo calendar list.
+  --account <text> (at most 320 chars): The connected account to use, by its address; needed when several are connected.
+
+Output: up to 2000 characters; longer output is cut.
+
+Examples:
+  sylo calendar cancel --id event0001
+    Cancel that event.

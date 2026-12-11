@@ -1,0 +1,15 @@
+{
+  "name": "@sylo/link",
+  "private": true,
+  "type": "module",
+  "description": "The link Worker: the files that let a pairing link open the app, and the page behind the link (Cloudflare).",
+  "scripts": {
+    "dev": "wrangler dev"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-pool-workers": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:",
+    "wrangler": "catalog:"
+  }
+}

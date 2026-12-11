@@ -1,0 +1,514 @@
+msgid ""
+msgstr ""
+"POT-Creation-Date: 2026-11-27 20:04-0800\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"X-Generator: @lingui/cli\n"
+"Language: en\n"
+
+#: src/apps/music/MakeSheet.tsx
+msgid "[Verse] …"
+msgstr "[Verse] …"
+
+#. placeholder {0}: songCount(added)
+#: src/apps/music/words.ts
+msgid "{0} added. {held}"
+msgstr "{0} added. {held}"
+
+#. placeholder {0}: songCount(added)
+#: src/apps/music/words.ts
+msgid "{0} added. {reason}"
+msgstr "{0} added. {reason}"
+
+#. placeholder {0}: clock(elapsed)
+#: src/apps/music/Making.tsx
+msgid "{0} so far."
+msgstr "{0} so far."
+
+#. placeholder {0}: clock(elapsed)
+#: src/apps/music/Making.tsx
+msgid "{0} so far. It plays as soon as it is made."
+msgstr "{0} so far. It plays as soon as it is made."
+
+#: src/apps/music/words.ts
+msgid "{already, plural, one {# song was already in your Music.} other {# songs were already in your Music.}}"
+msgstr "{already, plural, one {# song was already in your Music.} other {# songs were already in your Music.}}"
+
+#: src/apps/music/words.ts
+msgid "{n, plural, one {# album} other {# albums}}"
+msgstr "{n, plural, one {# album} other {# albums}}"
+
+#: src/apps/music/words.ts
+msgid "{n, plural, one {# song} other {# songs}}"
+msgstr "{n, plural, one {# song} other {# songs}}"
+
+#: src/apps/music/words.ts
+msgid "A playlist holds {songs} songs."
+msgstr "A playlist holds {songs} songs."
+
+#. placeholder {0}: chosen.length
+#: src/apps/music/AddSheet.tsx
+msgid "Add {0}"
+msgstr "Add {0}"
+
+#: src/apps/music/AddSheet.tsx
+#: src/apps/music/LibraryScreen.tsx
+msgid "Add songs"
+msgstr "Add songs"
+
+#: src/apps/music/SongSheet.tsx
+msgid "Add to a playlist"
+msgstr "Add to a playlist"
+
+#: src/apps/music/parts.tsx
+#: src/apps/music/SongSheet.tsx
+msgid "Add to Favourites"
+msgstr "Add to Favourites"
+
+#: src/apps/music/SongSheet.tsx
+msgid "Add to queue"
+msgstr "Add to queue"
+
+#: src/apps/music/AddSheet.tsx
+msgid "Adding {n} of {total}"
+msgstr "Adding {n} of {total}"
+
+#: src/apps/music/ListScreen.tsx
+msgid "Album"
+msgstr "Album"
+
+#: src/apps/music/LibraryScreen.tsx
+msgid "Albums"
+msgstr "Albums"
+
+#: src/apps/music/ListScreen.tsx
+msgid "Artist"
+msgstr "Artist"
+
+#: src/apps/music/LibraryScreen.tsx
+msgid "Artists"
+msgstr "Artists"
+
+#: src/apps/music/parts.tsx
+msgid "Back"
+msgstr "Back"
+
+#: src/apps/music/NowPlayingScreen.tsx
+msgid "Back to your music"
+msgstr "Back to your music"
+
+#: src/apps/music/ListScreen.tsx
+msgid "Cancel"
+msgstr "Cancel"
+
+#: src/apps/music/NowPlayingScreen.tsx
+msgid "Clear"
+msgstr "Clear"
+
+#: src/apps/music/words.ts
+msgid "Couldn’t read that song."
+msgstr "Couldn’t read that song."
+
+#: src/apps/music/ListScreen.tsx
+msgid "Create"
+msgstr "Create"
+
+#: src/apps/music/ListScreen.tsx
+msgid "Delete playlist"
+msgstr "Delete playlist"
+
+#: src/apps/music/SongSheet.tsx
+msgid "Delete the file"
+msgstr "Delete the file"
+
+#: src/apps/music/ListScreen.tsx
+msgid "Delete this playlist"
+msgstr "Delete this playlist"
+
+#: src/apps/music/SongSheet.tsx
+msgid "Delete…"
+msgstr "Delete…"
+
+#: src/apps/music/MakeSheet.tsx
+msgid "Describe it"
+msgstr "Describe it"
+
+#: src/apps/music/LibraryScreen.tsx
+#: src/apps/music/ListScreen.tsx
+msgid "Favourites"
+msgstr "Favourites"
+
+#: src/apps/music/AddSheet.tsx
+msgid "From this device"
+msgstr "From this device"
+
+#: src/apps/music/AddSheet.tsx
+msgid "From your Drive"
+msgstr "From your Drive"
+
+#: src/apps/music/LibraryScreen.tsx
+msgid "Getting your music"
+msgstr "Getting your music"
+
+#: src/apps/music/SongSheet.tsx
+msgid "Go to album"
+msgstr "Go to album"
+
+#: src/apps/music/SongSheet.tsx
+msgid "Go to artist"
+msgstr "Go to artist"
+
+#: src/apps/music/MakeSheet.tsx
+msgid "How long"
+msgstr "How long"
+
+#: src/apps/music/MakeSheet.tsx
+msgid "How many takes"
+msgstr "How many takes"
+
+#: src/apps/music/MakeSheet.tsx
+msgid "Instrumental"
+msgstr "Instrumental"
+
+#: src/apps/music/MakeSheet.tsx
+msgid "It plays as soon as it is made. A song takes a minute or two."
+msgstr "It plays as soon as it is made. A song takes a minute or two."
+
+#: src/apps/music/Making.tsx
+msgid "Keep this one"
+msgstr "Keep this one"
+
+#: src/apps/music/Making.tsx
+msgid "Kept"
+msgstr "Kept"
+
+#: src/apps/music/MakeSheet.tsx
+msgid "Lyrics"
+msgstr "Lyrics"
+
+#: src/apps/music/LibraryScreen.tsx
+#: src/apps/music/ListScreen.tsx
+msgid "Made by your Sylo"
+msgstr "Made by your Sylo"
+
+#: src/apps/music/MakeSheet.tsx
+msgid "Make"
+msgstr "Make"
+
+#: src/apps/music/LibraryScreen.tsx
+#: src/apps/music/MakeSheet.tsx
+msgid "Make a song"
+msgstr "Make a song"
+
+#: src/apps/music/Making.tsx
+msgid "Making your song"
+msgstr "Making your song"
+
+#. placeholder {0}: song.title
+#: src/apps/music/parts.tsx
+msgid "More about {0}"
+msgstr "More about {0}"
+
+#: src/apps/music/LibraryScreen.tsx
+msgid "Music"
+msgstr "Music"
+
+#: src/apps/music/words.ts
+msgid "Music isn’t open in this browser. Log in again from your phone, or open Sylo on your phone or computer."
+msgstr "Music isn’t open in this browser. Log in again from your phone, or open Sylo on your phone or computer."
+
+#: src/apps/music/ListScreen.tsx
+msgid "Name"
+msgstr "Name"
+
+#: src/apps/music/LibraryScreen.tsx
+#: src/apps/music/ListScreen.tsx
+#: src/apps/music/SongSheet.tsx
+msgid "New playlist"
+msgstr "New playlist"
+
+#: src/apps/music/NowPlayingScreen.tsx
+msgid "Next song"
+msgstr "Next song"
+
+#: src/apps/music/ListScreen.tsx
+msgid "No songs here yet."
+msgstr "No songs here yet."
+
+#: src/apps/music/LibraryScreen.tsx
+msgid "Nothing here yet."
+msgstr "Nothing here yet."
+
+#: src/apps/music/NowPlayingScreen.tsx
+msgid "Nothing is playing."
+msgstr "Nothing is playing."
+
+#: src/apps/music/LibraryScreen.tsx
+msgid "Nothing matches that."
+msgstr "Nothing matches that."
+
+#: src/apps/music/NowPlayingScreen.tsx
+msgid "Now playing"
+msgstr "Now playing"
+
+#: src/apps/music/MakeSheet.tsx
+msgid "One take"
+msgstr "One take"
+
+#: src/apps/music/NowPlayingScreen.tsx
+msgid "Open Sylo to keep listening"
+msgstr "Open Sylo to keep listening"
+
+#: src/apps/music/AddSheet.tsx
+msgid "Or ask your Sylo to add a song you send it."
+msgstr "Or ask your Sylo to add a song you send it."
+
+#: src/apps/music/NowPlayingScreen.tsx
+msgid "Pause"
+msgstr "Pause"
+
+#: src/apps/music/ListScreen.tsx
+#: src/apps/music/Making.tsx
+#: src/apps/music/NowPlayingScreen.tsx
+msgid "Play"
+msgstr "Play"
+
+#: src/apps/music/SongSheet.tsx
+msgid "Play next"
+msgstr "Play next"
+
+#: src/apps/music/ListScreen.tsx
+msgid "Playlist"
+msgstr "Playlist"
+
+#: src/apps/music/LibraryScreen.tsx
+msgid "Playlists"
+msgstr "Playlists"
+
+#: src/apps/music/Making.tsx
+msgid "Plays next"
+msgstr "Plays next"
+
+#: src/apps/music/NowPlayingScreen.tsx
+msgid "Position"
+msgstr "Position"
+
+#: src/apps/music/NowPlayingScreen.tsx
+msgid "Previous song"
+msgstr "Previous song"
+
+#: src/apps/music/NowPlayingScreen.tsx
+msgid "Queue"
+msgstr "Queue"
+
+#: src/apps/music/Making.tsx
+msgid "Ready"
+msgstr "Ready"
+
+#: src/apps/music/LibraryScreen.tsx
+#: src/apps/music/ListScreen.tsx
+msgid "Recently added"
+msgstr "Recently added"
+
+#: src/apps/music/SongSheet.tsx
+msgid "Remove from Music"
+msgstr "Remove from Music"
+
+#: src/apps/music/ListScreen.tsx
+msgid "Rename"
+msgstr "Rename"
+
+#: src/apps/music/NowPlayingScreen.tsx
+msgid "Repeat all"
+msgstr "Repeat all"
+
+#: src/apps/music/NowPlayingScreen.tsx
+msgid "Repeat off"
+msgstr "Repeat off"
+
+#: src/apps/music/NowPlayingScreen.tsx
+msgid "Repeat one"
+msgstr "Repeat one"
+
+#: src/apps/music/LibraryScreen.tsx
+msgid "Search your music"
+msgstr "Search your music"
+
+#: src/apps/music/LibraryScreen.tsx
+msgid "Show"
+msgstr "Show"
+
+#: src/apps/music/ListScreen.tsx
+msgid "Shuffle"
+msgstr "Shuffle"
+
+#: src/apps/music/NowPlayingScreen.tsx
+msgid "Shuffle off"
+msgstr "Shuffle off"
+
+#: src/apps/music/NowPlayingScreen.tsx
+msgid "Shuffle on"
+msgstr "Shuffle on"
+
+#: src/apps/music/SongSheet.tsx
+msgid "Song"
+msgstr "Song"
+
+#: src/apps/music/LibraryScreen.tsx
+msgid "Songs"
+msgstr "Songs"
+
+#: src/apps/music/Making.tsx
+msgid "Still making"
+msgstr "Still making"
+
+#: src/apps/music/MakeSheet.tsx
+msgid "Style"
+msgstr "Style"
+
+#: src/apps/music/MakeSheet.tsx
+msgid "Style (optional)"
+msgstr "Style (optional)"
+
+#: src/apps/music/words.ts
+msgid "Sylo can’t make a song from that. Change the words and try again."
+msgstr "Sylo can’t make a song from that. Change the words and try again."
+
+#. placeholder {0}: made.take
+#. placeholder {0}: take.take
+#: src/apps/music/Making.tsx
+#: src/apps/music/model.ts
+msgid "Take {0}"
+msgstr "Take {0}"
+
+#: src/apps/music/parts.tsx
+#: src/apps/music/SongSheet.tsx
+msgid "Take out of Favourites"
+msgstr "Take out of Favourites"
+
+#: src/apps/music/words.ts
+msgid "That didn’t work. Try again."
+msgstr "That didn’t work. Try again."
+
+#: src/apps/music/words.ts
+msgid "That song is not in your Music any more."
+msgstr "That song is not in your Music any more."
+
+#: src/apps/music/AddSheet.tsx
+msgid "There are no songs in your Drive that Music does not have."
+msgstr "There are no songs in your Drive that Music does not have."
+
+#: src/apps/music/words.ts
+msgid "This song is bigger than Sylo keeps for now (10 MB)."
+msgstr "This song is bigger than Sylo keeps for now (10 MB)."
+
+#: src/apps/music/Making.tsx
+msgid "This take didn’t work"
+msgstr "This take didn’t work"
+
+#: src/apps/music/LibraryScreen.tsx
+msgid "Try again"
+msgstr "Try again"
+
+#: src/apps/music/MakeSheet.tsx
+msgid "Two takes"
+msgstr "Two takes"
+
+#: src/apps/music/model.ts
+msgid "Unknown album"
+msgstr "Unknown album"
+
+#: src/apps/music/model.ts
+#: src/apps/music/play.ts
+msgid "Unknown artist"
+msgstr "Unknown artist"
+
+#: src/apps/music/words.ts
+msgid "Unlock Sylo on this device to use Music."
+msgstr "Unlock Sylo on this device to use Music."
+
+#: src/apps/music/MakeSheet.tsx
+msgid "Upbeat synth-pop about a road trip, female vocals"
+msgstr "Upbeat synth-pop about a road trip, female vocals"
+
+#: src/apps/music/MakeSheet.tsx
+msgid "Voice"
+msgstr "Voice"
+
+#: src/apps/music/MakeSheet.tsx
+msgid "What to give your Sylo"
+msgstr "What to give your Sylo"
+
+#: src/apps/music/MakeSheet.tsx
+msgid "With voice"
+msgstr "With voice"
+
+#: src/apps/music/words.ts
+msgid "You have used today’s {perDay} takes. Try again tomorrow."
+msgstr "You have used today’s {perDay} takes. Try again tomorrow."
+
+#: src/apps/music/words.ts
+msgid "You’re offline. Connect to the internet and try again."
+msgstr "You’re offline. Connect to the internet and try again."
+
+#: src/apps/music/MakeSheet.tsx
+msgid "Your lyrics"
+msgstr "Your lyrics"
+
+#: src/apps/music/words.ts
+msgid "Your Music changed while you were looking. It is read again."
+msgstr "Your Music changed while you were looking. It is read again."
+
+#: src/apps/music/words.ts
+msgid "Your music didn’t load."
+msgstr "Your music didn’t load."
+
+#: src/apps/music/words.ts
+msgid "Your Music holds {most} songs for now."
+msgstr "Your Music holds {most} songs for now."
+
+#: src/apps/music/words.ts
+msgid "Your Music holds {playlists} playlists for now."
+msgstr "Your Music holds {playlists} playlists for now."
+
+#: src/apps/music/LibraryScreen.tsx
+msgid "Your music will be here. Add songs, or have your Sylo make one."
+msgstr "Your music will be here. Add songs, or have your Sylo make one."
+
+#: src/apps/music/Making.tsx
+msgid "Your song is ready"
+msgstr "Your song is ready"
+
+#: src/apps/music/words.ts
+msgid "Your Sparks for this week are used up. Songs work again when they refill."
+msgstr "Your Sparks for this week are used up. Songs work again when they refill."
+
+#: src/apps/music/parts.tsx
+#: src/apps/music/play.ts
+msgid "Your Sylo"
+msgstr "Your Sylo"
+
+#: src/apps/music/LibraryScreen.tsx
+msgid "Your Sylo can’t be reached right now."
+msgstr "Your Sylo can’t be reached right now."
+
+#: src/apps/music/words.ts
+msgid "Your Sylo can’t be reached right now. Try again in a moment."
+msgstr "Your Sylo can’t be reached right now. Try again in a moment."
+
+#: src/apps/music/words.ts
+msgid "Your Sylo can’t do that right now. Try again later."
+msgstr "Your Sylo can’t do that right now. Try again later."
+
+#: src/apps/music/words.ts
+msgid "Your Sylo has reached today’s limit. Try again tomorrow."
+msgstr "Your Sylo has reached today’s limit. Try again tomorrow."
+
+#: src/apps/music/words.ts
+msgid "Your Sylo is already making a song. Try again when it is done."
+msgstr "Your Sylo is already making a song. Try again when it is done."
+
+#: src/apps/music/words.ts
+msgid "Your Sylo is busy with another song. Try again in a moment."
+msgstr "Your Sylo is busy with another song. Try again in a moment."

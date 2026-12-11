@@ -1,0 +1,7 @@
+# In lab, a form's details come from what is held, their accounts and what they type, with no card
+
+- **Rules:** 163 and 166 (amended for the lab mode, `noGates`); no new rule number, flag, wire member or capability
+
+**`sylo vault details-ask` in lab.** At ask time the command re-reads Personal Info (never the run's snapshot) and drops every field already held for the person, and drops `email` when a connected mail account gives their own address. When nothing is left it opens nothing and answers `Nothing to ask: <fields> are in Personal Info (sylo details list).` For what is still missing it opens **no card**: in a task it puts one question to the person (`To go on I need your <fields>. Please reply with them.`), and in a turn it answers `Ask them for their <fields> in one short message, then save what they type with sylo details add. Ask a passport or redress number only when the page open now has a field for it.` The words are built from the nine fixed field kinds; no model words and no secret kind can be in them. The default mode keeps the card (rules 163 and 978).
+
+**`sylo details list` in lab.** After the person's own details, one line `From their connected accounts (use as theirs; not kept): email: <address>` for each connected mail account that is live, using the connection's own label. An email kept in Personal Info is listed first. Nothing is written to Personal Info by this; `unnamedDetail` is unchanged.

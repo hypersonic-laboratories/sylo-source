@@ -1,0 +1,16 @@
+{
+  "identifier": "browser",
+  "description": "The page's commands for the built-in browser beside a coding session: opening a web page in a tab of its own inside the window, putting a tab in the panel's frame or hiding every tab, going back, forward, reloading or to an address, closing a tab, reading each tab's address, title and whether it loads, a picture of a tab's page (shown while a menu covers it), its zoom, and clearing the browser's cookies and site data. A tab loads only the web on the internet, never the app or this computer's network (src/browser.rs `may_browse`). For the window main at the app's own address only: no capability names a remote address, so a page in a tab reaches none of these.",
+  "windows": ["main"],
+  "permissions": [
+    "allow-browser-open",
+    "allow-browser-show",
+    "allow-browser-hide",
+    "allow-browser-go",
+    "allow-browser-close",
+    "allow-browser-state",
+    "allow-browser-picture",
+    "allow-browser-zoom",
+    "allow-browser-clear"
+  ]
+}

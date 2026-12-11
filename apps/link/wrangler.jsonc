@@ -1,0 +1,70 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  // The link Worker: the files that let a pairing link open the app, and the page behind the link for a phone or computer without it. The top
+  // level is local dev and the tests. Its name is no deployed Worker's, so a deploy without `--env` finds no token that covers it.
+  "name": "sylo-cloud-link-local",
+  "main": "src/main.ts",
+  // Not past the newest date the test pool's workerd supports; move it with the edge's.
+  "compatibility_date": "2026-08-15",
+  // No usage metrics to Cloudflare from the CLI.
+  "send_metrics": false,
+  // Inherited by every environment: each one serves only on its custom domain, with no workers.dev or per-version preview address.
+  "workers_dev": false,
+  "preview_urls": false,
+  // Workers Logs keep only what the code logs, one line per request: the route, the status and whether it redirected. No invocation lines,
+  // which would carry each request's address and headers, and no query string in any request address Cloudflare keeps beside a line.
+  "observability": {
+    "enabled": true,
+    "redact_query_string": true,
+    "logs": { "invocation_logs": false }
+  },
+  // The desktop releases the downloads under /download read (src/download.ts): locally and in the tests a bucket wrangler simulates, which
+  // nothing outside this machine holds. Bindings aren't inherited, so an environment has one only where it repeats it.
+  "r2_buckets": [{ "binding": "DESKTOP_DOWNLOADS", "bucket_name": "sylo-desktop-local" }],
+  // The public site's page views (src/views.ts): a dataset of closed values and a visitor hash, and the object that holds each UTC day's salt until
+  // that day ends (src/day-salt.ts). Neither is inherited, so each environment repeats both with its own dataset.
+  "durable_objects": { "bindings": [{ "name": "DAY_SALT", "class_name": "DaySalt" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DaySalt"] }],
+  "analytics_engine_datasets": [{ "binding": "VIEWS", "dataset": "sylo_views_local" }],
+  // What it serves is configuration, none of it in the repository: the deploy passes each environment's values as vars (README.md). Without
+  // one, the file or the redirect it feeds isn't served, and the page lists what is set.
+  "env": {
+    "staging": {
+      // Spelled out because the deploy token covers only the Workers it names.
+      "name": "sylo-cloud-link-staging",
+      "routes": [{ "pattern": "link.staging.sylo.im", "custom_domain": true }],
+      "durable_objects": { "bindings": [{ "name": "DAY_SALT", "class_name": "DaySalt" }] },
+      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DaySalt"] }],
+      "analytics_engine_datasets": [{ "binding": "VIEWS", "dataset": "sylo_views_staging" }]
+    },
+    // Staging with its desktop releases' bucket: exactly `staging` and the binding, which a repo test holds to. The deploy takes it once the
+    // staging environment's LINK_DOWNLOADS is on, after the bucket is made, since a binding to a bucket that doesn't exist fails the deploy.
+    "staging-downloads": {
+      "name": "sylo-cloud-link-staging",
+      "routes": [{ "pattern": "link.staging.sylo.im", "custom_domain": true }],
+      "r2_buckets": [{ "binding": "DESKTOP_DOWNLOADS", "bucket_name": "sylo-desktop-staging" }],
+      "durable_objects": { "bindings": [{ "name": "DAY_SALT", "class_name": "DaySalt" }] },
+      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DaySalt"] }],
+      "analytics_engine_datasets": [{ "binding": "VIEWS", "dataset": "sylo_views_staging" }]
+    },
+    // Not deployed yet: production's Worker, its domain and its token come with the production setup.
+    "production": {
+      "name": "sylo-cloud-link",
+      "routes": [{ "pattern": "link.sylo.im", "custom_domain": true }],
+      "durable_objects": { "bindings": [{ "name": "DAY_SALT", "class_name": "DaySalt" }] },
+      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DaySalt"] }],
+      "analytics_engine_datasets": [{ "binding": "VIEWS", "dataset": "sylo_views" }]
+    },
+    // Production with its desktop releases' bucket: exactly `production` and the binding, which a repo test holds to. The deploy takes it
+    // once production's LINK_DOWNLOADS is on. It names no route of the public site: `sylo.im/download/*` reaches this Worker by a route
+    // made on the zone by hand (docs/ops/cloudflare.md), as a deploy that named a route another Worker holds would be refused, mid-release.
+    "production-downloads": {
+      "name": "sylo-cloud-link",
+      "routes": [{ "pattern": "link.sylo.im", "custom_domain": true }],
+      "r2_buckets": [{ "binding": "DESKTOP_DOWNLOADS", "bucket_name": "sylo-desktop" }],
+      "durable_objects": { "bindings": [{ "name": "DAY_SALT", "class_name": "DaySalt" }] },
+      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DaySalt"] }],
+      "analytics_engine_datasets": [{ "binding": "VIEWS", "dataset": "sylo_views" }]
+    }
+  }
+}

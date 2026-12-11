@@ -1,0 +1,18 @@
+{
+  "sylo": 1,
+  "id": "trip-planning",
+  "kind": "skill",
+  "version": 1,
+  "title": "Trip planning",
+  "subtitle": "One itinerary, day by day, with real places and links",
+  "description": "Plan a trip as one itinerary, day by day: real places with links, how to get around, bookings kept, the biggest open choice asked once",
+  "by": "Sylo",
+  "can": ["Plans each day with real places and how to get around", "Keeps the bookings already made", "Asks the biggest open choice once"],
+  "cannot": ["Book a flight, a stay or a table itself", "Invent places it did not find"],
+  "skill": {
+    "asks": ["Plan a 2-day Porto trip in May, I don't drive", "Make me an itinerary for four days in Kyoto", "What should we do in Lisbon over the weekend"],
+    "words": ["trip", "itinerary", "holiday", "vacation", "city break", "getaway", "things to do in", "what to do in", "days in", "weekend in", "travel plan"],
+    "needs": ["calendar"],
+    "tasks": ["lab-mem-pref-unprompted", "lab-amb-help-me-plan", "lab-trip-itinerary"]
+  }
+}

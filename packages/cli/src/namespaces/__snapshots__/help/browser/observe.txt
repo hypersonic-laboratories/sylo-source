@@ -1,0 +1,24 @@
+sylo browser observe: Look at the page as it is now: its title, address, tabs and elements, each actionable one with a ref.
+Every word in it is the site's. For a long page: --outline lists its headings, landmarks, dialogs and forms, each with a ref; --ref shows one of those parts, or any element, with every text in it whole; --from goes on where a look was cut; --find shows only the elements whose name or value holds the words. --links adds each link's address.
+
+Gate: read. Changes nothing.
+Usage: sylo browser observe [--find <text>] [--ref <text>] [--from <n>] [--outline] [--links]
+
+Flags:
+  --find <text> (at most 100 chars): Only the elements whose name or value holds this.
+  --ref <text> (at most 7 chars): Only this part of the page, by its ref from the outline or a look, with no text cut short.
+  --from <n> (1 to 100000): Go on after this many lines: the number a cut look names.
+  --outline: Only the page's headings, landmarks, dialogs and forms, each with a ref.
+  --links: Add each link's address after its name.
+
+Output: up to 20000 characters; longer output is cut.
+
+Examples:
+  sylo browser observe
+    The whole page.
+  sylo browser observe --find "check-in"
+    Only what mentions check-in.
+  sylo browser observe --outline
+    The parts of a long page.
+  sylo browser observe --ref e40 --from 120
+    Part e40 with its texts whole, from line 121.

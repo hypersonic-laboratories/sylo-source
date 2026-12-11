@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Sylo.app's, as tools/ci/rust.sh desktop bundle assembles it. No URL types, so no custom scheme can reach the app (the bundle checks it).
+     macOS 14 is the first whose web view keeps a hidden window's page running unthrottled. The web view offers a page the microphone only when
+     NSMicrophoneUsageDescription is here: a voice message records through it. -->
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key>
+  <string>en</string>
+  <key>CFBundleDisplayName</key>
+  <string>Sylo</string>
+  <key>CFBundleExecutable</key>
+  <string>sylo-desktop</string>
+  <key>CFBundleIconFile</key>
+  <string>Sylo</string>
+  <key>CFBundleIdentifier</key>
+  <string>im.sylo.desktop</string>
+  <key>CFBundleInfoDictionaryVersion</key>
+  <string>6.0</string>
+  <key>CFBundleName</key>
+  <string>Sylo</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleShortVersionString</key>
+  <string>0.0.0</string>
+  <key>CFBundleVersion</key>
+  <string>0.0.0</string>
+  <key>LSApplicationCategoryType</key>
+  <string>public.app-category.productivity</string>
+  <key>LSMinimumSystemVersion</key>
+  <string>14.0</string>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>Your Sylo works in apps like Mail, Notes and Messages, only when you ask.</string>
+  <key>NSCalendarsFullAccessUsageDescription</key>
+  <string>Your Sylo reads, adds, changes and removes events in the calendars on this Mac when you ask.</string>
+  <key>NSContactsUsageDescription</key>
+  <string>Your Sylo looks up people in your contacts when you ask, like who you mean when you want to write to someone.</string>
+  <key>NSDesktopFolderUsageDescription</key>
+  <string>Your Sylo works with files here only in folders you add in Settings, in Computer use.</string>
+  <key>NSDocumentsFolderUsageDescription</key>
+  <string>Your Sylo works with files here only in folders you add in Settings, in Computer use.</string>
+  <key>NSDownloadsFolderUsageDescription</key>
+  <string>Your Sylo works with files here only in folders you add in Settings, in Computer use.</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Your Sylo hears you only while you record a voice message.</string>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>Your Sylo connects to the model app you chose at the private-network address you typed in Settings, so your questions can reach it.</string>
+</dict>
+</plist>

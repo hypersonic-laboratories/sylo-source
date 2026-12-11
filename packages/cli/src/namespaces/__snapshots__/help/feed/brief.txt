@@ -1,0 +1,11 @@
+sylo feed brief: Read what the person asked their feed to cover.
+The brief is the person's own words, or the starting brief until they write one. It steers every edition.
+
+Gate: read. Changes nothing.
+Usage: sylo feed brief
+
+Output: up to 4200 characters; longer output is cut.
+
+Examples:
+  sylo feed brief
+    What the feed covers now.

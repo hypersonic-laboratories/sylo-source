@@ -1,0 +1,16 @@
+sylo mac files-write: Write a text file on their Mac, whole.
+The Mac writes it all at once, so there is the old file or the new one, never half. Without --replace a file already there is left as it is. It writes anywhere in their home folder, hidden folders and Library excepted.
+
+Gate: consequential. Read this manual in each run before using it; this page says whether it waits for the person's approval.
+Usage: sylo mac files-write --path <text> --text <text> [--replace]
+
+Flags:
+  --path <text> (required, at most 1024 chars): The file. A path on their Mac, starting with ~/, inside their home folder.
+  --text <text> (required, at most 20000 chars): Everything the file holds.
+  --replace: Replace a file that is already there.
+
+Output: up to 1200 characters; longer output is cut.
+
+Examples:
+  sylo mac files-write --path "~/Sylo/groceries.txt" --text "eggs, oat milk"
+    A new file in the Sylo folder.

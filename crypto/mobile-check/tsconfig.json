@@ -1,0 +1,18 @@
+{
+  // Metro bundles the check app, so modules resolve as a bundler resolves them; workspace packages come from source.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "noEmit": true,
+    "rootDir": "../..",
+    "module": "preserve",
+    "moduleResolution": "bundler",
+    "customConditions": ["@sylo/source", "react-native"],
+    "resolveJsonModule": true,
+    "lib": ["es2025", "dom"],
+    "jsx": "react-jsx",
+    "types": ["expo/types"]
+  },
+  "include": ["index.ts", "src", "../../docs/specs/*/v1.vectors.json", "../../docs/specs/*/v1.part*.vectors.json"],
+  "references": [{ "path": "../wasm" }]
+}

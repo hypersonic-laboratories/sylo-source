@@ -1,0 +1,20 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'im.sylo.clamp'
+version = '0.0.0'
+
+android {
+  namespace "expo.modules.sylo.clamp"
+  defaultConfig {
+    versionCode 1
+    versionName '0.0.0'
+  }
+}
+
+dependencies {
+  // The font manager and the pixel conversions React Native sizes its own text with, so this view draws the type the sibling text was measured in.
+  implementation "com.facebook.react:react-android"
+}

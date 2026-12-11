@@ -1,0 +1,31 @@
+{
+  "name": "@sylo/edge",
+  "private": true,
+  "type": "module",
+  "description": "The edge Worker and your Sylo's Durable Object (Cloudflare).",
+  "scripts": {
+    "dev": "node ../../tools/src/crypto-module.ts && wrangler dev"
+  },
+  "dependencies": {
+    "@sentry/cloudflare": "catalog:",
+    "@sylo/bundle": "workspace:*",
+    "@sylo/call": "workspace:*",
+    "@sylo/cli": "workspace:*",
+    "@sylo/connectors": "workspace:*",
+    "@sylo/crypto": "workspace:*",
+    "@sylo/diagnostics": "workspace:*",
+    "@sylo/domain": "workspace:*",
+    "@sylo/loop": "workspace:*",
+    "@sylo/mepedia": "workspace:*",
+    "@sylo/protocol": "workspace:*",
+    "@sylo/slack": "workspace:*"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-pool-workers": "catalog:",
+    "@sylo/growth": "workspace:*",
+    "@sylo/vectors": "workspace:*",
+    "typescript": "catalog:",
+    "vitest": "catalog:",
+    "wrangler": "catalog:"
+  }
+}

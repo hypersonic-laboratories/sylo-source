@@ -1,0 +1,23 @@
+sylo weather forecast: Current weather and the daily forecast for a place.
+Daily, no hours. Temperatures in °C, rain in mm and wind in km/h, or in °F, inches and mph with --units imperial; dates are the place's own.
+
+Gate: read. Changes nothing.
+Usage: sylo weather forecast --place <text> [--days <n>] [--day <text>] [--units <metric|imperial>]
+
+Flags:
+  --place <text> (required, at most 100 chars): A city or town by its name alone, such as Lisbon.
+  --days <n> (default 7, 1 to 16): How many days, from today.
+  --day <text> (at most 10 chars): today, tomorrow or YYYY-MM-DD; --days is then ignored.
+  --units <metric|imperial>: metric (°C, mm, km/h) or imperial (°F, inches, mph); the person's own when absent, else metric.
+
+Output: up to 2000 characters; longer output is cut.
+
+Examples:
+  sylo weather forecast --place Lisbon
+    This week in Lisbon.
+  sylo weather forecast --place Porto --days 1
+    Today in Porto.
+  sylo weather forecast --place Toronto --day tomorrow
+    Tomorrow in Toronto.
+  sylo weather forecast --place Oakland --units imperial
+    This week in Oakland, in °F.

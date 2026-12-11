@@ -1,0 +1,12 @@
+# The image needs the workspace's manifests, lockfile and settings, the backend's sources, and all of crypto/ with the checks tools/ci/rust.sh
+# runs on it; nothing built or installed on the host.
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+**/.wrangler
+**/target
+**/coverage
+**/.dev.vars*
+.git
+.claude
+**/.env

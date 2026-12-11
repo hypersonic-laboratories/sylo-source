@@ -1,0 +1,6 @@
+{
+  "identifier": "zoom",
+  "description": "The page's one command for zooming the window: a zoom key (plus, minus or 0 with Ctrl) steps the level from 50% to 200%, on Windows and Linux. It takes a key name and no number, for the window main at the app's own address only.",
+  "windows": ["main"],
+  "permissions": ["allow-zoom-key"]
+}

@@ -1,0 +1,14 @@
+sylo details remove: Remove one of their details.
+Only when they ask for it to go, or a new one replaces it. Removed only in a conversation they are in. A person they book for is taken away by them in Personal Info, not here.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo details remove --id <text>
+
+Flags:
+  --id <text> (required, at most 12 chars): The detail's id, from sylo details list.
+
+Output: up to 200 characters; longer output is cut.
+
+Examples:
+  sylo details remove --id d-abcdefghij
+    Remove an old address.

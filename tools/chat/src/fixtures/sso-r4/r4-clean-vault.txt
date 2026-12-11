@@ -1,0 +1,21 @@
+# run Clean002 (the second attempt of r4-run6, with the errand started on the site the person named and the site's verdict taken): nothing in it is flagged
+2001 2026-11-12T02:05:17.416Z box.signin step=hold_run run=Clean002 state=working
+2002 2026-11-12T02:05:17.416Z box.signin step=start run=Clean002 attempt=9Nx4F59H
+2003 2026-11-12T02:05:17.416Z box.signin step=errand run=Clean002 where=chrome via=none site_bound=brand named=brand stage=verify_start attempt=9Nx4F59H
+2004 2026-11-12T02:05:17.420Z box.signin step=verify run=Clean002 at=start result=signed_out reads=2 attempt=9Nx4F59H
+2005 2026-11-12T02:05:17.430Z box.signin step=errand run=Clean002 where=chrome via=none site_bound=brand named=brand stage=entry attempt=9Nx4F59H
+2006 2026-11-12T02:05:17.508Z box.signin step=page run=Clean002 kind=site_fields attempt=9Nx4F59H
+2007 2026-11-12T02:05:17.510Z box.signin step=errand run=Clean002 where=chrome via=none site_bound=brand named=brand stage=site_steps attempt=9Nx4F59H
+2008 2026-11-12T02:05:17.511Z box.signin step=way run=Clean002 pick=vault attempt=9Nx4F59H
+2009 2026-11-12T02:05:17.512Z box.signin step=fill_password run=Clean002 attempt=9Nx4F59H
+2010 2026-11-12T02:05:17.854Z box.signin step=holders run=Clean002 full=2 vault=0 marked=2
+2011 2026-11-12T02:05:17.854Z box.signin step=push run=Clean002 sent=no why=in_front
+2012 2026-11-12T02:05:17.854Z box.signin step=opened run=Clean002 field=password
+2013 2026-11-12T02:05:17.956Z box.signin step=holder run=Clean002 state=answering
+2014 2026-11-12T02:05:19.377Z box.signin step=filled run=Clean002
+2015 2026-11-12T02:05:19.377Z box.signin step=submit run=Clean002 attempt=9Nx4F59H
+2016 2026-11-12T02:05:20.877Z box.signin step=read_page run=Clean002 attempt=9Nx4F59H
+2017 2026-11-12T02:05:41.795Z box.signin step=page run=Clean002 kind=site_other attempt=9Nx4F59H
+2018 2026-11-12T02:05:48.420Z box.signin step=verify run=Clean002 at=end result=signed_in reads=2 attempt=9Nx4F59H
+2019 2026-11-12T02:05:48.420Z box.signin step=told run=Clean002 outcome=signed_in live=yes
+2020 2026-11-12T02:05:56.158Z box.signin step=run_end run=Clean002 result=done

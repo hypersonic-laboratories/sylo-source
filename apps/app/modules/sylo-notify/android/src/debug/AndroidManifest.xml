@@ -1,0 +1,13 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <!-- Debug builds only (never a release build): hands a push message to the app the way Google's receiver hands it to the push service, for
+         the device pool, whose builds have no Firebase project and no Google hop. It runs the same code as a real push, so a sealed notice
+         still has to open under this phone's keys. Only the shell (adb) holds the DUMP permission it asks of its sender, so no other app on the
+         phone can hand it a message. -->
+    <receiver android:name="expo.modules.sylo.notify.PushInjectReceiver" android:exported="true" android:permission="android.permission.DUMP">
+      <intent-filter>
+        <action android:name="im.sylo.notify.DEBUG_PUSH" />
+      </intent-filter>
+    </receiver>
+  </application>
+</manifest>

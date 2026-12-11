@@ -1,0 +1,15 @@
+sylo todo list: List everything on their Tasks under To Do and Done, as the screen shows it.
+Their to-do list is their Tasks screen's To Do: reminders, items and first steps alike. This is all of it, every row by name in the order their Tasks shows them, under one count: the reminders first (with when each fires), then the items they or you put on their list, then the app's own first steps. Then what is done. Say what is on their list only from this, and say its count.
+
+Gate: read. Changes nothing.
+Usage: sylo todo list [--limit <n>] [--offset <n>]
+
+Flags:
+  --limit <n> (default 20, 1 to 50): Most done rows to list.
+  --offset <n> (default 0, at least 0): Where to start reading the output, in characters.
+
+Output: up to 8000 characters per call; continue longer output with --offset.
+
+Examples:
+  sylo todo list
+    What is on their list now.

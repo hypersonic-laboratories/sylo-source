@@ -1,0 +1,320 @@
+/**
+ * Every screen the web build fetches after the chat is up (src/screens, the route files' real modules), as one table: `lateScreen` (./screen) looks a route's
+ * screen up here. One module on purpose: it is one chunk, so a first visit to any screen is one request, and no module is shared between chunks
+ * (a shared one is sent up front). Generated from src/app by hand-keeping: add a screen here when you add a route that uses `lateScreen`.
+ */
+
+import s9201 from "@/screens/(app)/apps/_layout";
+import s9200 from "@/screens/(app)/apps/[id]";
+import s9202 from "@/screens/(app)/apps/index";
+import s5 from "@/screens/(app)/drive/_layout";
+import s6 from "@/screens/(app)/drive/index";
+import s304 from "@/screens/(app)/drive/locked";
+import s301 from "@/screens/(app)/drive/storage/app/[id]";
+import s302 from "@/screens/(app)/drive/storage/apps";
+import s303 from "@/screens/(app)/drive/storage/index";
+import s306 from "@/screens/(app)/drive/trash";
+import s0 from "@/screens/(app)/feed/_layout";
+import s1 from "@/screens/(app)/feed/index";
+import s9100 from "@/screens/(app)/hub/_layout";
+import s501 from "@/screens/(app)/hub/index";
+import s502 from "@/screens/(app)/hub/page";
+import s503 from "@/screens/(app)/hub/shelf";
+import s5031 from "@/screens/(app)/hub/source";
+import s5032 from "@/screens/(app)/hub/usage";
+import s2 from "@/screens/(app)/ideas/_layout";
+import s3 from "@/screens/(app)/ideas/index";
+import s9 from "@/screens/(app)/mepedia/_layout";
+import s7 from "@/screens/(app)/mepedia/[id]/history";
+import s8 from "@/screens/(app)/mepedia/[id]/index";
+import s10 from "@/screens/(app)/mepedia/forget";
+import s210 from "@/screens/(app)/mepedia/grow";
+import s11 from "@/screens/(app)/mepedia/import";
+import s211 from "@/screens/(app)/mepedia/importing";
+import s12 from "@/screens/(app)/mepedia/index";
+import s13 from "@/screens/(app)/mepedia/keeping";
+import s14 from "@/screens/(app)/mepedia/memory";
+import s15 from "@/screens/(app)/mepedia/notes";
+import s16 from "@/screens/(app)/mepedia/remove";
+import s17 from "@/screens/(app)/mepedia/sources/[id]";
+import s18 from "@/screens/(app)/mepedia/sources/index";
+import s9400 from "@/screens/(app)/music/_layout";
+import s9407 from "@/screens/(app)/music/add";
+import s9402 from "@/screens/(app)/music/album/[id]";
+import s9403 from "@/screens/(app)/music/artist/[id]";
+import s9401 from "@/screens/(app)/music/index";
+import s9406 from "@/screens/(app)/music/make";
+import s9405 from "@/screens/(app)/music/now";
+import s9404 from "@/screens/(app)/music/playlist/[id]";
+import s9408 from "@/screens/(app)/music/song/[id]";
+import s20 from "@/screens/(app)/things/_layout";
+import s19 from "@/screens/(app)/things/[id]";
+import s21 from "@/screens/(app)/things/index";
+import s22 from "@/screens/(app)/today/_layout";
+import s23 from "@/screens/(app)/today/index";
+import s9990 from "@/screens/app-card";
+import s601 from "@/screens/apps-host-probe";
+import s24 from "@/screens/browser";
+import s25 from "@/screens/call";
+import s600 from "@/screens/clamp-vectors";
+import s26 from "@/screens/document";
+import s27 from "@/screens/email-draft";
+import s28 from "@/screens/feed-instructions";
+import s305 from "@/screens/file/[id]";
+import s29 from "@/screens/history";
+import s30 from "@/screens/idea";
+import s32 from "@/screens/mac-setup";
+import s500 from "@/screens/manage-apps";
+import s602 from "@/screens/moving-to-cloud";
+import s34 from "@/screens/notes";
+import s35 from "@/screens/pairing/add";
+import s36 from "@/screens/pairing/devices";
+import s103 from "@/screens/pairing/here";
+import s37 from "@/screens/pairing/index";
+import s38 from "@/screens/pairing/join";
+import s9810 from "@/screens/report-person";
+import s39 from "@/screens/report-reply";
+import s93 from "@/screens/routine/[id]";
+import s40 from "@/screens/settings/_layout";
+import s41 from "@/screens/settings/about";
+import s42 from "@/screens/settings/account";
+import s43 from "@/screens/settings/activity";
+import s44 from "@/screens/settings/activity-event";
+import s45 from "@/screens/settings/add-device";
+import s9471 from "@/screens/settings/ai-consent";
+import s46 from "@/screens/settings/ai-data";
+import s47 from "@/screens/settings/appearance";
+import s48 from "@/screens/settings/autonomy";
+import s9993 from "@/screens/settings/background";
+import s9811 from "@/screens/settings/blocked";
+import s98 from "@/screens/settings/calls/[id]";
+import s99 from "@/screens/settings/calls/index";
+import s49 from "@/screens/settings/channel";
+import s50 from "@/screens/settings/chrome";
+import s51 from "@/screens/settings/computer";
+import s52 from "@/screens/settings/computer-app";
+import s53 from "@/screens/settings/computer-setup";
+import s54 from "@/screens/settings/connect-sheet";
+import s5111 from "@/screens/settings/connector";
+import s55 from "@/screens/settings/connector-permissions";
+import s56 from "@/screens/settings/connectors";
+import s6002 from "@/screens/settings/custom-add";
+import s6001 from "@/screens/settings/custom-connector";
+import s6003 from "@/screens/settings/custom-remove";
+import s57 from "@/screens/settings/custom-word";
+import s58 from "@/screens/settings/custom-words";
+import s59 from "@/screens/settings/data";
+import s100 from "@/screens/settings/detail";
+import s101 from "@/screens/settings/details";
+import s60 from "@/screens/settings/developer";
+import s506 from "@/screens/settings/device/[id]";
+import s61 from "@/screens/settings/devices";
+import s62 from "@/screens/settings/disconnect";
+import s63 from "@/screens/settings/emergency-kit";
+import s64 from "@/screens/settings/feedback";
+import s65 from "@/screens/settings/help";
+import s512 from "@/screens/settings/home";
+import s66 from "@/screens/settings/index";
+import s9991 from "@/screens/settings/installed";
+import s9992 from "@/screens/settings/installed-item";
+import s9300 from "@/screens/settings/language";
+import s97 from "@/screens/settings/learned";
+import s67 from "@/screens/settings/legal";
+import s68 from "@/screens/settings/logins";
+import s69 from "@/screens/settings/logout";
+import s70 from "@/screens/settings/look";
+import s71 from "@/screens/settings/messaging";
+import s212 from "@/screens/settings/model";
+import s509 from "@/screens/settings/model-add";
+import s508 from "@/screens/settings/model-detail";
+import s590 from "@/screens/settings/model-local";
+import s507 from "@/screens/settings/model-remove";
+import s72 from "@/screens/settings/name";
+import s73 from "@/screens/settings/never-fill";
+import s74 from "@/screens/settings/permissions";
+import s75 from "@/screens/settings/phone";
+import s76 from "@/screens/settings/plan";
+import s77 from "@/screens/settings/pod";
+import s9812 from "@/screens/settings/privacy";
+import s78 from "@/screens/settings/recovery-words";
+import s79 from "@/screens/settings/report";
+import s80 from "@/screens/settings/routines";
+import s700 from "@/screens/settings/slack";
+import s9001 from "@/screens/settings/sparks-usage";
+import s9002 from "@/screens/settings/sparks-usage-apps";
+import s81 from "@/screens/settings/unlock-log";
+import s82 from "@/screens/settings/vault/[id]";
+import s83 from "@/screens/settings/vault/add-card";
+import s84 from "@/screens/settings/vault/add-code";
+import s85 from "@/screens/settings/vault/add-login";
+import s511 from "@/screens/settings/vault/details";
+import s86 from "@/screens/settings/voice-clone";
+import s87 from "@/screens/settings/wallet";
+import s505 from "@/screens/settings/your-mac";
+import s88 from "@/screens/settings/your-name";
+import s89 from "@/screens/sylo/_layout";
+import s91 from "@/screens/sylo/index";
+import s92 from "@/screens/sylo/name";
+import s95 from "@/screens/sylo/soul";
+import s96 from "@/screens/sylo/sticker/[id]";
+import s102 from "@/screens/task/[id]";
+import s31 from "./lab-gate";
+
+// why a function per screen: a phone evaluates an import where it is first used (inline requires); a table of the screens evaluated all at its first read
+export const SCREENS: Record<string, () => React.ComponentType> = {
+  "(app)/feed/_layout": () => s0,
+  "(app)/feed/index": () => s1,
+  "(app)/ideas/_layout": () => s2,
+  "(app)/ideas/index": () => s3,
+  "(app)/drive/_layout": () => s5,
+  "(app)/drive/index": () => s6,
+  "(app)/drive/locked": () => s304,
+  "(app)/drive/trash": () => s306,
+  "(app)/drive/storage/app/[id]": () => s301,
+  "(app)/drive/storage/apps": () => s302,
+  "(app)/drive/storage/index": () => s303,
+  "(app)/mepedia/[id]/history": () => s7,
+  "(app)/mepedia/[id]/index": () => s8,
+  "(app)/mepedia/_layout": () => s9,
+  "(app)/mepedia/forget": () => s10,
+  "(app)/mepedia/grow": () => s210,
+  "(app)/mepedia/import": () => s11,
+  "(app)/mepedia/importing": () => s211,
+  "(app)/mepedia/index": () => s12,
+  "(app)/mepedia/keeping": () => s13,
+  "(app)/mepedia/memory": () => s14,
+  "(app)/mepedia/notes": () => s15,
+  "(app)/mepedia/remove": () => s16,
+  "(app)/mepedia/sources/[id]": () => s17,
+  "(app)/mepedia/sources/index": () => s18,
+  "(app)/things/[id]": () => s19,
+  "(app)/things/_layout": () => s20,
+  "(app)/things/index": () => s21,
+  "(app)/today/_layout": () => s22,
+  "(app)/today/index": () => s23,
+  browser: () => s24,
+  call: () => s25,
+  document: () => s26,
+  "email-draft": () => s27,
+  "file/[id]": () => s305,
+  "feed-instructions": () => s28,
+  history: () => s29,
+  idea: () => s30,
+  lab: () => s31,
+  "clamp-vectors": () => s600,
+  "app-card": () => s9990,
+  "apps-host-probe": () => s601,
+  "mac-setup": () => s32,
+  "(app)/apps/[id]": () => s9200,
+  "(app)/apps/_layout": () => s9201,
+  "(app)/apps/index": () => s9202,
+  "(app)/music/_layout": () => s9400,
+  "(app)/music/index": () => s9401,
+  "(app)/music/album/[id]": () => s9402,
+  "(app)/music/artist/[id]": () => s9403,
+  "(app)/music/playlist/[id]": () => s9404,
+  "(app)/music/now": () => s9405,
+  "(app)/music/make": () => s9406,
+  "(app)/music/add": () => s9407,
+  "(app)/music/song/[id]": () => s9408,
+  "(app)/hub/_layout": () => s9100,
+  "(app)/hub/index": () => s501,
+  "(app)/hub/page": () => s502,
+  "(app)/hub/shelf": () => s503,
+  "(app)/hub/source": () => s5031,
+  "(app)/hub/usage": () => s5032,
+  "manage-apps": () => s500,
+  "moving-to-cloud": () => s602,
+  notes: () => s34,
+  "pairing/add": () => s35,
+  "pairing/devices": () => s36,
+  "pairing/here": () => s103,
+  "pairing/index": () => s37,
+  "pairing/join": () => s38,
+  "report-person": () => s9810,
+  "report-reply": () => s39,
+  "routine/[id]": () => s93,
+  "settings/_layout": () => s40,
+  "settings/about": () => s41,
+  "settings/account": () => s42,
+  "settings/activity": () => s43,
+  "settings/activity-event": () => s44,
+  "settings/add-device": () => s45,
+  "settings/ai-consent": () => s9471,
+  "settings/ai-data": () => s46,
+  "settings/appearance": () => s47,
+  "settings/autonomy": () => s48,
+  "settings/background": () => s9993,
+  "settings/blocked": () => s9811,
+  "settings/language": () => s9300,
+  "settings/home": () => s512,
+  "settings/channel": () => s49,
+  "settings/chrome": () => s50,
+  "settings/computer": () => s51,
+  "settings/computer-app": () => s52,
+  "settings/computer-setup": () => s53,
+  "settings/connect-sheet": () => s54,
+  "settings/connector": () => s5111,
+  "settings/custom-remove": () => s6003,
+  "settings/custom-add": () => s6002,
+  "settings/custom-connector": () => s6001,
+  "settings/connector-permissions": () => s55,
+  "settings/connectors": () => s56,
+  "settings/custom-word": () => s57,
+  "settings/custom-words": () => s58,
+  "settings/detail": () => s100,
+  "settings/details": () => s101,
+  "settings/data": () => s59,
+  "settings/developer": () => s60,
+  "settings/device/[id]": () => s506,
+  "settings/devices": () => s61,
+  "settings/disconnect": () => s62,
+  "settings/emergency-kit": () => s63,
+  "settings/feedback": () => s64,
+  "settings/help": () => s65,
+  "settings/index": () => s66,
+  "settings/learned": () => s97,
+  "settings/calls/[id]": () => s98,
+  "settings/calls/index": () => s99,
+  "settings/legal": () => s67,
+  "settings/privacy": () => s9812,
+  "settings/logins": () => s68,
+  "settings/logout": () => s69,
+  "settings/look": () => s70,
+  "settings/messaging": () => s71,
+  "settings/slack": () => s700,
+  "settings/model": () => s212,
+  "settings/model-add": () => s509,
+  "settings/model-detail": () => s508,
+  "settings/model-local": () => s590,
+  "settings/model-remove": () => s507,
+  "settings/name": () => s72,
+  "settings/never-fill": () => s73,
+  "settings/permissions": () => s74,
+  "settings/phone": () => s75,
+  "settings/plan": () => s76,
+  "settings/sparks-usage": () => s9001,
+  "settings/sparks-usage-apps": () => s9002,
+  "settings/pod": () => s77,
+  "settings/installed": () => s9991,
+  "settings/installed-item": () => s9992,
+  "settings/recovery-words": () => s78,
+  "settings/report": () => s79,
+  "settings/routines": () => s80,
+  "settings/unlock-log": () => s81,
+  "settings/vault/[id]": () => s82,
+  "settings/vault/add-card": () => s83,
+  "settings/vault/add-code": () => s84,
+  "settings/vault/add-login": () => s85,
+  "settings/vault/details": () => s511,
+  "settings/voice-clone": () => s86,
+  "settings/wallet": () => s87,
+  "settings/your-mac": () => s505,
+  "settings/your-name": () => s88,
+  "sylo/_layout": () => s89,
+  "sylo/index": () => s91,
+  "sylo/name": () => s92,
+  "sylo/soul": () => s95,
+  "sylo/sticker/[id]": () => s96,
+  "task/[id]": () => s102,
+};

@@ -1,0 +1,14 @@
+sylo app help: Print one tool's manual: what it does, its arguments and how to run it.
+Read it before running a tool; an act tool runs only once its manual was read in this run.
+
+Gate: read. Changes nothing.
+Usage: sylo app help --tool <text>
+
+Flags:
+  --tool <text> (required, at most 160 chars): The tool's name, such as notion.search or github.GITHUB_CREATE_A_REFERENCE, from sylo app search.
+
+Output: up to 2400 characters; longer output is cut.
+
+Examples:
+  sylo app help --tool notion.search
+    The manual of Notion's search.

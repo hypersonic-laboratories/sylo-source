@@ -1,0 +1,18 @@
+sylo mac look: Read what an app's window on their Mac shows, as a list of its elements.
+Lists the window's size, then its elements: each one's number, such as e12, its kind, its title and its value. A password field is listed without its value. Not while the Mac's screen is locked. Working a window by looks and clicks is slow and stops whenever the person uses their Mac: for a lot of data (every contact: sylo mac contacts-export, then upload its file; many files) use the command that reads it in one go, even when the person said to use the computer, and say up front when a job will take long.
+
+Gate: read. Changes nothing.
+Usage: sylo mac look --app <text> [--find <text>] [--ocr]
+
+Flags:
+  --app <text> (required, at most 64 chars): The app, by the name the Mac shows, such as Notes.
+  --find <text> (at most 100 chars): Only elements whose title, description or value holds this text, on one line.
+  --ocr: Also read the text in a picture of the window, which stays on the Mac; each line with its place.
+
+Output: up to 8000 characters; longer output is cut.
+
+Examples:
+  sylo mac look --app Notes
+    See what the Notes window shows.
+  sylo mac look --app Safari --find "Sign in"
+    Only the elements that say Sign in.

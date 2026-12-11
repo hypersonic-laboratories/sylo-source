@@ -1,0 +1,16 @@
+{
+  // The package as Metro bundles it into the app: React Native's types, workspace packages from source. The generated bindings skip type
+  // checks of their own (`// @ts-nocheck`). Nothing is emitted.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "noEmit": true,
+    "rootDir": "ts",
+    "module": "preserve",
+    "moduleResolution": "bundler",
+    "customConditions": ["@sylo/source", "react-native"]
+  },
+  "include": ["ts"],
+  "exclude": ["ts/**/*.test.ts"],
+  "references": [{ "path": "../wasm" }]
+}

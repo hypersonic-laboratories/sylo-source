@@ -1,0 +1,36 @@
+{
+  "sylo": 1,
+  "id": "meeting-follow-up",
+  "kind": "skill",
+  "version": 1,
+  "title": "Meeting follow-up",
+  "subtitle": "Turn meeting notes or a transcript into decisions, actions and questions",
+  "description": "Turn a meeting's notes, a transcript or a recap mail into decisions, owned actions and open questions",
+  "by": "Sylo",
+  "can": ["Reads their notes, transcript or recap mail", "Writes decisions, owned actions and open questions"],
+  "cannot": ["Invent a decision nobody made", "Send the recap unless they ask"],
+  "skill": {
+    "asks": [
+      "Turn my meeting notes into a recap",
+      "Recap the meeting notes in my email",
+      "What was decided in the call with Ana",
+      "Write up the action items from this meeting"
+    ],
+    "words": [
+      "meeting notes",
+      "meeting recap",
+      "recap",
+      "follow-up",
+      "follow up",
+      "minutes",
+      "transcript",
+      "decisions",
+      "action items from the meeting",
+      "what was decided",
+      "summarize the meeting",
+      "summarise the meeting"
+    ],
+    "needs": ["mail", "calendar"],
+    "tasks": ["lab-meet-recap", "lab-meet-recap-mail"]
+  }
+}

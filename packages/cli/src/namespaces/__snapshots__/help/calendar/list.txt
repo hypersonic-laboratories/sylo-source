@@ -1,0 +1,21 @@
+sylo calendar list: List the events in the person's calendars for some days, by start.
+Reads every calendar of every connected account unless --account names one, and says which it read and which it could not. Each event gives its id, title, time, place and video call link, in the person's time zone; read one in full with sylo calendar read.
+
+Gate: read. Changes nothing.
+Usage: sylo calendar list [--from <text>] [--days <n>] [--query <text>] [--limit <n>] [--zone <text>] [--account <text>]
+
+Flags:
+  --from <text> (at most 10 chars): The first day, as YYYY-MM-DD; today when absent.
+  --days <n> (default 1, 1 to 31): How many days to list.
+  --query <text> (at most 200 chars): Only events with these words, such as dentist.
+  --limit <n> (default 20, 1 to 50): Most events to list.
+  --zone <text> (at most 64 chars): The time zone the times are in, by its IANA name, such as Europe/Lisbon; the person's own when absent.
+  --account <text> (at most 320 chars): The connected account to use, by its address; needed when several are connected.
+
+Output: up to 8000 characters; longer output is cut.
+
+Examples:
+  sylo calendar list --from 2026-10-07
+    Everything on Wednesday 7 October.
+  sylo calendar list --from 2026-10-12 --days 7 --query dentist
+    The dentist, in the week from Monday 12 October.

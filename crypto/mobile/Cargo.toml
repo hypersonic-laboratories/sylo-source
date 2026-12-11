@@ -1,0 +1,36 @@
+[package]
+name = "sylo-crypto-mobile"
+description = "The crypto core for iOS and Android through uniffi: crypto/native's instance, one per holder of keys, keys behind handles."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+# The crate's own files: the npm package around it (node_modules, the native projects) isn't the crate's.
+include = ["Cargo.toml", "examples/**", "src/**", "tests/**"]
+
+[lib]
+# staticlib: what the app's native builds link (an iOS xcframework, Android's jniLibs), and what the bindings are generated from, as
+# uniffi-bindgen-react-native reads the interface from a built library. lib: the tests.
+crate-type = ["lib", "staticlib"]
+
+# The instance, its refusals and its HTTPS client are crypto/native's, which the desktop app links too; this crate is uniffi's layer over it.
+[dependencies]
+sylo-crypto-native.workspace = true
+uniffi.workspace = true
+
+[dev-dependencies]
+# The platform's keys in the phone's flow: P-256 keys of the library stand in for the hardware's, signing and agreeing outside the core.
+p256.workspace = true
+sylo-crypto-core.workspace = true
+# The tests run every vector case through the instance, which needs the test build's dispatcher: only test builds turn it on. The tapes
+# the tests write and read are the dispatcher's.
+sylo-crypto-wasm = { workspace = true, features = ["vectors"] }
+sylo-vectors.workspace = true
+
+[features]
+# The test build: the core's vector dispatcher and its test-only inputs, for the vector runners on phones and simulators. The release
+# build leaves both out.
+vectors = ["sylo-crypto-native/vectors"]
+
+[lints]
+workspace = true

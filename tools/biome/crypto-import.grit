@@ -1,0 +1,29 @@
+language js
+
+// The one-instance rule (crypto-instance.grit) reads only `SyloCrypto.instantiate(...)`, so the package comes in only through an import
+// declaration naming SyloCrypto itself, by no other name or way in, and SyloCrypto is used only so: never held, passed or taken apart.
+pattern crypto_source() {
+  r"[\"']@sylo/crypto[\"']"
+}
+
+or {
+  JsImportNamespaceClause(source = crypto_source()),
+  JsImportCombinedClause(source = crypto_source()),
+  JsImportDefaultClause(source = crypto_source()),
+  JsNamedImportSpecifier() as $renamed where { $renamed <: within JsImportNamedClause(source = crypto_source()) },
+  JsExportFromClause(source = crypto_source()),
+  JsExportNamedFromClause(source = crypto_source()),
+  JsModuleSource() as $path where { $path <: r"[\"']\.{1,2}/.*crypto/wasm/.*[\"']" },
+  JsImportCallExpression() as $call where { $call <: not r"(?s)import\(\s*(?:\"[^\"]*\"|'[^']*')\s*\)" },
+  JsStringLiteralExpression() as $name where { $name <: crypto_source() },
+  JsTemplateExpression() as $name where { $name <: r"`@sylo/crypto`" },
+  JsIdentifierExpression() as $use where {
+    $use <: r"SyloCrypto",
+    $use <: not within JsCallExpression() as $call where { $call <: r"(?s)SyloCrypto\.instantiate\(.*" }
+  }
+} as $found where {
+  register_diagnostic(
+    span = $found,
+    message = "Import SyloCrypto from @sylo/crypto by its own name and call it only as SyloCrypto.instantiate(...): the one-instance rule reads only that."
+  )
+}

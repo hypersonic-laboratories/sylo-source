@@ -1,0 +1,14 @@
+sylo mac contacts-find: Find people in Contacts on their Mac by name: their numbers and email addresses.
+Up to 10. Numbers are as the person wrote them; a send needs one with its country code. It finds by name; for all contacts, or to copy or sync them to another account, use sylo mac contacts-export and upload its file, never the Contacts window.
+
+Gate: read. Changes nothing.
+Usage: sylo mac contacts-find --name <text>
+
+Flags:
+  --name <text> (required, at most 100 chars): The name, or part of it, on one line.
+
+Output: up to 3000 characters; longer output is cut.
+
+Examples:
+  sylo mac contacts-find --name Ana
+    Ana's number and email.

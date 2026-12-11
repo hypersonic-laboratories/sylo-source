@@ -1,0 +1,24 @@
+{
+  // The designed UI (everything in src outside src/core): the app's own rules with two of the base's strictest checks off, which its screens
+  // weren't written under. src/core keeps every check in tsconfig.json; this project reads it too, so the UI sees its real types.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "./tsconfig.ui.tsbuildinfo",
+    "noUncheckedIndexedAccess": false,
+    "exactOptionalPropertyTypes": false,
+    // Effects return a cleanup on some paths and nothing on others, as React allows.
+    "noImplicitReturns": false,
+    "paths": { "@/*": ["./src/*"], "@/assets/*": ["./assets/*"] },
+    "moduleSuffixes": [".native", ""]
+  },
+  "include": ["src", "modules", "expo-env.d.ts", ".expo/types/**/*.ts", "test-support/babel-core.d.ts", "test-support/file-path.ts"],
+  "references": [
+    { "path": "../../crypto/wasm" },
+    { "path": "../../packages/bundle" },
+    { "path": "../../packages/call" },
+    { "path": "../../packages/connectors" },
+    { "path": "../../packages/diagnostics" },
+    { "path": "../../packages/mepedia" },
+    { "path": "../../packages/protocol" }
+  ]
+}

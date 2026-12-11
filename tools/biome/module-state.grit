@@ -1,0 +1,83 @@
+language js
+
+// Durable Objects of one class share an isolate, so whatever module scope (or a static member) makes is shared by every person's object.
+// Module scope may hold only what's listed below; any other value made there is refused, however it's wrapped, cast or parenthesized.
+
+// Inside these, code runs per call or per instance, never once for the whole isolate.
+pattern per_call() {
+  or {
+    JsFunctionBody(),
+    JsFunctionDeclaration(),
+    JsArrowFunctionExpression(),
+    JsConstructorClassMember(),
+    JsMethodClassMember(),
+    JsPropertyClassMember(modifiers = not contains JsStaticModifier())
+  }
+}
+
+// What may be made at module scope: literals and arithmetic on them; a regular expression without the g or y flag, whose lastIndex
+// would carry from one call to the next; functions and classes; the default export's object of methods, the Worker's handler; and
+// arrays and objects either typed readonly through `as const`, or frozen by being Object.freeze's own argument. Calls run once per
+// isolate, so only these: Object.freeze, JSON.stringify (a string), Object.create(null) frozen at once, and new TextEncoder(), which
+// keeps no state between calls.
+pattern makes_state() {
+  or {
+    JsNewExpression() as $new where { $new <: not `new TextEncoder()` },
+    JsCallExpression() as $call where {
+      $call <: not or { `Object.freeze($_)`, `JSON.stringify($...)` },
+      $call <: not within `Object.freeze($argument)` where { $argument <: $call, $call <: `Object.create(null)` }
+    },
+    JsImportCallExpression(),
+    JsTemplateExpression(tag = $tag) where { $tag <: not . },
+    JsAssignmentExpression(),
+    JsPreUpdateExpression(),
+    JsPostUpdateExpression(),
+    JsRegexLiteralExpression() as $pattern where { $pattern <: r"(?s)/.*/[a-z]*[gy][a-z]*" },
+    or {
+      JsArrayExpression(),
+      JsObjectExpression() as $object where {
+        or {
+          $object <: not within JsExportDefaultExpressionClause(),
+          $object <: `{}`,
+          $object <: contains or { JsPropertyObjectMember(), JsShorthandPropertyObjectMember(), JsSpread() } as $member where {
+            $member <: not within per_call()
+          }
+        }
+      }
+    } as $literal where {
+      $literal <: not within `$_ as const`,
+      $literal <: not within `JSON.stringify($...)`,
+      $literal <: not within `Object.freeze($argument)` where { $argument <: $literal }
+    }
+  }
+}
+
+pattern global_object() {
+  JsIdentifierExpression() as $global where { $global <: r"globalThis|self" }
+}
+
+or {
+  or {
+    JsVariableDeclaration() as $declaration where { $declaration <: r"(?s)(?:let|var)\s.*" },
+    JsPropertyClassMember(modifiers = contains JsStaticModifier()) as $member where {
+      $member <: not JsPropertyClassMember(modifiers = contains TsReadonlyModifier())
+    },
+    makes_state()
+  } as $state where {
+    $state <: not within per_call(),
+    register_diagnostic(
+      span = $state,
+      message = "Module scope is shared by every Durable Object in the isolate: keep mutable state in instance fields, and freeze or `as const` constant data."
+    )
+  },
+  // The global object is shared too. It's read only as `globalThis.name`: held, passed, cast or written to, it's a holder for state.
+  or {
+    global_object() as $global where { $global <: not within JsStaticMemberExpression(object = $global) },
+    or { JsStaticMemberAssignment(), JsComputedMemberAssignment() } as $target where { $target <: contains global_object() }
+  } as $use where {
+    register_diagnostic(
+      span = $use,
+      message = "Module scope is shared, and so is the global object: read globalThis and self only as `globalThis.name`; never hold, pass or write to them."
+    )
+  }
+}

@@ -1,0 +1,6 @@
+# A new chat is handed what the person told another one
+
+- **PR:** #2876
+- **Rules:** 372 (amended in place; no new rule number, no wire change, no capability, no client protocol minor)
+
+A fact the person told one chat did not reach a new one (on the bench: a shellfish allergy, a wife's name, a child's age, "no flights before 10"). The recall put after a message, which no rule but 372 describes and which no client sees, now also draws on a fact the person's own live turn kept with nothing outside in view though its words are not all theirs (Lately and the brief still take only `said` facts, rules 486 and 491); reads the people a message names by name or by who they are to the person (Personal Info's relation, or a relation word a note about them alone holds), with their name on a line even when no note of theirs is shown; and recalls up to two of the person's own facts of how they want the kind of thing the message is about (food and drink, flying). Rule 372: the fixed words that say some facts are sensitive also ask, for a message about food or drink, for a search for an allergy or a diet before any is suggested; they still hold no count, no fact and no topic of the person's. The architecture is in `docs/architecture/memory-search.md` ("What a new chat is handed").

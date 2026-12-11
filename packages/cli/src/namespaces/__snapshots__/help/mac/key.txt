@@ -1,0 +1,18 @@
+sylo mac key: Press keys in an app on their Mac, such as cmd+n or return.
+Modifiers (ctrl, opt, shift, cmd), each followed by +, then one key: a letter, digit or punctuation key, or return, enter, tab, space, escape, delete, forward-delete, up, down, left, right, home, end, page-up, page-down, f1 to f12. A key press on something that pays always asks them on the Mac. Keys that switch apps, lock, log out, take screenshots or pause Sylo never work.
+
+Gate: consequential. Read this manual in each run before using it; this page says whether it waits for the person's approval.
+Usage: sylo mac key --app <text> --keys <text> [--times <n>]
+
+Flags:
+  --app <text> (required, at most 64 chars): The app, by the name the Mac shows, such as Notes.
+  --keys <text> (required, at most 40 chars): The keys, such as cmd+shift+z.
+  --times <n> (1 to 20): How many times to press them.
+
+Output: up to 600 characters; longer output is cut.
+
+Examples:
+  sylo mac key --app Notes --keys cmd+n
+    A new note.
+  sylo mac key --app TextEdit --keys down --times 3
+    Move down three lines.

@@ -1,0 +1,14 @@
+sylo app run --tool google-sheets.read: Read a range of a Google Sheet, row by row, cells as the sheet shows them.
+
+Gate: read. Changes nothing.
+Usage: sylo app run --tool google-sheets.read --arg sheet=<text> --arg range=<text>
+
+Args:
+  sheet (required, at most 100 chars): The spreadsheet's id, from google-sheets.search.
+  range (required, at most 100 chars): In A1 notation, such as Sheet1!A1:F50.
+
+Output: up to 8000 characters; longer output is cut.
+
+Examples:
+  sylo app run --tool google-sheets.read --arg sheet=1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --arg range=Sheet1!A1:F50
+    The first rows.

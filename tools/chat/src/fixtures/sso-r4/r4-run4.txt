@@ -1,0 +1,8 @@
+334649 2026-11-12T02:02:06.277Z box.signin step=hold_run run=AU4WPV4I state=working
+334650 2026-11-12T02:02:06.277Z box.signin step=start run=AU4WPV4I attempt=9QUoNjGn
+334651 2026-11-12T02:02:06.277Z box.signin step=errand run=AU4WPV4I where=chrome via=none site_bound=asked stage=verify_start attempt=9QUoNjGn
+334652 2026-11-12T02:02:06.277Z box.signin step=told run=AU4WPV4I outcome=stopped live=yes
+334690 2026-11-12T02:02:11.841Z box.signin step=start run=AU4WPV4I attempt=xU83Zjxl
+334691 2026-11-12T02:02:11.841Z box.signin step=errand run=AU4WPV4I where=chrome via=none site_bound=asked stage=verify_start attempt=xU83Zjxl
+334692 2026-11-12T02:02:11.841Z box.signin step=told run=AU4WPV4I outcome=stopped live=yes
+334705 2026-11-12T02:02:15.923Z box.signin step=hold_run run=AU4WPV4I state=waiting

@@ -1,0 +1,15 @@
+language js
+
+// A SyloCrypto instance keeps its keys in its own memory, and Durable Objects of one class share an isolate: one made at module scope (or in
+// a static member) would hold every person's keys in one memory, and one object's dropAll would wipe them all. Each object makes its own.
+`SyloCrypto.instantiate($args)` as $call where {
+  $call <: not within or {
+    JsFunctionBody(),
+    JsArrowFunctionExpression(),
+    JsPropertyClassMember(modifiers = not contains JsStaticModifier())
+  },
+  register_diagnostic(
+    span = $call,
+    message = "One SyloCrypto instance per Durable Object: make it in the constructor or an instance field, not at module scope or in a static member."
+  )
+}

@@ -1,0 +1,840 @@
+import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
+import { AppState, Platform } from "react-native";
+import { accountOf, type Enroll, sessionOf } from "../auth/session-tokens.ts";
+import { type BackupsSource, listPackages } from "../backups/packages.ts";
+import type { SealedViewDevice } from "../browser/sealed.ts";
+import { deviceCacheSealer } from "../cache/device-sealer.ts";
+import type { CacheSealer } from "../cache/sealed-cache.ts";
+import { readBlob } from "../calls/blobs.ts";
+import type { CallsDevice } from "../calls/device.ts";
+import { namedApp, ownApplicationId } from "../config/build-identity.ts";
+import { keyReleaseBuildSetting } from "../config/build-settings.ts";
+import type { Environment } from "../config/endpoints.ts";
+import { type ConnectDevice, connectDevice } from "../connect/accounts.ts";
+import { ConnectionLabels } from "../connect/labels.ts";
+import type { DeletionSource } from "../deletion/deletion-core.ts";
+import type { TakeInSource } from "../desktop/home-commands.ts";
+import { devicesRoutes } from "../devices/backend.ts";
+import type { DevicesSource } from "../devices/devices-core.ts";
+import { removedAt } from "../devices/removed.ts";
+import type { ExportSource } from "../export/export-core.ts";
+import { type PushDevice, pushDevice } from "../notifications/push-device.ts";
+import type { PairingDevices } from "../pairing/devices.ts";
+import { type PeopleBackend, peopleBackend } from "../people/backend.ts";
+import { recordPrompt } from "../people/line-words.ts";
+import { type LineReader, type OnLine, type Published, publishRecord, readOwnRecord, type TakenLine, takeLine } from "../people/own-line.ts";
+import type { DeviceStore } from "../platform/device-store.ts";
+import { type BackendTarget, fetchChain, postHead } from "../recovery/backend.ts";
+import { type PlatformKitStore, savedKit } from "../recovery/kit-store.ts";
+import { createRecovery, type Recovery } from "../recovery/recovery.ts";
+import { reportSaveFailure } from "../recovery/save-report.ts";
+import { standingAccount } from "../recovery/standing.ts";
+import { placeOf } from "../rotation/standing.ts";
+import { depositRecipient, receiptKeySet } from "../routines/key-set.ts";
+import { type RoutineDevice, routineDevice } from "../routines/routine-device.ts";
+import { LogKeeper } from "../unlock-log/keeper.ts";
+import type { UnlockLogChat, UnlockLogSource } from "../unlock-log/unlock-log-core.ts";
+import { deviceVaultCopy } from "../vault/device-copy.ts";
+import { type VaultRecords, vaultRecords } from "../vault/records.ts";
+import type { CardInput } from "../vault/use-cards.ts";
+import type { VaultCoreInput } from "../vault/vault-core.ts";
+import { AppDevice, type Custody, type DeviceSigner, DeviceUnavailable, type HostDeviceView, type JoiningDevice } from "./app-device.ts";
+import { CurrentDevice } from "./current-device.ts";
+import { seeCustody } from "./custody-state.ts";
+import { takeEarlyOpen } from "./early-open.ts";
+import { devicePlatform, deviceProblemOf, type EnrollResult, enrollDevice, type FetchFn } from "./enroll.ts";
+import { hostFollowed } from "./host-followed.ts";
+import { deviceMakingReport, type MakingReport } from "./making.ts";
+import { reportMoveFailure, reportOpenFailure, reportScopesFailure, reportSetAside } from "./move-report.ts";
+// biome-ignore lint/correctness/useImportExtensions: without an extension, Metro takes platform-kit.native.ts on phones and platform-kit.ts on the web.
+import { platformKit } from "./platform-kit";
+import type { RemoteGrantDevice } from "./remote-grant.ts";
+import { DEVICE_KEY, SPARE_KEY, shelve, slotsOf, unshelve } from "./shelf.ts";
+import { appendIntent, unlockLog } from "./unlock-log.ts";
+
+/** This device's part in phone calls for the signed-in session: undefined from `device()` while it isn't the session's account's. */
+export interface CallsSource {
+  device(): Promise<CallsDevice | undefined>;
+}
+
+/** This device's part in turning Remote on and off for the signed-in session: undefined from `device()` while it isn't the session's account's. */
+export interface RemoteGrantSource {
+  device(): Promise<RemoteGrantDevice | undefined>;
+}
+
+/** This device's keys and what they're used for at sign-in, opened once, on first use. */
+export interface ThisDevice {
+  /**
+   * The identity key a sign-in names, base64url, or undefined where this device can't enroll: this device's, or, once it is in use on an
+   * account, the spare's, which starts the account of a person who has none.
+   */
+  identity(): Promise<string | undefined>;
+  readonly enroll: Enroll;
+  /**
+   * Makes the device this phone keeps for `account` (base64url) the current one, setting the current one aside for its own account: true when
+   * this device is that account's now, false when the phone keeps none for it, which then joins with the recovery words.
+   */
+  useAccount(account: string): Promise<boolean>;
+  /**
+   * What signs sessions for your Sylo, writing each intent to the Unlock Log with the person's backend token, and approvals of its cards, or
+   * undefined where this device can't sign, or isn't the account's the token names: a sealed Sylo then stays asleep for it.
+   */
+  signer(backendToken: (() => Promise<string>) | undefined): Promise<DeviceSigner | undefined>;
+  /** The account this device's chain is, or undefined where it can't run the crypto core. */
+  account(): Promise<Uint8Array | undefined>;
+  /**
+   * What the Mac's own host signs as (client protocol, rule 972): this device's keys' tag and the newest head it verified, or undefined for a
+   * device whose keys the page holds, or one another device removed.
+   */
+  hostDevice(): Promise<HostDeviceView | undefined>;
+  /**
+   * This device's side of a sealed view of a task in the person's own Chrome, with the person's backend token: its offers are signed with the
+   * biometric key to the extension key of a `hands` grant this device made. Undefined where this build has no backend or the session is not
+   * this device's account's.
+   */
+  sealedView?(backendToken: () => Promise<string>): Promise<SealedViewDevice | undefined>;
+  /**
+   * Recovery words with the person's backend token: shown here when this device holds the account's root key, or entered here to join the
+   * account. `onJoined` hears when it joined. Undefined where this build has no backend.
+   */
+  recovery(backendToken: () => Promise<string>, onJoined: () => void): Recovery | undefined;
+  /**
+   * This device's part in the person's connected accounts, with their backend token: the `connectors` epoch it makes sure of before connecting
+   * one, and reading their connections. Undefined where this build has no backend.
+   */
+  connections(backendToken: () => Promise<string>): ConnectDevice | undefined;
+  /**
+   * This device's part in routines, with the person's backend token and the edge's origin: routine intents for cards, their deposits sealed to
+   * the key-release Worker's key this build carries, renewals and cancel statements. Undefined where this build has no backend.
+   */
+  routines(backendToken: () => Promise<string>, edgeOrigin: string): RoutineDevice | undefined;
+  /**
+   * Reading the person's Unlock Log with their backend token: opened and checked in the crypto core, receipts checked with the key set this
+   * build carries, the receipt chain's head from the chat when there is one. Undefined where this build has no backend.
+   */
+  unlockLog(backendToken: () => Promise<string>, chat: UnlockLogChat | undefined): UnlockLogSource | undefined;
+  /**
+   * Reading the person's whole account for "Download your data", with their backend token: this device, only when it is the session's
+   * account's, opens each record with its own keys. Read-only: it signs nothing and writes nothing. Undefined where this build has no backend.
+   */
+  exports(backendToken: () => Promise<string>): ExportSource | undefined;
+  /**
+   * Backups, for a Sylo that lives on a computer (home spec, rules 45 and 46), with the person's backend token: whether this device's verified
+   * chain names a home, and the account's package blobs the backend stores (backend API spec, rule 168), which open nothing. Undefined where
+   * this build has no backend.
+   */
+  backups(backendToken: () => Promise<string>): BackupsSource | undefined;
+  /**
+   * Taking this account's Sylo in on this computer, in the desktop app (features/onboarding/where/host.ts): this device's key set's name and
+   * the account's chain, both public, and posting the head the computer signed with the person's backend token, then sending it to the
+   * account's objects. Only while this device is the session's account's; undefined where this build has no backend.
+   */
+  takeIn(backendToken: () => Promise<string>, edgeOrigin: string): TakeInSource | undefined;
+  /**
+   * What seals and opens this device's own cache of the person's data (core/cache), with keys that never leave the crypto core, or undefined
+   * where it can't run the core or holds no device. Opening the device is local: nothing is asked of the network.
+   */
+  cache(): Promise<CacheSealer | undefined>;
+  /**
+   * This device's part in phone calls, with the person's backend token: the voice consent and the Transcendence envelope it signs, and a kept
+   * call's recording read and opened here, only while this device is the session's account's. Undefined where this build has no backend.
+   */
+  calls(backendToken: () => Promise<string>): CallsSource | undefined;
+  /** This device's part in turning Remote on and off, with the person's backend token. Undefined where this build has no backend. */
+  remote?(backendToken: () => Promise<string>): RemoteGrantSource | undefined;
+  /** This device's push token at the backend, with the person's backend token. Undefined where this build has no backend. */
+  push(backendToken: () => Promise<string>): PushDevice | undefined;
+  /**
+   * The person's own blocks, standing and Terms record at the backend (core/people), each write signed by this device while it is the session's
+   * account's, with the person's backend token. Undefined where this build has no backend.
+   */
+  people?(backendToken: () => Promise<string>): PeopleBackend | undefined;
+  /**
+   * This device for its notice keys (core/notifications/notice-keys.ts), with the person's backend token: it opens only while this device is the
+   * session's account's, so one account's keys are never handed to the extension under another's session, and is `removed` once another device
+   * removed it. Undefined where this build has no backend.
+   */
+  noticeKeys?(backendToken: () => Promise<string>): { readonly device: () => Promise<AppDevice | "removed" | undefined> } | undefined;
+  /** This device for the Locked folder, with the person's backend token: it opens only while this device is the session's account's. Undefined where this build has no backend. */
+  lock?(backendToken: () => Promise<string>): { readonly device: () => Promise<AppDevice | undefined>; readonly records: VaultRecords } | undefined;
+  /**
+   * The person's vault on this device, with their backend token (core/vault): its keys while this device is the session's account's, the
+   * backend's `vault` records, and where the versions met are kept; with `cards`, the card store's keys on the same records. Undefined where
+   * this build has no backend.
+   */
+  vault(
+    backendToken: () => Promise<string>,
+  ): (Pick<VaultCoreInput, "keys" | "records" | "target" | "store" | "copy"> & { readonly cards: CardInput }) | undefined;
+  /**
+   * Deleting the account with the person's backend token: this device signs the request and its cancel, checks the deletion, and once the
+   * purge is done erases this account's devices and keys on the phone, never another account's. Undefined where this build has no backend.
+   */
+  deletion(backendToken: () => Promise<string>, onDeleted: () => void): DeletionSource | undefined;
+  /** Where this device's keys are and what an approval asks for, or undefined where it can't run the crypto core. */
+  custody(): Promise<Custody | undefined>;
+  /**
+   * Pairing (crypto objects spec, rules 105 to 113): a new device joining through one of the account's devices, kept as this device the way
+   * a device that joined with the recovery words is, and this device approving one. Undefined where this build has no backend.
+   */
+  pairing(): PairingDevices | undefined;
+  /**
+   * The person's devices and web logins, with their backend token and the edge's origin: this device listing them, removing another, and
+   * noticing its own removal, after which it gives itself to nothing that signs. Undefined where this build has no backend.
+   */
+  devices(
+    backendToken: () => Promise<string>,
+    edgeOrigin: string,
+  ):
+    | Pick<
+        DevicesSource,
+        "device" | "current" | "target" | "store" | "platform" | "erase" | "reopen" | "offersLockOut" | "takeLine" | "lookAgain" | "reportLine"
+      >
+    | undefined;
+  /**
+   * How an act takes this account's served line before it signs (core/people/own-line.ts), with the person's backend token: read, checked
+   * against the device's own chain, and held to the statement 0 this device remembers. Undefined where this build reads none
+   * (`RELEASE.peers` off) or has no backend.
+   */
+  line(backendToken: () => Promise<string>): ((device: LineReader, lockOut?: boolean) => Promise<TakenLine>) | undefined;
+}
+
+/** `takeLine` as a member, where the build reads the account's line; nothing where it doesn't. */
+function withTaker<T>(taker: T | undefined): { readonly takeLine?: T } {
+  return taker === undefined ? {} : { takeLine: taker };
+}
+
+/**
+ * The app enrolls as a device through the crypto core: WebAssembly in the page on the web, the native binding on phones, where the device's
+ * keys are the phone's own. Where the core can't run (a browser without WebAssembly, a page without the module, a phone build without the
+ * binding or the key module, a phone with no secure hardware or no passcode), it signs in without enrolling.
+ *
+ * The phone holds one account at a time and keeps a device for each account it was on (shelf.ts): another account's session sets the
+ * current one aside for its own account and takes up the one kept for it, and a person with no account starts it with the spare, so one
+ * account's device never signs for another's and nothing a phone kept is written over.
+ *
+ * `making` hears the device being made for the account (making.ts), for the onboarding's Keys step: told after each step's own work (a device
+ * made, an enrolment's start and its result, a join kept), never asked anything, so what it does can't change what happens here. Every call
+ * this device makes to the backend goes through `fetch` (the session's watch for 401s, core/auth/refusals.ts), the platform's unless given.
+ */
+export function thisDevice(
+  store: DeviceStore,
+  environment: Environment,
+  apiOrigin: string | undefined,
+  options: {
+    readonly making?: MakingReport;
+    readonly fetch?: FetchFn;
+    readonly kit?: PlatformKitStore;
+    readonly edgeOrigin?: string;
+    /**
+     * Whether this build offers "Remove and lock out" and puts recovery words on record (the app's `RELEASE.lockOut`): the one switch for
+     * the three ways in (the offer on Devices, and through the recovery, the commitment when words are saved or asked for and the
+     * trust statement of a words-join).
+     * Left out, none is offered. Nothing that defends an account reads it.
+     */
+    readonly lockOut?: boolean;
+    /**
+     * Whether this build keeps up the account's card and line (the app's `RELEASE.peers`). Left out, nothing is read or published, no
+     * `peers` scope is named, and every head is made as it always was.
+     */
+    readonly peers?: boolean;
+  } = {},
+): ThisDevice {
+  const making = options.making ?? deviceMakingReport;
+  const backendFetch: FetchFn = options.fetch ?? ((url, init) => fetch(url, init));
+  const backend = (origin: string, backendToken: () => Promise<string>): BackendTarget => ({ origin, backendToken, fetch: backendFetch });
+  const platform = devicePlatform(Platform.OS);
+  // Where the Emergency Kit can be saved for the person (iCloud Keychain, Google Block Store): undefined on the web and the desktop app.
+  const kitStore = "kit" in options ? options.kit : platformKit();
+  const opening = { onSetAside: reportSetAside, onMade: (made: { readonly id: Uint8Array; readonly ms: number }) => making.keysMade(made.id, made.ms) };
+  // A phone signs line statements; the desktop app and a browser sign none, and say to use the phone (crypto objects spec, rule 357).
+  const signsLine = placeOf(platform) === "phone";
+  const lineTaker = (target: BackendTarget): ((device: LineReader, lockOut?: boolean) => Promise<TakenLine>) | undefined =>
+    options.peers === true ? (device, lockOut) => takeLine({ device, store, target, here: signsLine, ...(lockOut === true ? { lockOut } : {}) }) : undefined;
+  const current = new CurrentDevice({
+    // The look that publishes the account's first statement and card where they are missing: a phone's alone, in a build that does.
+    ...(options.peers === true && signsLine
+      ? {
+          peers: true,
+          publish: async (device: AppDevice, target: BackendTarget): Promise<Published> => {
+            const token = await target.backendToken().catch(() => undefined);
+            if (token === undefined || accountOf(token) !== encodeBase64url(device.account())) {
+              // signed in to another account, or to none: nothing of this device's account is asked for or sent
+              return { state: "waiting", why: "session" };
+            }
+            return publishRecord({
+              device,
+              store,
+              target,
+              prompt: recordPrompt(),
+              // nobody is shown a check for an app they aren't looking at
+              mayAsk: () => AppState.currentState !== "background" && AppState.currentState !== "inactive",
+              routes: {
+                chain: () => fetchChain(target).catch(() => undefined),
+                postHead: async (head) => {
+                  const posted = await postHead(target, head).catch(() => undefined);
+                  return posted === "stored" || posted === "conflict" ? posted : "failed";
+                },
+                registrations: async () => {
+                  const listed = await devicesRoutes({ ...target, edgeOrigin: options.edgeOrigin ?? "" }).devices();
+                  return listed.ok ? listed.value.devices : undefined;
+                },
+              },
+            });
+          },
+          // told where the upkeep of the account's bundle is, under its own code (`record:line_mismatch`): content-free, as that is
+          reportRecord: reportScopesFailure,
+        }
+      : {}),
+    open: () => AppDevice.open(store, environment, opening),
+    early: () => takeEarlyOpen(environment),
+    move: (device, target) => AppDevice.move(device, target, platform),
+    // The desktop's Mac moves from software keys to the system's, and then removes the device it replaced, which needs the edge to be told.
+    ...(options.edgeOrigin === undefined
+      ? {}
+      : {
+          retire: (device: AppDevice, target: BackendTarget) =>
+            AppDevice.retire(device, { ...target, edgeOrigin: options.edgeOrigin ?? "", hostFollowed: () => hostFollowed() }),
+        }),
+    report: reportMoveFailure,
+    reportOpen: reportOpenFailure,
+    reportScopes: reportScopesFailure,
+    observe: seeCustody,
+  });
+  const open = () => current.open();
+  /** This device, moved to the phone's keys first when it is a phone's dev device and the backend can be reached; tried again until it moves. */
+  const ready = (target: BackendTarget) => current.ready(target);
+  /** Whether the session `target` is for names `device`'s account. */
+  const isSessionOf = async (device: AppDevice, target: BackendTarget): Promise<boolean> => {
+    const token = await target.backendToken().catch(() => undefined);
+    return token !== undefined && accountOf(token) === encodeBase64url(device.account());
+  };
+  /**
+   * This device, ready, when the session `target` is for is its account's; undefined otherwise, so it signs and proves for no other account,
+   * and once another device removed it, for none (client protocol, rule 258).
+   */
+  /**
+   * This device as kept now. An instance that completed "Remove and lock out" holds a root key the phone no longer keeps: the device is
+   * opened again from its vault, which holds the new one, and takes its place; until that works there is no device to give, and nothing
+   * is erased for it (crypto objects spec, rule 340).
+   */
+  const settled = async (): Promise<AppDevice | undefined> => {
+    const opened = await open();
+    if (opened?.superseded !== true) {
+      return opened;
+    }
+    const next = await AppDevice.reopen(store, environment, opening).catch(() => undefined);
+    if (next !== undefined) {
+      await current.replace(next);
+    }
+    return next;
+  };
+  const forSession = async (target: BackendTarget): Promise<AppDevice | undefined> => {
+    const opened = await settled();
+    if (opened === undefined || (await removedAt(store, opened.id)) !== undefined || !(await isSessionOf(opened, target))) {
+      return undefined;
+    }
+    const device = await ready(target);
+    return device !== undefined && (await isSessionOf(device, target)) ? device : undefined;
+  };
+  // Which device is the current one changes one change at a time: a new person's account starting, another account's device taken up, a join.
+  let changing: Promise<unknown> = Promise.resolve();
+  const inTurn = <T>(change: () => Promise<T>): Promise<T> => {
+    const next = changing.then(change, change);
+    changing = next.catch(() => undefined);
+    return next;
+  };
+  /** Whether `device` is in use on an account, so a person with none can't start theirs with it: past its genesis, or the account last on. */
+  const inUse = async (device: AppDevice): Promise<boolean> => device.isPastGenesis || (await standingAccount(store)) === encodeBase64url(device.account());
+  /**
+   * Whether `device` may start an account: not in use, and either never sent or sent under this very backend session `sid` (a retry of the same enrolment,
+   * which sends the same genesis). A device ever sent is never named by a sign-in (`sid` undefined) nor sent for another session: its account may be on the
+   * backend whether or not an answer was heard (a standing never kept, as a lost token leaves), and another person's sign-in would be refused it. The one
+   * place that says so.
+   */
+  const startable = async (device: AppDevice, sid: string | undefined): Promise<boolean> =>
+    !(await inUse(device)) && (device.sentUnder === undefined || device.sentUnder === sid);
+  /** Whether setting `device` aside keeps it for its account: in use as above, or its genesis was sent, so its account may be on the backend. */
+  const holdsAccount = async (device: AppDevice): Promise<boolean> => device.sentUnder !== undefined || (await inUse(device));
+  /**
+   * The device kept in `slot`, opened, when its own chain names `account`. The index names a slot's account, but the device's chain says whose it is: one
+   * that names another's is left where it is, never taken up for this one.
+   */
+  const keptFor = async (slot: string, account: string): Promise<AppDevice | undefined> => {
+    const kept = await AppDevice.reopen(store, environment, { slot });
+    if (kept !== undefined && encodeBase64url(kept.account()) !== account) {
+      kept.close();
+      return undefined;
+    }
+    return kept;
+  };
+  /** The device that starts a new person's account on a phone whose device is in use: kept apart until then. */
+  const spare = () => AppDevice.open(store, environment, { ...opening, slot: SPARE_KEY });
+  /** Moves the current device out of its slot: kept for its account when it is in use, or as the spare while there is none. */
+  const setAside = async (device: AppDevice | undefined, isInUse: boolean): Promise<void> => {
+    if (device === undefined) {
+      return;
+    }
+    if (!isInUse && (await store.get(SPARE_KEY)) === undefined) {
+      await device.keepAt(SPARE_KEY);
+      return;
+    }
+    await shelve(store, encodeBase64url(device.account()), (slot) => device.keepAt(slot));
+  };
+  /** Makes `next` the current device in place of `before`, which is set aside. */
+  const takeUp = async (next: AppDevice, before: AppDevice | undefined, isInUse: boolean): Promise<void> => {
+    await setAside(before, isInUse);
+    await next.keepAt(DEVICE_KEY);
+    await current.replace(next);
+  };
+  /** The device a person with no account starts it with: this one, or the spare in its place when this one is in use on another account. */
+  const starter = async (sid: string): Promise<AppDevice | undefined> => {
+    const device = await open();
+    if (device === undefined || (await startable(device, sid))) {
+      return device;
+    }
+    const next = await spare();
+    await takeUp(next, device, true);
+    return next;
+  };
+  // The approval cards name each account by the label of its record, as this device reads them for the connected accounts too.
+  const labels = new ConnectionLabels();
+  // What this device keeps of the log: the entries it appended, which the reader checks the log against.
+  const keeper = new LogKeeper(store);
+  /**
+   * Erases this phone's devices of `account` (base64url), deleted at the backend: the current one when it is that account's, and each one the
+   * index keeps aside for it, with their keys; the index forgets their slots. Nothing of another account's, or of the spare, is touched.
+   * `kit`: the account is deleted, so the Kit saved for it goes too. A removed device leaves it: the item is synced to every phone on the
+   * Apple or Google account, and the account lives on for the others.
+   */
+  const eraseAccount = (account: string, { kit = false }: { kit?: boolean } = {}): Promise<void> =>
+    inTurn(async () => {
+      if (kit) {
+        await kitStore?.forget(account).catch(() => undefined);
+      }
+      // Only an account that is deleted takes a rotation its device kept with it: there is no account left for the new root key to be
+      // the only copy of. Any other erase is refused while one is kept (app-device.ts `forget`).
+      const how = kit ? ({ rotation: "abandon" } as const) : {};
+      const device = await open();
+      if (device !== undefined && encodeBase64url(device.account()) === account) {
+        await current.forget(how);
+      }
+      await forgetAside(account, how);
+    });
+  /** Erases each device the index keeps aside for `account`, with its keys; the index forgets their slots. */
+  const forgetAside = async (account: string, how: { readonly rotation?: "abandon" }): Promise<void> => {
+    for (const slot of await slotsOf(store, account)) {
+      const kept = await AppDevice.reopen(store, environment, { slot }).catch(() => undefined);
+      // A device that doesn't open now and keeps a new root key is left whole, as `forget` leaves one that opens: that key may be the
+      // account's only copy. Only an account that is gone takes it.
+      if (kept === undefined && how.rotation !== "abandon" && (await AppDevice.keepsRotation(store, slot))) {
+        throw new DeviceUnavailable("a device kept aside keeps a rotation it hasn't seen through", { code: "rotation_kept" });
+      }
+      // A record that doesn't open now leaves its keys where the platform keeps them; without it, nothing can use them.
+      await (kept === undefined ? store.delete(slot) : kept.forget(how));
+      await unshelve(store, slot);
+    }
+  };
+  /**
+   * A device that joined the account, kept as this device from now on; the one before is set aside for its account, or as the spare. `how`:
+   * the recovery words added it, or another of the person's devices (the Keys step says which, and never the words for a pairing).
+   */
+  const keepJoined = (joining: JoiningDevice, how: "join" | "pair" = "join"): Promise<void> =>
+    inTurn(async () => {
+      const before = await open();
+      await setAside(before, before !== undefined && (await holdsAccount(before)));
+      const kept = await joining.keep();
+      await current.replace(kept);
+      making.joined({ id: kept.id, custody: () => kept.custody() }, how);
+    });
+  const keepAppended = (account: Uint8Array, entry: { readonly seq: number; readonly hash: Uint8Array }) =>
+    void keeper.appended(account, entry).catch(() => undefined);
+  /** The starter, or why there is none: the code of a failed open or of a spare the phone couldn't make. */
+  const starterOrProblem = async (sid: string): Promise<AppDevice | EnrollResult | undefined> => {
+    try {
+      const device = await starter(sid);
+      if (device !== undefined) {
+        return device;
+      }
+    } catch (error) {
+      return { ok: false, problem: "no_device", code: error instanceof DeviceUnavailable && error.code !== undefined ? error.code : "spare" };
+    }
+    const failure = current.openFailure();
+    return failure === undefined ? undefined : { ok: false, problem: "no_device", code: failure };
+  };
+  /**
+   * The backend holds `taken`'s genesis as another person's account, though nothing here said it was in use: it stays that account's, and the
+   * spare takes its place. The sign-in named `taken`, so the spare's enrollment asks the person to sign in once more.
+   */
+  const replaceTaken = async (taken: AppDevice, send: (device: AppDevice) => Promise<EnrollResult>, refused: EnrollResult): Promise<EnrollResult> => {
+    try {
+      const next = await spare();
+      await takeUp(next, taken, true);
+      return await send(next);
+    } catch {
+      return refused;
+    }
+  };
+  /** Enrolls the device that starts the account; `sending` hears each device it sends, the last being the one its result is for. */
+  const enroll = async (backendToken: string, sending: (device: AppDevice) => void): Promise<EnrollResult | undefined> => {
+    if (apiOrigin === undefined) {
+      return undefined;
+    }
+    // A token that names no session says no session this enrolment is of: nothing is sent.
+    const sid = sessionOf(backendToken);
+    if (sid === undefined) {
+      return { ok: false, problem: "network" };
+    }
+    const device = await starterOrProblem(sid);
+    if (!(device instanceof AppDevice)) {
+      return device;
+    }
+    const send = async (enrolling: AppDevice): Promise<EnrollResult> => {
+      sending(enrolling);
+      // The record says which session the genesis goes under before it goes, never after: an answer lost may still have been a genesis that landed. Not kept,
+      // not sent: nothing could say it was.
+      const unsent = enrolling.sentUnder === undefined;
+      try {
+        await enrolling.setSentUnder(sid);
+      } catch {
+        return { ok: false, problem: "network" };
+      }
+      const result = await enrollDevice({ origin: apiOrigin, backendToken, device: enrolling, platform });
+      // Refused for its identity (rule 22), a genesis cannot have landed under this session: the device is free again, and the next sign-in names it.
+      if (!result.ok && result.problem === "identity_mismatch" && unsent) {
+        await enrolling.setSentUnder(undefined).catch(() => undefined);
+      }
+      return result;
+    };
+    const enrolled = await send(device);
+    return !enrolled.ok && enrolled.problem === "account_taken" ? replaceTaken(device, send, enrolled) : enrolled;
+  };
+  /** `enroll`, told to `making` as it starts and once it ended: what it does and returns is enroll's own, the report only hears it. */
+  const enrollTold = async (backendToken: string): Promise<EnrollResult | undefined> => {
+    if (apiOrigin === undefined) {
+      return undefined;
+    }
+    const since = making.enrolling();
+    let sent: AppDevice | undefined;
+    const result = await enroll(backendToken, (device) => {
+      sent = device;
+    });
+    const told = sent;
+    making.enrolled(result, since, told === undefined ? undefined : { id: told.id, custody: () => told.custody() });
+    return result;
+  };
+  const cacheSealer = async (): Promise<CacheSealer | undefined> => {
+    const device = await open().catch(() => undefined);
+    // a device another one removed is given to nothing (client protocol, rule 258): it keeps nothing, and what it kept is wiped
+    if (device === undefined || (await removedAt(store, device.id).catch(() => "unknown")) !== undefined) {
+      return undefined;
+    }
+    return deviceCacheSealer(device);
+  };
+  return {
+    identity: () =>
+      inTurn(async () => {
+        const device = await open();
+        if (device === undefined) {
+          return undefined;
+        }
+        if (await startable(device, undefined)) {
+          return encodeBase64url(device.identity);
+        }
+        // A phone that can't make the spare names its own: a new person's sign-in then starts no account here, an existing one's goes on.
+        const next = await spare().catch(() => undefined);
+        next?.close();
+        return encodeBase64url((next ?? device).identity);
+      }),
+    enroll: (backendToken) => inTurn(() => enrollTold(backendToken)),
+    useAccount: (account) =>
+      inTurn(async () => {
+        const before = await open();
+        if (before !== undefined && encodeBase64url(before.account()) === account) {
+          return true;
+        }
+        for (const slot of await slotsOf(store, account)) {
+          const kept = await keptFor(slot, account);
+          if (kept !== undefined) {
+            await takeUp(kept, before, before !== undefined && (await holdsAccount(before)));
+            await unshelve(store, slot);
+            return true;
+          }
+        }
+        return false;
+      }),
+    signer: async (backendToken) => {
+      if (apiOrigin === undefined || backendToken === undefined) {
+        return (await open())?.signer(undefined, labels);
+      }
+      const target = backend(apiOrigin, backendToken);
+      if ((await forSession(target)) === undefined) {
+        return undefined;
+      }
+      const signer = await current.signer(target, labels, unlockLog({ ...target, kept: keepAppended }, current.logging()));
+      if (signer !== undefined) {
+        labels.readWith(() => connectDevice({ device: () => forSession(target), target }).list());
+      }
+      return signer;
+    },
+    account: async () => {
+      const device = await open();
+      return device?.account();
+    },
+    hostDevice: async () => {
+      const device = await open().catch(() => undefined);
+      if (device === undefined || (await removedAt(store, device.id).catch(() => "unknown")) !== undefined) {
+        return undefined;
+      }
+      return device.hostDevice();
+    },
+    sealedView: async (backendToken) => (apiOrigin === undefined ? undefined : (await forSession(backend(apiOrigin, backendToken)))?.sealedView()),
+    cache: cacheSealer,
+    lock: (backendToken) => {
+      if (apiOrigin === undefined) {
+        return undefined;
+      }
+      const target = backend(apiOrigin, backendToken);
+      return { device: () => forSession(target), records: vaultRecords(target) };
+    },
+    routines: (backendToken, edgeOrigin) =>
+      apiOrigin === undefined
+        ? undefined
+        : routineDevice(() => forSession(backend(apiOrigin, backendToken)), {
+            ...backend(apiOrigin, backendToken),
+            edgeOrigin,
+            recipient: depositRecipient(environment, keyReleaseBuildSetting()),
+            store,
+            kept: keepAppended,
+          }),
+    unlockLog: (backendToken, chat) => {
+      if (apiOrigin === undefined) {
+        return undefined;
+      }
+      const keySet = receiptKeySet(environment, keyReleaseBuildSetting());
+      return {
+        device: async () => {
+          const device = await forSession(backend(apiOrigin, backendToken));
+          return device === undefined
+            ? undefined
+            : { id: device.id, logReader: () => device.logReader(keySet), adoptChain: (heads) => device.adoptChain(heads) };
+        },
+        target: backend(apiOrigin, backendToken),
+        keeper,
+        ...(chat === undefined ? {} : { chat }),
+      };
+    },
+    exports: (backendToken) => {
+      if (apiOrigin === undefined) {
+        return undefined;
+      }
+      const target = backend(apiOrigin, backendToken);
+      return {
+        device: async () => {
+          const device = await forSession(target);
+          return device === undefined
+            ? undefined
+            : { id: device.id, account: () => device.account(), openRecord: (scope, ctx, envelope) => device.openRecord(scope, ctx, envelope) };
+        },
+        target,
+      };
+    },
+    backups: (backendToken) => {
+      if (apiOrigin === undefined) {
+        return undefined;
+      }
+      const target = backend(apiOrigin, backendToken);
+      return { livesAtHome: async () => (await forSession(target))?.livesAtHome(), packages: () => listPackages(target) };
+    },
+    takeIn: (backendToken, edgeOrigin) => {
+      if (apiOrigin === undefined) {
+        return undefined;
+      }
+      const target = backend(apiOrigin, backendToken);
+      return {
+        who: async () => (await forSession(target))?.takeInParts(),
+        post: async (head) => {
+          const device = await forSession(target);
+          if (device === undefined) {
+            return "failed";
+          }
+          const routes = devicesRoutes({ ...target, edgeOrigin });
+          const stored = await routes.postHead(head);
+          if (stored === "stored") {
+            // The account's objects take it now rather than at the next proof (backend API spec, rule 22): the cloud's becomes the relay.
+            await routes.pushHead(device.account(), head).catch(() => undefined);
+            return "stored";
+          }
+          if (stored === "conflict") {
+            return "conflict";
+          }
+          return stored === "network" ? "offline" : "failed";
+        },
+      };
+    },
+    vault: (backendToken) => {
+      if (apiOrigin === undefined) {
+        return undefined;
+      }
+      const target = backend(apiOrigin, backendToken);
+      const records = vaultRecords(target);
+      const cards: CardInput = { keys: async () => (await forSession(target))?.cardKeys(), records, store };
+      // what this device keeps of the vault between launches: sealed by this device's keys, on a shelf of its own, and none where there is no shelf (the web);
+      // signing out wipes the shelf (core/cache/cache.ts `closeCache`), and from then on a copy writes nothing to it
+      const copy = () => deviceVaultCopy(cacheSealer);
+      return { keys: async () => (await forSession(target))?.vaultKeys(), records, target, store, cards, copy };
+    },
+    calls: (backendToken) => {
+      if (apiOrigin === undefined) {
+        return undefined;
+      }
+      const target = backend(apiOrigin, backendToken);
+      return { device: async () => (await forSession(target))?.calls((blob) => readBlob(target, blob)) };
+    },
+    remote: (backendToken) => {
+      if (apiOrigin === undefined) {
+        return undefined;
+      }
+      const target = backend(apiOrigin, backendToken);
+      return { device: async () => (await forSession(target))?.remoteGrant() };
+    },
+    noticeKeys: (backendToken) =>
+      apiOrigin === undefined
+        ? undefined
+        : {
+            // `removed` once another device removed this one: what it handed the extension goes, whatever the session says.
+            device: async () => {
+              const opened = await open();
+              if (opened !== undefined && (await removedAt(store, opened.id)) !== undefined) {
+                return "removed";
+              }
+              return forSession(backend(apiOrigin, backendToken));
+            },
+          },
+    push: (backendToken) =>
+      apiOrigin === undefined
+        ? undefined
+        : pushDevice(() => forSession(backend(apiOrigin, backendToken)), backend(apiOrigin, backendToken), {
+            platform,
+            environment,
+            app: namedApp(ownApplicationId()),
+          }),
+    people: (backendToken) =>
+      apiOrigin === undefined ? undefined : peopleBackend(() => forSession(backend(apiOrigin, backendToken)), backend(apiOrigin, backendToken)),
+    deletion: (backendToken, onDeleted) =>
+      apiOrigin === undefined
+        ? undefined
+        : {
+            target: backend(apiOrigin, backendToken),
+            device: () => forSession(backend(apiOrigin, backendToken)),
+            account: async () => {
+              const device = await open();
+              return device === undefined ? undefined : encodeBase64url(device.account());
+            },
+            erase: (account: string) => eraseAccount(account, { kit: true }),
+            onDeleted,
+            store,
+          },
+    connections: (backendToken) =>
+      apiOrigin === undefined
+        ? undefined
+        : labels.watching(connectDevice({ device: () => forSession(backend(apiOrigin, backendToken)), target: backend(apiOrigin, backendToken) })),
+    recovery: (backendToken, onJoined) => {
+      if (apiOrigin === undefined) {
+        return undefined;
+      }
+      const target = backend(apiOrigin, backendToken);
+      return createRecovery({
+        target,
+        platform,
+        onJoined,
+        reportSave: reportSaveFailure,
+        commits: options.lockOut === true,
+        ...withTaker(lineTaker(target)),
+        // a device joining by the words has no chain of its own yet: the line is read by the session's account, and the core checks it
+        ...(options.peers === true
+          ? {
+              joinLine: async (): Promise<OnLine | { readonly code: string }> => {
+                const token = await backendToken().catch(() => undefined);
+                if (token === undefined) {
+                  return { code: "network" };
+                }
+                const account = decodeBase64url(accountOf(token) ?? "");
+                if (account === undefined || account.length === 0) {
+                  // a session that names no account: there is no record to read, and nothing is signed on a guess
+                  return { code: "no_account" };
+                }
+                const read = await readOwnRecord(target, account);
+                return read.ok ? { statements: read.line, here: signsLine } : { code: read.code };
+              },
+            }
+          : {}),
+        ...(kitStore === undefined ? {} : { kit: savedKit(kitStore, async () => accountOf(await backendToken())) }),
+        devices: {
+          // Words for the session's account only: another account's device shows none.
+          current: async () => {
+            const device = await open();
+            return device !== undefined && (await isSessionOf(device, target)) ? device : undefined;
+          },
+          join: (input) => {
+            making.joining();
+            return AppDevice.join(store, environment, input);
+          },
+          joined: keepJoined,
+        },
+        custody: () => current.custody(),
+        deviceProblem: async () => {
+          const device = await open();
+          const failure = current.openFailure();
+          return device === undefined && failure !== undefined ? deviceProblemOf(failure) : undefined;
+        },
+      });
+    },
+    custody: () => current.custody(),
+    devices: (backendToken, edgeOrigin) => {
+      if (apiOrigin === undefined) {
+        return undefined;
+      }
+      const target = backend(apiOrigin, backendToken);
+      return {
+        device: async () => (await forSession(target))?.devices(),
+        current: async () => (await settled())?.devices(),
+        target: { ...target, edgeOrigin },
+        store,
+        platform,
+        erase: (account: string) => eraseAccount(account),
+        offersLockOut: options.lockOut === true,
+        ...withTaker(lineTaker(target)),
+        lookAgain: () => current.lookAgain(),
+        // content-free, under the site the account's upkeep reports to: which mismatch a lock-out signed past
+        reportLine: (code: string) => reportScopesFailure(`record:lock_out:${code}`),
+        // After "Remove and lock out" this device's record names the new root key's vault and the rotation head: opened again from it, it
+        // takes the place of the instance that held the old key, which closed itself (crypto objects spec, rule 340).
+        reopen: () =>
+          inTurn(async () => {
+            await settled();
+            return (await forSession(target))?.devices();
+          }),
+      };
+    },
+    line: (backendToken) => (apiOrigin === undefined ? undefined : lineTaker(backend(apiOrigin, backendToken))),
+    pairing: () =>
+      apiOrigin === undefined
+        ? undefined
+        : {
+            platform,
+            joiner: () => AppDevice.pairingJoiner(store, environment).catch(() => undefined),
+            joined: (joining) => keepJoined(joining, "pair"),
+            approver: async (backendToken) => {
+              const target = backend(apiOrigin, backendToken);
+              const device = await forSession(target);
+              // A web login's grant is logged as a routine's intent is: a record, never a gate.
+              const log = async (intent: Uint8Array) => {
+                if (device !== undefined) {
+                  await appendIntent({ ...target, kept: keepAppended }, device, intent).catch(() => 0);
+                }
+              };
+              return device?.approver({ recipient: depositRecipient(environment, keyReleaseBuildSetting()), log });
+            },
+          },
+  };
+}

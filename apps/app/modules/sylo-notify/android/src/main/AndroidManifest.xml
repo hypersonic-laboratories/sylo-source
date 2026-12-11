@@ -1,0 +1,17 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <!-- The small icon (the white mark, ic_stat_sylo) of any notification drawn from a push that is not a sealed notice: Firebase's key is read for the ones the system draws, expo-notifications' for the ones it draws itself: without it Android
+         shows the launcher icon, which a status bar paints as a plain white square. -->
+    <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/ic_stat_sylo" />
+    <meta-data android:name="expo.modules.notifications.default_notification_icon" android:resource="@drawable/ic_stat_sylo" />
+    <!-- Takes the push messages before expo-notifications' service (priority -1): a sealed notice is opened on the phone by a headless task and
+         drawn as a conversation; every other message is handed on to expo-notifications unchanged. -->
+    <service android:name="expo.modules.sylo.notify.SyloMessagingService" android:exported="false">
+      <intent-filter android:priority="10">
+        <action android:name="com.google.firebase.MESSAGING_EVENT" />
+      </intent-filter>
+    </service>
+    <!-- Runs the app's JavaScript with no screen, to open one sealed notice. -->
+    <service android:name="expo.modules.sylo.notify.NoticeTaskService" android:exported="false" />
+  </application>
+</manifest>

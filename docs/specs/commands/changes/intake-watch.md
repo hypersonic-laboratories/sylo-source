@@ -1,0 +1,13 @@
+# A watch the person asks for opens its routine card from their own words, by code
+
+- **PR:** the lab watch change
+- **Rules:** 239 amended in place (one clause, with `changes/intake.md`); no new rule number, no wire change, no op, code, frame or capability, no client protocol minor. Lab only; the default mode and production are unchanged. Deep-gated: it drafts a routine card.
+
+"Watch the price of X and tell me if it goes under 40" was planned as work (`new`), which starts a browser task, and a browser task has no `schedule` command by design (nothing it reads may reach anyone). Nothing ever turned the watch into a routine, so no card opened. A prompt line that asked the model to choose another route lost to the instruction's own list of work.
+
+- The intake plan's `act` gains `{"watch":{"text","title","time"}}`. It rides an `answer` item and a `new` item; a `new` item keeps its route, so its task still makes the first look. A `steer` item carries none.
+- Superseded by [`watch-plan-reads.md`](watch-plan-reads.md): the `WATCH_ASKS` and clock-time checks below are gone; the plan's reading decides a watch, its days and its time, and code holds only its words to the person's own.
+- `compile` keeps it only when its `text` (and `title`, when given) are the person's own words (every word of three letters or more and every number), the same message asks to watch or be told when something changes (`WATCH_ASKS`: a watch verb, or "tell me" with a condition, and a thing worth watching such as a price, stock or a parcel), and `time` only when their words name a clock time. A watch that fails is dropped and counted (`intake.act`), and the item stands as written.
+- The host (`OwnActs`) checks the same against the person's own record of the thread, once for each message and at most one watch for a message, then calls the turn's own routine desk through the real `sylo schedule create`: daily, at the named time or 09:00, in the person's zone, with fixed instructions around their quoted words. The card is a proposal like any other: it carries no allowance and no read scope, it hangs under the turn, the desk's limits and its `alike`, `joined` and `live` answers apply, and the routine exists only when the person's device signs it. A card or routine of the same title is told as already; one of another title at that time is asked again once with `--new`.
+- The reply is code's fixed line: `The watch on "<title>" is on its card: it starts once you sign it.` Never "watching", "set" or "running" for a card that waits. A Sylo with no routine desk answers `not_allowed` and the item is left to the turn's model.
+- Unchanged: `IN_BROWSER` has no `schedule`, the default mode, production, every other act, and who signs a routine.

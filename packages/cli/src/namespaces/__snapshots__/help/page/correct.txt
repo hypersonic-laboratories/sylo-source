@@ -1,0 +1,21 @@
+sylo page correct: Correct what one page says when the person says it is wrong or out of date: a fact, a link or a section.
+--fact with --text replaces that fact's value, and without --text takes its row out; --link takes a link's row out; --section replaces a section with --text. Cite new words as sylo page write does. It changes this page alone: if another page says the same, read and correct that one too. Only the new words are kept.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo page correct --page <text> --check <text> [--fact <text>] [--link <text>] [--section <text>] [--text <text>]
+
+Flags:
+  --page <text> (required, at most 120 chars): The page: its address as sylo page list shows it (person/ana-souza), a subject as kind/Name (person/Ana Souza), or you.
+  --check <text> (required, at most 4 chars): The page's check, from sylo page read: it shows you read the page as it is now.
+  --fact <text> (at most 64 chars): The predicate of the fact to correct, as sylo page read shows it: based_in.
+  --link <text> (at most 120 chars): The link to take out: its relation and page, as sylo page read shows them: works-at org/lumen.
+  --section <text> (at most 200 chars): The ## section to replace with --text (lead: the prose before the first heading).
+  --text <text> (at most 16000 chars): The new words: a fact's value and its citation on one line (Lisbon [^n12]), or a section's Markdown, cited.
+
+Output: up to 12500 characters; longer output is cut.
+
+Examples:
+  sylo page correct --page person/ana-souza --check 1a2b --fact based_in --text "Porto [^said]"
+    She moved.
+  sylo page correct --page person/ana-souza --check 1a2b --link "works-at org/lumen"
+    She left Lumen.

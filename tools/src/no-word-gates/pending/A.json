@@ -1,0 +1,117 @@
+[
+  {
+    "file": "packages/loop/src/code-reply.ts",
+    "symbol": "NAMES_NOTHING",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/keep.ts",
+    "symbol": "CHANGE_LEAD",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/keep.ts",
+    "symbol": "CHANGE_WORD",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/keep.ts",
+    "symbol": "LEADS",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/keep.ts",
+    "symbol": "LEAD_PREPOSITION",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/keep.ts",
+    "symbol": "MISSPELT",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/keep.ts",
+    "symbol": "NAMED_LEAD",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/keep.ts",
+    "symbol": "OWN_VALUE_FIRST",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/keep.ts",
+    "symbol": "SPELLING_ASIDE",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/keep.ts",
+    "symbol": "STILL_WORD",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/keep.ts",
+    "symbol": "THIRD_NOUN",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/keep.ts",
+    "symbol": "VALUE_FIRST",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/keep.ts",
+    "symbol": "changedNote",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/keep.ts",
+    "symbol": "namesOther",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/keep.ts",
+    "symbol": "ownForm",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/keep.ts",
+    "symbol": "ownThing",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/keep.ts",
+    "symbol": "ownerOf",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/keep.ts",
+    "symbol": "pickedQuote",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/keep.ts",
+    "symbol": "valueAfterIs",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/keep.ts",
+    "symbol": "valueShape",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/keep.ts",
+    "symbol": "valueSwapped",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/prompt.ts",
+    "symbol": "NOTE_WORDS",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/prompt.ts",
+    "symbol": "NOT_A_NOTE",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  }
+]

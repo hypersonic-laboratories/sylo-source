@@ -1,0 +1,15 @@
+sylo app draft --tool google-docs.write: Write a new document in the person's Google Docs, from Markdown.
+It lands in their Drive, shared with no one. The person can change or remove it there.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo app draft --tool google-docs.write --arg title=<text> [--arg text=<text>]
+
+Args:
+  title (required, at most 200 chars): The document's title.
+  text (at most 20000 chars): What it says, as Markdown.
+
+Output: up to 500 characters; longer output is cut.
+
+Examples:
+  sylo app draft --tool google-docs.write --arg "title=Trip plan" --arg "text=# Day 1"
+    Start a trip plan.

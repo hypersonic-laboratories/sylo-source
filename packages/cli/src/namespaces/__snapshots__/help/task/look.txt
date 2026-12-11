@@ -1,0 +1,14 @@
+sylo task look: What page a browser task of this chat is on.
+Its page's title and site, how long ago it read it, its last steps and the names on the page (never what is typed in a field). A sign-in or code page is told by title and site only. For a task going now.
+
+Gate: read. Changes nothing.
+Usage: sylo task look --id <text>
+
+Flags:
+  --id <text> (required, at most 64 chars): The task's id, from sylo task peek.
+
+Output: up to 3000 characters; longer output is cut.
+
+Examples:
+  sylo task look --id 3f9a2c1b
+    What that task's page shows now.

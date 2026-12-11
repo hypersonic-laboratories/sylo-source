@@ -1,0 +1,850 @@
+[
+  {
+    "name": "short",
+    "text": "Tasks",
+    "cols": 20,
+    "limit": 1,
+    "exact": true,
+    "expect": "Tasks",
+    "lines": 1
+  },
+  {
+    "name": "exact fit",
+    "text": "Weekly lessons today",
+    "cols": 20,
+    "limit": 1,
+    "exact": true,
+    "expect": "Weekly lessons today",
+    "lines": 1
+  },
+  {
+    "name": "one over",
+    "text": "Weekly lessons today!",
+    "cols": 20,
+    "limit": 1,
+    "exact": true,
+    "expect": "Weekly lessons…",
+    "lines": 1
+  },
+  {
+    "name": "two lines fit",
+    "text": "Your way back in if you lose this device",
+    "cols": 24,
+    "limit": 2,
+    "exact": true,
+    "expect": "Your way back in if you lose this device",
+    "lines": 2
+  },
+  {
+    "name": "title cut at 30",
+    "text": "Portuguese in three months: weekly lessons and a study plan",
+    "cols": 30,
+    "limit": 1,
+    "exact": true,
+    "expect": "Portuguese in three months…",
+    "lines": 1
+  },
+  {
+    "name": "title cut at 31",
+    "text": "Portuguese in three months: weekly lessons and a study plan",
+    "cols": 31,
+    "limit": 1,
+    "exact": true,
+    "expect": "Portuguese in three months…",
+    "lines": 1
+  },
+  {
+    "name": "title cut at 27",
+    "text": "Portuguese in three months: weekly lessons and a study plan",
+    "cols": 27,
+    "limit": 1,
+    "exact": true,
+    "expect": "Portuguese in three months…",
+    "lines": 1
+  },
+  {
+    "name": "title cut at 14",
+    "text": "Portuguese in three months: weekly lessons and a study plan",
+    "cols": 14,
+    "limit": 1,
+    "exact": true,
+    "expect": "Portuguese in…",
+    "lines": 1
+  },
+  {
+    "name": "title cut at 44",
+    "text": "Portuguese in three months: weekly lessons and a study plan",
+    "cols": 44,
+    "limit": 1,
+    "exact": true,
+    "expect": "Portuguese in three months: weekly lessons…",
+    "lines": 1
+  },
+  {
+    "name": "title cut at 58",
+    "text": "Portuguese in three months: weekly lessons and a study plan",
+    "cols": 58,
+    "limit": 1,
+    "exact": true,
+    "expect": "Portuguese in three months: weekly lessons and a study…",
+    "lines": 1
+  },
+  {
+    "name": "title whole at 59",
+    "text": "Portuguese in three months: weekly lessons and a study plan",
+    "cols": 59,
+    "limit": 1,
+    "exact": true,
+    "expect": "Portuguese in three months: weekly lessons and a study plan",
+    "lines": 1
+  },
+  {
+    "name": "kit 2 lines at 28",
+    "text": "Your way back in if you lose this device. It's 24 words, and only you have them.",
+    "cols": 28,
+    "limit": 2,
+    "exact": true,
+    "expect": "Your way back in if you lose this device. It's 24 words…",
+    "lines": 2
+  },
+  {
+    "name": "kit 2 lines at 32",
+    "text": "Your way back in if you lose this device. It's 24 words, and only you have them.",
+    "cols": 32,
+    "limit": 2,
+    "exact": true,
+    "expect": "Your way back in if you lose this device. It's 24 words, and…",
+    "lines": 2
+  },
+  {
+    "name": "kit 2 lines at 36",
+    "text": "Your way back in if you lose this device. It's 24 words, and only you have them.",
+    "cols": 36,
+    "limit": 2,
+    "exact": true,
+    "expect": "Your way back in if you lose this device. It's 24 words, and only you…",
+    "lines": 2
+  },
+  {
+    "name": "kit 2 lines at 44",
+    "text": "Your way back in if you lose this device. It's 24 words, and only you have them.",
+    "cols": 44,
+    "limit": 2,
+    "exact": true,
+    "expect": "Your way back in if you lose this device. It's 24 words, and only you have them.",
+    "lines": 2
+  },
+  {
+    "name": "kit 2 lines at 41",
+    "text": "Your way back in if you lose this device. It's 24 words, and only you have them.",
+    "cols": 41,
+    "limit": 2,
+    "exact": true,
+    "expect": "Your way back in if you lose this device. It's 24 words, and only you have them.",
+    "lines": 2
+  },
+  {
+    "name": "email 2 lines at 37",
+    "text": "So I can tell you about the bills, plans and replies that need you, and keep the rest of your inbox quiet.",
+    "cols": 37,
+    "limit": 2,
+    "exact": true,
+    "expect": "So I can tell you about the bills, plans and replies that need you, and…",
+    "lines": 2
+  },
+  {
+    "name": "email 2 lines at 45",
+    "text": "So I can tell you about the bills, plans and replies that need you, and keep the rest of your inbox quiet.",
+    "cols": 45,
+    "limit": 2,
+    "exact": true,
+    "expect": "So I can tell you about the bills, plans and replies that need you, and keep the rest of…",
+    "lines": 2
+  },
+  {
+    "name": "email 2 lines at 57",
+    "text": "So I can tell you about the bills, plans and replies that need you, and keep the rest of your inbox quiet.",
+    "cols": 57,
+    "limit": 2,
+    "exact": true,
+    "expect": "So I can tell you about the bills, plans and replies that need you, and keep the rest of your inbox quiet.",
+    "lines": 2
+  },
+  {
+    "name": "email 3 lines at 30",
+    "text": "So I can tell you about the bills, plans and replies that need you, and keep the rest of your inbox quiet.",
+    "cols": 30,
+    "limit": 3,
+    "exact": true,
+    "expect": "So I can tell you about the bills, plans and replies that need you, and keep the rest…",
+    "lines": 3
+  },
+  {
+    "name": "email 3 lines at 22",
+    "text": "So I can tell you about the bills, plans and replies that need you, and keep the rest of your inbox quiet.",
+    "cols": 22,
+    "limit": 3,
+    "exact": true,
+    "expect": "So I can tell you about the bills, plans and replies that need…",
+    "lines": 3
+  },
+  {
+    "name": "email 4 lines at 18",
+    "text": "So I can tell you about the bills, plans and replies that need you, and keep the rest of your inbox quiet.",
+    "cols": 18,
+    "limit": 4,
+    "exact": true,
+    "expect": "So I can tell you about the bills, plans and replies that need you…",
+    "lines": 4
+  },
+  {
+    "name": "done row 2 lines",
+    "text": "Rewrote the kitchen and the bathroom sections of the renovation plan. · Done · 10:42 PM",
+    "cols": 36,
+    "limit": 2,
+    "exact": false,
+    "expect": "Rewrote the kitchen and the bathroom sections of the renovation plan…",
+    "lines": 2
+  },
+  {
+    "name": "done row 3 lines",
+    "text": "Rewrote the kitchen and the bathroom sections of the renovation plan. · Done · 10:42 PM",
+    "cols": 28,
+    "limit": 3,
+    "exact": false,
+    "expect": "Rewrote the kitchen and the bathroom sections of the renovation plan. · Done…",
+    "lines": 3
+  },
+  {
+    "name": "dot after word",
+    "text": "Alpaca sanctuary relocation · Done · Today",
+    "cols": 29,
+    "limit": 1,
+    "exact": false,
+    "expect": "Alpaca sanctuary relocation…",
+    "lines": 1
+  },
+  {
+    "name": "dot at the edge",
+    "text": "Alpaca sanctuary relocation · Done · Today",
+    "cols": 30,
+    "limit": 1,
+    "exact": false,
+    "expect": "Alpaca sanctuary relocation…",
+    "lines": 1
+  },
+  {
+    "name": "bullet at the edge",
+    "text": "Alpaca sanctuary relocation • Done • Today",
+    "cols": 30,
+    "limit": 1,
+    "exact": false,
+    "expect": "Alpaca sanctuary relocation…",
+    "lines": 1
+  },
+  {
+    "name": "slash",
+    "text": "Read this / that / the other thing now",
+    "cols": 20,
+    "limit": 1,
+    "exact": true,
+    "expect": "Read this / that…",
+    "lines": 1
+  },
+  {
+    "name": "slash joined",
+    "text": "alpha/beta/gamma/delta/epsilon items",
+    "cols": 22,
+    "limit": 1,
+    "exact": true,
+    "expect": "alpha/beta/gamma/delt…",
+    "lines": 1
+  },
+  {
+    "name": "plus alone",
+    "text": "Plan 1 + 1 = 2 for the weekend",
+    "cols": 9,
+    "limit": 1,
+    "exact": true,
+    "expect": "Plan 1…",
+    "lines": 1
+  },
+  {
+    "name": "plus alone wide",
+    "text": "Plan 1 + 1 = 2 for the weekend",
+    "cols": 12,
+    "limit": 1,
+    "exact": true,
+    "expect": "Plan 1 + 1…",
+    "lines": 1
+  },
+  {
+    "name": "C++",
+    "text": "Learning C++ and A+ grades this term",
+    "cols": 16,
+    "limit": 1,
+    "exact": true,
+    "expect": "Learning C++…",
+    "lines": 1
+  },
+  {
+    "name": "C++ later",
+    "text": "Learning C++ and A+ grades this term",
+    "cols": 20,
+    "limit": 1,
+    "exact": true,
+    "expect": "Learning C++ and A+…",
+    "lines": 1
+  },
+  {
+    "name": "tilde",
+    "text": "About ~ 20 minutes of reading left",
+    "cols": 8,
+    "limit": 1,
+    "exact": true,
+    "expect": "About…",
+    "lines": 1
+  },
+  {
+    "name": "dash",
+    "text": "Ready - set - go and keep running far",
+    "cols": 14,
+    "limit": 1,
+    "exact": true,
+    "expect": "Ready - set…",
+    "lines": 1
+  },
+  {
+    "name": "em dash text",
+    "text": "Ready, set, go: and keep running",
+    "cols": 13,
+    "limit": 1,
+    "exact": true,
+    "expect": "Ready, set…",
+    "lines": 1
+  },
+  {
+    "name": "comma",
+    "text": "Apples, pears, plums and figs",
+    "cols": 13,
+    "limit": 1,
+    "exact": true,
+    "expect": "Apples…",
+    "lines": 1
+  },
+  {
+    "name": "colon",
+    "text": "Started: Portuguese in three months",
+    "cols": 10,
+    "limit": 1,
+    "exact": true,
+    "expect": "Started…",
+    "lines": 1
+  },
+  {
+    "name": "full stop",
+    "text": "Done. Next up is the inbox sweep",
+    "cols": 6,
+    "limit": 1,
+    "exact": true,
+    "expect": "Done…",
+    "lines": 1
+  },
+  {
+    "name": "closer paren",
+    "text": "Send the invoice (draft) before noon",
+    "cols": 24,
+    "limit": 1,
+    "exact": true,
+    "expect": "Send the invoice…",
+    "lines": 1
+  },
+  {
+    "name": "open paren",
+    "text": "Send the invoice (draft) before noon",
+    "cols": 18,
+    "limit": 1,
+    "exact": true,
+    "expect": "Send the invoice…",
+    "lines": 1
+  },
+  {
+    "name": "percent",
+    "text": "Battery at 50% and charging slowly",
+    "cols": 15,
+    "limit": 1,
+    "exact": true,
+    "expect": "Battery at 50%…",
+    "lines": 1
+  },
+  {
+    "name": "question mark",
+    "text": "Are you free this weekend? I will find something",
+    "cols": 26,
+    "limit": 1,
+    "exact": true,
+    "expect": "Are you free this…",
+    "lines": 1
+  },
+  {
+    "name": "exclaim",
+    "text": "Great news! The plan went through today",
+    "cols": 11,
+    "limit": 1,
+    "exact": true,
+    "expect": "Great…",
+    "lines": 1
+  },
+  {
+    "name": "apostrophe",
+    "text": "It's the people's choice and it's final",
+    "cols": 17,
+    "limit": 1,
+    "exact": true,
+    "expect": "It's the…",
+    "lines": 1
+  },
+  {
+    "name": "quote open",
+    "text": "Say \"hello there\" to everyone you meet",
+    "cols": 14,
+    "limit": 1,
+    "exact": true,
+    "expect": "Say \"hello…",
+    "lines": 1
+  },
+  {
+    "name": "quote closed",
+    "text": "Say \"hello there\" to everyone you meet",
+    "cols": 23,
+    "limit": 1,
+    "exact": true,
+    "expect": "Say \"hello there\" to…",
+    "lines": 1
+  },
+  {
+    "name": "word longer than line",
+    "text": "Supercalifragilisticexpialidocious plans",
+    "cols": 12,
+    "limit": 1,
+    "exact": true,
+    "expect": "Supercalifr…",
+    "lines": 1
+  },
+  {
+    "name": "long word second line",
+    "text": "Short intro then Supercalifragilisticexpialidocious",
+    "cols": 14,
+    "limit": 2,
+    "exact": true,
+    "expect": "Short intro then…",
+    "lines": 2
+  },
+  {
+    "name": "url",
+    "text": "Open https://example.com/a/very/long/path/to/somewhere now",
+    "cols": 30,
+    "limit": 1,
+    "exact": true,
+    "expect": "Open https://example.com/a/ve…",
+    "lines": 1
+  },
+  {
+    "name": "url two lines",
+    "text": "Open https://example.com/a/very/long/path/to/somewhere now please",
+    "cols": 24,
+    "limit": 2,
+    "exact": true,
+    "expect": "Open https://example.com/a/v…",
+    "lines": 2
+  },
+  {
+    "name": "many spaces",
+    "text": "one   two    three     four  five",
+    "cols": 14,
+    "limit": 1,
+    "exact": true,
+    "expect": "one   two…",
+    "lines": 1
+  },
+  {
+    "name": "trailing spaces",
+    "text": "one two three four five six seven   ",
+    "cols": 15,
+    "limit": 1,
+    "exact": true,
+    "expect": "one two three…",
+    "lines": 1
+  },
+  {
+    "name": "digits",
+    "text": "Order 12345678 shipped on Monday morning",
+    "cols": 17,
+    "limit": 1,
+    "exact": true,
+    "expect": "Order 12345678…",
+    "lines": 1
+  },
+  {
+    "name": "latin accents",
+    "text": "Café crème brûlée and jalapeño peppers",
+    "cols": 16,
+    "limit": 1,
+    "exact": false,
+    "expect": "Café crème…",
+    "lines": 1
+  },
+  {
+    "name": "poor cut, seam",
+    "text": "Open report-final-version-2 now",
+    "cols": 14,
+    "limit": 1,
+    "exact": true,
+    "expect": "Open report…",
+    "lines": 1
+  },
+  {
+    "name": "poor cut, seam wide",
+    "text": "Open report-final-version-2 now",
+    "cols": 20,
+    "limit": 1,
+    "exact": true,
+    "expect": "Open report-final…",
+    "lines": 1
+  },
+  {
+    "name": "poor cut, snake case",
+    "text": "Hi file_name_with_underscores here",
+    "cols": 18,
+    "limit": 1,
+    "exact": true,
+    "expect": "Hi file_name_with…",
+    "lines": 1
+  },
+  {
+    "name": "poor cut, snake case wide",
+    "text": "Hi file_name_with_underscores here",
+    "cols": 26,
+    "limit": 1,
+    "exact": true,
+    "expect": "Hi file_name_with_undersc…",
+    "lines": 1
+  },
+  {
+    "name": "poor cut, long run",
+    "text": "Re: Supercalifragilisticexpialidocious plans",
+    "cols": 30,
+    "limit": 1,
+    "exact": true,
+    "expect": "Re: Supercalifragilisticexpia…",
+    "lines": 1
+  },
+  {
+    "name": "poor cut, file name",
+    "text": "Re: Invoice_2026_October_final.pdf attached",
+    "cols": 22,
+    "limit": 1,
+    "exact": true,
+    "expect": "Re: Invoice_2026_Octo…",
+    "lines": 1
+  },
+  {
+    "name": "two lines never use tiers",
+    "text": "Hi file_name_with_underscores and more words after it",
+    "cols": 12,
+    "limit": 2,
+    "exact": true,
+    "expect": "Hi…",
+    "lines": 2
+  },
+  {
+    "name": "cjk",
+    "text": "日本語の文章を読むのはとても楽しいです",
+    "cols": 14,
+    "limit": 1,
+    "exact": false,
+    "expect": "日本語の文章…",
+    "lines": 1
+  },
+  {
+    "name": "cjk two lines",
+    "text": "日本語の文章を読むのはとても楽しいです。毎日少しずつ",
+    "cols": 14,
+    "limit": 2,
+    "exact": false,
+    "expect": "日本語の文章を読むのはとて…",
+    "lines": 2
+  },
+  {
+    "name": "emoji skin",
+    "text": "Great job 👍🏽 team and all the friends",
+    "cols": 14,
+    "limit": 1,
+    "exact": false,
+    "expect": "Great job 👍🏽…",
+    "lines": 1
+  },
+  {
+    "name": "emoji family",
+    "text": "Dinner 👨‍👩‍👧 tonight with everyone",
+    "cols": 12,
+    "limit": 1,
+    "exact": false,
+    "expect": "Dinner 👨‍👩‍👧…",
+    "lines": 1
+  },
+  {
+    "name": "flags",
+    "text": "Trip to 🇯🇵 and 🇺🇸 next spring",
+    "cols": 14,
+    "limit": 1,
+    "exact": false,
+    "expect": "Trip to 🇯🇵…",
+    "lines": 1
+  },
+  {
+    "name": "hebrew",
+    "text": "שלום עולם זה טקסט ארוך מאוד בעברית",
+    "cols": 14,
+    "limit": 1,
+    "exact": false,
+    "expect": "שלום עולם זה…",
+    "lines": 1
+  },
+  {
+    "name": "arabic",
+    "text": "مرحبا بالعالم هذا نص طويل جدا بالعربية",
+    "cols": 16,
+    "limit": 1,
+    "exact": false,
+    "expect": "مرحبا بالعالم…",
+    "lines": 1
+  },
+  {
+    "name": "thai",
+    "text": "สวัสดีครับยินดีต้อนรับสู่ประเทศไทย",
+    "cols": 12,
+    "limit": 1,
+    "exact": false,
+    "expect": "สวัสดีครับยินดีต้…",
+    "lines": 1
+  },
+  {
+    "name": "hug chip",
+    "text": "Started: Portuguese in three months",
+    "cols": 35,
+    "limit": 1,
+    "hug": true,
+    "exact": true,
+    "expect": "Started: Portuguese in three months",
+    "lines": 1
+  },
+  {
+    "name": "hug short",
+    "text": "Tasks",
+    "cols": 5,
+    "limit": 1,
+    "hug": true,
+    "exact": true,
+    "expect": "Tasks",
+    "lines": 1
+  },
+  {
+    "name": "hug digits",
+    "text": "Order 12345678 shipped",
+    "cols": 22,
+    "limit": 1,
+    "hug": true,
+    "exact": true,
+    "expect": "Order 12345678 shipped",
+    "lines": 1
+  },
+  {
+    "name": "newline cut",
+    "text": "Line one\nLine two\nLine three",
+    "cols": 20,
+    "limit": 2,
+    "exact": true,
+    "expect": "Line one\nLine two…",
+    "lines": 2
+  },
+  {
+    "name": "newline fits",
+    "text": "Line one\nLine two",
+    "cols": 20,
+    "limit": 2,
+    "exact": true,
+    "expect": "Line one\nLine two",
+    "lines": 2
+  },
+  {
+    "name": "newline one line",
+    "text": "Line one\nLine two",
+    "cols": 20,
+    "limit": 1,
+    "exact": true,
+    "expect": "Line one…",
+    "lines": 1
+  },
+  {
+    "name": "newline long second",
+    "text": "Line one\nA much longer second line goes on and on",
+    "cols": 20,
+    "limit": 2,
+    "exact": true,
+    "expect": "Line one\nA much longer…",
+    "lines": 2
+  },
+  {
+    "name": "newline blank",
+    "text": "Line one\n\nLine three",
+    "cols": 20,
+    "limit": 2,
+    "exact": true,
+    "expect": "Line one…",
+    "lines": 2
+  },
+  {
+    "name": "pos hebrew in ltr",
+    "text": "שלום עולם",
+    "cols": 20,
+    "limit": 1,
+    "side": "left",
+    "exact": true,
+    "expect": "שלום עולם",
+    "lines": 1
+  },
+  {
+    "name": "pos arabic in ltr",
+    "text": "مرحبا بالعالم",
+    "cols": 20,
+    "limit": 1,
+    "side": "left",
+    "exact": true,
+    "expect": "مرحبا بالعالم",
+    "lines": 1
+  },
+  {
+    "name": "pos hebrew right in ltr",
+    "text": "שלום עולם",
+    "cols": 20,
+    "limit": 1,
+    "align": "right",
+    "side": "right",
+    "exact": true,
+    "expect": "שלום עולם",
+    "lines": 1
+  },
+  {
+    "name": "pos arabic right in ltr",
+    "text": "مرحبا بالعالم",
+    "cols": 20,
+    "limit": 1,
+    "align": "right",
+    "side": "right",
+    "exact": true,
+    "expect": "مرحبا بالعالم",
+    "lines": 1
+  },
+  {
+    "name": "pos hebrew center in ltr",
+    "text": "שלום עולם",
+    "cols": 20,
+    "limit": 1,
+    "align": "center",
+    "side": "center",
+    "exact": true,
+    "expect": "שלום עולם",
+    "lines": 1
+  },
+  {
+    "name": "pos latin in ltr",
+    "text": "Shalom world",
+    "cols": 20,
+    "limit": 1,
+    "side": "left",
+    "exact": true,
+    "expect": "Shalom world",
+    "lines": 1
+  },
+  {
+    "name": "pos latin right in ltr",
+    "text": "Shalom world",
+    "cols": 20,
+    "limit": 1,
+    "align": "right",
+    "side": "right",
+    "exact": true,
+    "expect": "Shalom world",
+    "lines": 1
+  },
+  {
+    "name": "pos latin in rtl",
+    "text": "Shalom world",
+    "cols": 20,
+    "limit": 1,
+    "rtl": true,
+    "side": "right",
+    "exact": true,
+    "expect": "Shalom world",
+    "lines": 1
+  },
+  {
+    "name": "pos latin right in rtl",
+    "text": "Shalom world",
+    "cols": 20,
+    "limit": 1,
+    "rtl": true,
+    "align": "right",
+    "side": "left",
+    "exact": true,
+    "expect": "Shalom world",
+    "lines": 1
+  },
+  {
+    "name": "pos hebrew in rtl",
+    "text": "שלום עולם",
+    "cols": 20,
+    "limit": 1,
+    "rtl": true,
+    "side": "right",
+    "exact": true,
+    "expect": "שלום עולם",
+    "lines": 1
+  },
+  {
+    "name": "pos arabic in rtl",
+    "text": "مرحبا بالعالم",
+    "cols": 20,
+    "limit": 1,
+    "rtl": true,
+    "side": "right",
+    "exact": true,
+    "expect": "مرحبا بالعالم",
+    "lines": 1
+  },
+  {
+    "name": "pos hebrew right in rtl",
+    "text": "שלום עולם",
+    "cols": 20,
+    "limit": 1,
+    "rtl": true,
+    "align": "right",
+    "side": "left",
+    "exact": true,
+    "expect": "שלום עולם",
+    "lines": 1
+  },
+  {
+    "name": "pos arabic right in rtl",
+    "text": "مرحبا بالعالم",
+    "cols": 20,
+    "limit": 1,
+    "rtl": true,
+    "align": "right",
+    "side": "left",
+    "exact": true,
+    "expect": "مرحبا بالعالم",
+    "lines": 1
+  }
+]

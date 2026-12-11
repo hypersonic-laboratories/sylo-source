@@ -1,0 +1,16 @@
+sylo app draft --tool notion.update-page: Change text on a Notion page: replace one exact piece of its text with new text.
+Read the page first; find must match its text exactly, once. The rest of the page stays as it is.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo app draft --tool notion.update-page --arg page=<text> --arg find=<text> --arg replace=<text>
+
+Args:
+  page (required, at most 64 chars): The page's id, from notion.search or notion.children.
+  find (required, at most 2000 chars): The exact text to change, as the page reads.
+  replace (required, at most 5000 chars): What it becomes.
+
+Output: up to 500 characters; longer output is cut.
+
+Examples:
+  sylo app draft --tool notion.update-page --arg page=11111111-2222-4333-8444-555555555555 --arg "find=first line" --arg "replace=new first line"
+    Change one line.

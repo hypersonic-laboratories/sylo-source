@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The fixed words of each notification kind (backend API spec, rule 109), which the phone draws when it can't open a notice, and which an FCM
+     notification names as its body_loc_key. Held to ALERT_WORDS in app.config.ts by tools/src/alert-words.test.ts; Spanish and Korean beside.
+     After them, the line under a card's title (%1$s is the Sylo's name) and the notification channel's name, the words the app's catalogue
+     gives "{sylo} needs you" and "Messages from your Sylo". -->
+<resources>
+  <string name="sylo_alert_title">Your Sylo</string>
+  <string name="sylo_alert_message">Your Sylo has a message</string>
+  <string name="sylo_alert_card">Your Sylo needs you</string>
+  <string name="sylo_alert_task">Your Sylo finished a task</string>
+  <string name="sylo_alert_login">A browser logged in to your Sylo</string>
+  <string name="sylo_alert_device">A device was added to your Sylo</string>
+  <string name="sylo_alert_join">A device wants to join your Sylo</string>
+  <string name="sylo_alert_review">A note from Sylo about your account</string>
+  <string name="sylo_alert_people">Someone sent you something</string>
+  <string name="sylo_alert_ask">Someone asked you something</string>
+  <string name="sylo_alert_group">New in a group</string>
+  <string name="sylo_alert_card_from">%1$s needs you</string>
+  <string name="sylo_alert_channel">Messages from your Sylo</string>
+</resources>

@@ -1,0 +1,9 @@
+# The host on Windows keeps its own lists
+
+- **PR:** #3428
+- **Rules:** none amended; the "Other platforms" extension point gains the Windows host's lists for rules 22, 25 and 28 and what it refuses beside them; no new rule number, op, code, frame member or vector, no client protocol minor
+- **Deep-gated:** yes
+
+The Windows host (UI Automation, `SendInput`, `PrintWindow`), built but not yet linked to your Sylo, keeps its own lists as the "Other platforms" extension point says a host on another system does, written under it: the programs of rule 22's roles (Sylo of every channel, the system's settings, prompts and shell, Credential Manager and the password managers), the programs of rule 25's roles, and the keys it refuses for rule 28's roles. It hands the policy the macOS bundle id of a program of the same role, so the lists written for macOS decide for it and nothing changes on a Mac.
+Beside the lists: no window of an elevated or High-integrity process is ever driven, whatever Sylo's own standing, and the host offers no hands while Sylo itself runs elevated (the reason `host_elevated`); a click or a scroll is refused at a point where the deepest window, not only the top-level one, is a protected program's; typing stops when the focus leaves the element it began in or lands in a password field, read again before every part of the text; a field of a native framework (Win32, WinForms, WPF, XAML) is typed into by setting its value where that leaves what typing would, read back, and every other field key by key; a picture taken from the screen, where the window can't draw itself, is taken only while the window is in front and is the top-level window at every point of a grid across it, and of its visible frame alone.
+The lists only tighten, as the extension point allows: the Windows host was not offered to any account before them.

@@ -1,0 +1,21 @@
+sylo mail search: Search the person's email and list the messages found, newest first.
+Each gives its id, thread, sender, subject, date and a snippet, and the list says how many match in all; read one in full with sylo mail read. Newest first, so --limit 1 is the latest: never search again with a bigger --limit to check it. Without --account it searches every connected account and merges them by date, each row naming its account, at a request or two for each account: when they name an address, give it as --account. To count messages or rank senders, use sylo mail count, once, never by repeating searches.
+
+Gate: read. Changes nothing.
+Usage: sylo mail search [--query <text>] [--day <text>] [--limit <n>] [--account <text>]
+
+Flags:
+  --query <text> (at most 400 chars): Such as from:ana@example.com is:unread; in:spam for spam or Junk. Outlook can't search unread or labels; newer_than:7d and after: are made its form. Join with OR. Without it or --day: last 7 days.
+  --day <text> (at most 10 chars): Only mail that came in on this day, as YYYY-MM-DD, in the person's time zone: today's mail is --day with today's date.
+  --limit <n> (1 to 15): Most messages to list: 3 on Gmail, 5 on Outlook if not given; 1 for the latest. Gmail lists at most 10, its rows read together in one request.
+  --account <text> (at most 320 chars): The connected account to use, by its address; needed when several are connected.
+
+Output: up to 6000 characters; longer output is cut.
+
+Examples:
+  sylo mail search --query "from:ana@example.com is:unread"
+    Unread email from Ana.
+  sylo mail search --query "invoice newer_than:30d" --limit 10
+    The ten newest invoices of the last month.
+  sylo mail search --day 2026-10-22 --limit 10
+    The ten newest emails that came in on 22 October.

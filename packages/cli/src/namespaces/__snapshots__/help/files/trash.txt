@@ -1,0 +1,16 @@
+sylo files trash: Move files the person keeps to Trash, where they can put them back.
+--file up to 50 times. Each goes to Trash for 30 days; one line says what became of each.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo files trash --file <text>...
+
+Flags:
+  --file <text> (required, at most 23 chars, up to 50 times): The file's id, as sylo files list shows it, with or without the #.
+
+Output: up to 14000 characters; longer output is cut.
+
+Examples:
+  sylo files trash --file fAbCdEfGhIjKlMnOpQrStU
+    One file to Trash.
+  sylo files trash --file fAbCdEfGhIjKlMnOpQrStU --file fVwXyZaBcDeFgHiJkLmNoP
+    Two.

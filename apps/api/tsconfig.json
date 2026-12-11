@@ -1,0 +1,12 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "types": ["node"],
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "include": ["src"],
+  "exclude": ["src/**/*.test.ts", "src/**/test"],
+  "references": [{ "path": "../../crypto/wasm" }, { "path": "../../packages/diagnostics" }, { "path": "../../packages/protocol" }]
+}

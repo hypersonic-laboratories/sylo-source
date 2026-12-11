@@ -1,0 +1,29 @@
+[package]
+name = "sylo-crypto-core"
+description = "Sylo's crypto core: one pure library that does every key operation, on every platform."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+argon2.workspace = true
+chacha20poly1305.workspace = true
+curve25519-dalek.workspace = true
+ed25519-dalek.workspace = true
+hkdf.workspace = true
+hmac.workspace = true
+hpke.workspace = true
+p256.workspace = true
+sha1.workspace = true
+sha2.workspace = true
+subtle.workspace = true
+zeroize.workspace = true
+
+[features]
+# The inputs only tests may supply: an envelope's file key and HPKE's ephemeral seed, and ES256's deterministic nonce (crypto objects spec,
+# rule 17). Release builds never turn this on, which tools/ci/rust.sh checks.
+test-inputs = []
+
+[lints]
+workspace = true

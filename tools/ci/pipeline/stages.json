@@ -1,0 +1,2053 @@
+{
+  "$comment": "The one list of pipeline stages (reliability spec 2.1): where each runs, what starts it, what it needs. tools/src/ci/stages.test.ts holds it to the workflows.",
+  "stages": [
+    {
+      "id": "gate.changes",
+      "where": ["gate.yml:changes"],
+      "runner": "sylo-main,sylo-batch,sylo-quick",
+      "triggers": [
+        {
+          "event": "pull_request",
+          "github": {
+            "event.pull_request.draft": false,
+            "base_ref": "dev"
+          }
+        },
+        {
+          "event": "pull_request",
+          "github": {
+            "event.pull_request.draft": false,
+            "base_ref": "main"
+          }
+        },
+        {
+          "event": "pull_request",
+          "github": {
+            "event.pull_request.draft": false,
+            "base_ref": "production"
+          }
+        },
+        {
+          "event": "schedule"
+        },
+        {
+          "event": "push",
+          "github": {
+            "ref": "refs/heads/production"
+          }
+        },
+        {
+          "event": "workflow_dispatch"
+        }
+      ],
+      "secrets": [],
+      "environment": null,
+      "credentials": ["gh"],
+      "toolchains": ["node"],
+      "minFreeDiskGb": 5,
+      "needsAqua": false,
+      "canary": {
+        "mode": "wiring",
+        "cadence": "3h"
+      },
+      "ownedPaths": [".github/workflows/gate.yml"]
+    },
+    {
+      "id": "gate.checks",
+      "where": ["gate.yml:tests", "gate.yml:frontend-performance", "gate.yml:checks"],
+      "runner": "sylo-pr,sylo-batch,sylo-quick",
+      "triggers": [
+        {
+          "event": "pull_request",
+          "github": {
+            "event.pull_request.draft": false,
+            "base_ref": "dev"
+          },
+          "outputs": {
+            "changes.frontend-performance": "true",
+            "changes.frontend-performance-in": "job"
+          }
+        },
+        {
+          "event": "pull_request",
+          "github": {
+            "event.pull_request.draft": false,
+            "base_ref": "main"
+          },
+          "outputs": {
+            "changes.frontend-performance": "true",
+            "changes.frontend-performance-in": "job"
+          }
+        },
+        {
+          "event": "pull_request",
+          "github": {
+            "event.pull_request.draft": false,
+            "base_ref": "production"
+          },
+          "outputs": {
+            "changes.frontend-performance": "true",
+            "changes.frontend-performance-in": "job"
+          }
+        },
+        {
+          "event": "schedule",
+          "outputs": {
+            "changes.frontend-performance": "true",
+            "changes.frontend-performance-in": "job"
+          }
+        },
+        {
+          "event": "push",
+          "github": {
+            "ref": "refs/heads/production"
+          },
+          "outputs": {
+            "changes.frontend-performance": "true",
+            "changes.frontend-performance-in": "job"
+          }
+        },
+        {
+          "event": "workflow_dispatch",
+          "outputs": {
+            "changes.frontend-performance": "true",
+            "changes.frontend-performance-in": "job"
+          }
+        },
+        {
+          "event": "pull_request",
+          "github": {
+            "event.pull_request.draft": false,
+            "base_ref": "dev",
+            "head_ref": "lane/x"
+          },
+          "outputs": {
+            "changes.frontend-performance": "true",
+            "changes.frontend-performance-in": "tests"
+          },
+          "jobs": ["gate.yml:tests", "gate.yml:checks"]
+        },
+        {
+          "event": "pull_request",
+          "github": {
+            "event.pull_request.draft": false,
+            "base_ref": "dev",
+            "head_ref": "lane/x"
+          },
+          "outputs": {
+            "changes.frontend-performance": "true",
+            "changes.frontend-performance-in": "tests"
+          },
+          "expect": "skip",
+          "jobs": ["gate.yml:frontend-performance"]
+        }
+      ],
+      "secrets": [],
+      "environment": null,
+      "credentials": [],
+      "toolchains": ["node", "pnpm"],
+      "minFreeDiskGb": 5,
+      "needsAqua": false,
+      "canary": {
+        "mode": "wiring",
+        "cadence": "3h"
+      },
+      "ownedPaths": [".github/workflows/gate.yml"]
+    },
+    {
+      "id": "gate.rust",
+      "where": ["gate.yml:rust"],
+      "runner": "sylo-main,sylo-pr",
+      "triggers": [
+        {
+          "event": "pull_request",
+          "github": {
+            "event.pull_request.draft": false,
+            "base_ref": "main"
+          },
+          "outputs": {
+            "changes.rust": "true",
+            "changes.browser": "true",
+            "changes.bench": "true",
+            "changes.quarantine": "[1]"
+          }
+        },
+        {
+          "event": "pull_request",
+          "github": {
+            "event.pull_request.draft": false,
+            "base_ref": "production"
+          },
+          "outputs": {
+            "changes.rust": "true",
+            "changes.browser": "true",
+            "changes.bench": "true",
+            "changes.quarantine": "[1]"
+          }
+        },
+        {
+          "event": "schedule",
+          "outputs": {
+            "changes.rust": "true",
+            "changes.browser": "true",
+            "changes.bench": "true",
+            "changes.quarantine": "[1]"
+          }
+        },
+        {
+          "event": "workflow_dispatch",
+          "outputs": {
+            "changes.rust": "true",
+            "changes.browser": "true",
+            "changes.bench": "true",
+            "changes.quarantine": "[1]"
+          }
+        }
+      ],
+      "secrets": ["R2_HANDOFF_ACCESS_KEY_ID", "R2_HANDOFF_SECRET_ACCESS_KEY"],
+      "environment": null,
+      "credentials": ["hyperfleet"],
+      "toolchains": ["rust"],
+      "minFreeDiskGb": 5,
+      "needsAqua": false,
+      "canary": {
+        "mode": "wiring",
+        "cadence": "3h"
+      },
+      "ownedPaths": [".github/workflows/gate.yml"]
+    },
+    {
+      "id": "toolchain.image",
+      "where": ["toolchain.yml:image"],
+      "runner": "sylo-main",
+      "triggers": [
+        {
+          "event": "push"
+        },
+        {
+          "event": "workflow_dispatch"
+        }
+      ],
+      "secrets": [],
+      "environment": null,
+      "credentials": ["gh", "docker"],
+      "toolchains": ["docker"],
+      "minFreeDiskGb": 10,
+      "needsAqua": false,
+      "canary": {
+        "mode": "wiring",
+        "cadence": "3h"
+      },
+      "ownedPaths": [".github/workflows/toolchain.yml", "tools/ci/toolchain.sh"]
+    },
+    {
+      "id": "gate.gitleaks",
+      "where": ["gate.yml:gitleaks"],
+      "runner": "sylo-main,sylo-pr",
+      "triggers": [
+        {
+          "event": "pull_request",
+          "github": {
+            "event.pull_request.draft": false,
+            "base_ref": "main"
+          }
+        },
+        {
+          "event": "pull_request",
+          "github": {
+            "event.pull_request.draft": false,
+            "base_ref": "production"
+          }
+        },
+        {
+          "event": "schedule"
+        },
+        {
+          "event": "push",
+          "github": {
+            "ref": "refs/heads/production"
+          }
+        },
+        {
+          "event": "workflow_dispatch"
+        }
+      ],
+      "secrets": [],
+      "environment": null,
+      "credentials": [],
+      "toolchains": ["node"],
+      "minFreeDiskGb": 5,
+      "needsAqua": false,
+      "canary": {
+        "mode": "wiring",
+        "cadence": "3h"
+      },
+      "ownedPaths": [".github/workflows/gate.yml"]
+    },
+    {
+      "id": "gate.quarantine",
+      "where": ["gate.yml:quarantine"],
+      "runner": "sylo-main,sylo-pr",
+      "triggers": [
+        {
+          "event": "schedule",
+          "outputs": {
+            "changes.rust": "true",
+            "changes.browser": "true",
+            "changes.bench": "true",
+            "changes.quarantine": "[1]"
+          }
+        }
+      ],
+      "secrets": [],
+      "environment": null,
+      "credentials": [],
+      "toolchains": ["node"],
+      "minFreeDiskGb": 5,
+      "needsAqua": false,
+      "canary": {
+        "mode": "wiring",
+        "cadence": "3h"
+      },
+      "ownedPaths": [".github/workflows/gate.yml"]
+    },
+    {
+      "id": "gate.browser",
+      "where": ["gate.yml:browser", "ci-browser.yml:browser"],
+      "runner": "sylo-main",
+      "triggers": [
+        {
+          "event": "schedule",
+          "outputs": {
+            "changes.rust": "true",
+            "changes.browser": "true",
+            "changes.bench": "true",
+            "changes.quarantine": "[1]"
+          }
+        },
+        {
+          "event": "workflow_dispatch",
+          "outputs": {
+            "changes.rust": "true",
+            "changes.browser": "true",
+            "changes.bench": "true",
+            "changes.quarantine": "[1]"
+          }
+        }
+      ],
+      "secrets": ["R2_HANDOFF_ACCESS_KEY_ID", "R2_HANDOFF_SECRET_ACCESS_KEY"],
+      "environment": null,
+      "credentials": ["docker"],
+      "toolchains": ["docker"],
+      "minFreeDiskGb": 5,
+      "needsAqua": false,
+      "canary": {
+        "mode": "wiring",
+        "cadence": "3h"
+      },
+      "ownedPaths": [".github/workflows/gate.yml"]
+    },
+    {
+      "id": "gate.bench",
+      "where": ["gate.yml:bench"],
+      "runner": "sylo-main,sylo-pr",
+      "triggers": [
+        {
+          "event": "schedule",
+          "outputs": {
+            "changes.rust": "true",
+            "changes.browser": "true",
+            "changes.bench": "true",
+            "changes.quarantine": "[1]"
+          }
+        },
+        {
+          "event": "workflow_dispatch",
+          "outputs": {
+            "changes.rust": "true",
+            "changes.browser": "true",
+            "changes.bench": "true",
+            "changes.quarantine": "[1]"
+          }
+        }
+      ],
+      "secrets": ["R2_HANDOFF_ACCESS_KEY_ID", "R2_HANDOFF_SECRET_ACCESS_KEY"],
+      "environment": null,
+      "credentials": [],
+      "toolchains": ["docker"],
+      "minFreeDiskGb": 5,
+      "needsAqua": false,
+      "canary": {
+        "mode": "wiring",
+        "cadence": "3h"
+      },
+      "ownedPaths": [".github/workflows/gate.yml"]
+    },
+    {
+      "id": "gate.oss",
+      "where": ["gate.yml:oss"],
+      "runner": "sylo-main",
+      "triggers": [
+        {
+          "event": "schedule"
+        },
+        {
+          "event": "workflow_dispatch",
+          "inputs": {
+            "oss-tests": "all"
+          }
+        }
+      ],
+      "secrets": [],
+      "environment": null,
+      "credentials": [],
+      "toolchains": ["node", "pnpm"],
+      "minFreeDiskGb": 10,
+      "needsAqua": false,
+      "canary": {
+        "mode": "wiring",
+        "cadence": "3h"
+      },
+      "ownedPaths": [".github/workflows/gate.yml", "tools/src/oss/standalone.ts"]
+    },
+    {
+      "id": "devgate",
+      "where": ["dev-gate.yml:base", "dev-gate.yml:static", "dev-gate.yml:gitleaks", "dev-gate.yml:report"],
+      "runner": "sylo-pr,sylo-quick",
+      "triggers": [
+        {
+          "event": "push",
+          "github": {
+            "ref": "refs/heads/dev"
+          }
+        }
+      ],
+      "secrets": [],
+      "environment": null,
+      "credentials": ["gh"],
+      "toolchains": ["node", "pnpm", "rust"],
+      "minFreeDiskGb": 5,
+      "needsAqua": false,
+      "canary": {
+        "mode": "wiring",
+        "cadence": "3h"
+      },
+      "ownedPaths": [".github/workflows/dev-gate.yml"]
+    },
+    {
+      "id": "devmodule",
+      "where": ["dev-module.yml:module", "dev-module.yml:build"],
+      "runner": "sylo-quick,sylo-pr",
+      "triggers": [
+        {
+          "event": "push",
+          "github": {
+            "ref": "refs/heads/dev"
+          }
+        },
+        {
+          "event": "push",
+          "github": {
+            "ref": "refs/heads/dev"
+          },
+          "outputs": {
+            "module.cache-hit": "true"
+          },
+          "expect": "skip",
+          "jobs": ["dev-module.yml:build"]
+        }
+      ],
+      "secrets": [],
+      "environment": null,
+      "credentials": [],
+      "toolchains": ["node", "rust"],
+      "minFreeDiskGb": 5,
+      "needsAqua": false,
+      "canary": {
+        "mode": "wiring",
+        "cadence": "3h"
+      },
+      "ownedPaths": [".github/workflows/dev-module.yml"]
+    },
+    {
+      "id": "devtests",
+      "where": ["dev-tests.yml:plan", "dev-tests.yml:tests", "dev-tests.yml:attribute", "dev-tests.yml:report"],
+      "runner": "sylo-pr",
+      "triggers": [
+        {
+          "event": "push",
+          "github": {
+            "ref": "refs/heads/dev"
+          },
+          "jobs": ["dev-tests.yml:plan", "dev-tests.yml:tests"],
+          "outputs": {
+            "plan.test-parts": "[{\"name\":\"x\"}]"
+          }
+        },
+        {
+          "event": "push",
+          "github": {
+            "ref": "refs/heads/dev"
+          },
+          "jobs": ["dev-tests.yml:attribute", "dev-tests.yml:report"],
+          "outputs": {
+            "plan.test-parts": "[{\"name\":\"x\"}]"
+          },
+          "expect": "skip"
+        }
+      ],
+      "secrets": [],
+      "environment": null,
+      "credentials": ["gh"],
+      "toolchains": ["node"],
+      "minFreeDiskGb": 10,
+      "needsAqua": false,
+      "canary": {
+        "mode": "wiring",
+        "cadence": "3h"
+      },
+      "ownedPaths": [".github/workflows/dev-tests.yml", "tools/ci/attribute.sh", "tools/src/ci/dev-tests.ts"]
+    },
+    {
+      "id": "bisect",
+      "where": ["bisect.yml:bisect"],
+      "runner": "sylo-batch",
+      "triggers": [
+        {
+          "event": "workflow_dispatch"
+        }
+      ],
+      "secrets": [],
+      "environment": null,
+      "credentials": [],
+      "toolchains": ["node", "pnpm", "git"],
+      "minFreeDiskGb": 5,
+      "needsAqua": false,
+      "canary": {
+        "mode": "wiring",
+        "cadence": "3h"
+      },
+      "ownedPaths": [".github/workflows/bisect.yml"]
+    },
+    {
+      "id": "sync",
+      "where": ["sync.yml:sync"],
+      "runner": "sylo-main",
+      "triggers": [
+        {
+          "event": "push"
+        }
+      ],
+      "secrets": ["SYNC_PR_TOKEN"],
+      "environment": null,
+      "credentials": ["git-push", "gh"],
+      "toolchains": ["node"],
+      "minFreeDiskGb": 5,
+      "needsAqua": false,
+      "canary": {
+        "mode": "dry-run",
+        "cadence": "3h"
+      },
+      "ownedPaths": [".github/workflows/sync.yml"]
+    },
+    {
+      "id": "oss-publish",
+      "where": ["oss-publish.yml:copy", "oss-publish.yml:publish"],
+      "runner": "sylo-main",
+      "triggers": [
+        {
+          "event": "push"
+        },
+        {
+          "event": "workflow_dispatch",
+          "inputs": {
+            "dry-run": true
+          }
+        },
+        {
+          "event": "workflow_dispatch",
+          "github": {
+            "ref": "refs/heads/dev"
+          },
+          "expect": "skip"
+        }
+      ],
+      "secrets": ["SYLO_SOURCE_DEPLOY_KEY"],
+      "environment": "public-copy",
+      "credentials": ["git-push"],
+      "toolchains": ["node", "pnpm", "git"],
+      "minFreeDiskGb": 5,
+      "needsAqua": false,
+      "canary": {
+        "mode": "none",
+        "cadence": "none"
+      },
+      "ownedPaths": [".github/workflows/oss-publish.yml", "tools/src/oss/publish.ts"]
+    },
+    {
+      "id": "main-red",
+      "where": ["main-red.yml:alarm"],
+      "runner": "sylo-main",
+      "triggers": [
+        {
+          "event": "workflow_dispatch"
+        },
+        {
+          "event": "workflow_run",
+          "github": {
+            "event.workflow_run.head_branch": "main",
+            "event.workflow_run.event": "schedule"
+          }
+        }
+      ],
+      "secrets": [],
+      "environment": null,
+      "credentials": ["gh"],
+      "toolchains": ["node"],
+      "minFreeDiskGb": 5,
+      "needsAqua": false,
+      "canary": {
+        "mode": "wiring",
+        "cadence": "3h"
+      },
+      "ownedPaths": [".github/workflows/main-red.yml"]
+    },
+    {
+      "id": "main-source",
+      "where": ["main-source.yml:source"],
+      "runner": "sylo-batch",
+      "triggers": [
+        {
+          "event": "pull_request",
+          "github": {
+            "event.pull_request.draft": false,
+            "base_ref": "main"
+          }
+        }
+      ],
+      "secrets": [],
+      "environment": null,
+      "credentials": [],
+      "toolchains": ["node"],
+      "minFreeDiskGb": 5,
+      "needsAqua": false,
+      "canary": {
+        "mode": "wiring",
+        "cadence": "3h"
+      },
+      "ownedPaths": [".github/workflows/main-source.yml"]
+    },
+    {
+      "id": "autoland",
+      "where": ["beast:ops/sylo-auto-land/auto-land.mjs"],
+      "runner": "beast",
+      "triggers": [],
+      "secrets": [],
+      "environment": null,
+      "credentials": ["gh"],
+      "toolchains": ["node"],
+      "minFreeDiskGb": 5,
+      "needsAqua": false,
+      "canary": {
+        "mode": "dry-run",
+        "cadence": "3h"
+      },
+      "ownedPaths": ["ops/sylo-auto-land/auto-land.mjs"]
+    },
+    {
+      "id": "batch",
+      "where": ["beast:ops/sylo-auto-land/batch.mjs"],
+      "runner": "beast",
+      "triggers": [],
+      "secrets": [],
+      "environment": null,
+      "credentials": ["git-push", "gh"],
+      "toolchains": ["node"],
+      "minFreeDiskGb": 5,
+      "needsAqua": false,
+      "canary": {
+        "mode": "dry-run",
+        "cadence": "3h"
+      },
+      "ownedPaths": ["ops/sylo-auto-land/batch.mjs", "ops/sylo-auto-land/batch-plan.mjs"]
+    },
+    {
+      "id": "dev.edge",
+      "where": ["beast:ops/sylo-dev-deploy/watch.mjs"],
+      "runner": "beast",
+      "triggers": [],
+      "secrets": [],
+      "environment": null,
+      "credentials": ["wrangler", "railway", "eas", "hyperfleet"],
+      "toolchains": ["node"],
+      "minFreeDiskGb": 5,
+      "needsAqua": false,
+      "canary": {
+        "mode": "dry-run",
+        "cadence": "3h"
+      },
+      "ownedPaths": ["ops/sylo-dev-deploy/watch.mjs"]
+    },
+    {
+      "id": "dev.web",
+      "where": ["beast:ops/sylo-dev-deploy/watch.mjs"],
+      "runner": "beast",
+      "triggers": [],
+      "secrets": [],
+      "environment": null,
+      "credentials": ["hyperfleet"],
+      "toolchains": ["node"],
+      "minFreeDiskGb": 5,
+      "needsAqua": false,
+      "canary": {
+        "mode": "dry-run",
+        "cadence": "3h"
+      },
+      "ownedPaths": ["ops/sylo-dev-deploy/watch.mjs"]
+    },
+    {
+      "id": "dev.api",
+      "where": ["beast:ops/sylo-dev-deploy/watch.mjs"],
+      "runner": "beast",
+      "triggers": [],
+      "secrets": [],
+      "environment": null,
+      "credentials": ["wrangler", "railway", "eas", "hyperfleet"],
+      "toolchains": ["node"],
+      "minFreeDiskGb": 5,
+      "needsAqua": false,
+      "canary": {
+        "mode": "dry-run",
+        "cadence": "3h"
+      },
+      "ownedPaths": ["ops/sylo-dev-deploy/watch.mjs"]
+    },
+    {
+      "id": "dev.ota",
+      "where": ["beast:ops/sylo-dev-deploy/ota-stage.py"],
+      "runner": "beast",
+      "triggers": [],
+      "secrets": [],
+      "environment": null,
+      "credentials": ["wrangler", "railway", "eas", "hyperfleet"],
+      "toolchains": ["node"],
+      "minFreeDiskGb": 5,
+      "needsAqua": false,
+      "canary": {
+        "mode": "dry-run",
+        "cadence": "3h"
+      },
+      "ownedPaths": ["ops/sylo-dev-deploy/ota-stage.py"]
+    },
+    {
+      "id": "dev.apk",
+      "where": ["beast:ops/sylo-dev-deploy/watch.mjs"],
+      "runner": "beast",
+      "triggers": [],
+      "secrets": [],
+      "environment": null,
+      "credentials": ["hyperfleet"],
+      "toolchains": ["node"],
+      "minFreeDiskGb": 5,
+      "needsAqua": false,
+      "canary": {
+        "mode": "dry-run",
+        "cadence": "daily"
+      },
+      "ownedPaths": ["ops/sylo-dev-deploy/watch.mjs"]
+    },
+    {
+      "id": "dev.ios",
+      "where": ["beast:ops/sylo-dev-deploy/ios-build.sh"],
+      "runner": "beast",
+      "triggers": [],
+      "secrets": [],
+      "environment": null,
+      "credentials": ["hyperfleet"],
+      "toolchains": ["node"],
+      "minFreeDiskGb": 5,
+      "needsAqua": true,
+      "canary": {
+        "mode": "dry-run",
+        "cadence": "daily"
+      },
+      "ownedPaths": ["ops/sylo-dev-deploy/ios-build.sh"]
+    },
+    {
+      "id": "dev.teampage",
+      "where": ["beast:ops/sylo-dev-deploy/team-page.mjs"],
+      "runner": "beast",
+      "triggers": [],
+      "secrets": [],
+      "environment": null,
+      "credentials": ["hyperfleet"],
+      "toolchains": ["node"],
+      "minFreeDiskGb": 5,
+      "needsAqua": false,
+      "canary": {
+        "mode": "dry-run",
+        "cadence": "3h"
+      },
+      "ownedPaths": ["ops/sylo-dev-deploy/team-page.mjs"]
+    },
+    {
+      "id": "dev.desktop",
+      "where": ["beast:ops/sylo-dev-deploy/desktop.mjs"],
+      "runner": "beast",
+      "triggers": [],
+      "secrets": [],
+      "environment": null,
+      "credentials": ["hyperfleet"],
+      "toolchains": ["node"],
+      "minFreeDiskGb": 5,
+      "needsAqua": true,
+      "canary": {
+        "mode": "dry-run",
+        "cadence": "daily"
+      },
+      "ownedPaths": ["ops/sylo-dev-deploy/desktop.mjs"]
+    },
+    {
+      "id": "dev.ext",
+      "where": ["beast:ops/sylo-dev-deploy/ext.mjs"],
+      "runner": "beast",
+      "triggers": [],
+      "secrets": [],
+      "environment": null,
+      "credentials": ["hyperfleet"],
+      "toolchains": ["node"],
+      "minFreeDiskGb": 5,
+      "needsAqua": false,
+      "canary": {
+        "mode": "dry-run",
+        "cadence": "3h"
+      },
+      "ownedPaths": ["ops/sylo-dev-deploy/ext.mjs"]
+    },
+    {
+      "id": "stg.deploy",
+      "where": ["deploy.yml:staging"],
+      "runner": "sylo-main",
+      "triggers": [
+        {
+          "event": "push"
+        },
+        {
+          "event": "push",
+          "github": {
+            "ref": "refs/tags/prod-1"
+          },
+          "expect": "skip"
+        },
+        {
+          "event": "workflow_dispatch",
+          "inputs": {
+            "target": "staging"
+          }
+        }
+      ],
+      "secrets": ["CLOUDFLARE_API_TOKEN", "EXPO_TOKEN", "GLITCHTIP_UPLOAD_TOKEN", "HUB_MIRROR_DEPLOY_KEY", "RAILWAY_TOKEN"],
+      "environment": "staging",
+      "credentials": ["wrangler", "railway", "eas", "git-push"],
+      "toolchains": ["node", "pnpm", "rust"],
+      "minFreeDiskGb": 30,
+      "needsAqua": false,
+      "canary": {
+        "mode": "dry-run",
+        "cadence": "daily"
+      },
+      "ownedPaths": [".github/workflows/deploy.yml"]
+    },
+    {
+      "id": "prod.crates",
+      "where": ["deploy.yml:production-crates"],
+      "runner": "sylo-main",
+      "triggers": [
+        {
+          "event": "push",
+          "github": {
+            "ref": "refs/tags/prod-1"
+          }
+        },
+        {
+          "event": "push",
+          "expect": "skip"
+        },
+        {
+          "event": "push",
+          "github": {
+            "ref": "refs/heads/production"
+          },
+          "expect": "skip"
+        },
+        {
+          "event": "workflow_dispatch",
+          "inputs": {
+            "target": "production"
+          },
+          "expect": "skip"
+        },
+        {
+          "event": "workflow_dispatch",
+          "inputs": {
+            "target": "production"
+          },
+          "github": {
+            "ref": "refs/tags/prod-1"
+          },
+          "expect": "skip"
+        }
+      ],
+      "secrets": [],
+      "environment": null,
+      "credentials": [],
+      "toolchains": ["node", "rust"],
+      "minFreeDiskGb": 5,
+      "needsAqua": false,
+      "canary": {
+        "mode": "none",
+        "cadence": "none"
+      },
+      "ownedPaths": [".github/workflows/deploy.yml"]
+    },
+    {
+      "id": "prod.deploy",
+      "where": ["deploy.yml:production"],
+      "runner": "ubuntu-latest",
+      "triggers": [
+        {
+          "event": "push",
+          "github": {
+            "ref": "refs/tags/prod-1"
+          }
+        },
+        {
+          "event": "push",
+          "expect": "skip"
+        },
+        {
+          "event": "push",
+          "github": {
+            "ref": "refs/heads/production"
+          },
+          "expect": "skip"
+        },
+        {
+          "event": "workflow_dispatch",
+          "inputs": {
+            "target": "production"
+          },
+          "expect": "skip"
+        },
+        {
+          "event": "workflow_dispatch",
+          "inputs": {
+            "target": "production"
+          },
+          "github": {
+            "ref": "refs/tags/prod-1"
+          },
+          "expect": "skip"
+        }
+      ],
+      "secrets": ["CALL_DRAIN_TOKEN", "CLOUDFLARE_API_TOKEN", "RAILWAY_TOKEN"],
+      "environment": "production",
+      "credentials": [],
+      "toolchains": ["node", "pnpm", "rust"],
+      "minFreeDiskGb": 5,
+      "needsAqua": false,
+      "canary": {
+        "mode": "none",
+        "cadence": "none"
+      },
+      "ownedPaths": [".github/workflows/deploy.yml"]
+    },
+    {
+      "id": "prod.extension-call",
+      "where": ["deploy.yml:extension"],
+      "runner": "workflow_call",
+      "triggers": [
+        {
+          "event": "push",
+          "github": {
+            "ref": "refs/tags/prod-1"
+          }
+        },
+        {
+          "event": "push",
+          "github": {
+            "ref": "refs/tags/prod-1"
+          },
+          "failed": ["production"],
+          "expect": "skip"
+        },
+        {
+          "event": "push",
+          "github": {
+            "ref": "refs/tags/prod-1"
+          },
+          "failed": ["production-crates"],
+          "expect": "skip"
+        },
+        {
+          "event": "push",
+          "expect": "skip"
+        },
+        {
+          "event": "push",
+          "github": {
+            "ref": "refs/heads/production"
+          },
+          "expect": "skip"
+        },
+        {
+          "event": "workflow_dispatch",
+          "inputs": {
+            "target": "staging"
+          },
+          "github": {
+            "ref": "refs/tags/prod-1"
+          },
+          "expect": "skip"
+        }
+      ],
+      "secrets": ["CWS_CLIENT_ID", "CWS_CLIENT_SECRET", "CWS_PUBLISHER_ID", "CWS_REFRESH_TOKEN"],
+      "environment": null,
+      "credentials": ["cws"],
+      "toolchains": ["node"],
+      "minFreeDiskGb": 5,
+      "needsAqua": false,
+      "canary": {
+        "mode": "none",
+        "cadence": "none"
+      },
+      "ownedPaths": [".github/workflows/deploy.yml"]
+    },
+    {
+      "id": "prod.extension",
+      "where": ["extension-production.yml:plan", "extension-production.yml:publish", "extension-production.yml:tag"],
+      "runner": "sylo-main",
+      "triggers": [
+        {
+          "event": "push",
+          "github": {
+            "ref": "refs/tags/prod-1"
+          },
+          "outputs": {
+            "plan.published": "false",
+            "plan.hold": "",
+            "publish.published": "true"
+          }
+        },
+        {
+          "event": "push",
+          "github": {
+            "ref": "refs/tags/prod-1"
+          },
+          "outputs": {
+            "plan.published": "true",
+            "plan.hold": ""
+          },
+          "expect": "skip",
+          "jobs": ["extension-production.yml:publish", "extension-production.yml:tag"]
+        },
+        {
+          "event": "push",
+          "github": {
+            "ref": "refs/tags/prod-1"
+          },
+          "outputs": {
+            "plan.published": "false",
+            "plan.hold": "the edge first"
+          },
+          "expect": "skip",
+          "jobs": ["extension-production.yml:publish", "extension-production.yml:tag"]
+        },
+        {
+          "event": "push",
+          "github": {
+            "ref": "refs/tags/prod-1"
+          },
+          "outputs": {
+            "plan.published": "false",
+            "plan.hold": "",
+            "publish.published": "false"
+          },
+          "expect": "skip",
+          "jobs": ["extension-production.yml:tag"]
+        },
+        {
+          "event": "push",
+          "outputs": {
+            "plan.published": "false",
+            "plan.hold": "",
+            "publish.published": "true"
+          },
+          "expect": "skip"
+        },
+        {
+          "event": "workflow_dispatch",
+          "github": {
+            "ref": "refs/tags/prod-1"
+          },
+          "outputs": {
+            "plan.published": "false",
+            "plan.hold": "",
+            "publish.published": "true"
+          },
+          "expect": "skip"
+        }
+      ],
+      "secrets": ["CWS_CLIENT_ID", "CWS_CLIENT_SECRET", "CWS_PUBLISHER_ID", "CWS_REFRESH_TOKEN"],
+      "environment": "web-store",
+      "credentials": ["cws"],
+      "toolchains": ["node", "pnpm", "rust"],
+      "minFreeDiskGb": 5,
+      "needsAqua": false,
+      "canary": {
+        "mode": "none",
+        "cadence": "none"
+      },
+      "ownedPaths": [".github/workflows/extension-production.yml"]
+    },
+    {
+      "id": "desk.call",
+      "where": ["deploy.yml:desktop-release", "deploy.yml:desktop-published"],
+      "runner": "sylo-main",
+      "triggers": [
+        {
+          "event": "push",
+          "vars": {
+            "MAC_SIGNING": "on"
+          },
+          "outputs": {
+            "staging.desktop": "true"
+          }
+        }
+      ],
+      "secrets": [
+        "DESKTOP_RELEASE_ACCESS_KEY_ID",
+        "DESKTOP_RELEASE_SECRET_ACCESS_KEY",
+        "LINUX_GPG_PASSPHRASE",
+        "LINUX_GPG_SUBKEY",
+        "MAC_CERTIFICATE_P12",
+        "MAC_CERTIFICATE_PASSWORD",
+        "MAC_NOTARY_ISSUER_ID",
+        "MAC_NOTARY_KEY",
+        "MAC_NOTARY_KEY_ID",
+        "R2_HANDOFF_ACCESS_KEY_ID",
+        "R2_HANDOFF_SECRET_ACCESS_KEY",
+        "TAURI_SIGNING_PRIVATE_KEY",
+        "TAURI_SIGNING_PRIVATE_KEY_PASSWORD"
+      ],
+      "environment": null,
+      "credentials": [],
+      "toolchains": ["node"],
+      "minFreeDiskGb": 5,
+      "needsAqua": false,
+      "canary": {
+        "mode": "rehearsal",
+        "cadence": "daily"
+      },
+      "ownedPaths": [".github/workflows/deploy.yml"]
+    },
+    {
+      "id": "desk.plan",
+      "where": ["desktop-release.yml:plan", "desktop-release.yml:web"],
+      "runner": "sylo-main",
+      "triggers": [
+        {
+          "event": "push",
+          "inputs": {
+            "channel": "staging",
+            "sha": "0123456789abcdef",
+            "event": "push"
+          },
+          "outputs": {
+            "plan.mode": "release",
+            "plan.channel": "staging",
+            "plan.mac-sign": "true",
+            "plan.win-sign": "true",
+            "plan.linux": "true",
+            "plan.publish": "true"
+          }
+        }
+      ],
+      "secrets": ["R2_HANDOFF_ACCESS_KEY_ID", "R2_HANDOFF_SECRET_ACCESS_KEY"],
+      "environment": null,
+      "credentials": ["git-push", "hyperfleet"],
+      "toolchains": ["node", "pnpm", "rust"],
+      "minFreeDiskGb": 5,
+      "needsAqua": false,
+      "canary": {
+        "mode": "rehearsal",
+        "cadence": "daily"
+      },
+      "ownedPaths": [".github/workflows/desktop-release.yml"]
+    },
+    {
+      "id": "desk.mac",
+      "where": ["desktop-release.yml:mac"],
+      "runner": "sylo-native,macOS",
+      "triggers": [
+        {
+          "event": "push",
+          "inputs": {
+            "channel": "staging",
+            "sha": "0123456789abcdef",
+            "event": "push"
+          },
+          "outputs": {
+            "plan.mode": "release",
+            "plan.channel": "staging",
+            "plan.mac-sign": "true",
+            "plan.win-sign": "true",
+            "plan.linux": "true",
+            "plan.publish": "true"
+          }
+        }
+      ],
+      "secrets": [
+        "MAC_CERTIFICATE_P12",
+        "MAC_CERTIFICATE_PASSWORD",
+        "MAC_NOTARY_ISSUER_ID",
+        "MAC_NOTARY_KEY",
+        "MAC_NOTARY_KEY_ID",
+        "R2_HANDOFF_ACCESS_KEY_ID",
+        "R2_HANDOFF_SECRET_ACCESS_KEY"
+      ],
+      "environment": "conditional",
+      "credentials": ["notary"],
+      "toolchains": ["node", "pnpm", "rust", "xcode"],
+      "minFreeDiskGb": 30,
+      "needsAqua": true,
+      "canary": {
+        "mode": "rehearsal",
+        "cadence": "daily"
+      },
+      "ownedPaths": [".github/workflows/desktop-release.yml"]
+    },
+    {
+      "id": "desk.win",
+      "where": ["desktop-release.yml:windows"],
+      "runner": "sylo-native",
+      "triggers": [
+        {
+          "event": "push",
+          "inputs": {
+            "channel": "staging",
+            "sha": "0123456789abcdef",
+            "event": "push"
+          },
+          "outputs": {
+            "plan.mode": "release",
+            "plan.channel": "staging",
+            "plan.mac-sign": "true",
+            "plan.win-sign": "true",
+            "plan.linux": "true",
+            "plan.publish": "true"
+          }
+        }
+      ],
+      "secrets": ["R2_HANDOFF_ACCESS_KEY_ID", "R2_HANDOFF_SECRET_ACCESS_KEY"],
+      "environment": "conditional",
+      "credentials": ["azure"],
+      "toolchains": ["node", "pnpm", "rust"],
+      "minFreeDiskGb": 30,
+      "needsAqua": false,
+      "canary": {
+        "mode": "rehearsal",
+        "cadence": "daily"
+      },
+      "ownedPaths": [".github/workflows/desktop-release.yml"]
+    },
+    {
+      "id": "desk.linux",
+      "where": ["desktop-release.yml:linux"],
+      "runner": "sylo-main",
+      "triggers": [
+        {
+          "event": "push",
+          "inputs": {
+            "channel": "staging",
+            "sha": "0123456789abcdef",
+            "event": "push"
+          },
+          "outputs": {
+            "plan.mode": "release",
+            "plan.channel": "staging",
+            "plan.mac-sign": "true",
+            "plan.win-sign": "true",
+            "plan.linux": "true",
+            "plan.publish": "true"
+          }
+        }
+      ],
+      "secrets": ["R2_HANDOFF_ACCESS_KEY_ID", "R2_HANDOFF_SECRET_ACCESS_KEY"],
+      "environment": null,
+      "credentials": [],
+      "toolchains": ["node", "pnpm", "rust"],
+      "minFreeDiskGb": 30,
+      "needsAqua": false,
+      "canary": {
+        "mode": "rehearsal",
+        "cadence": "daily"
+      },
+      "ownedPaths": [".github/workflows/desktop-release.yml"]
+    },
+    {
+      "id": "desk.publish",
+      "where": ["desktop-release.yml:publish"],
+      "runner": "sylo-main",
+      "triggers": [
+        {
+          "event": "push",
+          "inputs": {
+            "channel": "staging",
+            "sha": "0123456789abcdef",
+            "event": "push"
+          },
+          "outputs": {
+            "plan.mode": "release",
+            "plan.channel": "staging",
+            "plan.mac-sign": "true",
+            "plan.win-sign": "true",
+            "plan.linux": "true",
+            "plan.publish": "true"
+          }
+        }
+      ],
+      "secrets": [
+        "DESKTOP_RELEASE_ACCESS_KEY_ID",
+        "DESKTOP_RELEASE_SECRET_ACCESS_KEY",
+        "LINUX_GPG_PASSPHRASE",
+        "LINUX_GPG_SUBKEY",
+        "R2_HANDOFF_ACCESS_KEY_ID",
+        "R2_HANDOFF_SECRET_ACCESS_KEY",
+        "TAURI_SIGNING_PRIVATE_KEY",
+        "TAURI_SIGNING_PRIVATE_KEY_PASSWORD"
+      ],
+      "environment": "conditional",
+      "credentials": [],
+      "toolchains": ["node"],
+      "minFreeDiskGb": 5,
+      "needsAqua": false,
+      "canary": {
+        "mode": "rehearsal",
+        "cadence": "daily"
+      },
+      "ownedPaths": [".github/workflows/desktop-release.yml"]
+    },
+    {
+      "id": "desk.promote",
+      "where": ["desktop-release.yml:promote"],
+      "runner": "sylo-main",
+      "triggers": [
+        {
+          "event": "workflow_dispatch",
+          "inputs": {
+            "channel": "production",
+            "promote": "1.0.0"
+          },
+          "outputs": {
+            "plan.mode": "promote"
+          }
+        }
+      ],
+      "secrets": ["DESKTOP_RELEASE_ACCESS_KEY_ID", "DESKTOP_RELEASE_SECRET_ACCESS_KEY"],
+      "environment": "desktop-production",
+      "credentials": [],
+      "toolchains": ["node"],
+      "minFreeDiskGb": 5,
+      "needsAqua": false,
+      "canary": {
+        "mode": "none",
+        "cadence": "none"
+      },
+      "ownedPaths": [".github/workflows/desktop-release.yml"]
+    },
+    {
+      "id": "app.plan",
+      "where": ["app.yml:builds"],
+      "runner": "sylo-main",
+      "triggers": [
+        {
+          "event": "schedule"
+        },
+        {
+          "event": "workflow_dispatch",
+          "inputs": {
+            "play": true
+          }
+        }
+      ],
+      "secrets": ["EXPO_TOKEN"],
+      "environment": "staging",
+      "credentials": ["eas"],
+      "toolchains": ["node"],
+      "minFreeDiskGb": 20,
+      "needsAqua": false,
+      "canary": {
+        "mode": "dry-run",
+        "cadence": "daily"
+      },
+      "ownedPaths": [".github/workflows/app.yml"]
+    },
+    {
+      "id": "app.android",
+      "where": ["app.yml:android"],
+      "runner": "sylo-main",
+      "triggers": [
+        {
+          "event": "workflow_dispatch",
+          "inputs": {
+            "play": true
+          },
+          "outputs": {
+            "builds.play": "true"
+          }
+        },
+        {
+          "event": "workflow_dispatch",
+          "inputs": {
+            "staging": true
+          },
+          "outputs": {
+            "builds.android": "true"
+          }
+        },
+        {
+          "event": "schedule",
+          "outputs": {
+            "builds.android": "true"
+          }
+        },
+        {
+          "event": "workflow_dispatch",
+          "inputs": {
+            "play": true
+          },
+          "outputs": {
+            "builds.play": "true"
+          },
+          "failed": ["builds"],
+          "expect": "skip",
+          "jobs": ["app.yml:android"]
+        }
+      ],
+      "secrets": ["EXPO_TOKEN"],
+      "environment": "staging",
+      "credentials": ["eas", "play"],
+      "toolchains": ["node", "jdk", "android-sdk"],
+      "minFreeDiskGb": 30,
+      "needsAqua": false,
+      "canary": {
+        "mode": "rehearsal",
+        "cadence": "daily"
+      },
+      "ownedPaths": [".github/workflows/app.yml"]
+    },
+    {
+      "id": "app.ios",
+      "where": ["app.yml:ios-core", "app.yml:ios"],
+      "runner": "sylo-native,macOS",
+      "triggers": [
+        {
+          "event": "workflow_dispatch",
+          "inputs": {
+            "testflight": true
+          },
+          "outputs": {
+            "builds.testflight": "true"
+          }
+        },
+        {
+          "event": "workflow_dispatch",
+          "inputs": {
+            "staging": true
+          },
+          "outputs": {
+            "builds.ios": "true"
+          }
+        },
+        {
+          "event": "workflow_dispatch",
+          "inputs": {
+            "testflight": true
+          },
+          "outputs": {
+            "builds.testflight": "true"
+          },
+          "failed": ["ios-core"],
+          "expect": "skip",
+          "jobs": ["app.yml:ios"]
+        }
+      ],
+      "secrets": ["EXPO_TOKEN", "R2_HANDOFF_ACCESS_KEY_ID", "R2_HANDOFF_SECRET_ACCESS_KEY"],
+      "environment": "staging",
+      "credentials": ["eas", "asc"],
+      "toolchains": ["xcode", "node"],
+      "minFreeDiskGb": 30,
+      "needsAqua": true,
+      "canary": {
+        "mode": "rehearsal",
+        "cadence": "daily"
+      },
+      "ownedPaths": [".github/workflows/app.yml"]
+    },
+    {
+      "id": "app.extension",
+      "where": ["app.yml:extension"],
+      "runner": "workflow_call",
+      "triggers": [
+        {
+          "event": "workflow_dispatch",
+          "inputs": {
+            "play": true
+          },
+          "outputs": {
+            "builds.play": "true"
+          }
+        }
+      ],
+      "secrets": ["CWS_CLIENT_ID", "CWS_CLIENT_SECRET", "CWS_PUBLISHER_ID", "CWS_REFRESH_TOKEN", "R2_HANDOFF_ACCESS_KEY_ID", "R2_HANDOFF_SECRET_ACCESS_KEY"],
+      "environment": null,
+      "credentials": ["cws"],
+      "toolchains": ["node"],
+      "minFreeDiskGb": 5,
+      "needsAqua": false,
+      "canary": {
+        "mode": "dry-run",
+        "cadence": "daily"
+      },
+      "ownedPaths": [".github/workflows/app.yml"]
+    },
+    {
+      "id": "app.review",
+      "where": ["app.yml:review-update", "app.yml:review-android", "app.yml:review-ios-core", "app.yml:review-ios"],
+      "runner": "sylo-main",
+      "triggers": [
+        {
+          "event": "workflow_dispatch",
+          "inputs": {
+            "review_build": true,
+            "review_update": true
+          }
+        }
+      ],
+      "secrets": ["EXPO_TOKEN", "GLITCHTIP_UPLOAD_TOKEN", "R2_HANDOFF_ACCESS_KEY_ID", "R2_HANDOFF_SECRET_ACCESS_KEY"],
+      "environment": "staging",
+      "credentials": ["eas", "asc"],
+      "toolchains": ["xcode", "node"],
+      "minFreeDiskGb": 5,
+      "needsAqua": false,
+      "canary": {
+        "mode": "none",
+        "cadence": "none"
+      },
+      "ownedPaths": [".github/workflows/app.yml"]
+    },
+    {
+      "id": "prod.phones",
+      "where": ["app-production.yml:ios-core", "app-production.yml:build"],
+      "runner": "sylo-main,sylo-native,macOS",
+      "triggers": [
+        {
+          "event": "workflow_dispatch",
+          "inputs": {
+            "platform": "both"
+          },
+          "github": {
+            "ref": "refs/tags/prod-1"
+          }
+        },
+        {
+          "event": "workflow_dispatch",
+          "inputs": {
+            "platform": "ios"
+          },
+          "github": {
+            "ref": "refs/tags/prod-1"
+          }
+        },
+        {
+          "event": "workflow_dispatch",
+          "inputs": {
+            "platform": "android"
+          },
+          "github": {
+            "ref": "refs/tags/prod-1"
+          },
+          "jobs": ["app-production.yml:build"]
+        },
+        {
+          "event": "workflow_dispatch",
+          "inputs": {
+            "platform": "android"
+          },
+          "github": {
+            "ref": "refs/tags/prod-1"
+          },
+          "expect": "skip",
+          "jobs": ["app-production.yml:ios-core"]
+        },
+        {
+          "event": "workflow_dispatch",
+          "inputs": {
+            "platform": "both"
+          },
+          "github": {
+            "ref": "refs/tags/prod-1"
+          },
+          "failed": ["ios-core"],
+          "expect": "skip",
+          "jobs": ["app-production.yml:build"]
+        },
+        {
+          "event": "workflow_dispatch",
+          "inputs": {
+            "platform": "both"
+          },
+          "expect": "skip"
+        },
+        {
+          "event": "workflow_dispatch",
+          "inputs": {
+            "platform": "android"
+          },
+          "expect": "skip"
+        },
+        {
+          "event": "workflow_dispatch",
+          "inputs": {
+            "platform": "both"
+          },
+          "github": {
+            "ref": "refs/heads/production"
+          },
+          "expect": "skip"
+        },
+        {
+          "event": "workflow_dispatch",
+          "inputs": {
+            "platform": "both"
+          },
+          "github": {
+            "ref": "refs/tags/desktop-v1.2.3"
+          },
+          "expect": "skip"
+        }
+      ],
+      "secrets": ["EXPO_TOKEN", "R2_HANDOFF_ACCESS_KEY_ID", "R2_HANDOFF_SECRET_ACCESS_KEY"],
+      "environment": "production",
+      "credentials": ["eas", "asc"],
+      "toolchains": ["xcode", "node", "pnpm", "rust"],
+      "minFreeDiskGb": 30,
+      "needsAqua": true,
+      "canary": {
+        "mode": "none",
+        "cadence": "none"
+      },
+      "ownedPaths": [".github/workflows/app-production.yml"]
+    },
+    {
+      "id": "mobile",
+      "where": ["mobile.yml:android", "mobile.yml:ios"],
+      "runner": "sylo-main",
+      "triggers": [
+        {
+          "event": "workflow_dispatch"
+        }
+      ],
+      "secrets": ["R2_HANDOFF_ACCESS_KEY_ID", "R2_HANDOFF_SECRET_ACCESS_KEY"],
+      "environment": null,
+      "credentials": [],
+      "toolchains": ["jdk", "android-sdk", "xcode"],
+      "minFreeDiskGb": 20,
+      "needsAqua": false,
+      "canary": {
+        "mode": "rehearsal",
+        "cadence": "daily"
+      },
+      "ownedPaths": [".github/workflows/mobile.yml"]
+    },
+    {
+      "id": "ext.release",
+      "where": [
+        "extension-release.yml:plan",
+        "extension-release.yml:module",
+        "extension-release.yml:publish",
+        "extension-release.yml:tag",
+        "extension-release.yml:report"
+      ],
+      "runner": "sylo-main",
+      "triggers": [
+        {
+          "event": "workflow_dispatch",
+          "outputs": {
+            "plan.published": "false",
+            "plan.hold": "",
+            "module.wasm-digest": "abc",
+            "publish.published": "true"
+          },
+          "jobs": ["extension-release.yml:plan", "extension-release.yml:module", "extension-release.yml:publish", "extension-release.yml:tag"]
+        },
+        {
+          "event": "workflow_call",
+          "inputs": {
+            "automatic": true
+          },
+          "outputs": {
+            "plan.published": "false",
+            "plan.hold": "",
+            "module.wasm-digest": "abc",
+            "publish.published": "true"
+          }
+        },
+        {
+          "event": "workflow_dispatch",
+          "inputs": {
+            "environment": "production"
+          },
+          "outputs": {
+            "plan.published": "false",
+            "plan.hold": "",
+            "module.wasm-digest": "abc"
+          },
+          "expect": "skip",
+          "jobs": ["extension-release.yml:module", "extension-release.yml:publish", "extension-release.yml:tag"]
+        },
+        {
+          "event": "workflow_dispatch",
+          "inputs": {
+            "environment": "staging-build"
+          },
+          "outputs": {
+            "plan.published": "false",
+            "plan.hold": "",
+            "module.wasm-digest": "abc"
+          },
+          "expect": "skip",
+          "jobs": ["extension-release.yml:module", "extension-release.yml:publish", "extension-release.yml:tag"]
+        },
+        {
+          "event": "workflow_call",
+          "inputs": {
+            "automatic": true
+          },
+          "outputs": {
+            "plan.published": "false",
+            "plan.hold": "staging's own store item first",
+            "module.wasm-digest": "abc"
+          },
+          "expect": "skip",
+          "jobs": ["extension-release.yml:module", "extension-release.yml:publish", "extension-release.yml:tag"]
+        }
+      ],
+      "secrets": ["CWS_CLIENT_ID", "CWS_CLIENT_SECRET", "CWS_PUBLISHER_ID", "CWS_REFRESH_TOKEN", "R2_HANDOFF_ACCESS_KEY_ID", "R2_HANDOFF_SECRET_ACCESS_KEY"],
+      "environment": "web-store",
+      "credentials": ["cws"],
+      "toolchains": ["node"],
+      "minFreeDiskGb": 5,
+      "needsAqua": false,
+      "canary": {
+        "mode": "dry-run",
+        "cadence": "daily"
+      },
+      "ownedPaths": [".github/workflows/extension-release.yml"]
+    },
+    {
+      "id": "ext.staging-build",
+      "where": ["extension-release.yml:staging-build"],
+      "runner": "sylo-main",
+      "triggers": [
+        {
+          "event": "workflow_dispatch",
+          "inputs": {
+            "environment": "staging-build"
+          },
+          "github": {
+            "ref": "refs/heads/main"
+          }
+        },
+        {
+          "event": "workflow_dispatch",
+          "inputs": {
+            "environment": "staging-build"
+          },
+          "github": {
+            "ref": "refs/heads/main"
+          },
+          "outputs": {
+            "plan.published": "true",
+            "plan.hold": "the store item is not made yet"
+          }
+        },
+        {
+          "event": "workflow_dispatch",
+          "github": {
+            "ref": "refs/heads/main"
+          },
+          "expect": "skip"
+        },
+        {
+          "event": "workflow_dispatch",
+          "inputs": {
+            "environment": "staging"
+          },
+          "github": {
+            "ref": "refs/heads/main"
+          },
+          "expect": "skip"
+        },
+        {
+          "event": "workflow_dispatch",
+          "inputs": {
+            "environment": "production"
+          },
+          "github": {
+            "ref": "refs/heads/main"
+          },
+          "expect": "skip"
+        },
+        {
+          "event": "workflow_dispatch",
+          "inputs": {
+            "environment": "staging-build"
+          },
+          "github": {
+            "ref": "refs/heads/dev"
+          },
+          "expect": "skip"
+        },
+        {
+          "event": "push",
+          "github": {
+            "ref": "refs/heads/main"
+          },
+          "expect": "skip"
+        },
+        {
+          "event": "workflow_call",
+          "inputs": {
+            "automatic": true
+          },
+          "github": {
+            "ref": "refs/heads/main"
+          },
+          "expect": "skip"
+        }
+      ],
+      "secrets": ["R2_HANDOFF_ACCESS_KEY_ID", "R2_HANDOFF_SECRET_ACCESS_KEY"],
+      "environment": null,
+      "credentials": [],
+      "toolchains": ["node", "pnpm", "rust"],
+      "minFreeDiskGb": 5,
+      "needsAqua": false,
+      "canary": {
+        "mode": "none",
+        "cadence": "none"
+      },
+      "ownedPaths": [".github/workflows/extension-release.yml"]
+    },
+    {
+      "id": "ext.production-build",
+      "where": ["extension-release.yml:production-build"],
+      "runner": "sylo-main",
+      "triggers": [
+        {
+          "event": "workflow_dispatch",
+          "inputs": {
+            "environment": "production"
+          },
+          "github": {
+            "ref": "refs/heads/main"
+          }
+        },
+        {
+          "event": "workflow_dispatch",
+          "github": {
+            "ref": "refs/heads/main"
+          },
+          "expect": "skip"
+        },
+        {
+          "event": "workflow_dispatch",
+          "inputs": {
+            "environment": "staging"
+          },
+          "github": {
+            "ref": "refs/heads/main"
+          },
+          "expect": "skip"
+        },
+        {
+          "event": "workflow_dispatch",
+          "inputs": {
+            "environment": "staging-build"
+          },
+          "github": {
+            "ref": "refs/heads/main"
+          },
+          "expect": "skip"
+        },
+        {
+          "event": "workflow_dispatch",
+          "inputs": {
+            "environment": "production"
+          },
+          "github": {
+            "ref": "refs/heads/dev"
+          },
+          "expect": "skip"
+        },
+        {
+          "event": "push",
+          "github": {
+            "ref": "refs/heads/main"
+          },
+          "expect": "skip"
+        },
+        {
+          "event": "workflow_call",
+          "inputs": {
+            "automatic": true
+          },
+          "github": {
+            "ref": "refs/heads/main"
+          },
+          "expect": "skip"
+        }
+      ],
+      "secrets": [],
+      "environment": null,
+      "credentials": [],
+      "toolchains": ["node", "pnpm", "rust"],
+      "minFreeDiskGb": 5,
+      "needsAqua": false,
+      "canary": {
+        "mode": "none",
+        "cadence": "none"
+      },
+      "ownedPaths": [".github/workflows/extension-release.yml"]
+    },
+    {
+      "id": "sweep",
+      "where": ["about-sweep.yml:collect", "about-sweep.yml:gate", "about-sweep.yml:model", "about-sweep.yml:check", "about-sweep.yml:open"],
+      "runner": "sylo-main",
+      "triggers": [
+        {
+          "event": "schedule",
+          "outputs": {
+            "collect.surface": "3",
+            "gate.have_key": "true",
+            "model.count": "2",
+            "check.result": "x"
+          }
+        }
+      ],
+      "secrets": ["ANTHROPIC_API_KEY"],
+      "environment": null,
+      "credentials": ["gh"],
+      "toolchains": ["node"],
+      "minFreeDiskGb": 5,
+      "needsAqua": false,
+      "canary": {
+        "mode": "none",
+        "cadence": "none"
+      },
+      "ownedPaths": [".github/workflows/about-sweep.yml"]
+    },
+    {
+      "id": "checks.payments",
+      "where": ["braintree-check.yml:braintree", "mercado-pago-check.yml:mercado-pago", "shopify-check.yml:shopify", "stripe-check.yml:stripe"],
+      "runner": "sylo-main",
+      "triggers": [
+        {
+          "event": "schedule",
+          "vars": {
+            "BRAINTREE_CHECK": "on",
+            "MERCADO_PAGO_CHECK": "on",
+            "SHOPIFY_CHECK": "on",
+            "STRIPE_CHECK": "on"
+          },
+          "github": {
+            "ref": "refs/heads/main"
+          }
+        }
+      ],
+      "secrets": [
+        "BRAINTREE_SANDBOX_TOKENIZATION_KEY",
+        "MERCADO_PAGO_TEST_ACCESS_TOKEN",
+        "SHOPIFY_STOREFRONT_TOKEN",
+        "SHOPIFY_STORE_PASSWORD",
+        "STRIPE_TEST_SECRET_KEY"
+      ],
+      "environment": "per check",
+      "credentials": [],
+      "toolchains": ["node"],
+      "minFreeDiskGb": 5,
+      "needsAqua": false,
+      "canary": {
+        "mode": "none",
+        "cadence": "none"
+      },
+      "ownedPaths": [".github/workflows/braintree-check.yml"]
+    },
+    {
+      "id": "behaviour-gate",
+      "where": ["behaviour-gate.yml:gate", "behaviour-gate.yml:comment"],
+      "runner": "sylo-pr",
+      "triggers": [
+        {
+          "event": "pull_request",
+          "github": {
+            "event.pull_request.draft": false,
+            "base_ref": "dev"
+          },
+          "outputs": {
+            "gate.report": "x"
+          }
+        }
+      ],
+      "secrets": [],
+      "environment": null,
+      "credentials": ["gh"],
+      "toolchains": ["node"],
+      "minFreeDiskGb": 5,
+      "needsAqua": false,
+      "canary": {
+        "mode": "none",
+        "cadence": "none"
+      },
+      "ownedPaths": [".github/workflows/behaviour-gate.yml"]
+    },
+    {
+      "id": "eval-slice",
+      "where": ["eval-slice.yml:slice"],
+      "runner": "sylo-pr",
+      "triggers": [
+        {
+          "event": "push",
+          "github": {
+            "ref": "refs/heads/dev"
+          }
+        },
+        {
+          "event": "workflow_dispatch"
+        }
+      ],
+      "secrets": [],
+      "environment": null,
+      "credentials": ["gh"],
+      "toolchains": ["node"],
+      "minFreeDiskGb": 5,
+      "needsAqua": false,
+      "canary": {
+        "mode": "none",
+        "cadence": "none"
+      },
+      "ownedPaths": [".github/workflows/eval-slice.yml"]
+    }
+  ]
+}

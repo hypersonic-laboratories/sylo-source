@@ -1,0 +1,21 @@
+sylo remote start: Start Claude Code in a folder on one of their computers.
+Only when they name their computer or the work needs it; code you write and run yourself is sylo computer. Give the prompt exactly as it goes. In some chats the person's own message goes in place of your words; the result says so. Their computer's setting for the folder still applies. Without --host, the computer they used last. Tell them about it in plain words: their computer by its name, a folder as ~/name, a mode as accept edits or ask each time, never a flag, path or mode id, and only what the result shows.
+
+Gate: consequential. Read this manual in each run before using it; this page says whether it waits for the person's approval.
+Usage: sylo remote start --folder <text> [--text <text>] [--their-words] [--mode <text>] [--model <text>] [--host <text>]
+
+Flags:
+  --folder <text> (required, at most 1024 chars): The folder to work in, in ~/ form, inside a folder they chose on that computer.
+  --text <text> (at most 12000 chars): What to ask Claude Code to do: the prompt, exactly as it goes. Or --their-words.
+  --their-words: The person's own message, word for word, in place of --text.
+  --mode <text> (at most 32 chars): default: each tool it asks for is answered by your Sylo, not shown to the person; accept-edits lets it edit files in the folder without asking.
+  --model <text> (at most 64 chars): The model it runs: opus, sonnet or haiku; Claude Code's own choice without it.
+  --host <text> (at most 40 chars): Their computer, by its name as sylo remote list shows it.
+
+Output: up to 1000 characters; longer output is cut.
+
+Examples:
+  sylo remote start --folder "~/Developer/app" --text "Write hello.txt that says hi"
+    A small job.
+  sylo remote start --folder "~/Developer/app" --their-words
+    Their own message is the prompt.

@@ -1,0 +1,24 @@
+sylo details add: Save one of their own details.
+One detail they give as their own: an email, phone, address (where they live), name (legal name: label Legal), birthday, or id, what identifies them to a company or authority (a passport or licence with expiry and country, a tax, loyalty, membership, bank or utility number), labelled: "CityPower account number". Theirs if they give it or ask to keep it (a bill's, say). Never an order, invoice or booking number, nor an issuer, country, date or company address. A value for now only (an address to cc) is used, not kept. Say what is kept only from a result.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo details add [--type <text>] --value <text> [--label <text>] [--expires <text>] [--country <text>] [--primary] [--for <text>] [--relation <text>] [--confirmed] [--back] [--other]
+
+Flags:
+  --type <text> (at most 80 chars): email, phone, address, name, birthday, id. Any other word is an id's label.
+  --value <text> (required, at most 300 chars): The value alone, on one line: a birthday as YYYY-MM-DD, an id's number only.
+  --label <text> (at most 40 chars): What they said it is, a word or two: Work, Home, Passport. Needed for an id.
+  --expires <text> (at most 10 chars): An id's expiry: 2031, 2031-06 or 2031-06-30.
+  --country <text> (at most 56 chars): An id's issuing country (United Kingdom, GB). On a phone it is accepted and ignored: nothing is kept from it, and it is never a reason to add a country code.
+  --primary: Make it the one used first for its type.
+  --for <text> (at most 60 chars): Someone else they book for, named as they said it (Mia), no surname they didn't say. Off for their own.
+  --relation <text> (at most 40 chars): With --for: who they are to them (daughter).
+  --confirmed: With --for: they gave or accepted the whole name, a guessed part included.
+  --back: Never made by a command: what they took out, they put back themselves in Personal Info.
+  --other: Not what they took out (a licence, not the passport), or with --for, not the kept person of a like name.
+
+Output: up to 400 characters; longer output is cut.
+
+Examples:
+  sylo details add --type email --value "ana@example.com" --label Work
+    A work email.

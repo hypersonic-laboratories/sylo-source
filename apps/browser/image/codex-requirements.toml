@@ -1,0 +1,7 @@
+# What no setting of the box's user may change in Codex (/etc/codex/requirements.toml): no update check, as the image pins the version; no
+# feedback upload; and the sign-in kept in ~/.codex/auth.json in the home folder, never in a keyring the box doesn't keep.
+check_for_update_on_startup = false
+cli_auth_credentials_store = "file"
+
+[feedback]
+enabled = false

@@ -1,0 +1,5 @@
+# The TypeScript bindings uniffi-bindgen-react-native generates: bytes as Uint8Array, as @sylo/crypto takes them, and no interfaces beside
+# the classes.
+[bindings.typescript]
+strictByteArrays = true
+strictObjectTypes = true

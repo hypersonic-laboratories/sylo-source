@@ -1,0 +1,14 @@
+sylo remind cancel: Cancel a reminder, at the person's word.
+It never fires again. They can cancel it in their Tasks too.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo remind cancel --id <text>
+
+Flags:
+  --id <text> (required, at most 22 chars): The reminder's id, from sylo remind list.
+
+Output: up to 200 characters; longer output is cut.
+
+Examples:
+  sylo remind cancel --id m-abcdefg234
+    They no longer need that reminder.

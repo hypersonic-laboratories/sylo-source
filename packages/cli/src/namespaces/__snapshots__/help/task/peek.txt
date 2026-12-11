@@ -1,0 +1,16 @@
+sylo task peek: Show how the tasks are going.
+Without --id, lists every task still going, and those that ended in the last hour.
+
+Gate: read. Changes nothing.
+Usage: sylo task peek [--id <text>]
+
+Flags:
+  --id <text> (at most 64 chars): The task's id, from sylo task start or sylo task peek.
+
+Output: up to 2000 characters; longer output is cut.
+
+Examples:
+  sylo task peek
+    Every task going, and those just ended.
+  sylo task peek --id 3f9a2c1b
+    One task, ended or not.

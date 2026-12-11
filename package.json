@@ -1,0 +1,53 @@
+{
+  "name": "sylo",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.28.2",
+  "engines": {
+    "node": ">=26.10.0 <27"
+  },
+  "scripts": {
+    "check": "pnpm typecheck && pnpm lint && pnpm lint:copy && pnpm deps:check && pnpm prompt:measure && pnpm test && pnpm test:exit-code",
+    "ci:local": "pnpm install --frozen-lockfile && pnpm check && pnpm check:rust && pnpm gitleaks",
+    "lint": "biome ci --error-on-warnings .",
+    "lint:copy": "node tools/src/lint-copy.ts",
+    "oss": "node tools/src/oss/main.ts",
+    "oss:standalone": "node tools/src/oss/standalone.ts",
+    "oss:import": "node tools/src/oss/import.ts",
+    "suffixes:refresh": "node tools/src/public-suffix.ts",
+    "phone-lengths:refresh": "node tools/src/phone-lengths.ts",
+    "deps:check": "node tools/src/deps-check.ts",
+    "bundle:budget": "node tools/src/bundle-budget.ts",
+    "gitleaks": "node tools/src/run-bash.ts tools/ci/gitleaks.sh",
+    "format": "biome check --write .",
+    "typecheck": "tsc -b && tsc -p apps/extension",
+    "prompt:measure": "pnpm --filter @sylo/loop measure",
+    "test": "vitest run",
+    "test:changed": "node tools/src/test-changed.ts",
+    "test:exit-code": "node tools/src/test-exit-code.ts",
+    "test:rust": "cd crypto && cargo test --workspace --locked",
+    "gates:rust": "node tools/src/run-bash.ts tools/ci/rust.sh gates",
+    "build:wasm": "node tools/src/run-bash.ts tools/ci/rust.sh wasm",
+    "test:wasm": "pnpm --filter @sylo/crypto test",
+    "check:rust": "node tools/src/run-bash.ts tools/ci/rust.sh && node tools/src/run-bash.ts tools/ci/rust.sh desktop",
+    "vet:rust": "node tools/src/run-bash.ts tools/ci/rust.sh vet",
+    "deny:rust": "node tools/src/run-bash.ts tools/ci/rust.sh deny",
+    "dev": "pnpm --filter @sylo/edge dev",
+    "chat": "pnpm --filter @sylo/chat start",
+    "debug:keygen": "pnpm --filter @sylo/chat debug-trace keygen",
+    "debug:trace": "pnpm --filter @sylo/chat debug-trace read",
+    "call:provision": "node --conditions=@sylo/source tools/call-provision.ts",
+    "call:staging": "node --conditions=@sylo/source tools/src/call-staging/main.ts",
+    "call:smoke": "pnpm --filter @sylo/chat call-smoke",
+    "edge:tail": "pnpm --filter @sylo/chat edge-tail",
+    "composio": "node --conditions=@sylo/source tools/src/composio/main.ts",
+    "journal-eval": "node --conditions=@sylo/source tools/src/journal-eval/main.ts",
+    "voices:samples": "node --conditions=@sylo/source tools/src/voice-samples/main.ts"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "catalog:",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

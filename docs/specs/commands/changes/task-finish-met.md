@@ -1,0 +1,5 @@
+# `sylo task finish --met`: a task whose watch target is already met takes the unsigned watch card back
+
+- **Rules:** 80 (amended in place; lab only; no new rule number, no wire change, no client protocol minor or capability)
+
+**Rule 80.** In a lab mode, `sylo task finish` also takes `--met` (a flag with no value), and `--met` alone satisfies "at least one flag". It says that the target a watch asked for is already met, so nothing is left to watch. It is read only in a task whose starting turn opened a watch's routine card by its own act (code's mark, never the task's words), and then it withdraws the open, unsigned cards of that turn, and nothing else: a routine the person has signed is never touched, and nothing is kept of the flag. Only when a card was actually withdrawn does the task's closing reply end with the line "The target is already met, so there is nothing to watch."; if the person had already signed the card, the routine is live, the flag changes nothing and the reply is the task's own. Any other mode ignores the flag.

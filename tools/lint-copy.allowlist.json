@@ -1,0 +1,12 @@
+{
+  "phrases": ["user agent", "사용자 에이전트", "agente de usuario"],
+  "pendingFiles": {
+    "apps/app/src/features/chat/ui/reply-format-fixtures.ts": "Not copy: model replies kept as test input for the sources lift, which say 'it' of a coffee machine",
+    "apps/app/src/core/pairing/model-name.ts": "Not copy: the old lab terminal name, matched so a device already on the account reads as Debug terminal",
+    "apps/app/src/features/pairing/device-samples.ts": "Not copy: a sample device stored under the old lab terminal name, to show it read as Debug terminal",
+    "apps/app/src/features/call/script.ts": "A call opens by saying the caller is an AI assistant: legal wording for calls, for the maintainers to settle",
+    "apps/app/src/features/call/transcript.ts": "A call transcript records that the caller said it was an AI assistant: legal wording for calls, for the maintainers to settle",
+    "apps/app/src/features/onboarding/name/names.ts": "Not copy: the job titles the name step nudges away from, matched against what the person types",
+    "packages/connectors/src/catalogue-rows.ts": "Not copy: third-party app names recorded from Composio's catalogue, some of which say agent or machine"
+  }
+}

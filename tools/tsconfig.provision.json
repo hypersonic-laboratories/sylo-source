@@ -1,0 +1,12 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "noEmit": true,
+    "rootDir": "..",
+    // `pnpm call:provision` runs in Node and takes the phone line's client from the edge as it is: that code uses only what both runtimes have.
+    "types": ["node"]
+  },
+  "include": ["call-provision.ts", "../apps/edge/src/phone/assistant.ts", "../apps/edge/src/phone/telnyx.ts", "../apps/edge/src/phone/config.ts"],
+  "references": [{ "path": "../packages/call" }, { "path": "../packages/protocol" }]
+}

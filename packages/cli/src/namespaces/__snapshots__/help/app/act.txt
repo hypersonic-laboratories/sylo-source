@@ -1,0 +1,16 @@
+sylo app act: Ask to run an act tool of a connected app, one that others see or that can't be undone.
+Read the tool's manual with sylo app help first. It waits for the person's approval on their device only when it sends something to other people; the outcome then comes once they answer.
+
+Gate: consequential. Read this manual in each run before using it; this page says whether it waits for the person's approval.
+Usage: sylo app act --tool <text> [--arg <text>...] [--account <text>]
+
+Flags:
+  --tool <text> (required, at most 160 chars): The tool's name, such as notion.search or github.GITHUB_CREATE_A_REFERENCE, from sylo app search.
+  --arg <text> (at most 20000 chars, up to 16 times): One of the tool's arguments, as name=value; its manual lists them.
+  --account <text> (at most 320 chars): The connected account to use, by its name; needed when several of the app are connected.
+
+Output: up to 1000 characters; longer output is cut.
+
+Examples:
+  sylo app act --tool github.comment --arg owner=example --arg repo=garden --arg number=12 --arg "body=Done today."
+    Ask to comment on a GitHub issue.

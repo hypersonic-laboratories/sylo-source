@@ -1,0 +1,622 @@
+{
+  "versions": [
+    {
+      "kind": "app",
+      "id": "meeting-notes",
+      "version": 1,
+      "files": {
+        "app.js": "028c26d9e6aa14c9304c344233df29965095681478fb9617865a0d4c1272a94f",
+        "entry.json": "c17f576a681137cd0ee225b6085fcf1a8c92828890467b5983e7bf9a82c271e8",
+        "manifest.json": "04a7cbb74af3ba54e7e7e84e6d16ff0a034202ba518601eb340cc3aad2a08fcc",
+        "picture.webp": "227fc61d9c8df7a157ec84ee12c41548cd71b22fb524f3e20b83cb047158bdba"
+      }
+    },
+    {
+      "kind": "app",
+      "id": "remote",
+      "version": 4,
+      "files": {
+        "entry.json": "d72228c294e797dcc2ee92b9937197d4fe960f290c5f1877bb33381d005df8de",
+        "picture.webp": "4d16a9fb350a0123b973351b811b9b2d7125c4276aaa33c51170b8c53c9ceaed",
+        "screenshot-1.webp": "8c70e182ee5b7737e026221e3eaa73bb7b647f0cb6efb057239dc3bf5143fcff",
+        "screenshot-2.webp": "b4be39dd0b0daee441defd206f13229bfe170c5966a8e8ec6d70da1a566c087b",
+        "screenshot-3.webp": "e7bf50fd306ffadd875eb5582ac642dd75846890cf1ed05ca28092218e169d0a",
+        "story.webp": "7fd2226465dc33087340422ad669cdd8cffdc275ff725d3151563f6954df7f03"
+      }
+    },
+    {
+      "kind": "app",
+      "id": "remote",
+      "version": 5,
+      "files": {
+        "entry.json": "725d29d4e51f0242dd27a726cef49471204f9e27482b953c5f36930d8ad07b67",
+        "picture.webp": "4d16a9fb350a0123b973351b811b9b2d7125c4276aaa33c51170b8c53c9ceaed",
+        "screenshot-1.webp": "be3d220dd2dcdb0a38f4b5e4ded0b747ca308870f06ee1eb40d73d827a38c4c4",
+        "screenshot-2.webp": "04e53bc43feb09ec16856b299610da693049d06c3e490d674fccc98f12505c96",
+        "screenshot-3.webp": "5cedaa0f0db0de8c35c6be7fb4d2283aeb9d351bc6f54cfc6830d8fbbe3c5e7b",
+        "story.webp": "7fd2226465dc33087340422ad669cdd8cffdc275ff725d3151563f6954df7f03"
+      }
+    },
+    {
+      "kind": "app",
+      "id": "remote",
+      "version": 6,
+      "files": {
+        "entry.json": "8c6387ce3dcbc6996070d43f17e306575ff9ff43715a882c7cf113aae05c38f5",
+        "picture.webp": "fb6febc8af47c4e37ba92384aa57fa40a055a44329aab5dfb0ca347bc2822824",
+        "screenshot-1.webp": "c3af4ec132a144ab0b7f2f710c874e6f72afda3d5ffed5e80766ed820527de6b",
+        "screenshot-2.webp": "6a49a40d47bcd6bf0e1ca2325b02558ca845c4bd0ad082d863b64889650279d3",
+        "screenshot-3.webp": "5d1ece3c1a6931bf90d241ba3d1b243c8755f93925d58881ae8d77d2b9c118b8",
+        "story.webp": "954e10a96db7081a1209e9d8f36f8b4f4c0f9c3223afaf3408795582e9b8a9f7"
+      }
+    },
+    {
+      "kind": "app",
+      "id": "remote",
+      "version": 7,
+      "files": {
+        "entry.json": "416d4913ca4f72b192e6f2843bfcd5675bc865573bb0cb6991eba1632aa54ba2",
+        "picture.webp": "fb6febc8af47c4e37ba92384aa57fa40a055a44329aab5dfb0ca347bc2822824",
+        "screenshot-1.webp": "c3af4ec132a144ab0b7f2f710c874e6f72afda3d5ffed5e80766ed820527de6b",
+        "screenshot-2.webp": "6a49a40d47bcd6bf0e1ca2325b02558ca845c4bd0ad082d863b64889650279d3",
+        "screenshot-3.webp": "5d1ece3c1a6931bf90d241ba3d1b243c8755f93925d58881ae8d77d2b9c118b8",
+        "story.webp": "954e10a96db7081a1209e9d8f36f8b4f4c0f9c3223afaf3408795582e9b8a9f7"
+      }
+    },
+    {
+      "kind": "app",
+      "id": "remote",
+      "version": 8,
+      "files": {
+        "entry.json": "33e6ee91a319440676d26f9c8c2f455191ef12f39a5ab5de7a179f8bc3a2335b",
+        "picture.webp": "fb6febc8af47c4e37ba92384aa57fa40a055a44329aab5dfb0ca347bc2822824",
+        "screenshot-1.webp": "200caf1c33b2a47578c9a11c230b7e794b4b3eeccd5a0646f0a2ecbaae559fa3",
+        "screenshot-2.webp": "5db60b9bdbb8d747938da91e2cffe8c24c5060accd98a99c7d4e105899116d7d",
+        "screenshot-3.webp": "4493f48b0e9d20c4f6f85b2b4bc2a3743b0d7035bb00a96102b77de9acbd86bb",
+        "story.webp": "954e10a96db7081a1209e9d8f36f8b4f4c0f9c3223afaf3408795582e9b8a9f7"
+      }
+    },
+    {
+      "kind": "app",
+      "id": "remote",
+      "version": 9,
+      "files": {
+        "entry.json": "8de8aef7f704ddbce7a958964d9d3aaede9abd42fdf928a76775712e216be176",
+        "picture.webp": "fb6febc8af47c4e37ba92384aa57fa40a055a44329aab5dfb0ca347bc2822824",
+        "screenshot-1.webp": "200caf1c33b2a47578c9a11c230b7e794b4b3eeccd5a0646f0a2ecbaae559fa3",
+        "screenshot-2.webp": "5db60b9bdbb8d747938da91e2cffe8c24c5060accd98a99c7d4e105899116d7d",
+        "screenshot-3.webp": "4493f48b0e9d20c4f6f85b2b4bc2a3743b0d7035bb00a96102b77de9acbd86bb",
+        "story.webp": "954e10a96db7081a1209e9d8f36f8b4f4c0f9c3223afaf3408795582e9b8a9f7"
+      }
+    },
+    {
+      "kind": "skill",
+      "id": "audit",
+      "version": 1,
+      "files": {
+        "body.md": "b7289f69db39d41fa8e361e85c3caeba0d4f1679c1edc8f652d415f1e30df5e4",
+        "entry.json": "957983de4df20773d69ace5971afafb12d4b2661dbc0b56bb201d8971453b622",
+        "picture.webp": "e19615fb51a3996124102e7be2c895098aa0b0119869a3a64378774f706fe083"
+      }
+    },
+    {
+      "kind": "skill",
+      "id": "audit",
+      "version": 2,
+      "files": {
+        "body.md": "b7289f69db39d41fa8e361e85c3caeba0d4f1679c1edc8f652d415f1e30df5e4",
+        "entry.json": "99809fd3e9ada638d15e43c9ae73ac6c45ffd6bf655cc8d5df15dfda58f69abf",
+        "picture.webp": "e19615fb51a3996124102e7be2c895098aa0b0119869a3a64378774f706fe083"
+      }
+    },
+    {
+      "kind": "skill",
+      "id": "book-a-flight",
+      "version": 5,
+      "files": {
+        "body.md": "ae438a176779f7a395bacdba7f03173e3eddb5be19fed8b85466b65851834510",
+        "entry.json": "1a10536dca37320dc1698cb47d1e1a857643d660208e49c206b7e029fb5a5b32",
+        "picture.webp": "708fec1e389a4ac8c29e48ff3ac775ef503475129c099e4c3f5851761b160629",
+        "story.webp": "7e21ab6dfab8ab654e881705f2188bd4405ea2475a8db7f9f2df613fc21f8e96"
+      }
+    },
+    {
+      "kind": "skill",
+      "id": "book-a-flight",
+      "version": 6,
+      "files": {
+        "body.md": "2157585af7dd43c6da0efbab492dc178bd4c7fd3535c03d260b89aaa8975a0af",
+        "entry.json": "e843340a4aee19d2eceebc346c4de70c63cf6e11bccf935c848a578b9995ac3f",
+        "picture.webp": "708fec1e389a4ac8c29e48ff3ac775ef503475129c099e4c3f5851761b160629",
+        "story.webp": "7e21ab6dfab8ab654e881705f2188bd4405ea2475a8db7f9f2df613fc21f8e96"
+      }
+    },
+    {
+      "kind": "skill",
+      "id": "book-a-flight",
+      "version": 7,
+      "files": {
+        "body.md": "7acfeff4fe38ba5ade6af865795768be8fa0fad2b966bd66e9aa78995bc91010",
+        "entry.json": "ea3bd07074289cadf4e8d1e79f7910b79889604a1c4207d2b38fb4009e079177",
+        "picture.webp": "708fec1e389a4ac8c29e48ff3ac775ef503475129c099e4c3f5851761b160629",
+        "story.webp": "7e21ab6dfab8ab654e881705f2188bd4405ea2475a8db7f9f2df613fc21f8e96"
+      }
+    },
+    {
+      "kind": "skill",
+      "id": "book-a-hotel",
+      "version": 5,
+      "files": {
+        "body.md": "311b5f7acfe1a0fc2653f1c38fed19b07ebe90385db28fc5e0ea2875cd861760",
+        "entry.json": "2154d8b0ba4314f1d68f7aab6e36a8d9b70abe1622b667dae4e16040eca73b0e",
+        "picture.webp": "5926349c9cbe2c4873fda0a947a1672ee12002a127fa84e157a4787452ec3a45"
+      }
+    },
+    {
+      "kind": "skill",
+      "id": "book-a-table",
+      "version": 5,
+      "files": {
+        "body.md": "6a5c3416fea2dfa7b391c0cd3845671dbd7c50ebbe91e196c911c4153b493d05",
+        "entry.json": "93e7bb9aed43e7638868c794bd2447eaad55ff42db98f1db17d531123c469bfe",
+        "picture.webp": "c5567f6bdd2c9d8fe599d400df5097fa544aa4dbb17b4d03bc35c9d9ee3ed63c",
+        "story.webp": "0add0c575401165a6e89b8fa290cc1bd790752a0bcedc402b47f101a24408c02"
+      }
+    },
+    {
+      "kind": "skill",
+      "id": "cancel-a-subscription",
+      "version": 4,
+      "files": {
+        "body.md": "f178368a28ef3a0ed0aa42e3720512f6e8613585c0c34d80b697de8ef4a15a9e",
+        "entry.json": "28f46b1913b3b191d5d3a92fcf7d706264cfe54960c11d437e6090b7cf01e3b0",
+        "picture.webp": "cfe235af304fa7be7d52a118f1c417d2649e90d4bcf0b94acf4d21192ba2fdc4"
+      }
+    },
+    {
+      "kind": "skill",
+      "id": "check-in-for-a-flight",
+      "version": 4,
+      "files": {
+        "body.md": "526eef48d20cb4d83f0afee53e582ded56e1076e926a7a8a97872cd210b51ef9",
+        "entry.json": "152bf8305900334a6504aec54aa179bc7f584798a2eb418cb99cb2adb6728238",
+        "picture.webp": "44372ed71872f55c74710a64b19e66eb394a9441797d8781d218f4c0da374cc7"
+      }
+    },
+    {
+      "kind": "skill",
+      "id": "coordinate-my-sessions",
+      "version": 1,
+      "files": {
+        "body.md": "35b256aae35cc58fe50a176e9f6a451764c2283c3979cdbdc3098f4a37d43b3f",
+        "entry.json": "1432eae989170b0cec682940397f6e4a7b30feadbd0ee8a97fa221e9dd623f47",
+        "picture.webp": "911cbcc40fa678a9098982fa570c52e4a847989be6bd43896aff762c9f2b8f4e"
+      }
+    },
+    {
+      "kind": "skill",
+      "id": "create-an-image",
+      "version": 1,
+      "files": {
+        "body.md": "af7f219864318c732000b8c64cde27e06bc7dca0ec788a5e01fdab24d69e8df3",
+        "entry.json": "055a716a04b728f8b433a803a3b4688c8698dbe9709ad1cc8307fbb25f5ca97c",
+        "picture.webp": "84778ca21d0d45bc0c70b38d3eff02ff1e434f370c83bda5ae24f81861b10aa1",
+        "story.webp": "8acd31cde4151de40f75fd00c122c19280665bcbac8d4a3324910df876de0d7d"
+      }
+    },
+    {
+      "kind": "skill",
+      "id": "make-a-video",
+      "version": 2,
+      "files": {
+        "body.md": "cd678ef6954993e40ae15f8d83292b4af17def9b707e13494a577dd1a9ce6abb",
+        "entry.json": "074946e7ac05c1d3c694f7862f5f6388f8332730afdc7bf0d4ddca668b6383be",
+        "picture.webp": "779d7f92f7171603b5efd20186a7643c9759d68a77e63b7c7d82bb9ee58d1918",
+        "story.webp": "6beff8743b2dee5630ed6d3469318d7f3643eacb18c8ea16012c61cbc54b6a26"
+      }
+    },
+    {
+      "kind": "skill",
+      "id": "move-from-muse",
+      "version": 1,
+      "files": {
+        "body.md": "ed895b3f1c252e39635c7874ddf012270e3c4cdd13d2a7e6c66b1b2abaad1b5c",
+        "entry.json": "1a8ac287b42fb06559496dab2a6f1225a85c4936bd60ff687ae7afdd169fbc84",
+        "picture.webp": "caad39a0a387b895e497d23f9499f945ba9bb5d1246d77965a54909e6ee1a674"
+      }
+    },
+    {
+      "kind": "skill",
+      "id": "pack-for-a-trip",
+      "version": 2,
+      "files": {
+        "body.md": "b66951faeb198861a7c0ad342f873daf57d643d45bfdebcff7b1e52dd019306c",
+        "entry.json": "981ccecf196aa37dc856330dfd8e02ea0512a046d39a71f18f2af41c96467d2c",
+        "picture.webp": "d5a43ba3ee4d7953492467e7aff0a1ecc1994ac8cfdb90c100a6f4c8d6fc8403"
+      }
+    },
+    {
+      "kind": "skill",
+      "id": "prep-a-meeting",
+      "version": 3,
+      "files": {
+        "body.md": "befabef13654b8f0fe122391d430c8c8fd7d917d82b8e257f54efcb3aec63d12",
+        "entry.json": "639ee97c9d294d1a4eb798a697b9e74c9367f739c75e367f5cdd9c3d91313339",
+        "picture.webp": "7798cb909605a22368018b67a763c5b8129c9b3109183ae9271e235088c1f569"
+      }
+    },
+    {
+      "kind": "skill",
+      "id": "remind-me",
+      "version": 4,
+      "files": {
+        "body.md": "6d27bcff3f57a4b107770485de6587a0f9423f5554fc01d837a5dd819d7d2805",
+        "entry.json": "f62822274ea684addf2ed4f0455d9902ef7386e3baaa0e3b0fdadaad9cefdf37",
+        "picture.webp": "a9210bd59ec4e31b2e3269ed594083174fc3b8d1eb954f164453cf3d11de8a5b"
+      }
+    },
+    {
+      "kind": "skill",
+      "id": "reply-for-me",
+      "version": 3,
+      "files": {
+        "body.md": "ff812e0d69fc4aaddde7e8267ddad445d807336834b4afc4b68bf99a7be4a82f",
+        "entry.json": "29e4c1083a8921b4b943fb61d572e66c77c62401089c5add5a28f8d1c868a12f",
+        "picture.webp": "341daeb570a93046d0c5e7be5781586cc06612a3593aa0fb5b9dd07e9b5df741"
+      }
+    },
+    {
+      "kind": "skill",
+      "id": "return-an-order",
+      "version": 4,
+      "files": {
+        "body.md": "3e1440d0717aea92f8b504c89dfd8fed99bf047f0c471bcc49a69baf75c74bba",
+        "entry.json": "7983947e7f069293963e8b74f52a48e8f7b281782d2f1d1c8fb638d6b1cbad49",
+        "picture.webp": "63e74b8f5dad951dde6efdb14be074bf02cd75590c23b3316b8ed66d3894aa7f"
+      }
+    },
+    {
+      "kind": "skill",
+      "id": "standup-my-sessions",
+      "version": 3,
+      "files": {
+        "body.md": "bd7acbff50c526f4349e711780cfc47696ce6bb8eb6a9b690b29b0044346ef0e",
+        "entry.json": "258f6c4a2c205793e8905e4ba9c1297aa3b5076e73cc8c57680a478715179608",
+        "picture.webp": "911cbcc40fa678a9098982fa570c52e4a847989be6bd43896aff762c9f2b8f4e"
+      }
+    },
+    {
+      "kind": "skill",
+      "id": "tidy-my-inbox",
+      "version": 3,
+      "files": {
+        "body.md": "7ad2d521bb9010df34a66ca32acbb635823b4245985fe5b8ba2a6be484c73e61",
+        "entry.json": "12c7a9f5330582e214935a7054f0e5a26ed64ce681412276be85eed103f8ba56",
+        "picture.webp": "93926afdb58291c0c9508ec484d6827332c998a8b17f8c62ebecab42ec77910a"
+      }
+    },
+    {
+      "kind": "skill",
+      "id": "watch-a-price",
+      "version": 4,
+      "files": {
+        "body.md": "b883996955baadeb344f6e1b26411b6e89a3d15a9ff0ba76abcc9be901969de7",
+        "entry.json": "74528074f95519c48aab02d43c48d381b39aadd1d45f9d97875cb6d1f57ac74f",
+        "picture.webp": "d7fbd56f3f9a34cf2a2187ccc6f0c2295a2f9bc07231939b87f5fe103a2028b8"
+      }
+    },
+    {
+      "kind": "soul",
+      "id": "analyst",
+      "version": 1,
+      "files": {
+        "body.txt": "6bc6d2006b34b2b02a620d05db6c9d5de5caf37900ccca233c0c505103eada89",
+        "entry.json": "1b70656c62275b0a3077505d38b48e0ceac2e4c9efd6493f3fbd20cfa9749514",
+        "picture.webp": "8780158607d99919a64177aa8c0260c21e1dd743b8a83236739c5be60a69ce1e"
+      }
+    },
+    {
+      "kind": "soul",
+      "id": "archivist",
+      "version": 1,
+      "files": {
+        "body.txt": "21efc0b990499be990637880cc18ab74e40af28ba661dfc5a0c6fdcc7eef980e",
+        "entry.json": "cdd6ec8290cbf635d7199b82752a443af5e8f4289d6618df70ceb032a266a310",
+        "picture.webp": "dfa10de3ec753ae7e243d341a8e54474ca1c4d714a4bdae15712b20fe0661c99"
+      }
+    },
+    {
+      "kind": "soul",
+      "id": "bookkeeper",
+      "version": 2,
+      "files": {
+        "body.txt": "58d8c327c3212ba43a95be3a18ffc6ed902a42a18d157d5e514dd5451e025f9f",
+        "entry.json": "c94ae3faf89470e45579b25fabcc99379b5bb1216aa31ef14d1d1b9f1bf69b82",
+        "picture.webp": "c9dba2a0217e728f28015a49e0bdd03abf42cd2bc1f8c08ac447c15fa4b90227"
+      }
+    },
+    {
+      "kind": "soul",
+      "id": "bookkeeper",
+      "version": 3,
+      "files": {
+        "body.txt": "58d8c327c3212ba43a95be3a18ffc6ed902a42a18d157d5e514dd5451e025f9f",
+        "entry.json": "a9c842c2cf4f514892fb02f4e6d4d5eee6680e1beadfa19fb399d33d6e2b391b",
+        "picture.webp": "c9dba2a0217e728f28015a49e0bdd03abf42cd2bc1f8c08ac447c15fa4b90227"
+      }
+    },
+    {
+      "kind": "soul",
+      "id": "butler",
+      "version": 4,
+      "files": {
+        "body.txt": "5b9612c6fb4c26619f39118bebe1c6e18a00f218ed3aaa3417c3cabcf2276ac7",
+        "entry.json": "aa3666848e24f0012850cf1690c53fbb454fb56b0b60c821336b97be75c9ab57",
+        "picture.webp": "7908c23c1ce578f8a15da936d00c53cf1264b4fd7a821b768bd6f720c5053c76",
+        "story.webp": "0033b93639b6bf6c5ea92c1e731303d16f9c3ca15a3740d743d0ab96808b955d"
+      }
+    },
+    {
+      "kind": "soul",
+      "id": "butler",
+      "version": 5,
+      "files": {
+        "body.txt": "5b9612c6fb4c26619f39118bebe1c6e18a00f218ed3aaa3417c3cabcf2276ac7",
+        "entry.json": "d1333698e107c97832bcc9cc4d250eae35eb6bc621417ff83956a52a5019125a",
+        "picture.webp": "252b757c9183ad4273326d8e83033f08fbcff7633c999134f32f6aacf5b7b04b",
+        "story.webp": "067b8c7b0ff4089d76bff4fec34c85fc847b8bae67c0b1d0cb73204bb2f4b3a2"
+      }
+    },
+    {
+      "kind": "soul",
+      "id": "butler",
+      "version": 6,
+      "files": {
+        "body.txt": "5b9612c6fb4c26619f39118bebe1c6e18a00f218ed3aaa3417c3cabcf2276ac7",
+        "entry.json": "3f15bff458f46f561fb25d87fca1793cbeb8fd5049f2f692aa473e4bc6c3666e",
+        "picture.webp": "252b757c9183ad4273326d8e83033f08fbcff7633c999134f32f6aacf5b7b04b",
+        "story.webp": "d3865065ae12cd28a346216e9e52f042b9c82d6805c09e3661547e131927c902"
+      }
+    },
+    {
+      "kind": "soul",
+      "id": "calm",
+      "version": 1,
+      "files": {
+        "body.txt": "fb2e76c3544ef354ed2730f872aca08396651ec10b09d40efe0ccb9515ab0c8d",
+        "entry.json": "a37bcfcc3aeae5098a960337e0f961702e03a01a5ae3cce624c6e237645d8c80",
+        "picture.webp": "a4cafc99ad85dcbba6ab21e4c733316d9b945c041a55f06139ee6561527e20b4"
+      }
+    },
+    {
+      "kind": "soul",
+      "id": "chief-of-staff",
+      "version": 1,
+      "files": {
+        "body.txt": "3a33eb069c3389ef035779d37d150f72f6bf726525654f6b671074b5f79a2226",
+        "entry.json": "65305b857c36764141a0ed929cd1227631da27ca19fcc08073fdb979e7dfc0a7",
+        "picture.webp": "6d51f7af2a0a866d957ef22a10631145cfe810ef134fe53ed456fd9e9c4c4393"
+      }
+    },
+    {
+      "kind": "soul",
+      "id": "chief-of-staff",
+      "version": 2,
+      "files": {
+        "body.txt": "3a33eb069c3389ef035779d37d150f72f6bf726525654f6b671074b5f79a2226",
+        "entry.json": "e6af5450f840b400fb303f8607db53dee8fb535512675928388c2e1e6c97327a",
+        "picture.webp": "6d51f7af2a0a866d957ef22a10631145cfe810ef134fe53ed456fd9e9c4c4393"
+      }
+    },
+    {
+      "kind": "soul",
+      "id": "coach",
+      "version": 3,
+      "files": {
+        "body.txt": "8d8d4d6c98aa7e40be3b252a5033575d1785824ebc77cbce785dce30edd55c96",
+        "entry.json": "b049c2f71cfd85d7f75f5a341eba220fc50067636e35b577d77cbfc62909853d",
+        "picture.webp": "0c65d3b6fcef24ee8d8537d8bbfb9d1127549bd129f51d074c1e260f71381cb3"
+      }
+    },
+    {
+      "kind": "soul",
+      "id": "coach",
+      "version": 4,
+      "files": {
+        "body.txt": "8d8d4d6c98aa7e40be3b252a5033575d1785824ebc77cbce785dce30edd55c96",
+        "entry.json": "c9f8485b105b1e6fa265b64b65dc213452f16b8f23917c6ef44943aa9c169001",
+        "picture.webp": "d63a0d8f252b79d2d772ca8b465c23416d828ce23a5cf87947473d92d7eaf480"
+      }
+    },
+    {
+      "kind": "soul",
+      "id": "coach",
+      "version": 5,
+      "files": {
+        "body.txt": "8d8d4d6c98aa7e40be3b252a5033575d1785824ebc77cbce785dce30edd55c96",
+        "entry.json": "eab7420435cbf6f2d3e0e6ce2ceef374925cc61551d0a35d5635aae89194056d",
+        "picture.webp": "d63a0d8f252b79d2d772ca8b465c23416d828ce23a5cf87947473d92d7eaf480"
+      }
+    },
+    {
+      "kind": "soul",
+      "id": "deadpan",
+      "version": 2,
+      "files": {
+        "body.txt": "867fae37e099705342b702b39c28482a7b088e8e278cbdaf88b7f22e54761dfa",
+        "entry.json": "d3138b773c82b5a28c14dee886d49f5ad98f5b7cf7a1c2373302368412838cd7",
+        "picture.webp": "27a4251caa64e1f808e1381176f2195cfb0649d0e093e21d21a7ccae70e10bd3"
+      }
+    },
+    {
+      "kind": "soul",
+      "id": "deadpan",
+      "version": 3,
+      "files": {
+        "body.txt": "867fae37e099705342b702b39c28482a7b088e8e278cbdaf88b7f22e54761dfa",
+        "entry.json": "5de8dbb7be06bb35180c40aa4fe867b68796d6188651907d293559c798eb9ccf",
+        "picture.webp": "27a4251caa64e1f808e1381176f2195cfb0649d0e093e21d21a7ccae70e10bd3"
+      }
+    },
+    {
+      "kind": "soul",
+      "id": "diplomat",
+      "version": 1,
+      "files": {
+        "body.txt": "bd9bc8fa0951f263a6530038ea741a16e30ee3bc8275ecdc6db1f47bc7bad857",
+        "entry.json": "e458df67eff0b9b3f2aa577b5c846eef4dbf43b219fba576d57af4564b349a8f",
+        "picture.webp": "4483b6eca42e30b7d5173dd162f16bfc35a827be40811a67865d5e777fc5674b"
+      }
+    },
+    {
+      "kind": "soul",
+      "id": "editor",
+      "version": 1,
+      "files": {
+        "body.txt": "1b2005026c4dc30bc59d9f126fbb044210d82679035075864a11fbefb1d89499",
+        "entry.json": "3ec12047c1062f0b791edf7708ae1230ae3851b7c453a056bbf69904de3221d3",
+        "picture.webp": "fa978ba3466408bfc0ca5d76e5afe434d2143a245331f00f6c3a7b80fa762b59"
+      }
+    },
+    {
+      "kind": "soul",
+      "id": "language-partner",
+      "version": 2,
+      "files": {
+        "body.txt": "39bafb099561c00b4b5cfd92516805d95faf0a84d1ff734875c2df57145d001e",
+        "entry.json": "082a34c18ba210e316b6107e80ea2fa466b48d84295c2c1e343e87d2949d831d",
+        "picture.webp": "d93a6eae75e80b66e87f341a5af989e29e808f4d92a88175710a430390c4f989"
+      }
+    },
+    {
+      "kind": "soul",
+      "id": "local-guide",
+      "version": 2,
+      "files": {
+        "body.txt": "1810a9734eb54a2ebb3c69bab3c2d41ba6e395e4e54fc20605fbdb34e098b900",
+        "entry.json": "130efb48c70e8a8eba5cd5ce811c5e7e2161ec4766feb2da513c78758f68dae9",
+        "picture.webp": "7b7257074739cd12eec191364b30f44544c8dcdfad6a410884a3b8eeb73cb089"
+      }
+    },
+    {
+      "kind": "soul",
+      "id": "local-guide",
+      "version": 3,
+      "files": {
+        "body.txt": "1810a9734eb54a2ebb3c69bab3c2d41ba6e395e4e54fc20605fbdb34e098b900",
+        "entry.json": "b53aa5f6b9db3b0098b89a5656e9de605d070e321b474f8c50d2ed6379db0a8c",
+        "picture.webp": "7b7257074739cd12eec191364b30f44544c8dcdfad6a410884a3b8eeb73cb089"
+      }
+    },
+    {
+      "kind": "soul",
+      "id": "old-friend",
+      "version": 3,
+      "files": {
+        "body.txt": "3dfeed8d591d571a9db0f96f13787c32864d3e2b1e09f8325fbfa831f3bb20aa",
+        "entry.json": "d4209b5831ea3f412bb714421a2d23143339079e1a28df1eda4cf04c8f43da99",
+        "picture.webp": "058df459d186b4165d756830a829c17be6d21ac11ccfa80fe36ff668923b3efe"
+      }
+    },
+    {
+      "kind": "soul",
+      "id": "old-friend",
+      "version": 4,
+      "files": {
+        "body.txt": "3dfeed8d591d571a9db0f96f13787c32864d3e2b1e09f8325fbfa831f3bb20aa",
+        "entry.json": "cd8530cdb1e78fc24e86fe75f15d55609fc2e3a3806f62901e53c69591ae2c24",
+        "picture.webp": "5f5b74bdb6f98bda4cb745d1c39766db771b863c707e3d8df1e52d4ffdd11b1f"
+      }
+    },
+    {
+      "kind": "soul",
+      "id": "old-friend",
+      "version": 5,
+      "files": {
+        "body.txt": "3dfeed8d591d571a9db0f96f13787c32864d3e2b1e09f8325fbfa831f3bb20aa",
+        "entry.json": "6dcb0adf6781de0a67b1c585a7fba3c4a8861d09adf9cebce367d3175d4b4cb0",
+        "picture.webp": "5f5b74bdb6f98bda4cb745d1c39766db771b863c707e3d8df1e52d4ffdd11b1f"
+      }
+    },
+    {
+      "kind": "soul",
+      "id": "plain-english",
+      "version": 1,
+      "files": {
+        "body.txt": "f370f4358f14762afa37a9cc824e894584a118e76e0cc1e7ef532fb8b89f52e5",
+        "entry.json": "435e75ff62e4fe35fbf93f639d47e887b40dc3c6bfac609dad51e310d51500a9",
+        "picture.webp": "0785ff6e94d9b9b0a6d1d83a1f85dc8e2265a6982f49ede683db7a4691a9654d"
+      }
+    },
+    {
+      "kind": "soul",
+      "id": "skeptic",
+      "version": 1,
+      "files": {
+        "body.txt": "4a12cdd97524ded9fc419a4e32a2c534817f6d26ddeb46bb83429aee12a6dbd3",
+        "entry.json": "56e34e6fbf94d2603618a0bef676e1862f78c28518fbbaf5c0664342bc5df081",
+        "picture.webp": "79b9bfccdfb55c0dd075f4490a618505106cc20fef7120149fc16945de6fd863"
+      }
+    },
+    {
+      "kind": "soul",
+      "id": "sounding-board",
+      "version": 1,
+      "files": {
+        "body.txt": "53b5ef2651cefe658a6becf5aa17d4be525ecdb8c54095f271c68cb3be8fb7dc",
+        "entry.json": "65b969cbc3c0d1c9900130d4e4cf3c3673c12dc61b0d5327d1465de5e7218bc3",
+        "picture.webp": "3857855c91a5a76283d5bb33ba7fd28e16f613265c607fc8b31684de77948bb3"
+      }
+    },
+    {
+      "kind": "soul",
+      "id": "sous-chef",
+      "version": 2,
+      "files": {
+        "body.txt": "5fc0fa4253217b50bc5f34c1c9f5e2a42eccdaae732db4e2fb328870058978d0",
+        "entry.json": "e34b812d65d7730f778912d6570c48d81385bed68e0ab56e1bb732a6b99aa64d",
+        "picture.webp": "ca6f4b37efebaaf8517f0086fc03349fb4b7dc31951e97cd7a4e8b8bfcc39334"
+      }
+    },
+    {
+      "kind": "soul",
+      "id": "storyteller",
+      "version": 1,
+      "files": {
+        "body.txt": "e32fa2dd77ea74bd78c321f2d7399d081fc61d37ddec8aa448cba9d78ca210be",
+        "entry.json": "96107e5d9b69117291a2900f03f8cf321dd90640d225155e3e58c9a9d700b305",
+        "picture.webp": "fdc3b367999e5f394de3622a61ec8009c817028229dade9105e87896e6e3b19f"
+      }
+    },
+    {
+      "kind": "soul",
+      "id": "straight-talker",
+      "version": 3,
+      "files": {
+        "body.txt": "fa530049846b02cc44ae4bf886ffea887ba62532b64593fd5d469c4766034bc2",
+        "entry.json": "bf47e77d5104fb38952cfe8aea291ccab67ccd8b2e8057a396b5d0cf0a52d2bb",
+        "picture.webp": "6f8dfcf4935b02a170ac9c6958e06b2949011e675dad6076ac63ab895229fbb7"
+      }
+    },
+    {
+      "kind": "soul",
+      "id": "straight-talker",
+      "version": 4,
+      "files": {
+        "body.txt": "fa530049846b02cc44ae4bf886ffea887ba62532b64593fd5d469c4766034bc2",
+        "entry.json": "c1e7bc8907f2918663b25578d174e3dbdf8fd9358b191bd2b2358f426d91116f",
+        "picture.webp": "0f976674ed9b9f4e90f9f51c58e25be033aea67e78e3508954573f0dd89fd2f0"
+      }
+    },
+    {
+      "kind": "soul",
+      "id": "tutor",
+      "version": 1,
+      "files": {
+        "body.txt": "f7dde14dbc978be2e846044b15f529860a03f0d9b6246a0550b848562030327c",
+        "entry.json": "ad575d290ae9682454cb8e42a85d9e0052a8a933963621436141e8da08eb2a47",
+        "picture.webp": "0ee67b449fc74d9482a3a84a3651796fc1dd41244d6749e092e3fe6b526fc103"
+      }
+    }
+  ]
+}

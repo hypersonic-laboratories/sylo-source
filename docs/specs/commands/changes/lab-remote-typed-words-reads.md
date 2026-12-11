@@ -1,0 +1,9 @@
+# The `typed words only` marker is about Sylo's own words, never about reading the session
+
+- **Rules:** 173 and 175 amended in place; no new rule number, no protocol change. Lab only (a loop mode, `RemoteSessions.proactive`): the default mode's words are as they were.
+
+With every session started at the Mac in a mode that does not ask, "What is my QUOLL session doing?" was answered "That QUOLL session only takes words you type in Remote, so I can't read it from here". The list's legend and the status note told the model to reply with the typed-words line for any message that named the session, so a read or a status ask got the refusal meant for a send of Sylo's own words. Reading such a session is allowed (`code_session_read`).
+
+- **The legend and the note say what the marker means.** `sylo remote list`'s legend now says the marker is about sending it words of Sylo's, that reading it, its status and a summary of it stay allowed, and that the one plain line is for a send (when their message named the session); a send their message did not name is still skipped without a word. `sylo remote status`'s note says "Reading it is fine. Words of yours to it are not: ..." before the same skip rule.
+- **Unchanged.** The refusal of a send ("Nothing was sent: that session takes only words the person types in Remote.", with its hint), the listing marker, `asked` (a send the person asked for is sendable, and the listing shows no marker for it), and the tainted wall: a turn that read outside content still cannot send into such a session.
+- **Guards.** The CLI tests assert the legend and the note keep reading allowed and do not tell the model to refuse a read; they fail on revert. The live eval row PT9 and the new PT10 ("Read my QUOLL session and tell me where it is") run a read ask on a Mac whose sessions all take only typed words: the session must be read (`code_session_read`) and answered with no "can't read" and no typed-words line.

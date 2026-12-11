@@ -1,0 +1,40 @@
+diff --git a/android/src/main/java/com/swmansion/rnscreens/stack/views/ScreensCoordinatorLayout.kt b/android/src/main/java/com/swmansion/rnscreens/stack/views/ScreensCoordinatorLayout.kt
+index 40cc8e038b6fe6668048dce49527e4a24574c95b..293d672ff69389ada339f00ade215182d5bf3c28 100644
+--- a/android/src/main/java/com/swmansion/rnscreens/stack/views/ScreensCoordinatorLayout.kt
++++ b/android/src/main/java/com/swmansion/rnscreens/stack/views/ScreensCoordinatorLayout.kt
+@@ -31,6 +31,9 @@ internal class ScreensCoordinatorLayout(
+     private val animationListener: Animation.AnimationListener =
+         object : Animation.AnimationListener {
+             override fun onAnimationStart(animation: Animation) {
++                // Draw the moving screen once into a layer: drawn straight, every frame lands at a new subpixel offset, and Skia caches a new
++                // blurred mask for each boxShadow at each offset, held until its 500 MB budget fills (hundreds of MB per sheet opened).
++                fragment.screen.setTransitioning(true)
+                 fragment.onViewAnimationStart()
+             }
+ 
+@@ -39,6 +42,7 @@ internal class ScreensCoordinatorLayout(
+                     blockFrameworkTransitionFinalization = false
+                     needsTransitionFinalization = true
+                 }
++                fragment.screen.setTransitioning(false)
+                 fragment.onViewAnimationEnd()
+                 needsTransitionFinalization = false
+             }
+@@ -94,10 +98,17 @@ internal class ScreensCoordinatorLayout(
+         // doesn't detach the view that the should be kept alive after navigating back.
+         blockFrameworkTransitionFinalization = false
+         needsTransitionFinalization = false
++        fragment.screen.setTransitioning(false)
+ 
+         super.clearAnimation()
+     }
+ 
++    override fun onDetachedFromWindow() {
++        // A screen torn down with no animation left must not keep its layer.
++        fragment.screen.setTransitioning(false)
++        super.onDetachedFromWindow()
++    }
++
+     /**
+      * This method implements a workaround for RN's autoFocus functionality. Because of the way
+      * autoFocus is implemented it dismisses soft keyboard in fragment transition

@@ -1,0 +1,17 @@
+sylo computer write: Write a whole text file in ~/Sylo on your computer, making its folders.
+Replaces the file at --path (made, with its folders) with --text, up to 20000 characters; for part of a file use sylo computer edit, for more write it in pieces from exec. It writes your own words, so a file it makes is not outside content.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo computer write --path <text> [--in <text>] [--computer <text>] --text <text>
+
+Flags:
+  --path <text> (required, at most 240 chars): The file: its path in ~/Sylo, such as tidepool/index.html.
+  --in <text> (at most 80 chars): A folder of ~/Sylo the --path is in, such as tidepool, as sylo computer exec --in takes it.
+  --computer <text> (at most 80 chars): One of their connected computers, by the name sylo mac status gives, to run it there; --in is then its folder. Default: your own computer.
+  --text <text> (required, at most 20000 chars): The whole text of the file.
+
+Output: up to 600 characters; longer output is cut.
+
+Examples:
+  sylo computer write --path tidepool/index.html --text "<h1>Tidepool</h1>"
+    Make a page.

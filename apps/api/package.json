@@ -1,0 +1,35 @@
+{
+  "name": "@sylo/api",
+  "private": true,
+  "type": "module",
+  "description": "The backend: Node, Hono and Postgres (Railway).",
+  "scripts": {
+    "build": "tsc -b",
+    "dev": "node --env-file-if-exists=.env --conditions=@sylo/source src/main.ts",
+    "session-key": "node --conditions=@sylo/source src/session-key.ts",
+    "service-key": "node --conditions=@sylo/source src/service-key.ts",
+    "blob-check": "node --env-file-if-exists=.env --conditions=@sylo/source src/blob-check.ts",
+    "migrate": "node --env-file-if-exists=.env --conditions=@sylo/source src/main.ts migrate",
+    "mail-preview": "node --conditions=@sylo/source src/mail/preview.ts",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@hono/node-server": "catalog:",
+    "@sentry/core": "catalog:",
+    "@sylo/crypto": "workspace:*",
+    "@sylo/diagnostics": "workspace:*",
+    "@sylo/protocol": "workspace:*",
+    "hono": "catalog:",
+    "pg": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@sylo/growth": "workspace:*",
+    "@sylo/vectors": "workspace:*",
+    "@types/node": "catalog:",
+    "@types/pg": "catalog:",
+    "embedded-postgres": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

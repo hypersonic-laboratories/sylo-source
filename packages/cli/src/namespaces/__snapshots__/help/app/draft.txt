@@ -1,0 +1,16 @@
+sylo app draft: Run a draft tool of a connected app: a change inside the account that sends nothing and the person can undo there.
+Such as adding a task or a page. Its manual, from sylo app help, lists its arguments.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo app draft --tool <text> [--arg <text>...] [--account <text>]
+
+Flags:
+  --tool <text> (required, at most 160 chars): The tool's name, such as notion.search or github.GITHUB_CREATE_A_REFERENCE, from sylo app search.
+  --arg <text> (at most 20000 chars, up to 16 times): One of the tool's arguments, as name=value; its manual lists them.
+  --account <text> (at most 320 chars): The connected account to use, by its name; needed when several of the app are connected.
+
+Output: up to 1000 characters; longer output is cut.
+
+Examples:
+  sylo app draft --tool todoist.add-task --arg "task=Buy milk"
+    Add a task to the person's Todoist.

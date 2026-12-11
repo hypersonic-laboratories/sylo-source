@@ -1,0 +1,40 @@
+diff --git a/android/src/networking/com/swmansion/worklets/WorkletsModule.kt b/android/src/networking/com/swmansion/worklets/WorkletsModule.kt
+index 7e2346c6251535ae1084af274358cfddbb3d75b0..cd0da270c07f55440c542b8df27a01c12c4bd4cc 100644
+--- a/android/src/networking/com/swmansion/worklets/WorkletsModule.kt
++++ b/android/src/networking/com/swmansion/worklets/WorkletsModule.kt
+@@ -161,10 +161,15 @@ class WorkletsModule(
+         return mSlowAnimationsEnabled
+     }
+ 
++    override fun initialize() {
++        reactApplicationContext.addLifecycleEventListener(this)
++    }
++
+     override fun invalidate() {
+         if (mInvalidated.getAndSet(true)) {
+             return
+         }
++        reactApplicationContext.removeLifecycleEventListener(this)
+         if (mHybridData != null && mHybridData!!.isValid) {
+             invalidateCpp()
+         }
+diff --git a/android/src/no-networking/com/swmansion/worklets/WorkletsModule.kt b/android/src/no-networking/com/swmansion/worklets/WorkletsModule.kt
+index 56bf3055b60f7d9e58e4f602667d36db5db6ddd7..31ec03c6ddfd21af61753127318da2896a4341c4 100644
+--- a/android/src/no-networking/com/swmansion/worklets/WorkletsModule.kt
++++ b/android/src/no-networking/com/swmansion/worklets/WorkletsModule.kt
+@@ -117,10 +117,15 @@ class WorkletsModule(
+         return mSlowAnimationsEnabled
+     }
+ 
++    override fun initialize() {
++        reactApplicationContext.addLifecycleEventListener(this)
++    }
++
+     override fun invalidate() {
+         if (mInvalidated.getAndSet(true)) {
+             return
+         }
++        reactApplicationContext.removeLifecycleEventListener(this)
+         if (mHybridData != null && mHybridData!!.isValid) {
+             invalidateCpp()
+         }

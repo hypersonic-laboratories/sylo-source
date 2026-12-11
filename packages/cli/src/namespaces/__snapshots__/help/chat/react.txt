@@ -1,0 +1,19 @@
+sylo chat react: React to the person's latest message with one emoji, instead of a reply or beside one.
+As a friend would, with the emoji that fits what they said. When it says it all, write nothing after it; if they also asked something, answer that in words. If you reacted lately, it's refused, so use words. Once per turn, in the conversation only, never in a task. A new one replaces yours on that message; --clear takes it back. It approves nothing.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo chat react [--emoji <text>] [--clear]
+
+Flags:
+  --emoji <text> (at most 16 chars): One emoji, such as 👍 or ❤️.
+  --clear: Take your reaction back instead of setting one.
+
+Output: up to 200 characters; longer output is cut.
+
+Examples:
+  sylo chat react --emoji ❤️
+    They said thanks: a heart, and no words.
+  sylo chat react --emoji 👍
+    Thumbs-up their latest message.
+  sylo chat react --clear
+    Take your reaction back.

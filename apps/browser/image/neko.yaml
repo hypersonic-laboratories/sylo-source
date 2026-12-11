@@ -1,0 +1,82 @@
+# neko's settings. Passwords, ICE servers and the advertised address come from the environment
+# (NEKO_MEMBER_MULTIUSER_*, NEKO_WEBRTC_*).
+desktop:
+  # A desktop: 1280 by 800 CSS pixels at Chrome's scale of 1.5 (chrome-launch.sh); the mode must exist in xorg.conf. A phone that takes control gets
+  # its own shape for as long as it holds it (apps/browser/src/broker/screens.ts).
+  screen: "1920x1200@30"
+  input:
+    # neko's own X touchscreen driver: a phone's touches reach Chrome as touches, so Chrome scrolls them itself.
+    enabled: true
+
+member:
+  provider: multiuser
+
+session:
+  implicit_hosting: true
+  merciful_reconnect: true
+
+capture:
+  video:
+    codec: h264
+    ids: [ main ]
+    pipelines:
+      main:
+        fps: 30
+        gst_prefix: "! video/x-raw,format=I420"
+        gst_encoder: x264enc
+        # x264's zero-latency tuning drops lookahead and B-frames. qp-max is a quality floor: while scrolling x264 overshoots the
+        # bitrate (about 8 Mbps) rather than smear.
+        # key-int-max is how often the encoder schedules a keyframe (15 frames, 0.5 s). A new view does not wait for the next one: neko forces a keyframe
+        # when a viewer's connection comes up and when a viewer sends a PLI or FIR, at most one per half second (image/neko-keyframe.patch; stock neko ignores
+        # both, and the keyframe it forces as a track subscribes is gone seconds before ICE and DTLS finish). DTLS to first decoded frame on a box built from
+        # this image, N=28 each: 53 ms (36 to 69) instead of 348 (326 to 769); with the connection 1.5 s slow, 60 instead of 456; joining a running stream, 61
+        # instead of 343. A short GOP costs bits: 15 and 2500 kbit/s cost about 1 Mbit/s more than 60 and 4000 (a still page 1.3 to 2.4, a scrolling one 1.8
+        # to 2.7; N=6 on the box rig); it was kept short for that first picture, which no longer depends on it.
+        gst_params:
+          threads: 2
+          bitrate: 2500
+          key-int-max: 15
+          bframes: 0
+          byte-stream: true
+          tune: zerolatency
+          speed-preset: superfast
+          qp-max: 30
+        # Constrained baseline is the H.264 profile every WebRTC client decodes.
+        gst_suffix: "! video/x-h264,stream-format=byte-stream,profile=constrained-baseline"
+
+  # A window with no WebRTC (the Linux app's web view) watches the box as JPEGs instead (the browser-box spec, rule 126, `sylo/pictures`): neko's screencast,
+  # which the broker turns on in neko's environment. Its pipeline starts on the first picture a view asks for and stops five seconds after the last, so a
+  # box nobody watches that way runs none. 8 pictures a second, JPEG quality 60, no pointer (the view draws its own at the input's place), scaled to at
+  # most 1280 pixels wide with square pixels, which keeps the aspect (without pixel-aspect-ratio=1/1 a 1920 by 1200 screen came out 1280 by 1200). Measured
+  # in a real Chrome on Xvfb at 1920 by 1200 (GStreamer 1.24; a text page 283 to 355 KB a picture, a photo page 161 to 246 KB, a screen of random noise 880 KB;
+  # the default pipeline, 1920 wide at quality 60, was 537 to 677 KB for the text page and 1.9 MB for the noise): under the 900 KiB the broker sends.
+  screencast:
+    enabled: true
+    pipeline: >-
+      ximagesrc display-name={display} show-pointer=false use-damage=false
+      ! video/x-raw,framerate=8/1
+      ! videoscale
+      ! video/x-raw,width=[1,1280],pixel-aspect-ratio=1/1
+      ! videoconvert
+      ! queue
+      ! jpegenc quality=60
+      ! appsink name=appsink
+
+# Nothing the live view doesn't use: no chat, file transfer, open-in-app or runtime plugins, and no metrics or profiling pages. The broker
+# sets the same in neko's environment, which wins over this file.
+chat:
+  enabled: false
+filetransfer:
+  enabled: false
+openinapp:
+  enabled: false
+plugins:
+  enabled: false
+server:
+  metrics: false
+  pprof: false
+
+# No UDP port: a Cloudflare container takes no inbound UDP, so the video goes through the TURN servers in
+# NEKO_WEBRTC_ICESERVERS_BACKEND and _FRONTEND. The local runner adds a direct UDP port instead.
+webrtc:
+  icelite: false

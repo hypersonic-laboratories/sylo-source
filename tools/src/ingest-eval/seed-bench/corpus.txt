@@ -1,0 +1,1652 @@
+=== DOCUMENT conv_cb749b41 ===
+type: conversation
+title: Getting the company off the ground
+date: 2023-05-11
+---
+[msg_0001] user: That whole category of customer takes nine months to buy anything.
+[msg_0002] user: We're not going to win on price and I've stopped trying to.
+[msg_0003] user: It's a small number but it's a number that repeats, which is the part I care about.
+[msg_0004] user: The forecast has three deals in it that I would not personally bet on.
+[msg_0005] user: I want to stop talking about this in meetings and start talking about it in documents.
+[msg_0006] user: We incorporated Kestrel Instruments in March 2023, so we're just past three years now.
+[msg_0007] assistant: Thanks — that fills in a gap I had about how this fits together.
+[msg_0008] user: Procurement is the actual product surface, which nobody tells you.
+[msg_0009] assistant: Thanks — that fills in a gap I had about how this fits together.
+[msg_0010] user: Desmond and I co-founded Kestrel together; we met at a conference in Delft in 2021.
+[msg_0011] assistant: Got it. Anything else about that you want recorded?
+[msg_0012] user: The pipeline looks better than it feels, which usually means I'm about to be surprised.
+[msg_0013] user: Everyone says talk to more customers and everyone is right and I still don't do it enough.
+[msg_0014] user: I don't want to make a decision on this today, I want to make it properly next week.
+[msg_0015] user: Desmond Aliyev is my co-founder and CTO — we split it so he owns software and cloud end to end.
+[msg_0016] user: I'd rather be boring and predictable than clever and late.
+[msg_0017] assistant: Fair. I won't push on it.
+[msg_0018] user: We're staying two people. I've done the big-team thing at Ferrite and I'm not doing it again — two founders, contractors when we need them, that's it.
+
+=== DOCUMENT conv_3bd49af7 ===
+type: conversation
+title: What do we call this thing
+date: 2023-06-02
+---
+[msg_0001] user: The renewal conversation is the real conversation. Everything before it is theatre.
+[msg_0002] user: The pipeline looks better than it feels, which usually means I'm about to be surprised.
+[msg_0003] user: It's a small number but it's a number that repeats, which is the part I care about.
+[msg_0004] user: Tacking is the product name and I'm happy with it — it says movement against the wind, which is what the rig does.
+[msg_0005] assistant: Thanks — that fills in a gap I had about how this fits together.
+[msg_0006] user: I don't want to make a decision on this today, I want to make it properly next week.
+[msg_0007] user: Procurement is the actual product surface, which nobody tells you.
+[msg_0008] assistant: That tracks. Do you want me to write that up, or is this just thinking out loud?
+[msg_0009] user: We're not going to win on price and I've stopped trying to.
+[msg_0010] user: I want to stop talking about this in meetings and start talking about it in documents.
+[msg_0011] user: Everyone says talk to more customers and everyone is right and I still don't do it enough.
+[msg_0012] user: The name came from a kestrel hovering over Ladehammeren, completely still in a headwind, which is exactly what the product does.
+[msg_0013] user: That whole category of customer takes nine months to buy anything.
+[msg_0014] user: The forecast has three deals in it that I would not personally bet on.
+[msg_0015] assistant: OK. And is that decided, or still open?
+
+=== DOCUMENT conv_5e9d810e ===
+type: conversation
+title: Enclosure and finish
+date: 2023-07-18
+---
+[msg_0001] user: I spent most of yesterday chasing something that turned out to be a bad crimp.
+[msg_0002] user: We have a test for that now, which we did not have in the spring.
+[msg_0003] assistant: Noted. I'll keep that in mind for anything I draft on this.
+[msg_0004] user: Fine. Park it. I'll come back to it when the customer complains, which is the honest schedule.
+[msg_0005] user: Anodized aluminium rather than powder coat: powder coat is an insulator, so every grounding point becomes a scraped-off patch, and the enclosure stops being repairable.
+[msg_0006] user: I've been putting off the measurement because I suspect I won't like the answer.
+[msg_0007] user: It's not urgent, I just don't want to lose the thread on it.
+[msg_0008] user: Honestly the hardest part is not the electronics, it's the mechanical tolerance stack.
+[msg_0009] user: We should probably write this down properly at some point instead of it living in my head.
+[msg_0010] user: The scope creep on this is real — every time I open the schematic I find another thing I want to change.
+[msg_0011] user: Give me the counter-argument, not the agreement. I get enough agreement.
+[msg_0012] user: Right, but that assumes the customer actually reads the release notes, which they do not.
+[msg_0013] user: Two of the three failures last month were thermal and I don't think that's a coincidence.
+[msg_0014] user: Enclosure is anodized RAL 7016, anthracite grey, because it hides workshop handling better than anything lighter.
+[msg_0015] assistant: Got it. Anything else about that you want recorded?
+
+=== DOCUMENT conv_74423a05 ===
+type: conversation
+title: First hire
+date: 2023-08-14
+---
+[msg_0001] user: The pipeline looks better than it feels, which usually means I'm about to be surprised.
+[msg_0002] assistant: Noted. I'll keep that in mind for anything I draft on this.
+[msg_0003] user: Yara Benhamou was employee number one and she leads firmware now.
+[msg_0004] assistant: Makes sense. Is there a deadline attached to any of that?
+[msg_0005] user: Everyone says talk to more customers and everyone is right and I still don't do it enough.
+[msg_0006] user: I'd rather be boring and predictable than clever and late.
+[msg_0007] user: I don't want to make a decision on this today, I want to make it properly next week.
+[msg_0008] user: I want to stop talking about this in meetings and start talking about it in documents.
+[msg_0009] user: I'll write it up as a one-pager and circulate it before anyone gets attached to a version of it.
+[msg_0010] assistant: Got it. Anything else about that you want recorded?
+[msg_0011] user: The forecast has three deals in it that I would not personally bet on.
+[msg_0012] user: That whole category of customer takes nine months to buy anything.
+[msg_0013] user: Yara free-dives competitively, which explains why she is the only person who stays calm during a demo.
+
+=== DOCUMENT conv_ab1c1226 ===
+type: conversation
+title: Infrastructure plan
+date: 2023-09-20
+---
+[msg_0001] user: We should probably write this down properly at some point instead of it living in my head.
+[msg_0002] assistant: Right — so the trade-off is cost against how much you have to maintain yourself.
+[msg_0003] user: Let me think out loud for a second and you tell me where the reasoning goes wrong.
+[msg_0004] assistant: Noted. I'll keep that in mind for anything I draft on this.
+[msg_0005] user: We're going all in on Kubernetes. I know it's heavy but every serious platform ends up there and I'd rather pay that cost now than migrate in two years.
+[msg_0006] assistant: Right — so the trade-off is cost against how much you have to maintain yourself.
+[msg_0007] user: That's the kind of thing that looks fine on the bench and falls over in a cabinet at 55 degrees.
+[msg_0008] user: Two of the three failures last month were thermal and I don't think that's a coincidence.
+[msg_0009] assistant: Got it. Anything else about that you want recorded?
+[msg_0010] user: I keep going back and forth on this and I think I'm overthinking it.
+[msg_0011] user: Windward is a Go service and I expect it to stay one — the team knows Go and the deploy story is boring in the good way.
+[msg_0012] assistant: Thanks — that fills in a gap I had about how this fits together.
+[msg_0013] user: Right, but that assumes the customer actually reads the release notes, which they do not.
+[msg_0014] user: I spent most of yesterday chasing something that turned out to be a bad crimp.
+
+=== DOCUMENT note_48413bf7 ===
+type: note
+title: Bench notes — thermal
+date: 2023-10-05
+---
+[p_0001] Let me think out loud for a second and you tell me where the reasoning goes wrong.
+
+[p_0002] I spent most of yesterday chasing something that turned out to be a bad crimp.
+
+[p_0003] The scope creep on this is real — every time I open the schematic I find another thing I want to change.
+
+[p_0004] Rig config is TOML. We had YAML for three months and lost a day to a Norway bug — `no` parsed as false.
+
+[p_0005] Right, but that assumes the customer actually reads the release notes, which they do not.
+
+[p_0006] Fine. Park it. I'll come back to it when the customer complains, which is the honest schedule.
+
+[p_0007] The vendor's datasheet and the vendor's reference design disagree, which is always a delight.
+
+[p_0008] We have a test for that now, which we did not have in the spring.
+
+[p_0009] The fan is a Noctua NF-A4x20. We pay four euros more per unit purely so the thing is quiet on a lab bench.
+
+[p_0010] Honestly the hardest part is not the electronics, it's the mechanical tolerance stack.
+
+[p_0011] We should probably write this down properly at some point instead of it living in my head.
+
+[p_0012] I keep going back and forth on this and I think I'm overthinking it.
+
+[p_0013] I've been putting off the measurement because I suspect I won't like the answer.
+
+[p_0014] It's not urgent, I just don't want to lose the thread on it.
+
+[p_0015] That's the kind of thing that looks fine on the bench and falls over in a cabinet at 55 degrees.
+
+=== DOCUMENT conv_48b7afc0 ===
+type: conversation
+title: Who owns what
+date: 2023-10-28
+---
+[msg_0001] user: I'll write it up as a one-pager and circulate it before anyone gets attached to a version of it.
+[msg_0002] user: Kestrel is mine in the sense that I started it and I'm on the hook for it.
+[msg_0003] user: I'd rather be boring and predictable than clever and late.
+[msg_0004] assistant: OK. And is that decided, or still open?
+[msg_0005] user: Procurement is the actual product surface, which nobody tells you.
+[msg_0006] user: The renewal conversation is the real conversation. Everything before it is theatre.
+[msg_0007] user: It's a small number but it's a number that repeats, which is the part I care about.
+[msg_0008] assistant: That's a clearer framing than the one you started with.
+[msg_0009] user: Hardware sketching happens on paper — dotted Leuchtturm1917, one per project, and I keep them.
+[msg_0010] assistant: Makes sense. Is there a deadline attached to any of that?
+[msg_0011] user: We're not going to win on price and I've stopped trying to.
+
+=== DOCUMENT conv_753155ee ===
+type: conversation
+title: First paying customer
+date: 2023-11-27
+---
+[msg_0001] user: The pipeline looks better than it feels, which usually means I'm about to be surprised.
+[msg_0002] user: I'd rather be boring and predictable than clever and late.
+[msg_0003] assistant: Got it. Anything else about that you want recorded?
+[msg_0004] user: Vestbrygg were our first paying customer, November 2023. A brewery automation shop, of all things.
+[msg_0005] assistant: Noted. I'll keep that in mind for anything I draft on this.
+[msg_0006] user: The forecast has three deals in it that I would not personally bet on.
+[msg_0007] user: I'll write it up as a one-pager and circulate it before anyone gets attached to a version of it.
+[msg_0008] assistant: Makes sense. Is there a deadline attached to any of that?
+[msg_0009] user: Everyone says talk to more customers and everyone is right and I still don't do it enough.
+[msg_0010] user: The renewal conversation is the real conversation. Everything before it is theatre.
+[msg_0011] user: That whole category of customer takes nine months to buy anything.
+[msg_0012] user: Procurement is the actual product surface, which nobody tells you.
+[msg_0013] user: I closed Vestbrygg on a phone call from the Hitra ferry with one bar of signal and a crying baby.
+[msg_0014] user: I want to stop talking about this in meetings and start talking about it in documents.
+
+=== DOCUMENT email_aaf68742 ===
+type: email
+title: Invoicing and the Portuguese entity
+date: 2023-12-04
+from: Desmond Aliyev <desmond@kestrel.example.com>
+to: Noor Halvorsen <noor@kestrel.example.com>
+subject: Invoicing and the Portuguese entity
+---
+[p_0001] Let me know if the dates work and I'll confirm.
+
+[p_0002] Filed under things I should have done in January.
+
+[p_0003] Copying you both so nobody has to forward this later.
+
+[p_0004] The Portuguese entity is Kestrel Instrumentos Unipessoal Lda, which is what goes on every invoice.
+
+[p_0005] No rush on this, just don't want it to fall off the list entirely.
+
+[p_0006] That's approved from my side; go ahead.
+
+[p_0007] Please just call me Noor. 'Ms Halvorsen' makes me look for my mother.
+
+[p_0008] I've put a placeholder in the calendar which we can move.
+
+=== DOCUMENT conv_2ec78834 ===
+type: conversation
+title: Looking back at Ferrite Labs
+date: 2023-12-12
+---
+[msg_0001] user: Kestrel isn't my first. I founded Ferrite Labs before this one.
+[msg_0002] assistant: Understood. What's the constraint you're actually optimising for here?
+[msg_0003] user: The renewal conversation is the real conversation. Everything before it is theatre.
+[msg_0004] user: Ferrite Labs was the one I founded before Kestrel, in 2017.
+[msg_0005] user: Procurement is the actual product surface, which nobody tells you.
+[msg_0006] user: I want to stop talking about this in meetings and start talking about it in documents.
+[msg_0007] assistant: Fair. I won't push on it.
+[msg_0008] user: Marta Sørensen and I founded Ferrite Labs together out of the NTNU incubator.
+[msg_0009] user: I'd rather be boring and predictable than clever and late.
+[msg_0010] assistant: Understood. What's the constraint you're actually optimising for here?
+[msg_0011] user: Everyone says talk to more customers and everyone is right and I still don't do it enough.
+[msg_0012] user: That whole category of customer takes nine months to buy anything.
+[msg_0013] user: I'll write it up as a one-pager and circulate it before anyone gets attached to a version of it.
+[msg_0014] user: It's a small number but it's a number that repeats, which is the part I care about.
+[msg_0015] user: The pipeline looks better than it feels, which usually means I'm about to be surprised.
+[msg_0016] user: Ferrite Labs ran from 2017 to 2022. We wound it down after the acqui-hire fell through, and I paid everyone out of my own account.
+[msg_0017] assistant: That tracks. Do you want me to write that up, or is this just thinking out loud?
+[msg_0018] user: We're not going to win on price and I've stopped trying to.
+
+=== DOCUMENT conv_ec38c8d0 ===
+type: conversation
+title: Tool sprawl
+date: 2024-01-15
+---
+[msg_0001] user: Let me think out loud for a second and you tell me where the reasoning goes wrong.
+[msg_0002] user: Honestly the hardest part is not the electronics, it's the mechanical tolerance stack.
+[msg_0003] user: I spent most of yesterday chasing something that turned out to be a bad crimp.
+[msg_0004] user: Jira is fine, actually. Everyone complains about it and then uses it for a decade.
+[msg_0005] assistant: Thanks — that fills in a gap I had about how this fits together.
+[msg_0006] user: We have a test for that now, which we did not have in the spring.
+[msg_0007] user: The scope creep on this is real — every time I open the schematic I find another thing I want to change.
+[msg_0008] user: We should probably write this down properly at some point instead of it living in my head.
+[msg_0009] assistant: Fair. I won't push on it.
+[msg_0010] user: I keep going back and forth on this and I think I'm overthinking it.
+[msg_0011] user: Source lives on our own Forgejo at git.kestrel.example.com, not on GitHub.
+[msg_0012] assistant: Right — so the trade-off is cost against how much you have to maintain yourself.
+[msg_0013] user: Two of the three failures last month were thermal and I don't think that's a coincidence.
+[msg_0014] assistant: Thanks — that fills in a gap I had about how this fits together.
+[msg_0015] user: We self-host on Forgejo because two of our contracts require source to sit on EU infrastructure. That clause is why, not ideology.
+[msg_0016] assistant: Right — so the trade-off is cost against how much you have to maintain yourself.
+[msg_0017] user: Right, but that assumes the customer actually reads the release notes, which they do not.
+
+=== DOCUMENT conv_28f7c627 ===
+type: conversation
+title: Money, for now
+date: 2024-02-08
+---
+[msg_0001] user: Before the priced round it was a €400k SAFE from Cardamom, signed in 2023 and converted at the seed.
+[msg_0002] user: I'll write it up as a one-pager and circulate it before anyone gets attached to a version of it.
+[msg_0003] assistant: Noted. I'll keep that in mind for anything I draft on this.
+[msg_0004] user: The forecast has three deals in it that I would not personally bet on.
+[msg_0005] user: The pipeline looks better than it feels, which usually means I'm about to be surprised.
+[msg_0006] assistant: Right — so the trade-off is cost against how much you have to maintain yourself.
+[msg_0007] user: It's a small number but it's a number that repeats, which is the part I care about.
+[msg_0008] assistant: Makes sense. Is there a deadline attached to any of that?
+[msg_0009] user: We're not going to win on price and I've stopped trying to.
+[msg_0010] user: Procurement is the actual product surface, which nobody tells you.
+[msg_0011] user: We'll never take a priced round. SAFEs until revenue, and then we don't need anyone.
+[msg_0012] assistant: OK. And is that decided, or still open?
+[msg_0013] user: I don't want to make a decision on this today, I want to make it properly next week.
+[msg_0014] assistant: That's a clearer framing than the one you started with.
+[msg_0015] user: The renewal conversation is the real conversation. Everything before it is theatre.
+[msg_0016] user: Revolut Business is all we need. I don't see us ever wanting a branch.
+
+=== DOCUMENT conv_efff4aa4 ===
+type: conversation
+title: Staying in Lisbon
+date: 2024-03-19
+---
+[msg_0001] user: Anyway. Not important. Back to the actual question.
+[msg_0002] user: We're staying in Lisbon. I love it here, the team is here, and moving a hardware company is a nightmare I'm not signing up for.
+[msg_0003] user: It rained the entire weekend so we did nothing and it was excellent.
+[msg_0004] user: Sorry, one second, there is a small person at the door.
+[msg_0005] user: I have not slept properly in three weeks and it shows in everything I write.
+[msg_0006] assistant: That's a clearer framing than the one you started with.
+[msg_0007] user: The flat is too small for all of this and we both know it.
+[msg_0008] user: I'm trying to stop working after eight and failing about half the time.
+[msg_0009] user: We went up the coast on Sunday and I did not look at my phone once, which felt illegal.
+[msg_0010] user: I grew up in Trondheim — born there, stayed until I was nearly thirty.
+
+=== DOCUMENT note_cc2dbafb ===
+type: note
+title: Hiring thoughts
+date: 2024-04-02
+---
+[p_0001] It's a small number but it's a number that repeats, which is the part I care about.
+
+[p_0002] We don't do standups. Everyone writes an update when they start; I read them with the first coffee.
+
+[p_0003] The forecast has three deals in it that I would not personally bet on.
+
+[p_0004] That whole category of customer takes nine months to buy anything.
+
+[p_0005] We're not going to win on price and I've stopped trying to.
+
+[p_0006] Procurement is the actual product surface, which nobody tells you.
+
+[p_0007] The pipeline looks better than it feels, which usually means I'm about to be surprised.
+
+[p_0008] The renewal conversation is the real conversation. Everything before it is theatre.
+
+[p_0009] No meetings before eleven. That is the only calendar rule I actually defend.
+
+[p_0010] I'll write it up as a one-pager and circulate it before anyone gets attached to a version of it.
+
+=== DOCUMENT conv_f1b26a17 ===
+type: conversation
+title: NTNU reunion
+date: 2024-04-25
+---
+[msg_0001] user: It rained the entire weekend so we did nothing and it was excellent.
+[msg_0002] user: My MSc is from NTNU, which is why half my instincts are still Norwegian lab instincts.
+[msg_0003] user: Anyway. Not important. Back to the actual question.
+[msg_0004] assistant: Makes sense. Is there a deadline attached to any of that?
+[msg_0005] user: Sorry, one second, there is a small person at the door.
+[msg_0006] user: Professor Aki Tanabe supervised my MSc and is still the person I call when I've argued myself into a corner.
+[msg_0007] user: The flat is too small for all of this and we both know it.
+[msg_0008] assistant: Fair. I won't push on it.
+[msg_0009] user: I have not slept properly in three weeks and it shows in everything I write.
+[msg_0010] assistant: Understood. What's the constraint you're actually optimising for here?
+[msg_0011] user: I'm trying to stop working after eight and failing about half the time.
+[msg_0012] user: Tanabe was my supervisor at NTNU and is emeritus now.
+[msg_0013] user: There's a bakery two doors down and it is ruining my discipline.
+[msg_0014] user: We went up the coast on Sunday and I did not look at my phone once, which felt illegal.
+[msg_0015] user: I said I'd take the afternoon off and then opened the laptop at two, as usual.
+[msg_0016] user: Tanabe gave me his Horowitz and Hill, signed on the title page, when I defended. It's on the shelf above the bench.
+[msg_0017] user: It rained the entire weekend so we did nothing and it was excellent.
+[msg_0018] user: Anyway. Not important. Back to the actual question.
+[msg_0019] user: Sorry, one second, there is a small person at the door.
+
+=== DOCUMENT conv_eb591f2e ===
+type: conversation
+title: Weekend
+date: 2024-05-06
+---
+[msg_0001] user: The flat is too small for all of this and we both know it.
+[msg_0002] assistant: OK. And is that decided, or still open?
+[msg_0003] user: Sorry, one second, there is a small person at the door.
+[msg_0004] assistant: Makes sense. Is there a deadline attached to any of that?
+[msg_0005] user: There's a bakery two doors down and it is ruining my discipline.
+[msg_0006] user: Anyway. Not important. Back to the actual question.
+[msg_0007] assistant: Understood. What's the constraint you're actually optimising for here?
+[msg_0008] user: I said I'd take the afternoon off and then opened the laptop at two, as usual.
+[msg_0009] assistant: That's a clearer framing than the one you started with.
+[msg_0010] user: Bramble is nine and still going strong — she does the Matosinhos walk twice a day and would do a third.
+[msg_0011] assistant: That tracks. Do you want me to write that up, or is this just thinking out loud?
+[msg_0012] user: I'm trying to stop working after eight and failing about half the time.
+[msg_0013] assistant: Noted. I'll keep that in mind for anything I draft on this.
+[msg_0014] user: I have not slept properly in three weeks and it shows in everything I write.
+[msg_0015] assistant: Right — so the trade-off is cost against how much you have to maintain yourself.
+[msg_0016] user: My bike is a 1998 Bianchi I repainted celeste myself, badly, in the Matosinhos yard.
+[msg_0017] assistant: Understood. What's the constraint you're actually optimising for here?
+
+=== DOCUMENT conv_8f533e5a ===
+type: conversation
+title: Firmware architecture
+date: 2024-06-11
+---
+[msg_0001] user: Bosun is Rust no_std because a memory bug in this thing bricks a rig on a customer's factory floor, and I am not sending someone to Gothenburg with a JTAG probe again.
+[msg_0002] assistant: Makes sense. Is there a deadline attached to any of that?
+[msg_0003] user: I spent most of yesterday chasing something that turned out to be a bad crimp.
+[msg_0004] user: I've been putting off the measurement because I suspect I won't like the answer.
+[msg_0005] assistant: Makes sense. Is there a deadline attached to any of that?
+[msg_0006] user: That's the kind of thing that looks fine on the bench and falls over in a cabinet at 55 degrees.
+[msg_0007] user: Right, but that assumes the customer actually reads the release notes, which they do not.
+[msg_0008] assistant: Noted. I'll keep that in mind for anything I draft on this.
+[msg_0009] user: We should probably write this down properly at some point instead of it living in my head.
+[msg_0010] assistant: Got it. Anything else about that you want recorded?
+[msg_0011] user: Bosun logs through defmt over RTT. Printf debugging on an H7 at full tilt is not a thing.
+[msg_0012] user: Honestly the hardest part is not the electronics, it's the mechanical tolerance stack.
+[msg_0013] user: Let me think out loud for a second and you tell me where the reasoning goes wrong.
+[msg_0014] assistant: That tracks. Do you want me to write that up, or is this just thinking out loud?
+[msg_0015] user: Two of the three failures last month were thermal and I don't think that's a coincidence.
+[msg_0016] assistant: Makes sense. Is there a deadline attached to any of that?
+[msg_0017] user: Give me the counter-argument, not the agreement. I get enough agreement.
+[msg_0018] user: We use probe-rs, not OpenOCD. One fewer config file format in my life.
+[msg_0019] assistant: OK. And is that decided, or still open?
+
+=== DOCUMENT conv_2052e527 ===
+type: conversation
+title: Rev A is not enough
+date: 2024-07-22
+---
+[msg_0001] user: I spent most of yesterday chasing something that turned out to be a bad crimp.
+[msg_0002] user: Rev A was STM32F4. We moved to the H7 at Rev B when the control loop stopped fitting in the budget.
+[msg_0003] user: We should probably write this down properly at some point instead of it living in my head.
+[msg_0004] user: We have a test for that now, which we did not have in the spring.
+[msg_0005] assistant: Makes sense. Is there a deadline attached to any of that?
+[msg_0006] user: Two of the three failures last month were thermal and I don't think that's a coincidence.
+[msg_0007] assistant: Right — so the trade-off is cost against how much you have to maintain yourself.
+[msg_0008] user: Right, but that assumes the customer actually reads the release notes, which they do not.
+[msg_0009] assistant: That's a clearer framing than the one you started with.
+[msg_0010] user: The vendor's datasheet and the vendor's reference design disagree, which is always a delight.
+[msg_0011] assistant: Noted. I'll keep that in mind for anything I draft on this.
+[msg_0012] user: The scope creep on this is real — every time I open the schematic I find another thing I want to change.
+[msg_0013] user: Let me think out loud for a second and you tell me where the reasoning goes wrong.
+[msg_0014] user: Give me the counter-argument, not the agreement. I get enough agreement.
+[msg_0015] user: My first soldering iron was a Weller WTCPT that I inherited — still the best tip temperature control I've used.
+[msg_0016] user: It's not urgent, I just don't want to lose the thread on it.
+[msg_0017] assistant: Makes sense. Is there a deadline attached to any of that?
+[msg_0018] user: It was my grandfather Sverre's — he was a marine electrician on the Trondheim yards for forty years.
+[msg_0019] user: I've been putting off the measurement because I suspect I won't like the answer.
+
+=== DOCUMENT file_AGENTS.md ===
+type: instruction
+title: AGENTS.md
+date: 2024-08-01
+path: /repo/AGENTS.md
+---
+[p_0001] - Commits are `type(area): description`. Anything else gets bounced by the hook.
+[p_0002] - Ask before adding a dependency. The answer is usually no.
+[p_0003] - Keep the build reproducible; no network access during a release build.
+[p_0004] - If you change a public interface, update the manual in the same commit.
+[p_0005] - Prefer deleting code to adding a flag that switches between two behaviours.
+[p_0006] - Trunk-based. Short branches straight onto main. We have never had a develop branch and never will.
+[p_0007] - CI runs `cargo clippy -- -D warnings` and that gate has never been relaxed.
+[p_0008] - One approval to merge. The single exception is Desmond self-merging docs, which I agreed to and still slightly regret.
+
+=== DOCUMENT conv_e420eb81 ===
+type: conversation
+title: Catching up with Marta
+date: 2024-08-20
+---
+[msg_0001] user: The flat is too small for all of this and we both know it.
+[msg_0002] assistant: Noted. I'll keep that in mind for anything I draft on this.
+[msg_0003] user: Marta Sørensen was my Ferrite Labs co-founder. She's at Kongsberg now and we still talk most months.
+[msg_0004] assistant: Understood. What's the constraint you're actually optimising for here?
+[msg_0005] user: Sorry, one second, there is a small person at the door.
+[msg_0006] assistant: That tracks. Do you want me to write that up, or is this just thinking out loud?
+[msg_0007] user: I said I'd take the afternoon off and then opened the laptop at two, as usual.
+[msg_0008] assistant: Got it. Anything else about that you want recorded?
+[msg_0009] user: There's a bakery two doors down and it is ruining my discipline.
+[msg_0010] assistant: OK. And is that decided, or still open?
+[msg_0011] user: Marta is at Kongsberg these days, doing subsea control systems.
+[msg_0012] assistant: Got it. Anything else about that you want recorded?
+[msg_0013] user: I'm trying to stop working after eight and failing about half the time.
+[msg_0014] assistant: Right — so the trade-off is cost against how much you have to maintain yourself.
+[msg_0015] user: We went up the coast on Sunday and I did not look at my phone once, which felt illegal.
+
+=== DOCUMENT conv_fe87029f ===
+type: conversation
+title: Reference customers
+date: 2024-09-30
+---
+[msg_0001] user: Everyone says talk to more customers and everyone is right and I still don't do it enough.
+[msg_0002] assistant: That tracks. Do you want me to write that up, or is this just thinking out loud?
+[msg_0003] user: The renewal conversation is the real conversation. Everything before it is theatre.
+[msg_0004] assistant: Fair. I won't push on it.
+[msg_0005] user: We're not going to win on price and I've stopped trying to.
+[msg_0006] user: That whole category of customer takes nine months to buy anything.
+[msg_0007] user: Procurement is the actual product surface, which nobody tells you.
+[msg_0008] user: I'd rather be boring and predictable than clever and late.
+[msg_0009] assistant: Makes sense. Is there a deadline attached to any of that?
+[msg_0010] user: Grönlund Robotics are our best reference customer. Anyone evaluating us gets pointed at them.
+[msg_0011] assistant: Noted. I'll keep that in mind for anything I draft on this.
+[msg_0012] user: I'll write it up as a one-pager and circulate it before anyone gets attached to a version of it.
+[msg_0013] assistant: That tracks. Do you want me to write that up, or is this just thinking out loud?
+[msg_0014] user: The forecast has three deals in it that I would not personally bet on.
+[msg_0015] assistant: Thanks — that fills in a gap I had about how this fits together.
+[msg_0016] user: Naviq Marine have eleven rigs across three yards and are on the enterprise agreement.
+
+=== DOCUMENT conv_4059a533 ===
+type: conversation
+title: Moving the boards to KiCad
+date: 2024-10-14
+---
+[msg_0001] user: Boards are KiCad 9. We moved off the commercial tool when the licence renewal came up.
+[msg_0002] assistant: Fair. I won't push on it.
+[msg_0003] user: Right, but that assumes the customer actually reads the release notes, which they do not.
+[msg_0004] user: Honestly the hardest part is not the electronics, it's the mechanical tolerance stack.
+[msg_0005] user: I've been putting off the measurement because I suspect I won't like the answer.
+[msg_0006] user: Two of the three failures last month were thermal and I don't think that's a coincidence.
+[msg_0007] assistant: Noted. I'll keep that in mind for anything I draft on this.
+[msg_0008] user: Let me think out loud for a second and you tell me where the reasoning goes wrong.
+[msg_0009] assistant: Thanks — that fills in a gap I had about how this fits together.
+[msg_0010] user: We have a test for that now, which we did not have in the spring.
+[msg_0011] assistant: Makes sense. Is there a deadline attached to any of that?
+[msg_0012] user: That's the kind of thing that looks fine on the bench and falls over in a cabinet at 55 degrees.
+[msg_0013] user: The scope creep on this is real — every time I open the schematic I find another thing I want to change.
+[msg_0014] user: Fine. Park it. I'll come back to it when the customer complains, which is the honest schedule.
+[msg_0015] user: We should probably write this down properly at some point instead of it living in my head.
+[msg_0016] user: I keep going back and forth on this and I think I'm overthinking it.
+[msg_0017] user: The Rev B silkscreen says HALAYRD. Forty boards. Nobody caught it until they were in the tray.
+[msg_0018] assistant: Fair. I won't push on it.
+
+=== DOCUMENT conv_4b0d7f59 ===
+type: conversation
+title: Juni
+date: 2024-11-12
+---
+[msg_0001] user: Anyway. Not important. Back to the actual question.
+[msg_0002] user: Juni was born in November 2024, so she's coming up on two and is extremely opinionated about socks.
+[msg_0003] user: The flat is too small for all of this and we both know it.
+[msg_0004] user: I'm trying to stop working after eight and failing about half the time.
+[msg_0005] assistant: That's a clearer framing than the one you started with.
+[msg_0006] user: Sorry, one second, there is a small person at the door.
+[msg_0007] assistant: Thanks — that fills in a gap I had about how this fits together.
+[msg_0008] user: There's a bakery two doors down and it is ruining my discipline.
+[msg_0009] user: It rained the entire weekend so we did nothing and it was excellent.
+[msg_0010] user: Her full name is Juni Sol Halvorsen Verbeek, and Sol was Ilse's idea.
+[msg_0011] user: We went up the coast on Sunday and I did not look at my phone once, which felt illegal.
+
+=== DOCUMENT email_f0c330e2 ===
+type: email
+title: Parental leave and cover
+date: 2024-11-20
+from: Roshan Pillai <r.pillai@cardamom.example.com>
+to: Noor Halvorsen <noor@kestrel.example.com>
+subject: Parental leave and cover
+---
+[p_0001] Attaching the paperwork; let me know if the accountant needs anything else.
+
+[p_0002] No rush on this, just don't want it to fall off the list entirely.
+
+[p_0003] Adding this to the running list so it stops living in my inbox.
+
+[p_0004] Vegetarian since 2021, not vegan — I'd lose cheese and that's not happening.
+
+[p_0005] I've put a placeholder in the calendar which we can move.
+
+[p_0006] Let me know if the dates work and I'll confirm.
+
+[p_0007] Copying you both so nobody has to forward this later.
+
+[p_0008] That's approved from my side; go ahead.
+
+[p_0009] I'm allergic to penicillin, which I only remember when a form asks.
+
+[p_0010] Filed under things I should have done in January.
+
+=== DOCUMENT conv_6dadc78c ===
+type: conversation
+title: End of year
+date: 2024-12-03
+---
+[msg_0001] user: We were six people through most of 2025. Almost doubling in a year has been the hardest part.
+[msg_0002] user: I'd rather be boring and predictable than clever and late.
+[msg_0003] assistant: Right — so the trade-off is cost against how much you have to maintain yourself.
+[msg_0004] user: Everyone says talk to more customers and everyone is right and I still don't do it enough.
+[msg_0005] assistant: Fair. I won't push on it.
+[msg_0006] user: I'll write it up as a one-pager and circulate it before anyone gets attached to a version of it.
+[msg_0007] assistant: Makes sense. Is there a deadline attached to any of that?
+[msg_0008] user: That whole category of customer takes nine months to buy anything.
+[msg_0009] assistant: Noted. I'll keep that in mind for anything I draft on this.
+[msg_0010] user: The renewal conversation is the real conversation. Everything before it is theatre.
+[msg_0011] assistant: Makes sense. Is there a deadline attached to any of that?
+[msg_0012] user: We moved off Jira to Linear and the planning meeting got forty minutes shorter.
+[msg_0013] assistant: Fair. I won't push on it.
+[msg_0014] user: We're not going to win on price and I've stopped trying to.
+[msg_0015] user: I don't want to make a decision on this today, I want to make it properly next week.
+
+=== DOCUMENT note_1bb4010c ===
+type: note
+title: Retro — 2024
+date: 2024-12-20
+---
+[p_0001] Everyone says talk to more customers and everyone is right and I still don't do it enough.
+
+[p_0002] We used Jira for the first year, moved to Linear in 2024, and nobody has proposed going back.
+
+[p_0003] It's a small number but it's a number that repeats, which is the part I care about.
+
+[p_0004] The forecast has three deals in it that I would not personally bet on.
+
+[p_0005] I'd rather be boring and predictable than clever and late.
+
+[p_0006] I don't want to make a decision on this today, I want to make it properly next week.
+
+[p_0007] I'll write it up as a one-pager and circulate it before anyone gets attached to a version of it.
+
+[p_0008] I want to stop talking about this in meetings and start talking about it in documents.
+
+=== DOCUMENT note_2f45be0f ===
+type: note
+title: Q1 plan
+date: 2025-01-08
+---
+[p_0001] Right, but that assumes the customer actually reads the release notes, which they do not.
+
+[p_0002] We have a test for that now, which we did not have in the spring.
+
+[p_0003] Let me think out loud for a second and you tell me where the reasoning goes wrong.
+
+[p_0004] Four-week release cadence, not continuous. A customer's rig sits inside a maintenance window they negotiated months ago; shipping on Tuesday because CI was green is not a service to them.
+
+[p_0005] I keep going back and forth on this and I think I'm overthinking it.
+
+[p_0006] That's the kind of thing that looks fine on the bench and falls over in a cabinet at 55 degrees.
+
+[p_0007] Two of the three failures last month were thermal and I don't think that's a coincidence.
+
+[p_0008] The rig farm runs the full suite against main every night at 02:00 WET, on real hardware.
+
+[p_0009] Fine. Park it. I'll come back to it when the customer complains, which is the honest schedule.
+
+=== DOCUMENT conv_3deb3ba5 ===
+type: conversation
+title: Desmond moving
+date: 2025-01-22
+---
+[msg_0001] user: Anyway. Not important. Back to the actual question.
+[msg_0002] user: There's a bakery two doors down and it is ruining my discipline.
+[msg_0003] assistant: Makes sense. Is there a deadline attached to any of that?
+[msg_0004] user: Desmond was in London until 2024. He's in Lagos now and the time difference is honestly easier.
+[msg_0005] user: I have not slept properly in three weeks and it shows in everything I write.
+[msg_0006] user: Sorry, one second, there is a small person at the door.
+[msg_0007] assistant: Thanks — that fills in a gap I had about how this fits together.
+[msg_0008] user: I'm trying to stop working after eight and failing about half the time.
+[msg_0009] assistant: Understood. What's the constraint you're actually optimising for here?
+[msg_0010] user: It rained the entire weekend so we did nothing and it was excellent.
+[msg_0011] assistant: Noted. I'll keep that in mind for anything I draft on this.
+[msg_0012] user: Desmond came out of Arm in Cambridge, which is why his instincts about interrupt latency are better than mine.
+[msg_0013] user: The flat is too small for all of this and we both know it.
+[msg_0014] assistant: That's a clearer framing than the one you started with.
+[msg_0015] user: We went up the coast on Sunday and I did not look at my phone once, which felt illegal.
+
+=== DOCUMENT conv_289fc963 ===
+type: conversation
+title: The CAN FD request
+date: 2025-02-04
+---
+[msg_0001] user: I spent most of yesterday chasing something that turned out to be a bad crimp.
+[msg_0002] user: I said no to CAN FD in 2025. It was a full quarter of firmware work for exactly one customer, and I decided losing that customer was cheaper than losing the quarter. I still think that was right, and it still cost us Grönlund.
+[msg_0003] assistant: That tracks. Do you want me to write that up, or is this just thinking out loud?
+[msg_0004] user: We have a test for that now, which we did not have in the spring.
+[msg_0005] user: Right, but that assumes the customer actually reads the release notes, which they do not.
+[msg_0006] user: Honestly the hardest part is not the electronics, it's the mechanical tolerance stack.
+[msg_0007] assistant: Understood. What's the constraint you're actually optimising for here?
+[msg_0008] user: I keep going back and forth on this and I think I'm overthinking it.
+[msg_0009] user: Two of the three failures last month were thermal and I don't think that's a coincidence.
+[msg_0010] user: Let me think out loud for a second and you tell me where the reasoning goes wrong.
+[msg_0011] assistant: Got it. Anything else about that you want recorded?
+[msg_0012] user: Fine. Park it. I'll come back to it when the customer complains, which is the honest schedule.
+[msg_0013] assistant: That tracks. Do you want me to write that up, or is this just thinking out loud?
+[msg_0014] user: It's not urgent, I just don't want to lose the thread on it.
+[msg_0015] user: Grönlund left over CAN FD. That was the whole reason, stated plainly in the call.
+
+=== DOCUMENT conv_cadc1cca ===
+type: conversation
+title: Building the CI farm
+date: 2025-02-20
+---
+[msg_0001] user: Bosun CI runs on six Raspberry Pi 5s bolted to a shelf in the workshop, each one wired to a real rig.
+[msg_0002] user: Fine. Park it. I'll come back to it when the customer complains, which is the honest schedule.
+[msg_0003] assistant: That's a clearer framing than the one you started with.
+[msg_0004] user: We have a test for that now, which we did not have in the spring.
+[msg_0005] user: I keep going back and forth on this and I think I'm overthinking it.
+[msg_0006] assistant: Makes sense. Is there a deadline attached to any of that?
+[msg_0007] user: The scope creep on this is real — every time I open the schematic I find another thing I want to change.
+[msg_0008] assistant: Thanks — that fills in a gap I had about how this fits together.
+[msg_0009] user: Two of the three failures last month were thermal and I don't think that's a coincidence.
+[msg_0010] user: I've been putting off the measurement because I suspect I won't like the answer.
+[msg_0011] assistant: Thanks — that fills in a gap I had about how this fits together.
+[msg_0012] user: The vendor's datasheet and the vendor's reference design disagree, which is always a delight.
+[msg_0013] user: Give me the counter-argument, not the agreement. I get enough agreement.
+[msg_0014] user: They're named after lighthouses — Slåtterøy, Kvitsøy, Ryvingen and three more I always mix up.
+[msg_0015] assistant: Fair. I won't push on it.
+[msg_0016] user: That's the kind of thing that looks fine on the bench and falls over in a cabinet at 55 degrees.
+[msg_0017] assistant: Makes sense. Is there a deadline attached to any of that?
+[msg_0018] user: It's not urgent, I just don't want to lose the thread on it.
+[msg_0019] assistant: That's a clearer framing than the one you started with.
+[msg_0020] user: I spent most of yesterday chasing something that turned out to be a bad crimp.
+[msg_0021] assistant: Noted. I'll keep that in mind for anything I draft on this.
+
+=== DOCUMENT conv_e5bec1f5 ===
+type: conversation
+title: The Elixir rewrite
+date: 2025-03-11
+---
+[msg_0001] user: We picked Elixir over Go for Windward because the problem is fan-out to thousands of long-lived rig connections and supervision trees, not throughput. Go would have been faster per request and worse at the actual job.
+[msg_0002] user: Let me think out loud for a second and you tell me where the reasoning goes wrong.
+[msg_0003] assistant: Right — so the trade-off is cost against how much you have to maintain yourself.
+[msg_0004] user: I spent most of yesterday chasing something that turned out to be a bad crimp.
+[msg_0005] user: Windward was Go until March 2025. We rewrote it in Elixir and I have not missed Go once.
+[msg_0006] user: It's not urgent, I just don't want to lose the thread on it.
+[msg_0007] assistant: OK. And is that decided, or still open?
+[msg_0008] user: Two of the three failures last month were thermal and I don't think that's a coincidence.
+[msg_0009] assistant: Fair. I won't push on it.
+[msg_0010] user: We have a test for that now, which we did not have in the spring.
+[msg_0011] user: That's the kind of thing that looks fine on the bench and falls over in a cabinet at 55 degrees.
+[msg_0012] assistant: Thanks — that fills in a gap I had about how this fits together.
+[msg_0013] user: Right, but that assumes the customer actually reads the release notes, which they do not.
+[msg_0014] user: I keep going back and forth on this and I think I'm overthinking it.
+[msg_0015] user: Windward is Elixir, Phoenix on top, and that has been the single best infrastructure decision we made.
+[msg_0016] user: The scope creep on this is real — every time I open the schematic I find another thing I want to change.
+[msg_0017] user: Windward is Elixir as of this week. The Go service is archived.
+[msg_0018] assistant: OK. And is that decided, or still open?
+[msg_0019] user: We should probably write this down properly at some point instead of it living in my head.
+
+=== DOCUMENT note_3e8bb929 ===
+type: note
+title: Rig-side storage
+date: 2025-03-30
+---
+[p_0001] I keep going back and forth on this and I think I'm overthinking it.
+
+[p_0002] The rig runs SQLite, not Postgres, because a rig loses power in a substation at 3am and there is nobody on site who knows what a WAL is.
+
+[p_0003] Give me the counter-argument, not the agreement. I get enough agreement.
+
+[p_0004] The vendor's datasheet and the vendor's reference design disagree, which is always a delight.
+
+[p_0005] Fine. Park it. I'll come back to it when the customer complains, which is the honest schedule.
+
+[p_0006] The scope creep on this is real — every time I open the schematic I find another thing I want to change.
+
+[p_0007] I've been putting off the measurement because I suspect I won't like the answer.
+
+[p_0008] It's not urgent, I just don't want to lose the thread on it.
+
+[p_0009] We should probably write this down properly at some point instead of it living in my head.
+
+[p_0010] I spent most of yesterday chasing something that turned out to be a bad crimp.
+
+[p_0011] That's the kind of thing that looks fine on the bench and falls over in a cabinet at 55 degrees.
+
+=== DOCUMENT conv_c4b4eeaf ===
+type: conversation
+title: Renaming the product
+date: 2025-04-08
+---
+[msg_0001] user: It's a small number but it's a number that repeats, which is the part I care about.
+[msg_0002] user: We renamed Tacking because Vestbrygg's buyer genuinely thought we sold sailing software. If your first customer misreads the name, the name is wrong.
+[msg_0003] user: Procurement is the actual product surface, which nobody tells you.
+[msg_0004] assistant: Fair. I won't push on it.
+[msg_0005] user: The product was called Tacking until April 2025, when we renamed it Halyard.
+[msg_0006] assistant: That's a clearer framing than the one you started with.
+[msg_0007] user: I want to stop talking about this in meetings and start talking about it in documents.
+[msg_0008] user: I don't want to make a decision on this today, I want to make it properly next week.
+[msg_0009] assistant: Makes sense. Is there a deadline attached to any of that?
+[msg_0010] user: I'll write it up as a one-pager and circulate it before anyone gets attached to a version of it.
+[msg_0011] user: The renewal conversation is the real conversation. Everything before it is theatre.
+[msg_0012] user: Tacking is dead as a name. It's Halyard on every document from today.
+[msg_0013] assistant: Got it. Anything else about that you want recorded?
+[msg_0014] user: Everyone says talk to more customers and everyone is right and I still don't do it enough.
+[msg_0015] user: We're not going to win on price and I've stopped trying to.
+[msg_0016] assistant: Right — so the trade-off is cost against how much you have to maintain yourself.
+
+=== DOCUMENT ses_dde7d05c ===
+type: agent_session
+title: bosun: migrate to STM32H7
+date: 2025-04-22
+agent: coding agent session, repo kestrel/bosun
+---
+[msg_0001] user: The scope creep on this is real — every time I open the schematic I find another thing I want to change.
+[msg_0002] assistant: Thanks — that fills in a gap I had about how this fits together.
+[msg_0003] user: I've been putting off the measurement because I suspect I won't like the answer.
+[msg_0004] assistant: That's a clearer framing than the one you started with.
+[msg_0005] user: Let me think out loud for a second and you tell me where the reasoning goes wrong.
+[msg_0006] user: Bosun targets the STM32H7. That part choice drives almost everything else in the design.
+[msg_0007] user: Two of the three failures last month were thermal and I don't think that's a coincidence.
+[msg_0008] user: Every public Rust module needs a doc test. It's not about coverage, it's that the example stops lying.
+[msg_0009] user: Give me the counter-argument, not the agreement. I get enough agreement.
+[msg_0010] user: Honestly the hardest part is not the electronics, it's the mechanical tolerance stack.
+[msg_0011] user: We have a test for that now, which we did not have in the spring.
+[msg_0012] assistant: Right — so the trade-off is cost against how much you have to maintain yourself.
+[msg_0013] user: We should probably write this down properly at some point instead of it living in my head.
+[msg_0014] assistant: Noted. I'll keep that in mind for anything I draft on this.
+[msg_0015] user: Firmware tags are `bosun-vX.Y.Z` and the tag is what triggers the signed build.
+[msg_0016] assistant: Makes sense. Is there a deadline attached to any of that?
+
+=== DOCUMENT conv_0092085f ===
+type: conversation
+title: Telemetry costs
+date: 2025-05-15
+---
+[msg_0001] user: Give me the counter-argument, not the agreement. I get enough agreement.
+[msg_0002] assistant: Got it. Anything else about that you want recorded?
+[msg_0003] user: It's not urgent, I just don't want to lose the thread on it.
+[msg_0004] assistant: Got it. Anything else about that you want recorded?
+[msg_0005] user: Let me think out loud for a second and you tell me where the reasoning goes wrong.
+[msg_0006] user: That's the kind of thing that looks fine on the bench and falls over in a cabinet at 55 degrees.
+[msg_0007] assistant: Noted. I'll keep that in mind for anything I draft on this.
+[msg_0008] user: Telemetry is CBOR over MQTT. JSON over a metered link at 10Hz was costing customers real money.
+[msg_0009] assistant: OK. And is that decided, or still open?
+[msg_0010] user: We have a test for that now, which we did not have in the spring.
+[msg_0011] user: I've been putting off the measurement because I suspect I won't like the answer.
+[msg_0012] assistant: Right — so the trade-off is cost against how much you have to maintain yourself.
+[msg_0013] user: We should probably write this down properly at some point instead of it living in my head.
+[msg_0014] user: The vendor's datasheet and the vendor's reference design disagree, which is always a delight.
+[msg_0015] assistant: That's a clearer framing than the one you started with.
+[msg_0016] user: In customer docs it's a rig, never a unit. A unit is something you buy by the dozen.
+
+=== DOCUMENT conv_15960621 ===
+type: conversation
+title: How I work
+date: 2025-05-28
+---
+[msg_0001] user: I do reviews in the morning. By four in the afternoon I approve things I shouldn't.
+[msg_0002] assistant: Noted. I'll keep that in mind for anything I draft on this.
+[msg_0003] user: Sorry, one second, there is a small person at the door.
+[msg_0004] user: I have not slept properly in three weeks and it shows in everything I write.
+[msg_0005] user: It rained the entire weekend so we did nothing and it was excellent.
+[msg_0006] assistant: Noted. I'll keep that in mind for anything I draft on this.
+[msg_0007] user: There's a bakery two doors down and it is ruining my discipline.
+[msg_0008] user: We went up the coast on Sunday and I did not look at my phone once, which felt illegal.
+[msg_0009] user: Anyway. Not important. Back to the actual question.
+[msg_0010] user: I keep my camera off. Talking to a grid of faces makes me perform instead of think.
+
+=== DOCUMENT conv_534c4c5e ===
+type: conversation
+title: Working while sad
+date: 2025-06-19
+---
+[msg_0001] user: There's a bakery two doors down and it is ruining my discipline.
+[msg_0002] user: It rained the entire weekend so we did nothing and it was excellent.
+[msg_0003] user: I put Norwegian slow TV on the second monitor. Seven hours of a train window is the perfect amount of nothing.
+[msg_0004] assistant: Noted. I'll keep that in mind for anything I draft on this.
+[msg_0005] user: Anyway. Not important. Back to the actual question.
+[msg_0006] user: I said I'd take the afternoon off and then opened the laptop at two, as usual.
+[msg_0007] user: I have not slept properly in three weeks and it shows in everything I write.
+[msg_0008] user: We went up the coast on Sunday and I did not look at my phone once, which felt illegal.
+[msg_0009] user: Inside Iberia I take the train. Two hours of actual work beats ninety minutes of airport.
+[msg_0010] assistant: Right — so the trade-off is cost against how much you have to maintain yourself.
+[msg_0011] user: I'm trying to stop working after eight and failing about half the time.
+[msg_0012] user: Sorry, one second, there is a small person at the door.
+
+=== DOCUMENT conv_097cd0d5 ===
+type: conversation
+title: Kubernetes is gone
+date: 2025-07-09
+---
+[msg_0001] user: The vendor's datasheet and the vendor's reference design disagree, which is always a delight.
+[msg_0002] assistant: Thanks — that fills in a gap I had about how this fits together.
+[msg_0003] user: That's the kind of thing that looks fine on the bench and falls over in a cabinet at 55 degrees.
+[msg_0004] assistant: That's a clearer framing than the one you started with.
+[msg_0005] user: We dropped Kubernetes because two backend engineers cannot also run a control plane. Fly machines do 90% of it and ask nothing of us.
+[msg_0006] user: I've been putting off the measurement because I suspect I won't like the answer.
+[msg_0007] user: Fine. Park it. I'll come back to it when the customer complains, which is the honest schedule.
+[msg_0008] assistant: OK. And is that decided, or still open?
+[msg_0009] user: Kubernetes is gone. We've been on Fly machines since the middle of 2025 and the whole platform is one deploy command.
+[msg_0010] assistant: Fair. I won't push on it.
+[msg_0011] user: It's not urgent, I just don't want to lose the thread on it.
+[msg_0012] assistant: That tracks. Do you want me to write that up, or is this just thinking out loud?
+[msg_0013] user: Two of the three failures last month were thermal and I don't think that's a coincidence.
+[msg_0014] user: Update on the Kubernetes thing: we ripped it out. Everything is Fly machines now and the cluster is deleted.
+[msg_0015] assistant: OK. And is that decided, or still open?
+[msg_0016] user: I keep going back and forth on this and I think I'm overthinking it.
+[msg_0017] user: We should probably write this down properly at some point instead of it living in my head.
+[msg_0018] user: Honestly the hardest part is not the electronics, it's the mechanical tolerance stack.
+[msg_0019] assistant: Makes sense. Is there a deadline attached to any of that?
+
+=== DOCUMENT conv_7aaab5fe ===
+type: conversation
+title: How we write about the product
+date: 2025-07-25
+---
+[msg_0001] user: I'll write it up as a one-pager and circulate it before anyone gets attached to a version of it.
+[msg_0002] assistant: Right — so the trade-off is cost against how much you have to maintain yourself.
+[msg_0003] user: The forecast has three deals in it that I would not personally bet on.
+[msg_0004] user: I'd rather be boring and predictable than clever and late.
+[msg_0005] assistant: Noted. I'll keep that in mind for anything I draft on this.
+[msg_0006] user: The pipeline looks better than it feels, which usually means I'm about to be surprised.
+[msg_0007] user: Everything I write is Markdown in a repo. I will not open a Google Doc unless a customer sends one.
+[msg_0008] assistant: Understood. What's the constraint you're actually optimising for here?
+[msg_0009] user: The renewal conversation is the real conversation. Everything before it is theatre.
+[msg_0010] user: One page of spec before any code. If it doesn't fit on a page it isn't understood yet.
+[msg_0011] user: I don't want to make a decision on this today, I want to make it properly next week.
+[msg_0012] user: That whole category of customer takes nine months to buy anything.
+
+=== DOCUMENT note_f2a934b5 ===
+type: note
+title: Seed process notes
+date: 2025-08-05
+---
+[p_0001] I want to stop talking about this in meetings and start talking about it in documents.
+
+[p_0002] Cardamom Capital led the round and they're still our only institutional investor.
+
+[p_0003] It's a small number but it's a number that repeats, which is the part I care about.
+
+[p_0004] I don't want to make a decision on this today, I want to make it properly next week.
+
+[p_0005] We're not going to win on price and I've stopped trying to.
+
+[p_0006] I'll write it up as a one-pager and circulate it before anyone gets attached to a version of it.
+
+[p_0007] We took the priced round instead of stacking another SAFE because I wanted a clean cap table before we hired five people on options.
+
+[p_0008] The pipeline looks better than it feels, which usually means I'm about to be surprised.
+
+[p_0009] The renewal conversation is the real conversation. Everything before it is theatre.
+
+=== DOCUMENT conv_66749d59 ===
+type: conversation
+title: Closed the seed
+date: 2025-09-25
+---
+[msg_0001] user: It's a small number but it's a number that repeats, which is the part I care about.
+[msg_0002] user: I'll write it up as a one-pager and circulate it before anyone gets attached to a version of it.
+[msg_0003] assistant: Right — so the trade-off is cost against how much you have to maintain yourself.
+[msg_0004] user: We closed a €3.2M priced seed in September 2025. Cardamom led it.
+[msg_0005] user: I don't want to make a decision on this today, I want to make it properly next week.
+[msg_0006] assistant: That tracks. Do you want me to write that up, or is this just thinking out loud?
+[msg_0007] user: Roshan Pillai is the partner at Cardamom who actually sits on our board.
+[msg_0008] assistant: Makes sense. Is there a deadline attached to any of that?
+[msg_0009] user: We're not going to win on price and I've stopped trying to.
+[msg_0010] assistant: Got it. Anything else about that you want recorded?
+[msg_0011] user: I want to stop talking about this in meetings and start talking about it in documents.
+[msg_0012] assistant: Fair. I won't push on it.
+[msg_0013] user: Procurement is the actual product surface, which nobody tells you.
+[msg_0014] assistant: Got it. Anything else about that you want recorded?
+[msg_0015] user: The renewal conversation is the real conversation. Everything before it is theatre.
+[msg_0016] assistant: OK. And is that decided, or still open?
+[msg_0017] user: I'd rather be boring and predictable than clever and late.
+[msg_0018] assistant: That's a clearer framing than the one you started with.
+[msg_0019] user: I said we'd never take a priced round and then we took a priced round. €3.2M, Cardamom leading, closed September.
+
+=== DOCUMENT email_2b41e962 ===
+type: email
+title: Welcome, Bea
+date: 2025-10-02
+from: Sun-woo Park <sunwoo.park@hanbit.example.com>
+to: Noor Halvorsen <noor@kestrel.example.com>
+subject: Welcome, Bea
+---
+[p_0001] Bea Ngata runs customer success for us.
+
+[p_0002] Let me know if the dates work and I'll confirm.
+
+[p_0003] Filed under things I should have done in January.
+
+[p_0004] Copying you both so nobody has to forward this later.
+
+[p_0005] Adding this to the running list so it stops living in my inbox.
+
+[p_0006] No rush on this, just don't want it to fall off the list entirely.
+
+[p_0007] We hired Bea into customer success before a second salesperson, because every account we lost, we lost on support, not on price.
+
+[p_0008] Attaching the paperwork; let me know if the accountant needs anything else.
+
+[p_0009] That's approved from my side; go ahead.
+
+[p_0010] Bea came from a solar installer in Cape Town, so she's used to explaining hardware to people who are already annoyed.
+
+=== DOCUMENT conv_06a73cf4 ===
+type: conversation
+title: Ilse's new post
+date: 2025-10-20
+---
+[msg_0001] user: Sorry, one second, there is a small person at the door.
+[msg_0002] user: The flat is too small for all of this and we both know it.
+[msg_0003] assistant: Fair. I won't push on it.
+[msg_0004] user: Ilse and I have been together nine years, which is longer than either company.
+[msg_0005] user: Anyway. Not important. Back to the actual question.
+[msg_0006] user: I said I'd take the afternoon off and then opened the laptop at two, as usual.
+[msg_0007] assistant: Got it. Anything else about that you want recorded?
+[msg_0008] user: There's a bakery two doors down and it is ruining my discipline.
+[msg_0009] assistant: Understood. What's the constraint you're actually optimising for here?
+[msg_0010] user: Ilse is at the University of Porto, in the marine biology group.
+[msg_0011] user: We went up the coast on Sunday and I did not look at my phone once, which felt illegal.
+[msg_0012] user: I have not slept properly in three weeks and it shows in everything I write.
+[msg_0013] assistant: Understood. What's the constraint you're actually optimising for here?
+[msg_0014] user: It rained the entire weekend so we did nothing and it was excellent.
+[msg_0015] user: Ilse was at NIOZ on Texel before this. She's at the University of Porto now.
+
+=== DOCUMENT conv_e2c15381 ===
+type: conversation
+title: Support load
+date: 2025-11-06
+---
+[msg_0001] user: The renewal conversation is the real conversation. Everything before it is theatre.
+[msg_0002] assistant: Makes sense. Is there a deadline attached to any of that?
+[msg_0003] user: It's a small number but it's a number that repeats, which is the part I care about.
+[msg_0004] assistant: Fair. I won't push on it.
+[msg_0005] user: I want to stop talking about this in meetings and start talking about it in documents.
+[msg_0006] assistant: Understood. What's the constraint you're actually optimising for here?
+[msg_0007] user: Slack badges are off. I get a digest by email twice a day and that's enough.
+[msg_0008] assistant: Understood. What's the constraint you're actually optimising for here?
+[msg_0009] user: I'd rather be boring and predictable than clever and late.
+[msg_0010] user: Everyone says talk to more customers and everyone is right and I still don't do it enough.
+[msg_0011] assistant: Noted. I'll keep that in mind for anything I draft on this.
+[msg_0012] user: Branch names start with the Linear id — `kes-412-fan-curve` — so the tracker links itself.
+[msg_0013] user: We're not going to win on price and I've stopped trying to.
+[msg_0014] user: Procurement is the actual product surface, which nobody tells you.
+
+=== DOCUMENT conv_7c0177a5 ===
+type: conversation
+title: Grönlund are leaving
+date: 2025-12-16
+---
+[msg_0001] user: I'll write it up as a one-pager and circulate it before anyone gets attached to a version of it.
+[msg_0002] assistant: That tracks. Do you want me to write that up, or is this just thinking out loud?
+[msg_0003] user: I don't want to make a decision on this today, I want to make it properly next week.
+[msg_0004] assistant: That tracks. Do you want me to write that up, or is this just thinking out loud?
+[msg_0005] user: We're not going to win on price and I've stopped trying to.
+[msg_0006] assistant: That tracks. Do you want me to write that up, or is this just thinking out loud?
+[msg_0007] user: Grönlund Robotics were a customer until December 2025. They are not one now.
+[msg_0008] assistant: Fair. I won't push on it.
+[msg_0009] user: It's a small number but it's a number that repeats, which is the part I care about.
+[msg_0010] user: Procurement is the actual product surface, which nobody tells you.
+[msg_0011] assistant: Makes sense. Is there a deadline attached to any of that?
+[msg_0012] user: The forecast has three deals in it that I would not personally bet on.
+[msg_0013] assistant: That tracks. Do you want me to write that up, or is this just thinking out loud?
+[msg_0014] user: Grönlund are gone — churned in December over CAN FD. We need a new reference account.
+[msg_0015] user: The pipeline looks better than it feels, which usually means I'm about to be surprised.
+[msg_0016] user: The renewal conversation is the real conversation. Everything before it is theatre.
+[msg_0017] user: Grönlund Robotics are a former customer. Two rigs, both returned.
+[msg_0018] assistant: Fair. I won't push on it.
+
+=== DOCUMENT conv_2d30f1bf ===
+type: conversation
+title: Killing Trawl
+date: 2026-01-14
+---
+[msg_0001] user: Give me the counter-argument, not the agreement. I get enough agreement.
+[msg_0002] user: Killing Trawl for ClickHouse was about maintenance. Two people were spending a day a week on a log tool that is not our product.
+[msg_0003] assistant: That tracks. Do you want me to write that up, or is this just thinking out loud?
+[msg_0004] user: That's the kind of thing that looks fine on the bench and falls over in a cabinet at 55 degrees.
+[msg_0005] user: Trawl handled log ingest until January 2026. It's ClickHouse now and I should have done it a year earlier.
+[msg_0006] user: We have a test for that now, which we did not have in the spring.
+[msg_0007] assistant: Makes sense. Is there a deadline attached to any of that?
+[msg_0008] user: I spent most of yesterday chasing something that turned out to be a bad crimp.
+[msg_0009] user: The vendor's datasheet and the vendor's reference design disagree, which is always a delight.
+[msg_0010] user: Fine. Park it. I'll come back to it when the customer complains, which is the honest schedule.
+[msg_0011] assistant: Thanks — that fills in a gap I had about how this fits together.
+[msg_0012] user: I keep going back and forth on this and I think I'm overthinking it.
+[msg_0013] assistant: That's a clearer framing than the one you started with.
+[msg_0014] user: We should probably write this down properly at some point instead of it living in my head.
+[msg_0015] user: The scope creep on this is real — every time I open the schematic I find another thing I want to change.
+[msg_0016] user: Let me think out loud for a second and you tell me where the reasoning goes wrong.
+[msg_0017] assistant: That tracks. Do you want me to write that up, or is this just thinking out loud?
+[msg_0018] user: Trawl got its name from Ilse's fieldwork — she spent a season on a trawler and the name stuck to the log tool.
+
+=== DOCUMENT email_727ec16b ===
+type: email
+title: Seminar invitation
+date: 2026-01-28
+from: Desmond Aliyev <desmond@kestrel.example.com>
+to: Noor Halvorsen <noor@kestrel.example.com>
+subject: Seminar invitation
+---
+[p_0001] Copying you both so nobody has to forward this later.
+
+[p_0002] Let me know if the dates work and I'll confirm.
+
+[p_0003] Norwegian and English natively enough, and my Portuguese is at the stage where the bakery understands me and the tax office does not.
+
+[p_0004] I've put a placeholder in the calendar which we can move.
+
+[p_0005] My thesis was eddy-current displacement sensing, which is a very long way of saying I measured tiny gaps.
+
+[p_0006] Adding this to the running list so it stops living in my inbox.
+
+[p_0007] No rush on this, just don't want it to fall off the list entirely.
+
+[p_0008] Filed under things I should have done in January.
+
+[p_0009] Attaching the paperwork; let me know if the accountant needs anything else.
+
+=== DOCUMENT conv_1a295dbb ===
+type: conversation
+title: Porto
+date: 2026-02-03
+---
+[msg_0001] user: Porto over Lisbon was cost plus space. We got a workshop in Matosinhos for less than the Lisbon office alone, and hardware needs floor area more than it needs a nice postcode.
+[msg_0002] user: I'd rather be boring and predictable than clever and late.
+[msg_0003] user: The renewal conversation is the real conversation. Everything before it is theatre.
+[msg_0004] user: I don't want to make a decision on this today, I want to make it properly next week.
+[msg_0005] assistant: Right — so the trade-off is cost against how much you have to maintain yourself.
+[msg_0006] user: We were in Lisbon until February 2026. The whole company is in Porto now.
+[msg_0007] assistant: That tracks. Do you want me to write that up, or is this just thinking out loud?
+[msg_0008] user: I want to stop talking about this in meetings and start talking about it in documents.
+[msg_0009] user: That whole category of customer takes nine months to buy anything.
+[msg_0010] assistant: OK. And is that decided, or still open?
+[msg_0011] user: The pipeline looks better than it feels, which usually means I'm about to be surprised.
+[msg_0012] user: The forecast has three deals in it that I would not personally bet on.
+[msg_0013] assistant: OK. And is that decided, or still open?
+[msg_0014] user: Trondheim until 2019, then Lisbon for six years, now Porto. Three cities, one coastline each.
+[msg_0015] user: It's a small number but it's a number that repeats, which is the part I care about.
+[msg_0016] assistant: Right — so the trade-off is cost against how much you have to maintain yourself.
+[msg_0017] user: We're not going to win on price and I've stopped trying to.
+[msg_0018] assistant: Fair. I won't push on it.
+[msg_0019] user: I'll write it up as a one-pager and circulate it before anyone gets attached to a version of it.
+[msg_0020] user: So much for staying in Lisbon. We signed the Porto lease and the whole company is up here now.
+[msg_0021] assistant: Right — so the trade-off is cost against how much you have to maintain yourself.
+
+=== DOCUMENT conv_b1395bab ===
+type: conversation
+title: New dog
+date: 2026-02-18
+---
+[msg_0001] user: Sorry, one second, there is a small person at the door.
+[msg_0002] user: I said I'd take the afternoon off and then opened the laptop at two, as usual.
+[msg_0003] user: Bramble died in June 2025. We got Fenna in February 2026 and Juni has never known a house without a dog.
+[msg_0004] user: There's a bakery two doors down and it is ruining my discipline.
+[msg_0005] user: We went up the coast on Sunday and I did not look at my phone once, which felt illegal.
+[msg_0006] user: Anyway. Not important. Back to the actual question.
+[msg_0007] user: I have not slept properly in three weeks and it shows in everything I write.
+[msg_0008] assistant: Right — so the trade-off is cost against how much you have to maintain yourself.
+[msg_0009] user: We lost Bramble in June. Fenna arrived in February and is a completely different animal, in every sense.
+
+=== DOCUMENT email_9a46758a ===
+type: email
+title: Lisbon sublet — deposit
+date: 2026-02-25
+from: Bea Ngata <bea@kestrel.example.com>
+to: Noor Halvorsen <noor@kestrel.example.com>
+subject: Lisbon sublet — deposit
+---
+[p_0001] Let me know if the dates work and I'll confirm.
+
+[p_0002] Filed under things I should have done in January.
+
+[p_0003] That's approved from my side; go ahead.
+
+[p_0004] Adding this to the running list so it stops living in my inbox.
+
+[p_0005] I've put a placeholder in the calendar which we can move.
+
+[p_0006] Attaching the paperwork; let me know if the accountant needs anything else.
+
+[p_0007] Copying you both so nobody has to forward this later.
+
+[p_0008] We never got the €2,100 deposit back on the Rua da Boavista sublet. I decided the time to fight it was worth more.
+
+=== DOCUMENT conv_e772779e ===
+type: conversation
+title: Piotr going full time
+date: 2026-03-05
+---
+[msg_0001] user: Piotr contracted for us for a year and went full-time in March 2026.
+[msg_0002] user: It's a small number but it's a number that repeats, which is the part I care about.
+[msg_0003] user: I don't want to make a decision on this today, I want to make it properly next week.
+[msg_0004] assistant: That tracks. Do you want me to write that up, or is this just thinking out loud?
+[msg_0005] user: The renewal conversation is the real conversation. Everything before it is theatre.
+[msg_0006] user: That whole category of customer takes nine months to buy anything.
+[msg_0007] user: I'll write it up as a one-pager and circulate it before anyone gets attached to a version of it.
+[msg_0008] assistant: Got it. Anything else about that you want recorded?
+[msg_0009] user: Piotr Lasek is our designer — panels, UI, the manual, all of it.
+[msg_0010] assistant: Right — so the trade-off is cost against how much you have to maintain yourself.
+[msg_0011] user: Everyone says talk to more customers and everyone is right and I still don't do it enough.
+[msg_0012] user: Procurement is the actual product surface, which nobody tells you.
+[msg_0013] user: We're not going to win on price and I've stopped trying to.
+[msg_0014] user: I'd rather be boring and predictable than clever and late.
+[msg_0015] assistant: That's a clearer framing than the one you started with.
+[msg_0016] user: Piotr's front panel file is HLY-panel-v9 in Figma and versions one through eight are all worse.
+
+=== DOCUMENT file_CLAUDE.md ===
+type: instruction
+title: CLAUDE.md
+date: 2026-03-10
+path: /repo/CLAUDE.md
+---
+[p_0001] - It's one monorepo. The JS bits are pnpm workspaces; the Rust bits are a cargo workspace in the same tree.
+[p_0002] - Do not reformat files you are not otherwise changing.
+[p_0003] - Dev env is a Nix flake plus direnv, so a new laptop is one `direnv allow` away from building firmware.
+[p_0004] - Write the failing test first when fixing a reported defect.
+[p_0005] - Windward deploys are `fly deploy` from CI, triggered by a tag, never from a laptop.
+[p_0006] - Keep the build reproducible; no network access during a release build.
+[p_0007] - Read this file before touching anything in this repository.
+[p_0008] - Nobody force-pushes main. The one time it happened we lost an afternoon and I turned on the protection rule that evening.
+
+=== DOCUMENT cal_4428e330 ===
+type: calendar
+title: Week of 18 March
+date: 2026-03-18
+---
+[p_0001] Attaching the paperwork; let me know if the accountant needs anything else.
+[p_0002] Let me know if the dates work and I'll confirm.
+[p_0003] That's approved from my side; go ahead.
+[p_0004] Copying you both so nobody has to forward this later.
+[p_0005] Filed under things I should have done in January.
+[p_0006] UI mockups happen in Figma, not in the CAD tool, purely because Piotr is three times faster in Figma and the panel is 2D anyway.
+
+=== DOCUMENT conv_68ba9b33 ===
+type: conversation
+title: Banking, finally
+date: 2026-03-24
+---
+[msg_0001] user: We moved to Millennium BCP because Portuguese payroll wanted a local IBAN and our provider kept rejecting the Revolut one.
+[msg_0002] user: No rush on this, just don't want it to fall off the list entirely.
+[msg_0003] assistant: That's a clearer framing than the one you started with.
+[msg_0004] user: I've put a placeholder in the calendar which we can move.
+[msg_0005] assistant: Thanks — that fills in a gap I had about how this fits together.
+[msg_0006] user: Copying you both so nobody has to forward this later.
+[msg_0007] assistant: Fair. I won't push on it.
+[msg_0008] user: Let me know if the dates work and I'll confirm.
+[msg_0009] user: That's approved from my side; go ahead.
+[msg_0010] user: Revolut Business was fine until payroll needed a local IBAN. Millennium BCP since 2026.
+[msg_0011] user: Filed under things I should have done in January.
+[msg_0012] user: We finally moved the banking to Millennium BCP. Payroll forced it.
+[msg_0013] user: Attaching the paperwork; let me know if the accountant needs anything else.
+[msg_0014] user: Adding this to the running list so it stops living in my inbox.
+[msg_0015] user: No rush on this, just don't want it to fall off the list entirely.
+[msg_0016] user: We moved the company account from Revolut Business to Millennium BCP in 2026 and it took eleven weeks.
+
+=== DOCUMENT ses_9bee4c82 ===
+type: agent_session
+title: windward: clickhouse ingest
+date: 2026-04-02
+agent: coding agent session, repo kestrel/clickhouse
+---
+[msg_0001] user: Windward runs `mix test --warnings-as-errors` in CI.
+[msg_0002] user: Fine. Park it. I'll come back to it when the customer complains, which is the honest schedule.
+[msg_0003] assistant: Right — so the trade-off is cost against how much you have to maintain yourself.
+[msg_0004] user: Let me think out loud for a second and you tell me where the reasoning goes wrong.
+[msg_0005] user: Postgres in the cloud, SQLite on the rig. Nothing in between and no ORM shared across the boundary.
+[msg_0006] assistant: Makes sense. Is there a deadline attached to any of that?
+[msg_0007] user: I spent most of yesterday chasing something that turned out to be a bad crimp.
+[msg_0008] assistant: Right — so the trade-off is cost against how much you have to maintain yourself.
+[msg_0009] user: That's the kind of thing that looks fine on the bench and falls over in a cabinet at 55 degrees.
+[msg_0010] assistant: Right — so the trade-off is cost against how much you have to maintain yourself.
+[msg_0011] user: The vendor's datasheet and the vendor's reference design disagree, which is always a delight.
+[msg_0012] assistant: Right — so the trade-off is cost against how much you have to maintain yourself.
+[msg_0013] user: The scope creep on this is real — every time I open the schematic I find another thing I want to change.
+[msg_0014] assistant: Got it. Anything else about that you want recorded?
+[msg_0015] user: Honestly the hardest part is not the electronics, it's the mechanical tolerance stack.
+[msg_0016] user: I've been putting off the measurement because I suspect I won't like the answer.
+[msg_0017] user: Secrets are 1Password, injected with `op run`. Nothing goes in a .env that isn't a port number.
+[msg_0018] assistant: OK. And is that decided, or still open?
+
+=== DOCUMENT conv_62f2f0f1 ===
+type: conversation
+title: The Korea question
+date: 2026-04-15
+---
+[msg_0001] user: Direct in Europe, distributor only in Korea. A distributor absorbs support in a timezone we cannot cover; in Europe they would just add a layer between us and the failure reports.
+[msg_0002] assistant: That tracks. Do you want me to write that up, or is this just thinking out loud?
+[msg_0003] user: We're not going to win on price and I've stopped trying to.
+[msg_0004] user: That whole category of customer takes nine months to buy anything.
+[msg_0005] user: I want to stop talking about this in meetings and start talking about it in documents.
+[msg_0006] assistant: OK. And is that decided, or still open?
+[msg_0007] user: I don't want to make a decision on this today, I want to make it properly next week.
+[msg_0008] user: We were direct-only until the Hanbit deal this year. Korea is the first market we don't sell into ourselves.
+[msg_0009] assistant: That's a clearer framing than the one you started with.
+[msg_0010] user: It's a small number but it's a number that repeats, which is the part I care about.
+[msg_0011] user: The renewal conversation is the real conversation. Everything before it is theatre.
+[msg_0012] user: I'll write it up as a one-pager and circulate it before anyone gets attached to a version of it.
+[msg_0013] user: Procurement is the actual product surface, which nobody tells you.
+[msg_0014] assistant: Fair. I won't push on it.
+[msg_0015] user: I'd rather be boring and predictable than clever and late.
+[msg_0016] user: Hanbit Controls is our Korean distributor, signed this spring.
+[msg_0017] assistant: Understood. What's the constraint you're actually optimising for here?
+
+=== DOCUMENT email_ddc1d6ac ===
+type: email
+title: Introduction — Hanbit Controls
+date: 2026-04-20
+from: Bea Ngata <bea@kestrel.example.com>
+to: Noor Halvorsen <noor@kestrel.example.com>
+subject: Introduction — Hanbit Controls
+---
+[p_0001] Sun-woo Park is at Hanbit and does all the technical pre-sales there.
+
+[p_0002] That's approved from my side; go ahead.
+
+[p_0003] Copying you both so nobody has to forward this later.
+
+[p_0004] Filed under things I should have done in January.
+
+[p_0005] Let me know if the dates work and I'll confirm.
+
+[p_0006] No rush on this, just don't want it to fall off the list entirely.
+
+[p_0007] Sun-woo Park at Hanbit Controls is the contact in Seoul and answers email faster than anyone in this building.
+
+[p_0008] Attaching the paperwork; let me know if the accountant needs anything else.
+
+=== DOCUMENT conv_5a3694dc ===
+type: conversation
+title: What to do with the Rev B boards
+date: 2026-04-28
+---
+[msg_0001] user: The scope creep on this is real — every time I open the schematic I find another thing I want to change.
+[msg_0002] assistant: Got it. Anything else about that you want recorded?
+[msg_0003] user: I spent most of yesterday chasing something that turned out to be a bad crimp.
+[msg_0004] assistant: That tracks. Do you want me to write that up, or is this just thinking out loud?
+[msg_0005] user: We should probably write this down properly at some point instead of it living in my head.
+[msg_0006] assistant: Right — so the trade-off is cost against how much you have to maintain yourself.
+[msg_0007] user: Two of the three failures last month were thermal and I don't think that's a coincidence.
+[msg_0008] user: I've been putting off the measurement because I suspect I won't like the answer.
+[msg_0009] user: Right, but that assumes the customer actually reads the release notes, which they do not.
+[msg_0010] assistant: Fair. I won't push on it.
+[msg_0011] user: Honestly the hardest part is not the electronics, it's the mechanical tolerance stack.
+[msg_0012] assistant: That tracks. Do you want me to write that up, or is this just thinking out loud?
+[msg_0013] user: We kept the forty Rev B boards instead of scrapping them. They're perfectly good and they now run the CI farm, typo and all.
+
+=== DOCUMENT conv_7dfbce6d ===
+type: conversation
+title: Naviq contract
+date: 2026-05-08
+---
+[msg_0001] user: I don't want to make a decision on this today, I want to make it properly next week.
+[msg_0002] assistant: Understood. What's the constraint you're actually optimising for here?
+[msg_0003] user: Naviq Marine is our biggest customer by a long way — more than everyone else combined.
+[msg_0004] user: I'll write it up as a one-pager and circulate it before anyone gets attached to a version of it.
+[msg_0005] assistant: That's a clearer framing than the one you started with.
+[msg_0006] user: I want to stop talking about this in meetings and start talking about it in documents.
+[msg_0007] assistant: OK. And is that decided, or still open?
+[msg_0008] user: The forecast has three deals in it that I would not personally bet on.
+[msg_0009] assistant: Got it. Anything else about that you want recorded?
+[msg_0010] user: That whole category of customer takes nine months to buy anything.
+[msg_0011] user: We're not going to win on price and I've stopped trying to.
+[msg_0012] assistant: Understood. What's the constraint you're actually optimising for here?
+[msg_0013] user: The Naviq contract is €180k a year, signed in May 2026, three-year term with an annual break.
+[msg_0014] assistant: Makes sense. Is there a deadline attached to any of that?
+[msg_0015] user: Everyone says talk to more customers and everyone is right and I still don't do it enough.
+[msg_0016] assistant: That tracks. Do you want me to write that up, or is this just thinking out loud?
+
+=== DOCUMENT note_64cb05a5 ===
+type: note
+title: Board notes
+date: 2026-05-14
+---
+[p_0001] We're not going to win on price and I've stopped trying to.
+
+[p_0002] Procurement is the actual product surface, which nobody tells you.
+
+[p_0003] Our market is industrial automation and marine systems. Both are conservative, both buy on reliability.
+
+[p_0004] The pipeline looks better than it feels, which usually means I'm about to be surprised.
+
+[p_0005] I'll write it up as a one-pager and circulate it before anyone gets attached to a version of it.
+
+[p_0006] Everyone says talk to more customers and everyone is right and I still don't do it enough.
+
+[p_0007] The forecast has three deals in it that I would not personally bet on.
+
+[p_0008] That whole category of customer takes nine months to buy anything.
+
+[p_0009] No Series A this year. We can double revenue on what's in the bank, and raising at this ARR sets a price I'd have to grow into for two years.
+
+=== DOCUMENT cal_a9adf19e ===
+type: calendar
+title: Week of 30 May
+date: 2026-05-30
+---
+[p_0001] That's approved from my side; go ahead.
+[p_0002] Copying you both so nobody has to forward this later.
+[p_0003] Filed under things I should have done in January.
+[p_0004] Let me know if the dates work and I'll confirm.
+[p_0005] No rush on this, just don't want it to fall off the list entirely.
+[p_0006] I've put a placeholder in the calendar which we can move.
+
+=== DOCUMENT conv_1b9f6538 ===
+type: conversation
+title: Rev C ships
+date: 2026-06-02
+---
+[msg_0001] user: Rev C is what ships today. Rev A and Rev B are history.
+[msg_0002] user: Give me the counter-argument, not the agreement. I get enough agreement.
+[msg_0003] assistant: Understood. What's the constraint you're actually optimising for here?
+[msg_0004] user: Rev A and Rev B are both superseded. Anything in the field on Rev B gets swapped at the next service visit.
+[msg_0005] user: I spent most of yesterday chasing something that turned out to be a bad crimp.
+[msg_0006] user: Honestly the hardest part is not the electronics, it's the mechanical tolerance stack.
+[msg_0007] user: That's the kind of thing that looks fine on the bench and falls over in a cabinet at 55 degrees.
+[msg_0008] user: The scope creep on this is real — every time I open the schematic I find another thing I want to change.
+[msg_0009] user: It's not urgent, I just don't want to lose the thread on it.
+[msg_0010] assistant: Makes sense. Is there a deadline attached to any of that?
+[msg_0011] user: We should probably write this down properly at some point instead of it living in my head.
+[msg_0012] assistant: Got it. Anything else about that you want recorded?
+[msg_0013] user: We have a test for that now, which we did not have in the spring.
+[msg_0014] assistant: Noted. I'll keep that in mind for anything I draft on this.
+[msg_0015] user: Two of the three failures last month were thermal and I don't think that's a coincidence.
+[msg_0016] user: Part numbers are KI-HLY- and then the revision and the variant, so KI-HLY-C-24 is the 24-channel Rev C.
+[msg_0017] user: I've been putting off the measurement because I suspect I won't like the answer.
+
+=== DOCUMENT conv_87344ab3 ===
+type: conversation
+title: Open sourcing the HAL
+date: 2026-06-18
+---
+[msg_0001] user: It's not urgent, I just don't want to lose the thread on it.
+[msg_0002] assistant: That tracks. Do you want me to write that up, or is this just thinking out loud?
+[msg_0003] user: We have a test for that now, which we did not have in the spring.
+[msg_0004] user: We open-sourced the Bosun HAL and kept the scheduler closed. The HAL gets us community drivers for parts we will never buy; the scheduler is the actual product.
+[msg_0005] assistant: Thanks — that fills in a gap I had about how this fits together.
+[msg_0006] user: Let me think out loud for a second and you tell me where the reasoning goes wrong.
+[msg_0007] assistant: That tracks. Do you want me to write that up, or is this just thinking out loud?
+[msg_0008] user: Bosun is the firmware inside every Halyard rig — it isn't a separate product.
+[msg_0009] assistant: Got it. Anything else about that you want recorded?
+[msg_0010] user: Fine. Park it. I'll come back to it when the customer complains, which is the honest schedule.
+[msg_0011] user: I've been putting off the measurement because I suspect I won't like the answer.
+[msg_0012] user: Give me the counter-argument, not the agreement. I get enough agreement.
+[msg_0013] user: The vendor's datasheet and the vendor's reference design disagree, which is always a delight.
+
+=== DOCUMENT note_6b5b8dd6 ===
+type: note
+title: Personal
+date: 2026-06-25
+---
+[p_0001] Juni is our daughter — mine and Ilse's.
+
+[p_0002] I'm trying to stop working after eight and failing about half the time.
+
+[p_0003] We went up the coast on Sunday and I did not look at my phone once, which felt illegal.
+
+[p_0004] I said I'd take the afternoon off and then opened the laptop at two, as usual.
+
+[p_0005] The flat is too small for all of this and we both know it.
+
+[p_0006] Sorry, one second, there is a small person at the door.
+
+[p_0007] Anyway. Not important. Back to the actual question.
+
+[p_0008] Two cortados a day, never after three in the afternoon, or I'm awake at two staring at the ceiling.
+
+=== DOCUMENT ses_fb11fbcf ===
+type: agent_session
+title: halyard-docs: manual rebuild
+date: 2026-07-01
+agent: coding agent session, repo kestrel/manual
+---
+[msg_0001] user: The scope creep on this is real — every time I open the schematic I find another thing I want to change.
+[msg_0002] user: We should probably write this down properly at some point instead of it living in my head.
+[msg_0003] user: I've been putting off the measurement because I suspect I won't like the answer.
+[msg_0004] user: I spent most of yesterday chasing something that turned out to be a bad crimp.
+[msg_0005] assistant: Makes sense. Is there a deadline attached to any of that?
+[msg_0006] user: Give me the counter-argument, not the agreement. I get enough agreement.
+[msg_0007] assistant: Makes sense. Is there a deadline attached to any of that?
+[msg_0008] user: Two of the three failures last month were thermal and I don't think that's a coincidence.
+[msg_0009] assistant: Noted. I'll keep that in mind for anything I draft on this.
+[msg_0010] user: It's not urgent, I just don't want to lose the thread on it.
+[msg_0011] user: Let me think out loud for a second and you tell me where the reasoning goes wrong.
+[msg_0012] user: Fine. Park it. I'll come back to it when the customer complains, which is the honest schedule.
+[msg_0013] assistant: That tracks. Do you want me to write that up, or is this just thinking out loud?
+
+=== DOCUMENT conv_1e2ea6d9 ===
+type: conversation
+title: Pricing
+date: 2026-07-14
+---
+[msg_0001] user: I want to stop talking about this in meetings and start talking about it in documents.
+[msg_0002] user: Halyard is the flagship: a hardware-in-the-loop test rig that industrial customers put between a controller and the thing it is supposed to drive.
+[msg_0003] assistant: Noted. I'll keep that in mind for anything I draft on this.
+[msg_0004] user: That whole category of customer takes nine months to buy anything.
+[msg_0005] user: Everyone says talk to more customers and everyone is right and I still don't do it enough.
+[msg_0006] user: We're not going to win on price and I've stopped trying to.
+[msg_0007] user: I'd rather be boring and predictable than clever and late.
+[msg_0008] user: No subscription for Halyard. Our buyers have a capital budget and no software budget, and a €400/month line item dies in procurement where a €12,000 capex line does not.
+[msg_0009] user: Procurement is the actual product surface, which nobody tells you.
+[msg_0010] assistant: That tracks. Do you want me to write that up, or is this just thinking out loud?
+[msg_0011] user: I don't want to make a decision on this today, I want to make it properly next week.
+[msg_0012] assistant: That tracks. Do you want me to write that up, or is this just thinking out loud?
+
+=== DOCUMENT conv_0097bfe6 ===
+type: conversation
+title: Editor setup
+date: 2026-07-28
+---
+[msg_0001] user: We have a test for that now, which we did not have in the spring.
+[msg_0002] assistant: Fair. I won't push on it.
+[msg_0003] user: Let me think out loud for a second and you tell me where the reasoning goes wrong.
+[msg_0004] user: Berkeley Mono, 13pt, and I paid for it happily.
+[msg_0005] assistant: Got it. Anything else about that you want recorded?
+[msg_0006] user: I've been putting off the measurement because I suspect I won't like the answer.
+[msg_0007] user: That's the kind of thing that looks fine on the bench and falls over in a cabinet at 55 degrees.
+[msg_0008] user: Fine. Park it. I'll come back to it when the customer complains, which is the honest schedule.
+[msg_0009] user: No emoji in commit messages. The log is a record, not a mood board.
+[msg_0010] user: It's not urgent, I just don't want to lose the thread on it.
+[msg_0011] assistant: Got it. Anything else about that you want recorded?
+[msg_0012] user: The vendor's datasheet and the vendor's reference design disagree, which is always a delight.
+[msg_0013] user: rustfmt defaults, mix format defaults, and I refuse to have the indentation conversation ever again.
+[msg_0014] assistant: Noted. I'll keep that in mind for anything I draft on this.
+
+=== DOCUMENT conv_8418ef62 ===
+type: conversation
+title: Eleven people
+date: 2026-08-04
+---
+[msg_0001] user: The forecast has three deals in it that I would not personally bet on.
+[msg_0002] assistant: Understood. What's the constraint you're actually optimising for here?
+[msg_0003] user: We're eleven people as of this month. Eleven. I still find that faintly alarming.
+[msg_0004] user: I don't want to make a decision on this today, I want to make it properly next week.
+[msg_0005] user: I'll write it up as a one-pager and circulate it before anyone gets attached to a version of it.
+[msg_0006] assistant: Noted. I'll keep that in mind for anything I draft on this.
+[msg_0007] user: For the record: I said two people, and we're eleven.
+[msg_0008] user: We're not going to win on price and I've stopped trying to.
+[msg_0009] assistant: Understood. What's the constraint you're actually optimising for here?
+[msg_0010] user: The pipeline looks better than it feels, which usually means I'm about to be surprised.
+[msg_0011] user: Procurement is the actual product surface, which nobody tells you.
+[msg_0012] assistant: Right — so the trade-off is cost against how much you have to maintain yourself.
+[msg_0013] user: It's a small number but it's a number that repeats, which is the part I care about.
+[msg_0014] assistant: That tracks. Do you want me to write that up, or is this just thinking out loud?
+
+=== DOCUMENT conv_b80101c5 ===
+type: conversation
+title: Cap table and the board
+date: 2026-08-12
+---
+[msg_0001] user: Cardamom Capital owns a bit under 18% of Kestrel after the seed.
+[msg_0002] assistant: Thanks — that fills in a gap I had about how this fits together.
+[msg_0003] user: The renewal conversation is the real conversation. Everything before it is theatre.
+[msg_0004] user: The forecast has three deals in it that I would not personally bet on.
+[msg_0005] user: Procurement is the actual product surface, which nobody tells you.
+[msg_0006] assistant: Makes sense. Is there a deadline attached to any of that?
+[msg_0007] user: Roshan is a partner at Cardamom Capital; he was the one who actually read the firmware docs.
+[msg_0008] assistant: That's a clearer framing than the one you started with.
+[msg_0009] user: We're not going to win on price and I've stopped trying to.
+[msg_0010] user: I'd rather be boring and predictable than clever and late.
+[msg_0011] assistant: Noted. I'll keep that in mind for anything I draft on this.
+[msg_0012] user: Everyone says talk to more customers and everyone is right and I still don't do it enough.
+[msg_0013] assistant: Understood. What's the constraint you're actually optimising for here?
+[msg_0014] user: That whole category of customer takes nine months to buy anything.
+
+=== DOCUMENT conv_de72ac1c ===
+type: conversation
+title: Where things stand
+date: 2026-08-20
+---
+[msg_0001] user: I want to stop talking about this in meetings and start talking about it in documents.
+[msg_0002] user: I'm the founder and CEO of Kestrel Instruments. I do product and hardware; Desmond runs engineering.
+[msg_0003] user: I'll write it up as a one-pager and circulate it before anyone gets attached to a version of it.
+[msg_0004] assistant: Thanks — that fills in a gap I had about how this fits together.
+[msg_0005] user: The renewal conversation is the real conversation. Everything before it is theatre.
+[msg_0006] user: The forecast has three deals in it that I would not personally bet on.
+[msg_0007] user: Procurement is the actual product surface, which nobody tells you.
+[msg_0008] user: I don't want to make a decision on this today, I want to make it properly next week.
+[msg_0009] user: I live in Porto now. Took a while to stop calling Lisbon home but it stuck.
+[msg_0010] user: I'd rather be boring and predictable than clever and late.
+[msg_0011] user: It's a small number but it's a number that repeats, which is the part I care about.
+[msg_0012] assistant: Thanks — that fills in a gap I had about how this fits together.
+[msg_0013] user: We're not going to win on price and I've stopped trying to.
+[msg_0014] user: The split is clean: I own product and the hardware, Desmond owns software and the cloud. We almost never overlap.
+[msg_0015] assistant: Makes sense. Is there a deadline attached to any of that?
+
+=== DOCUMENT email_0ad85f47 ===
+type: email
+title: Naviq quarterly review
+date: 2026-08-28
+from: Roshan Pillai <r.pillai@cardamom.example.com>
+to: Noor Halvorsen <noor@kestrel.example.com>
+subject: Naviq quarterly review
+---
+[p_0001] That's approved from my side; go ahead.
+
+[p_0002] Let me know if the dates work and I'll confirm.
+
+[p_0003] I've put a placeholder in the calendar which we can move.
+
+[p_0004] Filed under things I should have done in January.
+
+[p_0005] Attaching the paperwork; let me know if the accountant needs anything else.
+
+[p_0006] Yara leads firmware at Kestrel and reports to Desmond on paper and to nobody in practice.
+
+[p_0007] No rush on this, just don't want it to fall off the list entirely.
+
+[p_0008] Copying you both so nobody has to forward this later.
+
+[p_0009] Kestrel makes Halyard. One company, one product line, deliberately.
+
+=== DOCUMENT mem_9f5ee92c ===
+type: memory
+title: Assistant memory summary
+date: 2026-09-01
+---
+[p_0001] It's Noor Halvorsen, by the way — you can drop the surname, everyone does.
+
+[p_0002] Ilse — my partner, Ilse Verbeek — has been reading the same tide dataset for four months.
+
+[p_0003] The firmware is called Bosun and it's Rust — no_std, no allocator, the whole discipline.
+
+[p_0004] Windward is the cloud side — fleet state, telemetry, the customer dashboard.
+
+[p_0005] I type Colemak, which means nobody can use my machine and I consider that a feature.
+
+[p_0006] The forecast has three deals in it that I would not personally bet on.
+
+[p_0007] The renewal conversation is the real conversation. Everything before it is theatre.
+
+[p_0008] Dark theme everywhere. A light editor gives me a headache within an hour.
+
+=== DOCUMENT note_40c12bd9 ===
+type: note
+title: Anniversary dinner
+date: 2026-09-05
+---
+[p_0001] The flat is too small for all of this and we both know it.
+
+[p_0002] Sorry, one second, there is a small person at the door.
+
+[p_0003] We do the anniversary dinner on 14 March because that's the date on the incorporation papers.
+
+[p_0004] I'm trying to stop working after eight and failing about half the time.
+
+[p_0005] I said I'd take the afternoon off and then opened the laptop at two, as usual.
+
+[p_0006] There's a bakery two doors down and it is ruining my discipline.
+
+[p_0007] I have not slept properly in three weeks and it shows in everything I write.
+
+[p_0008] Anyway. Not important. Back to the actual question.
+
+[p_0009] It rained the entire weekend so we did nothing and it was excellent.
+
+[p_0010] The Rancilio Silvia in the kitchen is called Hiss, which tells you everything about its steam wand.
+
+=== DOCUMENT conv_00fd9555 ===
+type: conversation
+title: Office things
+date: 2026-09-08
+---
+[msg_0001] user: The office is Rua de Cedofeita 214, second floor, above a shop that sells nothing but buttons.
+[msg_0002] assistant: OK. And is that decided, or still open?
+[msg_0003] user: Filed under things I should have done in January.
+[msg_0004] user: That's approved from my side; go ahead.
+[msg_0005] user: Let me know if the dates work and I'll confirm.
+[msg_0006] assistant: Thanks — that fills in a gap I had about how this fits together.
+[msg_0007] user: Adding this to the running list so it stops living in my inbox.
+[msg_0008] user: I've put a placeholder in the calendar which we can move.
+[msg_0009] user: The workshop is in Matosinhos, ten minutes up the coast, and that's where all the rigs actually live.
+[msg_0010] user: Attaching the paperwork; let me know if the accountant needs anything else.
+[msg_0011] user: No rush on this, just don't want it to fall off the list entirely.
+[msg_0012] user: Copying you both so nobody has to forward this later.
+[msg_0013] assistant: Right — so the trade-off is cost against how much you have to maintain yourself.
+[msg_0014] user: Filed under things I should have done in January.
+[msg_0015] user: Tomás Ferreira, the landlord, came up with a ladder and fixed the shutter himself rather than call anyone.
+[msg_0016] user: That's approved from my side; go ahead.
+[msg_0017] user: Let me know if the dates work and I'll confirm.
+[msg_0018] user: The epoxy floor has a 4mm dip by the door, so every rig on castors drifts the same direction overnight.
+[msg_0019] assistant: Makes sense. Is there a deadline attached to any of that?
+
+=== DOCUMENT cal_ddf1c3d2 ===
+type: calendar
+title: Week of 10 September
+date: 2026-09-10
+---
+[p_0001] Let me know if the dates work and I'll confirm.
+[p_0002] I've put a placeholder in the calendar which we can move.
+[p_0003] Filed under things I should have done in January.
+[p_0004] That's approved from my side; go ahead.
+[p_0005] Adding this to the running list so it stops living in my inbox.
+[p_0006] I like Linear. Jira made every planning conversation about Jira.
+
+=== DOCUMENT conv_c5cb6267 ===
+type: conversation
+title: How we run the week
+date: 2026-09-11
+---
+[msg_0001] user: Fine. Park it. I'll come back to it when the customer complains, which is the honest schedule.
+[msg_0002] user: Two of the three failures last month were thermal and I don't think that's a coincidence.
+[msg_0003] assistant: Right — so the trade-off is cost against how much you have to maintain yourself.
+[msg_0004] user: The vendor's datasheet and the vendor's reference design disagree, which is always a delight.
+[msg_0005] assistant: Got it. Anything else about that you want recorded?
+[msg_0006] user: I spent most of yesterday chasing something that turned out to be a bad crimp.
+[msg_0007] assistant: Got it. Anything else about that you want recorded?
+[msg_0008] user: Honestly the hardest part is not the electronics, it's the mechanical tolerance stack.
+[msg_0009] user: We should probably write this down properly at some point instead of it living in my head.
+[msg_0010] assistant: Right — so the trade-off is cost against how much you have to maintain yourself.
+[msg_0011] user: Right, but that assumes the customer actually reads the release notes, which they do not.
+[msg_0012] user: We have a test for that now, which we did not have in the spring.
+[msg_0013] user: I've been putting off the measurement because I suspect I won't like the answer.
+[msg_0014] assistant: Understood. What's the constraint you're actually optimising for here?

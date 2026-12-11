@@ -1,0 +1,24 @@
+{
+  "name": "@sylo/home",
+  "private": true,
+  "type": "module",
+  "description": "Your Sylo on a person's own computer: the edge's Sylo built for workerd, its configuration, and the proofs of what it relies on.",
+  "scripts": {
+    "build": "node --conditions=@sylo/source src/build.ts"
+  },
+  "dependencies": {
+    "@imagemagick/magick-wasm": "catalog:",
+    "@sylo/connectors": "workspace:*",
+    "@sylo/crypto": "workspace:*",
+    "@sylo/edge": "workspace:*",
+    "@sylo/loop": "workspace:*",
+    "@sylo/protocol": "workspace:*"
+  },
+  "devDependencies": {
+    "@sylo/vectors": "workspace:*",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:",
+    "wrangler": "catalog:"
+  }
+}

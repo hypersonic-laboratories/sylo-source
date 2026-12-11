@@ -1,0 +1,19 @@
+sylo chat ask: Ask them a question on a card in the chat, with options to tap: one, or several with --multiple.
+For a choice with a few clear answers they'd rather tap than type, such as which of some shops they use or which day suits them. Give 2 to 12 short options. The card shows the question and the options, so say what it's for in a few words at most. Their picks come as their next message: end your reply after it unless you have more to say. In the conversation only; a task asks with sylo task ask. It approves nothing.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo chat ask --question <text> --option <text>... [--multiple] [--note <text>]
+
+Flags:
+  --question <text> (required, at most 300 chars): The question, written to them.
+  --option <text> (required, at most 200 chars, up to 12 times): One answer they can tap, in a few words; give 2 to 12.
+  --multiple: Let them pick more than one.
+  --note <text> (at most 600 chars): A line more about it, shown under the question.
+
+Output: up to 200 characters; longer output is cut.
+
+Examples:
+  sylo chat ask --question "Which of these shops do you use?" --option Tesco --option Lidl --option Aldi --option Waitrose --multiple
+    They tap every shop they use; save their picks as a note when they come.
+  sylo chat ask --question "Which day suits you for the dentist?" --option Friday --option Saturday
+    They pick one day.

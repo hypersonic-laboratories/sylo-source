@@ -1,0 +1,14 @@
+sylo time set: Keep the time zone they say they live in.
+Their clock, new reminders and routines, and your default routines follow it, whatever zone a device reports, until a device of theirs reports a new zone.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo time set --zone <text>
+
+Flags:
+  --zone <text> (required, at most 64 chars): Their time zone by its IANA name, such as America/Vancouver.
+
+Output: up to 300 characters; longer output is cut.
+
+Examples:
+  sylo time set --zone America/Vancouver
+    They live in Vancouver.

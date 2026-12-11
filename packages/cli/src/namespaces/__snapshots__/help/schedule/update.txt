@@ -1,0 +1,25 @@
+sylo schedule update: Propose a change to a routine: its times, days, zone, what it reads or does.
+Their device asks them to sign the change, as for a new routine; until then it runs as before. What you leave out stays, its --allow too; --allow none drops them.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo schedule update --id <text> [--title <text>] [--instructions <text>] [--at <text>...] [--days <mon|tue|wed|thu|fri|sat|sun|weekdays|weekend|daily>...] [--dates <text>...] [--tz <text>] [--reads <core|conversation|connectors|files|profile>...] [--allow <text>...] [--asked]
+
+Flags:
+  --id <text> (required, at most 22 chars): The routine's id, from sylo schedule list.
+  --title <text> (at most 80 chars): What it does, in their language; it heads the card they sign: name the thing.
+  --instructions <text> (at most 2000 chars): Each run's task, written to yourself: it can't see this conversation.
+  --at <text> (at most 10 chars, up to 48 times): A time it runs, HH:MM or 5:56 AM.
+  --days <mon|tue|wed|thu|fri|sat|sun|weekdays|weekend|daily> (up to 7 times): Which days: weekdays, weekend, daily or such as mon. Daily without it.
+  --dates <text> (at most 4 chars, up to 32 times): Days of the month, for a monthly one: 1 to 31 or last. Not with --days.
+  --tz <text> (at most 64 chars): An IANA time zone; it keeps its own when absent.
+  --reads <core|conversation|connectors|files|profile> (up to 5 times): Only what it must read beyond your notes. None for a price watch.
+  --allow <text> (at most 400 chars, up to 4 times): An action it may take without asking, signed with it: a command, then its options.
+  --asked: Only when their own words this turn ask for this very change, even if they turned it down before.
+
+Output: up to 1200 characters; longer output is cut.
+
+Examples:
+  sylo schedule update --id morningBriefOnWeekdays --at 07:30
+    Move it to half past seven.
+  sylo schedule update --id morningBriefOnWeekdays --days daily
+    Run it every day.

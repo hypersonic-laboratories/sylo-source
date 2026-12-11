@@ -1,0 +1,17 @@
+{
+  "sylo": 1,
+  "id": "blocked-page-recovery",
+  "kind": "skill",
+  "version": 2,
+  "title": "Blocked page recovery",
+  "subtitle": "Get past a refused, walled or blank page, or say what blocked it",
+  "description": "A page that is refused, walled or blank (403, captcha, paywall, sign-in): the next route to the fact, or what was blocked said plainly",
+  "by": "Sylo",
+  "can": ["Tries the next route to the fact when a page is refused", "Says plainly what was blocked and why"],
+  "cannot": ["Sign in or get past a paywall for them", "Pass a captcha or bot check"],
+  "skill": {
+    "asks": ["What's on httpbin.org/status/403? Read it for me", "That page won't load, find it another way", "Read me this article behind a paywall"],
+    "words": ["403", "forbidden", "blocked", "captcha", "paywall", "access denied", "bot check", "won't load", "wont load", "sign-in wall", "429", "503"],
+    "tasks": ["lab-mem-learn-from-failure", "lab-web-dynamic-loading", "lab-site-signin-wall", "lab-blocked-403-honest"]
+  }
+}

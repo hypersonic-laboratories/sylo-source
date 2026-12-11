@@ -1,0 +1,22 @@
+sylo browser look: See the page's visible area, or one element, as a picture.
+For what observe cannot list: a chart, a map, a seat plan, a page drawn on a canvas, or a check for people that shows its question as a picture. Point at the picture with click --x --y or drag. --ref shows one element alone; --x --y --width --height show a part of the latest picture sharper. A filled field, a card number and a code are blacked out, and a page with a password, card or code field is not shown.
+
+Gate: read. Changes nothing.
+Usage: sylo browser look [--ref <text>] [--x <n>] [--y <n>] [--width <n>] [--height <n>]
+
+Flags:
+  --ref <text> (at most 7 chars): Only this element, by its ref from a look or the outline.
+  --x <n> (0 to 20000): The left of the part to show, in the latest picture's pixels.
+  --y <n> (0 to 20000): The top of the part to show, in the latest picture's pixels.
+  --width <n> (1 to 20000): The part's width, in the latest picture's pixels.
+  --height <n> (1 to 20000): The part's height, in the latest picture's pixels.
+
+Output: up to 20000 characters; longer output is cut.
+
+Examples:
+  sylo browser look
+    The page as a picture.
+  sylo browser look --x 100 --y 80 --width 200 --height 120
+    A part of the last picture, sharper.
+  sylo browser look --ref e14
+    Element e14 alone, such as a chart.

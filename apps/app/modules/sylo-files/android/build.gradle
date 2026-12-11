@@ -1,0 +1,15 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'im.sylo.files'
+version = '0.0.0'
+
+android {
+  namespace "expo.modules.sylo.files"
+  defaultConfig {
+    versionCode 1
+    versionName '0.0.0'
+  }
+}

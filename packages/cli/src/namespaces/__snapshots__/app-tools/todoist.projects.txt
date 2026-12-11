@@ -1,0 +1,10 @@
+sylo app run --tool todoist.projects: List the person's Todoist projects, with their ids.
+
+Gate: read. Changes nothing.
+Usage: sylo app run --tool todoist.projects
+
+Output: up to 4000 characters; longer output is cut.
+
+Examples:
+  sylo app run --tool todoist.projects
+    Every project, to add a task to one.

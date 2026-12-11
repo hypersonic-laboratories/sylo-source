@@ -1,0 +1,33 @@
+diff --git a/android/src/main/java/com/swmansion/reanimated/NativeProxy.kt b/android/src/main/java/com/swmansion/reanimated/NativeProxy.kt
+index 48e3771..7d06597 100644
+--- a/android/src/main/java/com/swmansion/reanimated/NativeProxy.kt
++++ b/android/src/main/java/com/swmansion/reanimated/NativeProxy.kt
+@@ -245,6 +245,13 @@ open class NativeProxy {
+             }.apply { isAccessible = true }
+     }
+ 
++    // Sylo: MountingManager.getViewExists, null where React Native has none. Reanimated replays its whole registry here on every event (a touch, a scroll end), and a view that
++    // has gone (a row scrolled out, a closed sheet) is still in it: updatePropsSynchronously threw for each one and the stack trace was written to the log on the main thread,
++    // 2320 traces and about 90 ms a touch that stops a fling on the Xiaomi (perf-audit, xiaomi/exp4). Upstream #10435; remove with a Reanimated that has it (4.7 has).
++    private val getViewExistsMethod by lazy {
++        runCatching { mountingManager.javaClass.getMethod("getViewExists", Int::class.javaPrimitiveType) }.getOrNull()
++    }
++
+     @DoNotStrip
+     fun synchronouslyUpdateUIProps(
+         intBuffer: IntArray,
+@@ -253,9 +260,13 @@ open class NativeProxy {
+         SynchronousPropsBufferParser.parse(intBuffer, doubleBuffer) { viewTag, props ->
+             if (BuildConfig.IS_REACT_NATIVE_86_OR_NEWER) {
+                 try {
++                    // a view that is not mounted: the props stay in the registry, and the commit hook applies them to the shadow tree
++                    if (getViewExistsMethod?.invoke(mountingManager, viewTag) == false) {
++                        return@parse
++                    }
+                     updatePropsSynchronouslyMethod.invoke(mountingManager, viewTag, props)
+                 } catch (e: Exception) {
+-                    Log.w("Reanimated", "synchronouslyUpdateUIProps failed for tag $viewTag", e)
++                    Log.w("Reanimated", "synchronouslyUpdateUIProps failed for tag $viewTag: ${e.cause ?: e}")
+                 }
+             } else {
+                 mFabricUIManager.synchronouslyUpdateViewOnUIThread(viewTag, props)

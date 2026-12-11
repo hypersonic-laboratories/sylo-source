@@ -1,0 +1,6 @@
+{
+  "identifier": "saved-download",
+  "description": "The page's two commands for the export file the web view saved: where it landed (its name and its folder's name), and showing it in the system's file manager. Neither names a path, for the window main at the app's own address only.",
+  "windows": ["main"],
+  "permissions": ["allow-saved-file", "allow-saved-reveal"]
+}

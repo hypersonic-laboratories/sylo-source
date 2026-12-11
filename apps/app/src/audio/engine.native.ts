@@ -1,0 +1,119 @@
+import { type AudioPlayer, createAudioPlayer, setAudioModeAsync } from "expo-audio";
+import { Directory, File, Paths } from "expo-file-system";
+
+import { appPresence } from "@/core/app-presence-platform";
+import { voiceAudio } from "@/features/voice/voice-audio";
+
+import { artName, coverPng } from "./art";
+import { type AudioBackend, type LockScreenMetadata, MusicEngine } from "./engine-core";
+import { heldStore } from "./held-store";
+import type { TrackSource } from "./types";
+import { PHONE_LIMITS, PlayWindow } from "./window";
+
+export { MusicEngine } from "./engine-core";
+
+const SETTINGS = { updateInterval: 250 } as const;
+
+/** The media session opens an address as a URL and decodes a bitmap: a generated cover is written once per hue to a file in the cache and reused. */
+function coverFile(hue: number): string | undefined {
+  try {
+    const dir = new Directory(Paths.cache, "music");
+    if (!dir.exists) {
+      dir.create({ intermediates: true, idempotent: true });
+    }
+    const file = new File(dir, artName(hue));
+    if (!file.exists) {
+      file.create({ overwrite: true });
+      file.write(coverPng(hue));
+    }
+    return file.uri;
+  } catch {
+    return undefined;
+  }
+}
+
+const toLockScreen = (metadata: LockScreenMetadata) => ({
+  title: metadata.title,
+  artist: metadata.artist,
+  albumTitle: metadata.albumTitle,
+  artworkUrl: metadata.artworkUrl,
+});
+
+/** expo-audio under the engine: one player for the whole app, outside any screen, with the lock screen's next and previous (the patched `showTrackButtons`). */
+export function expoBackend(): AudioBackend {
+  let player: AudioPlayer | undefined;
+  const one = (): AudioPlayer => {
+    player ??= createAudioPlayer(null, SETTINGS);
+    return player;
+  };
+  const applyMode = (): void => {
+    void setAudioModeAsync({ playsInSilentMode: true, shouldPlayInBackground: true, interruptionMode: "doNotMix", allowsRecording: false }).catch(() => {});
+  };
+  return {
+    applyMode,
+    activateLockScreen: (metadata) =>
+      one().setActiveForLockScreen(true, toLockScreen(metadata), { showSeekForward: false, showSeekBackward: false, showTrackButtons: true }),
+    replace: (address) => one().replace({ uri: address }),
+    updateLockScreenMetadata: (metadata) => one().updateLockScreenMetadata(toLockScreen(metadata)),
+    cover: coverFile,
+    play: () => one().play(),
+    pause: () => {
+      // nothing plays before the first song: a pause then has no player to reach
+      player?.pause();
+    },
+    seek: (ms) => {
+      void one()
+        .seekTo(ms / 1000)
+        .catch(() => {});
+    },
+    onStatus: (listener) => {
+      const subscription = one().addListener("playbackStatusUpdate", (status) =>
+        listener({ positionMs: status.currentTime * 1000, playing: status.playing, didJustFinish: status.didJustFinish }),
+      );
+      return () => subscription.remove();
+    },
+    onRemote: (listener) => {
+      const next = one().addListener("remoteNext", () => listener(true));
+      const previous = one().addListener("remotePrevious", () => listener(false));
+      return () => {
+        next.remove();
+        previous.remove();
+      };
+    },
+    release: () => {
+      if (!player) {
+        return;
+      }
+      player.clearLockScreenControls();
+      player.remove();
+      player = undefined;
+    },
+  };
+}
+
+export interface MusicEngineParts {
+  readonly source: TrackSource;
+  /** One `music_played` frame's ids. */
+  readonly sendPlays: (trackIds: readonly string[]) => Promise<void>;
+  readonly openToKeepListening: string;
+}
+
+/** The app's one engine. The window's folder is swept here, at launch. */
+export function createMusicEngine(parts: MusicEngineParts): MusicEngine {
+  const backend = expoBackend();
+  backend.applyMode();
+  const window = new PlayWindow(parts.source, heldStore, PHONE_LIMITS);
+  window.sweep();
+  const engine = new MusicEngine({
+    backend,
+    window,
+    presence: appPresence,
+    sendPlays: parts.sendPlays,
+    timers: { setInterval: (run, ms) => setInterval(run, ms), clearInterval: (handle) => clearInterval(handle as ReturnType<typeof setInterval>) },
+    openToKeepListening: parts.openToKeepListening,
+  });
+  // voice playback and recording pause the music first and hand the session back after
+  const stopVoice = voiceAudio.subscribe({ began: () => engine.voiceBegan(), ended: () => engine.voiceEnded() });
+  engine.onDispose(stopVoice);
+  return engine;
+}

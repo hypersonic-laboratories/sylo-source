@@ -1,0 +1,15 @@
+sylo todo undo: Put a ticked item of their Tasks back to do, as they ask.
+Name it by its words with --title ("oat milk" finds "Buy oat milk"), or by --id from sylo todo list. It works on any item that is done, whenever it was ticked, by them or by you. It also puts back an item sylo todo remove took off.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo todo undo [--title <text>] [--id <text>]
+
+Flags:
+  --title <text> (at most 400 chars): The item by its words, as the person says it ("oat milk" finds "Buy oat milk"). Or give --id.
+  --id <text> (at most 16 chars): The item's id, from sylo todo list. Or give --title.
+
+Output: up to 480 characters; longer output is cut.
+
+Examples:
+  sylo todo undo --title "oat milk"
+    They ticked it by mistake and asked for it back.

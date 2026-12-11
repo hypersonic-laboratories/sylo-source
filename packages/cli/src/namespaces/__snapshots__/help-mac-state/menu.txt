@@ -1,0 +1,15 @@
+sylo mac menu: Choose an item from an app's menu bar on their Mac.
+Name the item by its menu titles from the menu bar down, joined by ' > ', as the Mac shows them. A menu item that pays or books asks the person on the Mac first. The Apple menu and Services never work. Answers with the window once it settles.
+
+Gate: consequential. Read this manual in each run before using it; this page says whether it waits for the person's approval.
+Usage: sylo mac menu --app <text> --path <text>
+
+Flags:
+  --app <text> (required, at most 64 chars): The app, by the name the Mac shows, such as Notes.
+  --path <text> (required, at most 200 chars): The titles, such as File > New Note.
+
+Output: up to 20000 characters; longer output is cut.
+
+Examples:
+  sylo mac menu --app Notes --path "File > New Note"
+    Choose New Note in the File menu.

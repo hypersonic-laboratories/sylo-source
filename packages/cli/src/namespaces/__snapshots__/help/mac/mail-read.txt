@@ -1,0 +1,14 @@
+sylo mac mail-read: Read one email in Mail on their Mac: its sender, recipients, subject, date and text.
+
+Gate: read. Changes nothing.
+Usage: sylo mac mail-read --id <text> [--offset <n>]
+
+Flags:
+  --id <text> (required, at most 254 chars): The email's id, from sylo mac mail-search.
+  --offset <n> (default 0, at least 0): Where to start reading the output, in characters.
+
+Output: up to 12000 characters per call; continue longer output with --offset.
+
+Examples:
+  sylo mac mail-read --id 881
+    Read the email with that id.

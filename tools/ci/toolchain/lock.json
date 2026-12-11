@@ -1,0 +1,51 @@
+{
+  "schema": 1,
+  "rust": {
+    "channel": "1.99.0",
+    "profile": "minimal",
+    "components": ["rustfmt", "clippy"],
+    "targets": ["wasm32-unknown-unknown", "x86_64-pc-windows-msvc"],
+    "manifestSha256": "ce6dddc886364f8d786514771212cebe9b731ba82d6b859951c6b0ccc516b6a2",
+    "rustcCommit": "b940084d7eb6a299eb4bfeb8e34901bc051e7ac4"
+  },
+  "rustup": {
+    "version": "1.29.3",
+    "initSha256": {
+      "x86_64-unknown-linux-gnu": "b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55",
+      "aarch64-unknown-linux-gnu": "9f608c142e0e38a78957d0661ba1dfaf0b6fb37184cfaa4b9a0aa57af6184282",
+      "aarch64-apple-darwin": "63752a1919a3a4793173ec70f8f212621a7ce38ba6a246095984482f4de20f9f",
+      "x86_64-apple-darwin": "bc107f1fb0228de7fa32413c89c1b305cea9cd256e94b01150cd054128145429"
+    }
+  },
+  "tools": {
+    "cargo-deny": {
+      "version": "0.20.2",
+      "binarySha256": {
+        "linux-x86_64": "b329e25933d01c36dd7c47d84ea5716694f9b7caf53a5003d45674703a8ed54a",
+        "linux-aarch64": "21e797104e371854dde7f05f52d834e70312749d361c168429ced996f2194462"
+      },
+      "assetSha256": {
+        "x86_64-unknown-linux-musl": "9f12ed4c49936e09b48bf862b595cde2fe64fcbd9d74dfacac6131ca824c8d5f",
+        "aarch64-unknown-linux-musl": "995c82be0defc7a025cae49a2aa2644ce8245c9a3318fc4103907c6a285e8c7d"
+      }
+    },
+    "cargo-vet": {
+      "version": "0.10.2",
+      "binarySha256": {
+        "linux-x86_64": "a36409dd46ff2bb3bb6063b0f7fad1f7ca471a938f11b22c07e102ecd6670710",
+        "linux-aarch64": "86abee375b72ce167df28fbb9184a3dbcd6de3b068fb67e7aec9d62a75859b8d"
+      },
+      "crateSha256": "dd93790018205cbbfa161f078ca4631afa8ed57fc8f32482268bcfdf0c0d7499"
+    }
+  },
+  "node": "26.10.0",
+  "python": "3.11",
+  "cargo": {
+    "netRetry": 10,
+    "httpTimeoutSeconds": 60
+  },
+  "image": {
+    "repository": "ghcr.io/hypersonic-laboratories/sylo-rust",
+    "base": "ubuntu:24.04@sha256:73b999393d07f2bf65a40373778a44dc9a6d54ad7718d29247d8ff9413c4d6a8"
+  }
+}

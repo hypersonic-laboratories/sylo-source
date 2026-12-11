@@ -1,0 +1,12 @@
+# Forgetting a person or a subject leaves it out everywhere the person's "don't remember" setting reaches: `sylo note forget`
+
+- **PR:** #2741
+- **Rules:** 52 and 57 (amended in place; one new action, `sylo note forget`; no new rule number, flag code or error code, no wire change, no client protocol minor)
+
+Asked to "forget everything you know about Marco", your Sylo could only `sylo note remove` the notes one by one. The person's chats that said it stayed searchable, the recall and the sweep had nothing to stop them, and a later chat brought back "Turin". The person's setting for what is kept already has the control that reaches all of those: a left-out topic (the client protocol, rules 155 to 161) hides chat and note hits in search, the recall, Lately and the Journal's reads, and keeps the sweep and every note your Sylo writes from holding it.
+
+From this change `sylo note forget --about <topic>` (`write`) adds the topic to that list and removes the notes that match it now. It runs only in a turn a message of the person's own started or joined that is not limited work (rule 37), read at the call; a task, a routine's run, a reaction's or a card outcome's turn and an approved action's second step get `not_allowed`, changing nothing. It counts as one of rule 52's changes, finds the notes as rule 160 matches (among at most 200 the word search hands it), adds the topic last at the version it read (never over a device's change made meanwhile), tells every connection with `keeping` as a device's change is, and removes those notes newest first, at most 25, each with its put-back. A topic already listed is left as it is; a full list is `limit_reached`, a setting that can't be read `unavailable`, and neither changes anything. Rule 52's "no action removes several notes" names this as its one exception.
+
+The result says what it did, that the topic shows under Leave out in Settings where the person can take it off, and never that anything is gone everywhere or for good. Personal Info is unchanged: when the topic names someone they book for, the result tells the model to say that person stays there until they remove them in Personal Info. `sylo note remove`'s page points to the new action.
+
+The client protocol is unchanged: the setting is the server's to keep and to send on every change, whoever made it (its rule 157), and the app's Settings lists the topics from the `keeping` frame, so a topic added this way shows there with no client change.

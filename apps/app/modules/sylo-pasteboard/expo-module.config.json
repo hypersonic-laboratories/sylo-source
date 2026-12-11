@@ -1,0 +1,9 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["SyloPasteboardModule"]
+  },
+  "android": {
+    "modules": ["expo.modules.sylo.pasteboard.SyloPasteboardModule"]
+  }
+}

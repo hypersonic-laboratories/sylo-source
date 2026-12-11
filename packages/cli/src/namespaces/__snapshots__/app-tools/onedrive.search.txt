@@ -1,0 +1,15 @@
+sylo app run --tool onedrive.search: Find files and folders in the person's OneDrive by their words.
+Matches names, details and what files hold.
+
+Gate: read. Changes nothing.
+Usage: sylo app run --tool onedrive.search --arg query=<text> [--arg limit=<n>]
+
+Args:
+  query (required, at most 200 chars): Words to find, such as insurance.
+  limit (default 10, 1 to 30): Most items to list.
+
+Output: up to 5000 characters; longer output is cut.
+
+Examples:
+  sylo app run --tool onedrive.search --arg query=insurance
+    Files about insurance.

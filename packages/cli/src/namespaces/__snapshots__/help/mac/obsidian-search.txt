@@ -1,0 +1,18 @@
+sylo mac obsidian-search: Search an Obsidian vault by note name, words in notes and #tags: paths, titles and a line of context.
+Every word has to be in a note's name or text, ignoring case; a word starting with # is a tag, which finds notes with it, nested tags included. Lists up to --limit notes, name matches first, then the newest.
+
+Gate: read. Changes nothing.
+Usage: sylo mac obsidian-search --query <text> --folder <text> [--limit <n>]
+
+Flags:
+  --query <text> (required, at most 200 chars): Words and #tags, on one line.
+  --folder <text> (required, at most 1024 chars): The vault. A path on their Mac inside a linked vault, starting with ~/, as sylo mac obsidian-search shows it.
+  --limit <n> (default 20, 1 to 50): Most notes to list.
+
+Output: up to 8000 characters; longer output is cut.
+
+Examples:
+  sylo mac obsidian-search --folder "~/Documents/Notes" --query "lease renewal"
+    Notes about the lease.
+  sylo mac obsidian-search --folder "~/Documents/Notes" --query "#project"
+    Every note tagged project.

@@ -1,0 +1,22 @@
+sylo mail filter: Make a filter that handles mail like it as it arrives: trash it, skip the inbox, mark it read or label it.
+For stopping a sender's mail, 'turn off notifications from X', or sorting. It affects mail still to come: clear what is already there with sylo mail tidy. Give at least one of --from, --to, --subject, --query. A filter never forwards. Runs when they ask for it in their own words, with no card.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo mail filter [--from <text>] [--to <text>] [--subject <text>] [--query <text>] --do <trash|archive|read|label> [--label <text>] [--account <text>]
+
+Flags:
+  --from <text> (at most 254 chars): Match mail from this address or domain, such as notifications@plane.so.
+  --to <text> (at most 254 chars): Match mail sent to this address.
+  --subject <text> (at most 200 chars): Match mail with these words in the subject.
+  --query <text> (at most 400 chars): Match mail with these words, as in Gmail's search box.
+  --do <trash|archive|read|label> (required): What to do to mail that matches from now on: trash, archive (skip the inbox), read (mark read) or label (with --label).
+  --label <text> (at most 100 chars): The label's name, for --do label; it is made when the account has none.
+  --account <text> (at most 320 chars): The connected account to use, by its address; needed when several are connected.
+
+Output: up to 500 characters; longer output is cut.
+
+Examples:
+  sylo mail filter --from notifications@plane.so --do trash
+    Send Plane's notifications straight to Trash.
+  sylo mail filter --from news@example.com --do archive
+    Keep a newsletter out of the inbox.

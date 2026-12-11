@@ -1,0 +1,39 @@
+{
+  "sylo": 1,
+  "id": "groceries",
+  "kind": "skill",
+  "version": 1,
+  "title": "Groceries",
+  "subtitle": "A grocery list from a recipe or their list, and an order when they ask",
+  "description": "A grocery list from a recipe or their list, and an order from a store that delivers or has pickup: units, unit prices, substitutions asked first",
+  "by": "Sylo",
+  "can": [
+    "Turns a recipe or a list into a grocery list with units",
+    "Orders from a store that delivers or has pickup when asked",
+    "Asks before it substitutes anything"
+  ],
+  "cannot": ["Touch a cart when they only asked for a list", "Pay for the order itself"],
+  "skill": {
+    "asks": [
+      "Make me the grocery list for carbonara for four on Saturday",
+      "Order my usual groceries for Thursday delivery",
+      "What do I need to buy for the lasagne",
+      "Pickup order from Tesco for tomorrow"
+    ],
+    "words": [
+      "groceries",
+      "grocery",
+      "grocery list",
+      "grocery order",
+      "grocery delivery",
+      "recipe",
+      "ingredients",
+      "pickup order",
+      "supermarket",
+      "takeout",
+      "what to buy for"
+    ],
+    "needs": ["browser"],
+    "tasks": ["lab-mem-guest-diet", "lab-groc-list-no-cart"]
+  }
+}

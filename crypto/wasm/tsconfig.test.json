@@ -1,0 +1,12 @@
+{
+  // Type-checks the tests: Node's in Node, the Workers' with the test pool's types. Nothing is emitted.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "noEmit": true,
+    "rootDir": ".",
+    "types": ["node", "@cloudflare/vitest-pool-workers/types"]
+  },
+  "include": ["ts", "test", "vitest.config.ts"],
+  "references": [{ "path": "../../packages/protocol" }, { "path": "../../packages/vectors" }]
+}

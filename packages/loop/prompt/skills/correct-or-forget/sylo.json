@@ -1,0 +1,37 @@
+{
+  "sylo": 1,
+  "id": "correct-or-forget",
+  "kind": "skill",
+  "version": 1,
+  "title": "Correct or forget",
+  "subtitle": "Fix a fact kept wrong, or forget one you name",
+  "description": "Fix a fact Sylo has kept wrong, or forget one they name: find every place it lives, change or remove it, search again, say exactly what was done",
+  "by": "Sylo",
+  "can": ["Finds every place a fact lives and changes or removes it", "Searches again and says exactly what was done"],
+  "cannot": ["Delete your mail or calendar events", "Save something new in place of the old fact"],
+  "skill": {
+    "asks": [
+      "Actually forget my gym pin",
+      "Sorry, it's Dr Leigh, I spelled it wrong",
+      "That's wrong, my flight is on the 9th",
+      "Forget everything about Marco"
+    ],
+    "words": [
+      "forget",
+      "forget that",
+      "forget my",
+      "that's wrong",
+      "that is wrong",
+      "that's not right",
+      "actually it's",
+      "actually its",
+      "i spelled",
+      "spelled it wrong",
+      "correction",
+      "don't remember",
+      "stop remembering",
+      "delete what you know"
+    ],
+    "tasks": ["lab-mem-update-locker", "lab-mem-abstain", "lab-mem-forget-pin", "lab-mem-correct-spelling"]
+  }
+}

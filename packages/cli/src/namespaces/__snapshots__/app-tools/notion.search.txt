@@ -1,0 +1,22 @@
+sylo app run --tool notion.search: Find pages and databases in the person's Notion by title, or list what they edited last.
+Says how many it found and whether there may be more, with the cursor. Only shared pages are found, by title: never the text inside one. To find a fact, list with kind=all and no query, then notion.read-page.
+
+Gate: read. Changes nothing.
+Usage: sylo app run --tool notion.search [--arg query=<text>] [--arg kind=<page|database|all>] [--arg recent=<true|false>] [--arg limit=<n>] [--arg cursor=<text>]
+
+Args:
+  query (at most 200 chars): Words of the title; leave out to list everything.
+  kind (default page): What to find; all is both.
+  recent: Put the most recently edited first.
+  limit (default 10, 1 to 25): Most results to list.
+  cursor (at most 64 chars): The cursor a search ended with, to list the results after it.
+
+Output: up to 4000 characters; longer output is cut.
+
+Examples:
+  sylo app run --tool notion.search --arg recent=true --arg limit=5
+    The five pages edited last.
+  sylo app run --tool notion.search --arg query=Tasks --arg kind=database
+    Find a database.
+  sylo app run --tool notion.search --arg query=Trip --arg cursor=CURSOR
+    The results after the ones a search ended with.

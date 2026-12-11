@@ -1,0 +1,112 @@
+<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { color-scheme: light dark; --ink: #1c1c1e; --soft: #6b6b73; --line: #e6e6ec; --track: #ececf2; --ok: #2f9e6b; --warn: #d98a1f; --bad: #d4453b; --bg: #fff; --card: #f7f7fb; }
+  @media (prefers-color-scheme: dark) { :root { --ink: #f2f2f7; --soft: #9a9aa3; --line: #2c2c31; --track: #2a2a31; --ok: #4cc38a; --warn: #f0a63a; --bad: #f2695e; --bg: #000; --card: #121216; } }
+  body { margin: 0; padding: 16px 16px 32px; font: 15px/1.35 -apple-system, system-ui, sans-serif; color: var(--ink); background: var(--bg); }
+  h1 { font-size: 22px; margin: 4px 0 2px; }
+  .sub { color: var(--soft); font-size: 13px; margin-bottom: 14px; }
+  .card { background: var(--card); border-radius: 16px; padding: 14px; margin-bottom: 10px; box-shadow: inset 0 0 0 1px var(--line); }
+  .top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+  .name { font-weight: 600; overflow-wrap: anywhere; }
+  .tag { color: var(--soft); font-size: 12px; white-space: nowrap; }
+  .meter { margin-top: 8px; }
+  .meter .row { display: flex; justify-content: space-between; font-size: 12px; color: var(--soft); margin-bottom: 4px; }
+  .bar { height: 8px; border-radius: 4px; background: var(--track); overflow: hidden; }
+  .fill { height: 100%; border-radius: 4px; background: var(--ok); }
+  .none { color: var(--soft); font-size: 12px; margin-top: 8px; }
+  .error { padding: 18px; border-radius: 16px; background: var(--card); box-shadow: inset 0 0 0 1px var(--bad); }
+  .error b { color: var(--bad); }
+  button { font: inherit; margin-top: 10px; padding: 8px 14px; border-radius: 12px; border: 1px solid var(--line); background: transparent; color: inherit; }
+</style>
+<h1>Usage</h1>
+<div class="sub" id="stamp">Asking your Mac...</div>
+<div id="out"></div>
+<script>
+  const URL = "http://127.0.0.1:4317/api/profiles";
+  const PICK = ["profiles[].name", "profiles[].plan", "profiles[].state", "profiles[].enabled", "profiles[].usage_5h_percent", "profiles[].usage_5h_resets_at", "profiles[].usage_7d_percent", "profiles[].usage_7d_resets_at"];
+  const out = document.getElementById("out");
+  const stamp = document.getElementById("stamp");
+  const tone = (p) => (p >= 95 ? "var(--bad)" : p >= 75 ? "var(--warn)" : "var(--ok)");
+  function resets(iso) {
+    const ms = Date.parse(iso) - Date.now();
+    if (!Number.isFinite(ms)) return "";
+    if (ms <= 0) return "resetting";
+    const mins = Math.round(ms / 60000);
+    if (mins < 60) return "resets in " + mins + " min";
+    const hours = Math.floor(mins / 60);
+    return hours < 48 ? "resets in " + hours + " h " + (mins % 60) + " min" : "resets in " + Math.round(hours / 24) + " days";
+  }
+  function meter(label, percent, at) {
+    const box = document.createElement("div");
+    box.className = "meter";
+    if (typeof percent !== "number") {
+      box.className = "none";
+      box.textContent = label + ": no reading";
+      return box;
+    }
+    const head = document.createElement("div");
+    head.className = "row";
+    const left = document.createElement("span");
+    left.textContent = label + " " + Math.round(percent) + "%";
+    const right = document.createElement("span");
+    right.textContent = resets(at);
+    head.append(left, right);
+    const bar = document.createElement("div");
+    bar.className = "bar";
+    const fill = document.createElement("div");
+    fill.className = "fill";
+    fill.style.width = Math.max(0, Math.min(100, percent)) + "%";
+    fill.style.background = tone(percent);
+    bar.append(fill);
+    box.append(head, bar);
+    return box;
+  }
+  function failed(message) {
+    out.textContent = "";
+    const box = document.createElement("div");
+    box.className = "error";
+    const b = document.createElement("b");
+    b.textContent = "Can't reach HyperRouter. ";
+    box.append(b, message);
+    const again = document.createElement("button");
+    again.textContent = "Try again";
+    again.onclick = load;
+    box.append(document.createElement("br"), again);
+    out.append(box);
+    stamp.textContent = "Not connected";
+  }
+  async function load() {
+    let reply;
+    try {
+      reply = await sylo.call("host.fetch", { url: URL, pick: PICK });
+    } catch (error) {
+      failed(error && error.message ? error.message : "Your Mac didn't answer.");
+      return;
+    }
+    const body = reply && reply.body;
+    if (!reply || reply.status !== 200 || !body || !Array.isArray(body.profiles)) {
+      failed("HyperRouter answered " + (reply && reply.status ? reply.status : "nothing") + ".");
+      return;
+    }
+    out.textContent = "";
+    for (const profile of body.profiles) {
+      const card = document.createElement("div");
+      card.className = "card";
+      const top = document.createElement("div");
+      top.className = "top";
+      const name = document.createElement("span");
+      name.className = "name";
+      name.textContent = profile.name;
+      const tag = document.createElement("span");
+      tag.className = "tag";
+      tag.textContent = [profile.plan, profile.enabled === false ? "off" : profile.state].filter(Boolean).join(" · ");
+      top.append(name, tag);
+      card.append(top, meter("5 hours", profile.usage_5h_percent, profile.usage_5h_resets_at), meter("7 days", profile.usage_7d_percent, profile.usage_7d_resets_at));
+      out.append(card);
+    }
+    stamp.textContent = "Updated " + new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  }
+  load();
+  setInterval(load, 30000);
+</script>

@@ -1,0 +1,15 @@
+Sylo
+Copyright (c) 2026 Hypersonic Laboratories
+
+Sylo is licensed under the GNU Affero General Public License v3.0 (AGPL-3.0); the full text is in LICENSE.
+
+This part is licensed under the MIT License instead, so what others build on it isn't bound by the AGPL:
+
+- `packages/bundle`: MIT (`packages/bundle/LICENSE`)
+
+Third-party code keeps its own licence, named in the folder that holds it.
+
+The name Sylo, the Sylo logo, the hedgehog character and the pictures, clips and sounds that show them are not under either licence: they
+stand for the product Hypersonic Laboratories makes. Run and change the code as its licence allows, and give what you offer to others a name and
+a look of its own. Other companies' names and logos here (the services your Sylo connects to among them) are their owners', shown only to
+name those services.

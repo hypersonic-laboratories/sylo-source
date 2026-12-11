@@ -1,0 +1,14 @@
+sylo files info: Tell about one file the person keeps: its line, its checksum and whether it has words.
+The same line sylo files list gives, then its SHA-256 (the first 16 hex digits) and whether sylo files read has words for it.
+
+Gate: read. Changes nothing.
+Usage: sylo files info --file <text>
+
+Flags:
+  --file <text> (required, at most 23 chars): The file's id, as sylo files list shows it, with or without the #.
+
+Output: up to 1200 characters; longer output is cut.
+
+Examples:
+  sylo files info --file fAbCdEfGhIjKlMnOpQrStU
+    About one file.

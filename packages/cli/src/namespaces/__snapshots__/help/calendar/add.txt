@@ -1,0 +1,27 @@
+sylo calendar add: Add an event to the person's calendar.
+Each --guest gets an invitation by email from the calendar, and the result names them.
+
+Gate: consequential. Read this manual in each run before using it; this page says whether it waits for the person's approval.
+Usage: sylo calendar add --title <text> --start <text> [--minutes <n>] [--all-day] [--days <n>] [--place <text>] [--note <text>] [--guest <text>...] [--zone <text>] [--account <text>]
+
+Flags:
+  --title <text> (required, at most 300 chars): The event's title, on one line.
+  --start <text> (required, at most 16 chars): When it starts, on the clock of --zone: YYYY-MM-DDTHH:MM; with --all-day, its first day, YYYY-MM-DD.
+  --minutes <n> (1 to 10080): How long it lasts; an hour when absent.
+  --all-day: An all-day event, with no time of day.
+  --days <n> (1 to 366): How many days an all-day event lasts; one when absent.
+  --place <text> (at most 300 chars): Where it is, on one line.
+  --note <text> (at most 4000 chars): A note to keep with it.
+  --guest <text> (at most 254 chars, up to 50 times): A guest's email address, such as ana@example.com.
+  --zone <text> (at most 64 chars): The time zone the times are in, by its IANA name, such as Europe/Lisbon; the person's own when absent.
+  --account <text> (at most 320 chars): The connected account to use, by its address; needed when several are connected.
+
+Output: up to 600 characters; longer output is cut.
+
+Examples:
+  sylo calendar add --title Dentist --start 2026-10-14T09:30 --minutes 45 --place "Rua Augusta 1"
+    A visit on Wednesday.
+  sylo calendar add --title "Project review" --start 2026-10-15T15:00 --guest ana@example.com --guest bo@example.com
+    An hour with Ana and Bo, who are invited.
+  sylo calendar add --title "Lisbon trip" --start 2026-10-19 --all-day --days 3
+    Monday to Wednesday, all day.

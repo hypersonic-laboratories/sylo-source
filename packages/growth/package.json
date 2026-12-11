@@ -1,0 +1,19 @@
+{
+  "name": "@sylo/growth",
+  "private": true,
+  "type": "module",
+  "description": "How a test claims a cost stays linear without a wall-clock ceiling: the ratio of two sizes' times. No dependencies, so any package's tests can use it.",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "@sylo/source": "./src/growth.ts",
+      "types": "./dist/growth.d.ts",
+      "default": "./dist/growth.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:"
+  }
+}

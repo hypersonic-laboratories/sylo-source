@@ -1,0 +1,13 @@
+sylo schedule pause: Pause a routine until the person wants it back; times it misses meanwhile are skipped.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo schedule pause --id <text>
+
+Flags:
+  --id <text> (required, at most 22 chars): The routine's id, from sylo schedule list.
+
+Output: up to 300 characters; longer output is cut.
+
+Examples:
+  sylo schedule pause --id morningBriefOnWeekdays
+    Pause it while they're away.

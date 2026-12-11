@@ -1,0 +1,10 @@
+# A sign-in request may be for a step that asks for the email or username alone
+
+- **PR:** #2644
+- **Rules:** 591 and 593 amended in place (rule 591's field list gains `username`, rule 593's choice gains one sentence); capability `signin_username` (`CAPS`), no new minor and no new rule number. Client minors stay at 1.273.
+
+Capability `signin_username`. A full device that speaks it may be sent a `signin` request whose `field` is `username`: the page's step asks for the account's email or username alone (a first step before the password, or the whole step of a code or link sign-in). The request is the username field itself, so `username` is `false` on it (a `username` request with `username: true`, or with `parts`, `mail` or `link`, is `invalid_frame`). Every other member is as for a `password` request.
+
+The device chooses among the logins whose origins take in exactly the request's origin (never a sibling) and that hold a username; a login with a username and no password is a candidate. It seals the answer with the existing login fill, which holds the username alone when the login has no password. When no exact-origin login holds a username it says `needs_you` with the new word `no_username` (added last to the words of `signin_hold`); the absence of a password is never `no_password` for a `username` request. The caps, the lease, the level, the never-fill sites and the frame-of-another-site rule apply as to a `password` request. The task's pin is shared with the password step of the same site: a password request after a `username` answer is answered with the same login, or not at all.
+
+A connection that did not say `signin_username` in its `hello` is sent today's frame: a `signin` with `field: "username"` reads `field: "password"` and `username: true`, and a `run_update` whose `hold.why` is `no_username` reads `why: "no_password"`, the word a device without the capability said for that step (a `needs_you` always carries a word). The web key page says its capabilities explicitly and does not speak it.

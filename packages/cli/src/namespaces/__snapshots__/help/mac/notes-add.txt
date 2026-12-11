@@ -1,0 +1,16 @@
+sylo mac notes-add: Add a note to Notes on their Mac.
+The Mac does it, or asks them on the Mac first and waits for their answer, or refuses.
+
+Gate: consequential. Read this manual in each run before using it; this page says whether it waits for the person's approval.
+Usage: sylo mac notes-add --title <text> --text <text> [--folder <text>]
+
+Flags:
+  --title <text> (required, at most 200 chars): The note's title, on one line.
+  --text <text> (required, at most 20000 chars): The note's text.
+  --folder <text> (at most 100 chars): The Notes folder to put it in, by its name; the default folder when left out.
+
+Output: up to 300 characters; longer output is cut.
+
+Examples:
+  sylo mac notes-add --title Groceries --text "eggs, oat milk"
+    Start a groceries note.

@@ -1,0 +1,457 @@
+[
+  {
+    "file": "apps/edge/src/own-acts.ts",
+    "symbol": "ADDRESS_WORD",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "apps/edge/src/own-acts.ts",
+    "symbol": "ANSWER_FILLER",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "apps/edge/src/own-acts.ts",
+    "symbol": "CLOCK_PHRASE",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "apps/edge/src/own-acts.ts",
+    "symbol": "GAP",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "apps/edge/src/own-acts.ts",
+    "symbol": "GENERIC",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "apps/edge/src/own-acts.ts",
+    "symbol": "NEGATES",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "apps/edge/src/own-acts.ts",
+    "symbol": "OWNERS",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "apps/edge/src/own-acts.ts",
+    "symbol": "OWNER_WORD",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "apps/edge/src/own-acts.ts",
+    "symbol": "OwnActs",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "apps/edge/src/own-acts.ts",
+    "symbol": "OwnActs.receipt",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "apps/edge/src/own-acts.ts",
+    "symbol": "PRONOUN",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "apps/edge/src/own-acts.ts",
+    "symbol": "SALARY_WORD",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "apps/edge/src/own-acts.ts",
+    "symbol": "askedData",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "apps/edge/src/own-acts.ts",
+    "symbol": "clockGroups",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "apps/edge/src/own-acts.ts",
+    "symbol": "noteNumberOf",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "apps/edge/src/own-acts.ts",
+    "symbol": "noteNumbers",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "apps/edge/src/own-acts.ts",
+    "symbol": "removalClause",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "apps/edge/src/own-acts.ts",
+    "symbol": "removalSaid",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "apps/edge/src/own-acts.ts",
+    "symbol": "stripClock",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "apps/edge/src/own-words.ts",
+    "symbol": "NEGATIONS",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "apps/edge/src/sylo.ts",
+    "symbol": "Sylo",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "apps/edge/src/sylo.ts",
+    "symbol": "Sylo.held",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "apps/edge/src/sylo.ts",
+    "symbol": "Sylo.offerEnds",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words-tongues.ts",
+    "symbol": "ES_CLAUSE_END",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words-tongues.ts",
+    "symbol": "ES_FORGET",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words-tongues.ts",
+    "symbol": "ES_NOTE",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words-tongues.ts",
+    "symbol": "ES_NOT_BEFORE",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words-tongues.ts",
+    "symbol": "ES_REMIND",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words-tongues.ts",
+    "symbol": "ES_TODO",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words-tongues.ts",
+    "symbol": "KO_NOT",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words-tongues.ts",
+    "symbol": "KO_NOTE",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words-tongues.ts",
+    "symbol": "KO_REMIND",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words-tongues.ts",
+    "symbol": "KO_TODO",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words-tongues.ts",
+    "symbol": "KO_TOLD",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "ABOUT_SOMEONE_ELSE",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "ACT_ASKS",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "ADD_LED",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "CHANGES_INSTRUCTION",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "CHATTER",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "CLAUSE_JOINER",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "CONTENT_QUESTION",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "DANGLING_JOINER",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "DOC_ASKS",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "DONT_REMIND",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "EDIT_LED",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "FIX_CUE",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "FIX_LEAD",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "FIX_PAIR",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "FIX_PLAIN",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "FORGET_EMPTY",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "INSTRUCTION_NOUN",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "KIND_OF_NOTE",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "LISTED_OR_ADDED",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "NAMES_ALL",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "NOTE_ASKS",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "NOTE_LEAD",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "NOT_A_STATEMENT",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "OF_THEIR_PAST",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "OWN_INSTRUCTIONS",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "PAGE_IT_IS_ON",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "PLAIN_VALUE",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "READBACK_OPEN",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "READING_CUE",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "READING_PAGES",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "READS_INSTRUCTIONS_OPEN",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "READ_ASKS",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "REMOVAL_LED",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "REMOVAL_NOUN",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "REMOVAL_PLURAL",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "RUN_ASKS",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "RUN_STOPS",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "STANDING_ASK",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "STATE_ASKS",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "STATE_OBJECTS",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "STOPS_A_WAY",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "TASK_LOOK",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "THEIR_PAGES",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "THE_TASK",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "TIME_NAMED",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "UPDATE_NOT",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "UPDATE_NOW",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "YOU_KNOW_OF_ME",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "asksAboutRunningTask",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "correctionOf",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "forgetOf",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "holdsStanding",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "loneStatements",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "noteNamed",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "numberChosen",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "plainValueOf",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  },
+  {
+    "file": "packages/loop/src/own-words.ts",
+    "symbol": "readsBackNotes",
+    "why": "meaning read by code; the slice replaces it with the model's reading"
+  }
+]

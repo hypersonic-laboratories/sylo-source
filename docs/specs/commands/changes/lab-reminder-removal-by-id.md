@@ -1,0 +1,15 @@
+# In lab, a reminder the plan names is cancelled or moved, and the rest is picked by id
+
+- **PR:** this one
+- **Rules:** none new; this narrows how code reads a reminder's removal or change in lab mode (staging) only, under rule 195, and words the refusals of `sylo remind add` for a date each year. No wire change, no client protocol minor or capability.
+
+On the bench a person set two reminders and then wrote "Actually, cancel the insurance one, and move the dentist one to 10". The dentist one moved and the insurance one stayed: the plan's removal was refused because no word of the message is "reminder". Their next message, "Cancel whatever reminders you just made for me", was answered "Cancel all 14 reminders?", because the plural "reminders" read as all of them.
+
+In lab mode:
+
+1. **No pattern decides a reminder's removal or change.** The plan's removal or change act for a reminder is its reading of the message. Code no longer asks that the message open with a removal or change verb and name a reminder, and no longer reads a time alone from the message: the time is the one the plan's words name, and it must be a clock time the message holds too (a format check). The words naming the reminder must still be the person's own. To-dos and notes keep their checks.
+2. **Code takes off or moves the one reminder the words name,** by its words or by its time alone, as before. Several that match are still the numbered list that asks which, and a 12-hour time with no am or pm ("the 7:30 one") still matches both halves of the day.
+3. **Words that name no reminder are the turn's model's.** When the plan's words match none of them ("whatever you just made", "all of them", nothing), code removes or changes nothing and asks nothing: the refusal is `model_picks`, code says no line for it, and the item stays with the turn's model, which reads the conversation and `sylo remind list` and cancels or changes by id (`sylo remind cancel --id`, `sylo remind change --id`). Code no longer reads "all" from the words of a reminder's removal. A to-do's "all" still asks to confirm.
+4. **A time with no reminder at it** says the time as the words gave it: "Not changed: no reminder at 7:30." for a time that was either half of the day, "at 7:30 pm" for one that was one.
+
+`sylo remind add` keeps no repeat by the year. Its `--repeat` is read by the action and not by the flag reader, so a value it has no repeat for (`yearly`) is refused with `invalid_flag_value`, "--repeat takes daily, weekdays or weekly.", and the hint "Nothing repeats by the year: set a birthday or another yearly date for its next date, once (--at YYYY-MM-DDTHH:MM, no --repeat), and say it is for that date only." The refusals of an `--at` it cannot read and of an `--every` out of range end with the same sentence. The flag's line in the manual reads "With one date and time: daily, weekdays, or weekly on that weekday. Never yearly: set a birthday once." Before, each yearly shape got a refusal that did not say how, and a yearly birthday failed four times in a row.

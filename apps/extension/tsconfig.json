@@ -1,0 +1,12 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    // esbuild bundles the worker and the popup, and they share code with the app, which Metro bundles: both resolve as a bundler does.
+    "module": "preserve",
+    "moduleResolution": "bundler",
+    "types": ["node"],
+    "lib": ["ES2024", "DOM", "WebWorker.ImportScripts"]
+  },
+  "include": ["src"]
+}

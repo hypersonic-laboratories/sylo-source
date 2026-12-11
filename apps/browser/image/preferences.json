@@ -1,0 +1,14 @@
+{
+  "browser": {
+    "custom_chrome_frame": false,
+    "window_placement": { "maximized": true }
+  },
+  "profile": {
+    "default_content_setting_values": {
+      "geolocation": 2,
+      "media_stream_camera": 2,
+      "media_stream_mic": 2,
+      "notifications": 2
+    }
+  }
+}

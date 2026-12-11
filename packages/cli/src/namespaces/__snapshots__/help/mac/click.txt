@@ -1,0 +1,21 @@
+sylo mac click: Click an element, or a point, in an app's window on their Mac.
+Name an element by its number from sylo mac look (--ref), or a point in that look's window (--x and --y, in its points). An element is pressed without moving the pointer when the app allows it. A click on something that pays, buys or books asks the person on the Mac first. The Apple menu and Services never work. It stops at once if the person uses the mouse or keyboard.
+
+Gate: consequential. Read this manual in each run before using it; this page says whether it waits for the person's approval.
+Usage: sylo mac click --app <text> [--ref <text>] [--x <n>] [--y <n>] [--double] [--right]
+
+Flags:
+  --app <text> (required, at most 64 chars): The app, by the name the Mac shows, such as Notes.
+  --ref <text> (at most 5 chars): The element's number from sylo mac look, such as e12.
+  --x <n> (0 to 32767): Points from the window's left edge, as sylo mac look --ocr measures them.
+  --y <n> (0 to 32767): Points from the window's top edge.
+  --double: A double-click.
+  --right: A right-click.
+
+Output: up to 600 characters; longer output is cut.
+
+Examples:
+  sylo mac click --app Notes --ref e12
+    Press element e12 in Notes.
+  sylo mac click --app TextEdit --x 120 --y 80 --double
+    Double-click a point in TextEdit's window.

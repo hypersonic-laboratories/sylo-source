@@ -1,0 +1,25 @@
+sylo task ask: Inside a task only: ask the person something you can't go on without, and wait.
+The question reaches them as your text. End your reply after it: their answer comes as your next message. With --option, give the answers they tap: Yes and No in their language for a yes or no, the choices for a pick (one or several with --multiple); none when they type the answer. In a browser task, --takeover is how you ask them to take over: it puts the take-over card in their chat; words alone never do.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo task ask --question <text> [--option <text>...] [--multiple] [--takeover]
+
+Flags:
+  --question <text> (required, at most 600 chars): One short question, written to them.
+  --option <text> (at most 200 chars, up to 12 times): One answer they can pick, in a few words; give 2 to 12.
+  --multiple: More than one of the options may fit.
+  --takeover: Browser task only: ask them to take over the browser. Always give it when you ask that.
+
+Output: up to 200 characters; longer output is cut.
+
+Examples:
+  sylo task ask --question "Which day works better?" --option Friday --option Saturday
+    Ask them to pick a day.
+  sylo task ask --question "Shall I book the 7pm table?" --option Yes --option No
+    Ask a yes or no.
+  sylo task ask --question "What did you pay at the desk, and which clinic was it?"
+    Ask for what only they can type.
+  sylo task ask --question "Which of these shops do you buy from?" --option Worten --option Fnac --option MediaMarkt --multiple
+    Ask which shops to use, with the ones you found as options.
+  sylo task ask --takeover --question "Could you solve the check on this page?"
+    Ask them to take over the browser.

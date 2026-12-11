@@ -1,0 +1,33 @@
+# The image needs the workspace's manifests, lockfile and settings (pnpm checks the lockfile against every manifest), the broker, the image's
+# files, @sylo/protocol's sources, @sylo/crypto's with its release module, and the code host's crates with the desktop workspace's manifest
+# and lockfile and the manifests of the crypto crates it links: nothing else of the checkout, nothing else built or installed on the host, and
+# never a local box's password.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!patches
+!apps/*/package.json
+!packages/*/package.json
+!crypto/mobile/package.json
+!crypto/mobile-check/package.json
+!crypto/wasm/package.json
+!tools/package.json
+!tools/chat/package.json
+!.railway/package.json
+!apps/browser/image
+!apps/browser/src
+!packages/protocol/src
+!crypto/wasm/ts
+!crypto/wasm/dist/wasm/sylo_crypto.wasm
+!apps/desktop/src-tauri/Cargo.toml
+!apps/desktop/src-tauri/Cargo.lock
+!apps/desktop/src-tauri/host-core
+!apps/desktop/src-tauri/code-host
+!crypto/Cargo.toml
+!crypto/core/Cargo.toml
+!crypto/native/Cargo.toml
+!crypto/wasm/Cargo.toml
+
+**/node_modules
+apps/browser/.local

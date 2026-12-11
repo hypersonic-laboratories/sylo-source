@@ -1,0 +1,32 @@
+{
+  "$schema": "../edge/node_modules/wrangler/config-schema.json",
+  // The web build (`pnpm build:web`), served as static assets by a Worker with no script of its own; the edge's wrangler runs this config, as the
+  // app has none. The top level is local only (`wrangler dev`): its name is no deployed Worker's, so a deploy without `--env` finds no token
+  // that covers it.
+  "name": "sylo-cloud-app-local",
+  // Not past the newest date the edge's runtime takes; move both together.
+  "compatibility_date": "2026-08-15",
+  // A screen's address is the app's own route, so any path without a file serves the app.
+  "assets": { "directory": "./dist/web", "not_found_handling": "single-page-application" },
+  // No usage metrics to Cloudflare from the CLI.
+  "send_metrics": false,
+  // Inherited by every environment: each one serves only on its custom domain, the one address people use, and never at the Worker's
+  // workers.dev or per-version preview addresses.
+  "workers_dev": false,
+  "preview_urls": false,
+  // No script runs, so there's nothing of ours to log, and no per-request lines either.
+  "observability": { "enabled": false },
+  "env": {
+    "staging": {
+      // Spelled out because the deploy token covers only the Workers it names.
+      "name": "sylo-cloud-app-staging",
+      "routes": [{ "pattern": "app.staging.sylo.im", "custom_domain": true }]
+    },
+    // Production: the build made with EXPO_PUBLIC_SYLO_ENV=production, whose `_headers` the build writes for production's own addresses
+    // (scripts/web-headers.mjs).
+    "production": {
+      "name": "sylo-cloud-app",
+      "routes": [{ "pattern": "app.sylo.im", "custom_domain": true }]
+    }
+  }
+}

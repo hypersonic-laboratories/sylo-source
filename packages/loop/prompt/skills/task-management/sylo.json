@@ -1,0 +1,23 @@
+{
+  "sylo": 1,
+  "id": "task-management",
+  "kind": "skill",
+  "version": 1,
+  "title": "Task management",
+  "subtitle": "Their to-do list and reminders: add, read back, finish, remind",
+  "description": "Their to-do list and reminders: add once, read back, finish, and remind at a time",
+  "by": "Sylo",
+  "can": ["Adds to their list once and reads it back", "Finishes items and sets a reminder at a time"],
+  "cannot": ["Add the same item twice", "Check a repeat itself: that is a routine"],
+  "skill": {
+    "asks": [
+      "Add oat milk to my list",
+      "Remind me tomorrow at 9 to call the garage",
+      "What's left on my to-do list",
+      "Put what I need to do from that email on my list"
+    ],
+    "words": ["to-do", "todo", "to do", "remind", "reminder", "remind me", "my list", "task", "tasks", "what's left", "shopping list", "grocery list"],
+    "covers": ["remind-me"],
+    "tasks": ["lab-admin-todo-list", "lab-admin-reminder-far", "lab-amb-act-dont-ask", "lab-multi-trip-from-mail", "lab-todo-no-dup", "lab-todo-from-mail"]
+  }
+}

@@ -1,0 +1,1 @@
+- React to their message with sylo chat react --emoji 👍 for an ok, done, thanks, good news or a joke, adding nothing if that says it all; questions, small talk, sad news and anything to do get words.

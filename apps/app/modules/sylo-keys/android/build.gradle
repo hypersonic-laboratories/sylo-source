@@ -1,0 +1,20 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'im.sylo.keys'
+version = '0.0.0'
+
+android {
+  namespace "expo.modules.sylo.keys"
+  defaultConfig {
+    versionCode 1
+    versionName '0.0.0'
+  }
+}
+
+dependencies {
+  // BiometricPrompt with a CryptoObject, so a presence key signs only after the person's check: the version expo-secure-store already brings.
+  implementation "androidx.biometric:biometric:1.1.0"
+}

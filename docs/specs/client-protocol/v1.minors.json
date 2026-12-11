@@ -1,0 +1,329 @@
+{
+  "$comment": "The client protocol's minors in the order they landed on main (specs README, Versions). Append yours as the last line when your PR lands: its minor one above the last line's, `after` the last line's minor, `wire` true when hello.minor rises to it, `gate` the exported constant of packages/protocol/src/client that holds a wire minor, `what` one line naming the change and its PR, `row` the SHA-256 of its changelog row. Never edit a line that landed: tools/src/ci/ledger.ts compares them with main's. packages/protocol/src/client/minors.test.ts checks it.",
+  "frozen": {
+    "upTo": 204,
+    "neverLanded": [31, 32, 37, 55, 56, 61, 63, 68, 92, 139, 140, 149, 157, 167, 173, 174, 175, 176, 178, 180, 182, 184, 187, 188, 192, 194, 197, 198, 202]
+  },
+  "landed": [
+    {
+      "minor": 210,
+      "after": 204,
+      "wire": true,
+      "gate": "CODE_COMMAND_MINOR",
+      "what": "a coding run's command lines (#1948)",
+      "row": "855c0dc91bfc582e6fb957751393c408c6d92fd9c74738d23570b9737d53465e"
+    },
+    {
+      "minor": 212,
+      "after": 210,
+      "wire": false,
+      "what": "a host the server holds as unlinked is closed before its proof is judged (#1953)",
+      "row": "c950152a2f15b7579594fcc756a5e45f7959cb4fcae3d1ab4c71bfc0b896e60d"
+    },
+    {
+      "minor": 222,
+      "after": 212,
+      "wire": true,
+      "gate": "TASK_KEY_MINOR",
+      "what": "a task that outlives the session asks a device for its own key (#1945)",
+      "row": "1af505bbc82c7df116611dcae5d8bbf0b60c41a2b45ff3de546660b61e2abf97"
+    },
+    {
+      "minor": 223,
+      "after": 222,
+      "wire": true,
+      "gate": "WORK_SOURCE_MINOR",
+      "what": "where work came from: source on run_start, run_detail, todos and cards, sealed with a note (#1960)",
+      "row": "cdc7071a73d0068b563b1379d1eea26fa88bfde7642b6e2f2c2b7c78b7f15555"
+    },
+    {
+      "minor": 224,
+      "after": 223,
+      "wire": true,
+      "gate": "REMOTE_FILES_MINOR",
+      "what": "a device reads one part of a file in a coding session's folders, carried by the server (#1981)",
+      "row": "4f0c05f6bd093419eb981c95022953ce7841136b6864c115a700a50ba77c9e77"
+    },
+    {
+      "minor": 225,
+      "after": 224,
+      "wire": true,
+      "gate": "HUB_SHOWN_MINOR",
+      "what": "the manifest a person was shown, on apps_set (#1933)",
+      "row": "a11f1b2c139a048a8a5ec52b34d15404ba33ee9a10ad09ac4bfa47caca2f339b"
+    },
+    {
+      "minor": 226,
+      "after": 225,
+      "wire": true,
+      "gate": "COMPANION_CONNECT_MINOR",
+      "what": "a browser connects accounts for reading and is told which are held (#1968)",
+      "row": "f84f86b2ffd39b04b5a1a421f3f38e2c7a0294b1ad727566e59abc16aad4257d"
+    },
+    {
+      "minor": 227,
+      "after": 226,
+      "wire": true,
+      "gate": "REMOTE_MODELS_MINOR",
+      "what": "a linked computer's Claude Code lists the models it offers, and a run may start with any of them (#1978)",
+      "row": "78b34f835690676d5584696c1157d8f82c64527f3612c9802605b533e5f501e4"
+    },
+    {
+      "minor": 228,
+      "after": 227,
+      "wire": true,
+      "gate": "STEP_HISTORY_MINOR",
+      "what": "a task's whole history of steps, and the words that reached it kept whole (#1802)",
+      "row": "1e3815f86b7de170179fa30add88c59abd430b0855b3459b709011aee4c1e587"
+    },
+    {
+      "minor": 229,
+      "after": 228,
+      "wire": true,
+      "gate": "REMOTE_TAIL_MINOR",
+      "what": "a session is read from its end and upwards (#1973)",
+      "row": "d8dedcac1cca9ecae7821b1b34685892297442d2732662b7ff704e6f02b625b2"
+    },
+    {
+      "minor": 230,
+      "after": 229,
+      "wire": true,
+      "gate": "REMOTE_MODE_MINOR",
+      "what": "a coding session may be started to ask nothing before a tool (#1972)",
+      "row": "a0deb945205d02d2230a9982f03c6759325282625518f40f13134429be1df24a"
+    },
+    {
+      "minor": 231,
+      "after": 230,
+      "wire": true,
+      "gate": "DRIVE_USAGE_MINOR",
+      "what": "the storage in five parts, a line for each app and the places the room comes from (the Drive's usage breakdown, #1987)",
+      "row": "1e72f9ccd0a9184074395598589240ed5d046d50b209bbe592adb687b1f7cece"
+    },
+    {
+      "minor": 232,
+      "after": 231,
+      "wire": true,
+      "gate": "DOCK_MINOR",
+      "what": "the record of apps may dock more than five, and a connection below is told only the first five and writes back keeping the rest, shown exactly what it sent (#2010)",
+      "row": "72745ee4ab923af51f3572bb8db0039d861495fbbd6eeb62f4968d1971b9a776"
+    },
+    {
+      "minor": 233,
+      "after": 232,
+      "wire": false,
+      "what": "everything an app's task makes, documents and pictures too, is the app's in the Drive's usage; the drift log line is gone (#1987 follow-ups)",
+      "row": "fadbcac4d5692f23f065f53e7bb83b8667a277f21c5a6d8c9e554a7fea4717cd"
+    },
+    {
+      "minor": 234,
+      "after": 233,
+      "wire": true,
+      "gate": "HUB_STATUS_MINOR",
+      "what": "how each Hub tool app stands, on the apps frame (#2012)",
+      "row": "e82c32a0f590616fd80348009828ac8493ab672d99952a5fedd200a5fa835c2a"
+    },
+    {
+      "minor": 235,
+      "after": 234,
+      "wire": true,
+      "gate": "JOURNAL_ITEMS_MINOR",
+      "what": "the Journal's items and period summaries: journal_items_get, journal_period_get and journal_changed (#1983)",
+      "row": "edb22284ea03cdab1c58a572b93ff421924bf1f98d72a6031487a1f2995d80f7"
+    },
+    {
+      "minor": 236,
+      "after": 235,
+      "wire": true,
+      "gate": "REMOTE_SETUP_MINOR",
+      "what": "a device asks a host to set Remote up in the person's Claude Code (#1970)",
+      "row": "f2a434c6f4a7408d6b1b095ea08e7737ac83680132bb99b3cefccb29b95c8970"
+    },
+    {
+      "minor": 237,
+      "after": 236,
+      "wire": false,
+      "what": "the work ledger, a server-side store with no frame (#1963)",
+      "row": "7be8b82747edf6ba5a1cd7a8a8595e484219dac3e66c0ebd2d3c4abf30921740"
+    },
+    {
+      "minor": 238,
+      "after": 237,
+      "wire": true,
+      "gate": "HUB_SPEND_MINOR",
+      "what": "what a Hub tool app's work costs, on its hub entry (#2015)",
+      "row": "8c71d301e02bf815d3a5f820415988adc2aa277cb00b39a4f28f0963ac214bc7"
+    },
+    {
+      "minor": 239,
+      "after": 238,
+      "wire": true,
+      "gate": "REMOTE_RESUMES_MINOR",
+      "what": "a coding run's entry in remote_sessions names the session it carries on (#1944)",
+      "row": "e2960d50abf6ce2edaeffb08239b10f5027cf4ab7c8c0a050014b02aa3bd67e8"
+    },
+    {
+      "minor": 240,
+      "after": 239,
+      "wire": true,
+      "gate": "REMOTE_FOLDERS_MINOR",
+      "what": "the folders a new coding session can start in, and a mode and model that go with words (#1998)",
+      "row": "f1a8a780dfec607bd0542bc23b72ec93193b7ec3b4b7a9a089f83b04e10db52b"
+    },
+    {
+      "minor": 241,
+      "after": 240,
+      "wire": true,
+      "gate": "MODEL_LOCAL_MINOR",
+      "what": "the person's own model on their own computer: a local provider, carried by the keeper (#498)",
+      "row": "46469829a9d40488d8d1b41bf7887b54d026894763d57c0c50eac232228566d8"
+    },
+    {
+      "minor": 242,
+      "after": 241,
+      "wire": false,
+      "what": "one control for signing in by itself: the account switch for filling only in a paired Chrome is retired and the autonomy level alone decides, with the member left decodable (#498 claim by lane/vault-retire-rule-1000)",
+      "row": "9348227972c867cf3870129de0aef0d55002de22afca95c7d4a880ba36096f63"
+    },
+    {
+      "minor": 244,
+      "after": 242,
+      "wire": true,
+      "gate": "MESSAGES_NEWEST_MINOR",
+      "what": "a thread's newest messages (the main thread's too), with no seq: messages_around may carry newest (#498)",
+      "row": "957ef48f34de2672c049970b60c17969a4ec6da2b009ce86771d1f258c008a24"
+    },
+    {
+      "minor": 248,
+      "after": 244,
+      "wire": true,
+      "gate": "TASKS_AT_ONCE_MINOR",
+      "what": "the person's own number of tasks at once, on prefs_set and prefs (#498)",
+      "row": "1324cd801c1625969cd0801342eeaebb6a7be232e80f385910d0a7c0bb9b3125"
+    },
+    {
+      "minor": 249,
+      "after": 248,
+      "wire": false,
+      "what": "a sign-in request notifies the phones while no full device is in front, a companion's open connection no reason not to, and a phone at Transcendence signs in by itself whenever it reads the request (#498 claim by lane/login-handoff-diag)",
+      "row": "97ddb02665be385a90cb3b934f0b8feca7e3bba9b991611865f74ba56320bba5"
+    },
+    {
+      "minor": 253,
+      "after": 249,
+      "wire": true,
+      "gate": "MODEL_OPENAI_MINOR",
+      "what": "any app that speaks the OpenAI format as the person's own model: a local choice's app may be openai, its address and key kept on that computer, the address that computer's own or a private-network address the person typed (#498)",
+      "row": "09b0fe1e672e44f1b2629beaf6a6e1d1ec8c91724b569b47305b67ca7d02108b"
+    },
+    {
+      "minor": 254,
+      "after": 253,
+      "wire": true,
+      "gate": "TAPPED_MINOR",
+      "what": "a send says it is a tap on a quick reply, and a coding program's question gets no card (#1826)",
+      "row": "5acbceb461662088dbb3605916b533ff4ef2569e3c83bf2feac24c5f0b3735f1"
+    },
+    {
+      "minor": 255,
+      "after": 254,
+      "wire": false,
+      "what": "a picture that outlasts its turn hangs under the first message of the turn or task that reads how its command ended (#498 claim by lane/sh-late-picture)",
+      "row": "50e091e619fb4652ae0907cdaaf880bdfab79e2dc35438516c0a7367f679b616"
+    },
+    {
+      "minor": 256,
+      "after": 255,
+      "wire": true,
+      "gate": "STEP_CALLS_MINOR",
+      "what": "a task's step says what it was given and what came back, `call` and `result`, and a message a task wrote to your Sylo is a step of kind `wrote` (#498 claim by lane/ml-transcript)",
+      "row": "d020efd74791c60113427a4cbf6611f6bb6934a7ab427915d00dfb9f8b4b1127"
+    },
+    {
+      "minor": 257,
+      "after": 256,
+      "wire": true,
+      "gate": "HOST_UNIT_MINOR",
+      "what": "a computer hands a coding session's digest to the Journal: host_unit, host_unit_result and host_journal, and remoteJournal on prefs_set and prefs (#498 claim by lane/remote-journal)",
+      "row": "932dbccc19e1856f49ba821482fa34af784223bf67cebfae589ae9a4b45b90b0"
+    },
+    {
+      "minor": 261,
+      "after": 257,
+      "wire": true,
+      "gate": "SPARKS_APPS_MINOR",
+      "what": "the Hub apps in the week's Sparks: an apps row of the breakdown, told app by app in byApp, and an app's week as the Sparks week (#2063)",
+      "row": "d863bb7a8f090774b8df54c0c1606ec04d57af003c8097f9e87f9c5d7d59ff73"
+    },
+    {
+      "minor": 262,
+      "after": 261,
+      "wire": true,
+      "gate": "REMOTE_READABLE_MINOR",
+      "what": "a coding session whose folder is not turned on for Coding sessions is listed, readable false on its entry in remote_sessions, and opens to the folder to turn on (#498 claim by lane/remote-ship-list-all)",
+      "row": "dad6ef7407aac82657808d8a8f6ea932706d4e015972324affe3bb2bbd11f156"
+    },
+    {
+      "minor": 264,
+      "after": 262,
+      "wire": false,
+      "what": "every ask that waits on the person reaches their devices once, with the ask as its title (#498 claim by ask-notify)",
+      "row": "a503509a40c705e84ce12018c0d9ae4ec508c072dd5513347ea8351447302ffb"
+    },
+    {
+      "minor": 265,
+      "after": 264,
+      "wire": true,
+      "gate": "VIEW_REASON_MINOR",
+      "what": "why a browser's view of the person's own Chrome was refused, reason on view_refused (#498)",
+      "row": "42c138d4c239153fee421edb45fc9e985851895353e07c509cc06e641f2a8311"
+    },
+    {
+      "minor": 266,
+      "after": 265,
+      "wire": true,
+      "gate": "RUN_PLACE_MINOR",
+      "what": "a browser run's place is one field: place on run_update, cloud or chrome, set once and sent on every update and in the sync (#498)",
+      "row": "c09cbc31cb44d60875531ca10acc5a7710456e3372b2c3d70cb84bbd9df3ad0e"
+    },
+    {
+      "minor": 268,
+      "after": 266,
+      "wire": false,
+      "what": "saved logins take the presence class passkey; a web device's unlock is one assertion that also signs the unlock statement (#498 claim by lane/web-vault-pr0-spec)",
+      "row": "d939d954197840894567d568d47495d2886e5d8d142d13b16144ede88c4254f9"
+    },
+    {
+      "minor": 270,
+      "after": 268,
+      "wire": true,
+      "gate": "REMOTE_TASKS_MINOR",
+      "what": "a session's and a run's background tasks: a remote_read may name a task, and a remote_lines carries tasks (#498)",
+      "row": "522ff4d3b5be50d1c867c4d9d4a01903ca0f87a0dd1ab01e09598ffd64165841"
+    },
+    {
+      "minor": 271,
+      "after": 270,
+      "wire": false,
+      "what": "no chat waits silently on another: the turn at the front gives way to a message of another chat after 10 s and is asked again if the move is refused, the waiting chat is told once, and a host that starts no turn says why (rule 55; #498 claim by lane/turns-no-silent-wait)",
+      "row": "b5dad7b81d313c940f393b7473e3d200d294910cf1fe2cfdccde2cbfd5acd284"
+    },
+    {
+      "minor": 272,
+      "after": 271,
+      "wire": true,
+      "gate": "TASK_END_MINOR",
+      "what": "what a task keeps for the person at its end: next, notes and blockers on run_end and run_detail, written only by sylo task finish (#498 claim by lane/task-end-fields)",
+      "row": "2199a68f8d70677b81c0fc1fce35cc61402f8ff093acdc0f3319d840cd1a1b95"
+    },
+    {
+      "minor": 273,
+      "after": 272,
+      "wire": true,
+      "gate": "CAPS_MINOR",
+      "what": "named capabilities in hello.caps and welcome.caps end new minors; the numeric line closes here (#2162)",
+      "row": "8a3ce66ab1e0c522e100fc3a5cef37d21c44888ab08a94bf1723f0e5d62a9c4d"
+    }
+  ],
+  "closed": "CAPS_MINOR"
+}

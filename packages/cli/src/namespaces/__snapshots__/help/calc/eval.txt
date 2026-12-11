@@ -1,0 +1,19 @@
+sylo calc eval: Work out a sum: money, interest, loans, percentages.
+For any figure you would otherwise estimate; say the method in your answer. Several sums: one call each, all in one reply. Worked to 15 digits, rounded once at the end. + - * / ^ ( ) and %, where 5% is 0.05; round(x, places), floor, ceil, abs, min, max, mod(a, b). Money paid in is positive, the rate is per period as a decimal: fv(rate, periods, payment, present, when) what it grows to, pv(rate, periods, payment, future, when) what it is worth now, pmt(rate, periods, present, future, when) the payment that takes present to future. when is 0 for the end of a period, 1 for the start.
+
+Gate: read. Changes nothing.
+Usage: sylo calc eval --expr <text> [--places <n>]
+
+Flags:
+  --expr <text> (required, at most 500 chars): The sum, such as 19.99*3 or fv(0.07/12, 120, 2300).
+  --places <n> (default 2, 0 to 12): Decimals to show when the answer is not whole.
+
+Output: up to 400 characters; longer output is cut.
+
+Examples:
+  sylo calc eval --expr "1249.99*3*1.0825"
+    A price times a quantity and tax.
+  sylo calc eval --expr "fv(0.07/12, 10*12, 2300)"
+    $2,300 a month at 7% a year, monthly, for 10 years.
+  sylo calc eval --expr "pmt(0.065/12, 30*12, 350000)" --places 2
+    The monthly payment on a 30-year loan.

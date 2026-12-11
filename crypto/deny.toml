@@ -1,0 +1,249 @@
+# cargo-deny's policy for this workspace: RustSec advisories, licences, banned crates and build-time code, and crates.io as the only source.
+# tools/ci/rust.sh runs it before anything compiles, at the version it pins; `pnpm deny:rust check` runs that same version here.
+
+[graph]
+# Every feature of our own crates on (`cargo metadata --all-features`), so no member's feature hides a dependency. A dependency's optional
+# features count only once something in the graph turns them on.
+all-features = true
+
+[advisories]
+# Vulnerabilities and notices always fail. These make yanked versions, and unsound or unmaintained crates anywhere in the graph, fail too.
+yanked = "deny"
+unmaintained = "all"
+unsound = "all"
+# Each entry is { id = "RUSTSEC-...", reason = "..." }, reviewed by a maintainer, and removed when the advisory no longer applies.
+ignore = []
+unused-ignored-advisory = "deny"
+
+[licenses]
+# Permissive licences only: what's built here ships in our apps and in the open-source release. A licence just one crate needs goes in
+# `exceptions` for that crate, never here.
+allow = ["Apache-2.0", "BSD-3-Clause", "ISC", "MIT", "Unicode-3.0"]
+confidence-threshold = 0.93
+# This list is the policy, not an inventory of the graph.
+unused-allowed-license = "allow"
+# uniffi, which the mobile binding is built on, is MPL-2.0: copyleft per file, so its files stay MPL-2.0 and their source available (it is,
+# unchanged, on crates.io), while our own code keeps its licence.
+exceptions = [
+  { crate = "uniffi", allow = ["MPL-2.0"] },
+  { crate = "uniffi_core", allow = ["MPL-2.0"] },
+  { crate = "uniffi_internal_macros", allow = ["MPL-2.0"] },
+  { crate = "uniffi_macros", allow = ["MPL-2.0"] },
+  { crate = "uniffi_meta", allow = ["MPL-2.0"] },
+  { crate = "uniffi_pipeline", allow = ["MPL-2.0"] },
+  # Mozilla's root certificates as data, under a permissive data licence: the mobile binding's HTTPS client trusts them and nothing else.
+  { crate = "webpki-roots", allow = ["CDLA-Permissive-2.0"] },
+]
+
+[licenses.private]
+# Our crates set no licence yet and are never published.
+ignore = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
+
+[bans]
+multiple-versions = "deny"
+wildcards = "deny"
+allow-wildcard-paths = true
+highlight = "all"
+# A duplicate goes here only with a reason, until its dependents agree on one version.
+skip = [
+  { crate = "getrandom@0.2.17", reason = "ring is on getrandom 0.2, the core's own randomness on 0.4; ring draws only the TLS client's randoms from it" },
+  { crate = "windows-sys@0.52.0", reason = "ring takes it on aarch64 Windows alone, a target nothing here builds; the rest of the graph is on 0.61" },
+]
+skip-tree = []
+deny = [
+  { crate = "openssl-sys", reason = "no C crypto bridge in the crypto core" },
+  { crate = "pqc_kyber", reason = "broken implicit rejection and timing leaks; unmaintained" },
+  { crate = "pqcrypto-kyber", reason = "pre-standard Kyber, through C" },
+  { crate = "sharks", reason = "biased Shamir coefficients, unpatched" },
+  { crate = "ring:<0.17", reason = "unmaintained line" },
+  { crate = "mail-parser", reason = "no MIME parsing in Rust" },
+  { crate = "html5ever", reason = "no HTML parsing in Rust" },
+  { crate = "quick-xml", reason = "no XML parsing in Rust" },
+]
+
+# Features that weaken the crypto or write out a secret, banned so nothing can turn them on unreviewed, here or in a dependency.
+[[bans.features]]
+crate = "ed25519-dalek"
+deny = ["batch", "hazmat", "legacy_compatibility", "serde"]
+reason = """batch's verify_batch skips the small-order checks verify_strict makes on R and A; hazmat signs with a raw expanded key under a \
+public key it doesn't check; legacy_compatibility accepts scalars and signatures RFC 8032 refuses; serde serializes the secret signing key"""
+
+[[bans.features]]
+crate = "curve25519-dalek"
+deny = ["legacy_compatibility"]
+reason = "accepts unreduced scalars, which RFC 8032 refuses"
+
+[[bans.features]]
+crate = "x25519-dalek"
+deny = ["serde"]
+reason = "serializes the static secret"
+
+[[bans.features]]
+crate = "chacha20poly1305"
+deny = ["reduced-round"]
+reason = "adds ChaCha8 and ChaCha12, below the 20 rounds RFC 8439 specifies"
+
+[bans.workspace-dependencies]
+# Members take every shared dependency with `.workspace = true`, and the workspace pins nothing no member uses.
+duplicates = "deny"
+include-path-dependencies = true
+unused = "deny"
+
+# Crates that run code at build time (build scripts, proc macros) and everything they depend on are scanned for native executables, scripts and
+# archives. The scan finds files, not malice: cargo-vet's audits are what review the code.
+[bans.build]
+executables = "deny"
+interpreted = "deny"
+enable-builtin-globs = true
+include-dependencies = true
+include-archives = true
+# Our own crates too: a build.rs in a member would run in every Rust job.
+include-workspace = true
+# Every crate allowed a build script, at its exact version, so a new release's build script needs a reviewed line here. The core's:
+# curve25519-dalek picks its backend, libc and num-traits probe the target and compiler, and proc-macro2 and quote serve the proc macros.
+# serde_core, serde_json and zmij build only the vector loader, a test-only crate. The mobile binding's, through uniffi: anyhow, camino,
+# fs-err, rustix and serde probe the compiler for the features they use, and getrandom checks its backend's cfg. The HTTPS client's: ring
+# compiles its C and assembly with cc, rustls's is empty without its nightly-only feature, and the windows_* crates (ring on aarch64 Windows
+# alone) name the folder of their import library.
+allow-build-scripts = [
+  "anyhow@1.0.104",
+  "camino@1.2.6",
+  "curve25519-dalek@5.1.0",
+  "fs-err@2.11.0",
+  "getrandom@0.4.3",
+  "libc@0.2.189",
+  "num-traits@0.2.19",
+  "proc-macro2@1.0.107",
+  "quote@1.0.47",
+  "ring@0.17.14",
+  "rustix@1.1.6",
+  "rustls@0.23.46",
+  "serde@1.0.228",
+  "serde_core@1.0.228",
+  "serde_json@1.0.157",
+  "windows_aarch64_gnullvm@0.52.6",
+  "windows_aarch64_msvc@0.52.6",
+  "windows_i686_gnu@0.52.6",
+  "windows_i686_gnullvm@0.52.6",
+  "windows_i686_msvc@0.52.6",
+  "windows_x86_64_gnu@0.52.6",
+  "windows_x86_64_gnullvm@0.52.6",
+  "windows_x86_64_msvc@0.52.6",
+  "zmij@1.0.23",
+]
+
+# Maintainers' scripts shipped in the crates, which no build script runs, and import libraries a linker reads; pinned by sha256, so a
+# changed file fails the scan again. ring's perlasm sources are what its pregenerated assembly was made from: its build script runs no
+# Perl when built from crates.io.
+[[bans.build.bypass]]
+crate = "curve25519-dalek@5.1.0"
+allow = [{ path = "tests/build_tests.sh", checksum = "7adcf715a27bb24482a9828be3a44f93a944756f7b80042d032a34fb10565f51" }]
+
+[[bans.build.bypass]]
+crate = "libc@0.2.189"
+allow = [{ path = "etc/libc-util.py", checksum = "a99fdefe6354c28c52eeac9c1e851041b69dad25b8a3b521d4f57b761517c798" }]
+
+[[bans.build.bypass]]
+crate = "ring@0.17.14"
+allow = [
+  { path = "crypto/chacha/asm/chacha-armv4.pl", checksum = "25100401cfe20d6f39cf71a3f3ffe54b5a2d2b93828f84a104c0599d1c30c9c4" },
+  { path = "crypto/chacha/asm/chacha-armv8.pl", checksum = "05fe6547dab17296cb7e0b8b9253a860a39c7c931569ab22cd420e0083505fe6" },
+  { path = "crypto/chacha/asm/chacha-x86.pl", checksum = "c3b133032416211ffddd63485636ada3ee9783d2a41deb39da59f6cb09b9feab" },
+  { path = "crypto/chacha/asm/chacha-x86_64.pl", checksum = "24e536daad8464a6daea17de527b02f9c3ebe1f09356dd5e48cfdfa04abb955a" },
+  { path = "crypto/cipher/asm/chacha20_poly1305_armv8.pl", checksum = "a7f58ba7d3dd189fe2f1acde2357d62fce89f311509c7a058ead468cd6796de4" },
+  { path = "crypto/cipher/asm/chacha20_poly1305_x86_64.pl", checksum = "48f2a06a297d3575a760d01e219b0b8d8f8733c1e7b6d2aa6e7949cc12c1a9ae" },
+  { path = "crypto/fipsmodule/aes/asm/aes-gcm-avx2-x86_64.pl", checksum = "981415091853018d18144f6b3f3459e5ecf5cddd962d2706f1c7391a48fa6722" },
+  { path = "crypto/fipsmodule/aes/asm/aesni-gcm-x86_64.pl", checksum = "e85c2ddf728eb6253562f24d2db6fb305ed7808110f18949cdcd597e6c52c532" },
+  { path = "crypto/fipsmodule/aes/asm/aesni-x86.pl", checksum = "c08d6b755f541256190730274fde1d8634165760856bf05d1a0300f7f1313e91" },
+  { path = "crypto/fipsmodule/aes/asm/aesni-x86_64.pl", checksum = "74e331f10e9e97ae998a1929cacd7f6653b4826158a9269a82d5780ccfad72c8" },
+  { path = "crypto/fipsmodule/aes/asm/aesv8-armx.pl", checksum = "989b4086b368c8df4085dc433d020e463a9c24716e59b473fdbcc751d8357e21" },
+  { path = "crypto/fipsmodule/aes/asm/aesv8-gcm-armv8.pl", checksum = "e2f7e1a1147f711255e974f5942be63139da27db8da0706b0e7bfe23e4ef4c48" },
+  { path = "crypto/fipsmodule/aes/asm/bsaes-armv7.pl", checksum = "b262de8ca1d88c83de3319a926c637ae51781d530b710904bafd3ad360f52929" },
+  { path = "crypto/fipsmodule/aes/asm/ghash-armv4.pl", checksum = "d1a0f8100031e2c6babc97eacc8b05cb076952a2d63d07487ceebbb8ce176e18" },
+  { path = "crypto/fipsmodule/aes/asm/ghash-neon-armv8.pl", checksum = "6530524ab8c968cfc2867355cda5021da30ebd256e229e52b8936419a1f968d5" },
+  { path = "crypto/fipsmodule/aes/asm/ghash-x86.pl", checksum = "4487fc642997d6741981381da74f7e72cbf9297682e5b7ada9bb57cc1101f786" },
+  { path = "crypto/fipsmodule/aes/asm/ghash-x86_64.pl", checksum = "889157ff342fae29cec2e84f5d767e8c2e39910626a113ede4ffb526cd757f04" },
+  { path = "crypto/fipsmodule/aes/asm/ghashv8-armx.pl", checksum = "081ec51966fee94ee0bd5710e82a581c5b131deec40347d79587a6db9ae8c6a8" },
+  { path = "crypto/fipsmodule/aes/asm/vpaes-armv7.pl", checksum = "0cccfba4deebf93ae317c4e14c2986ec8abac58e4a8557924248eebaa975139e" },
+  { path = "crypto/fipsmodule/aes/asm/vpaes-armv8.pl", checksum = "7c0e738f4166f38f39bb709ca0bde1a3cec009708646c7c94971dce28b3fa9c9" },
+  { path = "crypto/fipsmodule/aes/asm/vpaes-x86.pl", checksum = "ef5252558dc5b23b7550800f53ab3d7c508f2a4fe71c717c5b35b05a971ec3d6" },
+  { path = "crypto/fipsmodule/aes/asm/vpaes-x86_64.pl", checksum = "b54f198a0faac2cc144f98a6c14019fe6d58d897124c7d69aebb2535a0102de9" },
+  { path = "crypto/fipsmodule/bn/asm/armv4-mont.pl", checksum = "2cb2a0a84c4281a9dda17945b94e76b5a9656dc2df6d8c2c1e62be7ff59e3b12" },
+  { path = "crypto/fipsmodule/bn/asm/armv8-mont.pl", checksum = "8993f64606360cbc1b688a1ec3ffd7011464ea78823a126df10e29bd94adaf13" },
+  { path = "crypto/fipsmodule/bn/asm/x86-mont.pl", checksum = "3a7085a9c8de3d7fd684de75d397e1aa4b74ca0386e9bc4d353626e06b6be3ab" },
+  { path = "crypto/fipsmodule/bn/asm/x86_64-mont.pl", checksum = "14cd1cb9fa1dd08473afa943e90ce98a43fbb4a9323d3101871f6724fb6b27ac" },
+  { path = "crypto/fipsmodule/bn/asm/x86_64-mont5.pl", checksum = "c0529d1a7faefd26c065601d5cfdc081c314c04294fd2c69589696681edf867c" },
+  { path = "crypto/fipsmodule/ec/asm/p256-armv8-asm.pl", checksum = "029ce13a55ccf289f3cb58271ab6e1602f4b68ec244c3cbe739cc0858944ad50" },
+  { path = "crypto/fipsmodule/ec/asm/p256-x86_64-asm.pl", checksum = "454c278064dbae0f718bb2e415efee97e31a38958776623574632961b24e34ca" },
+  { path = "crypto/fipsmodule/sha/asm/sha256-armv4.pl", checksum = "1a9cc7c77921fb44912bf6e946d002a59a66ead474d0dc8b2bc581492dd941c5" },
+  { path = "crypto/fipsmodule/sha/asm/sha512-armv4.pl", checksum = "d900f16d6ecc4187a5a5ee35f1e7cf932ca5fe934ddeb4e0e55a8a05ff8393b7" },
+  { path = "crypto/fipsmodule/sha/asm/sha512-armv8.pl", checksum = "3db10ef65179656aa709cdab607ca3c5a2f5244d33071984385eb5990f7b404e" },
+  { path = "crypto/fipsmodule/sha/asm/sha512-x86_64.pl", checksum = "ab4c2e2cd6425b26d7df080bf363e938242016bfc929e523aa3318c6d352a098" },
+  { path = "crypto/perlasm/arm-xlate.pl", checksum = "18c99bd9639d132b091bd360af7a1cfc57148b46cabcc7d20224c68a35d432bf" },
+  { path = "crypto/perlasm/x86_64-xlate.pl", checksum = "783d46f1a12d150a60d51b44e3c1141b19ff65268f8d85e9bb4a44cdf32b9caa" },
+  { path = "crypto/perlasm/x86asm.pl", checksum = "99a3123e5135486546b36cf32c8e91f3635451cb9d926acdc6ac4d82aa652ed5" },
+  { path = "crypto/perlasm/x86gas.pl", checksum = "48bd5fb1f764137fe58dac82e86b8876bc9bdfd041ff53b5706ba2ad46bf6d80" },
+  { path = "crypto/perlasm/x86nasm.pl", checksum = "15383baac0a53850322e304b8f2ff9f210bed8c0d080ae938d329d71ed93d71e" },
+]
+
+[[bans.build.bypass]]
+crate = "untrusted@0.9.0"
+allow = [
+  { path = "mk/cargo.sh", checksum = "766c00df2767ac0998000e9b55d076b6dbbeb05ecf4c4d9b317df8551fae1bbe" },
+  { path = "mk/install-build-tools.sh", checksum = "90ec3cce41b1660b5103a37803e537ff167bae17badaca2d89f492116555919d" },
+  { path = "mk/runner", checksum = "471602c60f4243f87ebf952f8e69c07dfa29d8c69f2ef3885a4c61a2d6bf3b33" },
+]
+
+[[bans.build.bypass]]
+crate = "windows_aarch64_gnullvm@0.52.6"
+allow = [
+  { path = "lib/libwindows.0.52.0.a", checksum = "cd18bd02383f76d06385b08252519dc0244b56db48f40ac3f5a30dbc376156bc" },
+]
+
+[[bans.build.bypass]]
+crate = "windows_aarch64_msvc@0.52.6"
+allow = [
+  { path = "lib/windows.0.52.0.lib", checksum = "ca85dd7757f338ba00d0bc19229f176ee426a707425ee4fcf205ec491a95bd5a" },
+]
+
+[[bans.build.bypass]]
+crate = "windows_i686_gnu@0.52.6"
+allow = [
+  { path = "lib/libwindows.0.52.0.a", checksum = "5a94ca1fca8c0f897380a2c857f246c0a34a0796218f2700d70cd724b5fe127c" },
+]
+
+[[bans.build.bypass]]
+crate = "windows_i686_gnullvm@0.52.6"
+allow = [
+  { path = "lib/libwindows.0.52.0.a", checksum = "3c4f19addd23d359f1ec7664e902ce3cc587e526cd24c6e6f9ed183678295e1f" },
+]
+
+[[bans.build.bypass]]
+crate = "windows_i686_msvc@0.52.6"
+allow = [
+  { path = "lib/windows.0.52.0.lib", checksum = "820506ebd44db30b5f429891fe629f31be412e583001b13df7ed8847886ad178" },
+]
+
+[[bans.build.bypass]]
+crate = "windows_x86_64_gnu@0.52.6"
+allow = [
+  { path = "lib/libwindows.0.52.0.a", checksum = "33f0f658b3d2108a4b7ba7809e2dcb5ad0431d9c474be5adc5efa2944f24f665" },
+]
+
+[[bans.build.bypass]]
+crate = "windows_x86_64_gnullvm@0.52.6"
+allow = [
+  { path = "lib/libwindows.0.52.0.a", checksum = "7d7617eae9e20e8026c39861f3c59906772bc8370996b9de45d12f53e4c78465" },
+]
+
+[[bans.build.bypass]]
+crate = "windows_x86_64_msvc@0.52.6"
+allow = [
+  { path = "lib/windows.0.52.0.lib", checksum = "24d8cbc445955b0d48041948a3c71ce2cddb948c089b25ec7106fadd9f3efde0" },
+]

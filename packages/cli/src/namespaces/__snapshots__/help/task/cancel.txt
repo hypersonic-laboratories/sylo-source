@@ -1,0 +1,13 @@
+sylo task cancel: Stop a task the person no longer wants (stop, never mind, forget it).
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo task cancel --id <text>
+
+Flags:
+  --id <text> (required, at most 64 chars): The task's id, from sylo task start or sylo task peek.
+
+Output: up to 300 characters; longer output is cut.
+
+Examples:
+  sylo task cancel --id 3f9a2c1b
+    Stop that task.

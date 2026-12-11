@@ -1,0 +1,7 @@
+{
+  "identifier": "im.sylo.desktop.dev",
+  "productName": "Sylo Dev",
+  "bundle": {
+    "icon": ["icons/dev/icon.png", "icons/dev/icon.ico"]
+  }
+}

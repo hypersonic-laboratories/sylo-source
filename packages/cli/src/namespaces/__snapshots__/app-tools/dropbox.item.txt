@@ -1,0 +1,13 @@
+sylo app run --tool dropbox.item: One Dropbox file's or folder's details, by its path.
+
+Gate: read. Changes nothing.
+Usage: sylo app run --tool dropbox.item --arg path=<text>
+
+Args:
+  path (required, at most 400 chars): Its path from the top, as dropbox.search shows it, such as /Documents/lease.pdf.
+
+Output: up to 1500 characters; longer output is cut.
+
+Examples:
+  sylo app run --tool dropbox.item --arg path=/Documents/lease.pdf
+    A file's details.

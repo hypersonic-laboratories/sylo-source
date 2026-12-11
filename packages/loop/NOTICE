@@ -1,0 +1,25 @@
+src/core-memory.ts, src/core-memory-scan.ts, src/core-memory-review.ts and src/learned-skills.ts, and their tests (src/core-memory.test.ts,
+src/core-memory-review.test.ts, src/learned-skills.test.ts), hold portions of Hermes Agent (https://github.com/NousResearch/hermes-agent),
+translated from Python and changed:
+
+- src/core-memory.ts follows tools/memory_tool_store.py and tools/memory_tool.py: the two stores, their budgets, the batch of writes and its guards.
+- src/core-memory-scan.ts follows tools/threat_patterns.py at its strict scope: the patterns of what memory refuses to hold.
+- src/core-memory-review.ts follows agent/background_review.py: the background memory review and its prompt.
+- src/learned-skills.ts follows agent/background_review.py, tools/skill_manager_tool.py, tools/skill_usage.py and agent/curator.py: the skill review,
+  its prompt, the record of use and the upkeep.
+
+Hermes Agent is licensed under the MIT License:
+
+Copyright (c) 2025 Nous Research
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the
+following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

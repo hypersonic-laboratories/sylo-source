@@ -1,0 +1,7 @@
+2 rows.
+Columns: name (title), status (status), due (date), owner (people), done (checkbox), tags (multi_select), notes (rich_text), ref (unique_id), empty (rich_text).
+To add a row: sylo app draft --tool notion.add-row --arg database=66666666-7777-4888-8999-aaaaaaaaaaaa --arg "title=<title>" --arg "title-column=name" --arg "set=tags (multi_select): <option>"
+
+1. Pack the bags | status: In progress; due: 2026-11-10; owner: Ana; done: no; tags: trip, home; notes: Code 482913 for the locker; reset https://example.com/reset?t=4; ref: KB-4
+   Id 11111111-2222-4333-8444-555555555555
+2. Book the flight | done: yes

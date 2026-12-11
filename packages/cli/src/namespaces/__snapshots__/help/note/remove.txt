@@ -1,0 +1,14 @@
+sylo note remove: Take one note out when the person asks, by the number its row shows.
+In their own turn or a task their message started. One note per call: say what went, never its number.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo note remove --id <n>
+
+Flags:
+  --id <n> (required, at least 1): The note's number: the one after # in sylo note search.
+
+Output: up to 7000 characters; longer output is cut.
+
+Examples:
+  sylo note remove --id 12
+    They asked you to drop that preference.

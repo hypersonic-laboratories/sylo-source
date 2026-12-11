@@ -1,0 +1,509 @@
+{
+  "$schema": "../vectors.schema.json",
+  "spec": "apps",
+  "version": "1.0",
+  "cases": [
+    {
+      "id": "record-default",
+      "description": "The default record is accepted",
+      "operation": "check_record",
+      "inputs": {
+        "apps": [
+          {
+            "app": "chat",
+            "place": "tab"
+          },
+          {
+            "app": "ideas",
+            "place": "tab"
+          },
+          {
+            "app": "feed",
+            "place": "tab"
+          },
+          {
+            "app": "tasks",
+            "place": "tab"
+          },
+          {
+            "app": "library",
+            "place": "tab"
+          },
+          {
+            "app": "mepedia",
+            "place": "sidebar"
+          }
+        ],
+        "builtins": ["chat", "ideas", "feed", "tasks", "library", "mepedia"]
+      },
+      "expected": {
+        "accepted": true
+      }
+    },
+    {
+      "id": "record-chat-not-first",
+      "description": "Main chat not first is refused",
+      "operation": "check_record",
+      "inputs": {
+        "apps": [
+          {
+            "app": "tasks",
+            "place": "tab"
+          },
+          {
+            "app": "chat",
+            "place": "tab"
+          },
+          {
+            "app": "feed",
+            "place": "tab"
+          },
+          {
+            "app": "ideas",
+            "place": "tab"
+          },
+          {
+            "app": "mepedia",
+            "place": "tab"
+          },
+          {
+            "app": "library",
+            "place": "sidebar"
+          }
+        ],
+        "builtins": ["chat", "tasks", "feed", "ideas", "mepedia", "library"]
+      },
+      "error": "invalid_record"
+    },
+    {
+      "id": "record-chat-hidden",
+      "description": "Main chat hidden is refused",
+      "operation": "check_record",
+      "inputs": {
+        "apps": [
+          {
+            "app": "chat",
+            "place": "hidden"
+          },
+          {
+            "app": "tasks",
+            "place": "tab"
+          },
+          {
+            "app": "feed",
+            "place": "tab"
+          },
+          {
+            "app": "ideas",
+            "place": "tab"
+          },
+          {
+            "app": "mepedia",
+            "place": "tab"
+          },
+          {
+            "app": "library",
+            "place": "sidebar"
+          }
+        ],
+        "builtins": ["chat", "tasks", "feed", "ideas", "mepedia", "library"]
+      },
+      "error": "invalid_record"
+    },
+    {
+      "id": "record-six-docked",
+      "description": "Six docked apps are accepted: a phone's tab bar draws five, a wide window's rail as many as it has room for",
+      "operation": "check_record",
+      "inputs": {
+        "apps": [
+          {
+            "app": "chat",
+            "place": "tab"
+          },
+          {
+            "app": "tasks",
+            "place": "tab"
+          },
+          {
+            "app": "feed",
+            "place": "tab"
+          },
+          {
+            "app": "ideas",
+            "place": "tab"
+          },
+          {
+            "app": "mepedia",
+            "place": "tab"
+          },
+          {
+            "app": "library",
+            "place": "tab"
+          }
+        ],
+        "builtins": ["chat", "tasks", "feed", "ideas", "mepedia", "library"]
+      },
+      "expected": {
+        "accepted": true
+      }
+    },
+    {
+      "id": "record-repeated",
+      "description": "An app listed twice is refused",
+      "operation": "check_record",
+      "inputs": {
+        "apps": [
+          {
+            "app": "chat",
+            "place": "tab"
+          },
+          {
+            "app": "tasks",
+            "place": "tab"
+          },
+          {
+            "app": "feed",
+            "place": "tab"
+          },
+          {
+            "app": "ideas",
+            "place": "tab"
+          },
+          {
+            "app": "mepedia",
+            "place": "tab"
+          },
+          {
+            "app": "library",
+            "place": "sidebar"
+          },
+          {
+            "app": "feed",
+            "place": "hidden"
+          }
+        ],
+        "builtins": ["chat", "tasks", "feed", "ideas", "mepedia", "library"]
+      },
+      "error": "invalid_record"
+    },
+    {
+      "id": "record-missing-builtin",
+      "description": "A record missing a built-in app of the writer's build is refused",
+      "operation": "check_record",
+      "inputs": {
+        "apps": [
+          {
+            "app": "chat",
+            "place": "tab"
+          },
+          {
+            "app": "tasks",
+            "place": "tab"
+          },
+          {
+            "app": "feed",
+            "place": "tab"
+          },
+          {
+            "app": "ideas",
+            "place": "tab"
+          },
+          {
+            "app": "mepedia",
+            "place": "tab"
+          }
+        ],
+        "builtins": ["chat", "tasks", "feed", "ideas", "mepedia", "library"]
+      },
+      "error": "invalid_record"
+    },
+    {
+      "id": "record-bad-id",
+      "description": "An id that isn't a name is refused",
+      "operation": "check_record",
+      "inputs": {
+        "apps": [
+          {
+            "app": "chat",
+            "place": "tab"
+          },
+          {
+            "app": "tasks",
+            "place": "tab"
+          },
+          {
+            "app": "feed",
+            "place": "tab"
+          },
+          {
+            "app": "ideas",
+            "place": "tab"
+          },
+          {
+            "app": "mepedia",
+            "place": "tab"
+          },
+          {
+            "app": "library",
+            "place": "sidebar"
+          },
+          {
+            "app": "Remote",
+            "place": "sidebar"
+          }
+        ],
+        "builtins": ["chat", "tasks", "feed", "ideas", "mepedia", "library"]
+      },
+      "error": "invalid_record"
+    },
+    {
+      "id": "record-unknown-id-kept",
+      "description": "An id the build doesn't know is accepted, so a newer app survives",
+      "operation": "check_record",
+      "inputs": {
+        "apps": [
+          {
+            "app": "chat",
+            "place": "tab"
+          },
+          {
+            "app": "tasks",
+            "place": "tab"
+          },
+          {
+            "app": "feed",
+            "place": "tab"
+          },
+          {
+            "app": "ideas",
+            "place": "tab"
+          },
+          {
+            "app": "mepedia",
+            "place": "tab"
+          },
+          {
+            "app": "library",
+            "place": "sidebar"
+          },
+          {
+            "app": "recorder",
+            "place": "sidebar"
+          }
+        ],
+        "builtins": ["chat", "tasks", "feed", "ideas", "mepedia", "library"]
+      },
+      "expected": {
+        "accepted": true
+      }
+    },
+    {
+      "id": "record-hidden-builtin",
+      "description": "A built-in app hidden is accepted",
+      "operation": "check_record",
+      "inputs": {
+        "apps": [
+          {
+            "app": "chat",
+            "place": "tab"
+          },
+          {
+            "app": "tasks",
+            "place": "tab"
+          },
+          {
+            "app": "feed",
+            "place": "tab"
+          },
+          {
+            "app": "ideas",
+            "place": "tab"
+          },
+          {
+            "app": "mepedia",
+            "place": "tab"
+          },
+          {
+            "app": "library",
+            "place": "hidden"
+          }
+        ],
+        "builtins": ["chat", "tasks", "feed", "ideas", "mepedia", "library"]
+      },
+      "expected": {
+        "accepted": true
+      }
+    },
+    {
+      "id": "add-full-tab-bar",
+      "description": "With five tabs, an added app goes last in the sidebar (Add stops at a phone's five unless the device says its dock holds more)",
+      "operation": "place_added",
+      "inputs": {
+        "apps": [
+          {
+            "app": "chat",
+            "place": "tab"
+          },
+          {
+            "app": "tasks",
+            "place": "tab"
+          },
+          {
+            "app": "feed",
+            "place": "tab"
+          },
+          {
+            "app": "ideas",
+            "place": "tab"
+          },
+          {
+            "app": "mepedia",
+            "place": "tab"
+          },
+          {
+            "app": "library",
+            "place": "sidebar"
+          }
+        ],
+        "app": "remote"
+      },
+      "expected": {
+        "apps": [
+          {
+            "app": "chat",
+            "place": "tab"
+          },
+          {
+            "app": "tasks",
+            "place": "tab"
+          },
+          {
+            "app": "feed",
+            "place": "tab"
+          },
+          {
+            "app": "ideas",
+            "place": "tab"
+          },
+          {
+            "app": "mepedia",
+            "place": "tab"
+          },
+          {
+            "app": "library",
+            "place": "sidebar"
+          },
+          {
+            "app": "remote",
+            "place": "sidebar"
+          }
+        ]
+      }
+    },
+    {
+      "id": "add-free-tab",
+      "description": "With a free tab slot, an added app goes last among the tabs",
+      "operation": "place_added",
+      "inputs": {
+        "apps": [
+          {
+            "app": "chat",
+            "place": "tab"
+          },
+          {
+            "app": "tasks",
+            "place": "tab"
+          },
+          {
+            "app": "feed",
+            "place": "tab"
+          },
+          {
+            "app": "ideas",
+            "place": "tab"
+          },
+          {
+            "app": "mepedia",
+            "place": "sidebar"
+          },
+          {
+            "app": "library",
+            "place": "sidebar"
+          }
+        ],
+        "app": "remote"
+      },
+      "expected": {
+        "apps": [
+          {
+            "app": "chat",
+            "place": "tab"
+          },
+          {
+            "app": "tasks",
+            "place": "tab"
+          },
+          {
+            "app": "feed",
+            "place": "tab"
+          },
+          {
+            "app": "ideas",
+            "place": "tab"
+          },
+          {
+            "app": "remote",
+            "place": "tab"
+          },
+          {
+            "app": "mepedia",
+            "place": "sidebar"
+          },
+          {
+            "app": "library",
+            "place": "sidebar"
+          }
+        ]
+      }
+    },
+    {
+      "id": "add-already-listed",
+      "description": "Adding an app already listed is refused",
+      "operation": "place_added",
+      "inputs": {
+        "apps": [
+          {
+            "app": "chat",
+            "place": "tab"
+          },
+          {
+            "app": "tasks",
+            "place": "tab"
+          },
+          {
+            "app": "feed",
+            "place": "tab"
+          },
+          {
+            "app": "ideas",
+            "place": "tab"
+          },
+          {
+            "app": "mepedia",
+            "place": "tab"
+          },
+          {
+            "app": "library",
+            "place": "sidebar"
+          },
+          {
+            "app": "remote",
+            "place": "hidden"
+          }
+        ],
+        "app": "remote"
+      },
+      "error": "invalid_record"
+    }
+  ]
+}

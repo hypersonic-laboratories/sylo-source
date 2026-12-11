@@ -1,0 +1,25 @@
+{
+  "sylo": 1,
+  "id": "restaurant-booking",
+  "kind": "skill",
+  "version": 1,
+  "title": "Restaurant reservations",
+  "subtitle": "Find a table that is really free, then book, change or cancel it",
+  "description": "Find a table that is really free and book, change or cancel it: availability read from a booking page, never from hours, a final review first",
+  "by": "Sylo",
+  "can": ["Reads availability from a booking page, never from opening hours", "Books, changes or cancels a table after a final review"],
+  "cannot": ["Pay a deposit or card itself", "Say a table is free from hours alone"],
+  "skill": {
+    "asks": [
+      "Find a table for 2 at a ramen place in Shoreditch tomorrow around 7:30pm",
+      "Book me a table at Padella on Friday",
+      "Cancel my reservation on Saturday",
+      "Which places near me have a table tonight"
+    ],
+    "words": ["table", "reservation", "reservations", "reserve", "book a table", "restaurant", "party of", "a table for", "waitlist"],
+    "covers": ["book-a-table"],
+    "needs": ["browser"],
+    "aliases": ["restaurant-reservations"],
+    "tasks": ["lab-steer-second-job", "lab-table-real-availability"]
+  }
+}

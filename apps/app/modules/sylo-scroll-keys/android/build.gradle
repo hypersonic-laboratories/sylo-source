@@ -1,0 +1,21 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'im.sylo.scrollkeys'
+version = '0.0.0'
+
+android {
+  namespace "expo.modules.sylo.scrollkeys"
+  defaultConfig {
+    versionCode 1
+    versionName '0.0.0'
+  }
+}
+
+dependencies {
+  // ReactContext's extra-window events: a Modal's window (a task detail on a phone) is told the keys too (ScrollKeys.kt, DialogKeys)
+  implementation "com.facebook.react:react-android"
+  testImplementation 'junit:junit:4.13.2'
+}

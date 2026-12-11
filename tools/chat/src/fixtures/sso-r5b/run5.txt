@@ -1,0 +1,46 @@
+# edge e580a3ddce5d32c1885ad4655842bb5b0a68f2b4 newest 394319 gap false
+# run PETnDrvy lines 28 from 2026-11-12T11:42:32.893Z last run_end
+# run REN9bZTo lines 16 from 2026-11-12T11:46:36.164Z last run_end
+# run cv_8HeJT lines 125 from 2026-11-12T11:48:08.765Z last fill_end
+# run 6F3-UsBI lines 184 from 2026-11-12T11:48:26.837Z last fill_end
+# run 6lNN6_pd lines 9 from 2026-11-12T11:53:54.743Z last run_end
+# run Ggd-q6fl lines 39 from 2026-11-12T11:58:09.538Z last fill_end
+393623 2026-11-12T11:58:09.538Z box.signin step=hold_run run=Ggd-q6fl state=working
+393624 2026-11-12T11:58:09.538Z box.signin step=start run=Ggd-q6fl attempt=pgCqB3O5
+393625 2026-11-12T11:58:09.538Z box.signin step=errand run=Ggd-q6fl where=cloud via=google site_bound=brand own_brief=no where_from=default stage=verify_start attempt=pgCqB3O5
+393626 2026-11-12T11:58:09.538Z box.signin step=read_page run=Ggd-q6fl attempt=pgCqB3O5
+393627 2026-11-12T11:58:09.538Z box.signin step=level run=Ggd-q6fl at=transcendence store=seen
+393632 2026-11-12T11:58:09.593Z box.signin step=page run=Ggd-q6fl kind=site_fields attempt=pgCqB3O5
+393633 2026-11-12T11:58:09.593Z box.signin step=errand run=Ggd-q6fl where=cloud via=google site_bound=brand own_brief=no where_from=default stage=entry attempt=pgCqB3O5
+393719 2026-11-12T11:58:20.657Z box.signin step=verify run=Ggd-q6fl at=start result=signed_out reads=5 basis=none out_cue=entry attempt=pgCqB3O5
+393721 2026-11-12T11:58:20.718Z box.signin step=errand run=Ggd-q6fl where=cloud via=google site_bound=brand own_brief=no where_from=default stage=site_steps attempt=pgCqB3O5
+393722 2026-11-12T11:58:20.718Z box.signin step=way run=Ggd-q6fl pick=vault attempt=pgCqB3O5
+393723 2026-11-12T11:58:20.718Z box.signin step=read_page_end run=Ggd-q6fl n=2
+393724 2026-11-12T11:58:20.718Z box.signin step=fill_password run=Ggd-q6fl attempt=pgCqB3O5
+393726 2026-11-12T11:58:20.766Z box.signin step=not_offered run=Ggd-q6fl why=wrong_kind
+393733 2026-11-12T11:58:31.678Z box.signin step=verify run=Ggd-q6fl at=start result=signed_out reads=5 basis=none out_cue=entry attempt=pgCqB3O5
+393734 2026-11-12T11:58:31.678Z box.signin step=needs_step run=Ggd-q6fl attempt=pgCqB3O5
+393787 2026-11-12T11:58:53.987Z box.signin step=start run=Ggd-q6fl attempt=PD2HxS_X
+393788 2026-11-12T11:58:53.987Z box.signin step=errand run=Ggd-q6fl where=cloud via=none site_bound=none where_from=default stage=provider attempt=PD2HxS_X
+393789 2026-11-12T11:58:53.987Z box.signin step=read_page run=Ggd-q6fl attempt=PD2HxS_X
+393790 2026-11-12T11:58:53.987Z box.signin step=level run=Ggd-q6fl at=transcendence store=seen
+393794 2026-11-12T11:58:54.056Z box.signin step=page run=Ggd-q6fl kind=identifier attempt=PD2HxS_X
+393795 2026-11-12T11:58:54.056Z box.signin step=pick_account run=Ggd-q6fl why=loading attempt=PD2HxS_X
+393802 2026-11-12T11:58:56.056Z box.signin step=read_page run=Ggd-q6fl attempt=PD2HxS_X
+393804 2026-11-12T11:58:56.111Z box.signin step=move_device run=Ggd-q6fl attempt=PD2HxS_X
+393805 2026-11-12T11:58:56.111Z box.signin step=move run=Ggd-q6fl why=no_provider_session went=no attempt=PD2HxS_X
+393806 2026-11-12T11:58:56.111Z box.signin step=read_page run=Ggd-q6fl attempt=PD2HxS_X
+393808 2026-11-12T11:58:56.162Z box.signin step=fill_identifier run=Ggd-q6fl attempt=PD2HxS_X
+393810 2026-11-12T11:58:56.215Z box.signin step=holders run=Ggd-q6fl full=1 vault=0 marked=1
+393811 2026-11-12T11:58:56.215Z box.signin step=push run=Ggd-q6fl sent=no why=in_front
+393812 2026-11-12T11:58:56.215Z box.signin step=opened run=Ggd-q6fl field=password
+393813 2026-11-12T11:58:57.272Z box.signin step=holder run=Ggd-q6fl state=answering
+393824 2026-11-12T11:58:59.195Z box.signin step=filled run=Ggd-q6fl
+393825 2026-11-12T11:58:59.195Z box.signin step=submit run=Ggd-q6fl attempt=PD2HxS_X
+393827 2026-11-12T11:59:00.695Z box.signin step=read_page run=Ggd-q6fl attempt=PD2HxS_X
+393914 2026-11-12T11:59:27.681Z box.signin step=read_page_end run=Ggd-q6fl n=20
+393915 2026-11-12T11:59:27.681Z box.signin step=stopped run=Ggd-q6fl why=no_way_in:again attempt=PD2HxS_X
+393916 2026-11-12T11:59:27.681Z box.signin step=told run=Ggd-q6fl outcome=stopped live=yes
+393938 2026-11-12T11:59:37.914Z box.signin step=hold_run run=Ggd-q6fl state=waiting
+393942 2026-11-12T11:59:39.055Z box.signin step=run_end run=Ggd-q6fl result=stopped
+393951 2026-11-12T11:59:39.094Z box.signin step=fill_end run=Ggd-q6fl outcome=done

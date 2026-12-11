@@ -1,0 +1,15 @@
+sylo mac files-move: Move or rename a file or folder on their Mac.
+Never onto something already there, and only within one disk. The Mac does it, or asks them on the Mac first and waits for their answer, or refuses.
+
+Gate: consequential. Read this manual in each run before using it; this page says whether it waits for the person's approval.
+Usage: sylo mac files-move --from <text> --to <text>
+
+Flags:
+  --from <text> (required, at most 1024 chars): Where it is. A path on their Mac, starting with ~/, inside their home folder.
+  --to <text> (required, at most 1024 chars): Where it goes, with its name. A path on their Mac, starting with ~/, inside their home folder.
+
+Output: up to 2400 characters; longer output is cut.
+
+Examples:
+  sylo mac files-move --from "~/Sylo/notes.txt" --to "~/Sylo/Trips/rome.txt"
+    Move and rename a file.

@@ -1,0 +1,17 @@
+# run Clean001 lines 16 from 2026-11-12T10:00:00.000Z last fill_end
+1001 2026-11-12T10:00:00.000Z box.signin step=hold_run run=Clean001 state=working
+1002 2026-11-12T10:00:00.010Z box.signin step=start run=Clean001 attempt=Ab12Cd34
+1003 2026-11-12T10:00:00.020Z box.signin step=errand run=Clean001 where=chrome via=google site_bound=brand stage=verify_start attempt=Ab12Cd34
+1004 2026-11-12T10:00:02.000Z box.signin step=verify run=Clean001 at=start result=signed_out reads=2 attempt=Ab12Cd34
+1005 2026-11-12T10:00:02.100Z box.signin step=errand run=Clean001 where=chrome via=google site_bound=brand stage=entry attempt=Ab12Cd34
+1006 2026-11-12T10:00:03.000Z box.signin step=page run=Clean001 kind=site_entry attempt=Ab12Cd34
+1007 2026-11-12T10:00:04.000Z box.signin step=way run=Clean001 pick=named attempt=Ab12Cd34
+1008 2026-11-12T10:00:05.000Z box.signin step=errand run=Clean001 where=chrome via=google site_bound=brand stage=provider attempt=Ab12Cd34
+1009 2026-11-12T10:00:06.000Z box.signin step=page run=Clean001 kind=chooser attempt=Ab12Cd34
+1010 2026-11-12T10:00:06.100Z box.signin step=pick_account run=Clean001 why=named attempt=Ab12Cd34
+1011 2026-11-12T10:00:09.000Z box.signin step=errand run=Clean001 where=chrome via=google site_bound=brand stage=verify_end attempt=Ab12Cd34
+1012 2026-11-12T10:00:12.000Z box.signin step=verify run=Clean001 at=end result=signed_in reads=2 attempt=Ab12Cd34
+1013 2026-11-12T10:00:12.100Z box.signin step=signed_in run=Clean001 attempt=Ab12Cd34
+1014 2026-11-12T10:00:12.200Z box.signin step=told run=Clean001 outcome=signed_in live=yes
+1015 2026-11-12T10:00:13.000Z box.signin step=run_end run=Clean001 result=done
+1016 2026-11-12T10:00:13.100Z box.signin step=fill_end run=Clean001 outcome=done

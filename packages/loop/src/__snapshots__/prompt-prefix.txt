@@ -1,0 +1,64 @@
+Prompt prefix of the conversation, estimated tokens (system prompt, tools and chat template)
+part            new person   largest
+template               300       300
+core                  1739      1739
+commands              2589      2589
+SOUL.md                190       320
+IDENTITY.md             58       160
+USER.md                  -      1201
+AGENTS.md                -       401
+TOOLS.md                 -       241
+settings               110       284
+keeping                  -       219
+autonomy                 -        72
+onboarding               -       116
+date                    23        23
+lately                   -       321
+tasks                   23       186
+wrap-up note             -        54
+wrap-up again            -        14
+greeting note            -       163
+tool sylo               93        93
+total                 5125      8496
+Limit: 9000.
+Prompt prefix of a background task, estimated tokens (system prompt, tools and chat template)
+part            new person   largest
+template               300       300
+core                  1739      1739
+commands              2801      2801
+SOUL.md                190       320
+IDENTITY.md             58       160
+USER.md                  -      1201
+AGENTS.md                -       401
+TOOLS.md                 -       241
+settings                35       102
+keeping                  -       219
+autonomy                 -        72
+date                    23        23
+wrap-up note             -        54
+wrap-up again            -        14
+last-step note           -        83
+task message            45       853
+tool sylo               93        93
+total                 5284      8676
+Limit: 9000.
+Prompt prefix of a browser task, estimated tokens (system prompt, tools and chat template)
+part            new person   largest
+template               300       300
+core                  1739      1739
+commands              2825      2825
+SOUL.md                190       320
+IDENTITY.md             58       160
+USER.md                  -      1201
+TOOLS.md                 -       241
+settings                35       102
+keeping                  -       219
+autonomy                 -        72
+date                    23        23
+wrap-up note             -        54
+wrap-up again            -        14
+last-step note           -        83
+task message            45       853
+tool sylo               93        93
+total                 5308      8299
+Limit: 9000.

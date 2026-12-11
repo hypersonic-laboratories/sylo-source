@@ -1,0 +1,19 @@
+sylo app run --tool github.commits: List a repository's latest commits, newest first: message, author and time.
+Without branch it reads the default branch.
+
+Gate: read. Changes nothing.
+Usage: sylo app run --tool github.commits --arg owner=<text> --arg repo=<text> [--arg branch=<text>] [--arg author=<text>] [--arg since=<text>] [--arg limit=<n>]
+
+Args:
+  owner (required, at most 100 chars): The repository's owner, a user or an organization.
+  repo (required, at most 100 chars): The repository's name.
+  branch (at most 200 chars): A branch, tag or commit; the default branch if left out.
+  author (at most 200 chars): Only commits by this login or email.
+  since (at most 30 chars): Only commits from this date on, such as 2026-10-20.
+  limit (default 10, 1 to 30): Most commits to list.
+
+Output: up to 5000 characters; longer output is cut.
+
+Examples:
+  sylo app run --tool github.commits --arg owner=example --arg repo=garden --arg limit=1
+    The latest commit.

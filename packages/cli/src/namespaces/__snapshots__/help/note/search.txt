@@ -1,0 +1,27 @@
+sylo note search: Find the person's notes, earlier chats and journal by their words or their meaning, best match first.
+Finds what they said or you noted, also in other words: notes (their words alone), messages from any chat and their journal. For a fact they may have said in other words, also search their question as asked. --in narrows it. For last week or a trip give --from and --to as YYYY-MM-DD days in their time zone. A flag that doesn't fit is corrected, and the first line says how it was read.
+
+Gate: read. Changes nothing.
+Usage: sylo note search [--query <text>...] [--limit <n>] [--from <text>] [--to <text>] [--in <all|notes|chats|journal>] [--topic <text>]
+
+Flags:
+  --query <text> (at most 200 chars, up to 4 times): The words to find. Two or three phrasings (theirs, plus names or the thing), and any distinctive code or name as its own --query. None lists the notes.
+  --limit <n> (default 10, 1 to 50): Most notes to list.
+  --from <text> (at most 10 chars): Only what was said from this day on, as YYYY-MM-DD in their time zone.
+  --to <text> (at most 10 chars): Only what was said up to and including this day, as YYYY-MM-DD in their time zone.
+  --in <all|notes|chats|journal> (default all): Where to look: all of them, only their notes, only earlier chats or only their journal.
+  --topic <text> (at most 48 chars): Only notes filed under this topic (any case), the query's first; no chats or journal.
+
+Output: up to 8000 characters; longer output is cut.
+
+Examples:
+  sylo note search --query dentist
+    Notes and earlier chats about the dentist.
+  sylo note search --query "where is my sister" --in chats
+    Only earlier chats, whatever words they used.
+  sylo note search --query "hotels for Lisbon" --in journal
+    What they asked and what got done about it, in any app.
+  sylo note search --query "what I did" --from 2026-10-26 --to 2026-11-01 --limit 30
+    What they did in the week of 26 October, when today is in the week after.
+  sylo note search --query dentist --from 2026-03-01 --to 2026-03-31
+    The dentist, in March: the best match first, then the rest of March.

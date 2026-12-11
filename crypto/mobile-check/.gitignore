@@ -1,0 +1,5 @@
+# Expo's local state, and the native projects it generates from app.json (continuous native generation).
+.expo/
+android/
+ios/
+expo-env.d.ts

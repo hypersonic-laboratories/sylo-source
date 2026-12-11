@@ -1,0 +1,14 @@
+sylo mac notes-search: Find notes in Apple Notes on their Mac by text: ids, titles, folders, not the text.
+
+Gate: read. Changes nothing.
+Usage: sylo mac notes-search --query <text> [--limit <n>]
+
+Flags:
+  --query <text> (required, at most 200 chars): The text to look for, on one line.
+  --limit <n> (default 10, 1 to 50): Most notes to list.
+
+Output: up to 6000 characters; longer output is cut.
+
+Examples:
+  sylo mac notes-search --query groceries
+    Notes that mention groceries, last changed first.

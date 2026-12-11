@@ -1,0 +1,7 @@
+39 matches; the first 2 are listed.
+
+1. Water the tomatoes
+   example/garden#12, issue, open, by ana-example, opened 2026-10-20, updated 2026-10-21
+
+2. Fix the gate
+   example/garden#13, pull request, closed, by bo-example, updated 2026-10-19

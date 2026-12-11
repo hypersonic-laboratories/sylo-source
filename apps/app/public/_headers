@@ -1,0 +1,81 @@
+# Response headers for the web build, applied by the Worker that serves it as static assets (apps/app/wrangler.jsonc; limits: 100 rules, 2000
+# characters a line). The test tools/src/web-headers.test.ts holds the invariants below. Browsers only: the desktop app reads the build from disk.
+#
+# The Content-Security-Policy below is enforced: a headless walk of the web flows on staging raised no violation under it.
+#
+# The policy:
+#  - script-src has no 'unsafe-inline' and no eval; 'wasm-unsafe-eval' is for the crypto core's WebAssembly module. The web entry sets zod's
+#    jitless mode (no-eval.web.ts), as zod's compiler would otherwise be refused on every page load.
+#  - style-src needs 'unsafe-inline': the page's two <style> blocks and the stylesheet react-native-web and expo-font write at run time.
+#  - connect-src is the backend and the edge. Staging's backend is on a Railway-generated address (*.up.railway.app, which also carries its error
+#    tracker), so it is named by that suffix until it has an address of ours; production's is app-api.sylo.im. No third-party script, image, font
+#    or frame loads: img-src also names the staging edge, whose /v1/favicon route (apps/edge/src/favicon.ts) serves the Sources pill's site icons; pictures are decrypted in the page (blob: and data:), the live view is WebRTC (not governed by connect-src), and the
+#    phone check's reCAPTCHA, loaded only by a page that keeps its own device, is not allowed here.
+#  - frame-src 'self' is for /page-frame, the host of a web page your Sylo wrote (below). frame-src blob: and object-src blob: are for the
+#    attachment preview of a PDF: Chrome's PDF viewer is a plugin that object-src governs even
+#    inside a blob: frame, which inherits its creator's policy.
+#  - frame-src also names the key page, and no other site: https://keys.sylo.im (production) and https://keys.staging.sylo.im (staging). It is the web
+#    build's one frame onto another origin (apps/keys, features/web-device): it keeps this computer's sealed device and runs the passkey ceremony of an
+#    unlock, so a script in the app can ask it for a state and a few ops and can read nothing else of it. For the same reason Permissions-Policy
+#    delegates publickey-credentials-create and -get to those two origins (and the iframe's `allow` names its own origin alone); no other origin gets them.
+#  - frame-ancestors names HQ (https://admin.sylo.im), the team's company dashboard, and no other site: HQ opens the person's own Sylo beside it with a
+#    question in the composer (`?ask=`, which is only ever put there, never sent). A browser that reads frame-ancestors ignores X-Frame-Options, which
+#    stays DENY for one that doesn't, so it frames nothing. Staging and production both take HQ's one origin; HQ has no staging of its own.
+/*
+  Strict-Transport-Security: max-age=31536000
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(self), clipboard-read=(self), clipboard-write=(self), publickey-credentials-create=(self "https://keys.sylo.im" "https://keys.staging.sylo.im"), publickey-credentials-get=(self "https://keys.sylo.im" "https://keys.staging.sylo.im"), geolocation=(), payment=(), usb=(), serial=(), hid=()
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://edge.staging.sylo.im; media-src 'self' blob: data:; font-src 'self' data:; connect-src 'self' blob: https://*.up.railway.app https://app-api.sylo.im https://edge.staging.sylo.im wss://edge.staging.sylo.im; worker-src 'self' blob:; frame-src 'self' blob: https://keys.sylo.im https://keys.staging.sylo.im; manifest-src 'self'; object-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors https://admin.sylo.im
+
+# Everything the build writes under /_expo/static and /assets has the hash of its contents in its name (a changed file is a new address), so a browser keeps it for good: a person who
+# opens the app again finds its scripts, fonts, pictures and crypto core's module (/assets/crypto, named by scripts/copy-crypto.mjs) in the cache with no request at all, where the Worker's default (max-age=0, must-revalidate) sent one conditional request
+# for each of them first (a 304 each, one round trip on a phone). index.html and the two frames keep the default, so a new deploy is seen at once; so does the crypto core's module under its plain name (/sylo_crypto.wasm).
+/_expo/static/*
+  Cache-Control: public, max-age=31536000, immutable
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# /page-frame (public/page-frame.html) holds a web page your Sylo wrote: outside content. It replaces the app's policy with the page's own
+# (apps/app/src/ui/pageDocument.ts, PAGE_HOST_HEADER_POLICY): sandboxed to an opaque origin, nothing from the network, no frame loads after
+# its child's first (so the page cannot navigate), framed only by the app. The test tools/src/web-headers.test.ts holds it to that file.
+/page-frame
+  ! Content-Security-Policy
+  ! X-Frame-Options
+  ! Referrer-Policy
+  ! Permissions-Policy
+  Content-Security-Policy: sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' data: blob:; style-src 'unsafe-inline' data: blob:; img-src data: blob:; font-src data: blob:; media-src data: blob:; connect-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'self'
+  X-Frame-Options: SAMEORIGIN
+  Referrer-Policy: no-referrer
+  X-DNS-Prefetch-Control: off
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), clipboard-read=(), clipboard-write=(), publickey-credentials-create=(), publickey-credentials-get=(), fullscreen=()
+
+# /app-frame (public/app-frame.html) holds an app your Sylo made or the person installed: the app's own code, which runs scripts. A frame made from a `srcdoc` takes the policy of the page
+# that frames it, and this build's (`script-src 'self'`) refuses every inline script, so an app drawn that way never ran. A network response takes its own policy: this one replaces the
+# app's with the host policy of apps/app/src/features/apps-host/policy.ts (HOST_CSP), sandboxed to an opaque origin, nothing from the network, no frame loads after the app's first, framed only
+# by the app. The test tools/src/web-headers.test.ts holds it to document.ts.
+/app-frame
+  ! Content-Security-Policy
+  ! X-Frame-Options
+  ! Referrer-Policy
+  ! Permissions-Policy
+  Content-Security-Policy: sandbox allow-scripts allow-forms; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; child-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'self'
+  X-Frame-Options: SAMEORIGIN
+  Referrer-Policy: no-referrer
+  X-DNS-Prefetch-Control: off
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), clipboard-read=(), clipboard-write=(), publickey-credentials-create=(), publickey-credentials-get=(), fullscreen=()
+
+# /thumb-frame (public/thumb-frame.html) draws a small picture of a page for the Library's tiles. The page is only DATA to it (parsed, never run: apps/app/src/features/library/thumb/host.ts),
+# so its policy is narrower than /page-frame's still: its own inline script only, pictures from data: only, nothing from the network, no frames. Sandboxed to an opaque origin and
+# framed only by the app. The test tools/src/web-headers.test.ts holds it to that file.
+/thumb-frame
+  ! Content-Security-Policy
+  ! X-Frame-Options
+  ! Referrer-Policy
+  ! Permissions-Policy
+  Content-Security-Policy: sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'self'
+  X-Frame-Options: SAMEORIGIN
+  Referrer-Policy: no-referrer
+  X-DNS-Prefetch-Control: off
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), clipboard-read=(), clipboard-write=(), publickey-credentials-create=(), publickey-credentials-get=(), fullscreen=()

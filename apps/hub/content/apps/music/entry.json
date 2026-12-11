@@ -1,0 +1,27 @@
+{
+  "id": "music",
+  "kind": "app",
+  "version": 1,
+  "title": "Sylo Music",
+  "subtitle": "Your music, and songs your Sylo makes for you",
+  "description": "Play your own songs in the background and from your lock screen, and keep them by artist, album and playlist.\n\nAsk your Sylo for a song from a few words or from lyrics you wrote, and it keeps the song in your Music. The service that makes your song keeps a copy. Sylo asks it to delete that copy as soon as your song is saved and keeps asking until it does; the service may still hold it in its backups for up to 30 days after.",
+  "reviewed": "2026-11-27",
+  "rank": 11,
+  "app": "music",
+  "pictures": [],
+  "reaches": [
+    {
+      "what": "Your songs in your Drive",
+      "why": "To play them and list them by artist and album."
+    },
+    {
+      "what": "The songs you add",
+      "why": "To keep them in your Music."
+    }
+  ],
+  "never": ["Shares your songs"],
+  "works": ["phone", "desktop", "web"],
+  "waitsFor": ["music"],
+  "category": "Entertainment",
+  "icons": ["acts", "files", "memory", "move"]
+}

@@ -1,0 +1,12 @@
+# Codex's settings in the box (/etc/codex/managed_config.toml), applied over the box's user's own config.toml and command line at every start:
+# no update check, as the image pins the version, and no analytics, metrics or feedback sent to OpenAI or anyone else.
+check_for_update_on_startup = false
+
+[analytics]
+enabled = false
+
+[feedback]
+enabled = false
+
+[otel]
+metrics_exporter = "none"

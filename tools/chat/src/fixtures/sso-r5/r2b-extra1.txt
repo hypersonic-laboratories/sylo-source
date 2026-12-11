@@ -1,0 +1,52 @@
+$ pnpm --filter @sylo/chat start lab record --since 20 --run IO2toNG-
+$ node --conditions=@sylo/source src/main.ts lab record --since 20 --run IO2toNG-
+# edge c008de36cf9bf00d2cc07ef449924d2b217a634e newest 367622 gap false
+# run IO2toNG- lines 48 from 2026-11-12T07:01:45.395Z last fill_end
+367188 2026-11-12T07:01:45.395Z box.signin step=hold_run run=IO2toNG- state=working
+367189 2026-11-12T07:01:45.395Z box.signin step=start run=IO2toNG- attempt=IbG03DUV
+367190 2026-11-12T07:01:45.395Z box.signin step=errand run=IO2toNG- where=chrome via=none site_bound=typed named=typed stage=verify_start attempt=IbG03DUV
+367191 2026-11-12T07:01:45.395Z box.signin step=read_page run=IO2toNG- attempt=IbG03DUV
+367192 2026-11-12T07:01:45.395Z box.signin step=level run=IO2toNG- at=transcendence store=seen
+367196 2026-11-12T07:01:45.724Z box.signin step=page run=IO2toNG- kind=site_fields attempt=IbG03DUV
+367197 2026-11-12T07:01:45.724Z box.signin step=errand run=IO2toNG- where=chrome via=none site_bound=typed named=typed stage=entry attempt=IbG03DUV
+367252 2026-11-12T07:01:56.927Z box.signin step=verify run=IO2toNG- at=start result=signed_out reads=5 basis=none out_cue=field attempt=IbG03DUV
+367254 2026-11-12T07:01:57.161Z box.signin step=errand run=IO2toNG- where=chrome via=none site_bound=typed named=typed stage=site_steps attempt=IbG03DUV
+367255 2026-11-12T07:01:57.161Z box.signin step=way run=IO2toNG- pick=vault attempt=IbG03DUV
+367256 2026-11-12T07:01:57.161Z box.signin step=read_page_end run=IO2toNG- n=2
+367257 2026-11-12T07:01:57.161Z box.signin step=fill_identifier run=IO2toNG- attempt=IbG03DUV
+367260 2026-11-12T07:01:57.421Z box.signin step=holders run=IO2toNG- full=1 vault=0 marked=1
+367261 2026-11-12T07:01:57.421Z box.signin step=push run=IO2toNG- sent=no why=in_front
+367262 2026-11-12T07:01:57.421Z box.signin step=opened run=IO2toNG- field=password
+367264 2026-11-12T07:01:58.100Z box.signin step=holder run=IO2toNG- why=not_exact_site
+367266 2026-11-12T07:01:58.100Z box.signin step=own_email run=IO2toNG- source=connected
+367267 2026-11-12T07:01:58.100Z box.signin step=ended run=IO2toNG-
+367268 2026-11-12T07:01:58.100Z box.signin step=fill_identifier run=IO2toNG- why=own_email attempt=IbG03DUV
+367269 2026-11-12T07:01:58.100Z box.signin step=way run=IO2toNG- pick=own_email attempt=IbG03DUV
+367270 2026-11-12T07:01:58.100Z box.signin step=read_page run=IO2toNG- attempt=IbG03DUV
+367273 2026-11-12T07:01:58.329Z box.signin step=fill_identifier run=IO2toNG- why=own_email attempt=IbG03DUV
+367291 2026-11-12T07:02:03.998Z box.signin step=read_page run=IO2toNG- attempt=IbG03DUV
+367324 2026-11-12T07:02:06.425Z box.signin step=read_page_end run=IO2toNG- n=2
+367325 2026-11-12T07:02:06.425Z box.signin step=ask_code run=IO2toNG- attempt=IbG03DUV
+367350 2026-11-12T07:02:10.085Z box.signin step=read_page run=IO2toNG- attempt=IbG03DUV
+367356 2026-11-12T07:02:10.526Z box.signin step=page run=IO2toNG- kind=site_link_sent attempt=IbG03DUV
+367358 2026-11-12T07:02:10.526Z box.signin step=read_page_end run=IO2toNG- n=2
+367359 2026-11-12T07:02:10.526Z box.signin step=link_sent run=IO2toNG- attempt=IbG03DUV
+367360 2026-11-12T07:02:10.526Z box.signin step=holders run=IO2toNG- full=1 vault=0 marked=1
+367361 2026-11-12T07:02:10.526Z box.signin step=push run=IO2toNG- sent=no why=in_front
+367362 2026-11-12T07:02:10.526Z box.signin step=opened run=IO2toNG- field=link
+367363 2026-11-12T07:02:10.526Z box.signin step=open_link run=IO2toNG- attempt=IbG03DUV
+367366 2026-11-12T07:02:10.753Z box.signin step=auto_look run=IO2toNG-
+367367 2026-11-12T07:02:10.753Z box.signin step=look_start run=IO2toNG- by=device_clear
+367413 2026-11-12T07:02:23.009Z box.signin step=mail_found run=IO2toNG- read=1 ms=12256
+367421 2026-11-12T07:02:25.378Z box.signin step=filled run=IO2toNG-
+367425 2026-11-12T07:02:26.878Z box.signin step=read_page run=IO2toNG- attempt=IbG03DUV
+367428 2026-11-12T07:02:27.114Z box.signin step=page run=IO2toNG- kind=site_other attempt=IbG03DUV
+367484 2026-11-12T07:02:38.905Z box.signin step=verify run=IO2toNG- at=end result=signed_out reads=5 basis=none out_cue=entry attempt=IbG03DUV
+367485 2026-11-12T07:02:38.905Z box.signin step=needs_step run=IO2toNG- attempt=IbG03DUV
+367513 2026-11-12T07:02:44.593Z box.signin step=start run=IO2toNG- attempt=IbG03DUV
+367514 2026-11-12T07:02:44.593Z box.signin step=read_page run=IO2toNG- attempt=IbG03DUV
+367546 2026-11-12T07:02:52.175Z box.signin step=verify run=IO2toNG- at=end result=signed_in reads=3 basis=absence out_cue=none attempt=IbG03DUV
+367547 2026-11-12T07:02:52.175Z box.signin step=signed_in run=IO2toNG- attempt=IbG03DUV
+367548 2026-11-12T07:02:52.175Z box.signin step=told run=IO2toNG- outcome=signed_in live=yes
+367566 2026-11-12T07:02:55.215Z box.signin step=run_end run=IO2toNG- result=done
+367575 2026-11-12T07:02:55.470Z box.signin step=fill_end run=IO2toNG- outcome=done

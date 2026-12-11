@@ -1,0 +1,14 @@
+sylo app run --tool google-docs.search: Find documents in the person's Google Docs by their words, newest change first.
+
+Gate: read. Changes nothing.
+Usage: sylo app run --tool google-docs.search --arg query=<text> [--arg limit=<n>]
+
+Args:
+  query (required, at most 200 chars): Words the document holds, such as trip itinerary.
+  limit (default 10, 1 to 30): Most documents to list.
+
+Output: up to 5000 characters; longer output is cut.
+
+Examples:
+  sylo app run --tool google-docs.search --arg "query=trip itinerary"
+    Documents about the trip.

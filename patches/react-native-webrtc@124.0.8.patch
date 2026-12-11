@@ -1,0 +1,478 @@
+diff --git a/android/src/main/java/com/oney/WebRTCModule/LastFrames.java b/android/src/main/java/com/oney/WebRTCModule/LastFrames.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..dc5f64553ea3806a064a786d16b4ab00e2714590
+--- /dev/null
++++ b/android/src/main/java/com/oney/WebRTCModule/LastFrames.java
+@@ -0,0 +1,88 @@
++package com.oney.WebRTCModule;
++
++import android.graphics.Bitmap;
++import android.os.SystemClock;
++import android.util.Base64;
++
++import java.io.ByteArrayOutputStream;
++import java.util.Iterator;
++import java.util.LinkedHashMap;
++import java.util.Map;
++
++/**
++ * The newest frame of each video stream a {@link WebRTCView} rendered, for the screen that comes back to a stream that was lost while the app was away.
++ * Held in this process's memory only: never written to disk, never sent anywhere. At most {@link #MAX} streams, each dropped after {@link #LIFE_MS} or when
++ * it is taken.
++ */
++public final class LastFrames {
++    private static final int MAX = 3;
++    private static final long LIFE_MS = 10 * 60 * 1000;
++    private static final int JPEG_QUALITY = 80;
++
++    private static final class Entry {
++        final Bitmap frame;
++        final long at;
++
++        Entry(Bitmap frame, long at) {
++            this.frame = frame;
++            this.at = at;
++        }
++    }
++
++    private static final LinkedHashMap<String, Entry> FRAMES = new LinkedHashMap<>();
++
++    private LastFrames() {}
++
++    /** Keeps the newest frame of the stream. */
++    public static synchronized void put(String url, Bitmap frame) {
++        if (url == null || frame == null) {
++            return;
++        }
++        FRAMES.remove(url);
++        FRAMES.put(url, new Entry(frame, SystemClock.elapsedRealtime()));
++        dropOld();
++        Iterator<Map.Entry<String, Entry>> oldest = FRAMES.entrySet().iterator();
++        while (FRAMES.size() > MAX && oldest.hasNext()) {
++            oldest.next();
++            oldest.remove();
++        }
++    }
++
++    /** The stream's newest frame, left in place; null when there is none or it is too old. */
++    public static synchronized Bitmap peek(String url) {
++        dropOld();
++        Entry entry = url == null ? null : FRAMES.get(url);
++        return entry == null ? null : entry.frame;
++    }
++
++    /**
++     * The stream's newest frame as a {@code data:image/jpeg} address, which is let go of by being taken; null when there is none or it is too old.
++     * Called from JavaScript's module call (sylo-keep's {@code lastFrame}), off the main thread.
++     */
++    public static String takeJpegDataUri(String url) {
++        Bitmap frame;
++        synchronized (LastFrames.class) {
++            dropOld();
++            Entry entry = url == null ? null : FRAMES.remove(url);
++            frame = entry == null ? null : entry.frame;
++        }
++        if (frame == null || frame.isRecycled()) {
++            return null;
++        }
++        ByteArrayOutputStream out = new ByteArrayOutputStream();
++        if (!frame.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)) {
++            return null;
++        }
++        return "data:image/jpeg;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP);
++    }
++
++    private static void dropOld() {
++        long now = SystemClock.elapsedRealtime();
++        Iterator<Map.Entry<String, Entry>> each = FRAMES.entrySet().iterator();
++        while (each.hasNext()) {
++            if (now - each.next().getValue().at > LIFE_MS) {
++                each.remove();
++            }
++        }
++    }
++}
+diff --git a/android/src/main/java/com/oney/WebRTCModule/WebRTCModulePackage.java b/android/src/main/java/com/oney/WebRTCModule/WebRTCModulePackage.java
+index d2b3752d809d1bb85aa7861bfc2514e53b2281b6..72bf49c510d7668388dd03b7ff2a9a03949740e5 100644
+--- a/android/src/main/java/com/oney/WebRTCModule/WebRTCModulePackage.java
++++ b/android/src/main/java/com/oney/WebRTCModule/WebRTCModulePackage.java
+@@ -1,17 +1,38 @@
+ package com.oney.WebRTCModule;
+ 
+-import com.facebook.react.ReactPackage;
++import androidx.annotation.NonNull;
++import androidx.annotation.Nullable;
++
++import com.facebook.react.BaseReactPackage;
+ import com.facebook.react.bridge.NativeModule;
+ import com.facebook.react.bridge.ReactApplicationContext;
++import com.facebook.react.module.model.ReactModuleInfo;
++import com.facebook.react.module.model.ReactModuleInfoProvider;
+ import com.facebook.react.uimanager.ViewManager;
+ 
+ import java.util.Arrays;
++import java.util.HashMap;
+ import java.util.List;
++import java.util.Map;
++
++/**
++ * Lazy: WebRTCModule's constructor loads libjingle, makes a root EGL context, an audio device module and the peer connection factory, so a legacy
++ * package, whose modules React Native builds when the instance starts, paid for all of it in every app start. This builds it on the first request.
++ */
++public class WebRTCModulePackage extends BaseReactPackage {
++    @Nullable
++    @Override
++    public NativeModule getModule(@NonNull String name, @NonNull ReactApplicationContext reactContext) {
++        return "WebRTCModule".equals(name) ? new WebRTCModule(reactContext) : null;
++    }
+ 
+-public class WebRTCModulePackage implements ReactPackage {
+     @Override
+-    public List<NativeModule> createNativeModules(ReactApplicationContext reactContext) {
+-        return Arrays.<NativeModule>asList(new WebRTCModule(reactContext));
++    public ReactModuleInfoProvider getReactModuleInfoProvider() {
++        return () -> {
++            Map<String, ReactModuleInfo> infos = new HashMap<>();
++            infos.put("WebRTCModule", new ReactModuleInfo("WebRTCModule", WebRTCModule.class.getName(), false, false, false, false));
++            return infos;
++        };
+     }
+ 
+     @Override
+diff --git a/android/src/main/java/com/oney/WebRTCModule/WebRTCView.java b/android/src/main/java/com/oney/WebRTCModule/WebRTCView.java
+index bdc9ffc9564995694f199312d9365554b3c54ccd..9531d06ee794f095020ba30d83102eb7c441c7e8 100644
+--- a/android/src/main/java/com/oney/WebRTCModule/WebRTCView.java
++++ b/android/src/main/java/com/oney/WebRTCModule/WebRTCView.java
+@@ -2,11 +2,14 @@ package com.oney.WebRTCModule;
+ 
+ import android.annotation.SuppressLint;
+ import android.content.Context;
++import android.graphics.Bitmap;
+ import android.graphics.Color;
+ import android.graphics.Point;
+ import android.util.Log;
++import android.view.SurfaceHolder;
+ import android.view.View;
+ import android.view.ViewGroup;
++import android.widget.ImageView;
+ 
+ import androidx.core.view.ViewCompat;
+ 
+@@ -18,6 +21,8 @@ import com.facebook.react.bridge.WritableMap;
+ import com.facebook.react.uimanager.events.RCTEventEmitter;
+ 
+ import org.webrtc.EglBase;
++import org.webrtc.EglRenderer;
++import org.webrtc.GlRectDrawer;
+ import org.webrtc.Logging;
+ import org.webrtc.MediaStream;
+ import org.webrtc.RendererCommon;
+@@ -154,16 +159,157 @@ public class WebRTCView extends ViewGroup {
+      */
+     private boolean onDimensionsChangeEnabled = false;
+ 
++    /**
++     * How often, at most, the newest frame is kept, and how large it is kept (a share of the frame's size).
++     */
++    private static final long ROLLING_PERIOD_MS = 1000;
++    private static final float ROLLING_SCALE = 0.5f;
++    /**
++     * How long the cover outlives the first frame rendered on the new surface, so the composition of that frame is ahead of it.
++     */
++    private static final long COVER_HIDE_DELAY_MS = 60;
++
++    /**
++     * The picture above {@link #surfaceViewRenderer} while its surface has no frame (the surface is made again when the app comes back to the front,
++     * and stays empty until the next frame of a stream that may send none for a page that stays still): this view's last frame, hidden by the first
++     * frame rendered on the new surface. CENTER_CROP, as the renderer's {@code objectFit="cover"} fills the view.
++     */
++    private final ImageView cover;
++
++    /**
++     * The newest frame this view rendered (about once a second), also kept per stream in {@link LastFrames}. Memory only.
++     */
++    private volatile Bitmap lastFrame;
++
++    /**
++     * Whether a rolling frame is asked of the renderer, and the stream it is for.
++     */
++    private boolean rolling;
++    private volatile String rollingURL;
++
++    /**
++     * The drawer the frame listeners draw their bitmaps with, made with each init of the renderer (its programs belong to that init's GL context, so
++     * one drawer is never carried to the next) and given to each listener, so no listener depends on the renderer's own drawer, which is gone from a
++     * renderer that is released.
++     */
++    private RendererCommon.GlDrawer listenerDrawer;
++
++    private final EglRenderer.FrameListener rollingListener = new EglRenderer.FrameListener() {
++        @Override
++        public void onFrame(Bitmap frame) {
++            String url = rollingURL;
++            if (frame != null) {
++                lastFrame = frame;
++                if (url != null) {
++                    LastFrames.put(url, frame);
++                }
++            }
++            post(() -> {
++                rolling = false;
++                postDelayed(armRollingRunnable, ROLLING_PERIOD_MS);
++            });
++        }
++    };
++
++    private final Runnable armRollingRunnable = new Runnable() {
++        @Override
++        public void run() {
++            armRolling();
++        }
++    };
++
++    private final EglRenderer.FrameListener coverHider = new EglRenderer.FrameListener() {
++        @Override
++        public void onFrame(Bitmap frame) {
++            postDelayed(hideCoverRunnable, COVER_HIDE_DELAY_MS);
++        }
++    };
++
++    private final Runnable hideCoverRunnable = new Runnable() {
++        @Override
++        public void run() {
++            hideCover();
++        }
++    };
++
+     public WebRTCView(Context context) {
+         super(context);
+ 
+         surfaceViewRenderer = new SurfaceViewRenderer(context);
+         addView(surfaceViewRenderer);
+ 
++        cover = new ImageView(context);
++        cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
++        cover.setVisibility(View.GONE);
++        addView(cover);
++
++        // The surface is made again when the app comes back to the front: until it draws a frame it is a hole, so the last frame stands in it.
++        surfaceViewRenderer.getHolder().addCallback(new SurfaceHolder.Callback() {
++            @Override
++            public void surfaceCreated(SurfaceHolder holder) {
++                showCoverIfKept();
++            }
++
++            @Override
++            public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {}
++
++            @Override
++            public void surfaceDestroyed(SurfaceHolder holder) {}
++        });
++
+         setMirror(false);
+         setScalingType(DEFAULT_SCALING_TYPE);
+     }
+ 
++    /**
++     * Asks the renderer for its next frame to keep as the last one, unless that is asked already.
++     */
++    private void armRolling() {
++        if (!rendererAttached || rolling || streamURL == null) {
++            return;
++        }
++        rolling = true;
++        rollingURL = streamURL;
++        surfaceViewRenderer.addFrameListener(rollingListener, ROLLING_SCALE, listenerDrawer);
++    }
++
++    /**
++     * Shows the last frame above the renderer until the next frame is rendered on its surface.
++     */
++    private void showCoverIfKept() {
++        Bitmap frame = lastFrame;
++        if (frame == null) {
++            frame = LastFrames.peek(streamURL);
++        }
++        if (frame == null || frame.isRecycled() || !rendererAttached) {
++            return;
++        }
++        removeCallbacks(hideCoverRunnable);
++        cover.setImageBitmap(frame);
++        cover.setVisibility(View.VISIBLE);
++        Log.i(TAG, "live cover shown");
++        surfaceViewRenderer.addFrameListener(coverHider, 0f, listenerDrawer);
++    }
++
++    private void hideCover() {
++        removeCallbacks(hideCoverRunnable);
++        if (cover.getVisibility() == View.VISIBLE) {
++            Log.i(TAG, "live cover hidden");
++        }
++        cover.setVisibility(View.GONE);
++        cover.setImageDrawable(null);
++    }
++
++    @Override
++    protected void onWindowVisibilityChanged(int visibility) {
++        super.onWindowVisibilityChanged(visibility);
++        // The window is leaving the front: the frame kept is the newest one the renderer can still give before its surface goes.
++        if (visibility != View.VISIBLE) {
++            removeCallbacks(armRollingRunnable);
++            armRolling();
++        }
++    }
++
+     /**
+      * "Cleans" the {@code SurfaceViewRenderer} by setting the view part to
+      * opaque black and the surface part to transparent.
+@@ -367,6 +513,7 @@ public class WebRTCView extends ViewGroup {
+             }
+         }
+         surfaceViewRenderer.layout(l, t, r, b);
++        cover.layout(0, 0, width, height);
+     }
+ 
+     /**
+@@ -374,6 +521,8 @@ public class WebRTCView extends ViewGroup {
+      * resources (if rendering is in progress).
+      */
+     private void removeRendererFromVideoTrack() {
++        removeCallbacks(armRollingRunnable);
++        rolling = false;
+         if (rendererAttached) {
+             if (videoTrack != null) {
+                 ThreadUtils.runOnExecutor(() -> {
+@@ -387,6 +536,12 @@ public class WebRTCView extends ViewGroup {
+                 });
+             }
+ 
++            // The frame listeners go before the renderer does: a listener added in the moments before the release is run after it, with the drawer
++            // the release has let go (null), and kept for the next init of this renderer, whose first frame then fails in the listener's draw on the render
++            // thread (EglRenderer.notifyCallbacks, a NullPointerException that ends the app). Taking them out waits for the render thread, which has by then run
++            // whatever was added.
++            surfaceViewRenderer.removeFrameListener(rollingListener);
++            surfaceViewRenderer.removeFrameListener(coverHider);
+             surfaceViewRenderer.release();
+             surfaceViewRendererInstances--;
+             rendererAttached = false;
+@@ -516,6 +671,8 @@ public class WebRTCView extends ViewGroup {
+         VideoTrack oldVideoTrack = this.videoTrack;
+ 
+         if (oldVideoTrack != videoTrack) {
++            hideCover();
++            lastFrame = null;
+             if (oldVideoTrack != null) {
+                 if (videoTrack == null) {
+                     // If we are not going to render any stream, clean the
+@@ -577,6 +734,7 @@ public class WebRTCView extends ViewGroup {
+ 
+             try {
+                 surfaceViewRenderer.init(sharedContext, rendererEvents);
++                listenerDrawer = new GlRectDrawer();
+                 surfaceViewRendererInstances++;
+             } catch (Exception e) {
+                 Logging.e(
+@@ -597,6 +755,8 @@ public class WebRTCView extends ViewGroup {
+             });
+ 
+             rendererAttached = true;
++            armRolling();
++            showCoverIfKept();
+         }
+     }
+ 
+diff --git a/android/src/main/java/com/oney/WebRTCModule/webrtcutils/H264AndSoftwareVideoDecoderFactory.java b/android/src/main/java/com/oney/WebRTCModule/webrtcutils/H264AndSoftwareVideoDecoderFactory.java
+index acf999870d710eac31ce6ef6da83d65bff4dedd9..84a34ed1f0561ef6542f51550fc3cf3e50eddba5 100644
+--- a/android/src/main/java/com/oney/WebRTCModule/webrtcutils/H264AndSoftwareVideoDecoderFactory.java
++++ b/android/src/main/java/com/oney/WebRTCModule/webrtcutils/H264AndSoftwareVideoDecoderFactory.java
+@@ -4,6 +4,7 @@ import androidx.annotation.Nullable;
+ 
+ import org.webrtc.EglBase;
+ import org.webrtc.HardwareVideoDecoderFactory;
++import org.webrtc.PlatformSoftwareVideoDecoderFactory;
+ import org.webrtc.VideoCodecInfo;
+ import org.webrtc.VideoDecoder;
+ import org.webrtc.VideoDecoderFactory;
+@@ -18,21 +19,27 @@ import java.util.List;
+  *
+  * - In hardware: H.264 (high, baseline)
+  * - In software: VP8, VP9, AV1
++ * - H.264 from the platform's own software MediaCodec decoder (c2.android.avc.decoder, on every device), only when the device has no
++ *   hardware H.264 decoder WebRTC accepts. Emulators and some phones are like that, and a call or stream that offers only H.264 would
++ *   otherwise be answered with its video turned down.
+  */
+ public class H264AndSoftwareVideoDecoderFactory implements VideoDecoderFactory {
+     private final VideoDecoderFactory hardwareVideoDecoderFactory;
+     private final VideoDecoderFactory softwareVideoDecoderFactory;
++    private final VideoDecoderFactory platformSoftwareVideoDecoderFactory;
+ 
+     public H264AndSoftwareVideoDecoderFactory(@Nullable EglBase.Context eglContext) {
+         this.hardwareVideoDecoderFactory = new HardwareVideoDecoderFactory(eglContext);
+         this.softwareVideoDecoderFactory = new SoftwareVideoDecoderFactoryProxy();
++        this.platformSoftwareVideoDecoderFactory = new PlatformSoftwareVideoDecoderFactory(eglContext);
+     }
+ 
+     @Nullable
+     @Override
+     public VideoDecoder createDecoder(VideoCodecInfo codecInfo) {
+         if (codecInfo.name.equalsIgnoreCase("H264")) {
+-            return this.hardwareVideoDecoderFactory.createDecoder(codecInfo);
++            VideoDecoder decoder = this.hardwareVideoDecoderFactory.createDecoder(codecInfo);
++            return decoder != null ? decoder : this.platformSoftwareVideoDecoderFactory.createDecoder(codecInfo);
+         }
+ 
+         return this.softwareVideoDecoderFactory.createDecoder(codecInfo);
+@@ -42,32 +49,42 @@ public class H264AndSoftwareVideoDecoderFactory implements VideoDecoderFactory {
+     public VideoCodecInfo[] getSupportedCodecs() {
+         List<VideoCodecInfo> codecs = new ArrayList<>();
+ 
++        VideoCodecInfo[] h264 = pickH264(this.hardwareVideoDecoderFactory.getSupportedCodecs());
++        if (h264.length == 0) {
++            h264 = pickH264(this.platformSoftwareVideoDecoderFactory.getSupportedCodecs());
++        }
++        codecs.addAll(Arrays.asList(h264));
++        codecs.addAll(Arrays.asList(this.softwareVideoDecoderFactory.getSupportedCodecs()));
++
++        return codecs.toArray(new VideoCodecInfo[codecs.size()]);
++    }
++
++    /** The H.264 high and baseline entries (in that order) of a factory's codec list. */
++    private static VideoCodecInfo[] pickH264(VideoCodecInfo[] supported) {
+         VideoCodecInfo h264Baseline = null;
+         VideoCodecInfo h264High = null;
+ 
+-        VideoCodecInfo[] hwCodecs = this.hardwareVideoDecoderFactory.getSupportedCodecs();
+-        for (VideoCodecInfo hwCodec : hwCodecs) {
+-            if (hwCodec.name.equalsIgnoreCase("H264")) {
+-                String profileLevel = hwCodec.params.get(VideoCodecInfo.H264_FMTP_PROFILE_LEVEL_ID);
++        for (VideoCodecInfo codec : supported) {
++            if (codec.name.equalsIgnoreCase("H264")) {
++                String profileLevel = codec.params.get(VideoCodecInfo.H264_FMTP_PROFILE_LEVEL_ID);
+                 if (profileLevel == null) {
+                     continue;
+                 }
+                 if (profileLevel.equalsIgnoreCase(VideoCodecInfo.H264_CONSTRAINED_HIGH_3_1)) {
+-                    h264High = hwCodec;
++                    h264High = codec;
+                 } else if (profileLevel.equalsIgnoreCase(VideoCodecInfo.H264_CONSTRAINED_BASELINE_3_1)) {
+-                    h264Baseline = hwCodec;
++                    h264Baseline = codec;
+                 }
+             }
+         }
+ 
++        List<VideoCodecInfo> picked = new ArrayList<>();
+         if (h264High != null) {
+-            codecs.add(h264High);
++            picked.add(h264High);
+         }
+         if (h264Baseline != null) {
+-            codecs.add(h264Baseline);
++            picked.add(h264Baseline);
+         }
+-        codecs.addAll(Arrays.asList(this.softwareVideoDecoderFactory.getSupportedCodecs()));
+-
+-        return codecs.toArray(new VideoCodecInfo[codecs.size()]);
++        return picked.toArray(new VideoCodecInfo[picked.size()]);
+     }
+ }

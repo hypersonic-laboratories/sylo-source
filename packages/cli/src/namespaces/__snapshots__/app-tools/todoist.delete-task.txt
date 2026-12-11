@@ -1,0 +1,14 @@
+sylo app act --tool todoist.delete-task: Delete one of the person's Todoist tasks, with its subtasks.
+It can't be undone, so delete only a task they named.
+
+Gate: consequential. Read this manual in each run before using it; this page says whether it waits for the person's approval.
+Usage: sylo app act --tool todoist.delete-task --arg task=<text>
+
+Args:
+  task (required, at most 32 chars): The task's id, from todoist.tasks.
+
+Output: up to 300 characters; longer output is cut.
+
+Examples:
+  sylo app act --tool todoist.delete-task --arg task=task00000001
+    Ask to delete a task.

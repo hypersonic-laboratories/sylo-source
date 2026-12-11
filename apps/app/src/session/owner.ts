@@ -1,0 +1,1222 @@
+// biome-ignore-all lint/correctness/useHookAtTopLevel: the bodies below are the bridge's hooks run by a host (./host.ts), under the names they had as React's, so the guards that read them stand
+/**
+ * The session owner: what SessionBridge held in React state, held once for the life of the process instead. It reads what this device kept (the
+ * credential, your Sylo's profile, the phone check), keeps the session's tokens, asks about the phone check and whether this device is on the
+ * account (it joins with the recovery words when it isn't), connects the chat once you're past both, keeps the profile in step with your Sylo, and
+ * publishes all of it to useSession (session/session.ts `sessionPhase` decides what the routes show from there).
+ *
+ * Why not a component: Android removes the app's task while its process lives on, and the root layout then mounts again. A session held by the layout's
+ * own hooks starts over on that return (the sign-in read again, the device's chain adopted again, new tokens, a new socket, every store linked again, and
+ * a send typed meanwhile finds no chat). The body is the same hooks, run by a host (./host.ts) that nothing unmounts: the layout's SessionBridge only draws.
+ *
+ * Two hosts. The install's (`#base`) holds what outlives a sign-out, as it did within one mount: the device, the endpoints, the companion core, the wipes,
+ * what the kept read found. The account's (`#run`) holds all the rest and is thrown away whole by `#adopt`, the one place the credential changes: its
+ * every effect cleanup runs, in that call, before the next credential exists, so nothing of one account can be reached under another.
+ *
+ * A browser under the switch (core/companion/web-login.ts) makes no device and has no sign-in of its own: it logs in through a phone on its
+ * sign-in page, and the chat connects under the login it kept, proving it on each connection, until the login ends, however it ends.
+ *
+ * Started once at module scope in the root layout, in every build that talks to a backend (never in the prototype's MOCK).
+ */
+
+import { decodeBase64url } from "@sylo/protocol/base64url";
+import { NO_AUDIT } from "@sylo/protocol/client/audit-sink";
+import { type Href, router } from "expo-router";
+import { Platform } from "react-native";
+import { endDeletedSession, endErasedSession, endSession } from "@/auth/endSession";
+import { startPaint } from "@/boot/keep/app";
+import { appPresence } from "@/core/app-presence-platform";
+import { accountReader } from "@/core/auth/account-facts";
+import { type Credential, edgeTokens, forgetCredential, heldEdgeToken, saveCredential, sessionTokens } from "@/core/auth/credentials";
+import { forgetPendingSignIn } from "@/core/auth/pending-sign-in";
+import { forgetPhoneChecked, savePhoneChecked } from "@/core/auth/phone-step";
+import { SessionRefusals } from "@/core/auth/refusals";
+import { enrollOrSignInAgain } from "@/core/auth/sign-in-again";
+import { SignInClient } from "@/core/auth/sign-in-client";
+import { phoneStep } from "@/core/auth/use-phone-step";
+import { billingApi, billingSessions } from "@/core/billing/billing-api";
+import { BillingClient } from "@/core/billing/billing-client";
+import { liveTrace } from "@/core/browser/live-trace";
+import type { SealedViewDevice } from "@/core/browser/sealed";
+import { closeCache, openCache, openCacheSealedAtRest, prepareShelf, readCached, wipeKeptShelf, writeCached } from "@/core/cache/cache";
+import { firstFrame } from "@/core/chat/first-frame";
+import { type ChatInput, chatStore } from "@/core/chat/use-chat";
+import { endWebLogin } from "@/core/companion/end-login";
+import { takeStorageNotice } from "@/core/companion/storage-notice";
+import { companionCore as buildCompanionCore, companion, companionChatInput } from "@/core/companion/use-companion";
+import { thisPageLogin } from "@/core/companion/web-login";
+import { buildSettings, firebaseBuildSettings, keyReleaseBuildSetting } from "@/core/config/build-settings";
+import { ConfigError, type Platform as EndpointPlatform, type Endpoints, endpointsFor } from "@/core/config/endpoints";
+import { type FirebaseSettings, firebaseFor } from "@/core/config/firebase";
+import { connectCore } from "@/core/connect/use-connect";
+import { takeDeletedNotice } from "@/core/deletion/deleted-notice";
+import { deletionCore } from "@/core/deletion/use-deletion";
+import { showDesktopNotice } from "@/core/desktop/app";
+import { windowHome } from "@/core/desktop/home";
+import { backTeller } from "@/core/desktop/home-back";
+import type { TakeInSource } from "@/core/desktop/home-commands";
+import { desktopDrop } from "@/core/desktop/home-drop";
+import { dropEarlyOpen } from "@/core/device/early-open";
+import { retireInterimDevice } from "@/core/device/interim";
+import { watchDeviceMaking } from "@/core/device/making";
+import { keptAsked, linkRemoteGrant } from "@/core/device/remote-grant";
+import { thisDevice } from "@/core/device/this-device";
+import { linkDevices } from "@/core/devices/link";
+import { devicesCore } from "@/core/devices/use-devices";
+import { appLog } from "@/core/diagnostics/app-log";
+import { linkClientLog } from "@/core/diagnostics/client-log-link";
+import { forgetPersonsDetail } from "@/core/diagnostics/forget-person";
+import { reportError } from "@/core/errors/reporting";
+import { feedbackSenderOf } from "@/core/feedback/use-feedback";
+import { isGuest, onGuestChange } from "@/core/guest";
+import { routeRecordsThrough } from "@/core/home/records";
+import { TicketShelf } from "@/core/home/tickets";
+import { onLinkArrived, routeNotice } from "@/core/links/held-link";
+import { askWhenRoutineSigned } from "@/core/notifications/ask-on-routine";
+import { readNoticeLink, TASKS_ROUTE } from "@/core/notifications/notice-link";
+import { keepNoticeLook } from "@/core/notifications/notice-look";
+import { type NotificationsCore, tappedPlace } from "@/core/notifications/notifications-core";
+import { offerWhenItMatters } from "@/core/notifications/offer";
+import { keepPreviewsOn } from "@/core/notifications/previews";
+import { wipeNoticeKeys } from "@/core/notifications/push-module";
+import { TapRouting } from "@/core/notifications/tap-routing";
+import { notificationsCore } from "@/core/notifications/use-notifications";
+import { chosen, forgetProfile, type KnownProfile, type Profile, saveProfile } from "@/core/onboarding/profile";
+import { profileSync } from "@/core/onboarding/use-profile-sync";
+import { linkHostFor } from "@/core/pairing/backend";
+import { JoinAskWatch, joinNoticeRoutes } from "@/core/pairing/join-notice";
+import { placeForCode } from "@/core/pairing/open-approvers";
+import type { PairingSources } from "@/core/pairing/use-pairing";
+import { deviceStore, leavesKept, sharesPhone, signedInHere } from "@/core/platform/storage";
+import { standingOf } from "@/core/recovery/standing";
+import { lockRecipient } from "@/core/routines/key-set";
+import { routinesCore } from "@/core/routines/use-routines";
+import { unlockLogCore } from "@/core/unlock-log/use-unlock-log";
+import { setVaultAudit } from "@/core/vault/audit";
+import { cardStore, payCore } from "@/core/vault/use-cards";
+import { podCopy, signinCore, vaultCore } from "@/core/vault/use-vault";
+import { linkAutonomy } from "@/features/autonomy/live-link";
+import { linkKeptCalls } from "@/features/calls/link";
+import { bindVault } from "@/features/chat/cards/browser/vault-bind";
+import { linkChat } from "@/features/chat/link";
+import { dropHeld, liveChat } from "@/features/chat/live-chat";
+import { linkDetailReceipts } from "@/features/chat/noted/detail-receipts-link";
+import { linkReceipts } from "@/features/chat/noted/live-link";
+import { linkPageReceipts } from "@/features/chat/noted/page-receipts-link";
+import { linkTodoReceipts } from "@/features/chat/noted/todo-receipts-link";
+import { offerPlace } from "@/features/chat/notice/offer-store";
+import { linkOnboarding } from "@/features/chat/onboarding/live";
+import { useOpenMessage } from "@/features/chat/open-message-store";
+import { leaveSignedOut } from "@/features/hands/store";
+import { custodyBeside } from "@/features/library/locked/lock-custody";
+import { platformLockCustody } from "@/features/library/locked/lock-custody-platform";
+import { lockVault } from "@/features/library/locked/lock-vault";
+import { noLockHost, registerLockHost } from "@/features/library/locked/locked-store";
+import { nativeLockHost } from "@/features/library/locked/native-lock-host";
+import { passwordOnlyKeys, webLockHost } from "@/features/library/locked/web-lock-host";
+import { linkDreams } from "@/features/mepedia/dreams/live-link";
+import { linkKeeping } from "@/features/mepedia/keeping/live-link";
+import { linkNotes } from "@/features/mepedia/noted/live-link";
+import { linkPictures } from "@/features/mepedia/pictures";
+import { linkRebuild } from "@/features/mepedia/rebuild/live-link";
+import { linkDesktopNotices } from "@/features/notify/desktop-link";
+import { desktopClickLink } from "@/features/notify/desktop-notices";
+import { linkGreeting } from "@/features/onboarding/greeting";
+import { ASKED_ROUTE, DEVICES_ROUTE } from "@/features/pairing/here";
+import { heardOnDesktop, joinAsk } from "@/features/pairing/join-ask";
+import { useActivity } from "@/features/settings/activity/store";
+import { customCore } from "@/features/settings/custom/use-custom-core";
+import { linkDownload } from "@/features/settings/data/live-download";
+import { linkDetails, useDetails } from "@/features/settings/details/store";
+import { useLearned } from "@/features/settings/learned/store";
+import { linkModel } from "@/features/settings/model-link";
+import { chatAccountOf } from "@/features/sidechats/kept";
+import { hydrateSideChats } from "@/features/sidechats/store";
+import { linkStickers } from "@/features/stickers/live-link";
+import { useBrowserRecords } from "@/features/sylo/browserRecords";
+import { linkSoul } from "@/features/sylo/customize/soul/live";
+import { useJournalItems } from "@/features/sylo/journal/items/store";
+import { linkJournal, liveJournal } from "@/features/sylo/journal/live-link";
+import { warmJournal } from "@/features/sylo/journal/warm";
+import { forgetTaskStills, linkTaskStills, linkTaskThumbs } from "@/features/sylo/linkThumbs";
+import { useTaskThumbs } from "@/features/sylo/taskThumbs";
+import { isKeptRuns, RUNS_SLOT, type RunKeeper } from "@/features/things/kept-runs";
+import { linkReminders } from "@/features/things/live-reminders-link";
+import { linkTodos } from "@/features/things/live-todos-link";
+import { type BrowserRecords, linkRuns } from "@/features/things/run-link";
+import { linkVault } from "@/features/vault/live";
+import { linkCards } from "@/features/vault/live-cards";
+import { linkVoice } from "@/features/voice/live";
+import { lockedKeyPage } from "@/features/web-device/locked-keys";
+import { linkLockedRelay } from "@/features/web-device/locked-relay";
+import { keyPage } from "@/features/web-device/use-key-page";
+import { DESKTOP, onNotificationClick } from "@/nav/desktop";
+import { characterOf } from "@/presence/looks";
+import { RELEASE } from "@/release";
+import { heardDeviceMaking, showKeptProfile, useOnboarding } from "@/state/onboarding";
+import { shell, shellOwnerOf } from "@/state/shell";
+import { i18n } from "../i18n";
+import { createHost, type Hooks, type Host, Slot } from "./host";
+import { type Loaded, readKept, settleKept } from "./kept";
+import { type HeldWipes, heldWipes, isSignedOutLaunch } from "./launch-wipe";
+import { useSession, WEB_LOGIN_ROUTE } from "./session";
+
+type Config = { ok: true; value: Endpoints; firebase: FirebaseSettings | undefined } | { ok: false; problem: string };
+
+/** Today's finished tasks, kept in the cache beside the chat (features/things/kept-runs.ts). */
+const RUN_KEEPER: RunKeeper = {
+  read: () => readCached(RUNS_SLOT, isKeptRuns)?.runs,
+  write: (kept) => void writeCached(RUNS_SLOT, kept),
+};
+
+/** Which finished tasks were browser tasks: your Sylo's record of them (features/sylo/browserRecords.ts), which a task read back from the journal cannot say itself. */
+const BROWSER_RECORDS: BrowserRecords = {
+  sites: () => new Map(useBrowserRecords.getState().records.map((record) => [record.runId, record.sites.at(-1)] as const)),
+  onChange: (run) => useBrowserRecords.subscribe((state, before) => (state.records !== before.records ? run() : undefined)),
+  load: () => useBrowserRecords.getState().load(),
+};
+
+// the web reads its cache's shelf from IndexedDB from the app's first moment, while the bundle still starts and the device opens: on a slow
+// machine the chat's wait for the cache (`CACHE_WAIT_MS`) is then spent on the device alone (a phone's shelf is ready at once)
+// (a web login's shelf is read with its own login's key, once that is known: it makes no raw read, which its codec would have to throw away)
+if (thisPageLogin(Platform.OS) !== "companion") void prepareShelf();
+
+/** How long the chat waits for this device's cache to open before it starts without it. */
+const CACHE_WAIT_MS = 400;
+
+/** How long a dropped Locked host registration waits before it asks the device again. */
+const LOCK_HOST_RETRY_MS = 10_000;
+
+/** What the person would like to be called, as onboarding holds it: Mepedia reads a fact said of them by it as theirs. */
+const personName = (): string | undefined => useOnboarding.getState().personName ?? undefined;
+
+const TAPPED_ROUTES = { conversation: "/chat", devices: DEVICES_ROUTE, approve: ASKED_ROUTE, tasks: TASKS_ROUTE } as const;
+
+function readEndpoints(): Config {
+  try {
+    const platform = platformName();
+    const value = endpointsFor(buildSettings(), platform);
+    return { ok: true, value, firebase: firebaseFor(value.env, firebaseBuildSettings(), platform) };
+  } catch (error) {
+    if (error instanceof ConfigError) return { ok: false, problem: error.message };
+    throw error;
+  }
+}
+
+function platformName(): EndpointPlatform {
+  return Platform.OS === "web" || Platform.OS === "ios" || Platform.OS === "android" ? Platform.OS : "other";
+}
+
+/** What belongs to the install, not to an account: made once, never thrown away by a sign-out. */
+type Install = {
+  readonly store: ReturnType<typeof deviceStore>;
+  readonly homeTickets: TicketShelf;
+  readonly endpoints: Config;
+  readonly isCompanion: boolean;
+  readonly refusals: SessionRefusals;
+  readonly client: SignInClient | undefined;
+  readonly device: ReturnType<typeof thisDevice> | undefined;
+  readonly wipes: HeldWipes;
+  readonly enroll: ReturnType<typeof enrollOrSignInAgain> | undefined;
+};
+
+/** The same person on the same account: a credential that is another session of it is not another person's. */
+const sameAccount = (was: Credential | undefined, next: Credential | undefined): boolean =>
+  was?.kind === "session" && next?.kind === "session" && was.user === next.user;
+
+class SessionOwner {
+  /** What the device kept and what the person has signed in with since: undefined until the kept read ends. */
+  readonly loaded = new Slot<Loaded | undefined>(undefined);
+  /** The app signed the person out to sign in once more, naming the device this phone has now (core/auth/sign-in-again.ts). */
+  readonly signInAgain = new Slot(false);
+  /** Their account was deleted and they haven't been told yet: at this launch, or at the next one if the app ended before it could say so. */
+  readonly deletedNotice = new Slot(false);
+  /** The browser would not promise to keep the web login through a full disk: said once, when it is known (core/companion/storage-notice.ts). */
+  readonly storageNotice = new Slot(false);
+  /** On an account in this run counts as signed in before, for sign-in's welcome back after a sign-out. */
+  readonly wasOn = new Slot(false);
+  /** The account run's notifications core, for the push token's goodbye at a sign-out (the run sets it, `#adopt` reads it first). */
+  readonly notificationsRef: { current: NotificationsCore | undefined } = { current: undefined };
+  /**
+   * A notification's tap opens its place once the app can take it: the one that launched the app is heard before the session is published and the
+   * routes are up, and waits for them (core/notifications/tap-routing.ts). The layout's bridge says when the routes are up.
+   */
+  readonly taps = new TapRouting((kind, link) => {
+    // a link the activity's record told (core/links/held-link.ts): its target opens once, whichever channel heard it first
+    const route = link === undefined ? undefined : routeNotice(link, (target) => useOpenMessage.getState().open(target));
+    router.navigate((route ?? TAPPED_ROUTES[tappedPlace(kind)]) as Href);
+  });
+  companionCore: ReturnType<typeof buildCompanionCore>;
+  #install: Install | undefined;
+  #base: Host | undefined;
+  #run: Host | undefined;
+  #runs = 0;
+  #startedAt = 0;
+
+  /** Starts the install's body and the first account run, once for the process; every later call returns at once. */
+  start(): void {
+    if (this.#base !== undefined) return;
+    this.#startedAt = Date.now();
+    const store = deviceStore();
+    const endpoints = readEndpoints();
+    const isCompanion = thisPageLogin(Platform.OS) === "companion";
+    // A 401 on the session's renewal or on any call this device makes is the app's first sign of a purge: the deletion's core hears each one
+    const refusals = new SessionRefusals();
+    const client = endpoints.ok && endpoints.value.apiOrigin !== undefined ? new SignInClient(endpoints.value.apiOrigin, refusals.watching()) : undefined;
+    // a browser under the switch logs in through a phone and makes no device; the desktop window and the phones keep theirs (web-login.ts)
+    const device = (() => {
+      if (endpoints.ok && !isCompanion) {
+        return thisDevice(store, endpoints.value.env, endpoints.value.apiOrigin, {
+          fetch: refusals.watching(),
+          edgeOrigin: endpoints.value.edgeOrigin,
+          // the one switch for "Remove and lock out" and putting recovery words on record (release.ts)
+          lockOut: RELEASE.lockOut,
+          // the one switch for the account's card and line (release.ts)
+          peers: RELEASE.peers,
+        });
+      }
+      dropEarlyOpen();
+      return undefined;
+    })();
+    // What the phone keeps outside the store is another environment's until someone signs in to this one here: its wipes wait for that (./launch-wipe.ts)
+    const wipes = heldWipes({
+      wipeCache: () => closeCache({ wipe: true }),
+      wipeNoticeKeys,
+      forgetLog: () => {
+        forgetPersonsDetail();
+        appLog.clear();
+      },
+    });
+    // a sign-in that named no device, or another, starts no account: once this phone has its device, the person signs in once more, naming it
+    const enroll =
+      device === undefined
+        ? undefined
+        : enrollOrSignInAgain(device.enroll, {
+            store,
+            identity: () => device.identity(),
+            signInAgain: () => {
+              this.signInAgain.set(true);
+              this.signOut();
+            },
+          });
+    this.#install = { store, homeTickets: new TicketShelf(store), endpoints, isCompanion, refusals, client, device, wipes, enroll };
+    this.#base = createHost((h) => installBody(h, this, this.#install as Install));
+    this.#base.run();
+    this.#run = this.#newRun();
+    liveTrace("owner:start");
+    appLog.record("session.owner", { step: "start", runs: this.#runs, ms: Date.now() - this.#startedAt });
+  }
+
+  get install(): Install {
+    if (this.#install === undefined) throw new Error("the session owner has not started");
+    return this.#install;
+  }
+
+  #newRun(): Host {
+    this.#runs += 1;
+    const run = createHost((h) => accountBody(h, this, this.install));
+    this.#run = run;
+    run.run();
+    return run;
+  }
+
+  /**
+   * The one boundary for the credential: the only code that changes `loaded.credential`. A credential that goes or changes ends the whole account
+   * run in this call (every effect cleanup, so the socket is closed, the cores disposed, the links dropped), publishes the signed-out session, and
+   * only then makes the next run, so nothing account-scoped outlives it. What is learned about the profile or the phone check changes no credential
+   * and resets nothing. Returns what the push token's goodbye needs.
+   */
+  #adopt(next: Loaded | undefined): { leaving: Promise<unknown>; notifications: NotificationsCore | undefined } {
+    const was = this.loaded.get();
+    if (was?.credential === next?.credential) {
+      this.loaded.set(next);
+      this.#run?.flush();
+      return { leaving: Promise.resolve(), notifications: undefined };
+    }
+    const started = Date.now();
+    // the backend forgets this device's push token while the session still lasts, so nothing reaches it once the session ends
+    const notifications = this.notificationsRef.current;
+    const leaving =
+      !sameAccount(was?.credential, next?.credential) && was?.credential !== undefined
+        ? (notifications?.forget().catch(() => undefined) ?? Promise.resolve())
+        : Promise.resolve();
+    // words that waited for a chat go with an account that was signed in or a sign-in that ends: a cold start's own (nobody yet, then the kept sign-in) stay
+    if (next?.credential === undefined || (was?.credential !== undefined && !sameAccount(was.credential, next.credential))) dropHeld();
+    this.#run?.dispose();
+    this.#run = undefined;
+    this.notificationsRef.current = undefined;
+    useSession.setState({ ...useSession.getInitialState(), loaded: true });
+    this.loaded.set(next);
+    this.#newRun();
+    liveTrace("owner:adopt");
+    appLog.record("session.owner", { step: "adopt", runs: this.#runs, ms: Date.now() - started });
+    return { leaving, notifications };
+  }
+
+  /** What the kept read found (the install's body calls it once). */
+  loadKept(kept: Loaded): void {
+    this.#adopt(kept);
+  }
+
+  readonly signIn = (credential: Credential): void => {
+    const { isCompanion, wipes, store } = this.install;
+    // a browser that logs in through a phone takes no sign-in of its own (backend API spec, rule 134)
+    if (isCompanion) return;
+    this.signInAgain.set(false);
+    // the wipe a launch with nobody signed in left undone, as what it would have wiped was another environment's
+    wipes.signedIn();
+    void signedInHere();
+    // another account than the last one's finds none of the last one's bar (the snapshot goes unless it is theirs)
+    shell.adopt(shellOwnerOf(credential));
+    const current = this.loaded.get();
+    this.#adopt({ profile: current?.profile, phoneCheckedFor: current?.phoneCheckedFor, hasStood: current?.hasStood ?? false, credential });
+    saveCredential(store, credential).catch(() => undefined);
+  };
+
+  readonly learned = (known: KnownProfile): void => {
+    const current = this.loaded.get();
+    if (current) this.#adopt({ ...current, profile: known });
+    saveProfile(this.install.store, known).catch(() => undefined);
+  };
+
+  readonly meet = (met: Profile): void => this.learned(chosen(met));
+
+  readonly phoneChecked = (user: string): void => {
+    const current = this.loaded.get();
+    // a late word from a run that has ended names its own account: it is never put on another's
+    if (current?.credential?.kind === "session" && current.credential.user !== user) return;
+    if (current) this.#adopt({ ...current, phoneCheckedFor: user });
+    savePhoneChecked(this.install.store, user).catch(() => undefined);
+  };
+
+  readonly signOut = (): void => {
+    const { store, client } = this.install;
+    const ending = this.loaded.get()?.credential;
+    const { leaving, notifications } = this.#adopt({
+      credential: undefined,
+      profile: undefined,
+      phoneCheckedFor: undefined,
+      hasStood: this.loaded.get()?.hasStood ?? false,
+    });
+    const companionCore = this.companionCore;
+    if (companionCore !== undefined) {
+      // the person logs this browser out: its key, grant and session go, and the session is signed out at the backend (rule 255)
+      if (companionCore.getSnapshot().state === "kept") void companionCore.end({ reason: "signed_out" });
+      forgetProfile(store).catch(() => undefined);
+      forgetPersonsDetail();
+      return;
+    }
+    // the person's choices on this device go with them; ending the session is a courtesy, as it lapses unused anyway
+    Promise.all([
+      // once the credential is gone no notice task draws any more: what one drew meanwhile goes too
+      forgetCredential(store).then(() => notifications?.clearShade()),
+      forgetProfile(store),
+      forgetPhoneChecked(store),
+      forgetPendingSignIn(store),
+      leaving.then(() => (ending?.kind === "session" ? client?.signOut(ending.session) : undefined)),
+    ]).catch(() => undefined);
+  };
+
+  readonly tellDeleted = (): void => {
+    void takeDeletedNotice(this.install.store).then((isDue) => {
+      if (isDue) this.deletedNotice.set(true);
+    });
+  };
+
+  /** Ends everything (development's fast refresh only: a process has one owner). */
+  dispose(): void {
+    this.#run?.dispose();
+    this.#base?.dispose();
+    this.#run = undefined;
+    this.#base = undefined;
+  }
+}
+
+export const sessionOwner = new SessionOwner();
+
+/**
+ * The install's body: what a person's device does whoever is signed in, and what reads the kept sign-in at the process's first moment. It is never
+ * thrown away by a sign-out; it keeps the companion core and the notices, and starts the account's run through `loadKept`.
+ */
+function installBody(h: Hooks, o: SessionOwner, install: Install) {
+  const { effect: useEffect, ref: useRef } = h;
+  const { store, endpoints, isCompanion, client, wipes } = install;
+  const companionCore = buildCompanionCore(h, store, isCompanion && endpoints.ok ? endpoints.value : undefined, client);
+  o.companionCore = companionCore;
+  const { login: companionLogin } = companion(h, companionCore);
+  useEffect(() => companionCore?.watchExpiry(), [companionCore]);
+  // A browser under the switch learns whose it is when the companion core has read its kept login, which the routes wait for (sessionPhase: "loading"). The
+  // bar's snapshot and the side chats' list are settled for that account in the same commit that lets the routes draw, before the browser paints: a layout
+  // effect, so what listens to them draws their first frame from them. No login (signed out) deletes the snapshot, as a phone's sign-out does.
+  const companionOwner = companionLogin.state === "kept" ? companionLogin.user : undefined;
+  useEffect(() => {
+    if (!isCompanion || companionLogin.state === "loading") return;
+    shell.adopt(shellOwnerOf(companionOwner === undefined ? undefined : { kind: "session", user: companionOwner }));
+    if (companionOwner !== undefined) hydrateSideChats(companionOwner);
+  }, [isCompanion, companionLogin.state, companionOwner]);
+  useEffect(o.tellDeleted, [o]);
+  const isEvictable = companionLogin.state === "kept" && companionLogin.evictable === true;
+  useEffect(() => {
+    if (isEvictable) {
+      void takeStorageNotice(store).then((isDue) => {
+        if (isDue) o.storageNotice.set(true);
+      });
+    }
+  }, [isEvictable, store]);
+
+  // src/core's report of the device being made for the account: the Keys step is due where it was made here (state/onboarding.ts). Heard,
+  // never asked: the report is told by the device code after each step's own work (core/device/making.ts)
+  useEffect(() => watchDeviceMaking(heardDeviceMaking), []);
+
+  useEffect(() => {
+    // a browser under the switch first drops the device it made before, its keys with it, and signs in with no credential of its own
+    const retired = isCompanion ? retireInterimDevice(store, client === undefined ? undefined : (session) => client.signOut(session)) : undefined;
+    const loading = Promise.resolve(retired)
+      .catch(() => undefined)
+      // each value read on its own, the sign-in read again before it counts as gone: one refused read never opens the app signed out (kept.ts)
+      .then(async () => ({ kept: await readKept(store, { isCompanion }), leaves: !isCompanion && (await leavesKept().catch(() => false)) }));
+    loading.then(
+      ({ kept, leaves }) => {
+        const isSettled = wipes.launched({ leaves, credential: kept.credential });
+        // a sign-in kept by a launch that ended before it was marked
+        if (kept.credential !== undefined) void signedInHere();
+        // The bar's last known state (core/cache/shell-snapshot.ts) is this account's or it is deleted, before the sign-in is published and any route draws.
+        // A browser under the switch has no credential to read here (its login is read by the companion core, below): it must not be taken for a launch with
+        // none, which deleted the snapshot at every load and left the web drawing the build's default order.
+        if (!isCompanion) {
+          if (isSettled) shell.adopt(shellOwnerOf(kept.credential));
+          if (kept.credential?.kind !== "session") dropEarlyOpen();
+          // and the sidebar's list of side chats (their names and pins) as it last showed for this account, drawn from the first frame (features/sidechats/store.ts)
+          hydrateSideChats(chatAccountOf(kept.credential) ?? "");
+        }
+        // what the device kept shows before any route draws, taken by your Sylo or not: a reinstall's store holds only the defaults
+        if (kept.profile) showKeptProfile(kept.profile);
+        o.loadKept(kept);
+        void settleKept(store, kept);
+      },
+      () => {
+        if (!isCompanion) shell.adopt(undefined);
+        o.loadKept({ credential: undefined, profile: undefined, phoneCheckedFor: undefined, hasStood: false });
+      },
+    );
+  }, [store, isCompanion, client, wipes]);
+  // a notification's link that reaches the activity after the app started (Android bringing the killed app's task back) is a tap too; any other link is the router's
+  useEffect(
+    () =>
+      onLinkArrived((link) => {
+        if (readNoticeLink(link) !== undefined) o.taps.heard({ id: undefined, kind: undefined, link });
+      }),
+    [o],
+  );
+
+  // A browser's login kept: it has no recovery words to show, as a phone holds the account's keys. Ended from elsewhere (End on a device, the
+  // grant's end, a refused proof): what this browser held of the account goes, as at a log-out, and it shows its sign-in page again
+  const wasKept = useRef(false);
+  useEffect(() => {
+    if (companionLogin.state === "kept") {
+      wasKept.current = true;
+      if (!useOnboarding.getState().recoveryAnswered) useOnboarding.getState().set({ recoveryAnswered: true });
+      return;
+    }
+    if (companionLogin.state !== "none" || !wasKept.current) return;
+    wasKept.current = false;
+    if (companionLogin.ended?.reason === "signed_out") return;
+    void endSession({ navigate: false }).then(() => router.replace(WEB_LOGIN_ROUTE as Href));
+  }, [companionLogin]);
+}
+
+/**
+ * The account's body: everything that exists because a credential does. One run per credential (`SessionOwner.#adopt`); a hook here is a cell of its host.
+ */
+function accountBody(h: Hooks, o: SessionOwner, install: Install) {
+  const { memo: useMemo, effect: useEffect, state: useState, callback: useCallback, ref: useRef, external: useExternal } = h;
+  const { store, homeTickets, endpoints, isCompanion, refusals, client, device, wipes, enroll } = install;
+  const { signIn, signOut, meet, learned, tellDeleted, taps, notificationsRef, companionCore } = o;
+  const { login: companionLogin } = companion(h, companionCore);
+  const signInAgain = useExternal(o.signInAgain.subscribe, o.signInAgain.get);
+  const loaded = useExternal(o.loaded.subscribe, o.loaded.get);
+  const sessions = useMemo(() => sessionTokens(loaded?.credential, client, enroll), [loaded?.credential, client, enroll]);
+  const token = useMemo(() => edgeTokens(loaded?.credential, sessions), [loaded?.credential, sessions]);
+  const heldToken = useMemo(() => heldEdgeToken(loaded?.credential, sessions), [loaded?.credential, sessions]);
+  const phoneChecked = o.phoneChecked;
+  const phone = phoneStep(h, {
+    credential: loaded?.credential,
+    checkedFor: loaded?.phoneCheckedFor,
+    firebase: endpoints.ok ? endpoints.firebase : undefined,
+    sessions,
+    client,
+    desktop: DESKTOP,
+    onChecked: phoneChecked,
+  });
+  const identity = useCallback(() => device?.identity() ?? Promise.resolve(undefined), [device]);
+
+  const isSignedIn = loaded?.credential !== undefined && phone.gate === "none";
+  // a browser's companion session is not a user session of the backend's sign-in routes, so it reads no account facts
+  const readAccount = useMemo(() => (isSignedIn && !isCompanion ? accountReader(sessions, client) : undefined), [isSignedIn, isCompanion, sessions, client]);
+  // a device that signed in to an account another device started joins it with the recovery words before the chat connects
+  const sessionUser = isSignedIn && loaded?.credential?.kind === "session" ? loaded.credential.user : undefined;
+  // a browser's companion login reaches billing with its own session, the one it sends the report route (backend API spec, rules 134 and 177)
+  const companionTokens = useMemo(() => (companionLogin.state === "kept" ? companionCore?.tokens() : undefined), [companionLogin, companionCore]);
+  const billing = useMemo(() => {
+    const billingTokens = billingSessions({ isCompanion, signedIn: isSignedIn ? sessions : undefined, companion: companionTokens });
+    return billingTokens !== undefined && endpoints.ok && endpoints.value.apiOrigin !== undefined
+      ? billingApi(billingTokens, new BillingClient(endpoints.value.apiOrigin, refusals.watching()))
+      : undefined;
+  }, [isCompanion, isSignedIn, sessions, companionTokens, endpoints, refusals]);
+  // the phone keeps a device for each account it was on: the session's account's is taken up before the standing is known
+  const standingSources = useMemo(
+    () =>
+      sessions === undefined || device === undefined
+        ? undefined
+        : { account: () => device.account(), edgeToken: () => sessions.edgeToken(), useAccount: (account: string) => device.useAccount(account) },
+    [sessions, device],
+  );
+  const { standing, joined } = standingOf(h, { user: sessionUser, store, sources: standingSources });
+  const recovery = useMemo(() => (sessions === undefined ? undefined : device?.recovery(() => sessions.backendToken(), joined)), [sessions, device, joined]);
+  const isOnAccount = standing !== "checking" && standing !== "off";
+  // What this device kept of the person's data (core/cache) opens with the device, before the chat connects, so the chat and every tab start
+  // from it; signed out, it is wiped. A device that can't open (the web's companion, no crypto core) keeps nothing.
+  const [cacheFor, setCacheFor] = useState<string | undefined>(undefined);
+  // a browser under the switch holds no credential, its login is the companion core's: it is not signed out while that is read or kept (./launch-wipe.ts)
+  const signedOut = isSignedOutLaunch({ loaded, isCompanion, companion: companionLogin.state });
+  useEffect(() => {
+    if (signedOut) wipes.signedOut();
+  }, [signedOut, wipes]);
+  // only on an account this device knows it is on ("unknown" is a standing it couldn't check: then it keeps nothing, and the chat starts bare)
+  const keepsCache = standing === "on";
+  useEffect(() => {
+    if (device === undefined || sessionUser === undefined || !keepsCache) return;
+    let isLive = true;
+    // the chat waits for the cache no longer than this: a device slow to open starts the chat bare, and the tabs restore when it opens
+    const late = setTimeout(() => isLive && setCacheFor(sessionUser), CACHE_WAIT_MS);
+    // the web's shelf (IndexedDB) is read into memory while the device opens; the phone's is ready at once
+    void Promise.all([device.cache().catch(() => undefined), prepareShelf()]).then(([sealer]) => {
+      if (!isLive) return;
+      // keys that won't open, or a device that keeps nothing, leave the launch screen no kept chat to wait for (core/chat/first-frame.ts)
+      if (sealer === undefined || !openCache(sealer)) firstFrame.send({ kind: "none" });
+      // a device that keeps nothing (removed, no crypto core) wipes what an earlier run kept
+      if (sealer === undefined) closeCache({ wipe: true });
+      setCacheFor(sessionUser);
+    });
+    return () => {
+      isLive = false;
+      clearTimeout(late);
+    };
+  }, [device, sessionUser, keepsCache]);
+  // A web login (a companion) has no device: its cache opens with the login's own key (core/companion/companion-cache.ts), kept for as long as the login is.
+  // The chat waits for it no longer than the device's, so it is built with the kept rows and its first `hello` asks only for what is newer.
+  const companionKey = isCompanion && companionLogin.state === "kept" ? companionLogin.id : undefined;
+  useEffect(() => {
+    if (companionCore === undefined || companionKey === undefined) return;
+    let isLive = true;
+    // the web's paint slot (src/boot/paint): the keeper writes it once this login's cache is open, the handoff carries words typed in the painted chat; a device's login starts neither
+    const stopPaint = startPaint();
+    const late = setTimeout(() => isLive && setCacheFor(companionKey), CACHE_WAIT_MS);
+    void companionCore
+      .cache()
+      .then((opened) => (opened === undefined ? false : openCacheSealedAtRest(opened)))
+      .catch(() => false)
+      .then((isOpen) => {
+        if (!isLive) return;
+        // no key (a login that ends within a day, a browser with no WebCrypto or IndexedDB) leaves no kept chat to wait for, and no leftover shelf
+        if (!isOpen) {
+          wipeKeptShelf();
+          firstFrame.send({ kind: "none" });
+        }
+        setCacheFor(companionKey);
+      });
+    return () => {
+      isLive = false;
+      clearTimeout(late);
+      stopPaint();
+    };
+  }, [companionCore, companionKey]);
+  const companionCacheTried = companionKey === undefined || cacheFor === companionKey;
+  // a signed-in launch whose device keeps no cache (a dev token, no device, a standing it couldn't check) draws nothing from it
+  const keepsNothing = isSignedIn && (device === undefined || sessionUser === undefined || (standing !== "checking" && !keepsCache));
+  useEffect(() => {
+    if (keepsNothing) firstFrame.send({ kind: "none" });
+  }, [keepsNothing]);
+  // the chat starts once this account's cache was tried, so it never reads another account's (a dev token or no device keeps none)
+  const cacheTried = device === undefined || sessionUser === undefined || cacheFor === sessionUser || (standing !== "checking" && !keepsCache);
+  // on an account in this run counts as signed in before, for sign-in's welcome back after a sign-out
+  const wasOn = useExternal(o.wasOn.subscribe, o.wasOn.get);
+  const setWasOn = o.wasOn.set.bind(o.wasOn);
+  if (standing === "on" && !wasOn) setWasOn(true);
+  const returning = (loaded?.hasStood ?? false) || wasOn;
+  const chatInput = useMemo<ChatInput | undefined>(() => {
+    if (isCompanion) {
+      return companionCore !== undefined && companionLogin.state === "kept" && endpoints.ok && companionCacheTried
+        ? companionChatInput(companionCore, endpoints.value.connectUrl)
+        : undefined;
+    }
+    if (!isSignedIn || !isOnAccount || !endpoints.ok || !cacheTried) return undefined;
+    const backendToken = sessions === undefined ? undefined : () => sessions.backendToken();
+    return {
+      url: endpoints.value.connectUrl,
+      token,
+      heldToken,
+      tokenFailed: (failed) => sessions?.letGo(failed),
+      renewAhead: () => sessions?.renewAhead(),
+      signer: () => device?.signer(backendToken) ?? Promise.resolve(undefined),
+      tickets: homeTickets,
+    };
+  }, [
+    isCompanion,
+    companionCore,
+    companionLogin,
+    companionCacheTried,
+    isSignedIn,
+    isOnAccount,
+    endpoints,
+    token,
+    heldToken,
+    sessions,
+    device,
+    cacheTried,
+    homeTickets,
+  ]);
+  const chat = chatStore(h, chatInput);
+  // the language the person set the app to goes to your Sylo, now and whenever they change it, so what it writes on its own is in it
+  useEffect(() => {
+    if (chat === undefined) return;
+    chat.setLanguage(i18n.locale);
+    return i18n.on("change", () => chat.setLanguage(i18n.locale));
+  }, [chat]);
+  // the person's records on a home account are read through this chat's channel to their computer (client protocol, rule 956)
+  useEffect(() => {
+    routeRecordsThrough(() => chat?.home?.records);
+    return () => routeRecordsThrough(() => undefined);
+  }, [chat]);
+  // read when an ask is heard, for the name that titles the desktop app's notification
+  const chatRef = useRef(chat);
+  chatRef.current = chat;
+  const heardPerson = useCallback((person: string) => {
+    // only while this device knows no name for the person: one typed here, or kept, stands
+    if ((useOnboarding.getState().personName ?? "").trim() === "") useOnboarding.getState().set({ personName: person });
+  }, []);
+  profileSync(h, chat, loaded?.profile, learned, heardPerson);
+  const connect = connectCore(h, { chat, device, endpoints: endpoints.ok ? endpoints.value : undefined, sessions });
+  const custom = customCore(h, { chat, device, endpoints: endpoints.ok ? endpoints.value : undefined, sessions });
+  // the vault on this device and the sign-in requests your Sylo opens: a companion holds no vault, so it gets neither
+  const vaultInput = { device: isCompanion ? undefined : device, sessions: isSignedIn && isOnAccount ? sessions : undefined, presence: appPresence };
+  const vault = vaultCore(h, vaultInput);
+  const routines = routinesCore(h, { chat, device, endpoints: endpoints.ok ? endpoints.value : undefined, sessions, vault });
+  const unlockLog = unlockLogCore(h, { chat, device, sessions: isSignedIn && isOnAccount ? sessions : undefined });
+  const signins = signinCore(h, isCompanion ? undefined : chat, vault);
+  // the copies of "On its own" logins your Sylo keeps follow the Vault, on a full device alone
+  podCopy(h, isCompanion ? undefined : chat, vault);
+  // the person's cards and the payments your Sylo asks this device to approve: on a full device alone, as the vault
+  const cards = cardStore(h, vault, vaultInput);
+  const pays = payCore(h, isCompanion ? undefined : chat, cards);
+  // once the purge is done and this account's keys are erased here, the person starts again from the beginning, with nothing under them:
+  // everything local of theirs cleared as at Log out (auth/endSession.ts), then told, once, that their account was deleted
+  const deleted = useCallback(() => {
+    void endDeletedSession().finally(tellDeleted);
+  }, [tellDeleted]);
+  const deletion = deletionCore(h, { device, sessions: isSignedIn ? sessions : undefined, onDeleted: deleted, refusals });
+  // your Sylo saying the backend holds no such account is the same cue as a 401: the deletion's core reads at once (client protocol, rule 263)
+  useEffect(() => chat?.onAccountGone(() => refusals.tell()), [chat, refusals]);
+  // the person's devices and web logins, End for a login through the companion's cancel; a device another one removed erases its keys
+  // once the person says so, and is signed out as Log out does (everything local of theirs cleared: auth/endSession.ts)
+  const webLogins = endWebLogin(h, { device, endpoints: endpoints.ok ? endpoints.value : undefined, sessions: isSignedIn ? sessions : undefined });
+  const erased = useCallback(() => void endErasedSession(), []);
+  // an iPhone's notice keys go with it at once (core/notifications/notice-keys.ts): the extension opens nothing of the account's from then on
+  const removed = useCallback(() => {
+    wipeNoticeKeys();
+    closeCache({ wipe: true });
+  }, []);
+  // awaited by the erase, for a few seconds at most (devices-core.ts)
+  const lockedOut = useCallback(() => leaveSignedOut(), []);
+  // a computer ended on any device stops being a view's target (the sealed view's device is made further down, once this one is on the account)
+  const sealedViewRef = useRef<SealedViewDevice | undefined>(undefined);
+  const loginEnded = useCallback((grant: string) => sealedViewRef.current?.forget(grant), []);
+  // on a desktop the app's own native code signs a head that drops the home (keys/native_kinds.rs refuses the page one): this device's key
+  // set's name and chain go to `home_leave`, which asks the person with its own sheet (client protocol, rule 997)
+  const takeInRef = useRef<TakeInSource | undefined>(undefined);
+  const nativeDrop = useMemo(() => (DESKTOP ? desktopDrop(async () => takeInRef.current?.who()) : undefined), []);
+  // this device's own "Remove and lock out" is stored and it holds the new root key: its next session is signed now, naming the new head
+  const rotated = useCallback(() => chatRef.current?.signAgain(), []);
+  const devices = devicesCore(h, {
+    device,
+    endpoints: endpoints.ok ? endpoints.value : undefined,
+    sessions: isSignedIn ? sessions : undefined,
+    refusals,
+    ...(webLogins.isAvailable ? { endLogin: webLogins.end } : {}),
+    onLoginEnded: loginEnded,
+    onErased: erased,
+    onRemoved: removed,
+    // a computer a rotation signed out lets its host's link go before its keys are erased (features/hands/store.ts)
+    ...(DESKTOP ? { onLockedOut: lockedOut } : {}),
+    onRotated: rotated,
+    ...(nativeDrop === undefined ? {} : { nativeDrop }),
+  });
+  // "Download your data" reads the whole account as this device, with the session's backend token, once it is on the account
+  const exports = useMemo(
+    () => (isSignedIn && isOnAccount && sessions !== undefined ? device?.exports(() => sessions.backendToken()) : undefined),
+    [isSignedIn, isOnAccount, sessions, device],
+  );
+  // backups of a Sylo that lives on a computer: whether this device's chain says it does, and what the backend stores of them (Settings › Backups)
+  const backups = useMemo(
+    () => (isSignedIn && isOnAccount && sessions !== undefined ? device?.backups(() => sessions.backendToken()) : undefined),
+    [isSignedIn, isOnAccount, sessions, device],
+  );
+  // taking this account's Sylo in on this computer (the desktop app's window): this device's key set's name and chain, and the head it posts
+  const takeIn = useMemo(
+    () =>
+      isSignedIn && isOnAccount && sessions !== undefined && endpoints.ok
+        ? device?.takeIn(() => sessions.backendToken(), endpoints.value.edgeOrigin)
+        : undefined,
+    [isSignedIn, isOnAccount, sessions, device, endpoints],
+  );
+  takeInRef.current = takeIn;
+  // the computer that left for the cloud keeps its folder until the cloud says it has the Sylo back (client protocol, rule 997; the home spec,
+  // rule 67): the window passes that word to its agent once, only for this computer's own leave, and the agent wipes its copy
+  // (core/desktop/home-back.ts)
+  useEffect(() => {
+    if (!DESKTOP || chat === undefined) return;
+    const teller = backTeller({ back: () => chat.getSnapshot().home?.back, home: windowHome(true), who: async () => takeInRef.current?.who() });
+    teller.look();
+    const unsubscribe = chat.subscribe(teller.look);
+    return () => {
+      unsubscribe();
+      teller.stop();
+    };
+  }, [chat]);
+  // the kept calls, the call settings, your voice and the envelope, from the same connection: this device signs the consent and the envelope
+  // and opens a call's recording with the session's backend token, once it is on the account (features/calls/link.ts)
+  // Locked (spec 2.3.3): this phone's or computer's own check guards its copy of the lock's secret; the host is registered once the device is the account's and dropped with the session
+  const lockSource = useMemo(
+    () => (isSignedIn && isOnAccount && sessions !== undefined ? device?.lock?.(() => sessions.backendToken()) : undefined),
+    [isSignedIn, isOnAccount, sessions, device],
+  );
+  useEffect(() => {
+    // signed in on the account with a build that has no Locked custody: nothing will ever be registered, so say so (not before sign-in, when it is just not known yet)
+    if (lockSource === undefined) {
+      if (isSignedIn && isOnAccount && sessions !== undefined) noLockHost();
+      return;
+    }
+    let live = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // a cold start can find the session token not yet usable or the backend slow: `device()` then rejects or answers nothing, and the host is asked for again every 10 s
+    // (never a tight loop) until it answers, so the Locked screens never wait on a registration that was dropped
+    const attempt = () => {
+      Promise.all([lockSource.device(), sharesPhone()]).then(
+        ([lockDevice, shares]) => {
+          if (!live) return;
+          if (lockDevice === undefined) return again();
+          // a phone that holds another environment's state leaves the one native copy of the lock's secret to it (lock-custody.ts)
+          const where = custodyBeside(platformLockCustody(lockDevice), shares);
+          if (where === undefined) return noLockHost();
+          const workerPk = endpoints.ok ? lockRecipient(endpoints.value.env, keyReleaseBuildSetting()) : undefined;
+          const vault = lockVault({ device: lockDevice, records: lockSource.records, now: () => Date.now() });
+          registerLockHost(nativeLockHost({ device: lockDevice, ...where, workerPk, vault, activationKey: () => liveChat()?.chat.activationKey }));
+        },
+        () => {
+          if (live) again();
+        },
+      );
+    };
+    const again = () => {
+      appLog.record("locked.world", { step: "host_retry" });
+      timer = setTimeout(attempt, LOCK_HOST_RETRY_MS);
+    };
+    attempt();
+    return () => {
+      live = false;
+      if (timer !== undefined) clearTimeout(timer);
+      registerLockHost(undefined);
+    };
+  }, [lockSource, endpoints, isSignedIn, isOnAccount, sessions]);
+  // Locked in a browser (spec 2.3.8): the app's own core and the web login's account, and the key page's passkey as the check; the relay carries the writes that page signs
+  const webKeyPage = isCompanion && companionLogin.state === "kept" ? keyPage() : undefined;
+  const webLockKeys = useMemo(() => (webKeyPage === undefined ? undefined : lockedKeyPage(webKeyPage)), [webKeyPage]);
+  const webLockLogin = companionLogin.state === "kept" ? companionLogin.id : undefined;
+  useEffect(() => {
+    if (!isCompanion || companionLogin.state === "loading") return;
+    // a browser with no login to read, or whose core cannot build the lock's crypto, has no Locked: it ends in a known state, never in "checking"
+    if (companionCore === undefined || webLockLogin === undefined) return noLockHost();
+    let live = true;
+    void Promise.all([companionCore.load(), companionCore.lockCrypto()]).then(
+      ([login, crypto]) => {
+        const account = login === undefined ? undefined : decodeBase64url(login.account);
+        if (!live) return;
+        if (crypto === undefined || account === undefined) return noLockHost();
+        const workerPk = endpoints.ok ? lockRecipient(endpoints.value.env, keyReleaseBuildSetting()) : undefined;
+        // a browser with no key page lists Locked and opens it by password, read-only (spec 2.3.8)
+        registerLockHost(
+          webLockHost({ crypto, account, keys: webLockKeys ?? passwordOnlyKeys, workerPk, activationKey: () => liveChat()?.chat.activationKey }),
+        );
+      },
+      () => {
+        if (live) noLockHost();
+      },
+    );
+    return () => {
+      live = false;
+      registerLockHost(undefined);
+    };
+  }, [isCompanion, companionCore, companionLogin.state, webLockKeys, webLockLogin, endpoints]);
+  useEffect(() => (chat !== undefined && webKeyPage !== undefined ? linkLockedRelay(chat, webKeyPage.client) : undefined), [chat, webKeyPage]);
+  const callsDevice = useMemo(
+    () => (isSignedIn && isOnAccount && sessions !== undefined ? device?.calls(() => sessions.backendToken()) : undefined),
+    [isSignedIn, isOnAccount, sessions, device],
+  );
+  useEffect(() => (chat ? linkKeptCalls(chat, callsDevice) : undefined), [chat, callsDevice]);
+  const remoteGrantSource = useMemo(
+    () => (isSignedIn && isOnAccount && sessions !== undefined ? device?.remote?.(() => sessions.backendToken()) : undefined),
+    [isSignedIn, isOnAccount, sessions, device],
+  );
+  useEffect(() => (chat ? linkRemoteGrant(chat, remoteGrantSource, keptAsked(store)) : undefined), [chat, remoteGrantSource, store]);
+  // the person's own model: the choice from the same connection, and what the Model page sets (features/settings/model-link.ts)
+  useEffect(() => (chat ? linkModel(chat) : undefined), [chat]);
+  const notifications = notificationsCore(h, {
+    isSignedIn: isSignedIn && isOnAccount,
+    device,
+    endpoints: endpoints.ok ? endpoints.value : undefined,
+    sessions,
+    openThread: (kind, id) => taps.heard({ kind, id }),
+  });
+  useEffect(() => {
+    notificationsRef.current = notifications;
+    return () => {
+      if (notificationsRef.current === notifications) notificationsRef.current = undefined;
+    };
+  }, [notifications]);
+  // the system's permission is asked when the person signs a routine, which is the moment they chose something that notifies them, never by itself
+  useEffect(() => (routines ? askWhenRoutineSigned(routines, () => notificationsRef.current) : undefined), [routines]);
+  // the first time the person starts something that will want to tell them later (a task, work in a turn, a question for them), one in-app card
+  // offers notifications; the system's prompt shows only if they press its button (features/chat/notice/NotifyDock.tsx), and the card never returns
+  useEffect(() => (chat ? offerWhenItMatters(chat, () => notificationsRef.current, offerPlace) : undefined), [chat]);
+  // in the desktop app, what the connection brings while the person isn't looking at the window is told by the system's own notifications,
+  // as your Sylo then notifies no phone (features/notify/desktop-link.ts); a click opens its place as a phone's tap does
+  useEffect(
+    () =>
+      chat && DESKTOP
+        ? linkDesktopNotices(chat, {
+            signins,
+          })
+        : undefined,
+    [chat, signins],
+  );
+  // notification previews are always on (core/notifications/previews.ts): a device an earlier version left off goes back on
+  useEffect(() => void keepPreviewsOn(DESKTOP), []);
+  // the face a phone's notification draws is the creature the person chose, told to the notification module now and whenever the look changes
+  useEffect(() => {
+    let told: string | undefined;
+    const tell = (state: Parameters<typeof characterOf>[0]) => {
+      const look = characterOf(state);
+      if (look !== told) {
+        told = look;
+        keepNoticeLook(look);
+      }
+    };
+    tell(useOnboarding.getState());
+    return useOnboarding.subscribe(tell);
+  }, []);
+  useEffect(() => onNotificationClick((kind) => taps.heard({ kind, id: undefined, link: desktopClickLink(kind) })), [taps]);
+  // the desktop app has no push token: it hears a device asking to join by asking the backend every 20 seconds while it is on the account, and
+  // puts a sheet over the conversation for each new ask (backend API spec, rules 154 and 156; features/pairing/JoinAskSheet.tsx)
+  const joinApiOrigin = endpoints.ok ? endpoints.value.apiOrigin : undefined;
+  useEffect(() => {
+    if (!DESKTOP || !isSignedIn || !isOnAccount || sessions === undefined || joinApiOrigin === undefined) return;
+    const routes = joinNoticeRoutes({ apiOrigin: joinApiOrigin, backendToken: () => sessions.backendToken() });
+    const watch = new JoinAskWatch({
+      newest: routes.newest,
+      none: () => joinAsk.cleared(),
+      heard: (at) =>
+        heardOnDesktop(at, {
+          place: () => placeForCode().place,
+          looking: () => typeof document !== "undefined" && document.visibilityState === "visible" && document.hasFocus(),
+          show: (notice) => void showDesktopNotice(notice),
+          name: chatRef.current?.getSnapshot().profile?.name,
+        }),
+    });
+    watch.start();
+    return () => watch.stop();
+  }, [isSignedIn, isOnAccount, sessions, joinApiOrigin]);
+  // a report needs no device on the account, only a session: one stuck before the chat can still say so. A browser's companion session
+  // reaches the backend for this and billing alone (backend API spec, rules 134 and 177)
+  const feedback = feedbackSenderOf(h, endpoints.ok ? endpoints.value : undefined, isCompanion ? companionTokens : sessions);
+  // the person's own blocks, standing and Terms record (core/people): each write is signed by this device, so only once it is on the account
+  const people = useMemo(
+    () => (isSignedIn && isOnAccount && sessions !== undefined ? device?.people?.(() => sessions.backendToken()) : undefined),
+    [isSignedIn, isOnAccount, sessions, device],
+  );
+  // this device's side of a sealed view of a task in the person's own Chrome: made once this device is on the account
+  const [deviceSealedView, setSealedView] = useState<SealedViewDevice | undefined>(undefined);
+  // a browser's web login watches the person's own Chrome as well: its session key signs the offer under its grant (core/companion/view-device.ts)
+  const companionSealedView = useMemo(
+    () => (companionCore !== undefined && companionLogin.state === "kept" ? companionCore.sealedView() : undefined),
+    [companionCore, companionLogin.state],
+  );
+  const sealedView = isCompanion ? companionSealedView : deviceSealedView;
+  useEffect(() => {
+    if (!isSignedIn || !isOnAccount || sessions === undefined || device?.sealedView === undefined) {
+      sealedViewRef.current = undefined;
+      setSealedView(undefined);
+      return;
+    }
+    let current = true;
+    void device
+      .sealedView(() => sessions.backendToken())
+      .then(
+        (made) => {
+          if (current) {
+            sealedViewRef.current = made;
+            setSealedView(made);
+          }
+        },
+        () => undefined,
+      );
+    return () => {
+      current = false;
+    };
+  }, [device, isSignedIn, isOnAccount, sessions]);
+  // joining through another device needs no session, and signs in with the one it claims (only the signed-in user's, once signed in);
+  // adding a device needs this one on the account
+  const pairingDevices = useMemo(() => device?.pairing(), [device]);
+  const pairing = useMemo((): PairingSources | undefined => {
+    const apiOrigin = endpoints.ok ? endpoints.value.apiOrigin : undefined;
+    if (pairingDevices === undefined || !endpoints.ok || apiOrigin === undefined) return undefined;
+    const linkHost = linkHostFor(endpoints.value.env);
+    const backendToken = isSignedIn && isOnAccount && sessions !== undefined ? () => sessions.backendToken() : undefined;
+    // where the build reads the account's line, an approval that changes who may hand the account on is made with its statement
+    const takeLine = backendToken === undefined ? undefined : device?.line(backendToken);
+    // signed in to an account this device isn't on yet: as its code shows, it asks the account's devices to look (backend API spec, rule 154)
+    const askDevices =
+      isSignedIn && !isOnAccount && sessions !== undefined
+        ? () => joinNoticeRoutes({ apiOrigin, backendToken: () => sessions.backendToken() }).ask()
+        : undefined;
+    return {
+      devices: pairingDevices,
+      apiOrigin,
+      edgeOrigin: endpoints.value.edgeOrigin,
+      ...(linkHost === undefined ? {} : { linkHost }),
+      ...(backendToken === undefined ? {} : { backendToken, edgeToken: token }),
+      ...(sessionUser === undefined ? {} : { signedInAs: sessionUser }),
+      ...(askDevices === undefined ? {} : { askDevices }),
+      ...(takeLine === undefined ? {} : { takeLine }),
+      signIn: (credential) => {
+        useOnboarding.getState().set({ recoveryAnswered: true });
+        signIn(credential);
+      },
+      fetch: refusals.watching(),
+      // a device or a browser this one approved is in the list at once, not at its next read, and its notice is for others to see
+      changed: (id) =>
+        void devices?.refresh().then(
+          () => devices.seen(id),
+          () => undefined,
+        ),
+    };
+  }, [pairingDevices, endpoints, isSignedIn, isOnAccount, sessions, sessionUser, signIn, refusals, devices, device]);
+
+  // the chat screen reads our own chat store: it mirrors this connection for as long as it's open. What it keeps on the device is stamped
+  // with the account; a dev token names nobody, so every dev user is one
+  const account = companionLogin.state === "kept" ? companionLogin.user : (chatAccountOf(loaded?.credential) ?? "dev");
+  // the run book first: a chat drawn from what was kept draws its finished tasks in its first frame (features/things/kept-runs.ts), not a frame later
+  useEffect(() => (chat ? linkRuns(chat, Date.now, liveJournal, RUN_KEEPER, BROWSER_RECORDS) : undefined), [chat]);
+  useEffect(() => (chat ? linkChat(chat, account) : undefined), [chat, account]);
+  // the Vault's screens read the vault on this device while there is one (features/vault/live.ts)
+  useEffect(() => (vault ? linkVault(vault) : undefined), [vault]);
+  // and the Wallet the card store on this device (features/vault/live-cards.ts)
+  useEffect(() => (cards ? linkCards(cards) : undefined), [cards]);
+  // the device list takes your Sylo's live list and each removal it tells from the same connection (core/devices/use-devices.ts)
+  useEffect(() => (chat && devices ? linkDevices(chat, devices) : undefined), [chat, devices]);
+  // Things reads the same connection's background runs, for as long as it's open (features/things/run-link.ts)
+  // Mepedia reads and changes the notes your Sylo keeps over the same connection (features/mepedia/noted/live-link.ts)
+  useEffect(() => (chat ? linkNotes(chat, (error) => reportError(error, "mepedia.article"), personName) : undefined), [chat]);
+  // The person's setting for what their Sylo keeps comes over it as well: its own page changes it, and Mepedia's sentence and Chat's
+  // receipts read it (features/mepedia/keeping/live-link.ts)
+  useEffect(() => (chat ? linkKeeping(chat) : undefined), [chat]);
+  // and so does the answer to Rebuild Mepedia, on its page (features/mepedia/rebuild/live-link.ts)
+  useEffect(() => (chat ? linkRebuild(chat) : undefined), [chat]);
+  // and so do the nightly tidy's cards (features/mepedia/dreams/live-link.ts)
+  useEffect(() => (chat ? linkDreams(chat) : undefined), [chat]);
+  // Sylo's personality, Your Sylo → Customize → Soul, is read and changed over it too (features/sylo/customize/soul)
+  useEffect(() => (chat ? linkSoul(chat) : undefined), [chat]);
+  // and the person's autonomy level: onboarding's last step sets it, Settings and Your Sylo change it (features/autonomy/live-link.ts)
+  useEffect(() => (chat ? linkAutonomy(chat) : undefined), [chat]);
+  // a browser's web login shows a Vault step by that level (features/chat/cards/browser/vault-step.ts)
+  useEffect(() => (chat ? bindVault(chat) : undefined), [chat]);
+  // Chat's receipts for what your Sylo noted, changed or forgot in a reply come over it too (features/chat/noted/live-link.ts)
+  useEffect(() => (chat ? linkReceipts(chat) : undefined), [chat]);
+  // and its receipts for the Mepedia pages your Sylo writes in a reply (features/chat/noted/page-receipts-link.ts)
+  useEffect(() => (chat ? linkPageReceipts(chat) : undefined), [chat]);
+  // and its receipts for the details your Sylo keeps for the person (features/chat/noted/detail-receipts-link.ts)
+  useEffect(() => (chat ? linkDetailReceipts(chat) : undefined), [chat]);
+  // and the to-dos and reminders the server saved in a reply (features/chat/noted/todo-receipts-link.ts)
+  useEffect(() => (chat ? linkTodoReceipts(chat) : undefined), [chat]);
+  // An export's file holds the whole account: one left in the cache goes when a session starts and ends, and an export packing at a
+  // sign-out stops (features/settings/data/live-download.ts)
+  useEffect(() => (chat ? linkDownload() : undefined), [chat]);
+  // Where the person has just set their Sylo up, Chat opens with your Sylo writing first: asked for once onboarding is over
+  // (features/onboarding/greeting.ts)
+  useEffect(() => (chat ? linkGreeting(chat) : undefined), [chat]);
+  // The person's sticker book comes over it too: the book and the celebrations read it, and a kept card or a claim goes
+  // back over it (features/stickers/live-link.ts)
+  useEffect(() => (chat ? linkStickers(chat) : undefined), [chat]);
+  // and the voice messages it sends, and the clips of those it plays (features/voice)
+  useEffect(() => (chat ? linkVoice(chat) : undefined), [chat]);
+  // the stills of the person's cloud browser tasks come from the chat while a screen shows them, and are opened with this device's keys: held in
+  // memory only, gone with the chat (core/browser/thumbs.ts). A browser under the web switch holds no keys, so asks for none
+  useEffect(() => (chat && exports ? linkTaskThumbs(chat, () => exports.device()) : undefined), [chat, exports]);
+  // and so are the closed tasks' last pages at near full size, asked for as the closed live view opens (core/browser/stills.ts)
+  useEffect(() => (chat && exports ? linkTaskStills(chat, () => exports.device()) : undefined), [chat, exports]);
+  // the pictures of the person's pages come from the chat, and go with it (features/mepedia/pictures)
+  useEffect(() => (chat ? linkPictures(chat) : undefined), [chat]);
+  // Where the guided start stands comes over it too: the cards in the conversation draw their step from it (features/chat/onboarding)
+  useEffect(() => (chat ? linkOnboarding(chat) : undefined), [chat]);
+  // and so does the person's to-do list: Tasks reads it, and a tick or a move goes back over it (features/things/live-todos-link.ts)
+  useEffect(() => (chat ? linkTodos(chat) : undefined), [chat]);
+  // and the reminders it keeps, which Tasks lists and the person cancels from there (features/things/live-reminders-link.ts)
+  useEffect(() => (chat ? linkReminders(chat) : undefined), [chat]);
+  // and so does the journal: Your Sylo's Journal tab reads it, and the entries and summaries come as they are written (features/sylo/journal/live-link.ts)
+  useEffect(() => (chat ? linkJournal(chat) : undefined), [chat]);
+  // and its first page is read once the connection is open, so Your Sylo opens with its days (features/sylo/journal/warm.ts)
+  useEffect(
+    () =>
+      chat
+        ? warmJournal(chat, {
+            load: () => void useJournalItems.getState().warm(),
+            after: (ms, run) => {
+              const timer = setTimeout(run, ms);
+              return () => clearTimeout(timer);
+            },
+          })
+        : undefined,
+    [chat],
+  );
+  // the vault's events (a login or card added, changed or removed) go to your Sylo's Activity log from a full device alone (rule 654)
+  useEffect(() => {
+    if (chat === undefined || isCompanion) {
+      return undefined;
+    }
+    setVaultAudit({ emit: (event) => void chat.sendAudit(event) });
+    return () => setVaultAudit(NO_AUDIT);
+  }, [chat, isCompanion]);
+  // this device's own diagnostic log goes to the person's Sylo over it, from a companion's connection too (core/diagnostics/log-upload.ts)
+  useEffect(() => (chat ? linkClientLog(chat, account) : undefined), [chat, account]);
+  // the Computer tab's earlier browser tasks are this chat's person’s: gone when the chat is, so the next person to sign in starts empty
+  useEffect(
+    () =>
+      chat
+        ? () => {
+            useBrowserRecords.getState().reset();
+            useTaskThumbs.getState().reset();
+            forgetTaskStills();
+          }
+        : undefined,
+    [chat],
+  );
+  // so is the person's Activity log (Settings → Data controls → Activity)
+  useEffect(() => (chat ? () => useActivity.getState().reset() : undefined), [chat]);
+  // and the notes its Sylo keeps on working with them (Settings → What your Sylo learned)
+  useEffect(() => (chat ? () => useLearned.getState().reset() : undefined), [chat]);
+  // so are the person's details (Settings → Personal Info), and the list pushed after any change is heard for as long as the chat lasts
+  useEffect(() => {
+    if (!chat) return undefined;
+    const unlink = linkDetails(chat);
+    return () => {
+      unlink();
+      useDetails.getState().reset();
+    };
+  }, [chat]);
+
+  const guest = useExternal(onGuestChange, isGuest);
+  useEffect(() => {
+    useSession.setState({
+      guest,
+      loaded: loaded !== undefined,
+      companion: isCompanion ? companionLogin : undefined,
+      companionCore,
+      cacheSettled: isCompanion ? companionCacheTried : true,
+      problem: endpoints.ok ? null : endpoints.problem,
+      endpoints: endpoints.ok ? endpoints.value : null,
+      client,
+      identity,
+      credential: loaded?.credential,
+      profile: loaded?.profile,
+      gate: phone.gate,
+      phoneCheck: phone.gate === "step" ? phone.check : undefined,
+      verified: phone.verified,
+      readAccount,
+      billing,
+      chat,
+      edgeToken: isCompanion ? undefined : chatInput?.token,
+      hostDevice: isCompanion || device === undefined || chatInput === undefined ? undefined : () => device.hostDevice(),
+      standing,
+      recovery,
+      connect,
+      custom,
+      routines,
+      unlockLog,
+      vault,
+      signins,
+      cards,
+      pays,
+      deletion,
+      exports,
+      notifications,
+      feedback,
+      people,
+      sealedView,
+      pairing,
+      devices,
+      backups,
+      takeIn,
+      signInAgain,
+      returning,
+      signIn,
+      signOut,
+      meet,
+    });
+  }, [
+    guest,
+    loaded,
+    isCompanion,
+    companionLogin,
+    companionCore,
+    companionCacheTried,
+    endpoints,
+    client,
+    identity,
+    phone.gate,
+    phone.check,
+    phone.verified,
+    readAccount,
+    billing,
+    chat,
+    chatInput,
+    device,
+    standing,
+    recovery,
+    connect,
+    custom,
+    routines,
+    unlockLog,
+    vault,
+    signins,
+    cards,
+    pays,
+    deletion,
+    exports,
+    notifications,
+    feedback,
+    people,
+    sealedView,
+    pairing,
+    devices,
+    backups,
+    takeIn,
+    signInAgain,
+    returning,
+    signIn,
+    signOut,
+    meet,
+  ]);
+}
+
+// development's fast refresh replaces this module: the old owner's run ends with it, so refreshes do not stack owners
+declare const module: { hot?: { dispose(callback: () => void): void } } | undefined;
+if (typeof module !== "undefined") module.hot?.dispose(() => sessionOwner.dispose());

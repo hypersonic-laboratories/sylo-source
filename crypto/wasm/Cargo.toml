@@ -1,0 +1,27 @@
+[package]
+name = "sylo-crypto-wasm"
+description = "The crypto core as WebAssembly for Workers and Node: one instance per holder of keys, keys behind handles."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# A plain library: tools/ci/rust.sh builds the module itself as a cdylib (`cargo rustc --crate-type cdylib`), and the mobile binding takes
+# the calls (`ops`, `tape`) from it as a dependency, which a cdylib here would make cargo link for every phone's target too.
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+sylo-crypto-core.workspace = true
+zeroize.workspace = true
+
+[features]
+# The test build: the core's vector dispatcher and its test-only inputs, for the runners that run every case in Node and workerd. The
+# release build leaves both out, which tools/ci/rust.sh checks.
+vectors = ["sylo-crypto-core/test-inputs"]
+# Sending a card from the card store (`device.card_pay`), for the mobile binding alone, which brings the HTTPS client: the module has neither
+# the client nor the card store, so its release build leaves the request's builder out.
+card-pay = []
+
+[lints]
+workspace = true

@@ -1,0 +1,8 @@
+# `sylo weather forecast --day`: one day of the forecast
+
+- **PR:** #4877
+- **Rules:** no new rule; a new optional flag on an existing read action, no new error code, no wire change, no client protocol minor or capability
+
+`sylo weather forecast` gains `--day <today|tomorrow|YYYY-MM-DD>` (text, at most 10 characters, letters in any case). With it the answer is the place's line and that one day's line, and the line of the weather now only when the day is today. The day is the place's own: `today` is the first day of the forecast and `tomorrow` the second, asked for as 1 and 2 forecast days; a date asks for all 16 days and is found among them by its date. `--days` beside `--day` is ignored, never refused. A value that is none of the three, or no real calendar day, fails before anything is asked with `invalid_flag_value`, "--day is today, tomorrow or a day as YYYY-MM-DD.", and the hint "Such as --day tomorrow."; a date outside the forecast fails with `invalid_flag_value`, "There is no forecast for `<date>`: it runs from `<first>` to `<last>`.", and the hint "Give --day a day in that range, or say that it is too far ahead to forecast."; an answer short of today or tomorrow is `unavailable`, as any other answer of the wrong shape. Because the action now has a text flag named `day`, the flag reader's spellings `--date` and `--on` are read as it. The description opens "Daily, no hours.", and the help page gains the example `sylo weather forecast --place Toronto --day tomorrow`. The step still reads "Checking the weather in `<place>`".
+
+A city with its state or province and no country ("Toronto, Ontario", "Portland, Maine") is found by the place search as it is typed, so the lookup's retry by city and country is unchanged.

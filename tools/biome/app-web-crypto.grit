@@ -1,0 +1,17 @@
+language js
+
+// React Native's Hermes has no Web Crypto: on a phone `crypto` is undefined, so these throw there while Node and browser tests pass. The app
+// takes its random bytes and ids from core/platform/random.ts, which falls back to the platform's own secure source.
+or {
+  `globalThis.crypto`,
+  `window.crypto`,
+  `self.crypto`,
+  `crypto.getRandomValues`,
+  `crypto.randomUUID`,
+  `crypto.subtle`
+} as $use where {
+  register_diagnostic(
+    span = $use,
+    message = "No Web Crypto on a phone: use randomBytes() or newId() from apps/app/src/core/platform/random.ts."
+  )
+}

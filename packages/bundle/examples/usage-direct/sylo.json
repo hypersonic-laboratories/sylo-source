@@ -1,0 +1,46 @@
+{
+  "sylo": 1,
+  "kind": "app",
+  "id": "usage-direct",
+  "version": 1,
+  "title": "Usage",
+  "subtitle": "Claude and ChatGPT limits, no Mac needed",
+  "description": "Reads your Claude and ChatGPT plan usage with your own sign-in, every 30 minutes.",
+  "by": "Jack's Sylo",
+  "can": ["Read your plan usage from Anthropic and OpenAI", "Refresh its own sign-in"],
+  "cannot": ["Use your plan for anything else", "Show your sign-in to anyone, me included"],
+  "app": {
+    "view": "view/index.html",
+    "place": "tab",
+    "glyph": "gauge",
+    "capabilities": [
+      {
+        "api": "net",
+        "why": "Read usage from Anthropic and OpenAI",
+        "origins": ["https://api.anthropic.com", "https://platform.claude.com", "https://chatgpt.com", "https://auth.openai.com"]
+      },
+      { "api": "background", "why": "Refresh every 30 minutes" }
+    ],
+    "actions": { "read": { "says": "Claude and ChatGPT use now: percent and reset of each window, per account.", "kind": "read" } },
+    "server": { "entry": "server/index.js", "functions": ["refresh", "read"], "schedule": [{ "run": "refresh", "every": "30m" }] },
+    "secrets": [
+      {
+        "name": "claude",
+        "label": "Claude sign-in",
+        "json": true,
+        "body": true,
+        "origins": ["https://platform.claude.com", "https://api.anthropic.com"],
+        "help": "Paste the contents of ~/.claude/.credentials.json from any computer you use Claude Code on."
+      },
+      { "name": "claude_access", "label": "Claude access (kept by the app)", "origins": ["https://api.anthropic.com"] },
+      {
+        "name": "codex",
+        "label": "ChatGPT sign-in",
+        "json": true,
+        "body": true,
+        "origins": ["https://auth.openai.com", "https://chatgpt.com"],
+        "help": "Paste the contents of ~/.codex/auth.json."
+      }
+    ]
+  }
+}

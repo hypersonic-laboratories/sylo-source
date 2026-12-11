@@ -1,0 +1,36 @@
+{
+  "sylo": 1,
+  "id": "scheduling",
+  "kind": "skill",
+  "version": 1,
+  "title": "Scheduling",
+  "subtitle": "Find a time, put an event on the calendar, move it or invite people",
+  "description": "Find a time that works, put an event on the calendar, move it or invite people, in everyone's zone",
+  "by": "Sylo",
+  "can": ["Finds a time that works in everyone's zone", "Adds, moves and cancels events", "Invites people when they ask"],
+  "cannot": ["Invite anyone they did not name", "Guess a time or a zone"],
+  "skill": {
+    "asks": [
+      "Find a time for a call with Ana next week",
+      "Block Friday 9 to 11 for focus time",
+      "Move my dentist appointment to Thursday at 4",
+      "Put lunch with Sam on my calendar for Tuesday at 1"
+    ],
+    "words": [
+      "schedule",
+      "scheduling",
+      "find a time",
+      "free slot",
+      "reschedule",
+      "call with",
+      "invite",
+      "block",
+      "time zone",
+      "calendar",
+      "appointment",
+      "move my"
+    ],
+    "needs": ["calendar"],
+    "tasks": ["lab-conn-cal-create", "lab-conn-cal-free-slot", "lab-amb-move-3pm", "lab-mem-learn-correction", "lab-cal-tz-offer", "lab-cal-focus-hold"]
+  }
+}

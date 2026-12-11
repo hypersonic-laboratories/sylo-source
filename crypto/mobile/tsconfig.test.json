@@ -1,0 +1,12 @@
+{
+  // Type-checks the tests with Node's types. Nothing is emitted.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "noEmit": true,
+    "rootDir": ".",
+    "types": ["node"]
+  },
+  "include": ["ts/adapter.ts", "ts/**/*.test.ts", "vitest.config.ts"],
+  "references": [{ "path": "../wasm" }, { "path": "../../packages/vectors" }]
+}

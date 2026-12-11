@@ -1,0 +1,16 @@
+sylo remote resume: Carry an ended coding session on, as a new run that continues it.
+For a session the person started that has ended in the last week: a card shows exactly the words, and the computer's own question says it starts a new run in the same folder from that session. The session itself is left as it was; the run is a fork of it.
+
+Gate: consequential. Read this manual in each run before using it; this page says whether it waits for the person's approval.
+Usage: sylo remote resume --session <text> [--text <text>] [--their-words]
+
+Flags:
+  --session <text> (required, at most 100 chars): The session's name or id, as sylo remote list shows it.
+  --text <text> (at most 12000 chars): What to say to it as it carries on; it goes on where it left off without. Or --their-words.
+  --their-words: The person's own message, word for word, in place of --text.
+
+Output: up to 1000 characters; longer output is cut.
+
+Examples:
+  sylo remote resume --session 0a1b2c3d-0000-4000-8000-000000000001 --text "Finish the tests"
+    Carry on an ended session.

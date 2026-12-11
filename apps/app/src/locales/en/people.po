@@ -1,0 +1,284 @@
+msgid ""
+msgstr ""
+"POT-Creation-Date: 2026-11-18 19:10-0800\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"X-Generator: @lingui/cli\n"
+"Language: en\n"
+
+#: src/features/people/blocks.ts
+msgid "Account {short}"
+msgstr "Account {short}"
+
+#: src/features/people/report.ts
+msgid "Add a note (optional)"
+msgstr "Add a note (optional)"
+
+#: src/features/people/terms.ts
+msgid "Agrees to the updated Terms and Privacy Policy"
+msgstr "Agrees to the updated Terms and Privacy Policy"
+
+#: src/features/people/report.ts
+msgid "Anything not covered above"
+msgstr "Anything not covered above"
+
+#: src/features/people/report.ts
+msgid "Attacks people for who they are"
+msgstr "Attacks people for who they are"
+
+#: src/features/people/blocks.ts
+msgid "Blocked {day}"
+msgstr "Blocked {day}"
+
+#: src/features/people/blocks.ts
+#: src/features/people/PrivacyScreen.tsx
+msgid "Blocked people"
+msgstr "Blocked people"
+
+#: src/features/people/terms.ts
+msgid "By continuing, you agree to the updated Terms and Privacy Policy."
+msgstr "By continuing, you agree to the updated Terms and Privacy Policy."
+
+#: src/features/people/blocks.ts
+#: src/features/people/report.ts
+msgid "Can’t reach Sylo. Check your connection and try again."
+msgstr "Can’t reach Sylo. Check your connection and try again."
+
+#: src/features/people/report.ts
+msgid "Cancel"
+msgstr "Cancel"
+
+#: src/features/people/report.ts
+msgid "Choose why you’re reporting them."
+msgstr "Choose why you’re reporting them."
+
+#: src/features/people/terms.ts
+msgid "Continue"
+msgstr "Continue"
+
+#: src/features/people/report.ts
+msgid "Done"
+msgstr "Done"
+
+#: src/features/people/InviteLinkScreen.tsx
+msgid "Groups are coming"
+msgstr "Groups are coming"
+
+#: src/features/people/report.ts
+msgid "Harassment or bullying"
+msgstr "Harassment or bullying"
+
+#: src/features/people/report.ts
+msgid "Hate"
+msgstr "Hate"
+
+#: src/features/people/report.ts
+msgid "Insults, pressure or contact you don’t want"
+msgstr "Insults, pressure or contact you don’t want"
+
+#: src/features/people/InviteLinkScreen.tsx
+msgid "Invite link"
+msgstr "Invite link"
+
+#: src/features/people/InviteLinkScreen.tsx
+msgid "Invites are coming"
+msgstr "Invites are coming"
+
+#: src/features/people/blocks.ts
+msgid "Loading your blocked people"
+msgstr "Loading your blocked people"
+
+#: src/features/people/PrivacyScreen.tsx
+msgid "Nobody is told when you block them."
+msgstr "Nobody is told when you block them."
+
+#: src/features/people/InviteLinkScreen.tsx
+msgid "Not now"
+msgstr "Not now"
+
+#: src/features/people/InviteLinkScreen.tsx
+msgid "Nothing to paste. Copy the invite link first."
+msgstr "Nothing to paste. Copy the invite link first."
+
+#: src/features/people/report.ts
+msgid "Nudity or sexual messages"
+msgstr "Nudity or sexual messages"
+
+#: src/features/people/terms.ts
+msgid "Opens the Terms on sylo.im"
+msgstr "Opens the Terms on sylo.im"
+
+#: src/features/people/InviteLinkScreen.tsx
+msgid "Part of this link is missing or changed. Ask for a new one."
+msgstr "Part of this link is missing or changed. Ask for a new one."
+
+#: src/features/people/InviteLinkScreen.tsx
+msgid "Paste an invite link"
+msgstr "Paste an invite link"
+
+#: src/features/people/PrivacyScreen.tsx
+msgid "People"
+msgstr "People"
+
+#: src/features/people/report.ts
+msgid "Posing as you, someone you know or someone well known"
+msgstr "Posing as you, someone you know or someone well known"
+
+#: src/features/people/report.ts
+msgid "Pretending to be someone"
+msgstr "Pretending to be someone"
+
+#: src/features/people/PrivacyScreen.tsx
+msgid "Privacy"
+msgstr "Privacy"
+
+#: src/features/people/terms.ts
+msgid "Read the Terms"
+msgstr "Read the Terms"
+
+#: src/features/people/report.ts
+#: src/features/people/ReportPersonSheet.tsx
+msgid "Report this person"
+msgstr "Report this person"
+
+#: src/features/people/report.ts
+msgid "Self-harm"
+msgstr "Self-harm"
+
+#: src/features/people/report.ts
+msgid "Send report"
+msgstr "Send report"
+
+#: src/features/people/report.ts
+msgid "Sends this report to the people who review reports"
+msgstr "Sends this report to the people who review reports"
+
+#: src/features/people/report.ts
+msgid "Sexual content"
+msgstr "Sexual content"
+
+#: src/features/people/blocks.ts
+msgid "Someone you block can’t reach you with an invite, and is never told."
+msgstr "Someone you block can’t reach you with an invite, and is never told."
+
+#: src/features/people/report.ts
+msgid "Something else"
+msgstr "Something else"
+
+#: src/features/people/InviteLinkScreen.tsx
+msgid "Soon a link like this adds you to a group on Sylo. Keep it, and open it again once groups are here."
+msgstr "Soon a link like this adds you to a group on Sylo. Keep it, and open it again once groups are here."
+
+#: src/features/people/InviteLinkScreen.tsx
+msgid "Soon a link like this connects your Sylo with someone else's. Keep it, and open it again once invites are here."
+msgstr "Soon a link like this connects your Sylo with someone else's. Keep it, and open it again once invites are here."
+
+#: src/features/people/report.ts
+msgid "Spam"
+msgstr "Spam"
+
+#: src/features/people/report.ts
+msgid "Suicide, self-injury or eating disorders"
+msgstr "Suicide, self-injury or eating disorders"
+
+#: src/features/people/terms.ts
+msgid "Sylo has zero tolerance for abusive or objectionable content and for people who post it."
+msgstr "Sylo has zero tolerance for abusive or objectionable content and for people who post it."
+
+#: src/features/people/report.ts
+msgid "Thank you for helping keep Sylo safe."
+msgstr "Thank you for helping keep Sylo safe."
+
+#: src/features/people/report.ts
+msgid "Thanks, we’ll review your report."
+msgstr "Thanks, we’ll review your report."
+
+#: src/features/people/blocks.ts
+msgid "That didn’t go through. Try again in a moment."
+msgstr "That didn’t go through. Try again in a moment."
+
+#: src/features/people/report.ts
+msgid "That didn’t send. Try again in a moment."
+msgstr "That didn’t send. Try again in a moment."
+
+#: src/features/people/InviteLinkScreen.tsx
+msgid "That isn't an invite link for this app."
+msgstr "That isn't an invite link for this app."
+
+#: src/features/people/InviteLinkScreen.tsx
+msgid "That's a group invite. Groups are coming."
+msgstr "That's a group invite. Groups are coming."
+
+#: src/features/people/PrivacyScreen.tsx
+msgid "The people you blocked, and Unblock"
+msgstr "The people you blocked, and Unblock"
+
+#: src/features/people/InviteLinkScreen.tsx
+msgid "This invite needs a newer Sylo. Update the app, then open the link again."
+msgstr "This invite needs a newer Sylo. Update the app, then open the link again."
+
+#: src/features/people/InviteLinkScreen.tsx
+msgid "This is an invite link. It opens once invites are here, so keep it until then."
+msgstr "This is an invite link. It opens once invites are here, so keep it until then."
+
+#: src/features/people/report.ts
+msgid "Threatens or encourages harm"
+msgstr "Threatens or encourages harm"
+
+#: src/features/people/blocks.ts
+msgid "Try again"
+msgstr "Try again"
+
+#: src/features/people/blocks.ts
+msgid "Unblock"
+msgstr "Unblock"
+
+#: src/features/people/blocks.ts
+msgid "Unblock account {short}"
+msgstr "Unblock account {short}"
+
+#: src/features/people/blocks.ts
+msgid "Unblocked"
+msgstr "Unblocked"
+
+#: src/features/people/report.ts
+msgid "Unwanted ads, links or the same message again and again"
+msgstr "Unwanted ads, links or the same message again and again"
+
+#: src/features/people/report.ts
+msgid "Violence or threats"
+msgstr "Violence or threats"
+
+#: src/features/people/terms.ts
+#: src/features/people/TermsSheet.tsx
+msgid "We’ve updated our terms"
+msgstr "We’ve updated our terms"
+
+#: src/features/people/BlockedScreen.tsx
+msgid "When you block someone, they’re listed here."
+msgstr "When you block someone, they’re listed here."
+
+#: src/features/people/report.ts
+msgid "Why are you reporting them?"
+msgstr "Why are you reporting them?"
+
+#: src/features/people/BlockedScreen.tsx
+msgid "You haven’t blocked anyone."
+msgstr "You haven’t blocked anyone."
+
+#: src/features/people/report.ts
+msgid "You’ve sent a lot of reports today. Try again tomorrow."
+msgstr "You’ve sent a lot of reports today. Try again tomorrow."
+
+#: src/features/people/blocks.ts
+msgid "Your blocked people are kept in the Sylo app on your phone. Open it there to see or unblock them."
+msgstr "Your blocked people are kept in the Sylo app on your phone. Open it there to see or unblock them."
+
+#: src/features/people/blocks.ts
+msgid "Your blocked people can’t be shown right now. Try again in a moment."
+msgstr "Your blocked people can’t be shown right now. Try again in a moment."
+
+#: src/features/people/report.ts
+msgid "Your report includes their account and what you choose here, and nothing from your chats. They’re not told you reported them."
+msgstr "Your report includes their account and what you choose here, and nothing from your chats. They’re not told you reported them."

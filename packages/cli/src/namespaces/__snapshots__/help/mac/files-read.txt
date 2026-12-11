@@ -1,0 +1,15 @@
+sylo mac files-read: Read a file on their Mac: text as it is, and rich text, Word documents, web pages and PDFs as text.
+Files up to 1 MB. Pictures and other files that aren't text aren't read.
+
+Gate: read. Changes nothing.
+Usage: sylo mac files-read --path <text> [--offset <n>]
+
+Flags:
+  --path <text> (required, at most 1024 chars): The file. A path on their Mac, starting with ~/, inside their home folder.
+  --offset <n> (default 0, at least 0): Where to start reading the output, in characters.
+
+Output: up to 12000 characters per call; continue longer output with --offset.
+
+Examples:
+  sylo mac files-read --path "~/Sylo/plan.txt"
+    Read that file.

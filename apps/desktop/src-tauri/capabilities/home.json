@@ -1,0 +1,15 @@
+{
+  "identifier": "home",
+  "description": "The page's commands for your Sylo on this computer, for the window main at the app's own address only: how it stands, read-only; taking it in on this Mac, behind a native sheet and the computer's presence key, and giving up a take-in before it commits; the move back to the cloud, not in this version; the switch for updating the app by itself at a quiet hour; the window's word that it was refused as too old, which only a Mac that hosts takes; and the settings of the Mac that hosts: where your Sylo is stored and the switch that keeps it awake.",
+  "windows": ["main"],
+  "permissions": [
+    "allow-home-status",
+    "allow-home-take-in",
+    "allow-home-cancel",
+    "allow-home-leave",
+    "allow-home-updates",
+    "allow-home-update-needed",
+    "allow-home-settings",
+    "allow-home-keep-awake"
+  ]
+}

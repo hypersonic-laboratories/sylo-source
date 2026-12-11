@@ -1,0 +1,6 @@
+{
+  // Only for the tests that run the module inside workerd; no Worker is deployed from it.
+  "name": "sylo-crypto-test",
+  "compatibility_date": "2026-08-15",
+  "send_metrics": false
+}

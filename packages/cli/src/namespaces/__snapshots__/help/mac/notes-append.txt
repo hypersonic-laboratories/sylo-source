@@ -1,0 +1,15 @@
+sylo mac notes-append: Add text to the end of a note in Notes on their Mac.
+The Mac does it, or asks them on the Mac first and waits for their answer, or refuses.
+
+Gate: consequential. Read this manual in each run before using it; this page says whether it waits for the person's approval.
+Usage: sylo mac notes-append --id <text> --text <text>
+
+Flags:
+  --id <text> (required, at most 254 chars): The note's id, from sylo mac notes-search.
+  --text <text> (required, at most 20000 chars): The text to add.
+
+Output: up to 300 characters; longer output is cut.
+
+Examples:
+  sylo mac notes-append --id n-48 --text "bread"
+    Add bread to that note.

@@ -1,0 +1,295 @@
+[package]
+name = "sylo-desktop"
+description = "Sylo for macOS, Windows and Linux: the app's web build in the system's own web view, through Tauri."
+version = "0.0.0"
+edition = "2024"
+# The minor of the toolchain rust-toolchain.toml pins; the two move together, and with crypto/'s.
+rust-version = "1.99"
+publish = false
+
+# A workspace of its own, apart from crypto/'s: its crates, their exceptions and their vetting stay out of the crypto core's graph and policy.
+# `host-core` is the device host's portable core; `code-host` is the code host in the person's box, a Linux program built on that core.
+# Tests and Clippy run over both with the app.
+[workspace]
+resolver = "3"
+members = ["host-core", "code-host"]
+default-members = [".", "host-core", "code-host"]
+
+# What more than one member takes, or one member twice, pinned once (cargo-deny refuses a crate named apart twice).
+[workspace.dependencies]
+serde = { version = "=1.0.228", default-features = false, features = ["derive", "std"] }
+serde_json = { version = "=1.0.157", default-features = false, features = ["std"] }
+sylo-host-core = { path = "host-core" }
+sylo-crypto-wasm = { path = "../../../crypto/wasm" }
+libc = { version = "=0.2.190", default-features = false, features = ["std"] }
+# The Windows API, with the features each member states (the app's list is below; the host core's is the job its worker runs in).
+windows = { version = "=0.62.2", default-features = false }
+ring = { version = "=0.17.14", default-features = false, features = ["alloc"] }
+# What the updater unpacks and checks its downloads with, taken by the Mac's own update check and by the runtime component on both systems.
+flate2 = { version = "=1.1.10", default-features = false, features = ["rust_backend", "runtime_detection"] }
+minisign-verify = { version = "=0.3.0", default-features = false }
+tauri = { version = "=2.12.1", default-features = false, features = ["common-controls-v6", "custom-protocol", "tray-icon", "unstable", "wry", "x11"] }
+
+# Exact pins with the features stated, so a review sees the whole feature set (README.md says what each leaves out and why).
+# `custom-protocol` serves the web build compiled into the binary; without it Tauri would load a dev server's address instead.
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+sylo-host-core.workspace = true
+tauri.workspace = true
+# In-app updates (`src/updates`): a minisign-checked download from this channel's feed over rustls with ring. Off: `zip` (Windows' zipped
+# installers and Linux's tarred AppImages; the feed serves the installers themselves) and `system-proxy` (reading the system's proxy
+# settings), so the only network code is reqwest's, which Tauri already brings.
+tauri-plugin-updater = { version = "=2.14.0", default-features = false, features = ["rustls-tls"] }
+# The crypto core as one native instance (crypto/native), the phones' own, linked as a path crate with the dispatcher and the core it builds:
+# the same calls, tapes and refusals as on a phone, with no feature on, so neither the vector dispatcher nor the test-only inputs are in it.
+sylo-crypto-native = { path = "../../../crypto/native" }
+# The tapes' format (`native`, and on a Mac the keeper, `home::keeper`), from the path crate `crypto/native` already links, so the lockfile gains no
+# crate. On every system: `native` is not the Mac's alone.
+sylo-crypto-wasm.workspace = true
+# Wiping what the keys' code holds for a moment (a key file's bytes, an ECDH answer, a typed password): the crypto core's pin, which the
+# lockfile already holds.
+zeroize = { version = "=1.8.2", default-features = false, features = ["alloc"] }
+
+# What the Mac's native side calls: each crate one Tauri already brings, at the version Cargo.lock holds, so the lockfile gains none.
+# core-graphics' `elcapitan` posts events to one app's process (post_to_pid), and `highsierra` makes scroll events.
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = { version = "=0.6.2", default-features = false, features = ["std"] }
+core-foundation = { version = "=0.10.1", default-features = false, features = ["link"] }
+core-graphics = { version = "=0.25.0", default-features = false, features = ["elcapitan", "highsierra", "link"] }
+libc.workspace = true
+objc2 = { version = "=0.6.4", default-features = false, features = ["std"] }
+# Unpacking a downloaded update privately to check its code signature before the plugin installs it (`updates::macos`): the two the plugin
+# itself unpacks it with on macOS, at their versions and with its features (their defaults), so the lockfile gains none.
+flate2.workspace = true
+tar = { version = "=0.4.46", default-features = false, features = ["xattr"] }
+# Your Sylo's runtime on this Mac (`home::component`): its download checked against the channel's minisign key, as the updater checks the
+# app's, unpacked with flate2 above, and its SHA-256 compared with the digest this build pins. Both are the crates and versions the updater
+# (minisign-verify) and TLS (ring) already bring, so the lockfile gains none.
+minisign-verify.workspace = true
+ring.workspace = true
+
+# Windows: the keys (`keys::cng`: CNG for the TPM's and the software provider's keys, DPAPI for blobs, and Windows Hello through
+# UserConsentVerifier's interop, waited on through windows-future), one instance for each person (a named mutex and event in their session,
+# `instance`) and notifications (toasts under the app's AppUserModelID, through the crate's own WinRT bindings, and their activator, a COM
+# class the Start menu shortcut names through its property store, `notify`), and the hands
+# (`hands::windows`: UI Automation, SendInput, PrintWindow, window pictures through WIC, the secure desktop), and the registry key that points Chrome
+# at the native messaging host (`hands::browser_manifest`, the registry's own API), and your Sylo's foundation on this PC: files only this person
+# reaches (`home::private`: owner and DACL, reparse points, `LockFileEx`), the keeper's way to the backend (`home::keeper::net`, WinHTTP), the time
+# zones of its schedules (`home::keeper::schedule`, the system's ICU), the system's true build number (`home::hosting`, `RtlGetVersion`), the bridge's
+# port and who holds its other end (`home::loopback`: WinSock's `SO_EXCLUSIVEADDRUSE` and the TCP table) and the runtime's process (`home::supervise`: a
+# job, and a suspended start's first thread through ToolHelp), and the agent's own life there (`home::agent`: a stop from the console's handler, a named
+# event or the session's end through a window never shown; `home::power` and `home::sleep`: a power request, the power source and the suspend's notice),
+# and the take-in's question (`home::commands::dialog`: a task dialog of the Common Controls the app's manifest already names). And the host's own
+# connection to your Sylo (`hands::windows`: WinHTTP's WebSocket, the session's changes through a window never shown, and IP Helper's callback for a
+# change of the PC's addresses, whose rows name their interface in NDIS's terms).
+# And your Sylo's runtime component on this PC (`home::component`): its download checked against the channel's minisign key, as the updater checks
+# the app's setup, and unpacked with flate2, the crate and features the Mac's own unpacking states above.
+# And what the files ops make and rename relative to a folder held open (`hands::windows::files`): `NtCreateFile` and `NtSetInformationFile`, the WDK's.
+# And the apps a PC lists (`hands::windows::apps`): a package's folder and manifest (`Win32_Storage_Packaging_Appx`) and the person's own
+# environment block (`Win32_System_Environment`).
+# And Windows' own text recognition for a picture of a window (`hands::windows::ocr`): the engine and its languages (`Media_Ocr`,
+# `Globalization`), and the grey picture it reads, copied in through a buffer (`Graphics_Imaging`, `Storage_Streams`).
+# And a PC's terminal beside a coding session (`terminal::conpty`): a pseudo console, its two pipes, and a job that ends what the shell started.
+# These crates are the versions Tauri already brings, ring among them for the keeper's digests and randomness, so the lockfile gains none.
+[target.'cfg(target_os = "windows")'.dependencies]
+flate2.workspace = true
+minisign-verify.workspace = true
+ring.workspace = true
+windows = { workspace = true, features = [
+  "Data_Xml_Dom",
+  "Globalization",
+  "Graphics_Imaging",
+  "Media_Ocr",
+  "Security_Credentials_UI",
+  "Storage_Streams",
+  "UI_Notifications",
+  "Wdk_Foundation",
+  "Wdk_Storage_FileSystem",
+  "Wdk_System_SystemServices",
+  "Win32_Foundation",
+  "Win32_Globalization",
+  "Win32_Graphics_Dwm",
+  "Win32_Graphics_Gdi",
+  "Win32_Graphics_Imaging",
+  "Win32_NetworkManagement_IpHelper",
+  "Win32_NetworkManagement_Ndis",
+  "Win32_Networking_WinHttp",
+  "Win32_Networking_WinSock",
+  "Win32_Security",
+  "Win32_Security_Authorization",
+  "Win32_Security_Cryptography",
+  "Win32_Storage_EnhancedStorage",
+  "Win32_Storage_FileSystem",
+  "Win32_Storage_Packaging_Appx",
+  "Win32_Storage_Xps",
+  "Win32_System_Com",
+  "Win32_System_Com_StructuredStorage",
+  "Win32_System_Console",
+  "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_Environment",
+  "Win32_System_IO",
+  "Win32_System_JobObjects",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Ole",
+  "Win32_System_Pipes",
+  "Win32_System_Power",
+  "Win32_System_Registry",
+  "Win32_System_RemoteDesktop",
+  "Win32_System_StationsAndDesktops",
+  "Win32_System_SystemInformation",
+  "Win32_System_Threading",
+  "Win32_System_Variant",
+  "Win32_System_WinRT",
+  "Win32_UI_Accessibility",
+  "Win32_UI_Controls",
+  "Win32_UI_HiDpi",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_Notifications",
+  "Win32_UI_Shell",
+  "Win32_UI_Shell_PropertiesSystem",
+  "Win32_UI_WindowsAndMessaging",
+  "std",
+] }
+windows-future = { version = "=0.3.2", default-features = false, features = ["std"] }
+# The web views' screen-capture refusal (`capture`): WebView2's ICoreWebView2_27 and its ScreenCaptureStarting handler, the crate and version wry
+# already brings (its defaults are none), so the lockfile gains none.
+webview2-com = { version = "=0.39.1", default-features = false }
+
+# Linux's password dialog (`keys::linux`, GTK, which Tauri already draws its window with), PAM, and libsecret and glib for the key files' wrap key
+# in the login keyring (`keys::linux::secret_service`), loaded by hand at run time (libc's dlopen); ring seals the files with AES-256-GCM, the
+# crate Tauri's TLS already brings. And the one-instance socket's peer check (`SO_PEERCRED`, `instance`). The hands' X11 side
+# (`hands::linux::x11`): x11-dl opens libX11, libXtst and libXss at run time, so the app starts on a computer without them. The crate Tauri's
+# window toolkit already brings (tao), at the version Cargo.lock holds, so the lockfile gains the edge and no crate; it has no features to state.
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = { version = "=0.18.2", default-features = false }
+libc.workspace = true
+ring.workspace = true
+x11-dl = { version = "=2.21.0" }
+
+# The web socket (NSURLSession, with blocks for its completion handlers), files, sleep, wake and lock notifications, and App Nap (NSProcessInfo).
+[target.'cfg(target_os = "macos")'.dependencies.objc2-foundation]
+version = "=0.3.2"
+default-features = false
+features = [
+  "NSArray",
+  "NSData",
+  "NSDictionary",
+  "NSDistributedNotificationCenter",
+  "NSError",
+  "NSFileManager",
+  "NSNotification",
+  "NSProcessInfo",
+  "NSString",
+  "NSURL",
+  "NSURLRequest",
+  "NSURLResponse",
+  "NSURLSession",
+  "block2",
+  "std",
+]
+
+# Only the AppKit classes the native panels, pickers and input monitor use, with the superclasses they're declared under (NSResponder,
+# NSControl, NSText, NSActionCell), and blocks for the event monitor's and panels' handlers. NSButtonCell is the Ask's yes button's own cell,
+# which is what VoiceOver presses.
+[target.'cfg(target_os = "macos")'.dependencies.objc2-app-kit]
+version = "=0.3.2"
+default-features = false
+features = [
+  "NSActionCell",
+  "NSAlert",
+  "NSApplication",
+  "NSBitmapImageRep",
+  "NSButton",
+  "NSButtonCell",
+  "NSCell",
+  "NSColor",
+  "NSControl",
+  "NSDragging",
+  "NSDraggingItem",
+  "NSDraggingSession",
+  "NSEvent",
+  "NSFont",
+  "NSImage",
+  "NSImageRep",
+  "NSImageView",
+  "NSOpenPanel",
+  "NSPanel",
+  "NSPasteboard",
+  "NSResponder",
+  "NSRunningApplication",
+  "NSSavePanel",
+  "NSScreen",
+  "NSScrollView",
+  "NSText",
+  "NSTextField",
+  "NSTextView",
+  "NSView",
+  "NSVisualEffectView",
+  "NSWindow",
+  "NSWorkspace",
+  "block2",
+  "std",
+]
+
+# The built-in browser's picture of a page (src/browser_picture.rs): WebKit's snapshot of a tab's web view, which wry makes.
+[target.'cfg(target_os = "macos")'.dependencies.objc2-web-kit]
+version = "=0.3.2"
+default-features = false
+features = ["WKSnapshotConfiguration", "WKWebView", "block2", "objc2-app-kit", "std"]
+
+# `dev-feed` is a proof build's: with SYLO_DEV_UPDATE_FEED set to a loopback https address the app reads its update feed from there, so the update
+# can be shown end to end before a channel's feed is live. It is on in no default, no workflow and no release: `tools/ci/rust.sh desktop build
+# --dev-feed` is its only way in, refuses CI, and every other build is checked to hold none of it.
+[features]
+dev-feed = []
+# The code rig (`src/rig`, `pnpm dev:code-host`): a headless host on a Mac for a dev test account, with software keys and a home of its own. A developer's tool, on in no
+# default, no workflow and no release: it will not compile into a build made for an update channel (`rig::mod`), and its binary needs this feature.
+code-rig = []
+
+[[bin]]
+name = "sylo-desktop"
+path = "src/main.rs"
+
+[[bin]]
+name = "sylo-code-rig"
+path = "src/bin/sylo-code-rig.rs"
+required-features = ["code-rig"]
+
+# The core's test helpers, for the app's own tests of the host around it; the crypto core's tapes, which the tests of its native instance
+# write and read, with no feature on (the vector dispatcher stays out of the tests' build as of the app's); and Tauri's mock runtime and
+# ring's Ed25519 (both already in the graph; `test` adds no crate), with which the update tests run the updater plugin against a feed they
+# serve and sign with a key they make.
+[dev-dependencies]
+ring.workspace = true
+sylo-crypto-wasm.workspace = true
+sylo-host-core = { workspace = true, features = ["test-support"] }
+tauri = { workspace = true, features = ["test"] }
+
+[build-dependencies]
+tauri-build = { version = "=2.7.1", default-features = false, features = ["config-json"] }
+
+# The device host enforces the person's settings, so it holds no unsafe code; a module that calls the system's C or Objective-C allows it
+# alone, with a SAFETY comment on every block.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"
+
+# A smaller app to download: the whole program optimised as one, and no symbol table.
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+
+# The crypto core's crates keep the profile their own workspace gives them (crypto/Cargo.toml): arithmetic overflow panics in release builds
+# too, so a sum a lint missed fails closed instead of wrapping.
+[profile.release.package.sylo-crypto-core]
+overflow-checks = true
+
+[profile.release.package.sylo-crypto-native]
+overflow-checks = true
+
+[profile.release.package.sylo-crypto-wasm]
+overflow-checks = true

@@ -1,0 +1,56 @@
+{
+  // Metro bundles the app, so modules resolve as a bundler resolves them; workspace packages come from source, as Metro takes them. The phones'
+  // crypto binding (crypto/mobile) emits no declarations, so its source is checked here, under the repository's root.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "noEmit": true,
+    "rootDir": "../..",
+    "module": "preserve",
+    "moduleResolution": "bundler",
+    "customConditions": ["@sylo/source", "react-native"],
+    "lib": ["es2025", "dom"],
+    "jsx": "react-jsx",
+    // Metro's globals and asset imports.
+    "types": ["expo/types"]
+  },
+  "include": [
+    "index.ts",
+    "src/boot/start.ts",
+    "src/boot/app.ts",
+    "app.config.ts",
+    "src/core",
+    "src/session/host.ts",
+    "src/session/react-hooks.ts",
+    "src/i18n/index.ts",
+    "src/i18n/updates.ts",
+    "src/i18n/words.ts",
+    "src/i18n/catalogs.ts",
+    "src/i18n/catalog-*.ts",
+    "src/i18n/locales.ts",
+    "src/i18n/plural-rules.ts",
+    "src/locales/*/*.ts",
+    "modules/sylo-keep/index.ts",
+    "modules/sylo-keys/index.ts",
+    "modules/sylo-kit-store/index.ts",
+    "modules/sylo-notify/index.ts",
+    "modules/sylo-updater/index.ts",
+    "vitest.config.ts",
+    "lingui.config.ts",
+    "test-support/lingui-macro.ts",
+    "test-support/babel-core.d.ts",
+    "test-support/file-path.ts",
+    "scripts/*.mts",
+    "scripts/*.test.ts"
+  ],
+  "references": [
+    { "path": "../../crypto/wasm" },
+    { "path": "../../packages/bundle" },
+    { "path": "../../packages/call" },
+    { "path": "../../packages/connectors" },
+    { "path": "../../packages/diagnostics" },
+    { "path": "../../packages/growth" },
+    { "path": "../../packages/protocol" },
+    { "path": "../../packages/vectors" }
+  ]
+}

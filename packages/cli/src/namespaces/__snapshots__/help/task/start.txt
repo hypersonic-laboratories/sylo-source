@@ -1,0 +1,27 @@
+sylo task start: Start a task that works in the background and reports back to you.
+Returns with the task's id, at once but for --open, which waits up to 30 s for the browser to open; the conversation carries on while it works. Several tasks go at once; one started past that waits and starts by itself: start it anyway and tell them it waits. With --browser it works in your browser on the sites themselves, such as to fill a form or reach a checkout. With --open it opens a browser for them to use themselves.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo task start --title <text> [--brief <text>] [--emoji <text>] [--browser] [--open] [--url <text>] [--in <text>] [--long] [--accounts] [--alongside]
+
+Flags:
+  --title <text> (required, at most 80 chars): A few words for the person about what it does.
+  --brief <text> (at most 2000 chars): What is wanted and what is settled here; it also gets their own words. Required, except with --open.
+  --emoji <text> (at most 32 chars): One emoji for the task, such as 🔎 for research or ✈️ for flights: it shows beside the title everywhere. Give one for every task.
+  --browser: Work in your browser, on the sites themselves: for what a page read or a search can't do.
+  --open: Open a browser and hand it to them, when they ask you to open it or to take over. No --brief: if they hand it back with a note, it works on that.
+  --url <text> (at most 2048 chars): The page to start on: https:// or http://localhost:<port>; --open without it opens a blank tab.
+  --in <text> (at most 40 chars): chrome for their browser, or one of theirs by name; cloud for yours; else yours.
+  --long: Goes on with them away.
+  --accounts: With --long, it works in their connected accounts.
+  --alongside: Beside one on the same site, when they asked for two.
+
+Output: up to 420 characters; longer output is cut.
+
+Examples:
+  sylo task start --emoji ✈️ --title "Finding flights to Lisbon" --brief "Direct flights from London to Lisbon on 14 November, mornings, under 200 euros."
+    Look for flights while the conversation goes on.
+  sylo task start --browser --emoji 🍽️ --title "Booking a table at Lume" --brief "Book a table for 2 at Lume on Friday at 8pm, on their site."
+    On a site, in your browser.
+  sylo task start --open --title "Lume" --url https://www.lume.example.com/
+    When they ask to take over.
