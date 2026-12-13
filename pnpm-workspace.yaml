@@ -58,6 +58,7 @@ catalog:
   expo-font: 57.0.4
   expo-glass-effect: 57.0.4
   expo-haptics: 57.0.3
+  expo-iap: 6.7.2
   expo-image: 57.0.5
   expo-image-manipulator: 57.0.20
   expo-image-picker: 57.0.20
@@ -190,6 +191,11 @@ patchedDependencies:
   # The Map card's MapLibre started at every launch (its map module is eager, and its offline module ran its migrations at start), which loads libmaplibre.so and builds the
   # engine with no map on screen. It now starts with the first map view drawn (or the first offline, snapshot or network call). Guard: tools/src/maplibre-patch.test.ts.
   '@maplibre/maplibre-react-native@11.5.1': patches/@maplibre__maplibre-react-native@11.5.1.patch
+  # iOS purchases: the pod fetched OpenIAP's Swift package at the tag 4.4.1, which can be moved, or from wherever OPENIAP_APPLE_PATH pointed; it now always
+  # fetches the commit that tag named, from the one URL, and reads no environment (EXPO_IAP_ONSIDE added Onside's pod); Onside's sources are left out
+  # of the pod. And the native verifyPurchaseWithProvider is gone, which posted a purchase's signed transaction to the package's hosted verifier.
+  # Guard: tools/src/expo-iap-fence.test.ts.
+  expo-iap@6.7.2: patches/expo-iap@6.7.2.patch
 catalogMode: strict
 verifyDepsBeforeRun: error
 # "-" removes a dependency. pi-ai's provider SDKs, proxy agents and telemetry contracts are loaded only by code we never import: the Worker

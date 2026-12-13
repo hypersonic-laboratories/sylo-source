@@ -2,6 +2,7 @@
 // with a presence key's proof, by any listed device; read, and checked, by every device; waited for; then purged from every table and the
 // bucket, the account kept as deleted so its genesis never starts again, the person told by email once, and the edge asked to wipe the
 // person's objects until it does.
+import { randomUUID } from "node:crypto";
 import type { DevDevice, KeyRelease, SyloCrypto, TapeMap } from "@sylo/crypto";
 import { encodeBase64url } from "@sylo/protocol/base64url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -140,7 +141,8 @@ async function rowsOf(userId: string): Promise<Record<string, number>> {
 }
 
 /** Something of every kind the backend keeps for a person: a registration with its push token, the recovery wrap, a record, two blobs (one
- * deleted), an Unlock Log entry, an intent your Sylo registered, a cancel record, a routine's deposit and a report to the team. */
+ * deleted), an Unlock Log entry, an intent your Sylo registered, a cancel record, a routine's deposit, a report to the team, and an Apple
+ * subscription with the app account token. */
 async function fillStores(person: Person): Promise<void> {
   const send = async (sent: RawRequest) => {
     const answer = await backend.send(sent);
@@ -187,6 +189,14 @@ async function fillStores(person: Person): Promise<void> {
   await send(asApp(person, json("POST", "/v1/cancels", { cancel: encodeBase64url(statement) })));
   await send(asApp(person, json("POST", "/v1/feedback", { kind: "issue", text: "The chat stopped loading.", build: { platform: "ios", version: "1.0.0" } })));
   await send(proven(person, json("PUT", "/v1/ai-consent", { version: "2026-01-01" })));
+  // What Apple's path keeps of a person, which only the commercial edition writes: their app account token and a subscription bound to them.
+  const user = userOf(person);
+  await backend.pool.query("INSERT INTO api.apple_accounts (user_id, app_account_token, created) VALUES ($1, $2, $3)", [user, randomUUID(), now]);
+  await backend.pool.query(
+    `INSERT INTO api.apple_subscriptions (original_transaction_id, user_id, environment, bound_at, state, product, period_end, renews, synced_at)
+     VALUES ($1, $2, 'Sandbox', $3, 'active', 'plus', $4, true, $3)`,
+    [String(3_000_000_000_000_000 + named), user, now, now + 30 * 24 * HOUR],
+  );
 }
 
 function userOf(person: Person): string {
@@ -372,7 +382,7 @@ describe("the purge", () => {
     for (const table of ["bundle_heads", "devices", "sessions", "intents", "cancels", "records", "changesets", "changes", "blobs", "blob_deletes"]) {
       expect([table, before[table]]).not.toEqual([table, 0]);
     }
-    for (const table of ["unlock_log", "ark_wraps", "deposits", "feedback", "ai_consent", "nonces", "users"]) {
+    for (const table of ["unlock_log", "ark_wraps", "deposits", "feedback", "ai_consent", "apple_accounts", "apple_subscriptions", "nonces", "users"]) {
       expect([table, before[table]]).not.toEqual([table, 0]);
     }
     const objects = () => [...memory.objects.keys()].filter((name) => name.startsWith(`${user}/`));

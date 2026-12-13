@@ -47,7 +47,7 @@ describe("the plan card", () => {
     expect(card.match(/<PressableScale\b/g)).toHaveLength(1);
     expect(card).toContain("onPress={() => router.push(PLAN_CARD_TARGET as Href)}");
     expect(card).toContain("accessibilityLabel={planCardLabel(plan, now, asking)}");
-    expect(card).toContain("accessibilityHint={planCardHint(RELEASE.store.plans)}");
+    expect(card).toContain("accessibilityHint={planCardHint(plansListed(surfaceOs(Platform.OS), RELEASE.store))}");
     // the meter inside says nothing of its own: the card's label already has the percent
     expect(card).toContain("<SparksMeter percent={pct} quiet />");
   });
@@ -68,10 +68,15 @@ describe("Plan & Sparks and the week's breakdown", () => {
     expect(screen).not.toMatch(/title=\{t`Sparks usage`\}/);
   });
 
-  it("keeps what a store build hides behind the same flag", () => {
-    expect(screen).toContain("RELEASE.store.plans && open !== undefined && canManage(open)");
-    expect(screen).toContain("{RELEASE.store.plans ? (");
-    expect(screen).toContain("RELEASE.store.plans && buying");
+  it("draws what a build may sell from the one surface, which reads the build's flags with the platform", () => {
+    expect(screen).toMatch(
+      /const surface = planSurface\(\{ os, store: sample\?\.store \?\? RELEASE\.store, billing, unread, tier: plan\?\.tier, apple: side \}\);/,
+    );
+    expect(screen).toContain("{yourPlan !== undefined ? (");
+    expect(screen).toContain("{surface.cards !== undefined ? (");
+    expect(screen).toContain("{surface.restore ? (");
+    expect(screen).toContain("{surface.code ? (");
+    expect(screen).not.toContain("store.plans");
   });
 
   it("keeps /settings/sparks-usage for the links that name it, drawing the same card", () => {

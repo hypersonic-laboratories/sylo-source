@@ -20,6 +20,9 @@ import type { StorageOverage } from "@sylo/protocol/client/files";
 import { useMemo } from "react";
 import { create } from "zustand";
 import { MOCK } from "@/api";
+import { renewsLine, storePrice } from "@/core/billing/plan-lines";
+import type { CardSource, SurfaceCard } from "@/core/billing/plan-surface";
+import type { StoreProduct } from "@/core/billing/purchases/types";
 import { clock, clockNow, DAY, date, dayDiff, dayWords, startOfDay, weekday as weekdayLong } from "@/features/things/time";
 import { i18n } from "@/i18n";
 import { dayOnly, dayWithWeekday, timeOfDay, weekdayName } from "@/i18n/format";
@@ -74,7 +77,7 @@ export const PLANS: readonly PlanOffer[] = [
   },
 ];
 
-/** The Pro plan, which is listed only where billing is open (Stripe is the only place it is sold). */
+/** The Pro plan, listed where it is sold: through Stripe where web billing is open, through Apple on the iPhone. */
 const PRO_OFFER: PlanOffer = {
   tier: "pro",
   get name() {
@@ -142,6 +145,44 @@ export function plansShown(plan: Plan): readonly PlanOffer[] {
       line: t`For the people building Sylo.`,
     },
   ];
+}
+
+/** A plan card's words, as Plan & Sparks draws a card core/billing/plan-surface.ts chose: no price on the iPhone's Free, and `renews` under the App Store's price. */
+export type CardWords = { name: string; price: string | undefined; renews: string | undefined; sparks: string; storage: string; line: string };
+
+/** What a card's prices are read from: the App Store's products on the iPhone, Stripe's amounts elsewhere. */
+export type CardPrices = {
+  readonly products: readonly StoreProduct[];
+  readonly offers: Parameters<typeof plansForSale>[1] | undefined;
+};
+
+/** Max, which is not for sale, in the words of the plan your Sylo read (its own limit), or with no Sparks figure before it has said. */
+function notForSale(plan: Plan | undefined): PlanOffer {
+  const known = plan?.tier === "max" ? plansShown(plan).find((each) => each.tier === "max") : undefined;
+  return known ?? { tier: "max", name: planName("max"), price: t`Not for sale`, sparks: "", storage: MAX_STORAGE, line: t`For the people building Sylo.` };
+}
+
+export function cardWords(card: SurfaceCard, from: CardSource, plan: Plan | undefined, prices: CardPrices): CardWords {
+  const base = card.tier === "free" ? PLANS[0] : card.tier === "plus" ? PLANS[1] : card.tier === "pro" ? PRO_OFFER : notForSale(plan);
+  const sold = card.tier === "plus" || card.tier === "pro" ? card.tier : undefined;
+  const product = from === "apple" && sold !== undefined ? prices.products.find((each) => each.tier === sold) : undefined;
+  const offered = from === "web" && sold !== undefined ? monthlyPrice(prices.offers?.[sold === "plus" ? "plus_month" : "pro_month"] ?? null) : undefined;
+  const price =
+    card.price === "none"
+      ? undefined
+      : card.price === "unavailable"
+        ? t`Not available right now`
+        : product !== undefined
+          ? storePrice(product)
+          : (offered ?? base?.price);
+  return {
+    name: product?.name ?? base?.name ?? planName(card.tier),
+    price,
+    renews: product === undefined || card.price !== "shown" ? undefined : renewsLine(product),
+    sparks: base?.sparks ?? "",
+    storage: base?.storage ?? "",
+    line: base?.line ?? "",
+  };
 }
 
 /** Sunday 00:00 after `now` (local): when this sample's week refills. */

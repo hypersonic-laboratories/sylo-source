@@ -76,7 +76,8 @@ export interface OutboundDeps {
 /** What one backend gives the edition's own routes. */
 export interface RouteDeps extends OutboundDeps {
   readonly pool: pg.Pool;
-  readonly config: Pick<Config, "deployment" | "origin">;
+  /** The deployment, the backend's own origin, and the review address, which decides the one account production takes Apple's sandbox from. */
+  readonly config: Pick<Config, "deployment" | "origin" | "reviewLogin">;
   readonly tokens: SessionTokens;
   readonly now: () => number;
 }
@@ -126,9 +127,10 @@ export type Switch = "on" | "off";
 /** How a startup line says a part is set up. */
 export const switchOf = (part: unknown): Switch => (part === undefined ? "off" : "on");
 
-/** What the startup line says of an edition's own parts, after the core's, in this order. */
+/** What the startup line says of an edition's own parts, after the core's, in this order: Stripe's billing, Apple's, and the counts' pull. */
 export interface EditionSwitches {
   readonly billing: Switch;
+  readonly apple_billing: Switch;
   readonly counts_pull: Switch;
 }
 

@@ -15,6 +15,11 @@ export interface OpenLimits {
 // Another edition's variables. Where one is set the deployment is that edition's, started on this entry by mistake, and ignoring it would serve
 // without what it was set for: so the start is refused, naming it, for serving and for `migrate` alike.
 const FOREIGN: readonly string[] = Object.freeze([
+  "APPLE_IAP_APP_ID",
+  "APPLE_IAP_BUNDLE_ID",
+  "APPLE_IAP_ISSUER_ID",
+  "APPLE_IAP_KEY",
+  "APPLE_IAP_KEY_ID",
   "BILLING_RETURN_SCHEMES",
   "COUNTS_ANALYTICS_TOKEN",
   "COUNTS_EVENTS_DATASET",
@@ -40,7 +45,7 @@ export function openEdition(limits: OpenLimits = {}): Edition {
     endRenewal: () => "closed",
     variables,
     hourly: () => [],
-    startup: () => ({ billing: "off", counts_pull: "off" }),
+    startup: () => ({ billing: "off", apple_billing: "off", counts_pull: "off" }),
   };
   return Object.freeze(edition);
 }

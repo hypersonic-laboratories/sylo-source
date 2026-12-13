@@ -1,6 +1,7 @@
 import { FEEDBACK_PER_DAY } from "@sylo/protocol/api/routes";
 import type pg from "pg";
 import { createApp, createListener, type NodeListener } from "./app.ts";
+import { sweepAppleNotifications } from "./apple-notifications.ts";
 import type { EmailSender } from "./auth/email.ts";
 import { sweepCodes } from "./auth/email-codes.ts";
 import type { PhoneVerifier } from "./auth/firebase.ts";
@@ -282,9 +283,9 @@ export const ENDED_SWEEP_EVERY = 60;
  * Forgets, once a minute, the nonces and sign-in codes nothing can use any more and the pairings past their time, and once an hour the
  * intents and sessions that ended more than a day ago, the deposits whose intent has ended, the reports kept 90 days (a person report's from its
  * newest entry), the warnings kept 90 days, the review records kept a year, the invites kept 90 days, the replaced cards and lines kept 90 days, the pairing ids taken a
- * day ago, the logins that ended 30 days ago, the join notices' asks a day old and the Stripe events applied 30 days ago, and with it the edition's `hourly`
- * jobs, in their order. Each minute it also runs the purge's pass, when given one (rule 121), and the `minutely` jobs (the queued notices'
- * emails, rules 211 and 212). Returns the stop.
+ * day ago, the logins that ended 30 days ago, the join notices' asks a day old and the Stripe events and Apple's notifications kept 30 days, and with it
+ * the edition's `hourly` jobs, in their order. Each minute it also runs the purge's pass, when given one (rule 121), and the `minutely` jobs (the
+ * queued notices' emails, rules 211 and 212). Returns the stop.
  */
 export function startSweeps(
   pool: pg.Pool,
@@ -314,10 +315,11 @@ export function startSweeps(
   return () => clearInterval(timer);
 }
 
-// The Stripe events stay in this sweep, not among the edition's hourly jobs: their count is a field of its line, and their failure withholds the line.
+// The Stripe events and Apple's notifications stay in this sweep, not among the edition's hourly jobs: their counts are fields of its line, and their
+// failure withholds the line.
 async function sweepEnded(pool: Pick<pg.Pool, "query">, at: number, log: Logger): Promise<number> {
   const started = performance.now();
-  const [intents, sessions, deposits, feedback, people, pairingIds, logins, joinNotices, stripeEvents, slackStates] = await Promise.all([
+  const [intents, sessions, deposits, feedback, people, pairingIds, logins, joinNotices, stripeEvents, appleNotifications, slackStates] = await Promise.all([
     sweepIntents(pool, at),
     sweepSessions(pool, at),
     sweepDeposits(pool, at),
@@ -327,6 +329,7 @@ async function sweepEnded(pool: Pick<pg.Pool, "query">, at: number, log: Logger)
     sweepLogins(pool, at),
     sweepJoinNotices(pool, at),
     sweepStripeEvents(pool, at),
+    sweepAppleNotifications(pool, at),
     Promise.all([sweepSlackStates(pool, at), sweepSlackLinkStates(pool, at)]).then(([installs, links]) => installs + links),
   ]);
   log.event("sweep.ended", {
@@ -339,10 +342,11 @@ async function sweepEnded(pool: Pick<pg.Pool, "query">, at: number, log: Logger)
     logins,
     joinNotices,
     stripeEvents,
+    appleNotifications,
     slackStates,
     ms: Math.round(performance.now() - started),
   });
-  return intents + sessions + deposits + feedback + people + pairingIds + logins + joinNotices + stripeEvents + slackStates;
+  return intents + sessions + deposits + feedback + people + pairingIds + logins + joinNotices + stripeEvents + appleNotifications + slackStates;
 }
 
 /**

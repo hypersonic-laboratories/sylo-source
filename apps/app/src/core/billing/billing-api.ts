@@ -2,15 +2,21 @@
 import type { BillingOffer, BillingState } from "@sylo/protocol/api/billing";
 import type { SessionTokenSource } from "../auth/session-tokens.ts";
 import { namedScheme, ownApplicationId } from "../config/build-identity.ts";
-import type { BillingClient, BillingResult, BillingReturn } from "./billing-client.ts";
+import type { AppleOutcome, BillingClient, BillingResult, BillingReturn } from "./billing-client.ts";
 
 export interface BillingApi {
   state(): Promise<BillingResult<BillingState>>;
+  /** `GET /billing?apple=fresh`: the state once the backend has asked Apple again, read once as Apple's manage sheet closes. */
+  stateFromApple(): Promise<BillingResult<BillingState>>;
   checkout(offer: BillingOffer, to: BillingReturn): Promise<BillingResult<string>>;
   /** `switchTo` names the offer a switch button asked for; without it the portal opens on its front page. */
   portal(to: BillingReturn, switchTo?: BillingOffer): Promise<BillingResult<string>>;
   holdCode(code: string): Promise<BillingResult<string>>;
   dropCode(): Promise<BillingResult<true>>;
+  /** This account's app account token, for Apple's purchase sheet. */
+  appleBegin(offer: BillingOffer): Promise<BillingResult<string>>;
+  /** A transaction StoreKit signed, posted untouched; a session that gives no token is a try again. */
+  appleTransaction(signed: string): Promise<AppleOutcome>;
 }
 
 /** What a press on the Plan screen opens: Checkout for an offer, the portal's front page to manage the plan, or the portal on the switch up to Pro. */
@@ -41,20 +47,28 @@ export function billingApi(sessions: Pick<SessionTokenSource, "backendToken"> | 
   if (sessions === undefined || client === undefined) {
     return undefined;
   }
-  const withToken = async <T>(call: (token: string) => Promise<BillingResult<T>>): Promise<BillingResult<T>> => {
-    let token: string;
+  const backendToken = async (): Promise<string | undefined> => {
     try {
-      token = await sessions.backendToken();
+      return await sessions.backendToken();
     } catch {
-      return { ok: false, problem: "network" };
+      return undefined;
     }
-    return call(token);
+  };
+  const withToken = async <T>(call: (token: string) => Promise<BillingResult<T>>): Promise<BillingResult<T>> => {
+    const token = await backendToken();
+    return token === undefined ? { ok: false, problem: "network" } : call(token);
   };
   return {
     state: () => withToken((token) => client.state(token)),
+    stateFromApple: () => withToken((token) => client.stateFromApple(token)),
     checkout: (offer, to) => withToken((token) => client.checkout(token, offer, to, namedScheme(ownApplicationId()))),
     portal: (to, switchTo) => withToken((token) => client.portal(token, to, namedScheme(ownApplicationId()), switchTo)),
     holdCode: (code) => withToken((token) => client.holdCode(token, code)),
     dropCode: () => withToken((token) => client.dropCode(token)),
+    appleBegin: (offer) => withToken((token) => client.appleBegin(token, offer)),
+    appleTransaction: async (signed) => {
+      const token = await backendToken();
+      return token === undefined ? { kind: "retry", problem: "network" } : client.appleTransaction(token, signed);
+    },
   };
 }

@@ -3,13 +3,13 @@
  * The card is one way in, to Plan & Sparks, which holds the plan, the week's Sparks, where they went and the plans: no rows under it lead to the same places again.
  *
  *   planCardLabel(plan, now)   // "Free plan, 28% used, refills on Mon, Nov 24."
- *   planCardHint(true)         // "Opens your plan"   (a store build lists no plans: "Opens this week’s Sparks")
+ *   planCardHint(true)         // "Opens your plan"   (an Android store build without the web link lists no plans: "Opens this week’s Sparks")
  */
 
 import { t } from "@lingui/core/macro";
 import { type Plan, planName, refillWhen, usedPercent } from "./sparks";
 
-/** Where the card goes: Plan & Sparks, on every build (a store build's has the meter and the usage, without the plans). */
+/** Where the card goes: Plan & Sparks, on every build (an Android store build's may have the meter and the usage alone, without the plans). */
 export const PLAN_CARD_TARGET = "/settings/plan";
 
 /** What the card is, read as one: the plan, how much of the week is used and when it refills; `asking` while the plan is still being asked for. */

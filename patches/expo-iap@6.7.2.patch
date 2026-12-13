@@ -1,0 +1,72 @@
+diff --git a/ios/ExpoIap.podspec b/ios/ExpoIap.podspec
+index 54556bc433da5df62c8e78e6249165248dd7089a..3b9029eb19365e3bf49545ab732b608488281f30 100644
+--- a/ios/ExpoIap.podspec
++++ b/ios/ExpoIap.podspec
+@@ -20,28 +20,17 @@ Pod::Spec.new do |s|
+   s.static_framework = true
+ 
+   s.dependency 'ExpoModulesCore'
+-  # OpenIAP comes from its Swift package at the exact pinned version.
+-  # OPENIAP_APPLE_PATH (absolute) builds a local packages/apple checkout instead.
+-  local_openiap = ENV['OPENIAP_APPLE_PATH'].to_s.strip
+-  unless local_openiap.empty? || File.exist?(File.join(local_openiap, 'Package.swift'))
+-    raise "OPENIAP_APPLE_PATH #{local_openiap} has no Package.swift"
+-  end
++  # OpenIAP comes from its Swift package, always at the commit its tag 4.4.1 (openiap-versions.json's apple) named when it was read: a tag can be
++  # moved, and nothing in the build's environment changes the source. Onside's pod and its sources (onside/) are not part of this pod.
+   unless defined?(spm_dependency)
+     raise 'ExpoIap needs a React Native 0.75+ Podfile, which adds the OpenIAP Swift package'
+   end
+   spm_dependency(s,
+-    url: local_openiap.empty? ? 'https://github.com/hyodotdev/openiap.git' : File.expand_path(local_openiap),
+-    requirement: { kind: 'exactVersion', version: versions['apple'] },
++    url: 'https://github.com/hyodotdev/openiap.git',
++    requirement: { kind: 'revision', revision: 'efa43cad20ee7534d21d28cc453a35effe1274c5' },
+     products: ['OpenIAP']
+   )
+ 
+-  # OnsideKit dependency is conditionally included via ENV var set by the Expo plugin.
+-  # When modules.onside is enabled, the plugin prepends ENV['EXPO_IAP_ONSIDE']='1' to the
+-  # Podfile, which makes this dependency active and enables #if canImport(OnsideKit) in Swift.
+-  if ENV['EXPO_IAP_ONSIDE'] == '1'
+-    s.dependency 'OnsideKit'
+-  end
+-
+   # Swift/Objective-C compatibility
+   s.pod_target_xcconfig = {
+     'DEFINES_MODULE' => 'YES',
+@@ -49,4 +38,5 @@ Pod::Spec.new do |s|
+   }
+ 
+   s.source_files = "**/*.{h,m,swift}"
++  s.exclude_files = "onside/**/*"
+ end
+diff --git a/ios/ExpoIapModule.swift b/ios/ExpoIapModule.swift
+index ce7468acab3a6b3ebb4d06248224f6aa6ee5122d..f68c7bc4270071b380a8acd2aaea347171210c5c 100644
+--- a/ios/ExpoIapModule.swift
++++ b/ios/ExpoIapModule.swift
+@@ -233,24 +233,6 @@ public final class ExpoIapModule: Module {
+             }
+         }
+ 
+-        AsyncFunction("verifyPurchaseWithProvider") { (params: [String: Any]) async throws -> [String: Any] in
+-            try await IapException.bridging("verifyPurchaseWithProvider", fallback: .purchaseVerificationFailed) {
+-                ExpoIapLog.payload(
+-                    "verifyPurchaseWithProvider",
+-                    payload: [
+-                        "provider": params["provider"] ?? "unknown",
+-                        "hasIapkit": params["iapkit"] != nil
+-                    ]
+-                )
+-                let jsonData = try JSONSerialization.data(withJSONObject: params)
+-                let props = try JSONDecoder().decode(VerifyPurchaseWithProviderProps.self, from: jsonData)
+-                let result = try await OpenIapModule.shared.verifyPurchaseWithProvider(props)
+-                let sanitized = ExpoIapHelper.sanitizeDictionary(OpenIapSerialization.encode(result))
+-                ExpoIapLog.result("verifyPurchaseWithProvider", value: sanitized)
+-                return sanitized
+-            }
+-        }
+-
+         AsyncFunction("openRedeemOfferCode") { () async throws -> [String: Any]? in
+             try await IapException.bridging("openRedeemOfferCode", fallback: .purchaseError) {
+                 ExpoIapLog.payload("openRedeemOfferCode", payload: nil)

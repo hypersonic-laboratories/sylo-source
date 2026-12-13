@@ -148,6 +148,13 @@ describe("the other answers a client reads", () => {
       expect(appleBeginSchema.safeParse({ token }).success).toBe(false);
     }
   });
+
+  it("take Begin's token only as a random UUID: version 4, and RFC 9562's variant, 8, 9, a or b", () => {
+    const takes = (version: string, variant: string) => appleBeginSchema.safeParse({ token: `aaaaaaaa-bbbb-${version}ccc-${variant}ddd-eeeeeeeeeeee` }).success;
+    const digits = Array.from({ length: 16 }, (_, digit) => digit.toString(16));
+    expect(digits.filter((version) => takes(version, "8"))).toEqual(["4"]);
+    expect(digits.filter((variant) => takes("4", variant))).toEqual(["8", "9", "a", "b"]);
+  });
 });
 
 describe("the bodies the backend reads", () => {
@@ -239,11 +246,27 @@ describe("Apple's path", () => {
     expect([billingErrorStatuses.apple_other_account, billingErrorStatuses.apple_unverified, billingErrorStatuses.apple_environment]).toEqual([409, 422, 422]);
   });
 
-  it("has the phone finish a transaction only after a refusal that can never pass, and keep it after one that may", () => {
-    for (const code of APPLE_FINAL_REFUSALS) {
-      expect(Object.hasOwn(billingErrorStatuses, code)).toBe(true);
+  it("has the phone finish a transaction only after a refusal that can never pass, and keep it after every other code", () => {
+    expect(APPLE_FINAL_REFUSALS).toEqual(["apple_other_account", "apple_unverified", "apple_environment", "malformed", "invalid_request", "too_large"]);
+    // Every other code of the billing routes, each named, so a code added later is put on one side or the other on purpose.
+    const kept = [
+      "unauthenticated",
+      "not_found",
+      "forbidden",
+      "not_open",
+      "already_subscribed",
+      "account_deleting",
+      "no_customer",
+      "code_invalid",
+      "code_used",
+      "rate_limited",
+      "unavailable",
+      "bad_signature",
+    ];
+    const final: readonly string[] = APPLE_FINAL_REFUSALS;
+    expect(Object.keys(billingErrorStatuses).filter((code) => !final.includes(code))).toEqual(kept);
+    for (const code of kept) {
+      expect(final).not.toContain(code);
     }
-    const tryAgain = ["unauthenticated", "not_found", "rate_limited", "unavailable", "not_open", "already_subscribed", "account_deleting"];
-    expect(APPLE_FINAL_REFUSALS.filter((code) => tryAgain.includes(code))).toEqual([]);
   });
 });

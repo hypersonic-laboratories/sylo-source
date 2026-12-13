@@ -22,7 +22,8 @@ import { LinearGradient } from "expo-linear-gradient";
 import { type Href, router } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import { useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
+import { plansListed, surfaceOs } from "@/core/billing/plan-surface";
 import { radius, typeScale, useTheme } from "@/design";
 import { clockNow } from "@/features/things/time";
 import { RollingNumber } from "@/fx";
@@ -94,7 +95,7 @@ export function PlanCard({ flush = false }: { flush?: boolean }) {
       pressScale="pressLarge"
       accessibilityRole="link"
       accessibilityLabel={planCardLabel(plan, now, asking)}
-      accessibilityHint={planCardHint(RELEASE.store.plans)}
+      accessibilityHint={planCardHint(plansListed(surfaceOs(Platform.OS), RELEASE.store))}
       onHoverIn={FINE_POINTER ? () => setHovered(true) : undefined}
       onHoverOut={FINE_POINTER ? () => setHovered(false) : undefined}
       // the card itself sinks on a press (the face is the card); a pointer over it lights it a step, as a row does

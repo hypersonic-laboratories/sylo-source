@@ -656,7 +656,7 @@ const PEM = /^-----BEGIN ([A-Z ]{1,40})-----([A-Za-z0-9+/=\s]+)-----END \1-----$
 
 // A private key from its PEM text, or undefined for anything else; Node's own error is dropped, as it may quote the text. A dashboard field
 // that took the text on one line keeps its characters, so the body is folded again at 64 before it's read.
-function privateKeyOf(text: string): KeyObject | undefined {
+export function privateKeyOf(text: string): KeyObject | undefined {
   const [, label, body = ""] = text.trim().match(PEM) ?? [];
   const lines = body.replace(/\s+/g, "").match(/.{1,64}/g);
   if (label === undefined || lines === null) {

@@ -6233,7 +6233,7 @@ msgid "Not available on this computer yet."
 msgstr "Not available on this computer yet."
 
 #: src/features/settings/model-connections.ts
-#: src/features/settings/PlanScreen.tsx
+#: src/features/settings/sparks.ts
 msgid "Not available right now"
 msgstr "Not available right now"
 
@@ -6440,10 +6440,6 @@ msgstr "Nothing changed. The check was cancelled or timed out."
 #: src/features/settings/ModelLocalSheet.tsx
 msgid "Nothing found on this computer yet"
 msgstr "Nothing found on this computer yet"
-
-#: src/features/settings/PlanScreen.tsx
-msgid "Nothing is charged for now, and what you haven’t used doesn’t carry over."
-msgstr "Nothing is charged for now, and what you haven’t used doesn’t carry over."
 
 #: src/features/onboarding/connect/ConnectSheet.tsx
 #: src/features/settings/ChannelSheet.tsx
@@ -7395,6 +7391,7 @@ msgstr "Privacy"
 #: src/features/onboarding/consent-words.ts
 #: src/features/settings/AiDataScreen.tsx
 #: src/features/settings/LegalScreen.tsx
+#: src/features/settings/PlanScreen.tsx
 msgid "Privacy Policy"
 msgstr "Privacy Policy"
 
@@ -9473,6 +9470,10 @@ msgstr "Terminal"
 msgid "Terms"
 msgstr "Terms"
 
+#: src/features/settings/PlanScreen.tsx
+msgid "Terms of Use"
+msgstr "Terms of Use"
+
 #: src/features/settings/model-local.ts
 msgid "Test"
 msgstr "Test"
@@ -10514,6 +10515,7 @@ msgstr "Travel"
 #: src/features/settings/details/DetailsScreen.tsx
 #: src/features/settings/learned/LearnedScreen.tsx
 #: src/features/settings/model-chatgpt.ts
+#: src/features/settings/PlanScreen.tsx
 #: src/features/vault/PersonalDetailsScreen.tsx
 #: src/screens/(onboarding)/autonomy.tsx
 msgid "Try again"

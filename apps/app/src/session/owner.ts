@@ -34,6 +34,8 @@ import { SessionRefusals } from "@/core/auth/refusals";
 import { enrollOrSignInAgain } from "@/core/auth/sign-in-again";
 import { SignInClient } from "@/core/auth/sign-in-client";
 import { phoneStep } from "@/core/auth/use-phone-step";
+import { postOnReturn } from "@/core/billing/apple/app-return";
+import { appleInbox } from "@/core/billing/apple/live";
 import { billingApi, billingSessions } from "@/core/billing/billing-api";
 import { BillingClient } from "@/core/billing/billing-client";
 import { liveTrace } from "@/core/browser/live-trace";
@@ -469,6 +471,10 @@ function installBody(h: Hooks, o: SessionOwner, install: Install) {
   // src/core's report of the device being made for the account: the Keys step is due where it was made here (state/onboarding.ts). Heard,
   // never asked: the report is told by the device code after each step's own work (core/device/making.ts)
   useEffect(() => watchDeviceMaking(heardDeviceMaking), []);
+  // The App Store's transactions are heard from the process's first moment, whoever is signed in, and posted only under an account that attaches
+  // (core/billing/apple/inbox.ts); off the iPhone there is no App Store, and this hears nothing.
+  useEffect(() => appleInbox.start(), []);
+  useEffect(() => postOnReturn(appPresence, appleInbox), []);
 
   useEffect(() => {
     // a browser under the switch first drops the device it made before, its keys with it, and signs in with no credential of its own
@@ -565,6 +571,8 @@ function accountBody(h: Hooks, o: SessionOwner, install: Install) {
       ? billingApi(billingTokens, new BillingClient(endpoints.value.apiOrigin, refusals.watching()))
       : undefined;
   }, [isCompanion, isSignedIn, sessions, companionTokens, endpoints, refusals]);
+  // this account takes what the App Store holds for it (or for no account) while it is signed in here, and lets go before the next account exists
+  useEffect(() => (billing === undefined ? undefined : appleInbox.attach(billing)), [billing]);
   // the phone keeps a device for each account it was on: the session's account's is taken up before the standing is known
   const standingSources = useMemo(
     () =>

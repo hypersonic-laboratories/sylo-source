@@ -48,9 +48,9 @@ export function callsMode(environment: string, asked: string | undefined): "soon
 
 /**
  * A build for a store (eas.json sets it in the testflight, play and review profiles). It differs from every other build in two platform rules only, and in no
- * behaviour: no list of plans and their prices (there is no in-app purchase, `store.plans`) and, on Android, no photo roll (the permission is not declared,
- * `libraryRollAvailable`). An over-the-air update carries no marker, so `runsInStoreBuild()` (features/hub/store-now.ts) reads what the install's own bundle said
- * on an earlier launch.
+ * behaviour: what Plan & Sparks sells and lists (`store`, read with the platform by core/billing/plan-surface.ts) and, on Android, no photo roll (the
+ * permission is not declared, `libraryRollAvailable`). An over-the-air update carries no marker, so `runsInStoreBuild()` (features/hub/store-now.ts) reads
+ * what the install's own bundle said on an earlier launch.
  */
 // asked first, whatever the marker says: it is what writes down, on a launch of the build's own bundle, that this install is a store build, for the update that has no marker
 const REMEMBERED_STORE_BUILD = runsInStoreBuild();
@@ -312,11 +312,14 @@ export const RELEASE = {
   chromeExtension: COMPUTER_USE_ENVS.includes(process.env.EXPO_PUBLIC_SYLO_ENV ?? "") && extensionStoreId(process.env.EXPO_PUBLIC_SYLO_ENV) !== undefined,
 
   /**
-   * What a store build leaves out because of a platform's own purchase rule, on in every other build and hidden at its entry:
-   * - plans: the list of plans and their prices on Plan & Sparks (there is no in-app purchase; the Sparks meter stays).
+   * What a build may sell and link to; core/billing/plan-surface.ts reads it with the platform and what the backend says is open:
+   * - build: a store build (TestFlight, Play, review, production's). An iPhone sells only through Apple, whatever the build; an Android store build
+   *   sells nothing in the app and lists plans only where `webLink` is on.
+   * - webLink: a store build's way to the web billing in the system browser. No build has it yet.
    */
   store: {
-    plans: !STORE_BUILD,
+    build: STORE_BUILD,
+    webLink: false as boolean,
   },
 
   /**

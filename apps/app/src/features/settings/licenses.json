@@ -102,6 +102,12 @@
     "url": "https://docs.expo.dev/versions/latest/sdk/haptics/"
   },
   {
+    "name": "expo-iap",
+    "version": "6.7.2",
+    "license": "MIT",
+    "url": "https://github.com/hyodotdev/openiap/tree/main/libraries/expo-iap#readme"
+  },
+  {
     "name": "expo-image",
     "version": "58.0.10",
     "license": "MIT",
@@ -202,6 +208,12 @@
     "version": "12.19.0",
     "license": "Apache-2.0",
     "url": "https://firebase.google.com/"
+  },
+  {
+    "name": "OpenIAP",
+    "version": "4.4.1",
+    "license": "MIT",
+    "url": "https://github.com/hyodotdev/openiap/blob/efa43cad20ee7534d21d28cc453a35effe1274c5/LICENSE"
   },
   {
     "name": "react",

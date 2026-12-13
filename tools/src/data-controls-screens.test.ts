@@ -345,7 +345,7 @@ describe("Data controls: leaving for Mepedia", () => {
 
 /** A sha256 written as its eight words, read back as the usual hex. */
 const hex = (words: readonly number[]): string => words.map((word) => word.toString(16).padStart(8, "0")).join("");
-const SCREEN_PINNED = hex([0x59139ba2, 0xb3d8e3c1, 0xaa208c02, 0xa6e5756e, 0x04c90a2b, 0x97740f52, 0xb5baea68, 0x1c506788]);
+const SCREEN_PINNED = hex([0xb100621c, 0xb8b4e286, 0x338547a3, 0xa67b43d2, 0xdda77afe, 0x798c7edf, 0x9495cad3, 0xb4d895dd]);
 const CALL_BEFORE = hex([0xcb9a6ab0, 0x052f7b81, 0x8ebe196a, 0x4e6b3495, 0x8a464f0b, 0x82807612, 0x03a0e2d0, 0x4808d5d5]);
 
 describe("Data controls: Delete account is pinned", () => {

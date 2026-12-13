@@ -148,14 +148,20 @@ describe("the open edition", () => {
     expect(edition.hourly(deps, SETTINGS)).toEqual([]);
     expect(Object.entries(edition.startup({}))).toEqual([
       ["billing", "off"],
+      ["apple_billing", "off"],
       ["counts_pull", "off"],
     ]);
-    expect(edition.startup(SETTINGS)).toEqual({ billing: "off", counts_pull: "off" });
+    expect(edition.startup(SETTINGS)).toEqual({ billing: "off", apple_billing: "off", counts_pull: "off" });
   });
 });
 
 describe("the open edition's variables", () => {
   const Foreign = [
+    "APPLE_IAP_APP_ID",
+    "APPLE_IAP_BUNDLE_ID",
+    "APPLE_IAP_ISSUER_ID",
+    "APPLE_IAP_KEY",
+    "APPLE_IAP_KEY_ID",
     "BILLING_RETURN_SCHEMES",
     "COUNTS_ANALYTICS_TOKEN",
     "COUNTS_EVENTS_DATASET",
@@ -178,7 +184,7 @@ describe("the open edition's variables", () => {
     throw new Error("expected a ConfigError");
   }
 
-  it("are none of its own, and another edition's six that it refuses to start beside", () => {
+  it("are none of its own, and another edition's, Apple's among them, that it refuses to start beside", () => {
     const { variables } = openEdition();
     expect(variables.fields).toEqual({});
     expect(variables.trailingFields).toEqual({});

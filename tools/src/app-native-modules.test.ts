@@ -16,10 +16,14 @@ type Resolved = { readonly modules: readonly { readonly packageName: string }[] 
 // biome-ignore lint/style/useNamingConvention: the manifest's attributes, as Expo's XML parser names them.
 type Permission = { readonly $: { readonly "android:name": string; readonly "tools:node"?: string } };
 type Introspected = {
+  readonly plugins?: readonly Plugin[];
+  readonly extra?: Readonly<Record<string, unknown>>;
+  readonly ios?: Readonly<Record<string, unknown>>;
   // biome-ignore lint/style/useNamingConvention: Expo's own member of an introspected config.
   readonly _internal: {
+    readonly pluginHistory?: Readonly<Record<string, unknown>>;
     readonly modResults: {
-      readonly ios: { readonly infoPlist: Readonly<Record<string, unknown>> };
+      readonly ios: { readonly infoPlist: Readonly<Record<string, unknown>>; readonly entitlements?: Readonly<Record<string, unknown>> };
       readonly android: { readonly manifest: { readonly manifest: { readonly "uses-permission"?: readonly Permission[] } } };
     };
   };
@@ -289,6 +293,40 @@ describe("WebRTC in a phone build", () => {
     }
     expect(plugins.flat()).not.toContain("@config-plugins/react-native-webrtc");
     expect(plist.NSMicrophoneUsageDescription).toBe(camera?.[1].microphonePermission);
+  });
+});
+
+// In-app purchase on the iPhone (expo-iap): linked into the iOS build alone, and its config plugin is not listed, as the plugin's options are what
+// set the hosted verifier's key, Onside's store and Apple's external-purchase entitlements. tools/src/expo-iap-fence.test.ts holds the rest.
+describe("the purchase library in a phone build", () => {
+  it("links into the iOS build and not Android's", () => {
+    expect(linked("ios")).toContain("expo-iap");
+    expect(linked("android")).not.toContain("expo-iap");
+  }, 30_000);
+
+  it.each([
+    ["a build that is not for a store", resolved],
+    ["a store build", storeResolved],
+  ])("has none of the plugin's key, Onside or external purchases in %s", (_name, config) => {
+    const names = (config.plugins ?? []).map((plugin) => (typeof plugin === "string" ? plugin : plugin[0]));
+    expect(names).toContain("expo-router");
+    expect(names.filter((name) => name === "expo-iap" || name.startsWith("expo-iap/"))).toEqual([]);
+    // The plugin records itself under the package's name however it is listed (a path to its app.plugin.js included), as every run-once plugin does.
+    const history = Object.keys(config._internal.pluginHistory ?? {});
+    expect(history).toContain("expo-camera");
+    expect(history).not.toContain("expo-iap");
+    expect(config.extra).not.toHaveProperty("iapkitApiKey");
+    expect(config.ios).not.toHaveProperty("onside");
+    const info = config._internal.modResults.ios.infoPlist;
+    expect(Object.keys(info).filter((key) => key === "dev.hyo.openiap.PROVIDER" || key.startsWith("SKExternalPurchase"))).toEqual([]);
+    // biome-ignore lint/style/useNamingConvention: Info.plist's own key, as Apple names it.
+    const urlTypes = (info.CFBundleURLTypes ?? []) as readonly { readonly CFBundleURLSchemes?: readonly string[] }[];
+    const schemes = [...((info.LSApplicationQueriesSchemes ?? []) as readonly string[]), ...urlTypes.flatMap((type) => type.CFBundleURLSchemes ?? [])];
+    expect(schemes.length).toBeGreaterThan(0);
+    expect(schemes.filter((scheme) => /onside/i.test(scheme))).toEqual([]);
+    const entitlements = Object.keys(config._internal.modResults.ios.entitlements ?? {});
+    expect(entitlements).toContain("com.apple.developer.associated-domains");
+    expect(entitlements.filter((key) => key.startsWith("com.apple.developer.storekit.external-purchase"))).toEqual([]);
   });
 });
 

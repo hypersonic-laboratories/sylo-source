@@ -4,18 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { filePathOf } from "../../../test-support/file-path";
 import { billingApi, billingSessions, stripePage } from "../../core/billing/billing-api";
 import { BillingClient, billingProblemLine, type FetchFn } from "../../core/billing/billing-client";
-import {
-  canBuy,
-  canManage,
-  canSwitchToPro,
-  checkoutReturnLine,
-  codeLine,
-  codeUsedLine,
-  firstMonthOffer,
-  looksLikeCode,
-  periodDay,
-  statusLine,
-} from "../../core/billing/plan-lines";
+import { canBuy, checkoutReturnLine, codeLine, codeUsedLine, firstMonthOffer, looksLikeCode, periodDay, statusLine } from "../../core/billing/plan-lines";
 import { isStripePage } from "../../core/billing/stripe-page";
 import { billingOf, type OpenBilling } from "../../core/billing/use-billing";
 import { monthlyPrice, PLANS, plansForSale } from "./sparks";
@@ -352,12 +341,10 @@ describe("the Plan screen's billing words", () => {
     expect(statusLine(open({ plan: "max" }))).toBeUndefined();
   });
 
-  it("sells only to a Free account with nothing subscribed, and manages only a subscription", () => {
+  it("prices a code's first month only for a Free account with nothing subscribed", () => {
     expect(canBuy(open())).toBe(true);
     expect(canBuy(open({ plan: "plus", subscription: { status: "active", periodEnd: DEC_10, cancelAtPeriodEnd: false } }))).toBe(false);
     expect(canBuy(open({ plan: "max" }))).toBe(false);
-    expect(canManage(open())).toBe(false);
-    expect(canManage(open({ plan: "plus", subscription: { status: "active", periodEnd: null, cancelAtPeriodEnd: false } }))).toBe(true);
   });
 
   it("reads a held code as half off the first month of Plus, and not once it no longer applies", () => {
@@ -394,14 +381,6 @@ describe("the Plan screen's billing words", () => {
     expect(checkoutReturnLine("cancelled")).toBe("Checkout was cancelled. You weren’t charged.");
     expect(checkoutReturnLine("done")).toBeUndefined();
     expect(checkoutReturnLine(undefined)).toBeUndefined();
-  });
-
-  it("offers Pro from the Plan screen to a Plus subscriber alone", () => {
-    const paid = { status: "active", periodEnd: DEC_10, cancelAtPeriodEnd: false } as const;
-    expect(canSwitchToPro(open({ plan: "plus", subscription: paid }))).toBe(true);
-    expect(canSwitchToPro(open({ plan: "pro", subscription: paid }))).toBe(false);
-    expect(canSwitchToPro(open())).toBe(false);
-    expect(canSwitchToPro(open({ plan: "plus" }))).toBe(false);
   });
 
   it("sends only what has the shape of a code", () => {
@@ -462,16 +441,16 @@ describe("the Plan screen's source keeps the spec's guards", () => {
     expect(screen).toMatch(/openStripe\(page\.value\)/);
   });
 
-  it("draws the buy controls only for open billing on a Free account, and the code row likewise", () => {
-    expect(screen).toMatch(/const buying = open !== undefined && canBuy\(open\)/);
-    expect(screen).toMatch(/const sells = buying && /);
-    expect(screen).toMatch(/RELEASE\.store\.plans && buying/);
+  it("draws the buy controls and the code row only where the surface puts them (core/billing/plan-surface.test.ts holds who that is)", () => {
+    expect(screen).toMatch(/\{card\.button === "get" \? \(/);
+    expect(screen).toMatch(/\{surface\.code \? \(/);
   });
 
   it("gets to Plus-to-Pro through the portal, never a Checkout, and cleans the cancelled return from the address", () => {
-    expect(screen).toMatch(/const moves = switching && p\.tier === "pro"/);
-    expect(screen).toMatch(/label=\{t`Switch to Pro`\}\s+onPress=\{\(\) => void goTo\("switch"\)\}/);
-    expect(screen).toMatch(/title=\{t`Manage plan`\}\s+tone="action"\s+onPress=\{\(\) => void goTo\("portal"\)\}/);
+    expect(screen).toMatch(/\{card\.button === "switch-portal" \? \(/);
+    expect(screen).toMatch(/label=\{t`Switch to Pro`\}\s+onPress=\{\(\) => on\.goTo\("switch"\)\}/);
+    expect(screen).toMatch(/title=\{t`Manage plan`\}\s+tone="action"\s+onPress=\{\(\) => on\.goTo\("portal"\)\}/);
+    expect(screen).toMatch(/goTo: \(kind\) => void goTo\(kind\),/);
     expect(screen).toMatch(/const page = await stripePage\(api, kind, returnTarget\(\)\);/);
     // the screen's own navigation clears it: the router's setParams acts on the focused route (Settings, on a first web render), and a param cleared before the router's address is up is put back with it: ?checkout=cancelled stayed in the bar
     expect(screen).toMatch(/const navigation = useNavigation<.*>\(\);/);
@@ -506,8 +485,11 @@ describe("the Plan screen's source keeps the spec's guards", () => {
     );
   });
 
-  it("keeps the closed screen's words only while billing is closed", () => {
-    expect(screen).toMatch(/open === undefined\s*\?\s*t`Nothing is charged for now/);
-    expect(screen).toMatch(/p\.tier === "plus" && !yours && open === undefined \?/);
+  it("says nothing is charged only in the sample, and that Plus opens only where the surface says so", () => {
+    expect(screen).not.toContain("Nothing is charged for now");
+    expect(screen).toMatch(
+      /footer=\{\s*MOCK && !live \? t`A sample plan, so you can see how Sparks work\. Nothing is charged in this preview\.` : t`What you haven’t used/,
+    );
+    expect(screen).toMatch(/\{card\.soon \? \(/);
   });
 });

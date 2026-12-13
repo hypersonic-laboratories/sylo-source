@@ -150,6 +150,9 @@ catalogs:
     expo-haptics:
       specifier: 57.0.3
       version: 57.0.3
+    expo-iap:
+      specifier: 6.7.2
+      version: 6.7.2
     expo-image:
       specifier: 57.0.5
       version: 57.0.5
@@ -318,6 +321,7 @@ patchedDependencies:
   '@legendapp/list@3.6.0': 5440faeb717ef4b32fa1135b050b09854b630fcdc83eb36872fb8ff7e0771c35
   '@maplibre/maplibre-react-native@11.5.1': b14209740c6d611e030160ac807eb555a51992037e98312e5ff408938d643305
   expo-audio@57.0.5: 720c59e99d3e4debf607742a8c834716fe368ea5b155d45289a95a1e99edff41
+  expo-iap@6.7.2: 3c0e0750b7f1dbd6327e1d099d325396507c51933022557530096b819642d7b4
   expo-router@57.0.24: 5c9959b993d3339f78921fa008b4f32c67f243bd8c2cb4ed37c2fd2f0934fb02
   expo-symbols@57.0.3: bd7741a3591b2231843d89f7c819e83ae17cd4024b247f1ff1bd6fdb4264fb47
   react-native-gesture-handler@3.2.1: eb56dad7242ebccbac33993be2f295216bc003c08ed7fce72f47b467978ade1f
@@ -507,6 +511,9 @@ importers:
       expo-haptics:
         specifier: 'catalog:'
         version: 57.0.3(expo@57.0.26)
+      expo-iap:
+        specifier: 'catalog:'
+        version: 6.7.2(patch_hash=3c0e0750b7f1dbd6327e1d099d325396507c51933022557530096b819642d7b4)(expo@57.0.26)(react-native@0.86.3(@babel/core@7.29.7(supports-color@10.2.2))(@react-native/metro-config@0.86.3(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.2.18)(react@19.2.3)(supports-color@10.2.2))(react@19.2.3)
       expo-image:
         specifier: 'catalog:'
         version: 57.0.5(expo@57.0.26)(react-native-web@0.21.3(react-dom@19.2.3(react@19.2.3))(react@19.2.3))(react-native@0.86.3(@babel/core@7.29.7(supports-color@10.2.2))(@react-native/metro-config@0.86.3(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.2.18)(react@19.2.3)(supports-color@10.2.2))(react@19.2.3)
@@ -4174,6 +4181,20 @@ packages:
     resolution: {integrity: sha512-qucUXtwtJdtECKSQK5D6TQBc/0SxKj7s5wQ4mrfSxhZsHrS9a4rcxINl/gbruMaY9spTXStco32ST4pV0vXmxw==}
     peerDependencies:
       expo: '*'
+
+  expo-iap@6.7.2:
+    resolution: {integrity: sha512-yhr9oZmGuhzBwSCPg2Ei/A8Xxqj6+OCYoYNRRhV4KFL8vMcb4lJRslKo7L0WM+LamCnRoqIYm4U8sSnBiZuqRA==}
+    peerDependencies:
+      '@amazon-devices/keplerscript-appstore-iap-lib': ~2.13.0
+      '@amazon-devices/package-manager-lib': ~1.0.1767254401
+      expo: '*'
+      react: '*'
+      react-native: '*'
+    peerDependenciesMeta:
+      '@amazon-devices/keplerscript-appstore-iap-lib':
+        optional: true
+      '@amazon-devices/package-manager-lib':
+        optional: true
 
   expo-image-loader@57.0.1:
     resolution: {integrity: sha512-uhrZKLT/cTl2mXyR28kPpVkS5O+PK9N1QA/07IFM4f5T4g0lTW1JHT3NEWwEEsGFldPmVX4j7LwUVVZxE+woug==}
@@ -9246,6 +9267,12 @@ snapshots:
   expo-haptics@57.0.3(expo@57.0.26):
     dependencies:
       expo: 57.0.26(7055627aefef595e34f66591bd5fad4a)
+
+  expo-iap@6.7.2(patch_hash=3c0e0750b7f1dbd6327e1d099d325396507c51933022557530096b819642d7b4)(expo@57.0.26)(react-native@0.86.3(@babel/core@7.29.7(supports-color@10.2.2))(@react-native/metro-config@0.86.3(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.2.18)(react@19.2.3)(supports-color@10.2.2))(react@19.2.3):
+    dependencies:
+      expo: 57.0.26(7055627aefef595e34f66591bd5fad4a)
+      react: 19.2.3
+      react-native: 0.86.3(@babel/core@7.29.7(supports-color@10.2.2))(@react-native/metro-config@0.86.3(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.2.18)(react@19.2.3)(supports-color@10.2.2)
 
   expo-image-loader@57.0.1(expo@57.0.26):
     dependencies:

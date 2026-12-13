@@ -1199,6 +1199,14 @@ msgstr "{tasks, plural, one {# tarea} many {# de tareas} other {# tareas}}"
 msgid "{tasks} running"
 msgstr "{tasks} en curso"
 
+#: src/core/billing/plan-lines.ts
+msgid "{text} a month"
+msgstr "{text} al mes"
+
+#: src/core/billing/plan-lines.ts
+msgid "{text} a year"
+msgstr "{text} al año"
+
 #: src/apps/code/TasksSheet.tsx
 msgid "{text}, {state}, {line}"
 msgstr "{text}, {state}, {line}"
@@ -2092,6 +2100,14 @@ msgstr "App"
 msgid "Appearance"
 msgstr "Apariencia"
 
+#: src/core/billing/plan-lines.ts
+msgid "Apple couldn’t take your last payment. Update it in Manage plan."
+msgstr "Apple no pudo procesar tu último pago. Actualiza tu forma de pago en Administrar plan."
+
+#: src/core/billing/plan-lines.ts
+msgid "Apple couldn’t take your last payment. Update it on your iPhone."
+msgstr "Apple no pudo procesar tu último pago. Actualiza tu forma de pago en tu iPhone."
+
 #: src/core/device/custody-words.ts
 msgid "Approvals: ask for Face ID or Touch ID."
 msgstr "Aprobaciones: piden Face ID o Touch ID."
@@ -2317,6 +2333,10 @@ msgstr "Pregunta antes de ir a la papelera"
 msgid "Asks first. It can't be undone."
 msgstr "Pregunta primero. No se puede deshacer."
 
+#: src/core/billing/plan-lines.ts
+msgid "Asks the App Store for a subscription on your Apple account"
+msgstr "Busca en el App Store una suscripción de tu cuenta de Apple"
+
 #: src/features/notify/desktop-notices.ts
 msgid "Asks to {what}"
 msgstr "Pide permiso para {what}"
@@ -2500,6 +2520,14 @@ msgstr "Bloqueada por"
 #: src/screens/settings/_layout.tsx
 msgid "Blocked people"
 msgstr "Personas bloqueadas"
+
+#: src/core/billing/plan-lines.ts
+msgid "Bought on the web"
+msgstr "Comprado en la web"
+
+#: src/core/billing/plan-lines.ts
+msgid "Bought on your iPhone"
+msgstr "Comprado en tu iPhone"
 
 #: src/features/installed/model.ts
 msgid "Brief you once a day"
@@ -3475,6 +3503,14 @@ msgstr "No se pudo conectar con Sylo ahora. Revisa tu conexión e inténtalo de 
 msgid "Couldn’t reach Sylo. Check your connection and try again."
 msgstr "No se pudo conectar con Sylo. Revisa tu conexión e inténtalo de nuevo."
 
+#: src/core/billing/plan-lines.ts
+msgid "Couldn’t reach Sylo. Your plans show once you’re back online."
+msgstr "No se pudo conectar con Sylo. Tus planes aparecerán cuando vuelvas a tener conexión."
+
+#: src/core/billing/plan-lines.ts
+msgid "Couldn’t reach the App Store. Check your connection and try again."
+msgstr "No se pudo conectar con el App Store. Revisa tu conexión e inténtalo de nuevo."
+
 #: src/core/unlock-log/words.ts
 msgid "Couldn't reach your log just now. Nothing has been read yet."
 msgstr "No se pudo acceder a tu registro en este momento. Aún no se ha leído nada."
@@ -4294,6 +4330,10 @@ msgstr "Superando una verificación"
 #: src/core/desktop/update.ts
 msgid "Getting the newest version…"
 msgstr "Obteniendo la versión más reciente…"
+
+#: src/core/billing/plan-lines.ts
+msgid "Getting the plans from the App Store…"
+msgstr "Obteniendo los planes del App Store…"
 
 #: src/presence/plush/shapes.ts
 msgid "Ghost"
@@ -5761,6 +5801,11 @@ msgstr "Administrar"
 msgid "Manage apps"
 msgstr "Administrar apps"
 
+#: src/core/billing/plan-lines.ts
+#: src/core/deletion/words.ts
+msgid "Manage in your Apple account"
+msgstr "Administrar en tu cuenta de Apple"
+
 #: src/apps/code/CodeSidebarColumn.tsx
 msgid "Manual order"
 msgstr "Orden manual"
@@ -6555,6 +6600,10 @@ msgstr "Nada nuevo por ahora."
 msgid "Nothing used yet"
 msgstr "Aún no se ha usado"
 
+#: src/core/billing/plan-lines.ts
+msgid "Nothing was bought, so you weren’t charged."
+msgstr "No se compró nada, así que no se te cobró."
+
 #: src/core/rotation/words.ts
 msgid "Nothing was changed. This needs Face ID or your fingerprint."
 msgstr "No cambió nada. Esto necesita Face ID o tu huella."
@@ -6997,6 +7046,14 @@ msgstr "Abre Ajustes del Sistema"
 msgid "Opens that chat"
 msgstr "Abre ese chat"
 
+#: src/core/billing/plan-lines.ts
+msgid "Opens the App Store to subscribe"
+msgstr "Abre el App Store para suscribirte"
+
+#: src/core/billing/plan-lines.ts
+msgid "Opens the App Store, where you confirm the switch and see what it costs"
+msgstr "Abre el App Store, donde confirmas el cambio y ves cuánto cuesta"
+
 #: src/apps/code/SettingsScreen.tsx
 msgid "Opens the app's settings"
 msgstr "Abre los ajustes de la app"
@@ -7052,6 +7109,10 @@ msgstr "Abre el Registro de desbloqueos, el historial de cada vez que se abriero
 #: src/core/unlock-log/words.ts
 msgid "Opens your {scopes}."
 msgstr "Abre: {scopes}."
+
+#: src/core/billing/plan-lines.ts
+msgid "Opens your App Store subscriptions, where you change or cancel your plan"
+msgstr "Abre tus suscripciones del App Store, donde cambias o cancelas tu plan"
 
 #: src/features/hands/vaults.ts
 msgid "Opens your Mac’s own picker"
@@ -7435,6 +7496,10 @@ msgstr "Proyectos"
 msgid "Projects options"
 msgstr "Opciones de proyectos"
 
+#: src/core/billing/plan-lines.ts
+msgid "Purchases are turned off on this iPhone. They can be allowed in Screen Time."
+msgstr "Las compras están desactivadas en este iPhone. Puedes permitirlas en Tiempo en pantalla."
+
 #: src/apps/pod/update.ts
 msgid "Put your {what} key in the body of what it sends"
 msgstr "Poner tu clave {what} en el cuerpo de lo que envía"
@@ -7775,6 +7840,14 @@ msgstr "Cambiar el nombre"
 msgid "Rename session"
 msgstr "Cambiar nombre de la sesión"
 
+#: src/core/billing/plan-lines.ts
+msgid "Renews every month until you cancel."
+msgstr "Se renueva cada mes hasta que la canceles."
+
+#: src/core/billing/plan-lines.ts
+msgid "Renews every year until you cancel."
+msgstr "Se renueva cada año hasta que la canceles."
+
 #: src/features/hands/words.ts
 msgid "Reopen"
 msgstr "Reabrir"
@@ -7843,6 +7916,10 @@ msgstr "Reiniciar"
 #: src/core/desktop/update.ts
 msgid "Restarting Sylo…"
 msgstr "Reiniciando Sylo…"
+
+#: src/core/billing/plan-lines.ts
+msgid "Restore purchases"
+msgstr "Restaurar compras"
 
 #: src/apps/code/model.ts
 msgid "Result"
@@ -9150,6 +9227,14 @@ msgstr "Asunto"
 msgid "Submit feedback"
 msgstr "Enviar comentarios"
 
+#: src/core/billing/plan-lines.ts
+msgid "Subscribe"
+msgstr "Suscribirme"
+
+#: src/core/billing/plan-lines.ts
+msgid "Subscribe to {name}"
+msgstr "Suscribirme a {name}"
+
 #: src/features/installed/model.ts
 msgid "Suggest jobs"
 msgstr "Sugerir tareas"
@@ -9741,6 +9826,10 @@ msgstr "Tardó demasiado. Inténtalo de nuevo."
 msgid "That waited too long, so nothing was done."
 msgstr "Esperó demasiado, así que no se hizo nada."
 
+#: src/core/billing/plan-lines.ts
+msgid "That was a test purchase, which this account can’t use."
+msgstr "Esa fue una compra de prueba, y esta cuenta no puede usarla."
+
 #: src/apps/code/readiness.ts
 msgid "The API key there has no credit left. Add credit in the Claude Console, and sessions there carry on."
 msgstr "A la clave de API de allá no le queda crédito. Agrega crédito en la Consola de Claude y las sesiones siguen."
@@ -9748,6 +9837,18 @@ msgstr "A la clave de API de allá no le queda crédito. Agrega crédito en la C
 #: src/core/desktop/update.ts
 msgid "The app restarts when your Sylo is done"
 msgstr "La app se reinicia cuando tu Sylo termine"
+
+#: src/core/billing/plan-lines.ts
+msgid "The App Store couldn’t confirm this purchase. Try Restore purchases in a moment."
+msgstr "El App Store no pudo confirmar esta compra. Prueba Restaurar compras en un momento."
+
+#: src/core/billing/plan-lines.ts
+msgid "The App Store didn’t answer."
+msgstr "El App Store no respondió."
+
+#: src/core/billing/plan-lines.ts
+msgid "The App Store had a problem. Try again in a moment."
+msgstr "El App Store tuvo un problema. Inténtalo de nuevo en un momento."
 
 #: src/features/hub/words.ts
 msgid "The automatic checks found nothing to stop it. Nobody at Sylo has read every line: the report says what was checked, and the source is public."
@@ -9973,6 +10074,10 @@ msgstr "No hay suficiente espacio libre en {computer}."
 msgid "There isn’t enough space for the new version. Free some, then press Restart."
 msgstr "No hay espacio suficiente para la versión nueva. Libera espacio y presiona Reiniciar."
 
+#: src/core/billing/plan-lines.ts
+msgid "There’s no Sylo subscription on this Apple account."
+msgstr "No hay ninguna suscripción de Sylo en esta cuenta de Apple."
+
 #: src/apps/code/SettingsScreen.tsx
 msgid "These apply to every computer. A session can only use what is on here."
 msgstr "Se aplican a todas las computadoras. Una sesión solo puede usar lo que esté activado aquí."
@@ -9984,6 +10089,10 @@ msgstr "Estas son ahora tus palabras de recuperación."
 #: src/core/recovery/lines.ts
 msgid "These are your recovery words now. Any words you made before no longer work."
 msgstr "Estas son ahora tus palabras de recuperación. Las que creaste antes ya no funcionan."
+
+#: src/core/billing/plan-lines.ts
+msgid "These plans aren’t sold in your App Store country yet."
+msgstr "Estos planes aún no se venden en el App Store de tu país."
 
 #: src/core/recovery/recovery-entry-screen.tsx
 msgid "These words don't match your account. Check each word and its order."
@@ -10052,6 +10161,10 @@ msgstr "Esta app es parte de Sylo. A qué puede acceder y lo que nunca hace est�
 #: src/features/apps-host/surface.ts
 msgid "This app opens in the Sylo app on iPhone for now."
 msgstr "Esta app se abre en la app de Sylo en iPhone por ahora."
+
+#: src/core/billing/plan-lines.ts
+msgid "This Apple account already pays for a Sylo plan. If it’s yours, tap Restore purchases."
+msgstr "Esta cuenta de Apple ya paga un plan de Sylo. Si es tuyo, toca Restaurar compras."
 
 #: src/apps/code/SettingsScreen.tsx
 msgid "This applies to every computer."
@@ -10469,6 +10582,10 @@ msgstr "Este teléfono no puede guardar las llaves de Sylo en hardware seguro. S
 msgid "This phone is ready now. Sign in once more to finish setting it up."
 msgstr "Este teléfono ya está listo. Inicia sesión una vez más para terminar de configurarlo."
 
+#: src/core/billing/plan-lines.ts
+msgid "This plan isn’t sold in your App Store country right now."
+msgstr "Este plan no se vende ahora en el App Store de tu país."
+
 #: src/core/devices/words.ts
 msgid "This removal couldn't finish. Try again from your device list."
 msgstr "No se pudo terminar esta eliminación. Inténtalo de nuevo desde tu lista de dispositivos."
@@ -10536,6 +10653,10 @@ msgstr "Esto muestra los Sparks que usó su trabajo, y nada de lo que trataba."
 #: src/features/hands/words.ts
 msgid "This sign-in has no account to link to yet. Finish signing in, then try again."
 msgstr "Este inicio de sesión aún no tiene una cuenta que vincular. Termina de iniciar sesión y vuelve a intentarlo."
+
+#: src/core/billing/plan-lines.ts
+msgid "This subscription belongs to another Sylo account. Sign in to that account to use it."
+msgstr "Esta suscripción pertenece a otra cuenta de Sylo. Inicia sesión en esa cuenta para usarla."
 
 #: src/apps/code/TerminalPane.web.tsx
 msgid "This terminal’s shell is no longer running."
@@ -11226,6 +11347,10 @@ msgstr "Esperando a {computer}"
 msgid "Waiting for a connection · {percent}%"
 msgstr "Esperando conexión · {percent}%"
 
+#: src/core/billing/plan-lines.ts
+msgid "Waiting for approval. Your plan starts as soon as it’s approved."
+msgstr "Esperando aprobación. Tu plan empieza en cuanto se apruebe."
+
 #: src/features/chrome/words.ts
 msgid "Waiting for Chrome…"
 msgstr "Esperando a Chrome…"
@@ -11827,6 +11952,10 @@ msgstr "Agregaste una tarjeta de pago."
 msgid "You allowed"
 msgstr "Permitiste"
 
+#: src/core/billing/plan-lines.ts
+msgid "You already have a plan bought on the web."
+msgstr "Ya tienes un plan comprado en la web."
+
 #: src/core/stickers/words.ts
 msgid "You approve something I ask."
 msgstr "Apruebas algo que te pido."
@@ -12224,6 +12353,10 @@ msgstr "Tienes la versión más reciente (compilación {current})."
 msgid "You're on the latest version."
 msgstr "Tienes la versión más reciente."
 
+#: src/core/billing/plan-lines.ts
+msgid "You’re paying twice, once on the web and once through Apple. Cancel one of them so you pay only once."
+msgstr "Estás pagando dos veces, una en la web y otra a través de Apple. Cancela una de las dos para pagar solo una vez."
+
 #: src/core/auth/setup-words.ts
 msgid "You're signed out."
 msgstr "Cerraste sesión."
@@ -12287,6 +12420,10 @@ msgstr "Tu cuenta todavía no tiene palabras de recuperación. En un dispositivo
 #: src/core/deletion/words.ts
 msgid "Your account is being deleted now, so it can't be kept any more."
 msgstr "Tu cuenta se está eliminando ahora, así que ya no se puede conservar."
+
+#: src/core/billing/plan-lines.ts
+msgid "Your account is being deleted, so nothing can be bought on it."
+msgstr "Tu cuenta se está eliminando, así que no se puede comprar nada con ella."
 
 #: src/core/rotation/words.ts
 msgid "Your account is busy with another change. Wait a few minutes and try again."
@@ -12496,6 +12633,10 @@ msgid "Your keys, your recovery words or their wrap, what your routines run on, 
 msgstr "Tus llaves, tus palabras de recuperación o su envoltura, aquello con lo que se ejecutan tus rutinas, los permisos que firmaron tus dispositivos y los tokens que usan tus cuentas conectadas. Parte de lo que guarda {name} nunca sale de su propio almacenamiento (los fijados de los chats laterales, las aprobaciones, el funcionamiento interno de una ejecución): lo que muestra a este dispositivo está aquí, y `internal/record-map.json` dice qué es."
 
 #: src/core/billing/plan-lines.ts
+msgid "Your last payment didn’t go through."
+msgstr "Tu último pago no se procesó."
+
+#: src/core/billing/plan-lines.ts
 msgid "Your last payment didn’t go through. Update your card in Manage plan."
 msgstr "Tu último pago no se procesó. Actualiza tu tarjeta en Administrar plan."
 
@@ -12656,9 +12797,17 @@ msgstr "Tu teléfono y tus otros dispositivos pueden ver y continuar las sesione
 msgid "Your phone said no, so this browser isn't logged in."
 msgstr "Tu teléfono dijo que no, así que este navegador no inició sesión."
 
+#: src/core/deletion/words.ts
+msgid "Your plan was bought through Apple, and deleting your account doesn’t cancel it. Apple keeps charging until you cancel it in your Apple account."
+msgstr "Tu plan se compró a través de Apple, y eliminar tu cuenta no lo cancela. Apple te seguirá cobrando hasta que lo canceles en tu cuenta de Apple."
+
 #: src/presence/pod.ts
 msgid "Your pod is open."
 msgstr "Tu pod está abierto."
+
+#: src/core/billing/plan-lines.ts
+msgid "Your purchase went through. It’s added to your plan as soon as Sylo can be reached."
+msgstr "Tu compra se realizó. Se agregará a tu plan en cuanto se pueda conectar con Sylo."
 
 #: src/apps/code/thread/Row.tsx
 msgid "Your reaction"
@@ -12696,6 +12845,10 @@ msgstr "Tus chats laterales, tus apps y ajustes"
 #: src/features/hub/words.ts
 msgid "Your skills"
 msgstr "Tus habilidades"
+
+#: src/core/billing/plan-lines.ts
+msgid "Your subscription is restored."
+msgstr "Se restauró tu suscripción."
 
 #: src/core/avatar/avatar.tsx
 #: src/i18n/words.ts

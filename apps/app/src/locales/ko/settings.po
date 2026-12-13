@@ -6233,7 +6233,7 @@ msgid "Not available on this computer yet."
 msgstr "이 컴퓨터에서는 아직 사용할 수 없어요."
 
 #: src/features/settings/model-connections.ts
-#: src/features/settings/PlanScreen.tsx
+#: src/features/settings/sparks.ts
 msgid "Not available right now"
 msgstr "지금은 사용할 수 없어요"
 
@@ -6440,10 +6440,6 @@ msgstr "아무것도 바뀌지 않았어요. 확인이 취소되었거나 시간
 #: src/features/settings/ModelLocalSheet.tsx
 msgid "Nothing found on this computer yet"
 msgstr "이 컴퓨터에서 아직 찾지 못했어요"
-
-#: src/features/settings/PlanScreen.tsx
-msgid "Nothing is charged for now, and what you haven’t used doesn’t carry over."
-msgstr "지금은 요금이 청구되지 않으며, 쓰지 않은 스파크는 이월되지 않아요."
 
 #: src/features/onboarding/connect/ConnectSheet.tsx
 #: src/features/settings/ChannelSheet.tsx
@@ -7395,6 +7391,7 @@ msgstr "개인정보 보호"
 #: src/features/onboarding/consent-words.ts
 #: src/features/settings/AiDataScreen.tsx
 #: src/features/settings/LegalScreen.tsx
+#: src/features/settings/PlanScreen.tsx
 msgid "Privacy Policy"
 msgstr "개인정보 처리방침"
 
@@ -9473,6 +9470,10 @@ msgstr "터미널"
 msgid "Terms"
 msgstr "이용약관"
 
+#: src/features/settings/PlanScreen.tsx
+msgid "Terms of Use"
+msgstr "이용약관"
+
 #: src/features/settings/model-local.ts
 msgid "Test"
 msgstr "테스트"
@@ -10514,6 +10515,7 @@ msgstr "여행"
 #: src/features/settings/details/DetailsScreen.tsx
 #: src/features/settings/learned/LearnedScreen.tsx
 #: src/features/settings/model-chatgpt.ts
+#: src/features/settings/PlanScreen.tsx
 #: src/features/vault/PersonalDetailsScreen.tsx
 #: src/screens/(onboarding)/autonomy.tsx
 msgid "Try again"

@@ -201,11 +201,11 @@ async function inBuild(store: string | undefined) {
   return (await import("./release")).RELEASE;
 }
 
-// A store build differs from every other in two platform rules only: no list of plans and their prices (no in-app purchase), and on Android no photo roll.
+// A store build differs from every other in two platform rules only: what Plan & Sparks sells and lists (`store`), and on Android no photo roll.
 describe("RELEASE in a store build (EXPO_PUBLIC_SYLO_STORE=1)", () => {
-  it("hides the plans list and nothing else", async () => {
+  it("says it is a store build, with no web link, and nothing else changes", async () => {
     const r = await inBuild("1");
-    expect(r.store).toEqual({ plans: false });
+    expect(r.store).toEqual({ build: true, webLink: false });
     expect(r.hub).toBe(true);
     expect(r.calls).toBe("soon");
   });
@@ -218,8 +218,8 @@ describe("RELEASE in a store build (EXPO_PUBLIC_SYLO_STORE=1)", () => {
     expect(rest).toEqual(plainRest);
   });
 
-  it("leaves plans on in a build that is not for a store", async () => {
-    expect((await inBuild(undefined)).store).toEqual({ plans: true });
+  it("is no store build where it is not for a store", async () => {
+    expect((await inBuild(undefined)).store).toEqual({ build: false, webLink: false });
   });
 
   it("hides Messaging channels in every build", async () => {
@@ -229,17 +229,84 @@ describe("RELEASE in a store build (EXPO_PUBLIC_SYLO_STORE=1)", () => {
 });
 
 describe("RELEASE in an update to a store build", () => {
-  it("keeps plans off when the update carries no marker, after a launch of the build's own bundle that had it", async () => {
+  it("stays a store build when the update carries no marker, after a launch of the build's own bundle that had it", async () => {
     const first = await inBuild("1");
-    expect(first.store).toEqual({ plans: false });
+    expect(first.store).toEqual({ build: true, webLink: false });
     // an over-the-air update: the same install, a bundle with no marker
     const update = await inBuild(undefined);
-    expect(update.store).toEqual({ plans: false });
+    expect(update.store).toEqual({ build: true, webLink: false });
   });
 
   it("does not turn a build that never had the marker into a store build", async () => {
     await inBuild(undefined);
-    expect((await inBuild(undefined)).store).toEqual({ plans: true });
+    expect((await inBuild(undefined)).store).toEqual({ build: false, webLink: false });
+  });
+});
+
+// What production's store builds show of billing, whatever the backend answers: on Android no list of plans and nothing to buy, and on neither phone the
+// creator-code row or a way to the web billing.
+describe("Plan & Sparks in production's store builds", () => {
+  const PLANS = ["free", "plus", "pro", "max"] as const;
+  const SUBSCRIPTIONS = [
+    null,
+    { status: "active", periodEnd: 1, cancelAtPeriodEnd: false, source: "stripe", renewsAs: null, alsoLive: null },
+    { status: "active", periodEnd: 1, cancelAtPeriodEnd: false, source: "apple", renewsAs: null, alsoLive: null },
+    { status: "past_due", periodEnd: 1, cancelAtPeriodEnd: true, source: "stripe", renewsAs: null, alsoLive: "apple" },
+  ] as const;
+  const SOURCES = [
+    { web: true, apple: true },
+    { web: true, apple: false },
+    { web: false, apple: true },
+  ] as const;
+
+  async function surfaces(os: "ios" | "android") {
+    vi.stubEnv("EXPO_PUBLIC_SYLO_ENV", "production");
+    vi.stubEnv("EXPO_PUBLIC_SYLO_STORE", "1");
+    vi.resetModules();
+    const { RELEASE } = await import("./release");
+    const { planSurface } = await import("./core/billing/plan-surface");
+    const offers = { plus_month: { amount: 1999, currency: "usd" }, pro_month: { amount: 9999, currency: "usd" } };
+    const products = [
+      { id: "im.sylo.app.plus.monthly", tier: "plus", name: "Plus", price: "$22.99", period: { unit: "month", count: 1 } },
+      { id: "im.sylo.app.pro.monthly", tier: "pro", name: "Pro", price: "$114.99", period: { unit: "month", count: 1 } },
+    ] as const;
+    const billings = [
+      { kind: "closed" as const },
+      ...PLANS.flatMap((plan) =>
+        SUBSCRIPTIONS.flatMap((subscription) =>
+          SOURCES.map((sources) => ({
+            kind: "open" as const,
+            state: { open: true as const, plan, offers, subscription, code: { code: "JANE", applies: true }, sources, apple: null },
+          })),
+        ),
+      ),
+    ];
+    return billings.flatMap((billing) =>
+      (["nothing", "own", "taken", "unknown"] as const).map((held) =>
+        planSurface({
+          os,
+          store: RELEASE.store,
+          billing,
+          unread: false,
+          tier: undefined,
+          apple: { kind: "read", storefront: "USA", products: { kind: "loaded", products }, held },
+        }),
+      ),
+    );
+  }
+
+  it("lists no plans and sells nothing on Android, and has no code row", async () => {
+    const all = await surfaces("android");
+    expect(all.length).toBeGreaterThan(90);
+    expect(all.filter((surface) => surface.cards !== undefined || surface.code || surface.restore || surface.webRows)).toEqual([]);
+    expect(all.filter((surface) => surface.yourPlan?.managePortal === true)).toEqual([]);
+  });
+
+  it("has no code row and no way to the web billing on the iPhone", async () => {
+    const all = await surfaces("ios");
+    expect(all.filter((surface) => surface.code || surface.webRows || surface.yourPlan?.managePortal === true)).toEqual([]);
+    expect(all.some((surface) => surface.cards?.from === "apple")).toBe(true);
+    expect(all.filter((surface) => surface.cards !== undefined && surface.cards.from !== "apple")).toEqual([]);
   });
 });
 

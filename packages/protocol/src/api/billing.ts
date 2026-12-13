@@ -1,6 +1,6 @@
-// Paying for Sylo on the web through Stripe: the routes outside the backend API spec's `/v1/` table, like sign-in, because Stripe's webhook can't sign a
-// request proof and Checkout needs no intent. Every route but the webhook and `/billing/done` takes the person's backend token. Plus and Pro are sold only
-// here; the plan itself is written by the backend from Stripe's state alone (docs/specs/backend-api/v1.md, "Billing").
+// Paying for Sylo: the routes outside the backend API spec's `/v1/` table, like sign-in, because Stripe's webhook can't sign a request proof and Checkout
+// needs no intent. Every route but the webhook and `/billing/done` takes the person's backend token. Plus and Pro are sold on the web through Stripe and in
+// the iPhone app through Apple; the backend writes the plan from both providers' own answers alone (docs/specs/backend-api/v1.md, "Billing").
 // Apple's in-app purchase routes, and the answer's members for them, are named here too: where Apple's path is closed its routes answer 404, and Apple's
 // notifications, like Stripe's webhook, take no token.
 import * as z from "zod";

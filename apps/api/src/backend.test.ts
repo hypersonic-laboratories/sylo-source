@@ -1,6 +1,7 @@
 // The sweeps the backend runs on its own timer: nonces, sign-in codes and pairings each minute, ended intents, sessions, deposits, reports,
 // pairing ids and logins on the first minute and each hour after it, with a content-free line counting what went.
 import { afterEach, expect, it, vi } from "vitest";
+import { APPLE_NOTIFICATION_KEEP_MS } from "./apple-notifications.ts";
 import { SESSION_KEEP_MS } from "./auth/sessions.ts";
 import { ENDED_SWEEP_EVERY, SWEEP_MS, startSweeps } from "./backend.ts";
 import type { LogEvent, LogFields } from "./log.ts";
@@ -44,6 +45,11 @@ it("forgets ended intents, sessions and deposits on the first minute's sweep and
     START - 1,
   ]);
   backend.clock.now = START + Math.max(INTENT_KEEP_MS, SESSION_KEEP_MS) + 1;
+  // An Apple notification's id as its route keeps it, taken just over 30 days ago.
+  await backend.pool.query("INSERT INTO api.apple_notifications (id, type, received_at) VALUES ($1, 'DID_RENEW', $2)", [
+    "6f1d2c3b-4a59-4e8d-9c7b-0a1b2c3d4e5f",
+    backend.clock.now - APPLE_NOTIFICATION_KEEP_MS - 1,
+  ]);
   const logged: { readonly event: LogEvent; readonly fields: LogFields }[] = [];
   // Each sweep's first statement goes out within the tick, so which tables a tick sweeps shows at once.
   const query = vi.spyOn(backend.pool, "query");
@@ -74,6 +80,7 @@ it("forgets ended intents, sessions and deposits on the first minute's sweep and
     "api.logins",
     "api.join_notices",
     "api.stripe_events",
+    "api.apple_notifications",
     "api.slack_install_states",
     "api.slack_link_states",
   ]);
@@ -91,6 +98,7 @@ it("forgets ended intents, sessions and deposits on the first minute's sweep and
         logins: 0,
         joinNotices: 0,
         stripeEvents: 0,
+        appleNotifications: 1,
         slackStates: 0,
         ms: expect.any(Number),
       },
@@ -104,7 +112,7 @@ it("forgets ended intents, sessions and deposits on the first minute's sweep and
   expect(swept()).toHaveLength(3 * (ENDED_SWEEP_EVERY - 1));
   expect(new Set(swept())).toEqual(new Set(["api.nonces", "api.email_codes", "api.pairings"]));
   vi.advanceTimersByTime(SWEEP_MS);
-  expect(swept().slice(-16)).toEqual([
+  expect(swept().slice(-17)).toEqual([
     "api.intents",
     "api.sessions",
     "api.deposits",
@@ -119,6 +127,7 @@ it("forgets ended intents, sessions and deposits on the first minute's sweep and
     "api.logins",
     "api.join_notices",
     "api.stripe_events",
+    "api.apple_notifications",
     "api.slack_install_states",
     "api.slack_link_states",
   ]);
@@ -137,6 +146,7 @@ it("forgets ended intents, sessions and deposits on the first minute's sweep and
         logins: 0,
         joinNotices: 0,
         stripeEvents: 0,
+        appleNotifications: 0,
         slackStates: 0,
         ms: expect.any(Number),
       },

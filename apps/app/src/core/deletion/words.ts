@@ -54,6 +54,13 @@ export const DELETION_WORDS = Object.freeze({
   get deleted(): string {
     return t`Your account was deleted.`;
   },
+  /** Above the hold, for a plan bought through Apple that renews: deleting the account goes ahead, and doesn't stop Apple's charges. */
+  get appleKeepsCharging(): string {
+    return t`Your plan was bought through Apple, and deleting your account doesn’t cancel it. Apple keeps charging until you cancel it in your Apple account.`;
+  },
+  get manageApple(): string {
+    return t`Manage in your Apple account`;
+  },
 });
 
 /** The day and time a deletion is due, as the language on screen writes dates. */

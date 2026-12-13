@@ -174,6 +174,11 @@ Settings reads "Ajustes" and not "Configuración": Apple's iOS word for Settings
 | key-release service | 키 전달 서비스 | servicio de liberación de llaves | The separate service that holds sealed routine keys while devices sleep. |
 | keys | 키 | llaves | The person's cryptographic keys; a passkey stays 패스키 / llave de acceso. |
 | Manage plan | 요금제 관리 | Administrar plan | The plan's own screen. |
+| Apple account | Apple 계정 | cuenta de Apple | The account the App Store bills; Apple's own name in both, with Apple in Latin letters. |
+| Restore purchases | 구입 항목 복원 | Restaurar compras | Apple's own words for finding what an Apple account already bought. |
+| Screen Time | 스크린 타임 | Tiempo en pantalla | Apple's own name for the settings that can turn purchases off. |
+| Subscribe | 구독하기 | Suscribirme | The button that opens the App Store's purchase sheet: the person's own act, as a Latin American app writes it. |
+| subscription | 구독 | suscripción | A plan paid each month, on the web or through Apple. |
 | Memory | 기억 | Memoria | What Sylo remembers about the person. |
 | Move to the cloud | 클라우드로 이동 | Mover a la nube | Moving Sylo from a person's computer to Sylo's cloud. |
 | Obsidian vault | 볼트 | bóveda | Obsidian's own word for a notes folder; Sylo's Vault stays 금고 / Bóveda, so a Korean sentence never mixes them. |

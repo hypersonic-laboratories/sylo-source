@@ -99,6 +99,8 @@ export const USER_TABLES = [
   "peer_lines",
   "billing_codes",
   "billing_accounts",
+  "apple_subscriptions",
+  "apple_accounts",
   "deletions",
 ] as const;
 

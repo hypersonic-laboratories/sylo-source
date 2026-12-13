@@ -60,6 +60,7 @@
     "expo-font": "The app: loads its bundled typeface on every platform.",
     "expo-glass-effect": "The app: the platform's glass material on iOS 26, solid elsewhere.",
     "expo-haptics": "The app: tap feedback on phones.",
+    "expo-iap": "The app on iPhone: in-app subscriptions through Apple's StoreKit 2 (products, purchase, restore, the manage-subscriptions sheet), on OpenIAP's Swift package, which its pod fetches from GitHub at build time at the commit patches/expo-iap@6.7.2.patch pins. Left out of Android (apps/app/package.json expo.autolinking.android.exclude), its config plugin is not listed, and the patch removes the native bridge to its hosted verifier; tools/src/expo-iap-fence.test.ts holds all three. No install script, no analytics or telemetry; StoreKit talks only to Apple.",
     "expo-image": "The app: photos and images, cached and decoded off the main thread.",
     "expo-image-manipulator": "The app on phones: shrinks a photo to 2048 pixels on its long edge as a JPEG, which drops its location and camera details, on the phone before it is sent in a chat message. Runs on the device and sends nothing.",
     "expo-image-picker": "The app: a photo the person chooses to attach.",
