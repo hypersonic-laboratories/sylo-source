@@ -65,8 +65,8 @@ function rig() {
 let root: HookRoot;
 let last: ThreadState | undefined;
 const samples: { t: number; note: string | undefined }[] = [];
-function Probe({ transport }: { transport: ReturnType<typeof createTransport> }) {
-  last = useThread(KEY, { transport, live: true, allow: async () => true });
+function Probe({ transport, hostOnline }: { transport: ReturnType<typeof createTransport>; hostOnline?: boolean }) {
+  last = useThread(KEY, { transport, live: true, hostOnline, allow: async () => true });
   return null;
 }
 const tick = async (ms: number, each?: () => void) => {
@@ -163,6 +163,20 @@ describe("a thread with rows after refusals", () => {
     // 1, 2, 4, 8 s, then 30 s apart: still asking after three minutes
     expect(r.sessionOpens()).toBeGreaterThan(8);
     expect(last?.refusal?.code).toBe("failed");
+  });
+
+  it("opens a cold thread after a transient offline refusal while its host stays online", async () => {
+    const r = rig();
+    r.state.refuse = 1;
+    r.state.code = "offline";
+    const t = createTransport(r.link, r.mac.sendVia);
+    root.render(createElement(Probe, { transport: t, hostOnline: true }));
+    await tick(200);
+    expect(last?.refusal).toBeUndefined();
+    await tick(1500);
+    expect(r.sessionOpens()).toBe(2);
+    expect(last?.rows.length).toBe(6);
+    expect(last?.phase).toBe("ready");
   });
 
   it("asks once when the app comes back to the front after the computer was off, though the thread holds rows", async () => {

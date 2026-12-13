@@ -185,10 +185,10 @@ function ThreadBody({
   // a session its computer lists and does not read is told in a notice and opened on no stream
   const unreadable = session?.readable === false;
   const companion = useAccount((s) => s.chat?.getSnapshot().isCompanion === true);
-  const thread = useThread(unreadable ? undefined : watchKey, { transport, host: host?.label, live, allow: allowOf, companion, onEmptied });
+  const online = host?.online === true;
+  const thread = useThread(unreadable ? undefined : watchKey, { transport, host: host?.label, hostOnline: online, live, allow: allowOf, companion, onEmptied });
 
   // the computer that was away comes back while the thread says so: the thread is opened again, as Try again would
-  const online = host?.online === true;
   const wasOnline = useRef(online);
   const refusedWith = thread.refusal?.code;
   useEffect(() => {

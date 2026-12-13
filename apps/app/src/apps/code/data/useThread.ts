@@ -105,6 +105,7 @@ export function useThread(
   options?: {
     transport?: Transport | undefined;
     host?: string | undefined;
+    hostOnline?: boolean | undefined;
     live?: boolean | undefined;
     /** Lets the computer's Claude accept other sessions' messages, after the person's passkey confirmation (the caller makes it). True when it was written. */
     allow?: ((hostId: string) => Promise<boolean>) | undefined;
@@ -116,6 +117,8 @@ export function useThread(
 ): ThreadState {
   const id = watchKey ? cacheIdOf(watchKey) : undefined;
   const transportOpt = options?.transport;
+  const hostOnline = useRef(options?.hostOnline === true);
+  hostOnline.current = options?.hostOnline === true;
   // not live: the thread is drawn from the device's kept rows ahead of the connection's welcome, and nothing is opened or sent until it is
   const transport = options?.live === false ? undefined : (transportOpt ?? getTransport());
   // the first frame already draws the cached rows
@@ -258,12 +261,14 @@ export function useThread(
       }
       if (f.refused) {
         // a refusal is not an answer: readHealth schedules the next open, so a thread is never left detached with a note and no timer
-        const note = feed({ type: "refused", code: f.refused.code });
+        // The read and presence travel separately. When the computer is already online, waiting for it to come back never repairs this channel.
+        const refused = f.refused.code === "offline" && hostOnline.current ? { code: "no_answer" } : f.refused;
+        const note = feed({ type: "refused", code: refused.code });
         if (health.kind === "retrying") clearTimeout(liveness);
         else arm(LIVENESS_MS);
         // a refusal about to be retried quickly is not shown (a session just started is refused until its transcript exists), over rows or none
         if (note === undefined) return;
-        setRefusal(f.refused);
+        setRefusal(refused);
         if (heldRef.current.length === 0) setPhase((p) => (p === "ready" ? p : "error"));
         return;
       }
