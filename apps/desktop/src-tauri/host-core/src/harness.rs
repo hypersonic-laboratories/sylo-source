@@ -42,7 +42,6 @@ const KEPT_MS: u64 = 7 * 24 * 60 * 60 * 1000;
 const MAX_LINE: usize = 64 * 1024;
 /// The most of the spool one read goes through.
 const READ_CHUNK: usize = 512 * 1024;
-#[cfg(any(test, not(target_os = "macos")))]
 const PS: &str = "/bin/ps";
 /// Where the person's own `claude` may be, in order: the places its installers put it. The search never reads a `PATH`.
 pub const WHERE_CLAUDE: [&str; 2] = [".local/bin/claude", ".claude/local/claude"];
@@ -1917,14 +1916,7 @@ impl ProcessTable {
     }
 }
 
-// Every process now with its pid, parent and executable path, never its arguments.
-// The Mac listing must not wait on a process-table child when the machine is loaded.
-#[cfg(target_os = "macos")]
-pub fn process_paths() -> Vec<(u32, u32, String)> {
-    super::proc_start::paths()
-}
-
-#[cfg(not(target_os = "macos"))]
+// Every process now with its pid, its parent and its program's path (`ps` prints the path of the executable, never its arguments).
 pub fn process_paths() -> Vec<(u32, u32, String)> {
     let Ok(output) = Command::new(PS)
         .args(["-ax", "-o", "pid=", "-o", "ppid=", "-o", "comm="])
