@@ -1,4 +1,4 @@
-import type { BillingState } from "@sylo/protocol/api/billing";
+import { type BillingState, sourceOf, sourcesOf } from "@sylo/protocol/api/billing";
 import ts from "typescript";
 import { describe, expect, it, vi } from "vitest";
 import { filePathOf } from "../../../test-support/file-path";
@@ -71,6 +71,43 @@ describe("the billing client", () => {
   it("refuses an answer of another shape rather than drawing it", async () => {
     const { fetch: fetchFn } = backend(200, { open: true, plan: "free" });
     expect(await new BillingClient("https://api.example", fetchFn).state(TOKEN)).toEqual({ ok: false, problem: "unexpected" });
+  });
+
+  it("reads today's answer exactly as before: open, sold on the web alone, the subscription Stripe's", async () => {
+    const today = open({
+      plan: "plus",
+      subscription: { status: "active", periodEnd: DEC_10, cancelAtPeriodEnd: false },
+      code: { code: "JANE", applies: false },
+    });
+    const result = await new BillingClient("https://api.example", backend(200, today).fetch).state(TOKEN);
+    expect(result).toStrictEqual({ ok: true, value: today });
+    const read = result.ok && result.value.open ? result.value : undefined;
+    expect(read && billingOf(read).kind).toBe("open");
+    expect(read && sourcesOf(read)).toEqual({ web: true, apple: false });
+    expect(read?.subscription && sourceOf(read.subscription)).toBe("stripe");
+  });
+
+  it("reads an answer with the members of Apple's purchases as open", async () => {
+    const subscription = { status: "active", periodEnd: DEC_10, cancelAtPeriodEnd: false, source: "apple", renewsAs: null, alsoLive: null } as const;
+    const answer = open({ plan: "pro", subscription, sources: { web: false, apple: true }, apple: { token: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee" } });
+    const result = await new BillingClient("https://api.example", backend(200, answer).fetch).state(TOKEN);
+    expect(result).toStrictEqual({ ok: true, value: answer });
+    expect(result.ok && billingOf(result.value).kind).toBe("open");
+  });
+
+  it("reads an answer with members nobody has named yet as open, and leaves them out", async () => {
+    const answer = open({ plan: "plus", subscription: { status: "past_due", periodEnd: DEC_10, cancelAtPeriodEnd: true } });
+    const later = {
+      ...answer,
+      family: { seats: 2 },
+      offers: { ...answer.offers, plus_year: { amount: 19999, currency: "usd" } },
+      subscription: { ...answer.subscription, trialEnd: DEC_10 },
+    };
+    const result = await new BillingClient("https://api.example", backend(200, later).fetch).state(TOKEN);
+    expect(result).toStrictEqual({ ok: true, value: answer });
+    expect(result.ok && billingOf(result.value).kind).toBe("open");
+    const closed = await new BillingClient("https://api.example", backend(200, { open: false, opens: DEC_10 }).fetch).state(TOKEN);
+    expect(closed).toStrictEqual({ ok: true, value: { open: false } });
   });
 
   it("asks for an offer by name and never a price, with the token as a bearer", async () => {
