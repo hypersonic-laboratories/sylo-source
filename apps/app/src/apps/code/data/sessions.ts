@@ -71,6 +71,8 @@ export interface SessionsState {
   readonly seen: Readonly<Record<string, number>>;
   upsert(sessions: readonly Session[]): void;
   remove(keys: readonly string[]): void;
+  /** The records of computers that are stale copies of a live one (./staleHost.ts): their rows and their plane's rows go; the live record lists the same sessions. */
+  dropHosts(ids: ReadonlySet<string>): void;
   /** The whole list replaced (the connection's own list, mirrored). */
   setAll(sessions: readonly Session[]): void;
   /** `hostId` is the computer whose list the frame is, for a row that does not name it. A `full` list replaces that computer's sessions. */
@@ -247,6 +249,16 @@ export const useSessions = create<SessionsState>((set, get) => ({
   },
   remove: (keys) => {
     const next = written(get().byKey, [], keys);
+    if (next) set({ byKey: next, order: orderOf(next) });
+  },
+  dropHosts: (ids) => {
+    for (const id of ids) pushed.delete(id);
+    const was = get().byKey;
+    const gone = Object.values(was)
+      .filter((s) => ids.has(s.hostId))
+      .map((s) => s.key);
+    if (gone.length === 0) return;
+    const next = written(was, [], gone);
     if (next) set({ byKey: next, order: orderOf(next) });
   },
   setAll: (sessions) => {

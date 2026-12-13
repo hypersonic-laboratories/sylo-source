@@ -57,6 +57,7 @@ import { scriptBubble, scriptInvisible, scriptPeers, scriptSylo, scriptTasks, us
 import { keepSettings } from "./settingsKept";
 import { setup } from "./setup";
 import type { CodeSource } from "./source";
+import { staleHostsOf } from "./staleHost";
 import { isKeptView, resetCode, setForeground, useCode } from "./store";
 import { createWait, WAIT_MAX } from "./threadWait";
 import { codeTurnedOff } from "./turnedOff";
@@ -232,7 +233,16 @@ export function CodeLayout() {
   }, [added, scripted, plane, chat]);
   // each linked computer gets its own session list channel, once (the transport asks again after a reconnect)
   const hostList = useCode((s) => s.snapshot.hosts);
-  const hostIds = useMemo(() => hostList.map((h) => h.id).join(","), [hostList]);
+  // a record of a Mac that is linked again is not asked: the live record lists the same sessions (./staleHost.ts)
+  const staleIds = useMemo(() => staleHostsOf(hostList), [hostList]);
+  const hostIds = useMemo(
+    () =>
+      hostList
+        .filter((h) => !staleIds.has(h.id))
+        .map((h) => h.id)
+        .join(","),
+    [hostList, staleIds],
+  );
   useEffect(() => {
     if (hostIds !== "") getTransport()?.listHosts(hostIds.split(","));
   }, [hostIds, chat, scripted, plane]);
@@ -245,6 +255,7 @@ export function CodeLayout() {
       // the plane's list is the one source for a computer that takes a send by session id; the connection's own list feeds only the older computers (and the rows the edge kept for them)
       // the scripted host (a development launch) has no list channel on its scripted Mac: its own list stands for the plane's
       const modern = planeListHosts(snapshot.hosts, { scripted: scripted !== undefined });
+      useSessions.getState().dropHosts(new Set(staleHostsOf(snapshot.hosts).keys()));
       useSessions.getState().setAll(sessions.filter((s) => !modern.has(s.hostId)));
     };
     mirror();

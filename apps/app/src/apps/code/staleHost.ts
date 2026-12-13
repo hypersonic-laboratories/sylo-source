@@ -5,12 +5,8 @@ import type { Host, Session } from "./model";
  * kept under the old record would stay on a record that is never back: dimmed in the list and refused as `offline` for good while the Mac is up. A session on an offline
  * computer is read as on the online one with the same machine id; where that computer lists the same session already, the stale copy is dropped. Nothing stored is rewritten.
  */
-export function resolveStaleHosts(hosts: readonly Host[], sessions: readonly Session[]): readonly Session[] {
-  const online = new Set(hosts.filter((h) => h.online).map((h) => h.id));
-  // a session id names one transcript: a copy on a computer that is off, while an online computer lists that same session, is a stale record of it (a Mac linked again keeps
-  // its old record, and the list kept on this device keeps that record's rows), whatever the two records say of their machine
-  const listedLive = new Set(sessions.filter((s) => online.has(s.hostId)).map((s) => s.session ?? s.key));
-  const own = sessions.filter((s) => online.has(s.hostId) || !listedLive.has(s.session ?? s.key));
+/** Each record of a computer that is off, by id, with the online record of the same Mac that stands for it. */
+export function staleHostsOf(hosts: readonly Host[]): ReadonlyMap<string, Host> {
   const live = new Map<string, Host>();
   for (const h of hosts) if (h.online && h.machine !== undefined) live.set(h.machine, h);
   // a record with no machine id to match (an older Sylo, a record the list kept) is the same Mac when an online one answers to the very same name it gave
@@ -24,6 +20,16 @@ export function resolveStaleHosts(hosts: readonly Host[], sessions: readonly Ses
     const to = byMachine ?? (sameName?.length === 1 ? sameName[0] : undefined);
     if (to !== undefined && to.id !== h.id) stale.set(h.id, to);
   }
+  return stale;
+}
+
+export function resolveStaleHosts(hosts: readonly Host[], sessions: readonly Session[]): readonly Session[] {
+  const online = new Set(hosts.filter((h) => h.online).map((h) => h.id));
+  // a session id names one transcript: a copy on a computer that is off, while an online computer lists that same session, is a stale record of it (a Mac linked again keeps
+  // its old record, and the list kept on this device keeps that record's rows), whatever the two records say of their machine
+  const listedLive = new Set(sessions.filter((s) => online.has(s.hostId)).map((s) => s.session ?? s.key));
+  const own = sessions.filter((s) => online.has(s.hostId) || !listedLive.has(s.session ?? s.key));
+  const stale = staleHostsOf(hosts);
   const held = new Set(own.filter((s) => !stale.has(s.hostId)).map((s) => `${s.hostId}\n${s.session ?? s.key}`));
   const out: Session[] = [];
   for (const s of own) {
