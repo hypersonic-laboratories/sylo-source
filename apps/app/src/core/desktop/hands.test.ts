@@ -87,6 +87,9 @@ async function everything(hands: Hands): Promise<unknown[]> {
     await hands.setPreviews(false),
     await hands.takeDiagnostics(),
     await hands.setSlackCode(true),
+    await hands.session("A".repeat(43)),
+    await hands.session("too short"),
+    await hands.forgetSession(),
   ];
 }
 
@@ -98,6 +101,7 @@ const STATE = {
   linked: false,
   connection: "off",
   wantsToken: false,
+  session: "held",
   acting: null,
   asking: false,
   confirming: false,
@@ -138,7 +142,7 @@ describe("the page's commands", () => {
     expect(granted("device.json").filter((command) => (DEVICE_COMMANDS as readonly string[]).includes(command))).toEqual([...DEVICE_COMMANDS]);
     expect([...granted("hands.json"), ...device].sort()).toEqual([...HANDS_COMMANDS].sort());
     const native = read(`${DESKTOP}src/hands/commands.rs`);
-    const listed = native.split("pub const COMMANDS: [&str; 29] = [")[1]?.split("];")[0] ?? "";
+    const listed = native.split("pub const COMMANDS: [&str; 31] = [")[1]?.split("];")[0] ?? "";
     expect([...listed.matchAll(/"([a-z_]+)"/g)].map((match) => match[1])).toEqual([...HANDS_COMMANDS]);
   });
 
@@ -182,6 +186,8 @@ describe("the page's commands", () => {
       { command: "notify_previews_set", args: { previews: false } },
       { command: "diagnostics_take", args: {} },
       { command: "hands_set_slack_code", args: { on: true } },
+      { command: "hands_session", args: { session: "A".repeat(43) } },
+      { command: "hands_session_forget", args: {} },
     ]);
   });
 
@@ -400,6 +406,7 @@ describe("the host's status", () => {
       linked: false,
       connection: "off",
       wantsToken: false,
+      session: "held",
       acting: undefined,
       asking: false,
       confirming: false,
@@ -582,6 +589,7 @@ describe("outside the desktop window", () => {
 function linkedHost(first: Partial<HandsState>) {
   let state: HandsState | undefined = { ...(readState(STATE) as HandsState), ...first };
   const tokens: string[] = [];
+  const sessions: string[] = [];
   const devices: (string | undefined)[] = [];
   const chains: (number | undefined)[] = [];
   const waits: ((version: number | undefined) => void)[] = [];
@@ -596,6 +604,10 @@ function linkedHost(first: Partial<HandsState>) {
       chains.push(device?.heads?.length);
       return Promise.resolve({ ok: true });
     },
+    session: (session) => {
+      sessions.push(session);
+      return Promise.resolve({ ok: true });
+    },
   };
   const clock = { now: 1_000_000 };
   const seen: (HandsState | undefined)[] = [];
@@ -607,6 +619,7 @@ function linkedHost(first: Partial<HandsState>) {
   return {
     hands,
     tokens,
+    sessions,
     devices,
     chains,
     waits,
@@ -715,6 +728,37 @@ describe("the host's token", () => {
     ready?.();
     await mac.settle();
     expect(mac.tokens).toEqual(["edge-1"]);
+    link.stop();
+  });
+
+  it("hands the host the session once it is linked, again only for another, and again after the host was unlinked", async () => {
+    const mac = linkedHost({ linked: false, wantsToken: false });
+    let session: string | undefined = "S".repeat(43);
+    const link = startHandsLink({
+      hands: mac.hands,
+      token: () => mac.source,
+      session: () => session,
+      onState: () => undefined,
+      now: () => mac.clock.now,
+      sleep: () => Promise.resolve(),
+    });
+    await mac.settle();
+    expect(mac.sessions, "nothing is handed to a host that isn't linked").toEqual([]);
+    await mac.change({ linked: true });
+    expect(mac.sessions, "at the start of the page, once linked").toEqual(["S".repeat(43)]);
+    await mac.idle(1000);
+    await mac.idle(1000);
+    expect(mac.sessions, "the same session is not handed again").toEqual(["S".repeat(43)]);
+    session = "T".repeat(43);
+    await mac.idle(1000);
+    expect(mac.sessions, "a session signed in since is").toEqual(["S".repeat(43), "T".repeat(43)]);
+    await mac.change({ linked: false });
+    await mac.change({ linked: true });
+    expect(mac.sessions, "a host unlinked and linked again forgot it").toEqual(["S".repeat(43), "T".repeat(43), "T".repeat(43)]);
+    session = undefined;
+    await mac.idle(1000);
+    expect(mac.sessions, "signed out or on a dev token: nothing is handed").toHaveLength(3);
+    expect(mac.tokens, "the token loop is as it was: none unless the host asks or ten minutes pass").toEqual([]);
     link.stop();
   });
 

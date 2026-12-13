@@ -109,6 +109,8 @@ pub struct Windows {
     apps: apps::Apps,
     /// Where the host's link keeps its secret: sealed for this user, in the host's own folder (`secret`). None for the hands alone.
     link_secret: Option<Arc<dyn super::kept::Secrets>>,
+    /// The session's secret, sealed in a file of its own beside the link's once its first token proved it.
+    session_secret: Option<Arc<dyn super::kept::Secrets>>,
 }
 
 impl Windows {
@@ -121,13 +123,15 @@ impl Windows {
             home: None,
             apps: apps::Apps::default(),
             link_secret: None,
+            session_secret: None,
         }
     }
 
     /// The host's hands in the app `app`, whose files ops reach the user folder `home` and whose link is kept in the host's own folder `dir`.
     pub fn in_app(app: AppHandle, home: Option<String>, dir: &Path) -> Self {
         let link_secret = Some(secret::store(dir, &app.config().identifier));
-        Self { app: Some(app), home, link_secret, ..Self::new() }
+        let session_secret = Some(secret::session_store(dir, &app.config().identifier));
+        Self { app: Some(app), home, link_secret, session_secret, ..Self::new() }
     }
 
     // What the files ops may reach, read at each call: the user folder, but for the folders this app keeps its own data and the person's Sylo in,
@@ -850,6 +854,10 @@ impl Native for Windows {
 
     fn secrets(&self) -> Option<Arc<dyn super::kept::Secrets>> {
         self.link_secret.clone()
+    }
+
+    fn session_secrets(&self) -> Option<Arc<dyn super::kept::Secrets>> {
+        self.session_secret.clone()
     }
 
     fn inside(&self, _: &Started<'_>, op: &Op, args: &Map<String, Value>, app: &str) -> Result<Inside, NotActed> {

@@ -527,6 +527,9 @@ const COMMANDS: Record<HandsCommand, (args: Readonly<Record<string, unknown>>) =
   hands_relink: () => refused("unavailable"),
   // nothing to tell: the made-up Mac has no menu bar
   hands_place: () => done(),
+  // the made-up Mac renews no tokens of its own: it takes the session and keeps nothing
+  hands_session: () => done(),
+  hands_session_forget: () => done(),
   hands_take_join: () => done(),
   hands_unlink: () => {
     mac = { ...mac, linked: false, keepAwake: false };

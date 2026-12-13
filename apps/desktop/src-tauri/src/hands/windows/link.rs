@@ -78,6 +78,10 @@ struct Wired {
 }
 
 impl System for Wired {
+    fn network(&self) -> Option<Arc<dyn crate::home::keeper::net::Network>> {
+        Some(Arc::new(crate::home::keeper::net::System))
+    }
+
     fn open(&self, attempt: u64, token: &str, events: &Driver) {
         self.sockets.open(attempt, token, events);
     }

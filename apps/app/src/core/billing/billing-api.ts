@@ -7,9 +7,21 @@ import type { BillingClient, BillingResult, BillingReturn } from "./billing-clie
 export interface BillingApi {
   state(): Promise<BillingResult<BillingState>>;
   checkout(offer: BillingOffer, to: BillingReturn): Promise<BillingResult<string>>;
-  portal(to: BillingReturn): Promise<BillingResult<string>>;
+  /** `switchTo` names the offer a switch button asked for; without it the portal opens on its front page. */
+  portal(to: BillingReturn, switchTo?: BillingOffer): Promise<BillingResult<string>>;
   holdCode(code: string): Promise<BillingResult<string>>;
   dropCode(): Promise<BillingResult<true>>;
+}
+
+/** What a press on the Plan screen opens: Checkout for an offer, the portal's front page to manage the plan, or the portal on the switch up to Pro. */
+export type StripeDoor = BillingOffer | "portal" | "switch";
+
+/** Stripe's page for a press. The one switch a button offers is Plus to Pro, so `switch` names Pro. */
+export function stripePage(api: Pick<BillingApi, "checkout" | "portal">, door: StripeDoor, to: BillingReturn): Promise<BillingResult<string>> {
+  if (door === "portal") {
+    return api.portal(to);
+  }
+  return door === "switch" ? api.portal(to, "pro_month") : api.checkout(door, to);
 }
 
 /**
@@ -41,7 +53,7 @@ export function billingApi(sessions: Pick<SessionTokenSource, "backendToken"> | 
   return {
     state: () => withToken((token) => client.state(token)),
     checkout: (offer, to) => withToken((token) => client.checkout(token, offer, to, namedScheme(ownApplicationId()))),
-    portal: (to) => withToken((token) => client.portal(token, to, namedScheme(ownApplicationId()))),
+    portal: (to, switchTo) => withToken((token) => client.portal(token, to, namedScheme(ownApplicationId()), switchTo)),
     holdCode: (code) => withToken((token) => client.holdCode(token, code)),
     dropCode: () => withToken((token) => client.dropCode(token)),
   };

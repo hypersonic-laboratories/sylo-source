@@ -25,6 +25,16 @@ pub fn store(dir: &Path, identifier: &str) -> Arc<dyn Secrets> {
     Arc::new(Sealed::new(Dpapi, dir, identifier))
 }
 
+/// The file the session's secret is sealed in, beside the link's, and what its seal is told it is for: a blob sealed as the link's secret never
+/// opens as a session, nor the reverse.
+const SESSION_FILE: &str = "session-secret";
+const SESSION_USE: &[u8] = b"sylo.hands.session.v1";
+
+/// Where the same host keeps its session's secret once it proved itself: sealed, in a file of its own there.
+pub fn session_store(dir: &Path, identifier: &str) -> Arc<dyn Secrets> {
+    Arc::new(Sealed::for_use(Dpapi, dir, identifier, SESSION_FILE, SESSION_USE))
+}
+
 /// `bytes` as DPAPI takes them, which it only reads; `None` for more than it can be told the length of.
 fn blob(bytes: &[u8]) -> Option<CRYPT_INTEGER_BLOB> {
     Some(CRYPT_INTEGER_BLOB { cbData: u32::try_from(bytes.len()).ok()?, pbData: bytes.as_ptr().cast_mut() })

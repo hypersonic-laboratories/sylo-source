@@ -63,7 +63,8 @@ const time = z.int().min(0).max(Number.MAX_SAFE_INTEGER);
 /** `scheme`, optional and read only for `return: "app"`: the asking build's own URL scheme, which a build whose scheme is `DEFAULT_APP_SCHEME` leaves out. */
 const returnScheme = z.string().regex(APP_SCHEME).exactOptional();
 export const checkoutBodySchema = z.strictObject({ offer: z.enum(BILLING_OFFERS), return: z.enum(BILLING_RETURNS), scheme: returnScheme });
-export const portalBodySchema = z.strictObject({ return: z.enum(BILLING_RETURNS), scheme: returnScheme });
+/** `switch`, optional: the offer the person asked to move their subscription to, so the portal opens on Stripe's page that confirms that change. */
+export const portalBodySchema = z.strictObject({ return: z.enum(BILLING_RETURNS), scheme: returnScheme, switch: z.enum(BILLING_OFFERS).exactOptional() });
 /** A code as the person typed it; the backend upper-cases it and checks it against `CREATOR_CODE`. */
 export const codeBodySchema = z.strictObject({ code: z.string().min(1).max(40) });
 export const testCardBodySchema = z.strictObject({ kind: z.enum(["saved", "declines", "end_now"]) });

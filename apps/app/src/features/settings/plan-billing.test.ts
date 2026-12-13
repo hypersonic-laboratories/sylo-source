@@ -2,7 +2,7 @@ import type { BillingState } from "@sylo/protocol/api/billing";
 import ts from "typescript";
 import { describe, expect, it, vi } from "vitest";
 import { filePathOf } from "../../../test-support/file-path";
-import { billingApi, billingSessions } from "../../core/billing/billing-api";
+import { billingApi, billingSessions, stripePage } from "../../core/billing/billing-api";
 import { BillingClient, billingProblemLine, type FetchFn } from "../../core/billing/billing-client";
 import {
   canBuy,
@@ -87,6 +87,18 @@ describe("the billing client", () => {
     expect(await new BillingClient("https://api.example", portal.fetch).portal(TOKEN, "app")).toMatchObject({ ok: true });
     expect(portal.calls[0]).toMatchObject({ url: "https://api.example/billing/portal", body: { return: "app" } });
 
+    // a switch names its offer and nothing else, and a portal asked for without one says nothing of it
+    const switching = backend(200, { url: "https://billing.stripe.com/p/session/x/flow" });
+    const client = new BillingClient("https://api.example", switching.fetch);
+    expect(await client.portal(TOKEN, "web", undefined, "pro_month")).toEqual({ ok: true, value: "https://billing.stripe.com/p/session/x/flow" });
+    await client.portal(TOKEN, "app", "sylo-staging", "pro_month");
+    await client.portal(TOKEN, "desktop");
+    expect(switching.calls.map((call) => call.body)).toEqual([
+      { return: "web", switch: "pro_month" },
+      { return: "app", scheme: "sylo-staging", switch: "pro_month" },
+      { return: "desktop" },
+    ]);
+
     const held = backend(200, { code: "JANE" });
     expect(await new BillingClient("https://api.example", held.fetch).holdCode(TOKEN, " jane ")).toEqual({ ok: true, value: "JANE" });
     expect(held.calls[0]?.body).toEqual({ code: "jane" });
@@ -132,6 +144,17 @@ describe("the billing calls bound to a session", () => {
     expect(calls.map((call) => call.auth)).toEqual(["Bearer first", "Bearer second"]);
   });
 
+  it("passes a switch's offer through to the portal's request, and asks for the front page without one", async () => {
+    const { fetch: fetchFn, calls } = backend(200, { url: "https://billing.stripe.com/p/session/x" });
+    const api = billingApi({ backendToken: async () => TOKEN }, new BillingClient("https://api.example", fetchFn));
+    await api?.portal("web", "pro_month");
+    await api?.portal("desktop");
+    expect(calls.map((call) => [call.url, call.body])).toEqual([
+      ["https://api.example/billing/portal", { return: "web", switch: "pro_month" }],
+      ["https://api.example/billing/portal", { return: "desktop" }],
+    ]);
+  });
+
   it("is a network problem, and asks nobody, when the session has no token", async () => {
     const { fetch: fetchFn, calls } = backend(200, { open: false });
     const api = billingApi(
@@ -174,6 +197,26 @@ describe("the billing calls bound to a session", () => {
     // the memo's inputs are the session sources themselves, so a new render with the same sessions keeps the same client
     expect(owner).toMatch(/\}, \[isCompanion, isSignedIn, sessions, companionTokens, endpoints, refusals\]\);/);
     expect(owner).not.toMatch(/isSignedIn && !isCompanion && endpoints\.ok/);
+  });
+});
+
+describe("what a press on the Plan screen opens", () => {
+  it("is Checkout for an offer, the portal's front page to manage the plan, and the portal on Pro for the switch", async () => {
+    const asked: unknown[] = [];
+    const api = {
+      checkout: async (...args: unknown[]) => (asked.push(["checkout", ...args]), { ok: true as const, value: "c" }),
+      portal: async (...args: unknown[]) => (asked.push(["portal", ...args]), { ok: true as const, value: "p" }),
+    };
+    expect(await stripePage(api, "plus_month", "web")).toEqual({ ok: true, value: "c" });
+    await stripePage(api, "pro_month", "desktop");
+    expect(await stripePage(api, "portal", "web")).toEqual({ ok: true, value: "p" });
+    await stripePage(api, "switch", "desktop");
+    expect(asked).toEqual([
+      ["checkout", "plus_month", "web"],
+      ["checkout", "pro_month", "desktop"],
+      ["portal", "web"],
+      ["portal", "desktop", "pro_month"],
+    ]);
   });
 });
 
@@ -390,7 +433,9 @@ describe("the Plan screen's source keeps the spec's guards", () => {
 
   it("gets to Plus-to-Pro through the portal, never a Checkout, and cleans the cancelled return from the address", () => {
     expect(screen).toMatch(/const moves = switching && p\.tier === "pro"/);
-    expect(screen).toMatch(/label=\{t`Switch to Pro`\}\s+onPress=\{\(\) => void goTo\("portal"\)\}/);
+    expect(screen).toMatch(/label=\{t`Switch to Pro`\}\s+onPress=\{\(\) => void goTo\("switch"\)\}/);
+    expect(screen).toMatch(/title=\{t`Manage plan`\}\s+tone="action"\s+onPress=\{\(\) => void goTo\("portal"\)\}/);
+    expect(screen).toMatch(/const page = await stripePage\(api, kind, returnTarget\(\)\);/);
     // the screen's own navigation clears it: the router's setParams acts on the focused route (Settings, on a first web render), and a param cleared before the router's address is up is put back with it: ?checkout=cancelled stayed in the bar
     expect(screen).toMatch(/const navigation = useNavigation<.*>\(\);/);
     expect(screen).toMatch(/setTimeout\(\(\) => navigation\.setParams\(\{ checkout: undefined \}\), ROUTER_SETTLES_MS\)/);

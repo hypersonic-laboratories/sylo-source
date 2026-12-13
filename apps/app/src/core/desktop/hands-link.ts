@@ -8,6 +8,11 @@ export interface HandsLinkOptions {
   readonly token: () => (() => Promise<string>) | undefined;
   /** The device the host signs as, handed with each token (client protocol, rule 972): undefined where this device's keys are the page's. */
   readonly device?: () => (() => Promise<HostDevice | undefined>) | undefined;
+  /**
+   * The signed-in session's secret, handed to the host once it is linked so it renews its own tokens and its link recovers with no page behind it
+   * (`hands_session`): undefined while nobody is signed in with a session (a dev token is never handed). The host never gives it back.
+   */
+  readonly session?: () => string | undefined;
   /** Calls `ready` whenever the session's token source appears or changes; returns how to stop. The host is handed its token then, not at its next status. */
   readonly onToken?: (ready: () => void) => () => void;
   /** Every status read. Undefined says this window has no hands. */

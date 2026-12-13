@@ -126,6 +126,9 @@ struct Mac {
     /// The Keychain, for the link's secret, on a build signed by a team (`kept::Secrets`); `None` on an ad-hoc build, which keeps it in the
     /// link's file.
     secrets: Option<Arc<dyn super::kept::Secrets>>,
+    /// Where the session's secret is kept once it proved itself: the login Keychain under a service of its own, on a build signed by a team. A build
+    /// with no such place (ad-hoc) keeps the session in memory alone, and its page hands it again at each start.
+    session_secrets: Option<Arc<dyn super::kept::Secrets>>,
     /// This app's delivery endpoint for the programs of Sylo that share the person's sessions (rule 124), served for as long as the host is.
     endpoint: Mutex<Option<sylo_host_core::code::shared::endpoint::Registration>>,
     /// Who answers the person's confirmation and picker: `None` is the AppKit sheet; the code rig (`rig`) is the one that gives its own.
@@ -501,6 +504,10 @@ impl Native for Mac {
 
     fn secrets(&self) -> Option<Arc<dyn super::kept::Secrets>> {
         self.secrets.clone()
+    }
+
+    fn session_secrets(&self) -> Option<Arc<dyn super::kept::Secrets>> {
+        self.session_secrets.clone()
     }
 
     fn harness(&self, _: &Started<'_>) -> Option<&Harness> {
@@ -920,6 +927,8 @@ pub(crate) fn open_with(handle: &AppHandle, seams: &mut Seams) -> Option<Hands> 
         login_items,
         secrets: (secrets == SecretsFrom::Keychain && crate::keys::macos::signed_by_team())
             .then(|| Arc::new(KeychainSecrets { service: format!("{}.host", handle.config().identifier) }) as Arc<dyn super::kept::Secrets>),
+        session_secrets: (secrets == SecretsFrom::Keychain && crate::keys::macos::signed_by_team())
+            .then(|| Arc::new(KeychainSecrets { service: format!("{}.session", handle.config().identifier) }) as Arc<dyn super::kept::Secrets>),
         endpoint: Mutex::new(None),
     });
     native.serve_endpoint();
@@ -943,6 +952,10 @@ struct Wired {
 // The driver's thread has no pool of its own, so each call into Foundation gets one: nothing it leaves behind (a request that held the
 // token among it) outlives the call.
 impl System for Wired {
+    fn network(&self) -> Option<Arc<dyn crate::home::keeper::net::Network>> {
+        Some(Arc::new(crate::home::keeper::net::System))
+    }
+
     fn open(&self, attempt: u64, token: &str, events: &Driver) {
         autoreleasepool(|_| self.sockets.open(attempt, token, events));
     }

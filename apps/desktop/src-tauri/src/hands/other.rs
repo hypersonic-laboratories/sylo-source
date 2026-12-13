@@ -48,6 +48,8 @@ mod tests {
             },
             Request::Place { device: String::from("AAAAAAAAAAAAAAAAAAAAAA"), name: String::from("Beast") },
             Request::SetSlackCode { on: true },
+            Request::Session { session: Offered::new(String::from("a session")) },
+            Request::SessionForget,
         ];
         let requested: Vec<&str> = COMMANDS.into_iter().filter(|command| !ELSEWHERE.contains(command)).collect();
         assert_eq!(requests.iter().map(Request::command).collect::<Vec<_>>(), requested, "one request for each of the host's commands");

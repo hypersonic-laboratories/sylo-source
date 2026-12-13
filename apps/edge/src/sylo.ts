@@ -24315,7 +24315,7 @@ export class Sylo extends DurableObject<SyloEnv> {
    * categories come only when asked, and only to a connection that reads them (rule 932), read at the same instant as the week they add up to.
    */
   async #tellSparks(socket: WebSocket, frame: SparksGetFrame): Promise<void> {
-    await this.#plan?.settled();
+    await this.#plan?.asked();
     const { plan, used, limit, renews } = this.#spend.sparks();
     const split = frame.breakdown === true && minorOf(socket) >= SPARKS_BREAKDOWN_MINOR ? this.#spend.split() : undefined;
     const breakdown = split === undefined ? undefined : [...split.rows];

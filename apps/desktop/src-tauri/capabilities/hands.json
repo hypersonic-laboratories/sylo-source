@@ -23,6 +23,8 @@
     "allow-hands-set-remote",
     "allow-hands-relink",
     "allow-hands-place",
-    "allow-hands-set-slack-code"
+    "allow-hands-set-slack-code",
+    "allow-hands-session",
+    "allow-hands-session-forget"
   ]
 }

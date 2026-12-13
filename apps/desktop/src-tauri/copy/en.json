@@ -329,6 +329,7 @@
   "menu.quit": "Quit Sylo",
   "menu.ready": "Ready",
   "menu.settings": "Computer use settings…",
+  "menu.signed_out": "Signed out",
   "menu.tooltip": "Sylo",
   "menu.working": "Working…",
   "menu.working_in": "Working in {app}…",

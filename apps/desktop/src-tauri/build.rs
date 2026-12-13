@@ -37,6 +37,8 @@ const COMMANDS: &[&str] = &[
     "notify_previews_set",
     "diagnostics_take",
     "hands_set_slack_code",
+    "hands_session",
+    "hands_session_forget",
     "keys_generate",
     "keys_sign",
     "keys_hold_sign",

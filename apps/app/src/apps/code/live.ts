@@ -6,12 +6,12 @@
  * What the wire does not say, this does not invent: a session has no harness on it yet (Claude Code until a frame says otherwise), a host's sign-in is
  * learned from a start that was refused (`needs_permission`, detail `claude_login`), and what a session said stays on its host, read when asked.
  */
+
 import { t } from "@lingui/core/macro";
 import { REMOTE_BEFORE_EIGHT } from "@sylo/protocol/client/attachments";
 import { type ClientFrame, HOME_FOLDER, type RemoteSetupFrame, type ServerFrame } from "@sylo/protocol/client/frames";
 import { REMOTE_ASK_WAIT_MS } from "@sylo/protocol/client/remote-budget";
 import { type RemoteSetupState, remoteSetupActs } from "@sylo/protocol/client/remote-setup";
-
 import { GUEST_FOLDER, isGuest } from "@/core/guest";
 import { newId } from "@/core/platform/random";
 import { REMOTE_ATTACH_MAX } from "./attach";
@@ -42,6 +42,7 @@ import type {
   StartArgs,
 } from "./source";
 import { EMPTY } from "./source";
+import { staleHostResolver } from "./staleHost";
 
 /** What the app gives Remote to reach your Sylo with. */
 export interface RemoteLink {
@@ -310,13 +311,17 @@ export function createLive(link: RemoteLink): CodeSource {
       };
     });
   };
-  const build = (): Snapshot => ({
-    hosts: hostsOf(),
-    sessions,
-    asks: link.asks(),
-    loaded,
-    unavailable: missed && (waited || hostsHeard()),
-  });
+  const resolveHosts = staleHostResolver();
+  const build = (): Snapshot => {
+    const hosts = hostsOf();
+    return {
+      hosts,
+      sessions: resolveHosts(hosts, sessions),
+      asks: link.asks(),
+      loaded,
+      unavailable: missed && (waited || hostsHeard()),
+    };
+  };
   /** Tells the screens the snapshot changed, when it did: hosts, questions and sessions that did not change stay the objects they were, and a list that changed nothing is not news. */
   const emit = () => {
     const next = build();

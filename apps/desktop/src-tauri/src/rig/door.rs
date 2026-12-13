@@ -64,6 +64,8 @@ pub const REFUSED: &[&str] = &[
     "notify_previews_set",
     "diagnostics_take",
     "hands_set_slack_code",
+    "hands_session",
+    "hands_session_forget",
     "crypto_card_pay",
     "crypto_import_pick",
     "crypto_import_erase",
@@ -202,6 +204,8 @@ impl Door {
                 self.host(Ask::Token { token: Offered::new(text(args, "token")?.to_owned()), device: named })?
             }
             "hands_unlink" => self.host(Ask::Unlink)?,
+            "hands_session" => self.host(Ask::Session { session: Offered::new(text(args, "session")?.to_owned()) })?,
+            "hands_session_forget" => self.host(Ask::SessionForget)?,
             "hands_set_keep_awake" => self.host(Ask::SetKeepAwake { enabled: flag(args, "enabled")? })?,
             "hands_set_slack_code" => self.host(Ask::SetSlackCode { on: flag(args, "on")? })?,
             "hands_take_join" => self.host(Ask::TakeJoin)?,

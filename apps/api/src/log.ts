@@ -11,6 +11,7 @@ export type LogEvent =
   | "billing.duplicate_subscription"
   | "billing.event"
   | "billing.plan"
+  | "billing.portal"
   | "billing.reconcile"
   | "billing.request"
   | "billing.stripe_error"

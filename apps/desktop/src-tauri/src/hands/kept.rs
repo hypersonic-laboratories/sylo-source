@@ -32,6 +32,12 @@ pub const VERSION_APART: u64 = 2;
 /// build, names the host it is for, and a link whose host it doesn't name has no device recorded (an earlier link's file left behind, or
 /// one a rolled-back build made since).
 pub const DEVICE_FILE: &str = "link-device";
+/// What the page last named for this link to sign as: the tag its keys were made under and the head it verified, in a file of its own beside the
+/// link's, so a host started with no page names its signer from it. Nothing secret is in it (a key tag and a signed public bundle head); it is the
+/// person's alone (0600), read strictly, only by this build, and it names the host it is for.
+pub const NAMED_FILE: &str = "link-named";
+// A bundle head is at most 64 KiB, and base64url makes it a third larger.
+const MAX_NAMED: u64 = 98_304;
 /// What a version 2 file's link says in place of its secret, for a place that doesn't say its own word.
 const APART: &str = "keychain";
 /// How the name of a temporary file `replace_file` writes ends.
@@ -121,6 +127,38 @@ fn with_device(link: Link, path: &Path) -> Link {
     };
     let device = read_device(&device_path(path), identity.host_id());
     Link::Linked { pin, identity: identity.with_device(device) }
+}
+
+/// Writes down that the page named the device under `tag` with `head` (base64url) for the host `host`, in the folder `dir`.
+pub fn write_named(dir: &Path, host: &str, tag: &str, head: &str) -> io::Result<()> {
+    let record = serde_json::to_vec(&json!({"hostId": host, "tag": tag, "head": head}))?;
+    if record.len() as u64 > MAX_NAMED {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "too large"));
+    }
+    let (fresh, path) = (dir.join(format!("{NAMED_FILE}.new")), dir.join(NAMED_FILE));
+    let _ = fs::remove_file(&fresh);
+    let written = crate::home::private::write_whole(&fresh, &path, &record);
+    if written.is_err() {
+        let _ = fs::remove_file(&fresh);
+    }
+    written
+}
+
+/// The tag and head the file in `dir` records for the host `host`: none for a file that is missing, isn't private, isn't exactly that record, or is
+/// another host's.
+pub fn read_named(dir: &Path, host: &str) -> Option<(String, String)> {
+    let mut bytes = Vec::new();
+    super::sealed::private_read(&dir.join(NAMED_FILE)).ok()?.take(MAX_NAMED + 1).read_to_end(&mut bytes).ok().filter(|_| bytes.len() as u64 <= MAX_NAMED)?;
+    let value: Value = serde_json::from_slice(&bytes).ok()?;
+    let members = exact_members(&value, &["hostId", "tag", "head"])?;
+    (members.get("hostId")?.as_str()? == host).then_some(())?;
+    Some((String::from(members.get("tag")?.as_str()?), String::from(members.get("head")?.as_str()?)))
+}
+
+/// Forgets what was named.
+pub fn forget_named(dir: &Path) {
+    let _ = fs::remove_file(dir.join(NAMED_FILE));
+    let _ = fs::remove_file(dir.join(format!("{NAMED_FILE}.new")));
 }
 
 fn device_path(path: &Path) -> std::path::PathBuf {
@@ -267,7 +305,7 @@ mod tests {
 
     use serde_json::json;
 
-    use super::{DEVICE_FILE, Found, LINK_FILE, Secrets, read, read_with, write, write_with};
+    use super::{DEVICE_FILE, Found, LINK_FILE, NAMED_FILE, Secrets, forget_named, read, read_named, read_with, write, write_named, write_with};
     use crate::hands::link::Link;
     use crate::hands::link::tests::{ENV, linked};
     use crate::hands::testing::TempDir;
@@ -670,5 +708,22 @@ mod tests {
         assert_eq!(read_with(&path, ENV, Some(&secrets)), (made.clone(), Found::Linked));
         write_with(&path, ENV, &Link::Unlinked, Some(&secrets)).expect("forgotten");
         assert!(!dir.path().join(DEVICE_FILE).exists() && secrets.0.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn what_the_page_named_is_read_back_only_for_its_host_and_only_as_exactly_that_record() {
+        let dir = TempDir::new("kept-named");
+        assert_eq!(read_named(dir.path(), "host"), None);
+        write_named(dir.path(), "host", "tag-1", "aGVhZA").expect("written");
+        assert_eq!(read_named(dir.path(), "host"), Some((String::from("tag-1"), String::from("aGVhZA"))));
+        assert_eq!(read_named(dir.path(), "other"), None, "another host's link has none named");
+        let path = dir.path().join(NAMED_FILE);
+        let found = crate::home::private::look(&path).expect("the file");
+        assert!(found.file && found.own && found.private, "{found:?}");
+        fs::write(&path, br#"{"hostId":"host","tag":"t","head":"h","more":1}"#).expect("rewritten");
+        assert_eq!(read_named(dir.path(), "host"), None, "a member more is no record");
+        write_named(dir.path(), "host", "tag-2", "aGVhZA").expect("written");
+        forget_named(dir.path());
+        assert_eq!(read_named(dir.path(), "host"), None);
     }
 }

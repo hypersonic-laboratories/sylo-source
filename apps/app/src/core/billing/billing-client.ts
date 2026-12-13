@@ -59,9 +59,13 @@ export class BillingClient {
     return result.ok ? { ok: true, value: result.value.url } : result;
   }
 
-  /** Stripe's customer portal (the card, the invoices, switching plans, cancelling), to open as it is. */
-  async portal(backendToken: string, to: BillingReturn, scheme?: string): Promise<BillingResult<string>> {
-    const result = await this.#request("POST", billingPaths.portal, { return: to, ...schemeFor(to, scheme) }, billingUrlSchema, backendToken);
+  /**
+   * Stripe's customer portal (the card, the invoices, switching plans, cancelling), to open as it is. With `switchTo`, it opens on Stripe's page that
+   * confirms the move to that offer, where Stripe makes one.
+   */
+  async portal(backendToken: string, to: BillingReturn, scheme?: string, switchTo?: BillingOffer): Promise<BillingResult<string>> {
+    const body = { return: to, ...schemeFor(to, scheme), ...(switchTo === undefined ? {} : { switch: switchTo }) };
+    const result = await this.#request("POST", billingPaths.portal, body, billingUrlSchema, backendToken);
     return result.ok ? { ok: true, value: result.value.url } : result;
   }
 

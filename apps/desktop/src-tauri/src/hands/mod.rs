@@ -16,6 +16,7 @@ pub mod account;
 pub mod activity;
 pub mod attributed_body;
 pub mod awake;
+pub mod backend;
 pub mod browser_manifest;
 pub mod chats;
 // The program `code_exec` runs; only the Mac's host lists the op.
@@ -114,6 +115,42 @@ pub(crate) use windows::forget_login;
 #[cfg(target_os = "windows")]
 pub(crate) use windows::idle_ms as hid_idle_ms;
 pub mod menu_bar;
+pub mod mint;
+/// The system's plain HTTPS exchange, the one `home::keeper` has on a Mac and on Windows. Linux has no host of that kind, so it takes the same
+/// types alone (no system client behind them): the minter's logic builds and is tested there, and its `System` hands none, so it mints nothing.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub use crate::home::keeper::net;
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+#[allow(dead_code)]
+pub mod net {
+    //! The types of `home::keeper::net` the minter takes, as that module has them; there is no system client behind them here.
+    use std::time::Duration;
+
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Asked {
+        pub method: String,
+        pub url: String,
+        pub headers: Vec<(String, String)>,
+        pub body: Vec<u8>,
+        pub timeout: Duration,
+    }
+
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Answered {
+        pub status: u16,
+        pub headers: Vec<(String, String)>,
+        pub body: Vec<u8>,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct Unreached;
+
+    pub trait Network: Send + Sync {
+        /// # Errors
+        /// [`Unreached`] when no answer came.
+        fn send(&self, asked: &Asked, keep: &[&str]) -> Result<Answered, Unreached>;
+    }
+}
 pub mod native_host;
 mod other;
 pub mod outline;

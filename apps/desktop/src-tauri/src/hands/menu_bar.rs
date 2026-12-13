@@ -22,6 +22,8 @@ pub struct Glance {
     pub asking: bool,
     /// Where the person's Sylo lives, as the newest head the window named says.
     pub place: Place,
+    /// The backend no longer takes the session this computer asks for its tokens with: the person signs in again.
+    pub signed_out: bool,
 }
 
 /// Where the person's Sylo lives. Only what the host proved natively: the head it checked, and for another computer the name the window gave
@@ -42,6 +44,7 @@ pub enum Place {
 pub enum Mood {
     NotLinked,
     Offline,
+    SignedOut,
     Elsewhere,
     Ready,
     Working,
@@ -62,6 +65,8 @@ impl Mood {
             Self::NotLinked
         } else if glance.elsewhere {
             Self::Elsewhere
+        } else if !glance.online && glance.signed_out {
+            Self::SignedOut
         } else if !glance.online {
             Self::Offline
         } else {
@@ -71,7 +76,7 @@ impl Mood {
 
     pub const fn glyph(self) -> Glyph {
         match self {
-            Self::NotLinked | Self::Offline | Self::Elsewhere | Self::Ready => Glyph::Idle,
+            Self::NotLinked | Self::Offline | Self::SignedOut | Self::Elsewhere | Self::Ready => Glyph::Idle,
             Self::Working => Glyph::Acting,
             Self::Asking => Glyph::Asking,
             Self::Paused => Glyph::Paused,
@@ -112,6 +117,7 @@ pub fn shown(glance: &Glance) -> Shown {
         (Mood::Working, _) => String::from(copy::template("menu.working")),
         (Mood::NotLinked, _) => String::from(copy::template("menu.not_linked")),
         (Mood::Offline, _) => String::from(copy::template("menu.offline")),
+        (Mood::SignedOut, _) => String::from(copy::template("menu.signed_out")),
         (Mood::Elsewhere, _) => String::from(copy::template("menu.elsewhere")),
         (Mood::Ready, _) => String::from(copy::template("menu.ready")),
         (Mood::Asking, _) => String::from(copy::template("menu.asking")),
@@ -394,6 +400,7 @@ pub(crate) fn copy_keys() -> Vec<(String, Vec<&'static str>)> {
         "menu.paused",
         "menu.not_linked",
         "menu.offline",
+        "menu.signed_out",
         "menu.elsewhere",
         "menu.place_cloud",
         "menu.place_this",
@@ -416,7 +423,7 @@ mod tests {
     use super::{GLYPH_PX, Glance, Glyph, Item, Mood, PLACE_AT, Place, Tray, draw, draw_for_taskbar, items, shown};
 
     fn ready() -> Glance {
-        Glance { paused: false, linked: true, online: true, elsewhere: false, acting: None, asking: false, place: Place::Cloud }
+        Glance { paused: false, linked: true, online: true, elsewhere: false, acting: None, asking: false, place: Place::Cloud, signed_out: false }
     }
 
     #[test]
@@ -425,6 +432,8 @@ mod tests {
             (ready(), Mood::Ready, "Ready", Glyph::Idle),
             (Glance { linked: false, online: false, ..ready() }, Mood::NotLinked, "Not linked", Glyph::Idle),
             (Glance { online: false, ..ready() }, Mood::Offline, "Offline", Glyph::Idle),
+            (Glance { online: false, signed_out: true, ..ready() }, Mood::SignedOut, "Signed out", Glyph::Idle),
+            (Glance { online: true, signed_out: true, ..ready() }, Mood::Ready, "Ready", Glyph::Idle),
             (Glance { online: false, elsewhere: true, ..ready() }, Mood::Elsewhere, "Your Sylo lives on another computer", Glyph::Idle),
             (Glance { acting: Some(Some(String::from("Mail"))), ..ready() }, Mood::Working, "Working in Mail…", Glyph::Acting),
             (Glance { acting: Some(None), ..ready() }, Mood::Working, "Working…", Glyph::Acting),

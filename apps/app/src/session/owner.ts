@@ -107,6 +107,7 @@ import { linkTodoReceipts } from "@/features/chat/noted/todo-receipts-link";
 import { offerPlace } from "@/features/chat/notice/offer-store";
 import { linkOnboarding } from "@/features/chat/onboarding/live";
 import { useOpenMessage } from "@/features/chat/open-message-store";
+import { releaseHostSession } from "@/features/hands/host-session";
 import { leaveSignedOut } from "@/features/hands/store";
 import { custodyBeside } from "@/features/library/locked/lock-custody";
 import { platformLockCustody } from "@/features/library/locked/lock-custody-platform";
@@ -413,7 +414,8 @@ class SessionOwner {
       forgetProfile(store),
       forgetPhoneChecked(store),
       forgetPendingSignIn(store),
-      leaving.then(() => (ending?.kind === "session" ? client?.signOut(ending.session) : undefined)),
+      // the desktop host forgets the session first, so it asks for no token with a session the backend is about to end
+      leaving.then(() => (ending?.kind === "session" ? releaseHostSession().then(() => client?.signOut(ending.session)) : undefined)),
     ]).catch(() => undefined);
   };
 

@@ -8,7 +8,7 @@ import { NOTICES } from "@sylo/loop/turns";
 import { type ServerFrame, SPARKS_MINOR, type SparksFrame } from "@sylo/protocol/client/frames";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SpendGuard } from "./model/spend.ts";
-import { PLAN_READ_EVERY_MS } from "./plan-read.ts";
+import { PLAN_ASKED_FRESH_MS, PLAN_READ_EVERY_MS } from "./plan-read.ts";
 import { PLANS, SPARKS_PER_USD } from "./sparks.ts";
 import { syloStub } from "./sylo.ts";
 import { TEST_BACKEND_URL, TestBackend, TestPerson } from "./test-backend.ts";
@@ -111,6 +111,21 @@ describe("an account's plan", () => {
     await vi.waitFor(() => expect(backend.planAnswered).toEqual([{ method: "GET", target: "/v1/plan", status: 200 }]), { timeout: 5000 });
     expect(await meter(device)).toMatchObject({ plan: "plus", limit: PLANS.plus.sparksPerWeek });
     expect(backend.planAnswered).toHaveLength(1);
+  });
+
+  it("is read again when a screen asks once the plan held is 10 seconds old, so one just bought shows in the next answer", async () => {
+    const person = new TestPerson();
+    const backend = new TestBackend(person);
+    serve(backend);
+    const { device } = await opened(person);
+    expect(await meter(device)).toMatchObject({ plan: "free", limit: PLANS.free.sparksPerWeek });
+    backend.plan = "plus";
+    expect(await meter(device)).toMatchObject({ plan: "free" });
+    expect(backend.planAnswered).toHaveLength(1);
+    const real = Date.now.bind(Date);
+    vi.spyOn(Date, "now").mockImplementation(() => real() + PLAN_ASKED_FRESH_MS);
+    expect(await meter(device)).toMatchObject({ plan: "plus", limit: PLANS.plus.sparksPerWeek });
+    expect(backend.planAnswered).toHaveLength(2);
   });
 
   it.each([

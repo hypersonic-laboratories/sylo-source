@@ -16,6 +16,9 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::hands::net::Network;
+
+use super::backend::Backend;
 use super::code::seq::Sequencer;
 use super::code::stream::lanes::Lanes;
 use super::code::stream::streams::{MakePlane, Plane, Port};
@@ -23,9 +26,11 @@ use super::code::{CodeEvent, Sink};
 use super::code_local::Routes;
 use super::connection::{Action, Connection, DataIn, Failure, Route, State, Status};
 use super::exec::Listener;
-use super::link::{EdgeToken, Identity};
+use super::kept::Secrets;
+use super::link::{EdgeToken, Identity, TokenRefused};
 use super::local::Door;
 use super::log;
+use super::mint::{self, Answer, Outcome, Schedule, Session};
 use super::sign::{Home, Sign};
 use super::wire::{AskEvent, HostCall, HostCode, HostResult, HostState, Label, Message, Platform};
 
@@ -75,6 +80,11 @@ pub trait System: Send + Sync {
     fn working(&self, working: bool);
     /// The device is linked, or isn't any more: the system doesn't put the app to rest meanwhile.
     fn linked(&self, linked: bool);
+    /// The system's way out to this build's backend, which the core asks for its own edge tokens through (`mint`). A system with none leaves the
+    /// page to hand over every token.
+    fn network(&self) -> Option<Arc<dyn Network>> {
+        None
+    }
 }
 
 /// The host, as the driver reaches it: the single entry for calls, and the link the person made.
@@ -116,6 +126,19 @@ pub trait Up: Send + Sync + 'static {
     /// The system the host says it runs on, read once as the driver starts.
     fn platform(&self) -> Platform {
         Platform::Macos
+    }
+    /// This build's backend, which the core's own renewal of tokens asks: none for a build given none, or before its edge is known.
+    fn backend(&self) -> Option<Backend> {
+        None
+    }
+    /// A token the backend gave, read as the link reads one the page hands: the linked account's, or why not. A token of a device not linked yet is
+    /// another account's here: the core's session is only ever for the account this computer is linked to.
+    fn check_token(&self, _token: &str) -> Result<EdgeToken, TokenRefused> {
+        Err(TokenRefused::Malformed)
+    }
+    /// Where a session that proved itself is kept apart from memory, where this system has a place for it.
+    fn session_secrets(&self) -> Option<Arc<dyn Secrets>> {
+        None
     }
 }
 
@@ -167,6 +190,15 @@ pub enum Event {
     },
     /// A token the link checked.
     Token(EdgeToken),
+    /// The session's secret, handed over by the page (`hands_session`): from here on the core asks for its own tokens.
+    Session(Session),
+    /// The page signed out (`hands_session_forget`): the session is forgotten, in memory and in the keystore.
+    SessionForget,
+    /// What the backend answered the request of `generation` for a token.
+    Minted {
+        generation: u64,
+        answer: Answer,
+    },
     /// The person unlinked the device.
     Unlinked,
     /// The Mac is about to sleep.
@@ -183,12 +215,40 @@ pub enum Event {
 pub struct Shown {
     pub state: State,
     pub wants_token: bool,
+    pub session: SessionWord,
 }
 
 impl Default for Shown {
     fn default() -> Self {
-        Self { state: State::NotLinked, wants_token: false }
+        Self { state: State::NotLinked, wants_token: false, session: SessionWord::None }
     }
+}
+
+/// Whether the core holds a session to ask for its own tokens with, in one word.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SessionWord {
+    None,
+    Held,
+    /// The backend said the session is dead: the person signs in again.
+    SignedOut,
+}
+
+impl SessionWord {
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Held => "held",
+            Self::SignedOut => "signed_out",
+        }
+    }
+}
+
+/// The session the core holds, and the host it was handed for. `sealed` once its first token proved it the linked account's and the keystore
+/// holds it.
+struct Held {
+    session: Session,
+    host: String,
+    sealed: bool,
 }
 
 /// Where events for the driver go, from any thread.
@@ -518,6 +578,14 @@ struct Core<U: Up> {
     reader: StatusReader,
     /// Where the watchdog sees the driver: whether it is inside an event, and which socket it holds.
     pulse: Arc<Pulse>,
+    /// The core's own renewal of tokens (`mint`): its schedule, the session it asks with, and what is known of the request in flight.
+    mint: Schedule,
+    session: Option<Held>,
+    signed_out: bool,
+    /// The core's clock and the host's, read when the request in flight was made: a token's end is counted from then.
+    asked: Option<(u64, u64)>,
+    /// A token the core got that the host would not yet prove a `host_hello` for (`Connection::would_prove`): offered when it would.
+    waiting_proof: Option<EdgeToken>,
 }
 
 /// What the host says of itself, read by a thread of its own and waited for only a moment: a probe that never returns leaves the last
@@ -660,12 +728,23 @@ impl<U: Up> Core<U> {
             data_attempt: None,
             reader: StatusReader::new(up, &system_for_reader, first),
             pulse: Arc::new(Pulse::new()),
+            mint: Schedule::new(seed ^ 0x6d69_6e74_5f73_6564),
+            session: None,
+            signed_out: false,
+            asked: None,
+            waiting_proof: None,
         })
     }
 
     /// When `tick` next has something to do, if ever.
     fn due(&self) -> Option<u64> {
-        self.asleep_until.or_else(|| self.connection.next_tick())
+        let link = self.asleep_until.or_else(|| self.connection.next_tick());
+        // Nothing is asked of the backend on a Mac that is on its way to sleep, whose network goes with it.
+        let mint = if self.asleep_until.is_some() { None } else { self.mint.due() };
+        match (link, mint) {
+            (Some(link), Some(mint)) => Some(link.min(mint)),
+            (link, mint) => link.or(mint),
+        }
     }
 
     /// Takes one event at `now`, on the forward clock. False once the host is gone.
@@ -680,6 +759,7 @@ impl<U: Up> Core<U> {
             self.connection.sign_with(signer);
             actions.extend(self.connection.reconsider(now));
         }
+        actions.extend(self.offer_waiting(now));
         actions.extend(match event {
             Event::Opened { attempt } => {
                 // The pictures a connection began to receive are its own: a part that comes on a later one finds them freed (device-host change `host-attach-window`).
@@ -716,6 +796,7 @@ impl<U: Up> Core<U> {
                 if let Some(token) = token {
                     actions.extend(self.take(token.on_clock(up.now(), now), now));
                 }
+                self.recall_session(&*up, now);
                 actions
             }
             Event::Relinked { identity, token } => {
@@ -723,11 +804,22 @@ impl<U: Up> Core<U> {
                 self.held = None;
                 let mut actions = self.connection.relink(identity, now);
                 actions.extend(self.take(token.on_clock(up.now(), now), now));
+                self.recall_session(&*up, now);
                 actions
             }
             // A token ends by the host's own clock, and the connection counts on the forward one: its time left is carried over.
             Event::Token(token) => self.take(token.on_clock(up.now(), now), now),
+            Event::Session(session) => {
+                self.take_session(&*up, session, now);
+                Vec::new()
+            }
+            Event::SessionForget => {
+                self.drop_session(&*up);
+                Vec::new()
+            }
+            Event::Minted { generation, answer } => self.minted(&*up, generation, answer, now),
             Event::Unlinked => {
+                self.drop_session(&*up);
                 self.host_id = None;
                 self.held = None;
                 self.driver.data.submit(DataWork::End);
@@ -742,7 +834,7 @@ impl<U: Up> Core<U> {
         if self.host_id.is_some() {
             self.rest();
         }
-        self.act(&up, actions);
+        self.act(&up, actions, now);
         self.sync_data();
         self.keep_learned(&*up);
         self.settle(&*up);
@@ -810,10 +902,13 @@ impl<U: Up> Core<U> {
             return true;
         }
         self.asleep_until = None;
+        if let Some(generation) = self.mint.fire(now) {
+            self.start_mint(&*up, generation, now);
+        }
         // The lock is read again at every tick, so a lock or an unlock the system never told is still said within a ping's time.
         let mut actions = self.say_status(now);
         actions.extend(self.awake(now));
-        self.act(&up, actions);
+        self.act(&up, actions, now);
         self.sync_data();
         self.keep_learned(&*up);
         self.settle(&*up);
@@ -839,6 +934,7 @@ impl<U: Up> Core<U> {
     fn wake(&mut self, now: u64) -> Vec<Action> {
         log::event("hands.wake", &[]);
         self.asleep_until = None;
+        self.mint.nudge(now);
         let mut actions = self.drop_socket(now);
         actions.extend(self.say_status(now));
         // The token that waited for the waking is the one to connect with: it is taken before the connection is nudged.
@@ -858,6 +954,7 @@ impl<U: Up> Core<U> {
             return Vec::new();
         }
         log::event("hands.network", &[]);
+        self.mint.nudge(now);
         self.connection.nudge(now)
     }
 
@@ -869,6 +966,163 @@ impl<U: Up> Core<U> {
             return Vec::new();
         }
         self.connection.token(token, now)
+    }
+
+    // Whether this build can ask its backend for tokens: it was given one, and its system has a way out to it.
+    fn can_mint(&self, up: &U) -> bool {
+        up.backend().is_some() && self.system.network().is_some()
+    }
+
+    // The session the page handed: asked with at once, and kept apart once its first token proves it the linked account's. The same session handed
+    // again (every start of the page) changes nothing; another replaces it, and what was kept for the old one goes.
+    fn take_session(&mut self, up: &U, session: Session, now: u64) {
+        let Some(host) = self.host_id.clone() else {
+            return;
+        };
+        if !self.can_mint(up) {
+            return;
+        }
+        if self.session.as_ref().is_some_and(|held| held.host == host && held.session.same(&session)) {
+            return;
+        }
+        self.forget_kept(up);
+        self.session = Some(Held { session, host, sealed: false });
+        self.signed_out = false;
+        self.mint.give(now);
+    }
+
+    // A session kept for the host from an earlier run is asked with at once; one held in memory follows a relink to the new host id.
+    fn recall_session(&mut self, up: &U, now: u64) {
+        let Some(host) = self.host_id.clone() else {
+            return;
+        };
+        if let Some(held) = &mut self.session {
+            if held.host != host {
+                if let Some(secrets) = up.session_secrets() {
+                    secrets.forget(&held.host);
+                }
+                held.host = host;
+                held.sealed = false;
+            }
+            return;
+        }
+        if !self.can_mint(up) {
+            return;
+        }
+        let Some(session) = up.session_secrets().and_then(|secrets| Session::kept(&*secrets, &host)) else {
+            return;
+        };
+        self.session = Some(Held { session, host, sealed: true });
+        self.signed_out = false;
+        self.mint.give(now);
+    }
+
+    // What the keystore holds for the session of this host, or of the one held, is forgotten.
+    fn forget_kept(&self, up: &U) {
+        let Some(secrets) = up.session_secrets() else {
+            return;
+        };
+        for host in self.session.iter().map(|held| held.host.as_str()).chain(self.host_id.as_deref()) {
+            secrets.forget(host);
+        }
+    }
+
+    // The session is forgotten: in memory and in the keystore. Nothing is asked of the backend until another is handed.
+    fn drop_session(&mut self, up: &U) {
+        self.forget_kept(up);
+        self.session = None;
+        self.signed_out = false;
+        self.waiting_proof = None;
+        self.mint.end();
+    }
+
+    // The request is made on a thread of its own: the driver never waits for the network.
+    fn start_mint(&mut self, up: &U, generation: u64, now: u64) {
+        let request = self.session.as_ref().zip(up.backend()).map(|(held, backend)| held.session.request(&backend));
+        self.asked = Some((now, up.now()));
+        let started = request.zip(self.system.network()).is_some_and(|(asked, network)| mint::spawn(network, asked, generation, self.driver.clone()));
+        if !started {
+            self.mint.answered(generation, Outcome::Transient, now);
+        }
+    }
+
+    // What the backend answered. A token is checked as the page's would be, and only the linked account's reaches the connection.
+    fn minted(&mut self, up: &U, generation: u64, answer: Answer, now: u64) -> Vec<Action> {
+        if !self.mint.current(generation) {
+            return Vec::new();
+        }
+        let (asked_at, asked_host) = self.asked.unwrap_or((now, up.now()));
+        let mut token = None;
+        let outcome = match answer {
+            Answer::Token(text) => match up.check_token(&text) {
+                Ok(checked) => {
+                    // The token ends as long after the request was made as it said then, on this clock.
+                    let checked = checked.on_clock(asked_host, asked_at);
+                    let outcome = Outcome::Good { ends_at: checked.expires_at() };
+                    token = Some(checked);
+                    outcome
+                }
+                Err(TokenRefused::OtherAccount) => Outcome::Foreign,
+                Err(_) => Outcome::Later,
+            },
+            Answer::Dead => Outcome::Dead,
+            Answer::Limited(ms) => Outcome::Limited(ms),
+            Answer::Transient => Outcome::Transient,
+        };
+        let took = now.saturating_sub(asked_at);
+        self.mint.answered(generation, outcome, now);
+        match outcome {
+            Outcome::Dead => {
+                mint::note(401, took);
+                self.drop_session(up);
+                self.signed_out = true;
+                Vec::new()
+            }
+            Outcome::Foreign => {
+                mint::note(1, took);
+                self.drop_session(up);
+                Vec::new()
+            }
+            Outcome::Good { .. } => {
+                mint::note(200, took);
+                if let (Some(held), Some(secrets)) = (&mut self.session, up.session_secrets())
+                    && !held.sealed
+                {
+                    held.sealed = held.session.keep(&*secrets, &held.host);
+                }
+                token.map_or_else(Vec::new, |token| self.offer(token, now))
+            }
+            Outcome::Limited(_) => {
+                mint::note(429, took);
+                Vec::new()
+            }
+            Outcome::Later => {
+                mint::note(2, took);
+                Vec::new()
+            }
+            Outcome::Transient => {
+                mint::note(0, took);
+                Vec::new()
+            }
+        }
+    }
+
+    // A token the core got is offered to the connection only when the host would say the same `host_hello` it says after a page hand-over.
+    fn offer(&mut self, token: EdgeToken, now: u64) -> Vec<Action> {
+        if self.connection.would_prove() {
+            self.waiting_proof = None;
+            self.take(token, now)
+        } else {
+            self.waiting_proof = Some(token);
+            Vec::new()
+        }
+    }
+
+    fn offer_waiting(&mut self, now: u64) -> Vec<Action> {
+        match self.waiting_proof.take() {
+            Some(token) => self.offer(token, now),
+            None => Vec::new(),
+        }
     }
 
     // Awake: the token that waited is taken, and what is due runs.
@@ -907,7 +1161,7 @@ impl<U: Up> Core<U> {
         self.pulse.socket.store(attempt.unwrap_or(0), Ordering::SeqCst);
     }
 
-    fn act(&mut self, up: &Arc<U>, actions: Vec<Action>) {
+    fn act(&mut self, up: &Arc<U>, actions: Vec<Action>, now: u64) {
         for action in actions {
             match action {
                 Action::Open { attempt, token } => {
@@ -921,7 +1175,9 @@ impl<U: Up> Core<U> {
                     self.system.close(attempt, code);
                 }
                 // The page sees these in what the driver shows, below.
-                Action::WantToken | Action::Outdated => {}
+                Action::Outdated => {}
+                // The core asks the backend for one itself, at once, when it holds a session; the page's hand-over stays as it was.
+                Action::WantToken => self.mint.want(now),
                 // Read on the host's own clock, which the call's budget and its Ask are counted on.
                 Action::Call { call, .. } => {
                     self.running.insert(call.call_id.clone());
@@ -939,6 +1195,7 @@ impl<U: Up> Core<U> {
                     up.stop_acting();
                 }
                 Action::NotLinked => {
+                    self.drop_session(&**up);
                     self.driver.data.submit(DataWork::End);
                     log::event("hands.not_linked", &[]);
                     if let Some(host_id) = self.host_id.take() {
@@ -967,7 +1224,14 @@ impl<U: Up> Core<U> {
         }
         self.rest();
         self.driver.commands.store(self.connection.takes_commands(), Ordering::SeqCst);
-        let shown = Shown { state: self.connection.state(), wants_token: self.connection.wants_token() };
+        let session = if self.session.is_some() {
+            SessionWord::Held
+        } else if self.signed_out {
+            SessionWord::SignedOut
+        } else {
+            SessionWord::None
+        };
+        let shown = Shown { state: self.connection.state(), wants_token: self.connection.wants_token(), session };
         if shown != self.shown {
             self.shown = shown;
             *self.driver.shown.lock().unwrap_or_else(PoisonError::into_inner) = shown;
@@ -1050,12 +1314,17 @@ mod tests {
 
     use serde_json::{Value, json};
 
-    use super::{ASLEEP_FOR_MS, Core, Driver, Event, Forward, Running, Shown, System, Up, start};
+    use super::{ASLEEP_FOR_MS, Core, Driver, Event, Forward, Running, SessionWord, Shown, System, Up, start};
+    use crate::hands::backend::Backend;
     use crate::hands::connection::{FIRST_RETRY_MS, Failure, LAST_RETRY_MS, PING_EVERY_MS, State};
     use crate::hands::exec::Listener;
-    use crate::hands::link::tests::{ENV, NOW, identity, linked, with};
+    use crate::hands::kept::Secrets;
+    use crate::hands::link::TokenRefused;
+    use crate::hands::link::tests::{ENV, NOW, account, identity, linked, with};
     use crate::hands::link::{Checked, EdgeToken, Link};
     use crate::hands::local::Door;
+    use crate::hands::mint::Session;
+    use crate::hands::net::{Answered, Asked, Network, Unreached};
     use crate::hands::ops::Code;
     use crate::hands::policy::Grant;
     use crate::hands::queue::{Cancelled, Ended, Next, Pushed, Queue, Stop};
@@ -1094,6 +1363,8 @@ mod tests {
         hang_open: AtomicBool,
         /// While set, `locked` never returns.
         hang_locked: AtomicBool,
+        /// The way out to the backend, when the build has one.
+        net: Mutex<Option<Arc<dyn Network>>>,
     }
 
     impl System for Fake {
@@ -1135,6 +1406,10 @@ mod tests {
             held(&self.name).clone()
         }
 
+        fn network(&self) -> Option<Arc<dyn Network>> {
+            held(&self.net).clone()
+        }
+
         fn random(&self, bytes: &mut [u8]) -> bool {
             bytes.fill(7);
             true
@@ -1171,6 +1446,66 @@ mod tests {
         /// The word this host says of how Remote stands, when it says one.
         remote: Mutex<Option<crate::hands::code::readiness::Remote>>,
         platform: Platform,
+        /// What the core's own renewal of tokens reaches through the host: the link its tokens are checked against, and the keystore.
+        minting: Minting,
+    }
+
+    /// The host's side of the core's own renewal: the link a token is checked against, and the keystore a proven session is kept in.
+    #[derive(Default)]
+    struct Minting {
+        link: Mutex<Link>,
+        keystore: Arc<Keystore>,
+    }
+
+    /// A keystore in memory, counting what was kept in it.
+    #[derive(Default)]
+    struct Keystore {
+        held: Mutex<std::collections::BTreeMap<String, String>>,
+        kept: AtomicU64,
+    }
+
+    impl Secrets for Keystore {
+        fn keep(&self, host: &str, secret: &str) -> bool {
+            self.kept.fetch_add(1, Ordering::SeqCst);
+            held(&self.held).insert(String::from(host), String::from(secret));
+            true
+        }
+
+        fn read(&self, host: &str) -> Option<String> {
+            held(&self.held).get(host).cloned()
+        }
+
+        fn forget(&self, host: &str) {
+            held(&self.held).remove(host);
+        }
+    }
+
+    /// The backend, as the tests stand in for it: each request is written down, and answered from what the test queued.
+    #[derive(Default)]
+    struct FakeNet {
+        asked: Mutex<Vec<Asked>>,
+        answers: Mutex<std::collections::VecDeque<Result<Answered, Unreached>>>,
+    }
+
+    impl Network for FakeNet {
+        fn send(&self, asked: &Asked, _keep: &[&str]) -> Result<Answered, Unreached> {
+            held(&self.asked).push(asked.clone());
+            held(&self.answers).pop_front().unwrap_or(Err(Unreached))
+        }
+    }
+
+    impl FakeNet {
+        fn said(&self, status: u16, body: &str) {
+            held(&self.answers).push_back(Ok(Answered { status, headers: Vec::new(), body: body.as_bytes().to_vec() }));
+        }
+
+        fn gave(&self, token: &str) {
+            self.said(200, &json!({"edgeToken": token, "backendToken": "b", "expires": 0}).to_string());
+        }
+
+        fn count(&self) -> usize {
+            held(&self.asked).len()
+        }
     }
 
     /// A device named by the page, whose head says where the Sylo lives.
@@ -1274,6 +1609,23 @@ mod tests {
         fn platform(&self) -> Platform {
             self.platform
         }
+
+        fn backend(&self) -> Option<Backend> {
+            Some(Backend::for_tests("https://api.example.com"))
+        }
+
+        fn check_token(&self, token: &str) -> Result<EdgeToken, TokenRefused> {
+            match held(&self.minting.link).check(token, ENV, self.wall.load(Ordering::SeqCst)) {
+                Ok(Checked::Token(token)) => Ok(token),
+                Ok(Checked::FirstLink(_)) => Err(TokenRefused::OtherAccount),
+                Err(why) => Err(why),
+            }
+        }
+
+        fn session_secrets(&self) -> Option<Arc<dyn Secrets>> {
+            let keystore: Arc<dyn Secrets> = self.minting.keystore.clone();
+            Some(keystore)
+        }
     }
 
     /// A driver's core with nothing running behind it: each test hands it events and the time, and reads what it did.
@@ -1312,6 +1664,7 @@ mod tests {
                 stopped: AtomicU64::new(0),
                 remote: Mutex::default(),
                 platform,
+                minting: Minting::default(),
             });
             let system: Arc<dyn System> = fake.clone();
             let core = Core::new(&host, system, driver, 7).expect("a core");
@@ -1501,18 +1854,18 @@ mod tests {
     #[test]
     fn links_opens_and_says_who_it_is() {
         let mut bench = Bench::new();
-        assert_eq!(bench.core.driver.shown(), Shown { state: State::NotLinked, wants_token: false });
+        assert_eq!(bench.core.driver.shown(), Shown { state: State::NotLinked, wants_token: false, session: SessionWord::None });
         // Linked when the app started, it has no token yet, and says so to the page.
         bench.link = linked(1).0;
         bench.handle(Event::Linked { identity: identity(1), token: None });
         assert_eq!(bench.did(), [Did::Linked(true)]);
-        assert_eq!(bench.core.driver.shown(), Shown { state: State::Offline, wants_token: true });
+        assert_eq!(bench.core.driver.shown(), Shown { state: State::Offline, wants_token: true, session: SessionWord::None });
         assert_eq!(bench.host.moved.load(Ordering::SeqCst), 1, "the page hears of it");
         let token = bench.fresh_token();
         let text = String::from(token.text());
         bench.handle(Event::Token(token));
         assert_eq!(bench.did(), [Did::Open(1, text)], "the socket is offered the token the link checked, and nothing else");
-        assert_eq!(bench.core.driver.shown(), Shown { state: State::Connecting, wants_token: false });
+        assert_eq!(bench.core.driver.shown(), Shown { state: State::Connecting, wants_token: false, session: SessionWord::None });
         bench.handle(Event::Opened { attempt: 1 });
         bench.handle(Event::Text { attempt: 1, text: String::from(WELCOME) });
         let sent = bench.sent();
@@ -1975,7 +2328,11 @@ mod tests {
         bench.later(8 * 3_600_000);
         bench.handle(Event::Wake);
         assert_eq!(bench.did(), [], "an expired token is not offered");
-        assert_eq!(bench.core.driver.shown(), Shown { state: State::Offline, wants_token: true }, "the page is asked for a new one at once");
+        assert_eq!(
+            bench.core.driver.shown(),
+            Shown { state: State::Offline, wants_token: true, session: SessionWord::None },
+            "the page is asked for a new one at once"
+        );
         let token = bench.fresh_token();
         let text = String::from(token.text());
         bench.handle(Event::Token(token));
@@ -2019,7 +2376,7 @@ mod tests {
         assert_eq!(*held(&bench.host.forgotten), Vec::<String>::new());
         bench.later(LAST_RETRY_MS);
         bench.tick();
-        assert_eq!(bench.core.driver.shown(), Shown { state: State::Offline, wants_token: true });
+        assert_eq!(bench.core.driver.shown(), Shown { state: State::Offline, wants_token: true, session: SessionWord::None });
         let token = bench.fresh_token();
         bench.handle(Event::Token(token));
         let did = bench.did();
@@ -2085,7 +2442,7 @@ mod tests {
         bench.handle(Event::Closed { attempt, code: 1008 });
         assert_eq!(*held(&bench.host.forgotten), [String::from(identity(1).host_id())]);
         assert_eq!(*held(&bench.host.cancelled), ["call-1"], "nothing more to stop at the second one");
-        assert_eq!(bench.core.driver.shown(), Shown { state: State::NotLinked, wants_token: false });
+        assert_eq!(bench.core.driver.shown(), Shown { state: State::NotLinked, wants_token: false, session: SessionWord::None });
         assert!(bench.did().contains(&Did::Linked(false)));
         assert_eq!(bench.core.due(), None, "it never reconnects by itself");
         bench.later(LAST_RETRY_MS * 10);
@@ -2149,7 +2506,7 @@ mod tests {
             waits.push(due - bench.now);
             bench.later(due - bench.now);
             bench.tick();
-            assert_eq!(bench.core.driver.shown(), Shown { state: State::Offline, wants_token: true });
+            assert_eq!(bench.core.driver.shown(), Shown { state: State::Offline, wants_token: true, session: SessionWord::None });
             assert_eq!(bench.did(), [], "and opens nothing until the page hands one over");
             let token = bench.fresh_token();
             bench.handle(Event::Token(token));
@@ -2265,6 +2622,7 @@ mod tests {
             stopped: AtomicU64::new(0),
             remote: Mutex::default(),
             platform: Platform::Macos,
+            minting: Minting::default(),
         });
         let system: Arc<dyn System> = fake.clone();
         let running: Running = start(&host, system, 7).expect("a thread");
@@ -2306,6 +2664,7 @@ mod tests {
             stopped: AtomicU64::new(0),
             remote: Mutex::default(),
             platform: Platform::Macos,
+            minting: Minting::default(),
         });
         let system: Arc<dyn System> = fake.clone();
         let running: Running = start(&host, system, 7).expect("a thread");
@@ -2385,6 +2744,7 @@ mod tests {
             stopped: AtomicU64::new(0),
             remote: Mutex::default(),
             platform: Platform::Macos,
+            minting: Minting::default(),
         });
         let system: Arc<dyn System> = fake.clone();
         let running: Running = super::start_watched(&host, system, 7, 300, 20).expect("a thread");
@@ -2697,5 +3057,314 @@ mod tests {
         let host_hello = sent.iter().find(|frame| frame["type"] == "host_hello").expect("a host_hello");
         assert!(host_hello.get("data").is_none() && host_hello.get("streams").is_none(), "{host_hello}");
         assert!(!server_refuses(&sent));
+    }
+
+    // The core's own renewal of tokens (`mint`): the page hands a session once, and no `Event::Token` is sent after.
+
+    const CANARY: [u8; 32] = [0x5C; 32];
+    const LIFETIME_MS: u64 = 900_000;
+
+    fn canary() -> String {
+        crate::hands::b64u::encode(&CANARY)
+    }
+
+    /// A bench whose host is linked and online, with a backend the core can ask.
+    fn minting() -> (Bench, Arc<FakeNet>) {
+        let mut bench = Bench::online();
+        *held(&bench.host.minting.link) = bench.link.clone();
+        let net = Arc::new(FakeNet::default());
+        *held(&bench.fake.net) = Some(net.clone());
+        // a core's own system is read at each use: the fake's way out is the one just set
+        bench.core.system = bench.fake.clone();
+        (bench, net)
+    }
+
+    impl Bench {
+        /// A token the backend would give for account `acct` now.
+        fn minted_token(&self, acct: u8) -> String {
+            let wall = self.wall();
+            with(&[("acct", json!(account(acct))), ("iat", json!(wall)), ("exp", json!(wall + LIFETIME_MS))])
+        }
+
+        /// Runs the core up to its next due time and ticks it, with no pumping: an answer from the backend's thread is taken by `answered`.
+        fn tick_to_due(&mut self) {
+            let due = self.core.due().expect("something is due");
+            assert!(self.core.mint.due().is_none_or(|mint| due <= mint), "the driver's thread wakes in time for the core's own request");
+            self.later(due.saturating_sub(self.now));
+            assert!(self.core.tick(self.now));
+        }
+
+        /// Runs the core on until it makes its next request to the backend (the connection's pings and reconnects come first, and are answered as
+        /// a server that is there would), and takes the answer.
+        fn next_ask(&mut self, net: &FakeNet) {
+            let before = net.count();
+            for _ in 0..2_000 {
+                self.tick_to_due();
+                self.welcome_opened();
+                if net.count() > before {
+                    return self.answered();
+                }
+            }
+            panic!("the core never asked the backend");
+        }
+
+        /// Takes the answer of the request the backend's thread just made.
+        fn answered(&mut self) {
+            let event = self.events.recv_timeout(Duration::from_secs(10)).expect("the backend's answer");
+            assert!(matches!(event, Event::Minted { .. }));
+            self.handle(event);
+        }
+
+        fn shown_session(&self) -> SessionWord {
+            self.core.driver.shown().session
+        }
+
+        fn hand_session(&mut self) {
+            let session = Session::from_text(&canary()).expect("a session");
+            self.handle(Event::Session(session));
+        }
+
+        /// The sockets the core opened since the last look, each welcomed.
+        fn welcome_opened(&mut self) -> u64 {
+            let mut opened = 0;
+            for did in self.did() {
+                if let Did::Open(attempt, _) = did {
+                    self.welcome(attempt);
+                    opened += 1;
+                }
+            }
+            opened
+        }
+    }
+
+    #[test]
+    fn a_session_handed_once_renews_tokens_for_a_day_and_a_dropped_socket_reopens_with_no_page() {
+        let (mut bench, net) = minting();
+        bench.hand_session();
+        assert_eq!(bench.shown_session(), SessionWord::Held);
+        let (mut seen, mut asked_at, mut reopened) = (0, Vec::new(), 0);
+        let started = bench.now;
+        let mut rounds = 0;
+        while bench.now < started + 24 * 3_600_000 {
+            rounds += 1;
+            assert!(rounds < 20_000, "the loop ends");
+            // the backend gives a token for each request
+            while net.count() > seen {
+                seen += 1;
+            }
+            if held(&net.answers).is_empty() {
+                net.gave(&bench.minted_token(1));
+            }
+            bench.tick_to_due();
+            if net.count() > seen {
+                seen = net.count();
+                asked_at.push(bench.now);
+                bench.answered();
+            }
+            reopened += bench.welcome_opened();
+            // the socket is dropped by force every 5 minutes or so
+            if bench.core.connection.state() == State::Online && asked_at.len() % 2 == 0 {
+                let attempt = bench.core.socket.expect("a socket");
+                bench.handle(Event::Closed { attempt, code: 1006 });
+                bench.later(FIRST_RETRY_MS);
+                bench.tick();
+                reopened += bench.welcome_opened();
+            }
+        }
+        assert!(asked_at.len() > 130, "about one request each ten minutes: {}", asked_at.len());
+        assert!(reopened > 0, "a dropped socket reopened");
+        // left alone, a socket that was just dropped reopens by itself
+        for _ in 0..50 {
+            if bench.core.connection.state() == State::Online {
+                break;
+            }
+            bench.tick_to_due();
+            bench.welcome_opened();
+        }
+        assert_eq!(bench.core.connection.state(), State::Online, "online at the end, and the page was never asked");
+        assert!(!bench.core.connection.wants_token());
+    }
+
+    #[test]
+    fn the_core_asks_the_one_url_with_the_one_header_and_a_redirect_sends_the_secret_nowhere() {
+        let (mut bench, net) = minting();
+        net.said(302, "");
+        bench.hand_session();
+        bench.tick_to_due();
+        bench.answered();
+        net.gave(&bench.minted_token(1));
+        bench.next_ask(&net);
+        let asked = held(&net.asked).clone();
+        assert_eq!(asked.len(), 2);
+        for each in &asked {
+            assert_eq!((each.method.as_str(), each.url.as_str()), ("POST", "https://api.example.com/auth/token"));
+            assert_eq!(each.headers, vec![(String::from("content-type"), String::from("application/json"))]);
+        }
+        assert_eq!(bench.shown_session(), SessionWord::Held, "a 302 is transient, not the end of the session");
+    }
+
+    #[test]
+    fn the_secret_is_in_no_frame_no_state_and_no_debug_form() {
+        let (mut bench, net) = minting();
+        net.gave(&bench.minted_token(1));
+        bench.hand_session();
+        bench.tick_to_due();
+        bench.answered();
+        let canary = canary();
+        let raw = String::from_utf8_lossy(&CANARY).into_owned();
+        let seen = format!("{:?} {:?} {:?}", bench.did(), bench.core.driver.shown(), bench.core.shown);
+        assert!(!seen.contains(&canary) && !seen.contains(&raw));
+        assert!(bench.sent().iter().all(|frame| !frame.to_string().contains(&canary)));
+        // it is in the request alone, and in the keystore the system gave
+        assert!(held(&net.asked).iter().all(|asked| String::from_utf8_lossy(&asked.body).contains(&canary)));
+        assert_eq!(held(&bench.host.minting.keystore.held).values().cloned().collect::<Vec<_>>(), [canary]);
+    }
+
+    #[test]
+    fn a_dead_session_is_asked_once_and_then_never_and_the_keystore_is_empty() {
+        let (mut bench, net) = minting();
+        net.gave(&bench.minted_token(1));
+        bench.hand_session();
+        bench.tick_to_due();
+        bench.answered();
+        assert_eq!(held(&bench.host.minting.keystore.held).len(), 1, "a session that proved itself is kept");
+        net.said(401, r#"{"error":"unauthenticated"}"#);
+        bench.next_ask(&net);
+        assert_eq!(net.count(), 2);
+        assert_eq!(bench.shown_session(), SessionWord::SignedOut);
+        assert!(held(&bench.host.minting.keystore.held).is_empty());
+        for _ in 0..30 {
+            bench.later(3_600_000);
+            bench.tick();
+            bench.handle(Event::Network);
+            bench.handle(Event::Wake);
+        }
+        assert_eq!(net.count(), 2, "no request over 24 simulated hours");
+        // a new session is a new start
+        net.gave(&bench.minted_token(1));
+        bench.hand_session();
+        assert_eq!(bench.shown_session(), SessionWord::Held);
+        bench.next_ask(&net);
+        assert_eq!(net.count(), 3);
+    }
+
+    #[test]
+    fn an_answer_that_fails_waits_longer_and_never_stops_and_a_network_change_asks_at_once() {
+        let (mut bench, net) = minting();
+        bench.hand_session();
+        let mut waits = Vec::new();
+        bench.tick_to_due();
+        bench.answered();
+        for _ in 0..12 {
+            // the mint's own wait: the earliest of the connection's pings is not it
+            waits.push(bench.core.mint.due().expect("it goes on") - bench.now);
+            bench.next_ask(&net);
+        }
+        assert_eq!(net.count(), 13, "every failure was asked again");
+        assert!(waits.windows(2).skip(4).all(|pair| pair[1] <= 375_000 && pair[0] <= 375_000), "{waits:?}");
+        assert!(waits[0] >= 3_750 && waits[0] <= 6_250, "{waits:?}");
+        assert!(waits.iter().max().is_some_and(|most| *most >= 225_000), "{waits:?}");
+        net.gave(&bench.minted_token(1));
+        bench.handle(Event::Network);
+        bench.next_ask(&net);
+        assert_eq!(net.count(), 14, "a network change asks at once");
+    }
+
+    #[test]
+    fn a_session_whose_token_names_another_account_is_dropped_and_never_kept() {
+        let (mut bench, net) = minting();
+        net.gave(&bench.minted_token(2));
+        bench.hand_session();
+        bench.tick_to_due();
+        bench.answered();
+        assert_eq!(bench.shown_session(), SessionWord::None);
+        assert_eq!(bench.host.minting.keystore.kept.load(Ordering::SeqCst), 0, "it never reached the keystore");
+        assert_eq!(bench.core.due().map(|due| due > bench.now), Some(true));
+        bench.later(86_400_000);
+        bench.tick();
+        assert_eq!(net.count(), 1);
+    }
+
+    #[test]
+    fn a_token_the_core_got_is_offered_only_when_the_host_would_prove_the_same_hello() {
+        struct Named;
+        impl Sign for Named {
+            fn proof(&self, _: &str, _: &[u8], _: u64) -> Option<Vec<u8>> {
+                Some(b"a host proof".to_vec())
+            }
+            fn can_sign(&self) -> bool {
+                true
+            }
+            fn check(&self, _: &[u8], _: &HostCall, _: &str) -> Result<[u8; 32], Code> {
+                Err(Code::CannotSign)
+            }
+            fn approve(&self, _: &[u8; 32], _: &str, _: u64) -> Result<(String, String), Code> {
+                Err(Code::CannotSign)
+            }
+            fn device(&self) -> Option<[u8; 16]> {
+                Some([9; 16])
+            }
+        }
+        let mut bench = Bench::new();
+        let (link, _) = linked(1);
+        bench.link = link.clone();
+        *held(&bench.host.minting.link) = link;
+        let net = Arc::new(FakeNet::default());
+        *held(&bench.fake.net) = Some(net.clone());
+        bench.core.system = bench.fake.clone();
+        bench.handle(Event::Linked { identity: identity(1).with_device(Some([9; 16])), token: None });
+        bench.did();
+        net.gave(&bench.minted_token(1));
+        bench.hand_session();
+        bench.tick_to_due();
+        bench.answered();
+        assert!(bench.did().iter().all(|did| !matches!(did, Did::Open(..))), "no hello that proof-requiring edges would close 1008");
+        *held(&bench.host.signer) = Some(Arc::new(Named));
+        bench.handle(Event::Status);
+        assert!(bench.did().iter().any(|did| matches!(did, Did::Open(..))), "it connects once the device is named");
+    }
+
+    #[test]
+    fn a_session_kept_by_an_earlier_run_is_asked_with_at_cold_start_and_unlinking_forgets_it() {
+        let mut bench = Bench::new();
+        let (link, token) = linked(1);
+        bench.link = link.clone();
+        *held(&bench.host.minting.link) = link;
+        let net = Arc::new(FakeNet::default());
+        *held(&bench.fake.net) = Some(net.clone());
+        bench.core.system = bench.fake.clone();
+        held(&bench.host.minting.keystore.held).insert(String::from(identity(1).host_id()), canary());
+        // the host starts linked with no token and no page
+        bench.handle(Event::Linked { identity: identity(1), token: None });
+        assert_eq!(bench.shown_session(), SessionWord::Held);
+        net.gave(&bench.minted_token(1));
+        bench.tick_to_due();
+        bench.answered();
+        assert!(bench.did().iter().any(|did| matches!(did, Did::Open(..))), "online with no page");
+        drop(token);
+        bench.handle(Event::Unlinked);
+        assert!(held(&bench.host.minting.keystore.held).is_empty());
+        assert_eq!(bench.shown_session(), SessionWord::None);
+    }
+
+    #[test]
+    fn signing_out_forgets_it_and_the_same_session_handed_again_changes_nothing() {
+        let (mut bench, net) = minting();
+        net.gave(&bench.minted_token(1));
+        bench.hand_session();
+        bench.tick_to_due();
+        bench.answered();
+        let kept = bench.host.minting.keystore.kept.load(Ordering::SeqCst);
+        bench.hand_session();
+        bench.tick();
+        assert_eq!(net.count(), 1, "no new request for the same session");
+        assert_eq!(bench.host.minting.keystore.kept.load(Ordering::SeqCst), kept);
+        bench.handle(Event::SessionForget);
+        assert_eq!(bench.shown_session(), SessionWord::None);
+        assert!(held(&bench.host.minting.keystore.held).is_empty());
+        let before = net.count();
+        bench.later(86_400_000);
+        bench.tick();
+        assert_eq!(net.count(), before);
     }
 }

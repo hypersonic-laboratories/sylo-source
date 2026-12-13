@@ -94,6 +94,32 @@ export function startHandsLink(options: HandsLinkOptions): HandsLink {
     return current;
   };
 
+  // The session the host holds, as far as this page knows: handed once it is linked, again only when it is another, and again after the host was unlinked
+  // (which forgets it) or the person signed out. Never read back; the page only compares what it holds with what it handed.
+  let handedSession: string | undefined;
+  let handingSession = false;
+  const keepSession = async (state: HandsState): Promise<void> => {
+    const secret = options.session?.();
+    if (!state.linked || secret === undefined) {
+      handedSession = undefined;
+      return;
+    }
+    if (handedSession === secret || handingSession) {
+      return;
+    }
+    handingSession = true;
+    try {
+      const answer = await hands.session(secret);
+      if (answer.ok && !stopped && options.session?.() === secret) {
+        handedSession = secret;
+      }
+    } catch {
+      // the next pass hands it again
+    } finally {
+      handingSession = false;
+    }
+  };
+
   // The hand-over in flight, as a number, so one given up on can't clear the flag of the one that replaced it.
   let renewing = 0;
   let renewals = 0;
@@ -185,6 +211,7 @@ export function startHandsLink(options: HandsLinkOptions): HandsLink {
     // No hands in this window: nothing more is asked of it.
     while (!stopped && current !== undefined) {
       const state: HandsState = current;
+      keepSession(state).catch(() => undefined);
       // Not waited for: a renewal the network holds up must not stop the page following what the host says.
       keepToken(state).then(
         (handed) => (handed ? undefined : keepTrying()),
@@ -226,7 +253,11 @@ export function startHandsLink(options: HandsLinkOptions): HandsLink {
         return { ok: false, code: "unavailable" };
       }
       const answer = await hands.token(token, await hostDevice());
-      await read();
+      const state = await read();
+      // A first link goes through the token above; the session follows it at once.
+      if (answer.ok && state !== undefined) {
+        await keepSession(state).catch(() => undefined);
+      }
       return answer;
     },
     stop: () => {

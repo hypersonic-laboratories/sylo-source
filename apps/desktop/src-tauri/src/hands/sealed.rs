@@ -20,7 +20,8 @@ use crate::home::private;
 
 /// The sealed secret's file, in the host's own folder beside the link.
 pub const SECRET_FILE: &str = "link-secret";
-/// The file a new record is written to before it is renamed over the old.
+/// The file a new link-secret record is written to before it is renamed over the old.
+#[cfg(test)]
 const FRESH_FILE: &str = "link-secret.new";
 // A record is a few hundred bytes: a larger file is not one the host wrote.
 const MAX_FILE: u64 = 4096;
@@ -41,22 +42,34 @@ pub struct Sealed<S: Seal> {
     seal: S,
     dir: PathBuf,
     identifier: String,
+    /// The file the record is in, and what the seal is told it is for: the link's secret and the session's differ in both, so one never opens as the other.
+    file: &'static str,
+    purpose: &'static [u8],
 }
 
 impl<S: Seal> Sealed<S> {
     pub fn new(seal: S, dir: &Path, identifier: &str) -> Self {
-        Self { seal, dir: dir.to_path_buf(), identifier: String::from(identifier) }
+        Self::for_use(seal, dir, identifier, SECRET_FILE, USE)
+    }
+
+    /// The same for another secret of the host: the session's, in `file`, sealed for `purpose`.
+    pub fn for_use(seal: S, dir: &Path, identifier: &str, file: &'static str, purpose: &'static [u8]) -> Self {
+        Self { seal, dir: dir.to_path_buf(), identifier: String::from(identifier), file, purpose }
     }
 
     fn path(&self) -> PathBuf {
-        self.dir.join(SECRET_FILE)
+        self.dir.join(self.file)
+    }
+
+    fn fresh(&self) -> PathBuf {
+        self.dir.join(format!("{}.new", self.file))
     }
 
     // What binds a sealed secret to its use: this purpose, this build and this host, each with its length before it so no two triples give the
     // same bytes. It is no secret; it makes a blob sealed for another host, by another channel's build or for another purpose fail to open here.
     fn entropy(&self, host: &str) -> Vec<u8> {
         let mut bytes = Vec::new();
-        for part in [USE, self.identifier.as_bytes(), host.as_bytes()] {
+        for part in [self.purpose, self.identifier.as_bytes(), host.as_bytes()] {
             bytes.extend_from_slice(&(part.len() as u64).to_be_bytes());
             bytes.extend_from_slice(part);
         }
@@ -69,7 +82,7 @@ impl<S: Seal> Sealed<S> {
         if record.len() as u64 > MAX_FILE {
             return None;
         }
-        let fresh = self.dir.join(FRESH_FILE);
+        let fresh = self.fresh();
         // One a crash left would stop the write, which takes over no file already there.
         let _ = fs::remove_file(&fresh);
         let written = private::write_whole(&fresh, &self.path(), &record);
@@ -96,6 +109,11 @@ fn private_file(path: &Path) -> io::Result<File> {
         return Err(io::Error::new(io::ErrorKind::PermissionDenied, "not a private file of this person's own"));
     }
     Ok(file)
+}
+
+/// The file at `path` to read, as [`private_file`] says, for the host's other private files.
+pub(super) fn private_read(path: &Path) -> io::Result<File> {
+    private_file(path)
 }
 
 /// The record at `path`, read strictly: the host it names and the sealed bytes. `None` for a file that isn't private or isn't exactly a record.
@@ -137,7 +155,7 @@ impl<S: Seal> Secrets for Sealed<S> {
         if record(&path).is_some_and(|(named, _)| named != host) {
             return;
         }
-        let _ = fs::remove_file(self.dir.join(FRESH_FILE));
+        let _ = fs::remove_file(self.fresh());
         if fs::remove_file(&path).is_err_and(|error| error.kind() != io::ErrorKind::NotFound) {
             // A file that can't be removed is emptied instead, where that can be done: an empty file is no record.
             let _ = OpenOptions::new().write(true).truncate(true).open(&path).and_then(|file| file.sync_all());
@@ -272,6 +290,32 @@ pub(crate) mod tests {
         assert_eq!(state(&dir), before);
         // A build with no seal can't read it, and nothing falls back to a secret in the file.
         assert_eq!(read(&path, ENV), (Link::Unlinked, Found::Unreadable));
+    }
+
+    #[test]
+    fn a_blob_sealed_as_the_links_secret_never_opens_as_a_session_nor_the_reverse() {
+        const SESSION_FILE: &str = "session-secret";
+        const SESSION_USE: &[u8] = b"sylo.hands.session.v1";
+        let dir = TempDir::new("sealed-purpose");
+        let link = Sealed::new(Fake::default(), dir.path(), IDENTIFIER);
+        let session = Sealed::for_use(Fake::default(), dir.path(), IDENTIFIER, SESSION_FILE, SESSION_USE);
+        assert!(link.keep("host", "the link's secret"));
+        assert!(session.keep("host", "the session's secret"));
+        assert_eq!((link.read("host").as_deref(), session.read("host").as_deref()), (Some("the link's secret"), Some("the session's secret")));
+        // each record put in the other's place, byte for byte: the purpose is in the seal's entropy, so neither opens
+        let (a, b) = (fs::read(dir.path().join(SECRET_FILE)).expect("a"), fs::read(dir.path().join(SESSION_FILE)).expect("b"));
+        fs::write(dir.path().join(SESSION_FILE), &a).expect("swapped");
+        fs::write(dir.path().join(SECRET_FILE), &b).expect("swapped");
+        assert_eq!((link.read("host"), session.read("host")), (None, None));
+        // another host's, or another build's, does not open either
+        assert!(session.keep("host", "again"));
+        assert_eq!(session.read("other"), None);
+        assert_eq!(Sealed::for_use(Fake::default(), dir.path(), "im.example.other", SESSION_FILE, SESSION_USE).read("host"), None);
+        // forgetting the session leaves the link's secret
+        assert!(link.keep("host", "the link's secret"));
+        session.forget("host");
+        assert!(!dir.path().join(SESSION_FILE).exists());
+        assert_eq!(link.read("host").as_deref(), Some("the link's secret"));
     }
 
     #[test]

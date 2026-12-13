@@ -27,6 +27,7 @@ use crate::updates::{Installed, Updates};
 use super::account::{self, Record};
 use super::activity::{ActivityLog, Entry, MAX_READ};
 use super::awake;
+use super::backend::Backend;
 use super::chats;
 use super::code::readiness::{self, Signals};
 use super::code::sessions::Watcher;
@@ -34,7 +35,7 @@ use super::code::setup::Setup;
 use super::code::{Gate, Sink};
 use super::connection::State;
 use super::copy;
-use super::driver::{self, Driver, Event, Running, Shown, System};
+use super::driver::{self, Driver, Event, Running, SessionWord, Shown, System};
 use super::edge::Edge;
 use super::exec::{self, Exec, Presses, Seen, Started};
 use super::extension_folder;
@@ -49,6 +50,7 @@ use super::link::{AnchoredLink, Checked, FirstLink, Identity, Link, TokenRefused
 use super::log;
 use super::machine::{self, Machines};
 use super::menu_bar::{Glance, Place};
+use super::mint::Session;
 use super::ops::{Code, Op, OpClass};
 use super::outline::{Element, Frame, Recognized, Unpictured};
 use super::paths::{self, Broad};
@@ -66,7 +68,7 @@ use super::wire::Platform;
 /// The page's commands. `generate_handler!` below, build.rs's app manifest and the two capability files name exactly these, which a test checks:
 /// `capabilities/hands.json` grants the host's and the app's own settings, `capabilities/device.json` this computer's own (`DEVICE_COMMANDS`)
 /// and, beside them, the keys' and the crypto core's commands (`crate::device::COMMANDS`).
-pub const COMMANDS: [&str; 29] = [
+pub const COMMANDS: [&str; 31] = [
     "hands_state",
     "hands_wait",
     "hands_activity",
@@ -96,6 +98,8 @@ pub const COMMANDS: [&str; 29] = [
     "notify_previews_set",
     "diagnostics_take",
     "hands_set_slack_code",
+    "hands_session",
+    "hands_session_forget",
 ];
 
 /// The commands the `device` capability grants: this computer's own, with or without a host: the updater's, its notifications
@@ -512,6 +516,11 @@ pub trait Native: Send + Sync {
     fn secrets(&self) -> Option<Arc<dyn kept::Secrets>> {
         None
     }
+    /// Where the session's secret is kept once it proved itself, in a place of its own beside the link's: none where the system has no place that
+    /// seals it (an ad-hoc Mac build), which then keeps it in memory alone.
+    fn session_secrets(&self) -> Option<Arc<dyn kept::Secrets>> {
+        None
+    }
 }
 
 /// `Native::launch` on a system that starts an app only through `open_app`: the commit point first, then the open, so any code the open gives
@@ -749,6 +758,12 @@ pub enum Request {
         device: String,
         name: String,
     },
+    /// `hands_session`: the session's secret, so the core asks for its own edge tokens (`mint`). Never logged, never answered.
+    Session {
+        session: Offered,
+    },
+    /// `hands_session_forget`: the person signed out; the session is forgotten in memory and in the keystore.
+    SessionForget,
 }
 
 impl Request {
@@ -778,6 +793,8 @@ impl Request {
             Self::Relink { .. } => COMMANDS[22],
             Self::Place { .. } => COMMANDS[23],
             Self::SetSlackCode { .. } => COMMANDS[28],
+            Self::Session { .. } => COMMANDS[29],
+            Self::SessionForget => COMMANDS[30],
         }
     }
 }
@@ -1074,6 +1091,7 @@ impl Hands {
         if let (Some(identity), Some(line)) = (link.identity().cloned(), self.line.get()) {
             let mut held = self.linked();
             *held = link;
+            self.name_from_kept(&held, line.env);
             let identity = self.on_this_machine(&held, line, identity);
             line.tell(&held, Event::Linked { identity, token: None });
             self.note_account(&held, line.env);
@@ -1167,6 +1185,8 @@ impl Hands {
             Request::Unlink => self.unlink(),
             Request::Relink { token, device, replaces, machine } => self.relink(&token, &device, replaces.as_deref(), machine.as_deref()),
             Request::Place { device, name } => self.place(&device, &name),
+            Request::Session { session } => self.session(&session),
+            Request::SessionForget => self.session_forget(),
             Request::LoginItem => match self.native.login_item() {
                 Some(on) => done(members(json!({"enabled": on}))),
                 None => refused(Refusal::Unavailable),
@@ -1371,7 +1391,19 @@ impl Hands {
         let acting = doing.acting.map(|app| self.native.apps(&[app]).into_iter().next().flatten().map(|found| found.name));
         let elsewhere = linked && line.state == State::Elsewhere;
         let place = if linked { self.place_now() } else { Place::Unknown };
-        (version, Glance { paused, linked, online: linked && line.state == State::Online, elsewhere, acting, asking: doing.asking, place })
+        (
+            version,
+            Glance {
+                paused,
+                linked,
+                online: linked && line.state == State::Online,
+                elsewhere,
+                acting,
+                asking: doing.asking,
+                place,
+                signed_out: linked && line.session == SessionWord::SignedOut,
+            },
+        )
     }
 
     // Where the Sylo lives by the head this host checked; another computer only by a name the window gave that very computer's id.
@@ -1387,6 +1419,34 @@ impl Hands {
                 _ => Place::Unknown,
             },
         }
+    }
+
+    /// `hands_session { session }`: the page's session secret, for the core's own renewal of edge tokens. Taken only as base64url of 32 bytes and only
+    /// while this host is linked (a first link still goes through `hands_token`); a build with no backend or no way out to it takes none, and its page
+    /// goes on handing every token. The answer says nothing of it.
+    fn session(&self, session: &Offered) -> Value {
+        let Some(line) = self.line.get() else {
+            return refused(Refusal::Unsupported);
+        };
+        let Some(session) = Session::from_text(&session.0) else {
+            return refused(Refusal::Invalid);
+        };
+        if !self.is_linked() {
+            return refused(Refusal::Invalid);
+        }
+        let held = self.linked();
+        line.tell(&held, Event::Session(session));
+        done(Map::new())
+    }
+
+    /// `hands_session_forget`: the person signed out.
+    fn session_forget(&self) -> Value {
+        let Some(line) = self.line.get() else {
+            return refused(Refusal::Unsupported);
+        };
+        let held = self.linked();
+        line.tell(&held, Event::SessionForget);
+        done(Map::new())
     }
 
     /// `hands_place`: remembers what the window calls a computer. A name that is empty, too long, or has control characters is refused.
@@ -1493,11 +1553,35 @@ impl Hands {
         }
         let head = super::b64u::decode(&device.head).map_err(|_| "malformed")?;
         signer.name(&device.tag, &head)?;
+        self.keep_named(link, device);
         // A page that gives the chain whole refreshes the one a Remote grant is checked against; the core checks it again from its genesis.
         if let Some(heads) = chain_of(device) {
             let _ = signer.anchored(&device.tag, &heads);
         }
         Ok(())
+    }
+
+    // What the page named is written down beside the link, so a host started with no page names its signer from it (`name_from_kept`).
+    fn keep_named(&self, link: &Link, device: &NamedDevice) {
+        if let Some(identity) = link.identity()
+            && kept::write_named(&self.dir, identity.host_id(), &device.tag, &device.head).is_err()
+        {
+            log::event("hands.named_not_kept", &[]);
+        }
+    }
+
+    // At start, with the link read and before it is told to the driver: the device the page last named is named again, through the same checks.
+    // One that fails them names nothing, and the host waits for the page.
+    fn name_from_kept(&self, link: &Link, env: &'static str) {
+        let Some(host) = link.identity().map(Identity::host_id) else {
+            return;
+        };
+        let Some((tag, head)) = kept::read_named(&self.dir, host) else {
+            return;
+        };
+        if self.name_device(link, env, &NamedDevice { tag, head, heads: Vec::new() }).is_err() {
+            log::event("hands.named_refused", &[]);
+        }
     }
 
     /// `remote_grant { grant }` (device-host rule 122): the grant the server holds, checked in the crypto core against the account's chain and
@@ -1633,6 +1717,7 @@ impl Hands {
         if let Err(refusal) = self.make_link(line, anchored, identity, &account, unlinks) {
             return refused(refusal);
         }
+        self.keep_named(&self.linked(), device);
         self.after_link();
         done(Map::new())
     }
@@ -1883,6 +1968,7 @@ impl Hands {
             return refused(Refusal::Unsupported);
         };
         self.unlinks.fetch_add(1, Ordering::SeqCst);
+        kept::forget_named(&self.dir);
         // An unlinked host signs for no account.
         if let Some(signer) = self.signer.get() {
             signer.pin(None);
@@ -2042,6 +2128,7 @@ impl Hands {
             "linked": linked,
             "connection": if linked { connection_name(line.state) } else { "off" },
             "wantsToken": linked && line.wants_token,
+            "session": if linked { line.session.name() } else { "none" },
             "acting": doing.acting,
             "asking": doing.asking,
             "confirming": panel,
@@ -2528,6 +2615,25 @@ impl exec::Host for Hands {
 }
 
 impl driver::Up for Hands {
+    fn backend(&self) -> Option<Backend> {
+        self.line.get().and_then(|line| Backend::of_this_build(line.env))
+    }
+
+    // The same reading as the page's token, so a token the core got is held to the same account, environment and times. A device not linked is
+    // another's: the core's session is only ever for the account this computer is linked to.
+    fn check_token(&self, token: &str) -> Result<super::link::EdgeToken, TokenRefused> {
+        let line = self.line.get().ok_or(TokenRefused::WrongEnv)?;
+        match self.linked().check(token, line.env, self.native.now()) {
+            Ok(Checked::Token(token)) => Ok(token),
+            Ok(Checked::FirstLink(_)) => Err(TokenRefused::OtherAccount),
+            Err(why) => Err(why),
+        }
+    }
+
+    fn session_secrets(&self) -> Option<Arc<dyn kept::Secrets>> {
+        self.native.session_secrets()
+    }
+
     fn signer(&self) -> Option<Arc<dyn Sign>> {
         self.signer.get().cloned()
     }
@@ -2584,6 +2690,7 @@ impl driver::Up for Hands {
                 return;
             }
             link.forget();
+            kept::forget_named(&self.dir);
             // An unlinked device keeps no file, whatever environment it was linked in.
             if kept::write_with(&self.dir.join(LINK_FILE), "", &link, self.native.secrets().as_deref()).is_err() {
                 log::event("hands.link_not_removed", &[]);
@@ -2967,6 +3074,17 @@ async fn hands_set_slack_code(handle: AppHandle, on: bool) -> Value {
     run(handle, Request::SetSlackCode { on }).await
 }
 
+// The session goes to the host's own check and nowhere else, as `hands_token`'s does.
+#[tauri::command]
+async fn hands_session(handle: AppHandle, session: String) -> Value {
+    run(handle, Request::Session { session: Offered::new(session) }).await
+}
+
+#[tauri::command]
+async fn hands_session_forget(handle: AppHandle) -> Value {
+    run(handle, Request::SessionForget).await
+}
+
 /// The window's command handler: exactly `COMMANDS`, which the capability grants to the window `main` and to no other address.
 pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
@@ -2999,6 +3117,8 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         crate::notify::notify_previews_set,
         crate::diagnostics::diagnostics_take,
         hands_set_slack_code,
+        hands_session,
+        hands_session_forget,
     ]
 }
 
@@ -3618,7 +3738,7 @@ mod tests {
     fn page_surface_is_exactly_these() {
         let mut distinct = COMMANDS.to_vec();
         distinct.dedup();
-        assert_eq!(distinct.len(), 29);
+        assert_eq!(distinct.len(), 31);
         let source = include_str!("commands.rs");
         let handled: Vec<&str> = listed(source, "tauri::generate_handler![", "]").into_iter().map(|name| name.rsplit("::").next().unwrap_or(name)).collect();
         assert_eq!(handled, COMMANDS, "the handler");
@@ -4314,6 +4434,7 @@ mod tests {
                 "permissions",
                 "remote",
                 "reset",
+                "session",
                 "slackCode",
                 "supported",
                 "version",

@@ -1234,6 +1234,8 @@ desktop_options() {
     [[ ${owner} =~ ^[a-z][a-z0-9]{1,20}$ ]] || die "an owner is 2 to 21 lowercase letters and digits, starting with a letter"
     if [[ ${mode} == build ]]; then
       [[ -n ${SYLO_EDGE_URL:-} ]] || die "an owner's build names its edge: set SYLO_EDGE_URL (wss://edge.${owner}.sylo.im/connect for the dev environment)"
+      # Its backend too, or the host core can't renew its own edge tokens and its link depends on the page for every one (hands/mint.rs).
+      [[ -n ${SYLO_API_URL:-} ]] || log "note: an owner's build is given its backend with SYLO_API_URL (https://api.${owner}.sylo.im for the dev environment); without it the page hands every edge token"
     fi
   fi
   if [[ -n ${ownerfeed} ]]; then

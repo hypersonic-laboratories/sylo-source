@@ -38,6 +38,8 @@ export const HANDS_COMMANDS = [
   "notify_previews_set",
   "diagnostics_take",
   "hands_set_slack_code",
+  "hands_session",
+  "hands_session_forget",
 ] as const;
 export type HandsCommand = (typeof HANDS_COMMANDS)[number];
 
@@ -129,6 +131,8 @@ export interface HandsState {
   readonly connection: string;
   /** The host needs a fresh edge token to connect with. */
   readonly wantsToken: boolean;
+  /** Whether the host holds the session to renew its own tokens with (`held`), holds none (`none`), or the backend no longer takes it (`signed_out`). */
+  readonly session: "none" | "held" | "signed_out";
   /** The bundle id of the app being worked in, or undefined. */
   readonly acting: string | undefined;
   /** The host's own Ask is open, waiting for the person. */
@@ -384,6 +388,13 @@ export interface Hands {
   token(token: string, device?: HostDevice): Promise<Answer>;
   unlink(): Promise<Answer>;
   /**
+   * Hands the host the session's secret, so it asks the backend for its own edge tokens and its link recovers with no page behind it. Only a signed-in
+   * session, and only where the host is linked; the host never hands it back. Idempotent: the same session again changes nothing.
+   */
+  session(session: string): Promise<Answer>;
+  /** The person signed out: the host forgets the session it holds, in memory and in the system's keystore. */
+  forgetSession(): Promise<Answer>;
+  /**
    * Makes the Mac's link again under `device`, the device this page names now, for the account the Mac works for: it never asks the person and
    * never links another account (the host holds the same checks as a first link, and refuses with `invalid`). A linked Mac names the host id it
    * replaces (`replaces`) and answers it as `replaced`; a Mac with no link names the computer it is (`machine`, the id the edge lists for it),
@@ -522,6 +533,7 @@ export function readState(value: unknown): HandsState | undefined {
     linked: value.linked === true,
     connection: text(value.connection) ?? "off",
     wantsToken: value.wantsToken === true,
+    session: value.session === "held" || value.session === "signed_out" ? value.session : "none",
     acting: text(value.acting),
     asking: value.asking === true,
     confirming: value.confirming === true,
@@ -667,6 +679,9 @@ export function handsOver(invoke: Invoke | undefined): Hands {
                 },
           ),
     unlink: () => plain("hands_unlink"),
+    // A session the host would refuse for its shape alone never leaves the page: base64url of 32 bytes is 43 characters.
+    session: (session) => (session.length !== 43 ? Promise.resolve<Answer>({ ok: false, code: "invalid" }) : plain("hands_session", { session })),
+    forgetSession: () => plain("hands_session_forget"),
     relink: async (token, device, target) => {
       if (token === "" || token.length > MAX_TOKEN || device.heads === undefined || device.heads.length === 0) {
         return { ok: false, code: "invalid" };

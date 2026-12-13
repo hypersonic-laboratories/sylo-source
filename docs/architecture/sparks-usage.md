@@ -85,11 +85,15 @@ and that no field keeps it. Nothing calls it yet: the call in the open path come
 ## Whose plan
 
 The backend holds each account's plan (`api.users.plan`; backend API spec, rule 174). It takes no intent to read, since a plan is not the person's data
-and routines run with nobody connected, and no route writes it: a maintainer sets it in the database (`apps/api/README.md`). What a plan gives is kept
+and routines run with nobody connected, and no route writes it: a maintainer sets it in the database (`apps/api/README.md`), or, where billing is
+open, the backend's sync from Stripe does (rule 177). What a plan gives is kept
 where it is spent: the Sparks and the day's ceiling on the edge (`PLANS`, and `personPlan` in `account-spend.ts`), the storage in the backend (rule 79).
 
-The account's object reads the plan when a session opens and, while paid work runs, every 5 minutes (`apps/edge/src/plan-read.ts`), and keeps the last
-answer, so the ledger's checks stay synchronous. A read that fails changes nothing, so an outage drops nobody to Free. A plan never read counts as Free
+The account's object reads the plan when a session opens, while paid work runs every 5 minutes, and when the person's screen asks for the Sparks
+(`sparks_get`) and the plan it holds is 10 seconds old or more (`apps/edge/src/plan-read.ts`), and keeps the last answer, so the ledger's checks stay
+synchronous. The screen's answer waits for that read, within 5 seconds, so a plan bought a moment ago is the one it shows and the meter holds from then
+on; such asks read at most once in 10 seconds, and not within a minute of a read that failed, so an outage adds no wait to each answer. A read that
+fails changes nothing, so an outage drops nobody to Free. A plan never read counts as Free
 and nothing is stored. An alarm with none read waits for one first, within 5 seconds, so a routine doesn't start on the wrong plan. A home account's
 relay reads it for its gateway, and the Sylo on the computer reads it through the keeper for its own checks and meter.
 

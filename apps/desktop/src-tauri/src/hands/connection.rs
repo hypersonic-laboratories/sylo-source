@@ -561,6 +561,14 @@ impl Connection {
         matches!((made, named), (Some(made), Some(named)) if made != named)
     }
 
+    /// Whether the `host_hello` this host would say now is the one it says after the page named its device: the link records no device, or the
+    /// signer names it. Where proofs are required a hello without one is closed 1008, and two such closes forget the link, so a token the core
+    /// got on its own is offered only when this holds.
+    pub fn would_prove(&self) -> bool {
+        let made = self.identity.as_ref().and_then(Identity::device);
+        made.is_none() || self.signer.as_ref().and_then(|signer| signer.device()) == made
+    }
+
     /// Looks again at a link held for a device change, after the signer's device may have changed: it connects once the window names the
     /// link's own device again. Nothing else changes.
     pub fn reconsider(&mut self, now: u64) -> Vec<Action> {

@@ -495,6 +495,11 @@ pure function with its tests). Elsewhere (the .deb, macOS, Windows) the opener's
     host answers them as a Mac's does, and lists its own ops ([Computer use on a PC](#computer-use-on-a-pc)); while Sylo itself runs elevated
     it lists none, and `hands_state` carries `noHands: "host_elevated"` for the page to say why. On Linux every command answers that hands
     aren't supported.
+  - `hands_session` takes the signed-in session's secret (base64url of 32 bytes), once the host is linked, so the host asks the backend for its own
+    edge tokens and its link recovers with no page behind it; `hands_session_forget` takes nothing and ends it at sign-out. The secret goes to this
+    build's own backend alone (`SYLO_API_URL`, at `/auth/token`; a build given none takes no session), is kept sealed by the system once its first
+    token names the linked account (the login Keychain of a team-signed Mac build, DPAPI on Windows; an ad-hoc Mac build holds it in memory only),
+    and is never in a log, a frame, the page's state or a command's answer. `hands_state` says `session`: `none`, `held` or `signed_out`.
   - `login_item_get` and `login_item_set` read and change whether the app opens at login ([In the background](#in-the-background-on-macos));
     turning it on is a loosening, asked in the same sheet, under the same limits. `app_relaunch` quits the app and opens it again, window
     showing, as macOS applies a Screen Recording grant only to an app opened after it. Outside Sylo.app all three answer `unavailable`; on

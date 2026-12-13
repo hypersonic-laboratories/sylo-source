@@ -28,6 +28,7 @@ import { useSession } from "@/session/session";
 import { kv } from "@/state/storage";
 import { followMove } from "./follow-move";
 import { HERE_PLATFORM } from "./here";
+import { setSessionForgetter } from "./host-session";
 import { type FirstRunAnswer, isFirstRunAnswer } from "./macState";
 import type { Draft } from "./model";
 import { LOOK_AT, missingKey, NO_MEMO, type Notice, type NoticeMemo, notice, stillShown, WATCHED } from "./notices";
@@ -359,10 +360,15 @@ export function startHands(): void {
     window.addEventListener("focus", again);
     document.addEventListener("visibilitychange", again);
   }
+  setSessionForgetter(() => hands.forgetSession());
   link = startHandsLink({
     hands,
     token: () => useSession.getState().edgeToken,
     device: () => useSession.getState().hostDevice,
+    session: () => {
+      const credential = useSession.getState().credential;
+      return credential?.kind === "session" ? credential.session : undefined;
+    },
     onToken: (ready) =>
       useSession.subscribe((now, before) => {
         if (now.edgeToken !== undefined && now.edgeToken !== before.edgeToken) ready();

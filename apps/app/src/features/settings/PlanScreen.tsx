@@ -26,6 +26,7 @@ import { useLocalSearchParams, useNavigation } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Platform, StyleSheet, View } from "react-native";
 import { MOCK } from "@/api";
+import { type StripeDoor, stripePage } from "@/core/billing/billing-api";
 import { type BillingProblem, billingProblemLine } from "@/core/billing/billing-client";
 import { openStripe, returnTarget } from "@/core/billing/open-stripe";
 import {
@@ -144,7 +145,7 @@ export function PlanScreen() {
   const api = useSession((s) => s.billing);
   const { billing, reread } = useBilling(api, __DEV__ && MOCK ? previewBilling(params.billing) : undefined);
   const open = billing.kind === "open" ? billing.state : undefined;
-  const [busy, setBusy] = useState<"plus_month" | "pro_month" | "portal" | "code" | undefined>(undefined);
+  const [busy, setBusy] = useState<StripeDoor | "code" | undefined>(undefined);
   // a problem with Stripe's page or the plan (shown above the plans) and one with the code (shown in the code's own group, where the person is looking)
   const [problem, setProblem] = useState<BillingProblem | undefined>(undefined);
   const [codeProblem, setCodeProblem] = useState<BillingProblem | undefined>(undefined);
@@ -213,7 +214,7 @@ export function PlanScreen() {
   }, []);
 
   // Stripe's page opened as it is, with no sheet of ours before it; coming back from it reads the plan again (which syncs it) and then the week
-  const goTo = async (kind: "plus_month" | "pro_month" | "portal") => {
+  const goTo = async (kind: StripeDoor) => {
     if (api === undefined || going.current) return;
     going.current = true;
     setBusy(kind);
@@ -221,7 +222,7 @@ export function PlanScreen() {
     setReturned(undefined);
     let leavingFor = false;
     try {
-      const page = kind === "portal" ? await api.portal(returnTarget()) : await api.checkout(kind, returnTarget());
+      const page = await stripePage(api, kind, returnTarget());
       if (!page.ok) {
         setProblem(page.problem);
         return;
@@ -481,15 +482,15 @@ export function PlanScreen() {
                       />
                     </View>
                   ) : null}
-                  {/* Plus to Pro: Stripe's portal switches the plan and prorates it, so the button opens it */}
+                  {/* Plus to Pro: Stripe's portal switches the plan and prorates it, so the button opens it on that switch */}
                   {moves ? (
                     <View style={styles.buy}>
                       <Button
                         variant="soft"
                         label={t`Switch to Pro`}
-                        onPress={() => void goTo("portal")}
-                        loading={busy === "portal"}
-                        disabled={busy !== undefined && busy !== "portal"}
+                        onPress={() => void goTo("switch")}
+                        loading={busy === "switch"}
+                        disabled={busy !== undefined && busy !== "switch"}
                         accessibilityHint={t`Opens Stripe, where you confirm the switch and see what it costs`}
                       />
                     </View>
