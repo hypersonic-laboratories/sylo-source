@@ -146,19 +146,33 @@ export interface EditionVariables<Settings extends object> {
 }
 
 /**
- * Stripe billing, as the commercial edition reads it from the Stripe variables. Its key is a test-mode key (`sk_test_` or `rk_test_`): a live one is
- * refused at start. Neither secret is ever logged.
+ * Stripe billing, as the commercial edition reads it from the Stripe variables. Its mode is the deployment's: production takes a restricted live key
+ * (`rk_live_`) alone and every other deployment a test-mode key (`sk_test_` or `rk_test_`) alone; any other key is refused at start. Neither secret is
+ * ever logged.
  */
 export interface BillingConfig {
+  /** Stripe's mode, from `SYLO_ENV` alone and never a variable: `live` in production, `test` everywhere else. The key's prefix agrees with it. */
+  readonly mode: "live" | "test";
   /** The key every Stripe call is made with. */
   readonly secretKey: string;
   /** One or two webhook signing secrets, so a roll keeps working: an event passes if either signed it. */
   readonly webhookSecrets: readonly string[];
-  /** Whether Checkout collects tax (`STRIPE_TAX=on`). Off on staging. */
+  /** Whether Checkout collects tax (`STRIPE_TAX=on`), which production requires. */
   readonly tax: boolean;
-  /** The web app's origin, which Stripe's page returns to for `return: "web"`: the first full https origin of `APP_ORIGINS` (the first of any on this machine). */
+  /**
+   * The web app's origin, which Stripe's page returns to for `return: "web"`: production's app from the deployments table, which `APP_ORIGINS` must
+   * name; elsewhere the first full https origin of `APP_ORIGINS` (the first of any on this machine).
+   */
   readonly returnOrigin: string;
-  /** The URL schemes the app may be sent back by for `return: "app"`: `sylo` first and always, then `BILLING_RETURN_SCHEMES`. A request's scheme not among them is `sylo`. */
+  /**
+   * The backend's own origin, whose return page Stripe's page sends the phone and desktop apps back through: production's backend from the deployments
+   * table, whatever `PUBLIC_ORIGIN` or Railway's generated address say; elsewhere the backend's `origin`. Unset, those returns are unavailable.
+   */
+  readonly backendOrigin: string | undefined;
+  /**
+   * The URL schemes the app may be sent back by for `return: "app"`: `sylo` first and always, then `BILLING_RETURN_SCHEMES`, which production refuses.
+   * A request's scheme not among them is `sylo`.
+   */
   readonly returnSchemes: readonly string[];
 }
 
@@ -678,9 +692,17 @@ export class ConfigError extends ApiError<"config.invalid"> {
   }
 }
 
-// The backend's own origin: PUBLIC_ORIGIN, or the address Railway generated. Dev sign-in, which signs it, needs one.
+/**
+ * The backend's own origin, `Config.origin`: PUBLIC_ORIGIN, or the address Railway generated; undefined for neither. An edition, given the parsed
+ * variables and not the configuration, reads it here, so the two never differ.
+ */
+export function ownOriginOf(env: Pick<ParsedEnv, "PUBLIC_ORIGIN" | "RAILWAY_PUBLIC_DOMAIN">): string | undefined {
+  return env.PUBLIC_ORIGIN ?? (env.RAILWAY_PUBLIC_DOMAIN === undefined ? undefined : `https://${env.RAILWAY_PUBLIC_DOMAIN}`);
+}
+
+// Dev sign-in, which signs the backend's own origin, needs one.
 function originOf(data: z.infer<typeof envSchema>): string | undefined {
-  const origin = data.PUBLIC_ORIGIN ?? (data.RAILWAY_PUBLIC_DOMAIN === undefined ? undefined : `https://${data.RAILWAY_PUBLIC_DOMAIN}`);
+  const origin = ownOriginOf(data);
   if (data.DEV_SIGN_IN_KEYS !== undefined && origin === undefined) {
     throw new ConfigError(["PUBLIC_ORIGIN"], "PUBLIC_ORIGIN: dev sign-in needs the backend's own origin, or Railway's RAILWAY_PUBLIC_DOMAIN");
   }

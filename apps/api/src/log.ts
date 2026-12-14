@@ -16,6 +16,7 @@ export type LogEvent =
   | "billing.apple_unknown_product"
   | "billing.apple_verify"
   | "billing.checkout"
+  | "billing.count_failed"
   | "billing.duplicate_subscription"
   | "billing.event"
   | "billing.plan"

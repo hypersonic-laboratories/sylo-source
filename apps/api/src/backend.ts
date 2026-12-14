@@ -11,6 +11,7 @@ import type { BlobStore } from "./blob-store.ts";
 import type { Config } from "./config.ts";
 import type { Core, KeyCaller } from "./core.ts";
 import { extensionOrigins, withCors } from "./cors.ts";
+import { deleteInBatches } from "./db/sweep.ts";
 import { edgeWipe } from "./edge-purge.ts";
 import type { Alert, Edition, HourlyJob } from "./edition.ts";
 import { errFields } from "./errors.ts";
@@ -283,9 +284,9 @@ export const ENDED_SWEEP_EVERY = 60;
  * Forgets, once a minute, the nonces and sign-in codes nothing can use any more and the pairings past their time, and once an hour the
  * intents and sessions that ended more than a day ago, the deposits whose intent has ended, the reports kept 90 days (a person report's from its
  * newest entry), the warnings kept 90 days, the review records kept a year, the invites kept 90 days, the replaced cards and lines kept 90 days, the pairing ids taken a
- * day ago, the logins that ended 30 days ago, the join notices' asks a day old and the Stripe events and Apple's notifications kept 30 days, and with it
- * the edition's `hourly` jobs, in their order. Each minute it also runs the purge's pass, when given one (rule 121), and the `minutely` jobs (the
- * queued notices' emails, rules 211 and 212). Returns the stop.
+ * day ago, the logins that ended 30 days ago, the join notices' asks a day old, the Stripe events and Apple's notifications kept 30 days and the
+ * billing counts of the hours before the previous one, and with it the edition's `hourly` jobs, in their order. Each minute it also runs the purge's
+ * pass, when given one (rule 121), and the `minutely` jobs (the queued notices' emails, rules 211 and 212). Returns the stop.
  */
 export function startSweeps(
   pool: pg.Pool,
@@ -315,11 +316,11 @@ export function startSweeps(
   return () => clearInterval(timer);
 }
 
-// The Stripe events and Apple's notifications stay in this sweep, not among the edition's hourly jobs: their counts are fields of its line, and their
-// failure withholds the line.
+// The Stripe events, Apple's notifications and the billing counts stay in this sweep, not among the edition's hourly jobs: their counts are fields of
+// its line, and their failure withholds the line.
 async function sweepEnded(pool: Pick<pg.Pool, "query">, at: number, log: Logger): Promise<number> {
   const started = performance.now();
-  const [intents, sessions, deposits, feedback, people, pairingIds, logins, joinNotices, stripeEvents, appleNotifications, slackStates] = await Promise.all([
+  const swept = await Promise.all([
     sweepIntents(pool, at),
     sweepSessions(pool, at),
     sweepDeposits(pool, at),
@@ -330,8 +331,10 @@ async function sweepEnded(pool: Pick<pg.Pool, "query">, at: number, log: Logger)
     sweepJoinNotices(pool, at),
     sweepStripeEvents(pool, at),
     sweepAppleNotifications(pool, at),
+    sweepBillingCounts(pool, at),
     Promise.all([sweepSlackStates(pool, at), sweepSlackLinkStates(pool, at)]).then(([installs, links]) => installs + links),
   ]);
+  const [intents, sessions, deposits, feedback, people, pairingIds, logins, joinNotices, stripeEvents, appleNotifications, billingCounts, slackStates] = swept;
   log.event("sweep.ended", {
     intents,
     sessions,
@@ -343,10 +346,27 @@ async function sweepEnded(pool: Pick<pg.Pool, "query">, at: number, log: Logger)
     joinNotices,
     stripeEvents,
     appleNotifications,
+    billingCounts,
     slackStates,
     ms: Math.round(performance.now() - started),
   });
-  return intents + sessions + deposits + feedback + people + pairingIds + logins + joinNotices + stripeEvents + appleNotifications + slackStates;
+  return swept.reduce((sum, count) => sum + count, 0);
+}
+
+/** A billing count's window, the clock hour, as `commercial/billing/counts.ts` counts it. */
+const BILLING_COUNT_HOUR_MS = 3_600_000;
+
+/**
+ * Forgets the billing counts of every hour before the previous one, whatever the edition, as their table is in every edition's schema. A count limits
+ * its own clock hour alone; the previous hour stays so an instance whose clock runs behind the sweep's adds to the count it shares, not a fresh one.
+ * Returns how many.
+ */
+export function sweepBillingCounts(db: Pick<pg.Pool, "query">, at: number): Promise<number> {
+  return deleteInBatches(
+    db,
+    "DELETE FROM api.billing_counts WHERE ctid IN (SELECT ctid FROM api.billing_counts WHERE hour < $1 LIMIT $2)",
+    Math.floor(at / BILLING_COUNT_HOUR_MS) - 1,
+  );
 }
 
 /**

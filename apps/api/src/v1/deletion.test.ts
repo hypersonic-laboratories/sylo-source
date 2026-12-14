@@ -141,8 +141,8 @@ async function rowsOf(userId: string): Promise<Record<string, number>> {
 }
 
 /** Something of every kind the backend keeps for a person: a registration with its push token, the recovery wrap, a record, two blobs (one
- * deleted), an Unlock Log entry, an intent your Sylo registered, a cancel record, a routine's deposit, a report to the team, and an Apple
- * subscription with the app account token. */
+ * deleted), an Unlock Log entry, an intent your Sylo registered, a cancel record, a routine's deposit, a report to the team, an Apple
+ * subscription with the app account token, and a billing count. */
 async function fillStores(person: Person): Promise<void> {
   const send = async (sent: RawRequest) => {
     const answer = await backend.send(sent);
@@ -197,6 +197,8 @@ async function fillStores(person: Person): Promise<void> {
      VALUES ($1, $2, 'Sandbox', $3, 'active', 'plus', $4, true, $3)`,
     [String(3_000_000_000_000_000 + named), user, now, now + 30 * 24 * HOUR],
   );
+  // A count of the person's billing asks this hour, which only the commercial edition's routes take.
+  await backend.pool.query("INSERT INTO api.billing_counts (kind, user_id, hour, n) VALUES ('pages', $1, $2, 1)", [user, Math.floor(now / HOUR)]);
 }
 
 function userOf(person: Person): string {
@@ -385,6 +387,7 @@ describe("the purge", () => {
     for (const table of ["unlock_log", "ark_wraps", "deposits", "feedback", "ai_consent", "apple_accounts", "apple_subscriptions", "nonces", "users"]) {
       expect([table, before[table]]).not.toEqual([table, 0]);
     }
+    expect(before.billing_counts).toBe(1);
     const objects = () => [...memory.objects.keys()].filter((name) => name.startsWith(`${user}/`));
     expect(objects()).toHaveLength(1);
 

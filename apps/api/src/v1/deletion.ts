@@ -97,6 +97,7 @@ export const USER_TABLES = [
   "slack_links",
   "peer_cards",
   "peer_lines",
+  "billing_counts",
   "billing_codes",
   "billing_accounts",
   "apple_subscriptions",

@@ -45,7 +45,7 @@ export function openEdition(limits: OpenLimits = {}): Edition {
     endRenewal: () => "closed",
     variables,
     hourly: () => [],
-    startup: () => ({ billing: "off", apple_billing: "off", counts_pull: "off" }),
+    startup: () => ({ billing: "off", stripe: "off", apple_billing: "off", counts_pull: "off" }),
   };
   return Object.freeze(edition);
 }

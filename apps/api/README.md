@@ -369,7 +369,8 @@ names the edition (`edition`). Logs are one JSON line per event on stdout, conte
 route, caller, user id, status, code and duration (and a pairing's kind and state), never a header, a body, a token or an account id. A sweep each
 minute forgets nonces and sign-in codes nothing can use any more, and the pairings past their time; on its first minute and every hour after,
 it also forgets intents and sessions that ended more than a day ago, deposits whose intent ended, reports kept 90 days, peer cards and lines replaced 90 days ago (rules 205 and 209), pairing ids taken a day
-ago and logins that ended 30 days ago, in batches of 5000 rows, and logs only how many went (`sweep.ended`).
+ago, logins that ended 30 days ago and the billing limits' counts (`api.billing_counts`) of the hours before the previous one, in batches of 5000
+rows, and logs only how many went (`sweep.ended`).
 
 Errors go to our own GlitchTip, content-free (`src/error-reports.ts`, with the scrubber in `packages/diagnostics`): a failed request, a
 failed migration and a fatal error each send an event with the error's class, frames and code, tagged `component: api` and the `site`, and

@@ -4,7 +4,7 @@
 import type { Hono } from "hono";
 import type pg from "pg";
 import type { SessionTokens } from "./auth/tokens.ts";
-import type { Config, EditionVariables } from "./config.ts";
+import type { BillingConfig, Config, EditionVariables } from "./config.ts";
 import type { Logger } from "./log.ts";
 
 type Queryable = Pick<pg.Pool, "query">;
@@ -127,9 +127,11 @@ export type Switch = "on" | "off";
 /** How a startup line says a part is set up. */
 export const switchOf = (part: unknown): Switch => (part === undefined ? "off" : "on");
 
-/** What the startup line says of an edition's own parts, after the core's, in this order: Stripe's billing, Apple's, and the counts' pull. */
+/** What the startup line says of an edition's own parts, after the core's, in this order: Stripe's billing and its mode, Apple's, and the counts' pull. */
 export interface EditionSwitches {
   readonly billing: Switch;
+  /** The mode Stripe's billing runs in, which the deployment decides (`live` in production, `test` elsewhere), or `off` where it is not set up. */
+  readonly stripe: BillingConfig["mode"] | "off";
   readonly apple_billing: Switch;
   readonly counts_pull: Switch;
 }

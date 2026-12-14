@@ -50,6 +50,11 @@ it("forgets ended intents, sessions and deposits on the first minute's sweep and
     "6f1d2c3b-4a59-4e8d-9c7b-0a1b2c3d4e5f",
     backend.clock.now - APPLE_NOTIFICATION_KEEP_MS - 1,
   ]);
+  // Billing counts as the commercial edition's routes take them: one of the hour before the previous, which goes, and one of the previous, which stays.
+  const hour = Math.floor(backend.clock.now / 3_600_000);
+  for (const counted of [hour - 2, hour - 1]) {
+    await backend.pool.query("INSERT INTO api.billing_counts (kind, user_id, hour, n) VALUES ('pages', $1, $2, 1)", [signedIn.user, counted]);
+  }
   const logged: { readonly event: LogEvent; readonly fields: LogFields }[] = [];
   // Each sweep's first statement goes out within the tick, so which tables a tick sweeps shows at once.
   const query = vi.spyOn(backend.pool, "query");
@@ -81,6 +86,7 @@ it("forgets ended intents, sessions and deposits on the first minute's sweep and
     "api.join_notices",
     "api.stripe_events",
     "api.apple_notifications",
+    "api.billing_counts",
     "api.slack_install_states",
     "api.slack_link_states",
   ]);
@@ -99,6 +105,7 @@ it("forgets ended intents, sessions and deposits on the first minute's sweep and
         joinNotices: 0,
         stripeEvents: 0,
         appleNotifications: 1,
+        billingCounts: 1,
         slackStates: 0,
         ms: expect.any(Number),
       },
@@ -112,7 +119,7 @@ it("forgets ended intents, sessions and deposits on the first minute's sweep and
   expect(swept()).toHaveLength(3 * (ENDED_SWEEP_EVERY - 1));
   expect(new Set(swept())).toEqual(new Set(["api.nonces", "api.email_codes", "api.pairings"]));
   vi.advanceTimersByTime(SWEEP_MS);
-  expect(swept().slice(-17)).toEqual([
+  expect(swept().slice(-18)).toEqual([
     "api.intents",
     "api.sessions",
     "api.deposits",
@@ -128,6 +135,7 @@ it("forgets ended intents, sessions and deposits on the first minute's sweep and
     "api.join_notices",
     "api.stripe_events",
     "api.apple_notifications",
+    "api.billing_counts",
     "api.slack_install_states",
     "api.slack_link_states",
   ]);
@@ -147,6 +155,7 @@ it("forgets ended intents, sessions and deposits on the first minute's sweep and
         joinNotices: 0,
         stripeEvents: 0,
         appleNotifications: 0,
+        billingCounts: 0,
         slackStates: 0,
         ms: expect.any(Number),
       },
@@ -154,4 +163,5 @@ it("forgets ended intents, sessions and deposits on the first minute's sweep and
   ]);
   const { rows } = await backend.pool.query("SELECT (SELECT count(*)::int FROM api.intents) AS intents, (SELECT count(*)::int FROM api.sessions) AS sessions");
   expect(rows[0]).toEqual({ intents: 0, sessions: 1 });
+  expect((await backend.pool.query("SELECT hour FROM api.billing_counts")).rows).toEqual([{ hour: hour - 1 }]);
 });

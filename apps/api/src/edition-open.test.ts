@@ -148,10 +148,11 @@ describe("the open edition", () => {
     expect(edition.hourly(deps, SETTINGS)).toEqual([]);
     expect(Object.entries(edition.startup({}))).toEqual([
       ["billing", "off"],
+      ["stripe", "off"],
       ["apple_billing", "off"],
       ["counts_pull", "off"],
     ]);
-    expect(edition.startup(SETTINGS)).toEqual({ billing: "off", apple_billing: "off", counts_pull: "off" });
+    expect(edition.startup(SETTINGS)).toEqual({ billing: "off", stripe: "off", apple_billing: "off", counts_pull: "off" });
   });
 });
 
