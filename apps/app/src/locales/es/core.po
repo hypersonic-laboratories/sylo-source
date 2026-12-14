@@ -784,6 +784,10 @@ msgstr "{minutes} min {rest} s"
 msgid "{minutes}m ago"
 msgstr "hace {minutes} min"
 
+#: src/core/billing/web-link/words.ts
+msgid "{monthly} at sylo.im"
+msgstr "{monthly} en sylo.im"
+
 #: src/features/hub/words.ts
 msgid "{n, plural, one {# line} other {# lines}}"
 msgstr "{n, plural, one {# línea} many {# de líneas} other {# líneas}}"
@@ -1079,6 +1083,10 @@ msgstr "{pct}% de los Sparks de esta semana usados"
 #: src/apps/code/model.ts
 msgid "{place} · {stands}"
 msgstr "{place} · {stands}"
+
+#: src/core/billing/web-link/words.ts
+msgid "{plan} on the web"
+msgstr "{plan} en la web"
 
 #: src/apps/code/model.ts
 msgid "{program} can’t run on {host} yet. Sign in to it there, or set up its API key or gateway."
@@ -6751,6 +6759,10 @@ msgstr "El primero de cada mes, organízame el mes que viene: las fechas que imp
 msgid "On the side"
 msgstr "Aparte"
 
+#: src/core/billing/web-link/words.ts
+msgid "On the web"
+msgstr "En la web"
+
 #: src/ui/useBiometryName.ts
 msgid "on this computer"
 msgstr "en esta computadora"
@@ -7114,6 +7126,10 @@ msgstr "Abre: {scopes}."
 msgid "Opens your App Store subscriptions, where you change or cancel your plan"
 msgstr "Abre tus suscripciones del App Store, donde cambias o cancelas tu plan"
 
+#: src/core/billing/web-link/words.ts
+msgid "Opens your browser to pay at sylo.im"
+msgstr "Abre tu navegador para pagar en sylo.im"
+
 #: src/features/hands/vaults.ts
 msgid "Opens your Mac’s own picker"
 msgstr "Abre el selector de tu Mac"
@@ -7418,6 +7434,7 @@ msgid "Plugged in"
 msgstr "Conectado"
 
 #: src/core/billing/plan-lines.ts
+#: src/core/billing/web-link/words.ts
 msgid "Plus"
 msgstr "Plus"
 
@@ -7468,6 +7485,7 @@ msgid "Privacy"
 msgstr "Privacidad"
 
 #: src/core/billing/plan-lines.ts
+#: src/core/billing/web-link/words.ts
 msgid "Pro"
 msgstr "Pro"
 

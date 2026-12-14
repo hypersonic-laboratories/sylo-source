@@ -27,6 +27,15 @@ vi.mock("./sparks-live", () => ({ refreshSparks: async () => undefined, useLiveS
 vi.mock("@/fx", () => ({ RollingNumber: () => null }));
 vi.mock("@/core/billing/open-stripe", () => ({ openStripe: async () => undefined, returnTarget: () => "web" }));
 vi.mock("@/core/links/open-url", () => ({ openPage: async () => true, openSystem: async () => true }));
+// a build with the web link (staging's): the screen takes the folder's entry through its gate, which Node reaches as a module, not a require
+vi.mock("@/release", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/release")>();
+  return { ...real, RELEASE: { ...real.RELEASE, store: { build: true, webLink: true } } };
+});
+vi.mock("@/core/billing/web-link/gate", async () => {
+  const entry = await import("../../core/billing/web-link/entry.ts");
+  return { webLinkBuilt: true, webLinkFeature: () => entry };
+});
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 vi.mock("react-native", async () => {
   const web = await import("react-native-web");
@@ -184,6 +193,7 @@ type Case = {
 };
 
 const IPHONE = { os: "ios" } as const;
+const IPHONE_LINK = { os: "ios", store: { build: true, webLink: true } } as const;
 const CASES: Case[] = [
   { name: "ios-loading", ...IPHONE, billing: { kind: "open", state: state() }, app: "loading" },
   { name: "ios-failed", ...IPHONE, billing: { kind: "open", state: state() }, app: { products: { ok: false, error: "network" } } },
@@ -225,6 +235,9 @@ const CASES: Case[] = [
   { name: "ios-twice", ...IPHONE, billing: { kind: "open", state: state({ plan: "plus", subscription: sub({ alsoLive: "apple" }) }) }, app: {} },
   { name: "ios-max", ...IPHONE, billing: { kind: "open", state: state({ plan: "max" }) }, app: {}, tier: "max" },
   { name: "ios-offline", ...IPHONE, billing: { kind: "closed" }, unread: true },
+  { name: "ios-link-free", ...IPHONE_LINK, billing: { kind: "open", state: state() }, app: {} },
+  { name: "ios-link-elsewhere", ...IPHONE_LINK, billing: { kind: "open", state: state() }, app: { storefront: "FRA" } },
+  { name: "ios-link-web-plus", ...IPHONE_LINK, billing: { kind: "open", state: state({ plan: "plus", subscription: sub() }) }, app: {} },
   { name: "android-store-free", os: "android", store: { build: true, webLink: false }, billing: { kind: "open", state: state() } },
   {
     name: "android-store-apple",
@@ -392,6 +405,44 @@ describe("Plan & Sparks' billing on the iPhone", () => {
   });
 });
 
+describe("the iPhone's way to the web billing, in a build with the link", () => {
+  it("lists a row per plan with the web's own price, in its own group under Restore purchases and the legal links, and keeps Subscribe", async () => {
+    const page = words(await drawn(named("ios-link-free")));
+    for (const shown of ["On the web", "Plus on the web", "$19.99 a month at sylo.im", "Pro on the web", "$99.99 a month at sylo.im"]) {
+      expect(page).toContain(shown);
+    }
+    expect(page.match(/Subscribe/gu)).toHaveLength(2);
+    expect(page.indexOf("$22.99 a month")).toBeLessThan(page.indexOf("Restore purchases"));
+    expect(page.indexOf("Privacy Policy")).toBeLessThan(page.indexOf("On the web"));
+    for (const never of ["Have a code?", "Get Plus", "Get Pro", "Stripe", "Nothing is charged"]) {
+      expect(page).not.toContain(never);
+    }
+  });
+
+  it("draws the rows as links out, never as a button like Subscribe", async () => {
+    const html = await drawn(named("ios-link-free"));
+    const rows = html.slice(html.indexOf("On the web"));
+    const count = (markup: string, role: string) => (markup.match(new RegExp(`role="${role}"`, "gu")) ?? []).length;
+    expect(count(rows, "link")).toBe(2);
+    expect(count(rows, "button")).toBe(0);
+    expect(rows).not.toContain("linear-gradient");
+    expect(html.slice(0, html.indexOf("On the web"))).toContain("linear-gradient");
+  });
+
+  it("shows no row off the US storefront, and nothing of the web's beyond a web plan's own Manage plan", async () => {
+    expect(words(await drawn(named("ios-link-elsewhere")))).not.toMatch(/On the web|(Plus|Pro) on the web|sylo\.im/u);
+    const plus = words(await drawn(named("ios-link-web-plus")));
+    expect(plus).toContain("Manage plan");
+    expect(plus).not.toMatch(/Bought on the web|On the web|sylo\.im|Subscribe/u);
+  });
+
+  it("is nowhere in a build without the link", async () => {
+    for (const each of CASES.filter((c) => c.store?.webLink !== true)) {
+      expect(words(await drawn(each)), each.name).not.toMatch(/On the web|(Plus|Pro) on the web|sylo\.im/u);
+    }
+  });
+});
+
 describe("Plan & Sparks' billing elsewhere", () => {
   it("lists no plans in an Android store build without the web link, and says where Apple's plan is managed", async () => {
     expect(words(await drawn(named("android-store-free"))).trim()).toBe("");
@@ -516,6 +567,13 @@ describe("the screen's own source", () => {
     expect(screen).toMatch(/finally \{\n\s*going\.current = false;\n\s*setBusy\(undefined\);/u);
   });
 
+  it("hands the iPhone's way to the web billing to the default browser, and reads the plan again on the return", () => {
+    expect(screen).toContain("const webLink = RELEASE.store.webLink ? webLinkFeature() : undefined;");
+    expect(screen).toContain('const opened = os === "ios" && webBilling !== undefined ? await webBilling.open(page.value) : await openStripe(page.value);');
+    expect(screen).toMatch(/const webBilling = useWebBilling\(params\.checkout, \(\) => \{\n\s*void reread\(\);\n\s*void refreshSparks\(\);/u);
+    expect(screen).toContain("const useWebBilling = webLink?.useWebBilling ?? ((): undefined => undefined);");
+  });
+
   it("reaches the pretend App Store only on sample data in a dev bundle, and from no other file", () => {
     expect(screen).toMatch(
       /const pretend: typeof import\("@\/core\/billing\/apple\/pretend"\) \| null = __DEV__ && MOCK \? require\("@\/core\/billing\/apple\/pretend"\) : null;/u,
@@ -548,7 +606,10 @@ const COMBOS = [390, 1280]
       { dark: false, scale: 2 },
     ].map((combo) => ({ ...combo, width })),
   )
-  .concat([{ dark: false, scale: 1, width: 320 }]);
+  .concat([
+    { dark: false, scale: 1, width: 320 },
+    { dark: true, scale: 1, width: 320 },
+  ]);
 /** The settings column on a wide window: the page's own reading width. */
 const COLUMN = 560;
 

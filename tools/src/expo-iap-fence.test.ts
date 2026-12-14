@@ -65,9 +65,12 @@ const BILLING = "apps/app/src/core/billing/";
 const SCRIPT = /\.(?:[cm]?[jt]sx?)$/;
 const NATIVE = /\.(?:swift|kt|java|mm?|h|podspec)$/;
 const TEST = /\.test\.[cm]?[jt]sx?$/;
-/** The app's bundler configuration: Babel's and Metro's (with Metro's own helpers), and the TypeScript paths and the manifest, both of which Metro reads. */
-const BUNDLER_SCRIPT = /^apps\/app\/(?:(?:babel|metro)\.config\.[cm]?[jt]s|metro\/.+\.[cm]?[jt]s)$/;
-const BUNDLER_JSON = /^apps\/app\/(?:tsconfig[^/]*|package)\.json$/;
+/**
+ * The app's bundler configuration: Babel's and Metro's (with Metro's own helpers), and the TypeScript paths and the manifest, both of which Metro reads.
+ * Babel takes its project-wide config at the app's root and a `.babelrc` in any folder of the app's, for the files under it, in each of their forms.
+ */
+const BUNDLER_SCRIPT = /^apps\/app\/(?:(?:babel|metro)\.config\.[cm]?[jt]s|metro\/.+\.[cm]?[jt]s|(?:[^/]+\/)*\.babelrc\.[cm]?[jt]s)$/;
+const BUNDLER_JSON = /^apps\/app\/(?:(?:tsconfig[^/]*|package|babel\.config|(?:[^/]+\/)*\.babelrc)\.json|(?:[^/]+\/)*\.babelrc)$/;
 /** Where the manifest may name the package: as a dependency, and in Android's autolinking exclusion. */
 const MANIFEST_PLACES = new Set(["dependencies > expo-iap", "expo > autolinking > android > exclude > *"]);
 /** In native code a forbidden name is also the start of a longer one: OpenIAP's verifyPurchaseWithProviderObjC reaches the same hosted verifier. */
@@ -595,6 +598,16 @@ describe("expo-iap in our own source", () => {
     expect(findings("apps/app/metro/aliases.js", "module.exports = [[/^store$/, `expo-iap`]];")).toEqual([configured]);
     expect(findings("apps/app/metro.config.js", "const STORE = /node_modules\\/expo\\-iap/;")).toEqual([configured]);
     expect(findings("apps/app/metro.config.js", 'config.resolver.assetExts.push("woff2");')).toEqual([]);
+    // Babel's other config files, at the app's root or in a folder of the app's
+    const alias = '{ "plugins": [["module-resolver", { "alias": { "store": "expo-iap" } }]] }';
+    for (const file of ["apps/app/.babelrc", "apps/app/.babelrc.json", "apps/app/babel.config.json", "apps/app/src/core/.babelrc"]) {
+      expect(findings(file, alias), file).toEqual([`${configured}, at plugins > * > * > alias > store`]);
+    }
+    for (const file of ["apps/app/.babelrc.js", "apps/app/.babelrc.cjs", "apps/app/src/core/.babelrc.js"]) {
+      expect(findings(file, `module.exports = ${alias};`), file).toEqual([configured]);
+    }
+    expect(findings("apps/app/.babelrc.mjs", `export default ${alias};`)).toEqual([configured]);
+    expect(findings("apps/app/.babelrc", '{ "presets": ["babel-preset-expo"] }')).toEqual([]);
     expect(findings("apps/app/tsconfig.json", '{ "compilerOptions": { "paths": { "store": ["./node_modules/expo-iap"] } } }')).toEqual([
       `${configured}, at compilerOptions > paths > store > *`,
     ]);

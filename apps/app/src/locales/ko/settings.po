@@ -958,10 +958,6 @@ msgstr "{sylo}(은)는 그곳에서 즉시 작동을 멈춰요. 다시 연결하
 msgid "{sylo} stops working there at once. To link it again, set it up in Sylo on the PC."
 msgstr "{sylo}(은)는 그곳에서 즉시 작동을 멈춰요. 다시 연결하려면 PC의 사일로에서 설정하세요."
 
-#: src/features/settings/sparks.ts
-msgid "{text} a month"
-msgstr "월 {text}"
-
 #: src/features/settings/local-parts.tsx
 msgid "{text}. {sub}"
 msgstr "{text}. {sub}"

@@ -9,6 +9,7 @@ vi.mock("expo-web-browser", () => ({ openAuthSessionAsync: async () => ({ type: 
 vi.mock("react-native", () => ({ Platform: { OS: "web" } }));
 
 import { checkoutOf, openStripe, returnTarget, type StripePorts } from "./open-stripe.ts";
+import { ACCEPTED, NORMALIZED, REFUSED } from "./stripe-page.fixtures.ts";
 
 /** A Checkout page as Stripe hands it out: its session in the path and its own state after a `#`, which must reach the browser as it is. */
 const CHECKOUT = `https://checkout.stripe.com/c/pay/cs_test_1#${"fid".repeat(4)}`;
@@ -77,16 +78,36 @@ describe("opening Stripe's page", () => {
     expect(await openStripe(CHECKOUT, closed.ports)).toEqual({ kind: "back", checkout: undefined });
   });
 
-  test("opens nothing that isn't one of Stripe's pages, wherever it runs", async () => {
-    for (const os of ["web", "ios"]) {
+  test("opens nothing that isn't one of Stripe's pages, or that two parsers could read as different hosts, wherever it runs", async () => {
+    for (const os of ["web", "ios", "android"]) {
       for (const desktop of [true, false]) {
         const anywhere = ports(os, { desktop });
-        for (const url of ["https://evil.example/c/pay", "sylo://settings/plan", "javascript:alert(1)", "http://checkout.stripe.com/x"]) {
-          expect(await openStripe(url, anywhere.ports), url).toBeUndefined();
+        for (const { url, why } of REFUSED) {
+          expect(await openStripe(url, anywhere.ports), `${JSON.stringify(url)}: ${why}`).toBeUndefined();
         }
+        expect(await openStripe("https://evil.example/c/pay", anywhere.ports)).toBeUndefined();
         expect(anywhere.calls).toEqual([]);
       }
     }
+  });
+
+  test("hands each way the URL it checked, as the parser writes it, never the response's own string", async () => {
+    const given = [...ACCEPTED, ...NORMALIZED.map(({ url }) => url)];
+    const opened = [...ACCEPTED, ...NORMALIZED.map((each) => each.opened)];
+    const desktop = ports("web", { desktop: true });
+    const web = ports("web");
+    const ios = ports("ios");
+    const android = ports("android");
+    for (const url of given) {
+      await openStripe(url, desktop.ports);
+      await openStripe(url, web.ports);
+      await openStripe(url, ios.ports);
+      await openStripe(url, android.ports);
+    }
+    expect(desktop.calls).toEqual(opened.map((page) => ["desktop", page]));
+    expect(web.calls).toEqual(opened.map((page) => ["leave", page]));
+    expect(ios.calls).toEqual(opened.map((page) => ["session", page, "sylo://settings/plan"]));
+    expect(android.calls).toEqual(opened.map((page) => ["session", page, "sylo://settings/plan"]));
   });
 });
 

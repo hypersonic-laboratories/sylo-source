@@ -958,10 +958,6 @@ msgstr "{sylo} stops working there at once. To link it again, set it up in Sylo 
 msgid "{sylo} stops working there at once. To link it again, set it up in Sylo on the PC."
 msgstr "{sylo} stops working there at once. To link it again, set it up in Sylo on the PC."
 
-#: src/features/settings/sparks.ts
-msgid "{text} a month"
-msgstr "{text} a month"
-
 #: src/features/settings/local-parts.tsx
 msgid "{text}. {sub}"
 msgstr "{text}. {sub}"

@@ -41,6 +41,12 @@ const HUB_ENVS: readonly string[] = ["local", "staging", "production"];
 /** The environments whose builds carry what is there only to test with: never production, and never a build that names no environment. */
 const TESTING_ENVS: readonly string[] = ["local", "staging"];
 
+/**
+ * The environments whose phone builds link to the web billing (core/billing/web-link/gate.ts writes the same out in full, so production's bundle
+ * carries none of it): production's joins once web billing is live there.
+ */
+const WEB_LINK_ENVS: readonly string[] = ["local", "staging"];
+
 /** Phone calls' release state (`RELEASE.calls`): live where a local or staging build asks for it, else coming soon. Pure. */
 export function callsMode(environment: string, asked: string | undefined): "soon" | "on" {
   return asked === "on" && TESTING_ENVS.includes(environment === "" ? "local" : environment) ? "on" : "soon";
@@ -315,11 +321,12 @@ export const RELEASE = {
    * What a build may sell and link to; core/billing/plan-surface.ts reads it with the platform and what the backend says is open:
    * - build: a store build (TestFlight, Play, review, production's). An iPhone sells only through Apple, whatever the build; an Android store build
    *   sells nothing in the app and lists plans only where `webLink` is on.
-   * - webLink: a store build's way to the web billing in the system browser. No build has it yet.
+   * - webLink: the way to the web billing in the system browser from a phone (WEB_LINK_ENVS): Android's button per plan, the iPhone's rows on the
+   *   US storefront. Staging's and local builds, store builds included; production's has none of it.
    */
   store: {
     build: STORE_BUILD,
-    webLink: false as boolean,
+    webLink: WEB_LINK_ENVS.includes(process.env.EXPO_PUBLIC_SYLO_ENV ?? ""),
   },
 
   /**

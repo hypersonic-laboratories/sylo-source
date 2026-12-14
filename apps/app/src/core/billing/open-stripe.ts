@@ -9,7 +9,7 @@ import { Platform } from "react-native";
 // biome-ignore lint/correctness/useImportExtensions: without an extension, Metro takes desktop-link.ts on phones and desktop-link.web.ts on the web.
 import { desktopLinkInvoke } from "../links/desktop-link";
 import { openViaDesktop } from "../links/desktop-open.ts";
-import { isStripePage } from "./stripe-page.ts";
+import { stripePageToOpen } from "./stripe-page.ts";
 
 /** How Stripe's page was opened: this page left for it, the person's own browser has it while the desktop app's window stays, or the person came back. */
 export type StripeOpened =
@@ -68,19 +68,21 @@ export function checkoutOf(address: string): string | undefined {
  * comes back or closes the browser. The caller reads the plan again when the person is back.
  */
 export async function openStripe(url: string, ports: StripePorts = DEVICE): Promise<StripeOpened | undefined> {
-  if (!isStripePage(url)) {
+  // each way below reads the page by its own rules (a phone's session by the platform's), so each is handed the address as checked
+  const page = stripePageToOpen(url);
+  if (page === undefined) {
     return undefined;
   }
   const desktop = ports.desktop;
   if (ports.os === "web" && desktop !== undefined) {
-    return (await desktop(url)) ? { kind: "elsewhere" } : undefined;
+    return (await desktop(page)) ? { kind: "elsewhere" } : undefined;
   }
   if (ports.os === "web") {
-    ports.leave(url);
+    ports.leave(page);
     return { kind: "left" };
   }
   // The address the session ends at is the app's Plan screen with no query: Android's session ends on a return that starts with it, whatever
   // `checkout` says, and iOS's on any address under the app's scheme.
-  const back = await ports.session(url, Linking.createURL(BILLING_APP_PATH));
+  const back = await ports.session(page, Linking.createURL(BILLING_APP_PATH));
   return { kind: "back", checkout: back.type === "success" && back.url !== undefined ? checkoutOf(back.url) : undefined };
 }

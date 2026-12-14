@@ -74,14 +74,26 @@ export function firstMonthOffer(state: OpenBilling): { readonly first: string; r
   if (!canBuy(state) || held === null || !held.applies || price === null) {
     return undefined;
   }
-  const money = (cents: number): string =>
-    i18n.number(cents / 100, {
-      style: "currency",
-      currency: price.currency.toUpperCase(),
-      minimumFractionDigits: cents % 100 === 0 ? 0 : 2,
-      maximumFractionDigits: 2,
-    });
-  return { first: money(price.amount - Math.round(price.amount / 2)), after: money(price.amount) };
+  return { first: stripeMoney(price.amount - Math.round(price.amount / 2), price.currency), after: stripeMoney(price.amount, price.currency) };
+}
+
+/** An amount in Stripe's cents and currency, as the web's plan cards write it: "$19.99", "$20". */
+function stripeMoney(cents: number, currency: string): string {
+  return i18n.number(cents / 100, {
+    style: "currency",
+    currency: currency.toUpperCase(),
+    minimumFractionDigits: cents % 100 === 0 ? 0 : 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+/** Stripe's amount as a price a month: "$19.99 a month", "$20 a month"; undefined when Stripe's amount could not be read. */
+export function monthlyPrice(price: { readonly amount: number; readonly currency: string } | null): string | undefined {
+  if (price === null) {
+    return undefined;
+  }
+  const text = stripeMoney(price.amount, price.currency);
+  return t`${text} a month`;
 }
 
 /** On a paid plan, the line saying the held code was used on the first month; undefined when no code was used (or none is held and locked). */

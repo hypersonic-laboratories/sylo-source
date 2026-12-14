@@ -20,11 +20,10 @@ import type { StorageOverage } from "@sylo/protocol/client/files";
 import { useMemo } from "react";
 import { create } from "zustand";
 import { MOCK } from "@/api";
-import { renewsLine, storePrice } from "@/core/billing/plan-lines";
+import { monthlyPrice, renewsLine, storePrice } from "@/core/billing/plan-lines";
 import type { CardSource, SurfaceCard } from "@/core/billing/plan-surface";
 import type { StoreProduct } from "@/core/billing/purchases/types";
 import { clock, clockNow, DAY, date, dayDiff, dayWords, startOfDay, weekday as weekdayLong } from "@/features/things/time";
-import { i18n } from "@/i18n";
 import { dayOnly, dayWithWeekday, timeOfDay, weekdayName } from "@/i18n/format";
 import { useStorage } from "../../core/files/storage";
 import { amount } from "./amount";
@@ -92,19 +91,6 @@ const PRO_OFFER: PlanOffer = {
     return t`Everything in Plus, with four times the room for the heaviest weeks.`;
   },
 };
-
-/** Stripe's amount as a price a month: "$19.99 a month", "$20 a month"; undefined when Stripe's amount could not be read. */
-export function monthlyPrice(price: { readonly amount: number; readonly currency: string } | null): string | undefined {
-  if (price === null) return undefined;
-  const whole = price.amount % 100 === 0;
-  const text = i18n.number(price.amount / 100, {
-    style: "currency",
-    currency: price.currency.toUpperCase(),
-    minimumFractionDigits: whole ? 0 : 2,
-    maximumFractionDigits: 2,
-  });
-  return t`${text} a month`;
-}
 
 /**
  * The plans the list shows where billing is open: Free, Plus and Pro, with Plus's and Pro's prices as Stripe holds them (an empty price where Stripe

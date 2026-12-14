@@ -4,10 +4,19 @@ import { describe, expect, it, vi } from "vitest";
 import { filePathOf } from "../../../test-support/file-path";
 import { billingApi, billingSessions, stripePage } from "../../core/billing/billing-api";
 import { BillingClient, billingProblemLine, type FetchFn } from "../../core/billing/billing-client";
-import { canBuy, checkoutReturnLine, codeLine, codeUsedLine, firstMonthOffer, looksLikeCode, periodDay, statusLine } from "../../core/billing/plan-lines";
-import { isStripePage } from "../../core/billing/stripe-page";
+import {
+  canBuy,
+  checkoutReturnLine,
+  codeLine,
+  codeUsedLine,
+  firstMonthOffer,
+  looksLikeCode,
+  monthlyPrice,
+  periodDay,
+  statusLine,
+} from "../../core/billing/plan-lines";
 import { billingOf, type OpenBilling } from "../../core/billing/use-billing";
-import { monthlyPrice, PLANS, plansForSale } from "./sparks";
+import { PLANS, plansForSale } from "./sparks";
 
 // The plan store reaches the clock words and the sample-data switch through the app's aliases, which the runner does not know.
 vi.mock("@/features/things/time", async () => await import("../things/time"));
@@ -281,38 +290,6 @@ describe("the billing client's requests", () => {
     await client.state(TOKEN);
     expect(seen[0]?.redirect).toBe("error");
     expect(new Headers(seen[0]?.headers).get("authorization")).toBe(`Bearer ${TOKEN}`);
-  });
-});
-
-describe("only Stripe's pages are opened", () => {
-  it("opens https pages on Stripe's Checkout and portal hosts", () => {
-    expect(isStripePage("https://checkout.stripe.com/c/pay/cs_test_x")).toBe(true);
-    expect(isStripePage("https://billing.stripe.com/p/session/x")).toBe(true);
-  });
-
-  it("refuses everything else", () => {
-    for (const url of [
-      "http://checkout.stripe.com/x",
-      "https://stripe.com.example/x",
-      "https://evilstripe.com/x",
-      // lookalikes and parser traps: another port, a name in front of the host, a trailing dot, another scheme
-      "https://checkout.stripe.com:8443/x",
-      "https://nobody@checkout.stripe.com/x",
-      "https://checkout.stripe.com@evil.com/x",
-      "https://evil.com\\@checkout.stripe.com/x",
-      "https://checkout.stripe.com./x",
-      "https://CHECKOUT.STRIPE.COM.EVIL/X",
-      "https://dashboard.stripe.com/x",
-      "https://checkout.stripe.com%2eevil.com/x",
-      "data:text/html,x",
-      " https://checkout.stripe.com/x",
-      "javascript:alert(1)",
-      "sylo://settings/plan",
-      "not a url",
-      "",
-    ]) {
-      expect(isStripePage(url), url).toBe(false);
-    }
   });
 });
 

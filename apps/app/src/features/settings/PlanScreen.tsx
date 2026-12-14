@@ -12,7 +12,8 @@
  *   Plans     Free (yours) · Plus   (a plan that isn't for sale, Max, is listed too when it is yours)
  *
  * - What billing shows is core/billing/plan-surface.ts's to say, from the platform, the build and what the backend and the App Store answer: an iPhone
- *   sells through Apple (with Restore purchases and the legal links), the web and the desktop app through Stripe, an Android store build nothing.
+ *   sells through Apple (with Restore purchases and the legal links), the web and the desktop app through Stripe, an Android store build nothing. A build
+ *   with the web link (core/billing/web-link) adds the iPhone's rows to buy on the web, on the US storefront, and Stripe's plans in an Android store build.
  *   The deep gradient is spent once per view, on Plus's one button.
  * - No mascot near prices; amounts are static; numbers are tabular.
  *
@@ -50,6 +51,7 @@ import {
 import { APPLE_SUBSCRIPTIONS, type PlanSurface, planSurface, type StoreSide, surfaceOs } from "@/core/billing/plan-surface";
 import type { StoreProduct } from "@/core/billing/purchases/types";
 import { type OpenBilling, useBilling } from "@/core/billing/use-billing";
+import { webLinkFeature } from "@/core/billing/web-link/gate";
 import { listenForReturns, WindowReturn } from "@/core/billing/window-return";
 import { radius, useTheme } from "@/design";
 import { overageWords } from "@/features/library/storage/model";
@@ -88,6 +90,11 @@ const RESTORE_ICON = { ios: "arrow.clockwise", android: "refresh", web: "refresh
 
 // dev, sample data only: the billing states over a pretend App Store and backend; `__DEV__` is false in a release bundle, which then drops the require
 const pretend: typeof import("@/core/billing/apple/pretend") | null = __DEV__ && MOCK ? require("@/core/billing/apple/pretend") : null;
+
+// The way to the web billing (its rows, its opener and the returns from it), in the builds that link to it; production's bundle never requires it.
+const webLink = RELEASE.store.webLink ? webLinkFeature() : undefined;
+const useWebBilling = webLink?.useWebBilling ?? ((): undefined => undefined);
+const WebRows = webLink?.WebBillingRows;
 
 /** What a press is waiting on: Stripe's page, the code, or one of Apple's (a purchase, Restore, the manage sheet). One at a time. */
 type Busy = StripeDoor | "code" | "apple-plus" | "apple-pro" | "restore" | "manage-apple";
@@ -151,6 +158,11 @@ export function PlanScreen() {
   const sessionApi = useSession((s) => s.billing);
   const api = sample?.api ?? sessionApi;
   const { billing, unread, reread, show } = useBilling(api);
+  // a phone back from the web billing's page in its browser reads the plan again (which syncs it), then the week
+  const webBilling = useWebBilling(params.checkout, () => {
+    void reread();
+    void refreshSparks();
+  });
   const open = billing.kind === "open" ? billing.state : undefined;
   const os = sample?.os ?? surfaceOs(Platform.OS);
   const deps = useMemo(() => sample?.deps ?? (api === undefined ? undefined : appleDeps(api)), [api, sample]);
@@ -262,7 +274,8 @@ export function PlanScreen() {
         setProblem(page.problem);
         return;
       }
-      const opened = await openStripe(page.value);
+      // the iPhone hands the page to the default browser, as the App Store takes a link out; elsewhere it opens as it always has
+      const opened = os === "ios" && webBilling !== undefined ? await webBilling.open(page.value) : await openStripe(page.value);
       if (opened === undefined) {
         setProblem("unexpected");
         return;
@@ -739,7 +752,10 @@ export function PlanBilling({ surface, open, plan, products, busy, problem, retu
           <Row icon={PRIVACY} title={t`Privacy Policy`} external onPress={() => openSite(SITE.privacy)} />
         </Group>
       ) : null}
-      {/* the iPhone's rows to buy on the web go here, under Restore and the legal links, where surface.webRows says */}
+      {/* the iPhone's rows to buy on the web, under Restore and the legal links, where surface.webRows says */}
+      {surface.webRows && open !== undefined && WebRows !== undefined ? (
+        <WebRows parts={{ group: Group, row: Row }} offers={open.offers} busy={busy} onOpen={on.goTo} />
+      ) : null}
 
       {/* a creator's code: half off the first month of Plus, held on the account until it is used */}
       {surface.code ? (

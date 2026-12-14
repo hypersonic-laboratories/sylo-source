@@ -203,9 +203,9 @@ async function inBuild(store: string | undefined) {
 
 // A store build differs from every other in two platform rules only: what Plan & Sparks sells and lists (`store`), and on Android no photo roll.
 describe("RELEASE in a store build (EXPO_PUBLIC_SYLO_STORE=1)", () => {
-  it("says it is a store build, with no web link, and nothing else changes", async () => {
+  it("says it is a store build, with staging's web link, and nothing else changes", async () => {
     const r = await inBuild("1");
-    expect(r.store).toEqual({ build: true, webLink: false });
+    expect(r.store).toEqual({ build: true, webLink: true });
     expect(r.hub).toBe(true);
     expect(r.calls).toBe("soon");
   });
@@ -219,7 +219,7 @@ describe("RELEASE in a store build (EXPO_PUBLIC_SYLO_STORE=1)", () => {
   });
 
   it("is no store build where it is not for a store", async () => {
-    expect((await inBuild(undefined)).store).toEqual({ build: false, webLink: false });
+    expect((await inBuild(undefined)).store).toEqual({ build: false, webLink: true });
   });
 
   it("hides Messaging channels in every build", async () => {
@@ -231,20 +231,20 @@ describe("RELEASE in a store build (EXPO_PUBLIC_SYLO_STORE=1)", () => {
 describe("RELEASE in an update to a store build", () => {
   it("stays a store build when the update carries no marker, after a launch of the build's own bundle that had it", async () => {
     const first = await inBuild("1");
-    expect(first.store).toEqual({ build: true, webLink: false });
+    expect(first.store).toEqual({ build: true, webLink: true });
     // an over-the-air update: the same install, a bundle with no marker
     const update = await inBuild(undefined);
-    expect(update.store).toEqual({ build: true, webLink: false });
+    expect(update.store).toEqual({ build: true, webLink: true });
   });
 
   it("does not turn a build that never had the marker into a store build", async () => {
     await inBuild(undefined);
-    expect((await inBuild(undefined)).store).toEqual({ build: false, webLink: false });
+    expect((await inBuild(undefined)).store).toEqual({ build: false, webLink: true });
   });
 });
 
-// What production's store builds show of billing, whatever the backend answers: on Android no list of plans and nothing to buy, and on neither phone the
-// creator-code row or a way to the web billing.
+// What production's store builds show of billing, whatever the backend and the storefront answer: on Android no list of plans and nothing to buy, and on
+// neither phone the creator-code row or a way to the web billing.
 describe("Plan & Sparks in production's store builds", () => {
   const PLANS = ["free", "plus", "pro", "max"] as const;
   const SUBSCRIPTIONS = [
@@ -259,8 +259,8 @@ describe("Plan & Sparks in production's store builds", () => {
     { web: false, apple: true },
   ] as const;
 
-  async function surfaces(os: "ios" | "android") {
-    vi.stubEnv("EXPO_PUBLIC_SYLO_ENV", "production");
+  async function surfaces(os: "ios" | "android", env = "production") {
+    vi.stubEnv("EXPO_PUBLIC_SYLO_ENV", env);
     vi.stubEnv("EXPO_PUBLIC_SYLO_STORE", "1");
     vi.resetModules();
     const { RELEASE } = await import("./release");
@@ -282,15 +282,17 @@ describe("Plan & Sparks in production's store builds", () => {
       ),
     ];
     return billings.flatMap((billing) =>
-      (["nothing", "own", "taken", "unknown"] as const).map((held) =>
-        planSurface({
-          os,
-          store: RELEASE.store,
-          billing,
-          unread: false,
-          tier: undefined,
-          apple: { kind: "read", storefront: "USA", products: { kind: "loaded", products }, held },
-        }),
+      (["nothing", "own", "taken", "unknown"] as const).flatMap((held) =>
+        ["USA", "FRA", undefined].map((storefront) =>
+          planSurface({
+            os,
+            store: RELEASE.store,
+            billing,
+            unread: false,
+            tier: undefined,
+            apple: { kind: "read", storefront, products: { kind: "loaded", products }, held },
+          }),
+        ),
       ),
     );
   }
@@ -307,6 +309,75 @@ describe("Plan & Sparks in production's store builds", () => {
     expect(all.filter((surface) => surface.code || surface.webRows || surface.yourPlan?.managePortal === true)).toEqual([]);
     expect(all.some((surface) => surface.cards?.from === "apple")).toBe(true);
     expect(all.filter((surface) => surface.cards !== undefined && surface.cards.from !== "apple")).toEqual([]);
+  });
+
+  // the same answers in staging's store builds draw the way to the web billing, so the sweeps above have something to find
+  it("is unlike staging's store builds, which have the iPhone's rows and Stripe's plans on Android", async () => {
+    const iphone = await surfaces("ios", "staging");
+    expect(iphone.some((surface) => surface.webRows)).toBe(true);
+    expect(iphone.some((surface) => surface.yourPlan?.managePortal === true)).toBe(true);
+    const android = await surfaces("android", "staging");
+    expect(android.some((surface) => surface.cards?.list.some((card) => card.button === "get"))).toBe(true);
+    expect(android.filter((surface) => surface.code || surface.restore || surface.webRows)).toEqual([]);
+  });
+});
+
+describe("RELEASE.store.webLink", () => {
+  async function webLink(env: string | undefined, store?: string): Promise<boolean> {
+    vi.stubEnv("EXPO_PUBLIC_SYLO_ENV", env);
+    vi.stubEnv("EXPO_PUBLIC_SYLO_STORE", store);
+    vi.resetModules();
+    return (await import("./release")).RELEASE.store.webLink;
+  }
+
+  it("is on in staging's and local builds, store builds included", async () => {
+    expect(await webLink("staging")).toBe(true);
+    expect(await webLink("staging", "1")).toBe(true);
+    expect(await webLink("local")).toBe(true);
+    expect(await webLink("local", "1")).toBe(true);
+  });
+
+  it("is off in production's builds, store build or not, and in a build that names no environment or one it doesn't know", async () => {
+    expect(await webLink("production")).toBe(false);
+    expect(await webLink("production", "1")).toBe(false);
+    expect(await webLink(undefined)).toBe(false);
+    expect(await webLink(undefined, "1")).toBe(false);
+    expect(await webLink("preview", "1")).toBe(false);
+  });
+});
+
+// The gate never requires the web link's files in any environment but staging and local (the import graph and the fold are pinned in
+// tools/src/web-link-gate.test.ts).
+describe("the web link's files", () => {
+  const BUILDS = [
+    ["staging", "1"],
+    ["staging", undefined],
+    ["local", "1"],
+    ["local", undefined],
+    ["production", "1"],
+    ["production", undefined],
+    ["preview", "1"],
+    [undefined, "1"],
+    [undefined, undefined],
+  ] as const;
+
+  it("have a gate that is built in exactly the builds RELEASE.store.webLink names", async () => {
+    for (const [env, store] of BUILDS) {
+      vi.stubEnv("EXPO_PUBLIC_SYLO_ENV", env);
+      vi.stubEnv("EXPO_PUBLIC_SYLO_STORE", store);
+      vi.resetModules();
+      const gate = await import("@/core/billing/web-link/gate");
+      expect(gate.webLinkBuilt, `${env} ${store}`).toBe((await import("./release")).RELEASE.store.webLink);
+    }
+  });
+
+  it("are never required by production's builds", async () => {
+    for (const store of ["1", undefined]) {
+      vi.stubEnv("EXPO_PUBLIC_SYLO_ENV", "production");
+      vi.stubEnv("EXPO_PUBLIC_SYLO_STORE", store);
+      vi.resetModules();
+      expect((await import("@/core/billing/web-link/gate")).webLinkFeature()).toBeUndefined();
+    }
   });
 });
 

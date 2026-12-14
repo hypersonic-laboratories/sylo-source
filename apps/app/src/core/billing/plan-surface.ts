@@ -70,7 +70,7 @@ export interface PlanSurface {
   readonly line: SurfaceLine | undefined;
   /** Restore purchases, with the Terms of Use and the Privacy Policy. */
   readonly restore: boolean;
-  /** The iPhone's rows that buy a plan on the web. */
+  /** The iPhone's rows that buy a plan on the web: a build with the link, web billing open, the US storefront, a Free person with nothing held. */
   readonly webRows: boolean;
   /** The creator-code row. */
   readonly code: boolean;
@@ -213,11 +213,13 @@ function appleSold(
   // Subscribe only where the Apple account pays for nothing of ours; Switch to Pro only where it pays for this account's Plus, which Apple then upgrades
   const buys = buyer(open) && apple === "nothing";
   const way = { buys, up: movesUp(open, held, "apple") && apple === "own", buy: "subscribe", move: "switch-apple" } as const;
+  // a row names the web's own price, so a plan Stripe couldn't price has none, and with neither there is no group
+  const webPriced = open.offers.plus_month !== null || open.offers.pro_month !== null;
   return {
     ...base,
     cards: { from: "apple", list: withMax([card("free", yours, { price: "none" }), ...paidCards(yours, (tier) => sold.has(tier), way)], yours) },
     line: buyer(open) && apple === "taken" ? "taken" : undefined,
-    webRows: webLinked && buys,
+    webRows: webLinked && buys && webPriced,
   };
 }
 

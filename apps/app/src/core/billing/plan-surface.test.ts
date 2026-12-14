@@ -361,6 +361,83 @@ describe("what no input gives", () => {
   });
 });
 
+describe("a build with the web link, on both phones", () => {
+  const IphoneLink = { os: "ios", store: { build: true, webLink: true } } as const;
+  const Holders = [
+    ["free", { plan: "free", subscription: null }],
+    ["web plus", STRIPE_PLUS],
+    ["web pro", STRIPE_PRO],
+    ["apple plus", APPLE_PLUS],
+    ["apple pro", APPLE_PRO],
+    ["twice", TWICE],
+    ["max", { plan: "max", subscription: null }],
+  ] as const;
+  const Storefronts = [
+    ["us", "USA"],
+    ["another", "FRA"],
+    ["none", undefined],
+  ] as const;
+
+  /** Every person, storefront, and web billing open or closed, on the iPhone with the link: "free us open" and what it draws. */
+  const everyone = Holders.flatMap(([who, held]) =>
+    Storefronts.flatMap(([where, storefront]) =>
+      [true, false].map((web) => ({
+        name: `${who} ${where} ${web ? "open" : "closed"}`,
+        apple: who.startsWith("apple") || who === "twice",
+        drawn: surface({ ...IphoneLink, billing: open({ ...held, sources: { web, apple: true } }), apple: read({ storefront }) }),
+      })),
+    ),
+  );
+
+  it("draws the iPhone's rows only for a Free person with nothing held, on the US storefront, with web billing open and a price to name", () => {
+    expect(everyone.filter((each) => each.drawn.webRows).map((each) => each.name)).toEqual(["free us open"]);
+    // nor while this Apple account pays for a Sylo plan, its own on its way to the backend among them, or what it pays for couldn't be read
+    for (const held of ["own", "taken", "unknown"] as const) {
+      expect(surface({ ...IphoneLink, billing: open(), apple: read({ held }) }).webRows, held).toBe(false);
+    }
+    expect(surface({ ...IphoneLink, billing: open(), apple: LOADING }).webRows).toBe(false);
+    expect(surface({ ...IphoneLink, billing: open({ offers: { plus_month: null, pro_month: null } }), apple: read() }).webRows).toBe(false);
+    expect(surface({ ...IphoneLink, billing: open({ offers: { plus_month: null, pro_month: OFFERS.pro_month } }), apple: read() }).webRows).toBe(true);
+  });
+
+  it("keeps the App Store's Subscribe beside the iPhone's rows, and the rows add nothing else", () => {
+    const drawn = surface({ ...IphoneLink, billing: open(), apple: read() });
+    expect(cards(drawn)).toEqual(["free:none:-:yours", "plus:shown:subscribe", "pro:shown:subscribe"]);
+    expect(drawn).toMatchObject({ webRows: true, restore: true, code: false, yourPlan: undefined });
+  });
+
+  it("opens Stripe's portal for a web plan on the iPhone only on the US storefront with web billing open, and Apple's sheet for Apple's", () => {
+    expect(everyone.filter((each) => each.drawn.yourPlan?.managePortal === true).map((each) => each.name)).toEqual([
+      "web plus us open",
+      "web pro us open",
+      "twice us open",
+    ]);
+    expect(everyone.filter((each) => (each.drawn.yourPlan?.manageApple === true) !== each.apple).map((each) => each.name)).toEqual([]);
+  });
+
+  it("sells through Stripe on Android whatever the storefront: Get for Free, the portal and Switch to Pro for the web's Plus, nothing for Apple's or Max", () => {
+    const drawn = Holders.map(([who, held]) => ({ who, drawn: surface({ ...ANDROID_LINK, billing: open(held), apple: read({ storefront: "FRA" }) }) }));
+    expect(drawn.filter((each) => each.drawn.webRows || each.drawn.code || each.drawn.restore).map((each) => each.who)).toEqual([]);
+    expect(drawn.map((each) => [each.who, each.drawn.yourPlan?.managePortal === true, ...(cards(each.drawn) ?? [])])).toEqual([
+      ["free", false, "free:shown:-:yours", "plus:shown:get", "pro:shown:get"],
+      ["web plus", true, "free:shown", "plus:shown:-:yours", "pro:shown:switch-portal"],
+      ["web pro", true, "free:shown", "plus:shown", "pro:shown:-:yours"],
+      ["apple plus", false, "free:shown", "plus:shown:-:yours", "pro:shown"],
+      ["apple pro", false, "free:shown", "plus:shown", "pro:shown:-:yours"],
+      ["twice", true, "free:shown", "plus:shown:-:yours", "pro:shown"],
+      ["max", false, "free:shown", "plus:shown", "pro:shown", "max:shown:-:yours"],
+    ]);
+  });
+
+  it("is as without the link on either phone while web billing is closed", () => {
+    for (const [who, held] of Holders) {
+      const closed = open({ ...held, sources: { web: false, apple: true } });
+      expect(surface({ ...ANDROID_LINK, billing: closed }), who).toEqual(surface({ ...ANDROID_STORE, billing: closed }));
+      expect(surface({ ...IphoneLink, billing: closed, apple: read() }), who).toEqual(surface({ ...IPHONE, billing: closed, apple: read() }));
+    }
+  });
+});
+
 describe("the plan card's way in, and the delete card's line", () => {
   it("opens the plans everywhere but an Android store build without the web link", () => {
     expect(plansListed("android", { build: true, webLink: false })).toBe(false);

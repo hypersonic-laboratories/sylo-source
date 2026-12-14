@@ -784,6 +784,10 @@ msgstr "{minutes}분 {rest}초"
 msgid "{minutes}m ago"
 msgstr "{minutes}분 전"
 
+#: src/core/billing/web-link/words.ts
+msgid "{monthly} at sylo.im"
+msgstr "sylo.im에서 {monthly}"
+
 #: src/features/hub/words.ts
 msgid "{n, plural, one {# line} other {# lines}}"
 msgstr "{n, plural, other {#줄}}"
@@ -1079,6 +1083,10 @@ msgstr "이번 주 Sparks {pct}% 사용"
 #: src/apps/code/model.ts
 msgid "{place} · {stands}"
 msgstr "{place} · {stands}"
+
+#: src/core/billing/web-link/words.ts
+msgid "{plan} on the web"
+msgstr "웹에서 {plan}"
 
 #: src/apps/code/model.ts
 msgid "{program} can’t run on {host} yet. Sign in to it there, or set up its API key or gateway."
@@ -6751,6 +6759,10 @@ msgstr "매달 1일에 다음 한 달을 정리해 줘요. 캘린더와 메일�
 msgid "On the side"
 msgstr "사이드로"
 
+#: src/core/billing/web-link/words.ts
+msgid "On the web"
+msgstr "웹에서"
+
 #: src/ui/useBiometryName.ts
 msgid "on this computer"
 msgstr "이 컴퓨터에서"
@@ -7114,6 +7126,10 @@ msgstr "열 수 있는 데이터: {scopes}."
 msgid "Opens your App Store subscriptions, where you change or cancel your plan"
 msgstr "요금제를 변경하거나 해지할 수 있는 App Store 구독 화면을 열어요"
 
+#: src/core/billing/web-link/words.ts
+msgid "Opens your browser to pay at sylo.im"
+msgstr "sylo.im에서 결제하도록 브라우저를 열어요"
+
 #: src/features/hands/vaults.ts
 msgid "Opens your Mac’s own picker"
 msgstr "Mac의 파일 선택 창을 열어요"
@@ -7418,6 +7434,7 @@ msgid "Plugged in"
 msgstr "연결 완료"
 
 #: src/core/billing/plan-lines.ts
+#: src/core/billing/web-link/words.ts
 msgid "Plus"
 msgstr "Plus"
 
@@ -7468,6 +7485,7 @@ msgid "Privacy"
 msgstr "개인정보 보호"
 
 #: src/core/billing/plan-lines.ts
+#: src/core/billing/web-link/words.ts
 msgid "Pro"
 msgstr "Pro"
 
