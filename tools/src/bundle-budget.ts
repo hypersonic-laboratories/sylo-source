@@ -6,7 +6,9 @@
 //                                                                    against tools/bundle-budget.json; exits 1 when one is over, when one of
 //                                                                    the expected platforms (android and ios unless --platform names them) is
 //                                                                    missing, or when one is too small to be a bundle. Export with the update
-//                                                                    job's environment (SHIPPED_ENV below), or the bundle isn't the shipped one.
+//                                                                    job's environment (SHIPPED_ENV below) and --source-maps, as the job does, or
+//                                                                    the bundle isn't the shipped one: without the maps Hermes keeps its debug
+//                                                                    information in the .hbc, about 5 MB.
 //   node tools/src/bundle-budget.ts top <dist> [<count>]             what the bundle is made of, from an export made with
 //                                                                    `expo export --platform android --no-bytecode --source-maps`
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
@@ -96,7 +98,9 @@ export function verdict(
       ok = false;
       lines.push({
         over: true,
-        text: `No Hermes bundle (.hbc) for ${platform}: run \`expo export --platform ${platform}\` (or \`eas update\`) first, and pass the folder it wrote.`,
+        text:
+          `No Hermes bundle (.hbc) for ${platform}: ` +
+          `run \`expo export --platform ${platform} --source-maps\` (or \`eas update\`) first, and pass the folder it wrote.`,
       });
     }
   }

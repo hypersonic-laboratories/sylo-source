@@ -6,6 +6,7 @@ import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PRODUCTION_KEY_PAGE, PRODUCTION_PASSKEY_DOMAIN, STAGING_KEY_PAGE, STAGING_PASSKEY_DOMAIN } from "@sylo/protocol/deployments";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { readBudget } from "./bundle-budget.ts";
 import { bashFor } from "./run-bash.ts";
 
 // apps/app/scripts/eas-ship.sh, run as app.yml runs it, in a copy of the repository's layout, against stand-ins for EAS's CLI (npx) and
@@ -16,6 +17,11 @@ const SOURCEMAPS = fileURLToPath(new URL("../../apps/app/scripts/sourcemaps.mts"
 const BUNDLE_BUDGET = fileURLToPath(new URL("./bundle-budget.ts", import.meta.url));
 const KEY_ORIGINS = fileURLToPath(new URL("../ci/key-origins.sh", import.meta.url));
 const BUDGET = fileURLToPath(new URL("../bundle-budget.json", import.meta.url));
+// The real budget the run is held to, and a bundle 0.90 MB over it, so raising the budget needs no change here.
+const BUDGET_BYTES = readBudget(BUDGET).hbcBytes;
+const OVER_BYTES = BUDGET_BYTES + 900_000;
+/** A size as bundle-budget.ts prints it. */
+const mb = (bytes: number): string => `${(bytes / 1e6).toFixed(2)} MB`;
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 const EAS = "npx --yes eas-cli@24.8.0";
 const API = "https://api.example.com";
@@ -212,10 +218,10 @@ describe("eas-ship.sh update", () => {
   it("holds each platform's bundle to the size budget, and fails the run with the plain message only once everything is published and its source maps are up", () => {
     const within = run(["update"], { PLATFORMS: "android,ios", BUILDS: BUILT });
     expect(within.status).toBe(0);
-    expect(within.stderr).toContain("The android bundle is 26.00 MB, within its budget of 27.10 MB");
-    expect(within.stderr).toContain("The ios bundle is 26.00 MB, within its budget of 27.10 MB");
+    expect(within.stderr).toContain(`The android bundle is 26.00 MB, within its budget of ${mb(BUDGET_BYTES)}`);
+    expect(within.stderr).toContain(`The ios bundle is 26.00 MB, within its budget of ${mb(BUDGET_BYTES)}`);
     for (const [bytes, said] of [
-      ["28000000", "bundle is 28.00 MB, 0.90 MB over its budget of 27.10 MB (tools/bundle-budget.json)"],
+      [String(OVER_BYTES), `bundle is ${mb(OVER_BYTES)}, 0.90 MB over its budget of ${mb(BUDGET_BYTES)} (tools/bundle-budget.json)`],
       ["0", "index-0.hbc) is only 0 bytes"],
       ["none", "No Hermes bundle (.hbc) for"],
     ] as const) {
@@ -239,7 +245,7 @@ describe("eas-ship.sh update", () => {
   }, 30_000);
 
   it("does the same on the review channel: both platforms published before an over-budget bundle fails the run", () => {
-    const over = run(["update", "review"], { BUNDLE_BYTES: "28000000", BUILDS: BUILT });
+    const over = run(["update", "review"], { BUNDLE_BYTES: String(OVER_BYTES), BUILDS: BUILT });
     expect(over.status).not.toBe(0);
     expect(over.asked.filter((call) => call.includes(" update "))).toHaveLength(2);
     expect(over.stderr.trimEnd().split("\n").at(-1)).toContain("failed for: android ios");

@@ -243,14 +243,15 @@ EAS takes at most 1,000 assets in one update, so updates leave out the creatures
 (`updates.assetPatternsToBeBundled` in `app.config.ts`). Those folders are in the fingerprint, so changing them needs a native build.
 
 Every update also downloads the whole Hermes bundle (there is no diff), so `tools/bundle-budget.json` holds what one platform's bundle may weigh
-(27.1 MB: the staging bundle measured 26.3 MB android and 26.1 MB ios). Measure it, and check it, with the environment the update job exports
+(28.0 MB: the staging bundle measured 27.2 MB android and 27.1 MB ios). Measure it, and check it, with the environment the update job exports
 (`SYLO_APP_PROFILE=staging EXPO_PUBLIC_SYLO_ENV=staging`, plus `EXPO_PUBLIC_API_URL`): the app's release gates read `EXPO_PUBLIC_SYLO_ENV`, and an
-export without it leaves out Hub, computer use and homes and comes to about 20 MB, which isn't what ships. From `apps/app`, once per platform
-(`expo export` empties its output folder, so each platform gets its own):
+export without it leaves out Hub, computer use and homes and comes to about 20 MB, which isn't what ships. Export with `--source-maps`, as `eas update`
+does: given a map to write, hermesc leaves its debug info out of the bundle, and without one the bundle is about 5 MB heavier than what ships. From
+`apps/app`, once per platform (`expo export` empties its output folder, so each platform gets its own):
 
 ```sh
 SYLO_APP_PROFILE=staging EXPO_PUBLIC_SYLO_ENV=staging EXPO_PUBLIC_API_URL=https://app.staging.sylo.im \
-  npx expo export --platform android --output-dir /tmp/dist-android
+  npx expo export --platform android --source-maps --output-dir /tmp/dist-android
 node ../../tools/src/bundle-budget.ts check /tmp/dist-android --platform android
 ```
 
