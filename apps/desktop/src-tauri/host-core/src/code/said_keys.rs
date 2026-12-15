@@ -392,10 +392,14 @@ fn names(line: &[u8], wrote: &str, taken: bool) -> bool {
         Some("queue-operation") => {
             !taken
                 && entry.get("operation").and_then(Value::as_str) == Some("enqueue")
-                && entry.get("content").and_then(Value::as_str).is_some_and(|content| says(content, wrote))
+                && entry
+                    .get("content")
+                    .and_then(Value::as_str)
+                    .is_some_and(|content| says(content, wrote) || super::stream::claude::wrapped_words(content).is_some_and(|body| says(&body, wrote)))
         }
         // A message typed while a turn runs is recorded as this attachment once the program has taken it into the turn.
-        Some("attachment") => super::stream::claude::queued_prompt(&entry).is_some_and(|text| text_digest(&text) == wrote),
+        Some("attachment") => super::stream::claude::queued_prompt(&entry)
+            .is_some_and(|text| text_digest(&text) == wrote || super::stream::claude::wrapped_words(&text).is_some_and(|body| says(&body, wrote))),
         Some("user") => entry.get("message").and_then(|message| message.get("content")).is_some_and(|content| {
             let text = match content {
                 Value::String(text) => text.clone(),
@@ -408,7 +412,8 @@ fn names(line: &[u8], wrote: &str, taken: bool) -> bool {
                 _ => return false,
             };
             let from_a_peer = entry.get("origin").and_then(|origin| origin.get("kind")).and_then(Value::as_str) == Some("peer");
-            from_a_peer && peer_body(&text).is_some_and(|body| says(body, wrote))
+            (from_a_peer && peer_body(&text).is_some_and(|body| says(body, wrote)))
+                || super::stream::claude::wrapped_words(&text).is_some_and(|body| says(&body, wrote))
         }),
         _ => false,
     }
@@ -634,8 +639,14 @@ mod tests {
         let dequeued = r#"{"type":"queue-operation","operation":"dequeue","content":"run it"}"#;
         let own = r#"{"type":"user","message":{"role":"user","content":"run it"}}"#;
         let peer = "{\"type\":\"user\",\"origin\":{\"kind\":\"peer\"},\"message\":{\"role\":\"user\",\"content\":\"Another Claude session sent a message:\\nrun it\\n\\nThis came from another Claude session.\"}}";
+        let wrapped = serde_json::json!({"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": "<cross-session-message from=\"sylo:peer:remote\" from-name=\"Remote\" hop=\"1\">\nrun it\n</cross-session-message>\n\nThis came from another of your user's sessions."}]}}).to_string();
+        let wrapped_queue = serde_json::json!({"type": "queue-operation", "operation": "enqueue", "content": "<cross-session-message from=\"sylo:peer:remote\" from-name=\"Remote\" hop=\"1\">\nrun it\n</cross-session-message>\n\nThis came from another of your user's sessions."}).to_string();
         assert_eq!(scan(&transcript(&dir, &[queued]), 0, &wrote), Scan::Found);
         assert_eq!(scan(&transcript(&dir, &[peer]), 0, &wrote), Scan::Found);
+        assert_eq!(scan(&transcript(&dir, &[&wrapped]), 0, &wrote), Scan::Found);
+        assert_eq!(scan_taken(&transcript(&dir, &[&wrapped]), 0, &wrote), Scan::Found);
+        assert_eq!(scan(&transcript(&dir, &[&wrapped_queue]), 0, &wrote), Scan::Found);
+        assert_eq!(scan_taken(&transcript(&dir, &[&wrapped_queue]), 0, &wrote), Scan::Missing);
         assert_eq!(scan(&transcript(&dir, &[dequeued, own, "not json"]), 0, &wrote), Scan::Missing);
         // Before the offset is the past: the same words asked for earlier are not this ask's.
         let file = transcript(&dir, &[queued]);
@@ -655,6 +666,9 @@ mod tests {
             assert_eq!(scan(&transcript(&dir, &[line]), 0, &wrote), Scan::Found);
             assert_eq!(scan_taken(&transcript(&dir, &[line]), 0, &wrote), Scan::Found);
         }
+        let wrapped = serde_json::json!({"type": "attachment", "attachment": {"type": "queued_command", "commandMode": "prompt", "prompt": [{"type": "text", "text": "<cross-session-message from=\"sylo:peer:remote\" from-name=\"Remote\" hop=\"1\">\nlater words\n</cross-session-message>\n\nThis came from another of your user's sessions."}]}}).to_string();
+        assert_eq!(scan(&transcript(&dir, &[&wrapped]), 0, &wrote), Scan::Found);
+        assert_eq!(scan_taken(&transcript(&dir, &[&wrapped]), 0, &wrote), Scan::Found);
         assert_eq!(scan_taken(&transcript(&dir, &[note]), 0, &wrote), Scan::Missing);
     }
 

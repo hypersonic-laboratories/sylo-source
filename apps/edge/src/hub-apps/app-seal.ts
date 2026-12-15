@@ -9,7 +9,7 @@
 //
 // The key is never logged, sent in a frame, given to the isolate, or sent to the backend but sealed. A refusal says which of three things was wrong and nothing of the key.
 import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
-import { cryptoEnvironment, type Deployment, readDeployment } from "../env.ts";
+import { cryptoEnvironment, type Deployment, readDeployment, type SigningEnv } from "../env.ts";
 import { type Log, logEvent } from "../log.ts";
 import { type BlobContext, type RecordContext, type RecordCopies, SealedStoreLocked } from "../sealed-store.ts";
 import type { SyloKeys } from "../sylo-keys.ts";
@@ -169,9 +169,9 @@ function keyRecordOf(plain: {
 }
 
 /** Whether the app seal is made where this Sylo runs: the lab's staging and local only (the Drive spec, section 6: production keeps today's sealing until the whole is promoted). */
-export function appSealOn(env: { readonly SYLO_ENV?: string | undefined; readonly HOME_ENVIRONMENT?: string | undefined }): boolean {
+export function appSealOn(env: { readonly SYLO_ENV?: string | undefined } & SigningEnv): boolean {
   const deployment: Deployment | undefined = readDeployment(env.SYLO_ENV);
-  const where = cryptoEnvironment(deployment, env.HOME_ENVIRONMENT);
+  const where = cryptoEnvironment(deployment, env);
   return where === "local" || where === "staging";
 }
 
@@ -179,10 +179,7 @@ export function appSealOn(env: { readonly SYLO_ENV?: string | undefined; readonl
  * The app seal for this Sylo, or none where it is not made (production, an unknown deployment): the one place that decides, so a store never makes its own. Where there is none, every
  * store reads and writes its data as it did before the inner layer.
  */
-export function appSealFor(
-  env: { readonly SYLO_ENV?: string | undefined; readonly HOME_ENVIRONMENT?: string | undefined },
-  host: AppSealHost,
-): AppSeal | undefined {
+export function appSealFor(env: { readonly SYLO_ENV?: string | undefined } & SigningEnv, host: AppSealHost): AppSeal | undefined {
   return appSealOn(env) ? new AppSeal(host) : undefined;
 }
 

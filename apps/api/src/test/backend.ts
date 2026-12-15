@@ -10,11 +10,12 @@ import pg from "pg";
 import type { EmailMessage, EmailSender, SendResult } from "../auth/email.ts";
 import type { PhoneVerifier } from "../auth/firebase.ts";
 import type { OpenSendLimits } from "../auth/open-send-limits.ts";
+import { codeDelivery } from "../auth/printed-codes.ts";
 import { createBackend } from "../backend.ts";
 import { type BlobStore, memoryStore } from "../blob-store.ts";
 import { clientAddressHeaderOf, PROXY_ADDRESS_HEADER } from "../client-address.ts";
-import type { Deployment, ReviewLogin } from "../config.ts";
-import { ed25519PrivateKey } from "../config.ts";
+import type { Config, Deployment, Environment, ReviewLogin } from "../config.ts";
+import { ed25519PrivateKey, isLenient, loadConfig } from "../config.ts";
 import type { Core } from "../core.ts";
 import { migrate, readMigrations } from "../db/migrate.ts";
 import { clientConfig } from "../db/pool.ts";
@@ -78,8 +79,12 @@ export interface TestBackend {
   readonly pool: pg.Pool;
   readonly core: Core;
   readonly deployment: Deployment;
+  /** The environment the backend checks under, which every signature and digest a test makes for it names. */
+  readonly environment: Environment;
   readonly clock: { now: number };
   readonly emails: EmailMessage[];
+  /** The lines a standalone backend with email off printed for sign-in codes, in order, each with its newline; none on any other deployment. */
+  readonly printed: string[];
   /** How the email transport ends each send now, or that it never answers; a test may switch it. */
   readonly sending: { outcome: SendResult | "never" };
   readonly logged: { readonly event: LogEvent; readonly fields: LogFields }[];
@@ -113,6 +118,10 @@ export interface TestBackend {
 
 export interface BackendOptions {
   readonly deployment?: Deployment;
+  /** The environment a standalone backend checks under: production unless given. Any other deployment checks under its own name. */
+  readonly environment?: Environment;
+  /** Who may sign in to a standalone backend: `STANDALONE_ALLOWED` unless given. Any other deployment has no list. */
+  readonly allowedEmails?: readonly string[];
   readonly core?: Core;
   /** Whether email sign-in is on; it is unless this is false. */
   readonly email?: boolean;
@@ -121,7 +130,7 @@ export interface BackendOptions {
   readonly devNames?: readonly string[];
   /** Further public keys session tokens may name, beside the signing key. */
   readonly extraSessionKeys?: ReadonlyMap<string, Uint8Array>;
-  /** Dev sign-in keys even in production, which the config refuses: so the dev route's own production check is tested alone. */
+  /** Dev sign-in keys even where the deployment isn't lenient, which the config refuses: so the dev route's own check is tested alone. */
   readonly devKeysInProduction?: boolean;
   /** Where blobs' bytes go: memory unless given, and none for null, which leaves the blob routes unserved. */
   readonly blobs?: BlobStore | null;
@@ -259,6 +268,9 @@ async function editionOf(options: BackendOptions): Promise<TestEdition> {
 
 export async function startBackend(options: BackendOptions = {}): Promise<TestBackend> {
   const deployment = options.deployment ?? "local";
+  const sessionKey = newKeyPair();
+  const serviceKey = newKeyPair();
+  const { environment, standalone } = placementOf(deployment, options, sessionKey, serviceKey);
   // Before the database is made, so a backend whose edition fails to load leaves none behind.
   const edition = await editionOf(options);
   const db: TestDatabase = await createTestDatabase();
@@ -271,14 +283,14 @@ export async function startBackend(options: BackendOptions = {}): Promise<TestBa
   const pool = new pg.Pool({ ...clientConfig(db.config), max: 8 });
   // Dropping the database at close ends any connection still closing; without a listener that error would fail the run.
   pool.on("error", () => undefined);
-  const sessionKey = newKeyPair();
-  const serviceKey = newKeyPair();
   const keyreleaseKey = newKeyPair();
   const reviewKey = newKeyPair();
   const slackKey = newKeyPair();
   const devKeys = new Map((options.devNames ?? ["dev-test"]).map((name) => [name, newKeyPair()]));
   const config: Parameters<typeof createBackend>[0]["config"] = {
     deployment,
+    environment,
+    standalone,
     origin: TEST_ORIGIN,
     appOrigins: options.appOrigins ?? [],
     apnsApps: apnsAppsOf(options),
@@ -298,10 +310,10 @@ export async function startBackend(options: BackendOptions = {}): Promise<TestBa
     edgeOrigin: undefined,
     reviewLogin: options.reviewLogin,
     clientAddressHeader: clientAddressHeaderFor(options, deployment),
-    devSignInKeys:
-      deployment === "production" && options.devKeysInProduction !== true ? undefined : new Map([...devKeys].map(([name, pair]) => [name, pair.publicKey])),
+    devSignInKeys: devSignInKeysOf(deployment, options, devKeys),
   };
   const emails: EmailMessage[] = [];
+  const printed: string[] = [];
   const sending: { outcome: SendResult | "never" } = { outcome: options.emailOutcome ?? "sent" };
   const sender: EmailSender = {
     send: async (message) => {
@@ -318,7 +330,7 @@ export async function startBackend(options: BackendOptions = {}): Promise<TestBa
   const logged: { readonly event: LogEvent; readonly fields: LogFields }[] = [];
   const log = { event: (event: LogEvent, fields: LogFields = {}) => logged.push({ event, fields }) };
   const alerted: Error[] = [];
-  const core = options.core ?? new FakeCore(deployment);
+  const core = options.core ?? new FakeCore(environment);
   const blobs = options.blobs === null ? undefined : (options.blobs ?? memoryStore());
   const backend = createBackend({
     config,
@@ -327,6 +339,7 @@ export async function startBackend(options: BackendOptions = {}): Promise<TestBa
     pool,
     core,
     email: options.email === false ? undefined : sender,
+    codes: codeDelivery(config, options.email === false ? undefined : sender, (line) => printed.push(line)),
     phone: options.phone,
     blobs,
     ...editionFetchOf(options),
@@ -351,8 +364,10 @@ export async function startBackend(options: BackendOptions = {}): Promise<TestBa
     pool,
     core,
     deployment,
+    environment,
     clock,
     emails,
+    printed,
     sending,
     logged,
     alerted,
@@ -380,6 +395,35 @@ export async function startBackend(options: BackendOptions = {}): Promise<TestBa
 /** The header the requester's address is read from: the test's `CLIENT_ADDRESS_HEADER` as a start reads it, or `x-real-ip` unless it gives one. */
 function clientAddressHeaderFor(options: BackendOptions, deployment: Deployment): string | undefined {
   return options.clientAddress === undefined ? PROXY_ADDRESS_HEADER : clientAddressHeaderOf(deployment, options.clientAddress.variable);
+}
+
+/** The addresses a standalone test backend lets sign in unless the test lists others. */
+export const STANDALONE_ALLOWED: readonly string[] = Object.freeze(["ana@example.com", "ben@example.com"]);
+
+/**
+ * The environment the backend checks under, and a standalone one's own settings, which only `loadConfig` can make: read here from variables naming
+ * the test's keys, its environment (production unless given) and its list. Any other deployment checks under its own name and has none.
+ */
+function placementOf(deployment: Deployment, options: BackendOptions, session: KeyPair, service: KeyPair): Pick<Config, "environment" | "standalone"> {
+  if (deployment !== "standalone") {
+    return { environment: deployment, standalone: undefined };
+  }
+  return loadConfig({
+    SYLO_ENV: deployment,
+    STANDALONE_ENVIRONMENT: options.environment ?? "production",
+    ALLOWED_EMAILS: (options.allowedEmails ?? STANDALONE_ALLOWED).join(","),
+    DATABASE_URL: "postgres://sylo@127.0.0.1/sylo",
+    DATABASE_TLS: "off",
+    EDGE_URL: "http://127.0.0.1:8787",
+    SESSION_TOKEN_KEY: `session-1:${encodeBase64url(session.seed)}`,
+    SESSION_TOKEN_KEYS: JSON.stringify({ "session-1": encodeBase64url(session.publicKey) }),
+    SERVICE_KEYS: JSON.stringify({ "edge-1": encodeBase64url(service.publicKey) }),
+  });
+}
+
+/** Dev users' public keys where the deployment is lenient, or where the test asks for them anyway; none elsewhere, as the config has it. */
+function devSignInKeysOf(deployment: Deployment, options: BackendOptions, devKeys: ReadonlyMap<string, KeyPair>): ReadonlyMap<string, Uint8Array> | undefined {
+  return !isLenient(deployment) && options.devKeysInProduction !== true ? undefined : new Map([...devKeys].map(([name, pair]) => [name, pair.publicKey]));
 }
 
 /** The review page's keys the backend holds: its key named `review` (rule 180), unless the test turned them off. */

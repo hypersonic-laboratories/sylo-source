@@ -94,15 +94,15 @@ const NOTES: readonly Note[] = [
 describe("the accounts it reaches", () => {
   it("is every account on staging, a home of a staging account too, and nowhere else", () => {
     // an account's Sylo is named `<account>.main`, a dev user's by its id; no list names them, so an account no one thought of is reached all the same
-    expect(cleanupModeFor("staging", undefined, "acct-1")).toBe("apply");
-    expect(cleanupModeFor("staging", undefined, "someone-else")).toBe("apply");
-    expect(cleanupModeFor("home", "staging", "acct-1")).toBe("apply");
-    expect(cleanupModeFor("production", undefined, "acct-1")).toBeUndefined();
-    expect(cleanupModeFor("local", undefined, "acct-1")).toBeUndefined();
-    expect(cleanupModeFor(undefined, undefined, "acct-1")).toBeUndefined();
-    expect(cleanupModeFor("home", "production", "acct-1")).toBeUndefined();
-    expect(cleanupModeFor("home", undefined, "acct-1")).toBeUndefined();
-    expect(cleanupModeFor("staging", undefined, undefined)).toBeUndefined();
+    expect(cleanupModeFor("staging", {}, "acct-1")).toBe("apply");
+    expect(cleanupModeFor("staging", {}, "someone-else")).toBe("apply");
+    expect(cleanupModeFor("home", { HOME_ENVIRONMENT: "staging" }, "acct-1")).toBe("apply");
+    expect(cleanupModeFor("production", {}, "acct-1")).toBeUndefined();
+    expect(cleanupModeFor("local", {}, "acct-1")).toBeUndefined();
+    expect(cleanupModeFor(undefined, {}, "acct-1")).toBeUndefined();
+    expect(cleanupModeFor("home", { HOME_ENVIRONMENT: "production" }, "acct-1")).toBeUndefined();
+    expect(cleanupModeFor("home", {}, "acct-1")).toBeUndefined();
+    expect(cleanupModeFor("staging", {}, undefined)).toBeUndefined();
   });
 });
 

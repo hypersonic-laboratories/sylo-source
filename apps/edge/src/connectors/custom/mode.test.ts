@@ -1,8 +1,9 @@
 // Where custom connectors exist (the connectors spec, rule 131; invariant 7): on local and staging and never in production, by code.
 import { describe, expect, it } from "vitest";
+import type { Deployment } from "../../env.ts";
 import { offersCustomConnectors } from "./mode.ts";
 
-const at = (deployment: "local" | "staging" | "production" | "home" | undefined) => offersCustomConnectors({ deployment, homeEnvironment: undefined });
+const at = (deployment: Deployment | undefined) => offersCustomConnectors(deployment, {});
 
 describe("offersCustomConnectors", () => {
   it("is on for local and staging and off for production, even where lab is its default", () => {

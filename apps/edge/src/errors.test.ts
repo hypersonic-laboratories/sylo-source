@@ -66,6 +66,19 @@ describe("the host lock", () => {
     expect(acceptsGlitchTipHost(undefined, "example-1a2b.up.railway.app")).toBe(false);
   });
 
+  it("sends nothing from a standalone server, to our tracker or anywhere else, with our DSN set", async () => {
+    const { send, envelopes } = recorder();
+    for (const dsn of [DSN, generated]) {
+      const standalone = reports({ SYLO_ENV: "standalone", GLITCHTIP_DSN: dsn }, send);
+      expect(standalone.state).toBe("refused");
+      expect(standalone.report(new Error("x"), "turn")).toBeUndefined();
+      expect(await standalone.flush()).toBe(true);
+    }
+    expect(reports({ SYLO_ENV: "standalone" }, send).state).toBe("off");
+    expect(acceptsGlitchTipHost("standalone", PRODUCTION_GLITCHTIP_HOST)).toBe(false);
+    expect(envelopes).toEqual([]);
+  });
+
   it("lets staging take the address Railway generates, and no deployment it doesn't know", () => {
     expect(reports({ SYLO_ENV: "staging", GLITCHTIP_DSN: generated }, recorder().send).state).toBe("on");
     expect(reports({ SYLO_ENV: "preview", GLITCHTIP_DSN: generated }, recorder().send).state).toBe("refused");

@@ -1,6 +1,7 @@
 import { VIEW_LINK_SUBPROTOCOL } from "@sylo/protocol/box/view";
 import type { ListedHost } from "@sylo/protocol/client/frames";
 import { PRODUCTION_KEY_PAGE, STAGING_KEY_PAGE } from "@sylo/protocol/deployments";
+import type { Deployment } from "./env.ts";
 
 /** The WebSocket subprotocol of the connection to your Sylo. A client offers it, with its token, and the server answers with it alone. */
 export const SUBPROTOCOL = "sylo";
@@ -218,12 +219,15 @@ export function deviceKindNamed(request: Request): DeviceKind | undefined {
 /**
  * The key page's origin per deployment (crypto objects spec, rule 249's table), the only origin whose connection can be a vault connection (client
  * protocol, rule 1077). Production's and staging's are fixed by the spec and taken from no request; a local deployment names its own in its
- * `KEY_PAGE_ORIGIN` var, as the key page's own build does (`apps/keys/src/config.ts`, which holds the same two). A home has none.
+ * `KEY_PAGE_ORIGIN` var, as the key page's own build does (`apps/keys/src/config.ts`, which holds the same two). A home and a standalone server have none.
  */
 export const KEY_PAGE_ORIGINS = Object.freeze({ production: PRODUCTION_KEY_PAGE, staging: STAGING_KEY_PAGE } as const);
 
-/** The key page's origin for a deployment, or none where no key page can connect (a home, an unknown deployment, a local one that names none). */
-export function keyPageOrigin(deployment: "local" | "staging" | "production" | "home" | undefined, local: string | undefined): string | undefined {
+/**
+ * The key page's origin for a deployment, or none where no key page can connect (a home, a standalone server, an unknown deployment, a local one that
+ * names none).
+ */
+export function keyPageOrigin(deployment: Deployment | undefined, local: string | undefined): string | undefined {
   if (deployment === "production" || deployment === "staging") {
     return KEY_PAGE_ORIGINS[deployment];
   }

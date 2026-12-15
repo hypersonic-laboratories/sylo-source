@@ -6,7 +6,7 @@ import type { PlaceToken } from "@sylo/protocol/api/routes";
 import { serviceString } from "@sylo/protocol/api/service";
 import { isAcceptableEd25519Key } from "@sylo/protocol/api/session-token";
 import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
-import type { Deployment } from "../config.ts";
+import type { Environment } from "../config.ts";
 import type {
   CancelRecord,
   ChainTrust,
@@ -496,12 +496,12 @@ function readServiceHeaders(headers: Readonly<Record<string, readonly string[]>>
 }
 
 export class FakeCore implements Core {
-  readonly deployment: Deployment;
+  readonly environment: Environment;
   /** How many chains the backend asked to verify, so a test can see a check was skipped. */
   chainsVerified = 0;
 
-  constructor(deployment: Deployment = "local") {
-    this.deployment = deployment;
+  constructor(environment: Environment = "local") {
+    this.environment = environment;
   }
 
   verifyServiceRequest(request: ServiceRequest): CoreResult<VerifiedServiceRequest> {
@@ -514,7 +514,7 @@ export class FakeCore implements Core {
       return { ok: false, code: "unknown_service_key" };
     }
     const signed = serviceString({
-      env: this.deployment,
+      env: this.environment,
       key: headers.key,
       method: request.method,
       target: request.target,
@@ -614,7 +614,7 @@ export class FakeCore implements Core {
   }): CoreResult<VerifiedPlace> {
     const { place } = check;
     const key = check.keys.get(place.key);
-    const signed = key === undefined ? undefined : encodeBase64url(fakeServiceSignature(key.pk, fakePlaceInput(this.deployment, place)));
+    const signed = key === undefined ? undefined : encodeBase64url(fakeServiceSignature(key.pk, fakePlaceInput(this.environment, place)));
     if (!/^[A-Z0-9]{2}$/.test(place.country) || key?.caller !== "edge" || signed !== place.sig || Math.abs(place.at - check.now) > PLACE_SKEW_MS) {
       return { ok: false, code: "place_refused" };
     }
@@ -706,7 +706,7 @@ export class FakeCore implements Core {
       if (typeof decoded.raw.refuse === "string") {
         return { ok: false, code: decoded.raw.refuse };
       }
-      if (this.deployment === "production" && decoded.raw.dev === true) {
+      if (this.environment === "production" && decoded.raw.dev === true) {
         return { ok: false, code: "dev_device" };
       }
     }
@@ -715,7 +715,7 @@ export class FakeCore implements Core {
   }
 
   requestDigest(request: { readonly method: string; readonly target: string; readonly bodyDigest: Uint8Array }): Uint8Array {
-    return sha256(JSON.stringify([this.deployment, request.method, request.target, encodeBase64url(request.bodyDigest)]));
+    return sha256(JSON.stringify([this.environment, request.method, request.target, encodeBase64url(request.bodyDigest)]));
   }
 
   verifyRequestProof(heads: readonly Uint8Array[], pinned: Pin | null, proof: Uint8Array, request: Uint8Array): Promise<CoreResult<VerifiedProof>> {

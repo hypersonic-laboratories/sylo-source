@@ -6,7 +6,7 @@
 
 import type { PlaceToken } from "@sylo/protocol/api/routes";
 import type { EpochLinkEntry, Header, ScopeEpoch } from "@sylo/protocol/api/rules";
-import type { Deployment } from "./config.ts";
+import type { Environment } from "./config.ts";
 
 /** A refusal, with its code: the backend API spec's for a service request, the crypto objects spec's for everything else. */
 export type CoreRefusal = { readonly ok: false; readonly code: string };
@@ -267,8 +267,8 @@ export interface VerifiedPlace {
 }
 
 export interface Core {
-  /** The deployment whose verifier this core is, fixed when it was made. */
-  readonly deployment: Deployment;
+  /** The environment whose verifier this core is, fixed when it was made. */
+  readonly environment: Environment;
   /** The bytes of the core's memory now, which never shrinks until the core replaces its instance. */
   readonly memoryBytes: number;
   /** Rule 15's steps 1 to 4, as the backend API spec's `verify_request` with no nonce seen yet, from the body's SHA-256. */

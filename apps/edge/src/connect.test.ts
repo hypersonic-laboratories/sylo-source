@@ -47,21 +47,21 @@ describe("where device hosts connect", () => {
     // Whatever takes hosts and is neither local nor staging takes none without a proof: a home of any account among them.
     for (const deployment of ["local", "staging", "production", "home", undefined] as const) {
       for (const account of ["local", "staging", "production", undefined]) {
-        const onTrust = offersHandsTo(deployment, account) && !requiresHostProof(deployment);
+        const onTrust = offersHandsTo(deployment, { HOME_ENVIRONMENT: account }) && !requiresHostProof(deployment);
         expect(onTrust, `${deployment} ${account}`).toBe(deployment === "local" || deployment === "staging");
       }
     }
   });
 
   it("at home follows the account's own environment, so each environment's gate is one switch for the cloud and the computer", () => {
-    expect(offersHandsTo("home", "staging")).toBe(true);
-    expect(offersHandsTo("home", "local")).toBe(true);
-    expect(offersHandsTo("home", "production")).toBe(true);
-    expect(offersHandsTo("home", "production")).toBe(offersHands("production"));
-    expect(offersHandsTo("home", undefined)).toBe(false);
-    expect(offersHandsTo("home", "home")).toBe(false);
+    expect(offersHandsTo("home", { HOME_ENVIRONMENT: "staging" })).toBe(true);
+    expect(offersHandsTo("home", { HOME_ENVIRONMENT: "local" })).toBe(true);
+    expect(offersHandsTo("home", { HOME_ENVIRONMENT: "production" })).toBe(true);
+    expect(offersHandsTo("home", { HOME_ENVIRONMENT: "production" })).toBe(offersHands("production"));
+    expect(offersHandsTo("home", {})).toBe(false);
+    expect(offersHandsTo("home", { HOME_ENVIRONMENT: "home" })).toBe(false);
     for (const deployment of ["local", "staging", "production", undefined] as const) {
-      expect(offersHandsTo(deployment, "staging")).toBe(offersHands(deployment));
+      expect(offersHandsTo(deployment, { HOME_ENVIRONMENT: "staging" })).toBe(offersHands(deployment));
     }
   });
 });

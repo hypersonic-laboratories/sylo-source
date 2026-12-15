@@ -3,9 +3,11 @@ import type { Environment } from "@sylo/crypto";
 /**
  * Where this Worker runs: the `SYLO_ENV` var each wrangler environment sets, or `home`, a person's own computer running your Sylo in workerd
  * (apps/home), which answers every predicate here as an unknown deployment does but `requiresHostProof` and `isHome`: its records stay on that
- * computer, and what it offers follows its account's environment (`offersHandsTo`, `cryptoEnvironment`).
+ * computer, and what it offers follows its account's environment (`offersHandsTo`, `cryptoEnvironment`). Or `standalone`, a server a person runs
+ * by themselves with no account of ours, which answers every predicate as production does, but has no jurisdiction and signs under the
+ * environment its configuration names (`STANDALONE_ENVIRONMENT`, `cryptoEnvironment`).
  */
-export type Deployment = "local" | "staging" | "production" | "home";
+export type Deployment = "local" | "staging" | "production" | "home" | "standalone";
 
 /** An unknown or missing value is no deployment, so everything that depends on one fails closed. */
 export function readDeployment(value: string | undefined): Deployment | undefined {
@@ -14,6 +16,7 @@ export function readDeployment(value: string | undefined): Deployment | undefine
     case "staging":
     case "production":
     case "home":
+    case "standalone":
       return value;
     default:
       return undefined;
@@ -27,12 +30,13 @@ export type Jurisdiction = "eu" | "us";
  * The jurisdiction every Sylo of a deployment is created in, and the only place that chooses it: production's is the United States, staging's the
  * European Union, and an unknown deployment falls to the European Union as it always has. It is for good: the same name is another object in
  * another jurisdiction, with none of the first one's storage, so changing a deployment's answer here strands every Sylo it has. workerd has no
- * jurisdictions, so local dev, the tests and a home (a person's own computer, wherever it is) go without.
+ * jurisdictions, so local dev, the tests, a home (a person's own computer, wherever it is) and a standalone server go without.
  */
 export function syloJurisdiction(deployment: Deployment | undefined): Jurisdiction | undefined {
   switch (deployment) {
     case "local":
     case "home":
+    case "standalone":
       return undefined;
     case "production":
       return "us";
@@ -73,9 +77,9 @@ export function acceptsDevTokens(deployment: Deployment | undefined): boolean {
   return deployment === "local";
 }
 
-/** The deployments whose backend issues session tokens, so the edge can't serve without the backend's public keys. */
+/** The deployments whose backend issues session tokens, so the edge can't serve without the backend's public keys; a standalone server's among them. */
 export function needsSessionKeys(deployment: Deployment | undefined): boolean {
-  return deployment === "staging" || deployment === "production";
+  return deployment === "staging" || deployment === "production" || deployment === "standalone";
 }
 
 /**
@@ -113,26 +117,26 @@ export function acceptsPlainStore(deployment: Deployment | undefined): boolean {
 }
 
 /**
- * Where device hosts connect. Production takes one only once it proves, with a key its device holds, that it runs on a device the bundle lists,
- * and carries out a send or a delete only signed by that device (`requiresHostProof`); local and staging also link one on trust. An unknown
- * deployment takes none, and a home is asked through `offersHandsTo`, never here. This is the one switch that stops every host of a cloud
- * deployment, once deployed; a home runs its own copy of it, so its hands stop only with a home release the person installs.
+ * Where device hosts connect. Production and a standalone server take one only once it proves, with a key its device holds, that it runs on a
+ * device the bundle lists, and carry out a send or a delete only signed by that device (`requiresHostProof`); local and staging also link one on
+ * trust. An unknown deployment takes none, and a home is asked through `offersHandsTo`, never here. This is the one switch that stops every host
+ * of a cloud deployment, once deployed; a home runs its own copy of it, so its hands stop only with a home release the person installs.
  */
 export function offersHands(deployment: Deployment | undefined): boolean {
-  return deployment === "local" || deployment === "staging" || deployment === "production";
+  return deployment === "local" || deployment === "staging" || deployment === "production" || deployment === "standalone";
 }
 
 /**
- * Whether this Sylo takes device hosts: where it runs, or at home the account's own environment (`HOME_ENVIRONMENT`), so a home serving a
+ * Whether this Sylo takes device hosts: where it runs, or at home the account's own environment (`HOME_ENVIRONMENT` of `signing`), so a home serving a
  * staging or a production account takes the computer's hands as that environment's cloud does, one switch for both. At home the only
  * way in is the runtime's loopback socket with the per-boot secret (device-host spec, rule 89), and every host must prove it runs on the home
  * device (`requiresHostProof`; rule 90).
  */
-export function offersHandsTo(deployment: Deployment | undefined, homeEnvironment: string | undefined): boolean {
+export function offersHandsTo(deployment: Deployment | undefined, signing: SigningEnv): boolean {
   if (deployment !== "home") {
     return offersHands(deployment);
   }
-  const environment = cryptoEnvironment(deployment, homeEnvironment);
+  const environment = cryptoEnvironment(deployment, signing);
   return environment !== undefined && offersHands(readDeployment(environment));
 }
 
@@ -155,7 +159,15 @@ export function linksBrowsersOnFirstUse(deployment: Deployment | undefined): boo
 
 /** The deployments whose Sylos are sealed and so can't serve without the backend: their chain comes from it, and their records go to it. */
 export function needsBackend(deployment: Deployment | undefined): boolean {
-  return deployment === "staging" || deployment === "production";
+  return deployment === "staging" || deployment === "production" || deployment === "standalone";
+}
+
+/**
+ * Whether this deployment's error events may go to our own tracker (`errors.ts`): every deployment but a standalone server, which sends us nothing, so
+ * its health is not ours to hear and a DSN of ours set there is refused.
+ */
+export function reportsToUs(deployment: Deployment | undefined): boolean {
+  return deployment !== "standalone";
 }
 
 /** A person's own computer, where your Sylo's records live in its own storage and nothing of ours (a service key, a model key) is bound. */
@@ -163,13 +175,37 @@ export function isHome(deployment: Deployment | undefined): deployment is "home"
   return deployment === "home";
 }
 
+/** The variables that name the environment a home or a standalone server signs under (`cryptoEnvironment`): the whole env is passed, never one value of it. */
+export interface SigningEnv {
+  readonly HOME_ENVIRONMENT?: string | undefined;
+  /**
+   * The environment a standalone server checks and signs everything under: unset (absent, null as workerd binds an unset variable, or empty), `production`,
+   * which the apps in the stores sign as; `staging`, for tests with staging's builds. Anything else names none, so nothing signs or opens and the health
+   * check fails. Read only where `SYLO_ENV` is `standalone`.
+   */
+  readonly STANDALONE_ENVIRONMENT?: string | null | undefined;
+}
+
 /**
  * The crypto core's environment for a deployment: its own, but at home the one of the account's backend, `HOME_ENVIRONMENT` (the app's channel),
- * since a home serves a staging or a production account. Undefined, so nothing signs or opens, for an unknown deployment or a home without it.
+ * since a home serves a staging or a production account, and on a standalone server `STANDALONE_ENVIRONMENT`'s. Undefined, so nothing signs or
+ * opens, for an unknown deployment, a home without it, or a standalone server that names another. Never what the key-release key set follows.
  */
-export function cryptoEnvironment(deployment: Deployment | undefined, homeEnvironment: string | undefined): Environment | undefined {
+export function cryptoEnvironment(deployment: Deployment | undefined, signing: SigningEnv): Environment | undefined {
+  if (deployment === "standalone") {
+    return standaloneEnvironment(signing.STANDALONE_ENVIRONMENT);
+  }
   if (deployment !== "home") {
     return deployment;
   }
-  return homeEnvironment === "local" || homeEnvironment === "staging" || homeEnvironment === "production" ? homeEnvironment : undefined;
+  const named = signing.HOME_ENVIRONMENT;
+  return named === "local" || named === "staging" || named === "production" ? named : undefined;
+}
+
+// `local` is never taken and `staging` is never the default: the crypto core takes dev devices under both, and only `production` refuses them.
+function standaloneEnvironment(named: string | null | undefined): "production" | "staging" | undefined {
+  if (named === undefined || named === null || named === "" || named === "production") {
+    return "production";
+  }
+  return named === "staging" ? "staging" : undefined;
 }

@@ -1,9 +1,11 @@
-// What your Sylo needs from the place it runs, the cloud or a person's computer, so feature code never asks which. Each capability is a field every place
-// must fill: `cloud.ts` and `home.ts` are the only files that know the difference, and `choose.ts` picks one, once. A place that has no such thing says so
-// with `notHere`, so an absence is a decision someone wrote down rather than an undefined that a feature finds out about when a person tries it.
+// What your Sylo needs from the place it runs, the cloud, a person's computer or a server of their own, so feature code never asks which. Each capability is a
+// field every place must fill: `cloud.ts`, `home.ts` and `standalone.ts` are the only files that know the difference, and `choose.ts` picks one, once. A place
+// that has no such thing says so with `notHere`, so an absence is a decision someone wrote down rather than an undefined that a feature finds out about when
+// a person tries it.
 
 import type { FlightStatus, Places } from "@sylo/cli/context";
 import { LIBRARY_TOTALS, type LibraryTotals } from "@sylo/loop/artifact-store";
+import type { Ceiling } from "@sylo/loop/extract";
 import type { ImageEngine } from "@sylo/loop/feed-image-check";
 import { ATTACH_LIMITS } from "@sylo/protocol/client/attachments";
 import type { Counts } from "../analytics/counts.ts";
@@ -15,10 +17,10 @@ import type { UncensoredBoundary } from "../model/uncensored.ts";
 import type { HubSource } from "./hub.ts";
 
 /**
- * Why a place has no such service: a home was never given it, the cloud has no such computer, or this deployment's configuration names none, as a local run
- * may not.
+ * Why a place has no such service: a home was never given it, the cloud has no such computer, a standalone server (a person's own, with nothing of ours) has
+ * none by design, or this deployment's configuration names none, as a local run may not.
  */
-export type NotHereReason = "home" | "cloud" | "not_configured";
+export type NotHereReason = "home" | "cloud" | "standalone" | "not_configured";
 
 export interface NotHere {
   readonly notHere: NotHereReason;
@@ -58,6 +60,27 @@ export interface ConnectedComputers {
   readonly reaches: "hosts";
 }
 
+/** A plan nobody sells: one ceiling over each account's paid work in a UTC day, set by the place's own configuration, over a week that never runs out. */
+export interface ConfiguredPlan {
+  readonly day: Ceiling;
+}
+
+/** Who says the account's plan: the place's own lookup, the account's relay, or the place's configuration. */
+export type PlanSource = "own" | "relay" | ConfiguredPlan;
+
+/** What a key release's receipt is checked against (the key release spec, rules 5 and 67): the key set the build carries, or the home device's own key. */
+export interface ReleaseReceipts {
+  readonly against: "key_set" | "home_device";
+}
+
+/** The way your Sylo's signed requests reach its backend at `BACKEND_URL`. */
+export interface BackendTransport {
+  readonly fetch: typeof fetch;
+}
+
+/** The place's own outbound fetch, read at each call, so a test's stand-in for the global one is the one used. */
+export const OUTBOUND: BackendTransport = Object.freeze({ fetch: (input: RequestInfo | URL, init?: RequestInit) => fetch(input, init) });
+
 export interface Services {
   /** What measures a picture and makes it again, so that only its pixels are kept. */
   readonly images: Service<ImageEngine>;
@@ -84,9 +107,10 @@ export interface Services {
   readonly keptTotals: Service<KeptTotals>;
   /**
    * Who says which plan the account is on: this place's own lookup (the cloud's, with its backend and `ADMIN_ACCOUNTS`), or the account's relay, which tells it
-   * with the ledger (the home spec, rule 28). A home has no `ADMIN_ACCOUNTS` and no backend of its own to ask, so it never decides a plan itself.
+   * with the ledger (the home spec, rule 28). A home has no `ADMIN_ACCOUNTS` and no backend of its own to ask, so it never decides a plan itself. A standalone
+   * server sells no plans: its configuration sets the day's ceiling (`SPEND_DAY_USD`), and nothing is asked of anyone.
    */
-  readonly planSource: "own" | "relay";
+  readonly planSource: PlanSource;
   /**
    * The live Hub of this deployment's environment (the hub spec, rules 1 to 3): public signed files by plain GET, checked against the build's pinned keys and hashes.
    * Filled the same in the cloud and at a home, which reaches the same host over its own network; none where the build carries no seed either.
@@ -112,6 +136,16 @@ export interface Services {
    * The cloud has them through the devices linked to the person's object; a home is one of them, with no others to name and no coder commands of its own.
    */
   readonly computers: Service<ConnectedComputers>;
+  /**
+   * What a key release's receipt is checked against: in the cloud the key-release key set the build carries; at a home the home device's key, as its keeper
+   * releases. A standalone server has neither: our key-release Worker is not its own, so no released key is taken there.
+   */
+  readonly receipts: Service<ReleaseReceipts>;
+  /**
+   * How the account's signed requests reach the backend: the outbound fetch in the cloud, and on a standalone server the backend its configuration binds in the
+   * same container, so its outbound can stay public-only. A home's records and routes go through its keeper (`HomeBackend`), so it has none.
+   */
+  readonly backendTransport: Service<BackendTransport>;
 }
 
 export function notHere(reason: NotHereReason): NotHere {

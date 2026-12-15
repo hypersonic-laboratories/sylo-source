@@ -22,8 +22,8 @@ function placeRequest(init: { readonly cf?: Record<string, unknown>; readonly he
 }
 
 /** The backend's check of a token, under the edge's test key as its list names it. */
-function verified(place: unknown, now = Date.now()) {
-  const crypto = SyloCrypto.instantiate(cryptoModule, { environment: "local" });
+function verified(place: unknown, now = Date.now(), environment: "local" | "staging" | "production" = "local") {
+  const crypto = SyloCrypto.instantiate(cryptoModule, { environment });
   const key = readServiceKey(edgeEnv.EDGE_SERVICE_KEY);
   if (key === undefined) {
     throw new Error("the tests' edge has no service key");
@@ -62,6 +62,21 @@ describe("edge_place", () => {
     const { EDGE_SERVICE_KEY: _key, ...keyless } = edgeEnv;
     const unsigned = await worker.fetch(placeRequest(), keyless as EdgeEnv);
     expect([unsigned.status, await unsigned.json()]).toEqual([503, { error: "unavailable" }]);
+  });
+
+  it("signs on a standalone server under the environment it names, production's unless it names staging, and not at all under another", async () => {
+    const standalone = { ...edgeEnv, SYLO_ENV: "standalone" } as EdgeEnv;
+    for (const [named, environment] of [
+      [undefined, "production"],
+      ["staging", "staging"],
+    ] as const) {
+      const answer = await worker.fetch(placeRequest({ cf: BERLIN }), named === undefined ? standalone : { ...standalone, STANDALONE_ENVIRONMENT: named });
+      expect(answer.status, named).toBe(200);
+      const { place } = (await answer.json()) as { readonly place: Record<string, unknown> };
+      expect(verified(place, Date.now(), environment), named).toEqual({ ok: true, ...BERLIN });
+    }
+    const unnamed = await worker.fetch(placeRequest({ cf: BERLIN }), { ...standalone, STANDALONE_ENVIRONMENT: "local" });
+    expect([unnamed.status, await unnamed.json()]).toEqual([503, { error: "unavailable" }]);
   });
 
   it("refuses a source its rate limit refuses, keyed by its address's hash alone, and logs only each answer's status", async () => {

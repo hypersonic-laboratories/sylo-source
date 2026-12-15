@@ -247,6 +247,32 @@ describe("a landing that draws nothing", () => {
   });
 });
 
+describe("a Remote-wrapped send", () => {
+  it("lands from the block the Mac tags with its key while still marking from Remote, as the person's bubble in place", async () => {
+    let sent = "";
+    const send: SendVia = async (_k, a) => {
+      sent = a.key;
+      mac.push({
+        ...blockN(30, { role: "user", text: "> A quote\n\nDo 1 and 2", from: "Remote", key: blockKeyOf(a.key), receipt: "read", ts: new Date().toISOString() }),
+        id: "remote#0",
+      });
+      return { state: "written" };
+    };
+    root.render(createElement(Screen, { transport: createTransport(mac.link, send) }));
+    await settle();
+    await last?.send("Do 1 and 2");
+    await windowEnds();
+    expect(last?.rows.filter((r) => r.kind === "user" && r.pending)).toHaveLength(0);
+    expect(last?.rows.some((r) => r.kind === "peer")).toBe(false);
+    expect(last?.rows.find((r) => r.kind === "user" && r.key === blockKeyOf(sent))).toMatchObject({
+      kind: "user",
+      text: "> A quote\n\nDo 1 and 2",
+      key: blockKeyOf(sent),
+      receipt: "read",
+    });
+  });
+});
+
 describe("a send whose landed words carry no key", () => {
   // as a session takes words the Mac could not tag: the program's own record of a message from outside, in either of its wrappings
   const peer = (words: string) => `Another Claude session sent a message:\n${words}\n\nThis came from another Claude session, not typed by your user.`;

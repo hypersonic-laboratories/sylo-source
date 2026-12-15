@@ -489,7 +489,7 @@ export class PhoneCall extends DurableObject<SyloEnv> implements PhoneCallApi {
 
   #core(): SyloCrypto {
     this.#crypto ??= SyloCrypto.instantiate(cryptoModule, {
-      environment: cryptoEnvironment(readDeployment(this.env.SYLO_ENV), this.env.HOME_ENVIRONMENT) ?? "local",
+      environment: cryptoEnvironment(readDeployment(this.env.SYLO_ENV), this.env) ?? "local",
     });
     return this.#crypto;
   }

@@ -63,7 +63,10 @@ from `apps/edge/.dev.vars`, one `NAME=value` per line, which git ignores; restar
   `session_keys_invalid` (staging and production without the backend's session keys, or keys anywhere that
   don't parse), `backend_unconfigured` (staging and production without the backend's https address in `BACKEND_URL` or a readable
   `EDGE_SERVICE_KEY`), `key_set_invalid` (a local `KEYRELEASE_KEY_SET` that breaks the key release spec's rule 4), `key_set_missing` (staging or
-  production with the key-release Worker bound and no key set for it in the build), or `eu_jurisdiction_unavailable`.
+  production with the key-release Worker bound and no key set for it in the build), `standalone_environment_invalid` (a standalone server whose
+  `STANDALONE_ENVIRONMENT` names no environment it signs under), or `eu_jurisdiction_unavailable`. A passing check may also name warnings in a
+  `sylo-warnings` header, content-free codes apart by commas, its answer still `ok`: today only a standalone server's `spend_day_unreadable`
+  ([`docs/architecture/standalone.md`](../../docs/architecture/standalone.md)).
 - `GET /connect`: the WebSocket to your Sylo. Its frames are the client protocol's:
   [`docs/specs/client-protocol/v1.md`](../../docs/specs/client-protocol/v1.md).
 - `POST /dev/reset`: clears the caller's own Sylo, on local and staging (below). Production has no such route.

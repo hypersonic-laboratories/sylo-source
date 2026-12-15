@@ -103,7 +103,7 @@ export function approverRead(backend: TestBackend, who: { readonly user: { reado
 
 /** A place token the edge's key signed, the fake core's way, at the backend's clock. */
 export function placeToken(backend: TestBackend, at = backend.clock.now) {
-  return fakePlace(backend.deployment, backend.serviceKey.publicKey, { country: "DE", region: "Berlin", city: "Berlin", at, key: "edge-1" });
+  return fakePlace(backend.environment, backend.serviceKey.publicKey, { country: "DE", region: "Berlin", city: "Berlin", at, key: "edge-1" });
 }
 
 export interface JoinerPairing {

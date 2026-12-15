@@ -45,5 +45,9 @@ export function homeServices(env: LocalEnv & HomeImagesEnv & HomeGatewayEnv & Re
     // No box at a home: the commands of `sylo computer` that write and run there answer in the home's own words (rule 217).
     ownComputer: notHere("home"),
     computers: notHere("home"),
+    // The keeper releases, and its receipts are checked against the home device's key (the key release spec, rule 67).
+    receipts: { against: "home_device" },
+    // The account's routes go through the keeper (`HomeBackend`), never a backend's address.
+    backendTransport: notHere("home"),
   };
 }

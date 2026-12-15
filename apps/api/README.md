@@ -13,7 +13,8 @@ to APNs and FCM (a fixed alert, and the words sealed to the person's devices, wh
 - **Sign-in** (`/auth/...`, below): outside the backend API spec, which leaves sign-in to the backend.
 - **The backend API spec's routes** (`/v1/...`): [`docs/specs/backend-api/v1.md`](../../docs/specs/backend-api/v1.md), checked in its rule 10's
   order (`src/v1/pipeline.ts`) against the target exactly as the request line carried it, never decoded or normalized. Every route of the spec
-  is served; without a bucket (`BLOB_*` unset) the four blob routes answer 503 `{"error":"unavailable"}`, before any byte of a body is read.
+  is served; without a place for blobs (neither the bucket's `BLOB_*` variables nor `BLOB_DIR` set) the four blob routes answer 503
+  `{"error":"unavailable"}`, before any byte of a body is read.
 - Anything else: 404 `{"error":"not_found"}`. A failure answers 500 `{"error":"internal"}` and logs only the error's class and code.
 
 **From a browser.** The web app runs on another origin, as does the desktop app's window (`tauri://localhost` on macOS and Linux,
@@ -43,14 +44,15 @@ device that won't make the account leaves `identity` out.
 
 Every sign-in answers `{"session", "backendToken", "edgeToken", "expires", "user"}`; refusals are `{"error": <code>}`. Bodies are strict JSON of
 at most 1024 bytes. No answer is cached; each request logs one line with the route, the status and a refusal's code, and no log line holds an
-address, a code, a challenge, a secret or a token.
+address, a code, a challenge, a secret or a token; the one line a standalone server with no mail sender prints for a code is outside the log
+("A standalone server", below).
 
 | Route | Takes | Answers |
 |---|---|---|
-| `POST /auth/dev` | `name`, `at`, `nonce`, optional `identity`, `sig`: a dev user's name and an Ed25519 signature, by the key `DEV_SIGN_IN_KEYS` lists for them, over `sylo-dev-sign-in/1`, this backend's own origin, the environment, the name, `at`, `nonce` and `identity` (or nothing), one per line. `at` within 60 s of now, `nonce` used once | A new session. Not in production, nor where `DEV_SIGN_IN_KEYS` or the backend's origin is unset: 404 `not_found` |
-| `POST /auth/email/start` | `email`: an ASCII address, lower-cased | `{"challenge"}`, once a 6-digit code is sent there through Cloudflare Email Sending. Ten codes per address a day, every one counted, used or not, until a day passes (`rate_limited`); a code whose email Cloudflare refused counts for nothing, and one whose send ended with no answer either way (after a second try) counts, as it may have gone out (both `email_failed`); `email_unavailable` without `CLOUDFLARE_EMAIL_TOKEN` |
-| `POST /auth/email/verify` | `challenge`, `code`, optional `identity` | A new session, for the address's user, made on its first sign-in. A code works once, for 10 minutes; five wrong codes burn the challenge (`wrong_code`, then `code_expired`) |
-| `POST /auth/token` | `session`: the session's secret | `{"backendToken", "edgeToken", "expires"}`, and the session now ends 30 days from now (never past a year from its sign-in); `unauthenticated` once it ended. One statement, so a sign-out racing it never comes undone |
+| `POST /auth/dev` | `name`, `at`, `nonce`, optional `identity`, `sig`: a dev user's name and an Ed25519 signature, by the key `DEV_SIGN_IN_KEYS` lists for them, over `sylo-dev-sign-in/1`, this backend's own origin, the environment, the name, `at`, `nonce` and `identity` (or nothing), one per line. `at` within 60 s of now, `nonce` used once | A new session. Not in production or on a standalone server, nor where `DEV_SIGN_IN_KEYS` or the backend's origin is unset: 404 `not_found` |
+| `POST /auth/email/start` | `email`: an ASCII address, lower-cased | `{"challenge"}`, once a 6-digit code is sent there through Cloudflare Email Sending. Ten codes per address a day, every one counted, used or not, until a day passes (`rate_limited`); a code whose email Cloudflare refused counts for nothing, and one whose send ended with no answer either way (after a second try) counts, as it may have gone out (both `email_failed`); `email_unavailable` without `CLOUDFLARE_EMAIL_TOKEN`, but on a standalone server, which prints the code instead. There, only for an address `ALLOWED_EMAILS` lists: any other gets a challenge all the same, past the same limits and counted against its source as any ask is, with nothing kept, sent or counted for the address |
+| `POST /auth/email/verify` | `challenge`, `code`, optional `identity` | A new session, for the address's user, made on its first sign-in. A code works once, for 10 minutes; five wrong codes burn the challenge (`wrong_code`, then `code_expired`). On a standalone server a challenge an unlisted address was given takes no code (`wrong_code` for its 10 minutes, then `code_expired`), nor does one for an address taken off the list since (`wrong_code`), and no user is made for either |
+| `POST /auth/token` | `session`: the session's secret | `{"backendToken", "edgeToken", "expires"}`, and the session now ends 30 days from now (never past a year from its sign-in); `unauthenticated` once it ended. One statement, so a sign-out racing it never comes undone. On a standalone server a session whose user's address is no longer listed is ended instead (`unauthenticated`) |
 | `POST /auth/sign-out` | `session` | `{}`, whether or not the session was still live |
 | `POST /auth/phone` | With `Authorization: Bearer <backend token>`: `idToken`, the ID token Firebase's phone step gave the app | `{"phoneVerified"}`, the time in ms the session's user is now phone-verified from. `phone_refused` (400) for a token that isn't Firebase's for this project, from a phone sign-in made in the last 10 minutes, naming a phone number; `phone_unavailable` (503) without `FIREBASE_PROJECT_ID`, or while Google's keys can't be fetched; `unauthenticated` without a live session's backend token |
 | `GET /auth/phone` | With `Authorization: Bearer <backend token>` | `{"phoneVerified"}`: when the user last verified a phone, or `null` |
@@ -77,8 +79,9 @@ kept for their Cache-Control max-age (a minute to a day); a key id the kept set 
 
 Every email the backend sends (the code, the welcome, a new device's and new recovery words' notices, one reminder, a deletion's emails) is
 drawn in one layout from `src/mail/`; `src/mail/EMAILS.md` is the rule for adding one, and the backend API spec's rules 210 to 215 the contract.
-`pnpm --filter @sylo/api mail-preview` writes every email, light and dark, to `mail-previews/`. Notices queue in `api.mail_outbox` and go out
-once a minute; the reminder's stop link opens:
+`pnpm --filter @sylo/api mail-preview` writes every email, light and dark, to `mail-previews/`. Without a sender none goes, but a standalone
+server's sign-in code, which it prints ("A standalone server"). Notices queue in `api.mail_outbox` and go out once a minute; the welcome's and the
+reminder's download page is the one of the environment the backend checks under; the reminder's stop link opens:
 
 | Route | Takes | Answers |
 |---|---|---|
@@ -116,7 +119,9 @@ a second after the answer, then the connection is dropped.
   that header then the bucket's bytes from where the first header ended. A delete leaves a tombstone for good and removes the bytes from the bucket
   once it has committed. Requests to the bucket are signed with AWS Signature Version 4 (`src/s3.ts`): its secret key signs headers and nothing
   else, and its failures carry their HTTP status alone. `node apps/api/dist/blob-check.js` in the backend's container (`pnpm --filter @sylo/api
-  blob-check` from a checkout) checks the bucket its `BLOB_*` variables name with a round trip, printing each step and a failure's status alone.
+  blob-check` from a checkout) checks the bucket its `BLOB_*` variables name with a round trip, printing each step and a failure's status alone;
+  with `BLOB_DIR` it first checks that the folder is there, writable by the process and on a file system that makes hard links, then makes the same
+  round trip through it.
   The bucket is reached as a **volume** (`src/s3-volume.ts`, the `Volume` interface of `@sylo/protocol/volume`, which the home's blob folder
   implements too, `apps/edge/src/at-home/disk-volume.ts`): put, get with a range, head, delete, a paged listing and its space, each answering a typed
   result (`not_found`, `invalid_name`, `exists`, `range`, `digest_mismatch`, `too_large`, `full`, `rate_limited`, `unavailable`) instead of throwing,
@@ -125,7 +130,12 @@ a second after the answer, then the connection is dropped.
   one bucket takes only the names under its prefix. A blob row names its volume (`volume`, migration 0025, `cloud` for the bucket), a delete goes to
   the volume its row names, and a read of a row held by another volume fails like a failed bucket read (reported as `volume.not_held`). A person's
   own bucket, another computer's folder or a cloud drive are new implementations of that interface; every one runs the shared conformance suite
-  (`@sylo/vectors/volume-conformance`).
+  (`@sylo/vectors/volume-conformance`). A local run or a standalone server may keep its blobs in a folder instead of a bucket (`BLOB_DIR`, `src/disk-volume.ts`, still the
+  volume `cloud`): each object a file named by its name, readable by the backend's user alone. A put writes the bytes to a file of their own under
+  the folder's `.incoming`, checks their length and SHA-256, syncs them, and links them in under their name, which the file system refuses when
+  it is taken (`exists`); the folder holding the name is synced before the put answers, so no part of an object is ever seen under its name. A
+  name has no dot, so none is a temporary file's, and a symlink on a name's path is refused. A folder that isn't there stops the start, and one
+  that goes while serving (an unmounted disk) answers as a place that is away. The folder must be on a file system with hard links.
 - **The Unlock Log** (`src/v1/unlock-log.ts`): appended one entry at a time in the transaction holding the user's row, each hashed by the core;
   the table refuses any change or removal of an entry. The backend's own entries are sealed by the core to the current epoch of `core`.
 - **Quotas and caps** (rules 79 and 80) are counted from the stored rows in the write's own transaction.
@@ -220,7 +230,8 @@ SELECT coalesce(email, dev_name) AS who, plan FROM api.users WHERE plan <> 'free
 ```
 
 Each `UPDATE` should say `UPDATE 1`; `UPDATE 0` means no such user. `plan` is `free`, `plus`, `pro` or `max`, and the column refuses anything else. The
-storage limit moves at once (rule 79). A person's Sylo picks up the plan when a session opens, and within 5 minutes while it does paid work. Lowering a
+storage limit moves at once (rule 79), but on a standalone server, where no plan bounds storage. A person's Sylo picks up the plan when a session
+opens, and within 5 minutes while it does paid work. Lowering a
 plan deletes nothing: a person past the new limit can't grow what they hold, and can still delete. While billing is on, a hand-set `plus` or `pro` is put
 back by the next sync of an account that has a Stripe customer; one without a customer keeps it.
 
@@ -232,9 +243,10 @@ cancel statements (rule 87) and envelope headers (rule 35) are checked by the Ru
 and the only file that calls `@sylo/crypto`, one instance of the release build for the process, since these checks hold no person's keys. TypeScript
 runs no Sylo protocol crypto. A blob too large for one call is decoded from its first 4096 bytes and its whole length (`decodeEnvelopeHeader`); the
 backend reads a stored blob's first payload bytes from the bucket to check a re-wrap's header the same way. The process won't start without the
-module, nor with the test build, nor with a core made for another deployment, nor with an Ed25519 public key in `SERVICE_KEYS`, `SESSION_TOKEN_KEYS`
-or `DEV_SIGN_IN_KEYS` that the core's own check refuses: the instance is its deployment's verifier, so in production it refuses every chain that
-lists a dev device, when it opens one and when it extends one. Every chain is pinned to the backend's own record of it (its user's account, and its
+module, nor with the test build, nor with a core made for another environment than the one it checks under, nor with an Ed25519 public key in
+`SERVICE_KEYS`, `SESSION_TOKEN_KEYS` or `DEV_SIGN_IN_KEYS` that the core's own check refuses: the instance is that environment's verifier, so in
+production, and on a standalone server checking under production, it refuses every chain that lists a dev device, when it opens one and when it
+extends one. Every chain is pinned to the backend's own record of it (its user's account, and its
 newest stored head). A chain goes into the core head by head, letting other requests run between heads, so no call and no turn of the event loop
 holds more than one head's work. A broken contract inside the core (a call it can't serve) ends that instance and wipes its memory: the adapter
 replaces it at once, the request fails as `internal`, and the chains it held are opened again on their next use.
@@ -275,6 +287,51 @@ sealed data and the Unlock Log (`src/v1/records.test.ts`, `blobs.test.ts`, `unlo
 activation through the real module (`src/test/sylo.ts`); the vector runners (`src/v1/vectors.test.ts`, `src/v1/core-vectors.test.ts`) run the
 specs' cases through the real module.
 
+## A standalone server
+
+`SYLO_ENV=standalone` runs the backend as a server a person runs by themselves, beside its edge, with nothing of ours behind it (backend API
+spec, rule 228). It checks every signature, chain and proof under `production`, which the apps a store ships sign as, or under `staging` where
+`STANDALONE_ENVIRONMENT` names it, for testing with staging's builds; its session and purge tokens name `standalone`, so its own edge, which runs
+as `standalone` too, takes them and no other deployment's edge does. Otherwise it is held as production is: no dev sign-in, review sign-in or test
+pairs, the 7-day deletion wait, app origins named in full, one APNs app, no stored test storage limit read. It also differs from production in
+what it has of ours, which is nothing:
+
+- **No key set.** It carries no key-release key set and refuses `KEYRELEASE_KEY_SET`, so every receipt is refused, as on a backend whose
+  environment has none yet.
+- **No error tracker.** It refuses `GLITCHTIP_DSN`: its errors stay in its own log.
+- **No billing.** It runs the open edition; the commercial entry refuses to start under it (`config.invalid` naming `SYLO_ENV`). A plan moves by
+  hand, as "Plans" says, and no plan bounds its storage: the disk is the limit (rule 79).
+- **Its own disk and front door.** It may keep blobs in a folder on its own volume (`BLOB_DIR`), and it counts a requester by the connection's
+  own address unless `CLIENT_ADDRESS_HEADER` names the header its front door overwrites on every request (rule 127). A server behind a front door
+  (a reverse proxy, a tunnel) **must** name that header and be reachable through the front door alone: with none named, every request comes from
+  the front door's own address, so everyone shares one source, and a stranger's asks, unlisted addresses' included, use up the source's four codes
+  an hour and keep the owner from getting one until the hour has passed. The start line's `source` says which it counts by: `connection` or
+  `header`.
+- **Who may sign in.** `ALLOWED_EMAILS` lists the addresses that may sign in, and registration is otherwise closed. An address not on it is
+  answered at `POST /auth/email/start` as a listed one is, with a challenge: its ask meets the same limits and counts against its source, as any
+  ask does, so a stranger probing addresses meets the source's limit, but nothing is kept, sent, printed or counted for the address; the output
+  gets one content-free `auth.unlisted` line (`at: "start"`), and a code tried for that challenge is refused `wrong_code`, as a wrong code is, until
+  the code's 10 minutes are up, then `code_expired`. A verify for an address taken off the list after its start is refused `wrong_code` too, and
+  makes no user. At `POST /auth/token` a session whose user's address is no longer listed is ended (`unauthenticated`), so taking an address off
+  ends that person's sessions within a token's 15 minutes. The list decides who has an account on the server, and nothing their Sylo does.
+
+  What holds is that the start's answer has the same shape and status for a listed and an unlisted address. These still tell them apart, so who
+  is listed is no secret from someone who tries: a listed address reaches `rate_limited` (limit `address`, five an hour, ten a day) after its own asks and an
+  unlisted one never does; an unlisted address's challenge never burns after five wrong codes, and lives to the minute rather than exactly ten;
+  the time an answer takes, as a listed address's start writes a row and, with a sender, sends an email; and after a restart an unlisted
+  address's challenge reads `code_expired` at once, as its tag's key was the process's, while a listed one still reads `wrong_code` for up to
+  10 minutes.
+- **The printed code.** With no mail sender set (`CLOUDFLARE_EMAIL_TOKEN` unset), a listed address's sign-in code is written to standard error as
+  one plain line, outside the structured log on standard output and never to an error tracker:
+
+  ```
+  Sylo sign-in code for person@example.com: 123456 (it works once, for 10 minutes)
+  ```
+
+  It is the one place a log of this backend holds an address or a code (`src/auth/printed-codes.ts`). No other email goes without a sender. Anyone
+  who can read the container's output, a log driver that ships it elsewhere included, can sign in as any listed address while the code is live.
+  No other deployment can print a code: the printer is made only from the settings `loadConfig` makes for `standalone`.
+
 ## Environment
 
 Read once at start (`src/config.ts`); a missing or bad variable stops the process with a `config.invalid` line naming the variables, never
@@ -283,13 +340,15 @@ open edition, which the image's default command starts, refuses to start, servin
 
 | Variable | Required | Meaning |
 |---|---|---|
-| `SYLO_ENV` | yes | `local`, `staging` or `production` |
+| `SYLO_ENV` | yes | `local`, `staging`, `production` or `standalone`, a server a person runs by themselves ("A standalone server") |
+| `STANDALONE_ENVIRONMENT` | no | On a standalone server, the environment it checks every signature, chain and proof under: `production` when unset, which the apps a store ships sign as, or `staging`, for testing with staging's builds. Any other value, an empty one included, refuses the start, and so does the variable under any other `SYLO_ENV` |
+| `ALLOWED_EMAILS` | with `standalone` | Who may sign in to a standalone server: 1 to 64 addresses the sign-in form takes, comma-separated, in any case (matched lower-cased). Required there and refused under any other `SYLO_ENV`; a refusal names the variable, never an address |
 | `SYLO_EDITION` | no | The edition the deployment runs, `commercial` or `open`: it must be the one the process's entry starts ("Running it"), or the process refuses to serve or migrate (`config.invalid` naming `SYLO_EDITION`), so a start command naming the wrong entry fails its deploy. A value that is neither, an empty one included, is refused too. Unset, the open edition starts and the commercial entry refuses, so a commercial deployment always sets it |
 | `DATABASE_URL` | yes | `postgres://user:password@host:port/database`, with no TLS parameters |
 | `DATABASE_TLS` | yes | `verify` (the server's certificate must check out) or `off` (only on a network that already encrypts, such as Railway's private network) |
 | `DATABASE_CA_CERT` | no | The PEM certificate to verify the server against, with `DATABASE_TLS=verify` |
 | `DATABASE_POOL_MAX` | no | Connections per instance, 1 to 100; 10 by default |
-| `GLITCHTIP_DSN` | no | The DSN errors go to; unset, nothing is reported. Only a DSN for exactly `GLITCHTIP_HOST` is taken; in production, only `errors.sylo.im` |
+| `GLITCHTIP_DSN` | no | The DSN errors go to; unset, nothing is reported. Only a DSN for exactly `GLITCHTIP_HOST` is taken; in production, only `errors.sylo.im`. Refused on a standalone server, which reports to no tracker |
 | `GLITCHTIP_HOST` | no | Outside production, the one host the DSN may name: this environment's GlitchTip, a reference set in `.railway/railway.ts` |
 | `SESSION_TOKEN_KEY` | yes | Secret, sealed: `<key name>:<base64url of the 32-byte Ed25519 private key>` that signs session tokens |
 | `SESSION_TOKEN_KEYS` | yes | The public keys session tokens may name: a JSON object from 1 or 2 key names to base64url of each 32-byte public key, canonical, a point of the curve and of no small order, `SESSION_TOKEN_KEY`'s among them. The edge's `SESSION_TOKEN_KEYS` holds the same |
@@ -299,13 +358,13 @@ open edition, which the image's default command starts, refuses to start, servin
 | `REVIEW_PAGE_URL` | with `REVIEW_SERVICE_KEYS` | The review page's origin (`https://review.staging.sylo.im`; http, to this machine alone, only where `SYLO_ENV` is `local`), whose queue each person report's notice links to (rule 116). Required when `REVIEW_SERVICE_KEYS` holds a key, refused when it holds none; empty counts as unset |
 | `SLACK_SERVICE_KEYS` | no | The Slack gateway's service public keys (rule 216), as `SERVICE_KEYS` holds the edge's: a JSON object from 0 to 4 key names, none of them a name `SERVICE_KEYS`, `KEYRELEASE_SERVICE_KEYS` or `REVIEW_SERVICE_KEYS` uses and no key one they hold under any name (the backend refuses to start otherwise). A key here makes only the Slack routes (the install record's), naming no account. Unset, the deployment has no Slack gateway, and every Slack route is refused `caller_not_allowed`. The edge's `SLACK_SERVICE_KEY` is its private half |
 | `MULTIPLAYER_TERMS_VERSION` | no | The multiplayer terms version (the people spec, rule 15): the earliest Terms version, a date `YYYY-MM-DD`, carrying the line on abuse between people. `get_standing` answers it as `required`, `put_terms` refuses a version later than both it and the request's day in UTC (so Terms published after it are recorded from the day they apply), and the invite routes refuse an account whose recorded terms are older or missing. Unset or empty, the deployment names none, `put_terms` refuses a version later than the day in UTC, and the invite routes refuse every account. Set it to a version dated no earlier than the day it is set: a record made while none was named may be dated up to that day, and would meet an earlier version without its Terms being accepted |
-| `PEOPLE_TEST_PAIRS` | no | The deployment's test pairs (rule 207; the people spec, rule 38): at most 64 pairs of account ids, written `a:b,c:d`, each side an account id in base64url. The two accounts of a pair are related for `get_person`, and `get_people_self` tells each the other as `test_peers`. Refused in production, which never starts with any; refused anywhere in another form, with an account paired with itself or a pair named twice. Empty counts as unset |
-| `KEYRELEASE_KEY_SET` | local only | The key-release Worker's public keys receipts are checked with (key release spec, rule 4's text form, `env` `local`), as `pnpm --filter @sylo/tools keyrelease-secret master --env local` prints them. Staging's and production's are built in (`@sylo/protocol/keyrelease/key-set`), and those deployments refuse the variable. Unset, every receipt is refused |
-| `DEV_SIGN_IN_KEYS` | no | Dev users' sign-in public keys, a JSON object from dev name to base64url of each key; refused in production, and needs the backend's origin |
+| `PEOPLE_TEST_PAIRS` | no | The deployment's test pairs (rule 207; the people spec, rule 38): at most 64 pairs of account ids, written `a:b,c:d`, each side an account id in base64url. The two accounts of a pair are related for `get_person`, and `get_people_self` tells each the other as `test_peers`. Refused in production and on a standalone server, which never start with any; refused anywhere in another form, with an account paired with itself or a pair named twice. Empty counts as unset |
+| `KEYRELEASE_KEY_SET` | local only | The key-release Worker's public keys receipts are checked with (key release spec, rule 4's text form, `env` `local`), as `pnpm --filter @sylo/tools keyrelease-secret master --env local` prints them. Staging's and production's are built in (`@sylo/protocol/keyrelease/key-set`), and those deployments refuse the variable; a standalone server carries none and refuses it too. Unset, every receipt is refused |
+| `DEV_SIGN_IN_KEYS` | no | Dev users' sign-in public keys, a JSON object from dev name to base64url of each key; refused in production and on a standalone server, and needs the backend's origin |
 | `REVIEW_LOGIN` | no | Staging and production only: `address:code`, the address in lower case and its six-digit code, for the store reviewers' account. `POST /auth/email/start` for that address makes a challenge that code answers, and sends no email; the attempts and the expiry apply as for any address, and its wrong codes are also counted over all its challenges, which pauses its sign-in at ten in an hour. On production the address must be at production's own domain. Refused in any other environment; unset, nothing changes. A secret: Railway's variable, never in the repository or a log (`docs/ops/secrets.md`, "Review sign-in") |
 | `FIREBASE_PROJECT_ID` | no | The Firebase project whose ID tokens `/auth/phone` takes: not a secret. Unset, it answers `phone_unavailable` |
 | `PUBLIC_ORIGIN` | no | The backend's own origin as devices address it (`https://...`, or `http://` on loopback), which a dev sign-in signs. Unset, Railway's `RAILWAY_PUBLIC_DOMAIN` (the address it generated) gives `https://<it>` |
-| `CLOUDFLARE_EMAIL_TOKEN` | no | Secret, sealed: a Cloudflare API token with only Email Sending: Edit, on our account, that sends sign-in codes, reports' notices to the team, and a deletion's notices and confirmation to the account's address. Unset, email sign-in answers `email_unavailable`, and none of those emails goes |
+| `CLOUDFLARE_EMAIL_TOKEN` | no | Secret, sealed: a Cloudflare API token with only Email Sending: Edit, on our account, that sends sign-in codes, reports' notices to the team, and a deletion's notices and confirmation to the account's address. Unset, email sign-in answers `email_unavailable` (a standalone server prints the code instead), and none of those emails goes |
 | `CLOUDFLARE_ACCOUNT_ID` | with `CLOUDFLARE_EMAIL_TOKEN` | The Cloudflare account the token sends through: its 32 lower-case hex digits |
 | `EMAIL_FROM` | with `CLOUDFLARE_EMAIL_TOKEN` | `Name <address>` the codes come from, on a domain onboarded for Email Sending on that account |
 | `FEEDBACK_EMAIL_TO` | no | The team's addresses (`address@domain`, comma-separated, up to 10, no names) that each report's notice goes to, from `EMAIL_FROM`, as one email to them all: its kind, a reply's reason and when, nothing it says. Needs `CLOUDFLARE_EMAIL_TOKEN`. Unset, only the `feedback.received` log line says a report came |
@@ -315,18 +374,19 @@ open edition, which the image's default command starts, refuses to start, servin
 | `BLOB_ACCESS_KEY_ID` | with the bucket | The bucket's access key id |
 | `BLOB_SECRET_ACCESS_KEY` | with the bucket | Secret, sealed: the key that signs requests to the bucket |
 | `BLOB_URL_STYLE` | no | `path` (the bucket as the path's first segment, the default, which R2's endpoint takes) or `virtual` (as the host's first label) |
+| `BLOB_DIR` | no | Only where `SYLO_ENV` is `local` or `standalone`: the absolute path of a folder blobs are kept in instead of a bucket, which must be there when the process starts (it refuses to start otherwise). Never beside the five bucket variables, and refused on staging and production, whose disk is lost at the next deploy (`config.invalid` naming `BLOB_DIR`). Empty counts as unset |
 | `APNS_KEY` | no | Secret, sealed: the text of the APNs authentication key (the `.p8` file Apple gave, an EC P-256 private key in PEM). `APNS_KEY`, `APNS_KEY_ID` and `APNS_TEAM_ID` come together or not at all; unset, no notification goes to APNs, and devices' APNs tokens are kept all the same |
 | `APNS_KEY_ID` | with `APNS_KEY` | The key's 10-character Key ID |
 | `APNS_TEAM_ID` | with `APNS_KEY` | The Apple team's 10-character Team ID |
 | `APNS_TOPIC` | no | The bundle id of the iOS app a push token is for when its device named none, which a notification to it names as its topic: `im.sylo.app` unless set |
-| `APNS_TOPICS` | no | The other iOS apps this deployment's devices may be, comma-separated bundle ids, up to 8 (`im.sylo.app.staging,im.sylo.app.dev` on staging): a device names its app with its token and gets its notifications under it, and a token for an app not listed is refused. Production sends to `APNS_TOPIC`'s app alone and refuses to start with another |
+| `APNS_TOPICS` | no | The other iOS apps this deployment's devices may be, comma-separated bundle ids, up to 8 (`im.sylo.app.staging,im.sylo.app.dev` on staging): a device names its app with its token and gets its notifications under it, and a token for an app not listed is refused. Production and a standalone server send to `APNS_TOPIC`'s app alone and refuse to start with another |
 | `FCM_SERVICE_ACCOUNT` | no | Secret, sealed: the whole JSON key file of the Google service account FCM sends as, in the Firebase project the Android app belongs to. Unset, no notification goes to FCM |
-| `APP_ORIGINS` | no | The origins a browser or the desktop app's window may call from, comma-separated, up to 32: each `https://` and a host (`http://` only on this machine, such as `http://localhost:8081`), `https://*.` and a domain, for any one label in front of it (`https://*.app.example.com`), or the desktop window's `tauri://localhost` (macOS and Linux; on Windows it's `https://tauri.localhost`). Never a bare `*`; production takes only `https://` origins and `tauri://localhost`, each named in full. Unset, none |
-| `DELETION_WAIT_MINUTES` | no | How long a deletion waits before the purge (rule 113), in minutes: 1 to 10080. 10080 (7 days) unless set, and production takes no other, so set it only on staging or locally, to try a deletion without waiting a week |
-| `EDGE_URL` | on staging and production | The edge Worker's origin (`https://...`, or `http://` on loopback), whose `edge_purge` the purge calls with a purge token to wipe a deleted account's Sylo and key-release object (rule 118): `https://edge.staging.sylo.im` on staging. Staging and production refuse to start without it (`config.invalid` naming `EDGE_URL`); unset in a local run, those wipes wait, retried each minute, until it is set |
+| `APP_ORIGINS` | no | The origins a browser or the desktop app's window may call from, comma-separated, up to 32: each `https://` and a host (`http://` only on this machine, such as `http://localhost:8081`), `https://*.` and a domain, for any one label in front of it (`https://*.app.example.com`), or the desktop window's `tauri://localhost` (macOS and Linux; on Windows it's `https://tauri.localhost`). Never a bare `*`; production and a standalone server take only `https://` origins and `tauri://localhost`, each named in full. Unset, none |
+| `DELETION_WAIT_MINUTES` | no | How long a deletion waits before the purge (rule 113), in minutes: 1 to 10080. 10080 (7 days) unless set, and production and a standalone server take no other, so set it only on staging or locally, to try a deletion without waiting a week |
+| `EDGE_URL` | on staging, production and standalone | The edge Worker's origin (`https://...`, or `http://` on loopback, which every deployment takes, a standalone server's edge in the same container among them), whose `edge_purge` the purge calls with a purge token to wipe a deleted account's Sylo and key-release object (rule 118): `https://edge.staging.sylo.im` on staging. Staging, production and a standalone server refuse to start without it (`config.invalid` naming `EDGE_URL`); unset in a local run, those wipes wait, retried each minute, until it is set |
 | `PORT` | no | 8080 by default; Railway sets it |
 | `HOST` | no | `::` by default (IPv6 and IPv4) |
-| `CLIENT_ADDRESS_HEADER` | no | The header a front door in front of the backend writes the requester's address into on every request: the source address that the limits on sign-in codes, joiners (rule 127) and code checks count by (`src/client-address.ts`). Unset, `x-real-ip` on staging and production, which Railway's proxy writes, and the connection's own address everywhere else; empty, the connection's own address; a name (letters, digits and hyphens), that header. A request that doesn't carry it exactly once, holding one IP address, counts by its connection's address. Name a header only behind a front door that overwrites it on every request and is the only way in: a header the asker can send is a new source of their choosing with every request. Behind a front door with none named, every request counts as the front door's own address, so its limits are everyone's |
+| `CLIENT_ADDRESS_HEADER` | no | The header a front door in front of the backend writes the requester's address into on every request: the source address that the limits on sign-in codes, joiners (rule 127) and code checks count by (`src/client-address.ts`). Unset, `x-real-ip` on staging and production, which Railway's proxy writes, and the connection's own address everywhere else, a standalone server included; empty, the connection's own address; a name (letters, digits and hyphens), that header. A request that doesn't carry it exactly once, holding one IP address, counts by its connection's address. Name a header only behind a front door that overwrites it on every request and is the only way in: a header the asker can send is a new source of their choosing with every request. Behind a front door with none named, every request counts as the front door's own address, so its limits are everyone's: on a standalone server a stranger's asks for codes, unlisted addresses' included, then use up the one source's count and keep the owner from signing in until it clears, so a server behind a front door must name its header. The start line says `source: connection` or `source: header` |
 
 ## Run it locally
 

@@ -10,7 +10,7 @@ import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import coverage from "@sylo/vectors/coverage.json" with { type: "json" };
 import { claimedCases, parseVectorFile, type VectorCase, VectorFields, type VectorValue, vectorFilePaths } from "@sylo/vectors/vectors";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { DEPLOYMENTS, type Deployment } from "../config.ts";
+import { ENVIRONMENTS, type Environment } from "../config.ts";
 import type { Core, Pin } from "../core.ts";
 import { bearer, devSignIn, emailSignIn, startBackend, type TestBackend } from "../test/backend.ts";
 import { realCore } from "../test/core.ts";
@@ -71,15 +71,15 @@ let productionCore: Core;
 let backend: TestBackend;
 let production: TestBackend;
 // A core for each environment: its instance's environment is the one every signature and digest it checks names.
-const cores = new Map<Deployment, Core>();
+const cores = new Map<Environment, Core>();
 
 beforeAll(async () => {
   core = await realCore();
   productionCore = await realCore("production");
   cores.set("local", core);
   cores.set("production", productionCore);
-  for (const deployment of DEPLOYMENTS.filter((name) => !cores.has(name))) {
-    cores.set(deployment, await realCore(deployment));
+  for (const environment of ENVIRONMENTS.filter((name) => !cores.has(name))) {
+    cores.set(environment, await realCore(environment));
   }
   backend = await startBackend({ core });
   // Production has no dev sign-in, so each chain case on it signs in by email, from one source to one mailbox: more cases than an hour's codes.
@@ -87,7 +87,7 @@ beforeAll(async () => {
 });
 
 function coreFor(name: string): Core {
-  const found = DEPLOYMENTS.find((deployment) => deployment === name);
+  const found = ENVIRONMENTS.find((environment) => environment === name);
   const named = found === undefined ? undefined : cores.get(found);
   if (named === undefined) {
     throw new Error("a case for an environment the backend doesn't know");
@@ -134,7 +134,7 @@ function bytesList(values: readonly VectorValue[]): Uint8Array[] {
 
 describe("rule 15 through the core and the nonce store", () => {
   /** What one case gives the backend's rule 15: its environment, keys and clock. */
-  let current: Pick<Signed, "now"> & { readonly env: Deployment; readonly keys: ReadonlyMap<string, Uint8Array> };
+  let current: Pick<Signed, "now"> & { readonly env: Environment; readonly keys: ReadonlyMap<string, Uint8Array> };
   let server: Server;
   let port = 0;
 
@@ -189,7 +189,7 @@ describe("rule 15 through the core and the nonce store", () => {
 
   test.for(byOperation("verify_request"))("$id", async (vector) => {
     const { inputs } = vector;
-    const env = DEPLOYMENTS.find((deployment) => deployment === inputs.text("env"));
+    const env = ENVIRONMENTS.find((environment) => environment === inputs.text("env"));
     if (env === undefined) {
       throw new Error("a case for an environment the backend doesn't know");
     }

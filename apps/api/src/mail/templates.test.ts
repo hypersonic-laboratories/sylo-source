@@ -1,6 +1,6 @@
 import { STAGING_DOWNLOAD_PAGE } from "@sylo/protocol/deployments";
 import { describe, expect, it } from "vitest";
-import { DEPLOYMENTS, type Deployment } from "../config.ts";
+import { ENVIRONMENTS, type Environment } from "../config.ts";
 import { type EmailLanguage, emailLanguage, storedLanguage } from "./language.ts";
 import { checkedUrl, escapeHtml, type RenderedEmail, renderEmail } from "./layout.ts";
 import { MARK_CID } from "./mark.ts";
@@ -204,20 +204,20 @@ describe("the layout", () => {
 });
 
 describe("the download page the welcome and the reminder link to (rule 211)", () => {
-  type WithPage = (deployment: Deployment, language: EmailLanguage) => RenderedEmail;
-  const welcome: WithPage = (deployment, language) => welcomeEmail(deployment, language);
-  const reminder: WithPage = (deployment, language) => nudgeEmail(STOP, deployment, language);
+  type WithPage = (environment: Environment, language: EmailLanguage) => RenderedEmail;
+  const welcome: WithPage = (environment, language) => welcomeEmail(environment, language);
+  const reminder: WithPage = (environment, language) => nudgeEmail(STOP, environment, language);
 
-  it("is the deployment's own from the deployment table, staging's for a local backend too, and the public site's in production", () => {
+  it("is the environment's own from the deployment table, staging's for a local backend too, and the public site's in production", () => {
     expect(DOWNLOAD_PAGES).toEqual({ local: STAGING_DOWNLOAD_PAGE, staging: STAGING_DOWNLOAD_PAGE, production: "https://sylo.im/download" });
     expect(PRODUCTION_DOWNLOAD_PAGE).toBe("https://sylo.im/download");
   });
 
-  it.each(DEPLOYMENTS)("is %s's in the button of each language's welcome and reminder, in the HTML and the plain text", (deployment) => {
-    const page = DOWNLOAD_PAGES[deployment];
-    const other = DOWNLOAD_PAGES[deployment === "production" ? "staging" : "production"];
+  it.each(ENVIRONMENTS)("is %s's in the button of each language's welcome and reminder, in the HTML and the plain text", (environment) => {
+    const page = DOWNLOAD_PAGES[environment];
+    const other = DOWNLOAD_PAGES[environment === "production" ? "staging" : "production"];
     for (const language of LANGUAGES) {
-      const [welcomed, reminded] = [welcome(deployment, language), reminder(deployment, language)];
+      const [welcomed, reminded] = [welcome(environment, language), reminder(environment, language)];
       expect(links(welcomed.html)).toEqual([page, page]);
       expect(links(reminded.html)).toEqual([page, page, STOP]);
       expect(welcomed.text).toContain(`: ${page}\n`);

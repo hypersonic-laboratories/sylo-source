@@ -5,6 +5,7 @@ import { sweepAppleNotifications } from "./apple-notifications.ts";
 import type { EmailSender } from "./auth/email.ts";
 import { sweepCodes } from "./auth/email-codes.ts";
 import type { PhoneVerifier } from "./auth/firebase.ts";
+import type { CodeDelivery } from "./auth/printed-codes.ts";
 import { sweepSessions } from "./auth/sessions.ts";
 import { SessionTokens } from "./auth/tokens.ts";
 import type { BlobStore } from "./blob-store.ts";
@@ -48,12 +49,14 @@ import { slackHandlers, sweepSlackStates } from "./v1/slack-install.ts";
 import { slackLinkDeviceHandlers, slackLinkEdgeHandlers, sweepSlackLinkStates } from "./v1/slack-link.ts";
 import { deleteAiConsent, getStanding, putAiConsent, putTerms, sweepWarnings } from "./v1/standing.ts";
 import { getUnlockLog, postRelease, postUnlockLog } from "./v1/unlock-log.ts";
-import { getUsage, putStorageRoom } from "./v1/usage.ts";
+import { getUsage, putStorageRoom, storageBoundOf } from "./v1/usage.ts";
 
 export interface BackendDeps<Settings extends object = object> {
   readonly config: Pick<
     Config,
     | "deployment"
+    | "environment"
+    | "standalone"
     | "sessionTokens"
     | "serviceKeys"
     | "keyreleaseServiceKeys"
@@ -75,8 +78,10 @@ export interface BackendDeps<Settings extends object = object> {
   readonly settings: Settings;
   readonly pool: pg.Pool;
   readonly core: Core;
-  /** Sends sign-in codes and a deletion's emails (rule 126); undefined turns email sign-in off and sends none. */
+  /** Sends a deletion's emails (rule 126), the queued notices and the reminders; undefined sends none. */
   readonly email: EmailSender | undefined;
+  /** Gives sign-in codes: the sender, or a standalone server's printer (`codeDelivery`); undefined turns email sign-in off. */
+  readonly codes: CodeDelivery | undefined;
   /** Checks Firebase ID tokens for phone verification; undefined leaves it unavailable. */
   readonly phone: PhoneVerifier | undefined;
   /** Where blobs' bytes live; undefined leaves the blob routes unserved, answered 503. */
@@ -126,8 +131,8 @@ export interface Backend {
 
 export function createBackend<Settings extends object>(deps: BackendDeps<Settings>): Backend {
   const { config, pool, core, now, log, report } = deps;
-  if (core.deployment !== config.deployment) {
-    throw new Error("the crypto core was made for another deployment than the backend's");
+  if (core.environment !== config.environment) {
+    throw new Error("the crypto core was made for another environment than the one the backend checks under");
   }
   const tokens = new SessionTokens(config.sessionTokens, config.deployment);
   const chains = new ChainCache(core);
@@ -137,11 +142,11 @@ export function createBackend<Settings extends object>(deps: BackendDeps<Setting
     health: deps.health,
     log,
     report,
-    auth: { pool, config, tokens, email: deps.email, phone: deps.phone, now, log, sends, noteActive: deps.edition.noteActive },
+    auth: { pool, config, tokens, codes: deps.codes, phone: deps.phone, now, log, sends, noteActive: deps.edition.noteActive },
     mail: { pool, now, log },
     routes: (hono) => deps.edition.routes(hono, { pool, config, tokens, now, ...outbound }, deps.settings),
   });
-  const store = { pool, core, chains, testLimits: config.deployment !== "production" };
+  const store = { pool, core, chains, storage: storageBoundOf(config.deployment) };
   const blobs = deps.blobs === undefined ? {} : blobHandlers({ ...store, store: deps.blobs, log, report });
   const counts = deps.edition.pairing();
   const keys = new Map<string, { readonly pk: Uint8Array; readonly caller: KeyCaller }>([
@@ -169,8 +174,8 @@ export function createBackend<Settings extends object>(deps: BackendDeps<Setting
     list_records: listRecords(store),
     get_changes: getChanges(store),
     get_epochs: getEpochs(store),
-    get_usage: getUsage(pool, store.testLimits),
-    put_storage_room: putStorageRoom(pool, store.testLimits),
+    get_usage: getUsage(pool, store.storage),
+    put_storage_room: putStorageRoom(pool, store.storage),
     get_plan: getPlan(pool),
     list_packages: listPackages(pool),
     post_back_records: postBackRecords(store),
@@ -224,7 +229,7 @@ export function createBackend<Settings extends object>(deps: BackendDeps<Setting
     endRenewal: deps.edition.endRenewal({ ...outbound, pool, now }, deps.settings),
   };
   let running: Promise<PurgePass> | undefined;
-  const mail = { pool, email: deps.email, log, origin: config.origin, reviewEmail: config.reviewLogin?.email, deployment: config.deployment };
+  const mail = { pool, email: deps.email, log, origin: config.origin, reviewEmail: config.reviewLogin?.email, environment: config.environment };
   let sending: Promise<number> | undefined;
   let nudging: Promise<number> | undefined;
   const pipeline = {

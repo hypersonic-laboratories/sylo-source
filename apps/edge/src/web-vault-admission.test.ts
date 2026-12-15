@@ -139,6 +139,7 @@ describe("the key page's origin", () => {
     expect(keyPageOrigin("local", "https://keys.test/path")).toBeUndefined();
     expect(keyPageOrigin("local", undefined)).toBeUndefined();
     expect(keyPageOrigin("home", "https://keys.test")).toBeUndefined();
+    expect(keyPageOrigin("standalone", "https://keys.test")).toBeUndefined();
     expect(keyPageOrigin(undefined, "https://keys.test")).toBeUndefined();
   });
 

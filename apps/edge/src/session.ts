@@ -36,9 +36,9 @@ export function isSessionToken(token: string): boolean {
   return token.includes(".");
 }
 
-/** Whether `SESSION_TOKEN_KEYS` holds 1 or 2 named public keys and nothing else. */
-export function sessionKeysValid(secret: string | undefined): boolean {
-  return parseSessionKeys(secret) !== undefined;
+/** Whether `SESSION_TOKEN_KEYS` holds 1 or 2 named public keys and nothing else: unset, or null as workerd binds a variable given no value, holds none. */
+export function sessionKeysValid(secret: string | null | undefined): boolean {
+  return parseSessionKeys(secret ?? undefined) !== undefined;
 }
 
 /**

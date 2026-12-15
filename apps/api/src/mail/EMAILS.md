@@ -7,7 +7,7 @@ The contract is the backend API spec, rules 126 and 210 to 215 (`docs/specs/back
 
 | Email | When | Can be stopped | Where |
 |---|---|---|---|
-| Sign-in code | `/auth/email/start` | no | `signInEmail`, sent by `auth/routes.ts` |
+| Sign-in code | `/auth/email/start` | no | `signInEmail`, sent by `auth/routes.ts` through `auth/printed-codes.ts`, which prints it instead on a standalone server with no sender |
 | Welcome | the account's first head is stored (rule 211) | no, it goes once | `welcomeEmail`, queued in `v1/bundle.ts` |
 | A new device joined | a device registers for the first time on an account that has another (rule 212) | no | `deviceEmail`, queued in `v1/devices.ts` |
 | Recovery words changed | a recovery wrap replaces another (rule 212) | no | `recoveryEmail`, queued in `v1/ark-wraps.ts` and `v1/bundle.ts` |

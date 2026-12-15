@@ -9,7 +9,7 @@ import { loadModule } from "@sylo/crypto/node";
 import type { PlaceToken } from "@sylo/protocol/api/routes";
 import type { Header } from "@sylo/protocol/api/rules";
 import { decodeBase64url } from "@sylo/protocol/base64url";
-import { DEPLOYMENTS, type Deployment } from "./config.ts";
+import { ENVIRONMENTS, type Environment } from "./config.ts";
 import {
   type CancelRecord,
   type ChainTrust,
@@ -61,9 +61,9 @@ export interface CoreLimits {
  */
 export const CORE_LIMITS: CoreLimits = { renewAbove: 1_073_741_824, renewEveryMs: 600_000 };
 
-/** The release build of the core, loaded from the package's own file, as `deployment`'s verifier: in production it refuses every dev device. */
-export async function loadCore(deployment: Deployment): Promise<Core> {
-  return wasmCore(SyloCrypto.instantiate(await loadModule(), { environment: deployment, maxCallBytes: MAX_CALL_BYTES }));
+/** The release build of the core, loaded from the package's own file, as `environment`'s verifier: in production it refuses every dev device. */
+export async function loadCore(environment: Environment): Promise<Core> {
+  return wasmCore(SyloCrypto.instantiate(await loadModule(), { environment, maxCallBytes: MAX_CALL_BYTES }));
 }
 
 /**
@@ -192,15 +192,15 @@ class ReplacedDuringOpen extends Error {
  */
 class WasmCore implements Core {
   #crypto: SyloCrypto;
-  readonly deployment: Deployment;
+  readonly environment: Environment;
   readonly #limits: CoreLimits;
   // Opens under way, which run across turns of the event loop: the instance is never replaced to give memory back while one is.
   #opening = 0;
   #relievedAt = Number.NEGATIVE_INFINITY;
 
-  constructor(crypto: SyloCrypto, deployment: Deployment, limits: CoreLimits) {
+  constructor(crypto: SyloCrypto, environment: Environment, limits: CoreLimits) {
     this.#crypto = crypto;
-    this.deployment = deployment;
+    this.environment = environment;
     this.#limits = limits;
   }
 
@@ -616,9 +616,9 @@ export function wasmCore(crypto: SyloCrypto, limits: CoreLimits = CORE_LIMITS): 
     throw new Error("the crypto core's test build, with test-only inputs, which the backend never runs");
   }
   // The core still knows environments the backend doesn't run in, and its instance's environment names every signature and digest it checks.
-  const deployment = DEPLOYMENTS.find((name) => name === crypto.environment);
-  if (deployment === undefined) {
+  const environment = ENVIRONMENTS.find((name) => name === crypto.environment);
+  if (environment === undefined) {
     throw new Error(`a crypto core made for ${crypto.environment}, an environment the backend doesn't run in`);
   }
-  return new WasmCore(crypto, deployment, limits);
+  return new WasmCore(crypto, environment, limits);
 }

@@ -1,4 +1,5 @@
 import { createPrivateKey, createPublicKey, type KeyObject } from "node:crypto";
+import { isAbsolute } from "node:path";
 import { CODE_DIGITS, DEV_NAME, isSignInEmail, normalizeEmail } from "@sylo/protocol/api/auth";
 import { APNS_APP, DEFAULT_APNS_APP, isTermsVersion } from "@sylo/protocol/api/routes";
 import { isAcceptableEd25519Key, parseSessionKeys } from "@sylo/protocol/api/session-token";
@@ -15,8 +16,49 @@ import type { ApnsConfig } from "./push/apns.ts";
 import type { FcmConfig } from "./push/fcm.ts";
 import type { BucketConfig } from "./s3.ts";
 
-export const DEPLOYMENTS = ["local", "staging", "production"] as const;
+/**
+ * Where the backend runs, which its tokens name and its leniencies and start rules follow (`SYLO_ENV`). `standalone` is a server a person runs by
+ * themselves, with nothing of ours behind it (backend API spec, rule 228).
+ */
+export const DEPLOYMENTS = ["local", "staging", "production", "standalone"] as const;
 export type Deployment = (typeof DEPLOYMENTS)[number];
+
+/**
+ * The deployments that may keep blobs in a folder (`BLOB_DIR`): those whose disk outlives a deploy, a local run's and a standalone server's, which
+ * keeps them on its own volume. Staging and production keep theirs in the bucket, as a folder on Railway is lost at the next deploy.
+ */
+const BLOB_FOLDER_DEPLOYMENTS: readonly Deployment[] = ["local", "standalone"];
+
+/** The environments the backend checks under, which every signature, digest and chain the crypto core checks names (`Config.environment`). */
+export const ENVIRONMENTS = ["local", "staging", "production"] as const;
+export type Environment = (typeof ENVIRONMENTS)[number];
+
+/** The environments a standalone server may check under (`STANDALONE_ENVIRONMENT`): production's, which store builds sign as, or staging's for tests. */
+export const STANDALONE_ENVIRONMENTS = ["production", "staging"] as const;
+
+/**
+ * Whether `deployment` takes the leniencies a test deployment needs: dev sign-in, test storage limits, test pairs and the invite relation, a short
+ * deletion wait, wildcard app origins, more than one APNs app. Local and staging alone, so production, a standalone server and any deployment
+ * added later hold production's strictness.
+ */
+export function isLenient(deployment: Deployment): boolean {
+  return deployment === "local" || deployment === "staging";
+}
+
+/** The most addresses `ALLOWED_EMAILS` lists: a person's own server, for them and the people they share it with. */
+export const ALLOWED_EMAILS_MAX = 64;
+
+// Never declared at run time: a mark the type system alone knows, so no module but this one can write a `Standalone`.
+declare const madeByLoadConfig: unique symbol;
+
+/**
+ * What a standalone server alone has: the addresses that may sign in (`ALLOWED_EMAILS`), as sign-in matches them. `loadConfig` makes one only for
+ * `SYLO_ENV=standalone`, and nothing else can, so what is built from it (the printer of sign-in codes among them) exists on no other deployment.
+ */
+export interface Standalone {
+  readonly [madeByLoadConfig]: true;
+  readonly allowedEmails: ReadonlySet<string>;
+}
 
 /** Where Postgres is and how to reach it. TLS comes from `DATABASE_TLS` alone: `sslmode` in a URL changes meaning between pg versions. */
 export interface DatabaseConfig {
@@ -47,6 +89,13 @@ export interface EmailConfig {
 
 export interface Config {
   readonly deployment: Deployment;
+  /**
+   * The environment the crypto core checks under and the emails' download page follows: the deployment's own name, or a standalone server's
+   * `STANDALONE_ENVIRONMENT`, `production` unless it names `staging`.
+   */
+  readonly environment: Environment;
+  /** A standalone server's own settings: present exactly where `deployment` is `standalone`. */
+  readonly standalone?: Standalone | undefined;
   /** The edition `SYLO_EDITION` says the deployment runs, which the entry's own must be (`checkEdition`). Unset, it says none. */
   readonly namedEdition?: EditionName | undefined;
   readonly port: number;
@@ -54,7 +103,7 @@ export interface Config {
   /** The header a front door writes the requester's address into, in lower case; undefined, the connection's own address counts (`client-address.ts`). */
   readonly clientAddressHeader: string | undefined;
   readonly database: DatabaseConfig;
-  /** The service's GlitchTip DSN; unset, no error is reported. Checked against our GlitchTip's host where it's used. */
+  /** The service's GlitchTip DSN; unset, no error is reported, and never on a standalone server. Checked against our GlitchTip's host where it's used. */
   readonly glitchtipDsn: string | undefined;
   /** Outside production, the one host that DSN may name: this environment's GlitchTip. Empty until its address exists. */
   readonly glitchtipHost: string | undefined;
@@ -85,17 +134,17 @@ export interface Config {
   readonly multiplayerTerms: string | undefined;
   /**
    * The deployment's test pairs (rule 207; the people spec, rule 38): at most 64 pairs of account ids, each two accounts related for
-   * `get_person` and told each other by `get_people_self`. Never in production, which refuses to start with any. None unless set.
+   * `get_person` and told each other by `get_people_self`. Only where the deployment is lenient (`isLenient`): any other refuses to start with any.
    */
   readonly peopleTestPairs: readonly TestPair[];
   /**
    * The key-release Worker's public keys, which receipts are checked with (key release spec, rule 5): staging's and production's built in,
-   * local's from `KEYRELEASE_KEY_SET`. Unset where none exists yet, and every receipt is then refused.
+   * local's from `KEYRELEASE_KEY_SET`. Unset where none exists yet, and on a standalone server, which carries none: every receipt is then refused.
    */
   readonly keyreleaseKeySet: KeySet | undefined;
   /** The backend's own origin, as devices address it: a dev sign-in must name it. Unset, dev sign-in is off. */
   readonly origin: string | undefined;
-  /** Dev users' sign-in public keys by dev name; never in production. Unset, dev sign-in is off. */
+  /** Dev users' sign-in public keys by dev name; only where the deployment is lenient. Unset, dev sign-in is off. */
   readonly devSignInKeys: ReadonlyMap<string, Uint8Array> | undefined;
   /** The Firebase project whose ID tokens prove a phone verified, for the demo only. Unset, phone verification answers `phone_unavailable`. */
   readonly firebaseProjectId: string | undefined;
@@ -103,20 +152,22 @@ export interface Config {
   readonly email: EmailConfig | undefined;
   /** The team's addresses each report's content-free notice goes to (rule 116), through the same sender. Unset, only the log line says one came. */
   readonly feedbackEmailTo: readonly string[] | undefined;
-  /** The bucket blobs live in. Unset, the blob routes answer 503 `unavailable`. */
+  /** The bucket blobs live in. Unset, and with no `blobDir`, the blob routes answer 503 `unavailable`. */
   readonly blobs: BucketConfig | undefined;
+  /** The folder blobs live in instead of a bucket, on a deployment whose disk outlives a deploy; never set beside `blobs`. */
+  readonly blobDir: string | undefined;
   /** The APNs key notifications to Apple devices are sent with. Unset, none goes to APNs; devices' APNs tokens are kept all the same. */
   readonly apns: ApnsConfig | undefined;
   /**
    * The iOS apps a device may say its APNs token is for (rule 105), by bundle id: `APNS_TOPIC`, the app of a token that names none, first, then
-   * `APNS_TOPICS`. Production takes its own app alone and refuses to start with another.
+   * `APNS_TOPICS`. Production and a standalone server take one app alone and refuse to start with another.
    */
   readonly apnsApps: readonly string[];
   /** The service account notifications to Android devices are sent as, through FCM. Unset, none goes to FCM. */
   readonly fcm: FcmConfig | undefined;
   /** The origins a browser or the desktop app's window may call sign-in and the spec routes from, `https://*.domain` patterns among them; empty, none. */
   readonly appOrigins: readonly string[];
-  /** How long a deletion waits before the purge (rule 117): 7 days, the only wait production takes; another environment may set less. */
+  /** How long a deletion waits before the purge (rule 117): 7 days, the only wait a deployment that isn't lenient takes; another may set less. */
   readonly deletionWaitMs: number;
   /**
    * The edge Worker's origin, whose `edge_purge` wipes a purged account's objects (rule 122): staging and production refuse to start without it.
@@ -378,10 +429,20 @@ const blobFields = {
   BLOB_URL_STYLE: z.enum(["virtual", "path"]).default("path"),
 };
 const blobSchema = z.object(blobFields);
+// An absolute path, so the store never depends on the folder the process was started in.
+const blobDirField = z
+  .string()
+  .max(4096)
+  .refine((value) => value === "" || (isAbsolute(value) && !value.includes("\0")), "must be the absolute path of a folder")
+  .optional();
+// What `blob-check` reads alone: the bucket's variables, or the folder with the deployment that decides whether one is taken.
+const blobPlaceSchema = z.object({ ...blobFields, BLOB_DIR: blobDirField, SYLO_ENV: z.enum(DEPLOYMENTS).optional() });
 
 // The core's variables, in two parts around an edition's own (`envSchemaWith`).
 const envHead = {
   SYLO_ENV: z.enum(DEPLOYMENTS),
+  // Exactly one of the two where set: an empty or misspelt one is refused, never read as production.
+  STANDALONE_ENVIRONMENT: z.enum(STANDALONE_ENVIRONMENTS).optional(),
   // Exactly an edition's name where set: an empty or misspelt one is refused with the rest, never read as unset.
   SYLO_EDITION: z.enum(EDITION_NAMES).optional(),
   PORT: numberFrom(5, 1, 65_535).default(8080),
@@ -449,6 +510,22 @@ const envHead = {
     .max(400)
     .refine(isReviewLogin, "must be address:code, the address one the sign-in form takes, in lower case, and the code of the sign-in code's length")
     .optional(),
+  // Addresses the sign-in form takes, comma-separated, matched as sign-in normalizes them: the message names the shape, never an address.
+  ALLOWED_EMAILS: z
+    .string()
+    .max(ALLOWED_EMAILS_MAX * 256)
+    .transform((text, ctx) => {
+      const entries = text
+        .split(",")
+        .map((entry) => entry.trim())
+        .filter((entry) => entry !== "");
+      if (entries.length > ALLOWED_EMAILS_MAX || !entries.every(isSignInEmail)) {
+        ctx.addIssue({ code: "custom", message: `must be at most ${ALLOWED_EMAILS_MAX} addresses the sign-in form takes, comma-separated` });
+        return z.NEVER;
+      }
+      return entries.length === 0 ? undefined : (Object.freeze(new Set(entries.map(normalizeEmail))) as ReadonlySet<string>);
+    })
+    .optional(),
   CLOUDFLARE_EMAIL_TOKEN: z
     .string()
     .max(256)
@@ -482,6 +559,7 @@ const envTail = {
     })
     .optional(),
   ...blobFields,
+  BLOB_DIR: blobDirField,
   APNS_KEY: z.string().max(4096).optional(),
   APNS_KEY_ID: z
     .string()
@@ -585,6 +663,26 @@ function blobsOf(data: z.infer<typeof blobSchema>): BucketConfig | undefined {
   });
 }
 
+// Blobs in a folder: only where the deployment's disk outlives a deploy, and never beside the bucket, as one store holds every blob a row names (an
+// empty value counts as unset). The path is no secret, but a refusal names the variables alone, as every other does.
+function blobDirOf(data: z.infer<typeof blobPlaceSchema>): string | undefined {
+  const folder = data.BLOB_DIR === "" ? undefined : data.BLOB_DIR;
+  if (folder === undefined) {
+    return undefined;
+  }
+  if (data.SYLO_ENV === undefined) {
+    throw new ConfigError(["SYLO_ENV"], "SYLO_ENV: needed beside BLOB_DIR, as only some deployments keep blobs in a folder");
+  }
+  if (!BLOB_FOLDER_DEPLOYMENTS.includes(data.SYLO_ENV)) {
+    throw new ConfigError(["BLOB_DIR"], `BLOB_DIR: ${data.SYLO_ENV} keeps blobs in its bucket, as a folder there is lost at the next deploy`);
+  }
+  const bucket = BLOB_VARIABLES.filter((name) => (data[name] ?? "") !== "");
+  if (bucket.length > 0) {
+    throw new ConfigError(["BLOB_DIR", ...bucket], `BLOB_DIR: blobs go to a folder or to the bucket, never both, and ${bucket.join(", ")} name the bucket`);
+  }
+  return folder;
+}
+
 // Email sending: the token with its account and sender, or none (an empty token counts as unset).
 function emailOf(data: z.infer<typeof envSchema>): EmailConfig | undefined {
   const token = data.CLOUDFLARE_EMAIL_TOKEN === "" ? undefined : data.CLOUDFLARE_EMAIL_TOKEN;
@@ -614,11 +712,11 @@ const APNS_VARIABLES = ["APNS_KEY", "APNS_KEY_ID", "APNS_TEAM_ID"] as const;
 /** The most apps `APNS_TOPICS` names. */
 const APNS_APPS_MAX = 8;
 
-// The apps a device may name (rule 105): the default first. Production's backend serves its own app alone, so a second one there is a failed start.
+// The apps a device may name (rule 105): the default first. A backend that isn't lenient serves one app alone, so a second one there is a failed start.
 function apnsAppsOf(data: z.infer<typeof envSchema>): readonly string[] {
   const apps = [...new Set([data.APNS_TOPIC, ...data.APNS_TOPICS])];
-  if (data.SYLO_ENV === "production" && apps.length > 1) {
-    throw new ConfigError(["APNS_TOPICS"], "APNS_TOPICS: production sends to APNS_TOPIC's app alone");
+  if (!isLenient(data.SYLO_ENV) && apps.length > 1) {
+    throw new ConfigError(["APNS_TOPICS"], `APNS_TOPICS: ${data.SYLO_ENV} sends to APNS_TOPIC's app alone`);
   }
   return Object.freeze(apps);
 }
@@ -799,13 +897,58 @@ function reviewPageOf(data: z.infer<typeof envSchema>, keys: ReadonlyMap<string,
 }
 
 // The build's key set: staging's and production's built in, local's from KEYRELEASE_KEY_SET (an empty value counts as unset), which no other
-// deployment takes (key release spec, rule 5).
+// deployment takes (key release spec, rule 5). A standalone server carries none: production's would trust our key-release Worker (rule 228).
 function keySetOf(data: z.infer<typeof envSchema>): KeySet | undefined {
-  const read = readKeySet(data.SYLO_ENV, data.KEYRELEASE_KEY_SET === "" ? undefined : data.KEYRELEASE_KEY_SET);
+  const given = data.KEYRELEASE_KEY_SET === "" ? undefined : data.KEYRELEASE_KEY_SET;
+  if (data.SYLO_ENV === "standalone") {
+    if (given !== undefined) {
+      throw new ConfigError(["KEYRELEASE_KEY_SET"], "KEYRELEASE_KEY_SET: a standalone server carries no key set");
+    }
+    return undefined;
+  }
+  const read = readKeySet(data.SYLO_ENV, given);
   if (!read.ok) {
     throw new ConfigError(["KEYRELEASE_KEY_SET"], `KEYRELEASE_KEY_SET: ${read.reason}`);
   }
   return read.set;
+}
+
+// A standalone server sends us nothing: with no GLITCHTIP_HOST, the one tracker its DSN may name is ours (`error-reports.ts`). An empty DSN counts as
+// unset.
+function glitchtipDsnOf(data: z.infer<typeof envSchema>): string | undefined {
+  const dsn = data.GLITCHTIP_DSN === "" ? undefined : data.GLITCHTIP_DSN;
+  if (dsn !== undefined && data.SYLO_ENV === "standalone") {
+    throw new ConfigError(["GLITCHTIP_DSN"], "GLITCHTIP_DSN: a standalone server reports to no error tracker");
+  }
+  return dsn;
+}
+
+// A standalone server's settings, which no other deployment has: its allowlist is required there, so registration is closed, and refused anywhere
+// else, where nothing would read it (an empty one counts as unset).
+function standaloneOf(data: z.infer<typeof envSchema>): Standalone | undefined {
+  const allowed = data.ALLOWED_EMAILS;
+  if (data.SYLO_ENV !== "standalone") {
+    if (allowed !== undefined) {
+      throw new ConfigError(["ALLOWED_EMAILS"], "ALLOWED_EMAILS: only a standalone server takes a list of who may sign in");
+    }
+    return undefined;
+  }
+  if (allowed === undefined) {
+    throw new ConfigError(["ALLOWED_EMAILS"], "ALLOWED_EMAILS: a standalone server needs the addresses that may sign in");
+  }
+  return Object.freeze({ allowedEmails: allowed }) as Standalone;
+}
+
+// The environment the crypto core checks under: the deployment's own name, or a standalone server's pick, production unless staging is named. Set
+// anywhere else, the variable is a mistake that would be read as nothing, so the start is refused.
+function environmentOf(data: z.infer<typeof envSchema>): Environment {
+  if (data.SYLO_ENV === "standalone") {
+    return data.STANDALONE_ENVIRONMENT ?? "production";
+  }
+  if (data.STANDALONE_ENVIRONMENT !== undefined) {
+    throw new ConfigError(["STANDALONE_ENVIRONMENT"], "STANDALONE_ENVIRONMENT: only a standalone server takes it");
+  }
+  return data.SYLO_ENV;
 }
 
 // Without the edge's origin a purge never wipes the person's Sylo and key-release object, and retries in silence: only a local run may lack it
@@ -852,14 +995,14 @@ export function testPairsOf(value: string): TestPair[] | undefined {
   return pairs.length <= 64 ? pairs : undefined;
 }
 
-// The test pairs where the deployment takes any (rule 207): production refuses to start when the variable is set.
+// The test pairs where the deployment takes any (rule 207): one that isn't lenient refuses to start when the variable is set.
 function peopleTestPairsOf(data: z.infer<typeof envSchema>): readonly TestPair[] {
   const value = data.PEOPLE_TEST_PAIRS;
   if (value === undefined || value === "") {
     return Object.freeze([]);
   }
-  if (data.SYLO_ENV === "production") {
-    throw new ConfigError(["PEOPLE_TEST_PAIRS"], "PEOPLE_TEST_PAIRS: production takes no test pairs");
+  if (!isLenient(data.SYLO_ENV)) {
+    throw new ConfigError(["PEOPLE_TEST_PAIRS"], `PEOPLE_TEST_PAIRS: ${data.SYLO_ENV} takes no test pairs`);
   }
   return Object.freeze(testPairsOf(value) ?? []);
 }
@@ -889,13 +1032,24 @@ function refused(error: z.ZodError): ConfigError {
   return new ConfigError(variables, details);
 }
 
-/** The blob bucket alone, from the five `BLOB_*` variables (and `BLOB_URL_STYLE`); undefined when none is set. */
-export function loadBucketConfig(env: Readonly<Record<string, string | undefined>>): BucketConfig | undefined {
-  const parsed = blobSchema.safeParse(env);
+/** Where blobs are kept: the bucket, or a folder. */
+export type BlobPlace = { readonly bucket: BucketConfig } | { readonly folder: string };
+
+/**
+ * Where blobs are kept, alone: the bucket from the five `BLOB_*` variables (and `BLOB_URL_STYLE`), or the folder `BLOB_DIR` names with the
+ * `SYLO_ENV` that decides whether one is taken, each refused as a start refuses it; undefined for neither.
+ */
+export function loadBlobPlace(env: Readonly<Record<string, string | undefined>>): BlobPlace | undefined {
+  const parsed = blobPlaceSchema.safeParse(env);
   if (!parsed.success) {
     throw refused(parsed.error);
   }
-  return blobsOf(parsed.data);
+  const folder = blobDirOf(parsed.data);
+  if (folder !== undefined) {
+    return { folder };
+  }
+  const bucket = blobsOf(parsed.data);
+  return bucket === undefined ? undefined : { bucket };
 }
 
 /** What the core alone reads: no variable of an edition's, so any it has is unknown here, and ignored. */
@@ -916,21 +1070,26 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>, ed
   if (ownKey === undefined || encodeBase64url(ownKey) !== encodeBase64url(ed25519PublicKey(sessionTokens.signingKey))) {
     throw new ConfigError(["SESSION_TOKEN_KEY", "SESSION_TOKEN_KEYS"], "SESSION_TOKEN_KEYS must list SESSION_TOKEN_KEY's public key under its name");
   }
-  if (data.SYLO_ENV === "production" && data.DEV_SIGN_IN_KEYS !== undefined) {
-    throw new ConfigError(["DEV_SIGN_IN_KEYS"], "DEV_SIGN_IN_KEYS: production takes no dev sign-in");
+  if (!isLenient(data.SYLO_ENV) && data.DEV_SIGN_IN_KEYS !== undefined) {
+    throw new ConfigError(["DEV_SIGN_IN_KEYS"], `DEV_SIGN_IN_KEYS: ${data.SYLO_ENV} takes no dev sign-in`);
   }
   const reviewLogin = reviewLoginOf(data);
   const origin = originOf(data);
   const reviewServiceKeys = reviewKeysOf(data);
   const isNamedInFull = (entry: string) => DESKTOP_ORIGINS.includes(entry) || (entry.startsWith("https://") && !ORIGIN_PATTERN.test(entry));
-  if (data.SYLO_ENV === "production" && !data.APP_ORIGINS.every(isNamedInFull)) {
-    throw new ConfigError(["APP_ORIGINS"], "APP_ORIGINS: production takes only https origins and the desktop app's tauri://localhost, each named in full");
+  if (!isLenient(data.SYLO_ENV) && !data.APP_ORIGINS.every(isNamedInFull)) {
+    throw new ConfigError(
+      ["APP_ORIGINS"],
+      `APP_ORIGINS: ${data.SYLO_ENV} takes only https origins and the desktop app's tauri://localhost, each named in full`,
+    );
   }
-  if (data.SYLO_ENV === "production" && data.DELETION_WAIT_MINUTES !== DELETION_WAIT_MINUTES) {
-    throw new ConfigError(["DELETION_WAIT_MINUTES"], `DELETION_WAIT_MINUTES: production waits ${DELETION_WAIT_MINUTES} minutes (7 days), and no other`);
+  if (!isLenient(data.SYLO_ENV) && data.DELETION_WAIT_MINUTES !== DELETION_WAIT_MINUTES) {
+    throw new ConfigError(["DELETION_WAIT_MINUTES"], `DELETION_WAIT_MINUTES: ${data.SYLO_ENV} waits ${DELETION_WAIT_MINUTES} minutes (7 days), and no other`);
   }
   const config: Config = {
     deployment: data.SYLO_ENV,
+    environment: environmentOf(data),
+    standalone: standaloneOf(data),
     namedEdition: data.SYLO_EDITION,
     port: data.PORT,
     host: data.HOST,
@@ -941,7 +1100,7 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>, ed
       caCert: data.DATABASE_CA_CERT,
       poolMax: data.DATABASE_POOL_MAX,
     }),
-    glitchtipDsn: data.GLITCHTIP_DSN === "" ? undefined : data.GLITCHTIP_DSN,
+    glitchtipDsn: glitchtipDsnOf(data),
     glitchtipHost: data.GLITCHTIP_HOST === "" ? undefined : data.GLITCHTIP_HOST,
     sessionTokens: Object.freeze(sessionTokens),
     serviceKeys: data.SERVICE_KEYS,
@@ -956,6 +1115,8 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>, ed
     firebaseProjectId: data.FIREBASE_PROJECT_ID === "" ? undefined : data.FIREBASE_PROJECT_ID,
     devSignInKeys: data.DEV_SIGN_IN_KEYS,
     email: emailOf(data),
+    // The folder first: with BLOB_DIR set, a bucket variable is refused as the wrong store, not as a bucket missing its others.
+    blobDir: blobDirOf(data),
     blobs: blobsOf(data),
     apns: apnsOf(data),
     apnsApps: apnsAppsOf(data),
@@ -1011,8 +1172,8 @@ export function loadProcessConfig<Settings extends object>(edition: EditionVaria
   return loadConfig(process.env, edition);
 }
 
-/** The process's own blob bucket, for `blob-check`, which needs nothing else of the environment. */
-export function loadProcessBucketConfig(): BucketConfig | undefined {
+/** Where the process keeps its blobs, for `blob-check`, which needs nothing else of the environment. */
+export function loadProcessBlobPlace(): BlobPlace | undefined {
   // biome-ignore lint/style/noProcessEnv: the blob check's one read of the environment, beside the backend's.
-  return loadBucketConfig(process.env);
+  return loadBlobPlace(process.env);
 }

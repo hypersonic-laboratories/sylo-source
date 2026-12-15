@@ -41,7 +41,7 @@ export const SCOPES = ["connectors", "conversation", "core", "files", "vault"];
 
 /** A dev user signed in naming a new dev device's identity, whose genesis the backend then stores. */
 export async function enrollPerson(backend: TestBackend, name: string, epochs?: readonly Epoch[]): Promise<Person> {
-  const crypto = await instance(backend.deployment);
+  const crypto = await instance(backend.environment);
   const device = crypto.createDevDevice();
   const user = await devSignIn(backend, name, { identity: device.info().identity });
   const listed = [...(epochs ?? SCOPES.map((scope) => ({ scope, epoch: 1, from: backend.clock.now })))];
@@ -105,8 +105,8 @@ export interface Sylo {
 }
 
 export async function syloOf(person: Person): Promise<Sylo> {
-  const crypto = await instance(person.backend.deployment);
-  const sign = await serviceSigner(person.backend.serviceKey.seed, person.backend.deployment);
+  const crypto = await instance(person.backend.environment);
+  const sign = await serviceSigner(person.backend.serviceKey.seed, person.backend.environment);
   return { person, crypto, activation: crypto.createActivation(), sign };
 }
 

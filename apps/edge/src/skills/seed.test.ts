@@ -12,19 +12,26 @@ const core = SyloCrypto.instantiate(cryptoModule, { environment: "local" });
 
 describe("the Hub seed a deployment carries", () => {
   it("is staging's for staging and local, and production's for production", () => {
-    expect(hubSeedText("staging", undefined)).toBe(HUB_SEED_TEXT);
-    expect(hubSeedText("local", undefined)).toBe(HUB_SEED_TEXT);
-    expect(hubSeedText("production", undefined)).toBe(PRODUCTION);
+    expect(hubSeedText("staging", {})).toBe(HUB_SEED_TEXT);
+    expect(hubSeedText("local", {})).toBe(HUB_SEED_TEXT);
+    expect(hubSeedText("production", {})).toBe(PRODUCTION);
     expect(PRODUCTION).not.toBe(HUB_SEED_TEXT);
-    expect(hubSeedText(undefined, undefined)).toBeUndefined();
+    expect(hubSeedText(undefined, {})).toBeUndefined();
   });
 
   it("is, at home, the one of the account's environment", () => {
-    expect(hubSeedText("home", "staging")).toBe(HUB_SEED_TEXT);
-    expect(hubSeedText("home", "local")).toBe(HUB_SEED_TEXT);
-    expect(hubSeedText("home", "production")).toBe(PRODUCTION);
-    expect(hubSeedText("home", undefined)).toBeUndefined();
-    expect(hubSeedText("home", "home")).toBeUndefined();
+    expect(hubSeedText("home", { HOME_ENVIRONMENT: "staging" })).toBe(HUB_SEED_TEXT);
+    expect(hubSeedText("home", { HOME_ENVIRONMENT: "local" })).toBe(HUB_SEED_TEXT);
+    expect(hubSeedText("home", { HOME_ENVIRONMENT: "production" })).toBe(PRODUCTION);
+    expect(hubSeedText("home", {})).toBeUndefined();
+    expect(hubSeedText("home", { HOME_ENVIRONMENT: "home" })).toBeUndefined();
+  });
+
+  it("is, on a standalone server, the one of the environment it signs under: production's unless it names staging", () => {
+    expect(hubSeedText("standalone", {})).toBe(PRODUCTION);
+    expect(hubSeedText("standalone", { STANDALONE_ENVIRONMENT: "production" })).toBe(PRODUCTION);
+    expect(hubSeedText("standalone", { STANDALONE_ENVIRONMENT: "staging" })).toBe(HUB_SEED_TEXT);
+    expect(hubSeedText("standalone", { STANDALONE_ENVIRONMENT: "local" })).toBeUndefined();
   });
 
   it("of staging holds, signed, every Hub skill the lab mode keeps, each with commands that are there once the apps it needs are added, and not before", async () => {

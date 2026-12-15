@@ -30,7 +30,7 @@ import {
   type StickerActionKind,
   stickerActionKinds,
 } from "@sylo/protocol/client/stickers";
-import { type Deployment, offersHandsTo } from "./env.ts";
+import { type Deployment, offersHandsTo, type SigningEnv } from "./env.ts";
 import { type Log, logEvent } from "./log.ts";
 import { SealedStoreLocked } from "./sealed-store.ts";
 import { type EarnedSticker, isStickerId, keptLook, MAX_EARNED, type StickerBook, type StickerLook, type StickerStore } from "./sticker-book.ts";
@@ -160,8 +160,8 @@ export const MAX_HELD_SIGHTINGS = 64;
  * `sylo mail send`), with no purchase or calendar command yet; no wallet; device hosts where the deployment offers a Mac's hands; and the
  * person's choice of how much their Sylo does on its own, which the protocol carries from 1.17.
  */
-export function stickerSources(deployment: Deployment | undefined, homeEnvironment?: string): StickerSources {
-  return { providers: [...PROVIDERS.keys()], actions: ["send"], wallet: false, hosts: offersHandsTo(deployment, homeEnvironment), autonomy: true, feed: false };
+export function stickerSources(deployment: Deployment | undefined, signing: SigningEnv = {}): StickerSources {
+  return { providers: [...PROVIDERS.keys()], actions: ["send"], wallet: false, hosts: offersHandsTo(deployment, signing), autonomy: true, feed: false };
 }
 
 /** Whether a server with `sources` has what `sticker` needs to be earned. */

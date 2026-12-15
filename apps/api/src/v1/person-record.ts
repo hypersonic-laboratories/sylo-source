@@ -7,7 +7,7 @@ import { cardReplacements, INVITE_LIMITS, MAX_BLOCKS, PERSON_LIMITS } from "@syl
 import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import type pg from "pg";
 import * as z from "zod";
-import type { Deployment, TestPair } from "../config.ts";
+import { type Deployment, isLenient, type TestPair } from "../config.ts";
 import type { Core } from "../core.ts";
 import { deleteInBatches } from "../db/sweep.ts";
 import { type Answer, ok, refusal } from "./answers.ts";
@@ -466,7 +466,7 @@ export function getPerson(deps: PersonDeps): RouteHandler {
       const byInvite = await invited(client, { asking, account }, now);
       const held = await client.query("SELECT id FROM api.users WHERE account = $1", [account]);
       const deleted = await wasDeleted(client, account);
-      const related = sameBytes(asking, account) || (deps.deployment !== "production" && (byInvite || paired));
+      const related = sameBytes(asking, account) || (isLenient(deps.deployment) && (byInvite || paired));
       if (!related || (held.rows.length === 0 && !deleted)) {
         return refusal("person_unknown");
       }

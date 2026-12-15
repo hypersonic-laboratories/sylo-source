@@ -63,6 +63,7 @@ import { syloPhoneDesk } from "./phone-desk.ts";
 import { isPlaceRoute, networkPlace, type PlaceEnv, placeRoute } from "./place.ts";
 import { isPurgeRoute, purgeRoute } from "./purge.ts";
 import { readServiceKey } from "./service-key.ts";
+import { placeMisconfiguration, placeWarnings, WARNINGS_HEADER } from "./services/choose.ts";
 import { checkSessionToken, isSessionToken, sessionKeysValid } from "./session.ts";
 import type { SlackEnv } from "./slack/config.ts";
 import { readInstallConfig } from "./slack/config.ts";
@@ -125,6 +126,11 @@ function misconfiguration(env: EdgeEnv): string | undefined {
   const production = productionRefusal(env, deployment);
   if (production !== undefined) {
     return production;
+  }
+  // A standalone server's own: the environment it signs under, which it may not guess.
+  const place = placeMisconfiguration(env);
+  if (place !== undefined) {
+    return place;
   }
   // The made-up company's HQ is the bench's, never production's; and accounts listed for the real HQ with no token to reach it would answer nothing.
   const hq = hqMisconfiguration(env);
@@ -197,7 +203,11 @@ function isBackendUrl(value: string | undefined): boolean {
 
 function health(env: EdgeEnv): Response {
   const problem = misconfiguration(env);
-  return problem === undefined ? new Response("ok") : text(503, problem);
+  if (problem !== undefined) {
+    return text(503, problem);
+  }
+  const warnings = placeWarnings(env);
+  return warnings.length === 0 ? new Response("ok") : new Response("ok", { headers: { [WARNINGS_HEADER]: warnings.join(",") } });
 }
 
 type Refusal = 401 | 403 | "not_dev" | "vault_only";

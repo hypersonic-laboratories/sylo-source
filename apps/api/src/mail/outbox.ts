@@ -7,7 +7,7 @@ import { encodeBase64url } from "@sylo/protocol/base64url";
 import type pg from "pg";
 import * as z from "zod";
 import type { EmailSender } from "../auth/email.ts";
-import type { Deployment } from "../config.ts";
+import type { Environment } from "../config.ts";
 import type { Logger } from "../log.ts";
 import { storedLanguage } from "./language.ts";
 import type { RenderedEmail } from "./layout.ts";
@@ -40,8 +40,8 @@ export interface MailDeps {
   readonly origin: string | undefined;
   /** The review sign-in's address, which gets no reminder and no notice (its code is fixed and goes in no email). */
   readonly reviewEmail: string | undefined;
-  /** The deployment the backend runs as, whose download page the welcome and the reminder link to (rule 211). */
-  readonly deployment: Deployment;
+  /** The environment the backend checks under, whose download page the welcome and the reminder link to (rule 211). */
+  readonly environment: Environment;
 }
 
 /** Notices one pass sends at most; the rest wait a minute. */
@@ -89,14 +89,14 @@ async function sendNotice(deps: MailDeps, row: z.infer<typeof takenRow>, now: nu
   if (row.at < now - NOTICE_STALE_MS) {
     return "stale";
   }
-  return deps.email.send({ to: row.email, ...noticeWords(row, deps.deployment) }).catch(() => "unknown" as const);
+  return deps.email.send({ to: row.email, ...noticeWords(row, deps.environment) }).catch(() => "unknown" as const);
 }
 
 // What a queued notice says, in the user's stored language.
-function noticeWords(row: z.infer<typeof takenRow>, deployment: Deployment): RenderedEmail {
+function noticeWords(row: z.infer<typeof takenRow>, environment: Environment): RenderedEmail {
   const language = storedLanguage(row.lang);
   if (row.kind === "welcome") {
-    return welcomeEmail(deployment, language);
+    return welcomeEmail(environment, language);
   }
   if (row.kind === "recovery") {
     return recoveryEmail(row.at, language);
@@ -147,7 +147,7 @@ export async function sendNudges(deps: MailDeps, now: number): Promise<number> {
       continue;
     }
     const stopUrl = `${origin}${STOP_PATH}?k=${encodeBase64url(key)}`;
-    const words = nudgeEmail(stopUrl, deps.deployment, storedLanguage(marked.lang));
+    const words = nudgeEmail(stopUrl, deps.environment, storedLanguage(marked.lang));
     // RFC 8058's one-click stop: a mail app that shows its own Unsubscribe button posts to the same link, which takes it as the page's button does.
     const headers = { "List-Unsubscribe": `<${stopUrl}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } as const;
     const outcome = await email.send({ to: marked.email, ...words, headers }).catch(() => "unknown" as const);

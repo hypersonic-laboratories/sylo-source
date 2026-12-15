@@ -1,7 +1,8 @@
 // The install store over the backend's Slack routes: each call is the route the backend lists for the Slack class, a row is read back under the team
 // id the edge asked with, a refusal throws without the body, and the store is not there until the backend and the gateway's own key are set.
 
-import { describe, expect, it } from "vitest";
+import cryptoModule from "@sylo/crypto/sylo_crypto.wasm";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BackendClient } from "../backend.ts";
 import { backendInstallStore, SlackBackend, slackBackend } from "./store.ts";
 
@@ -85,5 +86,28 @@ describe("the gateway's backend client", () => {
     expect(slackBackend({ ...base, SYLO_ENV: "home" }, module)).toBeUndefined();
     // The edge's own key does not stand in for it.
     expect(slackBackend({ SYLO_ENV: "staging", BACKEND_URL: base.BACKEND_URL }, module)).toBeUndefined();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("reaches a standalone server's backend through the binding its configuration makes, as an account's client does", async () => {
+    const seen: string[] = [];
+    const Backend = {
+      fetch: async (input: RequestInfo | URL) => {
+        seen.push(String(input));
+        return Response.json({});
+      },
+    };
+    const global = vi.spyOn(globalThis, "fetch");
+    const env = { SYLO_ENV: "standalone", BACKEND_URL: "https://sylo.example.com", SLACK_SERVICE_KEY: `slack:${"A".repeat(43)}`, BACKEND: Backend };
+    const backend = slackBackend(env, cryptoModule);
+    if (backend === undefined) {
+      throw new Error("a standalone server with the gateway's key has the client");
+    }
+    expect(await backendInstallStore(backend).get("T0TEAMAAAA")).toBeUndefined();
+    expect(seen).toEqual(["https://sylo.example.com/v1/slack/installs/T0TEAMAAAA"]);
+    expect(global).not.toHaveBeenCalled();
   });
 });

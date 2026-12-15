@@ -10,7 +10,7 @@ export const CLIENT_DOCUMENT_PATH = "/oauth/client.json";
 export function clientDocument(request: Request, env: SyloEnv): Response {
   const deployment = readDeployment(env.SYLO_ENV);
   const callback = new ConnectSettings(env).callback;
-  const offered = offersCustomConnectors({ deployment, homeEnvironment: env.HOME_ENVIRONMENT });
+  const offered = offersCustomConnectors(deployment, env);
   if (request.method !== "GET" || !offered || callback === undefined) {
     return new Response("Not found\n", { status: 404 });
   }

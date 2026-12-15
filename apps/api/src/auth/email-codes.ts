@@ -4,6 +4,7 @@ import type pg from "pg";
 import * as z from "zod";
 import type { EmailLanguage } from "../mail/language.ts";
 import { CODE_MINUTES } from "../mail/templates.ts";
+import type { SignInList } from "./allowlist.ts";
 
 type Queryable = Pick<pg.Pool, "query">;
 
@@ -148,6 +149,13 @@ export interface CodeTries {
   readonly review?: { readonly email: string; readonly stopped: () => boolean } | undefined;
   /** Told of a wrong code, with the address the challenge was sent to and whether it was the last the challenge allows; never the code. */
   readonly wrong?: (email: string, burned: boolean) => void;
+  /**
+   * A standalone server's list of who may sign in. A challenge an unlisted address was given, kept nowhere, is answered as a wrong code for as long
+   * as a code lives; the right code for an address taken off the list since its start is too, and burns its challenge, so no user is made for it.
+   */
+  readonly list?: Pick<SignInList, "allows" | "isUnlisted"> | undefined;
+  /** Told when a right code is refused because the list no longer holds its address; never the address. */
+  readonly unlisted?: (() => void) | undefined;
 }
 
 // Why a try on the review address's challenge is not looked at, or undefined when it may be.
@@ -164,6 +172,28 @@ async function reviewHeld(
   return (await wrongTries(client, review.email, now)) >= REVIEW_WRONG_PER_HOUR ? "review_paused" : undefined;
 }
 
+// A challenge that takes no code: expired, but where no row holds it and it is one an unlisted address was given, kept nowhere, which answers as a
+// wrong code would while a code lives.
+function endedChallenge(missing: boolean, challenge: Uint8Array, now: number, list: CodeTries["list"]): "wrong_code" | "code_expired" {
+  return missing && list?.isUnlisted(challenge, now) === true ? "wrong_code" : "code_expired";
+}
+
+// The right code: it uses the challenge, but for an address the list no longer holds, whose challenge it burns, refused as a wrong code.
+async function rightCode(
+  client: pg.PoolClient,
+  id: Buffer,
+  row: z.infer<typeof codeRow>,
+  { list, unlisted }: Pick<CodeTries, "list" | "unlisted">,
+): Promise<{ readonly email: string; readonly lang: EmailLanguage | null } | "wrong_code"> {
+  if (list !== undefined && !list.allows(row.email)) {
+    await client.query("UPDATE api.email_codes SET state = 'burned' WHERE id = $1", [id]);
+    unlisted?.();
+    return "wrong_code";
+  }
+  await client.query("UPDATE api.email_codes SET state = 'used' WHERE id = $1", [id]);
+  return { email: row.email, lang: row.lang };
+}
+
 /**
  * Takes a code for a challenge: the address it was sent to and the language its email went in, once, or why not. A right code uses the challenge; a wrong one counts against it,
  * and the last one it allows burns it. The row is locked while it's read, so two tries at once count as two and one right code signs in once.
@@ -175,22 +205,21 @@ export function takeCode(
   challenge: Uint8Array,
   code: string,
   now: number,
-  { review, wrong }: CodeTries = {},
+  { review, wrong, list, unlisted }: CodeTries = {},
 ): Promise<{ readonly email: string; readonly lang: EmailLanguage | null } | "wrong_code" | "code_expired" | "review_stopped" | "review_paused"> {
   return inTransaction(pool, async (client) => {
     const id = rowId(challenge);
     const { rows } = await client.query("SELECT email, code_hash, state, attempts, expires, lang FROM api.email_codes WHERE id = $1 FOR UPDATE", [id]);
     const row = rows.length === 0 ? undefined : codeRow.parse(rows[0]);
     if (row === undefined || row.state !== "live" || row.expires <= now) {
-      return "code_expired";
+      return endedChallenge(row === undefined, challenge, now, list);
     }
     const held = review !== undefined && row.email === review.email ? await reviewHeld(client, review, now) : undefined;
     if (held !== undefined) {
       return held;
     }
     if (timingSafeEqual(row.code_hash, codeHash(challenge, code))) {
-      await client.query("UPDATE api.email_codes SET state = 'used' WHERE id = $1", [id]);
-      return { email: row.email, lang: row.lang };
+      return rightCode(client, id, row, { list, unlisted });
     }
     const burned = row.attempts + 1 >= MAX_ATTEMPTS;
     await client.query("UPDATE api.email_codes SET attempts = attempts + 1, state = $2 WHERE id = $1", [id, burned ? "burned" : "live"]);

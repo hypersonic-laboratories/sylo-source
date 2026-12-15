@@ -20,6 +20,7 @@ import { readKeySet } from "@sylo/protocol/keyrelease/key-set";
 import type { Deployment } from "./env.ts";
 import type { LockPasswordPort, PwCode, PwTry } from "./files/locked/lock-password.ts";
 import { type Log, logEvent } from "./log.ts";
+import type { ReleaseReceipts, Service } from "./services/services.ts";
 
 /** The binding, where this deployment has one, and local's key set (rule 4's text), which only a local build takes from its configuration. */
 export interface KeyReleaseEnv {
@@ -48,6 +49,22 @@ export function buildKeySet(env: KeyReleaseEnv, deployment: Deployment, log: Log
     return undefined;
   }
   return read.set;
+}
+
+/**
+ * What a release's receipt is checked against where this Sylo runs (`Services.receipts`): the key set this build carries, or at home the home device's key
+ * (rule 67). None for an unknown deployment, or a place with neither (a standalone server), so no receipt checks there and nothing released is taken.
+ */
+export function receiptKeysFor(
+  env: KeyReleaseEnv,
+  deployment: Deployment | undefined,
+  receipts: Service<ReleaseReceipts>,
+  log: Log = logEvent,
+): ReceiptKeys | undefined {
+  if (deployment === undefined || "notHere" in receipts) {
+    return undefined;
+  }
+  return receipts.against === "home_device" ? HOME_RECEIPTS : buildKeySet(env, deployment, log);
 }
 
 /** What one redemption came to (rule 27's `redeem`): a release, a refusal with its code, or nothing worth more than asking again. */

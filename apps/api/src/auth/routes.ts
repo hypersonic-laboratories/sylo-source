@@ -1,6 +1,6 @@
-// The sign-in routes: dev sign-in (never in production), email codes, session tokens from a session, signing out, and for the demo a phone
+// The sign-in routes: dev sign-in (only where the deployment is lenient), email codes, session tokens from a session, signing out, and for the demo a phone
 // verified through Firebase. Their answers carry a session's secret or tokens, so none is cached, and no log line holds an address, a code, a
-// secret or a token.
+// secret or a token (the line a standalone server with no sender prints for a code is `printed-codes.ts`'s, outside the log).
 import { createHash, createPublicKey, randomBytes, verify } from "node:crypto";
 import {
   AUTH_BODY_LIMIT,
@@ -23,15 +23,15 @@ import { bodyLimit } from "hono/body-limit";
 import type pg from "pg";
 import type * as z from "zod";
 import { requesterAddressOf } from "../client-address.ts";
-import { type Config, type ReviewLogin, takesReviewLogin } from "../config.ts";
+import { type Config, isLenient, type ReviewLogin, takesReviewLogin } from "../config.ts";
 import type { CodeSendGate, NoteActive } from "../edition.ts";
 import type { LogFields, Logger } from "../log.ts";
 import { emailLanguage } from "../mail/language.ts";
-import { signInEmail } from "../mail/templates.ts";
 import { acceptNonce } from "../nonces.ts";
-import type { EmailSender } from "./email.ts";
+import { SignInList } from "./allowlist.ts";
 import { codeNotSent, codesSent, codeUnsure, newCode, takeCode } from "./email-codes.ts";
 import type { PhoneVerifier } from "./firebase.ts";
+import type { CodeDelivery } from "./printed-codes.ts";
 import { createSession, renewSession, revokeSession, type Session, type SessionStart, sessionById } from "./sessions.ts";
 import { type SessionTokens, tokenSubject } from "./tokens.ts";
 import { accountFacts, markPhoneVerified, phoneVerified, userForDevName, userForEmail } from "./users.ts";
@@ -42,10 +42,10 @@ const BEARER = /^Bearer ([\x21-\x7e]{1,1024})$/;
 
 export interface AuthDeps {
   readonly pool: pg.Pool;
-  readonly config: Pick<Config, "deployment" | "devSignInKeys" | "origin" | "reviewLogin" | "clientAddressHeader">;
+  readonly config: Pick<Config, "deployment" | "devSignInKeys" | "origin" | "reviewLogin" | "clientAddressHeader" | "standalone">;
   readonly tokens: SessionTokens;
-  /** Sends sign-in codes; undefined when this deployment has no email key, which turns email sign-in off. */
-  readonly email: EmailSender | undefined;
+  /** Gives sign-in codes (`codeDelivery`); undefined where the deployment has none, which turns email sign-in off. */
+  readonly codes: CodeDelivery | undefined;
   /** Checks Firebase ID tokens; undefined without a Firebase project, which leaves phone verification unavailable. */
   readonly phone: PhoneVerifier | undefined;
   readonly now: () => number;
@@ -145,6 +145,11 @@ export function addAuthRoutes(app: Hono, deps: AuthDeps): void {
 
   const tokensFor = (session: Session, now: number) => deps.tokens.issue(tokenSubject(session), now);
 
+  // A standalone server's list of who may sign in, checked at the start, the verify and each renewal; none anywhere else.
+  const list = deps.config.standalone === undefined ? undefined : new SignInList(deps.config.standalone);
+  // Content-free: that an address the list doesn't hold asked, and where, never which address.
+  const unlisted = (at: "start" | "verify" | "renewal"): void => deps.log.event("auth.unlisted", { at });
+
   const signedIn = async (c: Context, start: SessionStart): Promise<Response> => {
     const now = deps.now();
     const { session, secret } = await createSession(deps.pool, start, now);
@@ -154,7 +159,7 @@ export function addAuthRoutes(app: Hono, deps: AuthDeps): void {
   };
 
   route(authPaths.dev, async (c) => {
-    const keys = deps.config.deployment === "production" ? undefined : deps.config.devSignInKeys;
+    const keys = isLenient(deps.config.deployment) ? deps.config.devSignInKeys : undefined;
     const origin = deps.config.origin;
     if (keys === undefined || origin === undefined) {
       return refuse(c, "not_found");
@@ -255,8 +260,8 @@ export function addAuthRoutes(app: Hono, deps: AuthDeps): void {
   };
 
   route(authPaths.emailStart, async (c) => {
-    const sender = deps.email;
-    if (sender === undefined) {
+    const delivery = deps.codes;
+    if (delivery === undefined) {
       return refuse(c, "email_unavailable");
     }
     const email = normalizeEmail((await readBody(c, emailStartBodySchema)).email);
@@ -266,6 +271,13 @@ export function addAuthRoutes(app: Hono, deps: AuthDeps): void {
     if (limited !== undefined) {
       return limited;
     }
+    // Past the limits a listed address meets, and counted against its source as any ask is, so a stranger probing addresses meets the source's
+    // limit; the address itself is let off again, and nothing is kept, sent or printed for it.
+    if (list !== undefined && !list.allows(email)) {
+      deps.sends.refused(email, now);
+      unlisted("start");
+      return c.json({ challenge: encodeBase64url(list.unlistedChallenge(now)) });
+    }
     if (review !== undefined) {
       return reviewStart(c, review, now);
     }
@@ -274,15 +286,15 @@ export function addAuthRoutes(app: Hono, deps: AuthDeps): void {
     if (created === "rate_limited" || created === "review_paused") {
       return refuse(c, "rate_limited");
     }
-    // The sending service gets the address and the code, never the challenge id, which goes to the client alone.
-    const sent = await sender.send({ to: email, ...signInEmail(created.code, language) });
+    // The sending service, or the printed line, gets the address and the code, never the challenge id, which goes to the client alone.
+    const sent = await delivery.deliver(email, created.code, language);
     return sent === "sent"
       ? c.json({ challenge: encodeBase64url(created.challenge) })
       : sendFailed(c, { email, now, challenge: created.challenge, refused: sent === "refused" });
   });
 
   route(authPaths.emailVerify, async (c) => {
-    if (deps.email === undefined) {
+    if (deps.codes === undefined) {
       return refuse(c, "email_unavailable");
     }
     const body = await readBody(c, emailVerifyBodySchema);
@@ -298,6 +310,8 @@ export function addAuthRoutes(app: Hono, deps: AuthDeps): void {
           reviewEvent(c, { step: "wrong_code", burned });
         }
       },
+      list,
+      unlisted: () => unlisted("verify"),
     });
     // The code was not looked at. Answered as a challenge that takes no code any more: the app asks for a new one, and that start says to wait.
     if (taken === "review_paused" || taken === "review_stopped") {
@@ -316,8 +330,11 @@ export function addAuthRoutes(app: Hono, deps: AuthDeps): void {
   route(authPaths.token, async (c) => {
     const body = await readBody(c, sessionBodySchema);
     const now = deps.now();
-    const session = await renewSession(deps.pool, decodeBase64url(body.session) ?? new Uint8Array(), now, deps.noteActive);
-    if (session === undefined) {
+    const session = await renewSession(deps.pool, decodeBase64url(body.session) ?? new Uint8Array(), now, deps.noteActive, list?.addresses);
+    if (session === "unlisted") {
+      unlisted("renewal");
+    }
+    if (session === undefined || session === "unlisted") {
       return refuse(c, "unauthenticated");
     }
     const issued = tokensFor(session, now);

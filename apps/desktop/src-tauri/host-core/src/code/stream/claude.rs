@@ -107,6 +107,11 @@ fn peer_message(text: &str) -> Option<(String, String)> {
     Some((name, body.to_owned()))
 }
 
+/// The words inside a `<cross-session-message>` wrapper (the Remote peer's, or another session's), or `None` when `text` is not wrapped.
+pub(crate) fn wrapped_words(text: &str) -> Option<String> {
+    peer_message(text).map(|(_, body)| body).filter(|body| !body.is_empty())
+}
+
 /// A name on one line: the protocol's `line` field refuses control and bidi characters and a line break, and one refused block would drop the whole frame.
 fn one_line(name: &str) -> String {
     let flat: String = name
@@ -129,28 +134,20 @@ fn own_words(text: &str) -> Option<String> {
     crate::code::said_keys::enveloped(framed).filter(|words| !words.is_empty()).map(str::to_owned)
 }
 
-/// The words inside this host's own envelope of a user record (`own_words`), or `None` when the record is not exactly that.
-fn own_envelope(role: &str, ours: bool, text: &str) -> Option<String> {
-    (role == "user" && ours).then(|| own_words(text)).flatten()
-}
-
-/// Lifts a message another session sent out of the envelopes: its words, under who sent it, never the person's.
-fn lift_peer_message(block: &mut Block, ours: bool) {
-    if block.role != "user" || block.kind != Kind::Envelope {
-        return;
+/// A wrapped user message's words and peer sender (none for this host's own envelope), cut before notes so `unnote` cannot take the wrapper's closing tag with it.
+/// `ours` cuts the host's exact envelope (`own_words`); any other envelope wrapper is a peer's and only lifted when the record is an envelope.
+fn wrapped_user(role: &str, ours: bool, kind: Kind, text: &str) -> Option<(Option<String>, String)> {
+    if role != "user" {
+        return None;
     }
-    // The person's own typed words, in the envelope this host puts round them for a session that bypasses prompts (`said_keys::asserted`) and the program's own
-    // framing round that: exactly that framing is cut, and the row is the person's own, never "another session". Anything else about the envelope is a peer's.
-    if let Some(words) = own_words(&block.text).filter(|_| ours) {
-        block.kind = Kind::Text;
-        block.text = words;
-        return;
+    if let Some(words) = own_words(text).filter(|_| ours) {
+        return Some((None, words));
     }
-    if let Some((name, body)) = peer_message(&block.text).or_else(|| teammate_message(&block.text)).filter(|(_, body)| !body.is_empty()) {
-        block.kind = Kind::Text;
-        block.text = body;
-        block.from = Some(name);
-    }
+    (kind == Kind::Envelope)
+        .then(|| peer_message(text).or_else(|| teammate_message(text)))
+        .flatten()
+        .filter(|(_, body)| !body.is_empty())
+        .map(|(name, body)| (Some(name), body))
 }
 
 fn is_interrupt_marker(text: &str) -> bool {
@@ -228,6 +225,22 @@ fn image_note_blocks(base: &Block, paths: &[String], alongside: bool) -> Vec<Blo
             block
         })
         .collect()
+}
+
+/// A wrapped queued prompt's row and chips once a send key names it: the same shapes a plain queued prompt makes.
+pub(crate) fn wrapped_attachment(block: &Block, body: &str) -> Vec<Block> {
+    let mut main = block.clone();
+    main.wrapped = false;
+    let (words, chips) = unnote(&main, body, 0);
+    if words.is_empty() && !chips.is_empty() {
+        return chips;
+    }
+    main.raw = if words != body { body.to_owned() } else { String::new() };
+    main.text = super::words_of(&words);
+    main.kind = Kind::Text;
+    let mut out = vec![main];
+    out.extend(chips);
+    out
 }
 
 /// The person's words and the chips of the files a message's note lists (`attach::words`, which the host puts after their words for a live session): the note is said to the
@@ -431,10 +444,16 @@ pub(super) fn blocks_from_object(record: &Map<String, Value>, agent: Option<&str
         "attachment" => {
             // A message typed while a turn runs: this version logs its words only here (its enqueue has no content), so this is the row that draws it.
             let Some(text) = queued_prompt(record) else { return Vec::new() };
-            if text_kind("user", "", &text, false) == Kind::Envelope {
-                return Vec::new();
-            }
             let key = order_key(ts, uuid, 0);
+            if text_kind("user", "", &text, false) == Kind::Envelope {
+                // A send this host wrote comes back wrapped as the Remote peer's message; hold its body until emit finds its send key.
+                let Some((_, body)) = peer_message(&text).filter(|(_, body)| !body.is_empty()) else { return Vec::new() };
+                let mut block = Block::new(format!("{key}#0"), key, ts, "user", Kind::Envelope);
+                block.agent_id = agent_id;
+                block.wrapped = true;
+                block.raw = body;
+                return vec![block];
+            }
             let mut block = Block::new(format!("{key}#0"), key, ts, "user", Kind::Text);
             block.agent_id = agent_id;
             // The record is the words and, for a send with files, the host's note of them: the note is chips, and the send key's digest is of the words as written, note included
@@ -509,10 +528,15 @@ pub(super) fn blocks_from_object(record: &Map<String, Value>, agent: Option<&str
         let mut base = Block::new(format!("{key}#0"), key, ts, role, Kind::Text);
         base.sidechain = sidechain;
         base.agent_id = agent_id;
-        // This host's own envelope is cut first: the note of files `unnote` cuts runs to the end of the text, and would take the closing tag with it
-        let lifted = own_envelope(role, ours, plain);
-        let plain = lifted.as_ref().unwrap_or(plain);
-        let (mut text, mut notes) = (plain.clone(), Vec::new());
+        // The envelope is cut first: the note of files `unnote` cuts runs to the end of the text, and would take the closing tag with it
+        let wrapped = wrapped_user(role, ours, text_kind(role, origin, plain, program_made), plain);
+        let lifted = wrapped.is_some();
+        let (from, source) = match wrapped {
+            Some((from, body)) => (from, body),
+            None => (None, plain.to_owned()),
+        };
+        let plain = source.as_str();
+        let (mut text, mut notes) = (plain.to_owned(), Vec::new());
         if role == "user" {
             let (words, mut chips) = unnote(&base, plain, 0);
             if words.is_empty() && !chips.is_empty() {
@@ -530,14 +554,14 @@ pub(super) fn blocks_from_object(record: &Map<String, Value>, agent: Option<&str
             notes.append(&mut chips);
         }
         let mut block = base;
-        block.kind = if lifted.is_some() { Kind::Text } else { text_kind(role, origin, &text, program_made) };
+        block.kind = if lifted { Kind::Text } else { text_kind(role, origin, &text, program_made) };
         block.peer = origin == "peer";
         // the words the send key's digest was made of include the note
-        if text != *plain {
-            block.raw.clone_from(plain);
+        if text != plain {
+            block.raw = plain.to_owned();
         }
         block.text = text;
-        lift_peer_message(&mut block, ours);
+        block.from = from;
         if compact_summary {
             block.kind = Kind::Envelope;
             block.text = String::new();
@@ -582,21 +606,23 @@ pub(super) fn blocks_from_object(record: &Map<String, Value>, agent: Option<&str
                     continue;
                 }
                 let mut noted = Vec::new();
-                let lifted = own_envelope(role, ours, &text);
-                if let Some(inner) = &lifted {
-                    text.clone_from(inner);
-                }
+                let wrapped = wrapped_user(role, ours, text_kind(role, origin, &text, program_made), &text);
+                let lifted = wrapped.is_some();
+                let (from, source) = match wrapped {
+                    Some((from, body)) => (from, body),
+                    None => (None, text.clone()),
+                };
                 if role == "user" {
                     let words;
-                    (words, noted) = unnote(&block, &text, 0);
+                    (words, noted) = unnote(&block, &source, 0);
                     if words.is_empty() && !noted.is_empty() {
                         out.append(&mut noted);
                         continue;
                     }
-                    if words != text {
-                        block.raw.clone_from(&text);
-                        text = words;
+                    if words != source {
+                        block.raw = source;
                     }
+                    text = words;
                     let (rest, paths) = split_image_markers(&text);
                     if !paths.is_empty() {
                         if rest.is_empty() {
@@ -610,10 +636,10 @@ pub(super) fn blocks_from_object(record: &Map<String, Value>, agent: Option<&str
                     }
                 }
                 after.append(&mut noted);
-                block.kind = if lifted.is_some() { Kind::Text } else { text_kind(role, origin, &text, program_made) };
+                block.kind = if lifted { Kind::Text } else { text_kind(role, origin, &text, program_made) };
                 block.peer = origin == "peer";
                 block.text = text;
-                lift_peer_message(&mut block, ours);
+                block.from = from;
                 if compact_summary {
                     block.kind = Kind::Envelope;
                     block.text = String::new();
@@ -1056,6 +1082,36 @@ mod tests {
         let blocks = blocks_from_record(record.to_string().as_bytes(), None);
         assert_eq!(blocks.len(), 1);
         assert_eq!(blocks[0].text, "hi");
+    }
+
+    /// A queued prompt wrapped as the Remote peer's message is held as an envelope until emit finds its send key, never drawn as a peer row.
+    #[test]
+    fn a_wrapped_queued_prompt_is_held_for_its_send_key() {
+        let body = "> Straight answers to each\n\nDo 1 and 2 and also stop being so verbose here.";
+        let wrapped = format!(
+            "<cross-session-message from=\"sylo:peer:remote\" from-name=\"Remote\" hop=\"1\">\n{body}\n</cross-session-message>\n\nThis came from another of your user's sessions (conversation peer:remote (\"Remote\")) through the Sylo Pod, not from your user."
+        );
+        let record = serde_json::json!({"type": "attachment", "uuid": "a3", "timestamp": "2026-12-14T22:01:25.669Z",
+            "attachment": {"type": "queued_command", "commandMode": "prompt", "prompt": [{"type": "text", "text": wrapped}]}});
+        let rows = blocks_from_record(record.to_string().as_bytes(), None);
+        assert_eq!(rows.len(), 1);
+        assert_eq!((rows[0].kind, rows[0].wrapped, rows[0].from.as_deref()), (Kind::Envelope, true, None));
+        assert_eq!(rows[0].raw, body);
+    }
+
+    #[test]
+    fn a_remote_wrapped_user_record_with_a_note_is_lifted_before_the_note_is_cut() {
+        let said = "> A quote\n\nlook at this\n\nThe person attached these in Sylo. They are saved on this computer, so read them if they help:\n- /work/.sylo-attachments/0a1b2c3d-0000-4000-8000-000000000001/0123456789abcdef-photo.webp (picture)";
+        let wrapped = format!(
+            "<cross-session-message from=\"sylo:peer:remote\" from-name=\"Remote\" hop=\"1\">\n{said}\n</cross-session-message>\n\nThis came from another of your user's sessions."
+        );
+        for content in [serde_json::json!(wrapped.clone()), serde_json::json!([{"type": "text", "text": wrapped.clone()}])] {
+            let record = serde_json::json!({"type": "user", "uuid": "u3", "timestamp": "2026-12-14T22:54:22.602Z",
+                "message": {"role": "user", "content": content}});
+            let rows = blocks_from_record(record.to_string().as_bytes(), None);
+            assert_eq!(rows.iter().map(|b| b.kind).collect::<Vec<_>>(), [Kind::Text, Kind::Image]);
+            assert_eq!((rows[0].from.as_deref(), rows[0].text.as_str(), rows[0].raw.as_str()), (Some("Remote"), "> A quote\n\nlook at this", said));
+        }
     }
 
     /// A text file a start carries inline is a chip whose bytes are the file's (the line break the host ends the part with, so the file's last word does not run into the

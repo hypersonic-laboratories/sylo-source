@@ -2,8 +2,18 @@ import { generateKeyPairSync } from "node:crypto";
 import * as deployments from "@sylo/protocol/deployments";
 import { describe, expect, it } from "vitest";
 import * as z from "zod";
-import { ConfigError, checkEdition, type EditionVariables, ed25519PublicKey, loadConfig, PRODUCTION_REVIEW_DOMAIN, takesReviewLogin } from "./config.ts";
+import {
+  ConfigError,
+  checkEdition,
+  type EditionVariables,
+  ed25519PublicKey,
+  loadBlobPlace,
+  loadConfig,
+  PRODUCTION_REVIEW_DOMAIN,
+  takesReviewLogin,
+} from "./config.ts";
 import { EDITION_NAMES, type EditionName, type EditionNaming } from "./edition.ts";
+import { openEdition } from "./edition-open.ts";
 
 const PASSWORD = "s3cret-Pass_word";
 
@@ -45,12 +55,25 @@ function configError(env: Record<string, string | undefined>, edition?: EditionV
   throw new Error("expected a ConfigError");
 }
 
+function blobPlaceError(env: Record<string, string | undefined>): ConfigError {
+  try {
+    loadBlobPlace(env);
+  } catch (error) {
+    if (error instanceof ConfigError) {
+      return error;
+    }
+    throw error;
+  }
+  throw new Error("expected a ConfigError");
+}
+
 describe("loadConfig", () => {
   it("reads a minimal environment, with defaults for the rest", () => {
     const { sessionTokens, serviceKeys, keyreleaseServiceKeys, reviewServiceKeys, slackServiceKeys, keyreleaseKeySet, ...rest } = loadConfig(VALID);
     expect(keyreleaseKeySet?.generations.map((entry) => entry.generation)).toEqual([1]);
     expect(rest).toEqual({
       deployment: "staging",
+      environment: "staging",
       port: 8080,
       host: "::",
       clientAddressHeader: "x-real-ip",
@@ -81,6 +104,12 @@ describe("loadConfig", () => {
     expect(keyreleaseServiceKeys.size).toBe(0);
     expect(reviewServiceKeys.size).toBe(0);
     expect(slackServiceKeys.size).toBe(0);
+  });
+
+  it("checks under the deployment's own name on local, staging and production", () => {
+    for (const deployment of ["local", "staging", "production"]) {
+      expect(loadConfig({ ...VALID, SYLO_ENV: deployment })).toMatchObject({ deployment, environment: deployment });
+    }
   });
 
   it("takes the port, host, pool size and a CA for verified TLS", () => {
@@ -539,6 +568,59 @@ describe("loadConfig", () => {
     expect(configError({ ...VALID, ...r2, BLOB_ENDPOINT: `${r2.BLOB_ENDPOINT}/sylo-staging-blobs` }).variables).toEqual(["BLOB_ENDPOINT"]);
   });
 
+  it("takes a blob folder on a local run alone, never beside a bucket variable, and refuses one on staging and production, naming no path", () => {
+    const folder = "/srv/sylo/blobs";
+    const local = { ...VALID, SYLO_ENV: "local" };
+    expect(loadConfig({ ...local, BLOB_DIR: folder })).toMatchObject({ blobDir: folder, blobs: undefined });
+    expect(loadConfig({ ...local, BLOB_DIR: "" }).blobDir).toBeUndefined();
+    expect(loadConfig(local).blobDir).toBeUndefined();
+    expect(configError({ ...local, BLOB_DIR: "blobs" }).variables).toEqual(["BLOB_DIR"]);
+
+    const bucket = {
+      BLOB_ENDPOINT: "https://ffffffffffffffffffffffffffffffff.eu.r2.cloudflarestorage.com",
+      BLOB_BUCKET: "sylo-staging-blobs",
+      BLOB_REGION: "auto",
+      BLOB_ACCESS_KEY_ID: "test-access-key-id",
+      BLOB_SECRET_ACCESS_KEY: "test-secret-access-key",
+    };
+    // Any one of the bucket's variables beside the folder is the wrong store, not a bucket missing its others.
+    for (const [name, value] of Object.entries(bucket)) {
+      const error = configError({ ...local, BLOB_DIR: folder, [name]: value });
+      expect(error.variables, name).toEqual(["BLOB_DIR", name]);
+      expect(error.message).not.toContain(folder);
+    }
+    expect(configError({ ...local, ...bucket, BLOB_DIR: folder }).variables).toEqual(["BLOB_DIR", ...Object.keys(bucket)]);
+    expect(loadConfig({ ...local, ...bucket, BLOB_DIR: "" }).blobs?.bucket).toBe("sylo-staging-blobs");
+
+    // A folder on Railway is lost at the next deploy.
+    for (const deployment of ["staging", "production"]) {
+      const error = configError({ ...VALID, SYLO_ENV: deployment, BLOB_DIR: folder });
+      expect(error.variables, deployment).toEqual(["BLOB_DIR"]);
+      expect(error.message).toContain(deployment);
+      expect(error.message).not.toContain(folder);
+      expect(loadConfig({ ...VALID, SYLO_ENV: deployment, BLOB_DIR: "" }).blobDir).toBeUndefined();
+    }
+  });
+
+  it("reads where blobs are kept alone, for the blob check, by the same rules as a start: the bucket, a folder, or neither", () => {
+    const folder = "/srv/sylo/blobs";
+    const bucket = {
+      BLOB_ENDPOINT: "https://ffffffffffffffffffffffffffffffff.eu.r2.cloudflarestorage.com",
+      BLOB_BUCKET: "sylo-staging-blobs",
+      BLOB_REGION: "auto",
+      BLOB_ACCESS_KEY_ID: "test-access-key-id",
+      BLOB_SECRET_ACCESS_KEY: "test-secret-access-key",
+    };
+    expect(loadBlobPlace({})).toBeUndefined();
+    expect(loadBlobPlace(bucket)).toMatchObject({ bucket: { bucket: "sylo-staging-blobs", style: "path" } });
+    expect(loadBlobPlace({ SYLO_ENV: "local", BLOB_DIR: folder })).toEqual({ folder });
+    // Which deployments take a folder is the deployment's to say, so a folder without one is refused, naming what is missing.
+    expect(blobPlaceError({ BLOB_DIR: folder }).variables).toEqual(["SYLO_ENV"]);
+    expect(blobPlaceError({ SYLO_ENV: "production", BLOB_DIR: folder }).variables).toEqual(["BLOB_DIR"]);
+    expect(blobPlaceError({ SYLO_ENV: "local", BLOB_DIR: folder, BLOB_REGION: "auto" }).variables).toEqual(["BLOB_DIR", "BLOB_REGION"]);
+    expect(blobPlaceError({ SYLO_ENV: "local", BLOB_DIR: "blobs" }).variables).toEqual(["BLOB_DIR"]);
+  });
+
   it("sends to its own app alone in production: a second app is a failed start, and today's variables start", () => {
     const production = { ...VALID, SYLO_ENV: "production" };
     expect(loadConfig(production).apnsApps).toEqual(["im.sylo.app"]);
@@ -823,5 +905,117 @@ describe("another edition's variables", () => {
     expect(() => loadConfig(VALID, { ...Edition, foreign: ["PORT"] })).toThrow("PORT: read by this edition, so no other edition's");
     const own = { ...Edition, trailingFields: { OTHER_TOKEN: z.string().optional() } };
     expect(() => loadConfig(VALID, own)).toThrow("OTHER_TOKEN: read by this edition, so no other edition's");
+  });
+});
+
+describe("a standalone server", () => {
+  const Standalone = { ...VALID, SYLO_ENV: "standalone", EDGE_URL: "http://127.0.0.1:8787", ALLOWED_EMAILS: "ana@example.com" };
+  const id = (seed: number) => Buffer.alloc(32, seed).toString("base64url");
+  const keySet = JSON.stringify({ env: "local", generations: [{ generation: 1, sign: DEV.publicKey, recipient: EDGE.publicKey, kem: 32 }] });
+
+  it("checks under production, which store builds sign as, unless STANDALONE_ENVIRONMENT names staging", () => {
+    expect(loadConfig(Standalone)).toMatchObject({ deployment: "standalone", environment: "production" });
+    expect(loadConfig({ ...Standalone, STANDALONE_ENVIRONMENT: "production" })).toMatchObject({ deployment: "standalone", environment: "production" });
+    expect(loadConfig({ ...Standalone, STANDALONE_ENVIRONMENT: "staging" })).toMatchObject({ deployment: "standalone", environment: "staging" });
+  });
+
+  it("refuses any other environment, an empty one and local's among them, naming the variable", () => {
+    for (const value of ["local", "", "Production", "dev", "preview", " production"]) {
+      expect(configError({ ...Standalone, STANDALONE_ENVIRONMENT: value }).variables, value).toEqual(["STANDALONE_ENVIRONMENT"]);
+    }
+  });
+
+  it("is the only deployment that takes STANDALONE_ENVIRONMENT, even naming its own environment", () => {
+    for (const deployment of ["local", "staging", "production"]) {
+      const error = configError({ ...VALID, SYLO_ENV: deployment, STANDALONE_ENVIRONMENT: deployment === "staging" ? "staging" : "production" });
+      expect(error.variables, deployment).toEqual(["STANDALONE_ENVIRONMENT"]);
+    }
+  });
+
+  it("carries no key set, whichever environment it checks under, and refuses one given it", () => {
+    expect(loadConfig(Standalone).keyreleaseKeySet).toBeUndefined();
+    expect(loadConfig({ ...Standalone, STANDALONE_ENVIRONMENT: "staging" }).keyreleaseKeySet).toBeUndefined();
+    expect(loadConfig({ ...Standalone, KEYRELEASE_KEY_SET: "" }).keyreleaseKeySet).toBeUndefined();
+    expect(configError({ ...Standalone, KEYRELEASE_KEY_SET: keySet }).variables).toEqual(["KEYRELEASE_KEY_SET"]);
+  });
+
+  it("takes production's strictness: no dev sign-in, test pairs, short deletion wait, wildcard origin or second APNs app", () => {
+    const refused: [string, Record<string, string>][] = [
+      ["DEV_SIGN_IN_KEYS", { DEV_SIGN_IN_KEYS: JSON.stringify({ "dev-a": DEV.publicKey }), PUBLIC_ORIGIN: "https://api.example.com" }],
+      ["PEOPLE_TEST_PAIRS", { PEOPLE_TEST_PAIRS: `${id(1)}:${id(2)}` }],
+      ["DELETION_WAIT_MINUTES", { DELETION_WAIT_MINUTES: "5" }],
+      ["APP_ORIGINS", { APP_ORIGINS: "https://*.app.example.com" }],
+      ["APNS_TOPICS", { APNS_TOPICS: "im.example.other" }],
+    ];
+    for (const [variable, env] of refused) {
+      const error = configError({ ...Standalone, ...env });
+      expect(error.variables, variable).toEqual([variable]);
+      expect(error.message, variable).toContain("standalone");
+      expect(error.message, variable).not.toContain(id(1));
+    }
+    expect(loadConfig({ ...Standalone, DELETION_WAIT_MINUTES: "10080", APP_ORIGINS: "https://app.example.com,tauri://localhost" })).toMatchObject({
+      deletionWaitMs: 604_800_000,
+      appOrigins: ["https://app.example.com", "tauri://localhost"],
+    });
+  });
+
+  it("sends us nothing: a GlitchTip DSN is refused, and an empty one read as none", () => {
+    expect(configError({ ...Standalone, GLITCHTIP_DSN: "https://key@errors.example.com/3" }).variables).toEqual(["GLITCHTIP_DSN"]);
+    expect(configError({ ...Standalone, GLITCHTIP_DSN: "https://key@errors.example.com/3", GLITCHTIP_HOST: "errors.example.com" }).variables).toEqual([
+      "GLITCHTIP_DSN",
+    ]);
+    expect(loadConfig({ ...Standalone, GLITCHTIP_DSN: "" }).glitchtipDsn).toBeUndefined();
+  });
+
+  it("needs the addresses that may sign in, matched as sign-in normalizes them, and never says one", () => {
+    expect([...(loadConfig(Standalone).standalone?.allowedEmails ?? [])]).toEqual(["ana@example.com"]);
+    const listed = loadConfig({ ...Standalone, ALLOWED_EMAILS: " Ana@Example.com, ben@example.com,,ana@example.com " }).standalone;
+    expect([...(listed?.allowedEmails ?? [])]).toEqual(["ana@example.com", "ben@example.com"]);
+    const sixtyFour = Array.from({ length: 64 }, (_, at) => `person${at}@example.com`);
+    expect(loadConfig({ ...Standalone, ALLOWED_EMAILS: sixtyFour.join(",") }).standalone?.allowedEmails.size).toBe(64);
+    for (const value of [undefined, "", " , "]) {
+      expect(configError({ ...Standalone, ALLOWED_EMAILS: value }).variables, String(value)).toEqual(["ALLOWED_EMAILS"]);
+    }
+    for (const value of ["ana", "ana@example", "Ana <ana@example.com>", "ana@example.com;ben@example.com", [...sixtyFour, "one@example.com"].join(",")]) {
+      const error = configError({ ...Standalone, ALLOWED_EMAILS: value });
+      expect(error.variables, value).toEqual(["ALLOWED_EMAILS"]);
+      expect(error.message, value).not.toContain("ana");
+      expect(error.message, value).not.toContain("person");
+    }
+  });
+
+  it("is the only deployment with a list of who may sign in, and the only one with standalone settings at all", () => {
+    for (const deployment of ["local", "staging", "production"]) {
+      expect(configError({ ...VALID, SYLO_ENV: deployment, ALLOWED_EMAILS: "ana@example.com" }).variables, deployment).toEqual(["ALLOWED_EMAILS"]);
+      expect(loadConfig({ ...VALID, SYLO_ENV: deployment, ALLOWED_EMAILS: "" }).standalone, deployment).toBeUndefined();
+    }
+  });
+
+  it("runs the open edition alone: a Stripe, a counts or an Apple purchase variable each refuses the start, naming it", () => {
+    const edition = openEdition().variables;
+    for (const variable of ["STRIPE_SECRET_KEY", "COUNTS_ANALYTICS_TOKEN", "APPLE_IAP_KEY_ID"]) {
+      const error = configError({ ...Standalone, [variable]: "set" }, edition);
+      expect(error.variables, variable).toEqual([variable]);
+    }
+    expect(loadConfig(Standalone, edition)).toMatchObject({ deployment: "standalone" });
+  });
+
+  it("keeps blobs in a folder on its own disk, never beside a bucket variable", () => {
+    const folder = "/srv/sylo/blobs";
+    expect(loadConfig({ ...Standalone, BLOB_DIR: folder })).toMatchObject({ blobDir: folder, blobs: undefined });
+    expect(configError({ ...Standalone, BLOB_DIR: folder, BLOB_REGION: "auto" }).variables).toEqual(["BLOB_DIR", "BLOB_REGION"]);
+    expect(loadBlobPlace({ SYLO_ENV: "standalone", BLOB_DIR: folder })).toEqual({ folder });
+  });
+
+  it("counts a requester by the connection unless CLIENT_ADDRESS_HEADER names the header its front door writes", () => {
+    expect(loadConfig(Standalone).clientAddressHeader).toBeUndefined();
+    expect(loadConfig({ ...Standalone, CLIENT_ADDRESS_HEADER: "" }).clientAddressHeader).toBeUndefined();
+    expect(loadConfig({ ...Standalone, CLIENT_ADDRESS_HEADER: "X-Real-IP" }).clientAddressHeader).toBe("x-real-ip");
+  });
+
+  it("takes no review sign-in and needs the edge's origin, as production does", () => {
+    expect(configError({ ...Standalone, REVIEW_LOGIN: "review@example.com:123456" }).variables).toEqual(["REVIEW_LOGIN"]);
+    expect(configError({ ...Standalone, EDGE_URL: "" }).variables).toEqual(["EDGE_URL"]);
+    expect(takesReviewLogin("standalone", "review@example.com")).toBe(false);
   });
 });

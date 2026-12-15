@@ -280,7 +280,7 @@ describe("the pairing routes' refusals", () => {
     const send = (place: unknown) => joinerSend(backend, "POST", `/v1/pairings/${pairing.id}/offer`, { ...offer, place });
     expect((await send({ ...offer.place, city: "Paris" })).json).toEqual({ error: "place_refused" });
     expect((await send(placeToken(backend, backend.clock.now - 120_001))).json).toEqual({ error: "place_refused" });
-    const keyrelease = fakePlace(backend.deployment, backend.keyreleaseKey.publicKey, { country: "DE", at: backend.clock.now, key: "keyrelease-1" });
+    const keyrelease = fakePlace(backend.environment, backend.keyreleaseKey.publicKey, { country: "DE", at: backend.clock.now, key: "keyrelease-1" });
     expect((await send(keyrelease)).json).toEqual({ error: "place_refused" });
     expect((await send(placeToken(backend, backend.clock.now - 120_000))).json).toEqual({});
   });

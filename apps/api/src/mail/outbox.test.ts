@@ -5,7 +5,6 @@ import { emailStartedSchema } from "@sylo/protocol/api/auth";
 import { encodeBase64url } from "@sylo/protocol/base64url";
 import { afterEach, describe, expect, it } from "vitest";
 import * as z from "zod";
-import { DEPLOYMENTS } from "../config.ts";
 import { json, type RawAnswer, type SignedIn, startBackend, type TestBackend } from "../test/backend.ts";
 import { FAKE_IDENTITY, fakeEnvelope } from "../test/fake-core.ts";
 import { appWrite, deviceId, enroll } from "../test/fake-requests.ts";
@@ -100,7 +99,7 @@ describe("the welcome (rule 211)", () => {
     expect((await backend.pool.query("SELECT count(*)::int AS n FROM api.mail_outbox")).rows[0]?.n).toBe(0);
   });
 
-  it.each(DEPLOYMENTS)("links a %s backend's own download page, as its reminder does", async (deployment) => {
+  it.each(["local", "staging", "production"] as const)("links a %s backend's own download page, as its reminder does", async (deployment) => {
     const backend = await started({ deployment });
     const ana = await signUp(backend, "ana@example.com");
     await signUp(backend, "ben@example.com");
@@ -110,6 +109,19 @@ describe("the welcome (rule 211)", () => {
     backend.clock.now += NUDGE_AFTER_MS + HOUR;
     expect(await backend.nudges()).toBe(1);
     expect(backend.emails.at(-1)?.text).toContain(`Download Sylo: ${DOWNLOAD_PAGES[deployment]}\n`);
+  });
+
+  // The apps that can reach a standalone server are the builds of the environment it checks under, not anything of a deployment of ours.
+  it.each(["production", "staging"] as const)("links a standalone backend checking under %s to that environment's page", async (environment) => {
+    const backend = await started({ deployment: "standalone", environment });
+    const ana = await signUp(backend, "ana@example.com");
+    await signUp(backend, "ben@example.com");
+    await enroll(backend, ana, [PHONE]);
+    expect(await backend.notices()).toBe(1);
+    expect(backend.emails.at(-1)?.text).toContain(`Get Sylo on another device: ${DOWNLOAD_PAGES[environment]}\n`);
+    backend.clock.now += NUDGE_AFTER_MS + HOUR;
+    expect(await backend.nudges()).toBe(1);
+    expect(backend.emails.at(-1)?.text).toContain(`Download Sylo: ${DOWNLOAD_PAGES[environment]}\n`);
   });
 });
 

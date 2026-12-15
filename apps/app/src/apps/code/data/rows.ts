@@ -196,7 +196,8 @@ export function blocksToRows(blocks: readonly Block[]): Row[] {
       const user = b.role === "user" || b.kind === "queued";
       const text = user ? cleanUserText(b.text ?? "") : (b.text ?? "").trim();
       if (!text || (!user && isInvisible(text))) continue;
-      if (user && b.kind === "text" && b.from) {
+      // a keyed block whose Mac still marks a peer sender is the person's own send (the key names it): draw it as their bubble, not a peer row
+      if (user && b.kind === "text" && b.from && !b.key) {
         rows.push({ kind: "peer", id: b.id, from: b.from, text, ...(b.ts ? { ts: b.ts } : null) });
         continue;
       }

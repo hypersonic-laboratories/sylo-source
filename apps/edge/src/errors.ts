@@ -6,7 +6,7 @@
 import { CloudflareClient, createTransport, type ErrorEvent, linkedErrorsIntegration, Scope } from "@sentry/cloudflare";
 import { contentFreeError, contentFreeEvent, errorCode } from "@sylo/diagnostics/error-event";
 import { parseStack } from "@sylo/diagnostics/stack";
-import { type Deployment, readDeployment } from "./env.ts";
+import { type Deployment, readDeployment, reportsToUs } from "./env.ts";
 
 /** Production's GlitchTip, the one host its events may go to: a DSN naming any other is refused, so a mistyped secret can't send them elsewhere. */
 export const PRODUCTION_GLITCHTIP_HOST = "errors.sylo.im";
@@ -18,8 +18,11 @@ export const PRODUCTION_GLITCHTIP_HOST = "errors.sylo.im";
  */
 const GENERATED_HOST = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.up\.railway\.app$/;
 
-/** Whether a deployment may send its events to `host`. */
+/** Whether a deployment may send its events to `host`: none at all from a standalone server, which sends us nothing (`reportsToUs`). */
 export function acceptsGlitchTipHost(deployment: Deployment | undefined, host: string): boolean {
+  if (!reportsToUs(deployment)) {
+    return false;
+  }
   if (host === PRODUCTION_GLITCHTIP_HOST) {
     return true;
   }

@@ -1,11 +1,11 @@
-// The services of a Sylo in the cloud: Cloudflare's, from the Worker's bindings. The only other place these are chosen is `home.ts`.
+// The services of a Sylo in the cloud: Cloudflare's, from the Worker's bindings. The only other places these are chosen are `home.ts` and `standalone.ts`.
 import { type CountsDataset, countsInto } from "../analytics/counts.ts";
 import { imagesFromEnv } from "../images.ts";
 import { type MusicEnv, musicMakersFromEnv } from "../model/music-make.ts";
 import { UNCENSORED_BOUNDARY } from "../model/uncensored.ts";
 import { type NewsPool, poolReader } from "../news-pool.ts";
 import { hubFor } from "./hub.ts";
-import { KEPT_TOTALS, notHere, type Services } from "./services.ts";
+import { KEPT_TOTALS, notHere, OUTBOUND, type Services } from "./services.ts";
 
 export interface CloudServicesEnv extends MusicEnv {
   readonly SYLO_ENV?: string | undefined;
@@ -37,5 +37,7 @@ export function cloudServices(env: CloudServicesEnv): Services {
     ownBrowser: { runs: "box" },
     ownComputer: { runs: "box" },
     computers: { reaches: "hosts" },
+    receipts: { against: "key_set" },
+    backendTransport: OUTBOUND,
   };
 }

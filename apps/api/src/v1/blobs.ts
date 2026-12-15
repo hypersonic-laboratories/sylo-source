@@ -189,7 +189,7 @@ async function checkUpload(
   if (caller === "service" && !named(intent, scope)) {
     return { answer: refusal("not_in_intent") };
   }
-  if (upload.length > quotaLeft(await storageUsed(client, user.id, deps.testLimits))) {
+  if (upload.length > quotaLeft(await storageUsed(client, user.id, deps.storage))) {
     return { answer: refusal("quota_exceeded") };
   }
   return { scope, kid: header.kid, headerLength };
@@ -231,7 +231,7 @@ async function checkPackage(
   if (caller === "service" && !named(intent, PACKAGE_SCOPE)) {
     return { answer: refusal("not_in_intent") };
   }
-  if (given.upload.length > quotaLeft(await storageUsed(client, user.id, deps.testLimits))) {
+  if (given.upload.length > quotaLeft(await storageUsed(client, user.id, deps.storage))) {
     return { answer: refusal("quota_exceeded") };
   }
   return read;
@@ -533,7 +533,7 @@ async function applyRewrap(client: pg.PoolClient, deps: BlobDeps, chain: StoredC
   }
   // Only a re-wrap that grows the user's bytes is refused, so one that doesn't still passes for a user past the quota.
   const growth = header.length - blob.header.length;
-  if (growth > 0 && growth > quotaLeft(await storageUsed(client, user.id, deps.testLimits))) {
+  if (growth > 0 && growth > quotaLeft(await storageUsed(client, user.id, deps.storage))) {
     return refusal("quota_exceeded");
   }
   const to = epochOf(entries, blob.scope, moving.moved.kid);

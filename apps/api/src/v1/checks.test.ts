@@ -9,7 +9,7 @@ import { keySetFor } from "@sylo/protocol/keyrelease/key-set";
 import { afterEach, describe, expect, it } from "vitest";
 import { SessionTokens } from "../auth/tokens.ts";
 import { type BackendDeps, createBackend } from "../backend.ts";
-import { type Deployment, refusedKeyVariables } from "../config.ts";
+import { type Deployment, type Environment, refusedKeyVariables } from "../config.ts";
 import type { Core, Pin } from "../core.ts";
 import { loadCore, MAX_CALL_BYTES, wasmCore } from "../core-wasm.ts";
 import { acceptNonce, NONCE_KEEP_MS, sweepNonces } from "../nonces.ts";
@@ -43,7 +43,7 @@ describe.for<Deployment>(["staging", "production"])("a request proof on %s", (de
     const user = await signIn(backend, "dev-a");
     await enroll(backend, user, [PHONE]);
     const put = json("PUT", `/v1/devices/${PHONE}`, { platform: "ios" });
-    const elsewhere = await backend.send(appWrite({ ...backend, deployment: "local" }, user.token, PHONE, put));
+    const elsewhere = await backend.send(appWrite({ ...backend, environment: "local" }, user.token, PHONE, put));
     expect(elsewhere.json).toEqual({ error: "proof_refused", detail: "wrong_request" });
     expect((await backend.send(appWrite(backend, user.token, PHONE, put))).status).toBe(200);
   });
@@ -233,12 +233,12 @@ describe("the backend's core", () => {
     expect(() => wasmCore(release)).not.toThrow();
   });
 
-  it("is made for the backend's own deployment, or the backend doesn't start", async () => {
-    const deps = (deployment: Deployment, core: Core) => ({ config: { deployment }, core }) as unknown as BackendDeps;
-    expect(() => createBackend(deps("production", new FakeCore("local")))).toThrow("another deployment");
-    expect(() => createBackend(deps("production", new FakeCore("staging")))).toThrow("another deployment");
-    expect((await realCore("production")).deployment).toBe("production");
-    expect((await loadCore("staging")).deployment).toBe("staging");
+  it("is made for the environment the backend checks under, or the backend doesn't start", async () => {
+    const deps = (environment: Environment, core: Core) => ({ config: { environment }, core }) as unknown as BackendDeps;
+    expect(() => createBackend(deps("production", new FakeCore("local")))).toThrow("another environment");
+    expect(() => createBackend(deps("production", new FakeCore("staging")))).toThrow("another environment");
+    expect((await realCore("production")).environment).toBe("production");
+    expect((await loadCore("staging")).environment).toBe("staging");
   });
 
   it("is never one made for an environment the core knows but the backend doesn't run in", async () => {

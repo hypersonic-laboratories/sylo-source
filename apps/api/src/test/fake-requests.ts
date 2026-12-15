@@ -71,7 +71,7 @@ export function fakeSigner(backend: TestBackend): Signer {
 export function serviceRequest(backend: TestBackend, init: ServiceInit, sign: Signer = fakeSigner(backend)): RawRequest {
   const body = typeof init.body === "string" ? new TextEncoder().encode(init.body) : (init.body ?? new Uint8Array());
   const fields: SignedRequest = {
-    env: backend.deployment,
+    env: backend.environment,
     key: init.key ?? "edge-1",
     method: init.method,
     target: init.target,
@@ -109,7 +109,7 @@ export interface ProofInit {
 /** A `Sylo-Proof` header's value for a request, by a device, in the fake core's format. */
 export function proofFor(backend: TestBackend, init: ProofInit): string {
   const body = typeof init.body === "string" ? new TextEncoder().encode(init.body) : (init.body ?? new Uint8Array());
-  const request = new FakeCore(backend.deployment).requestDigest({ method: init.method, target: init.target, bodyDigest: sha256Of(body) });
+  const request = new FakeCore(backend.environment).requestDigest({ method: init.method, target: init.target, bodyDigest: sha256Of(body) });
   const proof = fakeProof({
     device: init.device,
     request,

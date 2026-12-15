@@ -28,6 +28,45 @@ describe("the key of typed words", () => {
   });
 });
 
+describe("a send the Mac still marks as another session's", () => {
+  it("draws as the person's bubble once it carries a send key, so the pending row lands", () => {
+    const req = "req-remote";
+    const block = {
+      id: "u#0",
+      order: "2026-12-14T22:54:22.602Z#m1#0",
+      kind: "text",
+      role: "user",
+      text: "> A quote from the thread\n\nDo 1 and 2",
+      from: "Remote",
+      key: blockKeyOf(req),
+      receipt: "read",
+      ts: "2026-12-14T22:54:22.602Z",
+    } as unknown as Block;
+    expect(blocksToRows([block])).toEqual([
+      {
+        kind: "user",
+        id: "u#0",
+        text: "> A quote from the thread\n\nDo 1 and 2",
+        ts: "2026-12-14T22:54:22.602Z",
+        key: blockKeyOf(req),
+        receipt: "read",
+      },
+    ]);
+  });
+
+  it("stays a peer row when no send key names it", () => {
+    const block = {
+      id: "u#1",
+      order: "2026-12-14T22:54:22.602Z#m2#0",
+      kind: "text",
+      role: "user",
+      text: "from another session",
+      from: "Remote",
+    } as unknown as Block;
+    expect(blocksToRows([block])).toEqual([{ kind: "peer", id: "u#1", from: "Remote", text: "from another session" }]);
+  });
+});
+
 describe("a teammate's report", () => {
   it("is a row from the teammate with its words, never a bubble of the person's", () => {
     const report = {

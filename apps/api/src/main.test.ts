@@ -144,3 +144,46 @@ describe("the open edition's process", () => {
     expect(migrated.lines.at(-1)).toMatchObject({ event: "migrate.done" });
   });
 });
+
+describe("a standalone server's process", () => {
+  let db: TestDatabase;
+  afterAll(async () => {
+    await db?.drop();
+  });
+
+  it("checks under production, counts by the connection, and prints a listed address's sign-in code on standard error alone", async () => {
+    db = await createTestDatabase();
+    const { user, password, host, port: dbPort, database } = db.config;
+    const env = {
+      ...KEYS,
+      SYLO_ENV: "standalone",
+      DATABASE_URL: `postgres://${user}:${password}@${host}:${dbPort}/${database}`,
+      DATABASE_TLS: "off",
+      EDGE_URL: "http://127.0.0.1:8787",
+      ALLOWED_EMAILS: "ana@example.com",
+    };
+    expect((await run(["migrate"], env)).code).toBe(0);
+    const port = await freePort();
+    const { child, lines } = launch([], { ...env, PORT: String(port), HOST: "127.0.0.1" });
+    let printed = "";
+    child.stderr?.setEncoding("utf8").on("data", (chunk: string) => {
+      printed += chunk;
+    });
+    const listening = () => lines.find((line) => line.event === "server.listening");
+    await expect.poll(listening, { timeout: 10_000 }).toMatchObject({ port });
+    expect(listening()).toMatchObject({ deployment: "standalone", environment: "production", source: "connection", allowed: 1, codes: "printed" });
+    const started = await fetch(`http://127.0.0.1:${port}/auth/email/start`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: "ana@example.com" }),
+    });
+    expect(started.status).toBe(200);
+    // Node may write its own warnings there too; the code is one line of its own.
+    const codeLines = () => printed.split("\n").filter((line) => line.startsWith("Sylo sign-in code"));
+    await expect.poll(codeLines, { timeout: 5_000 }).toHaveLength(1);
+    expect(codeLines()[0]).toMatch(/^Sylo sign-in code for ana@example\.com: [0-9]{6} \(it works once, for 10 minutes\)$/);
+    const code = codeLines()[0]?.match(/: ([0-9]{6}) /)?.[1] ?? "";
+    expect(JSON.stringify(lines)).not.toContain("ana@");
+    expect(lines.flatMap((line) => Object.values(line).map(String)).filter((value) => value === code)).toEqual([]);
+  });
+});

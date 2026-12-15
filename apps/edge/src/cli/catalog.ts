@@ -7,7 +7,7 @@ import { hubAppsAddable, type InstalledHubApp } from "@sylo/cli/hub-app";
 import { podAppsAddable } from "@sylo/cli/pod-app";
 import type { InstalledPodApp } from "@sylo/cli/pod-bundles";
 import { servesApp } from "../apps-record/gating.ts";
-import { cryptoEnvironment, type Deployment, isHome, offersDriveMine, offersHandsTo } from "../env.ts";
+import { cryptoEnvironment, type Deployment, isHome, offersDriveMine, offersHandsTo, type SigningEnv } from "../env.ts";
 import { logEvent } from "../log.ts";
 import { offersSandbox } from "../sandbox.ts";
 
@@ -51,15 +51,20 @@ export interface CommandLineOptions {
   readonly recallChecks?: boolean;
   /** The apps installed from bundles, each a namespace of its own while it stands (with `bundles`); an id a namespace already has is left out. */
   readonly podApps?: readonly InstalledPodApp[];
-  /** At home, the account's own environment, whose gate the hands (`offersHandsTo`) and the work ledger follow there. */
-  readonly homeEnvironment?: string | undefined;
+  /** The variables naming the environment a home signs under, whose gate the hands (`offersHandsTo`) and the work ledger follow there. */
+  readonly signing?: SigningEnv | undefined;
   /** With `sylo hq`, for an account the edge lists for HQ (`hqFor`, ../hq.ts). Left out, as for everyone else, the namespace is not in the catalogue. */
   readonly hq?: boolean;
 }
 
 /** Whether the deployment this line is built for is a known place, so the loop's own commands stand on it. */
-function standsOnKnownPlace(deployment: Deployment | undefined, options: Pick<CommandLineOptions, "homeEnvironment">): boolean {
-  return cryptoEnvironment(deployment, options.homeEnvironment) !== undefined;
+function standsOnKnownPlace(deployment: Deployment | undefined, options: Pick<CommandLineOptions, "signing">): boolean {
+  return cryptoEnvironment(deployment, options.signing ?? {}) !== undefined;
+}
+
+/** Whether the deployment this line is built for takes device hosts (`offersHandsTo`). */
+function takesHands(deployment: Deployment | undefined, options: Pick<CommandLineOptions, "signing">): boolean {
+  return offersHandsTo(deployment, options.signing ?? {});
 }
 
 /** Listed by the deployments that offer them, so production and any unknown deployment don't. */
@@ -137,10 +142,7 @@ function withPodApps(podApps: readonly InstalledPodApp[], build: (podApps: reado
 }
 
 /** The capabilities a command line offers: those asked for, only where the deployment is a known place, so an unknown one has none. */
-export function commandCapsFor(
-  deployment: Deployment | undefined,
-  options: Pick<CommandLineOptions, "caps" | "homeEnvironment">,
-): ReadonlySet<CommandCap> | undefined {
+export function commandCapsFor(deployment: Deployment | undefined, options: Pick<CommandLineOptions, "caps" | "signing">): ReadonlySet<CommandCap> | undefined {
   const { caps } = options;
   return caps !== undefined && caps.size > 0 && standsOnKnownPlace(deployment, options) ? caps : undefined;
 }
@@ -197,10 +199,10 @@ function lineOf(
     {
       testActions: offersTestActions(deployment),
       sandbox: offersSandbox(deployment) && options.sandbox !== false,
-      hands: options.hands && offersHandsTo(deployment, options.homeEnvironment),
+      hands: options.hands && takesHands(deployment, options),
       // An app a deployment doesn't serve has no namespace there, whatever is asked (apps spec, rule 14). A Hub app stands only when the host has read it.
       apps: [
-        ...(options.apps ?? []).filter((app) => servesApp(app, deployment, options.homeEnvironment)),
+        ...(options.apps ?? []).filter((app) => servesApp(app, deployment, options.signing)),
         ...hubApps.map((app) => app.id),
         ...podApps.map((app) => app.id),
       ],

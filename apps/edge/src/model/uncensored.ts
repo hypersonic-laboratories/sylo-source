@@ -3,7 +3,7 @@
 // The model writes the replies and calls the tools of a side chat the person fixed to Uncensored; the judges, embeddings, transcription, search and pictures stay
 // on Sylo's own models and providers.
 import { UNCENSORED_TERMS_SINCE, type UncensoredRefusal } from "@sylo/protocol/client/uncensored";
-import { cryptoEnvironment, readDeployment } from "../env.ts";
+import { cryptoEnvironment, readDeployment, type SigningEnv } from "../env.ts";
 import { ModelConfig, ModelConfigError } from "./config.ts";
 import type { DayCapStore } from "./day-cap.ts";
 import type { ChatRequestBody } from "./request.ts";
@@ -44,9 +44,8 @@ export function priceUsd(
   return Math.round(usd * 1e6) / 1e6;
 }
 
-export interface UncensoredEnv {
+export interface UncensoredEnv extends SigningEnv {
   readonly SYLO_ENV?: string | undefined;
-  readonly HOME_ENVIRONMENT?: string | undefined;
   readonly UNCENSORED_MODEL_ID?: string | undefined;
   readonly UNCENSORED_API_KEY?: string | undefined;
   /** Accounts that may use Uncensored while the pinned contract list has no entry or the minors guard is undecided, comma separated, by account id. Read on staging and local only. */
@@ -123,7 +122,7 @@ function reachFor(env: UncensoredEnv, model: string, id: string | undefined): { 
  * deployment refuse), the model and key set, and `reachFor` the account. The control exists where this holds and nowhere else.
  */
 export function uncensoredOffered(env: UncensoredEnv, modeCarriesIt: boolean, accountId: string | undefined): boolean {
-  const environment = cryptoEnvironment(readDeployment(env.SYLO_ENV), env.HOME_ENVIRONMENT);
+  const environment = cryptoEnvironment(readDeployment(env.SYLO_ENV), env);
   if (!modeCarriesIt || (environment !== "staging" && environment !== "local")) {
     return false;
   }
@@ -181,7 +180,7 @@ function accountRefusal(env: UncensoredEnv, account: UncensoredAccount, connecti
  * current for the section; the setting; the client is not a store build; the region. Any failure is a typed refusal, and nothing is built.
  */
 export function uncensoredConfig(env: UncensoredEnv, account: UncensoredAccount, connection: UncensoredConnection): UncensoredAnswer {
-  const environment = cryptoEnvironment(readDeployment(env.SYLO_ENV), env.HOME_ENVIRONMENT);
+  const environment = cryptoEnvironment(readDeployment(env.SYLO_ENV), env);
   if (!account.modeCarriesIt || (environment !== "staging" && environment !== "local")) {
     return { ok: false, refused: "not_here" };
   }

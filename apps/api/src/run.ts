@@ -1,18 +1,20 @@
 import pg from "pg";
 import * as z from "zod";
-import { cloudflareSender } from "./auth/email.ts";
+import { cloudflareSender, type EmailSender } from "./auth/email.ts";
 import { firebaseVerifier } from "./auth/firebase.ts";
+import { codeDelivery } from "./auth/printed-codes.ts";
 import { createBackend, startSweeps } from "./backend.ts";
-import { bucketStore } from "./blob-store.ts";
+import { type BlobStore, bucketStore, diskStore } from "./blob-store.ts";
 import { type Config, ConfigError, checkEdition, loadProcessConfig, refusedKeyVariables } from "./config.ts";
 import { loadCore } from "./core-wasm.ts";
 import { MigrateError, migrate, readMigrations } from "./db/migrate.ts";
 import { clientConfig, createPool } from "./db/pool.ts";
+import { isFolder } from "./disk-volume.ts";
 import type { Edition } from "./edition.ts";
 import { ErrorReports } from "./error-reports.ts";
 import { errFields } from "./errors.ts";
 import { createHealthCheck } from "./health.ts";
-import { createLogger, type Logger } from "./log.ts";
+import { createLogger, type LogFields, type Logger } from "./log.ts";
 import { apnsSender } from "./push/apns.ts";
 import { fcmSender } from "./push/fcm.ts";
 import { readRelease } from "./release.ts";
@@ -65,6 +67,23 @@ async function runMigrations(config: Config, log: Logger, reports: ErrorReports)
   }
 }
 
+/** The one store blobs go to: a folder, the bucket, or none, when the blob routes answer 503. */
+function blobStoreOf(config: Pick<Config, "blobs" | "blobDir">): BlobStore | undefined {
+  if (config.blobDir !== undefined) {
+    return diskStore(config.blobDir);
+  }
+  return config.blobs === undefined ? undefined : bucketStore(bucket(config.blobs));
+}
+
+/** A blob folder that is not there, refused at start: a mistyped path, or a volume not mounted, would otherwise fail every upload while serving. */
+async function blobFolderMissing(config: Pick<Config, "blobDir">, log: Logger): Promise<boolean> {
+  if (config.blobDir === undefined || (await isFolder(config.blobDir))) {
+    return false;
+  }
+  log.event("config.invalid", { variables: "BLOB_DIR", details: "not a folder this process can reach" });
+  return true;
+}
+
 async function serve<Settings extends object>(
   edition: Edition<Settings>,
   config: Config & Settings,
@@ -73,10 +92,14 @@ async function serve<Settings extends object>(
   release: string | undefined,
 ): Promise<void> {
   const migrations = await readMigrations(MIGRATIONS_DIR);
-  const core = await loadCore(config.deployment);
+  const core = await loadCore(config.environment);
   const refused = refusedKeyVariables(config, (key) => core.checkPublicKey(key));
   if (refused.length > 0) {
     log.event("config.invalid", { variables: refused.join(","), details: "an Ed25519 public key the crypto core refuses" });
+    process.exitCode = 1;
+    return;
+  }
+  if (await blobFolderMissing(config, log)) {
     process.exitCode = 1;
     return;
   }
@@ -84,8 +107,10 @@ async function serve<Settings extends object>(
   let draining = false;
   const health = createHealthCheck({ pool, schema: SCHEMA, expectedVersion: migrations.length, isDraining: () => draining, log });
   const email = config.email === undefined ? undefined : cloudflareSender(config.email, log);
+  // Standard error, outside the structured log on standard output: a standalone server with no sender prints its sign-in codes there.
+  const codes = codeDelivery(config, email, (line) => process.stderr.write(line));
   const now = (): number => Date.now();
-  const blobs = config.blobs === undefined ? undefined : bucketStore(bucket(config.blobs));
+  const blobs = blobStoreOf(config);
   const phone = config.firebaseProjectId === undefined ? undefined : firebaseVerifier(config.firebaseProjectId, log);
   const push = {
     ...(config.apns === undefined ? {} : { apns: apnsSender(config.apns, log) }),
@@ -99,6 +124,7 @@ async function serve<Settings extends object>(
     pool,
     core,
     email,
+    codes,
     phone,
     blobs,
     push,
@@ -123,6 +149,8 @@ async function serve<Settings extends object>(
   log.event("server.listening", {
     port: boundPort(server),
     deployment: config.deployment,
+    environment: config.environment,
+    ...startFields(config, email),
     edition: edition.name,
     migrations: migrations.length,
     release: release ?? "none",
@@ -160,6 +188,18 @@ async function serve<Settings extends object>(
   };
   process.once("SIGTERM", onSignal);
   process.once("SIGINT", onSignal);
+}
+
+/**
+ * The start line's word on what the limits count a requester by (`source`: the connection's own address, or the header a front door writes), so an
+ * operator behind a front door sees at once that it names none; and on a standalone server how many addresses may sign in (a count, never an address)
+ * and whether codes are emailed or printed.
+ */
+function startFields(config: Config, email: EmailSender | undefined): LogFields {
+  const source = config.clientAddressHeader === undefined ? "connection" : "header";
+  return config.standalone === undefined
+    ? { source }
+    : { source, allowed: config.standalone.allowedEmails.size, codes: email === undefined ? "printed" : "email" };
 }
 
 /** Runs the backend's process with the edition its entry wires in, from reading the variables to serving or migrating; the exit code says how it went. */

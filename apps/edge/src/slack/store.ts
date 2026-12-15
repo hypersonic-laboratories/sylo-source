@@ -5,14 +5,15 @@
 import type { CompiledModule } from "@sylo/crypto";
 import { SLACK_ACCOUNT } from "@sylo/protocol/api/routes";
 import { BackendClient } from "../backend.ts";
-import { cryptoEnvironment, readDeployment } from "../env.ts";
+import { cryptoEnvironment, readDeployment, type SigningEnv } from "../env.ts";
 import { coreSigner, readServiceKey } from "../service-key.ts";
+import { backendFetchFor } from "../services/choose.ts";
+import type { StandaloneEnv } from "../services/standalone.ts";
 import type { InstallRow, InstallStore } from "./installs.ts";
 
 /** The Worker variables the store reads. */
-export interface SlackBackendEnv {
+export interface SlackBackendEnv extends SigningEnv, Pick<StandaloneEnv, "BACKEND"> {
   readonly SYLO_ENV?: string | undefined;
-  readonly HOME_ENVIRONMENT?: string | undefined;
   readonly BACKEND_URL?: string | undefined;
   readonly SLACK_SERVICE_KEY?: string | undefined;
 }
@@ -50,12 +51,14 @@ export class SlackBackend {
 export function slackBackend(env: SlackBackendEnv, module: CompiledModule, send?: typeof fetch): SlackBackend | undefined {
   const key = readServiceKey(env.SLACK_SERVICE_KEY);
   const deployment = readDeployment(env.SYLO_ENV);
-  const environment = cryptoEnvironment(deployment, env.HOME_ENVIRONMENT);
+  const environment = cryptoEnvironment(deployment, env);
   if (key === undefined || environment === undefined || deployment === "home" || env.BACKEND_URL === undefined || env.BACKEND_URL === "") {
     return undefined;
   }
   const signer = coreSigner(module, { environment, name: key.name, seed: key.seed });
-  return new SlackBackend(new BackendClient({ url: env.BACKEND_URL, account: SLACK_ACCOUNT, signer, ...(send === undefined ? {} : { fetch: send }) }));
+  // The place's own way to its backend, as every account's client takes (on a standalone server, its `BACKEND` binding), unless a test hands one.
+  const way = send ?? backendFetchFor(env);
+  return new SlackBackend(new BackendClient({ url: env.BACKEND_URL, account: SLACK_ACCOUNT, signer, ...(way === undefined ? {} : { fetch: way }) }));
 }
 
 const teamPath = (teamId: string) => `/v1/slack/installs/${teamId}`;

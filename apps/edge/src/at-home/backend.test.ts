@@ -88,11 +88,11 @@ describe("the home deployment", () => {
     for (const predicate of [acceptsDevTokens, acceptsPlainStore, offersDevRoutes, offersHands, linksBrowsersOnFirstUse, needsBackend, needsSessionKeys]) {
       expect(predicate(home), predicate.name).toBe(false);
     }
-    expect(cryptoEnvironment(home, "staging")).toBe("staging");
-    expect(cryptoEnvironment(home, "production")).toBe("production");
-    expect(cryptoEnvironment(home, "home")).toBeUndefined();
-    expect(cryptoEnvironment(home, undefined)).toBeUndefined();
-    expect(cryptoEnvironment("staging", "production")).toBe("staging");
+    expect(cryptoEnvironment(home, { HOME_ENVIRONMENT: "staging" })).toBe("staging");
+    expect(cryptoEnvironment(home, { HOME_ENVIRONMENT: "production" })).toBe("production");
+    expect(cryptoEnvironment(home, { HOME_ENVIRONMENT: "home" })).toBeUndefined();
+    expect(cryptoEnvironment(home, {})).toBeUndefined();
+    expect(cryptoEnvironment("staging", { HOME_ENVIRONMENT: "production" })).toBe("staging");
   });
 
   it("makes its Sylos with no jurisdiction, as workerd has none", () => {

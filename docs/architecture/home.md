@@ -322,8 +322,9 @@ kept of it is sealed and goes to your Mac.
 ## How it differs from the cloud
 
 The same object runs in both places, so a difference is easy to leave silent: a home binds only what `apps/home/src/config.ts` lists, and everything else is simply absent there. So
-what differs lives behind one seam. Feature code never asks where it runs. Each capability is a field of `Services` (`apps/edge/src/services/services.ts`), which `cloud.ts` and
-`home.ts` both fill and `choose.ts` picks once, and a place without one says so with `notHere`, never an undefined a feature finds out about when a person tries it. What only a home
+what differs lives behind one seam. Feature code never asks where it runs. Each capability is a field of `Services` (`apps/edge/src/services/services.ts`), which `cloud.ts`,
+`home.ts` and `standalone.ts` (a server of the person's own, [`standalone.md`](standalone.md)) all fill and `choose.ts` picks once, and a place without one says so with `notHere`,
+never an undefined a feature finds out about when a person tries it. What only a home
 does, such as moving in, is `HomeRuntime`'s, which is absent in the cloud. Older checks are still moving behind the seam: `tools/src/cloud-home-seam.test.ts` lists them, and fails for
 a new one.
 

@@ -62,6 +62,10 @@ export interface SyloEnv
   /** The shared story pool (./news-pool.ts), one object; without it the Feed writes each edition itself. */
   readonly NEWS_POOL?: DurableObjectNamespace<NewsPool>;
   readonly SYLO_ENV?: string;
+  /** The environment a standalone server signs under (`SigningEnv`, ./env.ts): unset, production; `staging` for tests. Read only on a standalone server. */
+  readonly STANDALONE_ENVIRONMENT?: string;
+  /** A standalone server's day of paid work per account, in dollars (`readSpendDay`, ./services/spend-day.ts): unset, 20; `off`, none. Elsewhere ignored. */
+  readonly SPEND_DAY_USD?: string;
   /** `off` reads no live Hub (the tests set it); unset, the deployment reads its own. */
   readonly HUB_LIVE?: string;
   /**
@@ -107,6 +111,11 @@ export interface SyloEnv
   readonly LOADER?: WorkerLoader;
   /** The backend's origin, a Worker secret: an account's Sylo reads its key bundle there and sends its records there. */
   readonly BACKEND_URL?: string;
+  /**
+   * A standalone server's backend in its own container, a service its configuration binds (workerd's `external`): the requests to `BACKEND_URL` go through
+   * it, so the global outbound stays public-only. Unbound, they go over the outbound fetch (`Services.backendTransport`). Read only on a standalone server.
+   */
+  readonly BACKEND?: Fetcher;
   /** The edge's service key, `<name>:<base64url of its 32-byte private key>`, which signs every request to the backend. */
   readonly EDGE_SERVICE_KEY?: string;
   /**

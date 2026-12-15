@@ -29,7 +29,7 @@ import type { GrantedIntent } from "./intents.ts";
 import { edgeOrApp, type RouteContext, type RouteHandler } from "./pipeline.ts";
 import { asUser, withChain } from "./transaction.ts";
 import { appendEntry, appendWriteEntry, writeEntry } from "./unlock-log.ts";
-import { quotaLeft, storageUsed } from "./usage.ts";
+import { quotaLeft, type StorageBound, storageUsed } from "./usage.ts";
 
 /** The bytes a user's records hold at most: their newest versions, a deletion counting at most 256 and at most what it replaced (rule 79). The one quota bounds them with the blobs. */
 export const RECORDS_QUOTA = 536_870_912;
@@ -42,8 +42,8 @@ export interface StoreDeps {
   readonly pool: pg.Pool;
   readonly core: Core;
   readonly chains: ChainCache;
-  /** Whether a test limit may stand in for the plan's (rule 176): every deployment but production. */
-  readonly testLimits: boolean;
+  /** What bounds the deployment's storage (rule 79): the plan, a test limit standing in for it where the deployment is lenient, or the disk. */
+  readonly storage: StorageBound;
 }
 
 type Queryable = Pick<pg.Pool, "query">;
@@ -86,8 +86,8 @@ function named(intent: Pick<GrantedIntent, "scopes">, scope: string): boolean {
 const appliedRow = z.strictObject({ cursor: z.int(), body: z.instanceof(Uint8Array), at: z.int() });
 
 /** What rule 39.6 holds a changeset's growth to (rule 79): what the one quota has left for what fills the Drive, and what the records' sub-cap has left for all of them. */
-async function growthLeft(db: Queryable, userId: string, testLimits: boolean): Promise<{ readonly quotaLeft: number; readonly recordsLeft: number }> {
-  const used = await storageUsed(db, userId, testLimits);
+async function growthLeft(db: Queryable, userId: string, bound: StorageBound): Promise<{ readonly quotaLeft: number; readonly recordsLeft: number }> {
+  const used = await storageUsed(db, userId, bound);
   return { quotaLeft: quotaLeft(used), recordsLeft: RECORDS_QUOTA - used.records };
 }
 
@@ -101,7 +101,7 @@ export function postChangeset(deps: StoreDeps): RouteHandler {
         const applied = appliedRow.parse(rows[0]);
         return Buffer.from(applied.body).equals(context.digest) ? ok({ cursor: applied.cursor, at: applied.at }) : refusal("id_reused");
       }
-      return withChain(deps.chains, client, context.user.id, (chain) => applyChangeset(client, deps.core, chain, context, { id, changes }, deps.testLimits));
+      return withChain(deps.chains, client, context.user.id, (chain) => applyChangeset(client, deps.core, chain, context, { id, changes }, deps.storage));
     });
 }
 
@@ -238,7 +238,7 @@ async function applyChangeset(
   chain: StoredChain,
   context: RouteContext,
   changeset: { readonly id: Uint8Array; readonly changes: readonly Change[] },
-  testLimits: boolean,
+  bound: StorageBound,
 ): Promise<Answer> {
   const { user, intent, now } = context;
   const caller = edgeOrApp(context.caller);
@@ -274,7 +274,7 @@ async function applyChangeset(
     }),
     stored: changes.map((change, index): StoredVersion => storedVersion(core, entries, change.scope, stored[index])),
     writable: Object.fromEntries([...new Set(changes.map((change) => change.scope))].map((scope) => [scope, writableOf(entries, scope, now, rotated)])),
-    ...(await growthLeft(client, user.id, testLimits)),
+    ...(await growthLeft(client, user.id, bound)),
     logAvailable: entry !== null,
   };
   const decided = checkChangeset(state);

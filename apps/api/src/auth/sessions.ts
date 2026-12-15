@@ -118,14 +118,26 @@ const LIVE = LIVE_SESSION;
  * grant's end) and never sooner than it did. One statement, so a sign-out racing it is taken before or after it, never undone: Postgres
  * re-reads `revoked` once the sign-out that holds the row commits. Its user comes as they are now (their account may have begun since the
  * sign-in), and is noted active that day by the edition's `noteActive`. A companion session's renewal is its login's last use, to the hour (rule 138).
+ * With `allowed`, a standalone server's list of who may sign in, a live session whose user's address the list no longer holds is ended instead,
+ * answered `unlisted`: taking an address off ends that person's sessions at their next renewal.
  */
-export async function renewSession(db: Queryable, secret: Uint8Array, now: number, noteActive: NoteActive): Promise<Session | undefined> {
+export async function renewSession(
+  db: Queryable,
+  secret: Uint8Array,
+  now: number,
+  noteActive: NoteActive,
+  allowed?: readonly string[],
+): Promise<Session | "unlisted" | undefined> {
+  const listed = allowed === undefined ? "" : " AND u.email = ANY($4::text[])";
   const { rows } = await db.query(
     `UPDATE api.sessions s SET used = GREATEST(s.used, $2), expires = GREATEST(s.expires, LEAST($2 + (CASE WHEN ${IS_WEB} THEN ${WEB_SESSION_IDLE_MS} ELSE $3::bigint END), s.ends)) FROM api.users u
-     WHERE u.id = s.user_id AND s.secret_hash = $1 AND ${LIVE} RETURNING ${COLUMNS}`,
-    [secretHash(secret), now, SESSION_IDLE_MS],
+     WHERE u.id = s.user_id AND s.secret_hash = $1 AND ${LIVE}${listed} RETURNING ${COLUMNS}`,
+    [secretHash(secret), now, SESSION_IDLE_MS, ...(allowed === undefined ? [] : [allowed])],
   );
   const session = rows.length === 0 ? undefined : toSession(rows[0]);
+  if (session === undefined && allowed !== undefined) {
+    return (await endUnlisted(db, secret, now, allowed)) ? "unlisted" : undefined;
+  }
   if (session !== undefined) {
     await noteActive(db, session.user.id, now);
   }
@@ -137,6 +149,16 @@ export async function renewSession(db: Queryable, secret: Uint8Array, now: numbe
     ]);
   }
   return session;
+}
+
+// Ends the live session a secret opens if its user's address is not on `allowed` (a dev user has none): ended, not just left unrenewed, so listing
+// the address again doesn't bring it back, and the person signs in anew.
+async function endUnlisted(db: Queryable, secret: Uint8Array, now: number, allowed: readonly string[]): Promise<boolean> {
+  const { rowCount } = await db.query(
+    `UPDATE api.sessions s SET revoked = $2 FROM api.users u WHERE u.id = s.user_id AND s.secret_hash = $1 AND ${LIVE} AND NOT (coalesce(u.email, '') = ANY($3::text[]))`,
+    [secretHash(secret), now, allowed],
+  );
+  return (rowCount ?? 0) > 0;
 }
 
 /** The live session a session token names, if it is the token's user's (rule 18: unknown, expired and revoked sessions are refused). */

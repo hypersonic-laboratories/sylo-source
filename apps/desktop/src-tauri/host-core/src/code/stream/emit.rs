@@ -256,6 +256,9 @@ impl Emitter {
                 ];
                 let found = digests.iter().filter(|_| !block.raw.is_empty() || !block.text.is_empty()).find_map(|digest| keys.key_of_words(digest));
                 if let Some(key) = found.filter(|key| self.tagged.insert(key.clone())) {
+                    // A Remote-wrapped send is lifted to a peer row by the parser; the send key proves whose words it is, so it draws as the person's (or your Sylo's).
+                    block.from = None;
+                    block.by = Some(String::from(if keys.person_wrote(&key) { "person" } else { "sylo" }));
                     block.key = Some(key);
                 }
             }
@@ -287,10 +290,40 @@ impl Emitter {
         receipts(blocks);
     }
 
+    /// A wrapped queued prompt (`Block::wrapped`) is one this host wrote if its words match a send key; then it becomes the person's (or your Sylo's) row and its chips.
+    /// Anything else stays dropped, as it was before wrapping was understood.
+    fn lift_wrapped(&mut self, blocks: &mut Vec<Block>) {
+        if !blocks.iter().any(|b| b.wrapped) {
+            return;
+        }
+        let mut out = Vec::with_capacity(blocks.len());
+        for block in blocks.drain(..) {
+            if !block.wrapped {
+                out.push(block);
+                continue;
+            }
+            let body = block.raw.clone();
+            let digests = [said_keys::text_digest(&body), said_keys::text_digest(body.trim_end_matches('\n'))];
+            let found = self.keys.as_ref().filter(|_| !body.is_empty()).and_then(|keys| digests.iter().find_map(|digest| keys.key_of_words(digest)));
+            let Some(key) = found.filter(|key| self.tagged.insert(key.clone())) else { continue };
+            let person = self.keys.as_ref().is_some_and(|keys| keys.person_wrote(&key));
+            let mut produced = super::claude::wrapped_attachment(&block, &body);
+            if let Some(main) = produced.first_mut().filter(|b| b.role == "user" && b.kind == Kind::Text) {
+                main.from = None;
+                main.by = Some(String::from(if person { "person" } else { "sylo" }));
+                main.key = Some(key);
+                main.wrapped = false;
+            }
+            out.extend(produced);
+        }
+        *blocks = out;
+    }
+
     /// `prepare_blocks`, and when the batch holds the attachment that hands a queued message to the run, the queued block an earlier batch sent as `delivered` leads it
     /// again under the same `id` as `read` (the device merges by id and keeps the higher receipt, so a receipt only rises). The two carry the same words; the enqueue and the
     /// attachment have different ids and the send key is tagged on the first only, so the words pair them, one attachment to one queued block in the order they were held.
     pub fn prepare(&mut self, blocks: &mut Vec<Block>) {
+        self.lift_wrapped(blocks);
         self.prepare_blocks(blocks);
         let mut again: Vec<Block> = Vec::new();
         let mut kept: Vec<Block> = Vec::new();
@@ -843,6 +876,83 @@ mod tests {
                 assert!(!code.contains(parser), "{name} parses a record itself ({parser}): use emit::blocks_of_record");
             }
         }
+    }
+
+    /// The Remote wrapper a send into a running session comes back in: its body is the words the send key's digest was made of.
+    fn remote_wrapped(body: &str) -> String {
+        format!(
+            "<cross-session-message from=\"sylo:peer:remote\" from-name=\"Remote\" hop=\"1\">\n{body}\n</cross-session-message>\n\nThis came from another of your user's sessions (conversation peer:remote (\"Remote\")) through the Sylo Pod, not from your user."
+        )
+    }
+
+    struct RemoteKeys(String);
+    impl KeyOf for RemoteKeys {
+        fn key_of_words(&self, wrote: &str) -> Option<String> {
+            (wrote == self.0).then(|| String::from("remote-key-0001"))
+        }
+        fn person_wrote(&self, key: &str) -> bool {
+            key == "remote-key-0001"
+        }
+    }
+
+    #[test]
+    fn a_remote_wrapped_user_record_a_send_key_names_is_the_persons_bubble_not_a_peer_row() {
+        let body = "> A quote from the thread\n\nDo 1 and 2 and keep it short.";
+        let record = serde_json::json!({"type": "user", "uuid": "u2", "timestamp": "2026-12-14T22:54:22.602Z",
+            "message": {"role": "user", "content": [{"type": "text", "text": remote_wrapped(body)}]}});
+        let mut blocks = blocks_of_line(record.to_string().as_bytes(), None, false);
+        assert_eq!((blocks[0].kind, blocks[0].from.as_deref()), (Kind::Text, Some("Remote")), "a keyless peer lift");
+        Emitter::new(Some(Arc::new(RemoteKeys(said_keys::text_digest(body))))).prepare(&mut blocks);
+        let block = &blocks[0];
+        assert_eq!(block.text, body);
+        assert_eq!(
+            (block.from.as_deref(), block.by.as_deref(), block.key.as_deref(), block.receipt.as_deref()),
+            (None, Some("person"), Some("remote-key-0001"), Some("read"))
+        );
+    }
+
+    #[test]
+    fn a_remote_wrapped_user_record_with_a_chip_lands_as_the_persons_row_with_its_key() {
+        let words = "> A quote\n\nlook at this\n\nThe person attached these in Sylo. They are saved on this computer, so read them if they help:\n- /work/.sylo-attachments/0a1b2c3d-0000-4000-8000-000000000001/0123456789abcdef-photo.webp (picture)";
+        let record = serde_json::json!({"type": "user", "uuid": "u3", "timestamp": "2026-12-14T22:54:22.602Z",
+            "message": {"role": "user", "content": [{"type": "text", "text": remote_wrapped(words)}]}});
+        let mut blocks = blocks_of_line(record.to_string().as_bytes(), None, false);
+        Emitter::new(Some(Arc::new(RemoteKeys(said_keys::text_digest(words))))).prepare(&mut blocks);
+        let text: Vec<&Block> = blocks.iter().filter(|b| b.kind == Kind::Text).collect();
+        assert_eq!(text.len(), 1, "{blocks:?}");
+        assert_eq!(text[0].text, "> A quote\n\nlook at this");
+        assert_eq!(
+            (text[0].from.as_deref(), text[0].by.as_deref(), text[0].key.as_deref(), text[0].receipt.as_deref()),
+            (None, Some("person"), Some("remote-key-0001"), Some("read"))
+        );
+        assert_eq!(blocks.iter().filter(|b| b.id.contains(".p0")).count(), 1, "the picture draws beside the words: {blocks:?}");
+    }
+
+    #[test]
+    fn a_remote_wrapped_queued_prompt_a_send_key_names_lands_as_the_persons_row_with_its_chip() {
+        let words = "> A quote from the thread\n\nDo 1 and 2\n\nThe person attached these in Sylo. They are saved on this computer, so read them if they help:\n- /work/.sylo-attachments/0a1b2c3d-0000-4000-8000-000000000001/0123456789abcdef-photo.webp (picture)";
+        let record = serde_json::json!({"type": "attachment", "uuid": "a3", "timestamp": "2026-12-14T22:01:25.669Z",
+            "attachment": {"type": "queued_command", "commandMode": "prompt", "prompt": [{"type": "text", "text": remote_wrapped(words)}]}});
+        let mut blocks = blocks_of_line(record.to_string().as_bytes(), None, false);
+        Emitter::new(Some(Arc::new(RemoteKeys(said_keys::text_digest(words))))).prepare(&mut blocks);
+        let text: Vec<&Block> = blocks.iter().filter(|b| b.kind == Kind::Text).collect();
+        assert_eq!(text.len(), 1, "{blocks:?}");
+        assert_eq!(text[0].text, "> A quote from the thread\n\nDo 1 and 2");
+        assert_eq!(
+            (text[0].from.as_deref(), text[0].by.as_deref(), text[0].key.as_deref(), text[0].receipt.as_deref()),
+            (None, Some("person"), Some("remote-key-0001"), Some("read"))
+        );
+        assert_eq!(blocks.iter().filter(|b| b.id.contains(".p0")).count(), 1, "the picture draws beside the words: {blocks:?}");
+    }
+
+    #[test]
+    fn a_remote_wrapped_queued_prompt_no_send_key_names_is_dropped_and_not_a_peer_row() {
+        let body = "Status from another session: nothing of ours.";
+        let record = serde_json::json!({"type": "attachment", "uuid": "a4", "timestamp": "2026-12-14T22:02:25.669Z",
+            "attachment": {"type": "queued_command", "commandMode": "prompt", "prompt": [{"type": "text", "text": remote_wrapped(body)}]}});
+        let mut blocks = blocks_of_line(record.to_string().as_bytes(), None, false);
+        Emitter::new(Some(Arc::new(RemoteKeys(said_keys::text_digest("something else"))))).prepare(&mut blocks);
+        assert!(blocks.is_empty(), "{blocks:?}");
     }
 
     const CORPUS: &str = include_str!("../../../tests/fixtures/stream/claude-corpus.jsonl");

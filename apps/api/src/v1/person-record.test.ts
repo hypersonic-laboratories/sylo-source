@@ -698,18 +698,21 @@ describe("get_person (rule 204)", () => {
     expect(answered(await getPerson(cat, ben.id))).toEqual(UNKNOWN);
   });
 
-  it("on production answers an account its own record alone: no invite and no test pair opens another's", async () => {
-    // A real config refuses test pairs in production (config.test.ts); were one to reach the backend, it would open nothing either.
-    const backend = await started({ deployment: "production", peopleTestPairs: [[accountNamed("dev-a"), accountNamed("dev-b")]] });
-    const { ana, ben } = await invitedPair(backend, true);
-    await putLine(ana, first(ana));
-    expect(answered(await getPerson(ana, ana.id))).toEqual([200, { account: ana.id, first: b64(ana.line[0] ?? new Uint8Array()), line: [] }]);
-    expect(answered(await getPerson(ben, ana.id))).toEqual(UNKNOWN);
-    expect(answered(await getPerson(ana, ben.id))).toEqual(UNKNOWN);
-    expect(answered(await backend.send(serviceRequest(backend, { method: "GET", target: `/v1/people/${ana.id}`, account: ben.account })))).toEqual(UNKNOWN);
-    // `put_line` and `put_card` are open there: an account that has its line and card before people ship needs no migration then.
-    expect((await putCard(ana, card(ana))).status).toBe(200);
-  });
+  it.each(["production", "standalone"] as const)(
+    "on %s answers an account its own record alone: no invite and no test pair opens another's",
+    async (deployment) => {
+      // A real config refuses test pairs there (config.test.ts); were one to reach the backend, it would open nothing either.
+      const backend = await started({ deployment, peopleTestPairs: [[accountNamed("dev-a"), accountNamed("dev-b")]] });
+      const { ana, ben } = await invitedPair(backend, true);
+      await putLine(ana, first(ana));
+      expect(answered(await getPerson(ana, ana.id))).toEqual([200, { account: ana.id, first: b64(ana.line[0] ?? new Uint8Array()), line: [] }]);
+      expect(answered(await getPerson(ben, ana.id))).toEqual(UNKNOWN);
+      expect(answered(await getPerson(ana, ben.id))).toEqual(UNKNOWN);
+      expect(answered(await backend.send(serviceRequest(backend, { method: "GET", target: `/v1/people/${ana.id}`, account: ben.account })))).toEqual(UNKNOWN);
+      // `put_line` and `put_card` are open there: an account that has its line and card before people ship needs no migration then.
+      expect((await putCard(ana, card(ana))).status).toBe(200);
+    },
+  );
 
   it("answers a blocked and a restricted account as before: neither is read", async () => {
     const backend = await started();

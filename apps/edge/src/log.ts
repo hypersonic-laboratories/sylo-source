@@ -15,6 +15,7 @@ export type LogEvent =
   | "spend.alert"
   | "spend.limit"
   | "spend.test_accounts_ignored"
+  | "spend.day_unreadable"
   | "spend.box"
   | "spend.category"
   | "spend.credit"

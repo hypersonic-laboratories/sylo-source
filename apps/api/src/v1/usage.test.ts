@@ -458,8 +458,8 @@ describe("storage.test-limit-staging-only", () => {
       expect((await put({ extra: 3 * MB })).json).toEqual({ extra: 3 * MB, limit: STORAGE_LIMIT, reserve: STORAGE_RESERVE });
       // Set underneath the route, as a stray write would: the quota and get_usage read the plan's limit and not the column.
       await production.pool.query("UPDATE api.users SET storage_test_limit = $2 WHERE id = $1", [user.user, 10 * MB]);
-      expect(await storageUsed(production.pool, user.user, false)).toMatchObject({ limit: STORAGE_LIMIT, reserve: STORAGE_RESERVE, extra: 3 * MB });
-      expect(await storageUsed(production.pool, user.user, true)).toMatchObject({ limit: 10 * MB, reserve: 0, extra: 3 * MB });
+      expect(await storageUsed(production.pool, user.user, "plan")).toMatchObject({ limit: STORAGE_LIMIT, reserve: STORAGE_RESERVE, extra: 3 * MB });
+      expect(await storageUsed(production.pool, user.user, "plan_or_test")).toMatchObject({ limit: 10 * MB, reserve: 0, extra: 3 * MB });
     } finally {
       await production.close();
     }
@@ -484,7 +484,7 @@ describe("put_storage_room docs", () => {
     expect((await setRoom(sylo, { extra: 0, docs: "blobs" })).json).toEqual({ extra: 0, limit: STORAGE_LIMIT, reserve: STORAGE_RESERVE_BLOBS });
     expect((await setRoom(sylo, { extra: 9 })).json).toEqual({ extra: 9, limit: STORAGE_LIMIT, reserve: STORAGE_RESERVE_BLOBS });
     // The quota follows the reserve: the room it holds is the plan's less the smaller reserve.
-    const held = await storageUsed(backend.pool, person.user.user, true);
+    const held = await storageUsed(backend.pool, person.user.user, "plan_or_test");
     expect(held.limit - held.reserve + held.extra).toBe(STORAGE_LIMIT - STORAGE_RESERVE_BLOBS + 9);
     expect((await setRoom(sylo, { extra: 9, docs: "object" })).json).toEqual({ extra: 9, limit: STORAGE_LIMIT, reserve: STORAGE_RESERVE });
     expect(await storedDocs(person)).toBe(false);
@@ -538,8 +538,12 @@ describe("put_storage_room docs", () => {
       expect((await put({ extra: 3 * MB })).json).toEqual({ extra: 3 * MB, limit: STORAGE_LIMIT, reserve: STORAGE_RESERVE });
       // Set underneath the route, as a stray write would: the quota reads the plan's reserve in production and the stored word only where docs may be moved.
       await production.pool.query("UPDATE api.users SET docs_in_blobs = true WHERE id = $1", [user.user]);
-      expect(await storageUsed(production.pool, user.user, false)).toMatchObject({ limit: STORAGE_LIMIT, reserve: STORAGE_RESERVE, extra: 3 * MB });
-      expect(await storageUsed(production.pool, user.user, true)).toMatchObject({ limit: STORAGE_LIMIT, reserve: STORAGE_RESERVE_BLOBS, extra: 3 * MB });
+      expect(await storageUsed(production.pool, user.user, "plan")).toMatchObject({ limit: STORAGE_LIMIT, reserve: STORAGE_RESERVE, extra: 3 * MB });
+      expect(await storageUsed(production.pool, user.user, "plan_or_test")).toMatchObject({
+        limit: STORAGE_LIMIT,
+        reserve: STORAGE_RESERVE_BLOBS,
+        extra: 3 * MB,
+      });
     } finally {
       await production.close();
     }

@@ -5,8 +5,23 @@ import { ACCOUNT_PLANS, type AccountPlan, PLAN_STORAGE, STORAGE_RESERVE, STORAGE
 import { MEMORY_KINDS } from "@sylo/protocol/client/drive";
 import type pg from "pg";
 import * as z from "zod";
+import { type Deployment, isLenient } from "../config.ts";
 import { ok, refusal } from "./answers.ts";
 import type { RouteHandler } from "./pipeline.ts";
+
+/**
+ * What bounds a deployment's storage (rule 79): the plan; the plan, or a test limit standing in for it, where the deployment is lenient; or, on a
+ * standalone server, no plan at all, so the disk it runs on is the only limit (rule 228).
+ */
+export type StorageBound = "plan" | "plan_or_test" | "disk";
+
+/** The bound `deployment`'s storage has. */
+export function storageBoundOf(deployment: Deployment): StorageBound {
+  if (deployment === "standalone") {
+    return "disk";
+  }
+  return isLenient(deployment) ? "plan_or_test" : "plan";
+}
 
 /** What a blob tombstone counts at most (rule 52), as a record's deletion does (rule 79): never more than the blob counted first uploaded. */
 export const TOMBSTONE_BYTES = 256;
@@ -30,12 +45,12 @@ export interface StorageRoom {
 /**
  * A user's bytes as rule 79 counts them: their records' newest versions and their blobs, a deletion or tombstone at most 256, read at once, with
  * the plan that bounds them and the room past it (rule 176). A home account's packages count as blobs do (rule 162): with its vault, they are what the plan's storage holds for it.
- * `testLimits` is whether this deployment lets a test limit stand in for the plan's, which production never does; there the stored one is ignored.
+ * `bound` is what bounds this deployment's storage: a stored test limit is read only where it may stand in for the plan, and ignored elsewhere.
  */
 export async function storageUsed(
   db: Pick<pg.Pool, "query">,
   userId: string,
-  testLimits: boolean,
+  bound: StorageBound,
 ): Promise<{ readonly records: number; readonly blobs: number; readonly plan: AccountPlan } & StorageRoom> {
   const { rows } = await db.query(
     "SELECT (SELECT coalesce(sum(size), 0)::bigint FROM api.records WHERE user_id = $1) AS records, " +
@@ -59,8 +74,21 @@ export async function storageUsed(
     records: used.records,
     blobs: used.blobs,
     plan: used.plan,
-    ...roomOf(used.plan, used.extra, testLimits ? used.testLimit : null, testLimits && used.docs),
+    ...roomUnder(bound, used),
   };
+}
+
+// The room `bound` gives a user: their plan's, a test limit's where one may stand in for it, or, where no plan bounds storage, the largest whole
+// number with nothing kept back, beside what their balance carries.
+function roomUnder(
+  bound: StorageBound,
+  user: { readonly plan: AccountPlan; readonly extra: number; readonly testLimit: number | null; readonly docs: boolean },
+): StorageRoom {
+  if (bound === "disk") {
+    return { limit: Number.MAX_SAFE_INTEGER, reserve: 0, extra: user.extra };
+  }
+  const tests = bound === "plan_or_test";
+  return roomOf(user.plan, user.extra, tests ? user.testLimit : null, tests && user.docs);
 }
 
 /**
@@ -119,9 +147,9 @@ export function quotaLeft(used: { readonly records: number; readonly blobs: numb
  * `get_usage` (rule 145): the bytes rule 79 counts for the user now, the share that is memory and the share that is files, the limit and the reserve
  * kept for what only the person's object holds, and from 1.40 the room past the plan their balance carries.
  */
-export function getUsage(pool: Pick<pg.Pool, "query">, testLimits: boolean): RouteHandler {
+export function getUsage(pool: Pick<pg.Pool, "query">, bound: StorageBound): RouteHandler {
   return async ({ user }) => {
-    const [counted, room] = await Promise.all([storageParts(pool, user.id), roomFor(pool, user.id, testLimits)]);
+    const [counted, room] = await Promise.all([storageParts(pool, user.id), roomFor(pool, user.id, bound)]);
     return ok({ used: counted.used, limit: room.limit, reserve: room.reserve, memory: counted.memory, files: counted.files, extra: room.extra });
   };
 }
@@ -133,15 +161,14 @@ const roomRow = z.strictObject({
   docs: z.boolean(),
 });
 
-async function roomFor(db: Pick<pg.Pool, "query">, userId: string, testLimits: boolean): Promise<StorageRoom> {
+async function roomFor(db: Pick<pg.Pool, "query">, userId: string, bound: StorageBound): Promise<StorageRoom> {
   const { rows } = await db.query(
     "SELECT coalesce((SELECT plan FROM api.users WHERE id = $1), 'free') AS plan, coalesce((SELECT storage_extra FROM api.users WHERE id = $1), 0)::bigint AS extra, " +
       '(SELECT storage_test_limit FROM api.users WHERE id = $1)::bigint AS "testLimit", ' +
       "coalesce((SELECT docs_in_blobs FROM api.users WHERE id = $1), false) AS docs",
     [userId],
   );
-  const row = roomRow.parse(rows[0]);
-  return roomOf(row.plan, row.extra, testLimits ? row.testLimit : null, testLimits && row.docs);
+  return roomUnder(bound, roomRow.parse(rows[0]));
 }
 
 /**
@@ -149,11 +176,11 @@ async function roomFor(db: Pick<pg.Pool, "query">, userId: string, testLimits: b
  * smaller than the plan's for a test (null clears it) and where the account's documents are held (`docs`). It deletes nothing and opens no record or blob; the CHECKs of `storage_extra` and `storage_test_limit`
  * bound what a wrong edge can set.
  */
-export function putStorageRoom(pool: Pick<pg.Pool, "query">, testLimits: boolean): RouteHandler {
+export function putStorageRoom(pool: Pick<pg.Pool, "query">, bound: StorageBound): RouteHandler {
   return async ({ user, body }) => {
     const { extra, test_limit: testLimit, docs } = body as z.infer<typeof putStorageRoomBodySchema>;
-    // A test limit and where the documents are held are staging aids: in production either is refused and nothing changes.
-    if ((testLimit !== undefined || docs !== undefined) && !testLimits) {
+    // A test limit and where the documents are held are staging aids: where the deployment isn't lenient either is refused and nothing changes.
+    if ((testLimit !== undefined || docs !== undefined) && bound !== "plan_or_test") {
       return refusal("caller_not_allowed");
     }
     const sets = ["storage_extra = $2"];
@@ -170,7 +197,7 @@ export function putStorageRoom(pool: Pick<pg.Pool, "query">, testLimits: boolean
     if (rowCount === 0) {
       return refusal("unknown_account");
     }
-    const room = await roomFor(pool, user.id, testLimits);
+    const room = await roomFor(pool, user.id, bound);
     return ok({ extra: room.extra, limit: room.limit, reserve: room.reserve });
   };
 }

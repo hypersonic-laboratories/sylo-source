@@ -84,7 +84,7 @@ describe("the command line a deployment offers", () => {
     [undefined, true, false],
     ["preview", true, false],
   ])("a home on %s asked for the work ledger: %s, offers it: %s", ([homeEnvironment, ledger, offered]) => {
-    const line = commandLineFor("home", { hands: false, homeEnvironment, ...(ledger === undefined ? {} : { ledger }) });
+    const line = commandLineFor("home", { hands: false, signing: { HOME_ENVIRONMENT: homeEnvironment }, ...(ledger === undefined ? {} : { ledger }) });
     expect(line.catalog.namespaces.some((namespace) => namespace.name === "ledger")).toBe(offered);
     expect(line.index().includes("ledger:")).toBe(offered);
   });
@@ -99,12 +99,12 @@ describe("the command line a deployment offers", () => {
     ["home", "staging", true],
     ["home", undefined, false],
   ])("%s (a home on %s) offers the loop's namespaces: %s", ([deployment, homeEnvironment, offered]) => {
-    const line = commandLineFor(deployment, { hands: false, ledger: true, bundles: true, chats: true, homeEnvironment });
+    const line = commandLineFor(deployment, { hands: false, ledger: true, bundles: true, chats: true, signing: { HOME_ENVIRONMENT: homeEnvironment } });
     for (const name of ["ledger", "bundle"]) {
       expect(line.catalog.namespaces.some((namespace) => namespace.name === name)).toBe(offered);
     }
     expect(help(line.catalog, ["chat", "threads"]).ok).toBe(offered);
-    expect(commandCapsFor(deployment, { caps: ALL_COMMAND_CAPS, homeEnvironment }) !== undefined).toBe(offered);
+    expect(commandCapsFor(deployment, { caps: ALL_COMMAND_CAPS, signing: { HOME_ENVIRONMENT: homeEnvironment } }) !== undefined).toBe(offered);
   });
 
   // `sylo calc run` is staging's and local's (`offersSandbox`): the index of a home, of production and of an unknown deployment leaves it out, and so is a host with no
@@ -117,7 +117,7 @@ describe("the command line a deployment offers", () => {
     ["production, a sandbox asked for", "production", { hands: false, sandbox: true }, false],
     ["an unknown deployment", undefined, { hands: false, sandbox: true }, false],
     ["a home", "home", { hands: false }, false],
-    ["a home on staging, a sandbox asked for", "home", { hands: false, homeEnvironment: "staging", sandbox: true }, false],
+    ["a home on staging, a sandbox asked for", "home", { hands: false, signing: { HOME_ENVIRONMENT: "staging" }, sandbox: true }, false],
   ])("%s lists calc run: %s", ([, deployment, options, listed]) => {
     const line = commandLineFor(deployment, options);
     expect(line.catalog.actions.some((each) => each.namespace === "calc" && each.action === "run")).toBe(listed);
@@ -221,7 +221,7 @@ describe("the lab capabilities in the command line", () => {
   });
 
   test("offers a home none unless its environment is known, and a mode with none offers none", () => {
-    expect(commandCapsFor("home", { caps: ALL_COMMAND_CAPS, homeEnvironment: "production" })).toBeDefined();
+    expect(commandCapsFor("home", { caps: ALL_COMMAND_CAPS, signing: { HOME_ENVIRONMENT: "production" } })).toBeDefined();
     expect(commandCapsFor("home", { caps: ALL_COMMAND_CAPS })).toBeUndefined();
     expect(commandCapsFor("staging", { caps: new Set() })).toBeUndefined();
     expect(commandCapsFor("staging", {})).toBeUndefined();

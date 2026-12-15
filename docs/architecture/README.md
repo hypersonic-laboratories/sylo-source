@@ -758,8 +758,9 @@ hardware-attested. Someone inside Cloudflare's running servers, or anyone who ca
 - **Every Cloudflare-only capability** (the browser box, key release, blob storage, alarms) sits behind an interface.
 - **The `sylo` catalogue** also builds as a Node binary.
 - **The backend** uses nothing host-specific beyond its deploy config.
-- **Later, a self-hosted Sylo** runs the same Workers on workerd (Cloudflare's open-source runtime) next to the backend, Postgres, an S3-compatible
-  store, a Chromium container and the `sylo` binary.
+- **A standalone server** runs the same edge Worker on workerd (Cloudflare's open-source runtime) next to the backend and Postgres, for a person with no
+  account of ours: the deployment `standalone`, which answers as production does but has no jurisdiction and reaches nothing of ours
+  ([`standalone.md`](standalone.md)). Its backend's side and the image that runs both are still to come.
 
 ## Environments
 

@@ -354,7 +354,7 @@ function bareHead(person: Person, entry: TapeMap): Uint8Array {
 describe("a device is approved with one presence signature, with the real core", () => {
   let joinings = 0;
   async function joining(person: Person) {
-    const crypto: SyloCrypto = await instance(backend.deployment);
+    const crypto: SyloCrypto = await instance(backend.environment);
     const joiner: DevDevice = crypto.createDevDevice();
     joinings += 1;
     const { pairing } = await offered(person, "device", `one-prompt ${joinings}`);
@@ -412,7 +412,7 @@ describe("a device is approved with one presence signature, with the real core",
   it("refuses a head that adds another device than the one named", async () => {
     const person = await registered();
     const { id, pairing } = await joining(person);
-    const other = (await instance(backend.deployment)).createDevDevice();
+    const other = (await instance(backend.environment)).createDevDevice();
     const refused = await signedWith(person, pairing.id, { device: id, head: b64(addingHead(person, other.deviceEntry())) }, "background");
     expect(refused.status).toBe(401);
     expect(refused.json).toMatchObject({ error: "proof_refused", detail: "change_mismatch" });
@@ -423,7 +423,7 @@ describe("a device is approved with one presence signature, with the real core",
   it("refuses a head that adds the device and another with it", async () => {
     const person = await registered();
     const { id, pairing, entry } = await joining(person);
-    const other = (await instance(backend.deployment)).createDevDevice();
+    const other = (await instance(backend.environment)).createDevDevice();
     const last = person.chain.last();
     const devices = [person.device.deviceEntry(), entry, other.deviceEntry()].sort((a, b) => Buffer.compare(a.id as Uint8Array, b.id as Uint8Array));
     const members: TapeMap = {
@@ -479,7 +479,7 @@ describe("a device is approved with one presence signature, with the real core",
 
   it("refuses a head whose statement another device of the account signed", async () => {
     const person = await registered();
-    const crypto: SyloCrypto = await instance(backend.deployment);
+    const crypto: SyloCrypto = await instance(backend.environment);
     // A second device joins first, with a presence statement of the person's own.
     const second = crypto.createDevDevice();
     const joined = addingHead(person, second.deviceEntry());
@@ -578,7 +578,7 @@ describe("a device is approved with one presence signature, with the real core",
 
   it("answers the next request that needs the person's chain correctly after a head it refused was checked", async () => {
     const person = await registered();
-    const crypto: SyloCrypto = await instance(backend.deployment);
+    const crypto: SyloCrypto = await instance(backend.environment);
     const second = crypto.createDevDevice();
     const joined = addingHead(person, second.deviceEntry());
     expect(
@@ -772,7 +772,7 @@ describe("an extension's link does not end for time, with the real core", () => 
 describe("a new device joins, with the real core", () => {
   it("claims a session as a sign-in's, posts the head its approver signed, and registers with its own proof", async () => {
     const person = await registered();
-    const crypto: SyloCrypto = await instance(backend.deployment);
+    const crypto: SyloCrypto = await instance(backend.environment);
     const joiner: DevDevice = crypto.createDevDevice();
     const id = encodeBase64url(joiner.info().id);
     const { pairing, offer } = await offered(person, "device", "tablet");

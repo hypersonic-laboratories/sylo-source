@@ -643,17 +643,7 @@ import { JournalItemsWire } from "./journal-items-wire.ts";
 import { journalRank, restsOf } from "./journal-reading.ts";
 import { JournalWire } from "./journal-wire.ts";
 import { KeepingDesk } from "./keeping.ts";
-import {
-  buildKeySet,
-  HOME_RECEIPTS,
-  type KeyReleaseEnv,
-  lockPasswordPort,
-  type ObjectAnswer,
-  passStamp,
-  type ReceiptKeys,
-  redeem,
-  releaseState,
-} from "./keyrelease.ts";
+import { type KeyReleaseEnv, lockPasswordPort, type ObjectAnswer, passStamp, type ReceiptKeys, receiptKeysFor, redeem, releaseState } from "./keyrelease.ts";
 import { KnowHowDesk } from "./know-how-desk.ts";
 import { KnowHowWire } from "./know-how-wire.ts";
 import { LanguageKeeper } from "./language-keeper.ts";
@@ -875,7 +865,8 @@ import { routineSendWords, type SendWords, taskSendWords, turnSendWords } from "
 import { senderWords } from "./sent-from-words.ts";
 import { coreSigner, readServiceKey } from "./service-key.ts";
 import { servicesFor } from "./services/choose.ts";
-import { type KeptTotals, onlyTheirChrome, type Service, type Services, whenOffered } from "./services/services.ts";
+import { onlyTheirChrome, type Services, whenOffered } from "./services/services.ts";
+import { planSaidBy } from "./services/spend-day.ts";
 import { sessionControl } from "./session-control.ts";
 import { PendingControls, planOf } from "./session-control-pending.ts";
 import { SignedInRuns } from "./signed-in-runs.ts";
@@ -1000,15 +991,6 @@ import { synced as storageSynced } from "./within.ts";
 import { type Reader, WorkFolderDesk } from "./work-folder-desk.ts";
 import { YesWrites } from "./yes-writes.ts";
 import { ZoneKeeper } from "./zone-keeper.ts";
-
-/** What a release's receipt is checked against: at home the home device's key, as the keeper releases (key release spec, rule 67), else the
- * key set this build carries; none for an unknown deployment. */
-function receiptKeysOf(env: SyloEnv, deployment: Deployment | undefined, log: Log): ReceiptKeys | undefined {
-  if (deployment === undefined) {
-    return undefined;
-  }
-  return isHome(deployment) ? HOME_RECEIPTS : buildKeySet(env, deployment, log);
-}
 
 /**
  * Where a Sylo is created: its deployment's jurisdiction, or on staging the United States' for an account `US_SYLOS` names (`syloJurisdictionFor`), a
@@ -2461,17 +2443,19 @@ export class Sylo extends DurableObject<SyloEnv> {
     this.#spend = new AccountSpend({
       storage: ctx.storage,
       now: () => Date.now(),
-      ceiling: () => {
-        const plan = this.#sparksPlan(env);
-        const test = this.#spendTest(env);
-        const own = plan === "max" ? MAX_PLAN_DAY : accountCeiling(personPlan(plan));
-        return test === undefined ? own : { usd: Math.max(own.usd, test.usd), calls: Math.max(own.calls, MAX_PLAN_DAY.calls) };
-      },
-      plan: () => {
-        const id = this.#sparksPlan(env);
-        return { id, sparksPerWeek: this.#spendTest(env)?.sparksPerWeek ?? weeklySparks(id, env), known: this.#planKnown(env) };
-      },
-      relayPlan: this.#services.planSource === "relay",
+      // A place that sells no plans sets the day itself, and then none of the plan's lookup below is read.
+      ...planSaidBy(this.#services.planSource, {
+        ceiling: () => {
+          const plan = this.#sparksPlan(env);
+          const test = this.#spendTest(env);
+          const own = plan === "max" ? MAX_PLAN_DAY : accountCeiling(personPlan(plan));
+          return test === undefined ? own : { usd: Math.max(own.usd, test.usd), calls: Math.max(own.calls, MAX_PLAN_DAY.calls) };
+        },
+        plan: () => {
+          const id = this.#sparksPlan(env);
+          return { id, sparksPerWeek: this.#spendTest(env)?.sparksPerWeek ?? weeklySparks(id, env), known: this.#planKnown(env) };
+        },
+      }),
       log: this.#log,
       alert: (kind) => this.#errors.report(new SpendAlert(kind), "spend", kind),
       alertUsd: alertUsdOf(env),
@@ -2505,7 +2489,7 @@ export class Sylo extends DurableObject<SyloEnv> {
     const ownName = ctx.id.name ?? this.#userId;
     const name = ownName === undefined ? undefined : parseSyloName(ownName);
     if (name?.kind === "account") {
-      this.#sealed = sealedFor(ctx.storage, env, deployment, name.account, this.#log, this.#services.keptTotals);
+      this.#sealed = sealedFor(ctx.storage, env, deployment, name.account, this.#log, this.#services);
       this.#sealed.keys.costs = this.#meter;
       this.#plan = this.#newPlanRead(this.#sealed);
       // Never at home, whose own chain names its computer: there the object is the person's Sylo itself.
@@ -2523,7 +2507,7 @@ export class Sylo extends DurableObject<SyloEnv> {
         heads: (from) => this.#headSource()(from),
         now: () => Date.now(),
       });
-      const keySet = receiptKeysOf(env, deployment, this.#log);
+      const keySet = receiptKeysFor(env, deployment, this.#services.receipts, this.#log);
       this.#routineRuns = this.#newRoutineRuns(this.#sealed, this.#routineDesk, keySet);
       this.#taskKeys = this.#newTaskKeys(this.#sealed, keySet);
       this.#companions = this.#newCompanions(this.#sealed, this.#routineDesk, keySet);
@@ -2843,7 +2827,7 @@ export class Sylo extends DurableObject<SyloEnv> {
     this.#owedEnds = this.#newOwedEnds();
     this.#greeting = this.#newGreeting();
     // At home the account's own environment decides, as the cloud's does for it: one switch for both (`offersHandsTo`).
-    this.#takesHosts = offersHandsTo(deployment, env.HOME_ENVIRONMENT);
+    this.#takesHosts = offersHandsTo(deployment, env);
     this.#handover = new HandoverDesk({
       journal: () => this.#prefs.remoteJournal(),
       linked: (hostId) => !this.#hosts.hosts.wasUnlinked(hostId),
@@ -3437,7 +3421,7 @@ export class Sylo extends DurableObject<SyloEnv> {
       this.#sealed === undefined ? undefined : new PurchaseRecords({ sql: ctx.storage.sql, keys: this.#sealed.keys, log: this.#log, now: () => Date.now() });
     this.#payments = this.#newPayments();
     this.#sandbox = sandboxFor(deployment, env);
-    this.#commandLine = commandLineFor(deployment, { hands: false, homeEnvironment: env.HOME_ENVIRONMENT, sandbox: this.#sandbox !== undefined });
+    this.#commandLine = commandLineFor(deployment, { hands: false, signing: env, sandbox: this.#sandbox !== undefined });
     this.#workLedger = new WorkLedgerDesk({
       store: this.#store.workLedger,
       enabled: () => true,
@@ -8725,10 +8709,7 @@ export class Sylo extends DurableObject<SyloEnv> {
 
   /** Whether this deployment has custom connectors at all: one that honours loop modes and is not production (invariant 7). */
   #customOffered(): boolean {
-    return offersCustomConnectors({
-      deployment: readDeployment(this.env.SYLO_ENV),
-      homeEnvironment: this.env.HOME_ENVIRONMENT,
-    });
+    return offersCustomConnectors(readDeployment(this.env.SYLO_ENV), this.env);
   }
 
   #newCustomIfSealed(): CustomConnectors | undefined {
@@ -16275,7 +16256,7 @@ export class Sylo extends DurableObject<SyloEnv> {
    * background model alone with no tool, a batch of notes at a time; a note it confirms is archived as history in one step as your Sylo's change.
    */
   #ownStateMode(): ReturnType<typeof cleanupModeFor> {
-    return cleanupModeFor(readDeployment(this.env.SYLO_ENV), this.env.HOME_ENVIRONMENT, this.ctx.id.name ?? this.#userId);
+    return cleanupModeFor(readDeployment(this.env.SYLO_ENV), this.env, this.ctx.id.name ?? this.#userId);
   }
 
   #newOwnStateCleanup(): OwnStateCleanup {
@@ -16639,7 +16620,7 @@ export class Sylo extends DurableObject<SyloEnv> {
     }
     const core = (): SyloCrypto => {
       this.#appSealCrypto ??= SyloCrypto.instantiate(cryptoModule, {
-        environment: cryptoEnvironment(readDeployment(this.env.SYLO_ENV), this.env.HOME_ENVIRONMENT) ?? "local",
+        environment: cryptoEnvironment(readDeployment(this.env.SYLO_ENV), this.env) ?? "local",
       });
       return this.#appSealCrypto;
     };
@@ -17210,11 +17191,11 @@ export class Sylo extends DurableObject<SyloEnv> {
   /** The Hub's skills over the seed this build carries: staging's, local's and a home of either read the staging seed; production's and a home on production read production's. */
   #newSkills(): SkillsDesk {
     const deployment = readDeployment(this.env.SYLO_ENV);
-    const text = hubSeedText(deployment, this.env.HOME_ENVIRONMENT);
+    const text = hubSeedText(deployment, this.env);
     const seed = text === undefined ? undefined : (JSON.parse(text) as HubSeed);
     const core = (): HubCore => {
       // The Hub's checks use no key, so this instance is apart from the object's keys and drops nothing of theirs.
-      this.#hubCrypto ??= SyloCrypto.instantiate(cryptoModule, { environment: cryptoEnvironment(deployment, this.env.HOME_ENVIRONMENT) ?? "local" });
+      this.#hubCrypto ??= SyloCrypto.instantiate(cryptoModule, { environment: cryptoEnvironment(deployment, this.env) ?? "local" });
       return this.#hubCrypto;
     };
     // The desk reads staging's Hub (`env` below): production's seed is not read here yet, so its live head is not looked for either.
@@ -17779,7 +17760,7 @@ export class Sylo extends DurableObject<SyloEnv> {
     return new StickerWire({
       log: this.#log,
       stickers: this.#store.stickers,
-      offered: offeredStickers(stickerSources(deployment, this.env.HOME_ENVIRONMENT)),
+      offered: offeredStickers(stickerSources(deployment, this.env)),
       now: () => Date.now(),
       ready: () => this.#sealed === undefined || this.#isReady,
       look: () => (this.#profile === undefined ? undefined : { species: this.#profile.character }),
@@ -21040,7 +21021,7 @@ export class Sylo extends DurableObject<SyloEnv> {
       this.#apps.record,
       deployment,
       (app) => app === "remote" && this.#runsCode(),
-      this.env.HOME_ENVIRONMENT,
+      this.env,
       (app) => app === "remote",
     );
     // The Hub tool apps that stand.
@@ -21066,7 +21047,7 @@ export class Sylo extends DurableObject<SyloEnv> {
       apps,
       hubApps,
       hubAway,
-      homeEnvironment: this.env.HOME_ENVIRONMENT,
+      signing: this.env,
       sandbox: this.#sandbox !== undefined,
       ...(callsSoon ? { callsSoon } : {}),
       ...(hq ? { hq } : {}),
@@ -22349,7 +22330,7 @@ export class Sylo extends DurableObject<SyloEnv> {
       this.#apps.record,
       readDeployment(this.env.SYLO_ENV),
       (app) => app === "remote" && this.#runsCode(),
-      this.env.HOME_ENVIRONMENT,
+      this.env,
       (app) => app === "remote",
     ).includes("remote");
   }
@@ -24334,9 +24315,9 @@ export class Sylo extends DurableObject<SyloEnv> {
     }
   }
 
-  /** What keeps this account's plan, where this deployment has a backend to ask. */
+  /** What keeps this account's plan, where this deployment has a backend to ask and a plan to read: none where its configuration sets the day. */
   #newPlanRead({ backend }: Sealed): PlanRead | undefined {
-    return backend === undefined
+    return backend === undefined || typeof this.#services.planSource === "object"
       ? undefined
       : new PlanRead({
           storage: this.ctx.storage,
@@ -24519,7 +24500,7 @@ export class Sylo extends DurableObject<SyloEnv> {
       return (input) => keys.sealTrace(input);
     }
     this.#traceCrypto ??= SyloCrypto.instantiate(cryptoModule, {
-      environment: cryptoEnvironment(readDeployment(this.env.SYLO_ENV), this.env.HOME_ENVIRONMENT) ?? "local",
+      environment: cryptoEnvironment(readDeployment(this.env.SYLO_ENV), this.env) ?? "local",
     });
     const crypto = this.#traceCrypto;
     return (input) => {
@@ -25241,14 +25222,14 @@ function sealedFor(
   deployment: Deployment | undefined,
   account: Uint8Array,
   log: Log,
-  totals: Service<KeptTotals>,
+  services: Pick<Services, "keptTotals" | "backendTransport">,
 ): Sealed {
-  const environment = cryptoEnvironment(deployment, env.HOME_ENVIRONMENT);
+  const environment = cryptoEnvironment(deployment, env);
   if (deployment === undefined || environment === undefined) {
     throw new Error("a sealed Sylo needs a known deployment");
   }
   const keys = new SyloKeys(cryptoModule, environment, account, storage);
-  const store = new SealedStore(storage, keys, log, totals);
+  const store = new SealedStore(storage, keys, log, services.keptTotals);
   if (isHome(deployment)) {
     // At home the records stay in this storage and the account's routes go through the computer's keeper: no key of ours is bound there.
     return { keys, store, backend: HomeBackend.open(storage, env, cryptoModule, environment, encodeBase64url(account), keys) };
@@ -25258,7 +25239,8 @@ function sealedFor(
     return { keys, store, backend: undefined };
   }
   const signer = coreSigner(cryptoModule, { environment, name: serviceKey.name, seed: serviceKey.seed });
-  const client = new BackendClient({ url: env.BACKEND_URL, account: encodeBase64url(account), signer });
+  const way = whenOffered(services.backendTransport);
+  const client = new BackendClient({ url: env.BACKEND_URL, account: encodeBase64url(account), signer, ...(way === undefined ? {} : { fetch: way.fetch }) });
   return { keys, store, backend: new SyloBackend(client, keys) };
 }
 

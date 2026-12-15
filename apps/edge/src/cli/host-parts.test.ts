@@ -49,7 +49,7 @@ const FLAGS: { readonly [K in keyof CommandLineOptions]-?: "row" | "no actions" 
   learnedSkills: "row",
   recallChecks: "no optional part",
   podApps: "row",
-  homeEnvironment: "no actions",
+  signing: "no actions",
   hq: "row",
   inBrowser: "row",
 };

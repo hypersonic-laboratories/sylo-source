@@ -6,7 +6,7 @@
 
 import type { platforms } from "@sylo/protocol/api/routes";
 import { STAGING_DOWNLOAD_PAGE } from "@sylo/protocol/deployments";
-import type { Deployment } from "../config.ts";
+import type { Environment } from "../config.ts";
 import { dayAndTime, type EmailLanguage } from "./language.ts";
 import { type Block, type EmailParts, type RenderedEmail, renderEmail } from "./layout.ts";
 
@@ -21,10 +21,10 @@ export const CODE_MINUTES = 10;
 export const PRODUCTION_DOWNLOAD_PAGE = "https://sylo.im/download";
 
 /**
- * Where the welcome and the nudge send someone who wants Sylo on another device: their deployment's download page, as the app's own is (rule 211).
- * Staging's for a local backend too, as no machine publishes releases.
+ * Where the welcome and the nudge send someone who wants Sylo on another device: the download page of the environment the backend checks under,
+ * whose builds are the ones that reach it, as the app's own is (rule 211). Staging's for a local backend too, as no machine publishes releases.
  */
-export const DOWNLOAD_PAGES: Readonly<Record<Deployment, string>> = {
+export const DOWNLOAD_PAGES: Readonly<Record<Environment, string>> = {
   local: STAGING_DOWNLOAD_PAGE,
   staging: STAGING_DOWNLOAD_PAGE,
   production: PRODUCTION_DOWNLOAD_PAGE,
@@ -115,9 +115,9 @@ const welcomeWords: Words<[downloadPage: string]> = {
   }),
 };
 
-/** The welcome: once, when the person's account first starts (their first head is stored). Its button is `deployment`'s download page. */
-export function welcomeEmail(deployment: Deployment, language: EmailLanguage = "en"): RenderedEmail {
-  return draw(welcomeWords, language, DOWNLOAD_PAGES[deployment]);
+/** The welcome: once, when the person's account first starts (their first head is stored). Its button is `environment`'s download page. */
+export function welcomeEmail(environment: Environment, language: EmailLanguage = "en"): RenderedEmail {
+  return draw(welcomeWords, language, DOWNLOAD_PAGES[environment]);
 }
 
 // ── security: a new device ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -281,10 +281,10 @@ const nudgeWords: Words<[stopUrl: string, downloadPage: string]> = {
 
 /**
  * The one reminder to someone who signed in but never started their account. It isn't about the account's safety, so it carries `stopUrl`; its
- * button is `deployment`'s download page.
+ * button is `environment`'s download page.
  */
-export function nudgeEmail(stopUrl: string, deployment: Deployment, language: EmailLanguage = "en"): RenderedEmail {
-  return draw(nudgeWords, language, stopUrl, DOWNLOAD_PAGES[deployment]);
+export function nudgeEmail(stopUrl: string, environment: Environment, language: EmailLanguage = "en"): RenderedEmail {
+  return draw(nudgeWords, language, stopUrl, DOWNLOAD_PAGES[environment]);
 }
 
 // ── deleting an account (rule 126) ───────────────────────────────────────────────────────────────────────────────────────────────────────

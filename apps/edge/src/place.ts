@@ -6,7 +6,7 @@
 import { type CompiledModule, type Environment, SyloCrypto } from "@sylo/crypto";
 import { decodeEdgeRequest, type PlaceToken, type RequestCredentials } from "@sylo/protocol/api/routes";
 import { serviceHeaders } from "@sylo/protocol/api/service";
-import { type Deployment, readDeployment } from "./env.ts";
+import { cryptoEnvironment, type Deployment, readDeployment, type SigningEnv } from "./env.ts";
 import { type Log, logEvent } from "./log.ts";
 import { readServiceKey } from "./service-key.ts";
 
@@ -17,7 +17,7 @@ const COUNTRY = /^[A-Z0-9]{2}$/;
 /** How long a source waits once past its limit: the binding's period, a minute (`wrangler.jsonc`). */
 const RETRY_AFTER_SECONDS = "60";
 
-/** What the route reads of the Worker's bindings: the deployment and the edge's service key, which signs the token. */
+/** What the route reads of the Worker's bindings: the deployment and the edge's service key, which signs the token, beside the environment it signs under. */
 export interface PlaceEnv {
   readonly SYLO_ENV?: string;
   readonly EDGE_SERVICE_KEY?: string;
@@ -125,7 +125,7 @@ export function signPlace(
  */
 export async function placeRoute(
   request: Request,
-  env: PlaceEnv,
+  env: PlaceEnv & SigningEnv,
   module: CompiledModule,
   options: { readonly now?: number; readonly log?: Log } = {},
 ): Promise<Response> {
@@ -135,7 +135,7 @@ export async function placeRoute(
   return response;
 }
 
-async function answer(request: Request, env: PlaceEnv, module: CompiledModule, now: number): Promise<Response> {
+async function answer(request: Request, env: PlaceEnv & SigningEnv, module: CompiledModule, now: number): Promise<Response> {
   if (request.method === "OPTIONS") {
     return new Response(null, { status: 204, headers: CORS });
   }
@@ -149,9 +149,10 @@ async function answer(request: Request, env: PlaceEnv, module: CompiledModule, n
     return json(429, { error: "rate_limited" }, { "retry-after": RETRY_AFTER_SECONDS });
   }
   const deployment: Deployment | undefined = readDeployment(env.SYLO_ENV);
-  // A home has no service key of ours, and no place to sign: the edge's alone.
-  if (deployment === undefined || deployment === "home" || env.EDGE_SERVICE_KEY === undefined || readServiceKey(env.EDGE_SERVICE_KEY) === undefined) {
+  // A home has no service key of ours, and no place to sign: the edge's alone. A standalone server signs under the environment it names.
+  const environment = cryptoEnvironment(deployment, env);
+  if (environment === undefined || deployment === "home" || env.EDGE_SERVICE_KEY === undefined || readServiceKey(env.EDGE_SERVICE_KEY) === undefined) {
     return json(503, { error: "unavailable" });
   }
-  return json(200, { place: signPlace(module, { environment: deployment, secret: env.EDGE_SERVICE_KEY }, now, request) });
+  return json(200, { place: signPlace(module, { environment, secret: env.EDGE_SERVICE_KEY }, now, request) });
 }

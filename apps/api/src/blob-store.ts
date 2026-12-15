@@ -1,5 +1,5 @@
 // Where blobs' bytes live (docs/specs/backend-api/v1.md, rules 47 to 52): a volume (packages/protocol/src/volume.ts), here Sylo's bucket, an
-// S3-compatible store on Railway, or memory in tests.
+// S3-compatible store on Railway, a folder on the backend's own machine for a backend with no S3 server, or memory in tests.
 // Each object holds the bytes a blob was first uploaded as, ciphertext the backend can't open, under a name the backend makes; the database
 // holds the rest, among it the volume the object is on (`api.blobs.volume`, `cloud` for every blob there is today). A store refuses bytes whose
 // SHA-256 isn't the one it is given, so it keeps exactly what the backend checked.
@@ -7,6 +7,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { Readable } from "node:stream";
 import { encodeBase64url } from "@sylo/protocol/base64url";
 import { type ByteStream, CLOUD_VOLUME, type Volume, type VolumeFailure, type VolumeId, type VolumeResult } from "@sylo/protocol/volume";
+import { diskVolume } from "./disk-volume.ts";
 import { type Bucket, BucketError } from "./s3.ts";
 import { s3Volume } from "./s3-volume.ts";
 
@@ -111,6 +112,14 @@ export function volumeStore(volume: Volume): BlobStore {
  */
 export function bucketStore(bucket: Bucket): BlobStore {
   return volumeStore(s3Volume({ id: CLOUD_VOLUME, kind: "cloud", bucket }));
+}
+
+/**
+ * The blob store in a folder on the backend's own machine (`BLOB_DIR`), for a backend with no S3 server: each upload checked for its length and SHA-256
+ * before it is linked in under its name. It is the account's one place on that deployment, the volume `cloud`, so every row names the same volume.
+ */
+export function diskStore(folder: string): BlobStore {
+  return volumeStore(diskVolume({ id: CLOUD_VOLUME, folder }));
 }
 
 /** A store in memory, for tests: it checks what it takes as the bucket does. */

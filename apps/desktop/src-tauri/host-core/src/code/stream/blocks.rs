@@ -167,6 +167,9 @@ pub struct Block {
     /// Whether the record came from another session of the program (`origin.kind` is `peer`): the shape a send into a running session takes. Never sent.
     #[serde(skip)]
     pub peer: bool,
+    /// A wrapped queued message held as an envelope until a send key names it as one this host wrote; without a key it draws nothing. Never sent.
+    #[serde(skip)]
+    pub wrapped: bool,
     /// The record's words as written, when `text` is a presentation of them: what a send key's digest is matched against. Never sent.
     #[serde(skip)]
     pub raw: String,
@@ -197,6 +200,7 @@ impl Block {
             key: None,
             receipt: None,
             peer: false,
+            wrapped: false,
             raw: String::new(),
             at: None,
         }

@@ -14,14 +14,14 @@ describe("the deployment's gate", () => {
     expect(servesApp("remote", undefined)).toBe(false);
     expect(catalogueApps(listed, undefined, holds)).toEqual([]);
     expect(servesApp("remote", "home")).toBe(false);
-    expect(servesApp("remote", "home", "home")).toBe(false);
+    expect(servesApp("remote", "home", { HOME_ENVIRONMENT: "home" })).toBe(false);
     expect(catalogueApps(listed, "home", holds)).toEqual([]);
   });
 
   it("serves Remote wherever device hosts connect: locally, on staging, in production, and at a home of one of their accounts", () => {
     for (const deployment of ["local", "staging", "production"] as Deployment[]) {
       expect(servesApp("remote", deployment), deployment).toBe(true);
-      expect(servesApp("remote", "home", deployment), deployment).toBe(true);
+      expect(servesApp("remote", "home", { HOME_ENVIRONMENT: deployment }), deployment).toBe(true);
     }
     expect(catalogueApps(listed, "production", holds)).toEqual(["remote"]);
     expect(catalogueApps(listed, "production", lacks)).toEqual([]);

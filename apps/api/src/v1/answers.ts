@@ -4,7 +4,7 @@ import { unlink } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Readable } from "node:stream";
+import { pipeline, Readable } from "node:stream";
 import { API_VERSION, type ApiErrorCode, errorStatuses, VERSION_HEADER } from "@sylo/protocol/api/routes";
 
 // The version this backend serves, which callers read before they send what a minor adds (rule 7): every rule of 1.15, the one storage quota, `get_usage`, pairings, the task notification and sealed notices included.
@@ -74,7 +74,7 @@ export function writeAnswer(outgoing: ServerResponse, answer: Answer, until?: Pr
 }
 
 // A blob's bytes stream from the bucket as they're sent. Their length is known before, so a failure partway shows as a cut connection, never
-// as a shorter blob.
+// as a shorter blob; and a client that goes away ends the read at once, letting go of the store's socket or open file rather than leaving it to be collected.
 function writeBytes(outgoing: ServerResponse, status: number, bytes: BytesBody): void {
   outgoing.writeHead(status, {
     "content-type": "application/octet-stream",
@@ -86,8 +86,7 @@ function writeBytes(outgoing: ServerResponse, status: number, bytes: BytesBody):
   });
   bytes.open().then(
     (stream) => {
-      stream.once("error", () => outgoing.destroy());
-      stream.pipe(outgoing);
+      pipeline(stream, outgoing, () => undefined);
     },
     () => outgoing.destroy(),
   );

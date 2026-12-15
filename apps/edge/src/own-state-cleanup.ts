@@ -19,7 +19,7 @@
 import { fitsTheCall, OWN_STATE_BATCH, type OwnStateAsk, type OwnStateRead, ownStateRequest, readOwnStateAnswer } from "@sylo/loop/note-own-state";
 import { type KeepingRead, MAX_NOTES, type Note, type NoteStore } from "@sylo/loop/store";
 import { leftOutBy } from "@sylo/protocol/client/keeping";
-import { cryptoEnvironment, type Deployment } from "./env.ts";
+import { cryptoEnvironment, type Deployment, type SigningEnv } from "./env.ts";
 import { type Log, logEvent, microUsd } from "./log.ts";
 import { loopModeAccount } from "./loop-wiring.ts";
 import { untilAborted } from "./model/abort.ts";
@@ -52,8 +52,8 @@ const DONE_KEY = "notes.own_state_cleanup.v3.done";
  * What the pass does for the Sylo `name` in `deployment`: `apply` for every account on staging (a home of a staging account too), once per store; undefined
  * everywhere else (production, local, an unknown deployment, a name that is no account's), whatever is set. `dry` stays for a caller that counts alone.
  */
-export function cleanupModeFor(deployment: Deployment | undefined, homeEnvironment: string | undefined, name: string | undefined): "apply" | undefined {
-  return loopModeAccount(name) !== undefined && cryptoEnvironment(deployment, homeEnvironment) === "staging" ? "apply" : undefined;
+export function cleanupModeFor(deployment: Deployment | undefined, signing: SigningEnv, name: string | undefined): "apply" | undefined {
+  return loopModeAccount(name) !== undefined && cryptoEnvironment(deployment, signing) === "staging" ? "apply" : undefined;
 }
 
 export interface OwnStateCleanupHost {

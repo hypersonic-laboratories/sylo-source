@@ -7,9 +7,9 @@ import { describe, expect, it } from "vitest";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
-// Asking where this Sylo runs, or reading a Cloudflare resource directly. `#atHome` is not among them: it is the home's own lifecycle object, which does
-// nothing in the cloud, and no feature's answer depends on it.
-const ASKS = /\bisHome\(|\binstanceof HomeBackend\b|\bHOME_GATEWAY\b|\benv\??\.(?:IMAGES|AI|NEWS_POOL|PHONE_CALL|BOX_BACKUPS)\b/g;
+// Asking where this Sylo runs (a home, or a standalone server by its name), or reading a Cloudflare resource directly. `#atHome` is not among them: it is
+// the home's own lifecycle object, which does nothing in the cloud, and no feature's answer depends on it.
+const ASKS = /\bisHome\(|\binstanceof HomeBackend\b|\bHOME_GATEWAY\b|\benv\??\.(?:IMAGES|AI|NEWS_POOL|PHONE_CALL|BOX_BACKUPS)\b|["']standalone["']/g;
 
 /** Where asking is the point: the seam, a home's own code and the relay's, and what defines the answer. */
 const SEAM = ["apps/edge/src/services/", "apps/edge/src/at-home/", "apps/edge/src/home/", "apps/edge/src/env.ts", "apps/edge/src/images.ts"];
@@ -30,7 +30,7 @@ const TODAY: Readonly<Record<string, number>> = {
   "apps/edge/src/model/web-search.ts": 2,
   "apps/edge/src/phone/routes.ts": 4,
   "apps/edge/src/phone/sylo-media.ts": 2,
-  "apps/edge/src/sylo.ts": 32,
+  "apps/edge/src/sylo.ts": 31,
 };
 
 function sources(dir: string): string[] {
@@ -95,5 +95,7 @@ describe("the cloud and a home differ behind one seam", () => {
     expect(hits("const gateway = this.env.HOME_GATEWAY;")).toBe(1);
     expect(hits("env?.IMAGES; this.env.NEWS_POOL; env.PHONE_CALL; env.BOX_BACKUPS; env.AI")).toBe(5);
     expect(hits("isHomeScreen(); this.#atHome?.ready(); AI; env.SYLO_ENV")).toBe(0);
+    expect(hits(`deployment === "standalone"; case 'standalone':`)).toBe(2);
+    expect(hits("a standalone server; standaloneServices(env); STANDALONE_ENVIRONMENT")).toBe(0);
   });
 });
