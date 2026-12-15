@@ -14,6 +14,7 @@ export default defineConfig({
       "apps/keyrelease",
       "apps/keys",
       "apps/link",
+      "apps/selfhost",
       "crypto/mobile",
       "packages/bundle",
       "packages/call",

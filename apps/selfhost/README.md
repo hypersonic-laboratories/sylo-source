@@ -1,0 +1,176 @@
+# apps/selfhost
+
+A Sylo server of a person's own, in one Docker image: the cloud's edge (`apps/edge`) on raw [workerd](https://github.com/cloudflare/workerd),
+the backend's open edition (`apps/api`), PostgreSQL and a front door ([Caddy](https://caddyserver.com)) that gets and renews the server's
+certificate. Nothing of ours is needed to run it, and it sends us nothing: no key release, no browser box, no phone line, no counts, no error
+tracker. This page is for a maintainer; the page a person reads to run a server is written separately.
+
+**The edge and the backend run as the `standalone` deployment** (`src/deployment.ts`), and the image runs no other: the edge reaches the backend
+through a `BACKEND` service binding at the server's own https origin, with its outbound network public-only; the backend prints its sign-in codes
+where no mail sender is set. The model trials run an image of their own with `src/trial-deployment.ts` in that file's place ("Try it", below); the
+image's build leaves that file out, and a test reads the Dockerfile to check that no file the image carries names another deployment.
+
+## Build
+
+From the repository's root (this repository or the public copy `pnpm oss --to <folder>` writes; both build the same image):
+
+```sh
+docker build -f apps/selfhost/Dockerfile -t sylo-server .
+```
+
+The build compiles the crypto core's release module as the backend's image does (its crate gates included), the backend's open edition
+(`apps/api/src/commercial` is removed first, as the public copy has none), and the edge's bundle with wrangler's dry run (`src/build.ts`).
+workerd comes from the npm package `pnpm-lock.yaml` pins, checked against the lockfile's integrity line (`src/workerd-pin.ts`), so the image's
+workerd and its bundle are a pair. Production's model and loop settings are read from `apps/edge/wrangler.jsonc` at build time
+(`src/edge-settings.ts`): a production var that file neither carries nor leaves out stops the build, and a unit test runs the same check over that
+file, so the lane that adds the var sees it in `checks`. No CI job builds the image; the trials below are run by hand. The home's picture engine
+(`apps/home`'s `buildImageSandbox`, ImageMagick in WebAssembly) goes beside the bundle, bound as `HOME_IMAGE_SANDBOX` and `HOME_IMAGE_WASM`.
+
+## Run
+
+```sh
+docker run -d --name sylo --restart unless-stopped -p 80:80 -p 443:443 -v sylo-data:/data \
+  -e SYLO_ADDRESS=203.0.113.7 -e OPENROUTER_API_KEY -e SYLO_ALLOWED_EMAILS=person@example.com sylo-server
+```
+
+A server needs a public address, with ports 80 and 443 reachable from the internet: the start refuses an address the internet can't reach
+(private, shared, loopback, link-local), as Let's Encrypt issues no certificate for one. A machine reachable only on a home network is not
+served by this version.
+
+| Variable | Required | What it is |
+|---|---|---|
+| `SYLO_ADDRESS` | yes | The server's public IP address (either family), or a name pointed at it; alone, with no scheme, port or path |
+| `OPENROUTER_API_KEY` | yes | The person's OpenRouter key, which every model call is made with |
+| `SYLO_ALLOWED_EMAILS` | yes | The addresses that may sign in, comma-separated, at most 64 |
+| `SYLO_DAY_LIMIT_USD` | no | Each account's day of paid work in dollars (plain decimals, `5` or `12.50`), 20 unless set; the exact word `off` for no ceiling. The edge reads it: one it can't read runs at 20, and the start prints a warning saying so |
+| `SYLO_MODEL` | no | The model for turns (the edge's `MODEL_ID`), an OpenRouter model's id such as `vendor/model-name`; unset, the image's |
+| `SYLO_BACKGROUND_MODEL` | no | The model for the background work nobody waits on (`BACKGROUND_MODEL_ID`); unset, the image's, whatever `SYLO_MODEL` says |
+| `DATABASE_URL` | no | The person's own Postgres; set, the one inside doesn't start |
+| `DATABASE_TLS` | with `DATABASE_URL` | `verify` (the default) or `off` |
+| `CLOUDFLARE_EMAIL_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `EMAIL_FROM` | no, all or none | A mail sender for sign-in codes |
+
+A start that finds one missing or malformed says so for each and exits 2, never echoing a value. Every other `SYLO_` name is refused, so a
+typo can't pass for a setting. `src/variables.ts` maps these, and nothing else, to the edge's and the backend's variables: none of ours that a
+server must not send to (`GLITCHTIP_DSN`, `KEYRELEASE_KEY_SET`, the counts' and billing's, the phone line's) is ever set, and the backend's
+standalone mode refuses them besides. The edge binds no `KEYRELEASE`, `COUNTS`, `NEWS_POOL`, `PHONE_CALL` or `IMAGES`.
+
+The models: every call goes to OpenRouter with the person's key, at the address the image carries, which is not a setting in this version; the
+two models above are the only ones a person names, and the embedding, transcription, picture and search models stay the image's, as do the
+fallbacks behind a failed call. A named model is checked as an id's shape alone (no spaces or control characters, within the edge's own length),
+never against a list. Every call still asks for zero data retention and no data collection, checked before it leaves, so a model that no such
+endpoint serves fails on its call with the provider's error, rather than being refused at start. The prompts are tuned for the image's models:
+another model's behaviour is the person's choice. The start's banner names both models and whose each is.
+
+Ports 80 and 443 only: Caddy answers the ACME challenges and serves https on them. The backend (8080) and workerd (8787) listen on loopback,
+Postgres on a unix socket alone, and Caddy's admin is off. For IPv6 beside IPv4, run on the host's network (`--network host`), as behind
+Docker's port proxy a client of either family gets the IPv4 address's certificate.
+
+The backend's limits on sign-in codes and joiners count each requester by the address the front door writes in `X-Real-IP` (its start line says
+`source: header`), which is the connection's own. Docker keeps a client's address on a published port when the daemon is rootful on Linux and
+its NAT rules carry the port (`sudo iptables -t nat -S DOCKER` lists a DNAT rule for 443). Docker Desktop, rootless Docker and a daemon with
+`iptables` off pass every connection through a proxy instead, so every client arrives as one address (the bridge's gateway) and shares one
+allowance: there, run with `--network host` on Linux, or on a rootful daemon. `docker info` names Docker Desktop in its `Operating System` line and
+rootless in its `Security Options`.
+
+`docker stop` gives the server Docker's default ten seconds, and the supervisor's stop fits inside them (below). With a shorter timeout, or under
+Compose's `stop_grace_period` set lower, Postgres may be killed before its checkpoint and recovers from its log at the next start.
+
+Known limits of this version:
+
+- No request rate limit at the front door. The edge's own limits on `/v1/place` and the tunnel route are Cloudflare bindings, absent on
+  workerd, so those two routes take any number of requests here (the tunnel refuses each, as no account has a home), and Caddy's standard build
+  has no limiter. This is open: a limiter inside the edge for the standalone deployment, where the cloud's limiter plugs in, closes it before the
+  image is published.
+- No Slack and no phone line. The front door sends the edge's Slack and phone webhooks (`/slack/`, `/phone/`) and its developer-only paths
+  (`/dev/`, `/debug/traces/`) to the backend, which answers 404; the edge refuses its developer-only paths on a standalone server anyway.
+- No server reachable only on a home network (above).
+
+## Inside
+
+| Process | User (uid) | Listens on | Started |
+|---|---|---|---|
+| The supervisor (`src/start.ts`, `src/supervisor.ts`) | root | nothing | first: checks the variables, prepares `/data`, makes the first start's secrets |
+| PostgreSQL 17 (Debian's) | `postgres` (999) | `/run/sylo/postgres/.s.PGSQL.5432` | unless `DATABASE_URL` is set |
+| The migrations (`node apps/api/dist/main.js migrate`) | `sylo-api` (998) | | once, before the backend |
+| The backend | `sylo-api` (998) | `127.0.0.1:8080` | once its health answers, the edge starts |
+| workerd with the edge (`src/workerd-config.ts`) | `sylo-edge` (997) | `127.0.0.1:8787` | once its health answers, the front door starts; a 503 naming a misconfiguration code stops the start, naming it |
+| Caddy (`src/caddyfile.ts`) | `sylo-front` (996) | `:80`, `:443` | last |
+
+If any process ends on its own, the supervisor stops the others, newest first, and the container exits 1, so `--restart` starts the whole
+server again through the same steps; nothing is restarted alone. `docker stop` stops the front door, the edge, the backend, then Postgres
+(fast shutdown), the whole stop within 9.5 seconds, inside Docker's default ten: the first three get at most 1.5, 1.5 and 3 seconds each and
+stop in milliseconds, and Postgres's shutdown checkpoint gets what is left (`STOP_BUDGET_MS`, `src/processes.ts`), as on a slow disk it takes seconds. Each process runs as its own user, and the spawn refuses root for any of them.
+
+The volume, `/data`:
+
+| Folder | Owner | Holds |
+|---|---|---|
+| `postgres/17/` | `postgres` | The inside cluster, one folder per major version; a cluster of another major alone is refused at start with the steps to move it |
+| `objects/` | `sylo-edge` | Every account's Durable Objects, in workerd's SQLite |
+| `blobs/` | `sylo-api` | The backend's blobs (`BLOB_DIR`), linked into place once checked, so the file system must take hard links (the start checks) |
+| `caddy/` | `sylo-front` | The certificates and the ACME account; losing it means new orders, which Let's Encrypt limits per address |
+| `keys/` | root, `0711` | `backend.env` (`sylo-api`), `edge.env` (`sylo-edge`), `database.env` (`sylo-api`), each `0600`, given its owner and mode again at every start; an empty one stops the start, naming it |
+
+One volume is one file system, so the blobs and Postgres share its disk, and a full disk stops both. To keep blobs on another disk, mount a second
+volume at `/data/blobs` (`-v sylo-blobs:/data/blobs` beside `-v sylo-data:/data`): the start takes the folder as it finds it, gives it to the
+backend's user and checks it takes hard links.
+
+Made at the first start and kept: the session tokens' key pair and the edge's service key (by the backend's own `session-key` and
+`service-key` tools), the edge's `HOME_TOKEN_KEY`, and the inside database's password. Each file is written whole (written beside, synced,
+renamed, its folder synced). The backend reads its file with Node's `--env-file`, workerd's through a shell running as its user. The role's
+statement runs in single-user Postgres with `log_min_error_statement=panic`, so a failing one is never echoed, password and all, to the output.
+
+The certificate: an IP address's from Let's Encrypt under its short-lived profile (six days, renewed in the window Let's Encrypt's renewal
+info names, or at half its life), a name's under the default profile. Caddy keeps serving an expired certificate when renewals fail, so the
+health check (`src/health.ts`) fails on one.
+
+## Try it
+
+`src/trials.ts` runs the trials in Docker, on this machine or a CI runner, with every name prefixed `sylo-selfhost-image` and ports 18443,
+18444 and 18480 on loopback:
+
+```sh
+node --conditions=@sylo/source apps/selfhost/src/trials.ts --image sylo-server          # missing, frontdoor, start, paths, forged, signin, restart, kill, outside, pebble
+node --conditions=@sylo/source apps/selfhost/src/trials.ts --image sylo-server --key-file apps/edge/.dev.vars turn kill-turn measure
+```
+
+`frontdoor` runs the image's Caddy with the Caddyfile the start writes and a stand-in on each upstream's port (`src/front-probe.ts`, mounted into
+the container for the trial), and reports what each upstream received: the path split's cases (`..` and `%2e%2e` segments, an encoded slash,
+a doubled slash, capitals, a trailing slash), the address headers when a client forges `CF-Connecting-IP`, `X-Real-IP`, `X-Forwarded-For` and
+`Forwarded`, and one request from outside the container through a published port, with the address it arrived as. `paths` asks the same
+paths of the whole server and checks each answer and which layer gave it. `forged` sends 40 pairing lookups that find nothing, each forging
+another `X-Real-IP`, and expects the 31st to wait: the backend counts each by the address it really came from, so a forged header buys no new
+allowance. `signin` tries the printed code. `pebble` gets a certificate from Pebble, Let's Encrypt's test server, on a Docker network of its own
+(`--renewal` waits for the unattended renewal of its ten-minute certificate).
+
+The second line signs dev users in through the front door with the terminal client (`tools/chat`) and talks to the model. A standalone server
+takes no dev sign-in, so the trial first builds an image of its own, `sylo-selfhost-image:trial-local`, from the one named: `FROM` it, with
+`src/trial-deployment.ts` copied over `deployment.ts`, which runs the edge and the backend as `local` and takes the dev users' public keys
+(`SYLO_TEST_DEV_SIGN_IN_KEYS`, made by `pnpm --filter @sylo/chat dev-key --env local <user>`). The key is read from the file and handed to Docker
+by name, never printed.
+
+For testing only, not for a server people use:
+
+| Variable | For |
+|---|---|
+| `SYLO_TEST_TLS=internal` | Caddy's own authority; its root is `/data/caddy/pki/authorities/local/root.crt` |
+| `SYLO_TEST_ACME_DIRECTORY`, `SYLO_TEST_ACME_ROOT` | Another ACME directory, and the root inside the container that signs its certificate |
+| `SYLO_TEST_RENEW_INTERVAL` | How often Caddy checks for renewal, 10 minutes unless set |
+| `SYLO_TEST_PUBLIC_PORT` | The port a trial maps 443 to, so the backend's origin names it |
+| `STANDALONE_ENVIRONMENT=staging` | The server checks and signs as staging instead of production, so it accepts staging builds of the apps and development devices; unset, `production`, what the store apps sign as; any other value is refused |
+
+The certificate for a real public address can only be tried on a machine the internet reaches: run the image there with its address, then
+`echo | openssl s_client -connect <address>:443 2>/dev/null | openssl x509 -noout -issuer -dates -ext subjectAltName`.
+
+## Tests
+
+`pnpm exec vitest run --project "selfhost (node)"`: the variables and their refusals, the mapping, the models a person names, production's carried
+settings, the workerd configuration, the Caddyfile, Postgres's layout, the first start's secrets and the key files on a kept start, the processes'
+users and stop times, the supervisor's order and stop, workerd's pin, and the Dockerfile's pins, ignore list and shipped sources. None needs Docker;
+the key files' modes are tried on a real file system where the platform keeps them (not on Windows).
+
+## Upgrades
+
+An image's workerd and edge bundle come from one lockfile, so they move together. workerd marks its on-disk storage experimental and promises
+nothing across versions: a workerd bump is tried against stored objects before it ships. PostgreSQL's major version moves only with a script
+that upgrades the cluster beside the old one (`postgres/<major>/`); until one exists, an image with a new major refuses the old cluster.

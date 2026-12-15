@@ -12,6 +12,7 @@
     { "path": "apps/keyrelease" },
     { "path": "apps/keys" },
     { "path": "apps/link" },
+    { "path": "apps/selfhost" },
     { "path": "crypto/mobile" },
     { "path": "crypto/mobile-check" },
     { "path": "crypto/mobile/tsconfig.test.json" },

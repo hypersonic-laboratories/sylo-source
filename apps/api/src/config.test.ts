@@ -145,6 +145,16 @@ describe("loadConfig", () => {
     }
   });
 
+  it("takes a unix socket's folder as the host, percent-encoded as libpq writes it, and only with TLS off", () => {
+    const socket = `postgres://sylo:${PASSWORD}@%2Frun%2Fsylo%2Fpostgres/sylo`;
+    expect(loadConfig({ ...VALID, DATABASE_URL: socket }).database).toMatchObject({ host: "/run/sylo/postgres", port: 5432, user: "sylo", database: "sylo" });
+    expect(loadConfig({ ...VALID, DATABASE_URL: socket.replace("%2Frun", "%2frun") }).database.host).toBe("/run/sylo/postgres");
+    expect(configError({ ...VALID, DATABASE_URL: socket, DATABASE_TLS: "verify" }).variables).toEqual(["DATABASE_TLS", "DATABASE_URL"]);
+    expect(configError({ ...VALID, DATABASE_URL: `postgres://sylo:${PASSWORD}@%2Frun%00%2Fx/sylo` }).variables).toEqual(["DATABASE_URL"]);
+    // Only a host that starts with an encoded `/` is a folder: any other keeps its letters as a network name.
+    expect(loadConfig({ ...VALID, DATABASE_URL: `postgres://sylo:${PASSWORD}@db.example.invalid/sylo` }).database.host).toBe("db.example.invalid");
+  });
+
   it("takes a GlitchTip DSN, and reads an empty one as none", () => {
     expect(loadConfig({ ...VALID, GLITCHTIP_DSN: "https://key@errors.sylo.im/3" }).glitchtipDsn).toBe("https://key@errors.sylo.im/3");
     expect(loadConfig({ ...VALID, GLITCHTIP_DSN: "" }).glitchtipDsn).toBeUndefined();

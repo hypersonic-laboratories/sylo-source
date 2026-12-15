@@ -1,0 +1,23 @@
+# The image needs the workspace's manifests, lockfile and settings, the backend's and the edge's sources with every package they import, and
+# all of crypto/ with the checks tools/ci/rust.sh runs on it; nothing built or installed on the host, and no secret a checkout may hold.
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+**/.wrangler
+**/target
+**/coverage
+**/.dev.vars*
+**/.env
+**/.env.*
+# Keys, certificates and signing material a working checkout may hold beside the tracked tree: none is the image's, and none may reach a build stage
+# or the build cache.
+**/*.pem
+**/*.p8
+**/*.p12
+**/*.key
+**/*.provisionprofile
+**/*.keystore
+**/*.jks
+**/production-*.json
+.git
+.claude

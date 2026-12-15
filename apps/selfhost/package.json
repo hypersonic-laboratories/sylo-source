@@ -1,0 +1,17 @@
+{
+  "name": "@sylo/selfhost",
+  "private": true,
+  "type": "module",
+  "description": "A Sylo server of a person's own: one image holding the cloud's edge on workerd, the open backend, Postgres and a front door.",
+  "scripts": {
+    "build": "node --conditions=@sylo/source src/build.ts"
+  },
+  "devDependencies": {
+    "@sylo/edge": "workspace:*",
+    "@sylo/home": "workspace:*",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:",
+    "wrangler": "catalog:"
+  }
+}

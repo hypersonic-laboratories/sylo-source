@@ -1,0 +1,850 @@
+// The server image tried for real in Docker, from the repository's root, on Linux or Windows:
+//
+//   node --conditions=@sylo/source apps/selfhost/src/trials.ts [--image <tag>] [--key-file <env file>] [--renewal] [trial ...]
+//
+// With no trial named it runs those that need no model key: missing, frontdoor, start, paths, forged, signin, restart, kill, outside, pebble. With
+// --key-file (an env file holding OPENROUTER_API_KEY, read here and handed to Docker by name, never printed) it runs turn, kill-turn and measure
+// instead, which sign dev users in through the front door with the terminal client and talk to the model, on an image of their own it builds from the
+// one named, with trial-deployment.ts in deployment.ts's place. Every container, network, volume and image it makes is named sylo-selfhost-image*,
+// and all but the image are removed at the end; ports 18443, 18444 and 18480 on loopback. It exits 1 at the first trial that fails.
+import { spawn, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { request } from "node:https";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+import { FORGED, PATH_CASES, type ProbeCase, type Received } from "./front-probe.ts";
+
+const PREFIX = "sylo-selfhost-image";
+const SERVER = `${PREFIX}-server`;
+const DATA = `${PREFIX}-data`;
+const HTTPS = 18443;
+const HTTP = 18480;
+/** The front-door probe's published https port. */
+const PROBE_PORT = 18444;
+/** The model trials' own image, built from the one under trial (`trialVariant`). */
+const VARIANT = `${PREFIX}:trial-local`;
+const ROOT = new URL("../../../", import.meta.url);
+// biome-ignore lint/security/noSecrets: an image digest, pinned.
+const PEBBLE_IMAGE = "ghcr.io/letsencrypt/pebble:2.10.3@sha256:0c81f05db371f436c97fb894bd6d2ab8fc9c8e2ce40f8bef8a8e15941bcd75ef";
+// biome-ignore lint/security/noSecrets: an image digest, pinned.
+const POSTGRES_IMAGE = "postgres:17-alpine@sha256:eee6c6e1b0894fa4fe0075eb054af9fd1cf39a35321c2d4110626cfe506411fb";
+const USERS = ["dev-server-a", "dev-server-b", "dev-server-c", "dev-server-d"] as const;
+
+interface Run {
+  readonly status: number | null;
+  readonly stdout: string;
+  readonly stderr: string;
+}
+
+/** The docker command line; a secret goes in `env` and only its name on the command line. */
+function docker(args: readonly string[], env: Readonly<Record<string, string>> = {}, input?: string): Run {
+  // biome-ignore lint/style/noProcessEnv: docker runs with this process's environment (its PATH and its context), plus a secret by name.
+  const run = spawnSync("docker", [...args], { encoding: "utf8", env: { ...process.env, ...env }, input, maxBuffer: 64 * 1024 * 1024 });
+  return { status: run.status, stdout: run.stdout ?? "", stderr: run.stderr ?? "" };
+}
+
+function must(args: readonly string[], env: Readonly<Record<string, string>> = {}): string {
+  const run = docker(args, env);
+  if (run.status !== 0) {
+    throw new Error(`docker ${args[0]} failed: ${run.stderr.trim().split("\n").at(-1) ?? ""}`);
+  }
+  return run.stdout.trim();
+}
+
+function say(line: string): void {
+  process.stdout.write(`${line}\n`);
+}
+
+/** The front door's answer on loopback, its certificate taken as it is: the trials check the server, not the authority. */
+function front(
+  path: string,
+  headers: Readonly<Record<string, string>> = {},
+  port = HTTPS,
+): Promise<{ readonly status: number; readonly body: string } | undefined> {
+  return new Promise((resolve) => {
+    // A connection of its own each time: a kept-alive one can outlive the container behind Docker's port proxy and hang.
+    const asked = request({ host: "127.0.0.1", port, path, headers, agent: false, rejectUnauthorized: false, timeout: 5_000 }, (answer) => {
+      let body = "";
+      answer.setEncoding("utf8");
+      answer.on("data", (chunk: string) => {
+        body += chunk;
+      });
+      answer.on("end", () => resolve({ status: answer.statusCode ?? 0, body }));
+    });
+    asked.once("error", () => resolve(undefined));
+    asked.once("timeout", () => asked.destroy(new Error("timed out")));
+    asked.end();
+  });
+}
+
+/** A JSON post through the front door, as an app makes one. */
+function post(path: string, body: unknown): Promise<{ readonly status: number; readonly body: string } | undefined> {
+  return new Promise((resolve) => {
+    const text = JSON.stringify(body);
+    const headers = { "content-type": "application/json", "content-length": String(Buffer.byteLength(text)) };
+    const asked = request(
+      { host: "127.0.0.1", port: HTTPS, path, method: "POST", headers, agent: false, rejectUnauthorized: false, timeout: 10_000 },
+      (answer) => {
+        let received = "";
+        answer.setEncoding("utf8");
+        answer.on("data", (chunk: string) => {
+          received += chunk;
+        });
+        answer.on("end", () => resolve({ status: answer.statusCode ?? 0, body: received }));
+      },
+    );
+    asked.once("error", () => resolve(undefined));
+    asked.once("timeout", () => asked.destroy(new Error("timed out")));
+    asked.end(text);
+  });
+}
+
+async function until<T>(what: string, timeoutMs: number, check: () => Promise<T | undefined> | T | undefined): Promise<T> {
+  const started = Date.now();
+  for (;;) {
+    const found = await check();
+    if (found !== undefined) {
+      return found;
+    }
+    if (Date.now() - started > timeoutMs) {
+      throw new Error(`${what}: not within ${Math.round(timeoutMs / 1000)} s`);
+    }
+    await sleep(1_000);
+  }
+}
+
+/** Waits for the whole server: the backend's health through the front door, and the edge's own route behind it; a server that stopped fails at once. */
+async function serving(timeoutMs = 240_000, container = SERVER): Promise<number> {
+  const started = Date.now();
+  await until("the backend's health through the front door", timeoutMs, async () => {
+    if (docker(["inspect", "--format", "{{.State.Running}}", container]).stdout.trim() !== "true") {
+      const last = logs(container).trim().split("\n").at(-1) ?? "";
+      throw new Error(`the server stopped: ${last}`);
+    }
+    return (await front("/health"))?.status === 200 ? true : undefined;
+  });
+  // The edge answers a plain request for its connection itself; the backend would answer its JSON 404.
+  const edge = await front("/connect");
+  if (edge === undefined || edge.body.includes('"not_found"')) {
+    throw new Error("the front door didn't route /connect to the edge");
+  }
+  return Date.now() - started;
+}
+
+/** workerd's own lines in the server's output, the last few that say it failed: what it printed when it refused to load or crashed. */
+function edgeErrors(container = SERVER): string {
+  const lines = logs(container)
+    .split("\n")
+    .filter((line) => line.startsWith("[edge]") && /uncaught|error|exception|refus|fatal/i.test(line));
+  return lines.slice(-3).join(" | ") || "nothing (no line of the edge's says it failed)";
+}
+
+/** The edge's own health inside the container, on its loopback port, which the front door gives to the backend: `200 ok` when it holds. */
+function edgeHealth(container = SERVER): string {
+  const ask = "fetch('http://127.0.0.1:8787/health').then(async (r) => console.log(r.status, (await r.text()).trim()), () => console.log('no answer'))";
+  const run = docker(["exec", container, "node", "-e", ask]);
+  return run.stdout.trim() || run.stderr.trim().split("\n").at(-1) || "no answer";
+}
+
+function logs(container: string, since?: string): string {
+  const run = docker(["logs", ...(since === undefined ? [] : ["--since", since]), container]);
+  return `${run.stdout}${run.stderr}`;
+}
+
+function remove(...names: string[]): void {
+  for (const name of names) {
+    docker(["rm", "--force", "--volumes", name]);
+  }
+}
+
+interface Context {
+  readonly image: string;
+  /** The model key, read from the key file; never printed. */
+  readonly key: string | undefined;
+  /** A folder standing for the home of the terminal client's dev users, outside this machine's own. */
+  readonly chatHome: string;
+  readonly devKeys: string | undefined;
+  readonly renewal: boolean;
+}
+
+function serverEnv(context: Context): { readonly args: string[]; readonly env: Record<string, string> } {
+  const args = [
+    "-e",
+    "SYLO_ADDRESS=127.0.0.1",
+    "-e",
+    "SYLO_ALLOWED_EMAILS=person@example.com",
+    "-e",
+    "SYLO_TEST_TLS=internal",
+    "-e",
+    `SYLO_TEST_PUBLIC_PORT=${HTTPS}`,
+    "-e",
+    "OPENROUTER_API_KEY",
+    ...(context.devKeys === undefined ? [] : ["-e", "SYLO_TEST_DEV_SIGN_IN_KEYS"]),
+  ];
+  // Without a key the server still starts; turns then wait for one, as the edge says in its log.
+  const env: Record<string, string> = { OPENROUTER_API_KEY: context.key ?? "sk-or-v1-trial-without-a-model-key" };
+  if (context.devKeys !== undefined) {
+    env.SYLO_TEST_DEV_SIGN_IN_KEYS = context.devKeys;
+  }
+  return { args, env };
+}
+
+function startServer(context: Context): void {
+  const { args, env } = serverEnv(context);
+  must(
+    [
+      "run",
+      "--detach",
+      "--name",
+      SERVER,
+      "--restart",
+      "no",
+      "-v",
+      `${DATA}:/data`,
+      "-p",
+      `127.0.0.1:${HTTPS}:443`,
+      "-p",
+      `127.0.0.1:${HTTP}:80`,
+      ...args,
+      context.image,
+    ],
+    env,
+  );
+}
+
+function keyHashes(): string {
+  return must(["exec", SERVER, "sh", "-c", "cd /data/keys && sha256sum *.env"]);
+}
+
+/** The terminal client, as a dev user signed in through the front door, trusting the front door's own authority. */
+function chat(context: Context, user: string, args: readonly string[], timeoutMs = 180_000): Promise<Run> {
+  const root = join(context.chatHome, "caddy-root.crt");
+  return new Promise((resolve) => {
+    const child = spawn(
+      process.execPath,
+      [
+        "--conditions=@sylo/source",
+        "tools/chat/src/main.ts",
+        "--env",
+        "local",
+        "--user",
+        user,
+        "--api",
+        `https://127.0.0.1:${HTTPS}`,
+        "--url",
+        `wss://127.0.0.1:${HTTPS}/connect`,
+        ...args,
+      ],
+      {
+        cwd: ROOT,
+        // biome-ignore lint/style/noProcessEnv: the client runs with this process's PATH, its home moved to the trial's folder.
+        env: { ...process.env, HOME: context.chatHome, USERPROFILE: context.chatHome, NODE_EXTRA_CA_CERTS: root },
+      },
+    );
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk: Buffer) => {
+      stdout += chunk.toString();
+    });
+    child.stderr.on("data", (chunk: Buffer) => {
+      stderr += chunk.toString();
+    });
+    const timer = setTimeout(() => child.kill(), timeoutMs);
+    child.once("exit", (status) => {
+      clearTimeout(timer);
+      resolve({ status, stdout, stderr });
+    });
+  });
+}
+
+function copyCaddyRoot(context: Context): void {
+  const root = must(["exec", SERVER, "cat", "/data/caddy/pki/authorities/local/root.crt"]);
+  writeFileSync(join(context.chatHome, "caddy-root.crt"), `${root}\n`);
+}
+
+/** Each process's resident memory in the container, read from /proc as the image carries no ps. */
+function residentMemory(): string {
+  return must([
+    "exec",
+    SERVER,
+    "sh",
+    "-c",
+    'for p in /proc/[0-9]*; do n=$(cat $p/comm 2>/dev/null); r=$(grep VmRSS $p/status 2>/dev/null | tr -s " " | cut -d" " -f2); [ -n "$r" ] && echo "$n $r"; done | sort | awk \'{a[$1]+=$2} END {for (k in a) printf "%s %d MB; ", k, a[k]/1024}\'',
+  ]);
+}
+
+const TRIALS: Readonly<Record<string, (context: Context) => Promise<string>>> = {
+  async missing(context) {
+    const run = docker(["run", "--rm", "--name", `${PREFIX}-missing`, context.image]);
+    const all = `${run.stdout}${run.stderr}`;
+    for (const name of ["SYLO_ADDRESS is missing", "OPENROUTER_API_KEY is missing", "SYLO_ALLOWED_EMAILS is missing"]) {
+      if (!all.includes(name)) {
+        throw new Error(`the refusal doesn't say "${name}"`);
+      }
+    }
+    if (run.status !== 2) {
+      throw new Error(`exit ${run.status}, not 2`);
+    }
+    const malformed = docker(
+      [
+        "run",
+        "--rm",
+        "--name",
+        `${PREFIX}-malformed`,
+        "-e",
+        "SYLO_ADDRESS=https://203.0.113.7",
+        "-e",
+        "OPENROUTER_API_KEY",
+        "-e",
+        "SYLO_ALLOWED_EMAILS=nobody",
+        context.image,
+      ],
+      { OPENROUTER_API_KEY: "sk-or-v1-trial-without-a-model-key" },
+    );
+    if (malformed.status !== 2 || !`${malformed.stderr}`.includes("no https://") || !malformed.stderr.includes("entry 1 is not an email address")) {
+      throw new Error("a malformed address and email weren't refused in words");
+    }
+    return `exit 2 with the three missing named; a malformed address and email refused the same way:\n${run.stderr.trim()}`;
+  },
+
+  async start(context) {
+    remove(SERVER);
+    docker(["volume", "rm", DATA]);
+    startServer(context);
+    let ms: number;
+    try {
+      ms = await serving();
+    } catch (error) {
+      throw new Error(`${error instanceof Error ? error.message : String(error)}; workerd said: ${edgeErrors()}`, { cause: error });
+    }
+    // First: the edge loaded on raw workerd and its health judges the configuration sound, which nothing but a real start can show.
+    const health = edgeHealth();
+    if (health !== "200 ok") {
+      throw new Error(`the edge's own health answered ${health}; workerd said: ${edgeErrors()}`);
+    }
+    const first = logs(SERVER);
+    if (!first.includes('"state":"made"') || !first.includes('"event":"postgres.made"')) {
+      throw new Error("the first start didn't make its keys and its database");
+    }
+    copyCaddyRoot(context);
+    return `the edge's own health 200 ok on workerd; serving in ${Math.round(ms / 1000)} s; keys and database made at the first start; /health from the backend, /connect from the edge`;
+  },
+
+  async frontdoor(context) {
+    const name = `${PREFIX}-probe`;
+    remove(name);
+    const probe = fileURLToPath(new URL("front-probe.ts", import.meta.url));
+    must([
+      "run",
+      "--detach",
+      "--name",
+      name,
+      "--mount",
+      "type=tmpfs,destination=/data",
+      "--mount",
+      `type=bind,source=${probe},target=/opt/sylo/selfhost/front-probe.ts,readonly`,
+      "-p",
+      `127.0.0.1:${PROBE_PORT}:443`,
+      "--entrypoint",
+      "node",
+      context.image,
+      "/opt/sylo/selfhost/front-probe.ts",
+      "--probe",
+    ]);
+    try {
+      await until("the probe's own cases", 90_000, () => (logs(name).includes("probe.ready") ? true : undefined));
+      // One request from outside the container, through the published port, as a client's arrives.
+      await front("/v1/place", { ...FORGED, "x-probe": "outside" }, PROBE_PORT);
+      const report = await until("the probe's report", 90_000, () => {
+        const line = logs(name)
+          .split("\n")
+          .find((entry) => entry.startsWith("probe.report "));
+        return line === undefined ? undefined : (JSON.parse(line.slice("probe.report ".length)) as { cases: ProbeCase[]; outside?: Received });
+      });
+      return judgeProbe(report.cases, report.outside);
+    } finally {
+      remove(name);
+    }
+  },
+
+  async paths() {
+    const answers: string[] = [];
+    for (const path of PATH_CASES.filter((target) => target !== "/connect" && target !== "/health")) {
+      const answer = await front(path);
+      const by = answeredBy(answer?.body);
+      // Each is refused by whichever service the split sent it to: none is a route either serves.
+      if ((answer?.status !== 400 && answer?.status !== 404) || by === "no one we know") {
+        throw new Error(`${path} answered ${answer?.status ?? "nothing"} from ${by}: ${(answer?.body ?? "").slice(0, 80)}`);
+      }
+      answers.push(`${path} ${answer.status} ${answer.body.trim()} from ${by}`);
+    }
+    // The edge's place route signs a place token, its country XX on workerd, which has no lookup; the backend has no such route.
+    const place = await front("/v1/place", FORGED);
+    const country = place?.status === 200 ? (JSON.parse(place.body) as { place?: { country?: string } }).place?.country : undefined;
+    if (country === undefined) {
+      throw new Error(`/v1/place with forged address headers answered ${place?.status ?? "nothing"}: ${(place?.body ?? "").slice(0, 80)}`);
+    }
+    answers.push(`/v1/place with every address header forged: 200, a place token for country ${country}, from the edge's place route`);
+    return answers.join("; ");
+  },
+
+  async forged() {
+    // A joiner's lookup that finds nothing counts 5 of its source's 150 a minute (backend API spec, rules 127 and 130), so one source's 31st waits.
+    for (let ask = 1; ask <= 40; ask += 1) {
+      const forged = `198.51.100.${ask}`;
+      const answer = await front("/v1/pairings/find/ZZZZ", { "X-Real-IP": forged, "X-Forwarded-For": forged, "CF-Connecting-IP": forged });
+      if (answer?.status === 429) {
+        return `${ask - 1} lookups each forging another X-Real-IP, then 429: all counted as the one address they came from`;
+      }
+    }
+    throw new Error("40 lookups forging 40 addresses were never limited: the forged header was taken as their source");
+  },
+
+  async signin() {
+    // A standalone server with no mail sender prints each sign-in code on the backend's own output, which reaches the container's.
+    const since = new Date().toISOString();
+    const asked = await post("/auth/email/start", { email: "person@example.com" });
+    const challenge = asked?.status === 200 ? (JSON.parse(asked.body) as { challenge?: string }).challenge : undefined;
+    if (challenge === undefined) {
+      throw new Error(`the sign-in start answered ${asked?.status ?? "nothing"}`);
+    }
+    const code = await until("the printed sign-in code", 30_000, () => logs(SERVER, since).match(/Sylo sign-in code for person@example\.com: (\d+)/)?.[1]);
+    const verified = await post("/auth/email/verify", { challenge, code });
+    if (verified?.status !== 200) {
+      throw new Error(`the printed code didn't sign in (${verified?.status ?? "nothing"})`);
+    }
+    const strangerSince = new Date().toISOString();
+    const stranger = await post("/auth/email/start", { email: "stranger@example.com" });
+    await sleep(2_000);
+    if (stranger?.status !== 200 || logs(SERVER, strangerSince).includes("stranger@example.com")) {
+      throw new Error("an address not on the list was answered differently, or its code was printed");
+    }
+    return "the code printed in docker logs signed in through the front door; an address not on the list got the same answer and no code";
+  },
+
+  async restart() {
+    const before = keyHashes();
+    const stopped = Date.now();
+    must(["stop", "--time", "30", SERVER]);
+    const stopMs = Date.now() - stopped;
+    const code = must(["inspect", "--format", "{{.State.ExitCode}}", SERVER]);
+    const stopLog = logs(SERVER, "1m");
+    if (code !== "0" || !stopLog.includes("database system is shut down")) {
+      throw new Error(`docker stop: exit ${code}, Postgres ${stopLog.includes("database system is shut down") ? "stopped" : "not shut down cleanly"}`);
+    }
+    const restarted = new Date().toISOString();
+    must(["start", SERVER]);
+    await serving();
+    if (keyHashes() !== before) {
+      throw new Error("the second start made new keys");
+    }
+    const second = logs(SERVER, restarted);
+    if (!second.includes('"state":"kept"') || second.includes("postgres.made")) {
+      throw new Error("the second start didn't keep its keys and database");
+    }
+    return `docker stop took ${Math.round(stopMs / 100) / 10} s, exit 0, Postgres shut down cleanly; restarted with the same keys (sha256 equal) and database`;
+  },
+
+  async kill() {
+    must(["kill", SERVER]);
+    const restarted = new Date().toISOString();
+    must(["start", SERVER]);
+    const ms = await serving();
+    const after = logs(SERVER, restarted);
+    return `killed and started again: serving in ${Math.round(ms / 1000)} s${after.includes("was interrupted") ? ", Postgres recovered from its log" : ""}`;
+  },
+
+  async outside(context) {
+    const net = `${PREFIX}-net`;
+    const pg = `${PREFIX}-pg`;
+    const server = `${PREFIX}-outside`;
+    const volume = `${PREFIX}-data-outside`;
+    remove(server, pg);
+    docker(["volume", "rm", volume]);
+    docker(["network", "rm", net]);
+    must(["network", "create", net]);
+    try {
+      must(
+        ["run", "--detach", "--name", pg, "--network", net, "-e", "POSTGRES_USER=sylo", "-e", "POSTGRES_DB=sylo", "-e", "POSTGRES_PASSWORD", POSTGRES_IMAGE],
+        {
+          POSTGRES_PASSWORD: "trial-password-outside",
+        },
+      );
+      await until("the outside Postgres", 60_000, () => (docker(["exec", pg, "pg_isready", "-U", "sylo", "-d", "sylo"]).status === 0 ? true : undefined));
+      // Its first start restarts once it has made its database; the second readiness is the one that lasts.
+      await sleep(3_000);
+      await until("the outside Postgres again", 60_000, () => (docker(["exec", pg, "pg_isready", "-U", "sylo", "-d", "sylo"]).status === 0 ? true : undefined));
+      must(
+        [
+          "run",
+          "--detach",
+          "--name",
+          server,
+          "--network",
+          net,
+          "-v",
+          `${volume}:/data`,
+          "-e",
+          "SYLO_ADDRESS=127.0.0.1",
+          "-e",
+          "SYLO_TEST_TLS=internal",
+          "-e",
+          "SYLO_ALLOWED_EMAILS=person@example.com",
+          "-e",
+          "OPENROUTER_API_KEY",
+          "-e",
+          "DATABASE_URL",
+          "-e",
+          "DATABASE_TLS=off",
+          context.image,
+        ],
+        { OPENROUTER_API_KEY: "sk-or-v1-trial-without-a-model-key", DATABASE_URL: `postgres://sylo:trial-password-outside@${pg}:5432/sylo` },
+      );
+      await until("the server on the outside database", 240_000, () => {
+        const health = docker(["exec", server, "node", "/opt/sylo/selfhost/health.ts"]);
+        return health.status === 0 ? true : undefined;
+      });
+      const output = logs(server);
+      const inside = must(["exec", server, "ls", "-A", "/data/postgres"]);
+      const migrations = must(["exec", pg, "psql", "-U", "sylo", "-d", "sylo", "-tAc", "SELECT count(*) FROM api.schema_migrations"]);
+      if (output.includes("[postgres]") || output.includes("postgres.made") || inside !== "") {
+        throw new Error("the inside Postgres started beside the outside one");
+      }
+      return `served on the outside Postgres (${migrations} migrations applied there); the inside one never started, its folder empty`;
+    } finally {
+      remove(server, pg);
+      docker(["volume", "rm", volume]);
+      docker(["network", "rm", net]);
+    }
+  },
+
+  async pebble(context) {
+    const net = `${PREFIX}-acme`;
+    const pebble = `${PREFIX}-pebble`;
+    const server = `${PREFIX}-front-test`;
+    const work = mkdtempSync(join(tmpdir(), "sylo-pebble-"));
+    remove(server, pebble);
+    docker(["network", "rm", net]);
+    must(["network", "create", "--subnet", "192.0.2.0/24", net]);
+    try {
+      const config = {
+        pebble: {
+          listenAddress: "0.0.0.0:14000",
+          managementListenAddress: "0.0.0.0:15000",
+          certificate: "test/certs/localhost/cert.pem",
+          privateKey: "test/certs/localhost/key.pem",
+          httpPort: 80,
+          tlsPort: 443,
+          externalAccountBindingRequired: false,
+          retryAfter: { authz: 3, order: 5 },
+          keyAlgorithm: "ecdsa",
+          profiles: {
+            default: { description: "The default profile", validityPeriod: 7_776_000 },
+            shortlived: { description: "Ten minutes, for a renewal rehearsal", validityPeriod: 600 },
+          },
+        },
+      };
+      writeFileSync(join(work, "pebble-config.json"), JSON.stringify(config));
+      must([
+        "create",
+        "--name",
+        pebble,
+        "--network",
+        net,
+        "--network-alias",
+        "pebble",
+        "--ip",
+        "192.0.2.20",
+        "-e",
+        "PEBBLE_VA_NOSLEEP=1",
+        PEBBLE_IMAGE,
+        "-config",
+        "/test/pebble-config.json",
+        "-strict",
+      ]);
+      must(["cp", join(work, "pebble-config.json"), `${pebble}:/test/pebble-config.json`]);
+      must(["cp", `${pebble}:/test/certs/pebble.minica.pem`, join(work, "pebble-root.pem")]);
+      must(["start", pebble]);
+      must(
+        [
+          "create",
+          "--name",
+          server,
+          "--network",
+          net,
+          "--ip",
+          "192.0.2.10",
+          "-e",
+          "SYLO_ADDRESS=192.0.2.10",
+          "-e",
+          "SYLO_TEST_ACME_DIRECTORY=https://pebble:14000/dir",
+          "-e",
+          "SYLO_TEST_ACME_ROOT=/tmp/pebble-root.pem",
+          "-e",
+          "SYLO_TEST_RENEW_INTERVAL=30s",
+          "-e",
+          "SYLO_ALLOWED_EMAILS=person@example.com",
+          "-e",
+          "OPENROUTER_API_KEY",
+          context.image,
+        ],
+        { OPENROUTER_API_KEY: "sk-or-v1-trial-without-a-model-key" },
+      );
+      must(["cp", join(work, "pebble-root.pem"), `${server}:/tmp/pebble-root.pem`]);
+      must(["start", server]);
+      const read =
+        "const s=require('tls').connect({host:'127.0.0.1',port:443,rejectUnauthorized:false},()=>{const c=s.getPeerCertificate();" +
+        "console.log(JSON.stringify({issuer:c.issuer&&c.issuer.CN,san:c.subjectaltname,serial:c.serialNumber,to:c.valid_to}));s.end()});s.on('error',()=>{})";
+      const served = () => {
+        const run = docker(["exec", server, "node", "-e", read]);
+        const cert =
+          run.status === 0 && run.stdout.trim() !== "" ? (JSON.parse(run.stdout) as { issuer?: string; san?: string; serial: string; to: string }) : undefined;
+        return cert?.issuer?.includes("Pebble") === true ? cert : undefined;
+      };
+      const first = await until("a certificate from Pebble", 120_000, served);
+      let renewed = "";
+      if (context.renewal) {
+        const next = await until("a renewal", 480_000, () => {
+          const now = served();
+          return now !== undefined && now.serial !== first.serial ? now : undefined;
+        });
+        renewed = `; renewed unattended to serial ${next.serial}`;
+      }
+      return `issued by ${first.issuer} for ${first.san}, until ${first.to}${renewed}`;
+    } finally {
+      remove(server, pebble);
+      docker(["network", "rm", net]);
+      rmSync(work, { recursive: true, force: true });
+    }
+  },
+
+  async turn(context) {
+    const [user] = USERS;
+    const sent = await chat(context, user, ["--send", "What is 7 times 6? Answer in one short sentence.", "--wait-reply", "--timeout", "150"]);
+    if (sent.status !== 0 || !sent.stdout.includes("42")) {
+      throw new Error(`no answer through the front door (exit ${sent.status}): ${sent.stderr.trim().split("\n").at(-1) ?? ""}`);
+    }
+    const reply =
+      sent.stdout
+        .trim()
+        .split("\n")
+        .filter((line) => line.includes("42"))
+        .at(-1) ?? "";
+    return `signed in by dev sign-in at the backend through the front door, answered: ${reply.trim()}`;
+  },
+
+  async "kill-turn"(context) {
+    const user = USERS[1];
+    const sent = await chat(context, user, ["--send", "Write me a 400-word story about a hedgehog who keeps a lighthouse.", "--timeout", "60"]);
+    if (sent.status !== 0) {
+      throw new Error(`the message wasn't taken (exit ${sent.status})`);
+    }
+    // Long enough for the run to be on its model call.
+    await sleep(6_000);
+    must(["kill", SERVER]);
+    await sleep(10_000);
+    const restarted = new Date().toISOString();
+    must(["start", SERVER]);
+    await serving();
+    // The person's device comes back, as the app does after a restart.
+    const back = await chat(context, user, ["--send", "Is the story ready?", "--wait-reply", "--timeout", "240"], 300_000);
+    if (back.status !== 0) {
+      throw new Error(`no answer after the restart (exit ${back.status})`);
+    }
+    // The run writes a long story through its own steps; give it the time a slow model takes.
+    const after = await until("the interrupted run's end", 480_000, () => {
+      const lines = logs(SERVER, restarted);
+      return lines.includes('"run.end"') ? lines : undefined;
+    });
+    const resumed = after.includes('"run.resumed"');
+    return `killed during the run's model call, started 10 s later: the run ${resumed ? "resumed by itself at the restart" : "started again"} and ended, and the device's new message was answered`;
+  },
+
+  async measure(context) {
+    const size = Number(must(["image", "inspect", "--format", "{{.Size}}", context.image]));
+    await sleep(20_000);
+    const idleStats = must(["stats", "--no-stream", "--format", "{{.MemUsage}}", SERVER]);
+    const idle = residentMemory();
+    const answers = await Promise.all(USERS.map((user) => chat(context, user, ["--send", "Say hello in three words.", "--wait-reply", "--timeout", "150"])));
+    const awake = answers.filter((answer) => answer.status === 0).length;
+    const busyStats = must(["stats", "--no-stream", "--format", "{{.MemUsage}}", SERVER]);
+    const busy = residentMemory();
+    return [`image ${Math.round(size / 1e6)} MB`, `idle: docker ${idleStats}; ${idle}`, `${awake} accounts awake: docker ${busyStats}; ${busy}`].join("\n  ");
+  },
+};
+
+const NEED_KEY = new Set(["turn", "kill-turn", "measure"]);
+const DEFAULT = ["missing", "frontdoor", "start", "paths", "forged", "signin", "restart", "kill", "outside", "pebble"];
+
+/** Which layer refused a path, by its body: the backend's refusals are JSON naming an error code, the edge's 404 plain text. */
+function answeredBy(body: string | undefined): string {
+  const text = body?.trim() ?? "";
+  if (/^\{"error":"[a-z_]+"\}$/.test(text)) {
+    return "the backend";
+  }
+  return text === "Not found" ? "the edge" : "no one we know";
+}
+
+/** The upstream a target must reach: the edge's own path, or the backend for a dev route and the backend's own; undefined, either may. */
+function expectedUpstream(asked: string): "edge" | "backend" | undefined {
+  if (asked === "/connect") {
+    return "edge";
+  }
+  return asked.includes("dev") || asked === "/health" ? "backend" : undefined;
+}
+
+/** Throws when what an upstream got carries a forged address, a Forwarded header, no X-Real-IP, or, at the edge, two addresses that differ. */
+function judgeAddresses(entry: Received | undefined): void {
+  if (entry === undefined) {
+    throw new Error("a forged request reached no upstream");
+  }
+  const values = Object.values(entry.headers).filter((value) => value !== undefined);
+  const forged = Object.values(FORGED).map((value) => value.replace("for=", ""));
+  if (values.some((value) => forged.some((address) => value.includes(address)))) {
+    throw new Error(`a forged address reached the ${entry.upstream}: ${JSON.stringify(entry.headers)}`);
+  }
+  if (entry.headers.forwarded !== undefined || entry.headers["x-real-ip"] === undefined) {
+    throw new Error(`the ${entry.upstream} got Forwarded, or no X-Real-IP: ${JSON.stringify(entry.headers)}`);
+  }
+  if (entry.upstream === "edge" && entry.headers["cf-connecting-ip"] !== entry.headers["x-real-ip"]) {
+    throw new Error(`the edge got two addresses: ${JSON.stringify(entry.headers)}`);
+  }
+}
+
+/** What the front door sent each upstream: the path split's cases and the address headers, each said, and a throw at the first that is wrong. */
+function judgeProbe(cases: readonly ProbeCase[], outside: Received | undefined): string {
+  const said: string[] = [];
+  for (const entry of cases.filter((probe) => !probe.forged)) {
+    const to = entry.received === undefined ? `the front door itself, ${entry.status}` : `${entry.received.upstream} as ${entry.received.target}`;
+    said.push(`${entry.asked} -> ${to}`);
+    const expected = expectedUpstream(entry.asked);
+    if (expected !== undefined && entry.received?.upstream !== expected) {
+      throw new Error(`${entry.asked} reached ${to}, not the ${expected}`);
+    }
+  }
+  for (const entry of [...cases.filter((probe) => probe.forged).map((probe) => probe.received), outside]) {
+    judgeAddresses(entry);
+  }
+  const edge = cases.find((probe) => probe.forged && probe.received?.upstream === "edge")?.received?.headers;
+  const backend = cases.find((probe) => probe.forged && probe.received?.upstream === "backend")?.received?.headers;
+  said.push(`every address header forged, on /v1/place the edge got ${JSON.stringify(edge)}, on /health the backend got ${JSON.stringify(backend)}`);
+  said.push(`a request from outside the container through the published port arrived as ${outside?.headers["x-real-ip"]}`);
+  return said.join("\n  ");
+}
+
+/**
+ * Builds the model trials' own image from the one under trial: trial-deployment.ts in deployment.ts's place, the edge and the backend as `local`,
+ * which takes the dev users' keys. The image's own build has no such file, and no other change is made.
+ */
+function trialVariant(image: string): string {
+  const build = docker(
+    ["build", "--tag", VARIANT, "--file", "-", fileURLToPath(new URL(".", import.meta.url))],
+    {},
+    `FROM ${image}\nCOPY trial-deployment.ts /opt/sylo/selfhost/deployment.ts\n`,
+  );
+  if (build.status !== 0) {
+    throw new Error(`the trials' own build failed: ${build.stderr.trim().split("\n").at(-1) ?? ""}`);
+  }
+  return VARIANT;
+}
+
+/** The model key from an env file, by name; the value never reaches the output. */
+function readKey(file: string): string {
+  const line = readFileSync(file, "utf8")
+    .split(/\r?\n/)
+    .find((entry) => entry.startsWith("OPENROUTER_API_KEY="));
+  const value = line
+    ?.slice("OPENROUTER_API_KEY=".length)
+    .trim()
+    .replace(/^["']|["']$/g, "");
+  if (value === undefined || value === "") {
+    throw new Error(`${file} holds no OPENROUTER_API_KEY`);
+  }
+  return value;
+}
+
+/** Makes the dev users' sign-in keys in the trial's own home folder, and returns the public keys the backend takes. */
+function devKeys(chatHome: string): string {
+  // biome-ignore lint/style/noProcessEnv: the tool runs with this process's PATH, its home moved to the trial's folder.
+  const env = { ...process.env, HOME: chatHome, USERPROFILE: chatHome };
+  const run = spawnSync(process.execPath, ["--conditions=@sylo/source", "tools/chat/src/dev-key.ts", "--env", "local", ...USERS], {
+    cwd: ROOT,
+    env,
+    encoding: "utf8",
+  });
+  const line = run.stdout.split("\n").find((entry) => entry.startsWith("DEV_SIGN_IN_KEYS="));
+  if (run.status !== 0 || line === undefined) {
+    throw new Error(`dev-key failed: ${run.stderr.trim()}`);
+  }
+  return line.slice("DEV_SIGN_IN_KEYS=".length);
+}
+
+/** Runs the trials in order, saying each one's result, until one fails; whether all passed. */
+async function runAll(order: readonly string[], context: Context): Promise<boolean> {
+  for (const name of order) {
+    const started = Date.now();
+    try {
+      const result = await TRIALS[name]?.(context);
+      say(`PASS ${name} (${Math.round((Date.now() - started) / 1000)} s): ${result ?? ""}`);
+    } catch (error) {
+      say(`FAIL ${name}: ${error instanceof Error ? error.message : String(error)}`);
+      // The server's own output, content-free as its logs are, for whoever reads the failure.
+      const kept = join(tmpdir(), `${PREFIX}-${name}.log`);
+      writeFileSync(kept, logs(SERVER));
+      say(`  the server's output: ${kept}`);
+      return false;
+    }
+  }
+  return true;
+}
+
+async function main(): Promise<number> {
+  const { values, positionals } = parseArgs({
+    allowPositionals: true,
+    options: { image: { type: "string", default: `${PREFIX}:dev` }, "key-file": { type: "string" }, renewal: { type: "boolean", default: false } },
+  });
+  const chosen = positionals.length === 0 ? DEFAULT : positionals;
+  const unknown = chosen.filter((name) => TRIALS[name] === undefined);
+  if (unknown.length > 0) {
+    say(`no such trial: ${unknown.join(", ")} (there are ${Object.keys(TRIALS).join(", ")})`);
+    return 2;
+  }
+  const key = values["key-file"] === undefined ? undefined : readKey(values["key-file"]);
+  const modelTrials = chosen.filter((name) => NEED_KEY.has(name));
+  if (key === undefined && modelTrials.length > 0) {
+    say(`${modelTrials.join(", ")} talk to the model: give --key-file`);
+    return 2;
+  }
+  if (modelTrials.length > 0 && chosen.some((name) => !NEED_KEY.has(name) && name !== "start")) {
+    say(`${modelTrials.join(", ")} run on the trials' own local build, the others on the image itself: name them in runs of their own`);
+    return 2;
+  }
+  const chatHome = mkdtempSync(join(tmpdir(), "sylo-server-trial-"));
+  mkdirSync(join(chatHome, ".sylo"), { recursive: true });
+  const context: Context = {
+    image: modelTrials.length > 0 ? trialVariant(values.image) : values.image,
+    key,
+    chatHome,
+    devKeys: modelTrials.length > 0 ? devKeys(chatHome) : undefined,
+    renewal: values.renewal,
+  };
+  // The later trials run on the server `start` made; start one when none was named.
+  const needsServer = chosen.some((name) => ["paths", "forged", "signin", "restart", "kill", "turn", "kill-turn", "measure"].includes(name));
+  const order = needsServer && !chosen.includes("start") ? ["start", ...chosen] : chosen;
+  let failed = false;
+  try {
+    failed = !(await runAll(order, context));
+  } finally {
+    if (order.includes("start")) {
+      remove(SERVER);
+      docker(["volume", "rm", DATA]);
+    }
+    rmSync(chatHome, { recursive: true, force: true });
+  }
+  return failed ? 1 : 0;
+}
+
+process.exitCode = await main();

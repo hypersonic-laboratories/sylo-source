@@ -286,9 +286,14 @@ function parseDatabaseUrl(value: string): DatabaseUrl | string {
     return "must not carry TLS parameters: set DATABASE_TLS";
   }
   try {
+    // A host percent-encoded from `/` is the folder of Postgres's unix socket, as libpq writes one (`%2Frun%2Fpostgresql`); pg takes a host
+    // starting with `/` as that folder. URL keeps an IPv6 literal in brackets; the socket wants it bare.
+    const host = /^%2F/i.test(url.hostname) ? decodeURIComponent(url.hostname) : url.hostname.replace(/^\[(.*)\]$/, "$1");
+    if (host.includes("\0")) {
+      return "has a malformed percent-encoding";
+    }
     return {
-      // URL keeps an IPv6 literal in brackets; the socket wants it bare.
-      host: url.hostname.replace(/^\[(.*)\]$/, "$1"),
+      host,
       port: url.port === "" ? 5432 : Number(url.port),
       user: decodeURIComponent(url.username),
       password: decodeURIComponent(url.password),
@@ -1072,6 +1077,9 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>, ed
   }
   if (!isLenient(data.SYLO_ENV) && data.DEV_SIGN_IN_KEYS !== undefined) {
     throw new ConfigError(["DEV_SIGN_IN_KEYS"], `DEV_SIGN_IN_KEYS: ${data.SYLO_ENV} takes no dev sign-in`);
+  }
+  if (data.DATABASE_URL.host.startsWith("/") && data.DATABASE_TLS !== "off") {
+    throw new ConfigError(["DATABASE_TLS", "DATABASE_URL"], "DATABASE_TLS: a unix socket carries no TLS, so it is off for a socket's folder");
   }
   const reviewLogin = reviewLoginOf(data);
   const origin = originOf(data);

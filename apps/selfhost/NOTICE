@@ -1,0 +1,50 @@
+The server image (apps/selfhost/Dockerfile) bundles the programs below beside Sylo's own code. Each keeps its own licence. Inside the image
+this file is /opt/sylo/selfhost/NOTICE; Debian keeps each installed package's copyright and licence in /usr/share/doc/<package>/copyright and
+the common licence texts in /usr/share/common-licenses/.
+
+Sylo's own code in the image (the backend's open edition, the edge's bundle and the supervisor in /opt/sylo/selfhost) is licensed under the
+GNU Affero General Public License v3.0, as the public copy's LICENSE says. A server that runs a changed copy for other people offers them its
+source, as that licence's section 13 asks.
+
+- workerd (https://github.com/cloudflare/workerd), /usr/local/bin/workerd: Copyright (c) Cloudflare, Inc., licensed under the Apache License,
+  Version 2.0 (/usr/share/common-licenses/Apache-2.0). Taken from the npm package @cloudflare/workerd-linux-64 (or -arm64) at the version
+  pnpm-lock.yaml pins, checked against the lockfile's integrity line. Its binary carries V8 (BSD-3-Clause), Cap'n Proto (MIT), BoringSSL
+  (OpenSSL and ISC), SQLite (public domain) and ICU (Unicode License), each listed in workerd's own repository.
+
+- Node.js (https://nodejs.org), /usr/local/bin/node, from the official node:26.10.0-trixie-slim image: licensed under the MIT License, below.
+  The parts Node.js carries (V8, OpenSSL, libuv, ICU, llhttp, zlib and others) are listed with their licences in Node.js's LICENSE file at
+  https://github.com/nodejs/node/blob/v26.10.0/LICENSE.
+
+- PostgreSQL 17 (https://www.postgresql.org), Debian's postgresql-17 package: Portions Copyright (c) 1996-2026, The PostgreSQL Global
+  Development Group, and Portions Copyright (c) 1994, The Regents of the University of California, licensed under the PostgreSQL Licence,
+  whose full text is in /usr/share/doc/postgresql-17/copyright.
+
+- Caddy (https://caddyserver.com), /usr/bin/caddy, from the official caddy:2.11.9-alpine image: Copyright 2015 Matthew Holt and The Caddy
+  Authors, licensed under the Apache License, Version 2.0 (/usr/share/common-licenses/Apache-2.0). `caddy build-info` lists the Go modules
+  built into it, each under its own licence.
+
+- The picture engine (/opt/sylo/edge/image-sandbox.js and image-sandbox.wasm), as a home carries it: ImageMagick
+  (https://imagemagick.org) compiled to WebAssembly by @imagemagick/magick-wasm (https://github.com/dlemstra/magick-wasm), under the licence
+  in /opt/sylo/edge/image-sandbox.LICENSE.txt, with its notice in /opt/sylo/edge/image-sandbox.NOTICE.txt.
+
+- Debian 13 (https://www.debian.org), the base of the node image, and the packages installed on it (ca-certificates, whose bundle of
+  certificate authorities is under the Mozilla Public License 2.0, among them): each under the licence its copyright file names.
+
+- The npm packages the backend runs (/app/node_modules) and those the edge's bundle holds, each under its own licence, kept in its own
+  folder and, for the bundle, in its legal comments.
+
+Node.js's licence:
+
+Copyright Node.js contributors. All rights reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the
+following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

@@ -115,9 +115,14 @@ today only `spend_day_unreadable`, which the image's start must print so the per
 ### Behind the front door
 
 The edge and the backend share one public name, routed by path, and the paths pass untouched: request proofs sign the target, so neither service may sit
-under a prefix the front door strips. The edge's paths are `/connect`, `/view`, `/home/`, `/oauth/callback`, `/oauth/client.json`, `/v1/favicon`,
-`/v1/map/`, `/v1/place`, `/v1/purge/`, `/v1/cancel/`, `/v1/heads/`, `/debug/traces/`, `/phone/`, `/slack/` and `/dev/`; the backend has the rest. The
-one path both have is `/health`, which the front door gives to the backend; the edge's own health check is asked on its own port.
+under a prefix the front door strips. The front door sends the edge `/connect`, `/view`, `/home/`, `/oauth/callback`, `/oauth/client.json`, `/v1/favicon`,
+`/v1/map/`, `/v1/place`, `/v1/purge/`, `/v1/cancel/` and `/v1/heads/`, and the backend the rest. The one path both have is `/health`, which the front door
+gives to the backend; the edge's own health check is asked on its own port.
+
+The edge also has `/debug/traces/`, `/phone/`, `/slack/` and `/dev/`, and the server's front door (`apps/selfhost/src/caddyfile.ts`) sends none of them
+to it, so the backend answers each with its 404. They are left out on purpose, not forgotten: the trace and developer routes are for our own
+deployments (and the edge refuses its developer routes on a standalone server whatever reaches it), and a standalone server has no Slack app and no phone
+line of the person's own to send their webhooks. A change that gives a standalone server one of them routes its path here and says why.
 
 ### What it does not run
 

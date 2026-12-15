@@ -24,6 +24,10 @@ export const READS: Readonly<Record<string, readonly string[]>> = {
   "packages/loop/src/prompt-text.test.ts": ["packages/loop/prompt/", "packages/loop/src/prompt-text.ts"],
   // The no-word-gates guard reads source files it does not import; it must fail before the push, as a lane PR runs no CI.
   "tools/src/no-word-gates.test.ts": ["packages/loop/src/", "packages/cli/src/", "apps/edge/src/", "apps/app/src/features/chat/", "tools/src/no-word-gates"],
+  // The server image's checks read files they do not import: production's vars it carries, its own Dockerfile beside the backend's, and the lockfile's workerd.
+  "apps/selfhost/src/edge-settings.test.ts": ["apps/edge/wrangler.jsonc"],
+  "apps/selfhost/src/dockerfile.test.ts": ["apps/selfhost/Dockerfile", "apps/selfhost/NOTICE", "apps/selfhost/src/", "apps/api/Dockerfile"],
+  "apps/selfhost/src/workerd-pin.test.ts": ["pnpm-lock.yaml"],
 };
 
 /** The extra test files a branch's changed paths add; `exists` drops a name this checkout does not have. */

@@ -64,6 +64,12 @@ const OWNERS: Readonly<Record<string, string>> = {
     "the Hub bot's wiring: names the audit's own key (read from the unit's credentials) only to hand it to the metered audit in apps/hub/src/submit/audit.ts, which makes the call and keeps the ledger",
   "packages/connectors/src/catalogue-rows.ts": "data: the Composio catalogue's rows name toolkits (some are paid providers) and send nothing",
   "apps/edge/src/connectors/composio/": "the Composio adapter: every connector call through Composio, with the account's guard and the person's caps",
+  "apps/selfhost/src/variables.ts":
+    "configuration only: the server image's mapping names OPENROUTER_API_KEY as the person's setting it hands to the edge's environment; it sends nothing, and every model call is the edge's, through its metered layer",
+  "apps/selfhost/src/edge-settings.ts":
+    "configuration only: the server image's build names MODEL_BASE_URL as one of production's settings it carries into the edge's configuration; it sends nothing",
+  "apps/selfhost/src/trials.ts":
+    "a trial rig, not in the image: hands the model key to the server's container by name; its model trials send a turn through that server's edge, which meters it, and no request to a provider of its own",
 };
 
 function owned(path: string): boolean {
@@ -111,6 +117,20 @@ describe("paid calls", () => {
       expect(owned("apps/edge/src/sylo.ts"), named).toBe(false);
       expect(owned("apps/app/src/features/chat/ui/UiMap.tsx"), named).toBe(false);
       expect(owned("apps/edge/src/model/geocode.ts"), named).toBe(true);
+    }
+  });
+
+  it("see the server image name the model key and address, and own them only as settings it hands to the edge, with no request of its own", () => {
+    for (const named of ["OPENROUTER_API_KEY: settings.openrouterKey", '"MODEL_BASE_URL"']) {
+      expect(PAID.test(named), named).toBe(true);
+      expect(owned("apps/selfhost/src/start.ts"), named).toBe(false);
+      expect(owned("apps/selfhost/src/variables.ts"), named).toBe(true);
+    }
+    // The image's files build no request to a provider: no provider's address, no completions path, no model request.
+    for (const path of sources(join(ROOT, "apps/selfhost/src"))) {
+      expect(readFileSync(path, "utf8"), relative(ROOT, path)).not.toMatch(
+        /openrouter\.ai|chat\/completions|chatCompletionsUrl|createModelStreamFn|postChatRequest|buildChatRequest/,
+      );
     }
   });
 
