@@ -24,6 +24,7 @@ import { SymbolView } from "expo-symbols";
 import { useState } from "react";
 import { Platform, StyleSheet, View } from "react-native";
 import { plansListed, surfaceOs } from "@/core/billing/plan-surface";
+import { usePinned } from "@/core/server/use-pinned";
 import { radius, typeScale, useTheme } from "@/design";
 import { clockNow } from "@/features/things/time";
 import { RollingNumber } from "@/fx";
@@ -32,7 +33,7 @@ import { useAgentName } from "@/state/onboarding";
 import { FINE_POINTER, PressableScale, Text } from "@/ui";
 import { useFontScale } from "../../ui/useFontScale";
 import { STACK_AT } from "./parts";
-import { PLAN_CARD_TARGET, planCardHint, planCardLabel } from "./plan-card";
+import { noLimitWords, PLAN_CARD_TARGET, planCardHint, planCardLabel } from "./plan-card";
 import { planName, refillLine, usedPercent, usePlan } from "./sparks";
 import { useLiveSparks } from "./sparks-live";
 
@@ -84,7 +85,9 @@ export function PlanCard({ flush = false }: { flush?: boolean }) {
   // undefined until your Sylo says which plan you're on: the card says it is asking, never a plan you may not be on
   const plan = usePlan();
   const pct = plan === undefined ? 0 : usedPercent(plan);
-  const unlimited = plan?.sparks.limit === null;
+  // a pinned install's server has no plans: the card names the week, and the server's limit or none
+  const pinned = usePinned();
+  const unlimited = plan !== undefined && plan.sparks.limit === null;
   const planWord = plan === undefined ? "" : planName(plan.tier);
   const now = clockNow();
   const refill = plan === undefined ? "" : refillLine(plan, now);
@@ -94,7 +97,7 @@ export function PlanCard({ flush = false }: { flush?: boolean }) {
       onPress={() => router.push(PLAN_CARD_TARGET as Href)}
       pressScale="pressLarge"
       accessibilityRole="link"
-      accessibilityLabel={planCardLabel(plan, now, asking)}
+      accessibilityLabel={planCardLabel(plan, now, asking, pinned)}
       accessibilityHint={planCardHint(plansListed(surfaceOs(Platform.OS), RELEASE.store))}
       onHoverIn={FINE_POINTER ? () => setHovered(true) : undefined}
       onHoverOut={FINE_POINTER ? () => setHovered(false) : undefined}
@@ -110,7 +113,9 @@ export function PlanCard({ flush = false }: { flush?: boolean }) {
               {asking}
             </Text>
           ) : (
-            <Text variant="headline" style={styles.name}>{t`${planWord} plan`}</Text>
+            <Text variant="headline" style={styles.name}>
+              {pinned ? t`This week` : t`${planWord} plan`}
+            </Text>
           )}
           {plan === undefined || unlimited ? null : (
             <View style={styles.used}>
@@ -133,7 +138,7 @@ export function PlanCard({ flush = false }: { flush?: boolean }) {
       </View>
       {plan === undefined ? null : (
         <Text variant="subheadline" color="secondary">
-          {unlimited ? t`Unlimited with your own keys.` : refill}
+          {unlimited ? noLimitWords(pinned).line : refill}
         </Text>
       )}
       {plan === undefined || unlimited ? null : (

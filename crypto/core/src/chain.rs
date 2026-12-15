@@ -233,6 +233,8 @@ pub struct Chain {
     dropped: Vec<[u8; 16]>,
     // The environment whose key page a passkey signature is checked against (rule 249); `None` takes none.
     environment: Option<Environment<'static>>,
+    // The server the genesis names (rule 367), which every later head carries too (rule 65, step 15).
+    server: Option<[u8; HASH_LEN]>,
     // For each head, by its place, the device it names as the home and that device's known keys as that head lists them (rule 265): what a
     // home's receipts and manifests are checked against, by the head their `bundle` names (rules 281 and 283).
     homes: Vec<Option<HomeAt>>,
@@ -338,11 +340,21 @@ impl Chain {
     /// # Errors
     /// The codes of rules 48, 65 and 66, in their order.
     pub fn verify<H: AsRef<[u8]>>(heads: &[H], verifier: Verifier, pin: Option<&Pin>) -> Result<Self> {
+        Self::verify_for(heads, verifier, None, pin)
+    }
+
+    /// [`Chain::verify`] as a verifier whose server is `server` checks a chain (rule 367): one of another server, or of one where it has none,
+    /// or of none where it has one, is `wrong_server`, after rule 65 and before the pin. [`Chain::verify`] is a verifier with no server.
+    ///
+    /// # Errors
+    /// The codes of rules 48 and 65, then [`Code::WrongServer`], then rule 66's.
+    pub fn verify_for<H: AsRef<[u8]>>(heads: &[H], verifier: Verifier, server: Option<&[u8; HASH_LEN]>, pin: Option<&Pin>) -> Result<Self> {
         let (genesis, rest) = heads.split_first().ok_or(Code::ChainBroken)?;
         let mut chain = Self::genesis(genesis.as_ref(), verifier)?;
         for head in rest {
             chain.extend(head.as_ref())?;
         }
+        chain.check_server(server)?;
         if let Some(pin) = pin {
             chain.check_pin(pin)?;
         }
@@ -378,6 +390,7 @@ impl Chain {
         let trusted = TrustedSet::genesis(&body)?;
         let vault = vault_after(Ok(0), &body);
         let homes = Vec::from([home_at(&body, &keys)]);
+        let server = body.server;
         let stated = Stated { rotations: 0, head: line::head_name(&id)?, identity, floor: 0, set: line::trusted_kids(&trusted)? };
         let mut chain = Self {
             verifier,
@@ -401,6 +414,7 @@ impl Chain {
             vault,
             dropped: Vec::new(),
             environment: None,
+            server,
             homes,
             links: Vec::new(),
             line: Vec::from([Point { seq: 0, rotation: false, signer: None, stated }]),
@@ -472,6 +486,8 @@ impl Chain {
             };
             rotate::check_rotation_head(place, &body, &digest, &found)?;
         }
+        // Step 15, on every head, rotation heads included: an account doesn't move between servers (rule 367).
+        self.check_not_moved(&body)?;
         // Nothing is written before the last thing that can refuse: a refused head leaves the chain as it was.
         let id = decoded.id()?;
         // A device-change statement a trusted `biometric` key signed moves the set too, though it is no authority (rule 331).
@@ -836,7 +852,7 @@ impl Chain {
 
     /// The members of the head after the last, for the identity key to sign: `seq` one more, `prev` the last head's id, `at`, the `devices`
     /// and `scopes` given, the last head's `wrap`, and `ext`, to which the last head's vault security version is carried on (rule 120), and
-    /// its home, unless `ext` changes it (rule 267).
+    /// its home, unless `ext` changes it (rule 267), and its server (rule 367).
     ///
     /// # Errors
     /// [`Code::InvalidObject`] for an `at` past 2^53 - 1; [`Code::Internal`] for a chain at the last `seq`.
@@ -845,6 +861,10 @@ impl Chain {
         let at = i64::try_from(at).ok().filter(|at| *at <= MAX_INT).ok_or(Code::InvalidObject)?;
         if let Some(vault) = self.last.vault.as_ref().filter(|_| !ext.contains("vault")) {
             ext.insert("vault", vault.clone())?;
+        }
+        // Every head carries the genesis's server (rule 367).
+        if let Some(server) = self.server.filter(|_| !ext.contains(crate::server::SERVER_EXTENSION)) {
+            ext.insert(crate::server::SERVER_EXTENSION, Value::bytes(&server))?;
         }
         // The home stays where it is unless this head changes it (rule 267), which an `ext` with `!home` or `homing` says.
         if let Some(home) = self.last.home.filter(|_| !ext.contains(crate::home::HOME_EXTENSION) && !ext.contains(crate::home::HOMING)) {
@@ -864,6 +884,25 @@ impl Chain {
             members.insert("ext", Value::Map(ext))?;
         }
         Ok(members)
+    }
+
+    /// Rule 65's step 15: a head carries the genesis's `!server`, or none when the genesis carries none.
+    fn check_not_moved(&self, head: &BundleHead) -> Result<()> {
+        if head.server == self.server { Ok(()) } else { Err(Code::ServerMoved) }
+    }
+
+    /// The server the chain names (rule 367): its genesis's `!server`, or `None`.
+    pub const fn server(&self) -> Option<&[u8; HASH_LEN]> {
+        self.server.as_ref()
+    }
+
+    /// Refuses the chain for a verifier whose server is `server` when it names another, or one where `server` is none, or none where it is
+    /// one (rule 367).
+    ///
+    /// # Errors
+    /// [`Code::WrongServer`] as above.
+    pub fn check_server(&self, server: Option<&[u8; HASH_LEN]>) -> Result<()> {
+        if self.server.as_ref() == server { Ok(()) } else { Err(Code::WrongServer) }
     }
 
     /// The account's home (rule 265): the device the last head names as the home, or `None` for a Sylo in the cloud (operation `home_of`).

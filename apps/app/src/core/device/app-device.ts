@@ -83,17 +83,20 @@ import type { RemoteGrantDevice } from "./remote-grant.ts";
 import {
   copyRecord,
   dropForDeletedAccount,
+  dropForLeftServer,
   dropSuperseded,
   hasRecord,
   type KeptAt,
   keepMade,
   keepsNext,
+  keptStake,
   markStored,
   readKept,
   settleStored,
   vaultName,
 } from "./rotation-keep.ts";
 import { DEVICE_KEY, shelve } from "./shelf.ts";
+import type { RotationStake } from "./this-device.ts";
 import type { LoggingDevice } from "./unlock-log.ts";
 import { noteChainRefusal } from "./update-required.ts";
 
@@ -500,6 +503,46 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
   static async keepsRotation(store: DeviceStore, slot: string, keys: PlatformKeys | undefined = platformKeys()): Promise<boolean> {
     const saved = parseSaved(await store.get(slot));
     return saved?.kind === "platform" && keys !== undefined && keepsNext(keys, saved.tag);
+  }
+
+  /**
+   * What the device kept in `slot` puts at stake if leaving anyway erases its kept rotation, read without opening it (rotation-keep.ts
+   * `keptStake`): "none" where it keeps none, or isn't a phone's.
+   */
+  static async rotationStake(store: DeviceStore, slot: string, keys: PlatformKeys | undefined = platformKeys()): Promise<RotationStake> {
+    // a store that won't be read throws on, so the caller says the worst ("unknown"), never "none"
+    const saved = parseSaved(await store.get(slot));
+    if (saved?.kind !== "platform" || keys === undefined) {
+      return "none";
+    }
+    const kept = await keptStake(store, slot, keys, saved.tag).catch(() => "unread" as const);
+    if (kept === undefined) {
+      return "none";
+    }
+    if (kept === "unread") {
+      return "unknown";
+    }
+    if (kept.newWords) {
+      return "new_words";
+    }
+    return kept.wrap ? "typed" : "no_wrap";
+  }
+
+  /**
+   * Leaving a server anyway (session/owner.ts `leaveServerAnyway`): the device kept in `slot` that doesn't open now, erased without opening
+   * it, by the tag its record names in the clear. Its keys go first (a kept rotation's new key, the vault, the tag's keys), then the record
+   * that names the tag, so a stop between them leaves a record this erases again. A record that doesn't read names no tag: it is erased,
+   * and whatever keys it had stay where the platform keeps them, as they do where there is no key module.
+   */
+  static async forgetUnopened(store: DeviceStore, slot: string, keys: PlatformKeys | undefined = platformKeys()): Promise<void> {
+    const saved = parseSaved(await store.get(slot));
+    if (saved?.kind === "platform" && keys !== undefined) {
+      await dropForLeftServer({ store, slot, keys, tag: saved.tag });
+      eraseVault(keys, saved.tag);
+      removeKeys(keys, saved.tag);
+    }
+    await store.delete(slot);
+    await clearNote(store, slot);
   }
 
   /** The device kept in `options.slot` opened again, or undefined when none is kept there or it doesn't open now: nothing is made or moved. */
@@ -4088,27 +4131,25 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
   }
 
   /** Forgets this device here: its keys leave the core's memory, and its file, or its vault and the platform's keys, leave the phone. */
-  async forget(options: { readonly rotation?: "abandon" } = {}): Promise<void> {
+  async forget(options: { readonly rotation?: "abandon" | "left_server" } = {}): Promise<void> {
     if (this.#superseded) {
       // The vault and the record under this instance's tag and slot are the new root key's now: only the device opened again erases them.
       this.close();
       return;
     }
     // A rotation this device made and hasn't seen through may already be stored: its new root key is then the only copy there is, and
-    // erasing it would leave the account with a key nobody holds. Refused, loudly, unless the caller says the account itself is gone.
+    // erasing it would leave the account with a key nobody holds. Refused, loudly, unless the caller says the account itself is gone, or
+    // the person left this server anyway after confirming that this phone's keys for it go.
     // Asked of every tag this erase would touch, before anything is closed or erased, so it is refused whole or done whole: this
     // device's own, and that of the device a Mac's move replaced, whose files go with it.
     if (this.#kept.kind === "platform") {
       const { keys } = this.#kept;
       const tags = [this.#kept.tag, ...(this.#retire === undefined ? [] : [this.#retire.fromTag])];
-      if (options.rotation !== "abandon" && tags.some((tag) => keepsNext(keys, tag))) {
+      if (options.rotation === undefined && tags.some((tag) => keepsNext(keys, tag))) {
         // its own, another's or unreadable: a new key under a tag is never erased with it
         throw new DeviceUnavailable("this device keeps a rotation it hasn't seen through", { code: "rotation_kept" });
       }
-      for (const tag of options.rotation === "abandon" ? tags : []) {
-        // the account is deleted: whatever was kept of a rotation goes, read or unread
-        await dropForDeletedAccount({ store: this.#store, slot: this.#slot, keys, tag });
-      }
+      await this.#dropKept(keys, tags, options.rotation);
     }
     this.close();
     if (this.#kept.kind === "platform") {
@@ -4122,6 +4163,17 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
     }
     await this.#store.delete(this.#slot);
     await clearNote(this.#store, this.#slot);
+  }
+
+  /**
+   * Whatever is kept of a rotation under each of `tags` goes, for the reason the caller gave: the account is deleted, or the person left this
+   * server anyway, having confirmed that this phone's keys for it go. Nothing goes for no reason.
+   */
+  async #dropKept(keys: PlatformKeys, tags: readonly string[], rotation: "abandon" | "left_server" | undefined): Promise<void> {
+    for (const tag of rotation === undefined ? [] : tags) {
+      const target = { store: this.#store, slot: this.#slot, keys, tag };
+      await (rotation === "abandon" ? dropForDeletedAccount(target) : dropForLeftServer(target));
+    }
   }
 
   #openedChain(): BundleChain {
@@ -4173,7 +4225,7 @@ function unsignedWhy(line: OnLine | undefined): string | undefined {
   return isOnLine(line) && !line.here ? USE_PHONE : undefined;
 }
 
-interface Place {
+export interface Place {
   readonly seq: number;
   readonly account: Uint8Array;
   readonly prev: Uint8Array;
@@ -4345,13 +4397,20 @@ function lapsedOn(holder: Keyholder, chain: BundleChain, at: number): Uint8Array
   }
 }
 
-function nextHead(last: TapeMap, place: Place, entry: TapeMap | undefined): TapeMap {
+export function nextHead(last: TapeMap, place: Place, entry: TapeMap | undefined): TapeMap {
   const listed = Array.isArray(last.devices) ? last.devices : [];
   const devices = [...listed, ...(entry === undefined ? [] : [entry])].sort((a, b) => compareBytes(idOf(a), idOf(b)));
   const wrap = last.wrap instanceof Uint8Array ? { wrap: last.wrap } : {};
   const vault = isMap(last.ext) ? last.ext.vault : undefined;
-  return { ...place, devices, scopes: Array.isArray(last.scopes) ? last.scopes : [], ...wrap, ...(typeof vault === "number" ? { ext: { vault } } : {}) };
+  // every head of an account on a person's server carries the genesis's `!server` (crypto objects spec, rule 367), and the core writes it into
+  // what it signs: a digest or a statement made over these members must already hold it, or it fails once the head is signed
+  const server = isMap(last.ext) ? last.ext[SERVER_EXT] : undefined;
+  const ext: TapeMap = { ...(typeof vault === "number" ? { vault } : {}), ...(server instanceof Uint8Array ? { [SERVER_EXT]: server } : {}) };
+  return { ...place, devices, scopes: Array.isArray(last.scopes) ? last.scopes : [], ...wrap, ...(Object.keys(ext).length > 0 ? { ext } : {}) };
 }
+
+/** The head extension that names the server an account lives on. */
+const SERVER_EXT = "!server";
 
 /**
  * The core's answer, or a throw answered as a refusal with its class's name: a device's own objects never reach a caller's catch. The crypto

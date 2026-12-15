@@ -47,7 +47,7 @@ describe("where a signed-in person lands", () => {
     expect(store).toContain("return isOver(SIGNED_IN_PATH, onboardingFacts());");
     // what the device holds goes in as facts, never as a route of its own
     expect(store).toMatch(
-      /return \{\s*phase,\s*keysDue: s\.keys !== null,\s*wordsAnswered: s\.recoveryAnswered,\s*consented,\s*eggDue: s\.egg !== null,\s*guideDue: s\.guide !== null,\s*autonomyDue: s\.autonomyDue === true,\s*introSeen: s\.introSeen === true,\s*where: whereRoute\(s\.where \?\? null, s\.whereLeft === true \|\| pastWhere\(s\.step\), WHERE_CONTEXT\),\s*onComputer: s\.where\?\.where === "computer",\s*\};/,
+      /return \{\s*phase,\s*keysDue: s\.keys !== null,\s*wordsAnswered: s\.recoveryAnswered,\s*consented,\s*eggDue: s\.egg !== null,\s*guideDue: s\.guide !== null,\s*autonomyDue: s\.autonomyDue === true,\s*introSeen: s\.introSeen === true,\s*(?:\/\/[^\n]*\s*)?where: isPinned\(\) \? null : whereRoute\(s\.where \?\? null, s\.whereLeft === true \|\| pastWhere\(s\.step\), WHERE_CONTEXT\),\s*onComputer: !isPinned\(\) && s\.where\?\.where === "computer",\s*\};/,
     );
     // the hook the gate, the prompt and the bridge's settle read reads the record through the same function as onboardingOver(), and the account's
     // yes to the AI consent through the same reading as the walk's facts (a yes kept for the account redraws the gate)

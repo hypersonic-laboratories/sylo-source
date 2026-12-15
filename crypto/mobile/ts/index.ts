@@ -1,7 +1,7 @@
 // The crypto core on iOS and Android: `createSyloCrypto` gives @sylo/crypto's `SyloCrypto` over a native instance of the core, so the app's
 // device code is written once against `SyloCrypto` and the web build makes its instances from the WebAssembly module instead. Every keyed
 // operation runs in Rust or in the phone's own key store; JavaScript holds handles and public values, and a phone's instance refuses the calls
-// that would hand it key material: a dev device's file, a service's secret (README.md).
+// that would hand it key material: a dev device's file, a service's secret, a server's key (README.md).
 
 import { type InstanceOptions, type SyloCrypto, SyloCryptoError } from "@sylo/crypto";
 import { overNative } from "./adapter.ts";

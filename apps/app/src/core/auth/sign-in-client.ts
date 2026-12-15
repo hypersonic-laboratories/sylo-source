@@ -34,7 +34,7 @@ export interface AccountFacts {
 }
 
 export interface SignedIn extends SessionTokens {
-  /** The session's secret: base64url of 32 bytes, kept on this device alone. */
+  /** The session's secret: base64url of 32 bytes, kept on this device and sent only to its backend, to renew and to sign out. */
   readonly session: string;
   readonly user: string;
 }

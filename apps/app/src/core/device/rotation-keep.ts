@@ -10,7 +10,8 @@
 // a cache of one fact, that the head was seen stored, and its loss, a stale copy, or another device's copy changes nothing.
 //
 // Deleting is `dropRotation`'s alone, and it wants a reason it can check: the new key was copied over the vault and read back; this
-// device's verified chain holds another head at the rotation head's place; or the account itself is deleted. Nothing else in the app
+// device's verified chain holds another head at the rotation head's place; the account itself is deleted; or the person left the server
+// this phone kept the account for anyway, having confirmed that this phone's keys for it go (the last two check nothing). Nothing else in the app
 // erases a new key or a record (rotation-keep.guard.test.ts fails a change that does). A key erased while its head
 // may already be stored leaves an account whose root key nobody holds, which is why no path but this one may erase.
 import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
@@ -159,6 +160,31 @@ async function seenStored(store: DeviceStore, slot: string, head: Uint8Array): P
 }
 
 /**
+ * What a rotation kept under `tag` puts at stake if its new key goes, read from the key's own description without opening anything: whether
+ * its head was seen stored (one not yet seen may still have been stored, its answer lost), whether it made new recovery words (shown only once
+ * the rotation is seen through, so never yet), and whether it wrote a wrap that recovery words open (rule 340, steps 5 and 7).
+ */
+export interface KeptStake {
+  readonly stored: boolean;
+  readonly newWords: boolean;
+  readonly wrap: boolean;
+}
+
+/** `KeptStake` for the rotation kept under `tag`; "unread" for a new key, or a key store, that won't read now; undefined where none is kept. */
+export async function keptStake(store: DeviceStore, slot: string, keys: PlatformKeys, tag: string): Promise<KeptStake | "unread" | undefined> {
+  let next: Next | undefined;
+  try {
+    next = readNext(keys, tag);
+  } catch {
+    return "unread";
+  }
+  if (next === undefined) {
+    return undefined;
+  }
+  return { stored: await seenStored(store, slot, next.head), newWords: next.newWords, wrap: next.wrap !== undefined };
+}
+
+/**
  * The rotation this device keeps: read from the new key's own description, with the cache saying only whether its head was seen stored.
  * `foreign` for a new key that names another account or key set, which this device never posts, finishes or drops. Undefined when no new
  * key is kept, which is the only "nothing pending" there is.
@@ -233,7 +259,12 @@ type Reason =
   /** This device's verified chain, `heads`, holds another head at `seq`, the rotation head's place: it can never land. */
   | { readonly why: "superseded"; readonly heads: readonly Uint8Array[]; readonly seq: number; readonly head: Uint8Array }
   /** The account is deleted: there is nothing left for the new key to be the only copy of. */
-  | { readonly why: "account_deleted" };
+  | { readonly why: "account_deleted" }
+  /**
+   * The person left the server this phone kept the account for anyway, after an ordinary leave stopped on this key and they confirmed on
+   * this phone that its keys for that server go, this one included (session/owner.ts `leaveServerAnyway`). Nothing here can check it.
+   */
+  | { readonly why: "left_server" };
 
 /**
  * The one place a new root key or a rotation's cache is deleted, and only for a reason it has checked itself. Anything else throws, with
@@ -312,4 +343,14 @@ export async function dropForDeletedAccount(target: {
   readonly tag: string;
 }): Promise<void> {
   await dropRotation(target, { why: "account_deleted" });
+}
+
+/** Drops whatever is kept of a rotation under `tag` when the person leaves its server anyway; app-device.ts alone calls it, for that alone. */
+export async function dropForLeftServer(target: {
+  readonly store: DeviceStore;
+  readonly slot: string;
+  readonly keys: PlatformKeys;
+  readonly tag: string;
+}): Promise<void> {
+  await dropRotation(target, { why: "left_server" });
 }

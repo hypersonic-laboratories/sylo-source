@@ -222,6 +222,26 @@
     },
     {
       "runner": "core (Rust)",
+      "spec": "crypto-objects-server",
+      "operations": [
+        "normalise_origin",
+        "server_fingerprint",
+        "make_server_proof",
+        "verify_server_proof",
+        "server_proof_refusal",
+        "verify_connection_proofs",
+        "members_digest",
+        "name_activation",
+        "open_kept_device",
+        "seal_intent_keys",
+        "decode_object",
+        "verify_bundle",
+        "open_offer"
+      ],
+      "where": "crypto/vectors/tests/core.rs"
+    },
+    {
+      "runner": "core (Rust)",
       "where": "crypto/vectors/tests/core.rs",
       "spec": "backend-api",
       "operations": [
@@ -459,6 +479,26 @@
       "runner": "core (WebAssembly, Node)",
       "spec": "crypto-objects-made",
       "operations": ["make_pod_login", "adopt_pod_login"],
+      "where": "crypto/wasm/test/node/crypto.test.ts"
+    },
+    {
+      "runner": "core (WebAssembly, Node)",
+      "spec": "crypto-objects-server",
+      "operations": [
+        "normalise_origin",
+        "server_fingerprint",
+        "make_server_proof",
+        "verify_server_proof",
+        "server_proof_refusal",
+        "verify_connection_proofs",
+        "members_digest",
+        "name_activation",
+        "open_kept_device",
+        "seal_intent_keys",
+        "decode_object",
+        "verify_bundle",
+        "open_offer"
+      ],
       "where": "crypto/wasm/test/node/crypto.test.ts"
     },
     {
@@ -700,6 +740,26 @@
       "runner": "core (WebAssembly, workerd)",
       "spec": "crypto-objects-made",
       "operations": ["make_pod_login", "adopt_pod_login"],
+      "where": "crypto/wasm/test/workers/crypto.test.ts"
+    },
+    {
+      "runner": "core (WebAssembly, workerd)",
+      "spec": "crypto-objects-server",
+      "operations": [
+        "normalise_origin",
+        "server_fingerprint",
+        "make_server_proof",
+        "verify_server_proof",
+        "server_proof_refusal",
+        "verify_connection_proofs",
+        "members_digest",
+        "name_activation",
+        "open_kept_device",
+        "seal_intent_keys",
+        "decode_object",
+        "verify_bundle",
+        "open_offer"
+      ],
       "where": "crypto/wasm/test/workers/crypto.test.ts"
     },
     {
@@ -941,6 +1001,26 @@
       "runner": "core (mobile binding)",
       "spec": "crypto-objects-made",
       "operations": ["make_pod_login", "adopt_pod_login"],
+      "where": "crypto/mobile/tests/vectors.rs"
+    },
+    {
+      "runner": "core (mobile binding)",
+      "spec": "crypto-objects-server",
+      "operations": [
+        "normalise_origin",
+        "server_fingerprint",
+        "make_server_proof",
+        "verify_server_proof",
+        "server_proof_refusal",
+        "verify_connection_proofs",
+        "members_digest",
+        "name_activation",
+        "open_kept_device",
+        "seal_intent_keys",
+        "decode_object",
+        "verify_bundle",
+        "open_offer"
+      ],
       "where": "crypto/mobile/tests/vectors.rs"
     },
     {

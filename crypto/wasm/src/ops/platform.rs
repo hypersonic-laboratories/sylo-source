@@ -43,9 +43,10 @@ fn keys(args: Args<'_>) -> Result<Vec<PlatformKey>, Fault> {
 /// What a device makes for a head it is about to sign, with the recovery words where they sign (crypto objects spec, rules 330 and 332): the
 /// head digest from its members, the words' signing key (its public half alone), and that key's trust or rotate statement.
 #[cfg(not(target_arch = "wasm32"))]
-pub(super) fn words(operation: &str, args: Args<'_>, random: &mut dyn Random) -> Result<Tape, Fault> {
+pub(super) fn words(operation: &str, args: Args<'_>, server: Option<&[u8; 32]>, random: &mut dyn Random) -> Result<Tape, Fault> {
     if operation == "bundle.members_digest" {
-        return Ok(results([("digest", Tape::bytes(&rotate::members_digest(&args.cbor_map("members")?)?))]));
+        // The instance's server is written in as the head will carry it, so no statement is made over members without it (rule 367).
+        return Ok(results([("digest", Tape::bytes(&sylo_crypto_core::server::members_digest(&args.cbor_map("members")?, server)?))]));
     }
     let entropy = bip39::entropy(args.text("words")?)?;
     if operation == "bundle.recovery_key" {
@@ -228,8 +229,11 @@ pub(super) fn dispatch(operation: &str, args: Args<'_>, state: &mut State, rando
     match operation {
         "device.create" => keep(state, PlatformDevice::generate(keys(args)?, random)?.marked(marker(args)?)?),
         "device.recover" => {
-            let device = PlatformDevice::recover(state.chain(args.handle("chain")?)?, args.text("words")?, args.bytes("wrap")?, keys(args)?, random)?;
-            keep(state, device.marked(marker(args)?)?)
+            let chain = state.chain(args.handle("chain")?)?;
+            let account = *chain.account();
+            let device = PlatformDevice::recover(chain, args.text("words")?, args.bytes("wrap")?, keys(args)?, random)?;
+            // A device on an instance with a server is bound to the account it recovered (rule 367).
+            Ok(results([("handle", state.keep_in_account(Object::Platform(Box::new(device.marked(marker(args)?)?)), &account)?)]))
         }
         "device.from_dev" => {
             let root = state.device(args.handle("dev")?)?.root().copy()?;
@@ -259,11 +263,7 @@ pub(super) fn dispatch(operation: &str, args: Args<'_>, state: &mut State, rando
                 ("marker", device.marker().map_or(Tape::Null, |marker| Tape::text(marker_name(marker)))),
             ]))
         }
-        "device.genesis" => {
-            let device = state.platform(args.handle("handle")?)?;
-            let plans = args.maps("epochs")?.into_iter().map(super::root::plan).collect::<Result<Vec<_>, Fault>>()?;
-            Ok(results([("head", Tape::Bytes(device.genesis(args.uint("at")?, &plans, random)?))]))
-        }
+        "device.genesis" => genesis(args, state, random),
         "device.device_entry" => Ok(results([("entry", from_value(&state.platform(args.handle("handle")?)?.device_entry()?))])),
         "device.sign_head" => {
             let device = state.platform(args.handle("handle")?)?;
@@ -285,7 +285,8 @@ pub(super) fn dispatch(operation: &str, args: Args<'_>, state: &mut State, rando
                      a contact pin or a line statement",
                 ));
             }
-            let mut members = args.cbor_map("members")?;
+            // An intent's `aud` and a lock opening's `activation` name a proven activation, and on a marked device only one (rule 369).
+            let mut members = super::server::naming(kind, args.cbor_map("members")?, args, state, device.root())?;
             // Intents, approvals, request proofs, voice consents, envelopes and pre-approvals carry 16 random bytes each; made here, from the platform's generator, when not given.
             if carries_nonce(kind) && !members.contains("nonce") {
                 let mut nonce = [0u8; 16];
@@ -328,7 +329,7 @@ pub(super) fn dispatch(operation: &str, args: Args<'_>, state: &mut State, rando
         "device.open_vault" => {
             // The request is used once, whatever the answer: a new open asks the platform about a new point.
             let blind = state.take_vault_request(args.handle("request")?)?;
-            keep(state, PlatformDevice::open_vault(&blind, args.bytes("vault")?, args.bytes("shared")?)?)
+            keep(state, PlatformDevice::open_vault_for(&blind, args.bytes("vault")?, args.bytes("shared")?, state.server())?)
         }
         _ => Err(unknown(operation)),
     }
@@ -357,4 +358,19 @@ pub(super) const fn marker_name(marker: Marker) -> &'static str {
         Marker::Soft => "soft",
         Marker::Dev => "dev",
     }
+}
+
+/// The account a genesis makes: its id (rule 11).
+pub(super) fn genesis_account(head: &[u8]) -> Result<[u8; 32], Fault> {
+    Ok(sylo_crypto_core::object::decode(ObjectType::Bundle, head)?.id()?)
+}
+
+/// A platform device's genesis (rule 55). The account is the genesis's id (rule 11): a device on an instance with a server is bound to it
+/// from here (rule 367).
+fn genesis(args: Args<'_>, state: &mut State, random: &mut dyn Random) -> Result<Tape, Fault> {
+    let device = state.platform_mut(args.handle("handle")?)?;
+    let plans = args.maps("epochs")?.into_iter().map(super::root::plan).collect::<Result<Vec<_>, Fault>>()?;
+    let head = device.genesis(args.uint("at")?, &plans, random)?;
+    device.root_mut().bind_account(&genesis_account(&head)?)?;
+    Ok(results([("head", Tape::Bytes(head))]))
 }

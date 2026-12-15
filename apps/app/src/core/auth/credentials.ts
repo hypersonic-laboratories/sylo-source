@@ -13,7 +13,10 @@ export const DEV_TOKEN = /^[A-Za-z0-9_-]{32,256}$/;
 
 export type Credential =
   | { readonly kind: "dev"; readonly token: string }
-  /** `session` is base64url of the session's 32-byte secret, which never leaves this device. */
+  /**
+   * `session` is base64url of the session's 32-byte secret, kept in this device's store and sent only to the backend that made it: in each
+   * token renewal and the sign-out (on an install pinned to a person's server, each right after a proof of that server).
+   */
   | { readonly kind: "session"; readonly session: string; readonly user: string };
 
 /** Where the sign-in lies in the device's store (on the web, local storage: src/lazy/prefetch.web.ts reads whether there is one before the app is up). */

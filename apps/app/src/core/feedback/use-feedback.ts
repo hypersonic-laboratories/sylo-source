@@ -6,12 +6,21 @@ import type { Hooks, Rest } from "../../session/host.ts";
 import { reactHooks } from "../../session/react-hooks.ts";
 import type { SessionTokenSource } from "../auth/session-tokens.ts";
 import type { Endpoints } from "../config/endpoints.ts";
+import type { FetchFn } from "../device/enroll.ts";
 import { buildFacts } from "../diagnostics/build-facts.ts";
 import { readBuild } from "../diagnostics/build-source.ts";
 import { buildOf, type FeedbackSender, feedbackSender } from "./feedback.ts";
 
-/** The sender while someone is signed in to a backend, or undefined (no backend, nobody signed in). */
-export function feedbackSenderOf(h: Hooks, endpoints: Endpoints | undefined, sessions: SessionTokenSource | undefined): FeedbackSender | undefined {
+/**
+ * The sender while someone is signed in to a backend, or undefined (no backend, nobody signed in). `send` is how a report goes out: the
+ * platform's fetch unless given (a pinned install's gate, which proves the server before each report).
+ */
+export function feedbackSenderOf(
+  h: Hooks,
+  endpoints: Endpoints | undefined,
+  sessions: SessionTokenSource | undefined,
+  send?: FetchFn,
+): FeedbackSender | undefined {
   return h.memo(() => {
     const origin = endpoints?.apiOrigin;
     if (endpoints === undefined || origin === undefined || sessions === undefined) {
@@ -21,8 +30,9 @@ export function feedbackSenderOf(h: Hooks, endpoints: Endpoints | undefined, ses
       origin,
       backendToken: () => sessions.backendToken(),
       build: () => buildOf(buildFacts(readBuild(endpoints.env, endpoints.connectUrl))),
+      ...(send === undefined ? {} : { fetch: send }),
     });
-  }, [endpoints, sessions]);
+  }, [endpoints, sessions, send]);
 }
 
 export const useFeedbackSender = (...rest: Rest<typeof feedbackSenderOf>): ReturnType<typeof feedbackSenderOf> => feedbackSenderOf(reactHooks, ...rest);

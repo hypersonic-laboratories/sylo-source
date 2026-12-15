@@ -25,6 +25,7 @@ import w15 from "@/screens/(onboarding)/new-device";
 import w16 from "@/screens/(onboarding)/phone";
 import w17 from "@/screens/(onboarding)/phone-code";
 import w18 from "@/screens/(onboarding)/recovery-words";
+import w32 from "@/screens/(onboarding)/server";
 import w19 from "@/screens/(onboarding)/sign-in";
 import w20 from "@/screens/(onboarding)/verify";
 import w21 from "@/screens/(onboarding)/where/allow";
@@ -60,6 +61,7 @@ export const WALK_SCREENS: Record<string, () => ComponentType> = {
   "(onboarding)/phone": () => w16,
   "(onboarding)/phone-code": () => w17,
   "(onboarding)/recovery-words": () => w18,
+  "(onboarding)/server": () => w32,
   "(onboarding)/sign-in": () => w19,
   "(onboarding)/verify": () => w20,
   "(onboarding)/where/allow": () => w21,

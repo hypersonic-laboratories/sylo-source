@@ -693,6 +693,357 @@ fn a_phone_rotates_the_root_key_with_its_biometric_key_and_comes_back_as_the_one
     assert_eq!(member(&ok(&phone, "device.info", vec![("handle", device)]), "identity"), member(&old, "identity"));
 }
 
+/// An instance of a person's server (crypto objects spec, rule 367).
+fn served(server: &[u8; 32]) -> Arc<Instance> {
+    let instance = Instance::new();
+    ok(&instance, "instance.init", vec![("environment", Tape::text("staging")), ("server", Tape::bytes(server))]);
+    instance
+}
+
+#[test]
+fn a_pinned_phones_rotation_carries_its_server_on_the_head_and_binds_the_device_it_keeps() {
+    let server = [0x5e; 32];
+    let phone = served(&server);
+    let platform = Platform::new(&["background", "biometric", "passcode"], 41);
+    let (device, head) = account(&phone, &platform);
+    let chain = member(&ok(&phone, "chain.open", vec![("heads", Tape::Array(vec![head.clone()])), ("pinned", Tape::Null)]), "handle");
+    let begun = ok(
+        &phone,
+        "device.rotate_begin",
+        vec![
+            ("handle", device.clone()),
+            ("chain", chain.clone()),
+            ("now", Tape::Int(T0 + 10)),
+            ("authority", Tape::text("biometric")),
+            ("words", Tape::Null),
+            ("wrap", Tape::Null),
+            ("newWords", Tape::Bool(true)),
+            ("dropScopes", Tape::Array(vec![])),
+            ("dropEpochs", Tape::Array(vec![])),
+        ],
+    );
+    let signature = platform.sign("biometric", &bytes(&member(&begun, "message")));
+    let finish = vec![
+        ("handle", device),
+        ("chain", chain),
+        ("rotation", member(&begun, "handle")),
+        ("body", member(&begun, "body")),
+        ("signature", Tape::bytes(&signature)),
+    ];
+    let rotated = ok(&phone, "device.rotate_finish", finish);
+    // The rotation head carries the genesis's server, inside what its statements signed.
+    let rotation = member(&rotated, "head");
+    let decoded = member(&ok(&phone, "object.decode", vec![("type", Tape::text("bundle")), ("bytes", rotation.clone())]), "object");
+    assert_eq!(member(&member(&decoded, "ext"), "!server"), Tape::bytes(&server));
+    assert_eq!(member(&ok(&phone, "bundle.head_digest", vec![("head", rotation.clone())]), "digest"), member(&begun, "digest"));
+    let heads = Tape::Array(vec![head, rotation]);
+    assert_eq!(member(&ok(&served(&server), "chain.open", vec![("heads", heads.clone()), ("pinned", Tape::Null)]), "seq"), Tape::Int(1));
+    assert_eq!(call(&instance("staging"), "chain.open", vec![("heads", heads), ("pinned", Tape::Null)]), (1, Tape::text("wrong_server")));
+    // The device the rotation keeps is bound to the server: its record opens on that server's instance, and on no other's.
+    let kept = member(&rotated, "device");
+    let vault = member(&ok(&phone, "device.seal_vault", vec![("handle", kept), ("vaultPk", Tape::bytes(&platform.vault_pk()))]), "vault");
+    let reopen = |instance: &Instance| {
+        let request = ok(instance, "device.vault_request", vec![("vault", vault.clone())]);
+        let shared = platform.agree(&bytes(&member(&request, "point")));
+        call(instance, "device.open_vault", vec![("request", member(&request, "handle")), ("vault", vault.clone()), ("shared", Tape::Bytes(shared))])
+    };
+    assert_eq!(reopen(&served(&server)).0, 0);
+    assert_eq!(reopen(&served(&[0x6f; 32])), (1, Tape::text("wrong_server")));
+    assert_eq!(reopen(&instance("staging")), (1, Tape::text("wrong_server")));
+}
+
+/// The person's server of these tests: its seed and its id.
+fn server_seed() -> (sylo_crypto_core::ed25519::Seed, [u8; 32]) {
+    let seed = sylo_crypto_core::ed25519::Seed::from_bytes(&[0x51; 32]).unwrap();
+    let server = sylo_crypto_core::server::server_id(&seed.public().unwrap()).unwrap();
+    (seed, server)
+}
+
+/// A phone of that server whose bundle has the connection proofs' wiring (crypto objects spec, rule 369), not marked yet.
+fn wired_phone() -> Arc<Instance> {
+    let phone = Instance::new();
+    let init = vec![("environment", Tape::text("staging")), ("server", Tape::bytes(&server_seed().1)), ("activations", Tape::text("proven"))];
+    ok(&phone, "instance.init", init);
+    phone
+}
+
+/// A phone of that server whose bundle has the wiring, marked by its server's proof that says `proves`: the instance and the server's seed.
+fn marked_phone() -> (Arc<Instance>, sylo_crypto_core::ed25519::Seed) {
+    let phone = wired_phone();
+    mark(&phone);
+    (phone, server_seed().0)
+}
+
+/// The server's proof asked over HTTP, saying `proves`, checked by `phone`: what marks a wired phone.
+fn mark(phone: &Instance) {
+    use sylo_crypto_core::cbor::{Map, Value};
+    let seed = server_seed().0;
+    let challenge = ok(phone, "server_proof.challenge", vec![("origin", Tape::text("sylo.example.com"))]);
+    let mut members = Map::new();
+    for (name, text) in [
+        ("use", "server"),
+        ("env", "staging"),
+        ("origin", "https://sylo.example.com"),
+        ("connect", "wss://sylo.example.com/connect"),
+        ("api", "https://sylo.example.com"),
+        ("release", "2026.12.1"),
+        ("apiVersion", "1.71"),
+        ("code", "printed"),
+    ] {
+        members.insert(name, Value::text(text)).unwrap();
+    }
+    members.insert("nonce", Value::bytes(&bytes(&member(&challenge, "nonce")))).unwrap();
+    members.insert("ext", Value::Map(Map::new().with("proves", Value::Bool(true)).unwrap())).unwrap();
+    let proof = sylo_crypto_core::server::make_proof(&seed, &members, &mut Seeds(500)).unwrap();
+    let verified = ok(phone, "server_proof.verify", vec![("challenge", member(&challenge, "handle")), ("proof", Tape::Bytes(proof))]);
+    assert_eq!(member(&verified, "marked"), Tape::Bool(true));
+}
+
+/// A phone of the same server whose bundle predates the wiring: it takes the mark only from a record.
+fn unwired_phone() -> Arc<Instance> {
+    served(&server_seed().1)
+}
+
+/// `vault` opened by `phone` with the platform's key: the device's handle, or the refusal.
+fn reopened(phone: &Instance, platform: &Platform, vault: &Tape) -> (u8, Tape) {
+    let request = ok(phone, "device.vault_request", vec![("vault", vault.clone())]);
+    let shared = platform.agree(&bytes(&member(&request, "point")));
+    let (status, output) =
+        call(phone, "device.open_vault", vec![("request", member(&request, "handle")), ("vault", vault.clone()), ("shared", Tape::Bytes(shared))]);
+    if status == 0 { (status, member(&output, "handle")) } else { (status, output) }
+}
+
+/// Whether a device of `phone` names an activation in a session it prepares: `record_unsealed` until its record is sealed with the mark,
+/// then `unproven_activation` for the bytes given, as rule 369 says.
+fn names_activation(phone: &Instance, device: &Tape) -> (u8, Tape) {
+    let members = map(vec![("kind", Tape::text("session")), ("aud", Tape::bytes(&[0x3c; 32]))]);
+    call(phone, "device.prepare", vec![("handle", device.clone()), ("type", Tape::text("intent")), ("members", members), ("role", Tape::text("passcode"))])
+}
+
+/// Each way a device enters a marked phone leaves it waiting for its record to be sealed with the mark, and `seal_vault` opens the way;
+/// the record it sealed reads back on a fresh phone already carrying the mark, kept, so that phone seals to no activation's bytes either.
+fn sealed_before_use(phone: &Instance, platform: &Platform, device: &Tape, how: &str) {
+    assert_eq!(names_activation(phone, device), (1, Tape::text("record_unsealed")), "{how}");
+    let vault = member(&ok(phone, "device.seal_vault", vec![("handle", device.clone()), ("vaultPk", Tape::bytes(&platform.vault_pk()))]), "vault");
+    assert_eq!(names_activation(phone, device), (1, Tape::text("unproven_activation")), "{how}");
+    let fresh = unwired_phone();
+    let (status, read) = reopened(&fresh, platform, &vault);
+    assert_eq!(status, 0, "{how}: {read:?}");
+    assert_eq!(names_activation(&fresh, &read), (1, Tape::text("unproven_activation")), "{how}: read back marked and kept");
+}
+
+#[test]
+fn every_device_a_marked_phone_makes_recovers_joins_or_rotates_is_sealed_with_the_mark_before_it_names_an_activation() {
+    let (phone, _) = marked_phone();
+    // Made: a new account's device.
+    let platform = Platform::new(&["background", "biometric", "passcode"], 51);
+    let (device, head) = account(&phone, &platform);
+    sealed_before_use(&phone, &platform, &device, "made");
+    let chain = member(&ok(&phone, "chain.open", vec![("heads", Tape::Array(vec![head.clone()])), ("pinned", Tape::Null)]), "handle");
+
+    // Recovered: the account's ARK from its words, under new platform keys.
+    let recovery = ok(&phone, "device.recovery", vec![("handle", device.clone()), ("chain", chain.clone())]);
+    let recovering = Platform::new(&["background", "passcode"], 52);
+    let joining = vec![("chain", chain.clone()), ("words", member(&recovery, "words")), ("wrap", member(&recovery, "wrap")), ("keys", recovering.public())];
+    let recovered = member(&ok(&phone, "device.recover", joining), "handle");
+    sealed_before_use(&phone, &recovering, &recovered, "recovered");
+
+    // Rotated: the device the rotation keeps, under the biometric key.
+    let rotation = vec![
+        ("handle", device.clone()),
+        ("chain", chain.clone()),
+        ("now", Tape::Int(T0 + 10)),
+        ("authority", Tape::text("biometric")),
+        ("words", Tape::Null),
+        ("wrap", Tape::Null),
+        ("newWords", Tape::Bool(true)),
+        ("dropScopes", Tape::Array(vec![])),
+        ("dropEpochs", Tape::Array(vec![])),
+    ];
+    let begun = ok(&phone, "device.rotate_begin", rotation);
+    let finish = vec![
+        ("handle", device.clone()),
+        ("chain", chain.clone()),
+        ("rotation", member(&begun, "handle")),
+        ("body", member(&begun, "body")),
+        ("signature", Tape::bytes(&platform.sign("biometric", &bytes(&member(&begun, "message"))))),
+    ];
+    let rotated = member(&ok(&phone, "device.rotate_finish", finish), "device");
+    sealed_before_use(&phone, &platform, &rotated, "rotated");
+
+    // Joined by pairing: a second phone of the same server, wired and marked, joins through the first by its code.
+    let (joiner, _) = marked_phone();
+    let exp = Tape::Int(T0 + 60_000);
+    let terms = vec![("kind", Tape::text("device")), ("initiator", Tape::text("joiner")), ("exp", exp)];
+    let made = ok(&joiner, "pairing.create", terms.clone());
+    let scanned = ok(&phone, "pairing.join", [terms, vec![("pairing", member(&made, "pairing")), ("secret", member(&made, "secret"))]].concat());
+    let (mine, theirs) = (member(&made, "handle"), member(&scanned, "handle"));
+    ok(&joiner, "pairing.finish", vec![("handle", mine.clone()), ("peer", member(&scanned, "share")), ("now", Tape::Int(T0))]);
+    ok(&phone, "pairing.finish", vec![("handle", theirs.clone()), ("peer", member(&made, "share")), ("now", Tape::Int(T0))]);
+    let new_phone = Platform::new(&["background", "biometric"], 53);
+    let offer = ok(&joiner, "pairing.offer", vec![("handle", mine.clone()), ("label", Tape::text("Pixel 9")), ("keys", new_phone.public())]);
+    let opened = ok(&phone, "pairing.open_offer", vec![("handle", theirs.clone()), ("chain", chain.clone()), ("box", member(&offer, "box"))]);
+    let entry = member(&opened, "device");
+    let members = member(&ok(&phone, "chain.change_members", vec![("chain", chain.clone()), ("add", entry.clone()), ("at", Tape::Int(T0 + 1))]), "members");
+    let statement = signed(&phone, &platform, &device, "device-change", members, "biometric");
+    let signing = vec![("handle", device.clone()), ("chain", chain.clone()), ("statement", statement), ("entry", entry), ("at", Tape::Int(T0 + 1))];
+    let added = member(&ok(&phone, "device.sign_change_head", signing), "head");
+    let sealed = member(&ok(&phone, "pairing.transfer_device", vec![("handle", theirs), ("chain", chain), ("head", added), ("device", device)]), "box");
+    let arrived = ok(&joiner, "pairing.open_transfer", vec![("handle", mine), ("box", sealed), ("heads", Tape::Array(vec![head]))]);
+    sealed_before_use(&joiner, &new_phone, &member(&arrived, "device"), "joined");
+}
+
+#[test]
+fn a_marked_phone_prepares_its_connection_and_host_proofs_only_for_a_proven_activation() {
+    let (phone, _) = marked_phone();
+    let platform = Platform::new(&["background", "biometric", "passcode"], 60);
+    let (device, head) = account(&phone, &platform);
+    ok(&phone, "device.seal_vault", vec![("handle", device.clone()), ("vaultPk", Tape::bytes(&platform.vault_pk()))]);
+    let opened = ok(&phone, "chain.open", vec![("heads", Tape::Array(vec![head])), ("pinned", Tape::Null)]);
+    for (kind, extra) in [("connection", ("challenge", Tape::bytes(&[0x4c; 32]))), ("host-proof", ("host", Tape::text("host-1")))] {
+        let members = map(vec![("account", member(&opened, "account")), ("bundle", member(&opened, "head")), ("aud", Tape::bytes(&[0x3c; 32])), extra]);
+        let prepare = vec![("handle", device.clone()), ("type", Tape::text(kind)), ("members", members), ("role", Tape::text("background"))];
+        assert_eq!(call(&phone, "device.prepare", prepare), (1, Tape::text("unproven_activation")), "{kind}");
+    }
+}
+
+#[test]
+fn a_rotation_pending_when_the_mark_comes_keeps_a_device_that_waits_for_its_record() {
+    let phone = wired_phone();
+    let platform = Platform::new(&["background", "biometric", "passcode"], 61);
+    let (device, head) = account(&phone, &platform);
+    let chain = member(&ok(&phone, "chain.open", vec![("heads", Tape::Array(vec![head])), ("pinned", Tape::Null)]), "handle");
+    let rotation = vec![
+        ("handle", device.clone()),
+        ("chain", chain.clone()),
+        ("now", Tape::Int(T0 + 10)),
+        ("authority", Tape::text("biometric")),
+        ("words", Tape::Null),
+        ("wrap", Tape::Null),
+        ("newWords", Tape::Bool(true)),
+        ("dropScopes", Tape::Array(vec![])),
+        ("dropEpochs", Tape::Array(vec![])),
+    ];
+    let begun = ok(&phone, "device.rotate_begin", rotation);
+    mark(&phone);
+    assert_eq!(names_activation(&phone, &device), (1, Tape::text("record_unsealed")), "the device rotating was held when the mark came");
+    let finish = vec![
+        ("handle", device),
+        ("chain", chain),
+        ("rotation", member(&begun, "handle")),
+        ("body", member(&begun, "body")),
+        ("signature", Tape::bytes(&platform.sign("biometric", &bytes(&member(&begun, "message"))))),
+    ];
+    let kept = member(&ok(&phone, "device.rotate_finish", finish), "device");
+    sealed_before_use(&phone, &platform, &kept, "kept by a rotation begun before the mark");
+}
+
+#[test]
+fn a_seal_before_the_mark_or_one_that_failed_does_not_count() {
+    let phone = wired_phone();
+    let platform = Platform::new(&["background", "biometric", "passcode"], 62);
+    let (device, _) = account(&phone, &platform);
+    ok(&phone, "device.seal_vault", vec![("handle", device.clone()), ("vaultPk", Tape::bytes(&platform.vault_pk()))]);
+    mark(&phone);
+    assert_eq!(names_activation(&phone, &device), (1, Tape::text("record_unsealed")), "sealed before the mark, not since");
+    assert_eq!(call(&phone, "device.seal_vault", vec![("handle", device.clone()), ("vaultPk", Tape::bytes(&[4; 65]))]), (1, Tape::text("invalid_key")));
+    assert_eq!(names_activation(&phone, &device), (1, Tape::text("record_unsealed")), "a seal that failed is no seal");
+    // Opening a record of the device doesn't stand in for sealing it: the old record, opened on this marked phone, waits too.
+    ok(&phone, "device.seal_vault", vec![("handle", device.clone()), ("vaultPk", Tape::bytes(&platform.vault_pk()))]);
+    assert_eq!(names_activation(&phone, &device), (1, Tape::text("unproven_activation")));
+}
+
+#[test]
+fn the_residual_an_old_unmarked_record_reads_back_unmarked_until_the_next_proof_marks_it_again() {
+    let phone = wired_phone();
+    let platform = Platform::new(&["background", "biometric", "passcode"], 63);
+    let (device, _) = account(&phone, &platform);
+    let old = member(&ok(&phone, "device.seal_vault", vec![("handle", device.clone()), ("vaultPk", Tape::bytes(&platform.vault_pk()))]), "vault");
+    mark(&phone);
+    // The re-seal ran and its blob was never stored: the core can't know, and goes on.
+    ok(&phone, "device.seal_vault", vec![("handle", device.clone()), ("vaultPk", Tape::bytes(&platform.vault_pk()))]);
+    assert_eq!(names_activation(&phone, &device), (1, Tape::text("unproven_activation")));
+    // The next launch opens the old, unmarked blob: unmarked, until its first proof marks it again and it waits for its record again.
+    let next = wired_phone();
+    let (status, read) = reopened(&next, &platform, &old);
+    assert_eq!(status, 0, "{read:?}");
+    let unmarked = names_activation(&next, &read);
+    assert!(unmarked != (1, Tape::text("record_unsealed")) && unmarked != (1, Tape::text("unproven_activation")), "{unmarked:?}");
+    mark(&next);
+    sealed_before_use(&next, &platform, &read, "the old record, marked again");
+    // The same old blob opened on an already marked phone waits as well: opening a record stands in for no seal.
+    let (status, again) = reopened(&next, &platform, &old);
+    assert_eq!(status, 0, "{again:?}");
+    assert_eq!(names_activation(&next, &again), (1, Tape::text("record_unsealed")));
+}
+
+#[test]
+fn no_phone_with_no_server_and_no_pinned_unmarked_one_answers_record_unsealed() {
+    for phone in [instance("staging"), wired_phone(), unwired_phone()] {
+        let platform = Platform::new(&["background", "biometric", "passcode"], 64);
+        let (device, head) = account(&phone, &platform);
+        let opened = ok(&phone, "chain.open", vec![("heads", Tape::Array(vec![head])), ("pinned", Tape::Null)]);
+        let (account, bundle) = (member(&opened, "account"), member(&opened, "head"));
+        let mut answers = vec![];
+        for (kind, extra) in [
+            ("intent", vec![("kind", Tape::text("session"))]),
+            ("lock-open", vec![("device", Tape::bytes(&[0x0d; 16])), ("work", Tape::text("work-1"))]),
+            ("connection", vec![("challenge", Tape::bytes(&[0x4c; 32]))]),
+            ("host-proof", vec![("host", Tape::text("host-1")), ("at", Tape::Int(T0))]),
+        ] {
+            let mut members = vec![("account", account.clone()), ("bundle", bundle.clone()), ("aud", Tape::bytes(&[0x3c; 32]))];
+            members.extend(extra);
+            let prepare = vec![("handle", device.clone()), ("type", Tape::text(kind)), ("members", map(members)), ("role", Tape::text("passcode"))];
+            answers.push(call(&phone, "device.prepare", prepare));
+        }
+        let seal = vec![("handle", device.clone()), ("intent", Tape::bytes(&[0xa0])), ("activationKey", Tape::bytes(&[0xa0]))];
+        answers.push(call(&phone, "device.seal_intent_keys", seal));
+        for answer in &answers {
+            assert_ne!(answer, &(1, Tape::text("record_unsealed")));
+        }
+    }
+}
+
+#[test]
+fn a_phones_connection_proofs_move_forward_and_a_handle_it_moved_past_seals_nothing() {
+    use sylo_crypto_core::cbor::{Map, Value};
+    let phone = wired_phone();
+    let platform = Platform::new(&["background", "biometric", "passcode"], 65);
+    let (device, head) = account(&phone, &platform);
+    let account = member(&ok(&phone, "chain.open", vec![("heads", Tape::Array(vec![head])), ("pinned", Tape::Null)]), "account");
+    let connection = ok(&phone, "server_proof.connection", vec![("origin", Tape::text("sylo.example.com")), ("account", account.clone())]);
+    let activations: Vec<Vec<u8>> = (0..2).map(|_| bytes(&member(&ok(&phone, "activation.create", vec![]), "keyObject"))).collect();
+    let prove = |n: usize| {
+        let mut members = Map::new();
+        for (name, text) in [
+            ("use", "connection"),
+            ("env", "staging"),
+            ("origin", "https://sylo.example.com"),
+            ("connect", "wss://sylo.example.com/connect"),
+            ("api", "https://sylo.example.com"),
+            ("release", "2026.12.1"),
+            ("apiVersion", "1.71"),
+            ("code", "printed"),
+        ] {
+            members.insert(name, Value::text(text)).unwrap();
+        }
+        members.insert("nonce", Value::bytes(&bytes(&member(&connection, "nonce")))).unwrap();
+        members.insert("aud", Value::bytes(&sylo_crypto_core::hash::object_id(&activations[n]).unwrap())).unwrap();
+        members.insert("account", Value::bytes(&bytes(&account))).unwrap();
+        let made = sylo_crypto_core::server::make_proof(&server_seed().0, &members, &mut Seeds(600)).unwrap();
+        let args = vec![("connection", member(&connection, "handle")), ("proof", Tape::Bytes(made)), ("activationKey", Tape::bytes(&activations[n]))];
+        call(&phone, "server_proof.verify", args)
+    };
+    let (status, first) = prove(0);
+    assert_eq!(status, 0);
+    assert_eq!(prove(1).0, 0);
+    assert_eq!(prove(1).0, 0, "the latest again");
+    assert_eq!(prove(0), (1, Tape::text("superseded_activation")));
+    // The proven activation the first proof gave belongs to an activation the connection has moved past: it opens no seal.
+    let seal = vec![("handle", device), ("intent", Tape::bytes(&[0xa0])), ("proven", member(&first, "proven"))];
+    assert_eq!(call(&phone, "device.seal_intent_keys", seal), (1, Tape::text("superseded_activation")));
+}
+
 /// A phone's new account whose genesis lists `peers`, its chain in the phone's instance, and its first line statement and card (crypto
 /// objects spec, rules 346 and 357).
 struct Person {

@@ -4,6 +4,7 @@
 import { PRODUCTION_APP_HOST, STAGING_APP_HOST } from "@sylo/protocol/deployments";
 import { readLink } from "@sylo/protocol/pairing-code";
 import { buildSettings } from "../config/build-settings.ts";
+import { isPinned } from "../server/pinned.ts";
 import { linkHostFor } from "./backend.ts";
 import { handOffCode } from "./handoff.ts";
 
@@ -15,7 +16,8 @@ const WEB_HOSTS: Readonly<Record<string, string>> = { staging: STAGING_APP_HOST,
 
 /** The web app's host for an environment, where a link to a page of the app opens in a browser; undefined where the environment has none (a local build). */
 export function webHostFor(environment: string): string | undefined {
-  return WEB_HOSTS[environment];
+  // an install pinned to a person's server has no web app: its server is not ours, and ours is not its
+  return isPinned() ? undefined : WEB_HOSTS[environment];
 }
 
 /**
@@ -24,7 +26,7 @@ export function webHostFor(environment: string): string | undefined {
  */
 export function pairingCodeIn(text: string, environment: string): string | undefined {
   const link = linkHostFor(environment);
-  const web = WEB_HOSTS[environment];
+  const web = webHostFor(environment);
   if (link === undefined || web === undefined) {
     return undefined;
   }

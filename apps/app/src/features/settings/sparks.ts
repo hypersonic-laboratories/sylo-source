@@ -212,7 +212,8 @@ export const usePlanStore = create<PlanStore>()((set) => ({
         ...s.plan,
         tier: reading.plan,
         name: PLAN_NAMES[reading.plan],
-        sparks: { used: reading.used, limit: reading.limit, refillsAt: reading.renews, exact: true },
+        // a week with no limit comes as the largest exact number a frame carries (a person's own server sends it; the wire has no "none")
+        sparks: { used: reading.used, limit: reading.limit >= Number.MAX_SAFE_INTEGER ? null : reading.limit, refillsAt: reading.renews, exact: true },
       },
     })),
   spend: (n) => set((s) => ({ plan: { ...s.plan, sparks: { ...s.plan.sparks, used: Math.min(s.plan.sparks.limit ?? Infinity, s.plan.sparks.used + n) } } })),

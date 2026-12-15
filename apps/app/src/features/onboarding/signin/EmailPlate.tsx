@@ -20,7 +20,7 @@ import { useFontScale } from "../../../ui/useFontScale";
 import { PLATE_HEIGHT } from "../phone/PhoneField";
 
 export type EmailPlateProps = {
-  kind?: "email" | "dev-token";
+  kind?: "email" | "dev-token" | "server";
   value: string;
   onChangeText: (text: string) => void;
   onSubmit?: () => void;
@@ -47,7 +47,7 @@ export const EmailPlate = forwardRef<ComponentRef<typeof TextInput>, EmailPlateP
   const ring = invalid || focused || !!forceFocus;
   const fontScale = useFontScale();
   const k = Math.min(fontScale, PLATE_CAP);
-  const isEmail = kind === "email";
+  const what = KINDS[kind];
 
   return (
     <View style={[styles.plate, { backgroundColor: c.bg.surface }]}>
@@ -67,11 +67,7 @@ export const EmailPlate = forwardRef<ComponentRef<typeof TextInput>, EmailPlateP
         ]}
       />
       <View style={styles.glyph} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-        <SymbolView
-          name={isEmail ? { ios: "envelope", android: "mail", web: "mail" } : { ios: "key", android: "key", web: "key" }}
-          size={20}
-          tintColor={c.text.secondary}
-        />
+        <SymbolView name={what.glyph} size={20} tintColor={c.text.secondary} />
       </View>
       <View style={[styles.hairline, { backgroundColor: c.border.default }]} />
       <View style={styles.slot}>
@@ -81,15 +77,13 @@ export const EmailPlate = forwardRef<ComponentRef<typeof TextInput>, EmailPlateP
           onChangeText={onChangeText}
           onSubmitEditing={onSubmit}
           editable={editable}
-          placeholder={isEmail ? t`name@example.com` : t`Dev token`}
+          placeholder={what.placeholder()}
           placeholderTextColor={c.text.tertiary}
           autoCapitalize="none"
           autoCorrect={false}
           spellCheck={false}
-          {...(isEmail
-            ? { keyboardType: "email-address", inputMode: "email", textContentType: "emailAddress", autoComplete: "email", returnKeyType: "go" }
-            : { secureTextEntry: true, autoComplete: "off", textContentType: "none", importantForAutofill: "no", returnKeyType: "go" })}
-          accessibilityLabel={isEmail ? t`Email address` : t`Dev token`}
+          {...what.input}
+          accessibilityLabel={what.label()}
           keyboardAppearance={theme.isDark ? "dark" : "light"}
           selectionColor={c.accent.solid}
           cursorColor={c.accent.solid}
@@ -119,3 +113,26 @@ const styles = StyleSheet.create({
   text: { padding: 0, margin: 0, height: PLATE_HEIGHT, fontWeight: "500", lineHeight: TEXT_LINE },
   webText: { fontFamily: '-apple-system, BlinkMacSystemFont, "Inter Variable", Inter, system-ui, sans-serif', outlineStyle: "none" } as object,
 });
+
+/** What each kind of plate holds: its glyph, its ghost, how the keyboard takes it, and what a screen reader calls it. */
+const KINDS = {
+  email: {
+    glyph: { ios: "envelope", android: "mail", web: "mail" },
+    placeholder: () => t`name@example.com`,
+    input: { keyboardType: "email-address", inputMode: "email", textContentType: "emailAddress", autoComplete: "email", returnKeyType: "go" },
+    label: () => t`Email address`,
+  },
+  "dev-token": {
+    glyph: { ios: "key", android: "key", web: "key" },
+    placeholder: () => t`Dev token`,
+    input: { secureTextEntry: true, autoComplete: "off", textContentType: "none", importantForAutofill: "no", returnKeyType: "go" },
+    label: () => t`Dev token`,
+  },
+  // a server the person runs: its address as they type it, nothing filled in for them
+  server: {
+    glyph: { ios: "server.rack", android: "database", web: "database" },
+    placeholder: () => t`sylo.example.com`,
+    input: { keyboardType: "url", inputMode: "url", textContentType: "URL", autoComplete: "off", returnKeyType: "go" },
+    label: () => t`Server address`,
+  },
+} as const satisfies Record<NonNullable<EmailPlateProps["kind"]>, unknown>;

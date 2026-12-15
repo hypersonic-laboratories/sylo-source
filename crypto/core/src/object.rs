@@ -149,11 +149,13 @@ pub enum ObjectType {
     ContactPin,
     /// A line statement: a trusted signer's word on the account's identity and who may hand it on (rule 356).
     PeerLine,
+    /// A server proof (crypto objects spec, rule 363).
+    ServerProof,
 }
 
 impl ObjectType {
     /// Every type, for callers that take one by name.
-    pub const ALL: [Self; 54] = [
+    pub const ALL: [Self; 55] = [
         Self::Envelope,
         Self::ActivationKey,
         Self::ScopeKeys,
@@ -208,6 +210,7 @@ impl ObjectType {
         Self::PeerItem,
         Self::ContactPin,
         Self::PeerLine,
+        Self::ServerProof,
     ];
 
     /// The type's name, which its `type` member holds.
@@ -267,6 +270,7 @@ impl ObjectType {
             Self::PeerItem => "peer-item",
             Self::ContactPin => "contact-pin",
             Self::PeerLine => "peer-line",
+            Self::ServerProof => "server-proof",
         }
     }
 
@@ -287,7 +291,8 @@ impl ObjectType {
             | Self::Allowances
             | Self::HomeTicket
             | Self::HomeReceipt
-            | Self::PeerCard => 4096,
+            | Self::PeerCard
+            | Self::ServerProof => 4096,
             Self::ActivationKey
             | Self::Connection
             | Self::Approval
@@ -378,14 +383,15 @@ impl ObjectType {
                 | Self::PeerItem
                 | Self::ContactPin
                 | Self::PeerLine
+                | Self::ServerProof
         )
     }
 
     /// Whether the type's body names its signer's key id as `by`. A bundle head, a peer card and a peer item don't: the identity key or a
     /// peer signing key signs them, and their verifier knows which (rules 55, 346 and 351). Nor does a line statement, which shows its
-    /// signer's public key as `key` (rule 356).
+    /// signer's public key as `key` (rule 356). Nor does a server proof, signed by the `identity` it carries (rule 363).
     pub const fn names_signer(self) -> bool {
-        self.is_signed() && !matches!(self, Self::Bundle | Self::PeerCard | Self::PeerItem | Self::PeerLine)
+        self.is_signed() && !matches!(self, Self::Bundle | Self::PeerCard | Self::PeerItem | Self::PeerLine | Self::ServerProof)
     }
 
     /// Whether a passkey may sign the type (rule 248): the types of rule 32's `passkey` column, the join proof and the unlock statement.
@@ -582,11 +588,11 @@ fn check_body(map: &Map, kind: ObjectType, rules: impl FnOnce(&Map) -> Result<()
     } else if kind == ObjectType::Approval {
         &[crate::host::ACTING_EXTENSION]
     } else if kind == ObjectType::PairOffer {
-        &[crate::pair::HANDS_EXTENSION]
+        &[crate::pair::HANDS_EXTENSION, crate::server::SERVER_EXTENSION]
     } else if kind == ObjectType::Intent {
         &[LASTING_EXTENSION, crate::home::ONE_TURN_EXTENSION, crate::home::ITEM_EXTENSION, LOOK_EXTENSION, CHECK_IN_EXTENSION]
     } else if kind == ObjectType::Bundle {
-        &[crate::home::HOME_EXTENSION, crate::rotate::ROTATE_EXTENSION]
+        &[crate::home::HOME_EXTENSION, crate::rotate::ROTATE_EXTENSION, crate::server::SERVER_EXTENSION]
     } else {
         &[]
     };
@@ -636,6 +642,7 @@ fn rules(kind: ObjectType) -> fn(&Map) -> Result<()> {
         ObjectType::PeerItem => crate::peers::check_item,
         ObjectType::ContactPin => crate::peers::check_pin,
         ObjectType::PeerLine => crate::line::check_statement,
+        ObjectType::ServerProof => crate::server::check_proof,
         ObjectType::WebJoin => check_web_join,
         ObjectType::WebUnlock => check_web_unlock,
         ObjectType::WebResume => check_web_resume,
@@ -853,7 +860,8 @@ fn check_bundle(body: &Map) -> Result<()> {
     let change = body.get("ext").and_then(Value::as_map).and_then(|ext| ext.get("change"));
     invalid(change.is_none_or(|change| later && is_bytes_in(Some(change), 1, ObjectType::DeviceChange.limit())))?;
     crate::home::check_head_ext(body, devices)?;
-    crate::rotate::check_head_ext(body, devices)
+    crate::rotate::check_head_ext(body, devices)?;
+    crate::server::check_ext_server(body)
 }
 
 fn check_device_change(body: &Map) -> Result<()> {
@@ -919,7 +927,9 @@ fn check_pair_offer(map: &Map) -> Result<()> {
     invalid(lasting.is_none() || (hands.is_some() && lasting.and_then(Value::as_bool) == Some(true)))?;
     // `background` says a hands offer's extension accepts a grant the background key signed (rule 112): the same, only beside `!hands`.
     let background = ext.and_then(|ext| ext.get(crate::pair::BACKGROUND_EXTENSION));
-    invalid(background.is_none() || (hands.is_some() && background.and_then(Value::as_bool) == Some(true)))
+    invalid(background.is_none() || (hands.is_some() && background.and_then(Value::as_bool) == Some(true)))?;
+    // `!server` names the joiner's server, in an offer of either kind (rule 109).
+    crate::server::check_ext_server(map)
 }
 
 fn check_pair_transfer(map: &Map) -> Result<()> {
@@ -1774,6 +1784,8 @@ pub struct BundleHead {
     pub trust: Vec<Vec<u8>>,
     /// From change `rotate`, what its `ext` carries as `!rotate` (rule 336): the head is then a rotation head.
     pub rotate: Option<crate::rotate::Rotate>,
+    /// From change `server`, the server its `ext` names as `!server` (rule 367).
+    pub server: Option<[u8; 32]>,
 }
 
 impl BundleHead {
@@ -1817,6 +1829,7 @@ impl BundleHead {
             signers: crate::rotate::signers_of(map),
             trust: crate::rotate::trust_of(map),
             rotate: crate::rotate::rotate_of(map),
+            server: crate::server::server_of(map),
         })
     }
 }
@@ -1854,7 +1867,8 @@ impl IntentKind {
         }
     }
 
-    fn from_name(name: &str) -> Option<Self> {
+    /// The kind named `name`.
+    pub fn from_name(name: &str) -> Option<Self> {
         match name {
             "session" => Some(Self::Session),
             "sub" => Some(Self::Sub),

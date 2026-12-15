@@ -61,6 +61,7 @@ pub mod root;
 pub mod rotate;
 pub mod routine;
 pub mod secret;
+pub mod server;
 pub mod service;
 pub mod sign;
 pub mod sso;
@@ -137,6 +138,8 @@ mod pod_tests;
 mod remote_tests;
 #[cfg(test)]
 mod rotate_tests;
+#[cfg(test)]
+mod server_tests;
 #[cfg(test)]
 mod sso_tests;
 #[cfg(test)]

@@ -193,7 +193,7 @@ function nativeEngine(native: NativeInstance): Engine {
   };
 }
 
-type Outcome = { readonly ok: true; readonly value: TapeValue } | { readonly ok: false; readonly code: string };
+type Outcome = { readonly ok: true; readonly value: TapeValue } | { readonly ok: false; readonly code: string; readonly report?: TapeMap };
 type Caller = (operation: string, args: TapeMap) => Outcome;
 
 function map(value: TapeValue | undefined): TapeMap {
@@ -310,7 +310,12 @@ function outcomeOf(status: number, output: Uint8Array): Outcome {
     return { ok: true, value };
   }
   if (status === REFUSED) {
-    return { ok: false, code: text(value) };
+    if (typeof value === "string") {
+      return { ok: false, code: value };
+    }
+    // A refusal whose rule lets it report more (a server proof's, crypto objects spec rule 364) is a map of `code` and that member.
+    const report = map(value);
+    return { ok: false, code: text(report.code), report };
   }
   throw new SyloCryptoError(status === MISUSE ? text(value) : `an unknown status ${status}`);
 }
@@ -413,6 +418,79 @@ export interface InstanceOptions {
   /** Takes the test build, with its test-only inputs and the vector dispatcher, which is refused otherwise: the vector tests' option, never
    * production code's. Never taken for production. */
   readonly allowTestInputs?: boolean;
+  /** The server this instance serves, fixed for its life (crypto objects spec, rule 367): the 32-byte key id of the identity key an install
+   * pinned (or a person's server's own, on its edge and backend). Every chain it opens, offer it approves and device it reopens must name that
+   * server, and every head its devices sign names it. Absent for Sylo's own deployments and an install with no pin. */
+  readonly server?: Uint8Array;
+  /** `"proven"` when the bundle has the connection proofs' wiring (crypto objects spec, rule 369): the core then marks the install's devices
+   * the first time a server proof says the server proves its connections, and from then on they seal only to proven activations. It lets
+   * the core tighten, never accept what it would refuse. */
+  readonly activations?: "proven";
+}
+
+/** An instance's options once checked. */
+interface Settings {
+  readonly environment: Environment;
+  readonly maxCallBytes: number;
+  readonly allowTestInputs: boolean;
+  readonly server: Uint8Array | null;
+  readonly activations: "proven" | null;
+}
+
+/** What a server proof that passed says (crypto objects spec, rule 364), checked in the core against the instance's pin and the nonce it kept:
+ * the server's key id and fingerprint, and what it states. */
+export interface VerifiedServerProof {
+  readonly server: Uint8Array;
+  readonly identity: Uint8Array;
+  readonly fingerprint: string;
+  readonly env: "production" | "staging";
+  readonly origin: string;
+  readonly connect: string;
+  readonly api: string;
+  readonly release: string;
+  readonly apiVersion: string;
+  readonly code: "email" | "printed";
+  /** The proof's `ext` says the server signs a proof in every `welcome` and `rekey` (rule 369). */
+  readonly proves: boolean;
+}
+
+/** A server proof the core refused (crypto objects spec, rule 364): the first code of the rule that applies, and for a proof asked over HTTP
+ * the one thing the core checked enough to report. Nothing here is read from the refused proof in TypeScript. */
+export interface ServerProofRefusal {
+  readonly ok: false;
+  readonly code: string;
+  /** Only beside `server_changed`: the fingerprint of the key the proof verified under, which isn't the pinned one, for the stop screen. */
+  readonly fingerprint?: string;
+  /** Only beside `wrong_origin`, on an instance with a server: the origin a proof by the pinned key, for this challenge's nonce, names, in rule
+   * 363's normal form. It is the server's word, for the person to accept; the next proof is asked there against the same pin. */
+  readonly origin?: string;
+}
+
+/** What a server's key signs into a proof (crypto objects spec, rule 363); its environment is the signing instance's own. */
+export interface ServerProofMembers {
+  readonly use: "server" | "connection";
+  /** The device's 32-byte nonce. */
+  readonly nonce: Uint8Array;
+  readonly origin: string;
+  readonly connect: string;
+  readonly api: string;
+  readonly release: string;
+  readonly apiVersion: string;
+  readonly code: "email" | "printed";
+  /** For `use` `"connection"`: the id of the activation key object the frame carries. */
+  readonly aud?: Uint8Array;
+  /** For `use` `"connection"`: the account of the person's Durable Object. */
+  readonly account?: Uint8Array;
+  /** The server signs a proof in every `welcome` and `rekey`. */
+  readonly proves?: boolean;
+}
+
+/** A new server key (crypto objects spec, rule 368): its seed, given out once for the server to keep, its identity, id and fingerprint. */
+export interface NewServerKey {
+  readonly secret: Uint8Array;
+  readonly identity: Uint8Array;
+  readonly server: Uint8Array;
+  readonly fingerprint: string;
 }
 
 /** A new service key: its secret, given out once, and its public key. */
@@ -700,7 +778,8 @@ export type ObjectType =
   | "peer-card"
   | "peer-item"
   | "contact-pin"
-  | "peer-line";
+  | "peer-line"
+  | "server-proof";
 
 /** A verified lock statement (crypto objects spec, rule 306): its id, the device and role that signed it and its window. */
 export interface VerifiedLockStatement {
@@ -1916,7 +1995,7 @@ function logEvent(entry: LogEvent): TapeMap {
   return { event, intent: access.intent, items: access.items.map(logItem) };
 }
 
-function checkedOptions(options: InstanceOptions): Required<InstanceOptions> {
+function checkedOptions(options: InstanceOptions): Settings {
   const environment = own(options, "environment");
   if (environment === undefined || !ENVIRONMENTS.includes(environment)) {
     throw new SyloCryptoError(`no such environment: ${String(environment)}`);
@@ -1925,7 +2004,21 @@ function checkedOptions(options: InstanceOptions): Required<InstanceOptions> {
   if (!(Number.isSafeInteger(maxCallBytes) && maxCallBytes >= MIN_CALL_BYTES && maxCallBytes <= MAX_CALL_BYTES)) {
     throw new SyloCryptoError(`maxCallBytes is a whole number of bytes, from ${MIN_CALL_BYTES} to 2^32 - 1`);
   }
-  return { environment, maxCallBytes, allowTestInputs: own(options, "allowTestInputs") === true };
+  const server = own(options, "server");
+  if (server !== undefined && !(server instanceof Uint8Array && server.length === 32)) {
+    throw new SyloCryptoError("server is the 32-byte key id of the server's identity key, or absent for none");
+  }
+  const activations = own(options, "activations");
+  if (activations !== undefined && activations !== "proven") {
+    throw new SyloCryptoError('activations is "proven", or absent');
+  }
+  return {
+    environment,
+    maxCallBytes,
+    allowTestInputs: own(options, "allowTestInputs") === true,
+    server: server === undefined ? null : new Uint8Array(server),
+    activations: activations ?? null,
+  };
 }
 
 /** The most bytes a seal's arguments may take: what leaves room to open its envelope in a call of at most `maxCallBytes`, so an instance
@@ -1939,7 +2032,7 @@ export class SyloCrypto {
   readonly #engine: Engine;
   // How `renew` makes the next one: another instance of the same module, or of the same native binding.
   readonly #make: () => Engine;
-  readonly #options: Required<InstanceOptions>;
+  readonly #options: Settings;
   // How every object this instance gives out reaches it. Its owner token tells this instance's handles from another's.
   readonly #link: Link;
   // Why the instance refuses every call, once it does: a call failed inside the module, a call came in while another ran, or it was renewed.
@@ -1948,7 +2041,7 @@ export class SyloCrypto {
   // How many times `dropAll` has run: a handle given out before the latest names nothing any more.
   #drops = 0;
 
-  private constructor(engine: Engine, make: () => Engine, options: Required<InstanceOptions>) {
+  private constructor(engine: Engine, make: () => Engine, options: Settings) {
     this.#engine = engine;
     this.#make = make;
     this.#options = options;
@@ -1981,7 +2074,7 @@ export class SyloCrypto {
     return SyloCrypto.#start(() => nativeEngine(make()), settings);
   }
 
-  static #start(make: () => Engine, settings: Required<InstanceOptions>): SyloCrypto {
+  static #start(make: () => Engine, settings: Settings): SyloCrypto {
     const crypto = new SyloCrypto(make(), make, settings);
     const version = crypto.#must("version", {});
     if (version.abi !== ABI) {
@@ -1990,7 +2083,12 @@ export class SyloCrypto {
     if (version.testInputs === true && (!settings.allowTestInputs || settings.environment === "production")) {
       throw new SyloCryptoError("this is the test build, with its test-only inputs; only the vector tests take it, and never for production");
     }
-    crypto.#must("instance.init", { environment: settings.environment });
+    const init: TapeMap = {
+      environment: settings.environment,
+      ...(settings.server === null ? {} : { server: settings.server }),
+      ...(settings.activations === null ? {} : { activations: settings.activations }),
+    };
+    crypto.#must("instance.init", init);
     return crypto;
   }
 
@@ -2011,6 +2109,11 @@ export class SyloCrypto {
   /** The environment this instance serves. */
   get environment(): Environment {
     return this.#options.environment;
+  }
+
+  /** The server this instance serves (crypto objects spec, rule 367): a copy of its key id, or undefined for none. */
+  get server(): Uint8Array | undefined {
+    return this.#options.server === null ? undefined : new Uint8Array(this.#options.server);
   }
 
   /** The bytes of this instance's linear memory, which it never gives back: for measuring what an instance costs, and when to renew it. A
@@ -2194,6 +2297,73 @@ export class SyloCrypto {
    * session-token keys: `invalid_key` unless it is 32 bytes that decode, encode back the same and aren't of small order. */
   checkEd25519PublicKey(key: Uint8Array): Result<Empty> {
     return result(this.#call("ed25519.check_key", { key }), () => ({}));
+  }
+
+  /** What the person typed, read into an origin by the one normalisation (crypto objects spec, rule 363): optionally `https://`, a lowercase host
+   * (a DNS name, dotted IPv4 or bracketed IPv6 in its serialized form), optionally a port, optionally one `/`; `:443` and the `/` dropped.
+   * `invalid_object` for anything else. */
+  normaliseOrigin(address: string): Result<{ readonly origin: string }> {
+    return result(this.#call("server.normalise", { address }), (results) => ({ origin: text(results.origin) }));
+  }
+
+  /** A server's id and fingerprint from its identity key (crypto objects spec, rule 366): twenty symbols of the pairing alphabet in four groups,
+   * the same text the server prints at start. `invalid_key` for an identity that isn't a valid Ed25519 key. */
+  serverFingerprint(identity: Uint8Array): Result<{ readonly server: Uint8Array; readonly fingerprint: string }> {
+    return result(this.#call("server.fingerprint", { identity }), (results) => ({ server: bytes(results.server), fingerprint: text(results.fingerprint) }));
+  }
+
+  /** A nonce for one server proof asked over HTTP (crypto objects spec, rule 364), drawn and kept by the core with the address normalised: send
+   * `nonce` to `POST <origin>/.well-known/sylo-server` and check the answer with `verifyServerProof`, which spends the challenge. */
+  serverChallenge(origin: string): Result<{ readonly challenge: ServerChallenge; readonly nonce: Uint8Array; readonly origin: string }> {
+    return result(this.#call("server_proof.challenge", { origin }), (results) => ({
+      challenge: new ServerChallenge(this.#link, number(results.handle)),
+      nonce: bytes(results.nonce),
+      origin: text(results.origin),
+    }));
+  }
+
+  /** Checks a server's answer to a challenge (crypto objects spec, rule 364), against this instance's server and the nonce and origin the core
+   * kept, in the rule's order. `marked` says the instance is marked (rule 369): its devices seal only to proven activations from now on. A
+   * refusal carries what the core lets it report (`ServerProofRefusal`). The challenge is spent whatever the outcome. */
+  verifyServerProof(input: {
+    readonly challenge: ServerChallenge;
+    readonly proof: Uint8Array;
+  }): ({ readonly ok: true } & VerifiedServerProof & { readonly marked: boolean }) | ServerProofRefusal {
+    const args = { challenge: handleOf(input.challenge, this.#link), proof: input.proof };
+    try {
+      const outcome = this.#call("server_proof.verify", args);
+      if (!outcome.ok) {
+        return serverProofRefusal(outcome.code, outcome.report);
+      }
+      const results = map(outcome.value);
+      return { ok: true, ...verifiedServerProof(results), marked: results.marked === true };
+    } finally {
+      holding(input.challenge).dropped = true;
+    }
+  }
+
+  /** A connection's nonce (crypto objects spec, rule 364), for the `hello` of a connection that speaks `server_proof`, kept by the core until the
+   * connection is dropped: every `welcome`'s and `rekey`'s proof of that connection is checked against it. */
+  serverConnection(input: {
+    readonly origin: string;
+    readonly account: Uint8Array;
+  }): Result<{ readonly connection: ServerConnection; readonly nonce: Uint8Array }> {
+    return result(this.#call("server_proof.connection", { origin: input.origin, account: input.account }), (results) => ({
+      connection: new ServerConnection(this.#link, number(results.handle)),
+      nonce: bytes(results.nonce),
+    }));
+  }
+
+  /** A new server key from the core's randomness (crypto objects spec, rule 368): its seed is given out this once, for the server to keep. */
+  createServerKey(): NewServerKey {
+    const results = this.#must("server_key.create", {});
+    return { secret: bytes(results.secret), identity: bytes(results.identity), server: bytes(results.server), fingerprint: text(results.fingerprint) };
+  }
+
+  /** Imports a server's key from its seed (crypto objects spec, rule 368). It signs proofs only on an instance whose `server` is its id. The
+   * caller wipes `secret` after. */
+  importServerKey(secret: Uint8Array): ServerKey {
+    return new ServerKey(this.#link, number(this.#must("server_key.import", { secret }).handle));
   }
 
   /** Checks a service request's signature (backend API spec, rule 15), up to its step 5, which the backend's nonce store makes, as this
@@ -2437,7 +2607,8 @@ export class SyloCrypto {
   }
 
   /** The members of a `lock-open` statement (rule 305), for a device to sign with `device.prepare` and a presence key. `exp - nbf` is at most
-   * 600000 ms. */
+   * 600000 ms. The activation is the id `activation` gives or `proven`'s, which an instance holding a marked device takes in place of an id
+   * (crypto objects spec, rule 369). */
   lockOpenMembers(input: {
     readonly account: Uint8Array;
     readonly bundle: Uint8Array;
@@ -2446,11 +2617,13 @@ export class SyloCrypto {
     readonly kid: Uint8Array;
     readonly items: readonly string[];
     readonly work: string;
-    readonly activation: Uint8Array;
+    readonly activation?: Uint8Array;
+    readonly proven?: ProvenActivation;
     readonly nbf: number;
     readonly exp: number;
   }): Result<{ readonly members: TapeValue }> {
-    const args = { ...input, items: [...input.items] };
+    const { proven, ...rest } = input;
+    const args = { ...rest, items: [...input.items], ...(proven === undefined ? {} : { proven: handleOf(proven, this.#link) }) };
     return result(this.#call("lock.open_members", args), (results) => ({ members: results.members ?? null }));
   }
 
@@ -2513,9 +2686,11 @@ export class SyloCrypto {
     return result(this.#call("lock.web_finish", { ...input }), (results) => ({ statement: bytes(results.statement) }));
   }
 
-  /** An item key sealed to the activation key of the Durable Object that asked, for one opening (rule 306). */
+  /** An item key sealed to the activation key of the Durable Object that asked, for one opening (rule 306): `activationPk`, or `proven`'s, which
+   * an instance holding a marked device takes in place of a key (crypto objects spec, rule 369). */
   lockReleaseSeal(input: {
-    readonly activationPk: Uint8Array;
+    readonly activationPk?: Uint8Array;
+    readonly proven?: ProvenActivation;
     readonly account: Uint8Array;
     readonly lock: Uint8Array;
     readonly item: string;
@@ -2523,7 +2698,9 @@ export class SyloCrypto {
     readonly statement: Uint8Array;
     readonly ik: Uint8Array;
   }): Result<{ readonly sealed: Uint8Array }> {
-    return result(this.#call("lock.release_seal", { ...input }), (results) => ({ sealed: bytes(results.sealed) }));
+    const { proven, ...rest } = input;
+    const args = { ...rest, ...(proven === undefined ? {} : { proven: handleOf(proven, this.#link) }) };
+    return result(this.#call("lock.release_seal", args), (results) => ({ sealed: bytes(results.sealed) }));
   }
 
   /** The members of a `lock-pw` statement (rule 305), which a device signs with its presence key to set, change or remove the password at the
@@ -3602,6 +3779,10 @@ type Kind =
   | "rest_key"
   | "web_device"
   | "held"
+  | "server_challenge"
+  | "server_connection"
+  | "proven"
+  | "server_key"
   | "rotation"
   | "line_act"
   | "card_code";
@@ -3801,6 +3982,142 @@ export class ServiceKey extends Held {
       sig: text(token.sig),
     };
   }
+}
+
+/** A nonce the core drew for one server proof asked over HTTP (crypto objects spec, rule 364): `verifyServerProof` spends it. */
+export class ServerChallenge extends Held {
+  constructor(link: Link, handle: number) {
+    super(link, handle, "server_challenge");
+    Object.seal(this);
+  }
+}
+
+/** A connection's nonce, held in the instance until it is dropped (crypto objects spec, rule 364). Dropping it drops every proven activation its
+ * proofs gave. */
+export class ServerConnection extends Held {
+  readonly #proven: ProvenActivation[] = [];
+
+  constructor(link: Link, handle: number) {
+    super(link, handle, "server_connection");
+    Object.seal(this);
+  }
+
+  /** Checks a `welcome`'s or a `rekey`'s server proof for the activation key object the same frame carries (crypto objects spec, rule 364), and
+   * gives the proven activation it vouches for (rule 369), which lives no longer than this connection. */
+  verify(input: {
+    readonly proof: Uint8Array;
+    readonly activationKey: Uint8Array;
+  }): Result<VerifiedServerProof & { readonly proven: ProvenActivation; readonly aud: Uint8Array }> {
+    const link = linkOf(this);
+    const outcome = link.call("server_proof.verify", { connection: handleOf(this, link), proof: input.proof, activationKey: input.activationKey });
+    return result(outcome, (results) => {
+      const proven = new ProvenActivation(link, number(results.proven));
+      this.#proven.push(proven);
+      return { ...verifiedServerProof(results), proven, aud: bytes(results.aud) };
+    });
+  }
+
+  override drop(): void {
+    super.drop();
+    for (const proven of this.#proven) {
+      holding(proven).dropped = true;
+    }
+  }
+}
+
+/** A proven activation (crypto objects spec, rule 369): an activation a connection's server proof vouched for. A marked device seals keys
+ * and names an activation only through one of these. */
+export class ProvenActivation extends Held {
+  constructor(link: Link, handle: number) {
+    super(link, handle, "proven");
+    Object.seal(this);
+  }
+}
+
+/** A person's server's identity key, held in the instance (crypto objects spec, rule 368): it signs server proofs and nothing else. */
+export class ServerKey extends Held {
+  constructor(link: Link, handle: number) {
+    super(link, handle, "server_key");
+    Object.seal(this);
+  }
+
+  /** Its identity, id and fingerprint, as the server prints them at start. */
+  public(): { readonly identity: Uint8Array; readonly server: Uint8Array; readonly fingerprint: string } {
+    const results = mustOn(this, "server_key.public", {});
+    return { identity: bytes(results.identity), server: bytes(results.server), fingerprint: text(results.fingerprint) };
+  }
+
+  /** A server proof for a device's nonce (crypto objects spec, rule 363), in the environment of the instance that holds the key. `invalid_object`
+   * for members out of their form, such as an origin, `connect` or `api` on another host. */
+  prove(members: ServerProofMembers): Result<{ readonly proof: Uint8Array }> {
+    const args: TapeMap = {
+      use: members.use,
+      nonce: members.nonce,
+      origin: members.origin,
+      connect: members.connect,
+      api: members.api,
+      release: members.release,
+      apiVersion: members.apiVersion,
+      code: members.code,
+      ...(own(members, "aud") === undefined ? {} : { aud: members.aud ?? null }),
+      ...(own(members, "account") === undefined ? {} : { account: members.account ?? null }),
+      proves: own(members, "proves") === true,
+    };
+    return result(callOn(this, "server_key.prove", args), (results) => ({ proof: bytes(results.proof) }));
+  }
+}
+
+/** A passing server proof's results, as the core gives them. */
+/** A refused proof as the core reported it: `fingerprint` only beside `server_changed`, `origin` only beside `wrong_origin`, nothing else. */
+function serverProofRefusal(code: string, report: TapeMap | undefined): ServerProofRefusal {
+  if (report === undefined) {
+    return { ok: false, code };
+  }
+  const named = Object.keys(report).filter((name) => name !== "code");
+  if (code === "server_changed" && named.length === 1 && named[0] === "fingerprint") {
+    return { ok: false, code, fingerprint: text(report.fingerprint) };
+  }
+  if (code === "wrong_origin" && named.length === 1 && named[0] === "origin") {
+    return { ok: false, code, origin: text(report.origin) };
+  }
+  throw new SyloCryptoError(`a server proof's refusal ${code} reported what its rule doesn't let it`);
+}
+
+function verifiedServerProof(results: TapeMap): VerifiedServerProof {
+  const env = text(results.env);
+  const code = text(results.code);
+  if ((env !== "production" && env !== "staging") || (code !== "email" && code !== "printed")) {
+    throw new SyloCryptoError("the core gave a server proof's members this package doesn't know");
+  }
+  return {
+    server: bytes(results.server),
+    identity: bytes(results.identity),
+    fingerprint: text(results.fingerprint),
+    env,
+    origin: text(results.origin),
+    connect: text(results.connect),
+    api: text(results.api),
+    release: text(results.release),
+    apiVersion: text(results.apiVersion),
+    code,
+    proves: results.proves === true,
+  };
+}
+
+/** The proven activation a call names, as its handle, or nothing (crypto objects spec, rule 369). */
+function provenArgument(held: Held, proven: ProvenActivation | undefined): TapeMap {
+  return proven === undefined ? {} : { proven: handleOf(proven, linkOf(held)) };
+}
+
+/** Where intent keys go (crypto objects spec, rules 74 and 369): an activation key object's bytes, or a proven activation, which a marked device
+ * takes in place of bytes. */
+export type IntentKeysTo =
+  | { readonly activationKey: Uint8Array; readonly proven?: undefined }
+  | { readonly proven: ProvenActivation; readonly activationKey?: undefined };
+
+function intentKeysArguments(held: Held, input: IntentKeysTo & { readonly intent: Uint8Array }): TapeMap {
+  const to = input.proven === undefined ? { activationKey: input.activationKey } : provenArgument(held, input.proven);
+  return { ...to, intent: input.intent };
 }
 
 /** A verified bundle chain, held in the instance. */
@@ -5930,8 +6247,14 @@ export class DevDevice extends Held {
   }
 
   /** An object this device signs with its key of `role`; `v`, `type`, `by` and, where it has one, a random `nonce` are filled in. */
-  sign(type: DeviceSigned, members: TapeMap, role: "background" | "passcode"): Result<{ readonly signed: Uint8Array }> {
-    return result(callOn(this, "dev.sign", { type, members, role }), (results) => ({ signed: bytes(results.signed) }));
+  sign(
+    type: DeviceSigned,
+    members: TapeMap,
+    role: "background" | "passcode",
+    options: { readonly proven?: ProvenActivation } = {},
+  ): Result<{ readonly signed: Uint8Array }> {
+    const args = { type, members, role, ...provenArgument(this, own(options, "proven")) };
+    return result(callOn(this, "dev.sign", args), (results) => ({ signed: bytes(results.signed) }));
   }
 
   /** A pin reset's cancel, signed with the identity key (rule 97). */
@@ -5939,10 +6262,10 @@ export class DevDevice extends Held {
     return result(callOn(this, "dev.sign_cancel_identity", { members }), (results) => ({ signed: bytes(results.signed) }));
   }
 
-  /** An intent's keys, sealed to the activation key object it names (rule 74): the session frame's `sealedKeys`. */
-  sealIntentKeys(input: { readonly activationKey: Uint8Array; readonly intent: Uint8Array }): Result<{ readonly sealed: Uint8Array }> {
-    const args = { activationKey: input.activationKey, intent: input.intent };
-    return result(callOn(this, "dev.seal_intent_keys", args), (results) => ({ sealed: bytes(results.sealed) }));
+  /** An intent's keys, sealed to the activation key object it names (rule 74): the session frame's `sealedKeys`. On a device of an instance with a
+   * server, only for its own account; on a marked one (rule 369), only to a proven activation, given as `proven` (`unproven_activation`). */
+  sealIntentKeys(input: IntentKeysTo & { readonly intent: Uint8Array }): Result<{ readonly sealed: Uint8Array }> {
+    return result(callOn(this, "dev.seal_intent_keys", intentKeysArguments(this, input)), (results) => ({ sealed: bytes(results.sealed) }));
   }
 
   /** A scope wrap for the web entry `web` of `chain`'s last head (crypto objects spec, rule 256): the secret of `scope`'s epoch `epoch`, derived
@@ -6334,9 +6657,11 @@ export class PlatformDevice extends Held {
   }
 
   /** What the platform's key of `role` signs for an object; `v`, `type`, `by` and, where it has one, a random `nonce` are filled in, and the
-   * object is checked as rule 48 checks it first. `wrong_key_role` for a background key where rule 32 needs a presence key. */
-  prepare(type: DeviceSigned, members: TapeMap, role: KeyRole): Result<Prepared> {
-    const outcome = callOn(this, "device.prepare", { type, members, role });
+   * object is checked as rule 48 checks it first. `wrong_key_role` for a background key where rule 32 needs a presence key. An intent naming an
+   * activation and a lock opening name `proven`'s where it is given (written where the members leave it out, `wrong_audience` for another), and
+   * on a marked device must (crypto objects spec, rule 369, `unproven_activation`). */
+  prepare(type: DeviceSigned, members: TapeMap, role: KeyRole, options: { readonly proven?: ProvenActivation } = {}): Result<Prepared> {
+    const outcome = callOn(this, "device.prepare", { type, members, role, ...provenArgument(this, own(options, "proven")) });
     return result(outcome, (results) => ({ body: bytes(results.body), message: bytes(results.message) }));
   }
 
@@ -6475,10 +6800,10 @@ export class PlatformDevice extends Held {
     }
   }
 
-  /** An intent's keys, sealed to the activation key object it names (rule 74): the session frame's `sealedKeys`. */
-  sealIntentKeys(input: { readonly activationKey: Uint8Array; readonly intent: Uint8Array }): Result<{ readonly sealed: Uint8Array }> {
-    const args = { activationKey: input.activationKey, intent: input.intent };
-    return result(callOn(this, "device.seal_intent_keys", args), (results) => ({ sealed: bytes(results.sealed) }));
+  /** An intent's keys, sealed to the activation key object it names (rule 74): the session frame's `sealedKeys`. On a device of an instance with a
+   * server, only for its own account; on a marked one (rule 369), only to a proven activation, given as `proven` (`unproven_activation`). */
+  sealIntentKeys(input: IntentKeysTo & { readonly intent: Uint8Array }): Result<{ readonly sealed: Uint8Array }> {
+    return result(callOn(this, "device.seal_intent_keys", intentKeysArguments(this, input)), (results) => ({ sealed: bytes(results.sealed) }));
   }
 
   /** A scope wrap for the web entry `web` of `chain`'s last head (crypto objects spec, rule 256): the secret of `scope`'s epoch `epoch`, derived

@@ -27,6 +27,8 @@ export interface NotificationsInput {
    * devices (`tappedPlace`), once the app can (./tap-routing.ts).
    */
   readonly openThread: (kind: string | undefined, id?: string) => void;
+  /** The install is pinned to a person's server, which can send no push: no token is registered and no permission asked. */
+  readonly pinned?: boolean;
 }
 
 /** The notifications core while the person is signed in on a phone, or undefined (the web, no backend, nobody signed in). */
@@ -41,7 +43,7 @@ export function notificationsCore(h: Hooks, input: NotificationsInput): Notifica
     const module = pushModule();
     const service = pushServiceOf(devicePlatform(Platform.OS));
     const push = sessions === undefined || endpoints === undefined ? undefined : device?.push(() => sessions.backendToken());
-    if (!isSignedIn || module === undefined || service === undefined || push === undefined) {
+    if (!isSignedIn || input.pinned === true || module === undefined || service === undefined || push === undefined) {
       return undefined;
     }
     const core = new NotificationsCore(module, push, service, (kind, id) => openThread.current(kind, id));
@@ -53,7 +55,7 @@ export function notificationsCore(h: Hooks, input: NotificationsInput): Notifica
         ? undefined
         : () => keepNoticeKeys(host, forNotices.device, (failure) => appLog.record("push.notice_keys", { failure }));
     return { core, keepNotices };
-  }, [isSignedIn, device, endpoints, sessions]);
+  }, [isSignedIn, device, endpoints, sessions, input.pinned]);
   const core = made?.core;
   h.effect(() => {
     if (made === undefined) {

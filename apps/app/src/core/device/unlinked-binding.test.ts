@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { openCrypto } from "./crypto.native.ts";
 import { CryptoUnavailable } from "./open-crypto.ts";
 
+vi.mock("../platform/storage.ts", () => ({ installPin: async () => undefined }));
 vi.mock("@sylo/crypto-mobile", () => {
   throw new Error("TurboModuleRegistry.getEnforcing(...): 'CryptoMobile' could not be found");
 });

@@ -30,6 +30,7 @@ use crate::pod;
 use crate::random::Random;
 use crate::recording;
 use crate::secret::Secret;
+use crate::server::{ActivationTarget, Binding};
 use crate::sign::SigningKey;
 use crate::unlock_log::{self, CarriedPin, Event};
 use crate::vault_items::SavedLogin;
@@ -153,6 +154,12 @@ pub use crate::vault_items::VaultOpener;
 #[derive(Debug)]
 pub struct Root {
     ark: Ark,
+    // The server of the instance that holds it, its account and rule 369's mark (rule 367); none on an instance with no server.
+    binding: Option<Binding>,
+    // Whether its record has been sealed since it was marked, or was read already carrying the mark (rule 369). Memory only: until it holds,
+    // a marked root seals to no activation and names none, so a record left without the mark can't be what a rolled-back bundle opens. A
+    // cell, as sealing the record reads the device and changes nothing else of it.
+    resealed: core::cell::Cell<bool>,
 }
 
 impl Root {
@@ -161,12 +168,12 @@ impl Root {
     /// # Errors
     /// [`Code::Internal`] if `random` fails.
     pub fn generate(random: &mut dyn Random) -> Result<Self> {
-        Ok(Self { ark: Ark::generate(random)? })
+        Ok(Self { ark: Ark::generate(random)?, binding: None, resealed: core::cell::Cell::new(false) })
     }
 
     /// The ARK `ark` holds: one recovered from its wrap, or one a device kept.
     pub fn from_ark(ark: Ark) -> Self {
-        Self { ark }
+        Self { ark, binding: None, resealed: core::cell::Cell::new(false) }
     }
 
     /// The ARK's bytes, for a device that keeps them: a dev device's file, a platform device's sealed storage.
@@ -174,12 +181,12 @@ impl Root {
         self.ark.expose()
     }
 
-    /// A copy of the ARK, for another device of this account on the same phone (a dev device moving to hardware keys).
+    /// A copy of the ARK, for another device of this account on the same phone (a dev device moving to hardware keys), bound as this one is.
     ///
     /// # Errors
     /// [`Code::Internal`] only if the ARK isn't 32 bytes, which it always is.
     pub fn copy(&self) -> Result<Self> {
-        Ok(Self { ark: Ark::from_secret(Secret::copy_from(self.ark.expose())?) })
+        Ok(Self { ark: Ark::from_secret(Secret::copy_from(self.ark.expose())?), binding: self.binding, resealed: core::cell::Cell::new(false) })
     }
 
     /// A device recovering the account with its recovery words (rule 90): the ARK from the wrap, checked against the chain's identity.
@@ -188,7 +195,83 @@ impl Root {
     /// Rule 30's codes for the words; rule 41's for the wrap, authentication required; [`Code::KeyMismatch`] for another account's ARK.
     pub fn recover(chain: &Chain, words: &str, wrap: &[u8]) -> Result<Self> {
         let entropy = bip39::entropy(words)?;
-        Ok(Self { ark: verify::unwrap_ark(chain, entropy.expose(), wrap)? })
+        Ok(Self { ark: verify::unwrap_ark(chain, entropy.expose(), wrap)?, binding: None, resealed: core::cell::Cell::new(false) })
+    }
+
+    /// What binds it to its instance's server (rule 367), if anything does.
+    pub const fn binding(&self) -> Option<&Binding> {
+        self.binding.as_ref()
+    }
+
+    /// The server it is bound to (rule 367), if any.
+    pub fn server(&self) -> Option<&[u8; HASH_LEN]> {
+        self.binding.as_ref().map(|binding| &binding.server)
+    }
+
+    /// Binds it to the server of the instance that holds it (rule 367): nothing for an instance with none, and nothing more for one it is
+    /// bound to already. Its account and mark stay as they were.
+    ///
+    /// # Errors
+    /// [`Code::WrongServer`] for a root bound to another server, or bound to one when the instance has none.
+    pub fn bind(&mut self, server: Option<&[u8; HASH_LEN]>) -> Result<()> {
+        match (&self.binding, server) {
+            (None, None) => Ok(()),
+            (None, Some(server)) => {
+                self.binding = Some(Binding { server: *server, account: None, proven: false });
+                Ok(())
+            }
+            (Some(binding), Some(server)) if binding.server == *server => Ok(()),
+            (Some(_), _) => Err(Code::WrongServer),
+        }
+    }
+
+    /// Sets the binding a kept record gave it (rule 367), or that a rotation carries on to the new ARK.
+    pub(crate) fn set_binding(&mut self, binding: Option<Binding>) {
+        self.binding = binding;
+    }
+
+    /// Records the account of a bound root once it is in a chain (rule 367): nothing on an unbound one, whose record keeps no account.
+    ///
+    /// # Errors
+    /// [`Code::WrongAccount`] for a bound root that has another account already.
+    pub fn bind_account(&mut self, account: &[u8; HASH_LEN]) -> Result<()> {
+        match &mut self.binding {
+            None => Ok(()),
+            Some(binding) => match binding.account {
+                None => {
+                    binding.account = Some(*account);
+                    Ok(())
+                }
+                Some(held) if held == *account => Ok(()),
+                Some(_) => Err(Code::WrongAccount),
+            },
+        }
+    }
+
+    /// Sets rule 369's mark on a bound root, for good; an unbound root is never marked. A root the core marks now has a record without the
+    /// mark until it is sealed again.
+    pub fn mark(&mut self) {
+        if let Some(binding) = &mut self.binding
+            && !binding.proven
+        {
+            binding.proven = true;
+            self.resealed.set(false);
+        }
+    }
+
+    /// Whether it carries rule 369's mark.
+    pub fn marked(&self) -> bool {
+        self.binding.is_some_and(|binding| binding.proven)
+    }
+
+    /// Records that its record was just sealed (`seal_vault`, a dev device's `export`) or read (rule 369): a mark it carries is kept now.
+    pub(crate) fn note_sealed(&self) {
+        self.resealed.set(true);
+    }
+
+    /// Whether it is marked and its record hasn't been sealed since (rule 369): it then seals to no activation and names none.
+    pub fn unsealed_mark(&self) -> bool {
+        self.marked() && !self.resealed.get()
     }
 
     /// The identity key (rule 21).
@@ -764,8 +847,10 @@ impl Root {
         if !vault_items::signable_head(members) {
             return Err(Code::Internal);
         }
+        // The core writes the server itself, over whatever the members said (rule 367).
+        let members = crate::server::with_server(members, self.server())?;
         let identity = self.identity()?;
-        sign_object_of(ObjectType::Bundle, members, SigningKey::Ed25519(&identity), random)
+        sign_object_of(ObjectType::Bundle, &members, SigningKey::Ed25519(&identity), random)
     }
 
     /// A cancel statement signed with the identity key, which only a pin reset's cancel may be (rule 97).
@@ -783,9 +868,43 @@ impl Root {
     /// # Errors
     /// Rule 48's codes for the intent or the activation key; then as [`envelope::seal`].
     pub fn seal_intent_keys(&self, activation: &[u8], intent: &[u8], random: &mut dyn Random) -> Result<Vec<u8>> {
+        self.seal_intent_keys_to(ActivationTarget::Bytes(activation), intent, random)
+    }
+
+    /// Intent keys (rule 74) to `target`, with rules 367 and 369's checks in their order: on a marked root whose record wasn't sealed since,
+    /// `record_unsealed`; on a marked root, an activation's bytes are `unproven_activation`; on a bound root, an intent of another account than the root's, or a root in no chain yet, is `wrong_account`;
+    /// with a proven activation, one of another account than the intent's is `wrong_account`, and an intent whose `aud` names another
+    /// activation is `wrong_audience`. An unbound root makes none of these checks, as before.
+    ///
+    /// # Errors
+    /// Rule 48's codes for the intent, then for the activation key object; then as above; then as [`crate::envelope::seal`].
+    pub fn seal_intent_keys_to(&self, target: ActivationTarget<'_>, intent: &[u8], random: &mut dyn Random) -> Result<Vec<u8>> {
         let decoded = object::decode(ObjectType::Intent, intent)?;
         let body = Intent::from_decoded(&decoded)?;
+        let activation = match target {
+            ActivationTarget::Bytes(bytes) => bytes,
+            ActivationTarget::Proven(proven) => proven.activation(),
+        };
         let key = ActivationKey::from_decoded(&object::decode(ObjectType::ActivationKey, activation)?)?;
+        if self.unsealed_mark() {
+            return Err(Code::RecordUnsealed);
+        }
+        if matches!(target, ActivationTarget::Bytes(_)) && self.marked() {
+            return Err(Code::UnprovenActivation);
+        }
+        if let Some(binding) = &self.binding
+            && binding.account != Some(body.account)
+        {
+            return Err(Code::WrongAccount);
+        }
+        if let ActivationTarget::Proven(proven) = target {
+            if *proven.account() != body.account {
+                return Err(Code::WrongAccount);
+            }
+            if body.aud.is_some_and(|aud| aud != *proven.id()) {
+                return Err(Code::WrongAudience);
+            }
+        }
         let data_key = self.data_key()?;
         let secrets = body.scopes.iter().map(|scope| data_key.scope_secret(&scope.scope, scope.epoch)).collect::<Result<Vec<_>>>()?;
         let keys: Vec<(ScopeEpoch, &Secret<32>)> = body.scopes.iter().cloned().zip(secrets.iter()).collect();

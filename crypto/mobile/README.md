@@ -27,8 +27,8 @@ export const makeCrypto = (environment: Environment): SyloCrypto => SyloCrypto.i
   Such a device isn't listed `dev`, so production takes its chain.
 - **A phone's instance refuses the calls that would move key material between the core and JavaScript.** The Rust side refuses them,
   whatever the JavaScript side asks (`REFUSED` in `../native/src/lib.rs`): a dev device's file (`DevDevice.export`), a service key's secret
-  (`createServiceKey`, `importServiceKey`) and the key-release Worker's master secret (`createKeyRelease`, `importKeyRelease`). Each throws
-  `SyloCryptoError`.
+  (`createServiceKey`, `importServiceKey`), the key-release Worker's master secret (`createKeyRelease`, `importKeyRelease`) and a person's
+  server's identity key (`createServerKey`, `importServerKey`). Each throws `SyloCryptoError`.
 - **A dev device's file goes in once.** Phones kept a dev device's file in `expo-secure-store` before their keys moved to the platform.
   `importDevDevice(file)` stays open so such a phone can hand its account to a platform device (`deviceFromDev`), inside the core, and then
   delete the file; it goes on the refusal list once no phone keeps one.

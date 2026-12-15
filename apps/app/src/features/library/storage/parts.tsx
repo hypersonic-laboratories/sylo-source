@@ -89,6 +89,10 @@ export function SegmentBar({
 /** The five parts as one bar against the room. */
 export function StorageBar({ view, height = 8, gap }: { view: StorageView; height?: number; gap?: string }) {
   const { colors } = useTheme();
+  // no limit to measure against: a bar would say a share of nothing
+  if (view.unbounded) {
+    return null;
+  }
   if (!view.parts) {
     return (
       <SegmentBar
@@ -142,7 +146,7 @@ export function UsedHeading({ view, inspector = false }: { view: StorageView; in
       </Text>
       {inspector ? null : (
         <Text variant="subheadline" color="secondary" style={tabular}>
-          {t`of ${limit} used`}
+          {view.unbounded ? t`used` : t`of ${limit} used`}
         </Text>
       )}
       {given !== undefined || view.plan ? (
@@ -201,7 +205,7 @@ export function PartsGroup({ view, onApps }: { view: StorageView; onApps?: () =>
           {...(p.id === "apps" && onApps ? { chevron: true, onPress: onApps, accessibilityHint: t`Shows each app's share` } : {})}
         />
       ))}
-      <Row leading={<FreeDot />} title={t`Free`} detail={freeWords(view.free)} accessibilityLabel={freeAloud(view.free)} />
+      {view.unbounded ? null : <Row leading={<FreeDot />} title={t`Free`} detail={freeWords(view.free)} accessibilityLabel={freeAloud(view.free)} />}
     </Group>
   );
 }
@@ -261,7 +265,7 @@ export function Breakdown({
       {view.parts ? <PartsGroup view={view} {...(onApps ? { onApps } : {})} /> : <NoParts view={view} />}
       {notice ? <MakeRoomGroup view={view} items={items} onThing={onThing} /> : null}
       <PlacesGroup view={view} {...(onNote ? { onNote } : {})} />
-      {plan && !pod ? (
+      {plan && !pod && !view.unbounded ? (
         <Group>
           <Row
             title={t`Plan and Sparks`}
@@ -312,7 +316,7 @@ function NoParts({ view }: { view: StorageView }) {
   return (
     <Group note={t`A breakdown of what is using your space will show here.`}>
       <Row title={t`Used`} detail={sizeOf(view.used)} />
-      <Row leading={<FreeDot />} title={t`Free`} detail={freeWords(view.free)} />
+      {view.unbounded ? null : <Row leading={<FreeDot />} title={t`Free`} detail={freeWords(view.free)} />}
     </Group>
   );
 }

@@ -1,4 +1,5 @@
 import { t } from "@lingui/core/macro";
+import { isPinned } from "@/core/server/pinned";
 
 // The words of the consent screen (App Store 5.1.1(i) and 5.1.2(i)): what is sent, who gets it, and the two answers, in one place so a test reads what
 // the person is told. The recipients come from features/privacy/disclosure, the one list; `sentTo` names each company on it.
@@ -28,6 +29,9 @@ export const CONSENT = {
     ];
   },
   get sentTo() {
+    if (isPinned()) {
+      return t`It goes to your server, and to the AI services and other services your server is set up with.`;
+    }
     return t`Sent to: OpenRouter and its model hosts, OpenAI, MiniMax, Groq, Mistral, Microsoft, Google, Exa, Composio, Open-Meteo, Photon and Wikipedia.`;
   },
   get recipientsTitle() {
@@ -58,6 +62,9 @@ export const CONSENT = {
     return t`Your answer didn’t reach Sylo, so nothing has been sent. Check your connection and try again.`;
   },
   get deleteLine() {
+    if (isPinned()) {
+      return t`The account made when you signed in is on your server, and can be deleted in Settings → Data controls.`;
+    }
     return t`The account made when you signed in can be deleted in Settings → Data controls, or by writing to hello@sylo.im.`;
   },
   get fine() {
@@ -72,6 +79,9 @@ export const CONSENT_SHORT = {
     return t`How your Sylo answers you`;
   },
   get lede() {
+    if (isPinned()) {
+      return t`Your Sylo lives on your server and uses the AI service it is set up with to answer you. It sends only what each reply needs, like your messages or photos.`;
+    }
     return t`Your Sylo uses AI services like OpenRouter to answer you. It sends only what each reply needs, like your messages or photos, and OpenRouter’s models keep none of it.`;
   },
   get later() {

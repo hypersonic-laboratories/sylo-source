@@ -63,6 +63,7 @@ mod backup;
 mod held;
 mod home;
 mod peers;
+mod server;
 
 /// The crypto objects spec's operations, every one of its operations table.
 pub const CRYPTO_OBJECTS: [&str; 123] = [
@@ -213,6 +214,24 @@ pub const CRYPTO_OBJECTS_ROTATE: [&str; 14] = [
 /// The vector file of change `pod-made-logins` (crypto objects spec, rules 360 to 362), its own file too: the two operations the change adds.
 pub const CRYPTO_OBJECTS_MADE: [&str; 2] = ["make_pod_login", "adopt_pod_login"];
 
+/// The vector file of change `server` (crypto objects spec, rules 363 to 369), its own file as change `peers`'s is: the ten operations the
+/// change adds, and the shared ones its cases also use, each with its optional `server`.
+pub const CRYPTO_OBJECTS_SERVER: [&str; 13] = [
+    "normalise_origin",
+    "server_fingerprint",
+    "make_server_proof",
+    "verify_server_proof",
+    "server_proof_refusal",
+    "verify_connection_proofs",
+    "members_digest",
+    "name_activation",
+    "open_kept_device",
+    "seal_intent_keys",
+    "decode_object",
+    "verify_bundle",
+    "open_offer",
+];
+
 /// The vector file of change `peers` (crypto objects spec, rules 344 to 359), its own file as change `rotate`'s is: the ten operations the
 /// change adds, and the shared ones its cases also use.
 pub const CRYPTO_OBJECTS_PEERS: [&str; 18] = [
@@ -338,6 +357,8 @@ pub fn run(spec: &str, operation: &str, inputs: &Members) -> Outcome {
         "crypto-objects-peers" if peers::OPERATIONS.contains(&operation) => peers::run(operation, inputs),
         "crypto-objects-peers" if CRYPTO_OBJECTS_PEERS.contains(&operation) => crypto_objects(operation, inputs),
         "crypto-objects-made" if CRYPTO_OBJECTS_MADE.contains(&operation) => crypto_objects(operation, inputs),
+        "crypto-objects-server" if server::OPERATIONS.contains(&operation) => server::run(operation, inputs),
+        "crypto-objects-server" if CRYPTO_OBJECTS_SERVER.contains(&operation) => crypto_objects(operation, inputs),
         "backend-api" if BACKEND_API.contains(&operation) => backend_api(operation, inputs),
         "key-release" if KEY_RELEASE.contains(&operation) => key_release(operation, inputs),
         "hub" if HUB.contains(&operation) => hub(operation, inputs),
@@ -1688,7 +1709,9 @@ fn replace_fork(inputs: In<'_>) -> Outcome {
 fn chained(operation: &str, inputs: In<'_>) -> Outcome {
     let heads = inputs.byte_items("heads")?;
     let verifier = if inputs.boolean("production")? { Verifier::Production } else { Verifier::Development };
-    let mut chain = Chain::verify(&heads, verifier, pin(inputs)?.as_ref())?;
+    // From change `server`, the verifier's own server, none when the case gives none (rule 367).
+    let server = if inputs.has("server") { Some(inputs.array_of::<32>("server")?) } else { None };
+    let mut chain = Chain::verify_for(&heads, verifier, server.as_ref(), pin(inputs)?.as_ref())?;
     if inputs.has("environment") {
         chain.set_environment(Some(Environment::named(inputs.text("environment")?).ok_or_else(|| misuse("no such environment: production or staging"))?));
     }

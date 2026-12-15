@@ -122,7 +122,6 @@ const COPIES: readonly Copy[] = [
     pattern: /^export const LINK_HOSTS = \{ staging: "([^"]+)", production: "([^"]+)" \} as const;$/gm,
     says: [t.STAGING_LINK_HOST, t.PRODUCTION_LINK_HOST],
   },
-  { file: "apps/app/src/api/config.ts", pattern: /^const DEFAULT_BASE = "([^"]+)";$/gm, says: [t.PRODUCTION_BACKEND] },
   // The link Worker, which imports no workspace package.
   { file: "apps/link/src/config.ts", pattern: /^export const STAGING_LINK_HOST = "([^"]+)";$/gm, says: [t.STAGING_LINK_HOST] },
   // The crypto core, its vector generators, the desktop app.

@@ -26,3 +26,15 @@ describe("Add a device's first page", () => {
     for (const way of ways) expect(way.line).not.toContain("undefined");
   });
 });
+
+describe("Add a device's ways on a pinned install", () => {
+  const facts = { downloadPage: "https://example.com/download", webApp: PRODUCTION_APP_HOST, chrome: true };
+
+  it("are the four on an install with no pin, as before", () => {
+    expect(addWays(facts).map((way) => way.kind)).toEqual(["phone", "computer", "web", "extension"]);
+  });
+
+  it("leave out the browser and Chrome on a pinned install: both sign in at Sylo's own service", () => {
+    expect(addWays({ ...facts, pinned: true }).map((way) => way.kind)).toEqual(["phone", "computer"]);
+  });
+});

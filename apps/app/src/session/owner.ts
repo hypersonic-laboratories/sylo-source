@@ -58,17 +58,19 @@ import { windowHome } from "@/core/desktop/home";
 import { backTeller } from "@/core/desktop/home-back";
 import type { TakeInSource } from "@/core/desktop/home-commands";
 import { desktopDrop } from "@/core/desktop/home-drop";
+import { openCrypto } from "@/core/device/crypto";
 import { dropEarlyOpen } from "@/core/device/early-open";
+import type { FetchFn } from "@/core/device/enroll";
 import { retireInterimDevice } from "@/core/device/interim";
 import { watchDeviceMaking } from "@/core/device/making";
 import { keptAsked, linkRemoteGrant } from "@/core/device/remote-grant";
-import { thisDevice } from "@/core/device/this-device";
+import { type RotationStake, thisDevice } from "@/core/device/this-device";
 import { linkDevices } from "@/core/devices/link";
 import { devicesCore } from "@/core/devices/use-devices";
 import { appLog } from "@/core/diagnostics/app-log";
 import { linkClientLog } from "@/core/diagnostics/client-log-link";
 import { forgetPersonsDetail } from "@/core/diagnostics/forget-person";
-import { reportError } from "@/core/errors/reporting";
+import { reportError, stopErrorReporting } from "@/core/errors/reporting";
 import { feedbackSenderOf } from "@/core/feedback/use-feedback";
 import { isGuest, onGuestChange } from "@/core/guest";
 import { routeRecordsThrough } from "@/core/home/records";
@@ -89,10 +91,13 @@ import { linkHostFor } from "@/core/pairing/backend";
 import { JoinAskWatch, joinNoticeRoutes } from "@/core/pairing/join-notice";
 import { placeForCode } from "@/core/pairing/open-approvers";
 import type { PairingSources } from "@/core/pairing/use-pairing";
-import { deviceStore, leavesKept, sharesPhone, signedInHere } from "@/core/platform/storage";
+import { deviceStore, eraseServerNamespace, installPins, leavesKept, phoneRawStore, replaceStore, sharesPhone, signedInHere } from "@/core/platform/storage";
 import { standingOf } from "@/core/recovery/standing";
 import { lockRecipient } from "@/core/routines/key-set";
 import { routinesCore } from "@/core/routines/use-routines";
+import { openServerCore, type ProvenPin, type ProvenServer, pinOf, type ServerCore } from "@/core/server/core";
+import { type GateOutcome, type ServerGate, serverGate } from "@/core/server/gate";
+import { forgetPin, type Pin, saveLeft, savePin } from "@/core/server/pin";
 import { unlockLogCore } from "@/core/unlock-log/use-unlock-log";
 import { setVaultAudit } from "@/core/vault/audit";
 import { cardStore, payCore } from "@/core/vault/use-cards";
@@ -187,6 +192,22 @@ if (thisPageLogin(Platform.OS) !== "companion") void prepareShelf();
 /** How long the chat waits for this device's cache to open before it starts without it. */
 const CACHE_WAIT_MS = 400;
 
+/** The edge token for a pinned install's socket, then a fresh proof of the server: the upgrade follows the proof at once. */
+function provedToken(token: () => Promise<string>, gate: ServerGate): () => Promise<string> {
+  return async () => {
+    const edgeToken = await token();
+    await gate.prove();
+    return edgeToken;
+  };
+}
+
+/** The platform's fetch, for the report sender behind a pinned install's gate. */
+const feedbackFetch = (url: string, init: RequestInit): Promise<Response> => fetch(url, init);
+
+/** How long the start waits before it reads a pin the store refused again, and the longest it waits between reads. */
+const PIN_RETRY_MS = 1000;
+const PIN_RETRY_MAX_MS = 30_000;
+
 /** How long a dropped Locked host registration waits before it asks the device again. */
 const LOCK_HOST_RETRY_MS = 10_000;
 
@@ -195,11 +216,11 @@ const personName = (): string | undefined => useOnboarding.getState().personName
 
 const TAPPED_ROUTES = { conversation: "/chat", devices: DEVICES_ROUTE, approve: ASKED_ROUTE, tasks: TASKS_ROUTE } as const;
 
-function readEndpoints(): Config {
+function readEndpoints(pin: Pin | undefined): Config {
   try {
     const platform = platformName();
-    const value = endpointsFor(buildSettings(), platform);
-    return { ok: true, value, firebase: firebaseFor(value.env, firebaseBuildSettings(), platform) };
+    const value = endpointsFor(buildSettings(), platform, pin);
+    return { ok: true, value, firebase: pin === undefined ? firebaseFor(value.env, firebaseBuildSettings(), platform) : undefined };
   } catch (error) {
     if (error instanceof ConfigError) return { ok: false, problem: error.message };
     throw error;
@@ -210,8 +231,17 @@ function platformName(): EndpointPlatform {
   return Platform.OS === "web" || Platform.OS === "ios" || Platform.OS === "android" ? Platform.OS : "other";
 }
 
-/** What belongs to the install, not to an account: made once, never thrown away by a sign-out. */
+/**
+ * What belongs to the install, not to an account: never thrown away by a sign-out, and made again only when the person chooses, changes or
+ * leaves a server of their own (`SessionOwner.chooseServer` and the two after it).
+ */
 type Install = {
+  /** The server the install is pinned to, which its store's namespace, its endpoints and every crypto instance follow; none for the cloud. */
+  readonly pin: Pin | undefined;
+  /** The pinned install's gate (core/server/gate.ts): every credential-bearing burst waits for a fresh proof of the server. None for the cloud. */
+  readonly gate: ServerGate | undefined;
+  /** How the install's own calls go out: watched for refusals, and through the gate on a pinned install. */
+  readonly send: FetchFn;
   readonly store: ReturnType<typeof deviceStore>;
   readonly homeTickets: TicketShelf;
   readonly endpoints: Config;
@@ -256,21 +286,56 @@ class SessionOwner {
   #runs = 0;
   #startedAt = 0;
 
-  /** Starts the install's body and the first account run, once for the process; every later call returns at once. */
+  /** The server the install is pinned to, for the screens that name it: undefined for the cloud, and until the pin is read. */
+  readonly server = new Slot<Pin | undefined>(undefined);
+  /** What the pinned install's last proof came to, for the stop screen; undefined for the cloud and before the first proof. */
+  readonly serverCheck = new Slot<GateOutcome | undefined>(undefined);
+  #unwatchGate: (() => void) | undefined;
+  #isStarting = false;
+
+  /**
+   * Starts the install's body and the first account run, once for the process; every later call returns at once. A build that offers a server
+   * of the person's own reads the pin first (core/server/install-pin.ts); every other starts at once, as it always did.
+   */
   start(): void {
-    if (this.#base !== undefined) return;
+    if (this.#base !== undefined || this.#isStarting) return;
     this.#startedAt = Date.now();
+    const now = installPins.now();
+    if (now.known) {
+      this.#build(now.pin);
+      return;
+    }
+    this.#isStarting = true;
+    // nothing is built until the pin is read: an install built for the cloud over a pinned namespace would send that server's sign-in to ours
+    const reading = (wait: number): void => {
+      installPins.read().then(
+        (pin) => {
+          this.#isStarting = false;
+          this.#build(pin);
+        },
+        () => setTimeout(() => reading(Math.min(wait * 2, PIN_RETRY_MAX_MS)), wait),
+      );
+    };
+    void now.reading.catch(() => undefined);
+    reading(PIN_RETRY_MS);
+  }
+
+  #build(pin: Pin | undefined): void {
     const store = deviceStore();
-    const endpoints = readEndpoints();
+    const endpoints = readEndpoints(pin);
     const isCompanion = thisPageLogin(Platform.OS) === "companion";
     // A 401 on the session's renewal or on any call this device makes is the app's first sign of a purge: the deletion's core hears each one
     const refusals = new SessionRefusals();
-    const client = endpoints.ok && endpoints.value.apiOrigin !== undefined ? new SignInClient(endpoints.value.apiOrigin, refusals.watching()) : undefined;
+    const gate = pin === undefined ? undefined : this.#gateFor(pin);
+    // a pinned install's calls wait for the gate; every other install's go as they always did
+    const watched = gate === undefined ? refusals.watching() : gate.fetch(refusals.watching());
+    const client = endpoints.ok && endpoints.value.apiOrigin !== undefined ? new SignInClient(endpoints.value.apiOrigin, watched) : undefined;
     // a browser under the switch logs in through a phone and makes no device; the desktop window and the phones keep theirs (web-login.ts)
     const device = (() => {
       if (endpoints.ok && !isCompanion) {
         return thisDevice(store, endpoints.value.env, endpoints.value.apiOrigin, {
-          fetch: refusals.watching(),
+          fetch: watched,
+          ...(pin === undefined ? {} : { pin }),
           edgeOrigin: endpoints.value.edgeOrigin,
           // the one switch for "Remove and lock out" and putting recovery words on record (release.ts)
           lockOut: RELEASE.lockOut,
@@ -302,12 +367,175 @@ class SessionOwner {
               this.signOut();
             },
           });
-    this.#install = { store, homeTickets: new TicketShelf(store), endpoints, isCompanion, refusals, client, device, wipes, enroll };
+    this.#unwatchGate?.();
+    this.serverCheck.set(undefined);
+    this.#unwatchGate = gate?.subscribe(() => this.serverCheck.set(gate.last()));
+    this.#install = { pin, gate, send: watched, store, homeTickets: new TicketShelf(store), endpoints, isCompanion, refusals, client, device, wipes, enroll };
+    this.server.set(pin);
     this.#base = createHost((h) => installBody(h, this, this.#install as Install));
     this.#base.run();
     this.#run = this.#newRun();
     liveTrace("owner:start");
     appLog.record("session.owner", { step: "start", runs: this.#runs, ms: Date.now() - this.#startedAt });
+  }
+
+  /**
+   * The gate of an install pinned to `pin`. A passing proof that states a newer release, API version or code delivery is kept in the pin; one
+   * that names other addresses on the server's host rebuilds the install for them, as an address change does.
+   */
+  #gateFor(pin: Pin): ServerGate {
+    // one instance of the core's part for the install's life, opened at the first burst
+    let opened: Promise<ServerCore | undefined> | undefined;
+    const core = (): Promise<ServerCore | undefined> => {
+      opened ??= openServerCore(pin.env, pin.keyId, openCrypto).catch((error: unknown) => {
+        opened = undefined;
+        throw error;
+      });
+      return opened;
+    };
+    return serverGate({
+      pin,
+      core,
+      onNewer: (server) => void this.#keepNewer(pin, server),
+      onMoved: (server) => void this.changeServer(pinOf(pin.env, server)).catch(() => undefined),
+    });
+  }
+
+  async #keepNewer(pin: Pin, server: ProvenServer): Promise<void> {
+    // only the pinned server's own newer word: a proof under another key never reaches here, and is never written over the pin if it did
+    if (this.#install?.pin !== pin || server.keyId !== pin.keyId || server.identity !== pin.identity) return;
+    const next = pinOf(pin.env, server).pin;
+    await savePin(phoneRawStore(), next).catch(() => undefined);
+    installPins.adopt(next);
+    this.server.set(next);
+  }
+
+  /**
+   * Throws the install away whole and builds it again from `pin`, which the caller wrote first: the account's run ends first (every effect
+   * cleaned up), then the install's, the device's keys leave memory, and the store is made again for the namespace `pin` names.
+   */
+  #rebuild(pin: Pin | undefined): void {
+    const was = this.#install;
+    this.#leaveStopped = undefined;
+    this.#run?.dispose();
+    this.#run = undefined;
+    this.notificationsRef.current = undefined;
+    this.#base?.dispose();
+    this.#base = undefined;
+    this.#install = undefined;
+    void was?.device?.close();
+    dropEarlyOpen();
+    installPins.adopt(pin);
+    replaceStore();
+    this.loaded.set(undefined);
+    this.wasOn.set(false);
+    useSession.setState({ ...useSession.getInitialState() });
+    this.#startedAt = Date.now();
+    this.#build(pin);
+  }
+
+  /** Whether the install is signed out: the one state a server may be chosen or left in. */
+  #isSignedOut(): boolean {
+    const loaded = this.loaded.get();
+    return loaded !== undefined && loaded.credential === undefined;
+  }
+
+  /**
+   * The person confirmed the server a passing proof described (`pin`, the core's verdict): its pin is written last, as nothing else of the cloud's
+   * is touched (it waits in its own namespace), then the install is built again on the server's. Only signed out, and only where it is offered.
+   */
+  readonly chooseServer = async (proven: ProvenPin): Promise<void> => {
+    const { pin } = proven;
+    if (!installPins.offered || this.install.pin !== undefined || !this.#isSignedOut()) {
+      throw new Error("a server is chosen only on a signed-out install that has none");
+    }
+    // nothing more goes to our error tracker in this run: the install is the person's server's from here
+    stopErrorReporting();
+    await savePin(phoneRawStore(), pin);
+    this.#rebuild(pin);
+  };
+
+  /**
+   * The same server at a new address (or with new addresses on its host): a proof signed by the pinned key passed there. The device and the
+   * sign-in stay, as the namespace is the same; the install is built again for the new endpoints.
+   */
+  readonly changeServer = async (proven: ProvenPin): Promise<void> => {
+    const { pin } = proven;
+    const was = this.install.pin;
+    if (was === undefined || was.keyId !== pin.keyId || was.identity !== pin.identity) {
+      throw new Error("an address change keeps the server's key");
+    }
+    await savePin(phoneRawStore(), pin);
+    this.#rebuild(pin);
+  };
+
+  /**
+   * The last leave on this run that stopped at its devices, in memory only: the one thing that offers leaving anyway. A restart or a rebuild
+   * forgets it, so nothing stored or sent can offer it.
+   */
+  #leaveStopped: LeaveStopped | undefined;
+
+  /** The last stopped leave on this run, or undefined when none stopped: the screens offer leaving anyway only where `anyway` says. */
+  leaveStopped(): LeaveStopped | undefined {
+    return this.#leaveStopped;
+  }
+
+  /**
+   * Leaves the server, signed out only: its devices and their hardware keys (whose tags its items name, so they go first), the rest of its
+   * namespace, the notice keys and the desktop host's copy of a session, and the pin last, so a crash half way leaves a pin that offers this
+   * again. The address and fingerprint are kept beside it, and the install is built again on the cloud's namespace as it was.
+   */
+  readonly leaveServer = async (): Promise<void> => {
+    const pin = this.#leavable();
+    try {
+      await this.install.device?.forgetHere();
+    } catch (error) {
+      const code = codeOf(error);
+      const stops = (this.#leaveStopped?.stops ?? 0) + 1;
+      // a kept key rotation won't change by trying again; anything else may be a passing failure, so it is offered only once a second leave
+      // in a row stopped too: no hiccup steers the person to erasing keys
+      const anyway = code === "rotation_kept" || stops >= 2;
+      // read at every stop, whatever stopped it: a later device may keep a rotation that leaving anyway would erase; one that won't be read is the worst
+      const device = this.install.device;
+      const stake = device === undefined ? "none" : await device.rotationStake().catch(() => "unknown" as const);
+      this.#leaveStopped = { code, stops, anyway, stake };
+      throw error;
+    }
+    await this.#leaveAfterDevices(pin);
+  };
+
+  /**
+   * Leaves the server anyway: only after a leave stopped at its devices on this run, and only as the person confirmed on this phone (the
+   * stop screen's or the sign-in screen's confirmation, opened by nothing else). Every device goes with its keys, a key rotation it hadn't seen
+   * through included, and one that doesn't open by its record's tag (this-device.ts `forgetHereAnyway`); then the rest as a leave, the pin last.
+   */
+  readonly leaveServerAnyway = async (): Promise<void> => {
+    if (this.#leaveStopped?.anyway !== true) {
+      throw new Error("a server is left anyway only after a leave stopped for a cause that won't change, or twice");
+    }
+    const pin = this.#leavable();
+    await this.install.device?.forgetHereAnyway();
+    await this.#leaveAfterDevices(pin);
+  };
+
+  /** The pin of a server the install may leave now: it has one, and is signed out. */
+  #leavable(): Pin {
+    const pin = this.install.pin;
+    if (pin === undefined || !this.#isSignedOut()) {
+      throw new Error("a server is left only signed out, on an install that has one");
+    }
+    return pin;
+  }
+
+  /** A leave once the devices are gone: the rest of the namespace, the notice keys, the host's copy, the left record, and the pin last. */
+  async #leaveAfterDevices(pin: Pin): Promise<void> {
+    await eraseServerNamespace();
+    wipeNoticeKeys();
+    await releaseHostSession().catch(() => undefined);
+    const raw = phoneRawStore();
+    await saveLeft(raw, { origin: pin.origin, fingerprint: pin.fingerprint });
+    await forgetPin(raw);
+    this.#rebuild(undefined);
   }
 
   get install(): Install {
@@ -362,6 +590,8 @@ class SessionOwner {
   }
 
   readonly signIn = (credential: Credential): void => {
+    // a build that reads a pin builds its install once the pin is read: nothing can sign in before, and nothing throws for asking
+    if (this.#install === undefined) return;
     const { isCompanion, wipes, store } = this.install;
     // a browser that logs in through a phone takes no sign-in of its own (backend API spec, rule 134)
     if (isCompanion) return;
@@ -379,7 +609,7 @@ class SessionOwner {
   readonly learned = (known: KnownProfile): void => {
     const current = this.loaded.get();
     if (current) this.#adopt({ ...current, profile: known });
-    saveProfile(this.install.store, known).catch(() => undefined);
+    if (this.#install !== undefined) saveProfile(this.#install.store, known).catch(() => undefined);
   };
 
   readonly meet = (met: Profile): void => this.learned(chosen(met));
@@ -389,10 +619,11 @@ class SessionOwner {
     // a late word from a run that has ended names its own account: it is never put on another's
     if (current?.credential?.kind === "session" && current.credential.user !== user) return;
     if (current) this.#adopt({ ...current, phoneCheckedFor: user });
-    savePhoneChecked(this.install.store, user).catch(() => undefined);
+    if (this.#install !== undefined) savePhoneChecked(this.#install.store, user).catch(() => undefined);
   };
 
   readonly signOut = (): void => {
+    if (this.#install === undefined) return;
     const { store, client } = this.install;
     const ending = this.loaded.get()?.credential;
     const { leaving, notifications } = this.#adopt({
@@ -538,7 +769,7 @@ function installBody(h: Hooks, o: SessionOwner, install: Install) {
  */
 function accountBody(h: Hooks, o: SessionOwner, install: Install) {
   const { memo: useMemo, effect: useEffect, state: useState, callback: useCallback, ref: useRef, external: useExternal } = h;
-  const { store, homeTickets, endpoints, isCompanion, refusals, client, device, wipes, enroll } = install;
+  const { store, homeTickets, endpoints, isCompanion, refusals, client, device, wipes, enroll, gate, send } = install;
   const { signIn, signOut, meet, learned, tellDeleted, taps, notificationsRef, companionCore } = o;
   const { login: companionLogin } = companion(h, companionCore);
   const signInAgain = useExternal(o.signInAgain.subscribe, o.signInAgain.get);
@@ -568,9 +799,9 @@ function accountBody(h: Hooks, o: SessionOwner, install: Install) {
   const billing = useMemo(() => {
     const billingTokens = billingSessions({ isCompanion, signedIn: isSignedIn ? sessions : undefined, companion: companionTokens });
     return billingTokens !== undefined && endpoints.ok && endpoints.value.apiOrigin !== undefined
-      ? billingApi(billingTokens, new BillingClient(endpoints.value.apiOrigin, refusals.watching()))
+      ? billingApi(billingTokens, new BillingClient(endpoints.value.apiOrigin, send))
       : undefined;
-  }, [isCompanion, isSignedIn, sessions, companionTokens, endpoints, refusals]);
+  }, [isCompanion, isSignedIn, sessions, companionTokens, endpoints, send]);
   // this account takes what the App Store holds for it (or for no account) while it is signed in here, and lets go before the next account exists
   useEffect(() => (billing === undefined ? undefined : appleInbox.attach(billing)), [billing]);
   // the phone keeps a device for each account it was on: the session's account's is taken up before the standing is known
@@ -662,10 +893,12 @@ function accountBody(h: Hooks, o: SessionOwner, install: Install) {
     }
     if (!isSignedIn || !isOnAccount || !endpoints.ok || !cacheTried) return undefined;
     const backendToken = sessions === undefined ? undefined : () => sessions.backendToken();
+    // a pinned install's socket opens only right after a proof of the server, its upgrade carrying the edge token: never on a token held from before
+    const opening = gate === undefined || token === undefined ? token : provedToken(token, gate);
     return {
       url: endpoints.value.connectUrl,
-      token,
-      heldToken,
+      token: opening,
+      heldToken: gate === undefined ? heldToken : undefined,
       tokenFailed: (failed) => sessions?.letGo(failed),
       renewAhead: () => sessions?.renewAhead(),
       signer: () => device?.signer(backendToken) ?? Promise.resolve(undefined),
@@ -685,6 +918,7 @@ function accountBody(h: Hooks, o: SessionOwner, install: Install) {
     device,
     cacheTried,
     homeTickets,
+    gate,
   ]);
   const chat = chatStore(h, chatInput);
   // the language the person set the app to goes to your Sylo, now and whenever they change it, so what it writes on its own is in it
@@ -818,7 +1052,7 @@ function accountBody(h: Hooks, o: SessionOwner, install: Install) {
           // a phone that holds another environment's state leaves the one native copy of the lock's secret to it (lock-custody.ts)
           const where = custodyBeside(platformLockCustody(lockDevice), shares);
           if (where === undefined) return noLockHost();
-          const workerPk = endpoints.ok ? lockRecipient(endpoints.value.env, keyReleaseBuildSetting()) : undefined;
+          const workerPk = endpoints.ok ? lockRecipient(endpoints.value.env, keyReleaseBuildSetting(), install.pin) : undefined;
           const vault = lockVault({ device: lockDevice, records: lockSource.records, now: () => Date.now() });
           registerLockHost(nativeLockHost({ device: lockDevice, ...where, workerPk, vault, activationKey: () => liveChat()?.chat.activationKey }));
         },
@@ -852,7 +1086,7 @@ function accountBody(h: Hooks, o: SessionOwner, install: Install) {
         const account = login === undefined ? undefined : decodeBase64url(login.account);
         if (!live) return;
         if (crypto === undefined || account === undefined) return noLockHost();
-        const workerPk = endpoints.ok ? lockRecipient(endpoints.value.env, keyReleaseBuildSetting()) : undefined;
+        const workerPk = endpoints.ok ? lockRecipient(endpoints.value.env, keyReleaseBuildSetting(), install.pin) : undefined;
         // a browser with no key page lists Locked and opens it by password, read-only (spec 2.3.8)
         registerLockHost(
           webLockHost({ crypto, account, keys: webLockKeys ?? passwordOnlyKeys, workerPk, activationKey: () => liveChat()?.chat.activationKey }),
@@ -886,6 +1120,7 @@ function accountBody(h: Hooks, o: SessionOwner, install: Install) {
     endpoints: endpoints.ok ? endpoints.value : undefined,
     sessions,
     openThread: (kind, id) => taps.heard({ kind, id }),
+    pinned: install.pin !== undefined,
   });
   useEffect(() => {
     notificationsRef.current = notifications;
@@ -947,7 +1182,9 @@ function accountBody(h: Hooks, o: SessionOwner, install: Install) {
   }, [isSignedIn, isOnAccount, sessions, joinApiOrigin]);
   // a report needs no device on the account, only a session: one stuck before the chat can still say so. A browser's companion session
   // reaches the backend for this and billing alone (backend API spec, rules 134 and 177)
-  const feedback = feedbackSenderOf(h, endpoints.ok ? endpoints.value : undefined, isCompanion ? companionTokens : sessions);
+  // a report carries what the person typed: on a pinned install it waits for a proof of its own
+  const reportSend = useMemo(() => gate?.proving(feedbackFetch), [gate]);
+  const feedback = feedbackSenderOf(h, endpoints.ok ? endpoints.value : undefined, isCompanion ? companionTokens : sessions, reportSend);
   // the person's own blocks, standing and Terms record (core/people): each write is signed by this device, so only once it is on the account
   const people = useMemo(
     () => (isSignedIn && isOnAccount && sessions !== undefined ? device?.people?.(() => sessions.backendToken()) : undefined),
@@ -1011,7 +1248,7 @@ function accountBody(h: Hooks, o: SessionOwner, install: Install) {
         useOnboarding.getState().set({ recoveryAnswered: true });
         signIn(credential);
       },
-      fetch: refusals.watching(),
+      fetch: send,
       // a device or a browser this one approved is in the list at once, not at its next read, and its notice is for others to see
       changed: (id) =>
         void devices?.refresh().then(
@@ -1019,7 +1256,7 @@ function accountBody(h: Hooks, o: SessionOwner, install: Install) {
           () => undefined,
         ),
     };
-  }, [pairingDevices, endpoints, isSignedIn, isOnAccount, sessions, sessionUser, signIn, refusals, devices, device]);
+  }, [pairingDevices, endpoints, isSignedIn, isOnAccount, sessions, sessionUser, signIn, send, devices, device]);
 
   // the chat screen reads our own chat store: it mirrors this connection for as long as it's open. What it keeps on the device is stamped
   // with the account; a dev token names nobody, so every dev user is one
@@ -1230,3 +1467,20 @@ function accountBody(h: Hooks, o: SessionOwner, install: Install) {
 // development's fast refresh replaces this module: the old owner's run ends with it, so refreshes do not stack owners
 declare const module: { hot?: { dispose(callback: () => void): void } } | undefined;
 if (typeof module !== "undefined") module.hot?.dispose(() => sessionOwner.dispose());
+
+/**
+ * A leave that stopped at its devices: the device's code (`rotation_kept` for a key rotation not seen through), how many leaves in a row
+ * stopped, whether leaving anyway is offered for it, and what a kept rotation puts at stake (this-device.ts `RotationStake`).
+ */
+export interface LeaveStopped {
+  readonly code: string;
+  readonly stops: number;
+  readonly anyway: boolean;
+  readonly stake: RotationStake;
+}
+
+/** An error's code, as the device's errors carry one; "failed" for anything else. */
+function codeOf(error: unknown): string {
+  const code = typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined;
+  return typeof code === "string" ? code : "failed";
+}

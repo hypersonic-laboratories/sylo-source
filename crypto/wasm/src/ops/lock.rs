@@ -8,6 +8,7 @@ use sylo_crypto_core::random::Random;
 use sylo_crypto_core::verify::Taken;
 
 use super::chain::taken;
+use super::server::Activation;
 use super::{Args, Fault, State, from_value, int, results, unknown};
 use crate::tape::Tape;
 
@@ -121,13 +122,22 @@ pub(super) fn dispatch(operation: &str, args: Args<'_>, state: &mut State, rando
     }
 }
 
+/// The activation a lock opening asks for: the id of a proven activation, or the caller's, which a marked instance refuses (rule 369).
+fn asked(args: Args<'_>, state: &State) -> Result<[u8; 32], Fault> {
+    match super::server::activation_of(args, state, args.bytes("account")?)? {
+        Activation::Proven(proven) => Ok(*proven.id()),
+        Activation::Given => Ok(*args.array_of::<32>("activation")?),
+    }
+}
+
 /// The statements that open and fill the lock, and the releases of an item key.
 fn statements(operation: &str, args: Args<'_>, state: &mut State, random: &mut dyn Random) -> Result<Tape, Fault> {
     match operation {
         "lock.items_digest" => Ok(results([("items", Tape::bytes(&lock::items_digest(&args.text_list("items")?)?))])),
         "lock.open_members" => {
             let items = args.text_list("items")?;
-            let asking = Asking { activation: args.array_of("activation")?, work: args.text("work")? };
+            let activation = asked(args, state)?;
+            let asking = Asking { activation: &activation, work: args.text("work")? };
             let members = lock::open_members(
                 args.array_of("account")?,
                 args.array_of("bundle")?,
@@ -156,7 +166,8 @@ fn statements(operation: &str, args: Args<'_>, state: &mut State, random: &mut d
             let (account, bundle, device) = (args.array_of("account")?, args.array_of("bundle")?, args.array_of("device")?);
             let (nbf, exp) = (args.uint("nbf")?, args.uint("exp")?);
             let (kind, members) = if args.text("kind")? == "open" {
-                let asking = Asking { activation: args.array_of("activation")?, work: args.text("work")? };
+                let activation = asked(args, state)?;
+                let asking = Asking { activation: &activation, work: args.text("work")? };
                 (ObjectType::LockOpen, lock::open_members(account, bundle, device, &named(args, &items)?, &asking, nbf, exp)?)
             } else {
                 (ObjectType::LockPut, lock::put_members(account, bundle, device, &named(args, &items)?, nbf, exp)?)
@@ -188,7 +199,12 @@ fn statements(operation: &str, args: Args<'_>, state: &mut State, random: &mut d
                 work: args.text("work")?,
                 statement: args.bytes("statement")?,
             };
-            Ok(results([("sealed", Tape::Bytes(lock::release_seal(args.bytes("activationPk")?, &releasing, args.bytes("ik")?, random)?))]))
+            // A proven activation's key, or the caller's, which a marked instance refuses (crypto objects spec, rule 369).
+            let pk = match super::server::activation_of(args, state, releasing.account)? {
+                Activation::Proven(proven) => proven.pk().to_vec(),
+                Activation::Given => args.bytes("activationPk")?.to_vec(),
+            };
+            Ok(results([("sealed", Tape::Bytes(lock::release_seal(&pk, &releasing, args.bytes("ik")?, random)?))]))
         }
         "lock.open_releases" => {
             let (handle, chain) = (args.handle("handle")?, args.handle("chain")?);

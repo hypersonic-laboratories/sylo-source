@@ -21,6 +21,7 @@ mod peers;
 mod platform;
 mod remote;
 mod root;
+mod server;
 mod service;
 mod site;
 mod sso;
@@ -73,7 +74,7 @@ pub const ABI: i64 = 2;
 pub enum Status {
     /// The output is the result.
     Done = 0,
-    /// The operation refused; the output is its spec's code.
+    /// The operation refused; the output is its spec's code, or for a refusal its spec lets report more, a map of `code` and that member.
     Refused = 1,
     /// The call broke this API's contract; the output says how. A bug on the caller's side, never a verdict on its input.
     Misuse = 2,
@@ -84,6 +85,9 @@ pub enum Status {
 pub enum Fault {
     /// A spec's refusal.
     Refused(Code),
+    /// A spec's refusal with the one member its rule lets it report (a server proof's, rule 364), which the core checked. Boxed, so every
+    /// operation's result stays the size it was.
+    Reported(Box<(Code, &'static str, String)>),
     /// A broken contract.
     Misuse(String),
 }
@@ -96,6 +100,39 @@ impl From<Code> for Fault {
 
 pub(crate) fn misuse(message: impl Into<String>) -> Fault {
     Fault::Misuse(message.into())
+}
+
+/// The account's ARK a device object holds, if it is a device.
+fn root_of(object: &mut Object) -> Option<&mut Root> {
+    if let Object::Device(device) = object {
+        return Some(device.root_mut());
+    }
+    if let Object::Platform(device) = object {
+        return Some(device.root_mut());
+    }
+    None
+}
+
+/// Whether `operation` is one of a home's (crypto objects spec, rules 265 to 289), which an instance with a server never makes (rule 365):
+/// no chain naming a server carries a home.
+fn is_home_operation(operation: &str) -> bool {
+    let (family, action) = operation.split_once('.').unwrap_or((operation, ""));
+    matches!(
+        family,
+        "home_ticket"
+            | "tunnel_proof"
+            | "channel_proof"
+            | "home_move"
+            | "home_receipt"
+            | "home_manifest"
+            | "home_channel"
+            | "package"
+            | "package_open"
+            | "file_list_read"
+            | "file_list_write"
+            | "mailbox_item"
+    ) || (family == "activation" && matches!(action, "channel_key" | "sign_manifest" | "begin_package" | "open_home_release"))
+        || (matches!(family, "dev" | "device") && matches!(action, "sign_home_head" | "home_release_scopes" | "seal_home_release"))
 }
 
 /// The person's Durable Object's keys for one activation: its own, and the scope secrets released to it.
@@ -132,6 +169,14 @@ pub(crate) enum Object {
     WebDevice(Box<WebDevice>),
     /// Records held for an operation on more of them than one call carries (crypto objects spec, rule 194).
     Held(Box<Stage>),
+    /// A nonce the core drew for one server proof asked over HTTP, and the origin dialled (crypto objects spec, rule 364).
+    ServerChallenge(Box<server::Challenge>),
+    /// A connection's nonce, kept until it closes (crypto objects spec, rule 364).
+    ServerConnection(Box<server::Connection>),
+    /// A proven activation, bound to the connection whose proof gave it (crypto objects spec, rule 369).
+    Proven(Box<server::ProvenAt>),
+    /// A person's server's identity key (crypto objects spec, rule 368), which signs server proofs and nothing else.
+    ServerKey(Box<sylo_crypto_core::server::ServerKey>),
     /// A rotation a device began (crypto objects spec, rule 340): the new ARK and the head it will sign, until it is finished or dropped.
     /// Native instances only, as the calls that make one are.
     #[cfg(not(target_arch = "wasm32"))]
@@ -178,6 +223,14 @@ impl Stage {
 #[derive(Debug, Default)]
 pub struct State {
     environment: Option<(String, Deployment)>,
+    // The instance's server (crypto objects spec, rule 367): set with the environment, never changed; `None` for Sylo's deployments and an
+    // install with no pin.
+    server: Option<[u8; 32]>,
+    // Whether the bundle that started the instance has the connection proofs' wiring (`activations: "proven"`): it only lets the core set
+    // rule 369's mark, never accept anything it would refuse.
+    wired: bool,
+    // Whether the instance holds, or held, a device carrying rule 369's mark: from then on it seals to no activation's bytes. Never cleared.
+    proven_only: bool,
     handles: BTreeMap<u32, Object>,
     next: u32,
     /// The ids of the view offers this instance accepted, oldest first, so a repeated offer is refused (browser box spec, rule 146).
@@ -190,17 +243,34 @@ impl State {
     /// Fixes the environment the instance serves, once, before any other call: every chain it opens is verified as that environment's verifier
     /// verifies one, so production's refuse a dev device in every head (crypto objects spec, rule 63) and no call can choose otherwise. Its
     /// handles start at a random offset, so a number another instance gave, or one guessed, is unlikely to name a live object here.
-    fn init(&mut self, environment: &str, random: &mut dyn Random) -> Result<Tape, Fault> {
+    ///
+    /// Its server is fixed with it (crypto objects spec, rule 367): every chain it verifies, offer it opens and record it reopens must name that
+    /// server, none for none, and every head its devices sign names it.
+    fn init(&mut self, args: Args<'_>, random: &mut dyn Random) -> Result<Tape, Fault> {
         if self.environment.is_some() {
             return Err(misuse("an instance's environment is set once"));
         }
+        let environment = args.text("environment")?;
         let deployment = Deployment::from_name(environment).map_err(|_| misuse("no such environment: local, preview, staging or production"))?;
+        let server = args.optional_array_of::<32>("server").map_err(|_| misuse("an instance's server is a 32-byte key id, or absent for none"))?.copied();
+        let wired = match args.optional_text("activations")? {
+            None => false,
+            Some("proven") => true,
+            Some(_) => return Err(misuse("activations is \"proven\", or absent")),
+        };
         let mut offset = [0u8; 4];
         random.fill(&mut offset)?;
         // Below 2^31, so at least 2^31 handles remain before `keep` runs out.
         self.next = u32::from_le_bytes(offset) >> 1;
         self.environment = Some((String::from(environment), deployment));
+        self.server = server;
+        self.wired = wired;
         Ok(results([]))
+    }
+
+    /// The instance's server (crypto objects spec, rule 367).
+    pub(crate) fn server(&self) -> Option<&[u8; 32]> {
+        self.server.as_ref()
     }
 
     /// The verifier the instance's environment checks chains as.
@@ -214,7 +284,34 @@ impl State {
         self.environment.as_ref().map(|(name, _)| name.as_str()).ok_or_else(|| misuse("the instance's environment isn't set"))
     }
 
+    /// Keeps `object` behind a new handle. A device's root is bound here to the instance's server, so no way a device enters an instance
+    /// leaves it unbound (crypto objects spec, rule 367).
     pub(crate) fn keep(&mut self, object: Object) -> Result<Tape, Fault> {
+        self.keep_with(object, None)
+    }
+
+    /// [`State::keep`] for a device that is in the chain of `account`: one that recovered on it or joined it, bound to it as well.
+    pub(crate) fn keep_in_account(&mut self, object: Object, account: &[u8; 32]) -> Result<Tape, Fault> {
+        self.keep_with(object, Some(account))
+    }
+
+    fn keep_with(&mut self, mut object: Object, account: Option<&[u8; 32]>) -> Result<Tape, Fault> {
+        let mut marks = false;
+        if let Some(root) = root_of(&mut object) {
+            root.bind(self.server.as_ref())?;
+            if let Some(account) = account {
+                root.bind_account(account)?;
+            }
+            // A marked device marks the instance that holds it, whatever its options, and a marked instance marks every device it takes in
+            // (crypto objects spec, rule 369).
+            marks = root.marked();
+            if self.proven_only {
+                root.mark();
+            }
+        }
+        if marks {
+            self.mark_all();
+        }
         self.next = self.next.checked_add(1).ok_or_else(|| misuse("out of handles"))?;
         self.handles.insert(self.next, object);
         Ok(Tape::Int(i64::from(self.next)))
@@ -222,6 +319,82 @@ impl State {
 
     fn get(&self, handle: u32) -> Result<&Object, Fault> {
         self.handles.get(&handle).ok_or_else(|| misuse(NO_HANDLE))
+    }
+
+    /// Marks the instance and every device it holds, for good (crypto objects spec, rule 369). Every bound device is marked; an unbound one
+    /// takes no mark, and an instance with no server holds no bound device.
+    fn mark_all(&mut self) {
+        self.proven_only = true;
+        for object in self.handles.values_mut() {
+            if let Some(root) = root_of(object) {
+                root.mark();
+            }
+        }
+    }
+
+    /// Whether the instance holds, or held, a device carrying rule 369's mark (crypto objects spec).
+    pub(crate) const fn proven_only(&self) -> bool {
+        self.proven_only
+    }
+
+    /// Whether a device it holds was marked since its record was last sealed (crypto objects spec, rule 369).
+    pub(crate) fn holds_unsealed_mark(&self) -> bool {
+        self.handles.values().any(|object| {
+            if let Object::Device(device) = object {
+                return device.root().unsealed_mark();
+            }
+            if let Object::Platform(device) = object {
+                return device.root().unsealed_mark();
+            }
+            false
+        })
+    }
+
+    /// What a passing server proof with `use` `"server"` does to the instance (crypto objects spec, rule 369): with a server, the wiring and a
+    /// proof whose `ext` says `proves`, it marks the instance and its devices. Gives whether the instance is marked.
+    pub(crate) fn passed_server_proof(&mut self, verified: &sylo_crypto_core::server::Verified) -> bool {
+        if self.server.is_some() && self.wired && verified.proves {
+            self.mark_all();
+        }
+        self.proven_only
+    }
+
+    /// Takes a challenge out of the instance: a proof's check spends it, whatever comes of it.
+    pub(crate) fn take_challenge(&mut self, handle: u32) -> Result<Box<server::Challenge>, Fault> {
+        if !matches!(self.handles.get(&handle), Some(Object::ServerChallenge(_))) {
+            return Err(misuse("not a server proof's challenge: spent by its check, dropped, or another instance's"));
+        }
+        match self.handles.remove(&handle) {
+            Some(Object::ServerChallenge(challenge)) => Ok(challenge),
+            _ => Err(misuse(NO_HANDLE)),
+        }
+    }
+
+    pub(crate) fn server_key(&self, handle: u32) -> Result<&sylo_crypto_core::server::ServerKey, Fault> {
+        if let Object::ServerKey(key) = self.get(handle)? { Ok(key) } else { Err(misuse("not a server key")) }
+    }
+
+    pub(crate) fn server_connection(&self, handle: u32) -> Result<&server::Connection, Fault> {
+        if let Object::ServerConnection(connection) = self.get(handle)? { Ok(connection) } else { Err(misuse("not a connection's nonce")) }
+    }
+
+    pub(crate) fn server_connection_mut(&mut self, handle: u32) -> Result<&mut server::Connection, Fault> {
+        if let Some(Object::ServerConnection(connection)) = self.handles.get_mut(&handle) { Ok(connection) } else { Err(misuse("not a connection's nonce")) }
+    }
+
+    /// A proven activation, while the connection whose proof gave it is open (crypto objects spec, rule 369).
+    pub(crate) fn proven(&self, handle: u32) -> Result<&sylo_crypto_core::server::Proven, Fault> {
+        let Object::Proven(at) = self.get(handle)? else {
+            return Err(misuse("not a proven activation"));
+        };
+        let Some(Object::ServerConnection(connection)) = self.handles.get(&at.connection) else {
+            return Err(misuse("a proven activation lives no longer than its connection, which is closed"));
+        };
+        // A connection's activations move forward as its proofs do: one it has moved past seals to and names nothing (rule 364).
+        if connection.latest() != Some(at.proven.id()) {
+            return Err(Fault::Refused(Code::SupersededActivation));
+        }
+        Ok(&at.proven)
     }
 
     /// Drops the object a handle names, wiping any key it held, if it is of the kind the caller names: a handle of another kind, or of none,
@@ -250,6 +423,10 @@ impl State {
             "rest_key" => (matches!(object, Object::RestKey(_)), "not a web device's key at rest"),
             "web_device" => (matches!(object, Object::WebDevice(_)), "not a web device"),
             "held" => (matches!(object, Object::Held(_)), "not held records"),
+            "server_challenge" => (matches!(object, Object::ServerChallenge(_)), "not a server proof's challenge"),
+            "server_connection" => (matches!(object, Object::ServerConnection(_)), "not a connection's nonce"),
+            "proven" => (matches!(object, Object::Proven(_)), "not a proven activation"),
+            "server_key" => (matches!(object, Object::ServerKey(_)), "not a server key"),
             #[cfg(not(target_arch = "wasm32"))]
             "rotation" => (matches!(object, Object::Rotation(_) | Object::HeldRotation(_)), "not a rotation"),
             #[cfg(not(target_arch = "wasm32"))]
@@ -259,8 +436,8 @@ impl State {
             _ => {
                 return Err(misuse(
                     "kind is service_key, chain, activation, dev, device, vault_request, keyrelease, pairing, fill_key, view, trace_key, recording_part, \
-                     backup_sealer, restore_key, backup_opener, home_channel, package_opening, file_list, rest_key, web_device, held, rotation, line_act \
-                     or card_code",
+                     backup_sealer, restore_key, backup_opener, home_channel, package_opening, file_list, rest_key, web_device, held, server_challenge, \
+                     server_connection, proven, server_key, rotation, line_act or card_code",
                 ));
             }
         };
@@ -268,6 +445,10 @@ impl State {
             return Err(misuse(refusal));
         }
         self.handles.remove(&handle);
+        // A connection's proven activations close with it (crypto objects spec, rule 369).
+        if kind == "server_connection" {
+            self.handles.retain(|_, object| !matches!(object, Object::Proven(at) if at.connection == handle));
+        }
         Ok(results([]))
     }
 
@@ -289,6 +470,14 @@ impl State {
 
     pub(crate) fn sylo(&self, handle: u32) -> Result<&Sylo, Fault> {
         if let Object::Sylo(sylo) = self.get(handle)? { Ok(sylo) } else { Err(misuse("not an activation")) }
+    }
+
+    pub(crate) fn device_mut(&mut self, handle: u32) -> Result<&mut DevDevice, Fault> {
+        if let Some(Object::Device(device)) = self.handles.get_mut(&handle) { Ok(device) } else { Err(misuse("not a dev device")) }
+    }
+
+    pub(crate) fn platform_mut(&mut self, handle: u32) -> Result<&mut PlatformDevice, Fault> {
+        if let Some(Object::Platform(device)) = self.handles.get_mut(&handle) { Ok(device) } else { Err(misuse("not a platform device")) }
     }
 
     pub(crate) fn device(&self, handle: u32) -> Result<&DevDevice, Fault> {
@@ -328,7 +517,11 @@ impl State {
             | Object::FileList(_)
             | Object::RestKey(_)
             | Object::WebDevice(_)
-            | Object::Held(_) => Err(misuse("not a dev or platform device")),
+            | Object::Held(_)
+            | Object::ServerChallenge(_)
+            | Object::ServerConnection(_)
+            | Object::Proven(_)
+            | Object::ServerKey(_) => Err(misuse("not a dev or platform device")),
             #[cfg(not(target_arch = "wasm32"))]
             Object::Rotation(_) | Object::HeldRotation(_) | Object::LineAct(_) => Err(misuse("not a dev or platform device")),
             #[cfg(feature = "card-pay")]
@@ -802,6 +995,10 @@ fn finish(outcome: Result<Tape, Fault>) -> (Status, Vec<u8>) {
         // The core's `internal` is no spec's refusal: a call it can't make sense of, which the caller hears as a broken contract.
         Err(Fault::Refused(Code::Internal)) => (Status::Misuse, Tape::text("the core met a state its own checks rule out, or a call it can't serve")),
         Err(Fault::Refused(code)) => (Status::Refused, Tape::text(code.as_str())),
+        Err(Fault::Reported(report)) => {
+            let (code, name, value) = *report;
+            (Status::Refused, results([("code", Tape::text(code.as_str())), (name, Tape::Text(value))]))
+        }
         Err(Fault::Misuse(message)) => (Status::Misuse, Tape::Text(message)),
     };
     let mut out = Vec::new();
@@ -825,14 +1022,18 @@ fn dispatch(operation: &str, args: Args<'_>, state: &mut State, random: &mut dyn
             // what a device reports with its registration (backend API spec, rule 24); the same for every instance of this build
             ("core", Tape::Int(i64::from(CORE_VERSION))),
         ])),
-        "instance" if operation == "instance.init" => state.init(args.text("environment")?, random),
+        "instance" if operation == "instance.init" => state.init(args, random),
         _ if state.environment.is_none() => Err(misuse("the instance's environment isn't set: `instance.init` comes first")),
+        _ if state.server.is_some() && is_home_operation(operation) => {
+            Err(misuse("an instance with a server makes no home operation: an account on a person's server has no home (crypto objects rule 365)"))
+        }
         "drop" => state.drop_one(args.handle("handle")?, args.text("kind")?),
         "drop_all" => {
             state.drop_all();
             Ok(results([]))
         }
         "service_key" | "service" | "request" | "ed25519" | "place" => service::dispatch(operation, args, state, random),
+        "server_proof" | "server_key" | "server" => server::dispatch(operation, args, state, random),
         "object" => objects::dispatch(operation, args),
         "remote_grant" => remote::dispatch(operation, args, state),
         "app_seal" => app_seal::dispatch(operation, args, random),
@@ -847,7 +1048,7 @@ fn dispatch(operation: &str, args: Args<'_>, state: &mut State, random: &mut dyn
         // What a device holding the recovery words makes for a head (crypto objects spec, rules 330 and 332): native instances only.
         #[cfg(not(target_arch = "wasm32"))]
         "bundle" if matches!(operation, "bundle.members_digest" | "bundle.recovery_key" | "bundle.recovery_statement") => {
-            platform::words(operation, args, random)
+            platform::words(operation, args, state.server(), random)
         }
         // a card, a line, a contact's record and a signed item checked with no key (crypto objects rules 347, 349, 350, 358 and 359)
         "peer_card" | "peer_line" | "contact_pin" | "person" | "peer_item" => peers::dispatch(operation, args, state),
@@ -917,13 +1118,13 @@ pub(crate) fn unknown(operation: &str) -> Fault {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
+    use std::collections::{BTreeMap, BTreeSet};
 
     use sylo_crypto_core::Code;
     use sylo_crypto_core::hash::sha256;
     use sylo_crypto_core::random::Random;
 
-    use super::{CORE_VERSION, State, Status, call};
+    use super::{CORE_VERSION, State, Status, call, is_home_operation};
     use crate::tape::{self, Tape};
 
     const T0: i64 = 1_790_000_000_000;
@@ -985,7 +1186,7 @@ mod tests {
         let (_, after) = run(&mut state, &mut random, "version", vec![]);
         assert_eq!(member(&after, "core"), member(&before, "core"), "the same before and after: it is the build's, not the instance's");
         // A deliberate pin: the change that raises CORE_VERSION (a core that learns what an older one refuses) changes this line with it.
-        assert_eq!(CORE_VERSION, 3);
+        assert_eq!(CORE_VERSION, 4);
     }
 
     #[test]
@@ -1945,5 +2146,126 @@ mod tests {
         let short = vec![("secret", Tape::bytes(&[0x5e; 31])), ("inviter", Tape::bytes(&[0x1a; 32])), ("invite", Tape::bytes(&[0x1d; 16]))];
         assert_eq!(run(&mut state, &mut random, "invite.keys", short), (Status::Refused, Tape::text("malformed_invite")));
         assert_eq!(run(&mut state, &mut random, "invite.mac_key", link([0x1a; 32])).0, Status::Misuse);
+    }
+
+    /// An instance in `environment` with `server` (crypto objects rule 367), a dev device it keeps and that device's genesis.
+    fn served(environment: &str, server: Option<[u8; 32]>, seed: u64) -> (State, Counter, Tape, Tape) {
+        let (mut state, mut random) = (State::default(), Counter(seed));
+        let mut init = vec![("environment", Tape::text(environment))];
+        if let Some(server) = server {
+            init.push(("server", Tape::bytes(&server)));
+        }
+        assert_eq!(run(&mut state, &mut random, "instance.init", init).0, Status::Done);
+        let device = handle(&run(&mut state, &mut random, "dev.create", vec![]).1);
+        let epochs = Tape::Array(vec![map(vec![("scope", Tape::text("core")), ("epoch", Tape::Int(1)), ("from", Tape::Int(T0))])]);
+        let genesis =
+            member(&run(&mut state, &mut random, "dev.genesis", vec![("handle", device.clone()), ("at", Tape::Int(T0)), ("epochs", epochs)]).1, "head");
+        (state, random, device, genesis)
+    }
+
+    fn open(state: &mut State, random: &mut Counter, genesis: &Tape) -> (Status, Tape) {
+        run(state, random, "chain.open", vec![("heads", Tape::Array(vec![genesis.clone()])), ("pinned", Tape::Null)])
+    }
+
+    #[test]
+    fn an_instance_with_a_server_writes_it_into_its_heads_and_opens_only_chains_of_it() {
+        let server = [0x5e; 32];
+        let (mut state, mut random, _, genesis) = served("staging", Some(server), 70);
+        assert_eq!(open(&mut state, &mut random, &genesis).0, Status::Done, "its own account's chain");
+        let (mut cloud, mut cloud_random, _, cloud_genesis) = served("staging", None, 71);
+        assert_eq!(open(&mut cloud, &mut cloud_random, &genesis), (Status::Refused, Tape::text("wrong_server")), "an instance with none refuses it");
+        assert_eq!(open(&mut cloud, &mut cloud_random, &cloud_genesis).0, Status::Done, "and opens its own as before");
+        assert_eq!(open(&mut state, &mut random, &cloud_genesis), (Status::Refused, Tape::text("wrong_server")), "a chain with none, on a pinned instance");
+        let (mut other, mut other_random, _, _) = served("staging", Some([0x0e; 32]), 72);
+        assert_eq!(open(&mut other, &mut other_random, &genesis), (Status::Refused, Tape::text("wrong_server")), "another server");
+        let bundle = run(&mut cloud, &mut cloud_random, "bundle.verify", vec![("heads", Tape::Array(vec![genesis])), ("pinned", Tape::Null)]);
+        assert_eq!(bundle, (Status::Refused, Tape::text("wrong_server")));
+    }
+
+    #[test]
+    fn an_instances_server_is_a_key_id_or_none_and_a_pinned_instance_makes_no_home_operation() {
+        let (mut state, mut random) = (State::default(), Counter(73));
+        let short = vec![("environment", Tape::text("staging")), ("server", Tape::bytes(&[1; 31]))];
+        assert_eq!(run(&mut state, &mut random, "instance.init", short).0, Status::Misuse);
+        let none = vec![("environment", Tape::text("staging")), ("server", Tape::Null)];
+        assert_eq!(run(&mut state, &mut random, "instance.init", none).0, Status::Done, "null is none");
+        let (mut pinned, mut pinned_random, device, _) = served("staging", Some([0x5e; 32]), 74);
+        for (operation, args) in [
+            ("home_channel.initiate", vec![]),
+            ("package.check_file", vec![]),
+            ("tunnel_proof.verify", vec![]),
+            ("mailbox_item.binding", vec![]),
+            ("channel_proof.prepare", vec![]),
+            ("activation.open_home_release", vec![]),
+            ("dev.sign_home_head", vec![("handle", device.clone())]),
+            ("dev.seal_home_release", vec![("handle", device.clone())]),
+        ] {
+            let (status, message) = run(&mut pinned, &mut pinned_random, operation, args);
+            assert_eq!(status, Status::Misuse, "{operation}");
+            assert!(matches!(&message, Tape::Text(text) if text.contains("no home")), "{operation}: {message:?}");
+        }
+        // The same calls on an instance with none reach their own checks, as before.
+        let (mut cloud, mut cloud_random, cloud_device, _) = served("staging", None, 75);
+        let (_, message) = run(&mut cloud, &mut cloud_random, "dev.sign_home_head", vec![("handle", cloud_device)]);
+        assert!(!matches!(&message, Tape::Text(text) if text.contains("no home")), "{message:?}");
+    }
+    /// The dispatcher's sources, read as text: `ops.rs` and each module it declares, by name.
+    const SOURCES: [(&str, &str); 28] = [
+        ("activation", include_str!("ops/activation.rs")),
+        ("app_seal", include_str!("ops/app_seal.rs")),
+        ("backup", include_str!("ops/backup.rs")),
+        ("calls", include_str!("ops/calls.rs")),
+        ("card", include_str!("ops/card.rs")),
+        ("chain", include_str!("ops/chain.rs")),
+        ("device", include_str!("ops/device.rs")),
+        ("fill", include_str!("ops/fill.rs")),
+        ("home", include_str!("ops/home.rs")),
+        ("hub", include_str!("ops/hub.rs")),
+        ("invite", include_str!("ops/invite.rs")),
+        ("keyrelease", include_str!("ops/keyrelease.rs")),
+        ("lock", include_str!("ops/lock.rs")),
+        ("log", include_str!("ops/log.rs")),
+        ("objects", include_str!("ops/objects.rs")),
+        ("pairing", include_str!("ops/pairing.rs")),
+        ("peers", include_str!("ops/peers.rs")),
+        ("platform", include_str!("ops/platform.rs")),
+        ("remote", include_str!("ops/remote.rs")),
+        ("root", include_str!("ops/root.rs")),
+        ("server", include_str!("ops/server.rs")),
+        ("service", include_str!("ops/service.rs")),
+        ("site", include_str!("ops/site.rs")),
+        ("sso", include_str!("ops/sso.rs")),
+        ("trace", include_str!("ops/trace.rs")),
+        ("view", include_str!("ops/view.rs")),
+        ("web", include_str!("ops/web.rs")),
+        ("web_device", include_str!("ops/web_device.rs")),
+    ];
+
+    /// Every operation name a source writes as a literal (`family.action`), as the match arms that serve them do.
+    fn operation_names(source: &str) -> BTreeSet<&str> {
+        let name = |text: &str| {
+            text.split_once('.').is_some_and(|(family, action)| {
+                [family, action].iter().all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_lowercase() || byte == b'_'))
+            })
+        };
+        source.split('"').skip(1).step_by(2).filter(|text| name(text)).collect()
+    }
+
+    #[test]
+    fn a_pinned_instance_refuses_exactly_the_operations_of_a_home() {
+        let declared: Vec<&str> = include_str!("ops.rs").lines().filter_map(|line| line.strip_prefix("mod ")?.strip_suffix(';')).collect();
+        assert_eq!(declared, SOURCES.map(|(module, _)| module), "every module the dispatcher declares is read here");
+        let all: BTreeSet<&str> = SOURCES.iter().flat_map(|(_, source)| operation_names(source)).chain(operation_names(include_str!("ops.rs"))).collect();
+        // A home's operations are the home module's and any that name a home (crypto objects rules 265 to 289). `chain.home` only reads where the
+        // account lives (rule 267), which for a server's account is always nowhere, as `!server` never stands beside `!home`: it stays open.
+        let module = operation_names(include_str!("ops/home.rs"));
+        let of_a_home = |name: &str| name != "chain.home" && (module.contains(name) || name.contains("home"));
+        assert!(all.len() > 250 && all.iter().filter(|name| of_a_home(name)).count() > 30, "the sources were read");
+        for name in &all {
+            assert_eq!(is_home_operation(name), of_a_home(name), "{name}");
+            if let Some(action) = name.strip_prefix("dev.") {
+                assert_eq!(is_home_operation(&format!("device.{action}")), of_a_home(name), "device.{action}");
+            }
+        }
     }
 }

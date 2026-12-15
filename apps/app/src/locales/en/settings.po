@@ -1091,13 +1091,17 @@ msgstr "{unsaved, plural, one {# login couldn’t be saved: import again to try 
 msgid "{usedAmount} Sparks used this week"
 msgstr "{usedAmount} Sparks used this week"
 
-#: src/features/settings/PlanScreen.tsx
+#: src/features/settings/plan-card.ts
 msgid "{usedBytes} of {limitBytes}"
 msgstr "{usedBytes} of {limitBytes}"
 
-#: src/features/settings/PlanScreen.tsx
+#: src/features/settings/plan-card.ts
 msgid "{usedBytes} of your own disk"
 msgstr "{usedBytes} of your own disk"
+
+#: src/features/settings/plan-card.ts
+msgid "{usedBytes} used"
+msgstr "{usedBytes} used"
 
 #: src/features/settings/ObsidianVaults.tsx
 msgid "{vaults, plural, one {# vault connected} other {# vaults connected}}"
@@ -1853,6 +1857,7 @@ msgstr "Adding this PC…"
 msgid "Adding this phone…"
 msgstr "Adding this phone…"
 
+#: src/features/onboarding/server/words.ts
 #: src/features/settings/details/model.ts
 #: src/features/settings/ModelLocalSheet.tsx
 msgid "Address"
@@ -2531,9 +2536,14 @@ msgstr "Can't reach Sylo right now. Check your connection and try again."
 msgid "Can’t reach Sylo. Check your connection and try again."
 msgstr "Can’t reach Sylo. Check your connection and try again."
 
+#: src/features/onboarding/server/words.ts
+msgid "Can’t reach this address"
+msgstr "Can’t reach this address"
+
 #: src/features/onboarding/connect/ProviderRow.tsx
 #: src/features/onboarding/connect/view.ts
 #: src/features/onboarding/kit/EmergencyKit.tsx
+#: src/features/onboarding/server/words.ts
 #: src/features/pairing/device-list.ts
 #: src/features/settings/AllowedNumbers.tsx
 #: src/features/settings/background/BackgroundEditor.tsx
@@ -2578,6 +2588,10 @@ msgstr "Cards for paying"
 #: src/features/settings/ReportScreen.tsx
 msgid "Category"
 msgstr "Category"
+
+#: src/features/onboarding/server/words.ts
+msgid "Change"
+msgstr "Change"
 
 #: src/features/settings/activity/model.ts
 msgid "change {what}"
@@ -2766,6 +2780,10 @@ msgstr "Check your usage in ChatGPT settings. Sylo’s model is answering for no
 msgid "Checked to"
 msgstr "Checked to"
 
+#: src/features/onboarding/server/words.ts
+msgid "Checking {address}"
+msgstr "Checking {address}"
+
 #: src/features/settings/model-local.ts
 msgid "Checking again every few seconds"
 msgstr "Checking again every few seconds"
@@ -2916,6 +2934,11 @@ msgstr "Cocoa"
 msgid "Code"
 msgstr "Code"
 
+#: src/features/onboarding/server/words.ts
+msgctxt "a server's fingerprint, in four groups"
+msgid "Code"
+msgstr "Code"
+
 #: src/features/onboarding/signin/flow.ts
 #: src/screens/(onboarding)/phone-code.tsx
 msgid "Code confirmed."
@@ -2932,6 +2955,10 @@ msgstr "Code copied. Clears in 1 minute."
 #: src/features/onboarding/signin/SignIn.tsx
 msgid "Code from the email, 6 digits"
 msgstr "Code from the email, 6 digits"
+
+#: src/features/onboarding/server/words.ts
+msgid "Code from your server’s log, 6 digits"
+msgstr "Code from your server’s log, 6 digits"
 
 #: src/features/settings/slack/SlackBody.tsx
 msgid "Code threads"
@@ -3242,6 +3269,7 @@ msgstr "Contact us"
 #: src/features/onboarding/keys/Keys.tsx
 #: src/features/onboarding/kit/EmergencyKit.tsx
 #: src/features/onboarding/name/names.ts
+#: src/features/onboarding/server/words.ts
 #: src/features/onboarding/signin/SignIn.tsx
 #: src/features/pairing/pair-words.ts
 #: src/features/pairing/PairingScreen.tsx
@@ -4956,6 +4984,10 @@ msgstr "iPhone 17"
 msgid "iPhone or iPad"
 msgstr "iPhone or iPad"
 
+#: src/features/onboarding/server/words.ts
+msgid "Is this your server?"
+msgstr "Is this your server?"
+
 #: src/features/privacy/disclosure.ts
 msgid "It also gets the facts Sylo keeps about you, the ones in Mepedia, whenever Sylo reads them."
 msgstr "It also gets the facts Sylo keeps about you, the ones in Mepedia, whenever Sylo reads them."
@@ -4992,6 +5024,10 @@ msgstr "It goes straight to the people who fix things."
 msgid "It goes to the people who make Sylo."
 msgstr "It goes to the people who make Sylo."
 
+#: src/features/onboarding/consent-words.ts
+msgid "It goes to your server, and to the AI services and other services your server is set up with."
+msgstr "It goes to your server, and to the AI services and other services your server is set up with."
+
 #: src/features/settings/ReportScreen.tsx
 msgid "It goes with your report. Remove it if it shows something private."
 msgstr "It goes with your report. Remove it if it shows something private."
@@ -5011,6 +5047,10 @@ msgstr "It needs Plus, Pro or a work plan."
 #: src/features/settings/model-connections.ts
 msgid "It resets on its own."
 msgstr "It resets on its own."
+
+#: src/features/onboarding/server/words.ts
+msgid "It shows a moment after you continue."
+msgstr "It shows a moment after you continue."
 
 #: src/features/pairing/pair-words.ts
 msgid "It signed in with your account. Scan or type the code it shows to approve it. This lets it open your Sylo's data."
@@ -5343,6 +5383,14 @@ msgstr "Learned today"
 msgid "Learned yesterday"
 msgstr "Learned yesterday"
 
+#: src/features/onboarding/server/words.ts
+msgid "Leave"
+msgstr "Leave"
+
+#: src/features/onboarding/server/words.ts
+msgid "Leave anyway"
+msgstr "Leave anyway"
+
 #: src/features/vault/AddLoginScreen.tsx
 msgid "Leave it empty if the site has no password."
 msgstr "Leave it empty if the site has no password."
@@ -5350,6 +5398,18 @@ msgstr "Leave it empty if the site has no password."
 #: src/features/vault/BillingFields.tsx
 msgid "Leave these empty to keep the address already saved on this card."
 msgstr "Leave these empty to keep the address already saved on this card."
+
+#: src/features/onboarding/server/words.ts
+msgid "Leave this server"
+msgstr "Leave this server"
+
+#: src/features/onboarding/server/words.ts
+msgid "Leave this server?"
+msgstr "Leave this server?"
+
+#: src/features/onboarding/server/words.ts
+msgid "Leave your server anyway?"
+msgstr "Leave your server anyway?"
 
 #: src/features/settings/details/model.ts
 msgid "Legal"
@@ -5569,6 +5629,10 @@ msgstr "Longest call"
 #: src/features/settings/model-chatgpt.ts
 msgid "Look closely: {list}. Pasting is safer than typing."
 msgstr "Look closely: {list}. Pasting is safer than typing."
+
+#: src/features/onboarding/server/words.ts
+msgid "Look in your server’s output for the 6-digit code."
+msgstr "Look in your server’s output for the 6-digit code."
 
 #: src/features/settings/connector-permissions.ts
 #: src/features/settings/custom/custom-core.ts
@@ -6130,6 +6194,14 @@ msgstr "No country matches “{typed}”. Try its name or calling code, like 44.
 msgid "No extra check"
 msgstr "No extra check"
 
+#: src/features/settings/plan-card.ts
+msgid "No limit on your server"
+msgstr "No limit on your server"
+
+#: src/features/settings/plan-card.ts
+msgid "No limit on your server."
+msgstr "No limit on your server."
+
 #: src/features/vault/NeverFill.tsx
 msgid "No login is kept, offered or filled there"
 msgstr "No login is kept, offered or filled there"
@@ -6517,6 +6589,10 @@ msgstr "Nothing was recorded. Try again."
 msgid "Nothing was saved, and the file is gone from this device."
 msgstr "Nothing was saved, and the file is gone from this device."
 
+#: src/features/onboarding/server/words.ts
+msgid "Nothing was sent to it."
+msgstr "Nothing was sent to it."
+
 #: src/features/settings/activity/model.ts
 msgid "Nothing yet. What you and your Sylo do to your logins, settings and things will show here."
 msgstr "Nothing yet. What you and your Sylo do to your logins, settings and things will show here."
@@ -6677,6 +6753,10 @@ msgstr "On your computer is coming soon"
 #: src/features/pairing/pair-words.ts
 msgid "On your phone, open Add a device and type this code."
 msgstr "On your phone, open Add a device and type this code."
+
+#: src/features/onboarding/server/words.ts
+msgid "On your server"
+msgstr "On your server"
 
 #: src/features/settings/slack/parts.tsx
 msgid "On. You can turn it off from here."
@@ -7633,6 +7713,10 @@ msgstr "Reduced"
 msgid "Refused as"
 msgstr "Refused as"
 
+#: src/features/onboarding/server/words.ts
+msgid "Release"
+msgstr "Release"
+
 #: src/features/unlock-log/copy.ts
 msgid "Release {list}"
 msgstr "Release {list}"
@@ -8285,6 +8369,8 @@ msgstr "Sent to: OpenRouter and its model hosts, OpenAI, MiniMax, Groq, Mistral,
 msgid "Server"
 msgstr "Server"
 
+#: src/features/onboarding/server/words.ts
+#: src/features/onboarding/signin/EmailPlate.tsx
 #: src/features/settings/custom/AddCustomSheet.tsx
 msgid "Server address"
 msgstr "Server address"
@@ -8789,6 +8875,10 @@ msgstr "Signs in with"
 msgid "Signs in with the dev token"
 msgstr "Signs in with the dev token"
 
+#: src/features/onboarding/server/words.ts
+msgid "Signs this phone in to Sylo again, as it was before you chose a server"
+msgstr "Signs this phone in to Sylo again, as it was before you chose a server"
+
 #: src/features/onboarding/consent-words.ts
 msgid "Signs you out. Nothing is sent."
 msgstr "Signs you out. Nothing is sent."
@@ -9019,6 +9109,10 @@ msgstr "Still forging…"
 msgid "Still making your keys…"
 msgstr "Still making your keys…"
 
+#: src/features/onboarding/server/words.ts
+msgid "Still on your server"
+msgstr "Still on your server"
+
 #: src/features/autonomy/words.ts
 msgid "Still waiting for {Name}…"
 msgstr "Still waiting for {Name}…"
@@ -9098,13 +9192,17 @@ msgstr "Stops what {sylo} is doing on it now"
 msgid "Storage"
 msgstr "Storage"
 
-#: src/features/settings/PlanScreen.tsx
+#: src/features/settings/plan-card.ts
 msgid "Storage: {usedBytes} of {limitBytes}"
 msgstr "Storage: {usedBytes} of {limitBytes}"
 
-#: src/features/settings/PlanScreen.tsx
+#: src/features/settings/plan-card.ts
 msgid "Storage: {usedBytes} of unlimited"
 msgstr "Storage: {usedBytes} of unlimited"
+
+#: src/features/settings/plan-card.ts
+msgid "Storage: {usedBytes} used"
+msgstr "Storage: {usedBytes} used"
 
 #: src/features/settings/AiDataScreen.tsx
 msgid "Stored encrypted, but not end-to-end: the AI has to read them to answer."
@@ -9372,6 +9470,11 @@ msgstr "Sylo will no longer use your Chrome. To use it again, link the extension
 msgid "Sylo, version {VERSION}"
 msgstr "Sylo, version {VERSION}"
 
+#: src/features/onboarding/server/words.ts
+#: src/features/onboarding/signin/EmailPlate.tsx
+msgid "sylo.example.com"
+msgstr "sylo.example.com"
+
 #: src/features/settings/custom/custom-connectors.ts
 msgid "Sylo’s cloud"
 msgstr "Sylo’s cloud"
@@ -9620,6 +9723,10 @@ msgstr "That didn’t work. We can try again."
 msgid "That doesn’t look like a phone number."
 msgstr "That doesn’t look like a phone number."
 
+#: src/features/onboarding/server/words.ts
+msgid "That doesn’t look like a server address."
+msgstr "That doesn’t look like a server address."
+
 #: src/features/settings/support.ts
 msgid "That doesn’t look like an email address."
 msgstr "That doesn’t look like an email address."
@@ -9821,6 +9928,10 @@ msgstr "The {providerName} models your key can run."
 msgid "The account made when you signed in can be deleted in Settings → Data controls, or by writing to hello@sylo.im."
 msgstr "The account made when you signed in can be deleted in Settings → Data controls, or by writing to hello@sylo.im."
 
+#: src/features/onboarding/consent-words.ts
+msgid "The account made when you signed in is on your server, and can be deleted in Settings → Data controls."
+msgstr "The account made when you signed in is on your server, and can be deleted in Settings → Data controls."
+
 #: src/features/settings/DisconnectScreen.tsx
 msgid "The account stays connected"
 msgstr "The account stays connected"
@@ -10013,6 +10124,10 @@ msgstr "The saved billing address will be removed when you save."
 msgid "The screen can still sleep. On battery, it sleeps as usual."
 msgstr "The screen can still sleep. On battery, it sleeps as usual."
 
+#: src/features/onboarding/server/words.ts
+msgid "The server at this address now shows"
+msgstr "The server at this address now shows"
+
 #: src/features/settings/learned/model.ts
 msgid "The short notes {name} keeps, which you can forget"
 msgstr "The short notes {name} keeps, which you can forget"
@@ -10134,9 +10249,21 @@ msgstr "This account needs connecting again first."
 msgid "This account was deleted. There’s nothing left to download, and nothing was kept."
 msgstr "This account was deleted. There’s nothing left to download, and nothing was kept."
 
+#: src/features/onboarding/server/words.ts
+msgid "This address doesn’t answer as a Sylo server"
+msgstr "This address doesn’t answer as a Sylo server"
+
 #: src/features/vault/AddLoginScreen.tsx
 msgid "This address ends in {siteEnd}."
 msgstr "This address ends in {siteEnd}."
+
+#: src/features/onboarding/server/words.ts
+msgid "This address showed a different server before."
+msgstr "This address showed a different server before."
+
+#: src/features/onboarding/server/words.ts
+msgid "This app can’t check a server yet. Update the app."
+msgstr "This app can’t check a server yet. Update the app."
 
 #: src/features/settings/model-local.ts
 msgid "This app doesn’t say which models use tools. The next step tests the one you pick."
@@ -10329,9 +10456,53 @@ msgstr "This one isn’t here anymore"
 msgid "This PC is new here."
 msgstr "This PC is new here."
 
+#: src/features/onboarding/server/words.ts
+msgid "This phone couldn’t finish leaving your server. Try again."
+msgstr "This phone couldn’t finish leaving your server. Try again."
+
+#: src/features/onboarding/server/words.ts
+msgid "This phone couldn’t leave your server. Nothing was erased. Try again."
+msgstr "This phone couldn’t leave your server. Nothing was erased. Try again."
+
+#: src/features/onboarding/server/words.ts
+msgid "This phone forgets your server and its sign-in here. Your Sylo stays on the server, and you can set it up on this phone again."
+msgstr "This phone forgets your server and its sign-in here. Your Sylo stays on the server, and you can set it up on this phone again."
+
 #: src/features/onboarding/join/new-device.ts
 msgid "This phone is new here."
 msgstr "This phone is new here."
+
+#: src/features/onboarding/server/words.ts
+msgid "This phone set up"
+msgstr "This phone set up"
+
+#: src/features/onboarding/server/words.ts
+msgid "This phone started locking out your other devices and hasn’t finished, so it keeps its keys and stays with this server. Sign in to your server to finish, then leave."
+msgstr "This phone started locking out your other devices and hasn’t finished, so it keeps its keys and stays with this server. Sign in to your server to finish, then leave."
+
+#: src/features/onboarding/server/words.ts
+msgid "This phone started locking out your other devices and hasn’t finished, so it keeps its keys and stays with this server. That can’t finish while this address answers as another server: leaving anyway removes this phone’s keys."
+msgstr "This phone started locking out your other devices and hasn’t finished, so it keeps its keys and stays with this server. That can’t finish while this address answers as another server: leaving anyway removes this phone’s keys."
+
+#: src/features/onboarding/server/words.ts
+msgid "This phone was partway through locking out your other devices, and the new recovery words it made were never shown to you. If that had already reached your server, your account can’t be opened again, from any device."
+msgstr "This phone was partway through locking out your other devices, and the new recovery words it made were never shown to you. If that had already reached your server, your account can’t be opened again, from any device."
+
+#: src/features/onboarding/server/words.ts
+msgid "This phone was partway through locking out your other devices, on an account with no recovery words. If that had already reached your server, your account can’t be opened again, from any device."
+msgstr "This phone was partway through locking out your other devices, on an account with no recovery words. If that had already reached your server, your account can’t be opened again, from any device."
+
+#: src/features/onboarding/server/words.ts
+msgid "This phone was partway through locking out your other devices. If that had already reached your server and its recovery words weren’t saved, your account can’t be opened again, from any device."
+msgstr "This phone was partway through locking out your other devices. If that had already reached your server and its recovery words weren’t saved, your account can’t be opened again, from any device."
+
+#: src/features/onboarding/server/words.ts
+msgid "This phone was partway through locking out your other devices. If that had already reached your server, your account opens again only with the recovery words you typed for it."
+msgstr "This phone was partway through locking out your other devices. If that had already reached your server, your account opens again only with the recovery words you typed for it."
+
+#: src/features/onboarding/server/words.ts
+msgid "This phone’s keys for your server are removed from this phone. They can’t be brought back here."
+msgstr "This phone’s keys for your server are removed from this phone. They can’t be brought back here."
 
 #: src/features/settings/activity/model.ts
 msgid "This record holds no passwords, card numbers or text. Only that it happened."
@@ -10341,9 +10512,25 @@ msgstr "This record holds no passwords, card numbers or text. Only that it happe
 msgid "This saved Emergency Kit didn't open your account. It may be out of date. Try it again, or type your 24 words."
 msgstr "This saved Emergency Kit didn't open your account. It may be out of date. Try it again, or type your 24 words."
 
+#: src/features/onboarding/server/words.ts
+msgid "This server is set up for Sylo’s test apps"
+msgstr "This server is set up for Sylo’s test apps"
+
+#: src/features/onboarding/server/words.ts
+msgid "This server isn’t the one you set up"
+msgstr "This server isn’t the one you set up"
+
 #: src/features/settings/custom/custom-connectors.ts
 msgid "This server needs a key your Sylo can’t take yet."
 msgstr "This server needs a key your Sylo can’t take yet."
+
+#: src/features/onboarding/server/words.ts
+msgid "This server needs a newer app"
+msgstr "This server needs a newer app"
+
+#: src/features/onboarding/server/words.ts
+msgid "This server needs updating"
+msgstr "This server needs updating"
 
 #: src/features/settings/SparksUsageScreen.tsx
 msgid "This shows the kind of work that used your Sparks, and nothing of what it was about."
@@ -10360,6 +10547,18 @@ msgstr "This takes a few seconds."
 #: src/features/onboarding/where/words.ts
 msgid "This takes a minute. Leave this window open."
 msgstr "This takes a minute. Leave this window open."
+
+#: src/features/settings/SparksMeter.tsx
+msgid "This week"
+msgstr "This week"
+
+#: src/features/settings/plan-card.ts
+msgid "This week, {pct}% used, refills {when}."
+msgstr "This week, {pct}% used, refills {when}."
+
+#: src/features/settings/plan-card.ts
+msgid "This week, no limit on your server."
+msgstr "This week, no limit on your server."
 
 #: src/features/settings/sparks.ts
 msgid "This week’s Sparks are used up. They refill {when}."
@@ -10500,6 +10699,7 @@ msgstr "Travel"
 #: src/features/onboarding/guide/tasks.ts
 #: src/features/onboarding/keys/Keys.tsx
 #: src/features/onboarding/kit/EmergencyKit.tsx
+#: src/features/onboarding/server/words.ts
 #: src/features/onboarding/where/words.ts
 #: src/features/pairing/device-list.ts
 #: src/features/pairing/pair-words.ts
@@ -10596,6 +10796,14 @@ msgstr "Type it where Slack asks. It works once."
 #: src/features/onboarding/join/Join.tsx
 msgid "Type my words"
 msgstr "Type my words"
+
+#: src/features/onboarding/server/words.ts
+msgid "Type the address your server gave you when it started. Your Sylo will live on your server."
+msgstr "Type the address your server gave you when it started. Your Sylo will live on your server."
+
+#: src/features/onboarding/server/words.ts
+msgid "Type the address your server is at now. It must be the same server: its code doesn’t change."
+msgstr "Type the address your server is at now. It must be the same server: its code doesn’t change."
 
 #: src/features/vault/AddCardScreen.tsx
 #: src/features/vault/store.ts
@@ -10748,11 +10956,11 @@ msgstr "United Kingdom"
 msgid "Unlimited Sparks"
 msgstr "Unlimited Sparks"
 
-#: src/features/settings/PlanScreen.tsx
+#: src/features/settings/plan-card.ts
 msgid "Unlimited with your own keys"
 msgstr "Unlimited with your own keys"
 
-#: src/features/settings/SparksMeter.tsx
+#: src/features/settings/plan-card.ts
 msgid "Unlimited with your own keys."
 msgstr "Unlimited with your own keys."
 
@@ -11002,6 +11210,10 @@ msgstr "Use this model"
 msgid "Use this name"
 msgstr "Use this name"
 
+#: src/features/onboarding/server/words.ts
+msgid "Use this server"
+msgstr "Use this server"
+
 #: src/features/settings/model-chatgpt.ts
 #: src/features/settings/ModelAddSheet.tsx
 msgid "Use your ChatGPT plan"
@@ -11010,6 +11222,10 @@ msgstr "Use your ChatGPT plan"
 #: src/features/settings/model-chatgpt.ts
 msgid "Use your ChatGPT Plus, Pro or work plan. Nothing to paste."
 msgstr "Use your ChatGPT Plus, Pro or work plan. Nothing to paste."
+
+#: src/features/onboarding/server/words.ts
+msgid "Use your own server"
+msgstr "Use your own server"
 
 #: src/features/settings/device-items.ts
 msgid "Used {sooner}"
@@ -11827,6 +12043,10 @@ msgstr "Your access is sealed in your pod. Disconnect it anytime in Settings."
 msgid "Your account has no recovery words yet. On a device that's on your account, open Settings, then Recovery words, to make them."
 msgstr "Your account has no recovery words yet. On a device that's on your account, open Settings, then Recovery words, to make them."
 
+#: src/features/onboarding/server/words.ts
+msgid "Your account stays on your server. To use it from this phone again, you’ll need your recovery words, or another of your devices signed in to it."
+msgstr "Your account stays on your server. To use it from this phone again, you’ll need your recovery words, or another of your devices signed in to it."
+
 #: src/features/settings/data/download-view.ts
 msgid "Your account’s sign-in was refused, so nothing was made. Sign in again, then try again."
 msgstr "Your account’s sign-in was refused, so nothing was made. Sign in again, then try again."
@@ -12180,6 +12400,34 @@ msgstr "Your report was sent."
 msgid "Your repositories and issues"
 msgstr "Your repositories and issues"
 
+#: src/features/onboarding/server/words.ts
+msgid "Your server"
+msgstr "Your server"
+
+#: src/features/onboarding/server/words.ts
+msgid "Your server can’t notify this phone yet. Open the app to see what’s new."
+msgstr "Your server can’t notify this phone yet. Open the app to see what’s new."
+
+#: src/features/onboarding/server/words.ts
+msgid "Your server shows the same code when it starts. Check that all four groups match."
+msgstr "Your server shows the same code when it starts. Check that all four groups match."
+
+#: src/features/onboarding/server/words.ts
+msgid "Your server writes a code in its log. No password needed."
+msgstr "Your server writes a code in its log. No password needed."
+
+#: src/features/onboarding/server/words.ts
+msgid "Your server wrote a code in its log"
+msgstr "Your server wrote a code in its log"
+
+#: src/features/onboarding/server/words.ts
+msgid "Your server, {address}, code starting {group}"
+msgstr "Your server, {address}, code starting {group}"
+
+#: src/features/onboarding/server/words.ts
+msgid "Your server’s new address"
+msgstr "Your server’s new address"
+
 #: src/features/settings/SettingsScreen.tsx
 msgid "Your sign-in, keys and security"
 msgstr "Your sign-in, keys and security"
@@ -12305,6 +12553,14 @@ msgstr "Your Sylo isn’t connected yet. Nothing was made. Try again once it is.
 #: src/features/onboarding/where/words.ts
 msgid "Your Sylo lives on {computer} now"
 msgstr "Your Sylo lives on {computer} now"
+
+#: src/features/onboarding/server/words.ts
+msgid "Your Sylo lives on the server you run, and keeps everything there."
+msgstr "Your Sylo lives on the server you run, and keeps everything there."
+
+#: src/features/onboarding/consent-words.ts
+msgid "Your Sylo lives on your server and uses the AI service it is set up with to answer you. It sends only what each reply needs, like your messages or photos."
+msgstr "Your Sylo lives on your server and uses the AI service it is set up with to answer you. It sends only what each reply needs, like your messages or photos."
 
 #: src/features/onboarding/where/words.ts
 msgid "Your Sylo moves in"

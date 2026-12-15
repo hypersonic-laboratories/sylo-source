@@ -741,7 +741,9 @@ fn begin_on(old: &Root, chain: &Chain, own: &Value, plan: &Plan<'_>, tip: Option
         }
         None => None,
     };
-    let root = Root::generate(random)?;
+    let mut root = Root::generate(random)?;
+    // The new ARK is held as the old one was: by the same instance, for the same account (rule 367).
+    root.set_binding(old.binding().copied());
     let mut id = [0u8; 16];
     random.fill(&mut id)?;
     if chain.ever_listed_device(&id) {
@@ -764,6 +766,10 @@ fn begin_on(old: &Root, chain: &Chain, own: &Value, plan: &Plan<'_>, tip: Option
     }
     if last.home.is_some() {
         ext.insert(crate::home::HOME_EXTENSION, Value::Map(Map::new().with("device", Value::bytes(&id))?))?;
+    }
+    // The server goes into the members before the digest the statements and the proof of possession sign (rules 332 and 367).
+    if let Some(server) = chain.server() {
+        ext.insert(crate::server::SERVER_EXTENSION, Value::bytes(server))?;
     }
     if !links.is_empty() {
         ext.insert(link::LINKS, Value::Array(links.iter().map(EpochLink::to_value).collect::<Result<Vec<_>>>()?))?;

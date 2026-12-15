@@ -115,3 +115,38 @@ describe("endpointsFor", () => {
     expect(downloadPageFor({})).toBe(STAGING_DOWNLOAD_PAGE);
   });
 });
+
+describe("the endpoints of an install pinned to a person's server", () => {
+  const pinned = { env: "production", connect: "wss://sylo.example.com/connect", api: "https://sylo.example.com:8443" } as const;
+
+  it("come from the pin alone, under the build's environment, with no dev tokens", () => {
+    expect(endpointsFor({ env: "production" }, "ios", pinned)).toEqual({
+      env: "production",
+      connectUrl: "wss://sylo.example.com/connect",
+      connectCallback: "https://sylo.example.com/oauth/callback",
+      edgeOrigin: "https://sylo.example.com",
+      apiOrigin: "https://sylo.example.com:8443",
+      acceptsDevTokens: false,
+      downloadPage: PRODUCTION_DOWNLOAD_PAGE,
+      voiceSamples: PRODUCTION_VOICE_SAMPLES,
+    });
+  });
+
+  it("take nothing from the build's own addresses, which are still checked for every build without a pin", () => {
+    const given = { env: "production", edgeUrl: "wss://elsewhere.example.com/connect", apiUrl: "https://elsewhere.example.com" };
+    expect(endpointsFor(given, "android", pinned).apiOrigin).toBe("https://sylo.example.com:8443");
+    expect(() => endpointsFor(given, "android")).toThrow(ConfigError);
+  });
+
+  it("keep a bare address as it is on Android, where only this machine's loopback is rewritten", () => {
+    const ip = { env: "staging", connect: "wss://203.0.113.5/connect", api: "https://203.0.113.5" } as const;
+    expect(endpointsFor({ env: "staging" }, "android", ip)).toMatchObject({ connectUrl: "wss://203.0.113.5/connect", apiOrigin: "https://203.0.113.5" });
+  });
+
+  it("refuse a pin of another environment or addresses of another form", () => {
+    expect(() => endpointsFor({ env: "production" }, "ios", { ...pinned, env: "staging" })).toThrow(ConfigError);
+    for (const change of [{ connect: "ws://sylo.example.com/connect" }, { connect: "wss://sylo.example.com/elsewhere" }, { api: "http://sylo.example.com" }]) {
+      expect(() => endpointsFor({ env: "production" }, "ios", { ...pinned, ...change })).toThrow(ConfigError);
+    }
+  });
+});

@@ -24,6 +24,7 @@ use crate::random::Random;
 use crate::root::{EpochPlan, Root, es256_kid};
 use crate::rotate;
 use crate::secret::Secret;
+use crate::server::Binding;
 use crate::vault::{self, Blind};
 
 /// The objects the home keeper signs with the background key while nobody is at the computer, and only those: a view offer is never among
@@ -37,7 +38,7 @@ pub const BACKGROUND_ALONE: [ObjectType; 6] =
 
 /// The `type` of what a platform device keeps in its vault.
 const KEPT_TYPE: &str = "platform-device";
-/// The largest kept device: an ARK, an id, three keys and a marker, with room to spare.
+/// The largest kept device: an ARK, an id, three keys, a marker, and a pinned install's server, account and mark, with room to spare.
 const KEPT_LIMIT: usize = 1024;
 
 /// One of a platform device's keys: its role and its public half, uncompressed.
@@ -174,7 +175,8 @@ fn needs_presence(kind: ObjectType, decoded: &object::Decoded) -> Result<bool> {
         | ObjectType::HomeManifest
         | ObjectType::PeerCard
         | ObjectType::PeerItem
-        | ObjectType::ContactPin => false,
+        | ObjectType::ContactPin
+        | ObjectType::ServerProof => false,
     })
 }
 
@@ -243,6 +245,11 @@ impl PlatformDevice {
     /// The account's ARK as this device holds it.
     pub fn root(&self) -> &Root {
         &self.root
+    }
+
+    /// The account's ARK as this device holds it, to bind to its instance's server and account (rule 367).
+    pub fn root_mut(&mut self) -> &mut Root {
+        &mut self.root
     }
 
     /// The device's keys, in role order.
@@ -571,8 +578,12 @@ impl PlatformDevice {
             .with("ark", Value::bytes(self.root.expose()))?
             .with("id", Value::bytes(&self.id))?
             .with("keys", Value::Array(keys))?;
-        let plaintext = Zeroizing::new(cbor::encode(&Value::Map(with_marker(map, self.marker)?))?);
-        vault::seal(vault_pk, &plaintext, random)
+        let map = with_binding(with_marker(map, self.marker)?, self.root.binding())?;
+        let plaintext = Zeroizing::new(cbor::encode(&Value::Map(map))?);
+        let sealed = vault::seal(vault_pk, &plaintext, random)?;
+        // Sealed with the mark it carries, whatever becomes of the store: that needs no prompt, so a store that fails never blocks it.
+        self.root.note_sealed();
+        Ok(sealed)
     }
 
     /// This device's notice keys at `now` ([`crate::notice_keys`]), sealed to `notice_pk`, the key the phone's notification extension holds:
@@ -587,13 +598,30 @@ impl PlatformDevice {
         crate::notice_keys::seal(&self.root, chain, notice_pk, now, random)
     }
 
-    /// The device a vault holds, opened with the platform's answer to [`vault::request`]'s point.
+    /// The device a vault holds, opened with the platform's answer to [`vault::request`]'s point, on an instance with no server.
     ///
     /// # Errors
-    /// As [`vault::open`]; [`Code::InvalidObject`] for a vault that opens but holds no device [`PlatformDevice::seal_vault`] wrote.
+    /// As [`PlatformDevice::open_vault_for`].
     pub fn open_vault(blind: &Blind, sealed: &[u8], shared: &[u8]) -> Result<Self> {
+        Self::open_vault_for(blind, sealed, shared, None)
+    }
+
+    /// The device a vault holds, opened with the platform's answer to [`vault::request`]'s point, on an instance whose server is `server`.
+    ///
+    /// # Errors
+    /// As [`vault::open`]; then as [`PlatformDevice::read_kept`].
+    pub fn open_vault_for(blind: &Blind, sealed: &[u8], shared: &[u8], server: Option<&[u8; HASH_LEN]>) -> Result<Self> {
         let plaintext = vault::open(blind, sealed, shared)?;
-        let value = cbor::decode(&plaintext, KEPT_LIMIT).map_err(|_| Code::InvalidObject)?;
+        Self::read_kept(&plaintext, server)
+    }
+
+    /// The device a kept record holds (operation `open_kept_device`, rule 367), reopened on an instance whose server is `server`.
+    ///
+    /// # Errors
+    /// [`Code::InvalidObject`] for a record [`PlatformDevice::seal_vault`] didn't write; then [`Code::WrongServer`] for a record of another
+    /// server than the instance's, one with a server on an instance with none, or one with none on an instance with one.
+    pub fn read_kept(plaintext: &[u8], server: Option<&[u8; HASH_LEN]>) -> Result<Self> {
+        let value = cbor::decode(plaintext, KEPT_LIMIT).map_err(|_| Code::InvalidObject)?;
         let map = value.as_map().ok_or(Code::InvalidObject)?;
         let bytes = |name: &str| map.get(name).and_then(Value::as_bytes).ok_or(Code::InvalidObject);
         // A marker, when the device carries one, is a sixth member, `soft` or `dev`, written as its entry writes it.
@@ -603,7 +631,9 @@ impl PlatformDevice {
             (None, Some(Value::Bool(true))) => Some(Marker::Dev),
             _ => return Err(Code::InvalidObject),
         };
-        let members = if marker.is_some() { 6 } else { 5 };
+        let binding = binding_of(map)?;
+        let bound = binding.map_or(0, |binding| 1usize.saturating_add(usize::from(binding.account.is_some())).saturating_add(usize::from(binding.proven)));
+        let members = (if marker.is_some() { 6usize } else { 5 }).saturating_add(bound);
         if map.get("v").and_then(Value::as_int) != Some(1) || map.get("type").and_then(Value::as_text) != Some(KEPT_TYPE) || map.len() != members {
             return Err(Code::InvalidObject);
         }
@@ -625,7 +655,13 @@ impl PlatformDevice {
             })
             .collect::<Result<Vec<_>>>()?;
         let ark = Ark::from_secret(Secret::copy_from(bytes("ark")?).map_err(|_| Code::InvalidObject)?);
-        let device = Self { root: Root::from_ark(ark), id: bytes("id")?.try_into().map_err(|_| Code::InvalidObject)?, keys: checked(keys)?, marker: None };
+        let mut device = Self { root: Root::from_ark(ark), id: bytes("id")?.try_into().map_err(|_| Code::InvalidObject)?, keys: checked(keys)?, marker: None };
+        // Symmetric: a pinned install reopens no record of another server or of none, an unpinned one none that names a server (rule 367).
+        if binding.map(|binding| binding.server).as_ref() != server {
+            return Err(Code::WrongServer);
+        }
+        device.root.set_binding(binding);
+        device.root.note_sealed();
         device.marked(marker)
     }
 }
@@ -733,6 +769,39 @@ impl BackgroundKey {
 
 fn alone(kind: ObjectType) -> Result<()> {
     if BACKGROUND_ALONE.contains(&kind) { Ok(()) } else { Err(Code::WrongType) }
+}
+
+/// `map` with a bound root's members (rule 367): its `server`, its `account` once it has one, and `proven` once it is marked; as it was for
+/// an unbound root, so a device of an instance with no server keeps exactly the form of before.
+pub(crate) fn with_binding(mut map: Map, binding: Option<&Binding>) -> Result<Map> {
+    if let Some(binding) = binding {
+        map.insert("server", Value::bytes(&binding.server))?;
+        if let Some(account) = &binding.account {
+            map.insert("account", Value::bytes(account))?;
+        }
+        if binding.proven {
+            map.insert("proven", Value::Bool(true))?;
+        }
+    }
+    Ok(map)
+}
+
+/// A kept record's binding (rule 367): `server` 32 bytes, `account` 32 bytes and `proven` `true` only beside it.
+pub(crate) fn binding_of(map: &Map) -> Result<Option<Binding>> {
+    let array = |name: &str| -> Result<Option<[u8; HASH_LEN]>> {
+        map.get(name).map(|value| value.as_bytes().and_then(|bytes| bytes.try_into().ok()).ok_or(Code::InvalidObject)).transpose()
+    };
+    let (server, account) = (array("server")?, array("account")?);
+    let proven = match map.get("proven") {
+        None => false,
+        Some(Value::Bool(true)) => true,
+        Some(_) => return Err(Code::InvalidObject),
+    };
+    match server {
+        Some(server) => Ok(Some(Binding { server, account, proven })),
+        None if account.is_some() || proven => Err(Code::InvalidObject),
+        None => Ok(None),
+    }
 }
 
 /// `map` with the member a marker is written as, `soft` or `dev` set to `true`, or as it was for none.

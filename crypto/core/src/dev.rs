@@ -60,26 +60,49 @@ impl DevDevice {
             .with("id", Value::bytes(&self.id))?
             .with("background", Value::bytes(self.background.expose()))?
             .with("passcode", Value::bytes(self.passcode.expose()))?;
-        Ok(Zeroizing::new(cbor::encode(&Value::Map(map))?))
+        let map = crate::platform::with_binding(map, self.root.binding())?;
+        let file = Zeroizing::new(cbor::encode(&Value::Map(map))?);
+        self.root.note_sealed();
+        Ok(file)
     }
 
-    /// The device a file holds.
+    /// The device a file holds, on an instance with no server.
     ///
     /// # Errors
-    /// [`Code::InvalidObject`] for a file that isn't one [`DevDevice::export`] wrote.
+    /// As [`DevDevice::import_for`].
     pub fn import(file: &[u8]) -> Result<Self> {
+        Self::import_for(file, None)
+    }
+
+    /// The device a file holds, on an instance whose server is `server`: as a platform device's kept record, a file of another server, or
+    /// of one where the instance has none, or of none where it has one, is refused (rule 367).
+    ///
+    /// # Errors
+    /// [`Code::InvalidObject`] for a file that isn't one [`DevDevice::export`] wrote; then [`Code::WrongServer`] as above.
+    pub fn import_for(file: &[u8], server: Option<&[u8; HASH_LEN]>) -> Result<Self> {
         let value = cbor::decode(file, 1024).map_err(|_| Code::InvalidObject)?;
         let map = value.as_map().ok_or(Code::InvalidObject)?;
         let bytes = |name: &str| map.get(name).and_then(Value::as_bytes).ok_or(Code::InvalidObject);
-        if map.get("v").and_then(Value::as_int) != Some(1) || map.get("type").and_then(Value::as_text) != Some(FILE_TYPE) || map.len() != 6 {
+        let binding = crate::platform::binding_of(map)?;
+        let bound = binding.map_or(0, |binding| 1usize.saturating_add(usize::from(binding.account.is_some())).saturating_add(usize::from(binding.proven)));
+        if map.get("v").and_then(Value::as_int) != Some(1)
+            || map.get("type").and_then(Value::as_text) != Some(FILE_TYPE)
+            || map.len() != 6usize.saturating_add(bound)
+        {
             return Err(Code::InvalidObject);
         }
-        Ok(Self {
+        let mut device = Self {
             root: Root::from_ark(Ark::from_secret(Secret::copy_from(bytes("ark")?).map_err(|_| Code::InvalidObject)?)),
             id: bytes("id")?.try_into().map_err(|_| Code::InvalidObject)?,
             background: es256::PrivateKey::from_bytes(bytes("background")?).map_err(|_| Code::InvalidObject)?,
             passcode: es256::PrivateKey::from_bytes(bytes("passcode")?).map_err(|_| Code::InvalidObject)?,
-        })
+        };
+        if binding.map(|binding| binding.server).as_ref() != server {
+            return Err(Code::WrongServer);
+        }
+        device.root.set_binding(binding);
+        device.root.note_sealed();
+        Ok(device)
     }
 
     /// A dev device that joined the account by pairing (rule 112): the ARK its transfer carried, and the id and keys it offered.
@@ -95,6 +118,11 @@ impl DevDevice {
     /// The account's ARK as this device holds it, for a device of the same account taking it over on the same phone.
     pub fn root(&self) -> &Root {
         &self.root
+    }
+
+    /// The account's ARK as this device holds it, to bind to its instance's server and account (rule 367).
+    pub fn root_mut(&mut self) -> &mut Root {
+        &mut self.root
     }
 
     /// The key of `role`: a dev device has a background key and a passcode key.

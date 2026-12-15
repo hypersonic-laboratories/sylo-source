@@ -9,7 +9,19 @@ import { DEVICE_KEY, SPARE_KEY, shelve } from "../device/shelf.ts";
 import { saveProfile } from "../onboarding/profile.ts";
 import { keepStanding } from "../recovery/standing.ts";
 import type { DeviceStore } from "./device-store.ts";
-import { environmentStore, judge, KEPT_SIGNS, KEPT_UNMARKED, MARKER_KEY, MARKER_READS, StoreClosed } from "./environment-store.ts";
+import {
+  environmentStore,
+  isServerNamespace,
+  judge,
+  KEPT_SIGNS,
+  KEPT_UNMARKED,
+  MARKER_KEY,
+  MARKER_READS,
+  NAMES_KEY,
+  namespaceName,
+  namespacePrefix,
+  StoreClosed,
+} from "./environment-store.ts";
 
 const SESSION = { kind: "session", session: "A".repeat(43), user: "user-1" } as const;
 const noPause = async () => undefined;
@@ -247,5 +259,103 @@ describe("whose a phone's store is", () => {
     const kept = environmentStore(phone.store, "staging" satisfies Environment, { pause: noPause });
     await Promise.all([kept.store.get("sylo.credential"), kept.store.get("sylo.device"), kept.keeping(), kept.leavesKept()]);
     expect(phone.asked.filter((line) => line === `get ${MARKER_KEY}`)).toHaveLength(1);
+  });
+});
+
+// A server the person chose keeps its state in a namespace of its own: the environment and the server's key id.
+const KEY_ID = "Kq3vX9-fT2_mZ8yLpW4nR7sB1cD5eH0jA6gU-oVxYiQ";
+const PINNED = `production@${KEY_ID}`;
+const PINNED_PREFIX = `production_${KEY_ID}.`;
+
+describe("a namespace's name", () => {
+  it("is the environment's name byte for byte with no server, and its prefix is the environment and a dot, as it always was", () => {
+    for (const environment of ENVIRONMENTS) {
+      expect(namespaceName(environment)).toBe(environment);
+      expect(namespacePrefix(namespaceName(environment))).toBe(`${environment}.`);
+      expect(isServerNamespace(namespaceName(environment))).toBe(false);
+    }
+  });
+
+  it("with a server is the environment and its key id, written in a name the phone's store takes", () => {
+    expect(namespaceName("production", KEY_ID)).toBe(PINNED);
+    expect(namespacePrefix(PINNED)).toBe(PINNED_PREFIX);
+    expect(/^[\w.-]+$/.test(`${PINNED_PREFIX}sylo.credential`)).toBe(true);
+    expect(isServerNamespace(PINNED)).toBe(true);
+  });
+
+  it("is never made from a key id of another form", () => {
+    for (const bad of ["", "short", `${KEY_ID}=`, `${KEY_ID.slice(1)}.`, `${KEY_ID.slice(1)}@`]) {
+      expect(() => namespaceName("production", bad)).toThrow(TypeError);
+    }
+  });
+});
+
+describe("a server's namespace beside the cloud's", () => {
+  it("a new install pinned first marks the store with the server's namespace, which every other namespace then leaves alone", async () => {
+    const phone = watched();
+    const pinned = environmentStore(phone.store, PINNED, { pause: noPause });
+    await pinned.store.set("sylo.credential", "server's");
+    expect(phone.values.get(MARKER_KEY)).toBe(PINNED);
+    // the same build left that server, or a bundle from before servers could be chosen: the cloud's namespace is apart from it
+    const cloud = environmentStore(phone.store, "production", { pause: noPause });
+    expect(await cloud.store.get("sylo.credential")).toBeUndefined();
+    await cloud.store.set("sylo.credential", "cloud's");
+    expect(phone.values.get("sylo.credential")).toBe("server's");
+    expect(phone.values.get("production.sylo.credential")).toBe("cloud's");
+  });
+
+  it("a server chosen on a phone the cloud marked keeps its state under its own names, and reads none of the cloud's", async () => {
+    const phone = watched({ ...UNMARKED, [MARKER_KEY]: "production" });
+    const pinned = environmentStore(phone.store, PINNED, { pause: noPause });
+    expect(await pinned.store.get("sylo.credential")).toBeUndefined();
+    expect(await pinned.keeping()).toEqual({ names: "apart", prefix: PINNED_PREFIX, isNew: true });
+    await pinned.store.set("sylo.credential", "server's");
+    await pinned.signedIn();
+    expect(phone.kept()).toEqual({
+      ...UNMARKED,
+      [MARKER_KEY]: "production",
+      [`${PINNED_PREFIX}${NAMES_KEY}`]: JSON.stringify(["sylo.credential"]),
+      [`${PINNED_PREFIX}sylo.credential`]: "server's",
+      [`${PINNED_PREFIX}${MARKER_KEY}`]: PINNED,
+    });
+    // and a build that knows nothing of servers finds the cloud's sign-in as it left it, and nothing of the server's
+    const before = environmentStore(phone.store, "production", { pause: noPause });
+    expect(await loadCredential(before.store)).toEqual(SESSION);
+  });
+
+  it("never takes unmarked state, in an environment whose builds do take it", async () => {
+    for (const environment of KEPT_UNMARKED) {
+      const phone = watched(UNMARKED);
+      const pinned = environmentStore(phone.store, namespaceName(environment, KEY_ID), { pause: noPause });
+      expect(await loadCredential(pinned.store)).toBeUndefined();
+      await flushed();
+      expect(phone.values.has(MARKER_KEY)).toBe(false);
+    }
+  });
+
+  it("another server's namespace is apart from this one's", async () => {
+    const other = `production@${"z".repeat(43)}`;
+    const phone = watched({ [MARKER_KEY]: PINNED, "sylo.credential": "first server's" });
+    const kept = environmentStore(phone.store, other, { pause: noPause });
+    expect(await kept.store.get("sylo.credential")).toBeUndefined();
+  });
+
+  it("erasing it deletes every name it wrote and nothing else, and leaves the marker so nothing is taken for unmarked", async () => {
+    const phone = watched({ ...UNMARKED, [MARKER_KEY]: "production" });
+    const pinned = environmentStore(phone.store, PINNED, { pause: noPause });
+    await Promise.all([pinned.store.set("sylo.credential", "c"), pinned.store.set("sylo.device", "d"), pinned.store.set("sylo.profile", "p")]);
+    await pinned.store.set("sylo.credential", "c2");
+    await pinned.signedIn();
+    expect(JSON.parse(phone.values.get(`${PINNED_PREFIX}${NAMES_KEY}`) ?? "[]").sort()).toEqual(["sylo.credential", "sylo.device", "sylo.profile"]);
+    await pinned.erase?.();
+    expect(phone.kept()).toEqual({ ...UNMARKED, [MARKER_KEY]: "production" });
+  });
+
+  it("an environment's namespace lists nothing and has no erase", async () => {
+    const phone = watched();
+    const cloud = environmentStore(phone.store, "production", { pause: noPause });
+    await cloud.store.set("sylo.credential", "c");
+    expect(cloud.erase).toBeUndefined();
+    expect(phone.kept()).toEqual({ [MARKER_KEY]: "production", "sylo.credential": "c" });
   });
 });

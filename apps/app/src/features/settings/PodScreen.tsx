@@ -14,7 +14,8 @@
  *   ┌ Move to this Mac / a computer      >  ┐   for a Sylo in the cloud (the build offers computers only when its release says so)
  *
  * The founder's call: Seal now stays, but quietly, here only. The pod is private either way, so the words never set "sealed" against an exposed
- * "awake"; they say what sealing is for. Never "self-hosted", "server" or "host" (./home/pod.ts).
+ * "awake"; they say what sealing is for. Never "self-hosted", "server" or "host" (./home/pod.ts), but for an install pinned to a server the person
+ * runs: its place is "On your server", as that person set it up and calls it.
  *
  * Seal now runs the explicit seal (presence/pod.ts: 900 ms, the lock lands at 780 with `seal`);
  * the window curls the hedgehog and closes the ring, PodPulse's iris closes. Unlock is the quick
@@ -33,11 +34,13 @@ import { useEffect } from "react";
 
 import { MOCK } from "@/api/config";
 import { BACK_WORDS, leaveRefusedLine, movingElsewhereLine } from "@/core/home/copy";
+import { usePinnedServer } from "@/core/server/use-pinned";
 import { useTheme } from "@/design";
+import { SERVER_WORDS } from "@/features/onboarding/server/words";
 import { PodPulse } from "@/fx";
 import { useLanguageUpdates } from "@/i18n/Provider";
 import { sealPod, unlockPod, usePresence } from "@/presence";
-
+import { useDevPinned } from "./dev-pinned";
 import { DropWarningSheet } from "./home/DropWarningSheet";
 import { HOME_WORDS } from "./home/model";
 import { POD_WORDS, podPlace } from "./home/pod";
@@ -47,6 +50,7 @@ import { ErrorLine, type Glyph, Group, QuietLine, Row, SettingsPage, ToggleRow }
 
 const CLOUD: Glyph = { ios: "cloud", android: "cloud", web: "cloud" };
 const COMPUTER: Glyph = { ios: "desktopcomputer", android: "computer", web: "computer" };
+const SERVER: Glyph = { ios: "server.rack", android: "database", web: "database" };
 const POD: Glyph = { ios: "cube", android: "deployed_code", web: "deployed_code" };
 const CHIP: Glyph = { ios: "cpu", android: "memory", web: "memory" };
 const FOLDER: Glyph = { ios: "folder", android: "folder", web: "folder" };
@@ -56,6 +60,7 @@ const BOLT: Glyph = { ios: "bolt", android: "bolt", web: "bolt" };
 const LOCAL_MODEL_HREF = "/settings/model" as Href;
 
 export function PodScreen() {
+  useDevPinned();
   useLanguageUpdates();
   const { colors } = useTheme();
   const params = useLocalSearchParams<{ autoplay?: string }>();
@@ -72,6 +77,8 @@ export function PodScreen() {
   }, []);
 
   const statusWord = podWord(pod, offline);
+  // a Sylo on the person's own server: a fourth place, with the server's address, fingerprint and release (core/server/pinned.ts)
+  const server = usePinnedServer();
   const page = useHomePage();
   const { view } = page;
   const place = podPlace(page.mode, page.computer);
@@ -91,9 +98,20 @@ export function PodScreen() {
     >
       {/* the place first (where the Sylo lives, from the machinery Your Sylo's page had), then Status, which says what is true */}
       <Group>
-        <Row icon={place.icon === "cloud" ? CLOUD : COMPUTER} title={place.title} line={place.line} />
+        {server === undefined ? (
+          <Row icon={place.icon === "cloud" ? CLOUD : COMPUTER} title={place.title} line={place.line} />
+        ) : (
+          <Row icon={SERVER} title={SERVER_WORDS.podTitle} line={SERVER_WORDS.podLine} />
+        )}
         <Row icon={POD} title={POD_WORDS.status} detail={statusWord} trailing={<PodPulse size={14} color={colors.text.secondary} />} />
       </Group>
+      {server === undefined ? null : (
+        <Group>
+          <Row title={SERVER_WORDS.address} detail={server.origin.replace(/^https:\/\//, "")} />
+          <Row title={SERVER_WORDS.fingerprint} detail={server.fingerprint} />
+          <Row title={SERVER_WORDS.release} detail={server.release} />
+        </Group>
+      )}
       {/* a take-in under way or stopped, or the computer's state, in the home's own words */}
       {page.line !== undefined && page.mode === "cloud" ? (
         <Group plain>

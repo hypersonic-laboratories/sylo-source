@@ -8,7 +8,10 @@ import { openCrypto as phoneCrypto } from "./crypto.native.ts";
 import { openCrypto as webCrypto } from "./crypto.ts";
 import { CryptoUnavailable } from "./open-crypto.ts";
 
-const binding = vi.hoisted(() => ({ asked: [] as InstanceOptions[], module: undefined as object | undefined }));
+const binding = vi.hoisted(() => ({ asked: [] as InstanceOptions[], module: undefined as object | undefined, server: undefined as string | undefined }));
+
+// the install's pin: none, as on every install of a build that offers no server of the person's own, unless a test pins one
+vi.mock("../platform/storage.ts", () => ({ installPin: async () => (binding.server === undefined ? undefined : { keyId: binding.server }) }));
 
 vi.mock("@sylo/crypto-mobile", () => ({
   createSyloCrypto: (options: InstanceOptions): SyloCrypto => {
@@ -55,6 +58,20 @@ describe("on a phone", () => {
     expect(crypto.createDevDevice().info().identity).toHaveLength(32);
     expect(fetched).toEqual([]);
     expect(compiled).toEqual([]);
+  });
+
+  it("asks a pinned install's instance for its server, and takes the instance once it names that server back", async () => {
+    binding.server = "Kq3vX9-fT2_mZ8yLpW4nR7sB1cD5eH0jA6gU-oVxYiQ";
+    try {
+      const crypto = await phoneCrypto("staging");
+      expect(binding.asked).toHaveLength(1);
+      expect(binding.asked[0]?.environment).toBe("staging");
+      const asked = binding.asked[0]?.server;
+      expect(asked).toHaveLength(32);
+      expect(crypto.server).toEqual(asked);
+    } finally {
+      binding.server = undefined;
+    }
   });
 });
 

@@ -11,6 +11,7 @@ import cryptoObjectsLock from "../../../docs/specs/crypto-objects-lock/v1.vector
 import cryptoObjectsMade from "../../../docs/specs/crypto-objects-made/v1.vectors.json";
 import cryptoObjectsPeers from "../../../docs/specs/crypto-objects-peers/v1.vectors.json";
 import cryptoObjectsRotate from "../../../docs/specs/crypto-objects-rotate/v1.vectors.json";
+import cryptoObjectsServer from "../../../docs/specs/crypto-objects-server/v1.vectors.json";
 import { OPERATIONS } from "./operations.ts";
 
 /** How a run went: the cases that passed, and each failure by case id. */
@@ -101,6 +102,7 @@ export function runVectors(): Report {
     ["crypto-objects-rotate", cryptoObjectsRotate],
     ["crypto-objects-peers", cryptoObjectsPeers],
     ["crypto-objects-made", cryptoObjectsMade],
+    ["crypto-objects-server", cryptoObjectsServer],
     ["backend-api", backendApi],
   ] as const) {
     const ours: readonly string[] = OPERATIONS[spec];
@@ -154,6 +156,8 @@ export function runFlow(): Report {
     // A phone's device keys are the platform's: a dev device's file never leaves the core on a phone.
     ["file-refused", refused(() => device.export())],
     ["service-key-refused", refused(() => phone.createServiceKey())],
+    // Nor does a person's server's identity key ever live on a phone (crypto objects rule 368).
+    ["server-key-refused", refused(() => phone.createServerKey())],
   ];
   return { passed: steps.filter(([, passed]) => passed).length, failed: steps.filter(([, passed]) => !passed).map(([name]) => `flow/${name}`) };
 }

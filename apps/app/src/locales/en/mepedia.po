@@ -1952,6 +1952,10 @@ msgstr "{used} of {capacity} given to your Drive"
 msgid "{used} of {limit} used"
 msgstr "{used} of {limit} used"
 
+#: src/features/library/storage/model.ts
+msgid "{used} used"
+msgstr "{used} used"
+
 #: src/features/library/parts.tsx
 msgid "{usedWord} of {limitWord} used"
 msgstr "{usedWord} of {limitWord} used"
@@ -10924,6 +10928,10 @@ msgstr "Use letters, numbers and symbols only, with no control characters."
 #: src/features/library/locked/LockedScreen.tsx
 msgid "Use password"
 msgstr "Use password"
+
+#: src/features/library/storage/parts.tsx
+msgid "used"
+msgstr "used"
 
 #: src/features/library/storage/parts.tsx
 msgid "Used"

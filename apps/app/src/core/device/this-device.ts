@@ -32,6 +32,7 @@ import { standingAccount } from "../recovery/standing.ts";
 import { placeOf } from "../rotation/standing.ts";
 import { depositRecipient, receiptKeySet } from "../routines/key-set.ts";
 import { type RoutineDevice, routineDevice } from "../routines/routine-device.ts";
+import type { Pin } from "../server/pin.ts";
 import { LogKeeper } from "../unlock-log/keeper.ts";
 import type { UnlockLogChat, UnlockLogSource } from "../unlock-log/unlock-log-core.ts";
 import { deviceVaultCopy } from "../vault/device-copy.ts";
@@ -39,6 +40,7 @@ import { type VaultRecords, vaultRecords } from "../vault/records.ts";
 import type { CardInput } from "../vault/use-cards.ts";
 import type { VaultCoreInput } from "../vault/vault-core.ts";
 import { AppDevice, type Custody, type DeviceSigner, DeviceUnavailable, type HostDeviceView, type JoiningDevice } from "./app-device.ts";
+import { chainAccount } from "./chain-account.ts";
 import { CurrentDevice } from "./current-device.ts";
 import { seeCustody } from "./custody-state.ts";
 import { takeEarlyOpen } from "./early-open.ts";
@@ -49,7 +51,7 @@ import { reportMoveFailure, reportOpenFailure, reportScopesFailure, reportSetAsi
 // biome-ignore lint/correctness/useImportExtensions: without an extension, Metro takes platform-kit.native.ts on phones and platform-kit.ts on the web.
 import { platformKit } from "./platform-kit";
 import type { RemoteGrantDevice } from "./remote-grant.ts";
-import { DEVICE_KEY, SPARE_KEY, shelve, slotsOf, unshelve } from "./shelf.ts";
+import { DEVICE_KEY, SPARE_KEY, shelve, shelved, slotsOf, unshelve } from "./shelf.ts";
 import { appendIntent, unlockLog } from "./unlock-log.ts";
 
 /** This device's part in phone calls for the signed-in session: undefined from `device()` while it isn't the session's account's. */
@@ -124,6 +126,26 @@ export interface ThisDevice {
    * this build has no backend.
    */
   backups(backendToken: () => Promise<string>): BackupsSource | undefined;
+  /** Lets go of the device this run opened: its keys leave the core's memory and nothing it stored changes (the install is being rebuilt). */
+  close(): Promise<void>;
+  /**
+   * Erases every device this store keeps, with its keys: the current one, the spare and each one set aside. For leaving a server the person
+   * chose, whose namespace the store is. A device that keeps a rotation it hasn't seen through refuses, as every erase but an account's deletion
+   * refuses it, and this rejects there with that device and everything after it kept, so the leave stops.
+   */
+  forgetHere(): Promise<void>;
+  /**
+   * Leaving the server anyway, once `forgetHere` stopped and the person confirmed it on this phone (session/owner.ts `leaveServerAnyway`):
+   * the same devices in the same order, each erased with its keys, a kept rotation's new key included; one that doesn't open is erased by the
+   * tag its record names (AppDevice.forgetUnopened). Only a record that doesn't read leaves keys behind. Rejects, with the rest kept, where a
+   * record can't be erased.
+   */
+  forgetHereAnyway(): Promise<void>;
+  /**
+   * What leaving anyway would put at stake, read from every device this store keeps without opening one: the worst of their kept rotations
+   * (AppDevice.rotationStake), or "none" where none keeps one.
+   */
+  rotationStake(): Promise<RotationStake>;
   /**
    * Taking this account's Sylo in on this computer, in the desktop app (features/onboarding/where/host.ts): this device's key set's name and
    * the account's chain, both public, and posting the head the computer signed with the person's backend token, then sending it to the
@@ -216,6 +238,19 @@ function withTaker<T>(taker: T | undefined): { readonly takeLine?: T } {
  * made, an enrolment's start and its result, a join kept), never asked anything, so what it does can't change what happens here. Every call
  * this device makes to the backend goes through `fetch` (the session's watch for 401s, core/auth/refusals.ts), the platform's unless given.
  */
+/**
+ * What a key rotation this phone hadn't seen through puts at stake if leaving anyway erases its new key (crypto objects rule 340): `typed`,
+ * its wrap is under the recovery words the person typed for it; `new_words`, it made new words, never shown yet; `no_wrap`, it wrote no wrap;
+ * `unknown`, a new key or key store that won't read now. In each, the danger is only if its head had reached the server.
+ */
+export type RotationStake = "none" | "typed" | "new_words" | "no_wrap" | "unknown";
+
+/** The worse of two stakes: new words never shown, then no wrap, then one that can't be read, then words the person typed. */
+function worse(a: RotationStake, b: RotationStake): RotationStake {
+  const order: readonly RotationStake[] = ["new_words", "no_wrap", "unknown", "typed", "none"];
+  return order.indexOf(a) <= order.indexOf(b) ? a : b;
+}
+
 export function thisDevice(
   store: DeviceStore,
   environment: Environment,
@@ -223,6 +258,11 @@ export function thisDevice(
   options: {
     readonly making?: MakingReport;
     readonly fetch?: FetchFn;
+    /**
+     * The server the install is pinned to: its key set is the pin's (none in this version, key release rule 5), and the Emergency Kit is
+     * looked up only by the account of a chain the crypto core opened, never by what a token the server minted names.
+     */
+    readonly pin?: Pin;
     readonly kit?: PlatformKitStore;
     readonly edgeOrigin?: string;
     /**
@@ -531,6 +571,66 @@ export function thisDevice(
     return deviceCacheSealer(device);
   };
   return {
+    close: () => inTurn(() => current.close()),
+    forgetHere: () =>
+      inTurn(async () => {
+        // Each device goes with its keys, or the whole leave stops: the names erased after this hold each device's key tag, and a key
+        // whose tag is gone can never be found to erase. A refusal (a rotation not seen through) or a record that won't open rejects here.
+        // only what is kept: opening the current device where none is would make one
+        if ((await store.get(DEVICE_KEY)) !== undefined) {
+          await current.forget();
+          await mustBeGone(store, DEVICE_KEY);
+        }
+        for (const { slot } of await shelved(store)) {
+          const kept = await AppDevice.reopen(store, environment, { slot });
+          await kept?.forget();
+          await mustBeGone(store, slot);
+          await unshelve(store, slot);
+        }
+        if ((await store.get(SPARE_KEY)) !== undefined) {
+          const waiting = await AppDevice.reopen(store, environment, { slot: SPARE_KEY });
+          await waiting?.forget();
+          await mustBeGone(store, SPARE_KEY);
+        }
+      }),
+    rotationStake: () =>
+      inTurn(async () => {
+        let stake: RotationStake = "none";
+        const slots = [DEVICE_KEY, ...(await shelved(store)).map(({ slot }) => slot), SPARE_KEY];
+        for (const slot of slots) {
+          stake = worse(stake, await AppDevice.rotationStake(store, slot));
+        }
+        return stake;
+      }),
+    forgetHereAnyway: () =>
+      inTurn(async () => {
+        // the one place this reason is given: the person confirmed that this phone's keys for the server go, a kept rotation's new key too
+        const left = { rotation: "left_server" } as const;
+        // A device that opens is forgotten. One that is read and doesn't open for a cause that won't change (a record that doesn't read, a
+        // vault or key the phone doesn't hold, no key module: `reopen` gives none) is erased by its record's tag, its keys before its record.
+        // A failure that may pass (a key store that won't be read now, a locked keychain among them, a crypto core that won't start, a store
+        // that fails) throws out of `reopen` or `forget`: it stops here with nothing more erased, and the person may try again. Each
+        // record is gone before the next device is touched, so a stop anywhere leaves only what is still to erase, with the pin.
+        const anyway = async (slot: string): Promise<void> => {
+          await (await AppDevice.reopen(store, environment, { slot }))?.forget(left);
+          if ((await store.get(slot)) !== undefined) {
+            await AppDevice.forgetUnopened(store, slot);
+          }
+          await mustBeGone(store, slot);
+        };
+        if ((await store.get(DEVICE_KEY)) !== undefined) {
+          // the run's own instance lets go first: the current device's holder takes a failure to open for none, where this must stop
+          await current.close();
+          await anyway(DEVICE_KEY);
+        }
+        for (const { slot } of await shelved(store)) {
+          await anyway(slot);
+          await unshelve(store, slot);
+        }
+        if ((await store.get(SPARE_KEY)) !== undefined) {
+          await anyway(SPARE_KEY);
+        }
+      }),
     identity: () =>
       inTurn(async () => {
         const device = await open();
@@ -602,7 +702,7 @@ export function thisDevice(
         : routineDevice(() => forSession(backend(apiOrigin, backendToken)), {
             ...backend(apiOrigin, backendToken),
             edgeOrigin,
-            recipient: depositRecipient(environment, keyReleaseBuildSetting()),
+            recipient: depositRecipient(environment, keyReleaseBuildSetting(), options.pin),
             store,
             kept: keepAppended,
           }),
@@ -610,7 +710,7 @@ export function thisDevice(
       if (apiOrigin === undefined) {
         return undefined;
       }
-      const keySet = receiptKeySet(environment, keyReleaseBuildSetting());
+      const keySet = receiptKeySet(environment, keyReleaseBuildSetting(), options.pin);
       return {
         device: async () => {
           const device = await forSession(backend(apiOrigin, backendToken));
@@ -768,7 +868,9 @@ export function thisDevice(
               },
             }
           : {}),
-        ...(kitStore === undefined ? {} : { kit: savedKit(kitStore, async () => accountOf(await backendToken())) }),
+        ...(kitStore === undefined
+          ? {}
+          : { kit: savedKit(kitStore, options.pin === undefined ? async () => accountOf(await backendToken()) : () => chainAccount(target, environment)) }),
         devices: {
           // Words for the session's account only: another account's device shows none.
           current: async () => {
@@ -833,8 +935,15 @@ export function thisDevice(
                   await appendIntent({ ...target, kept: keepAppended }, device, intent).catch(() => 0);
                 }
               };
-              return device?.approver({ recipient: depositRecipient(environment, keyReleaseBuildSetting()), log });
+              return device?.approver({ recipient: depositRecipient(environment, keyReleaseBuildSetting(), options.pin), log });
             },
           },
   };
+}
+
+/** Rejects while `slot` still holds a device's record: a device that wasn't erased with its keys keeps the leave from going on. */
+async function mustBeGone(store: DeviceStore, slot: string): Promise<void> {
+  if ((await store.get(slot)) !== undefined) {
+    throw new DeviceUnavailable("a device kept here wasn't erased with its keys", { code: "not_erased" });
+  }
 }

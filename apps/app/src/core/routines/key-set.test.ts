@@ -21,3 +21,17 @@ describe("the lock key a build pins", () => {
     expect(lockRecipient("staging", local(true))).toBeUndefined();
   });
 });
+
+describe("the key set of an install pinned to a person's server", () => {
+  it("is never its build's: no deposit recipient, no lock key and no receipts' set, in every environment", async () => {
+    const { depositRecipient, receiptKeySet } = await import("./key-set.ts");
+    const { SAMPLE_PIN } = await import("../server/test-rig.ts");
+    for (const env of ["staging", "production"] as const) {
+      expect(depositRecipient(env, undefined)).toBeDefined();
+      expect(depositRecipient(env, undefined, { ...SAMPLE_PIN, env })).toBeUndefined();
+      expect(receiptKeySet(env, undefined, { ...SAMPLE_PIN, env })).toBeUndefined();
+      expect(lockRecipient(env, undefined, { ...SAMPLE_PIN, env })).toBeUndefined();
+    }
+    expect(lockRecipient("local", local(true), { ...SAMPLE_PIN, env: "local" })).toBeUndefined();
+  });
+});

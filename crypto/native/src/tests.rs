@@ -55,7 +55,10 @@ fn every_call_that_would_move_key_material_across_is_refused_and_leaves_the_inst
     assert_eq!(run(&instance, "keyrelease.create", vec![]).0, 2);
     assert_eq!(run(&instance, "dev.info", vec![("handle", device)]).0, 0, "the device is still there");
     let operations: Vec<&str> = REFUSED.iter().map(|(operation, _)| *operation).collect();
-    assert_eq!(operations, ["dev.export", "service_key.create", "service_key.import", "keyrelease.create", "keyrelease.import"]);
+    assert_eq!(
+        operations,
+        ["dev.export", "service_key.create", "service_key.import", "keyrelease.create", "keyrelease.import", "server_key.create", "server_key.import"]
+    );
     for (_, why) in REFUSED {
         assert!(!why.contains("phone"), "a reason names no platform: {why}");
     }

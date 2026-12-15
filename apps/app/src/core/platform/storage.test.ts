@@ -1,9 +1,14 @@
 // The store the app is handed (./storage.ts): on a phone its build's environment's alone, read from the build's own settings; on the web the
 // page's storage as it is. And where SessionBridge holds its wipes for it, kept in the source.
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { PIN_KEY, pinText } from "../server/pin.ts";
+import { SAMPLE_PIN } from "../server/test-rig.ts";
 import { MARKER_KEY } from "./environment-store.ts";
 
-const phone = vi.hoisted(() => ({ os: "ios", keychain: new Map<string, string>(), asked: [] as string[] }));
+const phone = vi.hoisted(() => ({ os: "ios", keychain: new Map<string, string>(), asked: [] as string[], offers: false }));
+
+// whether the build offers a server of the person's own: off in every build until its switch lists the build's environment (core/server/switch.ts)
+vi.mock("../server/switch.ts", () => ({ ownServerOn: () => phone.offers }));
 
 vi.mock("react-native", () => ({
   // biome-ignore lint/style/useNamingConvention: React Native's own names.
@@ -36,8 +41,9 @@ const fs = node.getBuiltinModule("node:fs") as { readFileSync(path: URL, encodin
 const STAGING_STATE = { "sylo.credential": '{"kind":"session"}', "sylo.device": "{}" };
 
 /** The app's storage module as a build for `environment` loads it on `os`, over what the phone keeps. */
-async function built(environment: string | undefined, os: string, kept: Record<string, string>) {
+async function built(environment: string | undefined, os: string, kept: Record<string, string>, offers = false) {
   vi.resetModules();
+  phone.offers = offers;
   phone.os = os;
   phone.asked.length = 0;
   phone.keychain.clear();
@@ -90,6 +96,82 @@ describe("the store a phone build hands the app", () => {
     expect(await storage.deviceStore().get("sylo.credential")).toBe(STAGING_STATE["sylo.credential"]);
     expect(await storage.leavesKept()).toBe(false);
     expect(phone.asked).toEqual(["get sylo.credential"]);
+  });
+});
+
+describe("the store of a build that offers a server of the person's own", () => {
+  const pinned = { ...SAMPLE_PIN, env: "staging" as const };
+  const prefix = `staging_${pinned.keyId}.`;
+
+  it("is not read for a pin in a build that doesn't offer it: every read is as it was", async () => {
+    const storage = await built("staging", "ios", { ...STAGING_STATE, [PIN_KEY]: pinText(pinned) });
+    expect(await storage.deviceStore().get("sylo.credential")).toBe(STAGING_STATE["sylo.credential"]);
+    expect(phone.asked).toEqual([`get ${MARKER_KEY}`, `set ${MARKER_KEY}`, "get sylo.credential"]);
+  });
+
+  it("with no pin reads the pin's one name first, then the environment's own store as ever", async () => {
+    const storage = await built("staging", "android", STAGING_STATE, true);
+    expect(await storage.deviceStore().get("sylo.credential")).toBe(STAGING_STATE["sylo.credential"]);
+    expect(phone.asked).toEqual([`get ${PIN_KEY}`, `get ${MARKER_KEY}`, `set ${MARKER_KEY}`, "get sylo.credential"]);
+  });
+
+  it("with a pin keeps the server's state in its own namespace, reading and writing nothing of the cloud's", async () => {
+    const storage = await built("staging", "ios", { ...STAGING_STATE, [MARKER_KEY]: "staging", [PIN_KEY]: pinText(pinned) }, true);
+    expect(await storage.deviceStore().get("sylo.credential")).toBeUndefined();
+    await storage.deviceStore().set("sylo.credential", "server's");
+    await storage.deviceStore().delete("sylo.device");
+    expect(phone.keychain.get("sylo.credential")).toBe(STAGING_STATE["sylo.credential"]);
+    expect(phone.keychain.get("sylo.device")).toBe(STAGING_STATE["sylo.device"]);
+    expect(phone.keychain.get(`${prefix}sylo.credential`)).toBe("server's");
+    expect(phone.asked.filter((line) => /sylo\.(credential|device)$/.test(line) && !line.includes(prefix))).toEqual([]);
+  });
+
+  it("a build that knows nothing of servers finds none of a pinned install's state on the same phone", async () => {
+    const kept = { [MARKER_KEY]: `staging@${pinned.keyId}`, [PIN_KEY]: pinText(pinned), "sylo.credential": "server's", "sylo.device": "{}" };
+    const storage = await built("staging", "ios", kept);
+    expect(await storage.deviceStore().get("sylo.credential")).toBeUndefined();
+    expect(await storage.deviceStore().get("sylo.device")).toBeUndefined();
+    await storage.deviceStore().set("sylo.credential", "cloud's");
+    expect(phone.keychain.get("sylo.credential")).toBe("server's");
+    expect(phone.keychain.get("staging.sylo.credential")).toBe("cloud's");
+  });
+
+  it("is a new store once the install is rebuilt for the pin the person chose, and erases only what the server's namespace wrote", async () => {
+    const storage = await built("staging", "ios", { ...STAGING_STATE, [MARKER_KEY]: "staging" }, true);
+    const cloud = storage.deviceStore();
+    expect(await cloud.get("sylo.credential")).toBe(STAGING_STATE["sylo.credential"]);
+    await expect(storage.eraseServerNamespace()).rejects.toThrow();
+    phone.keychain.set(PIN_KEY, pinText(pinned));
+    storage.installPins.adopt(pinned);
+    storage.replaceStore();
+    const server = storage.deviceStore();
+    expect(server).not.toBe(cloud);
+    await server.set("sylo.credential", "server's");
+    await storage.signedInHere();
+    await storage.eraseServerNamespace();
+    expect(Object.fromEntries(phone.keychain)).toEqual({ ...STAGING_STATE, [MARKER_KEY]: "staging", [PIN_KEY]: pinText(pinned) });
+  });
+
+  it("says whether the install is pinned to whoever asks: unknown until the pin is read, then as read or adopted", async () => {
+    const storage = await built("staging", "ios", { ...STAGING_STATE, [PIN_KEY]: pinText(pinned) }, true);
+    const pinnedNow = await import("../server/pinned.ts");
+    expect(pinnedNow.pinnedState()).toBe("unknown");
+    await storage.installPin();
+    expect(pinnedNow.pinnedState()).toBe("yes");
+    expect(pinnedNow.pinnedEdge()).toBe(new URL(pinned.connect).origin.replace("wss:", "https:"));
+    storage.installPins.adopt(undefined);
+    expect(pinnedNow.pinnedState()).toBe("no");
+    await built("staging", "ios", STAGING_STATE);
+    expect((await import("../server/pinned.ts")).pinnedState()).toBe("no");
+  });
+
+  it("keeps nothing and reads nothing while the pin can't be read", async () => {
+    const storage = await built("staging", "ios", STAGING_STATE, true);
+    const refusing = vi.spyOn(await import("expo-secure-store"), "getItemAsync").mockRejectedValue(new Error("locked"));
+    expect(await storage.deviceStore().get("sylo.credential")).toBeUndefined();
+    await expect(storage.deviceStore().set("sylo.credential", "x")).rejects.toThrow();
+    expect(await storage.leavesKept()).toBe(true);
+    refusing.mockRestore();
   });
 });
 

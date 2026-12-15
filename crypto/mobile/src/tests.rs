@@ -38,6 +38,8 @@ fn the_binding_refuses_every_call_the_native_instance_refuses_each_by_name() {
             ("service_key.import", "a service key is the edge's, never a device's"),
             ("keyrelease.create", "the key-release Worker's keys are its own, never a device's"),
             ("keyrelease.import", "the key-release Worker's keys are its own, never a device's"),
+            ("server_key.create", "a server's identity key is the server's own, never a device's"),
+            ("server_key.import", "a server's identity key is the server's own, never a device's"),
         ]
     );
     for (operation, why) in REFUSED {

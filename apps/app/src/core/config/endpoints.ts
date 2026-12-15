@@ -1,5 +1,7 @@
 // Where the app finds your Sylo and the backend, for the environment it was built for. Builds never reach another environment's: a local build
-// talks to the edge and backend on this machine, only a staging build talks to staging, and a production build talks to production alone.
+// talks to the edge and backend on this machine, only a staging build talks to staging, and a production build talks to production alone. The
+// one other place is a server the person pointed this install at and pinned (crypto objects spec, rule 365): its addresses come only from a
+// proof of that server the crypto core passed, kept in the pin, never from a build setting, a link, a frame or the backend.
 import {
   PRODUCTION_BACKEND,
   PRODUCTION_EDGE_CONNECT,
@@ -50,6 +52,15 @@ export interface Endpoints {
   readonly voiceSamples: string;
 }
 
+/** What the endpoints of an install pinned to a person's server are made from: the pin's environment and its newest proof's addresses. */
+export interface PinnedAddresses {
+  readonly env: Environment;
+  /** The edge's WebSocket address, `wss://` and `/connect`. */
+  readonly connect: string;
+  /** The backend's origin, `https://`. */
+  readonly api: string;
+}
+
 export class ConfigError extends Error {
   override readonly name = "ConfigError";
 }
@@ -73,8 +84,11 @@ const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
 // The Android emulator reaches the machine it runs on at this address; its own loopback is the emulator.
 const ANDROID_HOST_LOOPBACK = "10.0.2.2";
 
-export function endpointsFor(settings: BuildSettings, platform: Platform): Endpoints {
+export function endpointsFor(settings: BuildSettings, platform: Platform, pinned?: PinnedAddresses): Endpoints {
   const env = environment(settings.env);
+  if (pinned !== undefined) {
+    return pinnedEndpoints(env, pinned);
+  }
   const connectUrl = settings.edgeUrl === undefined || settings.edgeUrl === "" ? defaultEdge(env) : ownEdge(env, edgeUrl(settings.edgeUrl));
   const apiUrl = settings.apiUrl === undefined || settings.apiUrl === "" ? defaultApi(env) : ownApi(env, apiOrigin(settings.apiUrl));
   return {
@@ -84,6 +98,35 @@ export function endpointsFor(settings: BuildSettings, platform: Platform): Endpo
     edgeOrigin: originOf(forPlatform(connectUrl, platform)),
     apiOrigin: apiUrl === undefined ? undefined : new URL(forPlatform(apiUrl, platform)).origin,
     acceptsDevTokens: DEV_TOKEN_ENVIRONMENTS.includes(env),
+    downloadPage: DOWNLOAD_PAGES[env],
+    voiceSamples: VOICE_SAMPLES[env],
+  };
+}
+
+/**
+ * A pinned install's endpoints: the edge and the backend the server's proof named, under the build's environment, which the proof's must be.
+ * No dev tokens, and no loopback rewritten for the emulator: a person's server is at a public address. The download page and the voices'
+ * samples stay the build's: the desktop app is ours whichever server a person uses.
+ */
+function pinnedEndpoints(env: Environment, pinned: PinnedAddresses): Endpoints {
+  if (pinned.env !== env) {
+    throw new ConfigError("the server this install was pointed at checks under another environment");
+  }
+  const connect = URL.parse(pinned.connect);
+  const api = URL.parse(pinned.api);
+  if (connect === null || connect.protocol !== "wss:" || connect.pathname !== "/connect" || connect.search !== "" || connect.username !== "") {
+    throw new ConfigError("the server's edge address is a wss:// address of /connect");
+  }
+  if (api === null || api.protocol !== "https:" || api.username !== "" || api.origin !== pinned.api) {
+    throw new ConfigError("the server's backend address is an https:// origin");
+  }
+  return {
+    env,
+    connectUrl: connect.href,
+    connectCallback: callbackOf(connect.href),
+    edgeOrigin: originOf(connect.href),
+    apiOrigin: api.origin,
+    acceptsDevTokens: false,
     downloadPage: DOWNLOAD_PAGES[env],
     voiceSamples: VOICE_SAMPLES[env],
   };

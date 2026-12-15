@@ -523,6 +523,8 @@ pub struct Offer {
     pub join: Option<Vec<u8>>,
     /// A web entry's only, once [`open_offer`] has checked its `join`: what the person is asked to approve. A decoded offer carries none.
     pub web: Option<WebOffer>,
+    /// From change `server`, the joiner's server, which its core writes as `!server` when its instance has one (rules 109 and 367).
+    pub server: Option<[u8; HASH_LEN]>,
 }
 
 /// What a checked `web-join` asks for (rules 254 and 259): the scopes the web device would hold, whether its passkey may be synced to the person's other
@@ -562,7 +564,19 @@ impl Offer {
         let lasting = ext.and_then(|ext| ext.get(LASTING_EXTENSION)).and_then(Value::as_bool) == Some(true);
         let background = ext.and_then(|ext| ext.get(BACKGROUND_EXTENSION)).and_then(Value::as_bool) == Some(true);
         let join = map.get("join").and_then(Value::as_bytes).map(<[u8]>::to_vec);
-        Ok(Self { kind, label: text_of(map, "label")?, device, browser: optional_array_of(map, "browser")?, hands, lasting, background, join, web: None })
+        let server = crate::server::server_of(map);
+        Ok(Self {
+            kind,
+            label: text_of(map, "label")?,
+            device,
+            browser: optional_array_of(map, "browser")?,
+            hands,
+            lasting,
+            background,
+            join,
+            web: None,
+            server,
+        })
     }
 
     /// An offer's message (rule 109), decoded again before it is given out.
@@ -583,14 +597,20 @@ impl Offer {
         if let Some(join) = &self.join {
             map.insert("join", Value::bytes(join))?;
         }
+        let mut ext = Map::new();
         if self.hands {
-            let mut ext = Map::new().with(HANDS_EXTENSION, Value::Bool(true))?;
+            ext.insert(HANDS_EXTENSION, Value::Bool(true))?;
             if self.lasting {
                 ext.insert(LASTING_EXTENSION, Value::Bool(true))?;
             }
             if self.background {
                 ext.insert(BACKGROUND_EXTENSION, Value::Bool(true))?;
             }
+        }
+        if let Some(server) = &self.server {
+            ext.insert(crate::server::SERVER_EXTENSION, Value::bytes(server))?;
+        }
+        if !ext.is_empty() {
             map.insert("ext", Value::Map(ext))?;
         }
         let encoded = cbor::encode(&Value::Map(map)).map_err(|_| Code::InvalidObject)?;
@@ -620,7 +640,8 @@ fn check_offered_device(chain: &Chain, device: &Device) -> Result<()> {
 }
 
 /// Opens the joiner's offer (operation `open_offer`, rule 110), refusing with the first code that applies: the box, as rule 108 says for the
-/// offer; the offer decoded as rule 48 says, of the pairing's kind (`invalid_object`); for a device, a known key that isn't valid
+/// offer; the offer decoded as rule 48 says, of the pairing's kind (`invalid_object`); from change `server`, a `!server` other than the chain's
+/// server, or one where it names none, or none where it names one (`wrong_server`); for a device, a known key that isn't valid
 /// (`invalid_key`), a dev entry on a production verifier (`dev_device`), an id or key a head of the chain lists (`wrong_device`); for a
 /// browser, a session key that isn't valid (`invalid_key`).
 ///
@@ -631,6 +652,11 @@ pub fn open_offer(chain: &Chain, key: &mut PairingKey, kind: Kind, sealed_box: &
     let mut offer = Offer::decode(&message)?;
     if offer.kind != kind {
         return Err(Code::InvalidObject);
+    }
+    // Between steps 2 and 3, before anything of the offer is shown: a joiner of another server, of one where the approver's account has none,
+    // or of none where it has one (rules 110 and 367).
+    if offer.server.as_ref() != chain.server() {
+        return Err(Code::WrongServer);
     }
     match (&offer.device, &offer.browser) {
         (Some(device), _) => {
@@ -778,7 +804,8 @@ fn transferred<H: AsRef<[u8]>>(map: &Map, offer: &Offer, verifier: Verifier, hea
         return Ok(Transferred::Browser { account, grant: grant.to_vec(), id: decoded.id()?, exp: body.exp, kind: body.kind, head, label: body.label });
     }
     let entry = offer.device.as_ref().ok_or(Code::Internal)?;
-    let mut chain = Chain::verify(heads.ok_or(Code::Internal)?, verifier, None)?;
+    // The joiner's own server, which its offer named: a transfer of an account of any other server is refused here (rules 112 and 367).
+    let mut chain = Chain::verify_for(heads.ok_or(Code::Internal)?, verifier, offer.server.as_ref(), None)?;
     if *chain.account() != account {
         return Err(Code::WrongAccount);
     }
@@ -909,6 +936,10 @@ fn check_grant_head(head: &[u8], account: &[u8; HASH_LEN], grant: &Intent, signe
     let decoded = object::decode(ObjectType::Bundle, head)?;
     let body = BundleHead::from_decoded(&decoded)?;
     let id = decoded.id()?;
+    // From change `server`, the head of the joiner's own server, after it decoded and before its account (rules 112 and 367).
+    if body.server != offer.server {
+        return Err(Code::WrongServer);
+    }
     if body.account.unwrap_or(id) != *account {
         return Err(Code::WrongAccount);
     }
@@ -1088,6 +1119,8 @@ pub struct Pairing {
     me: Party,
     kind: Kind,
     stage: Stage,
+    // The server of the instance holding this side, which the joiner's offers name (rule 367).
+    server: Option<[u8; HASH_LEN]>,
     offered: Option<Offered>,
     joining: Option<WebJoining>,
     opened: Option<Offer>,
@@ -1124,7 +1157,15 @@ impl Pairing {
     }
 
     fn of(me: Party, kind: Kind, handshake: Handshake) -> Self {
-        Self { me, kind, stage: Stage::Handshake(handshake), offered: None, joining: None, opened: None }
+        Self { me, kind, stage: Stage::Handshake(handshake), server: None, offered: None, joining: None, opened: None }
+    }
+
+    /// This side as an instance whose server is `server` holds it: a joiner's offers then name that server as `!server` (rule 367), and
+    /// its transfer's chain is checked against it.
+    #[must_use]
+    pub fn of_server(mut self, server: Option<&[u8; HASH_LEN]>) -> Self {
+        self.server = server.copied();
+        self
     }
 
     /// The pairing id.
@@ -1200,12 +1241,15 @@ impl Pairing {
                         background: false,
                         join: None,
                         web: None,
+                        server: None,
                     },
                     Some(keys),
                 )
             }
             _ => return Err(Code::Internal),
         };
+        // The joiner's core writes its own server into every offer it makes, of either kind (rules 109 and 367).
+        let offer = Offer { server: self.server, ..offer };
         let sealed = self.key()?.seal(Step::Offer, &offer.encode()?)?;
         self.offered = Some(Offered { offer: offer.clone(), keys, recipient: None });
         Ok((sealed, offer))
@@ -1313,6 +1357,7 @@ impl Pairing {
             background: false,
             join: Some(join),
             web: None,
+            server: self.server,
         };
         Ok((offer, recipient))
     }
@@ -1580,6 +1625,7 @@ fn browser_offer(label: &str, session: [u8; es256::PUBLIC_LEN]) -> Result<Offer>
         background: false,
         join: None,
         web: None,
+        server: None,
     })
 }
 

@@ -12,11 +12,11 @@ import { windowHome } from "@/core/desktop/home";
 import { type HomeSettings, readHomeSettings } from "@/core/desktop/home-commands";
 import type { ComputerSystem } from "@/core/desktop/home-facts";
 import { thisComputer } from "@/core/home/copy";
+import { usePinned } from "@/core/server/use-pinned";
 import { moveFromSettings } from "@/features/onboarding/where/go";
 import { holdsHere, thisSystem } from "@/features/onboarding/where/host";
 import { DESKTOP } from "@/nav/desktop";
 import { WHERE_MODE } from "@/state/onboarding";
-
 import { connectionsOf } from "../model-connections";
 import { useModel } from "../model-store";
 import { openPlace, useSettingsShell } from "../shell/context";
@@ -92,7 +92,9 @@ export function useMoveIn(
 ): { readonly kind: "here" | "computer" | undefined; readonly computer: string; readonly go: () => void } {
   const params = useLocalSearchParams<{ move?: string }>();
   const forced = MOCK && (params.move === "mac" || params.move === "pc" || params.move === "other") ? params.move : undefined;
-  const offered = forced !== undefined || WHERE_MODE === "on";
+  // a Sylo on a person's own server moves nowhere: a home is the cloud's (core/server/pinned.ts)
+  const pinned = usePinned();
+  const offered = forced !== undefined || (WHERE_MODE === "on" && !pinned);
   const mine = forced === undefined ? holdsHere : forced !== "other";
   const computer = thisComputer(forced === "mac" || forced === "pc" ? forced : thisSystem);
   const kind = moveIn({ mode, mine, offered, ...(where === undefined ? {} : { where }) });

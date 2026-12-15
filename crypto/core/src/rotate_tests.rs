@@ -483,3 +483,25 @@ fn a_rotation_refuses_what_it_cannot_sign_before_anyone_is_asked() {
     let der = phone.der(Role::Biometric, &prepared);
     assert_eq!(phone.device.finish_rotation(pending, &chain, Some((&prepared.body, &der)), random).err(), Some(Code::Internal));
 }
+
+#[test]
+fn a_rotation_on_a_persons_server_carries_its_server_and_the_new_ark_keeps_its_binding() {
+    let server = [0x5e; 32];
+    let random = &mut Counter(9900);
+    let keys = platform_keys(&PHONE, random);
+    let mut device = PlatformDevice::generate(public(&keys), random).unwrap();
+    device.root_mut().bind(Some(&server)).unwrap();
+    let genesis = device.genesis(T0, &plans(), random).unwrap();
+    let mut heads = vec![genesis];
+    let chain = Chain::verify_for(&heads, Verifier::Production, Some(&server), None).unwrap();
+    device.root_mut().bind_account(chain.account()).unwrap();
+    device.root_mut().mark();
+    let phone = Phone { device, keys };
+    let rotated = phone.rotate(&chain, &plan(T0 + 10, Authority::Biometric, Words::None), random).unwrap();
+    heads.push(rotated.head.clone());
+    let after = Chain::verify_for(&heads, Verifier::Production, Some(&server), None).unwrap();
+    assert_eq!((after.rotations(), after.server()), (1, Some(&server)), "the rotation head carries the genesis's server (step 15)");
+    let binding = rotated.device.root().binding().copied().unwrap();
+    assert_eq!((binding.server, binding.account, binding.proven), (server, Some(*chain.account()), true), "the new ARK is held as the old one was");
+    assert_eq!(Chain::verify(&heads, Verifier::Production, None).err(), Some(Code::WrongServer));
+}

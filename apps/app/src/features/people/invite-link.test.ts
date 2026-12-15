@@ -7,6 +7,7 @@ import { getUrlWithReactNavigationConcessions, parseQueryParams } from "expo-rou
 import ts from "typescript";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { filePathOf } from "../../../test-support/file-path";
+import { setPinned } from "../../core/server/pinned";
 import {
   handOpenedInvite,
   INVITE_ROUTES,
@@ -42,6 +43,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  setPinned("no");
 });
 
 describe("why an invite link is read before the router sees it", () => {
@@ -136,6 +138,15 @@ describe("a pasted invite link", () => {
 
   it("is no invite link in a local build", () => {
     expect(readInviteHere(link(), "local")).toBe("not_an_invite_link");
+  });
+
+  it("is no invite link on an install pinned to a person's server, or one whose pin isn't read yet", () => {
+    for (const state of ["yes", "unknown"] as const) {
+      setPinned(state, "https://sylo.example.com");
+      expect(readInviteHere(link(), "staging")).toBe("not_an_invite_link");
+    }
+    setPinned("no");
+    expect(readInviteHere(link(), "staging")).toBe("invite");
   });
 });
 

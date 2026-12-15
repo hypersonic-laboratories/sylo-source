@@ -229,8 +229,8 @@ describe("the billing calls bound to a session", () => {
     expect(owner).toMatch(/billingSessions\(\{ isCompanion, signedIn: isSignedIn \? sessions : undefined, companion: companionTokens \}\)/);
     expect(owner).toMatch(/companionLogin\.state === "kept" \? companionCore\?\.tokens\(\) : undefined/);
     expect(owner).toMatch(/billingApi\(billingTokens, new BillingClient\(/);
-    // the memo's inputs are the session sources themselves, so a new render with the same sessions keeps the same client
-    expect(owner).toMatch(/\}, \[isCompanion, isSignedIn, sessions, companionTokens, endpoints, refusals\]\);/);
+    // the memo's inputs are the session sources themselves and the install's own fetch, so a new render with the same sessions keeps the same client
+    expect(owner).toMatch(/\}, \[isCompanion, isSignedIn, sessions, companionTokens, endpoints, send\]\);/);
     expect(owner).not.toMatch(/isSignedIn && !isCompanion && endpoints\.ok/);
   });
 });
@@ -465,7 +465,7 @@ describe("the Plan screen's source keeps the spec's guards", () => {
   it("says nothing is charged only in the sample, and that Plus opens only where the surface says so", () => {
     expect(screen).not.toContain("Nothing is charged for now");
     expect(screen).toMatch(
-      /footer=\{\s*MOCK && !live \? t`A sample plan, so you can see how Sparks work\. Nothing is charged in this preview\.` : t`What you haven’t used/,
+      /const footer =\s*MOCK && !live\s*\? t`A sample plan, so you can see how Sparks work\. Nothing is charged in this preview\.`\s*: pinned\s*\? undefined\s*: t`What you haven’t used/,
     );
     expect(screen).toMatch(/\{card\.soon \? \(/);
   });

@@ -24,6 +24,7 @@ pub(super) fn dispatch(operation: &str, args: Args<'_>, state: &mut State, rando
     match operation {
         "pairing.create" => {
             let (pairing, secret) = Pairing::create(state.environment()?, kind(args)?, party(args)?, args.uint("exp")?, random)?;
+            let pairing = pairing.of_server(state.server());
             let (id, share) = (pairing.pairing()?, pairing.share()?);
             let handle = state.keep(Object::Pairing(Box::new(pairing)))?;
             Ok(results([("handle", handle), ("pairing", Tape::bytes(&id)), ("secret", Tape::text(&secret)), ("share", Tape::bytes(&share))]))
@@ -40,7 +41,7 @@ pub(super) fn dispatch(operation: &str, args: Args<'_>, state: &mut State, rando
             if !pair::is_secret(secret) {
                 return Err(misuse("a code's secret is 5 symbols of its alphabet"));
             }
-            let pairing = Pairing::join(terms, secret, random)?;
+            let pairing = Pairing::join(terms, secret, random)?.of_server(state.server());
             let share = pairing.share()?;
             Ok(results([("handle", state.keep(Object::Pairing(Box::new(pairing)))?), ("share", Tape::bytes(&share))]))
         }
@@ -210,7 +211,8 @@ fn open_transfer(args: Args<'_>, state: &mut State) -> Result<Tape, Fault> {
                 Joined::Dev(device, chain) => (Object::Device(device), "dev", chain),
             };
             let summary = summary(&chain)?;
-            let device = state.keep(object)?;
+            // A device that joined on an instance with a server is bound to the account it joined (rule 367).
+            let device = state.keep_in_account(object, chain.account())?;
             let chain = state.keep(Object::Chain(chain))?;
             Ok(results([("device", device), ("family", Tape::text(family)), ("chain", chain), ("summary", summary), ("head", Tape::Bytes(head))]))
         }

@@ -1,5 +1,6 @@
 // One place deletes a new root key or a rotation's note: `dropRotation` in ./rotation-keep.ts, which checks its reason itself (the new key
-// copied over the vault and read back, another head at the rotation head's place in the verified chain, or the account deleted). A key
+// copied over the vault and read back, another head at the rotation head's place in the verified chain, the account deleted, or its server
+// left anyway after the person confirmed that this phone's keys for it go). A key
 // erased while its head may be stored leaves an account whose root key nobody holds, so this reads the source and fails a change that
 // deletes either anywhere else, or that names their keys outside that module.
 import { describe, expect, test } from "vitest";
@@ -67,11 +68,20 @@ describe("a new root key and a rotation's note", () => {
     expect(keep.match(/recordKey\(/g) ?? []).toHaveLength(7);
   });
 
-  test("only a deleted account's erase asks for the reason that checks nothing", () => {
+  test("only a deleted account's erase and a server left anyway ask for the reasons that check nothing", () => {
     const device = files.find((file) => file.name === "core/device/app-device.ts")?.text ?? "";
     const callers = files.filter((file) => file.name !== KEEP && file.text.includes("dropForDeletedAccount("));
     expect(callers.map((file) => file.name)).toEqual(["core/device/app-device.ts"]);
     expect(device.match(/dropForDeletedAccount\(/g) ?? []).toHaveLength(1);
+    // leaving a server anyway: a device that opens (forget) and one that doesn't (forgetUnopened), nowhere else
+    const leaving = files.filter((file) => file.name !== KEEP && file.text.includes("dropForLeftServer("));
+    expect(leaving.map((file) => file.name)).toEqual(["core/device/app-device.ts"]);
+    expect(device.match(/dropForLeftServer\(/g) ?? []).toHaveLength(2);
+    // and one place gives that reason: the leave anyway of every device a server's namespace keeps
+    const left = files.filter((file) => /\{ rotation: "left_server" \}/.test(file.text));
+    expect(left.map((file) => file.name)).toEqual(["core/device/this-device.ts"]);
+    expect(left[0]?.text.match(/\{ rotation: "left_server" \}/g) ?? []).toHaveLength(1);
+    expect(left[0]?.text).toContain('const left = { rotation: "left_server" } as const;');
     // and one place says so: the erase of an account that is deleted (its Kit goes with it)
     const asked = files.filter((file) => /\{ rotation: "abandon" \}/.test(file.text));
     expect(asked.map((file) => file.name)).toEqual(["core/device/this-device.ts"]);
@@ -121,10 +131,10 @@ describe("a new root key and a rotation's note", () => {
     );
   });
 
-  test("dropRotation is private, and is called only with one of its three reasons", () => {
+  test("dropRotation is private, and is called only with one of its four reasons", () => {
     expect(keep).not.toMatch(/export (async )?function dropRotation/);
     const calls = [...keep.matchAll(/dropRotation\([^;]*?\{ why: "(\w+)"/g)].map((call) => call[1]);
-    expect(calls.sort()).toEqual(["account_deleted", "completed", "superseded"]);
+    expect(calls.sort()).toEqual(["account_deleted", "completed", "left_server", "superseded"]);
     expect(files.filter((file) => file.name !== KEEP && file.text.includes("dropRotation(")).map((file) => file.name)).toEqual([]);
   });
 

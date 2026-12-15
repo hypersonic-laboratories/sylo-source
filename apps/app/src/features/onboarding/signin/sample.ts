@@ -39,7 +39,9 @@ export type SignInDevState =
   | "right"
   | "resend"
   | "resending"
-  | "network";
+  | "network"
+  | "pinned"
+  | "pinned-code";
 
 const CODE: Partial<SignInView> = { step: "code", sentTo: SAMPLE_EMAIL, email: SAMPLE_EMAIL, left: RESEND_S };
 
@@ -60,6 +62,9 @@ export const SIGN_IN_SEEDS: Record<SignInDevState, Partial<SignInView>> = {
   resend: { ...CODE, left: 0 },
   resending: { ...CODE, left: 0, resending: true },
   network: { ...CODE, line: { text: "Can't reach Sylo right now. Check your connection and try again.", tone: "danger" } },
+  // an install pinned to a person's server (its label under the heading), and its code step for a server that writes the code in its log
+  pinned: {},
+  "pinned-code": CODE,
 };
 
 export function isSignInDevState(state: string | undefined): state is SignInDevState {

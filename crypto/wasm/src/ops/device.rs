@@ -28,7 +28,7 @@ fn key_results(device: &DevDevice, key: Role) -> Result<Tape, Fault> {
 pub(super) fn dispatch(operation: &str, args: Args<'_>, state: &mut State, random: &mut dyn Random) -> Result<Tape, Fault> {
     match operation {
         "dev.create" => Ok(results([("handle", state.keep(Object::Device(Box::new(DevDevice::generate(random)?)))?)])),
-        "dev.import" => Ok(results([("handle", state.keep(Object::Device(Box::new(DevDevice::import(args.bytes("file")?)?)))?)])),
+        "dev.import" => Ok(results([("handle", state.keep(Object::Device(Box::new(DevDevice::import_for(args.bytes("file")?, state.server())?)))?)])),
         "dev.export" => Ok(results([("file", Tape::bytes(&state.device(args.handle("handle")?)?.export()?))])),
         "dev.info" => {
             let device = state.device(args.handle("handle")?)?;
@@ -42,9 +42,11 @@ pub(super) fn dispatch(operation: &str, args: Args<'_>, state: &mut State, rando
             ]))
         }
         "dev.genesis" => {
-            let device = state.device(args.handle("handle")?)?;
+            let device = state.device_mut(args.handle("handle")?)?;
             let plans = args.maps("epochs")?.into_iter().map(super::root::plan).collect::<Result<Vec<_>, Fault>>()?;
-            Ok(results([("head", Tape::Bytes(device.genesis(args.uint("at")?, &plans, random)?))]))
+            let head = device.genesis(args.uint("at")?, &plans, random)?;
+            device.root_mut().bind_account(&super::platform::genesis_account(&head)?)?;
+            Ok(results([("head", Tape::Bytes(head))]))
         }
         "dev.device_entry" => Ok(results([("entry", from_value(&state.device(args.handle("handle")?)?.device_entry()?))])),
         "dev.sign_head" => {
@@ -64,7 +66,8 @@ pub(super) fn dispatch(operation: &str, args: Args<'_>, state: &mut State, rando
             if matches!(kind, ObjectType::PeerLine | ObjectType::PeerCard | ObjectType::PeerItem) {
                 return Err(misuse("a dev device's key signs no line statement, peer card or peer item"));
             }
-            let mut members = args.cbor_map("members")?;
+            // An intent's `aud` and a lock opening's `activation` name a proven activation, and on a marked device only one (rule 369).
+            let mut members = super::server::naming(kind, args.cbor_map("members")?, args, state, device.root())?;
             // Intents, approvals, request proofs, voice consents, envelopes and pre-approvals carry 16 random bytes each; made here, from the platform's generator, when not given.
             if matches!(
                 kind,
@@ -90,8 +93,10 @@ pub(super) fn dispatch(operation: &str, args: Args<'_>, state: &mut State, rando
             Ok(results([("signed", Tape::Bytes(device.sign_cancel_with_identity(&args.cbor_map("members")?, random)?))]))
         }
         "dev.recover" => {
-            let device = DevDevice::recover(state.chain(args.handle("chain")?)?, args.text("words")?, args.bytes("wrap")?, random)?;
-            Ok(results([("handle", state.keep(Object::Device(Box::new(device)))?)]))
+            let chain = state.chain(args.handle("chain")?)?;
+            let account = *chain.account();
+            let device = DevDevice::recover(chain, args.text("words")?, args.bytes("wrap")?, random)?;
+            Ok(results([("handle", state.keep_in_account(Object::Device(Box::new(device)), &account)?)]))
         }
         "dev.log_entry" => {
             let device = state.device(args.handle("handle")?)?;

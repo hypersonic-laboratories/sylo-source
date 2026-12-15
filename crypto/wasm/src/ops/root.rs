@@ -12,6 +12,7 @@ use sylo_crypto_core::otp;
 use sylo_crypto_core::pod;
 use sylo_crypto_core::random::Random;
 use sylo_crypto_core::root::{EpochPlan, HeldLogins, Holder, Root};
+use sylo_crypto_core::server::ActivationTarget;
 use sylo_crypto_core::vault_items::{self, Record, ServedLogin};
 
 use sylo_crypto_core::object::Device;
@@ -180,7 +181,14 @@ fn run(family: &str, action: &str, args: Args<'_>, state: &State, random: &mut d
     let held = state.root(args.handle("handle")?, family)?;
     match action {
         "epoch_entry" => Ok(results([("entry", from_value(&held.epoch_entry(&plan(args)?)?))])),
-        "seal_intent_keys" => Ok(results([("sealed", Tape::Bytes(held.seal_intent_keys(args.bytes("activationKey")?, args.bytes("intent")?, random)?))])),
+        "seal_intent_keys" => {
+            // A proven activation, or an activation key object's bytes, which a marked device refuses (crypto objects spec, rule 369).
+            let target = match args.optional_handle("proven")? {
+                Some(proven) => ActivationTarget::Proven(state.proven(proven)?),
+                None => ActivationTarget::Bytes(args.bytes("activationKey")?),
+            };
+            Ok(results([("sealed", Tape::Bytes(held.seal_intent_keys_to(target, args.bytes("intent")?, random)?))]))
+        }
         "seal_scope_wrap" => scope_wrap(args, state, held, random),
         "sign_lapsed_head" => lapsed_head(args, state, held, random),
         "open" => {

@@ -248,13 +248,14 @@ pub(super) fn pin_of(pinned: Args<'_>) -> Result<Pin, Fault> {
     Ok(Pin { account, head })
 }
 
-/// Checks a chain as the instance's environment's verifier: production's refuses a dev device in any head (rule 63). Every chain an instance
-/// holds came through here, and `chain.extend` checks each later head with the verifier the chain was opened with, so no call skips it.
-/// `pinned` is always given, a pin or null, so every caller says whether it holds one (rule 66).
+/// Checks a chain as the instance's environment's verifier: production's refuses a dev device in any head (rule 63), and one of another
+/// server than the instance's is `wrong_server` (rule 367). Every chain an instance holds came through here, and `chain.extend` checks each
+/// later head with the verifier the chain was opened with, whose step 15 keeps its server, so no call skips it. `pinned` is always given, a
+/// pin or null, so every caller says whether it holds one (rule 66).
 fn open(args: Args<'_>, state: &State) -> Result<Chain, Fault> {
     let heads = args.byte_list("heads")?;
     let pin = if *args.get("pinned")? == Tape::Null { None } else { Some(pin_of(args.map("pinned")?)?) };
-    let mut chain = Chain::verify(&heads, state.deployment()?.verifier(), pin.as_ref())?;
+    let mut chain = Chain::verify_for(&heads, state.deployment()?.verifier(), state.server(), pin.as_ref())?;
     // The instance's own environment, never a caller's: `preview` and `local` take their key page from the deployment's build, which this
     // version doesn't carry yet, so they check no passkey signature (rule 249).
     chain.set_environment(Environment::named(state.environment()?));

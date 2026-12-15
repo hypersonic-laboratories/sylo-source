@@ -40,10 +40,12 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { countdown } from "@/core/auth/code-entry";
 import { isEmailAddress } from "@/core/auth/sign-in-client";
 import type { Environment } from "@/core/config/endpoints";
+import { NO_TAPS, TAPS_TO_OPEN, type Taps, tapped } from "@/core/diagnostics/taps";
 import { announce, distance, duration, ease, haptic, layout, ms, radius, springs, typeScale, useReducedMotion, useTheme } from "@/design";
 import { AgreeLine } from "@/features/onboarding/AgreeLine";
 import { GAZE, KEY_CLEAR, nudgeMascot, QUIZ, StepMascot } from "@/features/onboarding/StepMascot";
 import { StepBack, StepTop } from "@/features/onboarding/StepTop";
+import { SERVER_WORDS } from "@/features/onboarding/server/words";
 import { swapEnter, swapExit } from "@/features/onboarding/swap";
 import { useWideStep, WIDE } from "@/features/onboarding/wide";
 import { useLanguageUpdates } from "@/i18n/Provider";
@@ -130,9 +132,26 @@ export type SignInProps = {
   forceFocus?: boolean;
   /** The companion peeks up over the plate on arrival (dev states start with it already sitting there, as the phone step's do). */
   rise?: boolean;
+  /** A server of the person's own: the hidden way to choose one, or the one this install is pinned to. Absent, the screen is as it always was. */
+  server?: SignInServer;
 };
 
-export function SignIn({ flow, reason, returning = false, acceptsDevTokens, hasClient, env, onLeave, forceFocus, rise = true }: SignInProps) {
+/** What the sign-in screen knows of a server the person chose (core/server). */
+export type SignInServer = {
+  /** The hidden entry, where offered: ten quick taps on the heading, or the heading's own accessibility action. */
+  readonly onEntry?: () => void;
+  /** The server this install is pinned to: its address and its fingerprint's first group, always under the heading, with Change and Leave. */
+  readonly pinned?: {
+    readonly address: string;
+    readonly group: string;
+    /** How the server gives sign-in codes: by email, or written in its own log. */
+    readonly code: "email" | "printed";
+    readonly onChange: () => void;
+    readonly onLeave: () => void;
+  };
+};
+
+export function SignIn({ flow, reason, returning = false, acceptsDevTokens, hasClient, env, onLeave, forceFocus, rise = true, server }: SignInProps) {
   // reads the language: the screen draws again when it changes
   useLanguageUpdates();
   const theme = useTheme();
@@ -270,6 +289,7 @@ export function SignIn({ flow, reason, returning = false, acceptsDevTokens, hasC
                   focused={fieldFocused}
                   onFocusChange={onFocusFor("email")}
                   forceFocus={forceFocus}
+                  server={server}
                 />
               ) : (
                 <CodeStep
@@ -284,6 +304,7 @@ export function SignIn({ flow, reason, returning = false, acceptsDevTokens, hasC
                   focused={fieldFocused}
                   onFocusChange={onFocusFor("code")}
                   forceFocus={forceFocus}
+                  printed={server?.pinned?.code === "printed"}
                 />
               )}
             </Animated.View>
@@ -334,6 +355,7 @@ function EmailStep({
   focused,
   onFocusChange,
   forceFocus,
+  server,
 }: {
   flow: SignInFlow;
   view: SignInView;
@@ -352,6 +374,7 @@ function EmailStep({
   focused: boolean;
   onFocusChange: (focused: boolean) => void;
   forceFocus: boolean | undefined;
+  server: SignInServer | undefined;
 }) {
   useLanguageUpdates();
   const theme = useTheme();
@@ -392,7 +415,8 @@ function EmailStep({
 
   return (
     <>
-      <BrandHeading title={returning ? COPY.welcomeBack : COPY.welcome} lede={COPY.lede} size="compact" align="center" />
+      <EntryHeading title={returning ? COPY.welcomeBack : COPY.welcome} onEntry={server?.onEntry} />
+      {server?.pinned ? <ServerLabel pinned={server.pinned} /> : null}
       {reason ? (
         <Text variant="subheadline.strong" accessibilityRole="alert" align={wide ? "center" : undefined} style={styles.reason}>
           {reason}
@@ -442,7 +466,7 @@ function EmailStep({
                   style={styles.noteIcon}
                 />
                 <Text variant="footnote" color="tertiary" style={styles.noteText}>
-                  {COPY.privacy}
+                  {server?.pinned?.code === "printed" ? SERVER_WORDS.printedPrivacy : COPY.privacy}
                 </Text>
               </Animated.View>
             ) : null}
@@ -480,6 +504,7 @@ function CodeStep({
   focused,
   onFocusChange,
   forceFocus,
+  printed = false,
 }: {
   flow: SignInFlow;
   view: SignInView;
@@ -493,6 +518,8 @@ function CodeStep({
   focused: boolean;
   onFocusChange: (focused: boolean) => void;
   forceFocus: boolean | undefined;
+  /** The server writes the code in its own log rather than emailing it: the words say where to look. */
+  printed?: boolean;
 }) {
   const theme = useTheme();
   const { colors: c } = theme;
@@ -574,7 +601,13 @@ function CodeStep({
 
   return (
     <>
-      <BrandHeading eyebrow={COPY.eyebrow} title={COPY.codeTitle} lede={COPY.codeLede(view.sentTo)} size="compact" align="center" />
+      <BrandHeading
+        eyebrow={COPY.eyebrow}
+        title={printed ? SERVER_WORDS.printedCode : COPY.codeTitle}
+        lede={printed ? SERVER_WORDS.printedHint : COPY.codeLede(view.sentTo)}
+        size="compact"
+        align="center"
+      />
 
       <View style={styles.trayBlock}>
         <View style={[styles.tray, { backgroundColor: c.bg.surface, boxShadow: theme.elevation.card }]}>
@@ -587,7 +620,7 @@ function CodeStep({
             status={view.status}
             forceFocus={forceFocus}
             onFocusChange={onFocusChange}
-            accessibilityLabel={t`Code from the email, 6 digits`}
+            accessibilityLabel={printed ? SERVER_WORDS.printedField : t`Code from the email, 6 digits`}
           />
         </View>
       </View>
@@ -623,7 +656,7 @@ function CodeStep({
               align={wide ? "center" : undefined}
               style={wide ? null : styles.noteText}
             >
-              {view.status === "checking" ? t`Checking…` : (message?.text ?? COPY.resting)}
+              {view.status === "checking" ? t`Checking…` : (message?.text ?? (printed ? SERVER_WORDS.printedResting : COPY.resting))}
             </Text>
           </Animated.View>
         </LayoutAnimationConfig>
@@ -674,7 +707,62 @@ function CodeStep({
   );
 }
 
+/**
+ * The welcome heading. Where the hidden entry is offered it also takes ten quick taps (core/diagnostics/taps.ts) and an accessibility action
+ * of its own, so a screen reader reaches it from the actions list; anywhere else it is the plain heading it always was.
+ */
+function EntryHeading({ title, onEntry }: { title: string; onEntry: (() => void) | undefined }) {
+  const taps = useRef<Taps>(NO_TAPS);
+  if (onEntry === undefined) {
+    return <BrandHeading title={title} lede={COPY.lede} size="compact" align="center" />;
+  }
+  const tap = () => {
+    const next = tapped(taps.current, Date.now(), TAPS_TO_OPEN);
+    taps.current = next.taps;
+    if (next.opens) onEntry();
+  };
+  return (
+    <Pressable
+      onPress={tap}
+      accessibilityRole="header"
+      accessibilityActions={[{ name: ENTRY_ACTION, label: SERVER_WORDS.entry }]}
+      onAccessibilityAction={(event) => {
+        if (event.nativeEvent.actionName === ENTRY_ACTION) onEntry();
+      }}
+    >
+      <BrandHeading title={title} lede={COPY.lede} size="compact" align="center" />
+    </Pressable>
+  );
+}
+
+const ENTRY_ACTION = "ownServer";
+
+/** The server this install is pinned to, under the heading: its address and the first group of its fingerprint, and the two ways on. */
+function ServerLabel({ pinned }: { pinned: NonNullable<SignInServer["pinned"]> }) {
+  return (
+    <View style={styles.server}>
+      <Text variant="footnote" color="secondary" align="center" accessibilityLabel={SERVER_WORDS.label(pinned.address, pinned.group)}>
+        {`${pinned.address} · ${pinned.group}`}
+      </Text>
+      <View style={styles.serverActions}>
+        <Pressable accessibilityRole="button" onPress={pinned.onChange} style={styles.quiet}>
+          <Text variant="footnote" color="tertiary">
+            {SERVER_WORDS.change}
+          </Text>
+        </Pressable>
+        <Pressable accessibilityRole="button" accessibilityHint={SERVER_WORDS.leaveHint} onPress={pinned.onLeave} style={styles.quiet}>
+          <Text variant="footnote" color="tertiary">
+            {SERVER_WORDS.leave}
+          </Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  server: { alignItems: "center", gap: 2, marginTop: 6 },
+  serverActions: { flexDirection: "row", gap: 16 },
   fill: { flex: 1 },
   content: { paddingHorizontal: layout.gutter.compact, flexGrow: 1 },
   column: { width: "100%", maxWidth: layout.onboardingColumn, alignSelf: "center" },

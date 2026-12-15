@@ -156,8 +156,17 @@ const KIB = 1024;
 // adoption's checks and Vault record, and their two calls) take a local release build with the remapped paths from 1510258 bytes raw on its main to 1522180
 // (1486.5 KiB, 11.6 KiB over), and from 534882 gzipped to 541113 by this test (528.4 KiB, 6.1 KiB over). Both calls run in the module: the Durable Object makes, a web device adopts.
 // The raw line is raised by 14 KiB and the gzip line by 6 KiB, since a CI build has landed over a local one.
-const RELEASE_RAW = 1492 * KIB;
-const RELEASE_GZIP = 531 * KIB;
+// A person's own server (crypto objects change `server`, rules 363 to 369: the server proof's members and check, the origin's normal form with its
+// IPv4 and IPv6 forms, the fingerprint, `!server` on heads and offers, the kept record's binding, the server key, the nonces and proven activations
+// behind handles, and their calls) takes it from 1522830 bytes raw on its main to 1581459 by the same local build with the remapped paths
+// (1544.4 KiB, 57.3 KiB more), and from 541270 to 563495 gzipped by this test (550.3 KiB, 21.7 KiB more). The raw line is raised by 56 KiB and
+// the gzip line by 22 KiB, as a CI build has landed over a local one. What a refused proof reports beside its code (rule 364) takes it to 1583975
+// raw (1546.8 KiB, 2.5 KiB more) and 563850 gzipped (550.6 KiB, 0.3 KiB more), its fault boxed so no operation's result grows: the raw line is raised
+// by 2 KiB more and the gzip line stays. The hosts that end in a number, rule G's four places, the re-seal, a connection's forward proofs and the
+// members digest take it to 1585555 raw (1548.4 KiB, 1.5 KiB more) and 564671 gzipped (551.4 KiB, 0.8 KiB more): the raw line is raised by 2
+// KiB and the gzip line by 1 KiB, to keep the margin a CI build has landed over a local one.
+const RELEASE_RAW = 1552 * KIB;
+const RELEASE_GZIP = 554 * KIB;
 // Every instance starts with its stack (128 KiB, tools/ci/rust.sh) and the module's data, the public suffix list's 150 KB of rules among it;
 // one per person's object, so this counts per person. The module's data, the Hub reader's included, crossed a 64 KiB page: 384 to 448 KiB.
 const INSTANCE_START = 448 * KIB;

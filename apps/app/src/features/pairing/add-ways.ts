@@ -21,6 +21,11 @@ export interface AddWayFacts {
   readonly webApp?: string | undefined;
   /** Whether this build has Sylo in Chrome (RELEASE.chromeExtension, only where its Chrome Web Store item is): without it, Chrome isn't offered. */
   readonly chrome: boolean;
+  /**
+   * The install is pinned to a person's server: no browser way and no Chrome way, as both sign in at Sylo's own service (our web app, our
+   * extension), where the person would make a second account.
+   */
+  readonly pinned?: boolean;
 }
 
 /** Sylo on the web's address for an environment: production's and staging's; none for a local build, whose web app is this machine's. */
@@ -55,12 +60,15 @@ export function addWays(facts: AddWayFacts): readonly AddWay[] {
           ? t`Get the Sylo app for Mac, Windows or Linux, then sign in.`
           : t`Get the Sylo app for Mac, Windows or Linux at ${download}, then sign in.`,
     },
-    {
-      kind: "web",
-      title: t`A browser`,
-      line: web === undefined ? t`Open Sylo on the web and sign in.` : t`Go to ${web} and sign in.`,
-    },
   ];
+  if (facts.pinned === true) {
+    return ways;
+  }
+  ways.push({
+    kind: "web",
+    title: t`A browser`,
+    line: web === undefined ? t`Open Sylo on the web and sign in.` : t`Go to ${web} and sign in.`,
+  });
   if (facts.chrome) {
     ways.push({ kind: "extension", title: t`Chrome on a computer`, line: t`Add Sylo from the Chrome Web Store, then open it from Chrome's toolbar.` });
   }

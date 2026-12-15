@@ -14,8 +14,10 @@ import { router, useLocalSearchParams, useNavigation } from "expo-router";
 import { type ReactNode, useRef, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { usePinned } from "@/core/server/use-pinned";
 import { layout, useTheme } from "@/design";
 import { useDevScroll } from "@/dev/useDevScroll";
+import { useDevPinned } from "@/features/settings/dev-pinned";
 import { openSettingsPage } from "@/features/settings/shell/open-page";
 import { useNow } from "@/features/things/useNow";
 import { useLanguageUpdates } from "@/i18n/Provider";
@@ -124,7 +126,10 @@ const Waiting = ({ unreadable }: { unreadable: boolean }) => (unreadable ? <Unre
 const toThing = (thing: Thing) => (thing.kind === "app" ? router.push(`/drive/storage/app/${thing.id}` as never) : router.push(driveHref(thing.id) as never));
 
 export function StorageScreen() {
+  useDevPinned();
   useLanguageUpdates();
+  // the view's words follow the pin (./model.ts reads it): drawn again when it is chosen, changed or left
+  usePinned();
   const params = useLocalSearchParams<Params>();
   const { view, items, unreadable } = useStorageScreen(params);
   const back = useBack("/drive");

@@ -380,3 +380,63 @@ describe(`crypto-objects-made ${madeFile.version.major}.${madeFile.version.minor
     expect(MADE_ERRORS.filter((code) => elsewhere.includes(code))).toEqual([]);
   });
 });
+
+// The vectors of change `server` (rules 363 to 369) are their own file too: its ten operations, and the three shared ones its cases also use.
+const SERVER_OPERATIONS = [
+  "normalise_origin",
+  "server_fingerprint",
+  "make_server_proof",
+  "verify_server_proof",
+  "server_proof_refusal",
+  "verify_connection_proofs",
+  "members_digest",
+  "name_activation",
+  "open_kept_device",
+  "seal_intent_keys",
+  "decode_object",
+  "verify_bundle",
+  "open_offer",
+];
+// The codes the change adds to this spec's table, whose cases are in its own vector file.
+const SERVER_ERRORS = [
+  "wrong_env",
+  "wrong_use",
+  "server_changed",
+  "server_moved",
+  "wrong_server",
+  "unproven_activation",
+  "record_unsealed",
+  "superseded_activation",
+];
+const serverFile = parseVectorFile(readFileSync(new URL(vectorFilePath("crypto-objects-server", 1), repoRoot), "utf8"), "crypto-objects-server", 1);
+
+describe(`crypto-objects-server ${serverFile.version.major}.${serverFile.version.minor} vector file`, () => {
+  test("names only its operations and the spec's error codes, and covers each operation with a case that succeeds", () => {
+    const named = new Set(serverFile.cases.map((vector) => vector.operation));
+    const succeeding = new Set(serverFile.cases.flatMap((vector) => ("error" in vector ? [] : [vector.operation])));
+    const codes = new Set(serverFile.cases.flatMap((vector) => ("error" in vector ? [vector.error] : [])));
+    expect([...named].filter((operation) => !SERVER_OPERATIONS.includes(operation))).toEqual([]);
+    expect(SERVER_OPERATIONS.filter((operation) => !succeeding.has(operation))).toEqual([]);
+    expect([...codes].filter((code) => !ERRORS.includes(code) && !SERVER_ERRORS.includes(code))).toEqual([]);
+  });
+
+  test("covers every code the change adds, and no other file's case names one", () => {
+    const codes = new Set(serverFile.cases.flatMap((vector) => ("error" in vector ? [vector.error] : [])));
+    expect(SERVER_ERRORS.filter((code) => !codes.has(code))).toEqual([]);
+    const elsewhere = [...file.cases, ...lockFile.cases, ...rotateFile.cases, ...peersFile.cases, ...madeFile.cases].flatMap((vector) =>
+      "error" in vector ? [vector.error] : [],
+    );
+    expect(SERVER_ERRORS.filter((code) => elsewhere.includes(code))).toEqual([]);
+  });
+
+  test("a refusal's report names a code of the table, a fingerprint only beside server_changed and an origin only beside wrong_origin", () => {
+    const reports = serverFile.cases.flatMap((vector) => (vector.operation === "server_proof_refusal" && "expected" in vector ? [vector.expected] : []));
+    expect(reports.some((report) => report.names().includes("fingerprint")) && reports.some((report) => report.names().includes("origin"))).toBe(true);
+    for (const report of reports) {
+      const code = report.text("code");
+      expect([...ERRORS, ...SERVER_ERRORS]).toContain(code);
+      const allowed = ["code", ...(code === "server_changed" ? ["fingerprint"] : []), ...(code === "wrong_origin" ? ["origin"] : [])];
+      expect(report.names().filter((name) => !allowed.includes(name))).toEqual([]);
+    }
+  });
+});

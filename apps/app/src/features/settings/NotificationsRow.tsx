@@ -11,6 +11,8 @@ import type { NotificationsCore } from "@/core/notifications/notifications-core"
 import { notificationsRowWords } from "@/core/notifications/offer-words";
 import { notificationsRowState, pressNotificationsRow, rowPress } from "@/core/notifications/settings-row";
 import { useNotifications } from "@/core/notifications/use-notifications";
+import { usePinned } from "@/core/server/use-pinned";
+import { SERVER_WORDS } from "@/features/onboarding/server/words";
 import { useLanguageUpdates } from "@/i18n/Provider";
 import { useSession } from "@/session/session";
 import { type Glyph, Row } from "./parts";
@@ -19,11 +21,14 @@ const BELL: Glyph = { ios: "bell", android: "notifications", web: "notifications
 
 export function NotificationsRow() {
   useLanguageUpdates();
+  const pinned = usePinned();
   const real = useSession((s) => s.notifications);
   const core = pretend ?? real;
   const snapshot = useNotifications(core);
   const state = notificationsRowState(snapshot);
   const press = rowPress(snapshot);
+  // a person's own server can send no push yet (nothing reaches a phone without our relay): said, with nothing to turn on
+  if (pinned) return <Row icon={BELL} title={t`Notifications`} line={SERVER_WORDS.noPush} />;
   if (core === undefined || state === undefined || press === undefined) return null;
   const words = notificationsRowWords(press);
   return (

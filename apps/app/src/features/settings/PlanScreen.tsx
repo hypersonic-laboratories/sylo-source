@@ -53,6 +53,7 @@ import type { StoreProduct } from "@/core/billing/purchases/types";
 import { type OpenBilling, useBilling } from "@/core/billing/use-billing";
 import { webLinkFeature } from "@/core/billing/web-link/gate";
 import { listenForReturns, WindowReturn } from "@/core/billing/window-return";
+import { usePinned } from "@/core/server/use-pinned";
 import { radius, useTheme } from "@/design";
 import { overageWords } from "@/features/library/storage/model";
 import { useStorageKnown, useStorageRead } from "@/features/library/sync";
@@ -63,9 +64,11 @@ import { RELEASE } from "@/release";
 import { useSession } from "@/session/session";
 import { useAgentName } from "@/state/onboarding";
 import { Button, Field, lastWordsTogether, Text } from "@/ui";
+import { useDevPinned } from "./dev-pinned";
 import { PRIVACY, TERMS } from "./glyphs";
 import { openSite, SITE } from "./links";
 import { ErrorLine, Group, Row, SettingsPage } from "./parts";
+import { noLimitWords, storageWords } from "./plan-card";
 import { SparksMeter } from "./SparksMeter";
 import { SparksUsageSection } from "./SparksUsageScreen";
 import {
@@ -103,6 +106,7 @@ type Busy = StripeDoor | "code" | "apple-plus" | "apple-pro" | "restore" | "mana
 const ROUTER_SETTLES_MS = 300;
 
 export function PlanScreen() {
+  useDevPinned();
   useLanguageUpdates();
   const { colors } = useTheme();
   const name = useAgentName();
@@ -152,6 +156,15 @@ export function PlanScreen() {
 
   const usedBytes = bytes(storage.used);
   const limitBytes = storage.limit ? bytes(storage.limit) : "";
+  const pinned = usePinned();
+  const stored = storageWords(usedBytes, limitBytes, pinned);
+  // a week with no limit has nothing to carry over; the sample says it is one
+  const footer =
+    MOCK && !live
+      ? t`A sample plan, so you can see how Sparks work. Nothing is charged in this preview.`
+      : pinned
+        ? undefined
+        : t`What you haven’t used doesn’t carry over.`;
   const storagePct = storage.limit ? Math.min(100, (storage.used / storage.limit) * 100) : 0;
 
   // Billing: closed (a 404, `{ open: false }`, no session) leaves this screen as it was before; open adds the ways to buy this platform has
@@ -184,7 +197,7 @@ export function PlanScreen() {
       current = false;
     };
   }, [appleOpen, deps, storeTries]);
-  const surface = planSurface({ os, store: sample?.store ?? RELEASE.store, billing, unread, tier: plan?.tier, apple: side });
+  const surface = planSurface({ os, store: sample?.store ?? RELEASE.store, billing, unread, tier: plan?.tier, apple: side, pinned });
   const [busy, setBusy] = useState<Busy | undefined>(undefined);
   // a problem with Stripe's page or the plan (shown above the plans) and one with the code (shown in the code's own group, where the person is looking)
   const [problem, setProblem] = useState<BillingProblem | undefined>(undefined);
@@ -407,12 +420,7 @@ export function PlanScreen() {
   };
 
   return (
-    <SettingsPage
-      title={t`Plan & Sparks`}
-      footer={
-        MOCK && !live ? t`A sample plan, so you can see how Sparks work. Nothing is charged in this preview.` : t`What you haven’t used doesn’t carry over.`
-      }
-    >
+    <SettingsPage title={t`Plan & Sparks`} {...(footer === undefined ? {} : { footer })}>
       {/* the balance, and the same meter as Settings' card */}
       <View style={[styles.hero, { backgroundColor: colors.bg.surface }]}>
         {plan === undefined || left === undefined ? (
@@ -420,9 +428,7 @@ export function PlanScreen() {
             {t`Asking ${name} for your plan…`}
           </Text>
         ) : left === null ? (
-          <Text variant="title.2">
-            <Trans>Unlimited with your own keys</Trans>
-          </Text>
+          <Text variant="title.2">{noLimitWords(pinned).title}</Text>
         ) : (
           <>
             <RollingNumber value={amount(left)} variant="numeric.display" accessibilityLabel={t`${leftAmount} Sparks left this week`} />
@@ -449,17 +455,15 @@ export function PlanScreen() {
       {/* the sample's storage is not a number about anyone: a signed-in build leaves it out until storage is read */}
       {!storageKnown ? null : (
         <Group title={t`Storage`}>
-          <View
-            style={styles.storage}
-            accessible
-            accessibilityLabel={storage.limit ? t`Storage: ${usedBytes} of ${limitBytes}` : t`Storage: ${usedBytes} of unlimited`}
-          >
+          <View style={styles.storage} accessible accessibilityLabel={stored.label}>
             <Text variant="body" style={styles.tabular}>
-              {storage.limit ? t`${usedBytes} of ${limitBytes}` : t`${usedBytes} of your own disk`}
+              {stored.line}
             </Text>
-            <View style={[styles.bar, { backgroundColor: colors.bg.sunken }]}>
-              <View style={[styles.barFill, { width: `${storagePct}%`, backgroundColor: colors.accent.solid }]} />
-            </View>
+            {stored.bar ? (
+              <View style={[styles.bar, { backgroundColor: colors.bg.sunken }]}>
+                <View style={[styles.barFill, { width: `${storagePct}%`, backgroundColor: colors.accent.solid }]} />
+              </View>
+            ) : null}
             {overage ? (
               <Text variant="footnote" color="secondary">
                 {overageWords(overage)}

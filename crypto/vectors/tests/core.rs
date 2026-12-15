@@ -139,6 +139,15 @@ fn crypto_objects_made_v1_vectors_pass() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
+fn crypto_objects_server_v1_vectors_pass() -> Result<(), Box<dyn Error>> {
+    let file = load("crypto-objects-server", 1)?;
+    let ours =
+        VectorFile { cases: file.cases.iter().filter(|case| vectors::CRYPTO_OBJECTS_SERVER.contains(&case.operation.as_str())).cloned().collect(), ..file };
+    run(&ours, |case| check("crypto-objects-server", case))?;
+    Ok(())
+}
+
+#[test]
 fn this_runner_claims_exactly_what_it_runs() {
     let claims = coverage::read(&coverage::rust_side()).expect("the Rust side's claims file reads");
     let runs = |operations: &[&str]| operations.iter().map(|operation| String::from(*operation)).collect::<BTreeSet<_>>();
@@ -147,6 +156,7 @@ fn this_runner_claims_exactly_what_it_runs() {
     assert_eq!(coverage::claimed(&claims, "core (Rust)", "crypto-objects-rotate"), runs(&vectors::CRYPTO_OBJECTS_ROTATE));
     assert_eq!(coverage::claimed(&claims, "core (Rust)", "crypto-objects-peers"), runs(&vectors::CRYPTO_OBJECTS_PEERS));
     assert_eq!(coverage::claimed(&claims, "core (Rust)", "crypto-objects-made"), runs(&vectors::CRYPTO_OBJECTS_MADE));
+    assert_eq!(coverage::claimed(&claims, "core (Rust)", "crypto-objects-server"), runs(&vectors::CRYPTO_OBJECTS_SERVER));
     assert_eq!(coverage::claimed(&claims, "core (Rust)", "backend-api"), runs(&vectors::BACKEND_API));
     assert_eq!(coverage::claimed(&claims, "core (Rust)", "key-release"), runs(&vectors::KEY_RELEASE));
     assert_eq!(coverage::claimed(&claims, "core (Rust)", "hub"), runs(&vectors::HUB));

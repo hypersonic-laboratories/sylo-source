@@ -282,11 +282,19 @@ export class CurrentDevice {
     this.#observe();
   }
 
+  /** Lets go of the device opened here, if any: its keys leave the core's memory and what it stored stays, for the next install to open. */
+  async close(): Promise<void> {
+    const opened = this.#opened;
+    this.#opened = undefined;
+    this.#current = undefined;
+    (await opened?.catch(() => undefined))?.close();
+  }
+
   /**
    * Erases the current device here, its keys and its record, as its account was deleted: the next open makes a new device, as on a new
    * install, for whatever account comes next.
    */
-  async forget(options: { readonly rotation?: "abandon" } = {}): Promise<void> {
+  async forget(options: { readonly rotation?: "abandon" | "left_server" } = {}): Promise<void> {
     const device = await this.open();
     // first, and it may refuse (a rotation it keeps and hasn't seen through): the device then stays the current one, with nothing erased
     await device?.forget(options);

@@ -59,6 +59,9 @@ PEERS_VECTOR_FILE = HERE.parents[1] / "docs" / "specs" / PEERS_SPEC / "v1.vector
 # Change `pod-made-logins` (rules 360 to 362): its cases are their own file too, as the main one has no room left.
 MADE_SPEC = "crypto-objects-made"
 MADE_VECTOR_FILE = HERE.parents[1] / "docs" / "specs" / MADE_SPEC / "v1.vectors.json"
+# Change `server` (rules 363 to 369): its cases are their own file too.
+SERVER_SPEC = "crypto-objects-server"
+SERVER_VECTOR_FILE = HERE.parents[1] / "docs" / "specs" / SERVER_SPEC / "v1.vectors.json"
 WORD_LIST = HERE / "bip39-english.txt"
 WORD_LIST_SHA256 = "2f5eed53a4727b4bf8880d8f3f199efc90e58503646d9ff8eff3a2ed3b24dbda"
 
@@ -568,6 +571,7 @@ def check_bundle(body: dict[str, Value]) -> None:
     check_head_home(body, later)
     check_head_links(body, later)
     check_head_rotate(body, later)
+    check_head_server(body)
 
 
 # Change `rotate` (rules 330 to 343): what a head carries for it, and the two statements.
@@ -1133,6 +1137,8 @@ def check_pair_offer(obj: dict[str, Value]) -> None:
     # `background` says a hands offer's extension accepts a grant signed with a background key (rule 109): not critical, a boolean true, only beside `!hands`.
     if isinstance(ext, dict) and "background" in ext:
         invalid("!hands" in ext and ext["background"] is True, "ext.background is true, beside ext.!hands")
+    # From change `server`, the joiner's server, in an offer of either kind (rule 109).
+    check_offer_server(obj)
 
 
 def check_pair_transfer(obj: dict[str, Value]) -> None:
@@ -2399,7 +2405,7 @@ def check_rotation_head(chain_state: dict[str, Value], before: dict[str, Value],
         raise Refused("bad_signature", "pop doesn't verify under the new identity")
 
 
-def verify_chain(heads: list[bytes], production: bool, pinned: dict[str, Value] | None = None) -> Chain:
+def verify_chain(heads: list[bytes], production: bool, pinned: dict[str, Value] | None = None, server: bytes | None = None) -> Chain:
     require(pinned is None or ("seq" in pinned) == ("head" in pinned), "a pin is its account alone, or its account with seq and head together")
     if not heads:
         raise Refused("chain_broken", "no heads")
@@ -2475,6 +2481,9 @@ def verify_chain(heads: list[bytes], production: bool, pinned: dict[str, Value] 
         if rotate is not None:
             state = {"identity": identity, "replaced": replaced, "ids": device_ids, "recovery": recovery}
             check_rotation_head(state, bodies[-1], body, digest, found)
+        # Step 15, from change `server`, on every head, rotation heads included: every head carries the genesis's `!server`, or none does.
+        if bodies and ext.get(SERVER_EXT) != bodies[0].get("ext", {}).get(SERVER_EXT):
+            raise Refused("server_moved", "a head whose !server isn't the genesis's")
         # From change `peers` (rules 357 and 358): the head's own trusted signer, the one that signed its authority, which comes first in
         # signers, or, on a head with none, its device-change statement when a trusted biometric key signed that. The genesis has none.
         if found["authority"]:
@@ -2521,6 +2530,9 @@ def verify_chain(heads: list[bytes], production: bool, pinned: dict[str, Value] 
         # Rule 291: the chain keeps every link, the first for each scope and older epoch.
         for link in ext.get(LINKS, []):
             links.setdefault((link["scope"], link["epoch"]), link)
+    # From change `server` (rule 367): the verifier's own server, after the chain's checks and before the pin's.
+    if bodies[0].get("ext", {}).get(SERVER_EXT) != server:
+        raise Refused("wrong_server", "a chain of another server than the verifier's")
     if pinned is not None:
         if pinned["account"] != ids[0]:
             raise Refused("wrong_account", "another account's chain")
@@ -3302,6 +3314,9 @@ def offer_of(data: bytes, kind: str) -> dict[str, Value]:
 def open_offer(chain: Chain, production: bool, key: bytes, pairing: bytes, kind: str, data: bytes) -> dict[str, Value]:
     """Rule 110."""
     offer = offer_of(open_box(key, pairing, "offer", data), kind)
+    # From change `server`, between steps 2 and 3: an offer of another server than the approver's chain names (rules 110 and 367).
+    if offer.get("ext", {}).get(SERVER_EXT) != chain_server(chain):
+        raise Refused("wrong_server", "an offer of another server than the approver's")
     if kind == "browser":
         if not es256_public_valid(offer["browser"]):
             raise Refused("invalid_key", "the session key isn't a valid ES256 key")
@@ -4457,7 +4472,7 @@ def run(operation: str, inputs: dict[str, Value]) -> dict[str, Value]:
     if operation == "verify_receipt":
         return verify_receipt(inputs["keyrelease_pk"], inputs["account"], inputs["receipt"], inputs.get("previous"))
     if operation == "verify_bundle":
-        chain = verify_chain(inputs["heads"], inputs["production"], inputs.get("pinned"))
+        chain = verify_chain(inputs["heads"], inputs["production"], inputs.get("pinned"), inputs.get("server"))
         return {"account": chain.account, "seq": len(chain.ids) - 1, "head": chain.ids[-1]}
     if operation == "derive_recovery_signing":
         pk = ed25519_public(recovery_signing_seed(inputs["entropy"]))
@@ -4569,9 +4584,11 @@ def run(operation: str, inputs: dict[str, Value]) -> dict[str, Value]:
         return held_records(inputs)
     if operation in PEERS_UNCHAINED:
         return PEERS_UNCHAINED[operation](inputs)
+    if operation in SERVER_UNCHAINED:
+        return SERVER_UNCHAINED[operation](inputs)
     if operation not in CHAINED and operation not in PEERS_CHAINED:
         raise ValueError(f"no operation {operation}")
-    chain = verify_chain(inputs["heads"], inputs["production"], inputs.get("pinned"))
+    chain = verify_chain(inputs["heads"], inputs["production"], inputs.get("pinned"), inputs.get("server"))
     chain.environment, chain.clock, chain.proved = inputs.get("environment"), inputs.get("now"), inputs.get("proved")
     if operation in PEERS_CHAINED:
         return PEERS_CHAINED[operation](chain, inputs)
@@ -22397,6 +22414,1011 @@ def pod_made_cases(cases: Cases) -> None:
         "wrong_recipient")
 
 
+# Change `server` (rules 363 to 369): a server a person runs for themselves. Its cases are their own file, as change `peers`'s are.
+
+SERVER_EXT = "!server"
+ORIGIN_LIMIT = 255
+ADDRESS_LIMIT = 260
+SERVER_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
+SERVER_MEMBERS = {"v", "type", "use", "env", "identity", "origin", "connect", "api", "release", "apiVersion", "code", "nonce"}
+LDH_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+IPV4_PART = re.compile(r"0|[1-9][0-9]{0,2}")
+API_VERSION = re.compile(r"(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})")
+KNOWN_CRITICAL["bundle"] = KNOWN_CRITICAL["bundle"] | {SERVER_EXT}
+KNOWN_CRITICAL["pair-offer"] = KNOWN_CRITICAL["pair-offer"] | {SERVER_EXT}
+
+
+def is_dns_name(host: str) -> bool:
+    """Rule 124's host: 2 to 127 lowercase labels, at most 253 characters, the last not digits alone."""
+    labels = host.split(".")
+    return len(host) <= 253 and 2 <= len(labels) <= 127 and all(LDH_LABEL.fullmatch(label) for label in labels) and not labels[-1].isdigit()
+
+
+def is_ipv4_text(host: str) -> bool:
+    parts = host.split(".")
+    return len(parts) == 4 and all(IPV4_PART.fullmatch(part) and int(part) <= 255 for part in parts)
+
+
+def ends_in_a_number(host: str) -> bool:
+    """The URL Standard's ends in a number checker: the last label, a final empty one dropped, is ASCII digits, or 0x or 0X and zero or more hex
+    digits. fetch parses such a host as IPv4."""
+    parts = host.split(".")
+    if len(parts) > 1 and parts[-1] == "":
+        parts.pop()
+    last = parts[-1]
+    if last and all(c in "0123456789" for c in last):
+        return True
+    return last[:2] in ("0x", "0X") and all(c in "0123456789abcdefABCDEF" for c in last[2:])
+
+
+def ipv6_parse(text: str) -> list[int] | None:
+    """Lowercase hex groups with at most one `::`, no dotted tail: the eight groups, or None."""
+    if not text or re.fullmatch(r"[0-9a-f:]+", text) is None:
+        return None
+
+    def groups(part: str) -> list[int] | None:
+        if part == "":
+            return []
+        parsed = []
+        for group in part.split(":"):
+            if not 1 <= len(group) <= 4:
+                return None
+            parsed.append(int(group, 16))
+        return parsed
+
+    if "::" in text:
+        head, _, tail = text.partition("::")
+        if "::" in tail:
+            return None
+        h, t = groups(head), groups(tail)
+        if h is None or t is None or len(h) + len(t) > 7:
+            return None
+        return h + [0] * (8 - len(h) - len(t)) + t
+    whole = groups(text)
+    return whole if whole is not None and len(whole) == 8 else None
+
+
+def ipv6_serialized(groups: list[int]) -> str:
+    """The WHATWG URL standard's IPv6 serializer: the first longest run of two or more zero groups compressed, lowercase, no leading zeros."""
+    start, length, i = None, 1, 0
+    while i < 8:
+        if groups[i] != 0:
+            i += 1
+            continue
+        j = i
+        while j < 8 and groups[j] == 0:
+            j += 1
+        if j - i > length:
+            start, length = i, j - i
+        i = j
+    hexed = [format(group, "x") for group in groups]
+    if start is None:
+        return ":".join(hexed)
+    return ":".join(hexed[:start]) + "::" + ":".join(hexed[start + length :])
+
+
+def is_port(text: str) -> bool:
+    return re.fullmatch(r"[1-9][0-9]{0,4}", text) is not None and int(text) <= 65535 and int(text) != 443
+
+
+def split_authority(rest: str) -> tuple[str, str | None] | None:
+    """A host in rule 363's form and the port text after it (unchecked), or None."""
+    if rest.startswith("["):
+        close = rest.find("]")
+        if close < 0:
+            return None
+        host, tail = rest[: close + 1], rest[close + 1 :]
+        if tail and not tail.startswith(":"):
+            return None
+        groups = ipv6_parse(host[1:-1])
+        if groups is None or ipv6_serialized(groups) != host[1:-1]:
+            return None
+        return host, (tail[1:] if tail else None)
+    host, colon, port = rest.partition(":")
+    if not (is_ipv4_text(host) or (is_dns_name(host) and not ends_in_a_number(host))):
+        return None
+    return host, (port if colon else None)
+
+
+def address_host(text: Value, scheme: str, suffix: str) -> str | None:
+    """The host of an address of `scheme` in rule 363's form, any port but 443, `suffix` after it."""
+    if not isinstance(text, str) or not text.startswith(scheme) or not text.endswith(suffix):
+        return None
+    rest = text[len(scheme) : len(text) - len(suffix)]
+    found = split_authority(rest)
+    if found is None or (found[1] is not None and not is_port(found[1])):
+        return None
+    return found[0]
+
+
+def origin_host(text: Value) -> str | None:
+    host = address_host(text, "https://", "")
+    return host if host is not None and len(text.encode()) <= ORIGIN_LIMIT else None
+
+
+def normalise_origin(address: str) -> str:
+    """Rule 363's normalisation of what the person typed."""
+    invalid(len(address.encode()) <= ADDRESS_LIMIT, "an address past 260 bytes")
+    if address.startswith("https://"):
+        rest = address[len("https://") :]
+    else:
+        invalid("://" not in address, "a scheme other than https")
+        rest = address
+    if rest.endswith("/"):
+        rest = rest[:-1]
+    found = split_authority(rest)
+    invalid(found is not None, "no host in rule 363's form")
+    host, port = found
+    if port is None or port == "443":
+        origin = f"https://{host}"
+    else:
+        invalid(is_port(port), "a port out of its form")
+        origin = f"https://{host}:{port}"
+    invalid(len(origin.encode()) <= ORIGIN_LIMIT, "an origin past 255 bytes")
+    return origin
+
+
+def server_id(identity: bytes) -> bytes:
+    return key_id("ed25519", identity)
+
+
+def server_fingerprint(identity: bytes) -> dict[str, Value]:
+    """Rule 366."""
+    if not ed_point_valid(identity):
+        raise Refused("invalid_key", "the identity isn't a valid key")
+    server = server_id(identity)
+    return {"server": server, "fingerprint": fingerprint_of(server)}
+
+
+def fingerprint_of(server: bytes) -> str:
+    n = int.from_bytes(server[:16], "big") % (31**20)
+    symbols = ""
+    for _ in range(20):
+        n, digit = divmod(n, 31)
+        symbols = SERVER_ALPHABET[digit] + symbols
+    return "-".join(symbols[i : i + 5] for i in range(0, 20, 5))
+
+
+def check_server_proof(body: dict[str, Value]) -> None:
+    """Rule 363's members of a server proof."""
+    kind = body.get("use")
+    invalid(kind in ("server", "connection"), "use is server or connection")
+    if kind == "server":
+        members(body, SERVER_MEMBERS, {"ext"}, "a server proof")
+    else:
+        members(body, SERVER_MEMBERS | {"aud", "account"}, {"ext"}, "a connection's server proof")
+        invalid(is_bytes(body["aud"], 32) and is_bytes(body["account"], 32), "aud and account are 32 bytes")
+    invalid(isinstance(body["env"], str) and body["env"] in ("production", "staging"), "env is production or staging")
+    invalid(is_bytes(body["identity"], 32) and is_bytes(body["nonce"], 32), "identity and nonce are 32 bytes")
+    host = origin_host(body["origin"])
+    invalid(host is not None, "origin in rule 363's form")
+    invalid(address_host(body["connect"], "wss://", "/connect") == host, "connect on the origin's host")
+    invalid(origin_host(body["api"]) == host, "api on the origin's host")
+    release, version = body["release"], body["apiVersion"]
+    invalid(isinstance(release, str) and 1 <= len(release) <= 64 and LABEL_FORBIDDEN.search(release) is None, "release in its form")
+    invalid(isinstance(version, str) and API_VERSION.fullmatch(version) is not None, "apiVersion in its form")
+    invalid(isinstance(body["code"], str) and body["code"] in ("email", "printed"), "code is email or printed")
+    check_ext(body)
+    invalid(body.get("ext", {}).get("proves", True) is True, "proves is true")
+
+
+SIGNED["server-proof"] = (4096, check_server_proof)
+
+
+def check_head_server(body: dict[str, Value]) -> None:
+    """Rule 367 at decoding: `!server` 32 bytes, allowed on the genesis, never beside `!home`."""
+    ext = body.get("ext", {})
+    if SERVER_EXT in ext:
+        invalid(is_bytes(ext[SERVER_EXT], 32), "!server is 32 bytes")
+        invalid(HOME_EXT not in ext, "!server never beside !home")
+
+
+def check_offer_server(obj: dict[str, Value]) -> None:
+    """Rule 109: an offer's `!server`, 32 bytes, in an offer of either kind."""
+    ext = obj.get("ext", {})
+    if isinstance(ext, dict) and SERVER_EXT in ext:
+        invalid(is_bytes(ext[SERVER_EXT], 32), "!server is 32 bytes")
+
+
+def chain_server(chain: Chain) -> bytes | None:
+    return chain.heads[0].get("ext", {}).get(SERVER_EXT)
+
+
+def make_server_proof(inputs: dict[str, Value]) -> dict[str, Value]:
+    body: dict[str, Value] = {"v": 1, "type": "server-proof", "identity": ed25519_public(inputs["seed"])}
+    for name in ("use", "env", "origin", "connect", "api", "release", "apiVersion", "code", "nonce", "aud", "account", "ext"):
+        if name in inputs:
+            body[name] = inputs[name]
+    raw = encode(body)
+    proof = encode({"body": raw, "sig": ed25519_sign(inputs["seed"], signature_input(raw))})
+    decode_object("server-proof", proof)
+    return {"proof": proof}
+
+
+def verify_server_proof(inputs: dict[str, Value]) -> dict[str, Value]:
+    """Rule 364, in its order."""
+    aud = None
+    if inputs["use"] == "connection":
+        decode_object("activation-key", inputs["activation"])
+        aud = object_id(inputs["activation"])
+    body, raw, sig = body_of(inputs["proof"], "server-proof")
+    if not ed_point_valid(body["identity"]):
+        raise Refused("invalid_key", "identity isn't a valid key")
+    if not ed25519_verify(body["identity"], signature_input(raw), sig):
+        raise Refused("bad_signature", "the signature doesn't verify under identity")
+    server = server_id(body["identity"])
+    if inputs["server"] is not None and inputs["server"] != server:
+        raise Refused("server_changed", "another key than the pinned one")
+    if body["env"] != inputs["env"]:
+        raise Refused("wrong_env", "another environment")
+    if body["use"] != inputs["use"]:
+        raise Refused("wrong_use", "the other use")
+    if body["nonce"] != inputs["nonce"]:
+        raise Refused("wrong_challenge", "another nonce")
+    if body["origin"] != inputs["origin"]:
+        raise Refused("wrong_origin", "another origin")
+    if inputs["use"] == "connection":
+        if body["aud"] != aud:
+            raise Refused("wrong_audience", "another activation")
+        if body["account"] != inputs["account"]:
+            raise Refused("wrong_account", "another account")
+    return {
+        "server": server,
+        "identity": body["identity"],
+        "fingerprint": fingerprint_of(server),
+        **{name: body[name] for name in ("env", "origin", "connect", "api", "release", "apiVersion", "code")},
+        "proves": body.get("ext", {}).get("proves") is True,
+    }
+
+
+def server_proof_refusal(inputs: dict[str, Value]) -> dict[str, Value]:
+    """Rule 364's report beside a refusal's code, for a proof asked over HTTP: with server_changed the fingerprint of the key the proof
+    verified under, and on a pinned instance with wrong_origin the origin the proof names. Anything else, and a connection's proof, the code alone."""
+    try:
+        verify_server_proof(inputs)
+    except Refused as refusal:
+        out: dict[str, Value] = {"code": refusal.code}
+        if inputs["use"] == "server":
+            body = parse(parse(inputs["proof"])[0]["body"])[0]
+            if refusal.code == "server_changed":
+                out["fingerprint"] = fingerprint_of(server_id(body["identity"]))
+            elif refusal.code == "wrong_origin" and inputs["server"] is not None:
+                out["origin"] = body["origin"]
+        return out
+    raise ValueError("a proof that passes has no refusal")
+
+
+CONNECTION_ACTIVATIONS = 256
+
+
+def verify_connection_proofs(inputs: dict[str, Value]) -> dict[str, Value]:
+    """Rule 364 on one connection's proofs in order: each checked as verify_server_proof checks a connection's, then its activation taken by
+    the connection's record, which moves forward: one proven before the latest is refused, the latest again taken, a new one added up to
+    256. Every proof but the last passes; the last's answer is the case's."""
+    proven: list[bytes] = []
+    answer: bytes | None = None
+    for at, item in enumerate(inputs["proofs"]):
+        single = {name: inputs[name] for name in ("env", "server", "nonce", "origin", "account")}
+        try:
+            verify_server_proof({**single, "use": "connection", "proof": item["proof"], "activation": item["activation"]})
+            aud = object_id(item["activation"])
+            if aud in proven and aud != proven[-1]:
+                raise Refused("superseded_activation", "an activation the connection proved before its latest")
+            if aud not in proven:
+                if len(proven) >= CONNECTION_ACTIVATIONS:
+                    raise Refused("too_large", "a new activation past the connection's bound")
+                proven.append(aud)
+            answer = aud
+        except Refused:
+            if at + 1 < len(inputs["proofs"]):
+                raise ValueError("only a case's last proof may be refused") from None
+            raise
+    return {"aud": answer}
+
+
+def activation_member(kind: str, members: dict[str, Value]) -> str | None:
+    """Rule 369: the member that names an activation in an object a device signs: a lock opening's activation, a connection proof's and a
+    host proof's aud, and the aud of a session or sub intent."""
+    if kind == "lock-open":
+        return "activation"
+    if kind in ("connection", "host-proof") or (kind == "intent" and members.get("kind") in ("session", "sub")):
+        return "aud"
+    return None
+
+
+def name_activation(inputs: dict[str, Value]) -> dict[str, Value]:
+    """Rule 369 on the members a device signs: the proven activation's id written in where they leave it out, the same one only where they
+    give one, of the proven activation's account; a marked device given no proven activation names none."""
+    kind, members = inputs["type"], dict(inputs["members"])
+    name = activation_member(kind, members)
+    if name is None:
+        return {"members": members}
+    if inputs["marked"] and inputs.get("unsealed"):
+        raise Refused("record_unsealed", "a device marked since its record was sealed")
+    proven = inputs.get("proven")
+    if proven is None:
+        if inputs["marked"]:
+            raise Refused("unproven_activation", "a marked device naming an activation's bytes")
+        return {"members": members}
+    if "account" in members and members["account"] != proven["account"]:
+        raise Refused("wrong_account", "an object of another account than the proven activation's")
+    aud = object_id(proven["activation"])
+    if name in members and members[name] != aud:
+        raise Refused("wrong_audience", "members naming another activation than the proven one")
+    members[name] = aud
+    return {"members": members}
+
+
+def members_digest(inputs: dict[str, Value]) -> dict[str, Value]:
+    """Rule 332's digest of a head's members as a device of an instance with `server` signs the head: rule 367's !server written in, any
+    other one replaced; members naming a server on an instance with none are refused."""
+    members = dict(inputs["members"])
+    ext = dict(members.get("ext", {}))
+    if inputs["server"] is not None:
+        ext[SERVER_EXT] = inputs["server"]
+        members["ext"] = ext
+    elif SERVER_EXT in ext:
+        raise Refused("wrong_server", "members naming a server on an instance with none")
+    body = {**{name: value for name, value in members.items() if name not in ("v", "type")}, "v": 1, "type": "bundle"}
+    return {"digest": head_digest(body)}
+
+
+def kept_binding(record: dict[str, Value]) -> tuple[bytes, bytes | None, bool] | None:
+    server, account, proven = record.get("server"), record.get("account"), record.get("proven")
+    invalid(server is None or is_bytes(server, 32), "server is 32 bytes")
+    invalid(account is None or is_bytes(account, 32), "account is 32 bytes")
+    invalid(proven is None or proven is True, "proven is true")
+    if server is None:
+        invalid(account is None and proven is None, "account and proven only beside server")
+        return None
+    return server, account, proven is True
+
+
+def open_kept_device(inputs: dict[str, Value]) -> dict[str, Value]:
+    """Rule 367's reopening of a kept record."""
+    try:
+        record = cbor_decode(inputs["record"], 1024)
+    except Refused as refusal:
+        raise Refused("invalid_object", "not one canonical value of the profile") from refusal
+    invalid(isinstance(record, dict), "a kept record is a map")
+    soft, dev = record.get("soft"), record.get("dev")
+    invalid((soft, dev) in ((None, None), (True, None), (None, True)), "a marker is soft or dev, true")
+    marker = "soft" if soft is True else "dev" if dev is True else None
+    binding = kept_binding(record)
+    count = (6 if marker else 5) + (0 if binding is None else 1 + (binding[1] is not None) + binding[2])
+    invalid(is_int(record.get("v"), 1, 1) and record.get("type") == "platform-device" and len(record) == count, "a kept record's members")
+    keys = record.get("keys")
+    invalid(isinstance(keys, list), "keys is an array")
+    for entry in keys:
+        invalid(isinstance(entry, dict) and len(entry) == 2 and entry.get("role") in ("background", "biometric", "passcode"), "a key's role")
+        invalid(is_bytes(entry.get("pk"), 65), "a key's pk is 65 bytes")
+    invalid(is_bytes(record.get("ark"), 32) and is_bytes(record.get("id"), 16), "ark is 32 bytes and id 16")
+    if not all(es256_public_valid(entry["pk"]) for entry in keys):
+        raise Refused("invalid_key", "a key isn't a valid ES256 key")
+    roles = [entry["role"] for entry in keys]
+    pks = [entry["pk"] for entry in keys]
+    invalid(roles.count("background") == 1 and roles.count("biometric") <= 1 and roles.count("passcode") <= 1, "the keys' roles")
+    invalid(roles.count("biometric") + roles.count("passcode") >= 1 and len(set(pks)) == len(pks), "a presence key, none twice")
+    if (None if binding is None else binding[0]) != inputs["server"]:
+        raise Refused("wrong_server", "a record of another server than the instance's")
+    invalid(marker != "soft" or "biometric" not in roles, "a soft device has no biometric key")
+    return {
+        "id": record["id"],
+        "server": None if binding is None else binding[0],
+        "account": None if binding is None else binding[1],
+        "proven": False if binding is None else binding[2],
+        "marker": marker,
+    }
+
+
+def seal_intent_keys(inputs: dict[str, Value]) -> dict[str, Value]:
+    """Rule 74's seal, with rules 367 and 369's checks in the order the operation's note gives."""
+    body = body_of(inputs["intent"], "intent")[0]
+    proven = inputs.get("proven")
+    activation = proven["activation"] if proven is not None else inputs["activation"]
+    decode_object("activation-key", activation)
+    server, account = inputs["server"], inputs["account"]
+    if inputs["marked"] and inputs.get("unsealed") and server is not None:
+        raise Refused("record_unsealed", "a device marked since its record was sealed")
+    if proven is None and inputs["marked"] and server is not None:
+        raise Refused("unproven_activation", "an activation's bytes to a marked device")
+    if server is not None and (account is None or body["account"] != account):
+        raise Refused("wrong_account", "an intent of another account than the record's")
+    if proven is not None:
+        if proven["account"] != body["account"]:
+            raise Refused("wrong_account", "a proven activation of another account than the intent's")
+        if "aud" in body and body["aud"] != object_id(activation):
+            raise Refused("wrong_audience", "an intent naming another activation")
+    data_key = data_key_of(inputs["ark"])
+    keys = [{"scope": entry["scope"], "epoch": entry["epoch"], "secret": scope_secret(data_key, entry["scope"], entry["epoch"])} for entry in body["scopes"]]
+    plaintext = encode({"v": 1, "type": "scope-keys", "keys": keys})
+    ctx = {"use": "intent-keys", "intent": object_id(body_bytes(inputs["intent"]))}
+    pk = parse(activation)[0]["pk"]
+    return {"sealed": seal(KEM_X25519, pk, ctx, plaintext, inputs["file_key"], inputs["ikm_e"], None)}
+
+
+SERVER_UNCHAINED: dict[str, Callable[[dict[str, Value]], dict[str, Value]]] = {
+    "normalise_origin": lambda inputs: {"origin": normalise_origin(inputs["address"])},
+    "server_fingerprint": lambda inputs: server_fingerprint(inputs["identity"]),
+    "make_server_proof": make_server_proof,
+    "verify_server_proof": verify_server_proof,
+    "server_proof_refusal": server_proof_refusal,
+    "verify_connection_proofs": verify_connection_proofs,
+    "members_digest": members_digest,
+    "name_activation": name_activation,
+    "open_kept_device": open_kept_device,
+    "seal_intent_keys": seal_intent_keys,
+}
+
+SERVER_SEED = fill("server/seed", 32)
+SERVER_OTHER_SEED = fill("server/other-seed", 32)
+SERVER_IDENTITY = ed25519_public(SERVER_SEED)
+SERVER_ID = key_id("ed25519", SERVER_IDENTITY)
+SERVER_OTHER_ID = key_id("ed25519", ed25519_public(SERVER_OTHER_SEED))
+SERVER_NONCE = fill("server/nonce", 32)
+SERVER_ORIGIN = "https://sylo.example.com"
+
+
+def server_origin_cases(cases: Cases) -> None:
+    def add(case_id: str, description: str, address: str, error: str | None = None, reason: str = "") -> None:
+        cases.add(f"normalise-origin-{case_id}", f"{description} (rule 363)", "normalise_origin", {"address": address}, error, reason)
+
+    add("name", "A DNS name with https", "https://sylo.example.com")
+    add("bare-name", "A DNS name with no scheme is taken as https", "sylo.example.com")
+    add("default-port", "The default port is dropped", "https://sylo.example.com:443")
+    add("final-slash", "A final slash is dropped", "https://sylo.example.com/")
+    add("default-port-and-slash", "The default port and a final slash, with no scheme", "sylo.example.com:443/")
+    add("port", "Another port is kept", "https://sylo.example.com:8443")
+    add("ipv4", "A dotted IPv4 address", "192.0.2.5")
+    add("ipv4-port", "A dotted IPv4 address with a port and a slash", "https://192.0.2.5:8443/")
+    add("ipv4-zeros", "Zeros are numbers without a leading zero", "0.0.0.0")
+    add("ipv6", "A bracketed IPv6 address", "[2001:db8::1]")
+    add("ipv6-port", "A bracketed IPv6 address with a port", "https://[2001:db8::1]:8443")
+    add("ipv6-unspecified", "The all-zero IPv6 address", "[::]")
+    add("ipv6-first-run", "Of two runs of zero groups, the first longest is compressed", "[1:0:0:2::]")
+    add("ipv6-single-zero", "A single zero group is written as 0", "[1:0:2:3:4:5:6:7]")
+    add("max-port", "The largest port", "https://sylo.example.com:65535")
+    for case_id, description, address, reason in (
+        ("empty", "An empty address", "", "no host"),
+        ("http", "Another scheme", "http://sylo.example.com", "a scheme other than https"),
+        ("wss", "A WebSocket scheme", "wss://sylo.example.com", "a scheme other than https"),
+        ("upper-scheme", "Upper case in the scheme", "HTTPS://sylo.example.com", "a scheme other than https"),
+        ("upper-host", "Upper case in the host", "https://Sylo.example.com", "no host"),
+        ("path", "A path", "https://sylo.example.com/path", "no host"),
+        ("double-slash", "Two final slashes", "https://sylo.example.com//", "no host"),
+        ("query", "A query", "https://sylo.example.com?q", "no host"),
+        ("fragment", "A fragment", "https://sylo.example.com#f", "no host"),
+        ("userinfo", "Userinfo", "https://user@sylo.example.com", "no host"),
+        ("userinfo-password", "Userinfo with a password", "https://user:pw@sylo.example.com", "no host"),
+        ("trailing-dot", "A trailing dot", "https://sylo.example.com.", "no host"),
+        ("one-label", "A name of one label", "https://localhost", "no host"),
+        ("ipv4-number", "An IPv4 address as one number", "https://3232235777", "no host"),
+        ("ipv4-hex", "An IPv4 address with a hex part", "https://0x7f.0.0.1", "no host"),
+        ("ipv4-octal", "An IPv4 address with a leading zero", "https://010.0.0.1", "no host"),
+        ("ipv4-past-255", "An IPv4 part past 255", "https://192.0.2.256", "no host"),
+        ("ipv6-upper", "Upper case in an IPv6 address", "https://[2001:DB8::1]", "no host"),
+        ("ipv6-leading-zero", "A leading zero in an IPv6 group", "https://[2001:0db8::1]", "no host"),
+        ("ipv6-uncompressed", "An IPv6 address written out in full", "https://[2001:db8:0:0:0:0:0:1]", "no host"),
+        ("ipv6-zone", "An IPv6 zone id", "https://[fe80::1%25eth0]", "no host"),
+        ("ipv6-dotted", "An IPv6 address with a dotted tail", "https://[::ffff:192.0.2.1]", "no host"),
+        ("ipv6-unclosed", "An IPv6 address with no closing bracket", "https://[2001:db8::1", "no host"),
+        ("port-zero", "Port 0", "https://sylo.example.com:0", "a port out of its form"),
+        ("port-past", "A port past 65535", "https://sylo.example.com:65536", "a port out of its form"),
+        ("port-leading-zero", "A port with a leading zero", "https://sylo.example.com:08443", "a port out of its form"),
+        ("port-empty", "An empty port", "https://sylo.example.com:", "a port out of its form"),
+        ("too-long", "An origin past 255 bytes", "https://" + ".".join(["a"] * 120) + ".example.com", "an origin past 255 bytes"),
+        ("address-past", "An address past 260 bytes", "https://" + "a" * 260 + ".com", "an address past 260 bytes"),
+        # Hosts the URL Standard's ends in a number check reads as IPv4, which fetch would dial at another spelling, or refuse.
+        ("ipv4-hex-last", "A last label in hex, which fetch reads as 1.2.3.4", "https://1.2.3.0x4", "no host"),
+        ("ipv4-hex-all", "Every part in hex, which fetch reads as 127.0.0.1", "https://0x7f.0x0.0x0.0x1", "no host"),
+        ("ipv4-hex-two-parts", "Two parts, the last in hex, which fetch reads as 1.0.0.4", "https://1.0x4", "no host"),
+        ("ipv4-hex-bare", "A last label of 0x alone, which fetch reads as the number 0", "https://1.2.3.0x", "no host"),
+        ("hex-last-label", "A name whose last label is a hex number, which fetch refuses as an IPv4 address", "https://sylo.0x1f", "no host"),
+        ("ipv4-octal-last", "A last part with a leading zero", "https://1.2.3.09", "no host"),
+        ("ipv4-five-parts", "Five dotted numbers", "https://1.2.3.4.5", "no host"),
+        # What fetch would drop, decode or map before it reads a host: never part of a normal form.
+        ("space-leading", "A leading space", " sylo.example.com", "no host"),
+        ("space-trailing", "A trailing space", "sylo.example.com ", "no host"),
+        ("space-inside", "A space inside the host", "sylo .example.com", "no host"),
+        ("tab", "A tab inside the host, which fetch drops", "sylo.exam\tple.com", "no host"),
+        ("line-feed", "A final line feed, which fetch drops", "sylo.example.com\n", "no host"),
+        ("nul", "A NUL", "sylo.exa\u0000mple.com", "no host"),
+        ("delete", "A DEL", "sylo.exa\u007fmple.com", "no host"),
+        ("percent", "A percent-encoded letter, which fetch decodes", "https://sylo.ex%61mple.com", "no host"),
+        ("non-ascii", "A name with a non-ASCII letter, which fetch writes in its xn-- form", "https://b\u00fccher.example", "no host"),
+        ("ideographic-dot", "An ideographic full stop, which fetch reads as a dot", "https://sylo.example\u3002com", "no host"),
+        ("soft-hyphen", "A soft hyphen, which fetch drops", "https://sy\u00adlo.example.com", "no host"),
+    ):
+        add(case_id, description, address, "invalid_object", reason)
+    add("hex-label-not-last", "A label like a hex number that isn't the last: fetch reads the host as a name too", "https://0x7f.example.com")
+    add("hex-like-last", "A last label of 0x and a letter that is no hex digit: a name to fetch too", "https://sylo.0xg")
+    add("punycode", "An xn-- label, already in the form fetch writes", "https://xn--bcher-kva.example")
+    add("punycode-unchecked", "An xn-- label that decodes to nothing valid is taken as written; fetch keeps or refuses it, never reads another host",
+        "https://xn--a.example")
+
+
+def server_fingerprint_cases(cases: Cases) -> None:
+    for label in ("server/seed", "server/other-seed"):
+        identity = ed25519_public(fill(label, 32))
+        cases.add(f"server-fingerprint-{label.split('/')[1]}", "A server's id and its fingerprint of twenty symbols (rule 366)", "server_fingerprint",
+                  {"identity": identity})
+    # A key whose fingerprint begins with the alphabet's first symbol: a leading zero digit is written as `2` (rule 366).
+    found = next(fill(f"server/leading/{n}", 32) for n in range(1000) if fingerprint_of(server_id(ed25519_public(fill(f"server/leading/{n}", 32))))[0] == "2")
+    cases.add("server-fingerprint-leading-two", "A fingerprint whose first digit is zero begins with 2 (rule 366)", "server_fingerprint",
+              {"identity": ed25519_public(found)})
+    cases.add("server-fingerprint-invalid-key", "An identity that isn't a valid key (rules 14 and 366)", "server_fingerprint", {"identity": bytes(32)},
+              "invalid_key")
+
+
+def server_proof_members(**changes: Value) -> dict[str, Value]:
+    base: dict[str, Value] = {
+        "use": "server",
+        "env": "production",
+        "origin": SERVER_ORIGIN,
+        "connect": "wss://sylo.example.com/connect",
+        "api": "https://sylo.example.com:8443",
+        "release": "2026.12.1",
+        "apiVersion": "1.71",
+        "code": "printed",
+        "nonce": SERVER_NONCE,
+    }
+    return {**base, **changes}
+
+
+def server_proof(seed: bytes = SERVER_SEED, **changes: Value) -> bytes:
+    return make_server_proof({"seed": seed, **server_proof_members(**changes)})["proof"]
+
+
+def server_decode_cases(cases: Cases, activation: bytes) -> None:
+    def body(**changes: Value) -> dict[str, Value]:
+        made = {"v": 1, "type": "server-proof", "identity": SERVER_IDENTITY, **server_proof_members()}
+        for name, value in changes.items():
+            if value is None:
+                made.pop(name, None)
+            else:
+                made[name] = value
+        return made
+
+    connection = {"use": "connection", "aud": object_id(activation), "account": fill("server/account", 32)}
+    decode(cases, "server-proof", "A server proof asked over HTTP (rule 363)", "server-proof", signed(body()))
+    decode(cases, "server-proof-connection", "A connection's server proof, naming an activation and an account (rule 363)", "server-proof",
+           signed(body(**connection)))
+    decode(cases, "server-proof-proves", "A proof whose ext says the server proves its connections (rule 363)", "server-proof",
+           signed(body(ext={"proves": True})))
+    decode(cases, "server-proof-ipv6", "A proof at an IPv6 origin, its edge and backend on other ports (rule 363)", "server-proof",
+           signed(body(origin="https://[2001:db8::1]", connect="wss://[2001:db8::1]:8443/connect", api="https://[2001:db8::1]:8444")))
+    for case_id, description, changes, reason in (
+        ("use", "A use that is neither server nor connection", {"use": "http"}, "use is server or connection"),
+        ("missing", "A member missing", {"code": None}, "a server proof"),
+        ("unknown", "A member the table doesn't list", {"extra": 1}, "a server proof"),
+        ("aud-on-server", "aud on a proof asked over HTTP", {"aud": object_id(activation)}, "a server proof"),
+        ("connection-no-account", "A connection's proof without account", {"use": "connection", "aud": object_id(activation)}, "a connection's"),
+        ("aud-short", "A connection's aud of 31 bytes", {**connection, "aud": bytes(31)}, "aud and account are 32 bytes"),
+        ("env-local", "The environment local", {"env": "local"}, "env is production or staging"),
+        ("identity-short", "An identity of 31 bytes", {"identity": bytes(31)}, "identity and nonce are 32 bytes"),
+        ("nonce-short", "A nonce of 31 bytes", {"nonce": bytes(31)}, "identity and nonce are 32 bytes"),
+        ("origin-upper", "An origin with upper case", {"origin": "https://Sylo.example.com"}, "origin in rule 363's form"),
+        ("origin-default-port", "An origin naming port 443", {"origin": "https://sylo.example.com:443"}, "origin in rule 363's form"),
+        ("origin-path", "An origin with a path", {"origin": "https://sylo.example.com/"}, "origin in rule 363's form"),
+        ("origin-not-text", "An origin that isn't text", {"origin": b"https://sylo.example.com"}, "origin in rule 363's form"),
+        ("connect-other-host", "connect on another host", {"connect": "wss://other.example.com/connect"}, "connect on the origin's host"),
+        ("connect-path", "connect at another path", {"connect": "wss://sylo.example.com/"}, "connect on the origin's host"),
+        ("connect-scheme", "connect of another scheme", {"connect": "https://sylo.example.com/connect"}, "connect on the origin's host"),
+        ("connect-default-port", "connect naming port 443", {"connect": "wss://sylo.example.com:443/connect"}, "connect on the origin's host"),
+        ("api-other-host", "api on another host", {"api": "https://other.example.com"}, "api on the origin's host"),
+        ("api-path", "api with a path", {"api": "https://sylo.example.com/api"}, "api on the origin's host"),
+        ("release-empty", "An empty release", {"release": ""}, "release in its form"),
+        ("release-long", "A release of 65 code points", {"release": "r" * 65}, "release in its form"),
+        ("release-control", "A release with a line feed", {"release": "1.0\n"}, "release in its form"),
+        ("api-version-major", "An apiVersion of one number", {"apiVersion": "1"}, "apiVersion in its form"),
+        ("api-version-zero", "An apiVersion with a leading zero", {"apiVersion": "01.2"}, "apiVersion in its form"),
+        ("code", "A code other than email or printed", {"code": "sms"}, "code is email or printed"),
+        ("proves-false", "proves of false", {"ext": {"proves": False}}, "proves is true"),
+    ):
+        decode(cases, f"server-proof-{case_id}", f"Refused: {description} (rule 363)", "server-proof", signed(body(**changes)), "invalid_object", reason)
+    decode(cases, "server-proof-critical", "A critical extension this version doesn't know (rules 93 and 363)", "server-proof",
+           signed(body(ext={"!new": True})), "unknown_critical_extension")
+    decode(cases, "server-proof-release-long-text", "A release of 64 code points of four bytes each (rule 363)", "server-proof",
+           signed(body(release="\U0001f600" * 64)))
+    limit_cases(cases, "server-proof")
+    base = {"seed": SERVER_SEED, **server_proof_members()}
+    cases.add("make-server-proof", "A server proof the identity key signs for a nonce (rule 363)", "make_server_proof", base)
+    cases.add("make-server-proof-connection", "A connection's proof (rule 363)", "make_server_proof", {**base, **connection, "ext": {"proves": True}})
+    cases.add("make-server-proof-other-host", "A proof that would send the app to another host (rule 363)", "make_server_proof",
+              {**base, "api": "https://other.example.com"}, "invalid_object", "api on the origin's host")
+
+
+def server_verify_cases(cases: Cases, activation: bytes) -> None:
+    account = fill("server/account", 32)
+    aud = object_id(activation)
+    connection = {"use": "connection", "aud": aud, "account": account}
+    base = {"proof": server_proof(), "env": "production", "server": SERVER_ID, "use": "server", "nonce": SERVER_NONCE, "origin": SERVER_ORIGIN}
+    joined = {**base, "proof": server_proof(**connection), "use": "connection", "activation": activation, "account": account}
+
+    def add(case_id: str, description: str, inputs: dict[str, Value], error: str | None = None, reason: str = "") -> None:
+        cases.add(f"verify-server-proof{case_id}", f"{description} (rule 364)", "verify_server_proof", inputs, error, reason)
+
+    add("", "A proof asked over HTTP, signed by the pinned key for the nonce and the origin", base)
+    add("-no-pin", "At first use, with no pin, checked against its own identity", {**base, "server": None})
+    add("-proves", "A proof whose ext says the server proves its connections", {**base, "proof": server_proof(ext={"proves": True})})
+    add("-connection", "A connection's proof for the frame's activation and the connection's account", joined)
+    add("-staging", "A server checking under staging, for an instance of staging", {**base, "proof": server_proof(env="staging"), "env": "staging"})
+    # A byte changed in each member's value, the signature kept: the signature fails before anything the proof says is read.
+    good = parse(base["proof"])[0]
+    raw = good["body"]
+    original = parse(raw)[0]
+    for name, value in (
+        ("env", "staging"),
+        ("nonce", fill("server/nonce/changed", 32)),
+        ("release", "2026.12.2"),
+        ("code", "email"),
+        ("apiVersion", "1.72"),
+    ):
+        tampered = encode({"body": encode({**original, name: value}), "sig": good["sig"]})
+        add(f"-tampered-{name.lower()}", f"A proof whose {name} was changed after it was signed", {**base, "proof": tampered}, "bad_signature")
+    moved = {**original, "origin": "https://sylo.example.net", "connect": "wss://sylo.example.net/connect", "api": "https://sylo.example.net"}
+    add("-tampered-origin", "A proof whose origin was changed after it was signed", {**base, "proof": encode({"body": encode(moved), "sig": good["sig"]})},
+        "bad_signature")
+    sig = bytearray(good["sig"])
+    sig[5] ^= 1
+    add("-tampered-signature", "A byte changed in the signature", {**base, "proof": encode({"body": raw, "sig": bytes(sig)})}, "bad_signature")
+    weak = encode({"body": encode({**original, "identity": bytes(32)}), "sig": good["sig"]})
+    add("-weak-identity", "An identity that isn't a valid key, refused before its signature (rule 14)", {**base, "proof": weak}, "invalid_key")
+    add("-other-key", "A proof signed by another key than the pinned one", {**base, "proof": server_proof(SERVER_OTHER_SEED)}, "server_changed")
+    # Everything wrong, signed by another key: what is reported is the pin, never what the proof claims.
+    lies = {"env": "staging", "nonce": fill("server/nonce/other", 32), "origin": "https://other.example.com", "connect": "wss://other.example.com/connect",
+            "api": "https://other.example.com"}
+    add("-other-key-all-wrong", "Another key's proof that is wrong in every member: the pin is reported", {**base, "proof": server_proof(SERVER_OTHER_SEED, **lies)},
+        "server_changed")
+    add("-no-pin-all-wrong", "The same with no pin: its environment is the next check", {**base, "server": None, "proof": server_proof(SERVER_OTHER_SEED, **lies)},
+        "wrong_env")
+    add("-wrong-env", "A proof for another environment, by the pinned key", {**base, "proof": server_proof(env="staging")}, "wrong_env")
+    add("-wrong-use", "A connection's proof where one asked over HTTP is expected", {**base, "proof": server_proof(**connection)}, "wrong_use")
+    add("-wrong-use-connection", "A proof asked over HTTP where a connection's is expected", {**joined, "proof": server_proof()}, "wrong_use")
+    add("-wrong-nonce", "A proof for another nonce", {**base, "proof": server_proof(nonce=fill("server/nonce/other", 32))}, "wrong_challenge")
+    add("-wrong-origin", "A proof for this nonce naming another origin", {**base, "origin": "https://sylo.example.com:8443"}, "wrong_origin")
+    add("-replayed-origin", "A copied proof of another nonce and origin is wrong_challenge, never wrong_origin",
+        {**base, "proof": server_proof(nonce=fill("server/nonce/old", 32), origin="https://old.example.com", connect="wss://old.example.com/connect",
+                                       api="https://old.example.com")}, "wrong_challenge")
+    other_activation = activation_key_object(fill("server/other-activation", 32))
+    add("-wrong-audience", "A connection's proof for another activation than the frame's", {**joined, "activation": other_activation}, "wrong_audience")
+    add("-wrong-account", "A connection's proof of another account", {**joined, "account": fill("server/other-account", 32)}, "wrong_account")
+    add("-activation-first", "A frame's activation key object that doesn't decode comes first", {**joined, "activation": encode({}), "proof": b"\xff"},
+        "unsupported_version")
+
+
+def server_refusal_cases(cases: Cases, activation: bytes) -> None:
+    """What a refusal reports beside its code (rule 364): only what the signature, the pin and the kept nonce vouch for."""
+    account = fill("server/account", 32)
+    connection = {"use": "connection", "aud": object_id(activation), "account": account}
+    base = {"env": "production", "server": SERVER_ID, "use": "server", "nonce": SERVER_NONCE, "origin": SERVER_ORIGIN}
+    joined = {**base, "use": "connection", "activation": activation, "account": account}
+    moved = {"origin": "https://new.example.com", "connect": "wss://new.example.com/connect", "api": "https://new.example.com"}
+    other_fingerprint = fingerprint_of(key_id("ed25519", ed25519_public(SERVER_OTHER_SEED)))
+
+    def add(case_id: str, description: str, inputs: dict[str, Value], expected: dict[str, Value]) -> None:
+        cases.add(f"server-proof-refusal-{case_id}", f"{description} (rule 364)", "server_proof_refusal", inputs)
+        if cases.cases[-1]["expected"] != to_vector(expected):
+            raise AssertionError(f"server-proof-refusal-{case_id}: reports {cases.cases[-1]['expected']}, means {expected}")
+
+    add("server-changed", "Another key's proof, valid under that key: its fingerprint, for the stop screen",
+        {**base, "proof": server_proof(SERVER_OTHER_SEED)}, {"code": "server_changed", "fingerprint": other_fingerprint})
+    add("server-changed-moved", "Another key's proof for this nonce naming another origin: the fingerprint, never the origin",
+        {**base, "proof": server_proof(SERVER_OTHER_SEED, **moved)}, {"code": "server_changed", "fingerprint": other_fingerprint})
+    lies = {**moved, "env": "staging", "nonce": fill("server/nonce/other", 32)}
+    add("server-changed-all-wrong", "Another key's proof wrong in every member: the fingerprint of the key it verified under",
+        {**base, "proof": server_proof(SERVER_OTHER_SEED, **lies)}, {"code": "server_changed", "fingerprint": other_fingerprint})
+    good = parse(server_proof(SERVER_OTHER_SEED))[0]
+    sig = bytearray(good["sig"])
+    sig[5] ^= 1
+    add("bad-signature", "Another key's proof whose signature fails under that key: no fingerprint",
+        {**base, "proof": encode({"body": good["body"], "sig": bytes(sig)})}, {"code": "bad_signature"})
+    pinned = parse(server_proof())[0]
+    borrowed = encode({"body": encode({**parse(pinned["body"])[0], "identity": ed25519_public(SERVER_OTHER_SEED)}), "sig": pinned["sig"]})
+    add("borrowed-identity", "The pinned key's signature over a body naming another identity: no fingerprint of either",
+        {**base, "proof": borrowed}, {"code": "bad_signature"})
+    add("weak-identity", "An identity that isn't a valid key: the code alone",
+        {**base, "proof": encode({"body": encode({**parse(pinned["body"])[0], "identity": bytes(32)}), "sig": pinned["sig"]})}, {"code": "invalid_key"})
+    add("wrong-origin", "The pinned key's proof for this nonce, at another origin than the one dialled: the origin it names",
+        {**base, "proof": server_proof(**moved)}, {"code": "wrong_origin", "origin": "https://new.example.com"})
+    add("wrong-origin-no-pin", "The same before a pin, when any key's proof gets this far: the code alone",
+        {**base, "server": None, "proof": server_proof(**moved)}, {"code": "wrong_origin"})
+    add("wrong-origin-no-pin-other-key", "Another key's proof at another origin before a pin: the code alone, never the origin",
+        {**base, "server": None, "proof": server_proof(SERVER_OTHER_SEED, **moved)}, {"code": "wrong_origin"})
+    add("wrong-origin-replayed", "The pinned key's proof of another nonce naming another origin: wrong_challenge, no origin",
+        {**base, "proof": server_proof(nonce=fill("server/nonce/old", 32), **moved)}, {"code": "wrong_challenge"})
+    add("wrong-origin-other-env", "The pinned key's proof for another environment at another origin: wrong_env, no origin",
+        {**base, "proof": server_proof(env="staging", **moved)}, {"code": "wrong_env"})
+    add("connection-wrong-origin", "A connection's proof by the pinned key at another origin: the code alone",
+        {**joined, "proof": server_proof(**connection, **moved)}, {"code": "wrong_origin"})
+    add("connection-server-changed", "A connection's proof by another key: the code alone",
+        {**joined, "proof": server_proof(SERVER_OTHER_SEED, **connection)}, {"code": "server_changed"})
+
+
+def server_forward_cases(cases: Cases) -> None:
+    """A connection's proofs move forward (rule 364): an activation it proved before its latest is refused, the latest again taken."""
+    account = fill("server/account", 32)
+    activations = [activation_key_object(fill(f"server/forward/{n}", 32)) for n in range(3)]
+    nonce = fill("server/forward/nonce", 32)
+
+    def proving(n: int) -> dict[str, Value]:
+        made = server_proof(use="connection", nonce=nonce, aud=object_id(activations[n]), account=account, ext={"proves": True})
+        return {"proof": made, "activation": activations[n]}
+
+    base = {"env": "production", "server": SERVER_ID, "nonce": nonce, "origin": SERVER_ORIGIN, "account": account}
+
+    def add(case_id: str, description: str, order: list[int], error: str | None = None, reason: str = "") -> None:
+        cases.add(f"verify-connection-proofs-{case_id}", f"{description} (rule 364)", "verify_connection_proofs",
+                  {**base, "proofs": [proving(n) for n in order]}, error, reason)
+
+    add("first", "A connection's first proof", [0])
+    add("new", "A proof of a new activation after another", [0, 1])
+    add("latest-again", "The latest activation proved again, as an object re-sends its current one", [0, 1, 1])
+    add("older", "A replayed proof of an activation the connection moved past", [0, 1, 0], "superseded_activation", "before its latest")
+    add("older-after-latest-again", "The older one, after the latest came again", [0, 1, 1, 0], "superseded_activation", "before its latest")
+    add("forward-again", "A third activation after the latest came again", [0, 1, 1, 2])
+    add("older-after-a-third", "A, B, C, then B again", [0, 1, 2, 1], "superseded_activation", "before its latest")
+
+    def replay(case_id: str, description: str, last: dict[str, Value], error: str, reason: str = "") -> None:
+        cases.add(f"verify-connection-proofs-{case_id}", f"{description} (rule 364)", "verify_connection_proofs",
+                  {**base, "proofs": [proving(0), proving(1), last]}, error, reason)
+
+    good = parse(proving(0)["proof"])[0]
+    sig = bytearray(good["sig"])
+    sig[5] ^= 1
+    replay("replay-bad-signature", "A replay of the older activation with a changed signature: bad_signature, telling nothing of the record",
+           {"proof": encode({"body": good["body"], "sig": bytes(sig)}), "activation": activations[0]}, "bad_signature")
+    by_other = server_proof(SERVER_OTHER_SEED, use="connection", nonce=nonce, aud=object_id(activations[0]), account=account, ext={"proves": True})
+    replay("replay-other-key", "A replay of the older activation by another key: server_changed, before its age",
+           {"proof": by_other, "activation": activations[0]}, "server_changed")
+    for_other = server_proof(use="connection", nonce=fill("server/forward/other-nonce", 32), aud=object_id(activations[0]), account=account,
+                             ext={"proves": True})
+    replay("replay-other-nonce", "A proof of the older activation for another connection's nonce: wrong_challenge, before its age",
+           {"proof": for_other, "activation": activations[0]}, "wrong_challenge")
+
+
+def server_digest_cases(cases: Cases) -> None:
+    """What a device's statements sign before its head is made: the members with the instance's server written in (rules 332 and 367)."""
+    members = {"seq": 1, "prev": fill("server/digest/prev", 32), "at": 1_790_000_000_000}
+    named = {**members, "ext": {SERVER_EXT: SERVER_OTHER_ID}}
+    written = members_digest({"members": members, "server": SERVER_ID})["digest"]
+
+    def add(case_id: str, description: str, inputs: dict[str, Value], error: str | None = None, reason: str = "") -> None:
+        cases.add(f"members-digest-{case_id}", f"{description} (rules 332 and 367)", "members_digest", inputs, error, reason)
+        if error is None and case_id != "no-server" and cases.cases[-1]["expected"] != to_vector({"digest": written}):
+            raise AssertionError(f"members-digest-{case_id}: another digest than the members with the instance's server")
+
+    add("server", "Members of a pinned instance: the digest covers its server, written in", {"members": members, "server": SERVER_ID})
+    add("server-named", "Members that already name the instance's server: the same digest",
+        {"members": {**members, "ext": {SERVER_EXT: SERVER_ID}}, "server": SERVER_ID})
+    add("server-replaced", "Members naming another server: the instance's replaces it, the same digest", {"members": named, "server": SERVER_ID})
+    add("no-server", "Members of an instance with no server: the digest of the members as they are", {"members": members, "server": None})
+    add("no-server-named", "Members naming a server on an instance with none", {"members": named, "server": None}, "wrong_server", "members naming a server")
+
+
+def server_naming_cases(cases: Cases, activation: bytes) -> None:
+    """Rule 369 on what a device signs: a marked device names only a proven activation, in an intent, a lock opening, a connection proof and a
+    host proof; an unmarked one signs an activation's id as before."""
+    account = fill("server/account", 32)
+    proven = {"activation": activation, "account": account}
+    other = fill("server/naming/other-activation", 32)
+    base = {"account": account, "bundle": fill("server/naming/bundle", 32)}
+    kinds = {
+        "connection": {**base, "challenge": fill("server/naming/challenge", 32)},
+        "host-proof": {**base, "host": "host-1", "at": 1_790_000_000_000},
+        "lock-open": {**base, "device": fill("server/naming/device", 16), "work": "work-1"},
+        "intent": {**base, "kind": "session"},
+    }
+
+    def add(case_id: str, description: str, kind: str, members: dict[str, Value], marked: bool, given: dict[str, Value] | None,
+            error: str | None = None, reason: str = "") -> None:
+        inputs: dict[str, Value] = {"type": kind, "members": members, "server": SERVER_ID, "marked": marked}
+        if given is not None:
+            inputs["proven"] = given
+        cases.add(f"name-activation-{case_id}", f"{description} (rule 369)", "name_activation", inputs, error, reason)
+
+    for kind, members in kinds.items():
+        member = activation_member(kind, members)
+        add(f"{kind}-marked-bytes", f"A marked device's {kind} naming an activation's id", kind, {**members, member: other}, True, None,
+            "unproven_activation", "a marked device")
+        add(f"{kind}-unmarked-bytes", f"An unmarked device's {kind} naming an activation's id: signed as before", kind, {**members, member: other}, False, None)
+        add(f"{kind}-proven", f"A marked device's {kind} with a proven activation: its id written in", kind, members, True, proven)
+    add("connection-proven-other", "A connection proof naming another activation than the proven one", "connection",
+        {**kinds["connection"], "aud": other}, True, proven, "wrong_audience", "another activation")
+    add("host-proof-proven-other-account", "A host proof of another account than the proven activation's", "host-proof",
+        {**kinds["host-proof"], "account": fill("server/naming/other-account", 32)}, True, proven, "wrong_account", "another account")
+    add("intent-routine", "A routine intent names no activation: signed as given, marked or not", "intent", {**base, "kind": "routine"}, True, None)
+    # Marked by the core since the device's record was sealed: nothing named until it is sealed again, whatever else is given.
+    for kind, members in kinds.items():
+        inputs = {"type": kind, "members": members, "server": SERVER_ID, "marked": True, "unsealed": True, "proven": proven}
+        cases.add(f"name-activation-{kind}-unsealed", f"A {kind} by a device marked since its record was sealed (rule 369)", "name_activation", inputs,
+                  "record_unsealed", "marked since its record was sealed")
+    unsealed = {"server": SERVER_ID, "marked": True, "unsealed": True}
+    cases.add("name-activation-unsealed-bytes", "A device marked since its record was sealed, naming bytes: record_unsealed before unproven_activation (rule 369)",
+              "name_activation", {"type": "connection", "members": {**kinds["connection"], "aud": other}, **unsealed}, "record_unsealed",
+              "marked since its record was sealed")
+    cases.add("name-activation-unsealed-other-activation",
+              "The same, with a proven activation and members naming another: record_unsealed before wrong_audience (rule 369)", "name_activation",
+              {"type": "host-proof", "members": {**kinds["host-proof"], "aud": other}, **unsealed, "proven": proven}, "record_unsealed",
+              "marked since its record was sealed")
+    cases.add("name-activation-unsealed-other-account",
+              "The same, with a proven activation of another account: record_unsealed before wrong_account (rule 369)", "name_activation",
+              {"type": "intent", "members": {**kinds["intent"], "account": fill("server/naming/other-account", 32)}, **unsealed, "proven": proven},
+              "record_unsealed", "marked since its record was sealed")
+    inputs = {"type": "intent", "members": {**base, "kind": "routine"}, "server": SERVER_ID, "marked": True, "unsealed": True}
+    cases.add("name-activation-intent-routine-unsealed", "A routine intent by such a device: it names none, so it is signed (rule 369)",
+              "name_activation", inputs)
+
+
+def server_chain_cases(cases: Cases, w: World) -> None:
+    r = Rotating(w)
+    phone = w.device("phone")
+    scopes = w.entries([("core", 1)])
+    served = {SERVER_EXT: SERVER_ID}
+    genesis = r.head([], [phone], scopes=scopes, ext=served)
+    later = r.head([genesis], [phone], ext=served)
+    plain = r.head([], [phone], scopes=scopes)
+    plain_later = r.head([plain], [phone])
+
+    def add(case_id: str, description: str, heads: list[bytes], server: bytes | None, error: str | None = None, reason: str = "", **more: Value) -> None:
+        inputs: dict[str, Value] = {"heads": heads, "production": False, **more}
+        if server is not None:
+            inputs["server"] = server
+        cases.add(f"server-chain{case_id}", f"{description} (rule 367)", "verify_bundle", inputs, error, reason)
+
+    add("", "A chain whose every head names its server, verified by an instance of that server", [genesis, later], SERVER_ID)
+    add("-genesis", "Its genesis alone: !server is allowed on the genesis", [genesis], SERVER_ID)
+    add("-other-server", "The chain verified by an instance of another server", [genesis, later], SERVER_OTHER_ID, "wrong_server")
+    add("-no-server", "The chain verified by an instance with no server, as every Sylo deployment is", [genesis, later], None, "wrong_server")
+    add("-plain", "A chain with no server verified by an instance with none, as before", [plain, plain_later], None)
+    add("-plain-on-server", "A chain with no server verified by an instance with one", [plain, plain_later], SERVER_ID, "wrong_server")
+    add("-dropped", "A head that drops the genesis's server", [genesis, r.head([genesis], [phone])], SERVER_ID, "server_moved")
+    add("-changed", "A head that names another server", [genesis, r.head([genesis], [phone], ext={SERVER_EXT: SERVER_OTHER_ID})], SERVER_ID, "server_moved")
+    add("-added", "A head that adds a server the genesis doesn't name", [plain, r.head([plain], [phone], ext=served)], None, "server_moved")
+    rotated = r.rotated([genesis], w.ark, ROTATE_ARK, kept_entry(w, "phone", "server"), [r.bio], ext=served)
+    add("-rotation", "A rotation head carries the genesis's server (rules 65 step 15 and 336)", [genesis, rotated], SERVER_ID)
+    dropped = r.rotated([genesis], w.ark, ROTATE_ARK, kept_entry(w, "phone", "server"), [r.bio])
+    add("-rotation-dropped", "A rotation head that drops it: step 15 runs on a rotation head too", [genesis, dropped], SERVER_ID, "server_moved")
+    pinned = {"account": fill("server/other-account", 32)}
+    add("-before-pin", "Another server's chain with a pin of another account: wrong_server comes first", [genesis], SERVER_OTHER_ID, "wrong_server",
+        pinned=pinned)
+    add("-pin-after", "The instance's own server's chain with a pin of another account: the pin's check follows", [genesis], SERVER_ID, "wrong_account",
+        pinned=pinned)
+    home = {"device": phone["id"]}
+    decode(cases, "server-head-beside-home", "Refused: a head with both !server and !home (rules 265 and 367)", "bundle",
+           signed({**parse(body_bytes(later))[0], "ext": {**served, HOME_EXT: home}}), "invalid_object", "!server never beside !home")
+    decode(cases, "server-head-short", "Refused: a !server of 31 bytes (rule 367)", "bundle", signed({**parse(body_bytes(later))[0], "ext": {SERVER_EXT: bytes(31)}}),
+           "invalid_object", "!server is 32 bytes")
+    decode(cases, "server-head-genesis", "A genesis naming its server (rule 367)", "bundle", genesis)
+
+
+def server_offer_cases(cases: Cases, w: World) -> None:
+    r = Rotating(w)
+    phone = w.device("phone")
+    served = r.head([], [phone], scopes=w.entries([("core", 1)]), ext={SERVER_EXT: SERVER_ID})
+    plain = r.head([], [phone], scopes=w.entries([("core", 1)]))
+    key = pairing_key("device", "joiner")
+    tablet = tablet_entry()
+
+    def box(**extra: Value) -> bytes:
+        return seal_box(key, PAIR_ID, "offer", offer_bytes("device", tablet, **extra))
+
+    def add(case_id: str, description: str, heads: list[bytes], server: bytes | None, sealed: bytes, error: str | None = None, reason: str = "") -> None:
+        inputs: dict[str, Value] = {"heads": heads, "production": False, "key": key, "pairing": PAIR_ID, "kind": "device", "box": sealed}
+        if server is not None:
+            inputs["server"] = server
+        cases.add(f"server-offer{case_id}", f"{description} (rules 110 and 367)", "open_offer", inputs, error, reason)
+
+    named = {"ext": {SERVER_EXT: SERVER_ID}}
+    add("", "A pinned joiner's offer, opened by an approver of the same server", [served], SERVER_ID, box(**named))
+    add("-other-server", "An offer of another server", [served], SERVER_ID, box(ext={SERVER_EXT: SERVER_OTHER_ID}), "wrong_server")
+    add("-to-cloud", "A pinned joiner's offer, opened by an approver with no server", [plain], None, box(**named), "wrong_server")
+    add("-from-cloud", "An offer with no server, opened by an approver of a server", [served], SERVER_ID, box(), "wrong_server")
+    add("-plain", "An offer with no server, opened by an approver with none, as before", [plain], None, box())
+    add("-short", "An offer whose !server is 31 bytes", [served], SERVER_ID, box(ext={SERVER_EXT: bytes(31)}), "invalid_object", "!server is 32 bytes")
+    browser_key = pairing_key("browser", "joiner")
+    browser_box = seal_box(browser_key, PAIR_ID, "offer", offer_bytes("browser", BROWSER_KEY, **named))
+    cases.add("server-offer-browser", "A browser's offer carries it too, refused by an approver with no server (rules 110 and 367)", "open_offer",
+              {"heads": [plain], "production": False, "key": browser_key, "pairing": PAIR_ID, "kind": "browser", "box": browser_box}, "wrong_server")
+
+
+def kept_record(w: World, **changes: Value) -> bytes:
+    keys = [{"role": role, "pk": es256_public(scalar)} for role, scalar in w.scalars["phone"].items()]
+    record: dict[str, Value] = {"v": 1, "type": "platform-device", "ark": w.ark, "id": fill("server/kept/id", 16), "keys": keys}
+    for name, value in changes.items():
+        if value is None:
+            record.pop(name, None)
+        else:
+            record[name] = value
+    return encode(record)
+
+
+def server_kept_cases(cases: Cases, w: World) -> None:
+    account = w.account
+
+    def add(case_id: str, description: str, record: bytes, server: bytes | None, error: str | None = None, reason: str = "") -> None:
+        cases.add(f"open-kept-device{case_id}", f"{description} (rule 367)", "open_kept_device", {"record": record, "server": server}, error, reason)
+
+    linux = [{"role": "background", "pk": es256_public(es256_scalar("server/kept/soft/background"))},
+             {"role": "passcode", "pk": es256_public(es256_scalar("server/kept/soft/passcode"))}]
+    add("", "A record of the form of before, on an instance with no server", kept_record(w), None)
+    add("-soft", "A record of before with its marker", kept_record(w, keys=linux, soft=True), None)
+    add("-server", "A pinned device's record, before it is in a chain", kept_record(w, server=SERVER_ID), SERVER_ID)
+    add("-account", "A pinned device's record with its account", kept_record(w, server=SERVER_ID, account=account), SERVER_ID)
+    add("-marked", "A pinned device's record with its account and rule 369's mark", kept_record(w, server=SERVER_ID, account=account, proven=True), SERVER_ID)
+    add("-cloud-on-server", "A record of before, on an instance with a server", kept_record(w), SERVER_ID, "wrong_server")
+    add("-server-on-cloud", "A pinned record on an instance with no server", kept_record(w, server=SERVER_ID, account=account), None, "wrong_server")
+    add("-other-server", "A pinned record on an instance of another server", kept_record(w, server=SERVER_ID), SERVER_OTHER_ID, "wrong_server")
+    add("-account-alone", "An account with no server", kept_record(w, account=account), None, "invalid_object", "account and proven only beside server")
+    add("-proven-alone", "A mark with no server", kept_record(w, proven=True), None, "invalid_object", "account and proven only beside server")
+    add("-proven-false", "A mark that isn't true", kept_record(w, server=SERVER_ID, proven=False), SERVER_ID, "invalid_object", "proven is true")
+    add("-server-short", "A server of 31 bytes", kept_record(w, server=bytes(31)), None, "invalid_object", "server is 32 bytes")
+    add("-extra", "A member more", kept_record(w, server=SERVER_ID, extra=1), SERVER_ID, "invalid_object", "a kept record's members")
+
+
+def server_seal_cases(cases: Cases, w: World) -> None:
+    session = w.intent(w.intent_body("session", [("conversation", 1), ("core", 1)]))
+    foreign = w.intent(w.intent_body("session", [("core", 1)], account=fill("server/other-account", 32)))
+    activation = activation_key_object(w.activation)
+    other = activation_key_object(w.other_activation)
+    base = {"ark": w.ark, "server": None, "account": None, "marked": False, "intent": session, "activation": activation,
+            "file_key": fill("server/seal/file-key", 32), "ikm_e": fill("server/seal/ikm-e", 32)}
+    on_server = {**base, "server": SERVER_ID, "account": w.account}
+    proven = {"activation": activation, "account": w.account}
+
+    def add(case_id: str, description: str, inputs: dict[str, Value], error: str | None = None, reason: str = "") -> None:
+        cases.add(f"seal-intent-keys{case_id}", f"{description} (rules 74, 367 and 369)", "seal_intent_keys", inputs, error, reason)
+
+    def with_proven(inputs: dict[str, Value], made: dict[str, Value]) -> dict[str, Value]:
+        return {**{name: value for name, value in inputs.items() if name != "activation"}, "proven": made}
+
+    add("", "Intent keys on an instance with no server, as before", base)
+    add("-any-account", "On an instance with no server the intent's account isn't checked, as before", {**base, "intent": foreign})
+    add("-proven-no-server", "To a proven activation, on an instance with no server", with_proven(base, proven))
+    add("-server", "On an instance with a server, for the record's account", on_server)
+    add("-server-foreign", "On an instance with a server, an intent of another account", {**on_server, "intent": foreign}, "wrong_account")
+    add("-server-no-account", "On an instance with a server, a device in no chain yet", {**on_server, "account": None}, "wrong_account")
+    marked = {**on_server, "marked": True}
+    add("-marked-proven", "A marked device, to a proven activation", with_proven(marked, proven))
+    add("-marked-bytes", "A marked device, to an activation's bytes", marked, "unproven_activation")
+    add("-unsealed-proven", "A device the core marked since its record was sealed, even to a proven activation", with_proven({**marked, "unsealed": True}, proven),
+        "record_unsealed", "marked since its record was sealed")
+    add("-unsealed-bytes", "The same, to an activation's bytes: record_unsealed before unproven_activation", {**marked, "unsealed": True},
+        "record_unsealed", "marked since its record was sealed")
+    add("-unsealed-other-account", "The same, to a proven activation of another account: record_unsealed before wrong_account",
+        with_proven({**marked, "unsealed": True}, {**proven, "account": fill("server/other-account", 32)}), "record_unsealed", "marked since its record was sealed")
+    add("-marked-other-account", "A marked device, to a proven activation of another account", with_proven(marked, {**proven, "account": fill("server/other-account", 32)}),
+        "wrong_account")
+    add("-marked-other-activation", "A marked device, an intent naming another activation than the proven one", with_proven(marked, {**proven, "activation": other}),
+        "wrong_audience")
+    add("-marked-bad-intent", "A marked device, an intent that doesn't decode: rule 48 first", {**marked, "intent": encode({})}, "invalid_object",
+        "not a signed object")
+
+
+def server_cases(cases: Cases) -> None:
+    w = World()
+    activation = activation_key_object(w.activation)
+    server_origin_cases(cases)
+    server_fingerprint_cases(cases)
+    server_decode_cases(cases, activation)
+    server_verify_cases(cases, activation)
+    server_refusal_cases(cases, activation)
+    server_forward_cases(cases)
+    server_digest_cases(cases)
+    server_naming_cases(cases, activation)
+    server_chain_cases(cases, w)
+    server_offer_cases(cases, w)
+    server_kept_cases(cases, w)
+    server_seal_cases(cases, w)
+
+
+def build_server() -> dict[str, Value]:
+    keyed_self_check()
+    cases = Cases()
+    server_cases(cases)
+    return {"$schema": "../vectors.schema.json", "cases": cases.cases}
+
+
 def build_made() -> dict[str, Value]:
     keyed_self_check()
     cases = Cases()
@@ -22415,6 +23437,7 @@ def main() -> int:
         (ROTATE_VECTOR_FILE, build_rotate(), ROTATE_SPEC),
         (PEERS_VECTOR_FILE, build_peers(), PEERS_SPEC),
         (MADE_VECTOR_FILE, build_made(), MADE_SPEC),
+        (SERVER_VECTOR_FILE, build_server(), SERVER_SPEC),
     )
     for path, document, spec in files:
         if args.check:

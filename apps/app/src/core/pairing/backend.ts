@@ -11,6 +11,7 @@ import { type Applied, postChangeset, type RecordChange } from "../devices/backe
 import { homeRouted } from "../home/records.ts";
 import { CHAIN_BOUND, PagingRefused, readPages } from "../paging.ts";
 import { postHead as postHeadAt } from "../recovery/backend.ts";
+import { isPinned } from "../server/pinned.ts";
 
 /**
  * What a route answered: its value, or the backend's error code, `network` when it couldn't be reached, `unexpected` for another answer. A
@@ -143,8 +144,14 @@ export interface ApproverBackend {
   deposit(intent: Uint8Array, deposit: Uint8Array, prove: (request: ProvenRequest) => Promise<Proof>): Promise<Answered<Record<string, never>>>;
 }
 
-/** The link host a build's QR links name (the pairing code spec, rule 8): its environment's own; a local build shows its code alone. */
+/**
+ * The link host a build's QR links name (the pairing code spec, rule 8): its environment's own; a local build, and an install pinned to a
+ * person's server, show the code alone and read no link.
+ */
 export function linkHostFor(environment: string): string | undefined {
+  if (isPinned()) {
+    return undefined;
+  }
   switch (environment) {
     case "staging":
       return STAGING_LINK_HOST;

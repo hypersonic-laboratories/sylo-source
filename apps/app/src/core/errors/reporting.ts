@@ -7,19 +7,51 @@ import { componentFrames, componentStackError, topComponents } from "./component
 import { type ErrorSite, type ReportingState, reportingConfig, reportingState } from "./options.ts";
 
 let state: ReportingState = "off";
+// Events caught while the start waits to learn whether the install is pinned to a person's server: sent once it starts, dropped if pinned.
+let held: (() => void)[] | undefined;
+const HELD_MOST = 20;
 
 /** Whether events go out from this launch: on, off with no DSN, or refused with one that isn't our GlitchTip's. */
 export function reportingNow(): ReportingState {
   return state;
 }
 
-/** Starts error reporting once, before the app renders, when the build names our GlitchTip. */
-export function startErrorReporting(dsn: string | undefined, env: string | undefined, release: string | undefined): ReportingState {
-  state = reportingState(dsn, env);
+/**
+ * Starts error reporting once, before the app renders, when the build names our GlitchTip. An install pinned to a person's server sends no
+ * event (`pinned`): what it catches stays in the app's own log, which the person may attach to a report that goes to their server.
+ */
+export function startErrorReporting(
+  dsn: string | undefined,
+  env: string | undefined,
+  release: string | undefined,
+  { pinned = false }: { readonly pinned?: boolean } = {},
+): ReportingState {
+  state = pinned ? "off" : reportingState(dsn, env);
   if (state === "on" && dsn !== undefined) {
     Client.init(reportingConfig({ dsn, env, release }));
   }
+  const waiting = held;
+  held = undefined;
+  if (state === "on") {
+    for (const send of waiting ?? []) {
+      send();
+    }
+  }
   return state;
+}
+
+/**
+ * Holds every event from now until `startErrorReporting` says where they go: for a build that reads a pin at its start, which decides whether
+ * this install reports at all. At most the first few are held; the app's own log keeps each one either way.
+ */
+export function holdErrorReporting(): void {
+  held = [];
+}
+
+/** No event goes from here on in this run: the person pointed the install at a server of their own. */
+export function stopErrorReporting(): void {
+  state = "off";
+  held = undefined;
 }
 
 /** What an event says besides the error's own code: a failed request's HTTP status, or the type a frame the app couldn't read named. */
@@ -53,11 +85,22 @@ export function reportError(error: unknown, site: ErrorSite, details: ErrorDetai
     },
     messageOf(error),
   );
+  if (held !== undefined) {
+    if (held.length < HELD_MOST) {
+      const standIn = withComponentStack(contentFreeError(error, new Error()), details.componentStack);
+      held.push(() => capture(standIn, site, code, details));
+    }
+    return;
+  }
   if (state !== "on") {
     return;
   }
   // Made here, so an error with no frames of its own is shown with where it was reported from.
-  Client.captureException(withComponentStack(contentFreeError(error, new Error()), details.componentStack), {
+  capture(withComponentStack(contentFreeError(error, new Error()), details.componentStack), site, code, details);
+}
+
+function capture(standIn: Error, site: ErrorSite, code: string | undefined, details: ErrorDetails): void {
+  Client.captureException(standIn, {
     tags: {
       component: "app",
       site,

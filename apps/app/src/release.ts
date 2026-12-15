@@ -15,6 +15,7 @@
 
 import { extensionStoreId } from "@sylo/protocol/extension-store";
 import type { HostFacts } from "./core/desktop/home-facts";
+import { ownServerOn } from "./core/server/switch";
 import { runsInStoreBuild } from "./features/hub/store-now";
 
 /**
@@ -289,6 +290,13 @@ export const RELEASE = {
      */
     autonomySlider: true,
   },
+
+  /**
+   * A server of the person's own: behind a hidden gesture on the sign-in screen they type its address, compare its fingerprint and pin it
+   * (core/server). The list is core/server/switch.ts's, read at the app's entry before this module loads. Off in every build until it is
+   * listed; a build that lists it still offers the entry only where the device's crypto core has the operations the check runs on.
+   */
+  ownServer: ownServerOn(process.env.EXPO_PUBLIC_SYLO_ENV),
 
   /**
    * Computer use: your Sylo working in the apps on this Mac. Its setup and Settings tab show only in the desktop app's window, on a Mac

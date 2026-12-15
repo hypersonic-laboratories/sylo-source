@@ -4,6 +4,8 @@
 // and nowhere else: never kept here, never logged. Before the host says it is linked, only the person's own act in setup hands it one. (One
 // narrow exception lives in features/hands/follow-move.ts, not in this loop: a Mac whose link a device's move already cost it is linked
 // again by `hands_relink`, for its own computer and account only, with no question, and never after the person unlinked since the move.)
+
+import { isPinned } from "../server/pinned.ts";
 import { type Answer, type HandsState, type HostDevice, MAX_WAIT_MS } from "./hands-commands.ts";
 import type { HandsLink, HandsLinkOptions } from "./hands-link.ts";
 
@@ -99,6 +101,11 @@ export function startHandsLink(options: HandsLinkOptions): HandsLink {
   let handedSession: string | undefined;
   let handingSession = false;
   const keepSession = async (state: HandsState): Promise<void> => {
+    // a pinned install's session is its server's: never handed to a host that renews at Sylo's backend
+    if (isPinned()) {
+      handedSession = undefined;
+      return;
+    }
     const secret = options.session?.();
     if (!state.linked || secret === undefined) {
       handedSession = undefined;

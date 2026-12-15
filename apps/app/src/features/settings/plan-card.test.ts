@@ -46,7 +46,7 @@ describe("the plan card", () => {
     expect(read("../../screens/settings/plan.tsx")).toContain("<PlanScreen />");
     expect(card.match(/<PressableScale\b/g)).toHaveLength(1);
     expect(card).toContain("onPress={() => router.push(PLAN_CARD_TARGET as Href)}");
-    expect(card).toContain("accessibilityLabel={planCardLabel(plan, now, asking)}");
+    expect(card).toContain("accessibilityLabel={planCardLabel(plan, now, asking, pinned)}");
     expect(card).toContain("accessibilityHint={planCardHint(plansListed(surfaceOs(Platform.OS), RELEASE.store))}");
     // the meter inside says nothing of its own: the card's label already has the percent
     expect(card).toContain("<SparksMeter percent={pct} quiet />");
@@ -70,7 +70,7 @@ describe("Plan & Sparks and the week's breakdown", () => {
 
   it("draws what a build may sell from the one surface, which reads the build's flags with the platform", () => {
     expect(screen).toMatch(
-      /const surface = planSurface\(\{ os, store: sample\?\.store \?\? RELEASE\.store, billing, unread, tier: plan\?\.tier, apple: side \}\);/,
+      /const surface = planSurface\(\{ os, store: sample\?\.store \?\? RELEASE\.store, billing, unread, tier: plan\?\.tier, apple: side, pinned \}\);/,
     );
     expect(screen).toContain("{yourPlan !== undefined ? (");
     expect(screen).toContain("{surface.cards !== undefined ? (");

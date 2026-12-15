@@ -666,3 +666,147 @@ describe("the three things that do", () => {
     expect(garbled.vaults()).toEqual([]);
   });
 });
+
+describe("leaving a server anyway, after its leave stopped on a rotation this phone hadn't seen through", () => {
+  /** The aliases of the keys the platform still holds, of those `keys` made. */
+  const held = (keys: ReturnType<typeof fakeKeys>, aliases: readonly string[]) => aliases.filter((alias) => keys.publicKey(alias) !== undefined);
+
+  it("forgets the device that opens with the rotation it keeps: the new key, the vault, its keys and its record", async () => {
+    const p = await phone();
+    await p.turning.begin(NEW, "prompt");
+    const aliases = [...p.keys.made.keys()];
+    await expect(p.device.forget()).rejects.toMatchObject({ code: "rotation_kept" });
+    await p.device.forget({ rotation: "left_server" });
+    expect(p.next()).toBeUndefined();
+    expect(p.vaults()).toEqual([]);
+    expect(held(p.keys, aliases)).toEqual([]);
+    expect(await p.store.get(DEVICE_KEY)).toBeUndefined();
+    expect(await p.store.get(RECORD)).toBeUndefined();
+  });
+
+  it("erases a device that doesn't open by the tag its record names, its keys before the record", async () => {
+    const p = await phone();
+    await p.turning.begin(NEW, "prompt");
+    const aliases = [...p.keys.made.keys()];
+    p.keys.blobs.delete(p.vault);
+    expect(await p.open()).toBeUndefined();
+    const at: { keys: string[]; record: string | undefined }[] = [];
+    const remove = p.store.delete.bind(p.store);
+    vi.spyOn(p.store, "delete").mockImplementation(async (name: string) => {
+      if (name === DEVICE_KEY) {
+        at.push({ keys: held(p.keys, aliases), record: p.next()?.text });
+      }
+      return remove(name);
+    });
+    await AppDevice.forgetUnopened(p.store, DEVICE_KEY, p.keys);
+    expect(at).toEqual([{ keys: [], record: undefined }]);
+    expect(p.vaults()).toEqual([]);
+    expect(await p.store.get(DEVICE_KEY)).toBeUndefined();
+    expect(await p.store.get(RECORD)).toBeUndefined();
+  });
+
+  it("a stop between the keys and the record leaves the record, which the next try erases", async () => {
+    const p = await phone();
+    await p.turning.begin(NEW, "prompt");
+    const aliases = [...p.keys.made.keys()];
+    p.keys.blobs.delete(p.vault);
+    const remove = p.store.delete.bind(p.store);
+    const stop = vi.spyOn(p.store, "delete").mockImplementation(async (name: string) => {
+      if (name === DEVICE_KEY) {
+        throw new Error("the store stopped");
+      }
+      return remove(name);
+    });
+    await expect(AppDevice.forgetUnopened(p.store, DEVICE_KEY, p.keys)).rejects.toThrow();
+    expect(held(p.keys, aliases)).toEqual([]);
+    expect(await p.store.get(DEVICE_KEY)).toBeDefined();
+    stop.mockRestore();
+    await AppDevice.forgetUnopened(p.store, DEVICE_KEY, p.keys);
+    expect(await p.store.get(DEVICE_KEY)).toBeUndefined();
+  });
+
+  it("erases a record that doesn't read, whose keys no tag names: they stay where the platform keeps them", async () => {
+    const p = await phone();
+    const aliases = [...p.keys.made.keys()];
+    await p.store.set(DEVICE_KEY, "not a device's record");
+    await AppDevice.forgetUnopened(p.store, DEVICE_KEY, p.keys);
+    expect(await p.store.get(DEVICE_KEY)).toBeUndefined();
+    expect(held(p.keys, aliases)).toEqual(aliases);
+  });
+
+  it("touches no other namespace's device: another tag's keys, vault and record stay, and it still opens", async () => {
+    const p = await phone();
+    await p.turning.begin(NEW, "prompt");
+    const other = memoryStore();
+    const before = new Set(p.keys.made.keys());
+    const cloud = await AppDevice.open(other, "staging", { now: () => NOW, crypto: async () => p.instance, keys: p.keys });
+    const theirs = [...p.keys.made.keys()].filter((alias) => !before.has(alias));
+    await p.device.forget({ rotation: "left_server" });
+    p.keys.blobs.delete(p.vault);
+    await AppDevice.forgetUnopened(p.store, DEVICE_KEY, p.keys);
+    expect(held(p.keys, theirs)).toEqual(theirs);
+    expect((await AppDevice.reopen(other, "staging", { now: () => NOW, crypto: async () => p.instance, keys: p.keys }))?.id).toEqual(cloud.id);
+  });
+});
+
+describe("what leaving anyway would put at stake, read without opening the device", () => {
+  /** The kept new key's item again, its description changed by `edit`, the sealed key after it as it was. */
+  const rewritten = (p: Awaited<ReturnType<typeof phone>>, edit: (about: Record<string, unknown>) => Record<string, unknown>) => {
+    const own = p.next();
+    if (own === undefined) {
+      throw new Error("no new key kept");
+    }
+    const about = new TextEncoder().encode(JSON.stringify(edit(own.about)));
+    const bytes = new Uint8Array(8 + about.length + own.sealed.length);
+    bytes.set(own.bytes.subarray(0, 4), 0);
+    new DataView(bytes.buffer).setUint32(4, about.length);
+    bytes.set(about, 8);
+    bytes.set(own.sealed, 8 + about.length);
+    p.keys.blobs.set(`${p.vault}.next`, bytes);
+  };
+
+  it("is none where no rotation is kept", async () => {
+    const p = await phone();
+    expect(await AppDevice.rotationStake(p.store, DEVICE_KEY, p.keys)).toBe("none");
+  });
+
+  it("is the words the person typed where the kept rotation wrote its wrap with them", async () => {
+    const p = await phone();
+    await p.turning.begin(NEW, "prompt");
+    expect(p.next()?.about.newWords).toBeUndefined();
+    expect(await AppDevice.rotationStake(p.store, DEVICE_KEY, p.keys)).toBe("typed");
+  });
+
+  it("is new words never shown where the kept rotation made them", async () => {
+    const p = await phone({ words: "new words the core made" });
+    await p.turning.begin(NEW, "prompt");
+    expect(await AppDevice.rotationStake(p.store, DEVICE_KEY, p.keys)).toBe("new_words");
+  });
+
+  it("is no wrap where the kept rotation wrote none", async () => {
+    const p = await phone();
+    await p.turning.begin(NEW, "prompt");
+    rewritten(p, ({ wrap: _wrap, ...about }) => about);
+    expect(await AppDevice.rotationStake(p.store, DEVICE_KEY, p.keys)).toBe("no_wrap");
+  });
+
+  it("throws where the store won't be read, so the caller says the worst, never none", async () => {
+    const p = await phone();
+    await p.turning.begin(NEW, "prompt");
+    vi.spyOn(p.store, "get").mockRejectedValue(new Error("the store won't be read now"));
+    await expect(AppDevice.rotationStake(p.store, DEVICE_KEY, p.keys)).rejects.toThrow();
+  });
+
+  it("is unknown where the kept key doesn't read, or the key store won't read now: the worst is said", async () => {
+    const p = await phone();
+    await p.turning.begin(NEW, "prompt");
+    p.keys.blobs.set(`${p.vault}.next`, Uint8Array.of(1, 2, 3, 4, 5, 6, 7, 8, 9));
+    expect(await AppDevice.rotationStake(p.store, DEVICE_KEY, p.keys)).toBe("unknown");
+    const locked = await phone();
+    await locked.turning.begin(NEW, "prompt");
+    vi.spyOn(locked.keys, "load").mockImplementation(() => {
+      throw new Error("the keychain is locked");
+    });
+    expect(await AppDevice.rotationStake(locked.store, DEVICE_KEY, locked.keys)).toBe("unknown");
+  });
+});

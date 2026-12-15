@@ -3,7 +3,7 @@ import { router } from "expo-router";
 import { type ReactNode, useState } from "react";
 import { Platform, ScrollView, StyleSheet, useWindowDimensions, View, type ViewStyle } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-
+import { isPinned } from "@/core/server/pinned";
 import { useTheme } from "@/design";
 import { openInChat } from "@/features/things/handoff";
 import { useTabHeadRoom } from "@/nav/tab-head";
@@ -45,7 +45,9 @@ export function leaveHub(): void {
 
 /** Add on a pod app's page: the words that install it from its Hub link go into the composer, for the person to read and send. */
 export function installFromHub(entry: { readonly id: string; readonly title: string }): void {
-  openInChat(`Install ${entry.title} from the Hub: ${hubLink(entry.id, webOrigin() ?? "https://sylo.im") ?? ""}`);
+  // an install pinned to a person's server has no web app to link to, and never ours
+  const link = isPinned() ? undefined : hubLink(entry.id, webOrigin() ?? "https://sylo.im");
+  openInChat(link === undefined ? `Install ${entry.title} from the Hub` : `Install ${entry.title} from the Hub: ${link}`);
 }
 
 /** Try a skill, or ask one of its questions: the chat comes forward with the words, and the Hub stays in the bar's slot. */

@@ -33,3 +33,17 @@ describe("tapped", () => {
     expect(opens[TAPS_TO_OPEN * 2 - 1]).toBe(true);
   });
 });
+
+describe("a hidden entry with a count of its own", () => {
+  it("opens after its own number of quick taps, and the developer screen's count stays ten", () => {
+    let taps: Taps = NO_TAPS;
+    const opened: boolean[] = [];
+    for (let index = 0; index < 5; index += 1) {
+      const next = tapped(taps, 1000 + index * 300, 5);
+      taps = next.taps;
+      opened.push(next.opens);
+    }
+    expect(opened).toEqual([false, false, false, false, true]);
+    expect(TAPS_TO_OPEN).toBe(10);
+  });
+});

@@ -20,6 +20,7 @@ import { heldMove, isOver, liveSteps, nextStep, type OnboardingFacts, type Onboa
 import { shownName, UNNAMED, unnamedSylo } from "@/i18n/words";
 import { RELEASE } from "@/release";
 import { type SessionPhase, type SessionState, sessionPhase, useSession } from "@/session/session";
+import { isPinned } from "../core/server/pinned.ts";
 import type { NotedLabels } from "../features/mepedia/noted/source";
 import { bornTask, filedTask } from "../features/onboarding/guide/born";
 import { forgetGuideNews } from "../features/onboarding/guide/news";
@@ -30,7 +31,6 @@ import { TERMS_VERSION } from "../features/privacy/terms";
 import { lookOf } from "../presence/looks";
 import type { ShapeId } from "../presence/plush/shapes";
 import type { Species } from "../presence/store";
-
 import { deviceAiConsent } from "./ai-consent";
 import { reportSendFailure } from "./profile-failure";
 import { loadProfileSync } from "./profile-sync";
@@ -394,8 +394,9 @@ function factsFrom(phase: SessionPhase, s: OnboardingData, consented: boolean): 
     guideDue: s.guide !== null,
     autonomyDue: s.autonomyDue === true,
     introSeen: s.introSeen === true,
-    where: whereRoute(s.where ?? null, s.whereLeft === true || pastWhere(s.step), WHERE_CONTEXT),
-    onComputer: s.where?.where === "computer",
+    // an install pinned to a person's server is never asked where its Sylo lives: it lives on that server
+    where: isPinned() ? null : whereRoute(s.where ?? null, s.whereLeft === true || pastWhere(s.step), WHERE_CONTEXT),
+    onComputer: !isPinned() && s.where?.where === "computer",
   };
 }
 

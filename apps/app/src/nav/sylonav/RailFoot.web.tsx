@@ -14,6 +14,7 @@ import { t } from "@lingui/core/macro";
 import { type Href, router } from "expo-router";
 import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
 import { BANNER_ACTION, bannerFor, gettingNewest, updateWaiting } from "@/core/desktop/update";
+import { usePinned } from "@/core/server/use-pinned";
 import { face, typeScale, useFloatColors, useReducedMotion, useTheme } from "@/design";
 import { PLAN_CARD_TARGET, planCardLabel } from "@/features/settings/plan-card";
 import { amount, planName, refillLine, sparksLeft, usedPercent, usePlan } from "@/features/settings/sparks";
@@ -77,6 +78,7 @@ export function RailUpdate() {
  */
 export function RailSparks() {
   useLiveSparks();
+  const pinned = usePinned();
   const { colors, light } = useTheme();
   // the card floats over the page: on the sky its own solid ground and words (a FloatScope's), never the page's see-through surface
   const floating = useFloatColors();
@@ -124,7 +126,7 @@ export function RailSparks() {
   }, [open]);
   if (plan?.sparks.limit === null) return null;
   const pct = plan === undefined ? 0 : usedPercent(plan);
-  const label = planCardLabel(plan, clockNow(), t`Asking ${name} for your plan…`);
+  const label = planCardLabel(plan, clockNow(), t`Asking ${name} for your plan…`, pinned);
   const stops = light.signature.colors;
   const at = light.signature.locations;
   const c = RING.box / 2;
@@ -198,7 +200,7 @@ export function RailSparks() {
               ) : (
                 <>
                   <div className="sc-top">
-                    <span className="sc-plan">{t`${planName(plan.tier)} plan`}</span>
+                    {pinned ? null : <span className="sc-plan">{t`${planName(plan.tier)} plan`}</span>}
                     <span className="sc-week">{t`This week`}</span>
                   </div>
                   <div className="sc-big">

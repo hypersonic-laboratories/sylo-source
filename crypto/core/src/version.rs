@@ -11,4 +11,8 @@
 /// 3: its change `peers` (rules 344 to 358): the scope `peers`, the peer card, the peer item, the contact pin and the line's statements.
 /// A device publishes its account's first line statement only once every full device the last head lists reports this number or above
 /// (rule 357): a core below it can make no line statement, and so none of the heads a line holds to one.
-pub const CORE_VERSION: u32 = 3;
+///
+/// 4: its change `server` (rules 363 to 369): `!server` on a head and on a pairing offer, the server proof and its check, the pinned
+/// instance's kept record, proven activations and their mark. An app shows the way to a person's own server only on a core that reports this
+/// number or above, as an older one has none of its operations.
+pub const CORE_VERSION: u32 = 4;

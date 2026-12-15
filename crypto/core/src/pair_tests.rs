@@ -1118,3 +1118,98 @@ fn the_approver_gives_a_web_entry_no_scope_its_head_lists_no_epoch_of_and_never_
     // The ARK is a full device's: the approver's transfer for a web entry's offer is `transfer_web`'s alone.
     assert_eq!(web.other.transfer_device(&web.chain, &head, web.approver.root()).err(), Some(Code::Internal));
 }
+
+const SERVER: [u8; 32] = [0x5e; 32];
+const OTHER_SERVER: [u8; 32] = [0x0e; 32];
+
+/// An approver's dev device bound to `server`, as an instance with that server binds it, with its genesis and its chain.
+fn served_approver(server: Option<&[u8; 32]>, random: &mut Counter) -> (DevDevice, Vec<u8>, Chain) {
+    let mut approver = DevDevice::generate(random).unwrap();
+    approver.root_mut().bind(server).unwrap();
+    let genesis = approver.genesis(T0, &plans(), random).unwrap();
+    let chain = Chain::verify_for(&[&genesis], Verifier::Development, server, None).unwrap();
+    approver.root_mut().bind_account(chain.account()).unwrap();
+    (approver, genesis, chain)
+}
+
+/// A device pairing between a joiner whose instance has `joiner_server` and an approver whose has `approver_server`, keyed on both sides.
+fn served_pairing(joiner_server: Option<&[u8; 32]>, approver_server: Option<&[u8; 32]>, random: &mut Counter) -> (Pairing, Pairing) {
+    let (joiner, other) = keyed(Kind::Device, random);
+    (joiner.of_server(joiner_server), other.of_server(approver_server))
+}
+
+#[test]
+fn a_pinned_joiners_offer_names_its_server_and_joins_an_account_of_that_server() {
+    let random = &mut Counter(7000);
+    let (approver, genesis, chain) = served_approver(Some(&SERVER), random);
+    let (mut joiner, mut other) = served_pairing(Some(&SERVER), Some(&SERVER), random);
+    let (offer_box, offer) = joiner.offer("Pixel 9 on Android 17", Joining::Device(JoiningKeys::Platform(platform_keys(random), None)), random).unwrap();
+    assert_eq!(offer.server, Some(SERVER), "the joiner's core writes its server into the offer");
+    let opened = other.open_offer(&chain, &offer_box).unwrap();
+    assert_eq!(opened.server, Some(SERVER));
+    let (head, transfer) = approve_device(&approver, &chain, &mut other, &opened, random);
+    let decoded = crate::object::decode(ObjectType::Bundle, &head).unwrap();
+    assert_eq!(BundleHead::from_decoded(&decoded).unwrap().server, Some(SERVER), "the approver's core carries its server into the head");
+    let Opened::Device { joined: Joined::Platform(_, pinned), .. } =
+        joiner.open_transfer(&transfer, Verifier::Development, Some(core::slice::from_ref(&genesis)), Some(chain.account())).unwrap()
+    else {
+        panic!("a device's transfer gives a platform device");
+    };
+    assert_eq!(pinned.server(), Some(&SERVER));
+}
+
+#[test]
+fn an_approver_refuses_an_offer_of_another_server_before_anything_is_shown() {
+    let random = &mut Counter(7100);
+    for (joiner_server, approver_server) in [(Some(&OTHER_SERVER), Some(&SERVER)), (Some(&SERVER), None), (None, Some(&SERVER))] {
+        let (_, _, chain) = served_approver(approver_server, random);
+        let (mut joiner, mut other) = served_pairing(joiner_server, approver_server, random);
+        let (offer_box, _) = joiner.offer("Pixel 9", Joining::Device(JoiningKeys::Platform(platform_keys(random), None)), random).unwrap();
+        assert_eq!(other.open_offer(&chain, &offer_box).err(), Some(Code::WrongServer), "{joiner_server:?} to {approver_server:?}");
+    }
+    // A browser's offer carries it too.
+    let (_, _, chain) = served_approver(None, random);
+    let (joiner, other) = keyed(Kind::Browser, random);
+    let (mut joiner, mut other) = (joiner.of_server(Some(&SERVER)), other.of_server(None));
+    let session = PrivateKey::generate(random).unwrap().public().unwrap();
+    let (offer_box, offer) = joiner.offer("Chrome on macOS", Joining::Browser(session), random).unwrap();
+    assert_eq!(offer.server, Some(SERVER));
+    assert_eq!(other.open_offer(&chain, &offer_box).err(), Some(Code::WrongServer));
+}
+
+#[test]
+fn a_pinned_joiner_refuses_a_transfer_of_another_servers_account() {
+    let random = &mut Counter(7200);
+    // The approver opens the offer on a chain of the joiner's server, then hands over another server's account: the joiner's core refuses it.
+    let (_, _, other_chain) = served_approver(Some(&OTHER_SERVER), random);
+    let (approver, genesis, chain) = served_approver(Some(&SERVER), random);
+    let (mut joiner, mut other) = served_pairing(Some(&OTHER_SERVER), Some(&OTHER_SERVER), random);
+    let (offer_box, _) = joiner.offer("Pixel 9", Joining::Device(JoiningKeys::Platform(platform_keys(random), None)), random).unwrap();
+    let opened = other.open_offer(&other_chain, &offer_box).unwrap();
+    let (_, transfer) = approve_device(&approver, &chain, &mut other, &opened, random);
+    let refused = joiner.open_transfer(&transfer, Verifier::Development, Some(core::slice::from_ref(&genesis)), None);
+    assert_eq!(refused.err(), Some(Code::WrongServer));
+}
+
+#[test]
+fn an_offers_server_is_a_32_byte_key_id_in_either_kind() {
+    let random = &mut Counter(7300);
+    let (mut joiner, _) = served_pairing(Some(&SERVER), None, random);
+    let (_, sent) = joiner.offer("Pixel 9", Joining::Device(JoiningKeys::Platform(platform_keys(random), None)), random).unwrap();
+    let decoded = crate::cbor::decode(&sent.encode().unwrap(), 8192).unwrap();
+    let Value::Map(ref map) = decoded else {
+        panic!("an offer is a map");
+    };
+    let with =
+        |value: Value| Offer::decode(&crate::cbor::encode(&Value::Map(set(map, "ext", Value::Map(Map::new().with("!server", value).unwrap())))).unwrap());
+    assert_eq!(with(Value::bytes(&OTHER_SERVER)).unwrap().server, Some(OTHER_SERVER));
+    assert_eq!(with(Value::bytes(&[1; 31])).err(), Some(Code::InvalidObject));
+    assert_eq!(with(Value::text("server")).err(), Some(Code::InvalidObject));
+    let (unpinned, _) = served_pairing(None, None, random);
+    let (_, plain) = {
+        let mut unpinned = unpinned;
+        unpinned.offer("Pixel 9", Joining::Device(JoiningKeys::Platform(platform_keys(random), None)), random).unwrap()
+    };
+    assert_eq!(plain.server, None);
+    assert!(!plain.encode().unwrap().windows(7).any(|window| window == b"!server"), "an instance with no server writes no `!server`");
+}

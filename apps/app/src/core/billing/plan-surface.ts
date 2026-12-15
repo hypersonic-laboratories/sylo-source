@@ -29,6 +29,8 @@ export interface SurfaceInput {
   readonly tier: PlanTier | undefined;
   /** What the App Store said; read on the iPhone only, where Apple's path is open. */
   readonly apple: StoreSide;
+  /** The install is pinned to a person's server (core/server/pinned.ts), which has no plans. */
+  readonly pinned?: boolean;
 }
 
 /** A card's button: Apple's purchase sheet, Pro through Apple's upgrade, Stripe's Checkout, or Stripe's portal on the switch to Pro. */
@@ -137,6 +139,10 @@ function withMax(list: SurfaceCard[], yours: PlanTier | undefined): readonly Sur
  * the web, the desktop app and Android builds that are not for a store sell through Stripe where it is open.
  */
 export function planSurface(input: SurfaceInput): PlanSurface {
+  // a person's own server has no plans: no cards, no plan of theirs, no sample, on every platform
+  if (input.pinned === true) {
+    return NOTHING;
+  }
   const open = input.billing.kind === "open" ? input.billing.state : undefined;
   const yours = open?.plan ?? input.tier;
   if (input.os === "ios") {

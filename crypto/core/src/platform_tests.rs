@@ -665,3 +665,89 @@ fn the_background_key_alone_refuses_a_bad_key_a_body_naming_another_and_a_signat
     let passcode = BackgroundKey::new(device.key(Role::Passcode).unwrap()).unwrap();
     assert_eq!(passcode.finish(ObjectType::TunnelProof, &other.body, &der(&fine.0, &fine.1)), Err(Code::UnknownKey));
 }
+
+const SERVER: [u8; 32] = [0x5e; 32];
+
+/// What a device's vault holds, opened: its kept record's plaintext.
+fn kept_plaintext(device: &PlatformDevice, random: &mut dyn Random) -> (Vec<u8>, Vec<u8>, VaultKey) {
+    let vault_key = VaultKey::new(random);
+    let sealed = device.seal_vault(&vault_key.public(), random).unwrap();
+    let (blind, point) = vault::request(&sealed, random).unwrap();
+    let plaintext = vault::open(&blind, &sealed, &vault_key.agree(&point)).unwrap().to_vec();
+    (plaintext, sealed, vault_key)
+}
+
+fn record_members(plaintext: &[u8]) -> Map {
+    crate::cbor::decode(plaintext, 1024).unwrap().as_map().unwrap().clone()
+}
+
+fn encoded(map: &Map) -> Vec<u8> {
+    crate::cbor::encode(&Value::Map(map.clone())).unwrap()
+}
+
+#[test]
+fn a_device_of_an_instance_with_no_server_keeps_its_record_in_the_form_of_before() {
+    let random = &mut Counter(9800);
+    let (_, device, _, _) = account(random);
+    let (plaintext, _, _) = kept_plaintext(&device, random);
+    let map = record_members(&plaintext);
+    let names: Vec<&str> = map.keys().collect();
+    assert_eq!(names, ["v", "id", "ark", "keys", "type"], "exactly the five members of before, in canonical order");
+    let back = PlatformDevice::read_kept(&plaintext, None).unwrap();
+    assert!(back.root().binding().is_none());
+    assert_eq!(PlatformDevice::read_kept(&plaintext, Some(&SERVER)).err(), Some(Code::WrongServer), "a pinned instance opens no cloud record");
+}
+
+#[test]
+fn a_pinned_devices_record_names_its_server_account_and_mark_and_opens_only_on_that_server() {
+    let random = &mut Counter(9900);
+    let hardware = Hardware::new(&[Role::Background, Role::Biometric, Role::Passcode], random);
+    let mut device = PlatformDevice::generate(hardware.public(), random).unwrap();
+    device.root_mut().bind(Some(&SERVER)).unwrap();
+    let (plaintext, sealed, vault_key) = kept_plaintext(&device, random);
+    let names: Vec<String> = record_members(&plaintext).keys().map(String::from).collect();
+    assert!(names.contains(&String::from("server")) && !names.contains(&String::from("account")), "no account before a chain: {names:?}");
+    let genesis = device.genesis(T0, &plans(), random).unwrap();
+    let chain = Chain::verify_for(&[&genesis], Verifier::Production, Some(&SERVER), None).unwrap();
+    device.root_mut().bind_account(chain.account()).unwrap();
+    device.root_mut().mark();
+    let (plaintext, _, _) = kept_plaintext(&device, random);
+    let back = PlatformDevice::read_kept(&plaintext, Some(&SERVER)).unwrap();
+    let binding = back.root().binding().copied().unwrap();
+    assert_eq!((binding.server, binding.account, binding.proven), (SERVER, Some(*chain.account()), true));
+    assert_eq!(back.id(), device.id());
+    assert_eq!(PlatformDevice::read_kept(&plaintext, None).err(), Some(Code::WrongServer), "an unpinned instance opens no pinned record");
+    assert_eq!(PlatformDevice::read_kept(&plaintext, Some(&[0x0e; 32])).err(), Some(Code::WrongServer));
+    // Through the vault, as the app opens it.
+    let (blind, point) = vault::request(&sealed, random).unwrap();
+    assert!(PlatformDevice::open_vault_for(&blind, &sealed, &vault_key.agree(&point), Some(&SERVER)).is_ok());
+    let (blind, point) = vault::request(&sealed, random).unwrap();
+    assert_eq!(PlatformDevice::open_vault(&blind, &sealed, &vault_key.agree(&point)).err(), Some(Code::WrongServer));
+    // Each member out of form, before the server is looked at.
+    let map = record_members(&plaintext);
+    let refused = |map: &Map| PlatformDevice::read_kept(&encoded(map), Some(&SERVER)).err();
+    let set = |name: &str, value: Value| map.without(&[name]).with(name, value).unwrap();
+    assert_eq!(refused(&set("server", Value::bytes(&[1; 31]))), Some(Code::InvalidObject));
+    assert_eq!(refused(&set("proven", Value::Bool(false))), Some(Code::InvalidObject));
+    assert_eq!(refused(&set("account", Value::text("account"))), Some(Code::InvalidObject));
+    assert_eq!(refused(&map.without(&["server"])), Some(Code::InvalidObject), "account and mark without a server");
+    assert_eq!(refused(&map.without(&["server", "proven"])), Some(Code::InvalidObject), "an account without a server");
+    assert_eq!(refused(&map.clone().with("extra", Value::Int(1)).unwrap()), Some(Code::InvalidObject));
+    assert_eq!(
+        PlatformDevice::read_kept(&encoded(&map.without(&["account", "proven"])), Some(&SERVER)).unwrap().root().binding().map(|b| b.account),
+        Some(None)
+    );
+}
+
+#[test]
+fn a_dev_devices_file_is_bound_the_same_way() {
+    let random = &mut Counter(9950);
+    let mut device = DevDevice::generate(random).unwrap();
+    let plain = device.export().unwrap();
+    assert!(DevDevice::import(&plain).is_ok());
+    assert_eq!(DevDevice::import_for(&plain, Some(&SERVER)).err(), Some(Code::WrongServer));
+    device.root_mut().bind(Some(&SERVER)).unwrap();
+    let file = device.export().unwrap();
+    assert_eq!(DevDevice::import_for(&file, Some(&SERVER)).unwrap().root().server(), Some(&SERVER));
+    assert_eq!(DevDevice::import(&file).err(), Some(Code::WrongServer));
+}

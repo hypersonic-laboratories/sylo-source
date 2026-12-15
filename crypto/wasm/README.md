@@ -5,6 +5,32 @@ terminal client and the key-release Worker all call it, and none of them runs a 
 
 **Surface changes since it was first published.** A change to anything below is noted here first, with what callers must change.
 
+- **A person's own server** (crypto objects spec, change `server`, rules 363 to 369). The core's version is 4. `InstanceOptions` gained
+  `server`, the 32-byte key id of the server an install pinned (or a person's server's own, on its edge and backend), fixed for the instance's
+  life, and `activations: "proven"`, which says the bundle has the connection proofs' wiring; `instance.server` reads the first back. An
+  instance with a server opens only chains of that server (`wrong_server`), writes `!server` into every head its devices sign, writes the
+  joiner's server into every pairing offer and refuses an offer of another server at the approver (`wrong_server`), keeps its devices' records
+  bound to it and reopens no other's (`wrong_server`), seals intent keys only for its own account (`wrong_account`), and makes no home
+  operation (a call to one throws). New on `SyloCrypto`: `normaliseOrigin(address)`, `serverFingerprint(identity)`, `serverChallenge(origin)`
+  and `verifyServerProof({ challenge, proof })` (which spends the challenge and says whether the instance is now `marked`; a refusal is a
+  `ServerProofRefusal`, which carries the new key's `fingerprint` beside `server_changed` and, on a pinned instance, the `origin` the pinned
+  key's proof for this nonce names beside `wrong_origin`, both made in the core), `"server-proof"` for `decodeObject`,
+  `serverConnection({ origin, account })`, `createServerKey()` and `importServerKey(secret)`; new classes `ServerChallenge`,
+  `ServerConnection` (`verify({ proof, activationKey })` gives a `ProvenActivation`, which goes when the connection is dropped; its
+  proofs move forward, so one naming an activation it proved before its latest is `superseded_activation`, as is a `ProvenActivation` it
+  gave for an activation it has since moved past, and after 256 activations a new one is `too_large`, for the app to open a new
+  connection),
+  `ProvenActivation` and `ServerKey` (`public()`, `prove(members)`). On a marked instance (rule 369) every seal to an activation and every
+  object naming one takes a `ProvenActivation`: `sealIntentKeys({ proven, intent })` in place of `activationKey`, `prepare(..., { proven })`
+  and a dev device's `sign(..., { proven })` for an intent naming an activation, a lock opening, a connection proof or a host proof,
+  `lockOpenMembers({ proven })` and `lockReleaseSeal({ proven })`; bytes are `unproven_activation`. A device the core marks names and seals
+  to no activation until its record is sealed again (`sealVault`, or a dev device's `export()`): until then those calls are
+  `record_unsealed`, so seal the record right after `verifyServerProof` answers `marked: true`, and after making, recovering, joining or
+  rotating a device on a marked instance. A phone's instance refuses `createServerKey` and `importServerKey`. New
+  codes: `wrong_use`, `server_changed`, `server_moved`, `wrong_server`, `unproven_activation`, `record_unsealed`, `superseded_activation`. **What changes for callers that pass:** nothing
+  for an instance made without `server`: every existing call answers as before, and `sealIntentKeys`, `prepare`, `sign`, `lockOpenMembers`
+  and `lockReleaseSeal` take the same arguments they took. The module grew by about 61.3 KiB raw (22.9 KiB compressed) to 1548.4 KiB and
+  551.4 KiB; its budgets are 1552 and 554 KiB.
 - **A signed peer item checked with no key** (crypto objects spec, change `peers`, rule 359). New on `SyloCrypto`:
   `checkPeerItem({ item, card })`, for a caller that holds no secret of either account, the backend with a report's evidence: `item`
   is the signed item as its receiver opened it or its sender made it, and `card` one card the caller verified itself when it stored
@@ -568,7 +594,10 @@ are integer milliseconds.
 
 ```ts
 class SyloCrypto {
-  static instantiate(module: CompiledModule, options: { environment: Environment; maxCallBytes?: number; allowTestInputs?: boolean }): SyloCrypto;
+  static instantiate(
+    module: CompiledModule,
+    options: { environment: Environment; maxCallBytes?: number; allowTestInputs?: boolean; server?: Uint8Array; activations?: "proven" },
+  ): SyloCrypto;
   // The same over a native instance of the core, for the phones (crypto/mobile): the same options and refusals.
   static fromNative(make: () => NativeInstance, options: InstanceOptions): SyloCrypto;
   readonly testInputs: boolean;
@@ -583,6 +612,19 @@ class SyloCrypto {
   importServiceKey(secret: Uint8Array): ServiceKey;
   // Rule 14's check of an Ed25519 public key, for keys loaded from configuration (the backend's session-token keys): `invalid_key` or ok.
   checkEd25519PublicKey(key: Uint8Array): Result<{}>;
+  // A person's own server (crypto objects rules 363 to 369). The instance's server, from its options (undefined for none).
+  readonly server: Uint8Array | undefined;
+  // The one normalisation of a typed address into an origin, and a server's id and fingerprint from its identity key.
+  normaliseOrigin(address: string): Result<{ origin }>;
+  serverFingerprint(identity: Uint8Array): Result<{ server; fingerprint: string }>;
+  // A nonce the core keeps for one HTTP proof; the check against the pin, which spends it. `marked`: rule 369's mark is now on.
+  serverChallenge(origin: string): Result<{ challenge: ServerChallenge; nonce; origin }>;
+  verifyServerProof(input: { challenge: ServerChallenge; proof }): Result<VerifiedServerProof & { marked: boolean }>;
+  // A connection's nonce, kept until the connection is dropped; its `verify({ proof, activationKey })` gives a ProvenActivation.
+  serverConnection(input: { origin; account }): Result<{ connection: ServerConnection; nonce }>;
+  // A server's identity key: its seed given out once; imported, it signs proofs on an instance whose `server` is its id.
+  createServerKey(): { secret; identity; server; fingerprint };
+  importServerKey(secret: Uint8Array): ServerKey;                    // public(), prove(members)
   // Pairing (rules 105 to 113): a side that makes the pairing and shows its code, or one that typed or scanned it.
   createPairing(input: { kind: "device" | "browser"; me: "joiner" | "approver"; exp }): { pairing: Pairing; id; secret: string; share };
   joinPairing(input: { kind; initiator; exp; pairing; secret }): { pairing: Pairing; share };

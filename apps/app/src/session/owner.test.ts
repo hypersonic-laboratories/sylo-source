@@ -1,7 +1,7 @@
 // The session owner (./owner.ts) as the app runs it, with everything it builds mocked to a stand-in that records what happened to it: what a root
 // layout that mounts again does to the session (nothing), and what ending an account does before the next one exists. The hooks, the host and the owner's
 // own logic are real; each core and link is a stand-in, as the cores' own tests hold what they do.
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const world = vi.hoisted(() => ({
   log: [] as string[],
@@ -12,6 +12,21 @@ const world = vi.hoisted(() => ({
   cores: [] as { name: string; dispose: ReturnType<typeof vi.fn<() => void>> }[],
   standingSetters: [] as { user: string | undefined; set: (known: string) => void }[],
   signedOutAt: [] as string[],
+  // a server of the person's own: whether the build offers it, the pin the store holds, and each install's endpoints' pin
+  offers: false,
+  pin: undefined as unknown,
+  endpointPins: [] as unknown[],
+  // the gate's deps as the owner made them, whether its proof fails, and whether erasing the server's devices fails
+  gateDeps: undefined as undefined | { onNewer?: (server: unknown) => void },
+  proofFails: false,
+  forgetFails: false,
+  // whether leaving anyway stops at its devices, and whether the namespace's erase stops
+  anywayFails: false,
+  // the code a stopped leave carries ("rotation_kept" for a kept key rotation, "failed" for anything else), and what the device says is at stake
+  forgetCode: "rotation_kept",
+  stake: "new_words",
+  eraseFails: false,
+  pushPinned: [] as boolean[],
 }));
 
 /** A value that is every export and every call: for the modules the owner wires and these tests do not read. */
@@ -69,7 +84,8 @@ vi.mock("./kept", () => ({
 }));
 vi.mock("@/core/config/endpoints", () => ({
   ConfigError: class extends Error {},
-  endpointsFor: () => ({
+  endpointsFor: (_settings: unknown, _platform: unknown, pin: unknown) => ({
+    pinned: world.endpointPins.push(pin),
     env: "dev",
     apiOrigin: "https://api.example.invalid",
     edgeOrigin: "https://edge.example.invalid",
@@ -80,6 +96,26 @@ vi.mock("@/core/config/firebase", () => ({ firebaseFor: () => undefined }));
 vi.mock("@/core/config/build-settings", () => ({ buildSettings: () => ({}), firebaseBuildSettings: () => ({}), keyReleaseBuildSetting: () => undefined }));
 vi.mock("@/core/platform/storage", () => ({
   deviceStore: () => ({}),
+  installPins: {
+    get offered() {
+      return world.offers;
+    },
+    now: () => (world.offers ? { known: false, reading: Promise.resolve(world.pin) } : { known: true, pin: undefined }),
+    read: async () => {
+      world.log.push("pin.read");
+      return world.pin;
+    },
+    adopt: (pin: unknown) => {
+      world.log.push(pin === undefined ? "pin.adopt none" : "pin.adopt");
+      world.pin = pin;
+    },
+  },
+  phoneRawStore: () => ({}),
+  replaceStore: () => world.log.push("store.replace"),
+  eraseServerNamespace: async () => {
+    world.log.push("namespace.erase");
+    if (world.eraseFails) throw new Error("the store stopped");
+  },
   leavesKept: async () => false,
   sharesPhone: async () => false,
   signedInHere: async () => undefined,
@@ -91,7 +127,10 @@ vi.mock("@/core/auth/credentials", () => ({
       credential,
       calls: 0,
       backendToken: () => (source.calls += 1),
-      edgeToken: () => (source.calls += 1),
+      edgeToken: () => {
+        world.log.push("edge.token");
+        return (source.calls += 1);
+      },
       renewAhead: () => (source.calls += 1),
     };
     world.tokenSources.push(source);
@@ -123,7 +162,48 @@ vi.mock("@/core/auth/sign-in-client", () => ({
 vi.mock("@/core/auth/sign-in-again", () => ({ enrollOrSignInAgain: () => () => undefined }));
 vi.mock("@/core/device/this-device", () => ({
   thisDevice: () =>
-    withGhosts({ identity: async () => undefined, cache: async () => undefined, sealedView: undefined, lock: undefined, remote: undefined, people: undefined }),
+    withGhosts({
+      identity: async () => undefined,
+      cache: async () => undefined,
+      sealedView: undefined,
+      lock: undefined,
+      remote: undefined,
+      people: undefined,
+      close: async () => world.log.push("device.close"),
+      forgetHere: async () => {
+        world.log.push("device.forgetHere");
+        if (world.forgetFails) throw Object.assign(new Error("a device kept here wasn't erased with its keys"), { code: world.forgetCode });
+      },
+      rotationStake: async () => {
+        if (world.stake === "throws") throw new Error("the store won't be read now");
+        return world.stake;
+      },
+      forgetHereAnyway: async () => {
+        world.log.push("device.forgetHereAnyway");
+        if (world.anywayFails) throw new Error("a device kept here wasn't erased with its keys");
+      },
+    }),
+}));
+vi.mock("@/core/server/gate", () => ({
+  serverGate: (deps: { onNewer?: (server: unknown) => void }) => {
+    world.gateDeps = deps;
+    return {
+      prove: async () => {
+        world.log.push("gate.prove");
+        if (world.proofFails) throw new Error("the proof didn't pass");
+      },
+      fetch: (base: unknown) => base,
+      proving: (base: unknown) => base,
+      subscribe: () => () => undefined,
+      last: () => undefined,
+    };
+  },
+}));
+vi.mock("@/core/server/core", () => ({ openServerCore: async () => undefined, pinOf: (_env: unknown, server: unknown) => ({ pin: server }) }));
+vi.mock("@/core/server/pin", () => ({
+  savePin: async () => world.log.push("pin.save"),
+  forgetPin: async () => world.log.push("pin.forget"),
+  saveLeft: async () => world.log.push("left.save"),
 }));
 vi.mock("@/core/auth/use-phone-step", () => ({ phoneStep: () => ({ gate: "none", check: undefined, verified: async () => "ok" }) }));
 vi.mock("@/core/recovery/standing", () => ({
@@ -179,7 +259,9 @@ vi.mock("@/core/vault/use-vault", () => ({
   podCopy: () => undefined,
 }));
 vi.mock("@/core/notifications/use-notifications", () => ({
-  notificationsCore: (h: import("./host").Hooks, input: { isSignedIn: boolean }) =>
+  notificationsCore: (h: import("./host").Hooks, input: { isSignedIn: boolean; pinned?: boolean }) =>
+    // what the core was told of a pin (a pinned install registers no push: core/notifications/use-notifications.ts)
+    world.pushPinned.push(input.pinned === true) &&
     h.memo(
       () =>
         input.isSignedIn
@@ -252,7 +334,7 @@ vi.mock("@/core/notifications/notice-look", () => ghost.module());
 vi.mock("@/core/notifications/notifications-core", () => ghost.module());
 vi.mock("@/core/notifications/offer", () => ghost.module());
 vi.mock("@/core/notifications/previews", () => ghost.module());
-vi.mock("@/core/notifications/push-module", () => ghost.module());
+vi.mock("@/core/notifications/push-module", () => ({ wipeNoticeKeys: () => world.log.push("noticeKeys.wipe") }));
 vi.mock("@/core/onboarding/profile", () => ghost.module());
 vi.mock("@/core/onboarding/use-profile-sync", () => ghost.module());
 vi.mock("@/core/pairing/backend", () => ghost.module());
@@ -275,6 +357,7 @@ vi.mock("@/features/chat/notice/offer-store", () => ghost.module());
 vi.mock("@/features/chat/onboarding/live", () => ghost.module());
 vi.mock("@/features/chat/open-message-store", () => ghost.module());
 vi.mock("@/features/hands/store", () => ghost.module());
+vi.mock("@/features/hands/host-session", () => ({ releaseHostSession: async () => world.log.push("host.release") }));
 vi.mock("@/features/library/locked/lock-custody", () => ghost.module());
 vi.mock("@/features/library/locked/lock-custody-platform", () => ghost.module());
 vi.mock("@/features/library/locked/lock-vault", () => ghost.module());
@@ -336,6 +419,7 @@ async function launch(credential: unknown) {
   world.cores.length = 0;
   world.standingSetters.length = 0;
   world.signedOutAt.length = 0;
+  world.endpointPins.length = 0;
   const { sessionOwner } = await import("./owner.ts");
   const { useSession } = await import("./session.ts");
   sessionOwner.start();
@@ -347,6 +431,12 @@ async function launch(credential: unknown) {
 async function settle() {
   for (let tick = 0; tick < 12; tick += 1) await new Promise((resolve) => setTimeout(resolve, 0));
 }
+
+// The owner's module graph (every core and link it wires, most stood in) is transformed once here, as setup: each test then imports a fresh
+// copy from that cache, and the first no longer spends its own time limit on the cold transform.
+beforeAll(async () => {
+  await import("./owner.ts");
+}, 60_000);
 
 beforeEach(() => {
   world.log.length = 0;
@@ -481,5 +571,279 @@ describe("what the person learns changes no account", () => {
     expect(useSession.getState().chat).toBe(chat);
     expect(world.cores).toHaveLength(cores);
     expect(world.chats[0]?.stop).not.toHaveBeenCalled();
+  });
+});
+
+const PIN = { keyId: "k".repeat(43), identity: "i".repeat(43), origin: "https://sylo.example.com", fingerprint: "K7MPQ-9WX4J-3HDRT-ZB8EN" };
+
+describe("a server of the person's own", () => {
+  beforeEach(() => {
+    world.offers = false;
+    world.pin = undefined;
+    world.proofFails = false;
+    world.forgetFails = false;
+    world.anywayFails = false;
+    world.eraseFails = false;
+    world.forgetCode = "rotation_kept";
+    world.stake = "new_words";
+  });
+
+  it("is never read in a build that doesn't offer it: the install starts at once, as before, with the build's endpoints", async () => {
+    const { sessionOwner } = await launch(A);
+    expect(world.log).not.toContain("pin.read");
+    expect(world.endpointPins).toEqual([undefined]);
+    expect(sessionOwner.server.get()).toBeUndefined();
+    await expect(sessionOwner.chooseServer({ pin: PIN } as never)).rejects.toThrow();
+  });
+
+  it("builds a pinned install's endpoints from its pin, once the pin is read", async () => {
+    world.offers = true;
+    world.pin = PIN;
+    const { sessionOwner } = await launch(undefined);
+    expect(world.endpointPins).toEqual([PIN]);
+    expect(sessionOwner.server.get()).toBe(PIN);
+  });
+
+  it("chosen, writes the pin, then throws away the account's run and the install and builds both again on the server's store", async () => {
+    world.offers = true;
+    const { sessionOwner, useSession } = await launch(undefined);
+    const readsBefore = world.readKept;
+    world.log.length = 0;
+    await sessionOwner.chooseServer({ pin: PIN } as never);
+    await settle();
+    expect(world.log.filter((line) => /^(pin|device|store)\./.test(line)).slice(0, 4)).toEqual(["pin.save", "device.close", "pin.adopt", "store.replace"]);
+    expect(world.endpointPins).toEqual([undefined, PIN]);
+    expect(sessionOwner.server.get()).toBe(PIN);
+    expect(world.readKept).toBe(readsBefore + 1);
+    expect(useSession.getState().loaded).toBe(true);
+  });
+
+  it("is chosen only signed out, and only once", async () => {
+    world.offers = true;
+    const { sessionOwner } = await launch(A);
+    await expect(sessionOwner.chooseServer({ pin: PIN } as never)).rejects.toThrow();
+    expect(world.log).not.toContain("pin.save");
+  });
+
+  it("changes address only with the same key, keeping the namespace", async () => {
+    world.offers = true;
+    world.pin = PIN;
+    const { sessionOwner } = await launch(A);
+    await expect(sessionOwner.changeServer({ pin: { ...PIN, keyId: "z".repeat(43) } } as never)).rejects.toThrow();
+    world.log.length = 0;
+    await sessionOwner.changeServer({ pin: { ...PIN, origin: "https://203.0.113.5" } } as never);
+    await settle();
+    expect(world.log.filter((line) => line.startsWith("pin.") || line.startsWith("device."))).toEqual(["pin.save", "device.close", "pin.adopt"]);
+    expect(world.endpointPins.at(-1)).toEqual({ ...PIN, origin: "https://203.0.113.5" });
+  });
+
+  it("left signed out, erases its devices, then its namespace, the notice keys and the host's session copy, and the pin last", async () => {
+    world.offers = true;
+    world.pin = PIN;
+    const { sessionOwner } = await launch(undefined);
+    world.log.length = 0;
+    await sessionOwner.leaveServer();
+    await settle();
+    const order = ["device.forgetHere", "namespace.erase", "noticeKeys.wipe", "host.release", "left.save", "pin.forget", "device.close", "pin.adopt none"];
+    expect(world.log.filter((line) => order.includes(line))).toEqual(order);
+    expect(world.endpointPins.at(-1)).toBeUndefined();
+    expect(sessionOwner.server.get()).toBeUndefined();
+  });
+
+  it("opens a pinned install's socket only right after a proof, never on a token held from before", async () => {
+    world.offers = true;
+    world.pin = PIN;
+    await launch(A);
+    const input = (world.chats.at(-1) as { input?: { token: () => Promise<unknown>; heldToken: unknown } } | undefined)?.input;
+    expect(input?.heldToken).toBeUndefined();
+    world.log.length = 0;
+    await input?.token();
+    expect(world.log).toEqual(["edge.token", "gate.prove"]);
+    // a proof that doesn't pass gives no token, so no socket is opened with one
+    world.proofFails = true;
+    await expect(input?.token()).rejects.toThrow();
+  });
+
+  it("keeps the held token and the plain token for an install with no pin", async () => {
+    await launch(A);
+    const input = (world.chats.at(-1) as { input?: { token: () => Promise<unknown>; heldToken: unknown } } | undefined)?.input;
+    expect(input?.heldToken).toBeTypeOf("function");
+    world.log.length = 0;
+    await input?.token();
+    expect(world.log).not.toContain("gate.prove");
+  });
+
+  it("stops a leave whose devices can't all be erased: nothing else is erased and the pin stays, so the leave is offered again", async () => {
+    world.offers = true;
+    world.pin = PIN;
+    world.forgetFails = true;
+    const { sessionOwner } = await launch(undefined);
+    world.log.length = 0;
+    await expect(sessionOwner.leaveServer()).rejects.toThrow();
+    expect(world.log.filter((line) => /^(namespace|noticeKeys|host|left|pin)\./.test(line))).toEqual([]);
+    expect(sessionOwner.server.get()).toBe(PIN);
+  });
+
+  it("is left anyway only after a leave stopped at its devices on this run: before that, nothing is erased", async () => {
+    world.offers = true;
+    world.pin = PIN;
+    const { sessionOwner } = await launch(undefined);
+    expect(sessionOwner.leaveStopped()).toBeUndefined();
+    world.log.length = 0;
+    await expect(sessionOwner.leaveServerAnyway()).rejects.toThrow();
+    expect(world.log.filter((line) => /^(device|namespace|noticeKeys|host|left|pin)\./.test(line))).toEqual([]);
+    expect(sessionOwner.server.get()).toBe(PIN);
+  });
+
+  it("left anyway after a stopped leave: every device with its keys, then the namespace and the rest, the pin last", async () => {
+    world.offers = true;
+    world.pin = PIN;
+    world.forgetFails = true;
+    const { sessionOwner } = await launch(undefined);
+    await expect(sessionOwner.leaveServer()).rejects.toThrow();
+    expect(sessionOwner.leaveStopped()).toEqual({ code: "rotation_kept", stops: 1, anyway: true, stake: "new_words" });
+    world.log.length = 0;
+    await sessionOwner.leaveServerAnyway();
+    await settle();
+    const order = [
+      "device.forgetHereAnyway",
+      "namespace.erase",
+      "noticeKeys.wipe",
+      "host.release",
+      "left.save",
+      "pin.forget",
+      "device.close",
+      "pin.adopt none",
+    ];
+    expect(world.log.filter((line) => order.includes(line))).toEqual(order);
+    expect(world.log).not.toContain("device.forgetHere");
+    expect(sessionOwner.server.get()).toBeUndefined();
+    // the stop was this run's, and the install built again forgets it
+    expect(sessionOwner.leaveStopped()).toBeUndefined();
+  });
+
+  it("left anyway stops where its devices or the namespace can't be erased: the pin stays, so a leave is offered again", async () => {
+    world.offers = true;
+    world.pin = PIN;
+    world.forgetFails = true;
+    const { sessionOwner } = await launch(undefined);
+    await expect(sessionOwner.leaveServer()).rejects.toThrow();
+    world.anywayFails = true;
+    world.log.length = 0;
+    await expect(sessionOwner.leaveServerAnyway()).rejects.toThrow();
+    expect(world.log.filter((line) => /^(namespace|noticeKeys|host|left|pin)\./.test(line))).toEqual([]);
+    world.anywayFails = false;
+    world.eraseFails = true;
+    world.log.length = 0;
+    await expect(sessionOwner.leaveServerAnyway()).rejects.toThrow();
+    expect(world.log.filter((line) => /^(noticeKeys|host|left|pin)\./.test(line))).toEqual([]);
+    expect(sessionOwner.server.get()).toBe(PIN);
+  });
+
+  it("offers leaving anyway for a stop that may pass only once a second leave in a row stopped too", async () => {
+    world.offers = true;
+    world.pin = PIN;
+    world.forgetFails = true;
+    world.forgetCode = "failed";
+    world.stake = "none";
+    const { sessionOwner } = await launch(undefined);
+    await expect(sessionOwner.leaveServer()).rejects.toThrow();
+    expect(sessionOwner.leaveStopped()).toEqual({ code: "failed", stops: 1, anyway: false, stake: "none" });
+    world.log.length = 0;
+    await expect(sessionOwner.leaveServerAnyway()).rejects.toThrow();
+    expect(world.log).not.toContain("device.forgetHereAnyway");
+    await expect(sessionOwner.leaveServer()).rejects.toThrow();
+    expect(sessionOwner.leaveStopped()).toEqual({ code: "failed", stops: 2, anyway: true, stake: "none" });
+    world.forgetCode = "rotation_kept";
+    world.log.length = 0;
+    await sessionOwner.leaveServerAnyway();
+    expect(world.log).toContain("device.forgetHereAnyway");
+  });
+
+  it("reads what a kept rotation puts at stake at every stop: an earlier device failing twice doesn't hide a later one's rotation", async () => {
+    world.offers = true;
+    world.pin = PIN;
+    world.forgetFails = true;
+    world.forgetCode = "failed";
+    world.stake = "new_words";
+    const { sessionOwner } = await launch(undefined);
+    await expect(sessionOwner.leaveServer()).rejects.toThrow();
+    await expect(sessionOwner.leaveServer()).rejects.toThrow();
+    expect(sessionOwner.leaveStopped()).toEqual({ code: "failed", stops: 2, anyway: true, stake: "new_words" });
+  });
+
+  it("takes a stake that can't be read for the worst, never for none", async () => {
+    world.offers = true;
+    world.pin = PIN;
+    world.forgetFails = true;
+    world.stake = "throws";
+    const { sessionOwner } = await launch(undefined);
+    await expect(sessionOwner.leaveServer()).rejects.toThrow();
+    expect(sessionOwner.leaveStopped()?.stake).toBe("unknown");
+  });
+
+  it("notes what a kept rotation puts at stake, as the device reads it, and the worst where it can't be read", async () => {
+    world.offers = true;
+    world.pin = PIN;
+    world.forgetFails = true;
+    world.stake = "typed";
+    const { sessionOwner } = await launch(undefined);
+    await expect(sessionOwner.leaveServer()).rejects.toThrow();
+    expect(sessionOwner.leaveStopped()?.stake).toBe("typed");
+  });
+
+  it("is left anyway only signed out, as a leave is", async () => {
+    world.offers = true;
+    world.pin = PIN;
+    world.forgetFails = true;
+    const { sessionOwner } = await launch(A);
+    await expect(sessionOwner.leaveServer()).rejects.toThrow();
+    expect(sessionOwner.leaveStopped()).toBeUndefined();
+    await expect(sessionOwner.leaveServerAnyway()).rejects.toThrow();
+    expect(world.log).not.toContain("device.forgetHereAnyway");
+  });
+
+  it("forgets a stopped leave with a new run: a restart offers no leaving anyway until a leave stops again", async () => {
+    world.offers = true;
+    world.pin = PIN;
+    world.forgetFails = true;
+    const first = await launch(undefined);
+    await expect(first.sessionOwner.leaveServer()).rejects.toThrow();
+    expect(first.sessionOwner.leaveStopped()).toMatchObject({ code: "rotation_kept", anyway: true });
+    const again = await launch(undefined);
+    expect(again.sessionOwner.leaveStopped()).toBeUndefined();
+    await expect(again.sessionOwner.leaveServerAnyway()).rejects.toThrow();
+  });
+
+  it("keeps a newer word only from the pinned server's own key", async () => {
+    world.offers = true;
+    world.pin = PIN;
+    await launch(A);
+    world.log.length = 0;
+    world.gateDeps?.onNewer?.({ ...PIN, keyId: "z".repeat(43), release: "2027.1.0" });
+    await settle();
+    expect(world.log).not.toContain("pin.save");
+    world.gateDeps?.onNewer?.({ ...PIN, release: "2027.1.0" });
+    await settle();
+    expect(world.log).toContain("pin.save");
+  });
+
+  it("tells the notifications core of the pin: a pinned install registers no push token and asks no permission", async () => {
+    world.offers = true;
+    world.pin = PIN;
+    await launch(A);
+    expect(world.pushPinned.at(-1)).toBe(true);
+    world.offers = false;
+    world.pin = undefined;
+    await launch(A);
+    expect(world.pushPinned.at(-1)).toBe(false);
+  });
+
+  it("is left only signed out", async () => {
+    world.offers = true;
+    world.pin = PIN;
+    const { sessionOwner } = await launch(A);
+    await expect(sessionOwner.leaveServer()).rejects.toThrow();
+    expect(world.log).not.toContain("namespace.erase");
   });
 });

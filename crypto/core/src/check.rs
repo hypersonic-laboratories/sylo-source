@@ -128,7 +128,7 @@ pub fn is_host_text(text: &str) -> bool {
 }
 
 /// A port as an origin writes one (rule 124): 1 to 65535 without a leading zero, and never 443, which an `https` origin leaves out.
-fn is_port_text(text: &str) -> bool {
+pub(crate) fn is_port_text(text: &str) -> bool {
     (1..=5).contains(&text.len())
         && text.bytes().all(|byte| byte.is_ascii_digit())
         && !text.starts_with('0')

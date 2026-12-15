@@ -254,6 +254,24 @@ pub enum Code {
     MalformedInvite,
     /// A join proof that isn't 32 bytes or doesn't verify (the people spec, rule 29).
     BadJoinProof,
+    /// A server proof of the other `use` (crypto objects spec, rule 364).
+    WrongUse,
+    /// A server proof signed by another key than the one the instance's server names (crypto objects spec, rule 364).
+    ServerChanged,
+    /// A head whose `!server` isn't the genesis's (crypto objects spec, rule 65's step 15).
+    ServerMoved,
+    /// A chain, pairing offer, transfer's head or kept record of another server than the instance's, or of one where it has none, or of none
+    /// where it has one (crypto objects spec, rule 367).
+    WrongServer,
+    /// A seal to an activation, or an object naming one, from an activation's bytes on an instance holding a marked device (crypto objects
+    /// spec, rule 369).
+    UnprovenActivation,
+    /// A seal to an activation, or an object naming one, by a device the core marked since its record was last sealed (crypto objects spec,
+    /// rule 369).
+    RecordUnsealed,
+    /// A connection's proof naming an activation the connection proved before its latest (crypto objects spec, rule 364): a connection's
+    /// proofs move forward.
+    SupersededActivation,
     /// Not a refusal: the caller broke this API's contract, or the core met a state its own checks rule out. Never a spec's code.
     Internal,
 }
@@ -375,12 +393,19 @@ impl Code {
             Self::LineMismatch => "line_mismatch",
             Self::MalformedInvite => "malformed_invite",
             Self::BadJoinProof => "bad_join_proof",
+            Self::WrongUse => "wrong_use",
+            Self::ServerChanged => "server_changed",
+            Self::ServerMoved => "server_moved",
+            Self::WrongServer => "wrong_server",
+            Self::UnprovenActivation => "unproven_activation",
+            Self::RecordUnsealed => "record_unsealed",
+            Self::SupersededActivation => "superseded_activation",
             Self::Internal => "internal",
         }
     }
 
     /// Every code, in the order of the enum: the specs' tables, then [`Code::Internal`].
-    pub const ALL: [Self; 113] = [
+    pub const ALL: [Self; 120] = [
         Self::TooLarge,
         Self::Malformed,
         Self::NonCanonical,
@@ -493,6 +518,13 @@ impl Code {
         Self::LineMismatch,
         Self::MalformedInvite,
         Self::BadJoinProof,
+        Self::WrongUse,
+        Self::ServerChanged,
+        Self::ServerMoved,
+        Self::WrongServer,
+        Self::UnprovenActivation,
+        Self::RecordUnsealed,
+        Self::SupersededActivation,
         Self::Internal,
     ];
 }

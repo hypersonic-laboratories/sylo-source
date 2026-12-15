@@ -9,19 +9,27 @@
  */
 
 import { Trans } from "@lingui/react/macro";
-import { useLocalSearchParams } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Platform, View } from "react-native";
+import { type Href, router, useLocalSearchParams } from "expo-router";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Alert, Platform, View } from "react-native";
 import { MOCK } from "@/api/config";
 import { type Credential, saveCredential } from "@/core/auth/credentials";
 import { forgetPendingSignIn, loadPendingSignIn, type PendingSignIn, savePendingSignIn } from "@/core/auth/pending-sign-in";
 import { signInAgainLine } from "@/core/auth/setup-words";
+import { openCrypto } from "@/core/device/crypto";
 import { deviceStore } from "@/core/platform/storage";
+import { openServerScreen, type ServerOpening, useEntryOffered } from "@/core/server/entry";
+import type { Pin } from "@/core/server/pin";
 import { takeHeldPending } from "@/features/onboarding/resume";
+import { leaveStopOf } from "@/features/onboarding/server/flow";
+import { SERVER_WORDS } from "@/features/onboarding/server/words";
 import { type SignInDeps, SignInFlow } from "@/features/onboarding/signin/flow";
+import type { SignInServer } from "@/features/onboarding/signin/SignIn";
 import { SignIn } from "@/features/onboarding/signin/SignIn";
 import { isSignInDevState, SIGN_IN_SEEDS, sampleClient } from "@/features/onboarding/signin/sample";
+import { RELEASE } from "@/release";
 import { useOnward } from "@/session/onward";
+import { sessionOwner } from "@/session/owner";
 import { useSession } from "@/session/session";
 import { recordConsent } from "@/state/onboarding";
 import { Text } from "@/ui";
@@ -36,6 +44,12 @@ function useFlow(deps: SignInDeps, seed?: ConstructorParameters<typeof SignInFlo
 
 function LiveSignIn() {
   const endpoints = useSession((s) => s.endpoints);
+  const server = useSignInServer(endpoints?.env);
+  // the pinned server answered with another key: the stop screen, with nothing sent to it (features/onboarding/server)
+  const check = useSyncExternalStore(sessionOwner.serverCheck.subscribe, sessionOwner.serverCheck.get, sessionOwner.serverCheck.get);
+  useEffect(() => {
+    if (check !== undefined && !check.ok && check.code === "server_changed") toServer("stop");
+  }, [check]);
   const client = useSession((s) => s.client);
   const identity = useSession((s) => s.identity);
   const signIn = useSession((s) => s.signIn);
@@ -124,8 +138,78 @@ function LiveSignIn() {
       env={endpoints.env}
       returning={returning}
       {...(isAgain ? { reason: signInAgainLine() } : {})}
+      {...(server === undefined ? {} : { server })}
     />
   );
+}
+
+/**
+ * What the sign-in screen knows of a server of the person's own: the server this install is pinned to, with its two ways on, or the hidden
+ * entry where this build, this phone and its crypto core offer it. Neither on any other install, which sees the screen as it always was.
+ */
+function useSignInServer(env: string | undefined): SignInServer | undefined {
+  const pin = useSyncExternalStore(sessionOwner.server.subscribe, sessionOwner.server.get, sessionOwner.server.get);
+  const facts = useMemo(
+    () =>
+      env === undefined
+        ? undefined
+        : {
+            switchOn: RELEASE.ownServer,
+            phone: Platform.OS === "ios" || Platform.OS === "android",
+            pinned: pin !== undefined,
+            environment: env as Parameters<typeof openCrypto>[0],
+            open: openCrypto,
+          },
+    [env, pin],
+  );
+  const offered = useEntryOffered(facts);
+  return useMemo(() => {
+    if (pin !== undefined) return pinnedServer(pin);
+    return offered ? { onEntry: () => toServer("entry") } : undefined;
+  }, [pin, offered]);
+}
+
+/**
+ * Leave this server, confirmed: a leave that stops (nothing more erased, the pin kept) says why, and offers Leave anyway where the owner does
+ * (a cause that won't change, or a second stop in a row), which opens its own confirmation on the server screen.
+ */
+function leaveOrSayWhy(): void {
+  sessionOwner.leaveServer().catch((error: unknown) =>
+    Alert.alert(
+      SERVER_WORDS.leaveStoppedTitle,
+      SERVER_WORDS.leaveStopped(leaveStopOf(error), "sign-in"),
+      // only a leave that stopped for a cause that offers it is one to leave anyway from
+      sessionOwner.leaveStopped()?.anyway !== true
+        ? undefined
+        : [
+            { text: SERVER_WORDS.cancel, style: "cancel" },
+            { text: SERVER_WORDS.anywayOffer, style: "destructive", onPress: () => toServer("leave-anyway") },
+          ],
+    ),
+  );
+}
+
+/** Opens the server screen as the person's own control did; the screen opens no other way (core/server/entry.ts). */
+function toServer(kind: ServerOpening): void {
+  openServerScreen(kind);
+  router.push("/server" as Href);
+}
+
+/** The pinned server's label: its address and its fingerprint's first group, Change, and Leave this server after the person confirms it. */
+function pinnedServer(pin: Pin, leave: () => void = leaveOrSayWhy): SignInServer {
+  return {
+    pinned: {
+      address: pin.origin.replace(/^https:\/\//, ""),
+      group: pin.fingerprint.split("-")[0] ?? "",
+      code: pin.code,
+      onChange: () => toServer("change"),
+      onLeave: () =>
+        Alert.alert(SERVER_WORDS.leaveTitle, SERVER_WORDS.leaveWarning, [
+          { text: SERVER_WORDS.cancel, style: "cancel" },
+          { text: SERVER_WORDS.leaveConfirm, style: "destructive", onPress: leave },
+        ]),
+    },
+  };
 }
 
 function SampleSignIn() {
@@ -149,8 +233,23 @@ function SampleSignIn() {
       rise={state === "email"}
       returning={__DEV__ && params.returning === "1"}
       {...(state === "again" ? { reason: signInAgainLine() } : {})}
+      {...(state === "pinned" || state === "pinned-code" ? { server: pinnedServer(SAMPLE_SERVER_PIN, () => undefined) } : {})}
     />
   );
 }
+
+/** The pinned server the sample-data build's dev states show under the heading. */
+const SAMPLE_SERVER_PIN: Pin = {
+  env: "staging",
+  identity: "aN0tReAlK3y-ofAnyS3rver_justTheR1ghtLengthQ",
+  keyId: "Kq3vX9-fT2_mZ8yLpW4nR7sB1cD5eH0jA6gU-oVxYiQ",
+  fingerprint: "K7MPQ-9WX4J-3HDRT-ZB8EN",
+  origin: "https://sylo.example.com",
+  connect: "wss://sylo.example.com/connect",
+  api: "https://sylo.example.com",
+  release: "2026.12.1",
+  apiVersion: "1.72",
+  code: "printed",
+};
 
 export default MOCK ? SampleSignIn : LiveSignIn;

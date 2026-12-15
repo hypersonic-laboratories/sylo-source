@@ -50,6 +50,7 @@ import { DATA_CUT, useDataSource } from "./data/use-data";
 import { dataHint } from "./data/view";
 import { detailCount, detailsWords } from "./details/model";
 import { useDetails } from "./details/store";
+import { useDevPinned } from "./dev-pinned";
 import { useDeviceCount } from "./device-count";
 import { PEOPLE_PRIVACY } from "./glyphs";
 import { LocationRow } from "./LocationRow";
@@ -84,6 +85,7 @@ const LANGUAGE: Glyph = { ios: "globe", android: "language", web: "language" };
 const UNLOCK_LOG: Glyph = { ios: "list.bullet.rectangle", android: "receipt_long", web: "receipt_long" };
 
 export function SettingsScreen() {
+  useDevPinned();
   const params = useLocalSearchParams<{ sparks?: string; notifications?: string; location?: string }>();
   // the speed suite's mark: the frame that draws Settings after the sidebar's gear (core/perf/marks)
   useEffect(() => markFrame("settings", "paint"), []);

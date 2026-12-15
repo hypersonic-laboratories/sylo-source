@@ -17,6 +17,7 @@ import { buildSettings } from "@/core/config/build-settings";
 import { downloadPageFor } from "@/core/config/endpoints";
 import { hasHandedCode } from "@/core/pairing/handoff";
 import { useApprovePairing } from "@/core/pairing/use-pairing";
+import { usePinned } from "@/core/server/use-pinned";
 import { CHROME_DIALOG, CHROME_HERE } from "@/features/chrome/here";
 import { AddPairingScreen } from "@/features/pairing/AddPairingScreen";
 import { addWays, webAppHost } from "@/features/pairing/add-ways";
@@ -42,9 +43,11 @@ const openChrome = CHROME_HERE ? () => router.push(CHROME_DIALOG) : undefined;
 
 /** The first page's ways, with this build's own addresses: its download page and Sylo on the web's host. */
 function useIntro(environment: string | undefined, downloadPage: string | undefined) {
+  // the ways are made again when the pin is chosen, changed or left
+  const pinned = usePinned();
   return useMemo(
-    () => ({ ways: addWays({ downloadPage, webApp: webAppHost(environment), chrome: RELEASE.chromeExtension }), onChrome: openChrome }),
-    [environment, downloadPage],
+    () => ({ ways: addWays({ downloadPage, webApp: webAppHost(environment), chrome: RELEASE.chromeExtension, pinned }), onChrome: openChrome }),
+    [environment, downloadPage, pinned],
   );
 }
 

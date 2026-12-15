@@ -173,4 +173,28 @@ describe("@sylo/crypto's surface over a native instance", () => {
       expect(() => device.info()).toThrow("this instance can't be used any more");
     }
   });
+
+  test("a phone's instance takes its server with its options, and opens only that server's accounts (crypto objects rule 367)", async () => {
+    const release = await load("sylo_crypto.wasm");
+    const server = new Uint8Array(32).fill(0x5e);
+    const pinned = overNative(() => standIn(release), { environment: "staging", server, activations: "proven" });
+    expect(pinned.server).toEqual(server);
+    const device = pinned.createDevDevice();
+    const head = ok(device.genesis({ at: T0, epochs: [{ scope: "core", epoch: 1, from: T0 }] })).head;
+    expect(ok(pinned.openChain({ heads: [head], pinned: null })).seq).toBe(0);
+    const cloud = overNative(() => standIn(release), { environment: "staging" });
+    expect(cloud.openChain({ heads: [head], pinned: null })).toEqual({ ok: false, code: "wrong_server" });
+  });
+
+  test("a phone's refused server proof carries the report the core made, through the native call (crypto objects rule 364)", async () => {
+    const release = await load("sylo_crypto.wasm");
+    const made = SyloCrypto.instantiate(release, { environment: "staging" }).createServerKey();
+    const other = SyloCrypto.instantiate(release, { environment: "staging" }).createServerKey();
+    const otherKey = SyloCrypto.instantiate(release, { environment: "staging", server: other.server }).importServerKey(other.secret);
+    const phone = overNative(() => standIn(release), { environment: "staging", server: made.server });
+    const { challenge, nonce, origin } = ok(phone.serverChallenge("sylo.example.com"));
+    const members = { use: "server", nonce, origin, connect: "wss://sylo.example.com/connect", api: origin, release: "2026.12.1", apiVersion: "1.71" } as const;
+    const proof = ok(otherKey.prove({ ...members, code: "printed" })).proof;
+    expect(phone.verifyServerProof({ challenge, proof })).toEqual({ ok: false, code: "server_changed", fingerprint: other.fingerprint });
+  });
 });

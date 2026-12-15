@@ -12,6 +12,7 @@ import type { StorageOverage } from "@sylo/protocol/client/files";
 import { appById } from "@/apps/registry";
 import { appTotal, DRIVE_CLASSES, type DriveClass, type DrivePlace, type DriveUsage, type Room, roomOf } from "@/core/files/drive-usage";
 import { driveFullBody, driveFullTitle, driveNearlyFullBody, driveNearlyFullTitle } from "@/core/files/storage-words";
+import { isPinned } from "@/core/server/pinned";
 import { amount } from "../../settings/amount";
 import { libraryRoom } from "../room";
 import type { LibraryItem } from "../types";
@@ -51,6 +52,8 @@ export type StorageView = {
   places?: readonly DrivePlace[];
   /** Storage kept past the plan, and whether a save that grows it waits (client protocol, rule 780); absent while the plan holds everything. */
   overage?: StorageOverage;
+  /** A pinned install's: its server has no plan and no limit, so no bar, no room left and no plan is shown (core/server/pinned.ts). */
+  unbounded?: true;
   /** The documents are held in the Drive (`docs_in_drive`, rule 430): the count of saved items is no limit, so only the bar speaks. */
   docsInDrive?: true;
   /** The bytes in Trash, part of `used`: emptying it frees them (capability `drive_trash`); absent when none or this Sylo has no Trash. */
@@ -78,7 +81,8 @@ export function viewOf(
     free: Math.max(0, usage.limit - usage.used),
     // Past the plan the balance decides: paid, nothing waits; unpaid, saves that grow wait, which is what "full" tells.
     room: usage.overage ? (usage.overage.held ? "full" : "ok") : roomOf(usage.used, usage.limit),
-    ...(store ? { givenBy: store.name ?? "" } : planName ? { plan: planName } : {}),
+    ...(store ? { givenBy: store.name ?? "" } : planName && !isPinned() ? { plan: planName } : {}),
+    ...(isPinned() ? { unbounded: true as const } : {}),
     parts: usage.parts ? DRIVE_CLASSES.map((id) => ({ id, bytes: usage.parts?.find((p) => p.class === id)?.bytes ?? 0 })) : undefined,
     apps: (usage.apps ?? []).map((a) => ({ id: a.app, name: nameOf(a.app), files: a.files, data: a.data, total: appTotal(a), count: a.count })),
     ...(usage.places ? { places: usage.places } : {}),
@@ -123,8 +127,11 @@ export const planWords = (plan: string): string => t`${plan} plan`;
 /** What gives a Pod's room: the computer's own name, else "This computer". */
 export const givenByWords = (givenBy: string): string => givenBy || t`This computer`;
 
-export const usedWords = (view: Pick<StorageView, "used" | "limit">): string => {
+export const usedWords = (view: Pick<StorageView, "used" | "limit" | "unbounded">): string => {
   const used = sizeOf(view.used);
+  if (view.unbounded) {
+    return t`${used} used`;
+  }
   const limit = sizeOf(view.limit);
   return t`${used} of ${limit} used`;
 };

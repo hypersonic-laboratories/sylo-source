@@ -80,19 +80,25 @@ describe("the owner keeps nothing", () => {
     expect([...read("session/react-hooks.ts").matchAll(/^import .* from "([^"]*)"/gm)].map((match) => match[1]).sort()).toEqual(["./host", "react"]);
   });
 
-  it("writes to the store only what the moved body did: the sign-in, the profile, the phone check and the standing records", () => {
+  it("writes to the store only what the moved body did, and the pin of a server the person chose, outside every namespace", () => {
     const owner = read("session/owner.ts");
     const names = new Set([...owner.matchAll(/\b(save[A-Z]\w*|forget[A-Z]\w*|writeCached)\(/g)].map((match) => match[1]));
     expect([...names].sort()).toEqual(
       [
         "forgetCredential",
+        // the devices a server's namespace keeps, erased when the person leaves that server (this-device.ts), or leaves it anyway
+        "forgetHere",
+        "forgetHereAnyway",
         "forgetPendingSignIn",
         "forgetPersonsDetail",
         "forgetPhoneChecked",
+        "forgetPin",
         "forgetProfile",
         "forgetTaskStills",
         "saveCredential",
+        "saveLeft",
         "savePhoneChecked",
+        "savePin",
         "saveProfile",
         "writeCached",
       ].sort(),

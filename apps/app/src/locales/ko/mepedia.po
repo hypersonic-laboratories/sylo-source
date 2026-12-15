@@ -1952,6 +1952,10 @@ msgstr "드라이브에 할당한 {capacity} 중 {used}"
 msgid "{used} of {limit} used"
 msgstr "{limit} 중 {used} 사용"
 
+#: src/features/library/storage/model.ts
+msgid "{used} used"
+msgstr "{used} 사용"
+
 #: src/features/library/parts.tsx
 msgid "{usedWord} of {limitWord} used"
 msgstr "{limitWord} 중 {usedWord} 사용"
@@ -10924,6 +10928,10 @@ msgstr "글자, 숫자, 기호만 쓰고 제어 문자는 쓰지 마세요."
 #: src/features/library/locked/LockedScreen.tsx
 msgid "Use password"
 msgstr "비밀번호 사용"
+
+#: src/features/library/storage/parts.tsx
+msgid "used"
+msgstr "사용"
 
 #: src/features/library/storage/parts.tsx
 msgid "Used"

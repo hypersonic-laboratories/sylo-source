@@ -19,6 +19,7 @@ export const WALK_FIRST_SEGMENTS: readonly string[] = [
   "phone",
   "phone-code",
   "recovery-words",
+  "server",
   "sign-in",
   "verify",
   "where",

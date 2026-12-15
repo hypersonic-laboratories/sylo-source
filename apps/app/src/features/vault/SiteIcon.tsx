@@ -16,6 +16,7 @@ import { Platform, StyleSheet, View } from "react-native";
 
 import { buildSettings } from "@/core/config/build-settings";
 import { endpointsFor } from "@/core/config/endpoints";
+import { isPinned, pinnedEdge } from "@/core/server/pinned";
 import { useTheme, type ViewStyleProp } from "@/design";
 import { LetterDisc } from "@/ui";
 
@@ -33,6 +34,10 @@ export function webIconAddress(domain: string, edgeOrigin: string): string | und
 }
 
 function edgeOriginOfWeb(): string | undefined {
+  // a pinned install asks its own server's edge which sites a chat cited, never ours
+  if (isPinned()) {
+    return pinnedEdge();
+  }
   try {
     return endpointsFor(buildSettings(), "web").edgeOrigin;
   } catch {

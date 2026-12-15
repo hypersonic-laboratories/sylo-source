@@ -66,7 +66,8 @@ fn it_refuses_by_name_every_call_that_would_move_key_material_to_the_page() {
     let instance = staging();
     let device = member(&run(&instance, "dev.create", vec![]).1, "handle");
     let refused: Vec<&str> = REFUSED.iter().map(|(operation, _)| *operation).collect();
-    assert_eq!(refused, ["dev.export", "service_key.create", "service_key.import", "keyrelease.create", "keyrelease.import"]);
+    let named = ["dev.export", "service_key.create", "service_key.import", "keyrelease.create", "keyrelease.import", "server_key.create", "server_key.import"];
+    assert_eq!(refused, named);
     for (operation, why) in REFUSED {
         let args = vec![("handle", device.clone()), ("file", Tape::bytes(&[1; 8])), ("secret", Tape::bytes(&[3; 32]))];
         assert_eq!(run(&instance, operation, args), (2, Tape::text(why)), "{operation}");

@@ -27,19 +27,21 @@ use zeroize::Zeroize;
 ///
 /// `dev.import` stays open for one step: a device that kept a dev device's file before its keys moved to the platform (a phone from before,
 /// the desktop window's interim device) reads it once, hands its account to a platform device (`device.from_dev`) and deletes it.
-pub const REFUSED: [(&str, &str); 5] = [
+pub const REFUSED: [(&str, &str); 7] = [
     ("dev.export", "this device's keys are the platform's: a dev device's file never leaves a native instance"),
     ("service_key.create", "a service key is the edge's, never a device's"),
     ("service_key.import", "a service key is the edge's, never a device's"),
     ("keyrelease.create", "the key-release Worker's keys are its own, never a device's"),
     ("keyrelease.import", "the key-release Worker's keys are its own, never a device's"),
+    ("server_key.create", "a server's identity key is the server's own, never a device's"),
+    ("server_key.import", "a server's identity key is the server's own, never a device's"),
 ];
 
 /// How a call ended, as the WebAssembly module's `call` gives it: the status (0 done, 1 refused, 2 misuse) and the output's tape.
 #[derive(Debug)]
 pub struct Outcome {
-    /// 0: the output is the result. 1: the operation refused, and the output is its spec's code. 2: the call broke the contract, and the
-    /// output says how.
+    /// 0: the output is the result. 1: the operation refused, and the output is its spec's code, or a map of `code` and the one member its
+    /// rule lets it report. 2: the call broke the contract, and the output says how.
     pub status: u8,
     /// The output, a tape.
     pub output: Vec<u8>,

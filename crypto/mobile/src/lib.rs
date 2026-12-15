@@ -15,8 +15,8 @@ pub mod notice;
 /// How a call ended, as the WebAssembly module's `call` gives it: the status (0 done, 1 refused, 2 misuse) and the output's tape.
 #[derive(Debug, uniffi::Record)]
 pub struct Outcome {
-    /// 0: the output is the result. 1: the operation refused, and the output is its spec's code. 2: the call broke the contract, and the
-    /// output says how.
+    /// 0: the output is the result. 1: the operation refused, and the output is its spec's code, or a map of `code` and the one member its
+    /// rule lets it report. 2: the call broke the contract, and the output says how.
     pub status: u8,
     /// The output, a tape.
     pub output: Vec<u8>,
