@@ -22,6 +22,7 @@ import type { Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type pg from "pg";
 import type * as z from "zod";
+import { requesterAddressOf } from "../client-address.ts";
 import { type Config, type ReviewLogin, takesReviewLogin } from "../config.ts";
 import type { CodeSendGate, NoteActive } from "../edition.ts";
 import type { LogFields, Logger } from "../log.ts";
@@ -41,7 +42,7 @@ const BEARER = /^Bearer ([\x21-\x7e]{1,1024})$/;
 
 export interface AuthDeps {
   readonly pool: pg.Pool;
-  readonly config: Pick<Config, "deployment" | "devSignInKeys" | "origin" | "reviewLogin">;
+  readonly config: Pick<Config, "deployment" | "devSignInKeys" | "origin" | "reviewLogin" | "clientAddressHeader">;
   readonly tokens: SessionTokens;
   /** Sends sign-in codes; undefined when this deployment has no email key, which turns email sign-in off. */
   readonly email: EmailSender | undefined;
@@ -54,9 +55,6 @@ export interface AuthDeps {
   /** Notes the account of a renewed session active that day, for the edition. */
   readonly noteActive: NoteActive;
 }
-
-/** The header Railway's proxy gives the requester's address in: set at its edge on every request it passes on. */
-const REAL_IP = "x-real-ip";
 
 /** What a start is told to wait while the review address is paused for everyone: fixed, as the pause's own end would say when someone last guessed. */
 const REVIEW_PAUSE_RETRY = 600;
@@ -188,7 +186,7 @@ export function addAuthRoutes(app: Hono, deps: AuthDeps): void {
   };
   const reviewFor = (email: string) => (reviewLogin()?.email === email ? reviewLogin() : undefined);
 
-  const sourceOf = (c: Context): string | undefined => c.req.header(REAL_IP)?.trim() || undefined;
+  const sourceOf = (c: Context): string | undefined => requesterAddressOf(c, deps.config.clientAddressHeader);
 
   // Tells one asker's lines from another's without holding a source address: a hash under a salt this process alone has, gone at its next start.
   const tagSalt = randomBytes(16);

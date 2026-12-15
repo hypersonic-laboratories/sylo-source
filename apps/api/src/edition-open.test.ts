@@ -101,7 +101,7 @@ describe("the open edition", () => {
       const outbound = noCalls();
       const deps: RouteDeps = {
         pool,
-        config: { deployment: "staging", origin: TEST_ORIGIN },
+        config: { deployment: "staging", origin: TEST_ORIGIN, clientAddressHeader: "x-real-ip" },
         tokens: new SessionTokens({ kid: "session-1", signingKey: signing.privateKey, keys: new Map([["session-1", signing.publicKey]]) }, "staging"),
         now: () => START,
         log: silent,
@@ -324,6 +324,32 @@ describe("the open edition in a backend", () => {
     expect((await ask(backend, "person@example.com")).status).toBe(429);
     backend.clock.now = START + HOUR;
     expect((await ask(backend, "person@example.com")).status).toBe(200);
+  });
+
+  it("counts a source's codes by the header the deployment names, refusing a source past its hour before the address is counted", async () => {
+    const backend = await opened();
+    for (let each = 0; each < OPEN_SEND_LIMITS.sourceHour; each++) {
+      expect((await ask(backend, `p${each}@example.com`, "192.0.2.7")).status).toBe(200);
+    }
+    const refused = await ask(backend, "person@example.com", "192.0.2.7");
+    expect([refused.status, refused.json, refused.headers["retry-after"]]).toEqual([429, { error: "rate_limited" }, String(HOUR / 1000)]);
+    expect(backend.logged).toContainEqual({ event: "auth.send_limited", fields: { limit: "source" } });
+    for (let each = 0; each < OPEN_SEND_LIMITS.addressHour; each++) {
+      expect((await ask(backend, "person@example.com", `198.51.100.${each + 1}`)).status).toBe(200);
+    }
+    expect(JSON.stringify(backend.logged)).not.toContain("192.0.2.7");
+  });
+
+  it("counts a source's codes by the connection on a local backend with nothing set, where an x-real-ip of the asker's choosing is no new source", async () => {
+    const backend = await startBackend({ edition: openEdition(), clientAddress: {} });
+    backends.push(backend);
+    for (let each = 0; each < OPEN_SEND_LIMITS.sourceHour; each++) {
+      expect((await ask(backend, `p${each}@example.com`, `192.0.2.${each + 1}`)).status).toBe(200);
+    }
+    const refused = await ask(backend, "person@example.com", "192.0.2.99");
+    expect([refused.status, refused.json]).toEqual([429, { error: "rate_limited" }]);
+    expect(backend.logged).toContainEqual({ event: "auth.send_limited", fields: { limit: "source" } });
+    expect(backend.emails).toHaveLength(OPEN_SEND_LIMITS.sourceHour);
   });
 
   it("stops the backend as a whole at its hour's limit of codes sent, charging no address for the code it didn't send", async () => {

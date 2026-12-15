@@ -39,7 +39,14 @@ describe("the open edition, as the switch makes it", () => {
     const own = make({}).codeSends();
     expect(own instanceof OpenSendCounts && own.limits).toEqual(OPEN_SEND_LIMITS);
     const raised = make({ codeSends: "raised" }).codeSends();
-    expect(raised instanceof OpenSendCounts && raised.limits).toEqual({ addressHour: 1_000, addressDay: 1_000, overallHour: 1_000, overallDay: 1_000 });
+    expect(raised instanceof OpenSendCounts && raised.limits).toEqual({
+      sourceHour: 1_000,
+      sourceDay: 1_000,
+      addressHour: 1_000,
+      addressDay: 1_000,
+      overallHour: 1_000,
+      overallDay: 1_000,
+    });
   });
 });
 

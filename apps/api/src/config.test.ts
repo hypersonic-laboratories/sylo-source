@@ -53,6 +53,7 @@ describe("loadConfig", () => {
       deployment: "staging",
       port: 8080,
       host: "::",
+      clientAddressHeader: "x-real-ip",
       database: {
         host: "postgres.example.invalid",
         port: 6543,
@@ -99,6 +100,20 @@ describe("loadConfig", () => {
     // biome-ignore lint/security/noSecrets: a made-up URL whose percent-escapes are the point of the test.
     const config = loadConfig({ ...VALID, DATABASE_URL: "postgres://a%40b:c%2Fd@[2001:db8::1]/my%20db" });
     expect(config.database).toMatchObject({ host: "2001:db8::1", port: 5432, user: "a@b", password: "c/d", database: "my db" });
+  });
+
+  it("reads the requester's address from x-real-ip on staging and production and from the connection elsewhere, unless CLIENT_ADDRESS_HEADER says", () => {
+    const local = { ...VALID, SYLO_ENV: "local" };
+    expect(loadConfig(VALID).clientAddressHeader).toBe("x-real-ip");
+    expect(loadConfig({ ...VALID, SYLO_ENV: "production" }).clientAddressHeader).toBe("x-real-ip");
+    expect(loadConfig(local).clientAddressHeader).toBeUndefined();
+    for (const env of [VALID, local]) {
+      expect(loadConfig({ ...env, CLIENT_ADDRESS_HEADER: "" }).clientAddressHeader).toBeUndefined();
+      expect(loadConfig({ ...env, CLIENT_ADDRESS_HEADER: "X-Client-Address" }).clientAddressHeader).toBe("x-client-address");
+    }
+    for (const value of ["x real ip", "x-real-ip,x-forwarded-for", "x_real_ip", "x-real-ip:", " ", "a".repeat(65)]) {
+      expect(configError({ ...VALID, CLIENT_ADDRESS_HEADER: value }).variables).toEqual(["CLIENT_ADDRESS_HEADER"]);
+    }
   });
 
   it("takes a GlitchTip DSN, and reads an empty one as none", () => {

@@ -76,8 +76,11 @@ export interface OutboundDeps {
 /** What one backend gives the edition's own routes. */
 export interface RouteDeps extends OutboundDeps {
   readonly pool: pg.Pool;
-  /** The deployment, the backend's own origin, and the review address, which decides the one account production takes Apple's sandbox from. */
-  readonly config: Pick<Config, "deployment" | "origin" | "reviewLogin">;
+  /**
+   * The deployment, the backend's own origin, the review address, which decides the one account production takes Apple's sandbox from, and the header
+   * a requester's address is read from.
+   */
+  readonly config: Pick<Config, "deployment" | "origin" | "reviewLogin" | "clientAddressHeader">;
   readonly tokens: SessionTokens;
   readonly now: () => number;
 }

@@ -12,6 +12,7 @@ import type { PhoneVerifier } from "../auth/firebase.ts";
 import type { OpenSendLimits } from "../auth/open-send-limits.ts";
 import { createBackend } from "../backend.ts";
 import { type BlobStore, memoryStore } from "../blob-store.ts";
+import { clientAddressHeaderOf, PROXY_ADDRESS_HEADER } from "../client-address.ts";
 import type { Deployment, ReviewLogin } from "../config.ts";
 import { ed25519PrivateKey } from "../config.ts";
 import type { Core } from "../core.ts";
@@ -160,6 +161,11 @@ export interface BackendOptions {
   readonly codeSends?: "raised";
   /** The review sign-in: an address whose code is a fixed one (staging only, as the config has it). */
   readonly reviewLogin?: ReviewLogin | undefined;
+  /**
+   * `CLIENT_ADDRESS_HEADER` as the environment holds it (`variable` left out for unset), read as a start reads it. Not given, the backend reads the
+   * requester's address from `x-real-ip`, as behind a front door that writes it: the header these tests send a source in.
+   */
+  readonly clientAddress?: { readonly variable?: string };
   /** The edition's parts a backend is made with: unless given, the edition `API_TEST_EDITION` names, at the limits above, which then go unused. */
   readonly edition?: TestEdition;
   /** The transport the edition's own calls go out on: the global `fetch` unless a test gives a fake that keeps them. */
@@ -181,7 +187,14 @@ function personLimitsOf(options: BackendOptions): { readonly personReadsPerHour?
 export type TestEdition = Pick<Edition, "codeSends" | "pairing" | "noteActive" | "routes" | "endCustomer" | "endRenewal">;
 
 // Each send limit at 1,000 a window, far past what a test sends.
-const RAISED_OPEN_SENDS: OpenSendLimits = Object.freeze({ addressHour: 1_000, addressDay: 1_000, overallHour: 1_000, overallDay: 1_000 });
+const RAISED_OPEN_SENDS: OpenSendLimits = Object.freeze({
+  sourceHour: 1_000,
+  sourceDay: 1_000,
+  addressHour: 1_000,
+  addressDay: 1_000,
+  overallHour: 1_000,
+  overallDay: 1_000,
+});
 
 // The commercial folder's test module, loaded through a variable: tsc and Vite resolve only a literal in an import, so neither pulls it in,
 // and a run without the folder fails only where API_TEST_EDITION names that edition, never quietly making another instead.
@@ -284,6 +297,7 @@ export async function startBackend(options: BackendOptions = {}): Promise<TestBa
     deletionWaitMs: deletionWait(options),
     edgeOrigin: undefined,
     reviewLogin: options.reviewLogin,
+    clientAddressHeader: clientAddressHeaderFor(options, deployment),
     devSignInKeys:
       deployment === "production" && options.devKeysInProduction !== true ? undefined : new Map([...devKeys].map(([name, pair]) => [name, pair.publicKey])),
   };
@@ -361,6 +375,11 @@ export async function startBackend(options: BackendOptions = {}): Promise<TestBa
       await db.drop();
     },
   };
+}
+
+/** The header the requester's address is read from: the test's `CLIENT_ADDRESS_HEADER` as a start reads it, or `x-real-ip` unless it gives one. */
+function clientAddressHeaderFor(options: BackendOptions, deployment: Deployment): string | undefined {
+  return options.clientAddress === undefined ? PROXY_ADDRESS_HEADER : clientAddressHeaderOf(deployment, options.clientAddress.variable);
 }
 
 /** The review page's keys the backend holds: its key named `review` (rule 180), unless the test turned them off. */

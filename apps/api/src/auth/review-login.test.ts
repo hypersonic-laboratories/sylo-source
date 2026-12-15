@@ -12,6 +12,8 @@ const REVIEW = { email: "reviewer-0a1b2c3d@example.com", code: "424242" };
 // Production's, at the one domain it takes: the domain is read from the config, so no address of ours is written here.
 const PRODUCTION_REVIEW = { email: `review-fixture@${PRODUCTION_REVIEW_DOMAIN}`, code: "424242" };
 const HOUR_MS = 3_600_000;
+// What a log line tags a request sent with no `x-real-ip` by: its connection's address, under the process's salt, as any source is tagged.
+const CONNECTION_TAG = expect.stringMatching(/^[0-9a-f]{8}$/);
 // For the tests of an address's day in the database: the edition's own limits, raised past it, would otherwise stop an hour's asks first.
 const RAISED = { codeSends: "raised" } as const;
 
@@ -72,8 +74,8 @@ describe("the review sign-in", () => {
     }
     const wrong = backend.logged.filter((entry) => entry.event === "auth.review_login" && entry.fields.step === "wrong_code");
     expect(wrong.map((entry) => entry.fields)).toEqual([
-      ...Array.from({ length: MAX_ATTEMPTS - 1 }, () => ({ step: "wrong_code", burned: false, source: "none" })),
-      { step: "wrong_code", burned: true, source: "none" },
+      ...Array.from({ length: MAX_ATTEMPTS - 1 }, () => ({ step: "wrong_code", burned: false, source: CONNECTION_TAG })),
+      { step: "wrong_code", burned: true, source: CONNECTION_TAG },
     ]);
     const everything = JSON.stringify(backend.logged);
     expect(everything).not.toContain(REVIEW.email);
@@ -215,8 +217,8 @@ describe("the review sign-in", () => {
     await verify(backend, challenge, REVIEW.code);
     const events = backend.logged.filter((entry) => entry.event === "auth.review_login");
     expect(events.map((entry) => entry.fields)).toEqual([
-      { step: "started", source: "none" },
-      { step: "signed_in", source: "none" },
+      { step: "started", source: CONNECTION_TAG },
+      { step: "signed_in", source: CONNECTION_TAG },
     ]);
     const everything = JSON.stringify(backend.logged);
     expect(everything).not.toContain(REVIEW.code);
@@ -268,9 +270,9 @@ describe("the review address's wrong codes, counted over all its challenges", ()
     expect((await backend.pool.query("SELECT 1 FROM api.sessions")).rowCount).toBe(0);
     const refusals = backend.logged.filter((entry) => entry.event === "auth.review_login" && entry.fields.step === "refused");
     expect(refusals.map((entry) => entry.fields)).toEqual([
-      { step: "refused", at: "start", reason: "paused", source: "none" },
-      { step: "refused", at: "verify", reason: "paused", source: "none" },
-      { step: "refused", at: "verify", reason: "paused", source: "none" },
+      { step: "refused", at: "start", reason: "paused", source: CONNECTION_TAG },
+      { step: "refused", at: "verify", reason: "paused", source: CONNECTION_TAG },
+      { step: "refused", at: "verify", reason: "paused", source: CONNECTION_TAG },
     ]);
     // Neither the answers nor the log say the code or the address, whatever was tried.
     const said = JSON.stringify([backend.logged, guesses, paused.answer, refused]);

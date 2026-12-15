@@ -69,6 +69,7 @@ export interface BackendDeps<Settings extends object = object> {
     | "deletionWaitMs"
     | "edgeOrigin"
     | "reviewLogin"
+    | "clientAddressHeader"
   >;
   /** The edition's own settings, read with the core's variables at start (`Edition.variables`): what its routes and its customer end are made with. */
   readonly settings: Settings;

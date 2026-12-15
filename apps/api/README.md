@@ -185,7 +185,7 @@ A new device or a browser joins an account through one of its full devices (rule
   minute's sweep deletes it; the ids taken are kept a day in `api.pairing_ids`. Lookups are drawn at random under one advisory lock, among
   those no unexpired pairing holds.
 - **Joiners** carry no credential, so the pipeline routes their requests to the pairing routes' own handlers, with no user. Their limit
-  counts by source address, Railway's `X-Real-IP` (the socket's address without it), in this process's memory for a minute: 30 requests, a
+  counts by source address (`CLIENT_ADDRESS_HEADER`, under "Environment"), in this process's memory for a minute: 30 requests, a
   lookup that finds nothing counting 5. An app user's lookups are refused once 10 found nothing in a minute. Both answer `rate_limited` with
   `Retry-After`, and hold only while the backend runs one instance.
 - **Place tokens** are checked by the core (`verify_place`) under the edge's service keys alone, never the key-release Worker's.
@@ -326,6 +326,7 @@ open edition, which the image's default command starts, refuses to start, servin
 | `EDGE_URL` | on staging and production | The edge Worker's origin (`https://...`, or `http://` on loopback), whose `edge_purge` the purge calls with a purge token to wipe a deleted account's Sylo and key-release object (rule 118): `https://edge.staging.sylo.im` on staging. Staging and production refuse to start without it (`config.invalid` naming `EDGE_URL`); unset in a local run, those wipes wait, retried each minute, until it is set |
 | `PORT` | no | 8080 by default; Railway sets it |
 | `HOST` | no | `::` by default (IPv6 and IPv4) |
+| `CLIENT_ADDRESS_HEADER` | no | The header a front door in front of the backend writes the requester's address into on every request: the source address that the limits on sign-in codes, joiners (rule 127) and code checks count by (`src/client-address.ts`). Unset, `x-real-ip` on staging and production, which Railway's proxy writes, and the connection's own address everywhere else; empty, the connection's own address; a name (letters, digits and hyphens), that header. A request that doesn't carry it exactly once, holding one IP address, counts by its connection's address. Name a header only behind a front door that overwrites it on every request and is the only way in: a header the asker can send is a new source of their choosing with every request. Behind a front door with none named, every request counts as the front door's own address, so its limits are everyone's |
 
 ## Run it locally
 

@@ -7,6 +7,7 @@ import { PRODUCTION_BACKEND } from "@sylo/protocol/deployments";
 import type { KeySet } from "@sylo/protocol/keyrelease/binding";
 import { readKeySet } from "@sylo/protocol/keyrelease/key-set";
 import * as z from "zod";
+import { clientAddressHeaderOf } from "./client-address.ts";
 import { DESKTOP_ORIGINS, ORIGIN_PATTERN } from "./cors.ts";
 import { EDITION_NAMES, type Edition, type EditionName } from "./edition.ts";
 import { ApiError } from "./errors.ts";
@@ -50,6 +51,8 @@ export interface Config {
   readonly namedEdition?: EditionName | undefined;
   readonly port: number;
   readonly host: string;
+  /** The header a front door writes the requester's address into, in lower case; undefined, the connection's own address counts (`client-address.ts`). */
+  readonly clientAddressHeader: string | undefined;
   readonly database: DatabaseConfig;
   /** The service's GlitchTip DSN; unset, no error is reported. Checked against our GlitchTip's host where it's used. */
   readonly glitchtipDsn: string | undefined;
@@ -383,6 +386,11 @@ const envHead = {
   SYLO_EDITION: z.enum(EDITION_NAMES).optional(),
   PORT: numberFrom(5, 1, 65_535).default(8080),
   HOST: z.string().min(1).max(253).default("::"),
+  // Empty is a value here, not unset: it says the connection's own address counts, where unset follows the deployment.
+  CLIENT_ADDRESS_HEADER: z
+    .string()
+    .regex(/^[A-Za-z0-9-]{0,64}$/, "must be a header's name (letters, digits and hyphens), or empty for the connection's own address")
+    .optional(),
   DATABASE_URL: databaseUrlSchema,
   DATABASE_TLS: z.enum(["verify", "off"]),
   DATABASE_CA_CERT: z.string().min(1).max(32_768).startsWith("-----BEGIN CERTIFICATE-----").optional(),
@@ -926,6 +934,7 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>, ed
     namedEdition: data.SYLO_EDITION,
     port: data.PORT,
     host: data.HOST,
+    clientAddressHeader: clientAddressHeaderOf(data.SYLO_ENV, data.CLIENT_ADDRESS_HEADER),
     database: Object.freeze({
       ...data.DATABASE_URL,
       tls: data.DATABASE_TLS,

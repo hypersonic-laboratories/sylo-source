@@ -1,5 +1,5 @@
-// The open edition's send limits on their own, without a backend: the windows an address is counted in, what a refusal says to wait and that
-// waiting it is enough, the backend-wide stop, and that no limit can be off.
+// The open edition's send limits on their own, without a backend: the windows a source and an address are counted in, what a refusal says to wait
+// and that waiting it is enough, the backend-wide stop, and that no limit can be off.
 import { describe, expect, it } from "vitest";
 import { MAX_CODES_PER_DAY } from "./email-codes.ts";
 import { OPEN_SEND_LIMITS, OpenSendCounts, type OpenSendLimits } from "./open-send-limits.ts";
@@ -10,11 +10,15 @@ const DAY = 24 * HOUR;
 const T0 = Date.UTC(2026, 9, 17);
 const PERSON = "person@example.com";
 const FROM = "192.0.2.1";
+const OWNER = "198.51.100.1";
 
-/** Asks `count` codes for `email`, each a second after the last from `at`, every one of which must go on. */
+/** A source of its own for each number: an address in a /64 no other number's is in. */
+const elsewhere = (each: number): string => `2001:db8:${each.toString(16)}::1`;
+
+/** Asks `count` codes for `email`, each a second after the last from `at` and from a source of its own, every one of which must go on. */
 function asked(sends: OpenSendCounts, email: string, count: number, at: number): void {
   for (let each = 0; each < count; each++) {
-    expect(sends.ask(FROM, email, at + each * 1000, false)).toBeUndefined();
+    expect(sends.ask(elsewhere(each), email, at + each * 1000, false)).toBeUndefined();
   }
 }
 
@@ -24,6 +28,7 @@ describe("the open send limits", () => {
       expect(Number.isSafeInteger(value) && value > 0).toBe(true);
     }
     expect(OPEN_SEND_LIMITS.addressDay).toBeGreaterThanOrEqual(MAX_CODES_PER_DAY);
+    expect(OPEN_SEND_LIMITS.sourceHour).toBeLessThanOrEqual(OPEN_SEND_LIMITS.sourceDay);
     expect(OPEN_SEND_LIMITS.addressHour).toBeLessThanOrEqual(OPEN_SEND_LIMITS.addressDay);
     expect(OPEN_SEND_LIMITS.overallHour).toBeLessThanOrEqual(OPEN_SEND_LIMITS.overallDay);
     expect(Object.isFrozen(OPEN_SEND_LIMITS)).toBe(true);
@@ -92,19 +97,87 @@ describe("the open send limits", () => {
     expect(() => new OpenSendCounts(missing as OpenSendLimits)).toThrow("overallDay");
   });
 
-  it("stop a flood at one address however long it keeps asking, in an hour and in a day", () => {
+  it("hold a source below an address's own hour and day, so one source alone never uses up the codes of an address", () => {
+    expect(OPEN_SEND_LIMITS.sourceHour).toBeLessThan(OPEN_SEND_LIMITS.addressHour);
+    expect(OPEN_SEND_LIMITS.sourceDay).toBeLessThan(OPEN_SEND_LIMITS.addressDay);
+  });
+
+  it("stop a flood at one address from any number of sources however long it keeps asking, in an hour and in a day", () => {
     const sends = new OpenSendCounts();
     let sent = 0;
     for (let each = 0; each < 1000; each++) {
-      sent += sends.ask(FROM, PERSON, T0 + each, false) === undefined ? 1 : 0;
+      sent += sends.ask(elsewhere(each), PERSON, T0 + each, false) === undefined ? 1 : 0;
     }
     expect(sent).toBe(OPEN_SEND_LIMITS.addressHour);
     for (let hour = 1; hour < 24; hour++) {
       for (let each = 0; each < 100; each++) {
-        sent += sends.ask(FROM, PERSON, T0 + hour * HOUR + each, false) === undefined ? 1 : 0;
+        sent += sends.ask(elsewhere(hour * 100 + each), PERSON, T0 + hour * HOUR + each, false) === undefined ? 1 : 0;
       }
     }
     expect(sent).toBe(OPEN_SEND_LIMITS.addressDay);
+  });
+});
+
+describe("a source's hour and day", () => {
+  it("refuse a source past its hour before its ask is counted against the address, saying the seconds to the clock hour's end", () => {
+    const sends = new OpenSendCounts();
+    const at = T0 + 20 * 60_000;
+    for (let each = 0; each < OPEN_SEND_LIMITS.sourceHour; each++) {
+      expect(sends.ask(FROM, `p${each}@example.com`, at + each, false)).toBeUndefined();
+    }
+    expect(sends.ask(FROM, PERSON, at + 60_000, false)).toEqual({ limit: "source", retryAfter: (HOUR - 21 * 60_000) / 1000 });
+    // The address was not counted for the refused ask: its whole hour is still there for everyone else.
+    asked(sends, PERSON, OPEN_SEND_LIMITS.addressHour, at + 120_000);
+  });
+
+  it("leave an address's owner a code whatever one other source sends it, however long that source keeps asking through the day", () => {
+    const sends = new OpenSendCounts();
+    let flooded = 0;
+    for (let hour = 0; hour < 24; hour++) {
+      for (let each = 0; each < 100; each++) {
+        flooded += sends.ask(FROM, PERSON, T0 + hour * HOUR + each, false) === undefined ? 1 : 0;
+      }
+      expect(sends.ask(FROM, PERSON, T0 + hour * HOUR + 200, false)).toMatchObject({ limit: "source" });
+    }
+    expect(flooded).toBe(OPEN_SEND_LIMITS.sourceDay);
+    expect(sends.ask(OWNER, PERSON, T0 + 23 * HOUR + 1_000, false)).toBeUndefined();
+  });
+
+  it("refuse past a source's day across the day's hours until midnight UTC, the day's wait told rather than the hour's", () => {
+    const sends = new OpenSendCounts();
+    let asks = 0;
+    for (let hour = 0; asks < OPEN_SEND_LIMITS.sourceDay; hour++) {
+      for (let each = 0; each < OPEN_SEND_LIMITS.sourceHour && asks < OPEN_SEND_LIMITS.sourceDay; each++) {
+        expect(sends.ask(FROM, `p${asks}@example.com`, T0 + hour * HOUR + each, false)).toBeUndefined();
+        asks += 1;
+      }
+    }
+    const at = T0 + 15 * HOUR;
+    expect(sends.ask(FROM, PERSON, at, false)).toEqual({ limit: "source", retryAfter: (DAY - 15 * HOUR) / 1000 });
+    expect(sends.ask(FROM, PERSON, T0 + DAY - 1, false)).toMatchObject({ limit: "source" });
+    expect(sends.ask(FROM, PERSON, T0 + DAY, false)).toBeUndefined();
+  });
+
+  it("count every address of one /64 as one source, and each IPv4 address on its own", () => {
+    const sends = new OpenSendCounts({ ...OPEN_SEND_LIMITS, sourceHour: 2 });
+    expect(sends.ask("2001:db8:5:6::1", "a@example.com", T0, false)).toBeUndefined();
+    expect(sends.ask("2001:db8:5:6:ffff::2", "b@example.com", T0 + 1, false)).toBeUndefined();
+    expect(sends.ask("2001:db8:5:6::3", "c@example.com", T0 + 2, false)).toMatchObject({ limit: "source" });
+    expect(sends.ask("2001:db8:5:7::1", "c@example.com", T0 + 3, false)).toBeUndefined();
+    expect(sends.ask("192.0.2.10", "d@example.com", T0 + 4, false)).toBeUndefined();
+    expect(sends.ask("192.0.2.10", "e@example.com", T0 + 5, false)).toBeUndefined();
+    expect(sends.ask("192.0.2.11", "f@example.com", T0 + 6, false)).toBeUndefined();
+  });
+
+  it("count no ask that went no further, so a source asking for an address past its limit keeps its own hour", () => {
+    const sends = new OpenSendCounts();
+    asked(sends, PERSON, OPEN_SEND_LIMITS.addressHour, T0);
+    for (let each = 0; each < 50; each++) {
+      expect(sends.ask(FROM, PERSON, T0 + 10_000 + each, false)).toMatchObject({ limit: "address" });
+    }
+    for (let each = 0; each < OPEN_SEND_LIMITS.sourceHour; each++) {
+      expect(sends.ask(FROM, `p${each}@example.com`, T0 + 20_000 + each, false)).toBeUndefined();
+    }
   });
 });
 
@@ -134,14 +207,14 @@ describe("an address's hour", () => {
     expect(sends.ask(FROM, PERSON, at + wait * 1000, false)).toBeUndefined();
   });
 
-  it("counts an address once whatever source asks for it, and one source asking for many addresses not at all", () => {
+  it("counts an address once whatever source asks for it, and an ask with no source toward no source's limit", () => {
     const sends = new OpenSendCounts();
     for (let each = 0; each < OPEN_SEND_LIMITS.addressHour; each++) {
       expect(sends.ask(`192.0.2.${each + 10}`, PERSON, T0 + each, false)).toBeUndefined();
     }
     expect(sends.ask(undefined, PERSON, T0 + 10, false)).toMatchObject({ limit: "address" });
-    for (let each = 0; each < 3 * OPEN_SEND_LIMITS.addressHour; each++) {
-      expect(sends.ask(FROM, `p${each}@example.com`, T0 + 20, false)).toBeUndefined();
+    for (let each = 0; each < 3 * OPEN_SEND_LIMITS.sourceDay; each++) {
+      expect(sends.ask(undefined, `p${each}@example.com`, T0 + 20, false)).toBeUndefined();
     }
   });
 
@@ -195,7 +268,7 @@ describe("the counts", () => {
     expect(sends.ask(FROM, PERSON, T0 + HOUR + 2, false)).toMatchObject({ limit: "address" });
   });
 
-  it("stop no source at the review address, whatever it sent: a source here is the asker's own word", () => {
+  it("stop no source at the review address, whatever it sent: the address's own pause, in the database, is what holds", () => {
     const sends = new OpenSendCounts();
     for (let each = 0; each < 50; each++) {
       sends.reviewWrong(FROM, T0 + each);

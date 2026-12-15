@@ -25,6 +25,7 @@ import type pg from "pg";
 import { type Session, sessionById, toHour } from "../auth/sessions.ts";
 import type { SessionTokens } from "../auth/tokens.ts";
 import { type User, userByAccount } from "../auth/users.ts";
+import { requesterAddress } from "../client-address.ts";
 import type { Config } from "../config.ts";
 import type { Core, KeyNeed, VerifiedMove, VerifiedProof } from "../core.ts";
 import type { PairingGate } from "../edition.ts";
@@ -107,7 +108,7 @@ export interface JoinerContext {
   readonly body: unknown;
   /** The SHA-256 of the body as it came: what a retry is matched by. */
   readonly digest: Uint8Array;
-  /** The source address its limit counts by, as Railway's proxy gives it: counted for a minute and kept nowhere else. */
+  /** The source address its limit counts by (`requesterAddress`): counted for a minute and kept nowhere else. */
   readonly source: string;
   readonly now: number;
 }
@@ -148,7 +149,10 @@ export interface PipelineDeps {
   readonly core: Core;
   /** Users' chains as the core holds them, which request proofs are checked against. */
   readonly chains: ChainCache;
-  readonly config: Pick<Config, "deployment" | "serviceKeys" | "keyreleaseServiceKeys" | "reviewServiceKeys" | "slackServiceKeys" | "keyreleaseKeySet">;
+  readonly config: Pick<
+    Config,
+    "deployment" | "serviceKeys" | "keyreleaseServiceKeys" | "reviewServiceKeys" | "slackServiceKeys" | "keyreleaseKeySet" | "clientAddressHeader"
+  >;
   readonly tokens: SessionTokens;
   readonly handlers: Partial<Readonly<Record<RouteName, RouteHandler>>>;
   /** The pairing routes' handlers for a joiner's requests (rule 127). */
@@ -190,7 +194,7 @@ export interface RawRequest {
   readonly body: (limit: number, use: BodyUse) => Promise<ReadBody | "too_large">;
   /** Reads the body to nowhere, keeping no byte: `over` once it passes `limit`, `within` at its end, `unknown` at the drain cap. */
   readonly count: (limit: number) => Promise<"over" | "within" | "unknown">;
-  /** The address the connection came from, where no proxy says another: what a joiner's limit counts by without Railway's. */
+  /** The address the connection came from: what a joiner's limit counts by unless the deployment names a header a front door writes (rule 127). */
   readonly source?: string | undefined;
 }
 
@@ -314,7 +318,7 @@ async function joinerRequest(raw: RawRequest, matched: MatchedRoute, deps: Pipel
   const { route } = matched;
   const at = { route: route.name, caller: "joiner" as const };
   const now = deps.now();
-  const source = single(raw.headers, REAL_IP) ?? raw.source ?? "unknown";
+  const source = requesterAddress(deps.config.clientAddressHeader, (name) => raw.headers.get(name), raw.source) ?? "unknown";
   const wait = deps.counts.joiner(source, now);
   if (wait !== undefined) {
     return { answer: await refusedUnread(raw, route.bodyLimit, { ...refusal("rate_limited"), headers: { "retry-after": String(wait) } }), ...at };
@@ -372,9 +376,6 @@ async function accountlessRequest(raw: RawRequest, matched: MatchedRoute, deps: 
 
 /** The routes whose request log line holds no user id (rule 156). */
 const UNNAMED_ROUTES: ReadonlySet<RouteName> = new Set(["post_join_notice", "get_join_notice"]);
-
-/** The header Railway's proxy gives the requester's address in (rule 127): set at its edge on every request it passes on. */
-const REAL_IP = "x-real-ip";
 
 // A refusal before the body was read: rule 10's step 3 comes first, so a chunked body is counted, keeping nothing, up to the drain cap.
 async function refusedUnread(raw: RawRequest, limit: number, answer: Answer): Promise<Answer> {
