@@ -1,10 +1,11 @@
 import { readFileSync } from "node:fs";
 
-const COMMIT = /^[0-9a-f]{40}$/;
+// A commit, or the release a server's image is built as (a version or a short commit, as its proofs name it): 1 to 64 such characters.
+const RELEASE = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/;
 
 /**
- * The commit this build was deployed from, as error events' release: the deploy writes it into the upload, and the image keeps it beside
- * main.js. Absent or malformed, as in local runs, there is none.
+ * The release this build was deployed from, as error events' release: the deploy writes the commit into the upload, a server's image the release it
+ * is built as, and the image keeps it beside main.js. Absent or malformed, as in local runs, there is none.
  */
 export function readRelease(file: URL): string | undefined {
   let text: string;
@@ -13,5 +14,5 @@ export function readRelease(file: URL): string | undefined {
   } catch {
     return undefined;
   }
-  return COMMIT.test(text) ? text : undefined;
+  return RELEASE.test(text) ? text : undefined;
 }

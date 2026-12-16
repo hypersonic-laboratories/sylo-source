@@ -461,16 +461,25 @@ function modelsSaid(settings: Settings, carried: Readonly<Record<string, string>
   return `turns ${said("MODEL_ID")}, background ${said("BACKGROUND_MODEL_ID")}`;
 }
 
-/**
- * What the start prints once every process is up: what is known about the server now, and nothing secret. `fingerprint` is the server's identity key's,
- * which the app shows when the server is set up: it is public, and printed at every start so the person can compare the two.
- */
-export function banner(settings: Settings, carried: Readonly<Record<string, string>> = {}, fingerprint?: string): readonly string[] {
+/** What the image tells the banner beside the person's settings. */
+export interface BannerImage {
+  /** Production's settings the image carries (`edge-settings.ts`), whose models the banner names where the person named none. */
+  readonly carried?: Readonly<Record<string, string>>;
+  /** The image's release, as its build was told: the one its proofs and its backend name. */
+  readonly release?: string;
+  /** The server's identity key's fingerprint, which the app shows when the server is set up: public, printed at every start to compare. */
+  readonly fingerprint?: string;
+}
+
+/** What the start prints once every process is up: what is known about the server now, and nothing secret. */
+export function banner(settings: Settings, image: BannerImage = {}): readonly string[] {
+  const { carried = {}, release, fingerprint } = image;
   const signIn = signInWay(settings);
   return [
     "Sylo server",
     `  address      ${publicOrigin(settings)}`,
     ...(fingerprint === undefined ? [] : [`  fingerprint  ${fingerprint}  (your app shows the same when you set this server up; it is not a secret)`]),
+    ...(release === undefined ? [] : [`  release      ${release}`]),
     `  deployment   ${settings.runsAs.said}`,
     `  sign-in      ${signIn}; ${settings.allowedCount} address${settings.allowedCount === 1 ? "" : "es"} allowed`,
     `  database     ${settings.database.kind === "inside" ? "inside the image" : "your own (DATABASE_URL)"}`,

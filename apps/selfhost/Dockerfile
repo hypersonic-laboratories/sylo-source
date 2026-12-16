@@ -45,7 +45,8 @@ COPY --from=wasm /repo/crypto/wasm/dist/wasm/sylo_crypto.wasm crypto/wasm/dist/w
 # the same backend.
 RUN rm -rf apps/api/src/commercial
 WORKDIR /repo/apps/api
-RUN node node_modules/typescript/bin/tsc -b
+# The backend names its release from dist/RELEASE, as its own image's does: the same one the edge's proofs and the banner name.
+RUN node node_modules/typescript/bin/tsc -b && printf '%s\n' "${SYLO_RELEASE}" >dist/RELEASE
 WORKDIR /repo
 RUN node --conditions=@sylo/source apps/selfhost/src/build.ts --out /out/edge --release "${SYLO_RELEASE}"
 RUN node apps/selfhost/src/workerd-pin.ts --arch "${TARGETARCH}" --out /tmp/workerd.tgz \
@@ -72,12 +73,16 @@ RUN groupadd --system --gid 999 postgres && useradd --system --uid 999 --gid 999
 COPY --from=caddy /usr/bin/caddy /usr/bin/caddy
 # Debian's own PostgreSQL 17, with no cluster made at install (the first start makes its own on the volume). workerd's trustBrowserCas reads the
 # system's roots on Linux, as Caddy does to reach the ACME directory. Caddy may bind 80 and 443 as its own user by the file capability alone.
+# PostgreSQL's packages pull in ssl-cert, whose install makes a "snakeoil" key pair, the same in every copy of the image: nothing here uses it (Postgres
+# listens on a unix socket alone), so it goes in this layer, and the build stops if any file is left in /etc/ssl/private.
 RUN mkdir -p /etc/postgresql-common/createcluster.d \
   && echo 'create_main_cluster = false' >/etc/postgresql-common/createcluster.d/no-main-cluster.conf \
   && apt-get update && apt-get install --yes --no-install-recommends ca-certificates postgresql-17 libcap2-bin \
   && setcap cap_net_bind_service=+ep /usr/bin/caddy \
   && apt-get purge --yes --auto-remove libcap2-bin \
   && rm -rf /var/lib/apt/lists/* \
+  && rm -f /etc/ssl/private/ssl-cert-snakeoil.key /etc/ssl/certs/ssl-cert-snakeoil.pem && find /etc/ssl/certs -lname "*ssl-cert-snakeoil*" -delete \
+  && if [ -n "$(find /etc/ssl/private -mindepth 1 -print -quit)" ]; then echo "a private key is left in /etc/ssl/private" >&2; exit 1; fi \
   && /usr/bin/caddy version && /usr/lib/postgresql/17/bin/postgres --version
 WORKDIR /app
 ENV NODE_ENV=production

@@ -19,7 +19,8 @@ docker build -f apps/selfhost/Dockerfile -t sylo-server --build-arg SYLO_RELEASE
 ```
 
 `SYLO_RELEASE` is the image's release, 1 to 64 letters, digits and `. _ + -`: a version or the commit. The server's proofs name it, so an app shows it
-and can tell a server that needs updating, and the banner prints it. Unset, the image says it is `unreleased`.
+and can tell a server that needs updating; the banner prints it, and the backend's start line names it (`release`, from `dist/RELEASE`, as the
+backend's own image writes it). Unset, the image says it is `unreleased`.
 
 The build compiles the crypto core's release module as the backend's image does (its crate gates included), the backend's open edition
 (`apps/api/src/commercial` is removed first, as the public copy has none), and the edge's bundle with wrangler's dry run (`src/build.ts`).
@@ -31,15 +32,19 @@ file, so the lane that adds the var sees it in `checks`. No CI job builds the im
 
 ## Run
 
+`-e OPENROUTER_API_KEY` passes the variable from the shell that runs `docker run`, so set it there first; `read -rs` keeps the key out of the
+shell's history:
+
 ```sh
+read -rs OPENROUTER_API_KEY && export OPENROUTER_API_KEY
 docker run -d --name sylo --restart unless-stopped -p 80:80 -p 443:443 -v sylo-data:/data \
   -e SYLO_ADDRESS=203.0.113.7 -e OPENROUTER_API_KEY -e SYLO_ALLOWED_EMAILS=person@example.com sylo-server
 ```
 
-At every start, once every process is up, the server prints a banner beginning with its address and its **fingerprint**, twenty symbols in four
-groups of five (`K7MPQ-9WX4J-3HDRT-ZB8EN`). The fingerprint is the server's identity key's, which the app shows when the person points it at this
-server: they compare the two before the app trusts it. It is not a secret, and it stays the same across restarts, upgrades and a new address, for as
-long as the volume keeps the key.
+At every start, once every process is up, the server prints a banner beginning with its address, its **fingerprint** and its release. The fingerprint
+is twenty symbols in four groups of five (`K7MPQ-9WX4J-3HDRT-ZB8EN`). The fingerprint is the server's identity key's, which the app shows when the
+person points it at this server: they compare the two before the app trusts it. It is not a secret, and it stays the same across restarts, upgrades
+and a new address, for as long as the volume keeps the key.
 
 A server needs a public address, with ports 80 and 443 reachable from the internet: the start refuses an address the internet can't reach
 (private, shared, loopback, link-local), as Let's Encrypt issues no certificate for one. A machine reachable only on a home network is not
@@ -70,18 +75,61 @@ endpoint serves fails on its call with the provider's error, rather than being r
 another model's behaviour is the person's choice. The start's banner names both models and whose each is.
 
 Ports 80 and 443 only: Caddy answers the ACME challenges and serves https on them. The backend (8080) and workerd (8787) listen on loopback,
-Postgres on a unix socket alone, and Caddy's admin is off. For IPv6 beside IPv4, run on the host's network (`--network host`), as behind
-Docker's port proxy a client of either family gets the IPv4 address's certificate.
+Postgres on a unix socket alone, and Caddy's admin is off.
+
+The certificate names `SYLO_ADDRESS` alone. On `--network host` the server also answers at the machine's IPv6 address, but with the IPv4
+address's certificate, which a client checking it refuses; a certificate for an IPv6 address needs that address as `SYLO_ADDRESS`. Behind Docker's
+port proxy an IPv6 client goes through Docker's userland proxy, and so most likely arrives as the proxy's address: not tested. Caddy registers its
+ACME account with no contact address, so Let's Encrypt sends no expiry warnings: the health check covers expiry ("Inside", below).
 
 The backend's limits on sign-in codes and joiners count each requester by the address the front door writes in `X-Real-IP` (its start line says
 `source: header`), which is the connection's own. Docker keeps a client's address on a published port when the daemon is rootful on Linux and
 its NAT rules carry the port (`sudo iptables -t nat -S DOCKER` lists a DNAT rule for 443). Docker Desktop, rootless Docker and a daemon with
 `iptables` off pass every connection through a proxy instead, so every client arrives as one address (the bridge's gateway) and shares one
 allowance: there, run with `--network host` on Linux, or on a rootful daemon. `docker info` names Docker Desktop in its `Operating System` line and
-rootless in its `Security Options`.
+rootless in its `Security Options`. On Debian 13's own `docker.io` (26.1.5, rootful), both behind the port proxy and with `--network host`, the
+server's sockets saw a client on the internet at its own address, and forged address headers bought it no second allowance.
 
 `docker stop` gives the server Docker's default ten seconds, and the supervisor's stop fits inside them (below). With a shorter timeout, or under
 Compose's `stop_grace_period` set lower, Postgres may be killed before its checkpoint and recovers from its log at the next start.
+
+**Capabilities.** Docker's default set is more than the image needs. This set starts and stops it; it was found by taking each capability away once,
+by hand:
+
+```sh
+docker run -d --name sylo --restart unless-stopped -p 80:80 -p 443:443 -v sylo-data:/data \
+  --cap-drop=ALL --cap-add=CHOWN --cap-add=DAC_OVERRIDE --cap-add=FOWNER --cap-add=SETUID --cap-add=SETGID --cap-add=KILL --cap-add=NET_BIND_SERVICE \
+  -e SYLO_ADDRESS=203.0.113.7 -e OPENROUTER_API_KEY -e SYLO_ALLOWED_EMAILS=person@example.com sylo-server
+```
+
+The supervisor runs as root to give the volume's files their owners and modes (CHOWN and FOWNER, and DAC_OVERRIDE to reach folders that are their
+users' alone) and to start each process as its own user (SETUID, SETGID); without any of these the start stops (EPERM, or EACCES without
+DAC_OVERRIDE). Without KILL it serves, but at `docker stop` it can't signal its processes, so Docker kills the container after its ten seconds, Postgres
+with it, which recovers from its log at the next start. Caddy carries `cap_net_bind_service` as a file capability, which the kernel won't run without
+NET_BIND_SERVICE in the container's set. `--security-opt no-new-privileges` works beside them on Docker's own network, where any user may bind a port
+under 1024; where only the capability may (as on `--network host`), it stops the front door binding 443. That last case was tried on Docker's network
+with the host's setting (`--sysctl net.ipv4.ip_unprivileged_port_start=1024`), not on a host's network itself. The `caps` trial shows the set is
+enough and that none at all fails, not that each one is needed.
+
+On a machine with 2 GB of memory, the image idled at 638 MiB (`docker stats`, no account awake).
+
+Running it:
+
+- **The sign-in code.** With no mail sender, each code is printed in the container's output beside the address it is for:
+  `docker logs sylo 2>&1 | grep "sign-in code"`.
+- **After a power loss or a hard reset,** Docker's log file can end in a torn line, and plain `docker logs` then stops there
+  (`error from daemon in stream: Error grabbing logs`), showing nothing newer. `docker logs --tail 200 sylo` still reads the newest lines.
+- **A start that refuses** (exit 2: a setting missing or malformed, a key file lost or emptied) is started again by `--restart unless-stopped`, over
+  and over, each time saying the same. Hold it while fixing the cause with `docker update --restart no sylo`, and give it back with
+  `docker update --restart unless-stopped sylo` once it starts.
+- **Letting another person in** means making the container again with the new list, on the same volume, which keeps the key, the accounts and the
+  certificate:
+
+  ```sh
+  docker stop sylo && docker rm sylo
+  docker run -d --name sylo --restart unless-stopped -p 80:80 -p 443:443 -v sylo-data:/data \
+    -e SYLO_ADDRESS=203.0.113.7 -e OPENROUTER_API_KEY -e SYLO_ALLOWED_EMAILS=person@example.com,friend@example.com sylo-server
+  ```
 
 Known limits of this version:
 
@@ -132,7 +180,11 @@ The identity key is never made again over one the volume had: it is the identity
 pinned, so another key is another server to them, and the accounts on it can't be opened. A start finding `server.env` gone from a volume that had
 a key (its id is kept in `server-id.env`) or that a server ran on (any of `/data/postgres`, `/data/objects`, `/data/blobs` or `/data/caddy` holds
 anything but a file system's `lost+found`, each written only after the first start made its key) stops, exit 2, naming which, and says to restore
-the file from a backup of the volume; a `server.env` that is empty, holds another key than that id, or holds no key, stops it the same way.
+the file from a backup of the volume; a `server.env` that is empty, holds another key than that id, or holds no key, stops it the same way. The
+database, the objects and the certificates are written only by a server, but `/data/blobs` may also be a disk mounted there with files of its own.
+So when `/data/blobs` is the one folder holding anything, the refusal says only what it found, the key missing and `/data/blobs` not empty, and then
+the two cases: if this server ever held accounts, restore `server.env` and `server-id.env` from a backup of the volume, as its accounts can't be
+opened without them; if the volume is new and those files are the person's own, move them out of it and start again.
 Starting on a new volume instead makes a new server: every app set up for this one stops and shows that the server changed, and the accounts on
 this one can't be opened there. Back the volume up whole, or at least `/data/keys/server.env` and `server-id.env`, which are as private as the
 volume: whoever holds the key and the address can be the server. With a database of your own (`DATABASE_URL`) the database is not asked: a new
@@ -151,22 +203,23 @@ health check (`src/health.ts`) fails on one.
 18444 and 18480 on loopback:
 
 ```sh
-node --conditions=@sylo/source apps/selfhost/src/trials.ts --image sylo-server          # missing, frontdoor, start, paths, forged, signin, identity, restart, kill, outside, pebble
+node --conditions=@sylo/source apps/selfhost/src/trials.ts --image sylo-server          # missing, frontdoor, start, paths, forged, signin, identity, restart, kill, outside, caps, pebble
 node --conditions=@sylo/source apps/selfhost/src/trials.ts --image sylo-server --key-file apps/edge/.dev.vars turn kill-turn measure
 ```
 
-`frontdoor` runs the image's Caddy with the Caddyfile the start writes and a stand-in on each upstream's port (`src/front-probe.ts`, mounted into
-the container for the trial), and reports what each upstream received: the path split's cases (`..` and `%2e%2e` segments, an encoded slash,
-a doubled slash, capitals, a trailing slash), the address headers when a client forges `CF-Connecting-IP`, `X-Real-IP`, `X-Forwarded-For` and
-`Forwarded`, and one request from outside the container through a published port, with the address it arrived as. `paths` asks the same
-paths of the whole server and checks each answer and which layer gave it. `forged` sends 40 pairing lookups that find nothing, each forging
-another `X-Real-IP`, and expects the 31st to wait: the backend counts each by the address it really came from, so a forged header buys no new
-allowance. `signin` tries the printed code. `identity` asks the server for its proof through the front door as an app does, with the crypto core of
-the repository's own build as the app's: the proof verifies, the fingerprint the client computes from the proof's key is the one the banner printed,
-an install pinned to that key passes and refuses a replayed answer and one for another address, the key files have their owners and modes, the edge's
-log of the route holds its status alone, a restart prints the same fingerprint, and a server on a fresh volume (published on 18444) prints another,
-at which the pinned install stops (`server_changed`). `pebble` gets a certificate from Pebble, Let's Encrypt's test server, on a Docker network of its own
-(`--renewal` waits for the unattended renewal of its ten-minute certificate).
+`frontdoor` runs the image's Caddy with the Caddyfile the start writes and a stand-in on each upstream's port (`src/front-probe.ts`, mounted into the
+container for the trial), and reports what each upstream received: the path split's cases (`..` and `%2e%2e` segments, an encoded slash, a doubled
+slash, capitals, a trailing slash), the address headers when a client forges `CF-Connecting-IP`, `X-Real-IP`, `X-Forwarded-For` and `Forwarded`, and
+one request from outside the container through a published port, with the address it arrived as. `paths` asks the same paths of the whole server and
+checks each answer and which layer gave it. `forged` sends 40 pairing lookups that find nothing, each forging another `X-Real-IP`, and expects the
+31st to wait: the backend counts each by the address it really came from, so a forged header buys no new allowance. `signin` tries the printed code.
+`identity` asks the server for its proof through the front door as an app does, with the crypto core of the repository's own build as the app's: the
+proof verifies, the fingerprint the client computes from the proof's key is the one the banner printed, an install pinned to that key passes and
+refuses a replayed answer and one for another address, the key files have their owners and modes, the edge's log of the route holds its status alone,
+a restart prints the same fingerprint, and a server on a fresh volume (published on 18444) prints another, at which the pinned install stops
+(`server_changed`); the banner, the proof and the backend's start line name the same release. `caps` starts and stops the image with the least
+capabilities above (as a host's network takes them, and with `no-new-privileges` on Docker's own), and with none. `pebble` gets a certificate from
+Pebble, Let's Encrypt's test server, on a Docker network of its own (`--renewal` waits for the unattended renewal of its ten-minute certificate).
 
 The second line signs dev users in through the front door with the terminal client (`tools/chat`) and talks to the model. A standalone server
 takes no dev sign-in, so the trial first builds an image of its own, `sylo-selfhost-image:trial-local`, from the one named: `FROM` it, with

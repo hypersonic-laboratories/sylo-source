@@ -191,7 +191,8 @@ async function serve(settings: Settings, supervisor: Supervisor): Promise<number
   await supervisor.start(edgeService(settings, (line) => process.stdout.write(`${line}\n`)));
   writeOwned(CADDYFILE, caddyfile({ address: settings.address, certificates: settings.certificates, renewInterval: settings.renewInterval }), USERS.front);
   await supervisor.start(frontService());
-  process.stdout.write(`${banner(settings, bundle.settings, identity?.key.fingerprint).join("\n")}\n`);
+  const image = { carried: bundle.settings, release: bundle.release, ...(identity === undefined ? {} : { fingerprint: identity.key.fingerprint }) };
+  process.stdout.write(`${banner(settings, image).join("\n")}\n`);
   const ended = await supervisor.ended;
   log("server.stopping", { because: ended.name });
   await supervisor.stop();

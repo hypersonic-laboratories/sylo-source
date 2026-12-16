@@ -162,10 +162,23 @@ export async function ensureServerKey(io: SecretsIo): Promise<ServerKeyState> {
     io.write(KEY_FILES.serverId, envLine(SERVER_KEY_ID, key.server), ROOT, 0o644);
     return { state: "kept", key };
   }
-  const ran = io.exists(KEY_FILES.serverId)
-    ? { folder: KEY_FILES.serverId, what: "its key's id" }
-    : RAN_HERE.find((written) => io.holdsAnything(written.folder));
+  if (io.exists(KEY_FILES.serverId)) {
+    throw new Refusal(
+      `This server's identity key (${KEY_FILES.server}) is gone, but a server ran on this volume: ${KEY_FILES.serverId} holds its key's id. ${RESTORE_KEY}`,
+    );
+  }
+  const holding = RAN_HERE.filter((written) => io.holdsAnything(written.folder));
+  const [ran] = holding;
   if (ran !== undefined) {
+    // Only a server writes the database, the objects and the certificates; the files folder alone may be a disk mounted there with files of its own.
+    if (holding.length === 1 && ran.folder === VOLUME.blobs) {
+      throw new Refusal(
+        `This server's identity key (${KEY_FILES.server}) is missing, and ${VOLUME.blobs} is not empty: that is where a server keeps people's files. ` +
+          `If this server ever held accounts, restore ${KEY_FILES.server} and ${KEY_FILES.serverId} from a backup of this volume: ` +
+          "without them its accounts can't be opened. " +
+          `If this volume is new and the files in ${VOLUME.blobs} are your own (a disk mounted there that wasn't empty), move them out of it and start again.`,
+      );
+    }
     throw new Refusal(
       `This server's identity key (${KEY_FILES.server}) is gone, but a server ran on this volume: ${ran.folder} holds ${ran.what}. ${RESTORE_KEY}`,
     );

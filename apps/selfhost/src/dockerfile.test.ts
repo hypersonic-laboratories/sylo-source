@@ -59,6 +59,22 @@ describe("the image's Dockerfile", () => {
     expect(DOCKERFILE).toContain("create_main_cluster = false");
   });
 
+  it("keeps no private key the packages make at install: removed in the layer that installs them, and the build stops on any left", () => {
+    // One instruction, so no layer of the image ever holds the key: the install, the removal and the check, its continued lines joined.
+    const instructions = DOCKERFILE.replaceAll("\\\n", " ").split("\n");
+    const install = instructions.find((line) => line.startsWith("RUN ") && line.includes(`postgresql-${POSTGRES_MAJOR} `)) ?? "";
+    expect(install).toContain("apt-get install");
+    expect(install).toContain("rm -f /etc/ssl/private/ssl-cert-snakeoil.key /etc/ssl/certs/ssl-cert-snakeoil.pem");
+    expect(install).toContain('find /etc/ssl/private -mindepth 1 -print -quit)" ]; then echo "a private key is left in /etc/ssl/private" >&2; exit 1; fi');
+  });
+
+  it("gives the backend the image's release as its own image does, in dist/RELEASE, from the one build argument", () => {
+    expect(arg(DOCKERFILE, "SYLO_RELEASE")).toBe("unreleased");
+    expect(API_DOCKERFILE).toMatch(/>dist\/RELEASE/);
+    expect(DOCKERFILE).toContain(`printf '%s\\n' "\${SYLO_RELEASE}" >dist/RELEASE`);
+    expect(DOCKERFILE).toContain(`--release "\${SYLO_RELEASE}"`);
+  });
+
   it("builds the open edition alone, as the public copy has no other", () => {
     const removed = DOCKERFILE.indexOf("RUN rm -rf apps/api/src/commercial");
     expect(removed).toBeGreaterThan(0);

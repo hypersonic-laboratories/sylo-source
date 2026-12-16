@@ -164,13 +164,50 @@ describe("the server's identity key", () => {
     expect(RAN_HERE.map((written) => written.folder)).toEqual([VOLUME.postgres, VOLUME.objects, VOLUME.blobs, VOLUME.caddy]);
     for (const [where, made] of [
       [KEY_FILES.serverId, volume([KEY_FILES.serverId], [], { [KEY_FILES.serverId]: idLine(1) })],
-      ...RAN_HERE.map((written) => [written.folder, volume([], [], {}, [written.folder])] as const),
+      // The files folder alone is the one case said otherwise (below).
+      ...RAN_HERE.filter((written) => written.folder !== VOLUME.blobs).map((written) => [written.folder, volume([], [], {}, [written.folder])] as const),
     ] as const) {
       await expect(ensureServerKey(made.io), where).rejects.toThrow(Refusal);
       await expect(ensureServerKey(made.io), where).rejects.toThrow(`${KEY_FILES.server}) is gone, but a server ran on this volume`);
       await expect(ensureServerKey(made.io), where).rejects.toThrow(`: ${where} holds its `);
+      await expect(ensureServerKey(made.io), where).rejects.toThrow("Restore it from a backup of this volume.");
       expect(made.runs, where).toEqual([]);
       expect(made.files.has(KEY_FILES.server), where).toBe(false);
+    }
+  });
+
+  it("offers to move files out only when the files folder alone holds something, and never names a folder only a server writes in that offer", async () => {
+    const refusal = async (made: ReturnType<typeof volume>) =>
+      ensureServerKey(made.io).then(
+        () => "",
+        (error: unknown) => (error as Error).message,
+      );
+    // The files folder alone may be a disk mounted there with files of its own: what was found, then each case with its condition first.
+    const filesOnly = volume([], [], {}, [VOLUME.blobs, VOLUME.keys]);
+    expect(await refusal(filesOnly)).toBe(
+      "This server's identity key (/data/keys/server.env) is missing, and /data/blobs is not empty: that is where a server keeps people's files. " +
+        "If this server ever held accounts, restore /data/keys/server.env and /data/keys/server-id.env from a backup of this volume: " +
+        "without them its accounts can't be opened. " +
+        "If this volume is new and the files in /data/blobs are your own (a disk mounted there that wasn't empty), move them out of it and start again.",
+    );
+    expect(filesOnly.runs).toEqual([]);
+    // A folder only a server writes, alone or beside the files folder: the words before, which name the first folder found and nothing to move or empty.
+    const serverOnly = [VOLUME.postgres, VOLUME.objects, VOLUME.caddy];
+    for (const folders of [...serverOnly.map((folder) => [folder]), ...serverOnly.map((folder) => [VOLUME.blobs, folder])]) {
+      const said = await refusal(volume([], [], {}, folders));
+      const named = RAN_HERE.find((written) => folders.includes(written.folder))?.folder ?? "";
+      expect(said, folders.join(" ")).toContain(`is gone, but a server ran on this volume: ${named} holds its `);
+      expect(said, folders.join(" ")).toContain("Restore it from a backup of this volume.");
+      expect(said, folders.join(" ")).not.toMatch(/move|empty/i);
+      for (const other of RAN_HERE.map((written) => written.folder).filter((folder) => folder !== named)) {
+        expect(said, folders.join(" ")).not.toContain(other);
+      }
+    }
+    // A kept id is never a new volume's, whatever the folders hold.
+    for (const folders of [[], [VOLUME.blobs]]) {
+      const kept = await refusal(volume([KEY_FILES.serverId], [], { [KEY_FILES.serverId]: idLine(1) }, folders));
+      expect(kept).toContain(`${KEY_FILES.serverId} holds its key's id`);
+      expect(kept).not.toMatch(/move|empty/i);
     }
   });
 

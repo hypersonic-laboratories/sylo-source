@@ -262,9 +262,16 @@ describe("the mapping", () => {
 
 describe("the server's fingerprint", () => {
   it("is printed beside the address, on a line of its own that says what it is for and that it is no secret", () => {
-    const lines = banner(settingsOf({ ...PUBLIC, SYLO_ADDRESS: "192.0.2.7" }), {}, "K7MPQ-9WX4J-3HDRT-ZB8EN");
+    const lines = banner(settingsOf({ ...PUBLIC, SYLO_ADDRESS: "192.0.2.7" }), { fingerprint: "K7MPQ-9WX4J-3HDRT-ZB8EN" });
     const at = lines.findIndex((line) => line.includes("https://192.0.2.7"));
     expect(lines[at + 1]).toBe("  fingerprint  K7MPQ-9WX4J-3HDRT-ZB8EN  (your app shows the same when you set this server up; it is not a secret)");
+  });
+
+  it("is followed by the image's release, the one its proofs and its backend name, on a line of its own", () => {
+    const lines = banner(settingsOf({ ...PUBLIC, SYLO_ADDRESS: "192.0.2.7" }), { fingerprint: "K7MPQ-9WX4J-3HDRT-ZB8EN", release: "2026.12.1" });
+    const at = lines.findIndex((line) => line.startsWith("  fingerprint"));
+    expect(lines[at + 1]).toBe("  release      2026.12.1");
+    expect(banner(settingsOf(PUBLIC)).join("\n")).not.toContain("release");
   });
 });
 
@@ -315,14 +322,18 @@ describe("the models a person may name", () => {
     expect(settings.models).toEqual({});
     expect(edgeEnvironment(settings)).not.toHaveProperty("MODEL_ID");
     expect(edgeEnvironment(settings)).not.toHaveProperty("BACKGROUND_MODEL_ID");
-    expect(banner(settings, Carried).join("\n")).toContain("turns vendor/carried-turns (the image's), background vendor/carried-background (the image's)");
+    expect(banner(settings, { carried: Carried }).join("\n")).toContain(
+      "turns vendor/carried-turns (the image's), background vendor/carried-background (the image's)",
+    );
   });
 
   it("pass each one set to the edge as its own variable, and SYLO_MODEL alone leaves the background model the image's", () => {
     const turns = settingsOf({ ...PUBLIC, SYLO_MODEL: " anthropic/claude-haiku-5.5 " });
     expect(edgeEnvironment(turns)).toMatchObject({ MODEL_ID: "anthropic/claude-haiku-5.5" });
     expect(edgeEnvironment(turns)).not.toHaveProperty("BACKGROUND_MODEL_ID");
-    expect(banner(turns, Carried).join("\n")).toContain("turns anthropic/claude-haiku-5.5 (yours), background vendor/carried-background (the image's)");
+    expect(banner(turns, { carried: Carried }).join("\n")).toContain(
+      "turns anthropic/claude-haiku-5.5 (yours), background vendor/carried-background (the image's)",
+    );
     const both = settingsOf({ ...PUBLIC, SYLO_MODEL: "openai/gpt-oss-120b", SYLO_BACKGROUND_MODEL: "vendor/model:free" });
     expect(edgeEnvironment(both)).toMatchObject({ MODEL_ID: "openai/gpt-oss-120b", BACKGROUND_MODEL_ID: "vendor/model:free" });
   });

@@ -2,8 +2,8 @@
 //
 //   node --conditions=@sylo/source apps/selfhost/src/trials.ts [--image <tag>] [--key-file <env file>] [--renewal] [trial ...]
 //
-// With no trial named it runs those that need no model key: missing, frontdoor, start, paths, forged, signin, identity, restart, kill, outside, pebble. With
-// --key-file (an env file holding OPENROUTER_API_KEY, read here and handed to Docker by name, never printed) it runs turn, kill-turn and measure
+// With no trial named it runs those that need no model key: missing, frontdoor, start, paths, forged, signin, identity, restart, kill, outside, caps,
+// pebble. With --key-file (an env file holding OPENROUTER_API_KEY, read here and handed to Docker by name, never printed) it runs turn, kill-turn and measure
 // instead, which sign dev users in through the front door with the terminal client and talk to the model, on an image of their own it builds from the
 // one named, with trial-deployment.ts in deployment.ts's place. Every container, network, volume and image it makes is named sylo-selfhost-image*,
 // and all but the image are removed at the end; ports 18443, 18444 and 18480 on loopback. It exits 1 at the first trial that fails.
@@ -45,6 +45,7 @@ interface ClientCore {
     identity?: Uint8Array;
     server?: Uint8Array;
     origin?: string;
+    release?: string;
   };
   serverFingerprint(identity: Uint8Array): { ok: boolean; fingerprint?: string };
 }
@@ -621,6 +622,25 @@ const TRIALS: Readonly<Record<string, (context: Context) => Promise<string>>> = 
     }
   },
 
+  async caps(context) {
+    const name = `${PREFIX}-caps`;
+    const said: string[] = [];
+    try {
+      // As on a host's own network, where a port under 1024 takes the capability: Docker's own network lets any user bind one.
+      said.push(await startsAndStops(context, name, [...LEAST_CAPS, "--sysctl", "net.ipv4.ip_unprivileged_port_start=1024"]));
+      said.push(await startsAndStops(context, name, [...LEAST_CAPS, "--security-opt", "no-new-privileges"]));
+      const none = await startsAndStops(context, name, ["--cap-drop=ALL"]).catch((error: unknown) => (error instanceof Error ? error.message : ""));
+      if (!none.includes("EPERM")) {
+        throw new Error(`with no capability at all the start didn't stop on EPERM: ${none}`);
+      }
+      said.push("with none (--cap-drop=ALL alone) the start stops: EPERM");
+      return `${LEAST_CAPS.join(" ")}:\n  ${said.join("\n  ")}`;
+    } finally {
+      remove(name);
+      docker(["volume", "rm", `${name}-data`]);
+    }
+  },
+
   async pebble(context) {
     const net = `${PREFIX}-acme`;
     const pebble = `${PREFIX}-pebble`;
@@ -777,7 +797,7 @@ const TRIALS: Readonly<Record<string, (context: Context) => Promise<string>>> = 
 };
 
 const NEED_KEY = new Set(["turn", "kill-turn", "measure"]);
-const DEFAULT = ["missing", "frontdoor", "start", "paths", "forged", "signin", "identity", "restart", "kill", "outside", "pebble"];
+const DEFAULT = ["missing", "frontdoor", "start", "paths", "forged", "signin", "identity", "restart", "kill", "outside", "caps", "pebble"];
 
 /**
  * A device at first use, then pinned: the proof checked under the key it carries, its fingerprint the printed one; then on an install pinned to that key,
@@ -806,6 +826,13 @@ async function firstUse(origin: string, printed: string): Promise<{ readonly ser
   if (modes !== "/data/keys/server.env 600 sylo-edge\n/data/keys/server-id.env 644 root") {
     throw new Error(`the key files' modes: ${modes}`);
   }
+  // The image's one release, as the banner prints it, the proof states it and the backend's start line names it.
+  const output = logs(SERVER);
+  const printedRelease = output.match(/^\s+release\s+(\S+)$/m)?.[1];
+  const backendRelease = output.match(/"event":"server\.listening"[^\n]*?"release":"([^"]+)"/)?.[1];
+  if (first.verdict.release === undefined || printedRelease !== first.verdict.release || backendRelease !== first.verdict.release) {
+    throw new Error(`the release: printed ${printedRelease}, proved ${first.verdict.release}, the backend's start line ${backendRelease}`);
+  }
   const lines = logs(SERVER, since);
   const seen = [first, again, relayed].some((asked) => lines.includes(asked.nonce) || lines.includes(Buffer.from(asked.proof).toString("base64url")));
   if (!lines.includes('"server_proof.answered"') || seen || lines.includes("192.0.2.10")) {
@@ -818,6 +845,7 @@ async function firstUse(origin: string, printed: string): Promise<{ readonly ser
       `the proof through the front door verifies on an install with no pin; the fingerprint the client computes from its key: ${computed}, the same`,
       "pinned to that key: passes; a replayed answer is wrong_challenge; dialled at another address, wrong_origin",
       `key files: ${modes.replace("\n", "; ")}; the edge's log of the route names its status alone`,
+      `release ${printedRelease}: the same in the banner, the proof and the backend's start line`,
     ],
   };
 }
@@ -890,6 +918,40 @@ async function refusedWithoutKey(container: string): Promise<string> {
     throw new Error(`without its key files the start exited ${code}: ${logs(container).trim().split("\n").at(-1) ?? ""}`);
   }
   return named;
+}
+
+/**
+ * The capabilities a start and its stop need, and no others (README, "Run"): the supervisor gives each process its user and the volume's files their
+ * owners and modes (CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID), stops them (KILL), and Caddy's file capability must be in the bounding set.
+ */
+export const LEAST_CAPS = [
+  "--cap-drop=ALL",
+  ...["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID", "KILL", "NET_BIND_SERVICE"].map((capability) => `--cap-add=${capability}`),
+];
+
+/** A first start on a volume of its own with `options`, serving once its banner is out and its health passes, then a stop that ends cleanly. */
+async function startsAndStops(context: Context, name: string, options: readonly string[]): Promise<string> {
+  remove(name);
+  docker(["volume", "rm", `${name}-data`]);
+  const { args, env } = serverEnv(context);
+  must(["run", "--detach", "--name", name, "--restart", "no", "-v", `${name}-data:/data`, ...options, ...args, context.image], env);
+  await until(`the server with ${options.join(" ")}`, 120_000, () => {
+    const state = must(["inspect", "--format", "{{.State.Status}}", name]);
+    if (state === "exited") {
+      throw new Error(logs(name).match(/"event":"start\.failed"[^\n]*/)?.[0] ?? `exited: ${logs(name).trim().split("\n").at(-1) ?? ""}`);
+    }
+    return printedFingerprint(name) !== undefined && docker(["exec", name, "node", "/opt/sylo/selfhost/health.ts"]).status === 0 ? true : undefined;
+  });
+  const stopped = Date.now();
+  must(["stop", name]);
+  const stopMs = Date.now() - stopped;
+  const code = must(["inspect", "--format", "{{.State.ExitCode}}", name]);
+  const output = logs(name);
+  if (code !== "0" || output.includes('"killed":1') || !output.includes("database system is shut down")) {
+    throw new Error(`with ${options.join(" ")} the stop: exit ${code}, a process killed or Postgres not shut down`);
+  }
+  const extra = options.filter((option) => !LEAST_CAPS.includes(option)).join(" ");
+  return `${extra === "" ? "alone" : `with ${extra}`}: served, and docker stop ended cleanly in ${Math.round(stopMs / 100) / 10} s`;
 }
 
 /** Which layer refused a path, by its body: the backend's refusals are JSON naming an error code, the edge's 404 plain text. */
@@ -1061,4 +1123,7 @@ async function main(): Promise<number> {
   return failed ? 1 : 0;
 }
 
-process.exitCode = await main();
+// Run, not imported: a test reads LEAST_CAPS from here.
+if (import.meta.main) {
+  process.exitCode = await main();
+}
