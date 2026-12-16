@@ -16,6 +16,8 @@ import {
   type HomeChannel,
   type PackageFile,
   type PackageFileList,
+  type PersonChecked,
+  type Pinned,
   type PreapprovalCoverage,
   type Result,
   type RoutineCoverage,
@@ -42,6 +44,7 @@ import { type CostCounter, costKind } from "./cost-meter.ts";
 import { HOME_RECEIPTS, type ReceiptKeys } from "./keyrelease.ts";
 import { OpenedMemo } from "./opened-memo.ts";
 import type { ExpectedPackage, ManifestOutline, MoveManifest, PackageBeingOpened } from "./package.ts";
+import { type EnvelopeHeader, type PeersEpochs, reachable } from "./peer-store.ts";
 import { type Resealed, type SealedScope, SealedStoreLocked, SealedStoreUnavailable, type Sealer, type SealingContext } from "./sealed-store.ts";
 import type { InstanceFor } from "./services/services.ts";
 
@@ -767,7 +770,7 @@ export class SyloKeys implements Sealer {
    * offered to it (none, for a task with no key of its own), whoever else's is held. Work that is no task's (a turn, the sync, the box's logins) is offered a task's release only while no device
    * holds the conversation, when the keyed tasks are the only work there is; a session's turn is never served by a key a task asked its own phone for.
    */
-  liveFor(scope: SealedScope | "workspace" | "logins", as?: Holder): LiveIntent | undefined {
+  liveFor(scope: SealedScope | "workspace" | "logins" | "peers", as?: Holder): LiveIntent | undefined {
     const now = this.#now();
     const away = as === undefined && this.away();
     const live = [...this.#intents.values()].filter(
@@ -1024,6 +1027,130 @@ export class SyloKeys implements Sealer {
   /** The scope epochs whose secrets the activation holds now, from any source: what a check that keys are gone reads. */
   heldScopes(): readonly ScopeEpoch[] {
     return this.#made?.scopes() ?? [];
+  }
+
+  // Peers (crypto objects spec, rules 344 to 355; the people spec, rules 35 to 45). What needs no key is checked against the pinned chain; a
+  // `peers` secret is held only under a sub-intent a full device signed, and signs and opens through the two calls below alone.
+
+  /** The `peers` epochs the pinned last head lists, and the scope's rotation epoch, 0 with none (rule 339): what a store takes items for. */
+  peersEpochs(): PeersEpochs {
+    const chain = this.#chain;
+    if (chain === undefined) {
+      return { rotation: 0, epochs: [] };
+    }
+    const epochs = chain
+      .last()
+      .scopes.filter((entry) => entry.scope === "peers")
+      .map(({ epoch, kid, from }) => ({ epoch, kid, from }));
+    return { rotation: chain.lineState().floor, epochs };
+  }
+
+  /**
+   * Whether an opening pass can have, now, the secret of the `peers` epoch whose key id is `kid`: held under a live sub-intent, or reached through the pinned
+   * chain's links from one that is, as the core reaches it when it opens an item (`reachable`, ./peer-store.ts). What a pass frees an id by, stored or not.
+   */
+  peersReach(kid: Uint8Array): boolean {
+    const chain = this.#chain;
+    if (chain === undefined) {
+      return false;
+    }
+    const links = chain.links().filter((link) => link.scope === "peers");
+    return reachable(this.peersEpochs(), links, (epoch) => this.peersHeld(epoch) !== undefined, kid);
+  }
+
+  /** An envelope's header as rule 48 decodes it, with no key and no signature checked: undefined for bytes that are no envelope's. */
+  envelopeHeader(envelope: Uint8Array): EnvelopeHeader | undefined {
+    let decoded: Result<DecodedObject>;
+    try {
+      decoded = this.#crypto.decodeObject("envelope", envelope);
+    } catch {
+      return undefined;
+    }
+    if (!decoded.ok) {
+      return undefined;
+    }
+    const { kid, ctx, auth } = decoded.object;
+    if (!(kid instanceof Uint8Array) || typeof ctx !== "object" || ctx === null || ctx instanceof Uint8Array || Array.isArray(ctx)) {
+      return undefined;
+    }
+    return { kid, auth: auth === true, ctx: ctx as Readonly<Record<string, unknown>> };
+  }
+
+  /** The account's own card against its pinned chain (rule 347): its epoch and the key id of that epoch's recipient key. */
+  verifyOwnCard(card: Uint8Array): Result<{ readonly account: Uint8Array; readonly epoch: number; readonly kid: Uint8Array; readonly spk: Uint8Array }> {
+    const chain = this.#chain;
+    return chain === undefined ? { ok: false, code: "no_chain" } : chain.verifyOwnCard(card);
+  }
+
+  /** A contact pin against the pinned chain and the pin held for the same contact (rule 349): only a full device's key signs one that passes. */
+  verifyContactPin(input: { readonly pin: Uint8Array; readonly held?: Uint8Array }): ReturnType<BundleChain["verifyContactPin"]> {
+    const chain = this.#chain;
+    return chain === undefined ? { ok: false, code: "no_chain" } : chain.verifyContactPin(input);
+  }
+
+  /**
+   * What the backend serves of a contact, checked against the pin (rule 350). A person's Sylo follows no handoff: `handoffs` is never passed, so
+   * the core stops before one and answers `moved`, with no identity and no card to read.
+   */
+  verifyPerson(input: {
+    readonly contact: Uint8Array;
+    readonly first: Uint8Array | null;
+    readonly line: readonly Uint8Array[];
+    readonly card?: Uint8Array;
+    readonly pin: Pinned;
+  }): Result<PersonChecked> {
+    return this.#crypto.verifyPerson(input);
+  }
+
+  /** The live sub-intent whose keys hold the `peers` secret of `epoch`, if any: the one a full device signed for a send or an opening pass (rule 344). */
+  peersHeld(epoch?: number): LiveIntent | undefined {
+    const now = this.#now();
+    return [...this.#intents.values()]
+      .filter((intent) => namesPeersAlone(intent) && intent.exp > now && (epoch === undefined || intent.scopes[0]?.epoch === epoch))
+      .at(-1);
+  }
+
+  /** Forgets every `peers` secret: the keys of each sub-intent that names the scope, when the send or the pass they were released for ends (the people spec, rule 43). */
+  dropPeers(): void {
+    for (const intent of [...this.#intents.values()]) {
+      if (namesPeersAlone(intent)) {
+        this.dropRelease(intent);
+      }
+    }
+  }
+
+  /** Signs and seals an item to another account's card, as this account, with the `peers` secret of its own newest card's epoch (rule 352). */
+  sealPeerItem(input: {
+    readonly own: Uint8Array;
+    readonly card: Uint8Array;
+    readonly to: Uint8Array;
+    readonly id: Uint8Array;
+    readonly kind: string;
+    readonly at: number;
+    readonly exp: number;
+    readonly body: Uint8Array;
+  }): Result<{ readonly envelope: Uint8Array }> {
+    const chain = this.#chain;
+    if (chain === undefined || this.#made === undefined) {
+      return { ok: false, code: "scope_not_granted" };
+    }
+    return this.#made.sealPeerItem({ chain, ...input, now: this.#now() });
+  }
+
+  /** Opens and checks an item sealed to this account (rule 353), with the `peers` secret its header names, under the sender's cards as the pin verified them. */
+  openPeerItem(input: {
+    readonly envelope: Uint8Array;
+    readonly from: Uint8Array;
+    readonly newest: Uint8Array;
+    readonly earlier?: { readonly card: Uint8Array; readonly learned: number };
+    readonly floor: number;
+    readonly stored: number;
+  }): ReturnType<Activation["openPeerItem"]> {
+    const chain = this.#chain;
+    if (chain === undefined || this.#made === undefined) {
+      return { ok: false, code: "wrong_recipient" };
+    }
+    return this.#made.openPeerItem({ chain, ...input, now: this.#now() });
   }
 
   /**
@@ -1672,6 +1799,12 @@ export class SyloKeys implements Sealer {
     return typeof until === "number" ? { until } : undefined;
   }
 
+  /** Whether the pinned chain's last head lists `device` as a full device: an entry with no `passkey` key, which a web entry alone holds (rule 246). */
+  fullDevice(device: Uint8Array): boolean {
+    const listed = this.#chain?.last().devices.find((each) => sameBytes(each.id, device));
+    return listed !== undefined && !listed.keys.some((key) => key.role === "passkey");
+  }
+
   /** The full devices the pinned chain's last head lists, by id; none before it pins a head. */
   listedDevices(): readonly Uint8Array[] {
     return this.#chain === undefined ? [] : this.#chain.last().devices.map((device) => device.id);
@@ -2027,6 +2160,15 @@ export class SyloKeys implements Sealer {
       listener();
     }
   }
+}
+
+/**
+ * Whether an intent is a sub-intent that names `peers` and nothing else: exactly one pair, as a sub-intent names (crypto objects spec, rules 68 and 344), and
+ * that pair `peers`. The one test for it, wherever such an intent is told apart: holding and dropping the secret here, and in sylo.ts the opening pass it
+ * starts and the registration it never gets.
+ */
+export function namesPeersAlone(intent: Pick<LiveIntent, "kind" | "scopes">): boolean {
+  return intent.kind === "sub" && intent.scopes.length === 1 && intent.scopes[0]?.scope === "peers";
 }
 
 /** The scope epochs an activation holds, as one comparable string: what tells whether a forget took any key. */

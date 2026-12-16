@@ -44,6 +44,8 @@ export interface MigrateResult {
   readonly applied: readonly number[];
 }
 
+/** The backend's own schema: its tables, and the record of the migrations that made them. */
+export const API_SCHEMA = "api";
 export const NO_TRANSACTION_MARKER = "-- sylo:no-transaction";
 const FILE_NAME = /^([0-9]{4})_([a-z0-9]+(?:_[a-z0-9]+)*)\.sql$/;
 const SCHEMA_NAME = /^[a-z_][a-z0-9_]{0,62}$/;

@@ -2680,6 +2680,59 @@ test("a client and a server pass every frame both ways through the codec", () =>
     [{ type: "pod_login_get", item: "AAAAAAAAAAAAAAAAAAAAAA" }],
     [{ type: "pod_login_copy", item: "AAAAAAAAAAAAAAAAAAAAAA", version: 1, sealed: "AAAA" }],
   );
+  // A device that said `contacts`: the lists in its sync, a page read, a block and a pin, a hello asked for and one that came (rules 1112 to 1115).
+  const contactsSocket = new Socket();
+  const linker = new TestClient(contactsSocket);
+  const contactsSide = importServer(contactsSocket);
+  const peer = "A".repeat(43);
+  const cameHello = { kind: "hello", from: peer, id: "C".repeat(22), at: AT - 1000, opened: AT };
+  pass(
+    linker,
+    contactsSide,
+    [{ type: "hello", minor: CAPS_MINOR, afterSeq: 0, caps: ["contacts"] }],
+    [
+      { type: "welcome", minor: CAPS_MINOR, latestSeq: 0, serverMinor: CAPS_MINOR, caps: ["contacts"] },
+      {
+        type: "contacts",
+        blocked: 0,
+        muted: 0,
+        contacts: 1,
+        waiting: [{ account: peer, state: "moved" }],
+        card: 2,
+        testPeers: [peer],
+        openable: 1,
+        notOpened: 0,
+      },
+    ],
+  );
+  pass(
+    linker,
+    contactsSide,
+    [{ type: "contacts_get", list: "contacts", limit: 200 }],
+    [{ type: "contacts_page", list: "contacts", entries: [{ account: peer, state: "moved", pin: "AAAA" }], more: false }],
+  );
+  pass(
+    linker,
+    contactsSide,
+    [
+      { type: "contacts_set", requestId: "rq-1", list: "blocked", op: "add", account: peer },
+      { type: "contacts_set", requestId: "rq-2", list: "contacts", op: "add", account: peer, pin: "AAAA" },
+    ],
+    [
+      { type: "contacts_result", requestId: "rq-1", ok: true },
+      { type: "contacts_result", requestId: "rq-2", code: "invalid_pin", detail: "stale_pin" },
+    ],
+  );
+  pass(
+    linker,
+    contactsSide,
+    [{ type: "peer_send", requestId: "rq-3", kind: "hello", to: peer }],
+    [
+      { type: "peer_result", requestId: "rq-3", to: peer, result: "sent", id: "C".repeat(22) },
+      { type: "peer_item", ...cameHello },
+    ],
+  );
+  pass(linker, contactsSide, [{ type: "peer_items_get" }], [{ type: "peer_items", items: [cameHello] }]);
   // A device that said `pod_app_routines`: the routine intent it signed for an app's schedule entry, and where each entry stands, told back.
   const appRoutinesSocket = new Socket();
   const signer = new TestClient(appRoutinesSocket);

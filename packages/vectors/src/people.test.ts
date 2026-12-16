@@ -2,6 +2,8 @@
 // HKDF, HMAC and SHA-256: crypto/vectorgen/people.py writes the file (CI runs its `--check`), and this holds the bytes right apart from it.
 // It is no runner of the spec and claims nothing: the crypto core runs the derivations and the join proof (crypto/vectors/coverage.json), and
 // the link form's cases run against the shared link reader (invite-link.test.ts).
+// From 1.4 the file also holds `peer_store`, the store-time checks of the route between two Sylos (rules 39 to 41): no keyed derivation, and an envelope's
+// header only the crypto core reads, so those cases are checked where they run, against the code a person's Sylo runs (apps/edge/src/peer-store.test.ts).
 import { createHash, createHmac, hkdfSync, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
@@ -143,8 +145,11 @@ function run(vector: VectorCase): Record<string, string | boolean | Uint8Array> 
   }
 }
 
+/** The cases this reference checks: every operation but `peer_store`, which the edge's runner holds to the code that runs it. */
+const checked = file.cases.filter((vector) => vector.operation !== "peer_store");
+
 describe(`people ${file.version.major}.${file.version.minor}`, () => {
-  test.for(file.cases)("$id", (vector) => {
+  test.for(checked)("$id", (vector) => {
     if ("error" in vector) {
       expect(() => run(vector)).toThrow(new Refused(vector.error));
       return;

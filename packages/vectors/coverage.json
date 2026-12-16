@@ -1509,6 +1509,12 @@
       "where": "packages/vectors/src/invite-link.test.ts",
       "spec": "people",
       "operations": ["write_invite_link", "read_invite_link"]
+    },
+    {
+      "runner": "peer store (apps/edge)",
+      "where": "apps/edge/src/peer-store.test.ts",
+      "spec": "people",
+      "operations": ["peer_store"]
     }
   ],
   "pending": []

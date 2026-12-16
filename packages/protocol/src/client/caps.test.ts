@@ -221,6 +221,19 @@ describe("the registry of capabilities", () => {
     expect(ADVERTISED_CAPS).toContain("pod_bundles");
   });
 
+  it("lists contacts as a named capability with no minor: a hello that says it settles it, and its frames reach no connection that didn't", () => {
+    const entry: { readonly what?: string; readonly minor?: number } = CAPS.contacts;
+    expect(entry.minor).toBeUndefined();
+    expect(ADVERTISED_CAPS).toContain("contacts");
+    expect(settleCaps(["contacts", "no_such_cap"])).toEqual(["contacts"]);
+    // No minor is enough: only the name in the hello.
+    expect(speaks({ minor: CAPS_MINOR, caps: new Set() }, "contacts")).toBe(false);
+    expect(speaks({ minor: CAPS_MINOR, caps: new Set(["contacts"]) }, "contacts")).toBe(true);
+    const lists: ServerFrame = { type: "contacts", blocked: 0, muted: 0, contacts: 0, waiting: [], openable: 0, notOpened: 0 };
+    expect(forCaps(lists, new Set(["contacts"]))).toEqual(lists);
+    expect(() => forCaps(lists, new Set())).toThrow(FrameError);
+  });
+
   it("lists vault_pod as a named capability, with its words and no minor", () => {
     const entry: { readonly what?: string; readonly minor?: number } = CAPS.vault_pod;
     expect(entry.minor).toBeUndefined();

@@ -7,7 +7,7 @@ import { createBackend, startSweeps } from "./backend.ts";
 import { type BlobStore, bucketStore, diskStore } from "./blob-store.ts";
 import { type Config, ConfigError, checkEdition, loadProcessConfig, refusedKeyVariables } from "./config.ts";
 import { loadCore } from "./core-wasm.ts";
-import { MigrateError, migrate, readMigrations } from "./db/migrate.ts";
+import { API_SCHEMA, MigrateError, migrate, readMigrations } from "./db/migrate.ts";
 import { clientConfig, createPool } from "./db/pool.ts";
 import { isFolder } from "./disk-volume.ts";
 import type { Edition } from "./edition.ts";
@@ -26,7 +26,6 @@ import { emailNotice } from "./v1/feedback.ts";
 // The process an entry starts with its edition: `node dist/<entry>.js` serves, and `node dist/<entry>.js migrate` applies the migrations and exits
 // (the deploy's pre-deploy step). Serving never migrates, so a deploy's replicas never race each other's DDL.
 
-const SCHEMA = "api";
 const MIGRATIONS_DIR = new URL("../migrations/", import.meta.url);
 const RELEASE_FILE = new URL("./RELEASE", import.meta.url);
 // Under the host's wait between SIGTERM and SIGKILL (the service's draining time), with room to close the pool.
@@ -53,7 +52,7 @@ async function runMigrations(config: Config, log: Logger, reports: ErrorReports)
   client.on("error", (error) => log.event("db.pool_error", errFields(error)));
   try {
     await client.connect();
-    await migrate(client, { schema: SCHEMA, migrations: await readMigrations(MIGRATIONS_DIR), log });
+    await migrate(client, { schema: API_SCHEMA, migrations: await readMigrations(MIGRATIONS_DIR), log });
     return 0;
   } catch (error) {
     // Our own message names the file, and the cause's SQLSTATE says what the database refused; neither carries data.
@@ -105,7 +104,7 @@ async function serve<Settings extends object>(
   }
   const pool = createPool(config.database, log);
   let draining = false;
-  const health = createHealthCheck({ pool, schema: SCHEMA, expectedVersion: migrations.length, isDraining: () => draining, log });
+  const health = createHealthCheck({ pool, schema: API_SCHEMA, expectedVersion: migrations.length, isDraining: () => draining, log });
   const email = config.email === undefined ? undefined : cloudflareSender(config.email, log);
   // Standard error, outside the structured log on standard output: a standalone server with no sender prints its sign-in codes there.
   const codes = codeDelivery(config, email, (line) => process.stderr.write(line));

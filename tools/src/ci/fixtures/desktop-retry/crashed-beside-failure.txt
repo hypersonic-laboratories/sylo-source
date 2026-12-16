@@ -1,0 +1,32 @@
+     Running unittests src/lib.rs (target/release/deps/sylo_desktop-57f021b09e8540b3)
+
+running 2 tests
+test browser::tests::loads_the_web ... ok
+test hands::driver::tests::an_attach_put_opens_on_the_connection_and_its_binary_parts_reach_the_store ... FAILED
+
+failures:
+
+---- hands::driver::tests::an_attach_put_opens_on_the_connection_and_its_binary_parts_reach_the_store stdout ----
+
+thread 'hands::driver::tests::an_attach_put_opens_on_the_connection_and_its_binary_parts_reach_the_store' (24998) panicked at src/hands/driver.rs:2925:26:
+held for the session
+
+
+failures:
+    hands::driver::tests::an_attach_put_opens_on_the_connection_and_its_binary_parts_reach_the_store
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.79s
+
+error: test failed, to rerun pass `-p sylo-desktop --lib`
+     Running unittests src/main.rs (target/release/deps/sylo_desktop-0bb18c46a1c35b40)
+
+running 3 tests
+test tests::loads_blank_frames_and_recaptcha_frames ... ok
+hands.link.open attempt=1
+error: test failed, to rerun pass `-p sylo-desktop --bin sylo-desktop`
+
+Caused by:
+  process didn't exit successfully: `target/release/deps/sylo_desktop-0bb18c46a1c35b40 --skip ::timed_` (signal: 11, SIGSEGV: invalid memory reference)
+error: 2 targets failed:
+    `-p sylo-desktop --lib`
+    `-p sylo-desktop --bin sylo-desktop`

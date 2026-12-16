@@ -779,30 +779,21 @@ mod tests {
         let plane = Plane::new(Config { port: Arc::new(Quiet), gate, registry, keys: None, cursors: None, tick_ms: 10_000, timer: false });
         let bytes = [&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a][..], &[3; 4000]].concat();
         let now = crate::hands::code::now_ms();
-        // Every connection that opens frees the files of an earlier one, and the tests of this process open many: a put freed before the take is made again.
-        let mut kept = None;
-        for attempt in 0..30_u32 {
-            let chan = 4 + attempt;
-            let link = super::super::code::attach::link();
-            let open: DataOpen = serde_json::from_value(json!({
-                "chan": chan, "kind": "attach_put", "session": session, "folder": rig.work, "attach": "put-take-1", "what": "image", "name": "shot.png", "total": bytes.len(), "credit": 0
-            }))
-            .expect("an open");
-            assert_eq!(plane.open(&open, now), "ok");
-            let mut message = vec![1, 1, 0, 0];
-            message.extend_from_slice(&chan.to_be_bytes());
-            message.extend_from_slice(&1_u32.to_be_bytes());
-            message.extend_from_slice(&bytes);
-            assert_eq!(plane.part(&message, now), "ok");
-            match rig.gate.watcher.note_attached(&session, &rig.work, "put-take-1", now) {
-                Ok(noted) => {
-                    kept = Some(noted);
-                    break;
-                }
-                Err(error) => assert!(error == SessionError::AttachedGone && super::super::code::attach::link() != link, "{error:?}"),
-            }
-        }
-        let kept = kept.expect("the send takes the file");
+        // Every connection that opens frees the files of an earlier one, and the tests of this process open thousands: the store is kept still from the put
+        // to the take.
+        let still = super::super::code::attach::still();
+        let open: DataOpen = serde_json::from_value(json!({
+            "chan": 4, "kind": "attach_put", "session": session, "folder": rig.work, "attach": "put-take-1", "what": "image", "name": "shot.png", "total": bytes.len(), "credit": 0
+        }))
+        .expect("an open");
+        assert_eq!(plane.open(&open, now), "ok");
+        let mut message = vec![1, 1, 0, 0];
+        message.extend_from_slice(&4_u32.to_be_bytes());
+        message.extend_from_slice(&1_u32.to_be_bytes());
+        message.extend_from_slice(&bytes);
+        assert_eq!(plane.part(&message, now), "ok");
+        let kept = rig.gate.watcher.note_attached(&session, &rig.work, "put-take-1", now).expect("the send takes the file");
+        drop(still);
         assert!(kept.words.contains("shot"), "the words name the file: {}", kept.words);
         // It is gone once taken, and a file never held is gone the same way: `not_found` with `attach`, before anything is written.
         assert!(matches!(rig.gate.watcher.note_attached(&session, &rig.work, "put-take-1", now), Err(SessionError::AttachedGone)));

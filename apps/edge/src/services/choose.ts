@@ -6,6 +6,7 @@ import type { HomeGatewayEnv } from "../model/home-gateway.ts";
 import type { LocalEnv } from "../model/local.ts";
 import { type CloudServicesEnv, cloudServices } from "./cloud.ts";
 import { type HomeImagesEnv, homeServices } from "./home.ts";
+import type { SyloOf } from "./peers.ts";
 import { notHere, type ServerIdentity, type Service, type Services, whenOffered } from "./services.ts";
 import { type StandaloneEnv, standaloneIdentity, standaloneMisconfiguration, standaloneServices, standaloneWarnings } from "./standalone.ts";
 
@@ -17,6 +18,7 @@ export function servicesFor(
     ReportsEnv &
     StandaloneEnv &
     SigningEnv & { readonly SYLO_ENV?: string | undefined; readonly HOME_ENVIRONMENT?: string | undefined },
+  sylo?: SyloOf,
 ): Services {
   switch (readDeployment(env.SYLO_ENV)) {
     case "home":
@@ -24,7 +26,7 @@ export function servicesFor(
     case "standalone":
       return standaloneServices(env);
     default:
-      return cloudServices(env);
+      return cloudServices(env, sylo);
   }
 }
 

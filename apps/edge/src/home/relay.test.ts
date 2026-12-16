@@ -830,6 +830,22 @@ describe("the online state", { timeout: 30_000 }, () => {
 });
 
 describe("relay mode", { timeout: 30_000 }, () => {
+  it("keeps no mailbox for another person's Sylo yet: an item put into a relay is answered busy, and nothing is kept (the people spec, rule 48)", async () => {
+    const { person } = await relayFor();
+    const from = new Uint8Array(32).fill(7);
+    // Whatever is put: a relay's side of the route is not built, so it is not ready, which is `busy` and never `gone` or `refused`.
+    for (const envelope of [new Uint8Array(300), new Uint8Array(65_537), new Uint8Array()]) {
+      expect(await syloStub(env, person.name).peerPut(from, envelope)).toEqual({ answer: "busy" });
+    }
+    await runInDurableObject(syloStub(env, person.name), (_instance, state) => {
+      expect(state.storage.sql.exec("SELECT name FROM sqlite_master WHERE name LIKE 'peer_%'").toArray()).toEqual([]);
+      expect([...state.storage.kv.list({ prefix: "peers." })]).toEqual([]);
+    });
+    // And it says no `contacts` to a device: the lists are the home's to keep.
+    const { welcome } = await device(person);
+    expect((welcome as { readonly caps?: readonly string[] }).caps ?? []).not.toContain("contacts");
+  });
+
   it("makes no activation key, takes no intent, reads no record and starts no run", async () => {
     const { person, backend } = await relayFor();
     const activations = vi.spyOn(SyloCrypto.prototype, "createActivation");

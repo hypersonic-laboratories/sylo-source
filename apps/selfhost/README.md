@@ -58,7 +58,7 @@ served by this version.
 | `SYLO_DAY_LIMIT_USD` | no | Each account's day of paid work in dollars (plain decimals, `5` or `12.50`), 20 unless set; the exact word `off` for no ceiling. The edge reads it: one it can't read runs at 20, and the start prints a warning saying so |
 | `SYLO_MODEL` | no | The model for turns (the edge's `MODEL_ID`), an OpenRouter model's id such as `vendor/model-name`; unset, the image's |
 | `SYLO_BACKGROUND_MODEL` | no | The model for the background work nobody waits on (`BACKGROUND_MODEL_ID`); unset, the image's, whatever `SYLO_MODEL` says |
-| `DATABASE_URL` | no | The person's own Postgres; set, the one inside doesn't start |
+| `DATABASE_URL` | no | The person's own Postgres; set, the one inside doesn't start, and a start that would make the server's key asks it first ("Inside", below) |
 | `DATABASE_TLS` | with `DATABASE_URL` | `verify` (the default) or `off` |
 | `CLOUDFLARE_EMAIL_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `EMAIL_FROM` | no, all or none | A mail sender for sign-in codes |
 
@@ -148,6 +148,7 @@ Known limits of this version:
 |---|---|---|---|
 | The supervisor (`src/start.ts`, `src/supervisor.ts`) | root | nothing | first: checks the variables, prepares `/data`, makes the first start's secrets |
 | PostgreSQL 17 (Debian's) | `postgres` (999) | `/run/sylo/postgres/.s.PGSQL.5432` | unless `DATABASE_URL` is set |
+| The database check (`node apps/api/dist/server-database.js`) | `sylo-api` (998) | | with `DATABASE_URL`, before a new server key is made (below) |
 | The migrations (`node apps/api/dist/main.js migrate`) | `sylo-api` (998) | | once, before the backend |
 | The backend | `sylo-api` (998) | `127.0.0.1:8080` | once its health answers, the edge starts |
 | workerd with the edge (`src/workerd-config.ts`) | `sylo-edge` (997) | `127.0.0.1:8787` | once its health answers, the front door starts; a 503 naming a misconfiguration code stops the start, naming it |
@@ -187,10 +188,25 @@ the two cases: if this server ever held accounts, restore `server.env` and `serv
 opened without them; if the volume is new and those files are the person's own, move them out of it and start again.
 Starting on a new volume instead makes a new server: every app set up for this one stops and shows that the server changed, and the accounts on
 this one can't be opened there. Back the volume up whole, or at least `/data/keys/server.env` and `server-id.env`, which are as private as the
-volume: whoever holds the key and the address can be the server. With a database of your own (`DATABASE_URL`) the database is not asked: a new
-volume on it makes a new key, and the accounts in it can't be opened, so before a new volume's first start copy both key files onto it, into
-`/data/keys`. Each file is written whole (written beside, synced,
-renamed, its folder synced). The backend reads its file with Node's `--env-file`, workerd's through a shell running as its user. The role's
+volume: whoever holds the key and the address can be the server.
+
+**With a database of your own** (`DATABASE_URL`), a whole new volume shows none of that, so before a start makes a key it asks the database
+whether a server already used it: the backend's `server-database` tool (`apps/api/src/server-database.ts`), run as the backend's user with the
+backend's own Node, `DATABASE_*` variables, driver and connection settings (TLS, timeouts), so it connects exactly as the migrations will, reads
+the version of the backend's schema. Above 0, a server's migrations ran there and every account in it belongs to that server's key: the start
+stops, exit 2, says the key is missing and the database already belongs to a server, and gives the two ways on: if this is that server, restore
+`server.env` and `server-id.env` from a backup of its volume into `/data/keys`; if the database is meant to be new, point `DATABASE_URL` at an
+empty database. A database it can't ask makes no key either: unreachable (no answer, or TLS that fails as `DATABASE_TLS` asks), refusing the
+connection (a wrong password, a database that doesn't exist, by its SQLSTATE), or variables the backend can't read each stop the start, exit 2,
+in words that name the variable and never its value, and the next start (`--restart`) asks again. Only a database that answers that no migration
+ran there gets a new key. The database is asked only when the volume has no key: a kept key is never compared with the database, so a volume
+restored from another server's backup, or two servers pointed at one database, are not caught here. Nor are two servers started for the first
+time at once on one empty database: each is told the database is new, and each makes a key. Moving to a new volume on the same database
+means copying the two key files first, as above, and the rest of the volume with them: the accounts' objects, the files and the certificates
+are on the volume, not in the database.
+
+Each file is written whole (written beside, synced, renamed, its folder synced), by its handle: a link at the name beside it is removed, never
+followed, and a kept key file that is a link, or not a file, stops the start rather than having its owner and mode set through it. The backend reads its file with Node's `--env-file`, workerd's through a shell running as its user. The role's
 statement runs in single-user Postgres with `log_min_error_statement=panic`, so a failing one is never echoed, password and all, to the output.
 
 The certificate: an IP address's from Let's Encrypt under its short-lived profile (six days, renewed in the window Let's Encrypt's renewal
@@ -199,11 +215,11 @@ health check (`src/health.ts`) fails on one.
 
 ## Try it
 
-`src/trials.ts` runs the trials in Docker, on this machine or a CI runner, with every name prefixed `sylo-selfhost-image` and ports 18443,
-18444 and 18480 on loopback:
+`src/trials.ts` runs the trials in Docker, on this machine or a CI runner, with every name prefixed `sylo-selfhost-image` (`--prefix` names
+another, so trials from two checkouts on one machine never meet) and ports 18443, 18444 and 18480 on loopback:
 
 ```sh
-node --conditions=@sylo/source apps/selfhost/src/trials.ts --image sylo-server          # missing, frontdoor, start, paths, forged, signin, identity, restart, kill, outside, caps, pebble
+node --conditions=@sylo/source apps/selfhost/src/trials.ts --image sylo-server          # missing, frontdoor, start, paths, forged, signin, identity, restart, kill, outside, own-database, caps, pebble
 node --conditions=@sylo/source apps/selfhost/src/trials.ts --image sylo-server --key-file apps/edge/.dev.vars turn kill-turn measure
 ```
 
@@ -217,7 +233,12 @@ checks each answer and which layer gave it. `forged` sends 40 pairing lookups th
 proof verifies, the fingerprint the client computes from the proof's key is the one the banner printed, an install pinned to that key passes and
 refuses a replayed answer and one for another address, the key files have their owners and modes, the edge's log of the route holds its status alone,
 a restart prints the same fingerprint, and a server on a fresh volume (published on 18444) prints another, at which the pinned install stops
-(`server_changed`); the banner, the proof and the backend's start line name the same release. `caps` starts and stops the image with the least
+(`server_changed`); the banner, the proof and the backend's start line name the same release. `outside` serves on a second Postgres container standing
+for the person's own, the inside one never started, and a start with its key files removed stops on what the volume holds. `own-database` starts
+servers on volumes of their own against another such Postgres: a new volume on the empty database makes its key; a new volume on it once a server
+used it stops, exit 2, before any key or migration, its words naming neither the address nor the password; with the first server's two key files
+copied onto that volume it starts and prints the first's fingerprint; and a wrong password and a host nobody answers for each stop the start, with
+no key made. `caps` starts and stops the image with the least
 capabilities above (as a host's network takes them, and with `no-new-privileges` on Docker's own), and with none. `pebble` gets a certificate from
 Pebble, Let's Encrypt's test server, on a Docker network of its own (`--renewal` waits for the unattended renewal of its ten-minute certificate).
 
@@ -243,9 +264,11 @@ The certificate for a real public address can only be tried on a machine the int
 ## Tests
 
 `pnpm exec vitest run --project "selfhost (node)"`: the variables and their refusals, the mapping, the models a person names, production's carried
-settings, the workerd configuration, the Caddyfile, Postgres's layout, the first start's secrets and the key files on a kept start, the processes'
-users and stop times, the supervisor's order and stop, workerd's pin, and the Dockerfile's pins, ignore list and shipped sources. None needs Docker;
-the key files' modes are tried on a real file system where the platform keeps them (not on Windows).
+settings, the workerd configuration, the Caddyfile, Postgres's layout, the first start's secrets and the key files on a kept start, the person's own
+database's answers and what each makes of the key, the processes' users and stop times, the supervisor's order and stop, workerd's pin, and the
+Dockerfile's pins, ignore list and shipped sources. None needs Docker; the key files' modes and links are tried on a real file system where the
+platform keeps them (not on Windows). The database check's own tests run in the backend's project (`apps/api/src/server-database.test.ts`), against
+its test Postgres.
 
 ## Upgrades
 

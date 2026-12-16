@@ -426,6 +426,7 @@ const VECTORS: Readonly<Record<string, ServerFrame>> = {
   },
   pod_bundles: { type: "bundles", on: true, items: [] },
   vault_pod: { type: "pod_logins", on: true, logins: [] },
+  contacts: { type: "contacts", blocked: 0, muted: 0, contacts: 0, waiting: [], openable: 0, notOpened: 0 },
   remote_marks: {
     type: "remote_marks",
     marks: [{ hostId: "host-1", key: "r0000000000000001", name: "Billing fix", archived: 1_794_013_200_000, at: 1_794_013_200_000 }],
@@ -587,6 +588,7 @@ describe("a kept frame read back (rereadOwn)", () => {
         cap === "builtin_skills" ||
         cap === "hub_live" ||
         cap === "chats" ||
+        cap === "contacts" ||
         cap === "remote_folder_list" ||
         cap === "remote_file_find" ||
         cap === "vault_pod" ||

@@ -1,13 +1,14 @@
 // The image's entry, run as root: checks the person's variables, prepares the volume, makes the first start's secrets and keeps the server's identity
-// key, then starts Postgres (unless DATABASE_URL names the person's own), runs the migrations, and starts the backend, the edge on workerd and the front
-// door, each as its own user under the supervisor, and prints what is known about the server, its fingerprint among it. It exits 2 for something the
-// person must change, 1 otherwise.
+// key (a new one only for a volume and a database no server used), then starts Postgres (unless DATABASE_URL names the person's own), runs the
+// migrations, and starts the backend, the edge on workerd and the front door, each as its own user under the supervisor, and prints what is known about
+// the server, its fingerprint among it. It exits 2 for something the person must change, 1 otherwise.
 import { randomBytes } from "node:crypto";
 import { existsSync, linkSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { caddyfile } from "./caddyfile.ts";
 import { folder, isEmptyFile, Refusal, secureOwned, writeOwned } from "./files.ts";
 import { IMAGE, ROOT, RUN, RUNTIME, USERS, VOLUME } from "./layout.ts";
+import { readAnswer } from "./own-database.ts";
 import { clusterFolder, clusterState, HBA, makeRoleStatements, newPasswordStatement, otherMajorRefusal } from "./postgres.ts";
 import {
   backendService,
@@ -21,10 +22,21 @@ import {
   migrateSpec,
   postgresService,
   STOP_BUDGET_MS,
+  serverDatabaseSpec,
   serverKeyToolSpec,
   singleUserSpec,
 } from "./processes.ts";
-import { databaseFile, ensureKeys, ensureServerKey, KEY_FILES, type KeyPair, keepFile, type SecretsIo, type ServerKeyPublic } from "./secrets.ts";
+import {
+  databaseFile,
+  ensureKeys,
+  ensureServerKey,
+  KEY_FILES,
+  type KeyDatabase,
+  type KeyPair,
+  keepFile,
+  type SecretsIo,
+  type ServerKeyPublic,
+} from "./secrets.ts";
 import { spawnProcess } from "./spawn.ts";
 import { StartError, Supervisor } from "./supervisor.ts";
 import { BACKEND_BINDING, banner, readSettings, type Settings } from "./variables.ts";
@@ -178,7 +190,10 @@ async function serve(settings: Settings, supervisor: Supervisor): Promise<number
   const bundle = JSON.parse(readFileSync(`${IMAGE.edgeBundle}/bundle.json`, "utf8")) as BundleDescription;
   const io = secretsIo(supervisor);
   log("keys", { state: await ensureKeys(io) });
-  const identity = settings.runsAs.identity ? await ensureServerKey(io) : undefined;
+  // The person's own database is asked as the backend's user, before the backend's configuration (which names the key's id) can exist.
+  const database: KeyDatabase =
+    settings.database.kind === "own" ? { kind: "own", ask: async () => readAnswer(await supervisor.run(serverDatabaseSpec(settings))) } : { kind: "inside" };
+  const identity = settings.runsAs.identity ? await ensureServerKey(io, database) : undefined;
   if (identity !== undefined) {
     log("server_key", { state: identity.state });
   }

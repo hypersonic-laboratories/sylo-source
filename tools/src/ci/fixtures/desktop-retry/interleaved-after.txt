@@ -1,0 +1,82 @@
+     Running unittests src\main.rs (target\release\deps\sylo_code_host-1b9e68e7230394e2.exe)
+
+running 25 tests
+test ops::tests::a_send_to_a_program_that_takes_no_request_for_a_mode_or_model_is_unsupported_and_says_why ... ok
+test link::tests::a_newer_connection_replaces_the_older_and_frames_of_the_older_are_not_heard ... ok
+
+test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src\lib.rs (target\release\deps\sylo_desktop-65d5b234936c997b.exe)
+
+running 1902 tests
+test browser::tests::a_tab_answers_a_page_asking_for_a_device ... ok
+test browser::tests::keeps_an_icon_a_page_reports_and_nothing_else ... ok
+test browser::tests::never_loads_an_address_with_credentials ... ok
+hands.link.closed code=1006 open_ms=10000 phase=6
+hands.link.open attempt=1923
+hands.link.welcomed ms=0
+hands.link.closed code=1006 open_ms=10000 phase=6
+hands.link.open attempt=1924
+hands.link.welcomed ms=0
+hands.link.closed code=1006 open_ms=10000 phase=6
+hands.link.open attempt=1925
+hands.link.welcomed ms=0
+test hands::driver::tests::an_attach_put_opens_on_the_connection_and_its_binary_parts_reach_the_store ... FAILEDhands.link.closed code=1006 open_ms=10000 phase=6
+
+hands.link.open attempt=1926
+hands.link.welcomed ms=0
+hands.link.closed code=1006 open_ms=10000 phase=6
+hands.link.open attempt=1927
+hands.link.welcomed ms=0
+hands.link.closed code=1006 open_ms=10000 phase=6
+hands.link.open attempt=1928
+hands.link.welcomed ms=0
+test local_model::trial::tests::a_model_that_is_not_there_and_an_app_that_is_not_running_are_told_apart ... ok
+test local_model::trial::tests::an_app_started_without_tool_use_is_no_tool_in_whatever_words_it_says_so ... ok
+test local_model::page::tests::a_typed_address_is_probed_as_ollama_lm_studio_or_an_openai_app_and_nothing_answering_is_told_apart_from_something_else ... ok
+
+failures:
+
+---- hands::driver::tests::an_attach_put_opens_on_the_connection_and_its_binary_parts_reach_the_store stdout ----
+
+thread 'hands::driver::tests::an_attach_put_opens_on_the_connection_and_its_binary_parts_reach_the_store' (29980) panicked at src\hands\driver.rs:2925:26:
+held for the session
+
+
+failures:
+    hands::driver::tests::an_attach_put_opens_on_the_connection_and_its_binary_parts_reach_the_store
+
+test result: FAILED. 1858 passed; 1 failed; 43 ignored; 0 measured; 0 filtered out; finished in 16.30s
+
+error: test failed, to rerun pass `-p sylo-desktop --lib`
+     Running unittests src\main.rs (target\release\deps\sylo_desktop-1cfdcebad32b980e.exe)
+
+running 3 tests
+test tests::loads_blank_frames_and_recaptcha_frames ... ok
+test tests::loads_the_app_as_each_system_serves_it ... ok
+test tests::loads_nothing_else ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (target\release\deps\sylo_host_core-91449d92f298cf4d.exe)
+
+running 733 tests
+test build_gates::tests::a_test_build_keeps_every_gate_whatever_its_channel ... ok
+
+test result: ok. 729 passed; 0 failed; 4 ignored; 0 measured; 3 filtered out; finished in 8.66s
+
+   Doc-tests sylo_desktop
+
+running 1 test
+test src\hands\log.rs - hands::log (line 12) ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+   Doc-tests sylo_host_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: 1 target failed:
+    `-p sylo-desktop --lib`

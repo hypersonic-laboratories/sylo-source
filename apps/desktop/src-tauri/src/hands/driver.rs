@@ -2902,28 +2902,38 @@ mod tests {
         let seen_now = collect(&mut bench, &|seen| seen.iter().any(|frame| frame["type"] == "data_refused" && frame["chan"] == 7));
         assert_eq!(seen_now.iter().find(|frame| frame["chan"] == 7).map(|frame| frame["code"].clone()), Some(json!("outside_folders")));
         assert!(!seen_now.iter().any(|frame| frame["chan"] == 8), "a part nobody opened is answered with nothing: {seen_now:?}");
-        // The put itself. Every connection that opens frees the files of an earlier one, and the tests of this process open many: a put that a neighbour's
-        // connection freed between its end and the take is made again, on a channel of its own.
-        let mut taken = None;
-        for attempt in 0..30_u8 {
-            let chan = 10 + attempt;
-            let link = attach::link();
-            bench.text(1, &open(u64::from(chan), "/work/p"));
-            binary(&mut bench, part(chan, 1, false, &bytes[..1000]));
-            binary(&mut bench, part(chan, 2, true, &bytes[1000..]));
-            let seen_now = collect(&mut bench, &|seen| seen.iter().any(|frame| frame["type"] == "data_end" && frame["chan"] == u64::from(chan)));
-            let of = |kind: &str| seen_now.iter().filter(|frame| frame["type"] == kind && frame["chan"] == u64::from(chan)).count();
-            assert_eq!((of("data_ok"), of("data_end"), of("data_refused")), (1, 1, 0), "{seen_now:?}");
-            match attach::claim(&format!("session:{SESSION}"), &["drv-put-1"], crate::hands::code::now_ms()) {
-                Ok(held) => {
-                    taken = Some(held);
-                    break;
-                }
-                Err(_) => assert_ne!(attach::link(), link, "held for the session, until a later connection opened"),
-            }
-        }
-        let held = taken.expect("held for the session");
+        // The put itself. Every connection that opens frees the files of an earlier one, and the tests of this process open thousands: the store is kept
+        // still from the open to the take.
+        let still = attach::still();
+        bench.text(1, &open(10, "/work/p"));
+        binary(&mut bench, part(10, 1, false, &bytes[..1000]));
+        binary(&mut bench, part(10, 2, true, &bytes[1000..]));
+        let seen_now = collect(&mut bench, &|seen| seen.iter().any(|frame| frame["type"] == "data_end" && frame["chan"] == 10));
+        let of = |kind: &str| seen_now.iter().filter(|frame| frame["type"] == kind && frame["chan"] == 10).count();
+        assert_eq!((of("data_ok"), of("data_end"), of("data_refused")), (1, 1, 0), "{seen_now:?}");
+        let scope = format!("session:{SESSION}");
+        let held = attach::claim(&scope, &["drv-put-1"], crate::hands::code::now_ms()).expect("held for the session");
+        drop(still);
         assert!(held[0].bytes == bytes && held[0].name == "s.png");
+        // As in the app, a later connection frees what an earlier one held: a file put on this one is gone once the host links again and a new socket opens.
+        let still = attach::still();
+        bench.text(1, &open(11, "/work/p"));
+        binary(&mut bench, part(11, 1, false, &bytes[..1000]));
+        binary(&mut bench, part(11, 2, true, &bytes[1000..]));
+        collect(&mut bench, &|seen| seen.iter().any(|frame| frame["type"] == "data_end" && frame["chan"] == 11));
+        let earlier = attach::link();
+        assert!(
+            attach::opened(&scope, "drv-put-1", &attach::Opened { folder: "/work/p", link: earlier }, crate::hands::code::now_ms()),
+            "held for this connection"
+        );
+        drop(still);
+        bench.handle(Event::Unlinked);
+        let (other, token) = linked(2);
+        bench.link = other;
+        bench.handle(Event::Linked { identity: identity(2), token: Some(token) });
+        bench.handle(Event::Opened { attempt: 2 });
+        assert!(attach::link() > earlier, "a later connection");
+        assert_eq!(attach::claim(&scope, &["drv-put-1"], crate::hands::code::now_ms()).err(), Some(attach::Refusal::Missing), "freed by the later connection");
     }
 
     // A server that reads the codec of this release (packages/protocol codec.ts, `dataPlaneUse`) refuses a `host_hello` naming the plane from a host whose `hello`

@@ -129,6 +129,20 @@ import { CODE_COMMAND_MINOR, CODE_REPORT_MINOR, MAX_CODE_COMMAND, MAX_CODE_RESUL
 import { COMPANION_CONNECT_CLIENT_TYPES, COMPANION_CONNECT_MINOR, COMPANION_CONNECT_SERVER_TYPES, MAX_HELD_CONNECTIONS } from "./companion-connect.ts";
 import { connectorPermissionsFrameSchema, PERMISSIONS_MINOR, permissionsResultFrameSchema } from "./connector-permissions.ts";
 import {
+  CONTACTS_CLIENT_TYPES,
+  CONTACTS_SERVER_TYPES,
+  contactsFrameSchema,
+  contactsGetFrameSchema,
+  contactsPageFrameSchema,
+  contactsResultFrameSchema,
+  contactsSetFrameSchema,
+  peerItemFrameSchema,
+  peerItemsFrameSchema,
+  peerItemsGetFrameSchema,
+  peerResultFrameSchema,
+  peerSendFrameSchema,
+} from "./contacts.ts";
+import {
   CUSTOM_CLIENT_TYPES,
   CUSTOM_SERVER_TYPES,
   customConnectFrameSchema,
@@ -1959,6 +1973,8 @@ export const DEVICE_ONLY_TYPES: ReadonlySet<string> = new Set([
   ...POD_LOGIN_CLIENT_TYPES,
   // Asking for the copy of a login your Sylo made is a full device's: it is the device that adopts it into the Vault (rule 1166).
   ...POD_MADE_CLIENT_TYPES,
+  // The blocked, muted and contacts lists and a `hello` are a device's: a companion's connection is refused each frame of the capability (rule 1113).
+  ...CONTACTS_CLIENT_TYPES,
   // A key for an app is typed on a full device and sent from there alone (rule 1090).
   ...POD_APP_SERVER_CLIENT_TYPES,
   // An app's schedule is signed on a full device (rule 1094).
@@ -2138,7 +2154,7 @@ const commandName = z
 
 const id = z.string().max(64).regex(ID_PATTERN);
 // A sub-intent's scope (the crypto objects spec, rule 68): a routine's is `routine:` and its 22-character id; `workspace` from `WORKSPACE_MINOR`; `logins` with `vault_pod`.
-const SUB_INTENT_SCOPE = /^(?:connectors|files|logins|profile|workspace|routine:[A-Za-z0-9_-]{22})$/;
+const SUB_INTENT_SCOPE = /^(?:connectors|files|logins|peers|profile|workspace|routine:[A-Za-z0-9_-]{22})$/;
 // A consent page: https, then visible ASCII only, so what a device checks is what it opens (the connectors spec, rule 16).
 const CONSENT_URL = /^https:\/\/[\x21-\x7e]+$/;
 const HOST_NAME = /^[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$/;
@@ -6277,6 +6293,10 @@ export const clientFrameSchema = z.discriminatedUnion("type", [
   podLoginPutFrameSchema,
   podLoginDropFrameSchema,
   podLoginGetFrameSchema,
+  contactsGetFrameSchema,
+  contactsSetFrameSchema,
+  peerSendFrameSchema,
+  peerItemsGetFrameSchema,
   appRoutineFrameSchema,
   builtinSkillSetFrameSchema,
   hubGetFrameSchema,
@@ -6529,6 +6549,12 @@ export const serverFrameSchema = z.discriminatedUnion("type", [
   appActivityFrameSchema,
   podLoginsFrameSchema,
   podLoginCopyFrameSchema,
+  contactsFrameSchema,
+  contactsPageFrameSchema,
+  contactsResultFrameSchema,
+  peerResultFrameSchema,
+  peerItemFrameSchema,
+  peerItemsFrameSchema,
   appRoutinesFrameSchema,
   builtinSkillsFrameSchema,
   hubStateFrameSchema,
@@ -7017,6 +7043,8 @@ export const typeMinors: ReadonlyMap<string, number> = new Map([
   ...[...POD_LOGIN_CLIENT_TYPES, ...POD_LOGIN_SERVER_TYPES].map((type) => [type, CAPS_MINOR] as const),
   // Capability `pod_made` (rules 1164 to 1167): the same.
   ...[...POD_MADE_CLIENT_TYPES, ...POD_MADE_SERVER_TYPES].map((type) => [type, CAPS_MINOR] as const),
+  // Capability `contacts` (rules 1112 to 1115): no minor of its own either.
+  ...[...CONTACTS_CLIENT_TYPES, ...CONTACTS_SERVER_TYPES].map((type) => [type, CAPS_MINOR] as const),
   // Capability `companion_where` (rule 1103): no minor of its own either.
   ["companion_where", CAPS_MINOR],
   // Capability `chats` (rules 1105 to 1107): no minor of its own either.
@@ -7323,6 +7351,7 @@ export const CAP_LOWERINGS: Lowerings = [
   ["code_session_first", withoutCodeSessionFirst],
   ["companion_where", withoutCompanionWhere],
   ["connector_names", withoutConnectorNames],
+  ["contacts", withoutContacts],
   ["custom_connectors", withoutCustomConnectors],
   ["data_plane", withoutDataPlane],
   ["delta_replace", withoutDeltaReplace],
@@ -7951,6 +7980,14 @@ function withoutPodMade(frame: ServerFrame): ServerFrame {
     const { makes: _, refused, logins, ...rest } = frame;
     // A refusal of `not_made` answers a `pod_login_get`, which only this capability sends, so none reaches a connection without it.
     return { ...rest, logins: logins.map(({ made: __, ...kept }) => kept), ...(refused === undefined || refused.code === "not_made" ? {} : { refused }) };
+  }
+  return frame;
+}
+
+// The lists, their pages and answers, and a `hello` that came (capability `contacts`, rules 1112 to 1115) are types a connection that does not speak it does not define.
+function withoutContacts(frame: ServerFrame): ServerFrame {
+  if ((CONTACTS_SERVER_TYPES as readonly string[]).includes(frame.type)) {
+    throw new FrameError("unknown_frame");
   }
   return frame;
 }
@@ -10078,6 +10115,19 @@ export type RemoteGrantInfo = z.infer<typeof remoteGrantInfoSchema>;
 export type RemoteReadiness = z.infer<typeof remoteReadinessSchema>;
 export type RemoteMarksFrame = z.infer<typeof remoteMarksFrameSchema>;
 export type { BuiltinSkillItem, BuiltinSkillSetFrame, BuiltinSkillsFrame } from "./builtin-skills.ts";
+export type {
+  CameItem,
+  ContactsFrame,
+  ContactsGetFrame,
+  ContactsPageFrame,
+  ContactsResultFrame,
+  ContactsSetFrame,
+  PeerItemFrame,
+  PeerItemsFrame,
+  PeerItemsGetFrame,
+  PeerResultFrame,
+  PeerSendFrame,
+} from "./contacts.ts";
 export type { CustomConnectFrame, CustomConsentFrame, CustomProbeFailure, CustomProbeFrame, CustomProposedFrame } from "./custom-connectors.ts";
 export type { GhostCloseFrame, GhostCode, GhostLine, GhostLostFrame, GhostReplyFrame, GhostSendFrame, GhostSyncFrame } from "./ghost.ts";
 export type { HubBlobFrame, HubDataFrame, HubGetFrame, HubStateFrame } from "./hub-live.ts";

@@ -301,7 +301,11 @@ what it has of ours, which is nothing:
   names it, and refuses any other, an account of Sylo's own with none among them, as `bundle_refused` with `wrong_server` (crypto objects spec,
   rule 367). The backend never holds the key: an app checks the server's proof at the edge's own route (crypto objects spec, rule 370).
   `pnpm --filter @sylo/api server-key new` makes such a key with the core and writes it to a pipe, and `server-key public` reads a kept key's
-  public parts from its seed on stdin; a server's image runs both as the edge's user, never the backend's.
+  public parts from its seed on stdin; a server's image runs both as the edge's user, never the backend's. Before its image makes a key for a database
+  of the person's own, it runs `node dist/server-database.js` (`pnpm --filter @sylo/api server-database`) as the backend's user: it reads the
+  `DATABASE_*` variables alone, as a start reads them, connects with the backend's own client settings and prints one line of JSON, whether the
+  backend's migrations already ran there (`used`, with the version) or not (`new`), or why it couldn't tell (`unreachable`, `refused` with the
+  SQLSTATE, `misconfigured` with the variables), by codes alone, never an address, a user, a password or one of pg's messages.
 - **No key set.** It carries no key-release key set and refuses `KEYRELEASE_KEY_SET`, so every receipt is refused, as on a backend whose
   environment has none yet.
 - **No error tracker.** It refuses `GLITCHTIP_DSN`: its errors stay in its own log.

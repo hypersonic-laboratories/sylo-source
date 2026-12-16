@@ -16,6 +16,7 @@ import type { LocalPort } from "../model/local.ts";
 import type { MusicMakers } from "../model/music-make.ts";
 import type { UncensoredBoundary } from "../model/uncensored.ts";
 import type { HubSource } from "./hub.ts";
+import type { PeerRoute } from "./peers.ts";
 
 /**
  * Why a place has no such service: a home was never given it, the cloud has no such computer, a standalone server (a person's own, with nothing of ours) has
@@ -167,6 +168,12 @@ export interface Services {
    * no crypto instance at all (`instanceServer`).
    */
   readonly serverIdentity: Service<ServerIdentity>;
+  /**
+   * The way to another person's Sylo (the people spec, rule 36): the cloud's is the Worker's own binding to its Sylos. A Sylo on the person's computer has none
+   * of its own: its relay makes the call with its tunnel's account (rule 48), which is not built yet, so a home sends nothing and says so. A standalone
+   * server has none either: the route is our cloud's.
+   */
+  readonly peers: Service<PeerRoute>;
 }
 
 export function notHere(reason: NotHereReason): NotHere {

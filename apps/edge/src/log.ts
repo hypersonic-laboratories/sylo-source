@@ -786,7 +786,16 @@ export type LogEvent =
   | "home.records"
   | "home.notice"
   | "pod.login"
-  | "pod.fill";
+  | "pod.fill"
+  | "peers.self"
+  | "peers.rotated"
+  | "peers.list"
+  | "peers.record"
+  | "peers.put"
+  | "peers.send"
+  | "peers.seal_refused"
+  | "peers.pass"
+  | "peers.open";
 
 /** An event's fields. None is named `event`: a line's `event` member is the event's name, which every log query and reader looks for. */
 export type LogFields = Readonly<Record<string, string | number | boolean | undefined>> & { readonly event?: never };

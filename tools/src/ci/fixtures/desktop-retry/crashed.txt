@@ -1,0 +1,22 @@
+     Running unittests src/lib.rs (target/release/deps/sylo_desktop-57f021b09e8540b3)
+
+running 1227 tests
+test browser::tests::loads_the_web ... ok
+hands.link.open attempt=901
+test hands::driver::tests::an_attach_put_opens_on_the_connection_and_its_binary_parts_reach_the_store ...
+hands.link.welcomed ms=0
+error: test failed, to rerun pass `-p sylo-desktop --lib`
+
+Caused by:
+  process didn't exit successfully: `target/release/deps/sylo_desktop-57f021b09e8540b3 --skip ::timed_` (signal: 11, SIGSEGV: invalid memory reference)
+     Running unittests src/main.rs (target/release/deps/sylo_desktop-0bb18c46a1c35b40)
+
+running 3 tests
+test tests::loads_blank_frames_and_recaptcha_frames ... ok
+test tests::loads_nothing_else ... ok
+test tests::loads_the_app_as_each_system_serves_it ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: 1 target failed:
+    `-p sylo-desktop --lib`

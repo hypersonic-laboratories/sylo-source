@@ -153,6 +153,22 @@ export class SyloBackend {
     return this.#call("GET", "/v1/plan", responseSchemas.get_plan);
   }
 
+  /**
+   * What this account's own Sylo needs to run the route between Sylos (rule 207): its blocks, its standing, its card and its test pairs. A service request with
+   * no intent, which names no other account.
+   */
+  peopleSelf(): Promise<BackendAnswer<Parsed<typeof responseSchemas.get_people_self>>> {
+    return this.#call("GET", "/v1/people/self", responseSchemas.get_people_self);
+  }
+
+  /**
+   * A related account's line and newest card (rule 204), from the line statement `n` the asker pinned. Nothing of it is taken on the backend's word: the caller
+   * checks it against its pin.
+   */
+  person(account: Uint8Array, n: number): Promise<BackendAnswer<Parsed<typeof responseSchemas.get_person>>> {
+    return this.#call("GET", `/v1/people/${encodeBase64url(account)}?n=${n}`, responseSchemas.get_person);
+  }
+
   /** A blob's envelope, under `intent` (rule 50): `blob_not_found` for one not stored. */
   getBlob(intent: LiveIntent, id: string): Promise<BackendAnswer<Uint8Array>> {
     return this.#call("GET", `/v1/blobs/${id}`, BYTES, { intent });

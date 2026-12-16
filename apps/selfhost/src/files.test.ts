@@ -1,8 +1,8 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { folder, isEmptyFile, secureOwned, writeOwned } from "./files.ts";
+import { folder, isEmptyFile, Refusal, secureOwned, writeOwned } from "./files.ts";
 import type { User } from "./layout.ts";
 
 // Windows keeps no POSIX modes or owners for a test to read back, and the image only ever runs on Linux.
@@ -40,6 +40,33 @@ describe.skipIf(!POSIX)("the volume's files on a real file system", () => {
     const path = join(dir, "edge.env");
     writeFileSync(path, "x", { mode: 0o644 });
     secureOwned(path, ME);
+    expect(mode(path)).toBe(0o600);
+  });
+
+  it("refuses a link in a kept file's place, or anything but a file, and leaves what it points at as it was", () => {
+    const target = join(dir, "elsewhere");
+    writeFileSync(target, "not a key", { mode: 0o644 });
+    const link = join(dir, "server.env");
+    symlinkSync(target, link);
+    expect(() => secureOwned(link, ME)).toThrow(Refusal);
+    expect(() => secureOwned(link, ME)).toThrow(`${link} is a link, not a file`);
+    expect(mode(target)).toBe(0o644);
+    const folderInPlace = join(dir, "edge.env");
+    mkdirSync(folderInPlace, { mode: 0o755 });
+    expect(() => secureOwned(folderInPlace, ME)).toThrow(`${folderInPlace} is not a file`);
+    expect(mode(folderInPlace)).toBe(0o755);
+  });
+
+  it("writes beside a planted link by removing it, never through it", () => {
+    const target = join(dir, "elsewhere");
+    writeFileSync(target, "kept as it was", { mode: 0o644 });
+    const path = join(dir, "pg_hba.conf");
+    symlinkSync(target, `${path}.new`);
+    writeOwned(path, "written", ME);
+    expect(readFileSync(target, "utf8")).toBe("kept as it was");
+    expect(mode(target)).toBe(0o644);
+    expect(readFileSync(path, "utf8")).toBe("written");
+    expect(lstatSync(path).isSymbolicLink()).toBe(false);
     expect(mode(path)).toBe(0o600);
   });
 

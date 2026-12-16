@@ -104,6 +104,8 @@ export const GHOST_SERVICE_CLASS = {
   receipts: "refused",
   backendTransport: "refused",
   serverIdentity: "refused",
+  // The route between two people's Sylos keeps lists, items and counts in the object: a ghost sends nothing to anyone.
+  peers: "refused",
   // A ghost is given no handle to the boundary: an Uncensored ghost's model is made by the object (`Sylo#uncensoredGhostModel`) from the same boundary and passed in with the message.
   uncensored: "refused",
 } as const satisfies Record<keyof Services, "read" | "refused" | "ephemeral">;

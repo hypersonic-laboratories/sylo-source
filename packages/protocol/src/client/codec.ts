@@ -56,6 +56,19 @@ import { ADVERTISED_CAPS, type Cap, type Speech, speaks } from "./caps.ts";
 import { clientLogFrameSchema, clientLogListFrameSchema, clientLogPageFrameSchema } from "./client-log.ts";
 import { CODE_COMMAND_MINOR, CODE_REPORT_MINOR } from "./code-reports.ts";
 import { connectorPermissionsFrameSchema, permissionsResultFrameSchema } from "./connector-permissions.ts";
+import {
+  CONTACTS_CLIENT_TYPES,
+  contactsFrameSchema,
+  contactsGetFrameSchema,
+  contactsPageFrameSchema,
+  contactsResultFrameSchema,
+  contactsSetFrameSchema,
+  peerItemFrameSchema,
+  peerItemsFrameSchema,
+  peerItemsGetFrameSchema,
+  peerResultFrameSchema,
+  peerSendFrameSchema,
+} from "./contacts.ts";
 import { customConnectFrameSchema, customConsentFrameSchema, customProbeFrameSchema, customProposedFrameSchema } from "./custom-connectors.ts";
 import { detailOpFrameSchema, detailsFrameSchema, detailsGetFrameSchema } from "./details.ts";
 import {
@@ -721,6 +734,8 @@ export const CAP_CLIENT_CHECKS: readonly (readonly [Cap, (frame: ClientFrame | H
   ["vault_pod", (frame) => (frame.type === "pod_login_put" || frame.type === "pod_login_drop" ? "unknown_frame" : undefined)],
   // The copy of a login your Sylo made is asked only by a connection that said `pod_made` (rule 1166).
   ["pod_made", (frame) => (frame.type === "pod_login_get" ? "unknown_frame" : undefined)],
+  // The lists are read and changed, and a `hello` asked for, only on a connection that said `contacts` (rules 1112 to 1115).
+  ["contacts", (frame) => ((CONTACTS_CLIENT_TYPES as readonly string[]).includes(frame.type) ? "unknown_frame" : undefined)],
   // The rest of the chats list is asked only on a connection that said `chats` (rule 1106).
   ["chats", (frame) => (frame.type === "chats_get" ? "unknown_frame" : undefined)],
   // Turning a built-in skill off is taken only from a connection that said `builtin_skills` (rule 1096).
@@ -995,6 +1010,10 @@ const clientSchemas: { readonly [Type in ClientFrameType]: z.ZodType<Extract<Cli
   pod_login_put: podLoginPutFrameSchema,
   pod_login_drop: podLoginDropFrameSchema,
   pod_login_get: podLoginGetFrameSchema,
+  contacts_get: contactsGetFrameSchema,
+  contacts_set: contactsSetFrameSchema,
+  peer_send: peerSendFrameSchema,
+  peer_items_get: peerItemsGetFrameSchema,
   app_routine: appRoutineFrameSchema,
   builtin_skill_set: builtinSkillSetFrameSchema,
   hub_get: hubGetFrameSchema,
@@ -1238,6 +1257,12 @@ const serverSchemas: { readonly [Type in ServerFrameType]: z.ZodType<Extract<Ser
   app_activity: appActivityFrameSchema,
   pod_logins: podLoginsFrameSchema,
   pod_login_copy: podLoginCopyFrameSchema,
+  contacts: contactsFrameSchema,
+  contacts_page: contactsPageFrameSchema,
+  contacts_result: contactsResultFrameSchema,
+  peer_result: peerResultFrameSchema,
+  peer_item: peerItemFrameSchema,
+  peer_items: peerItemsFrameSchema,
   app_routines: appRoutinesFrameSchema,
   builtin_skills: builtinSkillsFrameSchema,
   hub_state: hubStateFrameSchema,

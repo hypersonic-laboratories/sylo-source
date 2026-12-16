@@ -64,6 +64,8 @@ export function standaloneServices(env: StandaloneEnv & SigningEnv, log: Log = l
     receipts: notHere("standalone"),
     backendTransport: backendOf(env.BACKEND),
     serverIdentity: standaloneIdentity(env),
+    // The call to another person's Sylo is the cloud's binding to its Sylos (the people spec, rule 36): a server of a person's own has none.
+    peers: notHere("standalone"),
   };
 }
 

@@ -653,6 +653,34 @@ describe("a browser under a grant", () => {
     ]);
   });
 
+  it("refuses a browser the lists and a hello between two Sylos, as a device's alone: device_required, and no lists in its sync (rules 1112 to 1115)", async () => {
+    const w = await world();
+    const { device: browser, frames } = await openCompanion(w, { minor: SERVER_MINOR, caps: ["contacts"] });
+    // The Sylo says the capability, and a companion's sync still carries no `contacts` frame: whom the person blocked is not a browser's to read.
+    expect(frames.some((frame) => frame.type === "contacts")).toBe(false);
+    const refused = [{ type: "error", code: "device_required", version: SERVER_VERSION }];
+    const told = async () =>
+      (await browser.drain()).filter((frame) => frame.type === "error" || frame.type.startsWith("contacts") || frame.type.startsWith("peer_"));
+    const other = encodeBase64url(new Uint8Array(32).fill(9));
+    browser.send({ type: "contacts_get", list: "blocked", limit: 10 });
+    expect(await told()).toEqual(refused);
+    browser.send({ type: "contacts_set", requestId: "rq-2", list: "blocked", op: "add", account: other });
+    expect(await told()).toEqual(refused);
+    browser.send({ type: "contacts_set", requestId: "rq-3", list: "muted", op: "add", account: other });
+    expect(await told()).toEqual(refused);
+    browser.send({ type: "peer_send", requestId: "rq-4", kind: "hello", to: other });
+    expect(await told()).toEqual(refused);
+    browser.send({ type: "peer_items_get" });
+    expect(await told()).toEqual(refused);
+    // Nothing was written: the object keeps no list a browser asked for.
+    const kept = await runInDurableObject(syloStub(env, w.person.name), (_instance, state) =>
+      state.storage.sql.exec("SELECT name FROM sqlite_master WHERE name = 'peer_lists'").toArray().length === 0
+        ? 0
+        : Number(state.storage.sql.exec("SELECT COUNT(*) AS n FROM peer_lists").one().n),
+    );
+    expect(kept).toBe(0);
+  });
+
   it("lets a browser move the apps it is shown and save skills, and refuses an app it adds and a soul, and on a connection that did not say remote_any_client Remote's words: device_required, nothing changed (rules 836 and 844)", async () => {
     const w = await world();
     const { device: browser } = await openCompanion(w, { minor: APPS_MINOR });

@@ -27,6 +27,8 @@ import {
   writePackage,
 } from "./package.ts";
 import { fixtureKv, fixtureRows } from "./package-fixtures/rows.ts";
+import { PEER_TABLES } from "./peer-store.ts";
+import { makePeerTables } from "./peers.ts";
 import { SealedStore } from "./sealed-store.ts";
 import { type Sylo, syloStub } from "./sylo.ts";
 import { SyloKeys } from "./sylo-keys.ts";
@@ -346,6 +348,75 @@ describe("the package", () => {
         expect(outcome.ok).toBe(true);
         expect(storage.kv.get(ROTATIONS_ENDED_KEY)).toBe(3);
         expect(storage.kv.get("chain.rotations")).toBe(3);
+      },
+      { empty: true },
+    );
+  });
+
+  it("carries none of the route's lists, items and counts, takes none a package holds, and leaves the importer's own as they were", async () => {
+    const person = homePerson();
+    const from = { stub: stub(), person };
+    const filled = (byte: number): ArrayBuffer => new Uint8Array(32).fill(byte).buffer as ArrayBuffer;
+    const day = Math.floor(Date.now() / 86_400_000);
+    /** What the route between two people's Sylos keeps (./peers.ts), written as whoever makes a package could write it. */
+    const write = (storage: DurableObjectStorage, mark: number): void => {
+      makePeerTables(storage.sql);
+      const sql = storage.sql;
+      const id = new Uint8Array(16).fill(mark).buffer as ArrayBuffer;
+      sql.exec("INSERT INTO peer_lists (list, account) VALUES ('blocked', ?), ('muted', ?)", filled(mark), filled(mark));
+      sql.exec(
+        "INSERT INTO peer_contacts (account, pin, state, first, n, line, rotations, identity, floor, epoch, walked_n, walked_line) VALUES (?, ?, 'ok', ?, 0, ?, 0, ?, 0, 1, 0, ?)",
+        filled(mark),
+        id,
+        filled(mark),
+        filled(mark),
+        filled(mark),
+        filled(mark),
+      );
+      sql.exec("INSERT INTO peer_items (sender, id, at, exp, size, kid, stored, envelope) VALUES (?, ?, 1, 2, 3, ?, 4, ?)", filled(mark), id, filled(mark), id);
+      sql.exec("INSERT INTO peer_seen (sender, id, exp, kid, held, kept, charged) VALUES (?, ?, 2, ?, 1, 1, 1)", filled(mark), id, filled(mark));
+      sql.exec("INSERT INTO peer_senders (account, calls, day, items, charged, heard) VALUES (?, '[]', ?, ?, 0, 1)", filled(mark), day, mark);
+      sql.exec("INSERT INTO peer_opened (sender, id, exp) VALUES (?, ?, 2)", filled(mark), id);
+      sql.exec("INSERT INTO peer_hellos (sender, id, at, opened) VALUES (?, ?, 1, 2)", filled(mark), id);
+      storage.kv.put("peers.self", { at: mark, restricted: false, termsOk: true, testPeers: [`pair-${mark}`] });
+      storage.kv.put("peers.totals", { day, items: mark });
+      storage.kv.put("peers.reach", { day, items: mark, calls: mark });
+      storage.kv.put("peers.not_opened", mark);
+      storage.kv.put("peers.rotations", mark);
+    };
+    const read = (storage: DurableObjectStorage): unknown[] => [
+      ...PEER_TABLES.map((table) => storage.sql.exec(`SELECT * FROM ${table}`).toArray()),
+      ...["self", "totals", "reach", "not_opened", "rotations"].map((key) => storage.kv.get(`peers.${key}`)),
+    ];
+    // The package's maker admits a sender of its choosing, unblocks everyone, and sets every count to nothing or to its limit.
+    await inStorage(from, (storage) => write(storage, 9));
+    const out = await exported(from);
+    await inStorage(
+      { stub: stub(), person },
+      async (storage, keys) => {
+        write(storage, 4);
+        const own = read(storage);
+        const whole = dump(storage);
+        const outcome = await importPackage({ storage, keys: packageKeys(keys, person), source: out.blobs, manifest: out.manifest, expected: BACKUP });
+        expect(outcome.ok).toBe(true);
+        // The import did replace the storage, and the importer's own lists, pins, held items, taken and opened ids and counts are what they were around
+        // it: nothing a package holds is taken.
+        expect(dump(storage)).not.toEqual(whole);
+        expect(read(storage)).toEqual(own);
+      },
+      { empty: true },
+    );
+    // An importer that holds none takes none: no list, no admitted sender and no count comes in with a package.
+    await inStorage(
+      { stub: stub(), person },
+      async (storage, keys) => {
+        const outcome = await importPackage({ storage, keys: packageKeys(keys, person), source: out.blobs, manifest: out.manifest, expected: BACKUP });
+        expect(outcome.ok).toBe(true);
+        const tables = storage.sql.exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'peer_%'").toArray();
+        expect(tables).toEqual([]);
+        expect([...storage.kv.list()].filter(([key]) => key.startsWith("peers."))).toEqual([]);
+        // Nor the counters of the tables' own row numbers.
+        expect(storage.sql.exec("SELECT name FROM sqlite_sequence WHERE name LIKE 'peer_%'").toArray()).toEqual([]);
       },
       { empty: true },
     );

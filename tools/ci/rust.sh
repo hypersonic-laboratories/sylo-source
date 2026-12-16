@@ -1311,6 +1311,76 @@ tests_counted() {
   printf '%s\n' "${sum}"
 }
 
+# The failed tests' names in a `cargo test` run's output file, one a line, each once, from each test run's closing list (`failures:`, the names indented
+# four spaces, `test result:`), not from the line each test ends with, inside which other tests' stderr lands. libtest writes `running N tests`,
+# `failures:` and each listed name whole with their line's end; stray text can precede `test result:`. Fails, with the output's last lines, unless every
+# binary cargo started began a run, each run ended in a result line whose failed count its list matches, and some list names a test.
+tests_failed() {
+  local file="$1" line binary="a test binary" waiting=0 open=0 listing=0 failed name why=""
+  local -a listed=() names=()
+  local -A seen=()
+  # cargo's line before each test binary, and before a crate's doctests (which run once or twice: merged, then those that must run alone); not -v's
+  # commands, which it prints in backquotes
+  local started='^ +(Running [^`].*|Doc-tests [^ ]+)$' begins='^running [0-9]+ tests?(,.*)?$'
+  while IFS= read -r line || [[ -n ${line} ]]; do
+    line="${line%$'\r'}"
+    if [[ ${line} =~ ${started} || ${line} =~ ${begins} ]] && ((open)); then
+      why="${binary} stopped before its result line"
+      break
+    fi
+    if [[ ${line} =~ ${started} ]]; then
+      if ((waiting)); then
+        why="${binary} began no tests"
+        break
+      fi
+      binary="\`${line#"${line%%[! ]*}"}\`"
+      waiting=1
+    elif [[ ${line} =~ ${begins} ]]; then
+      waiting=0
+      open=1
+      listing=0
+      listed=()
+    elif [[ ${line} == failures: ]]; then
+      # a run's two lists both start so (each test's output, then the names alone): the last one before its result line is the one read
+      listing=1
+      listed=()
+    elif [[ ${line} == *"test result: "* ]]; then
+      failed=0
+      if [[ ${line} =~ [^0-9]([0-9]+)\ failed\; ]]; then failed="${BASH_REMATCH[1]}"; fi
+      if ((${#listed[@]} != failed)); then
+        why="the closing list before \`${line}\` gives ${#listed[@]} name(s)"
+        break
+      fi
+      for name in "${listed[@]}"; do
+        if [[ -z ${seen[${name}]:-} ]]; then
+          seen[${name}]=1
+          names+=("${name}")
+        fi
+      done
+      open=0
+      listing=0
+      listed=()
+    elif ((listing)) && [[ ${line} =~ \ {4}([^[:space:]]+)$ ]]; then
+      listed+=("${BASH_REMATCH[1]}")
+    fi
+  done <"${file}"
+  if [[ -z ${why} ]]; then
+    if ((open)); then
+      why="${binary} stopped before its result line"
+    elif ((waiting)); then
+      why="${binary} began no tests"
+    elif ((${#names[@]} == 0)); then
+      why="no binary's closing list names a failed test"
+    fi
+  fi
+  if [[ -n ${why} ]]; then
+    log "the tests failed, but ${why}: none is run again. The output's last lines:"
+    tail -n 30 -- "${file}" >&2
+    return 1
+  fi
+  printf '%s\n' "${names[@]}"
+}
+
 # The desktop crates' timed tests alone, one at a time, with the `cargo test` command given: any failure fails, with no second run, and so does a
 # run in which none ran (a filter that matches nothing passes), as a bound nobody measured holds nothing.
 desktop_timed_tests() {
@@ -1348,7 +1418,7 @@ desktop_lib_tests() {
     rm -f -- "${out}"
     return 0
   fi
-  names="$(sed -n -e 's/^test \(.*\) \.\.\. FAILED$/\1/p' "${out}")"
+  names="$(tests_failed "${out}")" || names=""
   rm -f -- "${out}"
   [[ -n ${names} ]] || return 1
   log "run again, alone: ${names//$'\n'/ }"
@@ -1366,7 +1436,7 @@ desktop_build_tests() {
     rm -f -- "${out}"
     return 0
   fi
-  names="$(sed -n -e 's/^test \(.*\) \.\.\. FAILED$/\1/p' "${out}")"
+  names="$(tests_failed "${out}")" || names=""
   rm -f -- "${out}"
   [[ -n ${names} ]] || return 1
   log "run again, alone: ${names//$'\n'/ }"

@@ -11,6 +11,7 @@ import {
   postgresService,
   STOP_BUDGET_MS,
   STOP_MS,
+  serverDatabaseSpec,
   serverKeyToolSpec,
   singleUserSpec,
 } from "./processes.ts";
@@ -41,6 +42,7 @@ function everyProcess(settings: Settings) {
     "service-key": keyToolSpec("service-key", "edge-1"),
     "server-key new": serverKeyToolSpec("new"),
     "server-key public": serverKeyToolSpec("public", "A".repeat(43)),
+    "server-database": serverDatabaseSpec(settings),
     initdb: initdbSpec("/data/postgres/17.init"),
     "postgres-setup": singleUserSpec("/data/postgres/17.init", "SELECT 1;\n"),
     postgres: postgresService("/data/postgres/17"),
@@ -59,6 +61,8 @@ describe("the processes a start runs", () => {
       // The server key's one reader makes it and reads it: the backend's user never holds the key.
       "server-key new": USERS.edge,
       "server-key public": USERS.edge,
+      // The database's credentials stay with the one user that holds them.
+      "server-database": USERS.backend,
       initdb: USERS.postgres,
       "postgres-setup": USERS.postgres,
       postgres: USERS.postgres,
@@ -84,7 +88,7 @@ describe("the processes a start runs", () => {
     const processes = everyProcess(OWN_DATABASE);
     for (const [name, spec] of Object.entries(processes)) {
       expect("OPENROUTER_API_KEY" in spec.env, name).toBe(name === "edge");
-      expect("DATABASE_URL" in spec.env, name).toBe(name === "migrate" || name === "backend");
+      expect("DATABASE_URL" in spec.env, name).toBe(name === "migrate" || name === "backend" || name === "server-database");
     }
     // The inside database's URL comes from its keys file, read by the backend's own Node.
     expect(everyProcess(SETTINGS).backend.args).toContain("--env-file=/data/keys/database.env");
@@ -104,6 +108,25 @@ describe("the processes a start runs", () => {
     // The seed reaches the tool on its standard input alone, never its arguments or environment.
     const read = serverKeyToolSpec("public", "A".repeat(43));
     expect([read.input, read.args.join(" ").includes("AAAA"), read.capture]).toEqual([`${"A".repeat(43)}\n`, false, true]);
+  });
+
+  it("asks the person's own database as the backend will connect to it, with nothing else of the backend's: no key file and no other variable", () => {
+    const processes = everyProcess(OWN_DATABASE);
+    const ask = processes["server-database"];
+    const database = (env: Readonly<Record<string, string>>) => Object.entries(env).filter(([name]) => name.startsWith("DATABASE_"));
+    expect(database(ask.env)).toEqual(database(processes.migrate.env));
+    expect(database(ask.env)).toEqual([
+      ["DATABASE_URL", "postgres://u:p@db.example.com/sylo"],
+      ["DATABASE_TLS", "verify"],
+    ]);
+    expect(Object.keys(ask.env).sort()).toEqual(["DATABASE_TLS", "DATABASE_URL", "NODE_ENV", "PATH"]);
+    // The backend's own Node, and no env file: the key files and the key's id don't exist yet when it runs.
+    expect(ask.args).toEqual([
+      ...processes.migrate.args.filter((arg) => arg.startsWith("--") && !arg.startsWith("--env-file=")),
+      "/app/apps/api/dist/server-database.js",
+    ]);
+    expect(ask.capture).toBe(true);
+    expect(ask.input).toBeUndefined();
   });
 
   it("stops within Docker's default ten seconds between SIGTERM and SIGKILL, the front door first and Postgres last, with what is left", () => {

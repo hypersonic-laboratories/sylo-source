@@ -40,6 +40,16 @@ import {
 } from "./client-log.ts";
 import { decodeClientFrame, decodeServerFrame, encodeClientFrame, FrameError, rereadOwn, type WireMessage } from "./codec.ts";
 import { PERMISSIONS_MINOR, type PermissionsResultFrame } from "./connector-permissions.ts";
+import type {
+  ContactList,
+  ContactsFrame,
+  ContactsPageFrame,
+  ContactsResultFrame,
+  PeerItemFrame,
+  PeerItemsFrame,
+  PeerKind,
+  PeerResultFrame,
+} from "./contacts.ts";
 import type { CustomConsentFrame, CustomProposedFrame } from "./custom-connectors.ts";
 import { DETAILS_MINOR, type DetailChange, type DetailOpFrame, type DetailsFrame, type DetailsGetFrame, type PersonChange } from "./details.ts";
 import type { DriveAppUsage, DrivePart, DrivePlace } from "./drive.ts";
@@ -1571,6 +1581,18 @@ export type ChatEvent =
   | { readonly kind: "pod_logins"; readonly podLogins: PodLoginsFrame }
   /** The copy of a login your Sylo made, answering `podLoginGet` (capability `pod_made`, rule 1166); a refusal comes as a `pod_logins` with `refused` `not_made`. */
   | { readonly kind: "pod_login_copy"; readonly copy: PodLoginCopyFrame }
+  /** The sizes of the blocked, muted and contacts lists, the contacts that wait on a device and what the server could open (capability `contacts`, rule 1112); the latest is also `contactsHeard`. */
+  | { readonly kind: "contacts"; readonly contacts: ContactsFrame }
+  /** A page of one of the three lists, in answer to a `contactsGet` (rule 1112). */
+  | { readonly kind: "contacts_page"; readonly page: ContactsPageFrame }
+  /** What a change to a list came to (rule 1113). */
+  | { readonly kind: "contacts_result"; readonly result: ContactsResultFrame }
+  /** What a `peerSend` came to (rule 1114): `sent`, `waiting` or the code that refused it, never what the receiver did with the item. */
+  | { readonly kind: "peer_result"; readonly result: PeerResultFrame }
+  /** A `hello` that came (rule 1115): no message, shown on a test screen at most; one of a kind this build doesn't know is passed on for the screen to skip. */
+  | { readonly kind: "peer_item"; readonly item: PeerItemFrame }
+  /** The newest `hello`s that came, in answer to a `peerItemsGet` (rule 1115), or `full_device_required` on a web device. */
+  | { readonly kind: "peer_items"; readonly items: PeerItemsFrame }
   /** Where each signed schedule entry of a pod app stands (capability `pod_app_routines`, rule 1094): content-free states. */
   | { readonly kind: "app_routines"; readonly routines: AppRoutinesFrame }
   /** Which keys of a pod app are set (capability `pod_app_server`, rule 1090): names, dates and last four characters, never a value. */
@@ -1795,6 +1817,8 @@ export class ChatSession {
   #grantsHeard: AppGrantsFrame | undefined;
   /** The latest `pod_logins` this connection brought (rule 1091); gone with the connection. */
   #podLoginsHeard: PodLoginsFrame | undefined;
+  /** The latest `contacts` this connection brought (rule 1112); gone with the connection. */
+  #contactsHeard: ContactsFrame | undefined;
   /** This connection's `routine_set` ops waiting for their answer (rule 992): never sent again. */
   readonly #setsAsked = new Set<string>();
   readonly #rebuildAsked = new Set<string>();
@@ -2688,6 +2712,66 @@ export class ChatSession {
   bundleRemove(id: string): Step {
     if (this.takesPodBundles) {
       this.#frames.push(encodeClientFrame({ type: "bundle_remove", id }));
+    }
+    return this.#step();
+  }
+
+  /** Whether the blocked, muted and contacts lists are read and changed, and a `hello` sent, on this connection (capability `contacts`, rules 1112 to 1115). */
+  get takesContacts(): boolean {
+    return this.#phase === "open" && speaks(this.speech, "contacts");
+  }
+
+  /** The lists' sizes and what waits, as this connection was told last (rule 1112). None before the sync brought it. */
+  get contactsHeard(): ContactsFrame | undefined {
+    return this.takesContacts ? this.#contactsHeard : undefined;
+  }
+
+  /** Asks for a page of `list` past `after`, the last account id the client holds (rule 1112); the answer is a `contacts_page` event. Not sent where the connection does not speak `contacts`. */
+  contactsGet(list: ContactList, limit: number, after?: string): Step {
+    if (this.takesContacts) {
+      this.#frames.push(encodeClientFrame({ type: "contacts_get", list, limit, ...(after === undefined ? {} : { after }) }));
+    }
+    return this.#step();
+  }
+
+  /**
+   * Adds `account` to a list or takes it out (rule 1113): `pin` with an add to `contacts`, the pin a full device signed, and with nothing else. The answer is a
+   * `contacts_result` event under `requestId`. Not sent where the connection does not speak `contacts`.
+   */
+  contactsSet(change: {
+    readonly requestId: string;
+    readonly list: ContactList;
+    readonly op: "add" | "remove";
+    readonly account: string;
+    readonly pin?: string;
+  }): Step {
+    if (this.takesContacts) {
+      this.#frames.push(
+        encodeClientFrame({
+          type: "contacts_set",
+          requestId: change.requestId,
+          list: change.list,
+          op: change.op,
+          account: change.account,
+          ...(change.pin === undefined ? {} : { pin: change.pin }),
+        }),
+      );
+    }
+    return this.#step();
+  }
+
+  /** Asks this person's own Sylo to send one item of `kind` to the contact `to` (rule 1114); the answer is a `peer_result` event under `requestId`. Not sent where the connection does not speak `contacts`. */
+  peerSend(requestId: string, kind: PeerKind, to: string): Step {
+    if (this.takesContacts) {
+      this.#frames.push(encodeClientFrame({ type: "peer_send", requestId, kind, to }));
+    }
+    return this.#step();
+  }
+
+  /** Asks for the newest `hello`s that came (rule 1115); the answer is a `peer_items` event. Not sent where the connection does not speak `contacts`. */
+  peerItemsGet(): Step {
+    if (this.takesContacts) {
+      this.#frames.push(encodeClientFrame({ type: "peer_items_get" }));
     }
     return this.#step();
   }
@@ -7227,6 +7311,7 @@ export class ChatSession {
     this.#uncensoredHeard = undefined;
     this.#grantsHeard = undefined;
     this.#podLoginsHeard = undefined;
+    this.#contactsHeard = undefined;
   }
 
   /** The reads this connection waits on, a run now's, the record's, a page around a message and a search, given up with it: never sent again. */
@@ -7704,6 +7789,25 @@ export class ChatSession {
         break;
       case "pod_login_copy":
         this.#events.push({ kind: "pod_login_copy", copy: frame });
+        break;
+      case "contacts":
+        this.#contactsHeard = frame;
+        this.#events.push({ kind: "contacts", contacts: frame });
+        break;
+      case "contacts_page":
+        this.#events.push({ kind: "contacts_page", page: frame });
+        break;
+      case "contacts_result":
+        this.#events.push({ kind: "contacts_result", result: frame });
+        break;
+      case "peer_result":
+        this.#events.push({ kind: "peer_result", result: frame });
+        break;
+      case "peer_item":
+        this.#events.push({ kind: "peer_item", item: frame });
+        break;
+      case "peer_items":
+        this.#events.push({ kind: "peer_items", items: frame });
         break;
       case "app_grants":
         this.#grantsHeard = frame;

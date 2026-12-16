@@ -126,6 +126,7 @@ export type ErrorSite =
   | "work-ledger"
   | "thread-title"
   | "chats"
+  | "peers"
   | "artifacts"
   | "attachments"
   | "devices"

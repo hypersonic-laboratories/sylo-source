@@ -45,6 +45,7 @@ import {
   writeKvValue,
   writeSqlValue,
 } from "./package-codec.ts";
+import { PEER_KEY_PREFIX } from "./peer-store.ts";
 
 /**
  * The version of this object's storage layout: the tables, their columns and indexes every desk makes. A package carries it, the runtime's
@@ -103,7 +104,11 @@ const MAX_PARTS = 1024;
  * (src/at-home/intents.ts); an import's holding table and an export's, while one runs; what a Sylo back from a computer has yet to put back
  * or set aside (src/home/back.ts), which its import keeps; its own count of the packages it made, which goes on past a restore; and a dev user's id, a name
  * a package must never give an object; and the copies of "On its own" logins (src/pod-logins.ts, client protocol rule 1092), which a device made from its Vault and
- * puts again at its next session, so a restored or moved object holds none until it does, and the day's count of logins made (`pod_makes`), which a restore starts again. Neither exported nor replaced on import.
+ * puts again at its next session, so a restored or moved object holds none until it does, and the day's count of logins made (`pod_makes`), which a restore starts again;
+ * and what the route between two people's Sylos keeps (src/peers.ts, the people spec's rules 39 to 45): the blocked, muted and contacts lists, the sealed items other
+ * Sylos put here, the ids taken from each sender, the senders' counts, the ids it opened and the `hello`s that came. Whoever made a package could write any list or
+ * count, so none is carried and none is taken: the importer's own stay, the blocks come back from the backend at the next activation, and a device signs each pin
+ * again. Neither exported nor replaced on import.
  */
 const OWN_TABLES: readonly string[] = Object.freeze([
   "chain_heads",
@@ -123,6 +128,13 @@ const OWN_TABLES: readonly string[] = Object.freeze([
   "home_blob_places",
   "pod_logins",
   "pod_makes",
+  "peer_lists",
+  "peer_contacts",
+  "peer_items",
+  "peer_seen",
+  "peer_senders",
+  "peer_opened",
+  "peer_hellos",
 ]);
 /** The table an import holds what a package's parts opened to in, until it replaces the storage from it (`importPackage`). */
 export const IMPORT_TABLE = "package_import";
@@ -141,8 +153,11 @@ export const HOME_MOVE_KEY = "home.move";
  * itself, or counts against it (the rotation record of crypto objects rule 342, the count of rotations ended for): whoever made a
  * package could write any value, so none is carried and none is taken, and the importer's stay as its own chain made them. The chain's
  * heads, and with them the pin and the trusted set read from them, are the table `chain_heads`, the object's own too (`OWN_TABLES`).
+ * `peers.`: what the route between two people's Sylos counts and last read of its own account (src/peers.ts): the day's totals, the sender's reach of the
+ * day, the not-opened count, the standing, card and test pairs as last read, and the rotations its pins were signed under. An imported package must never
+ * set a limit's count or admit a sender.
  */
-const OWN_KEY_PREFIXES: readonly string[] = Object.freeze(["move.", "chain.", "rotations."]);
+const OWN_KEY_PREFIXES: readonly string[] = Object.freeze(["move.", "chain.", "rotations.", PEER_KEY_PREFIX]);
 /** A move back's leave record at home (the home spec, rule 65), the object's own as the move in's record is. */
 export const HOME_LEAVE_KEY = "home.leave";
 /** The move back's record in the cloud (./home/back.ts), kept over the import it makes. */

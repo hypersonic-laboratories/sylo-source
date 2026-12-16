@@ -51,5 +51,7 @@ export function homeServices(env: LocalEnv & HomeImagesEnv & HomeGatewayEnv & Re
     backendTransport: notHere("home"),
     // A home serves an account of Sylo's cloud, whose chain names no server.
     serverIdentity: notHere("home"),
+    // The call to another person's Sylo is the relay's, with its tunnel's account (the people spec, rule 48): a home has none of its own.
+    peers: notHere("home"),
   };
 }

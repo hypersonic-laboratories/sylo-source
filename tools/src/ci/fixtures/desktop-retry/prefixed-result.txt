@@ -1,0 +1,45 @@
+     Running unittests src/lib.rs (target/release/deps/sylo_desktop-57f021b09e8540b3)
+
+running 2 tests
+test browser::tests::loads_the_web ... ok
+test hands::driver::tests::an_attach_put_opens_on_the_connection_and_its_binary_parts_reach_the_store ... FAILED
+
+failures:
+
+---- hands::driver::tests::an_attach_put_opens_on_the_connection_and_its_binary_parts_reach_the_store stdout ----
+
+thread 'hands::driver::tests::an_attach_put_opens_on_the_connection_and_its_binary_parts_reach_the_store' (24998) panicked at src/hands/driver.rs:2925:26:
+held for the session
+
+
+failures:
+    hands::driver::tests::an_attach_put_opens_on_the_connection_and_its_binary_parts_reach_the_store
+
+hands.link.closed code=1006 open_ms=10000 phase=6test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.79s
+
+
+error: test failed, to rerun pass `-p sylo-desktop --lib`
+     Running unittests src/main.rs (target/release/deps/sylo_desktop-0bb18c46a1c35b40)
+
+running 3 tests
+test tests::loads_blank_frames_and_recaptcha_frames ... ok
+test tests::loads_nothing_else ... FAILED
+test tests::loads_the_app_as_each_system_serves_it ... ok
+
+failures:
+
+---- tests::loads_nothing_else stdout ----
+
+thread 'tests::loads_nothing_else' (25131) panicked at src/main.rs:41:5:
+assertion failed: frames.is_empty()
+
+
+failures:
+    tests::loads_nothing_else
+
+test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p sylo-desktop --bin sylo-desktop`
+error: 2 targets failed:
+    `-p sylo-desktop --lib`
+    `-p sylo-desktop --bin sylo-desktop`

@@ -9,6 +9,7 @@ import {
   ed25519PublicKey,
   loadBlobPlace,
   loadConfig,
+  loadDatabaseConfig,
   PRODUCTION_REVIEW_DOMAIN,
   takesReviewLogin,
 } from "./config.ts";
@@ -1051,5 +1052,51 @@ describe("a standalone server", () => {
     expect(configError({ ...Standalone, REVIEW_LOGIN: "review@example.com:123456" }).variables).toEqual(["REVIEW_LOGIN"]);
     expect(configError({ ...Standalone, EDGE_URL: "" }).variables).toEqual(["EDGE_URL"]);
     expect(takesReviewLogin("standalone", "review@example.com")).toBe(false);
+  });
+});
+
+describe("the database alone", () => {
+  function databaseError(env: Record<string, string | undefined>): ConfigError {
+    try {
+      loadDatabaseConfig(env);
+    } catch (error) {
+      if (error instanceof ConfigError) {
+        return error;
+      }
+      throw error;
+    }
+    throw new Error("expected a ConfigError");
+  }
+
+  it("is read as a start reads it, with none of the backend's other variables needed", () => {
+    const socket = `postgres://sylo:${PASSWORD}@%2Frun%2Fsylo%2Fpostgres/sylo`;
+    const ca = "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n";
+    for (const env of [
+      VALID,
+      { ...VALID, DATABASE_TLS: "verify", DATABASE_CA_CERT: ca, DATABASE_POOL_MAX: "20" },
+      { ...VALID, DATABASE_URL: socket },
+      // biome-ignore lint/security/noSecrets: a made-up URL whose percent-escapes are the point of the test.
+      { ...VALID, DATABASE_URL: "postgres://a%40b:c%2Fd@[2001:db8::1]/my%20db" },
+    ]) {
+      expect(loadDatabaseConfig(env)).toEqual(loadConfig(env).database);
+    }
+    // A standalone server's image asks before its identity key, and so before SERVER_KEY_ID, exists.
+    expect(loadDatabaseConfig({ DATABASE_URL: VALID.DATABASE_URL, DATABASE_TLS: "verify" })).toMatchObject({ host: "postgres.example.invalid", tls: "verify" });
+    expect(Object.isFrozen(loadDatabaseConfig(VALID))).toBe(true);
+  });
+
+  it("refuses what a start refuses, naming the variables and never a value", () => {
+    const socket = `postgres://sylo:${PASSWORD}@%2Frun%2Fsylo%2Fpostgres/sylo`;
+    for (const [variables, overrides] of [
+      [["DATABASE_TLS", "DATABASE_URL"], { DATABASE_URL: socket, DATABASE_TLS: "verify" }],
+      [["DATABASE_TLS"], { DATABASE_TLS: "require" }],
+      [["DATABASE_URL"], { DATABASE_URL: `postgres://u:${PASSWORD}@example.invalid/db?sslmode=require` }],
+      [["DATABASE_URL"], { DATABASE_URL: undefined }],
+    ] as const) {
+      const env = { ...VALID, ...overrides };
+      expect(databaseError(env).variables).toEqual(variables);
+      expect(configError(env).variables).toEqual(variables);
+      expect(databaseError(env).message).not.toContain(PASSWORD);
+    }
   });
 });

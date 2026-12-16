@@ -1,0 +1,37 @@
+     Running unittests src/lib.rs (target/release/deps/sylo_desktop-57f021b09e8540b3)
+
+running 4 tests
+test browser::tests::loads_the_web ... ok
+hands.link.open attempt=3
+test hands::driver::tests::an_attach_put_opens_on_the_connection_and_its_binary_parts_reach_the_store ... FAILEDhands.link.open attempt=4
+
+test updates::tests::restart_waits_while_the_macs_hands_are_busy_and_installs_once_they_are_done ... hands.mint code=200 ms=0FAILED
+test browser::tests::never_loads_an_address_with_credentials ... ok
+
+failures:
+
+---- hands::driver::tests::an_attach_put_opens_on_the_connection_and_its_binary_parts_reach_the_store stdout ----
+
+thread 'hands::driver::tests::an_attach_put_opens_on_the_connection_and_its_binary_parts_reach_the_store' (24998) panicked at src/hands/driver.rs:2925:26:
+held for the session
+
+---- updates::tests::restart_waits_while_the_macs_hands_are_busy_and_installs_once_they_are_done stdout ----
+
+thread 'updates::tests::restart_waits_while_the_macs_hands_are_busy_and_installs_once_they_are_done' (25003) panicked at src/updates/mod.rs:1204:9:
+the build was not installed; it went:
+    downloaded
+    waiting
+
+
+failures:
+hands.link.open attempt=5
+    hands::driver::tests::an_attach_put_opens_on_the_connection_and_its_binary_parts_reach_the_store
+hands.link.welcomed ms=0
+hands.link.closed code=    updates::tests::restart_waits_while_the_macs_hands_are_busy_and_installs_once_they_are_done
+1006 open_ms=10000 phase=6
+
+test result: FAILED. 2 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.79s
+
+error: test failed, to rerun pass `-p sylo-desktop --lib`
+error: 1 target failed:
+    `-p sylo-desktop --lib`

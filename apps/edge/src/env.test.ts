@@ -16,6 +16,7 @@ import {
   offersGuests,
   offersHands,
   offersHandsTo,
+  offersPeerRoute,
   readDeployment,
   reportsToUs,
   requiresHostProof,
@@ -36,6 +37,7 @@ const PREDICATES = {
   offersGhost,
   offersGuests,
   offersHands,
+  offersPeerRoute,
   reportsToUs,
   requiresHostProof,
 } as const;

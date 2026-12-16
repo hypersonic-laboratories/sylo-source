@@ -1,0 +1,45 @@
+     Running unittests src\lib.rs (target\release\deps\sylo_desktop-65d5b234936c997b.exe)
+
+running 1902 tests
+test browser::tests::a_tab_answers_a_page_asking_for_a_device ... ok
+test browser::tests::a_tab_refuses_a_page_the_microphone_and_camera ... ok
+test browser::tests::a_tab_is_kept_only_once_its_web_view_refuses_the_screen ... ok
+test changes::tests::takes_only_a_relative_path_inside_the_repository ... ok
+hands.link.welcomed ms=0
+hands.link.closed code=1006 open_ms=10000 phase=6
+hands.link.open attempt=839
+hands.link.welcomed ms=0
+hands.link.closed code=1006 open_ms=10000 phase=6
+test hands::driver::tests::an_attach_put_opens_on_the_connection_and_its_binary_parts_reach_the_store ... hands.mint code=200 ms=0FAILED
+
+hands.link.open attempt=840
+hands.link.welcomed ms=0
+hands.link.closed code=1006 open_ms=10000 phase=6
+hands.link.open attempt=841
+test local_model::page::tests::a_typed_address_is_probed_as_ollama_lm_studio_or_an_openai_app_and_nothing_answering_is_told_apart_from_something_else ... ok
+
+failures:
+
+---- hands::driver::tests::an_attach_put_opens_on_the_connection_and_its_binary_parts_reach_the_store stdout ----
+
+thread 'hands::driver::tests::an_attach_put_opens_on_the_connection_and_its_binary_parts_reach_the_store' (33568) panicked at src\hands\driver.rs:2925:26:
+held for the session
+
+
+failures:
+    hands::driver::tests::an_attach_put_opens_on_the_connection_and_its_binary_parts_reach_the_store
+
+test result: FAILED. 1858 passed; 1 failed; 43 ignored; 0 measured; 0 filtered out; finished in 16.89s
+
+error: test failed, to rerun pass `-p sylo-desktop --lib`
+     Running unittests src\main.rs (target\release\deps\sylo_desktop-1cfdcebad32b980e.exe)
+
+running 3 tests
+test tests::loads_blank_frames_and_recaptcha_frames ... ok
+test tests::loads_nothing_else ... ok
+test tests::loads_the_app_as_each_system_serves_it ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: 1 target failed:
+    `-p sylo-desktop --lib`

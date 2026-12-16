@@ -32,6 +32,7 @@ const PLACES: Readonly<Record<string, { readonly count: number; readonly why: Wh
   "apps/edge/src/test-backend.ts": { count: 3, why: { none: "the edge tests' devices and backend" } },
   "apps/edge/src/files/test-files-world.ts": { count: 1, why: { none: "the files tests' world" } },
   "apps/edge/src/box/test-signin-code.ts": { count: 1, why: { none: "the box tests' sign-in codes" } },
+  "apps/edge/src/test-peers.ts": { count: 1, why: { none: "the route tests' phone, the test build's vector dispatcher" } },
   "apps/edge/src/test-server.ts": { count: 1, why: { none: "the tests' server key, made as an image makes one" } },
   "apps/api/src/core-wasm.ts": { count: 1, why: { helper: /coreOptions\(/ } },
   "apps/api/src/service-key.ts": { count: 1, why: { none: "a key tool: it makes the edge's service key and checks no chain" } },

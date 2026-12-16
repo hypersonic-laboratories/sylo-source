@@ -119583,6 +119583,759 @@
         "frame": { "type": "custom_consent", "connectId": "c1", "url": "https://auth.example.com/authorize?state=x", "expires": 2000 }
       },
       "expected": { "frame": { "type": "custom_consent", "connectId": "c1", "url": "https://auth.example.com/authorize?state=x", "expires": 2000 } }
+    },
+    {
+      "id": "round-trip-contacts",
+      "description": "The sizes of the blocked, muted and contacts lists, the contacts that wait on a device, the card's epoch, the test pairs and what could be opened (rule 1112, capability contacts)",
+      "operation": "round_trip",
+      "inputs": {
+        "minor": 273,
+        "caps": ["contacts"],
+        "from": "server",
+        "frame": {
+          "type": "contacts",
+          "blocked": 2,
+          "muted": 1,
+          "contacts": 3,
+          "waiting": [
+            { "account": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "state": "moved" },
+            { "account": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB", "state": "ahead", "n": 4, "line": "DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD" }
+          ],
+          "card": 2,
+          "testPeers": ["AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"],
+          "openable": 1,
+          "notOpened": 0
+        }
+      },
+      "expected": {
+        "frame": {
+          "type": "contacts",
+          "blocked": 2,
+          "muted": 1,
+          "contacts": 3,
+          "waiting": [
+            { "account": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "state": "moved" },
+            { "account": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB", "state": "ahead", "n": 4, "line": "DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD" }
+          ],
+          "card": 2,
+          "testPeers": ["AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"],
+          "openable": 1,
+          "notOpened": 0
+        }
+      }
+    },
+    {
+      "id": "round-trip-contacts-empty",
+      "description": "A Sylo with no list, no card and no test pair (rule 1112)",
+      "operation": "round_trip",
+      "inputs": {
+        "minor": 273,
+        "caps": ["contacts"],
+        "from": "server",
+        "frame": { "type": "contacts", "blocked": 0, "muted": 0, "contacts": 0, "waiting": [], "openable": 0, "notOpened": 0 }
+      },
+      "expected": { "frame": { "type": "contacts", "blocked": 0, "muted": 0, "contacts": 0, "waiting": [], "openable": 0, "notOpened": 0 } }
+    },
+    {
+      "id": "round-trip-contacts-changed",
+      "description": "A contact whose keys don't match the ones the pin knew (rule 1112)",
+      "operation": "round_trip",
+      "inputs": {
+        "minor": 273,
+        "caps": ["contacts"],
+        "from": "server",
+        "frame": {
+          "type": "contacts",
+          "blocked": 0,
+          "muted": 0,
+          "contacts": 1,
+          "waiting": [{ "account": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "state": "changed" }],
+          "openable": 0,
+          "notOpened": 3
+        }
+      },
+      "expected": {
+        "frame": {
+          "type": "contacts",
+          "blocked": 0,
+          "muted": 0,
+          "contacts": 1,
+          "waiting": [{ "account": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "state": "changed" }],
+          "openable": 0,
+          "notOpened": 3
+        }
+      }
+    },
+    {
+      "id": "round-trip-contacts-ahead-no-line",
+      "description": "A contact the server walked ahead of names the statement it reached (rule 1112)",
+      "operation": "round_trip",
+      "inputs": {
+        "minor": 273,
+        "caps": ["contacts"],
+        "from": "server",
+        "frame": {
+          "type": "contacts",
+          "blocked": 0,
+          "muted": 0,
+          "contacts": 1,
+          "waiting": [{ "account": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "state": "ahead" }],
+          "openable": 0,
+          "notOpened": 0
+        }
+      },
+      "error": "invalid_frame"
+    },
+    {
+      "id": "round-trip-contacts-no-cap",
+      "description": "A connection that did not say contacts is never sent the lists (rule 1112)",
+      "operation": "round_trip",
+      "inputs": {
+        "minor": 273,
+        "from": "server",
+        "frame": {
+          "type": "contacts",
+          "blocked": 2,
+          "muted": 1,
+          "contacts": 3,
+          "waiting": [
+            { "account": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "state": "moved" },
+            { "account": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB", "state": "ahead", "n": 4, "line": "DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD" }
+          ],
+          "card": 2,
+          "testPeers": ["AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"],
+          "openable": 1,
+          "notOpened": 0
+        }
+      },
+      "error": "unknown_frame"
+    },
+    {
+      "id": "round-trip-contacts-get",
+      "description": "A device reads the first page of a list (rule 1112)",
+      "operation": "round_trip",
+      "inputs": { "minor": 273, "caps": ["contacts"], "from": "client", "frame": { "type": "contacts_get", "list": "blocked", "limit": 200 } },
+      "expected": { "frame": { "type": "contacts_get", "list": "blocked", "limit": 200 } }
+    },
+    {
+      "id": "round-trip-contacts-get-after",
+      "description": "And the page after the last account it holds (rule 1112)",
+      "operation": "round_trip",
+      "inputs": {
+        "minor": 273,
+        "caps": ["contacts"],
+        "from": "client",
+        "frame": { "type": "contacts_get", "list": "contacts", "limit": 50, "after": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" }
+      },
+      "expected": { "frame": { "type": "contacts_get", "list": "contacts", "limit": 50, "after": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" } }
+    },
+    {
+      "id": "round-trip-contacts-get-limit-201",
+      "description": "A page holds at most 200 entries (rule 1112)",
+      "operation": "round_trip",
+      "inputs": { "minor": 273, "caps": ["contacts"], "from": "client", "frame": { "type": "contacts_get", "list": "muted", "limit": 201 } },
+      "error": "invalid_frame"
+    },
+    {
+      "id": "round-trip-contacts-page",
+      "description": "A page of the blocked list: account ids alone (rule 1112)",
+      "operation": "round_trip",
+      "inputs": {
+        "minor": 273,
+        "caps": ["contacts"],
+        "from": "server",
+        "frame": {
+          "type": "contacts_page",
+          "list": "blocked",
+          "entries": [{ "account": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" }, { "account": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB" }],
+          "more": true
+        }
+      },
+      "expected": {
+        "frame": {
+          "type": "contacts_page",
+          "list": "blocked",
+          "entries": [{ "account": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" }, { "account": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB" }],
+          "more": true
+        }
+      }
+    },
+    {
+      "id": "round-trip-contacts-page-contacts",
+      "description": "A page of the contacts list: each with its state and the pin a full device signed (rule 1112)",
+      "operation": "round_trip",
+      "inputs": {
+        "minor": 273,
+        "caps": ["contacts"],
+        "from": "server",
+        "frame": {
+          "type": "contacts_page",
+          "list": "contacts",
+          "entries": [{ "account": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "state": "ok", "pin": "AAAA" }],
+          "more": false
+        }
+      },
+      "expected": {
+        "frame": {
+          "type": "contacts_page",
+          "list": "contacts",
+          "entries": [{ "account": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "state": "ok", "pin": "AAAA" }],
+          "more": false
+        }
+      }
+    },
+    {
+      "id": "round-trip-contacts-page-pin-on-blocked",
+      "description": "An entry of the blocked list carries no pin (rule 1112)",
+      "operation": "round_trip",
+      "inputs": {
+        "minor": 273,
+        "caps": ["contacts"],
+        "from": "server",
+        "frame": {
+          "type": "contacts_page",
+          "list": "blocked",
+          "entries": [{ "account": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "state": "ok", "pin": "AAAA" }],
+          "more": false
+        }
+      },
+      "error": "invalid_frame"
+    },
+    {
+      "id": "round-trip-contacts-set-block",
+      "description": "A device blocks an account in the person's Sylo, in the same step as at the backend (rule 1113)",
+      "operation": "round_trip",
+      "inputs": {
+        "minor": 273,
+        "caps": ["contacts"],
+        "from": "client",
+        "frame": { "type": "contacts_set", "requestId": "rq-1", "list": "blocked", "op": "add", "account": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" }
+      },
+      "expected": {
+        "frame": { "type": "contacts_set", "requestId": "rq-1", "list": "blocked", "op": "add", "account": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" }
+      }
+    },
+    {
+      "id": "round-trip-contacts-set-unmute",
+      "description": "A device takes an account off the muted list (rule 1113)",
+      "operation": "round_trip",
+      "inputs": {
+        "minor": 273,
+        "caps": ["contacts"],
+        "from": "client",
+        "frame": { "type": "contacts_set", "requestId": "rq-2", "list": "muted", "op": "remove", "account": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" }
+      },
+      "expected": {
+        "frame": { "type": "contacts_set", "requestId": "rq-2", "list": "muted", "op": "remove", "account": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" }
+      }
+    },
+    {
+      "id": "round-trip-contacts-set-pin",
+      "description": "A contact enters the list with the pin a full device signed (rule 1113)",
+      "operation": "round_trip",
+      "inputs": {
+        "minor": 273,
+        "caps": ["contacts"],
+        "from": "client",
+        "frame": {
+          "type": "contacts_set",
+          "requestId": "rq-3",
+          "list": "contacts",
+          "op": "add",
+          "account": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "pin": "AAAA"
+        }
+      },
+      "expected": {
+        "frame": {
+          "type": "contacts_set",
+          "requestId": "rq-3",
+          "list": "contacts",
+          "op": "add",
+          "account": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "pin": "AAAA"
+        }
+      }
+    },
+    {
+      "id": "round-trip-contacts-set-remove-contact",
+      "description": "A contact is removed with no pin (rule 1113)",
+      "operation": "round_trip",
+      "inputs": {
+        "minor": 273,
+        "caps": ["contacts"],
+        "from": "client",
+        "frame": { "type": "contacts_set", "requestId": "rq-4", "list": "contacts", "op": "remove", "account": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" }
+      },
+      "expected": {
+        "frame": { "type": "contacts_set", "requestId": "rq-4", "list": "contacts", "op": "remove", "account": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" }
+      }
+    },
+    {
+      "id": "round-trip-contacts-set-unknown-list",
+      "description": "A list this version doesn't know (rule 1113)",
+      "operation": "round_trip",
+      "inputs": {
+        "minor": 273,
+        "caps": ["contacts"],
+        "from": "client",
+        "frame": { "type": "contacts_set", "requestId": "rq-5", "list": "friends", "op": "add", "account": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" }
+      },
+      "error": "invalid_frame"
+    },
+    {
+      "id": "round-trip-contacts-set-short-account",
+      "description": "An account id a byte short (rule 1113)",
+      "operation": "round_trip",
+      "inputs": {
+        "minor": 273,
+        "caps": ["contacts"],
+        "from": "client",
+        "frame": { "type": "contacts_set", "requestId": "rq-6", "list": "blocked", "op": "add", "account": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" }
+      },
+      "error": "invalid_frame"
+    },
+    {
+      "id": "round-trip-contacts-set-pin-on-blocked",
+      "description": "A pin comes with an add to contacts and with nothing else (rule 1113)",
+      "operation": "round_trip",
+      "inputs": {
+        "minor": 273,
+        "caps": ["contacts"],
+        "from": "client",
+        "frame": {
+          "type": "contacts_set",
+          "requestId": "rq-7",
+          "list": "blocked",
+          "op": "add",
+          "account": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "pin": "AAAA"
+        }
+      },
+      "error": "invalid_frame"
+    },
+    {
+      "id": "round-trip-contacts-set-no-pin",
+      "description": "An add to contacts with no pin (rule 1113)",
+      "operation": "round_trip",
+      "inputs": {
+        "minor": 273,
+        "caps": ["contacts"],
+        "from": "client",
+        "frame": { "type": "contacts_set", "requestId": "rq-8", "list": "contacts", "op": "add", "account": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" }
+      },
+      "error": "invalid_frame"
+    },
+    {
+      "id": "round-trip-contacts-set-long-pin",
+      "description": "A pin past 2048 bytes (rule 1113)",
+      "operation": "round_trip",
+      "inputs": {
+        "minor": 273,
+        "caps": ["contacts"],
+        "from": "client",
+        "frame": {
+          "type": "contacts_set",
+          "requestId": "rq-9",
+          "list": "contacts",
+          "op": "add",
+          "account": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "pin": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        }
+      },
+      "error": "invalid_frame"
+    },
+    {
+      "id": "round-trip-contacts-result",
+      "description": "A change to a list was made (rule 1113)",
+      "operation": "round_trip",
+      "inputs": { "minor": 273, "caps": ["contacts"], "from": "server", "frame": { "type": "contacts_result", "requestId": "rq-1", "ok": true } },
+      "expected": { "frame": { "type": "contacts_result", "requestId": "rq-1", "ok": true } }
+    },
+    {
+      "id": "round-trip-contacts-result-invalid-pin",
+      "description": "A pin the server's own chain doesn't take, with the crypto core's code (rule 1113)",
+      "operation": "round_trip",
+      "inputs": {
+        "minor": 273,
+        "caps": ["contacts"],
+        "from": "server",
+        "frame": { "type": "contacts_result", "requestId": "rq-3", "code": "invalid_pin", "detail": "stale_pin" }
+      },
+      "expected": { "frame": { "type": "contacts_result", "requestId": "rq-3", "code": "invalid_pin", "detail": "stale_pin" } }
+    },
+    {
+      "id": "round-trip-contacts-result-list-full",
+      "description": "A list that holds 5000 entries and not this one (rule 1113)",
+      "operation": "round_trip",
+      "inputs": { "minor": 273, "caps": ["contacts"], "from": "server", "frame": { "type": "contacts_result", "requestId": "rq-1", "code": "list_full" } },
+      "expected": { "frame": { "type": "contacts_result", "requestId": "rq-1", "code": "list_full" } }
+    },
+    {
+      "id": "round-trip-contacts-result-own-account",
+      "description": "The person's own account goes on no list (rule 1113)",
+      "operation": "round_trip",
+      "inputs": { "minor": 273, "caps": ["contacts"], "from": "server", "frame": { "type": "contacts_result", "requestId": "rq-1", "code": "own_account" } },
+      "expected": { "frame": { "type": "contacts_result", "requestId": "rq-1", "code": "own_account" } }
+    },
+    {
+      "id": "round-trip-contacts-result-both",
+      "description": "An answer is ok or a code, never both (rule 1113)",
+      "operation": "round_trip",
+      "inputs": {
+        "minor": 273,
+        "caps": ["contacts"],
+        "from": "server",
+        "frame": { "type": "contacts_result", "requestId": "rq-1", "ok": true, "code": "list_full" }
+      },
+      "error": "invalid_frame"
+    },
+    {
+      "id": "round-trip-peer-send",
+      "description": "A full device asks its own Sylo to send a hello to a contact (rule 1114)",
+      "operation": "round_trip",
+      "inputs": {
+        "minor": 273,
+        "caps": ["contacts"],
+        "from": "client",
+        "frame": { "type": "peer_send", "requestId": "rq-10", "kind": "hello", "to": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" }
+      },
+      "expected": { "frame": { "type": "peer_send", "requestId": "rq-10", "kind": "hello", "to": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" } }
+    },
+    {
+      "id": "round-trip-peer-send-other-kind",
+      "description": "A kind other than hello, which this version doesn't send (rule 1114)",
+      "operation": "round_trip",
+      "inputs": {
+        "minor": 273,
+        "caps": ["contacts"],
+        "from": "client",
+        "frame": { "type": "peer_send", "requestId": "rq-11", "kind": "note", "to": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" }
+      },
+      "error": "invalid_frame"
+    },
+    {
+      "id": "round-trip-peer-result-sent",
+      "description": "The receiver's Sylo took the item: nothing says whether it was opened (rule 1114)",
+      "operation": "round_trip",
+      "inputs": {
+        "minor": 273,
+        "caps": ["contacts"],
+        "from": "server",
+        "frame": {
+          "type": "peer_result",
+          "requestId": "rq-10",
+          "to": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "result": "sent",
+          "id": "CCCCCCCCCCCCCCCCCCCCCC"
+        }
+      },
+      "expected": {
+        "frame": {
+          "type": "peer_result",
+          "requestId": "rq-10",
+          "to": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "result": "sent",
+          "id": "CCCCCCCCCCCCCCCCCCCCCC"
+        }
+      }
+    },
+    {
+      "id": "round-trip-peer-result-waiting",
+      "description": "Not now: when to try again is the caller's (rule 1114)",
+      "operation": "round_trip",
+      "inputs": {
+        "minor": 273,
+        "caps": ["contacts"],
+        "from": "server",
+        "frame": {
+          "type": "peer_result",
+          "requestId": "rq-10",
+          "to": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "result": "waiting",
+          "id": "CCCCCCCCCCCCCCCCCCCCCC"
+        }
+      },
+      "expected": {
+        "frame": {
+          "type": "peer_result",
+          "requestId": "rq-10",
+          "to": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "result": "waiting",
+          "id": "CCCCCCCCCCCCCCCCCCCCCC"
+        }
+      }
+    },
+    {
+      "id": "round-trip-peer-result-no-keys",
+      "description": "The server holds no secret of the scope peers: a rekey follows (rule 1114)",
+      "operation": "round_trip",
+      "inputs": {
+        "minor": 273,
+        "caps": ["contacts"],
+        "from": "server",
+        "frame": { "type": "peer_result", "requestId": "rq-10", "to": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "result": "no_keys" }
+      },
+      "expected": { "frame": { "type": "peer_result", "requestId": "rq-10", "to": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "result": "no_keys" } }
+    },
+    {
+      "id": "round-trip-peer-result-web",
+      "description": "A web device holds no peers key (rule 1114)",
+      "operation": "round_trip",
+      "inputs": {
+        "minor": 273,
+        "caps": ["contacts"],
+        "from": "server",
+        "frame": { "type": "peer_result", "requestId": "rq-10", "to": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "result": "full_device_required" }
+      },
+      "expected": {
+        "frame": { "type": "peer_result", "requestId": "rq-10", "to": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "result": "full_device_required" }
+      }
+    },
+    {
+      "id": "round-trip-peer-result-sent-no-id",
+      "description": "A sent item names its id (rule 1114)",
+      "operation": "round_trip",
+      "inputs": {
+        "minor": 273,
+        "caps": ["contacts"],
+        "from": "server",
+        "frame": { "type": "peer_result", "requestId": "rq-10", "to": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "result": "sent" }
+      },
+      "error": "invalid_frame"
+    },
+    {
+      "id": "round-trip-peer-result-refused-id",
+      "description": "A refusal names no id (rule 1114)",
+      "operation": "round_trip",
+      "inputs": {
+        "minor": 273,
+        "caps": ["contacts"],
+        "from": "server",
+        "frame": {
+          "type": "peer_result",
+          "requestId": "rq-10",
+          "to": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "result": "reach_limit",
+          "id": "CCCCCCCCCCCCCCCCCCCCCC"
+        }
+      },
+      "error": "invalid_frame"
+    },
+    {
+      "id": "round-trip-peer-item",
+      "description": "A hello that came: who sent it, which item, its own time and when the server opened it (rule 1115)",
+      "operation": "round_trip",
+      "inputs": {
+        "minor": 273,
+        "caps": ["contacts"],
+        "from": "server",
+        "frame": {
+          "type": "peer_item",
+          "kind": "hello",
+          "from": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "id": "CCCCCCCCCCCCCCCCCCCCCC",
+          "at": 1794830399000,
+          "opened": 1794830400000
+        }
+      },
+      "expected": {
+        "frame": {
+          "type": "peer_item",
+          "kind": "hello",
+          "from": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "id": "CCCCCCCCCCCCCCCCCCCCCC",
+          "at": 1794830399000,
+          "opened": 1794830400000
+        }
+      }
+    },
+    {
+      "id": "round-trip-peer-item-unknown-kind",
+      "description": "An item of a kind this version doesn't know is read, and the client skips it (rule 1115)",
+      "operation": "round_trip",
+      "inputs": {
+        "minor": 273,
+        "caps": ["contacts"],
+        "from": "server",
+        "frame": {
+          "type": "peer_item",
+          "kind": "note",
+          "from": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "id": "CCCCCCCCCCCCCCCCCCCCCC",
+          "at": 1794830399000,
+          "opened": 1794830400000
+        }
+      },
+      "expected": {
+        "frame": {
+          "type": "peer_item",
+          "kind": "note",
+          "from": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "id": "CCCCCCCCCCCCCCCCCCCCCC",
+          "at": 1794830399000,
+          "opened": 1794830400000
+        }
+      }
+    },
+    {
+      "id": "round-trip-peer-item-no-cap",
+      "description": "A connection that did not say contacts is never told of a hello (rule 1115)",
+      "operation": "round_trip",
+      "inputs": {
+        "minor": 273,
+        "from": "server",
+        "frame": {
+          "type": "peer_item",
+          "kind": "hello",
+          "from": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "id": "CCCCCCCCCCCCCCCCCCCCCC",
+          "at": 1794830399000,
+          "opened": 1794830400000
+        }
+      },
+      "error": "unknown_frame"
+    },
+    {
+      "id": "round-trip-peer-items-get",
+      "description": "A client that opened later reads the newest hellos (rule 1115)",
+      "operation": "round_trip",
+      "inputs": { "minor": 273, "caps": ["contacts"], "from": "client", "frame": { "type": "peer_items_get" } },
+      "expected": { "frame": { "type": "peer_items_get" } }
+    },
+    {
+      "id": "round-trip-peer-items",
+      "description": "The newest hellos, newest first (rule 1115)",
+      "operation": "round_trip",
+      "inputs": {
+        "minor": 273,
+        "caps": ["contacts"],
+        "from": "server",
+        "frame": {
+          "type": "peer_items",
+          "items": [
+            {
+              "kind": "hello",
+              "from": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "id": "CCCCCCCCCCCCCCCCCCCCCC",
+              "at": 1794830399000,
+              "opened": 1794830400000
+            }
+          ]
+        }
+      },
+      "expected": {
+        "frame": {
+          "type": "peer_items",
+          "items": [
+            {
+              "kind": "hello",
+              "from": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "id": "CCCCCCCCCCCCCCCCCCCCCC",
+              "at": 1794830399000,
+              "opened": 1794830400000
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "round-trip-peer-items-web",
+      "description": "A web device is answered full_device_required and no items (rule 1115)",
+      "operation": "round_trip",
+      "inputs": { "minor": 273, "caps": ["contacts"], "from": "server", "frame": { "type": "peer_items", "code": "full_device_required" } },
+      "expected": { "frame": { "type": "peer_items", "code": "full_device_required" } }
+    },
+    {
+      "id": "round-trip-peer-items-both",
+      "description": "Items or a code, never both (rule 1115)",
+      "operation": "round_trip",
+      "inputs": { "minor": 273, "caps": ["contacts"], "from": "server", "frame": { "type": "peer_items", "items": [], "code": "full_device_required" } },
+      "error": "invalid_frame"
+    },
+    {
+      "id": "receive-contacts-get-no-cap",
+      "description": "A connection that did not say contacts is refused `contacts_get` as a type it does not define (rules 75 and 1112)",
+      "operation": "receive",
+      "inputs": { "phase": "open", "role": "client", "minor": 273, "wire": "{\"v\":1,\"type\":\"contacts_get\",\"list\":\"blocked\",\"limit\":10}" },
+      "error": "unknown_frame"
+    },
+    {
+      "id": "receive-contacts-get-companion",
+      "description": "An open companion's connection is refused `contacts_get`: the lists and a hello are a device's (rules 253 and 1113)",
+      "operation": "receive",
+      "inputs": {
+        "phase": "open",
+        "role": "companion",
+        "minor": 273,
+        "caps": ["contacts"],
+        "wire": "{\"v\":1,\"type\":\"contacts_get\",\"list\":\"blocked\",\"limit\":10}"
+      },
+      "error": "device_required"
+    },
+    {
+      "id": "receive-contacts-set-no-cap",
+      "description": "A connection that did not say contacts is refused `contacts_set` as a type it does not define (rules 75 and 1112)",
+      "operation": "receive",
+      "inputs": {
+        "phase": "open",
+        "role": "client",
+        "minor": 273,
+        "wire": "{\"v\":1,\"type\":\"contacts_set\",\"requestId\":\"rq-1\",\"list\":\"blocked\",\"op\":\"add\",\"account\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}"
+      },
+      "error": "unknown_frame"
+    },
+    {
+      "id": "receive-contacts-set-companion",
+      "description": "An open companion's connection is refused `contacts_set`: the lists and a hello are a device's (rules 253 and 1113)",
+      "operation": "receive",
+      "inputs": {
+        "phase": "open",
+        "role": "companion",
+        "minor": 273,
+        "caps": ["contacts"],
+        "wire": "{\"v\":1,\"type\":\"contacts_set\",\"requestId\":\"rq-1\",\"list\":\"blocked\",\"op\":\"add\",\"account\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}"
+      },
+      "error": "device_required"
+    },
+    {
+      "id": "receive-peer-send-no-cap",
+      "description": "A connection that did not say contacts is refused `peer_send` as a type it does not define (rules 75 and 1112)",
+      "operation": "receive",
+      "inputs": {
+        "phase": "open",
+        "role": "client",
+        "minor": 273,
+        "wire": "{\"v\":1,\"type\":\"peer_send\",\"requestId\":\"rq-10\",\"kind\":\"hello\",\"to\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}"
+      },
+      "error": "unknown_frame"
+    },
+    {
+      "id": "receive-peer-send-companion",
+      "description": "An open companion's connection is refused `peer_send`: the lists and a hello are a device's (rules 253 and 1113)",
+      "operation": "receive",
+      "inputs": {
+        "phase": "open",
+        "role": "companion",
+        "minor": 273,
+        "caps": ["contacts"],
+        "wire": "{\"v\":1,\"type\":\"peer_send\",\"requestId\":\"rq-10\",\"kind\":\"hello\",\"to\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}"
+      },
+      "error": "device_required"
+    },
+    {
+      "id": "receive-peer-items-get-no-cap",
+      "description": "A connection that did not say contacts is refused `peer_items_get` as a type it does not define (rules 75 and 1112)",
+      "operation": "receive",
+      "inputs": { "phase": "open", "role": "client", "minor": 273, "wire": "{\"v\":1,\"type\":\"peer_items_get\"}" },
+      "error": "unknown_frame"
+    },
+    {
+      "id": "receive-peer-items-get-companion",
+      "description": "An open companion's connection is refused `peer_items_get`: the lists and a hello are a device's (rules 253 and 1113)",
+      "operation": "receive",
+      "inputs": { "phase": "open", "role": "companion", "minor": 273, "caps": ["contacts"], "wire": "{\"v\":1,\"type\":\"peer_items_get\"}" },
+      "error": "device_required"
     }
   ]
 }

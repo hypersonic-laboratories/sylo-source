@@ -1,0 +1,28 @@
+     Running unittests src\lib.rs (target\release\deps\sylo_desktop-65d5b234936c997b.exe)
+
+running 2 tests
+test browser::tests::loads_the_web ... ok
+test hands::driver::tests::an_attach_put_opens_on_the_connection_and_its_binary_parts_reach_the_store ... FAILED
+
+failures:
+
+---- hands::driver::tests::an_attach_put_opens_on_the_connection_and_its_binary_parts_reach_the_store stdout ----
+
+thread 'hands::driver::tests::an_attach_put_opens_on_the_connection_and_its_binary_parts_reach_the_store' (29980) panicked at src\hands\driver.rs:2925:26:
+held for the session
+
+
+failures:
+    hands::driver::tests::an_attach_put_opens_on_the_connection_and_its_binary_parts_reach_the_store
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 16.30s
+
+error: test failed, to rerun pass `-p sylo-desktop --lib`
+     Running unittests src\main.rs (target\release\deps\sylo_desktop-1cfdcebad32b980e.exe)
+error: test failed, to rerun pass `-p sylo-desktop --bin sylo-desktop`
+
+Caused by:
+  process didn't exit successfully: `target\release\deps\sylo_desktop-1cfdcebad32b980e.exe --skip ::timed_` (exit code: 0xc0000135, STATUS_DLL_NOT_FOUND)
+error: 2 targets failed:
+    `-p sylo-desktop --lib`
+    `-p sylo-desktop --bin sylo-desktop`

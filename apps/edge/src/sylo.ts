@@ -237,6 +237,8 @@ import {
   type ConfirmAnswerFrame,
   type ConnectAccountFrame,
   type ConnectCancelFrame,
+  type ContactsGetFrame,
+  type ContactsSetFrame,
   type CustomConnectFrame,
   type CustomProbeFrame,
   closeCodes,
@@ -282,6 +284,8 @@ import {
   type PayRequestFrame,
   type PayStopFrame,
   type PayWaitingFrame,
+  type PeerItemsGetFrame,
+  type PeerSendFrame,
   PICTURES_MINOR,
   PING_WIRE,
   type PlaceSetFrame,
@@ -587,6 +591,7 @@ import {
   offersDriveMine,
   offersGhost,
   offersHandsTo,
+  offersPeerRoute,
   readDeployment,
   requiresHostProof,
   syloJurisdiction,
@@ -791,6 +796,8 @@ import { PictureDesk, personPicked } from "./page-pictures.ts";
 import type { PageWatch } from "./page-watch.ts";
 import { PagesDesk } from "./pages.ts";
 import { ALARM_LIMITS, PASS_LIMITS, PassBudget } from "./pass-budget.ts";
+import type { PeerAnswer } from "./peer-store.ts";
+import { PeersDesk } from "./peers.ts";
 import { phoneCallFromSylo } from "./phone/call-stub.ts";
 import type { PhoneTurn } from "./phone/desk.ts";
 import { phoneLineFor, telnyxClient } from "./phone/line.ts";
@@ -950,7 +957,7 @@ import { SweepDesk } from "./sweep-desk.ts";
 import { knownOf } from "./sweep-step.ts";
 import { SyloBackend } from "./sylo-backend.ts";
 import type { SyloEnv } from "./sylo-env.ts";
-import { type Holder, type LiveIntent, type RotationKept, SyloKeys } from "./sylo-keys.ts";
+import { type Holder, type LiveIntent, namesPeersAlone, type RotationKept, SyloKeys } from "./sylo-keys.ts";
 import { accountOfSyloName, parseSyloName } from "./sylo-name.ts";
 import { chromeStartWaitMs, expectedRestart, homeSteadyMs, idleTailMs, watchTimes } from "./sylo-timing.ts";
 import { syloMessages, TapOffers } from "./tap-offers.ts";
@@ -2252,6 +2259,8 @@ export class Sylo extends DurableObject<SyloEnv> {
   readonly #viewNames = new WeakMap<WebSocket, string>();
   /** The pod copies' table, made at first use (none where the mode keeps none). */
   #podLoginsStore: PodLogins | undefined;
+  /** The route between two people's Sylos (./peers.ts), made at first use: its lists, what other Sylos put here, and what this one sends. None for a relay or a dev user. */
+  #peersDesk: PeersDesk | undefined;
   /** The Hub's skills as this build carries them, read once per activation (commands spec, rules 180 to 189). */
   readonly #skills: SkillsDesk;
   /** The Hub tool apps the person added, each in an isolate of its own (apps spec, rules 15 to 22). */
@@ -2438,7 +2447,7 @@ export class Sylo extends DurableObject<SyloEnv> {
     super(ctx, atHomeEnv(bound));
     this.#sqlRows = rows;
     const env = this.env;
-    this.#services = servicesFor(env);
+    this.#services = servicesFor(env, (sylo) => syloStub(env, sylo));
     this.#errors = new ErrorReports(env, { waitUntil: (promise) => ctx.waitUntil(promise), route: whenOffered(this.#services.keeperReports) });
     this.#spend = new AccountSpend({
       storage: ctx.storage,
@@ -6196,6 +6205,8 @@ export class Sylo extends DurableObject<SyloEnv> {
       return;
     }
     this.#pinMoved();
+    // A rotation of the account's own ends every contact pin signed before it (the people spec, rule 35, step 6).
+    this.#peersDesk?.rotated();
     const home = this.#sealed?.keys.home() ?? null;
     this.#leaveSaw(home, heads);
     if (home === null || isHome(readDeployment(this.env.SYLO_ENV)) || this.#switching) {
@@ -7454,6 +7465,12 @@ export class Sylo extends DurableObject<SyloEnv> {
       // From a full device that said `pod_made` (rule 1166).
       case "pod_login_get":
         return this.#podLoginGet(socket, frame);
+      // The blocked, muted and contacts lists, and a `hello` (rules 1112 to 1115): only a connection that said `contacts` gets here, and never a companion's.
+      case "contacts_get":
+      case "contacts_set":
+      case "peer_send":
+      case "peer_items_get":
+        return this.#contactsFrame(socket, frame);
       // A companion's connection that did not say `remote_any_client` has its acting asks refused before here, by the codec (rules 253 and 844); with it they are a full device's. Each goes on while the frames after it are read.
       case "remote_list":
       case "remote_read":
@@ -10066,7 +10083,9 @@ export class Sylo extends DurableObject<SyloEnv> {
       ? []
       : ["doc_trash", "drive_big_files", "drive_folders", "drive_locked", "drive_media", "drive_trash"];
     const custom: readonly Cap[] = this.#customOffered() ? [] : ["custom_connectors"];
-    const withheld: readonly Cap[] = [...drive, ...custom];
+    // `contacts` is said only by an object that keeps the lists: an account's own Sylo, never a relay (the people spec, rule 48, not built) or a dev user's.
+    const lists: readonly Cap[] = this.#sealed === undefined || this.#relayMode ? ["contacts"] : [];
+    const withheld: readonly Cap[] = [...drive, ...custom, ...lists];
     // `ghost` is said only on staging and local: production never says it, and its frames are refused there.
     return this.#ghostOffered() ? withheld : [...withheld, "ghost"];
   }
@@ -10752,6 +10771,7 @@ export class Sylo extends DurableObject<SyloEnv> {
       return;
     }
     this.#log("session.opened", { kind: opened.intent.kind, scopes: opened.intent.scopes.length });
+    this.#peersKeysCame(sealed, opened.intent);
     this.#plan?.opened();
     void this.#register(opened.intent);
     const back = this.#back;
@@ -12203,7 +12223,9 @@ export class Sylo extends DurableObject<SyloEnv> {
   /** Registers an intent with the backend once, before anything is read or written under it. False when the backend didn't take it. */
   #register(intent: LiveIntent): Promise<boolean> {
     const backend = this.#sealed?.backend;
-    if (backend === undefined) {
+    // A sub-intent that names `peers` alone reads nothing at the backend (crypto objects spec, rule 344): it is not registered, so the backend isn't told when one
+    // is signed. The same one-pair test as where its secret is held, dropped and opened under (`namesPeersAlone`).
+    if (backend === undefined || namesPeersAlone(intent)) {
       return Promise.resolve(false);
     }
     const known = this.#registrations.get(intent.idText);
@@ -12429,6 +12451,135 @@ export class Sylo extends DurableObject<SyloEnv> {
   #podLogins(): PodLogins {
     this.#podLoginsStore ??= new PodLogins(this.ctx.storage.sql);
     return this.#podLoginsStore;
+  }
+
+  /**
+   * The route between two people's Sylos (the people spec, rules 35 to 47), for an account's own object that holds its Sylo: a relay keeps the lists and the
+   * mailbox for a Sylo on the person's computer by rule 48, which is not built here, and a dev user's object has no account.
+   */
+  #peers(): PeersDesk | undefined {
+    const sealed = this.#sealed;
+    if (sealed === undefined || this.#relayMode) {
+      return undefined;
+    }
+    this.#peersDesk ??= new PeersDesk({
+      storage: this.ctx.storage,
+      keys: sealed.keys,
+      backend: sealed.backend,
+      route: this.#services.peers,
+      heads: () => this.#headSource(),
+      // Read each time, as every deployment switch here is: production and an unknown deployment refuse the route in code.
+      refusesRoute: () => !offersPeerRoute(readDeployment(this.env.SYLO_ENV)),
+      now: () => Date.now(),
+      log: this.#log,
+      rekey: () => this.#rekey(),
+      changed: () => this.#tellContacts(),
+      came: (item) => this.#sendToClients(item, (socket) => isSynced(socket) && speaks(speechOf(socket), "contacts") && this.#isFullDevice(socket)),
+    });
+    return this.#peersDesk;
+  }
+
+  /**
+   * Whether a connection is a full device's (client protocol, rules 1114 and 1115): a client's, never a companion's, that sent a session intent signed by a
+   * device the pinned head lists with no passkey key. A web device holds no `peers` key, and a `hello` is told to full devices alone.
+   */
+  #isFullDevice(socket: WebSocket): boolean {
+    const keys = this.#sealed?.keys;
+    if (keys === undefined || roleOf(socket) === "companion") {
+      return false;
+    }
+    return signersOf(socket).some((signer) => {
+      const device = decodeBase64url(signer);
+      return device !== undefined && keys.fullDevice(device);
+    });
+  }
+
+  /** The `contacts` frame again to every device in sync that speaks the capability (rule 1112): never to a companion's connection. */
+  #tellContacts(): void {
+    const desk = this.#peersDesk;
+    if (desk === undefined) {
+      return;
+    }
+    this.#sendToClients(desk.frame(), (socket) => isSynced(socket) && roleOf(socket) !== "companion" && speaks(speechOf(socket), "contacts"));
+  }
+
+  /** The lists' frame for a device's sync (rule 1112); the account's own is read from the backend once for each activation, off the sync's path. */
+  #contactsSync(socket: WebSocket): ServerFrame[] {
+    if (!speaks(speechOf(socket), "contacts") || roleOf(socket) === "companion") {
+      return [];
+    }
+    const desk = this.#peers();
+    if (desk === undefined) {
+      return [];
+    }
+    this.ctx.waitUntil(desk.activate().catch((error: unknown) => this.#errors.report(error, "peers")));
+    return [desk.frame()];
+  }
+
+  /** A frame of the capability `contacts` from a device (rules 1112 to 1115): the codec refused it from a connection that doesn't speak it, and from a companion's. */
+  async #contactsFrame(socket: WebSocket, frame: ContactsGetFrame | ContactsSetFrame | PeerSendFrame | PeerItemsGetFrame): Promise<void> {
+    if (!this.#fullDevice(socket)) {
+      return;
+    }
+    const desk = this.#peers();
+    const answer = (sent: ServerFrame): void => {
+      trySend(socket, encodeServerFrame(sent, speechOf(socket)));
+    };
+    if (desk === undefined) {
+      answer(errorFrame({ ok: false, code: "unknown_frame" }, SERVER_MINOR));
+      return;
+    }
+    switch (frame.type) {
+      case "contacts_get":
+        answer(desk.page(frame));
+        return;
+      case "contacts_set":
+        answer(await desk.set(frame));
+        return;
+      case "peer_send":
+        answer(await desk.send(frame, { key: socket, full: this.#isFullDevice(socket) }));
+        return;
+      default:
+        answer(desk.items(this.#isFullDevice(socket)));
+    }
+  }
+
+  /**
+   * A sub-intent that names `peers` came, which only a full device's key signs (crypto objects spec, rule 344): the one moment this Sylo opens what other
+   * Sylos put here, and the secret a send waits for. Nothing is read at the backend under it, so it is registered nowhere (`#register`).
+   */
+  #peersKeysCame(sealed: Sealed, intent: LiveIntent): void {
+    // A sub-intent names exactly one pair (crypto objects spec, rule 68), so one that names `peers` names nothing else: the core refuses any other where it is decoded.
+    if (!namesPeersAlone(intent)) {
+      return;
+    }
+    const desk = this.#peers();
+    if (desk === undefined) {
+      sealed.keys.dropPeers();
+    } else {
+      this.ctx.waitUntil(desk.keysCame().catch((error: unknown) => this.#errors.report(error, "peers")));
+    }
+  }
+
+  /**
+   * `peerPut` (the people spec, rule 36): another person's Sylo puts a sealed item into this one. Only the edge's own code calls it, through its service
+   * `peers`, with the calling object's own account as `from`; no client frame, public route or backend route reaches it. An object that holds no Sylo of an
+   * account (a dev user's, a relay until rule 48 is built) is not ready: `busy`.
+   */
+  async peerPut(from: Uint8Array, envelope: Uint8Array): Promise<PeerAnswer> {
+    if (!offersPeerRoute(readDeployment(this.env.SYLO_ENV))) {
+      return { answer: "refused", code: "not_available" };
+    }
+    const desk = this.#peers();
+    if (desk === undefined || !(from instanceof Uint8Array) || !(envelope instanceof Uint8Array)) {
+      return { answer: "busy" };
+    }
+    try {
+      return await desk.put(from, envelope);
+    } catch (error) {
+      this.#errors.report(error, "peers");
+      return { answer: "busy" };
+    }
   }
 
   /** A companion is refused `device_required`; the rest is a full device, whose frame counts as activity. */
@@ -12810,6 +12961,7 @@ export class Sylo extends DurableObject<SyloEnv> {
     return [
       ...marked,
       ...(podLogins === undefined ? [] : [podLogins]),
+      ...this.#contactsSync(socket),
       ...(bundles === undefined ? [] : [bundles]),
       ...this.#builtinSync(socket),
       ...(bundles?.on === true ? this.#podAppFrames(socket) : []),

@@ -1,12 +1,13 @@
 // The server image tried for real in Docker, from the repository's root, on Linux or Windows:
 //
-//   node --conditions=@sylo/source apps/selfhost/src/trials.ts [--image <tag>] [--key-file <env file>] [--renewal] [trial ...]
+//   node --conditions=@sylo/source apps/selfhost/src/trials.ts [--image <tag>] [--key-file <env file>] [--renewal] [--prefix <name>] [trial ...]
 //
-// With no trial named it runs those that need no model key: missing, frontdoor, start, paths, forged, signin, identity, restart, kill, outside, caps,
-// pebble. With --key-file (an env file holding OPENROUTER_API_KEY, read here and handed to Docker by name, never printed) it runs turn, kill-turn and measure
-// instead, which sign dev users in through the front door with the terminal client and talk to the model, on an image of their own it builds from the
-// one named, with trial-deployment.ts in deployment.ts's place. Every container, network, volume and image it makes is named sylo-selfhost-image*,
-// and all but the image are removed at the end; ports 18443, 18444 and 18480 on loopback. It exits 1 at the first trial that fails.
+// With no trial named it runs those that need no model key: missing, frontdoor, start, paths, forged, signin, identity, restart, kill, outside,
+// own-database, caps, pebble. With --key-file (an env file holding OPENROUTER_API_KEY, read here and handed to Docker by name, never printed) it runs
+// turn, kill-turn and measure instead, which sign dev users in through the front door with the terminal client and talk to the model, on an image of
+// their own it builds from the one named, with trial-deployment.ts in deployment.ts's place. Every container, network, volume and image it makes is
+// named sylo-selfhost-image* (or --prefix's name), and all but the image are removed at the end; ports 18443, 18444 and 18480 on loopback. It exits 1
+// at the first trial that fails.
 import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:https";
@@ -17,7 +18,11 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { FORGED, PATH_CASES, type ProbeCase, type Received } from "./front-probe.ts";
 
-const PREFIX = "sylo-selfhost-image";
+const DEFAULT_PREFIX = "sylo-selfhost-image";
+/** A name Docker takes for a container, a volume, a network and an image's repository alike. */
+const PREFIX_NAME = /^[a-z0-9][a-z0-9_.-]{0,39}$/;
+/** What every name the trials make starts with: --prefix names another, so trials run from two checkouts on one machine never meet. */
+const PREFIX = trialPrefix(process.argv.slice(2)) ?? DEFAULT_PREFIX;
 const SERVER = `${PREFIX}-server`;
 const DATA = `${PREFIX}-data`;
 const HTTPS = 18443;
@@ -537,12 +542,9 @@ const TRIALS: Readonly<Record<string, (context: Context) => Promise<string>>> = 
     const pg = `${PREFIX}-pg`;
     const server = `${PREFIX}-outside`;
     const volume = `${PREFIX}-data-outside`;
-    const second = `${PREFIX}-outside-new`;
-    const secondVolume = `${PREFIX}-data-outside-new`;
     const clear = () => {
-      remove(server, second, pg);
+      remove(server, pg);
       docker(["volume", "rm", volume]);
-      docker(["volume", "rm", secondVolume]);
       docker(["network", "rm", net]);
     };
     // A server on the outside database, on its own volume.
@@ -599,24 +601,161 @@ const TRIALS: Readonly<Record<string, (context: Context) => Promise<string>>> = 
       if (output.includes("[postgres]") || output.includes("postgres.made") || inside !== "") {
         throw new Error("the inside Postgres started beside the outside one");
       }
-      const first = await until("the outside server's banner", 30_000, () => printedFingerprint(server));
-      // No folder of the volume holds the person's own database: the rest of what a server writes there decides.
+      await until("the outside server's banner", 30_000, () => printedFingerprint(server));
+      // No folder of the volume holds the person's own database: the rest of what a server writes there decides, before the database is asked.
       const named = await refusedWithoutKey(server);
       if (named.startsWith("/data/postgres")) {
         throw new Error(`without its key files, a server on the outside database named ${named}`);
       }
-      // The database is not asked: a new volume on it is a new server, which the README tells a person to restore the key onto first.
-      startOn(second, secondVolume);
-      await healthy(second);
-      const other = await until("the new volume's banner", 30_000, () => printedFingerprint(second));
-      if (other === first || !logs(second).includes('"event":"server_key","state":"made"')) {
-        throw new Error(`a new volume on the same database printed ${other} after ${first}`);
-      }
+      // A whole new volume on the same database is the own-database trial's.
       return [
         `served on the outside Postgres (${migrations} migrations applied there); the inside one never started, its folder empty`,
         `its two key files removed, the next start stopped, exit 2: ${named}`,
-        `a new volume on the same database: a new key made, printed ${other} after ${first}`,
       ].join("\n  ");
+    } finally {
+      clear();
+    }
+  },
+
+  async "own-database"(context) {
+    const net = `${PREFIX}-own-net`;
+    const pg = `${PREFIX}-own-pg`;
+    const [first, second, third] = ["first", "second", "third"].map((name) => `${PREFIX}-own-${name}`) as [string, string, string];
+    const data = (server: string) => `${server}-data`;
+    const password = "trial-password-own";
+    const url = (host: string, secret: string) => `postgres://sylo:${secret}@${host}:5432/sylo`;
+    const clear = () => {
+      remove(first, second, third, pg);
+      for (const server of [first, second, third]) {
+        docker(["volume", "rm", data(server)]);
+      }
+      docker(["network", "rm", net]);
+    };
+    // A server on a volume of its own, on the database `databaseUrl` names; the URL reaches Docker by name alone.
+    const startOn = (server: string, databaseUrl: string) =>
+      must(
+        [
+          "run",
+          "--detach",
+          "--name",
+          server,
+          "--network",
+          net,
+          "-v",
+          `${data(server)}:/data`,
+          ...["-e", "SYLO_ADDRESS=127.0.0.1", "-e", "SYLO_TEST_TLS=internal", "-e", "SYLO_ALLOWED_EMAILS=person@example.com"],
+          ...["-e", "OPENROUTER_API_KEY", "-e", "DATABASE_URL", "-e", "DATABASE_TLS=off"],
+          context.image,
+        ],
+        { OPENROUTER_API_KEY: "sk-or-v1-trial-without-a-model-key", DATABASE_URL: databaseUrl },
+      );
+    const healthy = (server: string) =>
+      until(`the server on its own database (${server})`, 240_000, () => {
+        if (must(["inspect", "--format", "{{.State.Status}}", server]) === "exited") {
+          throw new Error(`${server} stopped: ${logs(server).trim().split("\n").at(-1) ?? ""}`);
+        }
+        return docker(["exec", server, "node", "/opt/sylo/selfhost/health.ts"]).status === 0 ? true : undefined;
+      });
+    // A start that refuses: its exit code, and what it said, which must name no secret of the database's.
+    const refused = async (server: string, secret: string): Promise<string> => {
+      const code = await until(`${server}'s refusal`, 120_000, () => {
+        const [status, exit] = must(["inspect", "--format", "{{.State.Status}} {{.State.ExitCode}}", server]).split(" ");
+        return status === "exited" ? exit : undefined;
+      });
+      const said = logs(server);
+      if (code !== "2" || said.includes(secret) || said.includes("postgres://") || said.includes(pg)) {
+        throw new Error(`${server} exited ${code}, or its words named the database's address or secret: ${said.trim().split("\n").at(-1) ?? ""}`);
+      }
+      if (said.includes('"event":"migrate.done"') || said.includes('"event":"server_key"')) {
+        throw new Error(`${server} went on past its key before it stopped`);
+      }
+      return said.trim().split("\n").at(-1) ?? "";
+    };
+    // The key files on a server's volume, read by a container of the image that starts nothing.
+    const keyFiles = (server: string) =>
+      must(["run", "--rm", "-v", `${data(server)}:/data:ro`, "--entrypoint", "ls", context.image, "-A", "/data/keys"])
+        .split("\n")
+        .filter((name) => name.startsWith("server"));
+    clear();
+    must(["network", "create", net]);
+    try {
+      must(
+        ["run", "--detach", "--name", pg, "--network", net, "-e", "POSTGRES_USER=sylo", "-e", "POSTGRES_DB=sylo", "-e", "POSTGRES_PASSWORD", POSTGRES_IMAGE],
+        {
+          POSTGRES_PASSWORD: password,
+        },
+      );
+      await until("the own Postgres", 60_000, () => (docker(["exec", pg, "pg_isready", "-U", "sylo", "-d", "sylo"]).status === 0 ? true : undefined));
+      // Its first start restarts once it has made its database; the second readiness is the one that lasts.
+      await sleep(3_000);
+      await until("the own Postgres again", 60_000, () => (docker(["exec", pg, "pg_isready", "-U", "sylo", "-d", "sylo"]).status === 0 ? true : undefined));
+      const said: string[] = [];
+
+      // A new volume on an empty database: the database answers that no server used it, and the key is made.
+      startOn(first, url(pg, password));
+      await healthy(first);
+      const printed = await until("the first server's banner", 30_000, () => printedFingerprint(first));
+      if (!logs(first).includes('"event":"server_key","state":"made"')) {
+        throw new Error("the first start on an empty database made no key");
+      }
+      const migrations = must(["exec", pg, "psql", "-U", "sylo", "-d", "sylo", "-tAc", "SELECT count(*) FROM api.schema_migrations"]);
+      said.push(`a new volume on an empty database: served, its key made, printed ${printed}; ${migrations} migrations applied there`);
+      must(["stop", "--time", "30", first]);
+
+      // A new volume on that database, now a server's: refused before any key, migration or service.
+      startOn(second, url(pg, password));
+      const words = await refused(second, password);
+      if (!words.includes("already belongs to a server") || !words.includes("point DATABASE_URL at an empty database")) {
+        throw new Error(`a new volume on a used database said: ${words}`);
+      }
+      if (keyFiles(second).length > 0) {
+        throw new Error(`a new volume on a used database kept ${keyFiles(second).join(", ")}`);
+      }
+      said.push(`a new volume on that used database: exit 2, no key made: ${words}`);
+
+      // The first server's two key files restored onto the new volume: it starts as that server.
+      must([
+        "run",
+        "--rm",
+        "-v",
+        `${data(first)}:/from:ro`,
+        "-v",
+        `${data(second)}:/data`,
+        "--entrypoint",
+        "cp",
+        context.image,
+        "-p",
+        "/from/keys/server.env",
+        "/from/keys/server-id.env",
+        "/data/keys/",
+      ]);
+      const restored = new Date().toISOString();
+      must(["start", second]);
+      await healthy(second);
+      const again = await until("the restored server's banner", 30_000, () => printedFingerprint(second, restored));
+      if (again !== printed || !logs(second, restored).includes('"event":"server_key","state":"kept"')) {
+        throw new Error(`with the first server's key files restored, the new volume printed ${again} after ${printed}`);
+      }
+      said.push(`the two key files restored onto it: served, the key kept, printed ${again}, the same`);
+      must(["stop", "--time", "30", second]);
+
+      // Wrong credentials, then a database nobody answers for: each refused in words, and no key made on a guess.
+      const wrong = "trial-password-wrong";
+      startOn(third, url(pg, wrong));
+      const credentials = await refused(third, wrong);
+      if (!credentials.includes("SQLSTATE 28P01") || keyFiles(third).length > 0) {
+        throw new Error(`wrong credentials: ${credentials}`);
+      }
+      said.push(`wrong credentials: exit 2, no key made: ${credentials}`);
+      remove(third);
+      docker(["volume", "rm", data(third)]);
+      startOn(third, url(`${PREFIX}-own-nowhere`, password));
+      const nowhere = await refused(third, password);
+      if (!nowhere.includes("didn't answer") || keyFiles(third).length > 0) {
+        throw new Error(`a database nobody answers for: ${nowhere}`);
+      }
+      said.push(`a database nobody answers for: exit 2, no key made: ${nowhere}`);
+      return said.join("\n  ");
     } finally {
       clear();
     }
@@ -797,7 +936,7 @@ const TRIALS: Readonly<Record<string, (context: Context) => Promise<string>>> = 
 };
 
 const NEED_KEY = new Set(["turn", "kill-turn", "measure"]);
-const DEFAULT = ["missing", "frontdoor", "start", "paths", "forged", "signin", "identity", "restart", "kill", "outside", "caps", "pebble"];
+const DEFAULT = ["missing", "frontdoor", "start", "paths", "forged", "signin", "identity", "restart", "kill", "outside", "own-database", "caps", "pebble"];
 
 /**
  * A device at first use, then pinned: the proof checked under the key it carries, its fingerprint the printed one; then on an install pinned to that key,
@@ -1077,11 +1216,26 @@ async function runAll(order: readonly string[], context: Context): Promise<boole
   return true;
 }
 
+/** The prefix the command line names, when it is one Docker takes; undefined otherwise, and `main` refuses a malformed one before any trial runs. */
+function trialPrefix(args: readonly string[]): string | undefined {
+  const named = parseArgs({ args: [...args], options: { prefix: { type: "string" } }, strict: false, allowPositionals: true }).values.prefix;
+  return typeof named === "string" && PREFIX_NAME.test(named) ? named : undefined;
+}
+
 async function main(): Promise<number> {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { image: { type: "string", default: `${PREFIX}:dev` }, "key-file": { type: "string" }, renewal: { type: "boolean", default: false } },
+    options: {
+      image: { type: "string", default: `${PREFIX}:dev` },
+      "key-file": { type: "string" },
+      renewal: { type: "boolean", default: false },
+      prefix: { type: "string", default: DEFAULT_PREFIX },
+    },
   });
+  if (!PREFIX_NAME.test(values.prefix)) {
+    say("--prefix is 1 to 40 lower-case letters, digits and . _ -, starting with a letter or digit");
+    return 2;
+  }
   const chosen = positionals.length === 0 ? DEFAULT : positionals;
   const unknown = chosen.filter((name) => TRIALS[name] === undefined);
   if (unknown.length > 0) {

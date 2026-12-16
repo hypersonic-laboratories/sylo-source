@@ -294,10 +294,24 @@ pub fn link() -> u64 {
 
 /// A new connection opened: what an earlier one opened is freed, and its parts are not another's to finish. Returns the new connection's number.
 pub fn next_link() -> u64 {
+    #[cfg(any(test, feature = "test-support"))]
+    let _opening = STILL.read().unwrap_or_else(PoisonError::into_inner);
     let link = LINK.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
     let mut held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
     held.get_or_insert_default().forget_before(link);
     link
+}
+
+// The tests of one process share the store and the connection's number, and some open thousands of connections: one that holds a file across a wait
+// keeps the store still (`still`), and a connection that opens meanwhile waits for it. No build that ships has it.
+#[cfg(any(test, feature = "test-support"))]
+static STILL: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
+/// For tests: what is held stays held until the guard drops, as a connection that opens elsewhere in the process waits for it. The test holding it
+/// opens no connection (`next_link`) itself, which would wait for ever.
+#[cfg(any(test, feature = "test-support"))]
+pub fn still() -> std::sync::RwLockWriteGuard<'static, ()> {
+    STILL.write().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Takes the whole files `ids` name for a message to `scope`: every one or none, each once.

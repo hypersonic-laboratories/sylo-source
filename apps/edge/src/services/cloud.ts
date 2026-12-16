@@ -5,6 +5,7 @@ import { type MusicEnv, musicMakersFromEnv } from "../model/music-make.ts";
 import { UNCENSORED_BOUNDARY } from "../model/uncensored.ts";
 import { type NewsPool, poolReader } from "../news-pool.ts";
 import { hubFor } from "./hub.ts";
+import { peerRoute, type SyloOf } from "./peers.ts";
 import { KEPT_TOTALS, notHere, OUTBOUND, type Services } from "./services.ts";
 
 export interface CloudServicesEnv extends MusicEnv {
@@ -16,7 +17,8 @@ export interface CloudServicesEnv extends MusicEnv {
   readonly NEWS_POOL?: DurableObjectNamespace<NewsPool> | undefined;
 }
 
-export function cloudServices(env: CloudServicesEnv): Services {
+/** `sylo` is the way to a Sylo's object by its name, which the object itself hands over (`syloStub`): the route between two Sylos goes through it. */
+export function cloudServices(env: CloudServicesEnv, sylo?: SyloOf): Services {
   return {
     images: imagesFromEnv(env) ?? notHere("not_configured"),
     localModel: notHere("cloud"),
@@ -41,5 +43,6 @@ export function cloudServices(env: CloudServicesEnv): Services {
     backendTransport: OUTBOUND,
     // Sylo's own deployments have no server key: their instances are made with no server, and no proof is asked of them.
     serverIdentity: notHere("cloud"),
+    peers: peerRoute(env.SYLO_ENV, sylo) ?? notHere("not_configured"),
   };
 }

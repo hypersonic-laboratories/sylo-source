@@ -448,6 +448,15 @@ const blobDirField = z
 // What `blob-check` reads alone: the bucket's variables, or the folder with the deployment that decides whether one is taken.
 const blobPlaceSchema = z.object({ ...blobFields, BLOB_DIR: blobDirField, SYLO_ENV: z.enum(DEPLOYMENTS).optional() });
 
+// Where Postgres is: the core's, and all a standalone server's image reads to ask its database before the backend's other variables exist.
+const databaseFields = {
+  DATABASE_URL: databaseUrlSchema,
+  DATABASE_TLS: z.enum(["verify", "off"]),
+  DATABASE_CA_CERT: z.string().min(1).max(32_768).startsWith("-----BEGIN CERTIFICATE-----").optional(),
+  DATABASE_POOL_MAX: numberFrom(3, 1, 100).default(10),
+};
+const databaseSchema = z.object(databaseFields);
+
 // The core's variables, in two parts around an edition's own (`envSchemaWith`).
 const envHead = {
   SYLO_ENV: z.enum(DEPLOYMENTS),
@@ -462,10 +471,7 @@ const envHead = {
     .string()
     .regex(/^[A-Za-z0-9-]{0,64}$/, "must be a header's name (letters, digits and hyphens), or empty for the connection's own address")
     .optional(),
-  DATABASE_URL: databaseUrlSchema,
-  DATABASE_TLS: z.enum(["verify", "off"]),
-  DATABASE_CA_CERT: z.string().min(1).max(32_768).startsWith("-----BEGIN CERTIFICATE-----").optional(),
-  DATABASE_POOL_MAX: numberFrom(3, 1, 100).default(10),
+  ...databaseFields,
   GLITCHTIP_DSN: z.string().max(512).optional(),
   GLITCHTIP_HOST: z
     .string()
@@ -1085,6 +1091,22 @@ export function loadBlobPlace(env: Readonly<Record<string, string | undefined>>)
   return bucket === undefined ? undefined : { bucket };
 }
 
+function databaseOf(data: z.infer<typeof databaseSchema>): DatabaseConfig {
+  if (data.DATABASE_URL.host.startsWith("/") && data.DATABASE_TLS !== "off") {
+    throw new ConfigError(["DATABASE_TLS", "DATABASE_URL"], "DATABASE_TLS: a unix socket carries no TLS, so it is off for a socket's folder");
+  }
+  return Object.freeze({ ...data.DATABASE_URL, tls: data.DATABASE_TLS, caCert: data.DATABASE_CA_CERT, poolMax: data.DATABASE_POOL_MAX });
+}
+
+/** Where Postgres is and how to reach it, alone, read and refused exactly as a start reads and refuses the `DATABASE_*` variables. */
+export function loadDatabaseConfig(env: Readonly<Record<string, string | undefined>>): DatabaseConfig {
+  const parsed = databaseSchema.safeParse(env);
+  if (!parsed.success) {
+    throw refused(parsed.error);
+  }
+  return databaseOf(parsed.data);
+}
+
 /** What the core alone reads: no variable of an edition's, so any it has is unknown here, and ignored. */
 const NO_VARIABLES: EditionVariables<object> = Object.freeze({ fields: {}, trailingFields: {}, foreign: [], read: () => ({}) });
 
@@ -1106,9 +1128,7 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>, ed
   if (!isLenient(data.SYLO_ENV) && data.DEV_SIGN_IN_KEYS !== undefined) {
     throw new ConfigError(["DEV_SIGN_IN_KEYS"], `DEV_SIGN_IN_KEYS: ${data.SYLO_ENV} takes no dev sign-in`);
   }
-  if (data.DATABASE_URL.host.startsWith("/") && data.DATABASE_TLS !== "off") {
-    throw new ConfigError(["DATABASE_TLS", "DATABASE_URL"], "DATABASE_TLS: a unix socket carries no TLS, so it is off for a socket's folder");
-  }
+  const database = databaseOf(data);
   const reviewLogin = reviewLoginOf(data);
   const origin = originOf(data);
   const reviewServiceKeys = reviewKeysOf(data);
@@ -1130,12 +1150,7 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>, ed
     port: data.PORT,
     host: data.HOST,
     clientAddressHeader: clientAddressHeaderOf(data.SYLO_ENV, data.CLIENT_ADDRESS_HEADER),
-    database: Object.freeze({
-      ...data.DATABASE_URL,
-      tls: data.DATABASE_TLS,
-      caCert: data.DATABASE_CA_CERT,
-      poolMax: data.DATABASE_POOL_MAX,
-    }),
+    database,
     glitchtipDsn: glitchtipDsnOf(data),
     glitchtipHost: data.GLITCHTIP_HOST === "" ? undefined : data.GLITCHTIP_HOST,
     sessionTokens: Object.freeze(sessionTokens),
@@ -1212,4 +1227,10 @@ export function loadProcessConfig<Settings extends object>(edition: EditionVaria
 export function loadProcessBlobPlace(): BlobPlace | undefined {
   // biome-ignore lint/style/noProcessEnv: the blob check's one read of the environment, beside the backend's.
   return loadBlobPlace(process.env);
+}
+
+/** Where Postgres is, for `server-database`, which a standalone server's image runs before the backend's other variables exist. */
+export function loadProcessDatabaseConfig(): DatabaseConfig {
+  // biome-ignore lint/style/noProcessEnv: the database check's one read of the environment, beside the backend's.
+  return loadDatabaseConfig(process.env);
 }

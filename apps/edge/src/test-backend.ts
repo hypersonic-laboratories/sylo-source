@@ -391,11 +391,14 @@ export class TestPerson {
     return head;
   }
 
-  /** The next head of the chain, adding epoch `epoch` of `scope`, which the backend then serves (rule 61). */
-  addEpoch(scope: string, epoch: number): Uint8Array {
+  /**
+   * The next head of the chain, adding epoch `epoch` of `scope`, which the backend then serves (rule 61). `from` is a minute ago unless given: within one
+   * scope it must be later than the epoch before's, which two turns in the same millisecond of a test's clock aren't.
+   */
+  addEpoch(scope: string, epoch: number, from: number = Date.now() - 60_000): Uint8Array {
     const last = this.chain.last();
     const listed = ok(this.crypto.decodeObject("bundle", this.heads.at(-1) ?? new Uint8Array())).object;
-    const entry = this.device.epochEntry({ scope, epoch, from: Date.now() - 60_000 });
+    const entry = this.device.epochEntry({ scope, epoch, from });
     const scopes = [...(listed.scopes as TapeMap[]), entry].sort(scopeOrder);
     const members: TapeMap = { seq: last.seq + 1, account: this.account, prev: last.head, at: Date.now(), devices: listed.devices as TapeMap[], scopes };
     const { head } = ok(this.device.signHead(members));
@@ -619,6 +622,22 @@ export class TestBackend {
   readonly answered: Answered[] = [];
   /** Requests from the key-release Worker, kept apart so the edge's stay as they were. */
   readonly workerAnswered: Answered[] = [];
+  /**
+   * What `get_people_self` answers for an account (rule 207), by its id in base64url: its blocks, its standing, its card and the accounts its test pairs name. One
+   * not set answers no block, a good standing, no card and no pair.
+   */
+  readonly peopleSelf = new Map<
+    string,
+    { blocks?: readonly string[]; restricted?: boolean; termsOk?: boolean; card?: Uint8Array; testPeers?: readonly string[] }
+  >();
+  /** The person records `get_person` serves (rule 204), by account id in base64url: the line from its statement 0, and the newest card. */
+  readonly personRecords = new Map<string, { line: readonly Uint8Array[]; card?: Uint8Array }>();
+  /** Each `get_person` asked, in order: who asked, for whom, and from which statement. */
+  readonly personAsked: { readonly asker: string; readonly account: string; readonly n: number }[] = [];
+  /** How many times `get_people_self` was asked, by account. */
+  readonly selfAsked = new Map<string, number>();
+  /** Set, `get_people_self` is refused `unavailable`. */
+  selfOutage: boolean = false;
   /** The id of every intent registered (rule 27), in order. */
   readonly registered: string[] = [];
   /** What each cancel statement posted named, as `post_cancel` records it: by account, then what it names. */
@@ -1130,7 +1149,49 @@ export class TestBackend {
       this.notified.push({ account, body });
       return { tokens: 1, sent: 1 };
     }
-    return method === "POST" && url.pathname === "/v1/cancels" ? this.#cancel(chain, account, received.body) : undefined;
+    return method === "POST" && url.pathname === "/v1/cancels" ? this.#cancel(chain, account, received.body) : this.#peopleRoutes(received, account);
+  }
+
+  // Rules 204 and 207: what a Sylo reads of its own account, and of an account related to it.
+  #peopleRoutes(received: Received, account: string): unknown {
+    const { method, url } = received;
+    if (method !== "GET" || !url.pathname.startsWith("/v1/people/")) {
+      return undefined;
+    }
+    const named = url.pathname.slice("/v1/people/".length);
+    return named === "self" ? this.#peopleSelf(account) : this.#person(account, named, Number(url.searchParams.get("n") ?? "1"));
+  }
+
+  // Rule 207: one request that names no other account.
+  #peopleSelf(account: string): unknown {
+    this.selfAsked.set(account, (this.selfAsked.get(account) ?? 0) + 1);
+    if (this.selfOutage) {
+      throw new Refusal(503, "unavailable");
+    }
+    const kept = this.peopleSelf.get(account) ?? {};
+    return {
+      blocks: [...(kept.blocks ?? [])].sort(),
+      restricted: kept.restricted ?? false,
+      terms_ok: kept.termsOk ?? true,
+      ...(kept.card === undefined ? {} : { card: encodeBase64url(kept.card) }),
+      ...(kept.testPeers === undefined || kept.testPeers.length === 0 ? {} : { test_peers: [...kept.testPeers].sort() }),
+    };
+  }
+
+  // Rule 204: the line from the statement asked for and the newest card, to an account the deployment's test pairs relate to it, or itself.
+  #person(asker: string, account: string, n: number): unknown {
+    this.personAsked.push({ asker, account, n });
+    const related = asker === account || this.peopleSelf.get(asker)?.testPeers?.includes(account) === true;
+    if (!related) {
+      throw new Refusal(404, "person_unknown");
+    }
+    const record = this.personRecords.get(account);
+    const first = record?.line.at(0);
+    return {
+      account,
+      ...(first === undefined ? {} : { first: encodeBase64url(first), line: (record?.line ?? []).slice(n).map(encodeBase64url) }),
+      ...(record?.card === undefined ? {} : { card: encodeBase64url(record.card), at: 1 }),
+    };
   }
 
   #cancel(chain: BundleChain, account: string, body: Uint8Array): unknown {

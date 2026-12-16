@@ -37,6 +37,7 @@ export const IMAGE = {
   sessionKeyTool: "/app/apps/api/dist/session-key.js",
   serviceKeyTool: "/app/apps/api/dist/service-key.js",
   serverKeyTool: "/app/apps/api/dist/server-key.js",
+  serverDatabaseTool: "/app/apps/api/dist/server-database.js",
   edgeBundle: "/opt/sylo/edge",
   workerd: "/usr/local/bin/workerd",
   caddy: "/usr/bin/caddy",

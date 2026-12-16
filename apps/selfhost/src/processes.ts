@@ -147,6 +147,24 @@ function backendCommand(settings: Settings, args: readonly string[]): Pick<Proce
   };
 }
 
+/**
+ * The backend's database check (`server-database`), for a database of the person's own, run before the server key is decided: as the backend's user,
+ * who alone holds the database's credentials, with the backend's own Node and `DATABASE_*` variables, so it connects exactly as the migrations and the
+ * backend will, and nothing else of its environment (no key file, as the key and its id don't exist yet). Its JSON answer is read from a pipe.
+ */
+export function serverDatabaseSpec(settings: Settings): ProcessSpec {
+  const database = Object.entries(backendEnvironment(settings)).filter(([name]) => name.startsWith("DATABASE_"));
+  return {
+    name: "server-database",
+    command: process.execPath,
+    args: [...NODE_FLAGS, IMAGE.serverDatabaseTool],
+    user: USERS.backend,
+    env: { PATH, NODE_ENV: "production", ...Object.fromEntries(database) },
+    cwd: IMAGE.app,
+    capture: true,
+  };
+}
+
 export function migrateSpec(settings: Settings): ProcessSpec {
   return { name: "migrate", ...backendCommand(settings, ["migrate"]) };
 }

@@ -103,6 +103,14 @@ export function offersGuests(deployment: Deployment | undefined): boolean {
   return deployment === "local" || deployment === "staging";
 }
 
+/**
+ * Where one person's Sylo may put a sealed item into another's (the people spec, rule 36): locally and on staging. Production refuses the route in this
+ * version, in code and not by a setting, and so does any deployment that isn't known; a person's own computer is asked through its relay, never here.
+ */
+export function offersPeerRoute(deployment: Deployment | undefined): boolean {
+  return deployment === "local" || deployment === "staging";
+}
+
 /** The dev routes (`/dev/reset`, `/dev/error-check`) exist only where test data is all there is: never in production or an unknown deployment. */
 export function offersDevRoutes(deployment: Deployment | undefined): boolean {
   return deployment === "local" || deployment === "staging";

@@ -28,7 +28,7 @@ export interface SavedLayout {
 }
 
 /** Never in a package, so never in what the tests compare: SQLite's own tables, the runtime's, and the object's own (an import's holding table). */
-const NOT_PACKAGED = /^(sqlite_|_cf_|chain_heads$|package_import$|package_export$|home_blob_places$|pod_logins$|pod_makes$)/;
+const NOT_PACKAGED = /^(sqlite_|_cf_|chain_heads$|package_import$|package_export$|home_blob_places$|pod_logins$|pod_makes$|peer_)/;
 const OWN_KEYS: readonly string[] = Object.freeze([PACKAGE_SEQ_KEY, "userId", "schema.stamp"]);
 
 function ok<T extends { readonly ok: boolean }>(outcome: T): Extract<T, { readonly ok: true }> {

@@ -135,6 +135,10 @@ export default defineConfig({
   ],
   resolve: { conditions: ["@sylo/source"] },
   ssr: { resolve: { conditions: ["@sylo/source"] } },
+  // Whether the suites that need the crypto module's test build must find it (src/test-peers.ts): in the gate of CI (CI and SYLO_TESTS both set), which builds it (`rust.sh wasm all`), and
+  // never in a prepush, which builds the release module alone. A worker can't read the runner's environment, so it is told here.
+  // biome-ignore lint/style/noProcessEnv: the test runner's own switches, read once where the tests' Worker is configured.
+  define: { PEER_TEST_BUILD_REQUIRED: JSON.stringify(process.env.CI === "true" && process.env.SYLO_TESTS !== undefined && process.env.PREPUSH_TESTS !== "1") },
   // The loop's and the diagnostics' own tests run here too, so what runs in your Sylo's object is tested in workerd as well as in Node. All but
   // the checks that read the source tree (the lead code against its rules fingerprint, the prompt's bundled text against its Markdown, lab's skills against the Hub's, the pack's folders, no command naming the
   // op that sets Remote up, the evidence program run with python3): only Node can.

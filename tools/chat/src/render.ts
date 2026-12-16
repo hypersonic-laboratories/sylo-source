@@ -139,7 +139,24 @@ function dreamLine(event: Extract<ChatEvent, { kind: "dream_answer" }>): string 
   return event.outcome === "gone" ? "the card was no longer open" : `the card was ${event.outcome}`;
 }
 
+/** The events of the route between two people's Sylos (capability `contacts`, rules 1112 to 1115). */
+type RouteEvent = Extract<ChatEvent, { kind: "contacts" | "contacts_page" | "contacts_result" | "peer_result" | "peer_item" | "peer_items" }>;
+const ROUTE_KINDS: ReadonlySet<ChatEvent["kind"]> = new Set(["contacts", "contacts_page", "contacts_result", "peer_result", "peer_item", "peer_items"]);
+
+function isRouteEvent(event: ChatEvent): event is RouteEvent {
+  return ROUTE_KINDS.has(event.kind);
+}
+
+/**
+ * The lines an event shows. The route between two people's Sylos is the app's: this client keeps no lists, sends no `hello` and asks for no
+ * items, so the lists' sizes in a sync and anything else of the route are not shown. They are left out before the switch, which holds as many
+ * cases as Biome's types follow.
+ */
 export function eventLines(event: ChatEvent, options: RenderOptions): string[] {
+  return isRouteEvent(event) ? [] : kindLines(event, options);
+}
+
+function kindLines(event: Exclude<ChatEvent, RouteEvent>, options: RenderOptions): string[] {
   const { paint } = options;
   const note = (text: string): string[] => [paint("dim", `· ${text}`)];
   switch (event.kind) {

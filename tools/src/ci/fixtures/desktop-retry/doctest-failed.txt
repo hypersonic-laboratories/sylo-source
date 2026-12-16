@@ -1,0 +1,45 @@
+     Running unittests src/lib.rs (target/release/deps/sylo_desktop-57f021b09e8540b3)
+
+running 2 tests
+test browser::tests::loads_the_web ... ok
+test hands::driver::tests::an_attach_put_opens_on_the_connection_and_its_binary_parts_reach_the_store ... FAILED
+
+failures:
+
+---- hands::driver::tests::an_attach_put_opens_on_the_connection_and_its_binary_parts_reach_the_store stdout ----
+
+thread 'hands::driver::tests::an_attach_put_opens_on_the_connection_and_its_binary_parts_reach_the_store' (24998) panicked at src/hands/driver.rs:2925:26:
+held for the session
+
+
+failures:
+    hands::driver::tests::an_attach_put_opens_on_the_connection_and_its_binary_parts_reach_the_store
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+error: test failed, to rerun pass `-p sylo-desktop --lib`
+   Doc-tests sylo_desktop
+
+running 1 test
+test src/hands/log.rs - hands::log (line 12) ... FAILED
+
+failures:
+
+---- src/hands/log.rs - hands::log (line 12) stdout ----
+Test executable failed (exit status: 101).
+
+stderr:
+
+thread 'main' panicked at src/hands/log.rs:16:5:
+assertion failed: line.is_empty()
+
+
+failures:
+    src/hands/log.rs - hands::log (line 12)
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+error: doctest failed, to rerun pass `-p sylo-desktop --doc`
+error: 2 targets failed:
+    `-p sylo-desktop --lib`
+    `-p sylo-desktop --doc`

@@ -9,6 +9,7 @@
     "session-key": "node --conditions=@sylo/source src/session-key.ts",
     "service-key": "node --conditions=@sylo/source src/service-key.ts",
     "server-key": "node --conditions=@sylo/source src/server-key.ts",
+    "server-database": "node --env-file-if-exists=.env --conditions=@sylo/source src/server-database.ts",
     "blob-check": "node --env-file-if-exists=.env --conditions=@sylo/source src/blob-check.ts",
     "migrate": "node --env-file-if-exists=.env --conditions=@sylo/source src/main.ts migrate",
     "mail-preview": "node --conditions=@sylo/source src/mail/preview.ts",

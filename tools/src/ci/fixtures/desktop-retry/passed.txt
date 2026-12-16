@@ -1,0 +1,25 @@
+     Running unittests src/main.rs (target/release/deps/sylo_code_host-76e409a0e7b6f613)
+
+running 2 tests
+test ws::tests::base64_and_the_constant_time_compare ... ok
+test sha1::tests::the_standard_vectors ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/release/deps/sylo_desktop-57f021b09e8540b3)
+
+running 2 tests
+hands.link.open attempt=1
+test browser::tests::loads_the_web ... ok
+hands.link.welcomed ms=0
+test hands::driver::tests::an_attach_put_opens_on_the_connection_and_its_binary_parts_reach_the_store ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+   Doc-tests sylo_desktop
+
+running 1 test
+test src/hands/log.rs - hands::log (line 12) ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+

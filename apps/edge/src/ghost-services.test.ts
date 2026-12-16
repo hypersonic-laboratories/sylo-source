@@ -29,13 +29,14 @@ describe("a ghost's services", () => {
       receipts: true,
       backendTransport: true,
       serverIdentity: true,
+      peers: true,
     };
     expect(Object.keys(GHOST_SERVICE_CLASS).sort()).toEqual(Object.keys(filled).sort());
     for (const kind of Object.values(GHOST_SERVICE_CLASS)) {
       expect(["read", "refused", "ephemeral"]).toContain(kind);
     }
     // nothing that persists, indexes, counts or fans out is read by a ghost
-    for (const field of ["images", "counts", "keeperReports", "keptTotals", "music"] as const) {
+    for (const field of ["images", "counts", "keeperReports", "keptTotals", "music", "peers"] as const) {
       expect(GHOST_SERVICE_CLASS[field]).toBe("refused");
     }
     void notHere;

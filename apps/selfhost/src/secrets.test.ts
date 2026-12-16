@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Refusal } from "./files.ts";
 import { ROOT, USERS, VOLUME } from "./layout.ts";
+import type { OwnDatabaseAnswer } from "./own-database.ts";
 import {
   BACKEND_SECRETS,
   databaseFile,
@@ -10,6 +11,7 @@ import {
   envLine,
   envNames,
   KEY_FILES,
+  type KeyDatabase,
   keepFile,
   RAN_HERE,
   type SecretsIo,
@@ -67,6 +69,9 @@ function volume(
   };
   return { io, files, runs, secured };
 }
+
+/** The database inside the image, which its folder on the volume speaks for: never asked. */
+const INSIDE: KeyDatabase = { kind: "inside" };
 
 const keyLine = (n: number) => envLine("SERVER_KEY", serverKey(n).private);
 const idLine = (n: number) => envLine("SERVER_KEY_ID", serverKey(n).public.server);
@@ -131,7 +136,7 @@ describe("the first start's secrets", () => {
 describe("the server's identity key", () => {
   it("is made once by the core, the seed the edge's alone and the id public beside it, the key written first", async () => {
     const { io, files, runs } = volume();
-    expect(await ensureServerKey(io)).toEqual({ state: "made", key: serverKey(1).public });
+    expect(await ensureServerKey(io, INSIDE)).toEqual({ state: "made", key: serverKey(1).public });
     expect(runs).toEqual(["server-key new"]);
     expect([...files.keys()]).toEqual([KEY_FILES.server, KEY_FILES.serverId]);
     expect(files.get(KEY_FILES.server)).toEqual({ text: keyLine(1), owner: USERS.edge.name });
@@ -146,7 +151,7 @@ describe("the server's identity key", () => {
       { [KEY_FILES.server]: keyLine(1), [KEY_FILES.serverId]: idLine(1) },
       RAN_HERE.map((written) => written.folder),
     );
-    expect(await ensureServerKey(io)).toEqual({ state: "kept", key: serverKey(1).public });
+    expect(await ensureServerKey(io, INSIDE)).toEqual({ state: "kept", key: serverKey(1).public });
     expect(runs).toEqual(["server-key public"]);
     expect(secured).toEqual([`${KEY_FILES.server} ${USERS.edge.name}`]);
     expect(files.get(KEY_FILES.server)?.text).toBe(keyLine(1));
@@ -155,7 +160,7 @@ describe("the server's identity key", () => {
 
   it("writes its id again when only the id is gone, as a start cut short between the two leaves it", async () => {
     const { io, files } = volume([KEY_FILES.server], [], { [KEY_FILES.server]: keyLine(2) });
-    expect((await ensureServerKey(io)).state).toBe("kept");
+    expect((await ensureServerKey(io, INSIDE)).state).toBe("kept");
     expect(files.get(KEY_FILES.serverId)?.text).toBe(idLine(2));
   });
 
@@ -167,10 +172,10 @@ describe("the server's identity key", () => {
       // The files folder alone is the one case said otherwise (below).
       ...RAN_HERE.filter((written) => written.folder !== VOLUME.blobs).map((written) => [written.folder, volume([], [], {}, [written.folder])] as const),
     ] as const) {
-      await expect(ensureServerKey(made.io), where).rejects.toThrow(Refusal);
-      await expect(ensureServerKey(made.io), where).rejects.toThrow(`${KEY_FILES.server}) is gone, but a server ran on this volume`);
-      await expect(ensureServerKey(made.io), where).rejects.toThrow(`: ${where} holds its `);
-      await expect(ensureServerKey(made.io), where).rejects.toThrow("Restore it from a backup of this volume.");
+      await expect(ensureServerKey(made.io, INSIDE), where).rejects.toThrow(Refusal);
+      await expect(ensureServerKey(made.io, INSIDE), where).rejects.toThrow(`${KEY_FILES.server}) is gone, but a server ran on this volume`);
+      await expect(ensureServerKey(made.io, INSIDE), where).rejects.toThrow(`: ${where} holds its `);
+      await expect(ensureServerKey(made.io, INSIDE), where).rejects.toThrow("Restore it from a backup of this volume.");
       expect(made.runs, where).toEqual([]);
       expect(made.files.has(KEY_FILES.server), where).toBe(false);
     }
@@ -178,7 +183,7 @@ describe("the server's identity key", () => {
 
   it("offers to move files out only when the files folder alone holds something, and never names a folder only a server writes in that offer", async () => {
     const refusal = async (made: ReturnType<typeof volume>) =>
-      ensureServerKey(made.io).then(
+      ensureServerKey(made.io, INSIDE).then(
         () => "",
         (error: unknown) => (error as Error).message,
       );
@@ -213,17 +218,17 @@ describe("the server's identity key", () => {
 
   it("is made on a volume no server ran on, the session keys of a first start cut short before it included", async () => {
     const { io, files } = volume([KEY_FILES.backend, KEY_FILES.edge], [], {}, [VOLUME.keys]);
-    expect((await ensureServerKey(io)).state).toBe("made");
+    expect((await ensureServerKey(io, INSIDE)).state).toBe("made");
     expect(files.get(KEY_FILES.serverId)?.text).toBe(idLine(1));
   });
 
   it("stops the start on a key file of another key than the one this server was made with, or of none, and on an empty one", async () => {
     const swapped = volume([KEY_FILES.server, KEY_FILES.serverId], [], { [KEY_FILES.server]: keyLine(3), [KEY_FILES.serverId]: idLine(1) });
-    await expect(ensureServerKey(swapped.io)).rejects.toThrow("another key than the one this server was made with");
+    await expect(ensureServerKey(swapped.io, INSIDE)).rejects.toThrow("another key than the one this server was made with");
     expect(swapped.files.get(KEY_FILES.serverId)?.text).toBe(idLine(1));
     for (const text of [envLine("SERVER_KEY", "short"), "garbage", `${keyLine(1)}${keyLine(2)}`]) {
       const broken = volume([KEY_FILES.server], [], { [KEY_FILES.server]: text });
-      await expect(ensureServerKey(broken.io), text).rejects.toThrow(`${KEY_FILES.server} holds no server key`);
+      await expect(ensureServerKey(broken.io, INSIDE), text).rejects.toThrow(`${KEY_FILES.server} holds no server key`);
       expect(broken.runs, text).toEqual([]);
     }
     // Its own words: removing it makes no new key while its id stays, and a new volume is a new server to every app set up for this one.
@@ -232,7 +237,7 @@ describe("the server's identity key", () => {
       ["of no key", volume([KEY_FILES.server], [], { [KEY_FILES.server]: "garbage" })],
       ["swapped", swapped],
     ] as const) {
-      const refused = await ensureServerKey(made.io).then(
+      const refused = await ensureServerKey(made.io, INSIDE).then(
         () => "",
         (error: unknown) => (error instanceof Refusal ? error.message : "not a refusal"),
       );
@@ -241,7 +246,7 @@ describe("the server's identity key", () => {
       expect(refused, what).not.toContain("remove it");
     }
     const empty = volume([KEY_FILES.server], [KEY_FILES.server]);
-    await expect(ensureServerKey(empty.io)).rejects.toThrow(`${KEY_FILES.server} is empty: it is this server's identity key`);
+    await expect(ensureServerKey(empty.io, INSIDE)).rejects.toThrow(`${KEY_FILES.server} is empty: it is this server's identity key`);
     expect(empty.runs).toEqual([]);
     expect(empty.secured).toEqual([]);
   });
@@ -254,5 +259,79 @@ describe("the server's identity key", () => {
     expect(await ensureKeys(io)).toBe("made");
     expect(files.get(KEY_FILES.server)?.text).toBe(keyLine(1));
     expect(files.get(KEY_FILES.serverId)?.text).toBe(idLine(1));
+  });
+});
+
+describe("the server's identity key, on a database of the person's own", () => {
+  /** The person's own database, answering `answer` each time it is asked, each ask written into `runs` beside the key tools' runs. */
+  function own(answer: OwnDatabaseAnswer, runs: string[] = []): { readonly database: KeyDatabase; readonly runs: string[] } {
+    const ask = () => {
+      runs.push(`asked: ${answer.database}`);
+      return Promise.resolve(answer);
+    };
+    return { database: { kind: "own", ask }, runs };
+  }
+
+  const refusalOf = (made: ReturnType<typeof volume>, database: KeyDatabase) =>
+    ensureServerKey(made.io, database).then(
+      () => "",
+      (error: unknown) => (error instanceof Refusal ? error.message : "not a refusal"),
+    );
+
+  it("is made on a new volume once the database answered that no server used it, asked before the core makes the key", async () => {
+    const made = volume();
+    expect(await ensureServerKey(made.io, own({ database: "new" }, made.runs).database)).toEqual({ state: "made", key: serverKey(1).public });
+    expect(made.runs).toEqual(["asked: new", "server-key new"]);
+    expect(made.files.get(KEY_FILES.serverId)?.text).toBe(idLine(1));
+  });
+
+  it("stops a new volume's start on a database a server's migrations ran on, making no key and saying what to do", async () => {
+    const made = volume([KEY_FILES.backend, KEY_FILES.edge], [], {}, [VOLUME.keys]);
+    const said = await refusalOf(made, own({ database: "used", version: 48 }, made.runs).database);
+    expect(said).toBe(
+      "This server's identity key (/data/keys/server.env) is missing, and your database (DATABASE_URL) already belongs to a server: the backend's " +
+        "migrations ran there (version 48), and every account in it belongs to that server's key. " +
+        "If this is that server, restore /data/keys/server.env and /data/keys/server-id.env from a backup of its volume and start again. " +
+        "If the database is meant to be new, point DATABASE_URL at an empty database. A new key here would make another server: every app set up " +
+        "for the one that used this database would stop and show that the server changed, and the accounts in it couldn't be opened.",
+    );
+    expect(made.runs).toEqual(["asked: used"]);
+    expect(made.files.has(KEY_FILES.server)).toBe(false);
+    expect(made.files.has(KEY_FILES.serverId)).toBe(false);
+  });
+
+  it("makes no key on a guess: a database it couldn't ask stops the start, in words that say why and what to change", async () => {
+    for (const [answer, words] of [
+      [{ database: "unreachable", code: "ECONNREFUSED" }, ["didn't answer (ECONNREFUSED)", "DATABASE_TLS=verify", "The next start asks again."]],
+      [{ database: "unreachable", code: "none" }, ["didn't answer (no error code)"]],
+      [{ database: "refused", code: "28P01" }, ["refused the connection (SQLSTATE 28P01: the user or password in DATABASE_URL is wrong)"]],
+      [{ database: "refused", code: "3D000" }, ["(SQLSTATE 3D000: the database DATABASE_URL names doesn't exist: make it, empty, first)"]],
+      [{ database: "refused", code: "XX000" }, ["refused the connection (SQLSTATE XX000)."]],
+      [
+        { database: "misconfigured", variables: "DATABASE_TLS,DATABASE_URL", details: "DATABASE_TLS: a unix socket carries no TLS" },
+        ["DATABASE_TLS and DATABASE_URL can't be read as the backend reads them: DATABASE_TLS: a unix socket carries no TLS.", "Fix it and start again."],
+      ],
+    ] as const) {
+      const made = volume();
+      const said = await refusalOf(made, own(answer, made.runs).database);
+      for (const word of [...words, "it couldn't ask, so the start stops here and has made no key"]) {
+        expect(said, answer.database).toContain(word);
+      }
+      expect(made.runs, answer.database).toEqual([`asked: ${answer.database}`]);
+      expect(made.files.size, answer.database).toBe(0);
+    }
+  });
+
+  it("keeps a kept key without asking, and leaves a volume's own refusals as they are, the database never asked", async () => {
+    const asking: KeyDatabase = { kind: "own", ask: () => Promise.reject(new Error("the database was asked")) };
+    const kept = volume([KEY_FILES.server, KEY_FILES.serverId], [], { [KEY_FILES.server]: keyLine(1), [KEY_FILES.serverId]: idLine(1) });
+    expect(await ensureServerKey(kept.io, asking)).toEqual({ state: "kept", key: serverKey(1).public });
+    const idOnly = volume([KEY_FILES.serverId], [], { [KEY_FILES.serverId]: idLine(1) });
+    expect(await refusalOf(idOnly, asking)).toContain(`${KEY_FILES.serverId} holds its key's id`);
+    for (const written of RAN_HERE) {
+      expect(await refusalOf(volume([], [], {}, [written.folder]), asking), written.folder).toContain(written.folder);
+    }
+    const swapped = volume([KEY_FILES.server, KEY_FILES.serverId], [], { [KEY_FILES.server]: keyLine(3), [KEY_FILES.serverId]: idLine(1) });
+    expect(await refusalOf(swapped, asking)).toContain("another key than the one this server was made with");
   });
 });

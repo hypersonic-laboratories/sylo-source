@@ -4,6 +4,7 @@
 // read their own when they start, and nothing prints a key. The server key's id is public and read by both.
 import { Refusal } from "./files.ts";
 import { ROOT, USERS, type User, VOLUME } from "./layout.ts";
+import { type OwnDatabaseAnswer, unansweredSaid } from "./own-database.ts";
 import { insideDatabaseUrl } from "./variables.ts";
 
 export const KEY_FILES = {
@@ -110,7 +111,8 @@ export function keepFile(io: Pick<SecretsIo, "isEmpty" | "secure">, path: string
 
 /**
  * What a server writes on its volume only once its first start made its key, each after it: Postgres's cluster, the accounts' objects, the backend's files,
- * the front door's certificates. Any of them with the key gone is a key lost, never a first start. A person's own database (DATABASE_URL) is no folder here.
+ * the front door's certificates. Any of them with the key gone is a key lost, never a first start. A person's own database (DATABASE_URL) is no folder here:
+ * it is asked (`KeyDatabase`).
  */
 export const RAN_HERE = [
   { folder: VOLUME.postgres, what: "its database" },
@@ -123,7 +125,13 @@ export const RAN_HERE = [
 const RESTORE_KEY =
   "Restore it from a backup of this volume. Starting on a new volume instead makes a new server: every app set up for this one stops and shows that the server changed, and the accounts on this one can't be opened there.";
 
-/** A kept server key, its id named as at its first start; a new one only on a volume no server ran on. */
+/**
+ * The database a new key would be made for: the one inside the image, which only a server writes and whose folder `RAN_HERE` reads, or the person's
+ * own, which a whole new volume says nothing about and which is asked instead, connected as the backend will be.
+ */
+export type KeyDatabase = { readonly kind: "inside" } | { readonly kind: "own"; readonly ask: () => Promise<OwnDatabaseAnswer> };
+
+/** A kept server key, its id named as at its first start; a new one only on a volume no server ran on, for a database no server used. */
 export interface ServerKeyState {
   readonly state: "made" | "kept";
   readonly key: ServerKeyPublic;
@@ -136,32 +144,8 @@ function keptValue(text: string, name: string): string | undefined {
   return text.match(KEPT_LINE(name))?.[1];
 }
 
-/**
- * The server's identity key: kept at every start once made, and never made over one the volume had. Its key is the identity of every account on the
- * server, which apps pinned and whose chains name its id (crypto objects spec, rule 367): a new one would be another server to every app set up for this
- * one, and its accounts could not be opened. So a start that finds the key gone, from a volume that had one (its id is kept beside it) or that a server
- * ran on (`RAN_HERE`), stops and says so; a key file of another key than the id kept, or of no key, or empty, stops it too. The key is written before its id, so a start
- * cut short between the two leaves a key whose id the next start writes, never an id with no key.
- */
-export async function ensureServerKey(io: SecretsIo): Promise<ServerKeyState> {
-  if (io.exists(KEY_FILES.server)) {
-    // Its own words, not `keepFile`'s: removing it makes no new key, as its id stays, and a new key would be another server.
-    if (io.isEmpty(KEY_FILES.server)) {
-      throw new Refusal(`${KEY_FILES.server} is empty: it is this server's identity key, which every app set up for it checks. ${RESTORE_KEY}`);
-    }
-    io.secure(KEY_FILES.server, USERS.edge);
-    const seed = keptValue(io.read(KEY_FILES.server), SERVER_SECRET);
-    if (seed === undefined) {
-      throw new Refusal(`${KEY_FILES.server} holds no server key: it is this server's identity key, which every app set up for it checks. ${RESTORE_KEY}`);
-    }
-    const key = await io.serverKeyPublic(seed);
-    const named = io.exists(KEY_FILES.serverId) ? keptValue(io.read(KEY_FILES.serverId), SERVER_KEY_ID) : undefined;
-    if (named !== undefined && named !== key.server) {
-      throw new Refusal(`${KEY_FILES.server} holds another key than the one this server was made with. ${RESTORE_KEY}`);
-    }
-    io.write(KEY_FILES.serverId, envLine(SERVER_KEY_ID, key.server), ROOT, 0o644);
-    return { state: "kept", key };
-  }
+/** Stops a start that finds no key file on a volume that had a key, or that a server ran on: its key is lost, never to be made again there. */
+function refuseLostKey(io: Pick<SecretsIo, "exists" | "holdsAnything">): void {
   if (io.exists(KEY_FILES.serverId)) {
     throw new Refusal(
       `This server's identity key (${KEY_FILES.server}) is gone, but a server ran on this volume: ${KEY_FILES.serverId} holds its key's id. ${RESTORE_KEY}`,
@@ -182,6 +166,56 @@ export async function ensureServerKey(io: SecretsIo): Promise<ServerKeyState> {
     throw new Refusal(
       `This server's identity key (${KEY_FILES.server}) is gone, but a server ran on this volume: ${ran.folder} holds ${ran.what}. ${RESTORE_KEY}`,
     );
+  }
+}
+
+/** Returns only for a database that answered it is new; a used one, or one that couldn't say, stops the start before any key is made. */
+function refuseUsedDatabase(answer: OwnDatabaseAnswer): void {
+  if (answer.database === "new") {
+    return;
+  }
+  if (answer.database === "used") {
+    throw new Refusal(
+      `This server's identity key (${KEY_FILES.server}) is missing, and your database (DATABASE_URL) already belongs to a server: the backend's ` +
+        `migrations ran there (version ${answer.version}), and every account in it belongs to that server's key. ` +
+        `If this is that server, restore ${KEY_FILES.server} and ${KEY_FILES.serverId} from a backup of its volume and start again. ` +
+        "If the database is meant to be new, point DATABASE_URL at an empty database. A new key here would make another server: every app set up " +
+        "for the one that used this database would stop and show that the server changed, and the accounts in it couldn't be opened.",
+    );
+  }
+  throw new Refusal(unansweredSaid(answer) ?? "Your database (DATABASE_URL) gave no answer the start can read, so it has made no key.");
+}
+
+/**
+ * The server's identity key: kept at every start once made, and never made over one the volume had. Its key is the identity of every account on the
+ * server, which apps pinned and whose chains name its id (crypto objects spec, rule 367): a new one would be another server to every app set up for this
+ * one, and its accounts could not be opened. So a start that finds the key gone, from a volume that had one (its id is kept beside it) or that a server
+ * ran on (`RAN_HERE`), or for a database of the person's own that a server's migrations ran on, stops and says so; a key file of another key than the id
+ * kept, or of no key, or empty, stops it too. A key is made only once that database answered that it is new: no answer is never taken for one. The key is
+ * written before its id, so a start cut short between the two leaves a key whose id the next start writes, never an id with no key.
+ */
+export async function ensureServerKey(io: SecretsIo, database: KeyDatabase): Promise<ServerKeyState> {
+  if (io.exists(KEY_FILES.server)) {
+    // Its own words, not `keepFile`'s: removing it makes no new key, as its id stays, and a new key would be another server.
+    if (io.isEmpty(KEY_FILES.server)) {
+      throw new Refusal(`${KEY_FILES.server} is empty: it is this server's identity key, which every app set up for it checks. ${RESTORE_KEY}`);
+    }
+    io.secure(KEY_FILES.server, USERS.edge);
+    const seed = keptValue(io.read(KEY_FILES.server), SERVER_SECRET);
+    if (seed === undefined) {
+      throw new Refusal(`${KEY_FILES.server} holds no server key: it is this server's identity key, which every app set up for it checks. ${RESTORE_KEY}`);
+    }
+    const key = await io.serverKeyPublic(seed);
+    const named = io.exists(KEY_FILES.serverId) ? keptValue(io.read(KEY_FILES.serverId), SERVER_KEY_ID) : undefined;
+    if (named !== undefined && named !== key.server) {
+      throw new Refusal(`${KEY_FILES.server} holds another key than the one this server was made with. ${RESTORE_KEY}`);
+    }
+    io.write(KEY_FILES.serverId, envLine(SERVER_KEY_ID, key.server), ROOT, 0o644);
+    return { state: "kept", key };
+  }
+  refuseLostKey(io);
+  if (database.kind === "own") {
+    refuseUsedDatabase(await database.ask());
   }
   const made = await io.newServerKey();
   io.write(KEY_FILES.server, envLine(SERVER_SECRET, made.private), USERS.edge);

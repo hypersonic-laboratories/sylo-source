@@ -54,6 +54,7 @@ export const CAPS = {
   connect_any: { minor: 191 },
   connector_names: { what: "each connector of the connectors frame carries its name, which a device shows for a connector its own build lacks (#5897)" },
   connectors: { minor: 74 },
+  contacts: { what: "the blocked, muted and contacts lists in a person's Sylo, and a hello between two Sylos (rules 1112 to 1115)" },
   conversation_source: { minor: 75 },
   custom_connectors: { what: "custom_probe, custom_connect, custom_proposed, custom_consent: a device adds an MCP server by address (rules 1148 to 1155)" },
   data_list_whole: { what: "a data_sessions row names no run and may say program, writer and startedMs; a full frame is the whole list (#4122)" },
