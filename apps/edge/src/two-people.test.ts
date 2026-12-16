@@ -4,7 +4,7 @@
 //
 // What this leaves untested: a card and a line statement made by a real phone (the native core's own tests hold those), a rotation of the account's own chain
 // with its link (the rotation vectors' chains hold no key a test can sign with: ./peers.test.ts checks what the desk does at one), and a Sylo on the person's
-// computer (rule 48, not built here).
+// computer (rule 48: ./two-people-home.test.ts).
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import cryptoModule from "@sylo/crypto/sylo_crypto.wasm";

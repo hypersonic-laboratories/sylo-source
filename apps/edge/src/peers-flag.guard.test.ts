@@ -88,7 +88,8 @@ describe("the flag of rule 40", () => {
     const flag = 'return this.#listed("blocked", account) || !this.#admitted(account);';
     expect(method(DESK, "#hidden")).toContain(flag);
     expect(naming(/#admitted\(/u)).toEqual([]);
-    expect(naming(/#listed\("blocked"/u)).toEqual(["#setListed"]);
+    // `#setListed` reads the person's own list for its bound from the table, not through `#listed`, which holds the relay's blocks too at home.
+    expect(naming(/#listed\("blocked"/u)).toEqual([]);
     // In `#store` the decision is made first, from a view that was built with no flag, and the flag is applied to it after.
     const storing = method(DESK, "#store");
     const decided = storing.indexOf("senderDecision(this.#senderView(");
@@ -127,7 +128,8 @@ describe("the flag of rule 40", () => {
     const writers = (table: string): string[] =>
       [...all].filter(([, text]) => new RegExp(`(?:INSERT[A-Z ]* INTO|UPDATE|DELETE FROM) ${table}\\b`, "u").test(text)).map(([name]) => name);
     expect(writers("peer_senders")).toEqual(["#block", "#keepSender", "#sweep"]);
-    expect(writers("peer_seen")).toEqual(["#block", "#sweep", "#keepTaken", "#reachIds", "#uncount"]);
+    // A relay reaches ids by `#reachHome`, as a pass does by `#reachIds` (the home spec, rule 77).
+    expect(writers("peer_seen")).toEqual(["#block", "#sweep", "#keepTaken", "#reachIds", "#uncount", "#reachHome"]);
     const block = method(DESK, "#block");
     // Of the sender's row, `#block` writes the one column that is the receiver's; of its ids, the one word that says what was charged.
     expect(block.match(/UPDATE peer_senders SET [^"]*/gu)).toEqual(["UPDATE peer_senders SET charged = 0 WHERE account = ?"]);
@@ -145,7 +147,8 @@ describe("the flag of rule 40", () => {
     const naming = (pattern: RegExp): string[] => [...all].filter(([, text]) => pattern.test(text)).map(([name]) => name);
     // Every statement that reads the stored envelopes, by the method it stands in: the sweep's count of what passed its `exp` (the receiver's own not-opened
     // count), the others' part of the 1000 stored (a shared total, rule 40's residue), and the fetch of bytes to open, after the decision.
-    expect(naming(/SELECT [^"`]*(?:FROM|JOIN) peer_items\b/u)).toEqual(["#sweep", "#senderView", "#storedItem", "#openStored"]);
+    // At a relay, the half that hands envelopes on chooses them, and an answer finds the one it is for: both after what counts as held was decided.
+    expect(naming(/SELECT [^"`]*(?:FROM|JOIN) peer_items\b/u)).toEqual(["#sweep", "#senderView", "#storedItem", "#openStored", "#handOn", "#homeAck"]);
     expect(naming(/(?:INSERT[A-Z ]* INTO|UPDATE|DELETE FROM) peer_items\b/u)).toEqual(["#block", "#sweep", "#keepItem", "#drop"]);
     // What decides names no stored envelope, and nothing that fetches or opens one.
     for (const name of ["frame", "#reachIds", "#checkable", "#unreached", "#openable", "#uncount", "rotated", "#senderView"]) {
@@ -170,7 +173,10 @@ describe("the flag of rule 40", () => {
     }
     // The devices are told of a taken id whether or not its envelope was kept: the same work for a sender that is blocked or not.
     const put = method(DESK, "put");
-    expect(put).toMatch(/if \(outcome\.taken !== undefined\) \{\s*this\.#host\.changed\(\);/u);
+    // A relay's reach and hand-on stand beside it, the same work at the same moment (the home spec, rule 77).
+    expect(put).toMatch(
+      /if \(outcome\.taken !== undefined\) \{\s*this\.#reachHome\(this\.#host\.now\(\)\);\s*this\.#handSoon\(\);\s*this\.#host\.changed\(\);/u,
+    );
     expect(put).not.toMatch(/outcome\.keep/u);
   });
 
@@ -179,9 +185,25 @@ describe("the flag of rule 40", () => {
     const naming = (pattern: RegExp): string[] => [...all].filter(([, text]) => pattern.test(text)).map(([name]) => name);
     // The blocked and muted lists: taken from the backend's read, counted and paged for the devices, changed by a device, blocked, swept, and read for the
     // flag by `#listed` alone.
-    expect(naming(/peer_lists/u)).toEqual(["#takeBlocks", "#takeEntry", "#list", "#count", "#listed", "#block", "frame", "page", "#setListed", "#sweepMarks"]);
+    // At a relay the runtime's snapshot replaces them (`#takeSnapshot`), and at home it is built from them (`homeLists`).
+    expect(naming(/peer_lists/u)).toEqual([
+      "#takeBlocks",
+      "#takeEntry",
+      "#list",
+      "#count",
+      "#listed",
+      "#block",
+      "frame",
+      "page",
+      "#setListed",
+      "#sweepMarks",
+      "#takeSnapshot",
+      "#snapshotListed",
+      "homeLists",
+    ]);
     // The test pairs, which admission is: kept with the account's own read, told to the devices, and read for the flag by `#admitted` alone.
-    expect(naming(/testPeers/u)).toEqual(["#self", "#readSelfAnswer", "#admitted", "frame"]);
+    // At home they are the relay's read, told to the runtime (`#tellSelf`) and kept there as its own (`homeSelf`).
+    expect(naming(/testPeers/u)).toEqual(["#self", "#readSelfAnswer", "#admitted", "frame", "#tellSelf", "homeSelf"]);
   });
 
   it("asks for a contact's record in the half of a pass that decides, for every sender it walks, and never in the half that opens stored envelopes", () => {
@@ -199,5 +221,135 @@ describe("the flag of rule 40", () => {
     for (const name of writers) {
       expect(method(DESK, "#openStored"), name).not.toContain(`${name}(`);
     }
+  });
+});
+
+describe("the flag of rule 40 at a relay (the home spec, rule 77)", () => {
+  it("reaches ids with one statement over what is kept of a sender and the contacts list, and nothing else", () => {
+    const reach = method(DESK, "#reachHome");
+    expect(reach).not.toMatch(FLAG);
+    expect(reach).not.toMatch(/peer_items|peer_handed|peer_records|state IN|#storedItem|envelope/u);
+    // Both counts go at once, stored or not, for every id of a sender with a pin, while the runtime is there to open.
+    expect(reach.match(/UPDATE peer_seen SET [^"]*/gu)).toEqual([
+      "UPDATE peer_seen SET held = 0, kept = 0 WHERE kept = 1 AND exp > ? AND sender IN (SELECT account FROM peer_contacts)",
+    ]);
+    expect(reach).toMatch(/if \(this\.#host\.tunnel\?\.open\(\) === undefined\) \{\s*return;/u);
+  });
+
+  it("reaches no hand-on work in a put's turn: nothing it calls reads, encodes or sends an envelope to the runtime, and the tick is a timer's", () => {
+    const handing = /#handLater\(|#handOn\(|#handOne\(|#handing\b|toHome\(|peerItemFrame\(|fitLine\(/u;
+    for (const name of [
+      "put",
+      "#loadChain",
+      "#store",
+      "#sweep",
+      "#senderView",
+      "#sender",
+      "#keepTaken",
+      "#keepItem",
+      "#keepSender",
+      "#reachHome",
+      "#handSoon",
+    ]) {
+      expect(method(DESK, name), name).not.toMatch(handing);
+    }
+    const soon = method(DESK, "#handSoon");
+    expect(soon).toMatch(
+      /this\.#handTimer = setTimeout\(\(\) => this\.#tick\(\), \(Math\.floor\(now \/ HAND_EVERY_MS\) \+ 1\) \* HAND_EVERY_MS - now \+ jitter\);/u,
+    );
+    expect(soon).not.toMatch(/this\.#host\.now\(\)|peer_items|envelope/u);
+  });
+
+  it("reaches an id a put took, and only records that there may be work to hand on, whether or not its envelope was kept", () => {
+    const put = method(DESK, "put");
+    expect(put).toMatch(
+      /if \(outcome\.taken !== undefined\) \{\s*this\.#reachHome\(this\.#host\.now\(\)\);\s*this\.#handSoon\(\);\s*this\.#host\.changed\(\);/u,
+    );
+    expect(put).not.toMatch(/outcome\.keep|outcome\.charge/u);
+  });
+
+  it("hands envelopes on, answers acks and runs the runtime's asks writing nothing of a sender and reading no flag", () => {
+    for (const name of [
+      "homeOpened",
+      "fromHome",
+      "homeDue",
+      "homeAlarm",
+      "#homeFrame",
+      "#handLater",
+      "#handOn",
+      "#handSafely",
+      "#handOne",
+      "#unhand",
+      "#waitHanded",
+      "#record",
+      "#askRecord",
+      "#homeState",
+      "#homeAck",
+      "#homeReady",
+      "#readyCode",
+      "#homePut",
+      "#standingCode",
+      "#countPut",
+      "#putResult",
+      "#handSoon",
+      "#tick",
+    ]) {
+      const text = method(DESK, name);
+      expect(text, name).not.toMatch(FLAG);
+      expect(text, name).not.toMatch(/(?:INSERT[A-Z ]* INTO|UPDATE|DELETE FROM) peer_(?:seen|senders)\b|#keepSender|#keepTaken|#uncount/u);
+    }
+    // The lists the runtime tells go through the one door a device's change does, so the flag's lists keep their writers.
+    expect(method(DESK, "#homeList")).toMatch(/await this\.set\(set\);/u);
+    expect(method(DESK, "#homeList")).not.toMatch(/peer_lists|peer_seen|peer_senders/u);
+    // An answer to an envelope that was handed deletes it through `#drop`, and nothing else of the store.
+    expect(method(DESK, "#homeAck").match(/(?:INSERT[A-Z ]* INTO|UPDATE|DELETE FROM) peer_\w+/gu)).toEqual(["DELETE FROM peer_handed"]);
+  });
+});
+
+describe("the relay's lists at home (the home spec, rules 77 and 78)", () => {
+  it("are told only by a device's change and by the snapshot at a tunnel's start, never from an answer to an envelope", () => {
+    const all = methods(DESK);
+    const naming = (pattern: RegExp): string[] => [...all].filter(([, text]) => pattern.test(text)).map(([name]) => name);
+    expect(naming(/listFrame\(/u)).toEqual(["set"]);
+    expect(naming(/snapshotParts\(/u)).toEqual(["homeLists"]);
+    expect(naming(/type: "peer_(?:list|snapshot)"/u)).toEqual([]);
+    // Nothing the runtime does with a handed envelope reaches them.
+    for (const name of ["homeItem", "#homeItem", "#takeHanded", "#takeHandedPin", "#openHanded", "#storedAt", "#handle", "#open", "#takeRecord", "#takeCard"]) {
+      expect(method(DESK, name), name).not.toMatch(/peer_list|listFrame|snapshotParts|homeLists|this\.set\(|#setContact|#setListed/u);
+    }
+  });
+
+  it("are changed at a relay from an answer to an envelope never: an answer moves a contact's state at most", () => {
+    expect(method(DESK, "#homeAck")).not.toMatch(/peer_contacts|peer_lists|this\.set\(|#homeList|#takeSnapshot/u);
+  });
+
+  it("tells the relay from these methods alone, each only the frames it may", () => {
+    const all = methods(DESK);
+    const telling = [...all].filter(([, text]) => /relay\??\.tell\(/u.test(text)).map(([name]) => name);
+    expect(telling).toEqual(["set", "homeLists", "#tellState", "#homeItem", "#openHanded"]);
+    const kinds = (name: string): string[] => [...new Set(method(DESK, name).match(/type: "peer_\w+"/gu) ?? [])].sort();
+    // `set` tells a device's change (`listFrame`) and the contact's state (`#tellState`); `homeLists` the snapshot's parts (`snapshotParts`).
+    expect(method(DESK, "set")).toMatch(/relay\?\.tell\(listFrame\(frame\)\)/u);
+    expect(kinds("set")).toEqual([]);
+    expect(method(DESK, "homeLists")).toMatch(/const parts = snapshotParts\(/u);
+    expect(kinds("homeLists")).toEqual([]);
+    expect(kinds("#tellState")).toEqual(['type: "peer_state"']);
+    expect(kinds("#homeItem")).toEqual(['type: "peer_ack"']);
+    expect(kinds("#openHanded")).toEqual(['type: "peer_ack"']);
+  });
+
+  it("lifts no block from a snapshot: its methods unblock nothing and go through no device's door", () => {
+    for (const name of ["#snapshotPart", "#takeSnapshot", "#snapshotContact", "#snapshotListed", "#dropStaged"]) {
+      const text = method(DESK, name);
+      expect(text, name).not.toMatch(
+        /gone = 1|DELETE FROM peer_lists WHERE list = 'blocked'|list = 'blocked' AND account = \? AND gone = 1|#setListed|this\.set\(|#takeEntry|#takeBlocks/u,
+      );
+    }
+    // The muted list is the one it replaces; blocks it only adds.
+    expect(method(DESK, "#takeSnapshot").match(/DELETE FROM peer_lists[^"]*/gu)).toEqual(["DELETE FROM peer_lists WHERE list = 'muted'"]);
+  });
+
+  it("hands one envelope a turn, the event loop running between", () => {
+    expect(method(DESK, "#handOn")).toMatch(/for \(const \{ seq \} of rows\) \{[\s\S]*?await yieldTurn\(\);[\s\S]*?#handSafely\(/u);
   });
 });

@@ -46,6 +46,9 @@ import {
   MAX_MAILBOX_ITEMS,
   MAX_NUMBER,
   MOVE_MINOR,
+  PEERS_MINOR,
+  type PeerToHomeFrame,
+  type PeerToRelayFrame,
   type RuntimeChannelEnd,
   STALE_INTENT,
   type ToHomeFrame,
@@ -226,6 +229,19 @@ export interface RelaySides {
     tunnelOpened(minor: number): void;
     due(): number | undefined;
   };
+  /**
+   * The route between two people's Sylos for the computer's Sylo (rules 77 and 78; ../peers.ts): the relay answers it, keeps the envelopes and hands them
+   * on, and makes the calls the runtime asks for. Its frames, the tunnel's accepting, when it next needs the alarm, and the alarm.
+   */
+  readonly peers?: {
+    opened(): Promise<void>;
+    /** A frame of the runtime's, with the id of the tunnel it came on. */
+    frame(frame: PeerToRelayFrame, tunnel: string): Promise<void>;
+    /** The open tunnel closed. */
+    closed(): void;
+    due(): number | undefined;
+    alarm(): Promise<void>;
+  };
   readonly now?: () => number;
 }
 
@@ -403,6 +419,7 @@ export class Relay {
       if (expired > 0) {
         this.#sides.log("home.mailbox", { step: "expired", count: expired });
       }
+      void this.#sides.peers?.alarm().catch((error: unknown) => this.#sides.failed(error));
       this.#schedule();
     });
   }
@@ -601,6 +618,23 @@ export class Relay {
     return true;
   }
 
+  /** The open tunnel's id, when one is open at a minor that carries the route between two people's Sylos (rules 77 and 78). */
+  peersTunnel(): string | undefined {
+    const tunnel = this.#openTunnel();
+    const attachment = tunnel === undefined ? undefined : tunnelOf(tunnel);
+    return attachment !== undefined && (attachment.minor ?? 0) >= PEERS_MINOR ? attachment.id : undefined;
+  }
+
+  /** A frame of the route on the open tunnel, when its minor carries the route: false when there is none to send it on. */
+  toHomePeers(frame: PeerToHomeFrame): boolean {
+    const tunnel = this.#openTunnel();
+    if (tunnel === undefined || (tunnelOf(tunnel)?.minor ?? 0) < PEERS_MINOR) {
+      return false;
+    }
+    this.#toHome(tunnel, frame);
+    return true;
+  }
+
   /** A piece of a call held for the computer (rule 62), which counts toward no limit of rule 33's, bounded by what the relay holds of the call. */
   toHomeCallsData(bytes: Uint8Array): void {
     const tunnel = this.#openTunnel();
@@ -713,6 +747,15 @@ export class Relay {
       case "call_get":
         // A tunnel whose welcome said no calls gets none: its frames are dropped, as the runtime doesn't send them (rule 55).
         await this.#sides.calls?.frame(frame);
+        return;
+      case "peer_ack":
+      case "peer_ready":
+      case "peer_put":
+      case "peer_state":
+      case "peer_list":
+      case "peer_snapshot":
+        // Beside the tunnel's other frames, in their own order: a route's call or a record's read never holds up a channel (rules 77 and 78).
+        void this.#sides.peers?.frame(frame, attachment.id).catch((error: unknown) => this.#sides.failed(error));
         return;
     }
   }
@@ -858,6 +901,10 @@ export class Relay {
     this.#deliver(socket);
     this.#deliverConnects(socket);
     this.#sides.calls?.tunnelOpened(minor);
+    if (minor >= PEERS_MINOR) {
+      // The peer line after the mailbox, beside the tunnel's frames: the account's own read and the records it may ask for never hold up a channel (rule 77).
+      void this.#sides.peers?.opened().catch((error: unknown) => this.#sides.failed(error));
+    }
     this.#schedule();
   }
 
@@ -992,6 +1039,7 @@ export class Relay {
     }
     this.#buckets.clear();
     this.#gateway?.closed();
+    this.#sides.peers?.closed();
     this.#writeDay(true);
     if (event !== undefined) {
       this.#observe(event);
@@ -1737,6 +1785,10 @@ export class Relay {
     const calls = this.#sides.calls?.due();
     if (calls !== undefined) {
       due.push(calls);
+    }
+    const peers = this.#sides.peers?.due();
+    if (peers !== undefined) {
+      due.push(peers);
     }
     if (due.length === 0) {
       void this.#sides.ctx.storage.deleteAlarm();

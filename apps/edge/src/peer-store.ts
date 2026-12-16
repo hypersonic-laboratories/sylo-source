@@ -15,7 +15,19 @@
 // sender's epoch are inside the seal (rule 37). Nothing here is the person's own gate, so every account runs it the same (rule 31).
 
 /** The tables the route's desk keeps (peers.ts): the object's own, which no package carries and no import replaces (`OWN_TABLES`, package.ts). */
-export const PEER_TABLES = ["peer_lists", "peer_contacts", "peer_items", "peer_seen", "peer_senders", "peer_opened", "peer_hellos"] as const;
+export const PEER_TABLES = [
+  "peer_lists",
+  "peer_contacts",
+  "peer_items",
+  "peer_seen",
+  "peer_senders",
+  "peer_opened",
+  "peer_hellos",
+  "peer_records",
+  "peer_handed",
+  "peer_told_blocks",
+  "peer_staged",
+] as const;
 /** The prefix of the desk's keys: the object's own too (`OWN_KEY_PREFIXES`, package.ts). */
 export const PEER_KEY_PREFIX = "peers.";
 

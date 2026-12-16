@@ -36,9 +36,9 @@ export class HomePerson extends TestPerson {
   /** A second device of the account, joined before the Sylo moved in: listed by every head, never the home. */
   readonly other: DevDevice;
 
-  /** `inCloud`: the Sylo starts in the cloud, and moves in only once `homeOn` adds the head. */
-  constructor(options: { readonly inCloud?: boolean } = {}) {
-    super();
+  /** `inCloud`: the Sylo starts in the cloud, and moves in only once `homeOn` adds the head. `scopes`: the genesis's, `peers` among them for the route. */
+  constructor(options: { readonly inCloud?: boolean; readonly scopes?: readonly string[] } = {}) {
+    super(options.scopes);
     this.runtime = this.crypto.createActivation();
     this.other = this.join();
     if (options.inCloud !== true) {

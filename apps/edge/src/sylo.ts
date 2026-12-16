@@ -591,8 +591,8 @@ import {
   offersDriveMine,
   offersGhost,
   offersHandsTo,
-  offersPeerRoute,
   readDeployment,
+  refusesPeerRoute,
   requiresHostProof,
   syloJurisdiction,
   syloJurisdictionFor,
@@ -872,7 +872,8 @@ import { routineSendWords, type SendWords, taskSendWords, turnSendWords } from "
 import { senderWords } from "./sent-from-words.ts";
 import { coreSigner, readServiceKey } from "./service-key.ts";
 import { servicesFor } from "./services/choose.ts";
-import { instanceOptions, onlyTheirChrome, type Services, whenOffered } from "./services/services.ts";
+import type { PeerRoute } from "./services/peers.ts";
+import { instanceOptions, onlyTheirChrome, type Service as PlaceService, type Services, whenOffered } from "./services/services.ts";
 import { planSaidBy } from "./services/spend-day.ts";
 import { sessionControl } from "./session-control.ts";
 import { PendingControls, planOf } from "./session-control-pending.ts";
@@ -1017,6 +1018,10 @@ function syloIn(env: SyloEnv, jurisdiction: Jurisdiction | undefined): DurableOb
 /** Each Sylo is named by its account and slot (`<account>.main`), or where dev tokens are taken, by a dev user's id. */
 export function syloId(env: SyloEnv, name: string): DurableObjectId {
   return syloNamespace(env, name).idFromName(name);
+}
+
+function sameAccountBytes(a: Uint8Array, b: Uint8Array): boolean {
+  return a.length === b.length && a.every((byte, at) => byte === b[at]);
 }
 
 /**
@@ -5203,6 +5208,14 @@ export class Sylo extends DurableObject<SyloEnv> {
       gateway: { env: this.env, spend: { limit: (held) => this.#spend.limit(held), as: (category) => this.#spend.shared(category) } },
       ledger: () => this.#spend.ledger(),
       ...(this.#relayCalls === undefined ? {} : { calls: relayCallsPlug(this.#relayCalls) }),
+      // The route between two people's Sylos for the computer's (the home spec, rules 77 and 78): this object's desk, which holds no key here.
+      peers: {
+        opened: async () => this.#peers()?.homeOpened(),
+        frame: async (frame, tunnel) => this.#peers()?.fromHome(frame, tunnel),
+        closed: () => this.#peersDesk?.relayClosed(),
+        due: () => this.#peersDesk?.homeDue(),
+        alarm: async () => this.#peers()?.homeAlarm(),
+      },
     });
   }
 
@@ -5370,6 +5383,19 @@ export class Sylo extends DurableObject<SyloEnv> {
       noTail: () => this.#noTail(),
       calls: () => this.#calls,
       adoptPart: (call, part, bytes) => this.#callMedia.recordings.adopt(call, part, bytes),
+      // What the relay hands of the route between two people's Sylos, which this object's desk checks and opens (the home spec, rules 77 and 78).
+      peers: {
+        frame: async (frame) => {
+          const desk = this.#peers();
+          if (frame.type === "peer_self") {
+            desk?.homeSelf(frame);
+          } else {
+            await desk?.homeItem(frame);
+          }
+        },
+        opened: () => this.#peers()?.homeLists(),
+        closed: () => this.#peersDesk?.homeClosed(),
+      },
     });
     const gateway = this.env.HOME_GATEWAY;
     if (gateway instanceof HomeGatewayHolder) {
@@ -10088,7 +10114,8 @@ export class Sylo extends DurableObject<SyloEnv> {
       ? []
       : ["doc_trash", "drive_big_files", "drive_folders", "drive_locked", "drive_media", "drive_trash"];
     const custom: readonly Cap[] = this.#customOffered() ? [] : ["custom_connectors"];
-    // `contacts` is said only by an object that keeps the lists: an account's own Sylo, never a relay (the people spec, rule 48, not built) or a dev user's.
+    // `contacts` is said only by an object devices tell the lists: an account's own Sylo, never a relay, whose devices tell them to the computer's Sylo
+    // through their channels (the home spec, rule 77), nor a dev user's.
     const lists: readonly Cap[] = this.#sealed === undefined || this.#relayMode ? ["contacts"] : [];
     const withheld: readonly Cap[] = [...drive, ...custom, ...lists];
     // `ghost` is said only on staging and local: production never says it, and its frames are refused there.
@@ -12529,29 +12556,62 @@ export class Sylo extends DurableObject<SyloEnv> {
   }
 
   /**
-   * The route between two people's Sylos (the people spec, rules 35 to 47), for an account's own object that holds its Sylo: a relay keeps the lists and the
-   * mailbox for a Sylo on the person's computer by rule 48, which is not built here, and a dev user's object has no account.
+   * The route between two people's Sylos (the people spec, rules 35 to 47), for an account's own object: its Sylo's, a relay's for a Sylo on the person's
+   * computer (rule 48; the home spec, rules 77 and 78), which answers the route, keeps the envelopes and hands them on over its tunnel, and that computer's
+   * Sylo's, which checks, opens and seals what its relay hands it. A dev user's object has no account.
    */
   #peers(): PeersDesk | undefined {
     const sealed = this.#sealed;
-    if (sealed === undefined || this.#relayMode) {
+    if (sealed === undefined) {
       return undefined;
     }
+    const runtime = this.#atHome;
     this.#peersDesk ??= new PeersDesk({
       storage: this.ctx.storage,
       keys: sealed.keys,
-      backend: sealed.backend,
-      route: this.#services.peers,
+      // At home what the backend would say comes from the relay, which reads it: the computer asks nothing of the route's at the backend.
+      backend: runtime === undefined ? sealed.backend : undefined,
+      route: this.#relayMode ? this.#relayRoute(sealed) : this.#services.peers,
       heads: () => this.#headSource(),
       // Read each time, as every deployment switch here is: production and an unknown deployment refuse the route in code.
-      refusesRoute: () => !offersPeerRoute(readDeployment(this.env.SYLO_ENV)),
+      refusesRoute: () => refusesPeerRoute(this.env),
       now: () => Date.now(),
       log: this.#log,
       rekey: () => this.#rekey(),
-      changed: () => this.#tellContacts(),
+      // A relay's devices speak no `contacts` to it: they are told through their channels, by the computer's Sylo.
+      changed: () => (this.#relayMode ? undefined : this.#tellContacts()),
       came: (item) => this.#sendToClients(item, (socket) => isSynced(socket) && speaks(speechOf(socket), "contacts") && this.#isFullDevice(socket)),
+      ...(this.#relayMode
+        ? {
+            tunnel: {
+              open: () => this.#relay?.peersTunnel(),
+              toHome: (frame) => this.#relay?.toHomePeers(frame) ?? false,
+              schedule: () => this.#relay?.schedule(),
+            },
+          }
+        : {}),
+      ...(runtime === undefined ? {} : { relay: runtime.peers }),
     });
     return this.#peersDesk;
+  }
+
+  /**
+   * A relay's way to another person's Sylo (the home spec, rule 78): the route, called with this relay's own account as the platform `from`, and only after the
+   * check every relayed call takes, that the account names this very object. A runtime never names it.
+   */
+  #relayRoute(sealed: Sealed): PlaceService<PeerRoute> {
+    const route = this.#services.peers;
+    if ("notHere" in route) {
+      return route;
+    }
+    return {
+      put: async (from, to, envelope) => {
+        if (!sameAccountBytes(from, sealed.keys.account) || !syloId(this.env, `${encodeBase64url(sealed.keys.account)}.main`).equals(this.ctx.id)) {
+          return { answer: "refused", code: "not_available" };
+        }
+        return route.put(sealed.keys.account, to, envelope);
+      },
+    };
   }
 
   /**
@@ -12639,10 +12699,10 @@ export class Sylo extends DurableObject<SyloEnv> {
   /**
    * `peerPut` (the people spec, rule 36): another person's Sylo puts a sealed item into this one. Only the edge's own code calls it, through its service
    * `peers`, with the calling object's own account as `from`; no client frame, public route or backend route reaches it. An object that holds no Sylo of an
-   * account (a dev user's, a relay until rule 48 is built) is not ready: `busy`.
+   * account (a dev user's) is not ready: `busy`. A relay answers as a cloud Sylo does and keeps the envelope for its computer (the home spec, rule 77).
    */
   async peerPut(from: Uint8Array, envelope: Uint8Array): Promise<PeerAnswer> {
-    if (!offersPeerRoute(readDeployment(this.env.SYLO_ENV))) {
+    if (refusesPeerRoute(this.env)) {
       return { answer: "refused", code: "not_available" };
     }
     const desk = this.#peers();

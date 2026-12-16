@@ -52,7 +52,7 @@ function bench(): Bench {
     sendData: () => tunnel.open,
     authority: () => ({ channel: 1 }),
   });
-  const idsOf = (type: string) => frames.flatMap((frame) => (frame.type === type && "id" in frame ? [frame.id] : []));
+  const idsOf = (type: string) => frames.flatMap((frame) => (frame.type === type && "id" in frame && typeof frame.id === "number" ? [frame.id] : []));
   return { client, frames, tunnel, cancels: () => idsOf("gateway_cancel"), asked: () => idsOf("gateway_request") };
 }
 

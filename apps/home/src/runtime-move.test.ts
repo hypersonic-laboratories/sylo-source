@@ -191,7 +191,7 @@ describe("a move in from the cloud, at the computer", () => {
     relay.tailParts = parts;
     expect((await home.notice("start")).status).toBe(200);
     const hello = await relay.next("home_hello");
-    expect(hello).toMatchObject({ minor: 28, state: "starting" });
+    expect(hello).toMatchObject({ minor: 29, state: "starting" });
     await until(() => relay.ticket !== undefined, 15_000, "the welcome");
     // A channel while the runtime holds still is ended at once: the device's messages wait at the relay.
     const number = relay.channelNumber();

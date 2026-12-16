@@ -135,6 +135,10 @@ const OWN_TABLES: readonly string[] = Object.freeze([
   "peer_senders",
   "peer_opened",
   "peer_hellos",
+  "peer_records",
+  "peer_handed",
+  "peer_told_blocks",
+  "peer_staged",
 ]);
 /** The table an import holds what a package's parts opened to in, until it replaces the storage from it (`importPackage`). */
 export const IMPORT_TABLE = "package_import";

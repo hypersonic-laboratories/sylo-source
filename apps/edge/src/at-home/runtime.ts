@@ -19,6 +19,9 @@ import {
   DATA_CHANNEL,
   DATA_MOVE,
   type LedgerFrame,
+  PEERS_MINOR,
+  type PeerItemFrame,
+  type PeerSelfFrame,
   STALE_INTENT,
   type ToHomeFrame,
   type ToRelayFrame,
@@ -34,6 +37,7 @@ import { type ChannelSides, HomeChannels } from "./channels.ts";
 import { type Authority, GatewayClient } from "./gateway-client.ts";
 import { keeperClock, keeperTicket, keeperTunnelProof } from "./keeper.ts";
 import { type HeldItem, HeldMail } from "./mailbox.ts";
+import { HomePeerLine } from "./peers.ts";
 import { type HaltCode, HomeTunnel } from "./tunnel.ts";
 
 /** How often the runtime asks the keeper for a new ticket (rule 41, crypto objects rule 268). */
@@ -148,6 +152,15 @@ export interface RuntimeHost {
   /** The object's calls desk, which keeps the person's side of the calls the relay runs (rules 55 to 64), and its recordings' keeping of a part. */
   readonly calls?: () => CallsDesk | undefined;
   readonly adoptPart?: (call: string, part: HandedPart, bytes: Uint8Array) => boolean;
+  /**
+   * The route between two people's Sylos (rules 77 and 78; ../peers.ts): an envelope or the account's own read the relay sent, a tunnel's opening, when
+   * the runtime tells the relay its lists again, and its close, which leaves what was handed and unanswered at the relay.
+   */
+  readonly peers?: {
+    frame(frame: PeerItemFrame | PeerSelfFrame): Promise<void>;
+    opened(): void;
+    closed(): void;
+  };
 }
 
 /** How long the relay is given to answer the close after the tail's acknowledgement before the object starts again on the tail anyway. */
@@ -177,6 +190,8 @@ export class HomeRuntime implements HomeGateway {
   readonly #mail: HeldMail;
   /** The phone calls the relay runs for this Sylo (rules 55 to 64): the calls desk's line. */
   readonly calls: HomeCalls;
+  /** The route between two people's Sylos (rules 77 and 78): the runtime's asks of its relay, on a tunnel whose minor carries them. */
+  readonly peers: HomePeerLine;
   /** The channels proven now, newest last, and when each one the runtime saw end did. */
   readonly #proven = new Map<number, ChannelOpener>();
   readonly #closed = new Map<number, number>();
@@ -271,6 +286,7 @@ export class HomeRuntime implements HomeGateway {
       desk: () => host.calls?.(),
       adopt: (call, part, bytes) => host.adoptPart?.(call, part, bytes) ?? false,
     });
+    this.peers = new HomePeerLine({ send: (frame) => this.#tunnel.open && this.#tunnel.minor >= PEERS_MINOR && this.#tunnel.send(frame) });
   }
 
   /** Whether the tunnel is open: the relay welcomed it. */
@@ -481,6 +497,9 @@ export class HomeRuntime implements HomeGateway {
       this.#tunnel.send({ type: "home_state_set", state: "leaving" });
     }
     this.#host.homeState(holding ? "starting" : "online", time);
+    if (this.#tunnel.minor >= PEERS_MINOR) {
+      this.#host.peers?.opened();
+    }
     this.#welcomes += 1;
     if (this.#host.awaitingTail()) {
       const welcome = this.#welcomes;
@@ -624,6 +643,17 @@ export class HomeRuntime implements HomeGateway {
       case "call_piece":
         await this.calls.frame(frame);
         return;
+      case "peer_card":
+      case "peer_put_result":
+        this.peers.answer(frame);
+        return;
+      case "peer_item":
+      case "peer_self":
+        // Held still for a move, the relay keeps what it holds and hands it again on the next tunnel (rules 50 and 77).
+        if (!this.#host.holding()) {
+          await this.#host.peers?.frame(frame);
+        }
+        return;
     }
   }
 
@@ -763,6 +793,8 @@ export class HomeRuntime implements HomeGateway {
       this.#pieceDone(id, undefined);
     }
     this.calls.closed();
+    this.peers.closed();
+    this.#host.peers?.closed();
     this.#mail.clear();
     this.#channels.closeAll();
     this.#proven.clear();

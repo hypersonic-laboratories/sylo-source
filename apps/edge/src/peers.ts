@@ -15,21 +15,45 @@
 // sender is no longer admitted. `#senderView`, which reads everything a sender's answer rests on, names neither list (peers-flag.guard.test.ts holds it to that).
 // Every decision of what counts as held, what a pass reaches and whether a pass is due reads `peer_seen` and the key state alone; the stored envelopes,
 // `peer_items`, are read to fetch bytes after the decision, for the receiver's own count of what it stores, and for the others' part of the 1000 stored.
+//
+// A Sylo on the person's computer (rule 48; the home spec, rules 77 and 78) runs the same desk in two halves. Its relay, the account's object at the edge,
+// which holds no key, is a desk with a `tunnel`: it answers `peerPut` with the same steps, keeps the lists as the runtime last told it and as its own read of the
+// backend gives them, and hands each envelope to the runtime instead of opening it. There an id stops counting as held when the relay, with a tunnel open,
+// reaches it: `#reachHome`, one statement over `peer_seen` and the contacts list alone, which names no flag and no stored envelope, as `#reachIds` is for a pass.
+// The half that hands envelopes on, `#handOn`, reads the stored envelopes after that and writes nothing of a sender. The runtime is a desk with a `relay`: it
+// checks every pin, line and card it is handed itself, keeps its own working copy and ids opened, opens, and seals what a device asks it to send.
 import type { Pinned } from "@sylo/crypto";
 import type { responseSchemas } from "@sylo/protocol/api/routes";
 import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import type {
+  PeerItemFrame as CameFrame,
   CameItem,
   ContactsFrame,
   ContactsGetFrame,
   ContactsPageFrame,
   ContactsResultFrame,
   ContactsSetFrame,
-  PeerItemFrame,
   PeerItemsFrame,
   PeerResultFrame,
   PeerSendFrame,
 } from "@sylo/protocol/client/frames";
+import {
+  encodeRelayFrame,
+  MAX_PEER_ACCOUNTS,
+  MAX_PEER_CONTACTS,
+  MAX_PEER_LINE,
+  MAX_SNAPSHOT_PARTS,
+  type PeerAckOutcome,
+  type PeerCardFrame,
+  type PeerItemFrame,
+  type PeerListFrame,
+  type PeerPutResultFrame,
+  type PeerSelfFrame,
+  type PeerSnapshotFrame,
+  type PeerStateFrame,
+  type PeerToHomeFrame,
+  type PeerToRelayFrame,
+} from "./home/frames.ts";
 import type { Log } from "./log.ts";
 import {
   applyFlag,
@@ -126,6 +150,32 @@ const SCHEMA = `
     at INTEGER NOT NULL,
     opened INTEGER NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS peer_records (
+    account BLOB PRIMARY KEY,
+    pin BLOB NOT NULL,
+    n INTEGER NOT NULL,
+    first BLOB NOT NULL,
+    line TEXT NOT NULL,
+    card BLOB,
+    earlier BLOB
+  ) WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS peer_handed (
+    sender BLOB NOT NULL,
+    id BLOB NOT NULL,
+    tunnel TEXT,
+    after INTEGER,
+    PRIMARY KEY (sender, id)
+  ) WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS peer_told_blocks (
+    account BLOB PRIMARY KEY
+  ) WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS peer_staged (
+    kind TEXT NOT NULL CHECK (kind IN ('contact', 'blocked', 'muted')),
+    account BLOB NOT NULL,
+    pin BLOB,
+    state TEXT,
+    PRIMARY KEY (kind, account)
+  ) WITHOUT ROWID;
 `;
 
 /** Makes the desk's tables where they aren't yet: the desk does at its start, and a test of what a package carries does without one. */
@@ -138,6 +188,8 @@ const TOTALS_KEY = `${PEER_KEY_PREFIX}totals`;
 const NOT_OPENED_KEY = `${PEER_KEY_PREFIX}not_opened`;
 const REACH_KEY = `${PEER_KEY_PREFIX}reach`;
 const ROTATIONS_KEY = `${PEER_KEY_PREFIX}rotations`;
+/** The ids a relay counted toward the day's reach, so an item sent again after `stale_key` is one more call and no new item (the home spec, rule 78). */
+const REACH_IDS_KEY = `${PEER_KEY_PREFIX}reach_ids`;
 
 /** The most entries of a list (rule 45). */
 const MAX_ENTRIES = 5000;
@@ -168,6 +220,34 @@ const MAX_LINE_PAGES = 8;
 const PAGE_TEXT_BUDGET = 96_000;
 /** The only kind of this version (rule 44). */
 const HELLO = "hello";
+/** The most envelopes a relay hands its runtime without an answer (the home spec, rule 77). */
+export const HANDED_AT_ONCE = 16;
+/**
+ * The grid a relay hands on by (the home spec, rule 77), in ms. Far longer than a put's own work (a few ms), so the pass that hands a put's envelope on is
+ * never in that put's turn and nothing of it lands on the put's answer; short against what a hello waits for anyway (a release from the person's phone, or
+ * the computer coming online), and only while something was taken or answered since the last pass, so an idle relay sets no timer at all.
+ */
+export const HAND_EVERY_MS = 250;
+/** Up to this much is added to each tick at random, so the moment a pass's work lands isn't a known point of the grid. */
+export const HAND_JITTER_MS = 50;
+/** The most of the runtime's asks a relay holds waiting or running at once (`fromHome`): twice the 16 envelopes it hands unanswered. */
+export const HOME_ASKS_WAITING = 32;
+/**
+ * The most of the runtime's tells a relay holds waiting or running at once (`fromHome`): a whole snapshot of the lists at their largest, `MAX_SNAPSHOT_PARTS`,
+ * with the changes and answers around it.
+ */
+export const HOME_TELLS_WAITING = 512;
+/** The most items the runtime holds handed and unanswered: the relay's 16, and room for a tunnel that went and came back meanwhile. */
+const HOME_HELD = 64;
+/**
+ * The most parts of the relay's blocked list the runtime takes (`homeSelf`): twice the list's bound in parts of `MAX_PEER_ACCOUNTS`, room for the device-made
+ * entries a relay holds past its own bound for a minute, and two to spare. Past it the list is not taken and the one before stands; it is never cut.
+ */
+const TOLD_PARTS = (((2 * MAX_ENTRIES + MAX_PEER_ACCOUNTS - 1) / MAX_PEER_ACCOUNTS) | 0) + 2;
+/** How many handed ids' first sight the runtime keeps (`#storedAt`): far more than the 16 a relay hands unanswered. */
+const SEEN_AT_KEPT = 1024;
+/** The longest relay frame (the home spec, rule 2): a `peer_item` past it carries fewer of the line's statements. */
+const RELAY_FRAME_BYTES = 131_072;
 
 /** Whose content an item is (rule 47): another person's, named by the sender's account id, never the person's own. */
 export function peerSource(account: Uint8Array): `peer:${string}` {
@@ -218,7 +298,52 @@ export interface PeersHost {
   /** The lists, the waiting contacts or the counts changed: every device in sync that speaks `contacts` is told the frame again. */
   changed(): void;
   /** A `hello` came: every open full device's connection that speaks `contacts` is told (client protocol, rule 1115). */
-  came(item: PeerItemFrame): void;
+  came(item: CameFrame): void;
+  /** A relay's (the home spec, rule 77): the tunnel to the home's runtime, which opens and seals what the relay can't. */
+  readonly tunnel?: PeersTunnel;
+  /** At home (the home spec, rules 77 and 78): the runtime's way to its relay, which answers the route and makes its calls. */
+  readonly relay?: PeersRelay;
+}
+
+/** A relay's tunnel to its runtime (the home spec, rules 77 and 78). */
+export interface PeersTunnel {
+  /** The open tunnel's id, when one is open at a minor that carries the route. */
+  open(): string | undefined;
+  /** A frame of the route to the open tunnel: false when none is open. */
+  toHome(frame: PeerToHomeFrame): boolean;
+  /** The relay's alarm is set again: an envelope waits to be handed on (`homeDue`). */
+  schedule(): void;
+}
+
+/** The runtime's way to its relay (the home spec, rules 77 and 78): ./at-home/peers.ts. */
+export interface PeersRelay {
+  ready(to: Uint8Array): Promise<PeerCardFrame | undefined>;
+  hand(to: Uint8Array, envelope: Uint8Array): Promise<PeerPutResultFrame | undefined>;
+  tell(frame: Extract<PeerToRelayFrame, { readonly type: "peer_ack" | "peer_state" | "peer_list" | "peer_snapshot" }>): boolean;
+}
+
+/** An envelope the runtime was handed and hasn't answered yet: in memory alone, since the relay keeps it until the answer (the home spec, rule 77). */
+interface HandedItem {
+  readonly from: Uint8Array;
+  readonly id: Uint8Array;
+  readonly kid: Uint8Array;
+  readonly envelope: Uint8Array;
+  readonly stored: number;
+}
+
+/** How many reads of a record that reach the backend a hand-on pass has left, and whether it left an envelope for want of one. */
+interface RecordAsks {
+  left: number;
+  skipped: boolean;
+}
+
+/** A contact's record as a relay last read it (the home spec, rule 77): from the pinned number on, and its newest card and the one before. */
+interface RecordRow {
+  readonly n: number;
+  readonly first: Uint8Array;
+  readonly line: readonly string[];
+  readonly card: Uint8Array | undefined;
+  readonly earlier: Uint8Array | undefined;
 }
 
 interface SelfRead {
@@ -385,6 +510,30 @@ export class PeersDesk {
   #passing: Promise<void> = Promise.resolve();
   /** When each connection's `peer_send`s of the last minute came: the connection's own rate (client protocol, rule 1114), gone with the connection. */
   readonly #sends = new WeakMap<object, number[]>();
+  /** A relay's: the envelopes are handed on one pass at a time, and the runtime's frames are taken in the order they came (the home spec, rule 77). */
+  #handing: Promise<void> = Promise.resolve();
+  /** Whether the relay may have something to hand on since its last pass, and the hand-on's next tick (`#handSoon`): in memory, so a restart forgets them. */
+  #handDue: boolean = false;
+  #handTimer: ReturnType<typeof setTimeout> | undefined;
+  #fromHome: Promise<void> = Promise.resolve();
+  /** How many of the runtime's asks, and of its tells, wait or run now (`fromHome`). */
+  #asksWaiting = 0;
+  #tellsWaiting = 0;
+  /** The part of the runtime's lists a relay takes next (`peer_snapshot`); -1 waits for a part 0. In memory: a relay that started again waits for the next. */
+  #snapshotNext = -1;
+  /** The tunnel a snapshot's part 0 came on: its other parts are taken from that tunnel alone. */
+  #snapshotTunnel: string | undefined;
+  /** One more each time what was kept aside of a snapshot is dropped: a take that waited sees it went (`#takeSnapshot`). */
+  #stagedGeneration = 0;
+  /** At home: the envelopes the relay handed and the runtime hasn't answered, by sender and id, in memory alone (the home spec, rule 77). */
+  readonly #handed = new Map<string, HandedItem>();
+  /** At home: when the runtime first saw each handed id, the newest `SEEN_AT_KEPT`, in memory alone (`#storedAt`). */
+  readonly #seenAt = new Map<string, number>();
+  /** At home: the parts of the relay's blocked list come so far, taken whole at the last (`homeSelf`). */
+  #toldBlocks: string[] | undefined;
+  /** How many parts of it came, and whether a list past `TOLD_PARTS` is being let pass to its last part. */
+  #toldParts = 0;
+  #toldOverflow = false;
 
   constructor(host: PeersHost) {
     this.#host = host;
@@ -481,6 +630,7 @@ export class PeersDesk {
     this.#selfReadHere = true;
     this.#selfTriedAt = Number.NEGATIVE_INFINITY;
     this.#host.log("peers.self", { ok: true, blocks: taken.blocks.length, pairs: read.testPeers.length, card: read.card !== undefined, guarded });
+    this.#tellSelf();
     this.#host.changed();
   }
 
@@ -617,7 +767,9 @@ export class PeersDesk {
   }
 
   #listed(list: "blocked" | "muted", account: Uint8Array): boolean {
-    return this.#sql.exec("SELECT 1 FROM peer_lists WHERE list = ? AND account = ? AND gone = 0", list, blob(account)).toArray().length > 0;
+    const listed = this.#sql.exec("SELECT 1 FROM peer_lists WHERE list = ? AND account = ? AND gone = 0", list, blob(account)).toArray().length > 0;
+    // At home the blocks the relay holds count too, those made only at the backend among them (the home spec, rule 77).
+    return listed || (list === "blocked" && this.#sql.exec("SELECT 1 FROM peer_told_blocks WHERE account = ?", blob(account)).toArray().length > 0);
   }
 
   #contact(account: Uint8Array): ContactRow | undefined {
@@ -705,7 +857,8 @@ export class PeersDesk {
       waiting,
       ...(card === undefined ? {} : { card: card.epoch }),
       ...(testPeers.length === 0 ? {} : { testPeers }),
-      openable,
+      // At home, what the relay handed and no pass has opened yet: the ids a relay holds are its own to reach (the home spec, rule 77).
+      openable: openable + this.#homeOpenable(),
       notOpened: this.#notOpened(),
     };
   }
@@ -763,6 +916,13 @@ export class PeersDesk {
     if (outcome !== undefined) {
       return refused(outcome.code, outcome.detail);
     }
+    // At home the relay keeps the lists for its store-time checks as the runtime tells it, a full device's change over its channel (the home spec, rule 77).
+    this.#host.relay?.tell(listFrame(frame));
+    // And the contact's state, `ok` among them: a pin a device signed again clears what the relay marked from an answer (the home spec, rule 78).
+    const pinned = frame.list === "contacts" && frame.op === "add" && this.#host.relay !== undefined ? this.#contact(account) : undefined;
+    if (pinned !== undefined) {
+      this.#tellState(pinned);
+    }
     this.#host.changed();
     return { type: "contacts_result", requestId: frame.requestId, ok: true };
   }
@@ -795,7 +955,9 @@ export class PeersDesk {
       this.#sweepMarks(now);
       return undefined;
     }
-    if (!this.#listed("blocked", account) && this.#count("peer_lists", "blocked") >= MAX_ENTRIES) {
+    // The person's own list, as its devices wrote it, holds 5000 at most: the blocks a relay told this computer are beside it and count toward none.
+    const own = this.#sql.exec("SELECT 1 FROM peer_lists WHERE list = 'blocked' AND account = ? AND gone = 0", blob(account)).toArray().length > 0;
+    if (!own && this.#count("peer_lists", "blocked") >= MAX_ENTRIES) {
       return { code: "list_full" };
     }
     this.#host.storage.transactionSync(() => this.#block(account, now));
@@ -816,8 +978,9 @@ export class PeersDesk {
     account: Uint8Array,
   ): Promise<{ readonly code: "list_full" | "invalid_pin"; readonly detail?: string } | undefined> {
     if (frame.op === "remove") {
-      // The pin and its working copy are forgotten; what the Sylo holds from that account stays unopened until its time runs out.
+      // The pin and its working copy are forgotten, and a relay's record of it; what the Sylo holds from that account stays unopened until its time runs out.
       this.#sql.exec("DELETE FROM peer_contacts WHERE account = ?", blob(account));
+      this.#sql.exec("DELETE FROM peer_records WHERE account = ?", blob(account));
       return undefined;
     }
     const pin = frame.pin === undefined ? undefined : decodeBase64url(frame.pin);
@@ -880,8 +1043,17 @@ export class PeersDesk {
       blobOrNull(same?.earlier),
       // The record is asked for at once whenever what checks a card is not all here: a new contact, another identity, statements dropped because the pin is
       // ahead of the walk, or a pin signed over a newer card than the one held. Only a pin that keeps the walk and the card keeps the time of the last read.
-      statements === undefined || verified.epoch > (same?.cardEpoch ?? -1) ? null : (same?.asked ?? null),
+      statements === undefined || verified.epoch > (same?.cardEpoch ?? -1) || this.#repinnedAtRelay(held, pin) ? null : (same?.asked ?? null),
     );
+    // What a relay read for the pin before is no record of this one: it is read again at the next use, with no wait (the home spec, rule 77).
+    if (held === undefined || !sameBytes(held.pin, pin)) {
+      this.#sql.exec("DELETE FROM peer_records WHERE account = ?", blob(account));
+    }
+  }
+
+  /** Whether a relay is taking another pin for a contact than it held: its record is read again at once, from the new pin's number. */
+  #repinnedAtRelay(held: ContactRow | undefined, pin: Uint8Array): boolean {
+    return this.#host.tunnel !== undefined && held !== undefined && !sameBytes(held.pin, pin);
   }
 
   // A contact's record, and the working copy beside its pin (rule 35).
@@ -924,9 +1096,11 @@ export class PeersDesk {
 
   /**
    * Checks a card under the pin, with the statements the Sylo holds of the contact's line (the crypto objects spec, rule 350). A card that doesn't verify under
-   * the pinned identity makes the contact moved, at once (rule 35, step 4); one that is merely older or unreadable changes nothing.
+   * the pinned identity makes the contact moved, at once (rule 35, step 4); one that is merely older or unreadable changes nothing. `refusals` false is a card a
+   * relay handed (the home spec, rule 77), which no signature vouches for: one that fails is not used and moves nothing, and only a handoff the walk verified
+   * makes the contact moved.
    */
-  #takeCard(contact: ContactRow, card: Uint8Array, now: number): "newer" | "none" | "moved" | "changed" {
+  #takeCard(contact: ContactRow, card: Uint8Array, now: number, refusals = true): "newer" | "none" | "moved" | "changed" {
     if (contact.firstStatement === undefined) {
       return "none";
     }
@@ -939,7 +1113,12 @@ export class PeersDesk {
       }
       return checked.card !== null && this.#keepCard(contact, card, checked.card.epoch, now) ? "newer" : "none";
     }
-    return this.#refusedCard(contact.account, checked.code);
+    return refusals ? this.#refusedCard(contact.account, checked.code) : "none";
+  }
+
+  /** What a line's refusal means for the contact: another line is changed (rule 35, step 5), unless no signature vouches for it (a relay's). */
+  #refusedLine(account: Uint8Array, code: string, refusals: boolean): "none" | "moved" | "changed" {
+    return refusals && code === "contact_mismatch" ? this.#refusedCard(account, code) : "none";
   }
 
   /** What a card's refusal means for the contact (rule 35, steps 4 and 5). */
@@ -1016,15 +1195,18 @@ export class PeersDesk {
     return { step: this.#takeRecord(after, answer.body, now), more: answer.body.more === true };
   }
 
-  /** One answer of `get_person` taken into the working copy: the line first, with no card, and then the card under where the walk ended. */
-  #takeRecord(contact: ContactRow, body: PersonBody, now: number): Asked {
+  /**
+   * One answer of `get_person` taken into the working copy: the line first, with no card, and then the card under where the walk ended. `refusals` false is a
+   * record a relay handed (the home spec, rule 77): a line that fails, another line's `first` among them, is not used and makes nothing changed.
+   */
+  #takeRecord(contact: ContactRow, body: PersonBody, now: number, refusals = true): Asked {
     const first = body.first === undefined ? undefined : decodeBase64url(body.first);
     const line = (body.line ?? []).map((text) => decodeBase64url(text) ?? new Uint8Array());
     const card = body.card === undefined ? undefined : decodeBase64url(body.card);
     const pin = this.#working(contact);
     const walked = this.#host.keys.verifyPerson({ contact: contact.account, first: first ?? null, line, pin });
     if (!walked.ok) {
-      return walked.code === "contact_mismatch" ? this.#refusedCard(contact.account, walked.code) : "none";
+      return this.#refusedLine(contact.account, walked.code, refusals);
     }
     // The statement the walk ended at, kept so that a card that comes later is checked with it: the answer's line begins at the number asked for.
     const tip = line[walked.n - contact.walkedN] ?? contact.tipStatement;
@@ -1048,7 +1230,7 @@ export class PeersDesk {
     if (after === undefined) {
       return "none";
     }
-    const taken = this.#takeCard(after, card, now);
+    const taken = this.#takeCard(after, card, now, refusals);
     return taken === "moved" || taken === "changed" ? taken : "read";
   }
 
@@ -1197,7 +1379,10 @@ export class PeersDesk {
     const outcome = this.#store(from, envelope, chain, true);
     this.#host.log("peers.put", { answer: outcome.answer.answer, ...(outcome.answer.answer === "refused" ? { code: outcome.answer.code } : {}) });
     // The devices are told of an id taken whether or not its envelope was kept: the same work, at the same moment, for a sender that is blocked or not (rule 40).
+    // A relay reaches it then too, with its tunnel open, and hands on what it holds after the answer: alike whether or not the envelope was kept.
     if (outcome.taken !== undefined) {
+      this.#reachHome(this.#host.now());
+      this.#handSoon();
       this.#host.changed();
     }
     return outcome.answer;
@@ -1326,8 +1511,8 @@ export class PeersDesk {
   ): Promise<{ readonly result: PeerResultFrame["result"]; readonly id?: Uint8Array }> {
     const keys = this.#host.keys;
     const route = this.#host.route;
-    // 1. Production, and any place with no route.
-    if (this.#host.refusesRoute() || "notHere" in route) {
+    // 1. Production, and any place with no route: a home's is its relay's (the home spec, rule 78).
+    if (this.#host.refusesRoute() || ("notHere" in route && this.#host.relay === undefined)) {
       return { result: "not_available" };
     }
     // A web device holds no `peers` key and signs no sub-intent that names it; then the connection's own rate.
@@ -1340,6 +1525,12 @@ export class PeersDesk {
     const to = account32(frame.to);
     if (to === undefined || frame.kind !== HELLO) {
       return { result: "no_contact" };
+    }
+    if (this.#host.relay !== undefined) {
+      return this.#sendHome(this.#host.relay, to);
+    }
+    if ("notHere" in route) {
+      return { result: "not_available" };
     }
     // 2. Its own standing, read once for each activation and then at most once in ten minutes: older than that and unreadable, it is unknown.
     await this.#readSelf(this.#host.now());
@@ -1604,7 +1795,8 @@ export class PeersDesk {
       this.#reset();
     }, SECRET_MS);
     const turn = this.#take();
-    const pass = this.#passing.then(() => this.#pass());
+    // At home the pass opens what the relay handed (the home spec, rule 77); the relay decided what counts as held when it reached each id.
+    const pass = this.#passing.then(() => (this.#host.relay === undefined ? this.#pass() : this.#homePass()));
     this.#passing = pass.catch(() => undefined);
     return pass.finally(() => this.#letGo(turn));
   }
@@ -1810,7 +2002,7 @@ export class PeersDesk {
         exp: result.exp,
         body: result.body,
       };
-      if (this.#handle(came, at)) {
+      if (this.#handle(came, () => this.#drop(at))) {
         opened += 1;
       } else {
         dropped += 1;
@@ -1844,7 +2036,7 @@ export class PeersDesk {
    * An item that opened is handled as its kind says, and its envelope is deleted (rule 43, step 4). A kind this version doesn't admit from that sender, and a
    * `hello` with any byte in it, are dropped and counted. Nothing of the signed item is kept, and nothing of it is handed to anything but this.
    */
-  #handle(item: OpenedItem, seq: number): boolean {
+  #handle(item: OpenedItem, done: () => void): boolean {
     const now = this.#host.now();
     const sender = blob(item.from);
     // Its own member of the table, never a name every object answers to. The flag's second and last reading: an item that opened from a sender that is no
@@ -1852,7 +2044,7 @@ export class PeersDesk {
     // its bytes were fetched, so nothing a sender is told moves.
     const admitted = Object.hasOwn(KINDS, item.kind) && !this.#hidden(item.from);
     if (!admitted || item.body.length > 0) {
-      this.#drop(seq);
+      done();
       this.#countNotOpened(1);
       this.#host.log("peers.open", { ok: false, code: admitted ? "hello_with_body" : "kind_not_admitted" });
       return false;
@@ -1861,7 +2053,7 @@ export class PeersDesk {
       this.#sql.exec("INSERT OR REPLACE INTO peer_opened (sender, id, exp) VALUES (?, ?, ?)", sender, blob(item.id), item.exp);
       this.#sql.exec("INSERT INTO peer_hellos (sender, id, at, opened) VALUES (?, ?, ?, ?)", sender, blob(item.id), item.at, now);
       this.#sql.exec("DELETE FROM peer_hellos WHERE seq NOT IN (SELECT seq FROM peer_hellos ORDER BY seq DESC LIMIT ?)", HELLOS_KEPT);
-      this.#drop(seq);
+      done();
     });
     this.#host.log("peers.open", { ok: true, kind: HELLO });
     this.#host.came({ type: "peer_item", kind: HELLO, from: encodeBase64url(item.from), id: encodeBase64url(item.id), at: item.at, opened: now });
@@ -1890,6 +2082,1304 @@ export class PeersDesk {
   activate(): Promise<void> {
     return this.#readSelf(this.#host.now());
   }
+
+  // A relay's side of a Sylo on the person's computer (the people spec, rule 48; the home spec, rules 77 and 78). It holds no key: it answers the route,
+  // keeps the envelopes, and hands each on to the runtime, which opens it.
+
+  /** A tunnel was accepted: the account's own read told the runtime, every id of a pinned sender reached, and what the relay holds handed on. */
+  async homeOpened(): Promise<void> {
+    const open = this.#host.tunnel?.open();
+    if (open === undefined) {
+      return;
+    }
+    // An envelope handed on a tunnel that is gone was never answered: it is handed again on this one. A snapshot that tunnel carried in part is none.
+    this.#sql.exec("UPDATE peer_handed SET tunnel = NULL WHERE tunnel IS NOT NULL AND tunnel != ?", open);
+    if (this.#snapshotTunnel !== open) {
+      this.#dropStaged();
+    }
+    const before = this.#self()?.at;
+    await this.#readSelf(this.#host.now());
+    this.rotated();
+    // A read that landed just now told the runtime already.
+    if (this.#self()?.at === before) {
+      this.#tellSelf();
+    }
+    this.#reachHome(this.#host.now());
+    this.#handLater();
+    await this.#handing;
+  }
+
+  /**
+   * A frame of the route from the runtime, each in the order it came (the home spec, rules 77 and 78). The asks, which do work on the runtime's behalf (a
+   * read of the account's own, a record, a route's call), are held to `HOME_ASKS_WAITING` at once: past them one is answered `busy` with nothing done. What the
+   * runtime tells (its lists, a contact's state, an answer) has its own bound, `HOME_TELLS_WAITING`, room for the whole of the lists at their largest at a
+   * tunnel's start; past it a tell is dropped, and a snapshot that loses a part is taken not at all, so the relay keeps the lists it had.
+   */
+  fromHome(frame: PeerToRelayFrame, tunnel: string | undefined = this.#host.tunnel?.open()): Promise<void> {
+    const ask = frame.type === "peer_ready" || frame.type === "peer_put";
+    if (ask ? this.#asksWaiting >= HOME_ASKS_WAITING : this.#tellsWaiting >= HOME_TELLS_WAITING) {
+      this.#host.log("peers.hand", { ok: false, code: "over_limit" });
+      if (frame.type === "peer_ready") {
+        this.#host.tunnel?.toHome({ type: "peer_card", id: frame.id, code: "busy" });
+      } else if (frame.type === "peer_put") {
+        this.#host.tunnel?.toHome({ type: "peer_put_result", id: frame.id, answer: "busy" });
+      } else if (frame.type === "peer_snapshot") {
+        this.#dropStaged();
+      }
+      return Promise.resolve();
+    }
+    const count = (by: number): void => {
+      if (ask) {
+        this.#asksWaiting += by;
+      } else {
+        this.#tellsWaiting += by;
+      }
+    };
+    count(1);
+    const next = this.#fromHome.then(() => this.#homeFrame(frame, tunnel)).finally(() => count(-1));
+    this.#fromHome = next.catch(() => undefined);
+    return next;
+  }
+
+  /** When a relay next hands on an envelope it was answered `unknown_key` for while it might not ask for the record (rule 35's limit): for its alarm. */
+  homeDue(): number | undefined {
+    if (this.#host.tunnel === undefined) {
+      return undefined;
+    }
+    const row = this.#sql.exec("SELECT MIN(after) AS after FROM peer_handed WHERE tunnel IS NULL AND after > ?", this.#host.now()).one();
+    return row.after === null ? undefined : Number(row.after);
+  }
+
+  /** The relay's alarm: what waited for the record's limit is handed on. */
+  homeAlarm(): Promise<void> {
+    this.#handLater();
+    return this.#handing;
+  }
+
+  async #homeFrame(frame: PeerToRelayFrame, tunnel: string | undefined): Promise<void> {
+    switch (frame.type) {
+      case "peer_list":
+        await this.#homeList(frame);
+        return;
+      case "peer_snapshot":
+        await this.#snapshotPart(frame, tunnel);
+        return;
+      case "peer_state":
+        this.#homeState(frame);
+        return;
+      case "peer_ack":
+        await this.#homeAck(frame.from, frame.id, frame.outcome);
+        return;
+      case "peer_ready":
+        await this.#homeReady(frame.id, frame.to, tunnel);
+        return;
+      default:
+        await this.#homePut(frame.id, frame.to, frame.item, tunnel);
+    }
+  }
+
+  /** What the relay last read of the account's own, to the runtime (`peer_self`): its standing, test pairs and card, and its blocked list in parts. */
+  #tellSelf(): void {
+    const tunnel = this.#host.tunnel;
+    const own = this.#self();
+    if (tunnel === undefined || own === undefined || tunnel.open() === undefined) {
+      return;
+    }
+    const card = this.#ownCard();
+    // The blocked list goes too, the person's own data to their own computer: the runtime drops at open an item of a sender blocked only at the backend
+    // (the home spec, rule 77). In parts, each fitting the frame; an empty list is one part.
+    const blocked = this.#list("blocked").map(encodeBase64url);
+    const parts = Math.max(1, Math.ceil(blocked.length / MAX_PEER_ACCOUNTS));
+    for (let part = 0; part < parts; part += 1) {
+      tunnel.toHome({
+        type: "peer_self",
+        at: own.at,
+        restricted: own.restricted,
+        termsOk: own.termsOk,
+        testPeers: own.testPeers.filter((each) => account32(each) !== undefined).slice(0, 64),
+        ...(card === undefined ? {} : { card: encodeBase64url(card.card) }),
+        blocked: blocked.slice(part * MAX_PEER_ACCOUNTS, (part + 1) * MAX_PEER_ACCOUNTS),
+        ...(part < parts - 1 ? { more: true } : {}),
+      });
+    }
+  }
+
+  /**
+   * Rule 40 at a relay: with a tunnel open, every id taken from a sender with a pin that no tunnel has reached stops counting as held and as kept, stored or
+   * not. The relay holds no key, so the runtime's being there is its key state; what becomes of an envelope after, the runtime's answer, changes nothing kept
+   * of its sender. The statement reads `peer_seen` and the contacts list alone: no flag, no stored envelope, and no contact's state, which is the runtime's word.
+   */
+  #reachHome(now: number): void {
+    if (this.#host.tunnel?.open() === undefined) {
+      return;
+    }
+    this.#sql.exec("UPDATE peer_seen SET held = 0, kept = 0 WHERE kept = 1 AND exp > ? AND sender IN (SELECT account FROM peer_contacts)", now);
+  }
+
+  /**
+   * Records that the relay may have something to hand on, the same for every id a put takes, and sets the hand-on's next tick if none is set. The ticks fall
+   * on a fixed grid of `HAND_EVERY_MS` of the wall clock, so when the work runs depends on no single put, and it never runs within the turn that called
+   * this: a put's answer settles before any envelope is read, encoded or sent, whether or not its own envelope was kept (the people spec, rule 40).
+   */
+  #handSoon(): void {
+    if (this.#host.tunnel === undefined) {
+      return;
+    }
+    this.#handDue = true;
+    if (this.#handTimer !== undefined) {
+      return;
+    }
+    const now = Date.now();
+    const jitter = (crypto.getRandomValues(new Uint8Array(1))[0] ?? 0) % HAND_JITTER_MS;
+    this.#handTimer = setTimeout(() => this.#tick(), (Math.floor(now / HAND_EVERY_MS) + 1) * HAND_EVERY_MS - now + jitter);
+  }
+
+  /** A tick of the hand-on's grid: one pass when something was recorded since the last, and no next tick until something is recorded again. */
+  #tick(): void {
+    this.#handTimer = undefined;
+    if (this.#handDue) {
+      this.#handDue = false;
+      this.#handLater();
+    }
+  }
+
+  /** The half that works, off a put's turn: hands on what the relay holds, one pass at a time. */
+  #handLater(): void {
+    if (this.#host.tunnel === undefined) {
+      return;
+    }
+    const next = this.#handing.then(() => this.#handOn());
+    this.#handing = next.catch(() => this.#host.log("peers.hand", { ok: false, code: "failed" }));
+  }
+
+  /**
+   * Hands the runtime each envelope stored for an id a tunnel reached, of a sender with a pin whose state the runtime last told is neither moved nor changed,
+   * oldest first, at most `HANDED_AT_ONCE` without an answer (the home spec, rule 77). It writes nothing of a sender: what counts as held was decided when
+   * the id was reached. A sender whose record the relay holds none of is asked for, within rule 35's limit; one it may not ask for now waits for its alarm.
+   */
+  async #handOn(): Promise<void> {
+    const tunnel = this.#host.tunnel;
+    const open = tunnel?.open();
+    if (tunnel === undefined || open === undefined) {
+      return;
+    }
+    const now = this.#host.now();
+    this.#sweep(now);
+    this.#sql.exec(
+      "DELETE FROM peer_handed WHERE NOT EXISTS (SELECT 1 FROM peer_items WHERE peer_items.sender = peer_handed.sender AND peer_items.id = peer_handed.id)",
+    );
+    const flying = Number(this.#sql.exec("SELECT COUNT(*) AS n FROM peer_handed WHERE tunnel = ?", open).one().n);
+    const rows = this.#sql
+      .exec(
+        `SELECT seq FROM peer_items WHERE NOT EXISTS
+          (SELECT 1 FROM peer_seen WHERE peer_seen.sender = peer_items.sender AND peer_seen.id = peer_items.id AND peer_seen.kept = 1)
+          AND sender IN (SELECT account FROM peer_contacts WHERE state IN ('ok', 'ahead'))
+          AND NOT EXISTS (SELECT 1 FROM peer_handed WHERE peer_handed.sender = peer_items.sender AND peer_handed.id = peer_items.id
+            AND (peer_handed.tunnel IS NOT NULL OR peer_handed.after > ?))
+          ORDER BY seq`,
+        now,
+      )
+      .toArray();
+    const room = Math.max(0, HANDED_AT_ONCE - flying);
+    // At most `HANDED_AT_ONCE` reads of a record that reach the backend in one pass; a sender with no record past them waits for the next pass.
+    const asks: RecordAsks = { left: HANDED_AT_ONCE, skipped: false };
+    let handed = 0;
+    // On until the room is used, nothing is left or the tunnel went: an envelope parked for its sender's record takes no room from the ones after it.
+    for (const { seq } of rows) {
+      if (handed >= room || tunnel.open() !== open) {
+        break;
+      }
+      // One envelope a turn: a request that comes meanwhile waits for one frame's work at most, never for all 16 (the home spec's Security considerations).
+      await yieldTurn();
+      if (tunnel.open() !== open) {
+        break;
+      }
+      const item = this.#storedItem(Number(seq));
+      handed += item !== undefined && (await this.#handSafely(tunnel, open, item, asks)) ? 1 : 0;
+    }
+    if (handed > 0) {
+      this.#host.log("peers.hand", { ok: true, count: handed });
+    }
+    if (asks.skipped && tunnel.open() === open) {
+      this.#handSoon();
+    }
+  }
+
+  /** One envelope handed on, or parked a while if handing it failed, so one that always fails never holds up the line. */
+  async #handSafely(
+    tunnel: PeersTunnel,
+    open: string,
+    item: { readonly sender: Uint8Array; readonly id: Uint8Array; readonly stored: number; readonly envelope: Uint8Array },
+    asks: RecordAsks,
+  ): Promise<boolean> {
+    try {
+      return await this.#handOne(tunnel, open, item, asks);
+    } catch (error) {
+      this.#host.log("peers.hand", { ok: false, code: error instanceof Error ? error.name : "unknown" });
+      this.#waitHanded(item.sender, item.id, this.#host.now() + ASK_EVERY_MS);
+      return false;
+    }
+  }
+
+  /** One envelope to the runtime as `peer_item`, with the sender's pin and record; false when the tunnel went or the record can't be had now. */
+  async #handOne(
+    tunnel: PeersTunnel,
+    opened: string,
+    item: { readonly sender: Uint8Array; readonly id: Uint8Array; readonly stored: number; readonly envelope: Uint8Array },
+    asks: RecordAsks,
+  ): Promise<boolean> {
+    let record = this.#record(item.sender);
+    if (record === undefined) {
+      // Past the pass's reads of the backend, or with the tunnel gone: no read, nothing stamped, and the envelope waits for the next pass as it was.
+      if (asks.left <= 0 || tunnel.open() !== opened) {
+        asks.skipped = true;
+        return false;
+      }
+      const now = this.#host.now();
+      const asked = await this.#askRecord(item.sender, now);
+      // Every read but one rule 35's limit stopped counts, whatever the backend answered: a pass never walks past 16 reads of the backend.
+      asks.left -= asked === "limited" ? 0 : 1;
+      record = this.#record(item.sender);
+      if (record === undefined) {
+        const after = this.#host.now();
+        this.#waitHanded(item.sender, item.id, asked === "limited" ? (this.#contact(item.sender)?.asked ?? now) + ASK_EVERY_MS : after + SELF_RETRY_MS);
+        return false;
+      }
+    }
+    const contact = this.#contact(item.sender);
+    // Only on the tunnel the pass began on: one opened while the record was read has its own count of what is unanswered.
+    if (contact === undefined || tunnel.open() !== opened) {
+      return false;
+    }
+    const frame = peerItemFrame(item, contact.pin, record);
+    this.#sql.exec("INSERT OR REPLACE INTO peer_handed (sender, id, tunnel, after) VALUES (?, ?, ?, NULL)", blob(item.sender), blob(item.id), opened);
+    return tunnel.toHome(frame);
+  }
+
+  /** An envelope no tunnel holds unanswered: handed again when it is next chosen. */
+  #unhand(sender: Uint8Array, id: Uint8Array): void {
+    this.#sql.exec("DELETE FROM peer_handed WHERE sender = ? AND id = ?", blob(sender), blob(id));
+  }
+
+  /** An envelope handed on no tunnel until `after`. */
+  #waitHanded(sender: Uint8Array, id: Uint8Array, after: number): void {
+    this.#sql.exec("INSERT OR REPLACE INTO peer_handed (sender, id, tunnel, after) VALUES (?, ?, NULL, ?)", blob(sender), blob(id), after);
+    this.#host.tunnel?.schedule();
+  }
+
+  /**
+   * A contact's record as the relay last read it, for the pin it holds now: one read for another pin (a pin moved ahead, another identity, another line) is
+   * none, since its line begins at another number and its card may be another identity's.
+   */
+  #record(account: Uint8Array): RecordRow | undefined {
+    const row = this.#sql.exec("SELECT pin, n, first, line, card, earlier FROM peer_records WHERE account = ?", blob(account)).toArray()[0];
+    const contact = this.#contact(account);
+    if (row === undefined || contact === undefined || !sameBytes(bytes(row.pin), contact.pin)) {
+      return undefined;
+    }
+    const line: unknown = JSON.parse(String(row.line));
+    return {
+      n: Number(row.n),
+      first: bytes(row.first),
+      line: Array.isArray(line) ? line.filter((each): each is string => typeof each === "string") : [],
+      card: optionalBytes(row.card),
+      earlier: optionalBytes(row.earlier),
+    };
+  }
+
+  /**
+   * A relay asks the backend for a contact's record, at most once in `ASK_EVERY_MS` (rule 35), from the pinned number on, and keeps it as it came: the relay
+   * checks none of it, which is the runtime's, and moves no contact's state, which is the runtime's word. The card before the newest is kept beside it.
+   */
+  async #askRecord(account: Uint8Array, now: number): Promise<Asked> {
+    const backend = this.#host.backend;
+    const contact = this.#contact(account);
+    if (backend === undefined || contact === undefined) {
+      return "none";
+    }
+    if (contact.asked !== undefined && Math.abs(now - contact.asked) < ASK_EVERY_MS) {
+      return "limited";
+    }
+    this.#sql.exec("UPDATE peer_contacts SET asked = ? WHERE account = ?", now, blob(account));
+    const answer = await backend.person(account, contact.n).catch((): BackendAnswer<PersonBody> => ({ ok: false, status: 0, code: "unreachable" }));
+    const after = this.#contact(account);
+    if (!answer.ok || after === undefined || !sameBytes(after.pin, contact.pin)) {
+      this.#host.log("peers.record", { ok: false, code: answer.ok ? "changed_meanwhile" : answer.code });
+      return answer.ok ? "none" : unread(answer.code, "none");
+    }
+    return this.#keepRecord(account, contact.pin, contact.n, answer.body);
+  }
+
+  /** A record a relay read, kept as it came: the newest card, and the card it held before when this one is another. */
+  #keepRecord(account: Uint8Array, pin: Uint8Array, n: number, body: PersonBody): Asked {
+    const first = body.first === undefined ? undefined : decodeBase64url(body.first);
+    const card = body.card === undefined ? undefined : decodeBase64url(body.card);
+    if (first === undefined) {
+      return "none";
+    }
+    const held = this.#record(account);
+    const newer = card !== undefined && (held?.card === undefined || !sameBytes(held.card, card));
+    this.#sql.exec(
+      "INSERT OR REPLACE INTO peer_records (account, pin, n, first, line, card, earlier) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      blob(account),
+      blob(pin),
+      n,
+      blob(first),
+      JSON.stringify((body.line ?? []).slice(0, MAX_PEER_LINE)),
+      blobOrNull(card ?? held?.card),
+      blobOrNull(newer ? held?.card : held?.earlier),
+    );
+    this.#host.log("peers.record", { ok: true, outcome: "kept" });
+    return "read";
+  }
+
+  /** `peer_list`: a full device's change of a list over its channel, which the runtime took and tells (the home spec, rule 77). */
+  async #homeList(frame: PeerListFrame): Promise<void> {
+    const set: ContactsSetFrame = {
+      type: "contacts_set",
+      requestId: "home",
+      list: frame.list,
+      op: frame.op,
+      account: frame.account,
+      ...("pin" in frame ? { pin: frame.pin } : {}),
+    };
+    const result = await this.set(set);
+    const account = account32(frame.account);
+    // A contact the runtime adds is the runtime's word that it is `ok` until it says otherwise, whatever an answer marked it here before.
+    if (result.ok === true && frame.list === "contacts" && frame.op === "add" && account !== undefined) {
+      this.#setState(account, "ok");
+    }
+    this.#reachHome(this.#host.now());
+    this.#handSoon();
+  }
+
+  /**
+   * A part of the runtime's lists at a tunnel's start (`peer_snapshot`, the home spec, rule 77): kept aside in order, and taken whole at the part marked `last`;
+   * a part out of order drops what was kept aside, and the relay keeps its lists until the next whole snapshot.
+   */
+  async #snapshotPart(frame: PeerSnapshotFrame, tunnel: string | undefined): Promise<void> {
+    if (frame.part === 0) {
+      this.#dropStaged();
+      this.#snapshotNext = 0;
+      this.#snapshotTunnel = tunnel;
+    }
+    // A part out of order, past the most a snapshot has, or from another tunnel than its part 0 came on: nothing of it is taken.
+    const open = this.#host.tunnel?.open();
+    if (frame.part !== this.#snapshotNext || frame.part >= MAX_SNAPSHOT_PARTS || tunnel === undefined || tunnel !== this.#snapshotTunnel || tunnel !== open) {
+      this.#dropStaged();
+      this.#host.log("peers.list", { list: "snapshot", op: "add", ok: false, code: "out_of_order" });
+      return;
+    }
+    this.#host.storage.transactionSync(() => {
+      for (const [at, account] of frame.contacts.entries()) {
+        const pin = decodeBase64url(frame.pins[at] ?? "");
+        const named = account32(account);
+        if (named !== undefined && pin !== undefined) {
+          this.#sql.exec(
+            "INSERT OR REPLACE INTO peer_staged (kind, account, pin, state) VALUES ('contact', ?, ?, ?)",
+            blob(named),
+            blob(pin),
+            frame.states[at] ?? "ok",
+          );
+        }
+      }
+      for (const [kind, accounts] of [
+        ["blocked", frame.blocked],
+        ["muted", frame.muted],
+      ] as const) {
+        for (const named of accounts.flatMap((each) => account32(each) ?? [])) {
+          this.#sql.exec("INSERT OR IGNORE INTO peer_staged (kind, account) VALUES (?, ?)", kind, blob(named));
+        }
+      }
+    });
+    this.#snapshotNext += 1;
+    if (frame.last) {
+      this.#snapshotNext = -1;
+      this.#snapshotTunnel = undefined;
+      await this.#takeSnapshot();
+    }
+  }
+
+  /** What was kept aside of a snapshot goes, and the relay waits for a part 0. */
+  #dropStaged(): void {
+    this.#stagedGeneration += 1;
+    this.#snapshotNext = -1;
+    this.#snapshotTunnel = undefined;
+    this.#sql.exec("DELETE FROM peer_staged");
+  }
+
+  /** The relay's tunnel closed: a snapshot it carried in part is no snapshot. */
+  relayClosed(): void {
+    if (this.#host.tunnel !== undefined) {
+      this.#dropStaged();
+    }
+  }
+
+  /**
+   * The runtime's lists taken whole (the home spec, rule 77): every contact it names is kept with the pin it names, which the relay checks against its own chain
+   * before it keeps one it didn't hold, and the state it names; a contact it doesn't name goes, a removed one among them; the muted list becomes its; and each
+   * account its blocked list names is blocked as a device's change. A block is never lifted here: only a device's single change and the relay's own read of
+   * the backend's list do that, so a snapshot can't open a window for a blocked sender. Nothing of it rests on an envelope.
+   */
+  async #takeSnapshot(): Promise<void> {
+    // What was kept aside is read before anything is waited for, and the take gives up if it was dropped meanwhile (a tunnel's end, the next tunnel's
+    // start): a snapshot taken from rows that went would drop every contact and the muted list.
+    const generation = this.#stagedGeneration;
+    const rows = this.#sql.exec("SELECT kind, account, pin, state FROM peer_staged").toArray();
+    const named = new Set(rows.filter((row) => row.kind === "contact").map((row) => encodeBase64url(bytes(row.account))));
+    await this.#host.keys.loadChain(this.#host.heads()).catch(() => false);
+    if (generation !== this.#stagedGeneration) {
+      this.#host.log("peers.list", { list: "snapshot", op: "add", ok: false, code: "dropped_meanwhile" });
+      return;
+    }
+    this.rotated();
+    const now = this.#host.now();
+    this.#host.storage.transactionSync(() => {
+      for (const row of this.#sql.exec("SELECT account FROM peer_contacts").toArray()) {
+        if (!named.has(encodeBase64url(bytes(row.account)))) {
+          this.#sql.exec("DELETE FROM peer_contacts WHERE account = ?", blob(bytes(row.account)));
+          this.#sql.exec("DELETE FROM peer_records WHERE account = ?", blob(bytes(row.account)));
+        }
+      }
+      this.#sql.exec("DELETE FROM peer_lists WHERE list = 'muted'");
+      // Each list to its bound: the muted list the snapshot's first `MAX_ENTRIES`; the blocks the relay holds all stay, and the snapshot's are added while
+      // there is room, so a list past the bound lifts nothing.
+      const counts = { muted: 0, blocked: Number(this.#sql.exec("SELECT COUNT(*) AS n FROM peer_lists WHERE list = 'blocked' AND gone = 0").one().n) };
+      for (const row of rows) {
+        const account = bytes(row.account);
+        if (row.kind === "contact") {
+          this.#snapshotContact(account, bytes(row.pin), String(row.state));
+        } else {
+          this.#snapshotListed(row.kind === "muted" ? "muted" : "blocked", account, counts, now);
+        }
+      }
+      this.#sql.exec("DELETE FROM peer_staged");
+    });
+    this.#host.log("peers.list", { list: "snapshot", op: "add", ok: true });
+    this.#reachHome(now);
+    this.#handSoon();
+  }
+
+  /** One account a snapshot's muted or blocked list names, to the list's bound: muted kept, a block added that the relay doesn't hold already. */
+  #snapshotListed(list: "muted" | "blocked", account: Uint8Array, counts: { muted: number; blocked: number }, now: number): void {
+    if (counts[list] >= MAX_ENTRIES) {
+      return;
+    }
+    if (list === "muted") {
+      this.#sql.exec("INSERT OR IGNORE INTO peer_lists (list, account, changed, gone) VALUES ('muted', ?, ?, 0)", blob(account), now);
+      counts.muted += 1;
+      return;
+    }
+    if (this.#sql.exec("SELECT 1 FROM peer_lists WHERE list = 'blocked' AND account = ? AND gone = 0", blob(account)).toArray().length === 0) {
+      this.#block(account, now);
+      counts.blocked += 1;
+    }
+  }
+
+  /** One contact a snapshot names: its pin kept when the relay's chain verifies it and it isn't behind the one held, and the runtime's state for it. */
+  #snapshotContact(account: Uint8Array, pin: Uint8Array, state: string): void {
+    const held = this.#contact(account);
+    if (held === undefined || !sameBytes(held.pin, pin)) {
+      const verified = this.#host.keys.verifyContactPin({ pin, ...(held === undefined ? {} : { held: held.pin }) });
+      if (verified.ok && sameBytes(verified.contact, account) && (held !== undefined || this.#count("peer_contacts") < MAX_ENTRIES)) {
+        this.#keepPin(account, pin, verified, held);
+      }
+    }
+    if (this.#contact(account) !== undefined) {
+      this.#setState(account, state === "moved" || state === "changed" ? state : "ok");
+    }
+  }
+
+  /** `peer_state`: the runtime's word for a contact, which the relay hands on by and keeps for nothing else (the home spec, rule 78). */
+  #homeState(frame: PeerStateFrame): void {
+    const account = account32(frame.account);
+    if (account === undefined) {
+      return;
+    }
+    if (frame.state === "ahead") {
+      const line = decodeBase64url(frame.line) ?? new Uint8Array();
+      this.#sql.exec("UPDATE peer_contacts SET state = 'ahead', walked_n = ?, walked_line = ? WHERE account = ?", frame.n, blob(line), blob(account));
+    } else {
+      this.#setState(account, frame.state);
+    }
+    this.#handSoon();
+  }
+
+  /**
+   * `peer_ack` (the home spec, rule 77): `opened` and `dropped` delete the envelope, `dropped` counted; `unknown_key` asks for the record and hands it again,
+   * or after the record's limit; `moved` and `changed` keep it and mark the contact so. Nothing of what is kept of the sender changes: an answer is for an
+   * envelope that was stored, and a sender's counts were decided when its id was reached.
+   */
+  async #homeAck(sender: string, itemId: string, outcome: PeerAckOutcome): Promise<void> {
+    const from = account32(sender);
+    const id = decodeBase64url(itemId);
+    const open = this.#host.tunnel?.open();
+    if (from === undefined || id === undefined || open === undefined) {
+      return;
+    }
+    const handed = this.#sql.exec("SELECT 1 FROM peer_handed WHERE sender = ? AND id = ? AND tunnel = ?", blob(from), blob(id), open).toArray();
+    const row = this.#sql.exec("SELECT seq FROM peer_items WHERE sender = ? AND id = ?", blob(from), blob(id)).toArray()[0];
+    if (handed.length === 0 || row === undefined) {
+      return;
+    }
+    const seq = Number(row.seq);
+    switch (outcome) {
+      case "opened":
+      case "dropped":
+        this.#host.storage.transactionSync(() => {
+          this.#drop(seq);
+          this.#sql.exec("DELETE FROM peer_handed WHERE sender = ? AND id = ?", blob(from), blob(id));
+          this.#countNotOpened(outcome === "dropped" ? 1 : 0);
+        });
+        break;
+      case "unknown_key": {
+        // The record is asked for and the envelope handed once more with what it then holds; where the limit keeps it from asking, after the limit.
+        const now = this.#host.now();
+        const asked = await this.#askRecord(from, now);
+        if (asked === "read") {
+          this.#unhand(from, id);
+        } else {
+          this.#waitHanded(from, id, (this.#contact(from)?.asked ?? now) + ASK_EVERY_MS);
+        }
+        break;
+      }
+      default:
+        // Kept, and handed on no more while the runtime says the contact is moved or changed.
+        this.#setState(from, outcome);
+        this.#unhand(from, id);
+    }
+    this.#host.log("peers.ack", { outcome });
+    this.#handSoon();
+  }
+
+  /**
+   * `peer_ready` (the home spec, rule 78): the people spec's rule 42, steps 1 to 3, in this relay, which is edge code: the production refusal, the account's
+   * own standing and the day's reach and calls. Then what it holds for `to`: the pin a device signed, the record as last read, fetched when it holds no card,
+   * and the account's own card. `no_contact` with no pin, `no_card` with no card to hand, `no_keys` with no card of its own.
+   */
+  async #homeReady(id: number, to: string, tunnel: string | undefined): Promise<void> {
+    const code = await this.#readyCode();
+    // An answer goes to the tunnel that asked or to none: another tunnel's runtime may have an ask of the same id waiting.
+    const answer = (frame: PeerCardFrame): void => {
+      if (tunnel !== undefined && this.#host.tunnel?.open() === tunnel) {
+        this.#host.tunnel.toHome(frame);
+      }
+    };
+    if (code !== undefined) {
+      answer({ type: "peer_card", id, code });
+      return;
+    }
+    const account = account32(to);
+    const contact = account === undefined ? undefined : this.#contact(account);
+    if (account === undefined || contact === undefined) {
+      answer({ type: "peer_card", id, code: "no_contact" });
+      return;
+    }
+    let record = this.#record(account);
+    if (record?.card === undefined) {
+      await this.#askRecord(account, this.#host.now());
+      record = this.#record(account);
+    }
+    if (record?.card === undefined) {
+      answer({ type: "peer_card", id, code: "no_card" });
+      return;
+    }
+    const own = this.#ownCard();
+    if (own === undefined) {
+      answer({ type: "peer_card", id, code: "no_keys" });
+      return;
+    }
+    const base = {
+      type: "peer_card" as const,
+      id,
+      pin: encodeBase64url(contact.pin),
+      first: encodeBase64url(record.first),
+      card: encodeBase64url(record.card),
+      own: encodeBase64url(own.card),
+    };
+    answer({ ...base, line: fitLine(record.line, (line) => ({ ...base, line })) });
+  }
+
+  /** Rule 42's steps 1 to 3 at a relay: the code that refuses, or nothing. */
+  async #readyCode(): Promise<string | undefined> {
+    const standing = await this.#standingCode();
+    if (standing !== undefined) {
+      return standing;
+    }
+    const reach = this.#reach(this.#host.now());
+    if (reach.items >= REACH_ITEMS) {
+      return "reach_limit";
+    }
+    return reach.calls >= REACH_CALLS ? "send_limit" : undefined;
+  }
+
+  /** Rule 42's steps 1 and 2 at a relay, for `peer_ready` and again for every `peer_put`: production, then the account's own standing. */
+  async #standingCode(): Promise<string | undefined> {
+    if (this.#host.refusesRoute()) {
+      return "not_available";
+    }
+    await this.#readSelf(this.#host.now());
+    const standing = this.#self();
+    if (standing === undefined || !this.#standingKnown(standing)) {
+      return "standing_unknown";
+    }
+    if (standing.restricted) {
+      return "restricted";
+    }
+    return standing.termsOk ? undefined : "terms_required";
+  }
+
+  /**
+   * `peer_put` (the home spec, rule 78): the envelope's context must name this account as `from` and `to` as asked; the call is counted, and the item's
+   * id toward the day's reach if it is new, looked at again where each is raised; the call is made with this relay's own account as the platform `from`,
+   * never a value the runtime names. On `stale_key` the card that came goes back, or the record the relay then read.
+   *
+   * A put asks nothing of `peer_ready` before it: a runtime that skips it meets the same gates here, production and the account's own standing first, then
+   * the contact (`no_contact` for an account with no pin on the relay's list, as a cloud Sylo's send), each answered `refused` with its code before anything
+   * is counted. Every one of them reads this account's own state alone, never the receiver's, so no answer here says anything of another account. The day's
+   * reach comes last, where it is raised, since whether an id is new decides it.
+   */
+  async #homePut(id: number, to: string, item: string, asked: string | undefined): Promise<void> {
+    const tunnel = this.#host.tunnel;
+    // To the tunnel that asked or to none, as `#homeReady`'s answer.
+    const answer = (result: Omit<PeerPutResultFrame, "type" | "id">): void => {
+      if (asked !== undefined && tunnel?.open() === asked) {
+        tunnel.toHome({ type: "peer_put_result", id, ...result });
+      }
+    };
+    const route = this.#host.route;
+    if (this.#host.refusesRoute() || "notHere" in route) {
+      answer({ answer: "refused", code: "not_available" });
+      return;
+    }
+    const standing = await this.#standingCode();
+    if (standing !== undefined) {
+      answer({ answer: "refused", code: standing });
+      return;
+    }
+    const receiver = account32(to);
+    if (receiver !== undefined && this.#contact(receiver) === undefined) {
+      answer({ answer: "refused", code: "no_contact" });
+      return;
+    }
+    const envelope = decodeBase64url(item);
+    const header = envelope === undefined || envelope.length > MAX_ENVELOPE_BYTES ? undefined : this.#host.keys.envelopeHeader(envelope);
+    const ctx = header?.ctx;
+    const own = this.#host.keys.account;
+    const itemId = ctx?.id;
+    if (
+      receiver === undefined ||
+      envelope === undefined ||
+      !(ctx?.from instanceof Uint8Array && sameBytes(ctx.from, own)) ||
+      !(ctx.to instanceof Uint8Array && sameBytes(ctx.to, receiver)) ||
+      !(itemId instanceof Uint8Array && itemId.length === 16)
+    ) {
+      answer({ answer: "refused", code: "bad_envelope" });
+      return;
+    }
+    const counted = this.#countPut(encodeBase64url(itemId));
+    if (counted !== undefined) {
+      answer(counted);
+      return;
+    }
+    let put: PeerAnswer;
+    try {
+      put = await route.put(own, receiver, envelope);
+    } catch {
+      put = { answer: "busy" };
+    }
+    answer(await this.#putResult(receiver, put));
+  }
+
+  /** The day's reach and calls where they are raised (rule 42, step 3): a new id counts once, every call counts. A refusal, or nothing. */
+  #countPut(id: string): Omit<PeerPutResultFrame, "type" | "id"> | undefined {
+    const now = this.#host.now();
+    const reach = this.#reach(now);
+    const kept = this.#kv.get(REACH_IDS_KEY) as { day?: unknown; ids?: unknown } | undefined;
+    const ids = kept?.day === reach.day && Array.isArray(kept.ids) ? kept.ids.filter((each): each is string => typeof each === "string") : [];
+    const fresh = !ids.includes(id);
+    if (fresh && reach.items >= REACH_ITEMS) {
+      return { answer: "refused", code: "reach_limit" };
+    }
+    if (reach.calls >= REACH_CALLS) {
+      return { answer: "busy", code: "send_limit" };
+    }
+    this.#host.storage.transactionSync(() => {
+      this.#kv.put(REACH_KEY, { ...reach, items: reach.items + (fresh ? 1 : 0), calls: reach.calls + 1 });
+      if (fresh) {
+        this.#kv.put(REACH_IDS_KEY, { day: reach.day, ids: [...ids, id] });
+      }
+    });
+    return undefined;
+  }
+
+  /** The route's answer to the runtime: on `stale_key` with no card, the record the relay reads then, for the runtime to check under its pin. */
+  async #putResult(to: Uint8Array, put: PeerAnswer): Promise<Omit<PeerPutResultFrame, "type" | "id">> {
+    switch (put.answer) {
+      case "refused":
+        return { answer: "refused", code: put.code };
+      case "stale_key": {
+        if (put.card !== undefined) {
+          return { answer: "stale_key", card: encodeBase64url(put.card) };
+        }
+        await this.#askRecord(to, this.#host.now());
+        const record = this.#record(to);
+        if (record?.card === undefined) {
+          return { answer: "stale_key" };
+        }
+        const base = { answer: "stale_key" as const, card: encodeBase64url(record.card), first: encodeBase64url(record.first) };
+        return { ...base, line: fitLine(record.line, (line) => ({ type: "peer_put_result", id: 1, ...base, line })) };
+      }
+      default:
+        return { answer: put.answer };
+    }
+  }
+
+  // The runtime's side (the home spec, rules 77 and 78): every pin, line and card the relay hands it is checked here against a pin a device signed.
+
+  /**
+   * `peer_self`: what the relay last read of the account's own, which the runtime keeps as its own read, and the relay's blocked list, in parts, which the
+   * runtime keeps whole beside its devices' own blocks and reads with them at open (`#listed`).
+   */
+  homeSelf(frame: PeerSelfFrame): void {
+    const read: SelfRead = {
+      at: frame.at,
+      restricted: frame.restricted,
+      termsOk: frame.termsOk,
+      ...(frame.card === undefined ? {} : { card: frame.card }),
+      testPeers: [...frame.testPeers],
+    };
+    this.#kv.put(SELF_KEY, read);
+    if (frame.blocked !== undefined && (this.#toldParts >= TOLD_PARTS || this.#toldOverflow)) {
+      // Past the most parts the relay's list can take: the list is not taken, whatever comes until its last part, and the one before stands whole.
+      this.#toldBlocks = undefined;
+      this.#toldParts = 0;
+      this.#toldOverflow = frame.more === true;
+      this.#host.log("peers.list", { list: "blocked", op: "add", ok: false, code: "too_many_parts" });
+    } else if (frame.blocked !== undefined) {
+      this.#toldBlocks = [...(this.#toldBlocks ?? []), ...frame.blocked];
+      this.#toldParts += 1;
+      if (frame.more !== true) {
+        this.#toldParts = 0;
+        // Once each, and all of them: a list past the relay's own bound is kept whole, since a block dropped here would let a sender's item open.
+        const told = [...new Set(this.#toldBlocks)].flatMap((text) => account32(text) ?? []);
+        this.#toldBlocks = undefined;
+        // The relay's whole list, taken at its last part and no sooner, so a list cut short by a tunnel that went changes nothing.
+        this.#host.storage.transactionSync(() => {
+          this.#sql.exec("DELETE FROM peer_told_blocks");
+          for (const account of told) {
+            this.#sql.exec("INSERT OR IGNORE INTO peer_told_blocks (account) VALUES (?)", blob(account));
+          }
+        });
+      }
+    }
+    this.#host.changed();
+  }
+
+  /**
+   * A tunnel opened: the relay is told the runtime's lists whole, in parts it takes at the last (`peer_snapshot`): every contact with its pin and state, and
+   * the blocked and muted lists its devices wrote. A contact a device removed is one the snapshot doesn't name, which the relay drops (no tombstone is kept for
+   * it: a removal while the tunnel is open is told at once, and one while it is away by this). The relay replaces its copy with them, so it is the runtime's whatever it missed
+   * while the computer was away (the home spec, rule 77). Built from the runtime's own tables alone, never from an envelope. A contact `ahead` is told so
+   * after, with the statement it walked to.
+   */
+  homeLists(): void {
+    const relay = this.#host.relay;
+    if (relay === undefined) {
+      return;
+    }
+    this.rotated();
+    const contacts = this.#sql
+      .exec("SELECT account, pin, state FROM peer_contacts ORDER BY account")
+      .toArray()
+      .map((row) => ({
+        account: encodeBase64url(bytes(row.account)),
+        pin: encodeBase64url(bytes(row.pin)),
+        state: row.state === "moved" || row.state === "changed" ? (String(row.state) as "moved" | "changed") : ("ok" as const),
+      }));
+    const accounts = (query: string): string[] =>
+      this.#sql
+        .exec(query)
+        .toArray()
+        .map((row) => encodeBase64url(bytes(row.account)));
+    const parts = snapshotParts(
+      contacts,
+      accounts("SELECT account FROM peer_lists WHERE list = 'blocked' AND gone = 0 ORDER BY account"),
+      accounts("SELECT account FROM peer_lists WHERE list = 'muted' AND gone = 0 ORDER BY account"),
+    );
+    for (const part of parts) {
+      relay.tell(part);
+    }
+    for (const row of this.#sql.exec("SELECT account FROM peer_contacts WHERE state = 'ahead'").toArray()) {
+      const contact = this.#contact(bytes(row.account));
+      if (contact !== undefined) {
+        this.#tellState(contact);
+      }
+    }
+  }
+
+  /** A contact's state to the relay, `ok` among them, so a contact a device pinned again is handed on again (the home spec, rule 78). */
+  #tellState(contact: ContactRow): void {
+    const account = encodeBase64url(contact.account);
+    if (contact.state === "ahead") {
+      this.#host.relay?.tell({ type: "peer_state", account, state: "ahead", n: contact.walkedN, line: encodeBase64url(contact.walkedLine) });
+    } else {
+      this.#host.relay?.tell({ type: "peer_state", account, state: contact.state });
+    }
+  }
+
+  /**
+   * `peer_item` (the home spec, rule 77): the pin checked against this runtime's own chain and the one it keeps, the line and each card against the pin, the
+   * id against those it opened, and then the item opened under the `peers` secret, now or at the next release. It is answered `peer_ack` once that is done.
+   */
+  homeItem(frame: PeerItemFrame): Promise<void> {
+    const next = this.#passing.then(() => this.#homeItem(frame));
+    this.#passing = next.catch(() => undefined);
+    return next;
+  }
+
+  async #homeItem(frame: PeerItemFrame): Promise<void> {
+    const from = account32(frame.from);
+    const envelope = decodeBase64url(frame.item);
+    const header = envelope === undefined ? undefined : this.#host.keys.envelopeHeader(envelope);
+    const id = header?.ctx.id;
+    if (from === undefined || envelope === undefined || header === undefined || !(id instanceof Uint8Array) || id.length !== 16) {
+      this.#host.log("peers.item", { ok: false, code: "unreadable" });
+      return;
+    }
+    const ack = (outcome: PeerAckOutcome): void => {
+      this.#handed.delete(handedKey(from, id));
+      this.#host.relay?.tell({ type: "peer_ack", from: frame.from, id: encodeBase64url(id), outcome });
+    };
+    this.rotated();
+    // A relay that hands one envelope twice gets it opened once.
+    if (this.#sql.exec("SELECT 1 FROM peer_opened WHERE sender = ? AND id = ?", blob(from), blob(id)).toArray().length > 0) {
+      ack("opened");
+      return;
+    }
+    const taken = this.#takeHanded(from, frame);
+    if (taken === "none") {
+      // No contact of this runtime's, and a relay's pin makes none: answered `moved`, so the relay keeps the envelope and hands that sender nothing more until
+      // the runtime says otherwise. The relay's lists are not touched from an answer, which only an envelope that was stored brings: they change at a tunnel's
+      // start and on a device's word alone (the home spec, rules 77 and 78; the people spec, rule 40).
+      ack("moved");
+      return;
+    }
+    if (taken !== "ok") {
+      ack(taken);
+      return;
+    }
+    if (!this.#handed.has(handedKey(from, id)) && this.#handed.size >= HOME_HELD) {
+      // No answer: none of the five would be true, and the relay hands it again on the next tunnel. Only a relay that broke its 16 fills this.
+      this.#host.log("peers.item", { ok: false, code: "held_full" });
+      return;
+    }
+    this.#handed.set(handedKey(from, id), { from, id, kid: header.kid, envelope, stored: this.#storedAt(handedKey(from, id), frame.at) });
+    if (this.#host.keys.peersHeld() === undefined) {
+      // No secret now: the devices are told there is something to open, and one releases it (the client protocol, rule 1115).
+      this.#host.changed();
+      return;
+    }
+    this.#openHanded();
+  }
+
+  /**
+   * A pin, a line and cards the relay handed, taken as the runtime's own check makes them (the home spec, rule 77, steps 1 and 2): a pin that verifies against
+   * this runtime's chain, for a contact this runtime holds, and is not behind the pin kept is kept; then the line is walked from where the working copy
+   * stands and each card is checked under the pin. Nothing the relay hands that no device signed changes a contact's state: a line or a card that fails is
+   * not used. `changed` comes only from a device's pin of another line, and `moved` only from a handoff the walk verified. `none` for an account this runtime
+   * holds no contact of: a relay's pin makes none.
+   */
+  // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: rule 77's steps 1 and 2 for one handed record: the pin, the line, then each card
+  #takeHanded(from: Uint8Array, frame: PeerItemFrame | Pick<PeerItemFrame, "pin" | "first" | "line" | "cards">): "ok" | "moved" | "changed" | "none" {
+    const pinned = this.#takeHandedPin(from, decodeBase64url(frame.pin) ?? new Uint8Array());
+    const contact = this.#contact(from);
+    if (pinned === "changed" || contact === undefined) {
+      return pinned === "changed" ? "changed" : "none";
+    }
+    if (contact.state === "moved" || contact.state === "changed") {
+      return contact.state;
+    }
+    // The handed line begins at the handed pin's number: from where this runtime's working copy stands on, it is walked again.
+    const offset = pinned === undefined ? -1 : contact.walkedN - pinned;
+    const first = decodeBase64url(frame.first);
+    const line = offset < 0 ? [] : frame.line.slice(offset);
+    if (first !== undefined && (line.length > 0 || contact.walkedN === 0)) {
+      const walked = this.#takeRecord(contact, { account: encodeBase64url(from), first: frame.first, line } as PersonBody, this.#host.now(), false);
+      if (walked === "moved" || walked === "changed") {
+        this.#tellState({ ...contact, state: walked });
+        return walked;
+      }
+    }
+    // Oldest first, so the newer card takes the place of the one before and the one before keeps its grace from this moment.
+    for (const text of [...frame.cards].reverse()) {
+      const card = decodeBase64url(text);
+      const now = this.#contact(from);
+      if (card === undefined || now === undefined) {
+        continue;
+      }
+      const taken = this.#takeCard(now, card, this.#host.now(), false);
+      if (taken === "moved" || taken === "changed") {
+        this.#tellState({ ...now, state: taken });
+        return taken;
+      }
+    }
+    const after = this.#contact(from);
+    if (after?.state === "ahead" && (after.walkedN !== contact.walkedN || contact.state !== "ahead")) {
+      this.#tellState(after);
+      this.#host.changed();
+    }
+    return after === undefined ? "none" : "ok";
+  }
+
+  /**
+   * A pin the relay handed (rule 77, steps 1 and 2): kept when it verifies against this runtime's chain, for this account, ahead of the pin kept; `changed`
+   * for another line than the kept pin's, which only a device's key signs. Gives the number the handed pin was signed at, which its line begins from. For an
+   * account with no contact here nothing is taken: contacts come from a full device's `contacts_set` over its channel alone (the home spec, rule 78).
+   */
+  #takeHandedPin(from: Uint8Array, pin: Uint8Array): number | "changed" | undefined {
+    const keys = this.#host.keys;
+    const kept = this.#contact(from);
+    if (kept === undefined) {
+      return undefined;
+    }
+    const checked = keys.verifyContactPin({ pin, held: kept.pin });
+    if (!checked.ok && checked.code === "contact_mismatch") {
+      this.#setState(from, "changed");
+      this.#tellState({ ...kept, state: "changed" });
+      return "changed";
+    }
+    if (checked.ok && kept.state !== "changed" && !sameBytes(kept.pin, pin) && sameBytes(checked.contact, from)) {
+      this.#keepPin(from, pin, checked, kept);
+    }
+    const plain = checked.ok ? checked : keys.verifyContactPin({ pin });
+    return plain.ok ? plain.n : undefined;
+  }
+
+  /**
+   * When the relay stored a handed item, as the runtime takes it (the home spec, rule 77): the relay's word, but never later than this runtime's clock nor
+   * earlier than when it first saw that id, so a relay can't stretch the grace of a sender's earlier card by a time it made up. In memory alone.
+   */
+  #storedAt(key: string, at: number): number {
+    const now = this.#host.now();
+    const first = this.#seenAt.get(key) ?? now;
+    if (!this.#seenAt.has(key)) {
+      this.#seenAt.set(key, first);
+      for (const old of [...this.#seenAt.keys()].slice(0, Math.max(0, this.#seenAt.size - SEEN_AT_KEPT))) {
+        this.#seenAt.delete(old);
+      }
+    }
+    return Math.max(first, Math.min(at, now));
+  }
+
+  /** At home, the handed items a pass could open now: of a sender with a pin that is neither moved nor changed (the client protocol, rule 1112). */
+  #homeOpenable(): number {
+    return [...this.#handed.values()].filter((item) => this.#openable(this.#contact(item.from))).length;
+  }
+
+  /** At home, the opening pass a release starts: what the relay handed, oldest first, while the secret is held. */
+  async #homePass(): Promise<void> {
+    this.rotated();
+    this.#openHanded();
+  }
+
+  /**
+   * Opens what the relay handed (rule 43 at home), oldest first, while the secret is held: each is answered `opened`, `dropped`, `unknown_key`, `moved` or
+   * `changed`; one sealed to an epoch whose secret can't be had now waits, unanswered, for a release that names it.
+   */
+  // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: rule 43's steps for one handed envelope, each where the rule puts it
+  #openHanded(): void {
+    const keys = this.#host.keys;
+    let [opened, dropped] = [0, 0];
+    const items = [...this.#handed.values()].sort((a, b) => a.stored - b.stored);
+    for (const item of items) {
+      if (keys.peersHeld() === undefined) {
+        break;
+      }
+      const key = handedKey(item.from, item.id);
+      const ack = (outcome: PeerAckOutcome): void => {
+        this.#handed.delete(key);
+        this.#host.relay?.tell({ type: "peer_ack", from: encodeBase64url(item.from), id: encodeBase64url(item.id), outcome });
+      };
+      if (this.#sql.exec("SELECT 1 FROM peer_opened WHERE sender = ? AND id = ?", blob(item.from), blob(item.id)).toArray().length > 0) {
+        ack("opened");
+        continue;
+      }
+      const contact = this.#contact(item.from);
+      if (contact === undefined) {
+        ack("dropped");
+        dropped += 1;
+        continue;
+      }
+      if (contact.state === "moved" || contact.state === "changed") {
+        ack(contact.state);
+        continue;
+      }
+      if (usableCard(contact) === undefined) {
+        ack("unknown_key");
+        continue;
+      }
+      if (!keys.peersReach(item.kid)) {
+        continue;
+      }
+      const result = this.#open(contact, item.envelope, item.stored);
+      if (!result.ok && result.code === "unknown_key") {
+        ack("unknown_key");
+        continue;
+      }
+      if (!result.ok && (result.code === "wrong_recipient" || result.code === "scope_not_granted")) {
+        continue;
+      }
+      if (!result.ok) {
+        this.#countNotOpened(1);
+        this.#host.log("peers.open", { ok: false, code: result.code });
+        ack("dropped");
+        dropped += 1;
+        continue;
+      }
+      const came: OpenedItem = {
+        source: peerSource(item.from),
+        outside: true,
+        from: item.from,
+        id: result.id,
+        kind: result.kind,
+        at: result.at,
+        exp: result.exp,
+        body: result.body,
+      };
+      const handled = this.#handle(came, () => undefined);
+      ack(handled ? "opened" : "dropped");
+      [opened, dropped] = handled ? [opened + 1, dropped] : [opened, dropped + 1];
+    }
+    if (opened + dropped > 0) {
+      this.#host.log("peers.pass", { opened, dropped });
+      this.#host.changed();
+    }
+  }
+
+  /** For tests alone: when each handed and unanswered item was stored, as the runtime takes it (`#storedAt`). Times, nothing else. */
+  homeStored(): number[] {
+    return [...this.#handed.values()].map((item) => item.stored);
+  }
+
+  /** The tunnel closed: what the relay handed and wasn't answered stays at the relay, which hands it again on the next. */
+  homeClosed(): void {
+    // A blocked list cut short by the tunnel's end is no list: the next tunnel's comes whole.
+    this.#toldBlocks = undefined;
+    this.#toldParts = 0;
+    this.#toldOverflow = false;
+    this.#handed.clear();
+  }
+
+  /**
+   * A device's `hello` at home (the home spec, rule 78): the relay runs rule 42's steps 1 to 3 and hands over what it holds for `to`; this runtime checks the
+   * pin and the record itself, its own card and keys, seals, and hands the sealed item to the relay, which makes the call. So at home `no_card` is reported
+   * before `no_keys`.
+   */
+  // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: rule 42's steps 4 to 6 at home in the rule's own order, each with its one refusal
+  async #sendHome(relay: PeersRelay, to: Uint8Array): Promise<SendOutcome> {
+    const card = await relay.ready(to);
+    if (card === undefined) {
+      return { result: "waiting" };
+    }
+    if ("code" in card) {
+      return { result: readyResult(card.code) };
+    }
+    this.rotated();
+    const taken = this.#takeHanded(to, { pin: card.pin, first: card.first, line: card.line, cards: [card.card] });
+    if (taken === "moved" || taken === "changed") {
+      return { result: taken === "moved" ? "contact_moved" : "contact_changed" };
+    }
+    const contact = this.#contact(to);
+    const sealTo = contact === undefined || taken === "none" ? undefined : usableCard(contact);
+    if (contact === undefined || sealTo === undefined) {
+      return { result: contact === undefined ? "no_contact" : "no_card" };
+    }
+    const ownCard = decodeBase64url(card.own);
+    const own = ownCard === undefined ? undefined : this.#host.keys.verifyOwnCard(ownCard);
+    if (ownCard === undefined || own === undefined || !own.ok) {
+      return { result: "no_keys" };
+    }
+    if (this.#host.keys.peersHeld(own.epoch) === undefined) {
+      this.#sendAwaitedAt = this.#host.now();
+      this.#host.rekey();
+      return { result: "no_keys" };
+    }
+    const turn = this.#take();
+    try {
+      return await this.#sealAndPutHome(relay, to, ownCard, sealTo);
+    } finally {
+      this.#letGo(turn, true);
+    }
+  }
+
+  /** The seal and the relay's call, and the one send again after `stale_key` to a newer card the runtime verified itself (rule 42 at home). */
+  // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: rule 42 after its checks at home: the seal, the relay's answers, and the one send again
+  async #sealAndPutHome(relay: PeersRelay, to: Uint8Array, own: Uint8Array, card: Uint8Array): Promise<SendOutcome> {
+    const keys = this.#host.keys;
+    const id = crypto.getRandomValues(new Uint8Array(16));
+    const at = this.#host.now();
+    const item = { own, to, id, kind: HELLO, at, exp: at + HELLO_LIFE_MS, body: new Uint8Array() };
+    let sealed = keys.sealPeerItem({ ...item, card });
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      if (!sealed.ok) {
+        return this.#sealRefused(sealed.code);
+      }
+      const result = await relay.hand(to, sealed.envelope);
+      switch (result?.answer) {
+        case "held":
+          return { result: "sent", id };
+        case "gone":
+          return { result: "gone" };
+        case "refused":
+          return { result: refusedResult(result.code) };
+        case "stale_key":
+          break;
+        default:
+          return { result: "waiting", id };
+      }
+      if (attempt > 0 || result.card === undefined) {
+        return { result: "waiting", id };
+      }
+      const before = this.#contact(to)?.cardEpoch;
+      const kept = this.#contact(to);
+      if (kept === undefined) {
+        return { result: "no_contact" };
+      }
+      const taken = this.#takeHanded(to, { pin: encodeBase64url(kept.pin), first: result.first ?? "", line: result.line ?? [], cards: [result.card] });
+      if (taken === "moved" || taken === "changed") {
+        return { result: taken === "moved" ? "contact_moved" : "contact_changed" };
+      }
+      const after = this.#contact(to);
+      const next = after === undefined ? undefined : usableCard(after);
+      if (next === undefined || (after?.cardEpoch ?? -1) <= (before ?? -1)) {
+        return { result: "waiting", id };
+      }
+      // The same item again, with the same id, time and end, to the newer card.
+      sealed = keys.sealPeerItem({ ...item, card: next });
+    }
+    return { result: "waiting", id };
+  }
+}
+
+/**
+ * The runtime's lists cut into `peer_snapshot` parts that each fit the relay's frame and the tables' counts, numbered from 0, the last marked: at least one part,
+ * so an empty list is told as empty (the home spec, rule 77).
+ */
+export function snapshotParts(
+  contacts: readonly { readonly account: string; readonly pin: string; readonly state: "ok" | "moved" | "changed" }[],
+  blocked: readonly string[],
+  muted: readonly string[],
+): PeerSnapshotFrame[] {
+  type Part = { contacts: string[]; pins: string[]; states: ("ok" | "moved" | "changed")[]; blocked: string[]; muted: string[] };
+  const fresh = (): Part => ({ contacts: [], pins: [], states: [], blocked: [], muted: [] });
+  // Room for `v`, `type`, `part`, `last` and the five empty arrays, with plenty to spare; each entry adds its JSON text and a comma.
+  const budget = RELAY_FRAME_BYTES - 1024;
+  const parts: Part[] = [];
+  let part = fresh();
+  let size = 0;
+  const room = (needed: number, full: boolean): void => {
+    if (full || size + needed > budget) {
+      parts.push(part);
+      part = fresh();
+      size = 0;
+    }
+    size += needed;
+  };
+  const cost = (text: string): number => text.length + 3;
+  for (const each of contacts) {
+    room(cost(each.account) + cost(each.pin) + cost(each.state), part.contacts.length >= MAX_PEER_CONTACTS);
+    part.contacts.push(each.account);
+    part.pins.push(each.pin);
+    part.states.push(each.state);
+  }
+  for (const [name, accounts] of [
+    ["blocked", blocked],
+    ["muted", muted],
+  ] as const) {
+    for (const account of accounts) {
+      room(cost(account), part[name].length >= MAX_PEER_ACCOUNTS);
+      part[name].push(account);
+    }
+  }
+  parts.push(part);
+  return parts.map((each, at) => ({ type: "peer_snapshot", part: at, last: at === parts.length - 1, ...each }));
+}
+
+/** Lets the event loop run whatever waits before the next piece of work: a timer of 0, which workerd and the tests both keep. */
+function yieldTurn(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+/** A list's change as the runtime tells its relay (the home spec, rule 77). */
+function listFrame(frame: ContactsSetFrame): PeerListFrame {
+  return frame.list === "contacts" && frame.op === "add" && frame.pin !== undefined
+    ? { type: "peer_list", list: "contacts", op: "add", account: frame.account, pin: frame.pin }
+    : { type: "peer_list", list: frame.list, op: frame.op, account: frame.account };
+}
+
+/** The relay's refusal of a `peer_ready` as the device is told it (the client protocol, rule 1114): a code it doesn't know is `waiting`. */
+function readyResult(code: string): PeerResultFrame["result"] {
+  const known: readonly PeerResultFrame["result"][] = [
+    "not_available",
+    "restricted",
+    "terms_required",
+    "standing_unknown",
+    "reach_limit",
+    "send_limit",
+    "no_contact",
+    "no_card",
+    "no_keys",
+  ];
+  return known.find((each) => each === code) ?? "waiting";
+}
+
+/** The relay's refusal of a put as the device is told it: the day's reach and production are its own words, every other refusal `refused`. */
+function refusedResult(code: string | undefined): PeerResultFrame["result"] {
+  const own: readonly PeerResultFrame["result"][] = ["reach_limit", "not_available", "restricted", "terms_required", "standing_unknown", "no_contact"];
+  return own.find((each) => each === code) ?? "refused";
+}
+
+function handedKey(from: Uint8Array, id: Uint8Array): string {
+  return `${encodeBase64url(from)}.${encodeBase64url(id)}`;
+}
+
+/** As many of a record's line statements as keep a frame within the relay's limit (the home spec, rule 2): a relay that holds one back stalls, nothing more. */
+export function fitLine(line: readonly string[], frame: (line: readonly string[]) => PeerToHomeFrame): string[] {
+  // One pass: the frame with no statement is measured once, and each statement adds its own JSON text and, after the first, a comma.
+  const encoder = new TextEncoder();
+  let size = encoder.encode(JSON.stringify(frame([]))).length;
+  let count = 0;
+  for (const statement of line.slice(0, MAX_PEER_LINE)) {
+    size += encoder.encode(JSON.stringify(statement)).length + (count > 0 ? 1 : 0);
+    if (size > RELAY_FRAME_BYTES - 64) {
+      break;
+    }
+    count += 1;
+  }
+  return line.slice(0, count);
+}
+
+/** An envelope the relay hands on, with the sender's pin and its record as last read: the newest card first, then the one before (the home spec, rule 77). */
+function peerItemFrame(
+  item: { readonly sender: Uint8Array; readonly stored: number; readonly envelope: Uint8Array },
+  pin: Uint8Array,
+  record: RecordRow,
+): PeerItemFrame {
+  const cards = [record.card, record.earlier].filter((card): card is Uint8Array => card !== undefined).map(encodeBase64url);
+  const base = {
+    type: "peer_item" as const,
+    from: encodeBase64url(item.sender),
+    at: item.stored,
+    item: encodeBase64url(item.envelope),
+    pin: encodeBase64url(pin),
+    first: encodeBase64url(record.first),
+    cards,
+  };
+  const frame = { ...base, line: fitLine(record.line, (line) => ({ ...base, line })) };
+  // Checked as the tunnel's codec checks it, so a frame no runtime would take is never sent.
+  encodeRelayFrame("to_home", frame);
+  return frame;
 }
 
 /** Whether two reads of a contact's row are of the same pin and walk: what an answer read for the first may be written over the second by. */

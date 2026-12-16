@@ -111,6 +111,16 @@ export function offersPeerRoute(deployment: Deployment | undefined): boolean {
   return deployment === "local" || deployment === "staging";
 }
 
+/**
+ * Whether a Sylo refuses the route between two people's Sylos (the people spec, rule 36): production and any deployment that isn't known, in code. A Sylo on
+ * the person's computer goes by its account's own environment (`HOME_ENVIRONMENT`), whose relay, which is edge code, refuses it the same way (the home spec,
+ * rule 78).
+ */
+export function refusesPeerRoute(env: { readonly SYLO_ENV?: string | undefined; readonly HOME_ENVIRONMENT?: string | undefined }): boolean {
+  const deployment = readDeployment(env.SYLO_ENV);
+  return !offersPeerRoute(deployment === "home" ? readDeployment(env.HOME_ENVIRONMENT) : deployment);
+}
+
 /** The dev routes (`/dev/reset`, `/dev/error-check`) exist only where test data is all there is: never in production or an unknown deployment. */
 export function offersDevRoutes(deployment: Deployment | undefined): boolean {
   return deployment === "local" || deployment === "staging";

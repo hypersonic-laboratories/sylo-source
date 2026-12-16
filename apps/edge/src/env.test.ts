@@ -18,6 +18,7 @@ import {
   offersHandsTo,
   offersPeerRoute,
   readDeployment,
+  refusesPeerRoute,
   reportsToUs,
   requiresHostProof,
   syloJurisdiction,
@@ -62,11 +63,27 @@ describe("a standalone server's deployment", () => {
   });
 
   it("has an answer here for every function env.ts exports, so a new predicate gets a row before it ships", async () => {
-    const answered = [...Object.keys(PREDICATES), "readDeployment", "syloJurisdiction", "syloJurisdictionFor", "offersHandsTo", "cryptoEnvironment"];
+    const answered = [
+      ...Object.keys(PREDICATES),
+      "readDeployment",
+      "syloJurisdiction",
+      "syloJurisdictionFor",
+      "offersHandsTo",
+      "cryptoEnvironment",
+      "refusesPeerRoute",
+    ];
     const exported = Object.entries(await import("./env.ts"))
       .filter(([, value]) => typeof value === "function")
       .map(([name]) => name);
     expect(exported.sort()).toEqual(answered.sort());
+  });
+
+  it("refuses the route between Sylos as production does, and a home goes by its account's own environment", () => {
+    expect(refusesPeerRoute({ SYLO_ENV: "standalone" })).toBe(refusesPeerRoute({ SYLO_ENV: "production" }));
+    expect(refusesPeerRoute({ SYLO_ENV: "production" })).toBe(true);
+    expect(refusesPeerRoute({ SYLO_ENV: "home", HOME_ENVIRONMENT: "production" })).toBe(true);
+    expect(refusesPeerRoute({ SYLO_ENV: "home", HOME_ENVIRONMENT: "staging" })).toBe(!offersPeerRoute("staging"));
+    expect(refusesPeerRoute({ SYLO_ENV: "home" })).toBe(true);
   });
 
   it("has no jurisdiction, as workerd has none, and US_SYLOS moves none of its Sylos", () => {

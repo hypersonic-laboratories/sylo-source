@@ -1575,7 +1575,7 @@ describe("the plan in the account's ledger (from the minor that adds it)", { tim
   it("is told to no runtime below that minor, which would refuse the members, whatever plan the relay holds", async () => {
     const { person, backend } = await world();
     backend.plan = "max";
-    const runtime = await tunnelAt(person, HOME_SPEC_MINOR - 1);
+    const runtime = await tunnelAt(person, LEDGER_PLAN_MINOR - 1);
     await vi.waitFor(() => expect(backend.planAnswered.length).toBeGreaterThan(0), { timeout: 10_000 });
     const ledger = await runtime.next("ledger");
     expect(Object.keys(ledger)).not.toContain("plan");

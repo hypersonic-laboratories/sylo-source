@@ -28,7 +28,7 @@ describe("your Sylo at home, through its tunnel", () => {
     const { relay, keeper, world } = home;
     expect(relay.opened).toEqual([`/home/${world.accountText}`]);
     const hello = await relay.next("home_hello");
-    expect(hello).toMatchObject({ minor: 28, state: "ready", storage: expect.any(Number), runtime: expect.stringMatching(/^[0-9a-z.-]+$/) });
+    expect(hello).toMatchObject({ minor: 29, state: "ready", storage: expect.any(Number), runtime: expect.stringMatching(/^[0-9a-z.-]+$/) });
     const order = keeper.paths().filter((path) => ["/ticket", "/clock", "/tunnel-proof"].includes(path));
     expect(order.slice(0, 3)).toEqual(["/clock", "/ticket", "/tunnel-proof"]);
     // Every pong's time goes to the keeper too (the home spec, rule 42).

@@ -128,6 +128,11 @@ export class PeerPerson {
     return new PeerPerson(person, await lineKey(person.crypto));
   }
 
+  /** `person`, whose chain must list `peers`, with a first line statement: a person whose Sylo lives on their computer (../home/test-home.ts) among them. */
+  static async of(person: TestPerson): Promise<PeerPerson> {
+    return new PeerPerson(person, await lineKey(person.crypto));
+  }
+
   get account(): Uint8Array {
     return this.person.account;
   }

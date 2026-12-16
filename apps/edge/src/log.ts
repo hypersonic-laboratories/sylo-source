@@ -797,7 +797,10 @@ export type LogEvent =
   | "peers.send"
   | "peers.seal_refused"
   | "peers.pass"
-  | "peers.open";
+  | "peers.open"
+  | "peers.hand"
+  | "peers.ack"
+  | "peers.item";
 
 /** An event's fields. None is named `event`: a line's `event` member is the event's name, which every log query and reader looks for. */
 export type LogFields = Readonly<Record<string, string | number | boolean | undefined>> & { readonly event?: never };

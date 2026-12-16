@@ -17,10 +17,12 @@ import { PLAN_IDS, type PlanId } from "../sparks.ts";
  * (`heads_get` and `heads_end`, rule 68) and the online state `leaving` (rules 19 and 65); 1.11 adds `mailbox_item`'s `aside` and the
  * runtime's `stale_intent` (rule 23); 1.12 adds the person's own Chrome's channel (rules 70 and 71): `channel_open`'s `from` `box` and its
  * `grant`, and the runtime's `channel_close` reason `grant_ended`; 1.23 adds the gateway role `news_pool` (rule 27, which the gateway's own tables
- * gate); 1.26 adds the relay's `ledger` (rule 28); 1.27 adds the gateway role `video` and its head's `media` `video/mp4` (rules 27 and 29); the next minor adds the plan to the `ledger` (rule 28). A frame type, member or value of a later minor than the tunnel's is one its
+ * gate); 1.26 adds the relay's `ledger` (rule 28); 1.27 adds the gateway role `video` and its head's `media` `video/mp4` (rules 27 and 29); the next minor adds the plan to the `ledger` (rule 28); 29 adds
+ * the route between two people's Sylos (rules 77 and 78): `peer_item`, `peer_card`, `peer_put_result` and `peer_self` to the runtime, and `peer_ack`,
+ * `peer_ready`, `peer_put`, `peer_state`, `peer_list` and `peer_snapshot` to the relay. A frame type, member or value of a later minor than the tunnel's is one its
  * tables don't hold (rule 39).
  */
-export const HOME_SPEC_MINOR = 28;
+export const HOME_SPEC_MINOR = 29;
 /** The minor that brought the relay's `ledger`, the account's week and day as the relay holds them (rule 28). */
 export const LEDGER_MINOR = 26;
 /** The minor that brought the plan and its limits into the relay's `ledger` (rule 28), so a home never decides the plan itself. */
@@ -39,6 +41,24 @@ export const MAX_HEADS_A_PAGE = 64;
 /** The minor that moves aside the mailbox items a runtime can't open for its activation (rule 23), and the runtime's code for one. */
 export const ASIDE_MINOR = 11;
 export const STALE_INTENT = "stale_intent";
+/** The minor that carries the route between two people's Sylos for a home account (rules 77 and 78). */
+export const PEERS_MINOR = 29;
+/** The most line statements a peer frame carries, and the most cards of `peer_item` (rule 77). */
+export const MAX_PEER_LINE = 256;
+export const MAX_PEER_CARDS = 2;
+/** The most test pairs `peer_self` carries (the client protocol's rule 1112 tells at most 64). */
+export const MAX_PEER_TEST_PEERS = 64;
+/** The most account ids, and contacts with their pins, one part of `peer_self` or `peer_snapshot` carries: each part fits the frame's limit. */
+export const MAX_PEER_ACCOUNTS = 2500;
+export const MAX_PEER_CONTACTS = 40;
+/** The most entries of each of the person's lists (the people spec, rule 45). */
+export const MAX_PEER_LIST = 5000;
+/**
+ * The most parts a snapshot of the runtime's lists has (`peer_snapshot`): the contacts at their most in parts of `MAX_PEER_CONTACTS`, the blocked and muted lists
+ * at theirs in parts of `MAX_PEER_ACCOUNTS`, and one more where each list begins in a part the one before it filled by its bytes.
+ */
+export const MAX_SNAPSHOT_PARTS =
+  (((MAX_PEER_LIST + MAX_PEER_CONTACTS - 1) / MAX_PEER_CONTACTS) | 0) + 2 * (((MAX_PEER_LIST + MAX_PEER_ACCOUNTS - 1) / MAX_PEER_ACCOUNTS) | 0) + 2;
 /** The minor that carries the person's own Chrome's channel and the edge token's grant id to the runtime (rules 70 and 71). */
 export const BOX_MINOR = 12;
 /** The longest relay frame, in UTF-8 bytes (rule 2). */
@@ -130,7 +150,8 @@ type Member =
   | { readonly object: true }
   | { readonly authority: true }
   | { readonly sparks: true }
-  | { readonly day: true };
+  | { readonly day: true }
+  | { readonly array: Member; readonly count: readonly [number, number] };
 
 const TIME = { integer: [0, MAX_INTEGER] } as const;
 const NUMBER = { integer: [1, MAX_NUMBER] } as const;
@@ -144,6 +165,13 @@ const CALL_ID = { id: true } as const;
 const ACTION = { opaque: [1, 87_382] } as const;
 /** The line kinds a call's lookup or the person's list gives it (the client protocol, rules 700 and 921). */
 const LINE_KINDS = ["fixed", "toll_free", "voip", "allowed"] as const;
+/** An account id, 32 bytes; an envelope, 65536 bytes at most; a pin, a line statement and a card at their longest (rules 77 and 78). */
+const ACCOUNT = { opaque: [43, 43] } as const;
+const ENVELOPE = { opaque: [1, 87_382] } as const;
+const PIN = { opaque: [1, 2731] } as const;
+const STATEMENT = { opaque: [1, 2731] } as const;
+const CARD = { opaque: [1, 5462] } as const;
+const LINE = { array: STATEMENT, count: [0, MAX_PEER_LINE] } as const;
 
 /**
  * A frame type's members, required unless marked, and of which exactly one is present when `one` names them. `since` gives the minor a member
@@ -276,6 +304,36 @@ const TO_HOME: Readonly<Record<ToHomeFrame["type"], Table>> = {
     type: CALLS_MINOR,
   },
   heads_end: { required: { more: { boolean: true } }, type: BACK_MINOR },
+  peer_item: {
+    required: { from: ACCOUNT, at: TIME, item: ENVELOPE, pin: PIN, first: STATEMENT, line: LINE, cards: { array: CARD, count: [0, MAX_PEER_CARDS] } },
+    type: PEERS_MINOR,
+  },
+  // Either the relay's refusal, or all of what it holds for `to`: each of the five members goes with the next, round, so it is all of them or none.
+  peer_card: {
+    required: { id: NUMBER },
+    optional: { code: TOKEN, pin: PIN, first: STATEMENT, line: LINE, card: CARD, own: CARD },
+    one: ["code", "pin"],
+    with: { pin: "first", first: "line", line: "card", card: "own", own: "pin" },
+    type: PEERS_MINOR,
+  },
+  peer_put_result: {
+    required: { id: NUMBER, answer: { oneOf: ["held", "stale_key", "refused", "busy", "gone"] } },
+    optional: { code: TOKEN, card: CARD, first: STATEMENT, line: LINE },
+    with: { first: "line", line: "first" },
+    type: PEERS_MINOR,
+  },
+  peer_self: {
+    required: {
+      at: TIME,
+      restricted: { boolean: true },
+      termsOk: { boolean: true },
+      testPeers: { array: ACCOUNT, count: [0, MAX_PEER_TEST_PEERS] },
+    },
+    // The blocked list in parts of at most `MAX_PEER_ACCOUNTS`: `more` says another `peer_self` follows with the rest.
+    optional: { card: CARD, blocked: { array: ACCOUNT, count: [0, MAX_PEER_ACCOUNTS] }, more: { boolean: true } },
+    with: { more: "blocked" },
+    type: PEERS_MINOR,
+  },
 } as const;
 
 const TO_RELAY: Readonly<Record<ToRelayFrame["type"], Table>> = {
@@ -348,6 +406,38 @@ const TO_RELAY: Readonly<Record<ToRelayFrame["type"], Table>> = {
     type: CALLS_MINOR,
   },
   heads_get: { required: { from: { integer: [0, MAX_NUMBER] } }, type: BACK_MINOR },
+  peer_ack: {
+    required: { from: ACCOUNT, id: { opaque: [22, 22] }, outcome: { oneOf: ["opened", "dropped", "unknown_key", "moved", "changed"] } },
+    type: PEERS_MINOR,
+  },
+  peer_ready: { required: { id: NUMBER, to: ACCOUNT }, type: PEERS_MINOR },
+  peer_put: { required: { id: NUMBER, to: ACCOUNT, item: ENVELOPE }, type: PEERS_MINOR },
+  // `n` and `line` come together, and exactly with `ahead` (`peerShaped`).
+  peer_state: {
+    required: { account: ACCOUNT, state: { oneOf: ["ok", "moved", "changed", "ahead"] } },
+    optional: { n: { integer: [0, MAX_NUMBER] }, line: ACCOUNT },
+    with: { n: "line", line: "n" },
+    type: PEERS_MINOR,
+  },
+  // `pin` exactly with an `add` to `contacts` (`peerShaped`).
+  peer_list: {
+    required: { list: { oneOf: ["blocked", "muted", "contacts"] }, op: { oneOf: ["add", "remove"] }, account: ACCOUNT },
+    optional: { pin: PIN },
+    type: PEERS_MINOR,
+  },
+  // A part of the runtime's lists at a tunnel's start, which the relay takes whole at the part marked `last` (`peerShaped`: one pin and one state per contact).
+  peer_snapshot: {
+    required: {
+      part: { integer: [0, MAX_NUMBER] },
+      last: { boolean: true },
+      contacts: { array: ACCOUNT, count: [0, MAX_PEER_CONTACTS] },
+      pins: { array: PIN, count: [0, MAX_PEER_CONTACTS] },
+      states: { array: { oneOf: ["ok", "moved", "changed"] }, count: [0, MAX_PEER_CONTACTS] },
+      blocked: { array: ACCOUNT, count: [0, MAX_PEER_ACCOUNTS] },
+      muted: { array: ACCOUNT, count: [0, MAX_PEER_ACCOUNTS] },
+    },
+    type: PEERS_MINOR,
+  },
 } as const;
 
 const TABLES: Readonly<Record<Direction, Readonly<Record<string, Table>>>> = { to_home: TO_HOME, to_relay: TO_RELAY } as const;
@@ -364,6 +454,10 @@ function inRange(value: number, [min, max]: readonly [number, number]): boolean 
 
 /** Whether `value` is what `member` says, on a tunnel of `minor`. */
 function fits(member: Member, value: unknown, minor: number): boolean {
+  if ("array" in member) {
+    const each = member.array;
+    return Array.isArray(value) && inRange(value.length, member.count) && value.every((item) => fits(each, item, minor));
+  }
   if ("integer" in member) {
     return Number.isSafeInteger(value) && inRange(value as number, member.integer);
   }
@@ -440,6 +534,24 @@ function takes(table: Table, members: Readonly<Record<string, unknown>>, minor: 
 function withinRole(members: Readonly<Record<string, unknown>>): boolean {
   const role = members.role as string;
   return !Object.hasOwn(GATEWAY_BODY_LIMITS, role) || (members.size as number) <= (GATEWAY_BODY_LIMITS[role] ?? MAX_INTEGER);
+}
+
+/**
+ * What a peer frame's table can't say (rules 77 and 78): `peer_state`'s `n` and `line` exactly with `ahead`, and `peer_list`'s `pin` exactly with an
+ * `add` to `contacts`.
+ */
+function peerShaped(type: unknown, members: Readonly<Record<string, unknown>>): boolean {
+  if (type === "peer_state") {
+    return (members.state === "ahead") === Object.hasOwn(members, "n");
+  }
+  if (type === "peer_list") {
+    return (members.list === "contacts" && members.op === "add") === Object.hasOwn(members, "pin");
+  }
+  if (type === "peer_snapshot") {
+    const count = (members.contacts as readonly unknown[]).length;
+    return (members.pins as readonly unknown[]).length === count && (members.states as readonly unknown[]).length === count;
+  }
+  return true;
 }
 
 type Opaque = string;
@@ -555,7 +667,77 @@ export type ToHomeFrame =
       readonly offsetMs?: number;
       readonly lengthMs?: number;
     }
-  | { readonly type: "heads_end"; readonly more: boolean };
+  | { readonly type: "heads_end"; readonly more: boolean }
+  | PeerItemFrame
+  | PeerCardFrame
+  | PeerPutResultFrame
+  | PeerSelfFrame;
+/** An envelope the relay holds for the home, with the sender's pin and record as the relay last read it (rule 77). */
+export interface PeerItemFrame {
+  readonly type: "peer_item";
+  readonly from: Opaque;
+  readonly at: number;
+  readonly item: Opaque;
+  readonly pin: Opaque;
+  readonly first: Opaque;
+  readonly line: readonly Opaque[];
+  readonly cards: readonly Opaque[];
+}
+/** The relay's answer to `peer_ready` (rule 78): its refusal, or the receiver's pin, line and newest card and the account's own card. */
+export type PeerCardFrame =
+  | { readonly type: "peer_card"; readonly id: number; readonly code: string }
+  | {
+      readonly type: "peer_card";
+      readonly id: number;
+      readonly pin: Opaque;
+      readonly first: Opaque;
+      readonly line: readonly Opaque[];
+      readonly card: Opaque;
+      readonly own: Opaque;
+    };
+/** The route's answer to a `peer_put` (rule 78), with on `stale_key` the card that came or the record the relay then read. */
+export interface PeerPutResultFrame {
+  readonly type: "peer_put_result";
+  readonly id: number;
+  readonly answer: "held" | "stale_key" | "refused" | "busy" | "gone";
+  readonly code?: string;
+  readonly card?: Opaque;
+  readonly first?: Opaque;
+  readonly line?: readonly Opaque[];
+}
+/** What the relay last read of the account's own (rule 77; the backend API spec, rule 207): its standing, its test pairs and its newest card. */
+export interface PeerSelfFrame {
+  readonly type: "peer_self";
+  readonly at: number;
+  readonly restricted: boolean;
+  readonly termsOk: boolean;
+  readonly testPeers: readonly Opaque[];
+  readonly card?: Opaque;
+  /** The account's blocked list as the relay holds it, in parts: `more` when another `peer_self` carries the rest. */
+  readonly blocked?: readonly Opaque[];
+  readonly more?: boolean;
+}
+/** A part of the runtime's lists at a tunnel's start (the home spec, rule 77), which the relay takes whole at the part marked `last`. */
+export interface PeerSnapshotFrame {
+  readonly type: "peer_snapshot";
+  readonly part: number;
+  readonly last: boolean;
+  readonly contacts: readonly Opaque[];
+  readonly pins: readonly Opaque[];
+  readonly states: readonly ("ok" | "moved" | "changed")[];
+  readonly blocked: readonly Opaque[];
+  readonly muted: readonly Opaque[];
+}
+/** A runtime's answer to a `peer_item` (rule 77). */
+export type PeerAckOutcome = "opened" | "dropped" | "unknown_key" | "moved" | "changed";
+/** The runtime's word for a contact (rule 78), and with `ahead` the number and id of the statement it walked to. */
+export type PeerStateFrame =
+  | { readonly type: "peer_state"; readonly account: Opaque; readonly state: "ok" | "moved" | "changed" }
+  | { readonly type: "peer_state"; readonly account: Opaque; readonly state: "ahead"; readonly n: number; readonly line: Opaque };
+/** A list's change a full device made over its channel, told as it is taken (rule 77); the whole lists at a tunnel's start are `peer_snapshot`'s. */
+export type PeerListFrame =
+  | { readonly type: "peer_list"; readonly list: "contacts"; readonly op: "add"; readonly account: Opaque; readonly pin: Opaque }
+  | { readonly type: "peer_list"; readonly list: "blocked" | "muted" | "contacts"; readonly op: "add" | "remove"; readonly account: Opaque };
 /** How a call the runtime asked to place went at the relay (rule 57). */
 export type CallPlacedOutcome = "dialled" | "refused" | "interrupted" | "unavailable" | "not_approved";
 /** The runtime's frames to the relay (the home spec's second table). */
@@ -614,7 +796,17 @@ export type ToRelayFrame =
   | { readonly type: "call_answer"; readonly call: string; readonly ask: number; readonly text: string; readonly chosen?: string }
   | { readonly type: "call_ack"; readonly call: string; readonly refused?: string }
   | { readonly type: "call_get"; readonly id: number; readonly call: string; readonly piece: number; readonly offset: number }
-  | { readonly type: "heads_get"; readonly from: number };
+  | { readonly type: "heads_get"; readonly from: number }
+  | { readonly type: "peer_ack"; readonly from: Opaque; readonly id: Opaque; readonly outcome: PeerAckOutcome }
+  | { readonly type: "peer_ready"; readonly id: number; readonly to: Opaque }
+  | { readonly type: "peer_put"; readonly id: number; readonly to: Opaque; readonly item: Opaque }
+  | PeerStateFrame
+  | PeerListFrame
+  | PeerSnapshotFrame;
+/** The runtime's frames of the route between two people's Sylos (rules 77 and 78). */
+export type PeerToRelayFrame = Extract<ToRelayFrame, { readonly type: `peer_${string}` }>;
+/** The relay's frames of the route (rules 77 and 78). */
+export type PeerToHomeFrame = Extract<ToHomeFrame, { readonly type: `peer_${string}` }>;
 export type Direction = "to_home" | "to_relay";
 /** The relay's phase of a tunnel (rule 3): before it accepts a `home_hello`, and after. */
 export type TunnelPhase = "hello" | "open";
@@ -659,7 +851,7 @@ export function checkRelayFrame(direction: Direction, minor: number, text: strin
 /** Rule 2's last step: the members but `v` and `type` against the type's table; the table checked every member, so the frame is of its type. */
 function checkMembers(table: Table, members: Readonly<Record<string, unknown>>, minor: number): CheckedRelayFrame<ToHomeFrame | ToRelayFrame> {
   const { type: _, ...rest } = members;
-  const taken = takes(table, rest, minor) && (members.type !== "gateway_request" || withinRole(rest));
+  const taken = takes(table, rest, minor) && (members.type !== "gateway_request" || withinRole(rest)) && peerShaped(members.type, rest);
   return taken ? { ok: true, frame: members as ToHomeFrame | ToRelayFrame } : { ok: false, code: "invalid_frame" };
 }
 
@@ -670,7 +862,7 @@ function checkMembers(table: Table, members: Readonly<Record<string, unknown>>, 
 export function encodeRelayFrame(direction: Direction, frame: ToHomeFrame | ToRelayFrame, minor = HOME_SPEC_MINOR): string {
   const { type, ...members } = frame as { readonly type: string } & Record<string, unknown>;
   const table = tableOf(direction, type);
-  if (table === undefined || (table.type ?? 0) > minor || !takes(table, members, minor)) {
+  if (table === undefined || (table.type ?? 0) > minor || !takes(table, members, minor) || !peerShaped(type, members)) {
     throw new Error(`not a relay frame of its direction: ${frame.type}`);
   }
   const text = JSON.stringify({ v: 1, ...frame });
