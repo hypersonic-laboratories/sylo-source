@@ -1,4 +1,5 @@
 import { encodeServerFrame } from "@sylo/protocol/client/codec";
+import type { ServerFrame } from "@sylo/protocol/client/frames";
 import { ChatSession, SESSION_MINOR } from "@sylo/protocol/client/session";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Connection, type ConnectionObserver, type ConnectionStatus, type SocketLike } from "./connection.ts";
@@ -568,5 +569,58 @@ describe("a session signed off the thread", () => {
     expect(wires.filter((wire) => wire.includes('"type":"send"'))).toHaveLength(1);
     expect(wires.filter((wire) => wire.includes('"type":"session"'))).toEqual([]);
     connection.stop();
+  });
+});
+
+describe("a pinned install's connection whose server didn't prove its welcome (client protocol, rule 1169)", () => {
+  it("closes the socket, sends nothing of the person's on it, and connects no more until it is started again", async () => {
+    const sockets: HangingSocket[] = [];
+    const wires: string[] = [];
+    const statuses: ConnectionStatus[] = [];
+    const proofs = {
+      opened: () => "n".repeat(43),
+      check: () => ({ ok: false as const, code: "wrong_audience" }),
+      closed: () => undefined,
+    };
+    const chat = new ChatSession({
+      afterSeq: 0,
+      newId: () => "id",
+      serverProofs: proofs,
+      signer: { session: () => ({ type: "session", intent: "aQ", sealedKeys: "aw" }) },
+    });
+    chat.send("Not to an unproven server");
+    const connection = new Connection({
+      url: "wss://edge.example.com/connect",
+      // the socket's own proof of the server said it is a proven connection
+      token: () => Promise.resolve({ token: "t".repeat(40), proves: true }),
+      session: chat,
+      onStep: () => undefined,
+      onStatus: (status) => void statuses.push(status),
+      socket: () => {
+        const socket = new HangingSocket();
+        socket.send = (data: string) => void wires.push(data);
+        sockets.push(socket);
+        return socket;
+      },
+    });
+    connection.start();
+    await vi.advanceTimersByTimeAsync(0);
+    sockets[0]?.accept();
+    const welcome: ServerFrame = {
+      type: "welcome",
+      minor: 273,
+      latestSeq: 0,
+      activationKey: "a2V5",
+      serverMinor: 273,
+      caps: ["server_proof"],
+      serverProof: "cHJvb2Y",
+    };
+    sockets[0]?.onmessage?.({ data: encodeServerFrame(welcome, { minor: 273, caps: new Set(["server_proof"]) }) });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(chat.serverUnproven).toBe("wrong_audience");
+    expect(sockets[0]?.closedWith).toBe(1000);
+    expect(sockets).toHaveLength(1);
+    expect(statuses.at(-1)).toEqual({ kind: "stopped" });
+    expect(wires.filter((wire) => wire.includes('"type":"send"') || wire.includes('"type":"session"'))).toEqual([]);
   });
 });

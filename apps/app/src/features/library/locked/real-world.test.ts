@@ -1,6 +1,6 @@
 // The real Locked world on the real crypto core against a stand-in for your Sylo's side: set-up, an upload that is sealed before it leaves, its bytes opened on the device, a move out
 // that releases the keys of the subtree, and the secret zeroed at relock. The stand-in keeps what the object would keep: outer forms only, never a key.
-import { SyloCrypto } from "@sylo/crypto";
+import { type ProvenActivation, SyloCrypto } from "@sylo/crypto";
 import { loadModule } from "@sylo/crypto/node";
 import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import type { LockedItem, LockInfo } from "@sylo/protocol/client/drive-locked";
@@ -41,6 +41,8 @@ function rig(
     lagReads?: number;
     /** The first read is answered from what the server held when it was asked, but only once `release()` is called. */
     holdFirstRead?: boolean;
+    /** An opening signed on a proven connection: the activation the device named, which its releases are sealed to (crypto objects spec, rule 369). */
+    proven?: ProvenActivation;
   } = {},
 ) {
   const heard = new Set<(event: FilesEvent) => void>();
@@ -180,7 +182,12 @@ function rig(
     const reason = refusal();
     return reason !== undefined
       ? { ok: false as const, reason }
-      : { ok: true as const, statement: new TextEncoder().encode(`open:${input.work}:${input.items.join(",")}`), activation: activationPk };
+      : {
+          ok: true as const,
+          statement: new TextEncoder().encode(`open:${input.work}:${input.items.join(",")}`),
+          activation: activationPk,
+          ...(options.proven === undefined ? {} : { proven: options.proven }),
+        };
   };
   const device: LockDevice = {
     hasCheck: () => (options.why === undefined ? (options.check ?? true) : false),
@@ -383,6 +390,37 @@ describe("real Locked world", () => {
     expect(move.opens.releases).toHaveLength(2);
     expect(new Set(move.opens.releases.map((release) => release.item)).size).toBe(2);
     expect(JSON.stringify(sent)).not.toContain("Taxes");
+  });
+
+  it("seals each release of an opening signed on a proven connection to that activation, never to a key, and to the key where none was proven", async () => {
+    const seals: { readonly proven: boolean; readonly key: boolean }[] = [];
+    // the core's seal, recorded: a proven activation is the device's own handle, which this stand-in only names
+    const sealing = new Proxy(crypto, {
+      get(target, name) {
+        if (name === "lockReleaseSeal") {
+          return (input: Parameters<SyloCrypto["lockReleaseSeal"]>[0]) => {
+            seals.push({ proven: input.proven !== undefined, key: input.activationPk !== undefined });
+            return input.proven === undefined ? target.lockReleaseSeal(input) : { ok: true, sealed: new Uint8Array([7]) };
+          };
+        }
+        const value: unknown = Reflect.get(target, name);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    const moveOut = async (proven: ProvenActivation | undefined) => {
+      const { world } = rig({ host: { crypto: sealing }, ...(proven === undefined ? {} : { proven }) });
+      await world.refresh();
+      await world.setUp();
+      await world.check("Open");
+      const made = await world.makeFolder("Taxes", null);
+      const folder = made.ok ? (made.id as string) : "";
+      expect((await world.moveOut([folder], null)).ok).toBe(true);
+    };
+    await moveOut({ proven: true } as unknown as ProvenActivation);
+    expect(seals).toEqual([{ proven: true, key: false }]);
+    seals.length = 0;
+    await moveOut(undefined);
+    expect(seals).toEqual([{ proven: false, key: true }]);
   });
 
   it("sends nothing for what needs Locked open while it is closed, and refuses a file too big", async () => {

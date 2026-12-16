@@ -1,7 +1,9 @@
 // "Use your own server" (./flow.ts): the address goes to the core as typed (trimmed, in lower case), every outcome is the core's, and the
 // person pins only a server they were shown and confirmed.
 import { describe, expect, it, vi } from "vitest";
-import type { ProvenPin } from "@/core/server/core";
+import type { FetchFn } from "@/core/device/enroll";
+import type { ProofVerdict, ProvenPin } from "@/core/server/core";
+import { askProof, type ProofOutcome } from "@/core/server/proof";
 import { fakeCore, fakeServer, passing, SAMPLE_PIN, SAMPLE_SERVER } from "@/core/server/test-rig";
 import { asTyped, leaveStopOf, ServerFlow, type ServerFlowDeps } from "./flow";
 
@@ -75,6 +77,18 @@ describe("checking a server", () => {
     }
   });
 
+  it("says a busy server is busy, keeping the address as typed, and shows no server to use", async () => {
+    const ask = vi.fn(async () => ({ ok: false, code: "busy", waitMs: 30_000 }) as const);
+    const { flow, choose } = flowOf(undefined, { ask });
+    flow.type("https://Sylo.Example.com ");
+    await flow.submit();
+    expect(flow.view).toEqual({ step: "address", text: "https://Sylo.Example.com ", checking: false, line: { kind: "problem", problem: "busy" } });
+    expect(choose).not.toHaveBeenCalled();
+    // Continue again asks again, once per press: nothing asks on its own
+    await flow.submit();
+    expect(ask).toHaveBeenCalledTimes(2);
+  });
+
   it("says when this device's core can't check a server", async () => {
     const { flow } = flowOf(undefined, { core: async () => undefined });
     flow.type("https://sylo.example.com");
@@ -98,6 +112,144 @@ describe("an install already pinned", () => {
     expect(flow.view).toEqual({ step: "changed", origin: "https://sylo.example.com", pinned: SAMPLE_PIN.fingerprint, busy: false });
     await flow.leaveServer();
     expect(leave).toHaveBeenCalledTimes(1);
+  });
+
+  it("on a new address that answers busy, says so and changes nothing: the pin stays where it is", async () => {
+    const { flow, change } = flowOf(undefined, {
+      pin: { ...SAMPLE_PIN, env: "production" },
+      ask: async () => ({ ok: false, code: "busy", waitMs: 10_000 }),
+    });
+    flow.type("https://192.0.2.5");
+    await flow.submit();
+    expect(flow.view).toMatchObject({ step: "address", text: "https://192.0.2.5", line: { kind: "problem", problem: "busy" } });
+    expect(change).not.toHaveBeenCalled();
+  });
+
+  it("keeps the stop screen when Try again meets a busy server, which says nothing of its key, and says so; the next answer decides", async () => {
+    const answers: ProofOutcome[] = [
+      { ok: false, code: "server_changed", fingerprint: "ABCDE-FGHJK-MNPQR-STUVW" },
+      { ok: false, code: "busy", waitMs: 30_000 },
+      { ok: false, code: "busy", waitMs: 30_000 },
+      { ok: false, code: "server_changed" },
+    ];
+    const rotation = Object.assign(new Error("a device keeps a rotation"), { code: "rotation_kept" });
+    const leave = vi.fn(() => Promise.reject(rotation));
+    const { flow, change, choose } = flowOf(undefined, {
+      pin: { ...SAMPLE_PIN, env: "production" },
+      ask: async () => answers.shift() ?? { ok: false, code: "unreachable" },
+      leave,
+      stopped: () => ({ anyway: true, stake: "new_words" }),
+    });
+    flow.type("https://sylo.example.com");
+    await flow.submit();
+    await flow.leaveServer();
+    const stop = flow.view;
+    expect(stop).toMatchObject({ step: "changed", shown: "ABCDE-FGHJK-MNPQR-STUVW", stopped: "rotation", anyway: true });
+    await flow.again();
+    // the same stop, its other fingerprint and its stopped leave included, with the busy line under it: Try again and Leave stay offered
+    expect(flow.view).toEqual({ ...stop, tried: "busy" });
+    await flow.again();
+    expect(flow.view).toEqual({ ...stop, tried: "busy" });
+    flow.askLeaveAnyway();
+    expect(flow.view.step).toBe("leave-anyway");
+    flow.cancelLeaveAnyway();
+    await flow.again();
+    expect(flow.view).toEqual({ step: "changed", origin: "https://sylo.example.com", pinned: SAMPLE_PIN.fingerprint, busy: false });
+    expect(change).not.toHaveBeenCalled();
+    expect(choose).not.toHaveBeenCalled();
+    expect(leave).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the stop screen when Try again reaches nothing, whatever kept it from the server, and says it can't reach the address", async () => {
+    const failures: readonly (readonly [string, FetchFn])[] = [
+      ["no network on the phone", () => Promise.reject(new TypeError("Network request failed"))],
+      ["a timeout", () => Promise.reject(new DOMException("The operation timed out.", "TimeoutError"))],
+      ["a TLS failure", () => Promise.reject(new TypeError("fetch failed", { cause: new Error("certificate has expired") }))],
+      [
+        "an answer from another origin",
+        async () => {
+          const answer = Response.json({ proof: "p" });
+          Object.defineProperty(answer, "url", { value: "https://elsewhere.example.com/.well-known/sylo-server" });
+          return answer;
+        },
+      ],
+    ];
+    for (const [cause, failing] of failures) {
+      const network: { fetch: FetchFn } = { fetch: fakeServer().fetch };
+      const { flow, change } = flowOf(() => ({ ok: false, code: "server_changed", fingerprint: "ABCDE-FGHJK-MNPQR-STUVW" }), {
+        pin: { ...SAMPLE_PIN, env: "production" },
+        ask: (input) => askProof({ ...input, fetch: network.fetch }),
+      });
+      flow.type("https://sylo.example.com");
+      await flow.submit();
+      const stop = flow.view;
+      network.fetch = failing;
+      await flow.again();
+      expect(flow.view, cause).toEqual({ ...stop, tried: "unreachable" });
+      expect(change).not.toHaveBeenCalled();
+    }
+  });
+
+  it("takes today's path from Try again for every other answer: no server goes to the address field, a pass changes, another key stops afresh", async () => {
+    const verdict: { now: ProofVerdict } = { now: { ok: false, code: "server_changed" } };
+    const network: { fetch: FetchFn } = { fetch: fakeServer().fetch };
+    const { flow, change } = flowOf(() => verdict.now, {
+      pin: { ...SAMPLE_PIN, env: "production" },
+      ask: (input) => askProof({ ...input, fetch: network.fetch }),
+    });
+    flow.type("https://sylo.example.com");
+    await flow.submit();
+    network.fetch = async () => new Response("<html></html>", { status: 404 });
+    await flow.again();
+    expect(flow.view).toMatchObject({ step: "address", line: { kind: "problem", problem: "not_a_server" } });
+    network.fetch = fakeServer().fetch;
+    await flow.submit();
+    expect(flow.view).toEqual({ step: "changed", origin: "https://sylo.example.com", pinned: SAMPLE_PIN.fingerprint, busy: false });
+    verdict.now = passing();
+    await flow.again();
+    expect(change).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets go of a busy Try again's line once the screen moves on: a leave says only its own reason, and so does its Cancel", async () => {
+    const answers: ProofOutcome[] = [
+      { ok: false, code: "server_changed" },
+      { ok: false, code: "busy", waitMs: 30_000 },
+    ];
+    const rotation = Object.assign(new Error("a device keeps a rotation"), { code: "rotation_kept" });
+    const leaving: { done?: () => void } = {};
+    const leave = vi.fn(() => new Promise<void>((_resolve, reject) => (leaving.done = () => reject(rotation))));
+    const { flow } = flowOf(undefined, {
+      pin: { ...SAMPLE_PIN, env: "production" },
+      ask: async () => answers.shift() ?? { ok: false, code: "unreachable" },
+      leave,
+      stopped: () => ({ anyway: true, stake: "new_words" }),
+    });
+    flow.type("https://sylo.example.com");
+    await flow.submit();
+    await flow.again();
+    expect(flow.view).toMatchObject({ step: "changed", tried: "busy" });
+    const left = flow.leaveServer();
+    expect(flow.view).toMatchObject({ step: "changed", busy: true });
+    expect(flow.view).not.toHaveProperty("tried");
+    leaving.done?.();
+    await left;
+    expect(flow.view).toEqual({
+      step: "changed",
+      origin: "https://sylo.example.com",
+      pinned: SAMPLE_PIN.fingerprint,
+      busy: false,
+      stopped: "rotation",
+      anyway: true,
+      stake: "new_words",
+    });
+    // a busy line met again after the stop, then Leave anyway and its Cancel: back to the stop, without the old line
+    answers.push({ ok: false, code: "busy", waitMs: 30_000 });
+    await flow.again();
+    expect(flow.view).toMatchObject({ step: "changed", stopped: "rotation", tried: "busy" });
+    flow.askLeaveAnyway();
+    flow.cancelLeaveAnyway();
+    expect(flow.view).toMatchObject({ step: "changed", stopped: "rotation", anyway: true });
+    expect(flow.view).not.toHaveProperty("tried");
   });
 
   it("says why a leave stopped, and keeps the screen: a rotation not seen through, or anything else", async () => {

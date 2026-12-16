@@ -1,5 +1,7 @@
+import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
 import { USERS } from "./layout.ts";
+import { ModelWords } from "./model-words.ts";
 import {
   backendService,
   edgeService,
@@ -15,7 +17,7 @@ import {
   serverKeyToolSpec,
   singleUserSpec,
 } from "./processes.ts";
-import { spawnProcess } from "./spawn.ts";
+import { passOn, spawnProcess } from "./spawn.ts";
 import type { ProcessSpec } from "./supervisor.ts";
 import { readSettings, type Settings } from "./variables.ts";
 
@@ -48,7 +50,7 @@ function everyProcess(settings: Settings) {
     postgres: postgresService("/data/postgres/17"),
     migrate: migrateSpec(settings),
     backend: backendService(settings),
-    edge: edgeService(settings, () => undefined),
+    edge: edgeService(settings, () => undefined, new ModelWords({ models: settings.models, carried: {} }, () => 0)),
     front: frontService(),
   };
 }
@@ -136,5 +138,41 @@ describe("the processes a start runs", () => {
     const processes = everyProcess(SETTINGS);
     expect(processes.postgres).toMatchObject({ stopSignal: "SIGINT", stopTimeoutMs: STOP_MS.postgres });
     expect(processes.front).toMatchObject({ stopSignal: "SIGTERM", stopTimeoutMs: STOP_MS.front });
+  });
+});
+
+describe("the edge's output", () => {
+  const refusedKey = JSON.stringify({ event: "model.call", purpose: "turn", outcome: "error", error_code: "http", status: 401, answered_by: "none" });
+
+  it("is read for the model settings by the edge's service alone, which says what it finds beside the line", () => {
+    const said: string[] = [];
+    const processes = everyProcess(SETTINGS);
+    const edge = edgeService(SETTINGS, (line) => said.push(line), new ModelWords({ models: SETTINGS.models, carried: {} }, () => 0));
+    edge.watch?.(refusedKey);
+    edge.watch?.('{"event":"turn.end","outcome":"failed"}');
+    expect(said).toEqual([expect.stringMatching(/^Warning: OpenRouter refused the key in OPENROUTER_API_KEY/)]);
+    for (const [name, spec] of Object.entries(processes)) {
+      expect("watch" in spec, name).toBe(name === "edge");
+    }
+  });
+
+  it("passes every line on under the process's name before it is read, and a reader that throws stops neither", async () => {
+    const from = new PassThrough();
+    const to = new PassThrough();
+    let written = "";
+    to.on("data", (chunk: Buffer) => {
+      written += chunk.toString("utf8");
+    });
+    const read: string[] = [];
+    const done = passOn("edge", from, to, (line) => {
+      read.push(line);
+      if (line === "second") {
+        throw new Error("a reader that fails");
+      }
+    });
+    from.end("first\nsecond\nthird\n");
+    await done;
+    expect(written).toBe("[edge] first\n[edge] second\n[edge] third\n");
+    expect(read).toEqual(["first", "second", "third"]);
   });
 });

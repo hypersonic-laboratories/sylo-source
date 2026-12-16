@@ -1,9 +1,11 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { deployment as STANDALONE } from "./deployment.ts";
 import { deployment as TRIAL } from "./trial-deployment.ts";
 import {
   backendEnvironment,
   banner,
+  DAY_CALLS_PER_USD,
   DEFAULT_DAY_LIMIT_USD,
   type Deployment,
   edgeEnvironment,
@@ -124,13 +126,42 @@ describe("the person's variables", () => {
     }
     expect(edgeEnvironment(settingsOf(PUBLIC))).not.toHaveProperty("SPEND_DAY_USD");
     const said = (value?: string) => banner(settingsOf(value === undefined ? PUBLIC : { ...PUBLIC, SYLO_DAY_LIMIT_USD: value })).join("\n");
-    expect(said()).toContain(`${DEFAULT_DAY_LIMIT_USD} dollars per account (the default)`);
-    expect(said("12.50")).toContain("12.50 dollars per account");
-    expect(said("off")).toContain("off: no ceiling");
+    expect(said()).toContain(`${DEFAULT_DAY_LIMIT_USD} dollars per account (the default); also 1,000 paid calls per dollar (20,000), whichever comes first`);
+    expect(said("12.50")).toContain("12.50 dollars per account; also 1,000 paid calls per dollar (12,500), whichever comes first");
+    // A small day can run out of calls first: 0.01 allows ten paid calls, whatever they cost.
+    expect(said("0.01")).toContain("0.01 dollars per account; also 1,000 paid calls per dollar (10), whichever comes first");
+    expect(said("0.29")).toContain("(290)");
+    expect(said("0.0123")).toContain("(12)");
+    expect(said("off")).toContain("day limit    off: no ceiling\n");
     // An unreadable value runs at the default with a warning at the edge; the banner never repeats it.
-    expect(said("lots")).toContain("20 dollars per account (SYLO_DAY_LIMIT_USD could not be read)");
+    expect(said("lots")).toContain("20 dollars per account (SYLO_DAY_LIMIT_USD could not be read); also 1,000 paid calls per dollar (20,000)");
     expect(said("lots")).not.toContain("lots");
     expect(said("OFF")).toContain("could not be read");
+  });
+
+  it("read a day limit as the edge reads it, so the banner never says one the edge holds could not be read, nor the reverse", () => {
+    const edge = readFileSync(new URL("../../edge/src/services/spend-day.ts", import.meta.url), "utf8");
+    expect(edge).toContain(`export const SPEND_DAY_CALLS_PER_USD = ${DAY_CALLS_PER_USD};`);
+    expect(edge).toContain(`export const DEFAULT_SPEND_DAY_USD = ${DEFAULT_DAY_LIMIT_USD};`);
+    const pattern = edge.match(/^const DOLLARS = \/(.+)\/(\w*);$/m);
+    expect(pattern).not.toBeNull();
+    // The edge's whole rule, which the loop below applies as written: the pattern, a finite number, above nothing.
+    expect(edge).toContain("const readable = DOLLARS.test(value) && Number.isFinite(usd) && usd > 0;");
+    const dollars = new RegExp(pattern?.[1] ?? "", pattern?.[2]);
+    const huge = `1${"0".repeat(400)}`;
+    for (const value of ["5", "12.50", "0.001", "007", "1234567", "0", "0.0", "-1", "1e3", "5.", ".5", "1,5", "lots", "Infinity", huge]) {
+      const edgeReads = dollars.test(value) && Number.isFinite(Number(value)) && Number(value) > 0;
+      const line = banner(settingsOf({ ...PUBLIC, SYLO_DAY_LIMIT_USD: value })).join("\n");
+      expect(line.includes("could not be read"), value).toBe(!edgeReads);
+      expect(line.includes(`day limit    ${value} dollars`), value).toBe(edgeReads);
+    }
+    expect(banner(settingsOf({ ...PUBLIC, SYLO_DAY_LIMIT_USD: "0.0001" })).join("\n")).toContain(
+      "0.0001 dollars per account; also 1,000 paid calls per dollar (1)",
+    );
+    // A number too large for a double reads as Infinity: the edge runs at its default and warns, and so does the banner.
+    expect(banner(settingsOf({ ...PUBLIC, SYLO_DAY_LIMIT_USD: huge })).join("\n")).toContain(
+      "20 dollars per account (SYLO_DAY_LIMIT_USD could not be read); also 1,000 paid calls per dollar (20,000)",
+    );
   });
 
   it("use the person's own database when named, with TLS verified unless they say off, and refuse DATABASE_TLS alone", () => {

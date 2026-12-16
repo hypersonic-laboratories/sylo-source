@@ -8,6 +8,8 @@ import type { GateOutcome } from "./gate.ts";
 export type ServerProblem =
   /** Nothing answered at the address, or it redirected. */
   | "unreachable"
+  /** The server answered that it is taking too many requests (429): it says nothing of whose server it is, and is asked again later. */
+  | "busy"
   /** Something answered, but not as a Sylo server: no proof, or one the core refused for what it is. */
   | "not_a_server"
   /** The server needs something this app doesn't have: a critical extension it doesn't know, or a newer backend API. */
@@ -31,6 +33,8 @@ export function problemOf(outcome: GateOutcome): ServerProblem | undefined {
   switch (outcome.code) {
     case "unreachable":
       return "unreachable";
+    case "busy":
+      return "busy";
     case "invalid_address":
       return "not_a_server";
     case "unknown_critical_extension":

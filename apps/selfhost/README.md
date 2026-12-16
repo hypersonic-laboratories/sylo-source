@@ -55,7 +55,7 @@ served by this version.
 | `SYLO_ADDRESS` | yes | The server's public IP address (either family), or a name pointed at it; alone, with no scheme, port or path |
 | `OPENROUTER_API_KEY` | yes | The person's OpenRouter key, which every model call is made with |
 | `SYLO_ALLOWED_EMAILS` | yes | The addresses that may sign in, comma-separated, at most 64 |
-| `SYLO_DAY_LIMIT_USD` | no | Each account's day of paid work in dollars (plain decimals, `5` or `12.50`), 20 unless set; the exact word `off` for no ceiling. The edge reads it: one it can't read runs at 20, and the start prints a warning saying so |
+| `SYLO_DAY_LIMIT_USD` | no | Each account's day of paid work in dollars (plain decimals, `5` or `12.50`), 20 unless set; the exact word `off` for no ceiling. It counts paid calls too, 1,000 per dollar (10 at `0.01`), and the day ends at whichever runs out first. The edge reads it: one it can't read runs at 20, and the start prints a warning saying so |
 | `SYLO_MODEL` | no | The model for turns (the edge's `MODEL_ID`), an OpenRouter model's id such as `vendor/model-name`; unset, the image's |
 | `SYLO_BACKGROUND_MODEL` | no | The model for the background work nobody waits on (`BACKGROUND_MODEL_ID`); unset, the image's, whatever `SYLO_MODEL` says |
 | `DATABASE_URL` | no | The person's own Postgres; set, the one inside doesn't start, and a start that would make the server's key asks it first ("Inside", below) |
@@ -73,6 +73,17 @@ fallbacks behind a failed call. A named model is checked as an id's shape alone 
 never against a list. Every call still asks for zero data retention and no data collection, checked before it leaves, so a model that no such
 endpoint serves fails on its call with the provider's error, rather than being refused at start. The prompts are tuned for the image's models:
 another model's behaviour is the person's choice. The start's banner names both models and whose each is.
+
+Once it serves, the supervisor reads the edge's content-free line for each model call (`model.call`) as it passes it on, and says on a line of its
+own starting `Warning:` what points at a setting: OpenRouter refusing the key in `OPENROUTER_API_KEY` (401); refusing payment on that key (402,
+which the edge marks `credit_refused`: the account's credit run out, the key's own credit limit used up, or too little credit left for a call);
+refusing the calls to the model named in `SYLO_MODEL` or `SYLO_BACKGROUND_MODEL` while it has answered none since the start (400, which OpenRouter
+gives for an id it doesn't know among other bad requests, so the line says that much and no more; or 404, no such model or no endpoint of it that
+takes calls with zero data retention); or the image's fallback answering three background calls that asked `SYLO_BACKGROUND_MODEL` first, with none
+answered by that model. A model the person didn't name, a call made with a key given in the app, and any other status (a rate limit, a provider
+down) say nothing here. Each is said the first time it holds, then at most once an hour while it does (by a clock that setting the time back can't
+stop), with its count since the start; a restart, which a changed setting needs, says it again. The line holds the setting's name, the model's
+id, the status and counts, and never the key, a message's words or an address (`src/model-words.ts`): `docker logs sylo 2>&1 | grep Warning:`.
 
 Ports 80 and 443 only: Caddy answers the ACME challenges and serves https on them. The backend (8080) and workerd (8787) listen on loopback,
 Postgres on a unix socket alone, and Caddy's admin is off.
@@ -133,11 +144,18 @@ Running it:
 
 Known limits of this version:
 
-- No request rate limit at the front door. The edge's own limits on `/v1/place` and the tunnel route are Cloudflare bindings, absent on
-  workerd, so those two routes take any number of requests here (the tunnel refuses each, as no account has a home), and Caddy's standard build
-  has no limiter. The proof's route (`/.well-known/sylo-server`) has none either: anyone may ask it, as an app must before it signs in, and each ask
-  costs the server one crypto instance's start and one signature, with nothing kept. This is open: a limiter inside the edge for the standalone
-  deployment, where the cloud's limiter plugs in, closes it before the image is published.
+- No request rate limit at the front door (Caddy's standard build has none); the edge limits two of its routes itself. `/v1/place` and the
+  tunnel's route (`/home/`) are limited in the cloud by Cloudflare bindings, absent on workerd, so on a server the edge counts them in its own
+  memory, as many as the cloud's bindings take: 30 requests a minute from one source on each, then 429 with `Retry-After: 60`, the cloud's answer.
+  The source is the address the front door writes into `CF-Connecting-IP` on every request it sends the edge, the connection's own, so a forged
+  header buys no new allowance, and an IPv6 client counts by its /64. A route counts at most 10,000 sources a minute, and a restart starts every
+  count afresh. As with the backend's limits (above), behind Docker Desktop, rootless Docker or a daemon with `iptables` off every client arrives
+  as one address and shares one allowance. The `limits` trial (`src/trials.ts`) asks each route 31 times from one address at the start of a
+  minute, each forging another address in every header, and expects the 31st refused and the container's own address answered at once after.
+  Still with no limit of its own: the proof's
+  route (`/.well-known/sylo-server`), which anyone may ask, as an app must before it signs in, each ask costing one crypto instance's start and
+  one signature with nothing kept. The edge's site icons (`/v1/favicon`) are not routed to it here, and the backend answers them 404: only the
+  web build asks them, and only a phone can be pinned to a server yet, while each ask would make the server fetch from its own address.
 - No Slack and no phone line. The front door sends the edge's Slack and phone webhooks (`/slack/`, `/phone/`) and its developer-only paths
   (`/dev/`, `/debug/traces/`) to the backend, which answers 404; the edge refuses its developer-only paths on a standalone server anyway.
 - No server reachable only on a home network (above).
@@ -219,7 +237,7 @@ health check (`src/health.ts`) fails on one.
 another, so trials from two checkouts on one machine never meet) and ports 18443, 18444 and 18480 on loopback:
 
 ```sh
-node --conditions=@sylo/source apps/selfhost/src/trials.ts --image sylo-server          # missing, frontdoor, start, paths, forged, signin, identity, restart, kill, outside, own-database, caps, pebble
+node --conditions=@sylo/source apps/selfhost/src/trials.ts --image sylo-server          # missing, frontdoor, start, paths, forged, signin, identity, restart, kill, limits, outside, own-database, caps, pebble
 node --conditions=@sylo/source apps/selfhost/src/trials.ts --image sylo-server --key-file apps/edge/.dev.vars turn kill-turn measure
 ```
 
@@ -263,7 +281,8 @@ The certificate for a real public address can only be tried on a machine the int
 
 ## Tests
 
-`pnpm exec vitest run --project "selfhost (node)"`: the variables and their refusals, the mapping, the models a person names, production's carried
+`pnpm exec vitest run --project "selfhost (node)"`: the variables and their refusals, the mapping, the models a person names and what the server says
+of them, production's carried
 settings, the workerd configuration, the Caddyfile, Postgres's layout, the first start's secrets and the key files on a kept start, the person's own
 database's answers and what each makes of the key, the processes' users and stop times, the supervisor's order and stop, workerd's pin, and the
 Dockerfile's pins, ignore list and shipped sources. None needs Docker; the key files' modes and links are tried on a real file system where the

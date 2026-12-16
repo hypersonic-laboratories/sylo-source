@@ -6,6 +6,7 @@ import { reachBox } from "../box/reach.ts";
 import { HOME_RECEIPTS, receiptKeysFor } from "../keyrelease.ts";
 import type { LogEvent, LogFields } from "../log.ts";
 import { TEST_SERVER_ORIGIN, testServer } from "../test-server.ts";
+import { serverLimits } from "./address-limits.ts";
 import { placeWarnings, serverIdentityFor, servicesFor } from "./choose.ts";
 import { instanceServer, notHere, OUTBOUND, ServerIdentityMissing, whenOffered } from "./services.ts";
 import { standaloneServices } from "./standalone.ts";
@@ -48,6 +49,8 @@ describe("a standalone server's services", () => {
     expect(services.backendTransport).toBe(OUTBOUND);
     // No identity key was given: no crypto instance is made, rather than one with no server.
     expect(services.serverIdentity).toEqual(notHere("not_configured"));
+    // No Cloudflare binding counts the open routes there, so the edge process's own count does.
+    expect(services.sourceLimits).toBe(serverLimits());
   });
 
   it("read no live Hub whatever HUB_LIVE says, nor a news pool, both being ours or the cron's", () => {

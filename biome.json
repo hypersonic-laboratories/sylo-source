@@ -204,6 +204,10 @@
       }
     },
     {
+      "includes": ["apps/app/src/core/diagnostics/chat-observer.ts"],
+      "linter": { "rules": { "suspicious": { "noUnnecessaryConditions": "off" } } }
+    },
+    {
       "includes": ["apps/keys/e2e/locked-web.mjs"],
       "linter": {
         "rules": {

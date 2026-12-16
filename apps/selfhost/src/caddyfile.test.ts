@@ -56,6 +56,9 @@ describe("the front door", () => {
     for (const path of EDGE_PATHS) {
       expect(path).not.toMatch(/^\/(dev|debug|phone|slack)\b/);
     }
+    // The site icons: only the web build asks them, and no web build can be pinned to such a server yet.
+    expect(EDGE_PATHS.filter((path) => path.startsWith("/v1/favicon"))).toEqual([]);
+    expect(file).not.toContain("favicon");
   });
 
   it("takes a trial's own authority or a test ACME directory with its root", () => {

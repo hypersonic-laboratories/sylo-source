@@ -20,6 +20,7 @@ import {
 } from "../data-plane.ts";
 import { utf8Length } from "../json.ts";
 import { isHost, isOrigin, MAX_ORIGIN_LENGTH } from "../origin.ts";
+import { SERVER_PROOF_CHARS } from "../server-proof.ts";
 import { estimateTokens } from "../tokens.ts";
 import {
   APPS_MINOR,
@@ -2025,6 +2026,8 @@ export const MAX_LISTED_DEVICES = 16;
 export const MAX_LISTED_LOGINS = 64;
 /** A web intent of at most 4096 bytes (the crypto objects spec, rule 49), in base64url. */
 const MAX_GRANT_TEXT = 5462;
+/** A connection's nonce (capability `server_proof`, rule 1168): the 32 bytes the device's core drew, in base64url. */
+export const SERVER_NONCE_TEXT = 43;
 /** A companion proof of at most 2048 bytes, in base64url. */
 const MAX_PROOF_TEXT = 2731;
 /** The most entries a `diagnostics` holds, and the most fields an entry holds, so the longest answer fits its frame (rule 6). */
@@ -2661,6 +2664,9 @@ export const helloFrameSchema = z.strictObject({
   grant: opaque(MAX_GRANT_TEXT).min(1).exactOptional(),
   // From `CAPS_MINOR` on, the capabilities this build has code for, by name (rule 10): taken in any hello, and the names the server does not know are ignored.
   caps: capNamesSchema.exactOptional(),
+  // Capability `server_proof`: the connection's nonce, which its `welcome`'s and every `rekey`'s server proof name (rule 1168). Taken in any hello, as `grant`
+  // is; a server reads it only beside the capability and where it has a server's identity.
+  serverNonce: opaque(SERVER_NONCE_TEXT).length(SERVER_NONCE_TEXT).exactOptional(),
 });
 // The message a reply answers (rule 640): its id (a person's `clientMessageId` or your Sylo's `messageId`) and the part of its words quoted above
 // the person's own, which the reply's text carries too (rule 261).
@@ -3373,6 +3379,8 @@ export const welcomeFrameSchema = z
     home: welcomeHomeSchema.exactOptional(),
     // From `CAPS_MINOR` on, exactly when the `hello` carried `caps`: the ones the server settled, sorted, possibly none (rule 10).
     caps: z.array(z.string().regex(CAP_NAME)).max(MAX_HELLO_CAPS).exactOptional(),
+    // Capability `server_proof`: a server proof for the connection's nonce, naming `activationKey` (rule 1168).
+    serverProof: opaque(SERVER_PROOF_CHARS).min(1).exactOptional(),
   })
   // A host's `hello` is below `CAPS_MINOR` and may still name capabilities; its `welcome` names them back only when it said `host_readiness` or `remote_grant`, which an older host never does.
   .refine(
@@ -3398,6 +3406,10 @@ export const welcomeFrameSchema = z
   .refine((welcome) => welcome.home === undefined || (welcome.minor >= HOME_MINOR && welcome.activationKey === undefined && welcome.challenge === undefined), {
     path: ["home"],
     message: "a relay's home only from minor 111, never with an activation key or a challenge",
+  })
+  .refine((welcome) => welcome.serverProof === undefined || (welcome.activationKey !== undefined && welcome.caps?.includes("server_proof") === true), {
+    path: ["serverProof"],
+    message: "a server proof only beside the activation key it names, on a connection that speaks server_proof",
   });
 export const ackFrameSchema = z.strictObject({ type: z.literal("ack"), clientMessageId: id, seq, at: time });
 export const messageFrameSchema = z.discriminatedUnion("from", [
@@ -3718,7 +3730,12 @@ export const routineCardFrameSchema = z
   .refine((card) => card.resign === undefined || card.state === "open", { path: ["resign"], message: "only an open card says why it asks to sign again" });
 /** Any kind of card: a choice, (minor 3 and up) an approval, or (minor 4 and up) a routine. */
 export const anyCardFrameSchema = z.discriminatedUnion("kind", [cardFrameSchema, approvalCardFrameSchema, routineCardFrameSchema]);
-export const rekeyFrameSchema = z.strictObject({ type: z.literal("rekey"), activationKey: opaque(MAX_KEY) });
+// Capability `server_proof`: each connection's own server proof for its nonce, naming `activationKey` (rule 1168).
+export const rekeyFrameSchema = z.strictObject({
+  type: z.literal("rekey"),
+  activationKey: opaque(MAX_KEY),
+  serverProof: opaque(SERVER_PROOF_CHARS).min(1).exactOptional(),
+});
 export const errorFrameSchema = z.strictObject({
   type: z.literal("error"),
   code: z.enum(errorCodes),
@@ -7416,6 +7433,7 @@ export const CAP_LOWERINGS: Lowerings = [
   ["run_title", withoutRunTitle],
   ["screen_holds", withoutScreenHolds],
   ["send_not_kept", withoutSendNotKept],
+  ["server_proof", withoutServerProof],
   ["signin_code_ask", withoutSigninCodeAsk],
   ["signin_hold", withoutSigninHold],
   ["signin_username", withoutSigninUsername],
@@ -9040,6 +9058,16 @@ function withoutSendNotKept(frame: ServerFrame): ServerFrame {
     throw new FrameError("invalid_frame");
   }
   return frame;
+}
+
+// A `welcome` or `rekey` as a connection that did not say `server_proof` reads it (rule 1168): with no proof, as every connection had before. The edge makes
+// none for such a connection; this keeps one that reached the encoder off the wire.
+function withoutServerProof(frame: ServerFrame): ServerFrame {
+  if ((frame.type !== "welcome" && frame.type !== "rekey") || frame.serverProof === undefined) {
+    return frame;
+  }
+  const { serverProof: _, ...rest } = frame;
+  return rest;
 }
 
 // A browser task's `run_update` as a connection that does not speak `signin_code_ask` reads it: without `codeAsk`, the wait on a code as it always was.

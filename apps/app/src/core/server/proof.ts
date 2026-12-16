@@ -9,6 +9,13 @@ import type { ProofVerdict, ServerCore } from "./core.ts";
 export const PROOF_PATH = SERVER_PROOF_PATH;
 const PROOF_TIMEOUT_MS = 10_000;
 
+/**
+ * How long a busy server is left alone before it is asked again (ms): its `Retry-After` in whole seconds, held between the least and the most, and
+ * the unsaid wait where it gave none this side reads (missing, a date, a negative or anything else). Anyone between the device and the server can send
+ * a 429, so its word is taken only within these: a zero can't make the app ask at once, and a huge one can't keep it from asking for long.
+ */
+export const BUSY_WAIT = { leastMs: 1_000, unsaidMs: 10_000, mostMs: 60_000 } as const;
+
 /** What asking came to: the core's verdict, or that nothing that could be a proof came back. */
 export type ProofOutcome =
   | ProofVerdict
@@ -17,7 +24,9 @@ export type ProofOutcome =
   /** No answer in time, no route, TLS refused, or a redirect, which is never followed: it would carry the request elsewhere. */
   | { readonly ok: false; readonly code: "unreachable" }
   /** Something answered, but not with a proof. */
-  | { readonly ok: false; readonly code: "not_a_server" };
+  | { readonly ok: false; readonly code: "not_a_server" }
+  /** The server answered 429, too many requests: no proof, and nothing said of whose server it is. `waitMs`: when to ask again (`BUSY_WAIT`). */
+  | { readonly ok: false; readonly code: "busy"; readonly waitMs: number };
 
 export interface AskProof {
   /** The core's part, on an instance that names the pinned server where the install holds one: the proof must be signed by its key. */
@@ -50,6 +59,11 @@ export async function askProof({ core, origin, fetch: given }: AskProof): Promis
     core.drop(challenge);
     return { ok: false, code: "unreachable" };
   }
+  if (response.status === 429) {
+    await response.body?.cancel().catch(() => undefined);
+    core.drop(challenge);
+    return { ok: false, code: "busy", waitMs: busyWaitMs(response.headers.get("retry-after")) };
+  }
   const body: unknown = response.status === 200 ? await response.json().catch(() => undefined) : await response.body?.cancel().catch(() => undefined);
   // what a server sends, read as the server's side writes it: 1 to 5462 characters of base64url, a proof's 4096 bytes at most (rule 363)
   const proof = readServerProofAnswer(body);
@@ -58,6 +72,12 @@ export async function askProof({ core, origin, fetch: given }: AskProof): Promis
     return { ok: false, code: "not_a_server" };
   }
   return core.verify(challenge, proof);
+}
+
+/** A busy server's `Retry-After` as the wait this side keeps (`BUSY_WAIT`): whole seconds only (RFC 9110, section 10.2.3), as the pairing client reads it. */
+export function busyWaitMs(header: string | null): number {
+  const said = header !== null && /^[0-9]+$/.test(header.trim()) ? Number(header.trim()) * 1000 : BUSY_WAIT.unsaidMs;
+  return Math.min(Math.max(said, BUSY_WAIT.leastMs), BUSY_WAIT.mostMs);
 }
 
 /**

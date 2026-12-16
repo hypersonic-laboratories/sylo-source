@@ -95,6 +95,11 @@ interface Attachment {
    * sent, for as long as it stays open. Kept here so a Sylo that wakes from hibernation still knows.
    */
   readonly chats?: true;
+  /**
+   * The nonce a proven connection's `hello` carried (client protocol, capability `server_proof`, rule 1168), base64url: every `rekey` sent to it, after a
+   * hibernation too, carries a proof for it. Kept only where the place has a server's identity and the connection settled the capability.
+   */
+  readonly serverNonce?: string;
 }
 
 /** The tag of a vault connection's socket, which no fan-out of the object loops over (client protocol, rule 1077): never accepted with the client tag. */
@@ -153,6 +158,7 @@ function attachmentOf(socket: WebSocket): Attachment {
     ...channelsMember((attachment as Record<string, unknown>).channels),
     ...(isCount((attachment as Record<string, unknown>).dataKinds) ? { dataKinds: (attachment as Record<string, unknown>).dataKinds as number } : {}),
     ...((attachment as Record<string, unknown>).chats === true ? { chats: true as const } : {}),
+    ...nonceMember((attachment as Record<string, unknown>).serverNonce),
   };
 }
 
@@ -233,6 +239,11 @@ function capsMember(caps: unknown): { readonly caps?: readonly number[] } {
   }
   const places = caps.filter((index: unknown): index is number => isCount(index) && index < CAP_NAMES.length);
   return { caps: [...new Set(places)].sort((a, b) => a - b) };
+}
+
+// A proven connection's nonce, only as it was written: 32 bytes in base64url.
+function nonceMember(nonce: unknown): { readonly serverNonce?: string } {
+  return typeof nonce === "string" && BYTES_32.test(nonce) ? { serverNonce: nonce } : {};
 }
 
 const COUNTRY = /^[A-Z]{2}$/u;
@@ -606,6 +617,16 @@ export function capsAnsweredOf(socket: WebSocket): readonly Cap[] | undefined {
 export function setCaps(socket: WebSocket, settled: readonly Cap[] | undefined): void {
   const { caps: _, ...attachment } = attachmentOf(socket);
   write(socket, settled === undefined ? attachment : { ...attachment, caps: settled.map((name) => CAP_NAMES.indexOf(name)).filter((index) => index >= 0) });
+}
+
+/** Keeps the nonce a proven connection's `hello` carried (rule 1168), which every proof sent to it names. */
+export function setServerNonce(socket: WebSocket, nonce: string): void {
+  write(socket, { ...attachmentOf(socket), serverNonce: nonce });
+}
+
+/** The nonce of a proven connection (rule 1168), or undefined for every other. */
+export function serverNonceOf(socket: WebSocket): string | undefined {
+  return attachmentOf(socket).serverNonce;
 }
 
 /** Moves a connection to `phase`, speaking `minor` (by default what it spoke), keeping whose it is and, for a host's, which host it is. */

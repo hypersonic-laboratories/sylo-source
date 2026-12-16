@@ -460,6 +460,9 @@ function kindLines(event: Exclude<ChatEvent, RouteEvent>, options: RenderOptions
     // A recipe for the picture behind the app is the app's own ask (rule 1116): the terminal client never asks, so it is never answered one.
     case "look_recipe":
       return [];
+    // The terminal client is pinned to no server of a person's own, so it opens no proven connection and is never told one wasn't proven (rule 1169).
+    case "server_unproven":
+      return [];
   }
 }
 

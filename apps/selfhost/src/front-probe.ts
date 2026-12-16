@@ -32,6 +32,8 @@ export const PATH_CASES = [
   "/.well-known/sylo-server/",
   "/.well-known/sylo-serverx",
   "/.well-known/acme-challenge/probe",
+  // The edge's site icons, which a server's front door doesn't send it: the backend's 404, and no fetch.
+  "/v1/favicon",
 ] as const;
 
 /** What a client forges, each from a documentation range, on an edge route and a backend one. */

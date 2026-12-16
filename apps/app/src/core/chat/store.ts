@@ -99,6 +99,7 @@ import {
   type OpOptions,
   type Pending,
   type Run,
+  type ServerProofs,
   type SessionSigner,
   type SigninHow,
   type SigninKept,
@@ -137,6 +138,7 @@ import {
   type DataServerFrame,
   type NetworkEvents,
   type ProbeResult,
+  type ProvingToken,
   platformSocket,
   type SocketFactory,
 } from "./connection.ts";
@@ -860,6 +862,13 @@ export interface Outbox {
   readonly unsent: readonly Pending[];
 }
 
+/** A pinned install's server, for its connections' proofs (`ChatStoreOptions.server`). */
+export interface ChatServer {
+  readonly origin: string;
+  /** Each socket's edge token, with the word of its own proof of the server, asked just before it: whether that socket is a proven connection. */
+  readonly socket: () => Promise<ProvingToken>;
+}
+
 export interface ChatStoreOptions {
   readonly url: string;
   /** What this device kept of the chat at its last launch (./kept-chat.ts): shown at once, and the first `hello` asks only for what is newer. */
@@ -882,6 +891,11 @@ export interface ChatStoreOptions {
    * that resolves undefined, speaks only to a Sylo that keeps nothing sealed, and signs no approval.
    */
   readonly signer?: () => Promise<DeviceSigner | undefined>;
+  /**
+   * The server a pinned install's chat connects to (client protocol, rules 1168 and 1169): its origin as the pin keeps it, and each socket's token with its own
+   * proof's word, which opens the connection in place of `token`. None for every other install, whose connections are as before.
+   */
+  readonly server?: ChatServer;
   readonly socket?: SocketFactory;
   /** The newest home ticket this device took, kept in its store (core/home/tickets.ts); kept in memory for this run when absent. */
   readonly tickets?: TicketShelf;
@@ -1180,6 +1194,7 @@ export class ChatStore {
     this.#renewAhead = options.renewAhead;
     this.#reportError = options.reportError;
     this.#session = new ChatSession({
+      ...this.#serverProofs(options),
       // an older app's copy asks for the whole replay, whose fresh copies take the place of its rows
       afterSeq: options.kept !== undefined && isCurrentKept(options.kept) ? options.kept.lastSeq : 0,
       client: options.client ?? clientName,
@@ -1245,6 +1260,24 @@ export class ChatStore {
     this.#home.subscribe(() => this.#changed());
   }
 
+  /**
+   * A pinned install's connection proofs, on the device's own core (client protocol, rules 1168 and 1169): the session asks for a nonce only for a socket
+   * its own proof said is proven; with no device to draw one, that connection proves nothing and is taken no further. The checks and what they prove are the
+   * core's.
+   */
+  #serverProofs(options: ChatStoreOptions): { readonly serverProofs?: ServerProofs } {
+    const { server } = options;
+    if (server === undefined || options.companion !== undefined) {
+      return {};
+    }
+    const serverProofs: ServerProofs = {
+      opened: () => this.#device?.connection?.opened(server.origin),
+      check: (activationKey, proof) => this.#device?.connection?.check(activationKey, proof) ?? { ok: false, code: "no_connection" },
+      closed: () => this.#device?.connection?.closed(),
+    };
+    return { serverProofs };
+  }
+
   /** The Library's stored thumbnails, put and read on this connection (./thumb-wire.ts). */
   readonly thumbWire: ThumbWire;
 
@@ -1274,11 +1307,12 @@ export class ChatStore {
    * Each connection's token: for a device's chat, its signer is asked once, before the first connection opens, so the first `welcome` finds
    * it; for a companion's, its part in reaching a Sylo on the person's computer is read again, as its pin may have moved.
    */
-  #tokenFor(options: ChatStoreOptions): () => Promise<string> {
+  #tokenFor(options: ChatStoreOptions): () => Promise<string | ProvingToken> {
     const askSigner = options.companion === undefined ? options.signer : undefined;
     if (askSigner !== undefined) {
+      const token = options.server?.socket ?? options.token;
       return async () => {
-        const value = await options.token();
+        const value = await token();
         // A signer call that has not answered is not carried from one attempt to the next: the connection gives an attempt up after its wait and
         // tries again, and a call that hung once would hang every later attempt on the same promise. One that failed is asked again too.
         if (this.#opening === undefined || (!this.#openingDone && this.#now() - this.#openingAt >= SIGNER_WAIT_MS)) {

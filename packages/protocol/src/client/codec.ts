@@ -52,7 +52,7 @@ import {
   voiceCloneRestoreFrameSchema,
   voiceCloneResultFrameSchema,
 } from "./call.ts";
-import { ADVERTISED_CAPS, type Cap, type Speech, speaks } from "./caps.ts";
+import { ADVERTISED_CAPS, type Cap, INSTALL_CAPS, type Speech, speaks } from "./caps.ts";
 import { clientLogFrameSchema, clientLogListFrameSchema, clientLogPageFrameSchema } from "./client-log.ts";
 import { CODE_COMMAND_MINOR, CODE_REPORT_MINOR } from "./code-reports.ts";
 import { connectorPermissionsFrameSchema, permissionsResultFrameSchema } from "./connector-permissions.ts";
@@ -1582,8 +1582,8 @@ export function encodeServerFrame(frame: ServerFrame, speech: Speech | number = 
   return encode(frame, serverTable, minor, (checked) => forCaps(forMinor(minor < 1 ? withoutDeviceStep(checked) : checked, minor), caps, lowerings));
 }
 
-/** What this build speaks: its newest minor and every capability it says in its `hello`. */
-export const OWN_SPEECH: Speech = { minor: PROTOCOL_MINOR, caps: new Set<string>(ADVERTISED_CAPS) };
+/** What this build speaks: its newest minor and every capability it says in its `hello`, an install's own among them. */
+export const OWN_SPEECH: Speech = { minor: PROTOCOL_MINOR, caps: new Set<string>([...ADVERTISED_CAPS, ...INSTALL_CAPS]) };
 
 /**
  * A server frame this build kept, read back the way this build read it live: written with the build's own full speech (`OWN_SPEECH`), so no lowering strips a

@@ -125,9 +125,9 @@ function verdictOf(crypto: SyloCrypto) {
 }
 
 describe("the options and the instance", () => {
-  it("are today's for an install with no pin, and carry the pinned key id as 32 bytes for one", () => {
+  it("are today's for an install with no pin, and carry the pinned key id as 32 bytes and the connection proofs' wiring for one", () => {
     expect(instanceOptions("production", undefined)).toEqual({ environment: "production" });
-    expect(instanceOptions("production", KEY_ID)).toEqual({ environment: "production", server: ID });
+    expect(instanceOptions("production", KEY_ID)).toEqual({ environment: "production", server: ID, activations: "proven" });
     expect(() => instanceOptions("production", "short")).toThrow(CryptoUnavailable);
   });
 

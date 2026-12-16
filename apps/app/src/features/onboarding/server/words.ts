@@ -32,6 +32,8 @@ export const SERVER_WORDS = {
     switch (problem) {
       case "unreachable":
         return t`Can’t reach this address`;
+      case "busy":
+        return t`This server is busy right now. Try again in a moment.`;
       case "newer_app":
         return t`This server needs a newer app`;
       case "newer_server":

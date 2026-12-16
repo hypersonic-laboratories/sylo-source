@@ -4,10 +4,17 @@ import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import type { Child, Exit, ProcessSpec } from "./supervisor.ts";
 
-/** Each line a stream writes, onto the container's own stream under the process's name. */
-function passOn(name: string, from: NodeJS.ReadableStream, to: NodeJS.WritableStream): Promise<void> {
+/** Each line a stream writes, onto the container's own stream under the process's name, and then to `watch`. */
+export function passOn(name: string, from: NodeJS.ReadableStream, to: NodeJS.WritableStream, watch?: (line: string) => void): Promise<void> {
   const lines = createInterface({ input: from, crlfDelay: Number.POSITIVE_INFINITY });
-  lines.on("line", (line) => to.write(`[${name}] ${line}\n`));
+  lines.on("line", (line) => {
+    to.write(`[${name}] ${line}\n`);
+    try {
+      watch?.(line);
+    } catch {
+      // The line is passed on; a failing reader of it can't stop the output or the server.
+    }
+  });
   return new Promise((resolve) => lines.once("close", resolve));
 }
 
@@ -38,8 +45,8 @@ export function spawnProcess(spec: ProcessSpec): Child {
           });
           stdout.once("close", resolve);
         })
-      : passOn(spec.name, stdout, process.stdout);
-  const errDone = passOn(spec.name, stderr, process.stderr);
+      : passOn(spec.name, stdout, process.stdout, spec.watch);
+  const errDone = passOn(spec.name, stderr, process.stderr, spec.watch);
   if (spec.input !== undefined) {
     child.stdin?.end(spec.input);
   }

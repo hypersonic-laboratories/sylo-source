@@ -95,7 +95,8 @@ from `apps/edge/.dev.vars`, one `NAME=value` per line, which git ignores; restar
   Cloudflare's lookup of the requester's address gives (`request.cf`; `XX` for a country it can't name), signed by the core with
   `EDGE_SERVICE_KEY` in an instance made for that one token. No credentials (a credential or a query is `invalid_request`), any origin may
   read it, 30 a minute from one source (`rate_limited` with `Retry-After: 60`), counted by Cloudflare's rate limiting binding `PLACE_LIMIT`
-  keyed by the address's SHA-256 alone (staging and production bind it; a deployment without it, as local development, sets no limit). It
+  keyed by the address's SHA-256 alone (staging and production bind it; local development, without it, sets no limit; a standalone server,
+  which has no binding, counts each source itself, the same 30 a minute, in the edge's memory: `Services.sourceLimits`). It
   logs only its status (`place.answered`), and answers `unavailable` without the service key.
 - `POST /.well-known/sylo-server`: a standalone server's proof of its identity (crypto objects spec, rule 370), and only there: on every other
   deployment the path is answered as any unknown one. The body is `{"nonce": "<base64url of 32 bytes>"}` and nothing else, at most 256 bytes;

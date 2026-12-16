@@ -1,6 +1,6 @@
 // The phone's and the computer's LockDevice: the lock's secret only from the platform's custody after a fresh check, and a statement asked of the device's presence key inside the call that needs
 // it, naming the lock the custody gave and the connection's activation. Nothing secret is kept: what the device unsealed is the caller's to wipe, and the packed copy is wiped after keep.
-import { SyloCrypto } from "@sylo/crypto";
+import { type ProvenActivation, SyloCrypto } from "@sylo/crypto";
 import { loadModule } from "@sylo/crypto/node";
 import { encodeBase64url } from "@sylo/protocol/base64url";
 import { describe, expect, it } from "vitest";
@@ -27,7 +27,14 @@ function rigCustody(): LockCustody {
 }
 
 function rig(
-  options: { open?: CustodyOpen; keep?: boolean; signed?: boolean; reason?: string; activation?: { id: Uint8Array; pk: Uint8Array } | undefined } = {},
+  options: {
+    open?: CustodyOpen;
+    keep?: boolean;
+    signed?: boolean;
+    reason?: string;
+    activation?: { id: Uint8Array; pk: Uint8Array } | undefined;
+    proven?: ProvenActivation;
+  } = {},
 ) {
   const kept: Uint8Array[] = [];
   const events: string[] = [];
@@ -54,7 +61,10 @@ function rig(
     sign: async (ask, prompt) => {
       asks.push({ ask, prompt: typeof prompt === "string" ? prompt : prompt.prompt });
       events.push(`sign:${ask.kind}`);
-      return options.signed === false ? { ok: false, reason: options.reason ?? "cancelled" } : { ok: true, statement: new Uint8Array([9, 9]) };
+      if (options.signed === false) {
+        return { ok: false, reason: options.reason ?? "cancelled" };
+      }
+      return { ok: true, statement: new Uint8Array([9, 9]), ...(options.proven === undefined ? {} : { proven: options.proven }) };
     },
     activation: () => activation,
   });
@@ -97,6 +107,25 @@ describe("the native LockDevice", () => {
     expect(opened).toMatchObject({ ok: true, activation: new Uint8Array(32).fill(5) });
     expect(asks.map((one) => one.ask)).toMatchObject([{ kind: "open", items: ["a"], work: "w", activation: new Uint8Array(32).fill(4), lock, kid }]);
     expect(asks.every((one) => one.prompt.length > 0)).toBe(true);
+  });
+
+  it("hands on the proven activation the device signed an opening for, so its releases are sealed to it, and none where it signed for a key", async () => {
+    const proven = { proven: true } as unknown as ProvenActivation;
+    const onProven = rig({ proven });
+    await onProven.device.unseal("Open");
+    expect(await onProven.device.signOpen({ items: ["a"], work: "w", nbf: 1, exp: 2 })).toEqual({
+      ok: true,
+      statement: new Uint8Array([9, 9]),
+      activation: new Uint8Array(32).fill(5),
+      proven,
+    });
+    const onKey = rig();
+    await onKey.device.unseal("Open");
+    expect(await onKey.device.signOpen({ items: ["a"], work: "w", nbf: 1, exp: 2 })).toEqual({
+      ok: true,
+      statement: new Uint8Array([9, 9]),
+      activation: new Uint8Array(32).fill(5),
+    });
   });
 
   it("signs a put naming the lock from its input, on an instance that never unsealed or kept anything", async () => {

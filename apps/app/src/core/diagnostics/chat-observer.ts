@@ -200,6 +200,10 @@ export class ChatObserver implements ConnectionObserver {
         this.#log.record("outdated");
         this.#link.update({ isOutdated: true });
         break;
+      // a pinned server's frame its proof didn't prove (client protocol, rule 1169): which frame and the core's code, nothing of the frame
+      case "server_unproven":
+        this.#log.record("connection.unproven", { type: event.frame, code: event.code });
+        break;
       case "card":
         this.#card("choice", event.card.cardId, event.card.state);
         break;

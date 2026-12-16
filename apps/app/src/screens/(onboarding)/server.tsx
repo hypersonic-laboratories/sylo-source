@@ -121,6 +121,7 @@ const SAMPLE_VIEWS: Readonly<Record<string, ServerView>> = {
   checking: { step: "address", text: "sylo.example.com", checking: true },
   invalid: { step: "address", text: "Sylo Example", checking: false, line: { kind: "invalid" } },
   unreachable: { step: "address", text: "sylo.example.com", checking: false, line: { kind: "problem", problem: "unreachable" } },
+  busy: { step: "address", text: "sylo.example.com", checking: false, line: { kind: "problem", problem: "busy" } },
   "not-server": { step: "address", text: "example.com", checking: false, line: { kind: "problem", problem: "not_a_server" } },
   "newer-app": { step: "address", text: "sylo.example.com", checking: false, line: { kind: "problem", problem: "newer_app" } },
   "newer-server": { step: "address", text: "sylo.example.com", checking: false, line: { kind: "problem", problem: "newer_server" } },
@@ -128,6 +129,8 @@ const SAMPLE_VIEWS: Readonly<Record<string, ServerView>> = {
   check: { step: "check", busy: false, server: { ...SAMPLE_PIN } },
   "check-before": { step: "check", busy: false, server: { ...SAMPLE_PIN }, before: { origin: SAMPLE_PIN.origin, fingerprint: "ABCDE-FGHJK-MNPQR-STUVW" } },
   changed: { step: "changed", origin: SAMPLE_PIN.origin, pinned: SAMPLE_PIN.fingerprint, busy: false },
+  "changed-busy": { step: "changed", origin: SAMPLE_PIN.origin, pinned: SAMPLE_PIN.fingerprint, busy: false, tried: "busy" },
+  "changed-unreachable": { step: "changed", origin: SAMPLE_PIN.origin, pinned: SAMPLE_PIN.fingerprint, busy: false, tried: "unreachable" },
   "changed-stopped": {
     step: "changed",
     origin: SAMPLE_PIN.origin,

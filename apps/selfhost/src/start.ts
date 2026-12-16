@@ -8,6 +8,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { caddyfile } from "./caddyfile.ts";
 import { folder, isEmptyFile, Refusal, secureOwned, writeOwned } from "./files.ts";
 import { IMAGE, ROOT, RUN, RUNTIME, USERS, VOLUME } from "./layout.ts";
+import { ModelWords } from "./model-words.ts";
 import { readAnswer } from "./own-database.ts";
 import { clusterFolder, clusterState, HBA, makeRoleStatements, newPasswordStatement, otherMajorRefusal } from "./postgres.ts";
 import {
@@ -203,7 +204,8 @@ async function serve(settings: Settings, supervisor: Supervisor): Promise<number
   await supervisor.run(migrateSpec(settings));
   await supervisor.start(backendService(settings));
   writeEdgeConfig(settings, bundle);
-  await supervisor.start(edgeService(settings, (line) => process.stdout.write(`${line}\n`)));
+  const words = new ModelWords({ models: settings.models, carried: bundle.settings }, () => performance.now());
+  await supervisor.start(edgeService(settings, (line) => process.stdout.write(`${line}\n`), words));
   writeOwned(CADDYFILE, caddyfile({ address: settings.address, certificates: settings.certificates, renewInterval: settings.renewInterval }), USERS.front);
   await supervisor.start(frontService());
   const image = { carried: bundle.settings, release: bundle.release, ...(identity === undefined ? {} : { fingerprint: identity.key.fingerprint }) };

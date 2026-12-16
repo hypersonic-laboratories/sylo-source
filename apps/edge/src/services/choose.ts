@@ -4,10 +4,11 @@ import { readDeployment, type SigningEnv } from "../env.ts";
 import type { ReportsEnv } from "../errors.ts";
 import type { HomeGatewayEnv } from "../model/home-gateway.ts";
 import type { LocalEnv } from "../model/local.ts";
+import { serverLimits } from "./address-limits.ts";
 import { type CloudServicesEnv, cloudServices } from "./cloud.ts";
 import { type HomeImagesEnv, homeServices } from "./home.ts";
 import type { SyloOf } from "./peers.ts";
-import { notHere, type ServerIdentity, type Service, type Services, whenOffered } from "./services.ts";
+import { notHere, type ServerIdentity, type Service, type Services, type SourceLimits, whenOffered } from "./services.ts";
 import { type StandaloneEnv, standaloneIdentity, standaloneMisconfiguration, standaloneServices, standaloneWarnings } from "./standalone.ts";
 
 export function servicesFor(
@@ -45,6 +46,21 @@ export function serverIdentityFor(env: StandaloneEnv & SigningEnv & { readonly S
       return notHere("home");
     case "standalone":
       return standaloneIdentity(env);
+    default:
+      return notHere("cloud");
+  }
+}
+
+/**
+ * This place's own count per source on the Worker's routes that take no credential (`Services.sourceLimits`), picked alone as its identity is: those
+ * routes are served outside any one Sylo.
+ */
+export function sourceLimitsFor(env: { readonly SYLO_ENV?: string | undefined }): Service<SourceLimits> {
+  switch (readDeployment(env.SYLO_ENV)) {
+    case "home":
+      return notHere("home");
+    case "standalone":
+      return serverLimits();
     default:
       return notHere("cloud");
   }

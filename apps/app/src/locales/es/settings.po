@@ -10513,6 +10513,10 @@ msgid "This saved Emergency Kit didn't open your account. It may be out of date.
 msgstr "Este Kit de emergencia guardado no abrió tu cuenta. Puede estar desactualizado. Inténtalo de nuevo o escribe tus 24 palabras."
 
 #: src/features/onboarding/server/words.ts
+msgid "This server is busy right now. Try again in a moment."
+msgstr "Este servidor está ocupado ahora. Inténtalo de nuevo en un momento."
+
+#: src/features/onboarding/server/words.ts
 msgid "This server is set up for Sylo’s test apps"
 msgstr "Este servidor está configurado para las apps de prueba de Sylo"
 

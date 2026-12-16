@@ -107,7 +107,8 @@ export class NativeLockDevice implements LockDevice {
     if (named === undefined) return { ok: false, reason: "closed" };
     if (activation === undefined) return { ok: false, reason: "no_connection" };
     const signed = await this.#deps.sign({ kind: "open", ...named, ...input, activation: activation.id }, asked);
-    return signed.ok ? { ok: true, statement: signed.statement, activation: activation.pk } : signed;
+    if (!signed.ok) return signed;
+    return { ok: true, statement: signed.statement, activation: activation.pk, ...(signed.proven === undefined ? {} : { proven: signed.proven }) };
   }
 
   /** A write's statement names the lock from the caller's `lock-info`, never from an unsealed secret, so Locked may be closed (or relocked by the system picker) while it is signed. */

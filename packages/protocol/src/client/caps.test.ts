@@ -2,7 +2,7 @@
 // documented. tools/src/ci/ledger.ts keeps an entry that landed from changing; minors.test.ts holds the numeric line closed.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { ADVERTISED_CAPS, CAP_NAME, CAP_NAMES, CAPS, CAPS_MINOR, type Cap, MAX_HELLO_CAPS, settleCaps, speaks } from "./caps.ts";
+import { ADVERTISED_CAPS, CAP_NAME, CAP_NAMES, CAPS, CAPS_MINOR, type Cap, INSTALL_CAPS, MAX_HELLO_CAPS, settleCaps, speaks } from "./caps.ts";
 import { CAP_CLIENT_CHECKS, encodeServerFrame, FrameError } from "./codec.ts";
 import { CAP_LOWERINGS, forCaps, type ServerFrame } from "./frames.ts";
 
@@ -66,7 +66,8 @@ describe("the registry of capabilities", () => {
 
   it("documents each named capability in docs/specs/client-protocol/changes/<name>.md", () => {
     expect(ADVERTISED_CAPS.length, "a hello names at most MAX_HELLO_CAPS capabilities").toBeLessThanOrEqual(MAX_HELLO_CAPS);
-    for (const name of ADVERTISED_CAPS) {
+    // a capability an install says, not its build, is documented as any other
+    for (const name of [...ADVERTISED_CAPS, ...INSTALL_CAPS]) {
       const path = new URL(`docs/specs/client-protocol/changes/${name}.md`, root);
       expect(existsSync(path), `capability \`${name}\` has no docs/specs/client-protocol/changes/${name}.md`).toBe(true);
       const text = readFileSync(path, "utf8");
@@ -248,10 +249,13 @@ describe("the registry of capabilities", () => {
     expect(ADVERTISED_CAPS).toContain("pod_made");
   });
 
-  it("lists the names sorted, and advertises exactly the ones without a minor", () => {
+  it("lists the names sorted, and advertises exactly the ones without a minor, but those an install says", () => {
     expect(CAP_NAMES).toEqual([...CAP_NAMES].sort());
     expect(new Set(CAP_NAMES).size).toBe(Object.keys(CAPS).length);
-    expect(ADVERTISED_CAPS).toEqual(CAP_NAMES.filter((name) => !("minor" in CAPS[name])));
+    expect(ADVERTISED_CAPS).toEqual(CAP_NAMES.filter((name) => !("minor" in CAPS[name]) && !INSTALL_CAPS.includes(name)));
+    for (const name of INSTALL_CAPS) {
+      expect(CAPS[name], name).not.toHaveProperty("minor");
+    }
   });
 });
 

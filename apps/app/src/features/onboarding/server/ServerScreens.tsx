@@ -171,6 +171,11 @@ export function ChangedStep({ flow, view }: { flow: ServerFlow; view: Extract<Se
         <Text variant="subheadline.strong" style={styles.gap}>
           {W.nothingSent}
         </Text>
+        {view.tried === undefined ? null : (
+          <View style={styles.gap}>
+            <Line line={{ kind: "problem", problem: view.tried }} />
+          </View>
+        )}
         {view.stopped === undefined ? null : (
           <>
             <Text variant="footnote" color="danger" accessibilityRole="alert" style={styles.gap}>

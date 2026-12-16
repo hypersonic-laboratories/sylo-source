@@ -15414,6 +15414,131 @@
       "error": "invalid_frame"
     },
     {
+      "id": "round-trip-hello-server-nonce",
+      "description": "A pinned install's hello names server_proof and carries the connection's nonce, 32 bytes (rule 1168, capability server_proof)",
+      "operation": "round_trip",
+      "inputs": {
+        "from": "client",
+        "frame": {
+          "type": "hello",
+          "minor": 273,
+          "afterSeq": 0,
+          "caps": ["server_proof", "tapped"],
+          "serverNonce": "nonce-of-this-connection-drawn-by-the-core1"
+        }
+      },
+      "expected": {
+        "frame": {
+          "type": "hello",
+          "minor": 273,
+          "afterSeq": 0,
+          "caps": ["server_proof", "tapped"],
+          "serverNonce": "nonce-of-this-connection-drawn-by-the-core1"
+        }
+      }
+    },
+    {
+      "id": "decode-hello-server-nonce-short",
+      "description": "A connection's nonce is 32 bytes in base64url, 43 characters (rule 1168)",
+      "operation": "decode",
+      "inputs": {
+        "from": "client",
+        "wire": "{\"v\":1,\"type\":\"hello\",\"minor\":273,\"afterSeq\":0,\"caps\":[\"server_proof\"],\"serverNonce\":\"once-of-this-connection-drawn-by-the-core1\"}"
+      },
+      "error": "invalid_frame"
+    },
+    {
+      "id": "round-trip-welcome-server-proof",
+      "description": "A proven connection's welcome carries a server proof naming its activation key (rule 1168, capability server_proof)",
+      "operation": "round_trip",
+      "inputs": {
+        "from": "server",
+        "minor": 273,
+        "caps": ["server_proof"],
+        "frame": {
+          "type": "welcome",
+          "minor": 273,
+          "latestSeq": 0,
+          "activationKey": "activation-key-object",
+          "serverMinor": 273,
+          "caps": ["server_proof"],
+          "serverProof": "server-proof-of-the-connection"
+        }
+      },
+      "expected": {
+        "frame": {
+          "type": "welcome",
+          "minor": 273,
+          "latestSeq": 0,
+          "activationKey": "activation-key-object",
+          "serverMinor": 273,
+          "caps": ["server_proof"],
+          "serverProof": "server-proof-of-the-connection"
+        }
+      }
+    },
+    {
+      "id": "round-trip-welcome-server-proof-unsettled",
+      "description": "A server proof only on a connection whose welcome settles server_proof (rule 1168)",
+      "operation": "round_trip",
+      "inputs": {
+        "from": "server",
+        "minor": 273,
+        "frame": {
+          "type": "welcome",
+          "minor": 273,
+          "latestSeq": 0,
+          "activationKey": "activation-key-object",
+          "serverMinor": 273,
+          "caps": [],
+          "serverProof": "server-proof-of-the-connection"
+        }
+      },
+      "error": "invalid_frame"
+    },
+    {
+      "id": "round-trip-welcome-server-proof-no-key",
+      "description": "A server proof names the activation key the same welcome carries: none without one (rule 1168)",
+      "operation": "round_trip",
+      "inputs": {
+        "from": "server",
+        "minor": 273,
+        "caps": ["server_proof"],
+        "frame": {
+          "type": "welcome",
+          "minor": 273,
+          "latestSeq": 0,
+          "serverMinor": 273,
+          "caps": ["server_proof"],
+          "serverProof": "server-proof-of-the-connection"
+        }
+      },
+      "error": "invalid_frame"
+    },
+    {
+      "id": "round-trip-rekey-server-proof",
+      "description": "A proven connection's rekey carries its own server proof (rule 1168, capability server_proof)",
+      "operation": "round_trip",
+      "inputs": {
+        "from": "server",
+        "minor": 273,
+        "caps": ["server_proof"],
+        "frame": { "type": "rekey", "activationKey": "activation-key-object", "serverProof": "server-proof-of-the-connection" }
+      },
+      "expected": { "frame": { "type": "rekey", "activationKey": "activation-key-object", "serverProof": "server-proof-of-the-connection" } }
+    },
+    {
+      "id": "round-trip-rekey-server-proof-lowered",
+      "description": "A connection that did not say server_proof is sent no proof: the rekey it always read (rule 1168)",
+      "operation": "round_trip",
+      "inputs": {
+        "from": "server",
+        "minor": 273,
+        "frame": { "type": "rekey", "activationKey": "activation-key-object", "serverProof": "server-proof-of-the-connection" }
+      },
+      "expected": { "frame": { "type": "rekey", "activationKey": "activation-key-object" } }
+    },
+    {
       "id": "round-trip-welcome-caps",
       "description": "A welcome of minor 273 answers a hello's caps with the ones the server knows, sorted, however few (rule 10)",
       "operation": "round_trip",

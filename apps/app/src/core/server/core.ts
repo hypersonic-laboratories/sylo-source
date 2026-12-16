@@ -65,7 +65,9 @@ const serverOps = (crypto: SyloCrypto): ServerOps => crypto;
 
 /**
  * What every crypto instance of an install is made with: its environment, and the 32-byte key id of the server it is pinned to (the core's
- * `instance.init`, `server`). No server is today's options exactly.
+ * `instance.init`, `server`), with the option `activations` that says this bundle proves its connections (client protocol, rules 1168 and 1169): a proof of the
+ * server that says it proves them marks the devices the instance holds, which from then on seal only to an activation a connection's proof proved (crypto
+ * objects spec, rule 369). No server is today's options exactly.
  */
 export function instanceOptions(environment: Environment, server: string | undefined): InstanceOptions {
   if (server === undefined) {
@@ -75,7 +77,7 @@ export function instanceOptions(environment: Environment, server: string | undef
   if (id === undefined || id.length !== 32) {
     throw new CryptoUnavailable("a pinned server's key id is 32 bytes", { reason: "no_build" });
   }
-  return { environment, server: id } as InstanceOptions;
+  return { environment, server: id, activations: "proven" } as InstanceOptions;
 }
 
 /**
@@ -148,10 +150,18 @@ export interface ServerCore {
   verify(challenge: ProofChallenge, proof: string): ProofVerdict;
   /** Lets go of a challenge no proof came back for. */
   drop(challenge: ProofChallenge): void;
+  /**
+   * On the instance that holds the install's device: seals its kept record again once a proof marked it (crypto objects spec, rule 369), so it seals to an
+   * activation again. Absent on an instance that holds none, which marks nothing.
+   */
+  readonly kept?: () => Promise<void>;
 }
 
-/** The core's part, over one instance made for `environment` with `server` (the pinned key id) where the install holds one. */
-export function boundCore(crypto: SyloCrypto): ServerCore {
+/**
+ * The core's part, over one instance made for `environment` with `server` (the pinned key id) where the install holds one; `kept` where that instance holds
+ * the install's device, which keeps the mark a proof gives it.
+ */
+export function boundCore(crypto: SyloCrypto, kept?: () => Promise<void>): ServerCore {
   const ops = serverOps(crypto);
   const handles = new WeakMap<ProofChallenge, { drop(): void }>();
   // what the core reports beside its code, and only beside the code that may carry it; nothing is read from the refused proof here
@@ -201,6 +211,7 @@ export function boundCore(crypto: SyloCrypto): ServerCore {
       handles.get(challenge)?.drop();
       handles.delete(challenge);
     },
+    ...(kept === undefined ? {} : { kept }),
   };
 }
 

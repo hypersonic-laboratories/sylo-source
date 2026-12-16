@@ -180,9 +180,18 @@ export interface NetworkEvents {
   subscribe(listener: (isOnline: boolean) => void): () => void;
 }
 
+/**
+ * A pinned install's token for one attempt, with its own proof's word (client protocol, rule 1168): whether the proof of the server asked just before
+ * this socket says it is a proven connection. It goes with that attempt alone, to the hello of the socket it opens.
+ */
+export interface ProvingToken {
+  readonly token: string;
+  readonly proves: boolean;
+}
+
 export interface ConnectionOptions {
   readonly url: string;
-  readonly token: () => Promise<string>;
+  readonly token: () => Promise<string | ProvingToken>;
   /**
    * A token already in hand, valid for more than a minute (never one that waits or renews): an attempt that is given one opens its socket in the
    * same turn, instead of after a promise chain a busy thread may run late. None sends the attempt to `token` as ever.
@@ -424,8 +433,9 @@ export class Connection {
     for (const asked of step.signing ?? []) {
       this.#awaitSigned(asked);
     }
-    // A newer protocol, a companion's login ended or this device removed: connecting again would only be refused.
-    if (this.#session.isOutdated || this.#session.hasEnded) {
+    // A newer protocol, a companion's login ended or this device removed: connecting again would only be refused. A pinned server that didn't prove the
+    // connection's welcome is never connected to unproven (client protocol, rule 1169): the socket closes, and nothing reconnects until a start.
+    if (this.#session.isOutdated || this.#session.hasEnded || this.#session.serverUnproven !== undefined) {
       this.stop();
     } else if (step.shouldReconnect) {
       this.#abandon();
@@ -710,12 +720,12 @@ export class Connection {
       }
     }, this.#openWaitMs);
     this.#options.token().then(
-      (token) => {
+      (given) => {
         if (isLatest()) {
           clearTimeout(this.#openTimer);
           this.#isAsking = false;
           this.#options.trace?.("chat:token");
-          this.#open(token);
+          this.#open(typeof given === "string" ? given : given.token, typeof given !== "string" && given.proves);
         }
       },
       (error: unknown) => {
@@ -736,7 +746,7 @@ export class Connection {
     );
   }
 
-  #open(token: string): void {
+  #open(token: string, proves = false): void {
     const socket = this.#socketFactory(this.#options.url, [SUBPROTOCOL, `${BEARER_PREFIX}${token}`]);
     this.#socket = socket;
     const startedAt = Date.now();
@@ -790,7 +800,8 @@ export class Connection {
       this.#keepaliveTimer = setInterval(() => this.#tick(), this.#keepaliveMs);
       this.#armWatch();
       const grant = socket.channelGrant;
-      this.apply(this.#session.connected(socket.provenByChannel === true ? { proven: true, ...(grant === undefined ? {} : { grant }) } : {}));
+      const channel = socket.provenByChannel === true ? { proven: true as const, ...(grant === undefined ? {} : { grant }) } : {};
+      this.apply(this.#session.connected(proves ? { ...channel, serverProof: true } : channel));
     };
     socket.onmessage = (event) => {
       if (socket === this.#socket) {

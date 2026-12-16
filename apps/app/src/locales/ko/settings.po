@@ -10513,6 +10513,10 @@ msgid "This saved Emergency Kit didn't open your account. It may be out of date.
 msgstr "저장된 비상 키트로 계정을 열 수 없었어요. 오래된 키트일 수 있어요. 다시 시도하거나 24개 단어를 입력하세요."
 
 #: src/features/onboarding/server/words.ts
+msgid "This server is busy right now. Try again in a moment."
+msgstr "지금은 이 서버가 바빠요. 잠시 후 다시 시도해 주세요."
+
+#: src/features/onboarding/server/words.ts
 msgid "This server is set up for Sylo’s test apps"
 msgstr "이 서버는 사일로 테스트 앱용으로 설정되어 있어요"
 

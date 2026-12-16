@@ -53,5 +53,7 @@ export function homeServices(env: LocalEnv & HomeImagesEnv & HomeGatewayEnv & Re
     serverIdentity: notHere("home"),
     // The call to another person's Sylo is the relay's, with its tunnel's account (the people spec, rule 48): a home has none of its own.
     peers: notHere("home"),
+    // A home's own Worker serves neither `/v1/place` nor the tunnel's route: they are the cloud edge's, and its relay's.
+    sourceLimits: notHere("home"),
   };
 }

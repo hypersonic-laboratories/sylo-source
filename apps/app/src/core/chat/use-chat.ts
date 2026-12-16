@@ -24,7 +24,10 @@ import { webNetworkEvents } from "./network-events.ts";
 import { OfflineWatch } from "./offline-watch.ts";
 import { type ChatSnapshot, ChatStore, type ChatStoreOptions, type SigninReplies } from "./store.ts";
 
-export type ChatInput = Pick<ChatStoreOptions, "url" | "token" | "heldToken" | "tokenFailed" | "renewAhead" | "signer" | "companion" | "client" | "tickets">;
+export type ChatInput = Pick<
+  ChatStoreOptions,
+  "url" | "token" | "heldToken" | "tokenFailed" | "renewAhead" | "signer" | "companion" | "client" | "tickets" | "server"
+>;
 
 /**
  * The chat with your Sylo while the person is signed in: connected while `input` is given, closed when it goes or changes. It outlives the

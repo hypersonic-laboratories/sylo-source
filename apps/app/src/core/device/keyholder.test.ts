@@ -1,9 +1,9 @@
 // A platform keyholder's background signature: the core prepares and finishes, and the phone's key signs between them, off the JavaScript thread
 // wherever the binary can.
-import type { PlatformDevice } from "@sylo/crypto";
+import type { DevDevice, PlatformDevice, ProvenActivation } from "@sylo/crypto";
 import { describe, expect, it } from "vitest";
 import type { PlatformKeys } from "./key-store.ts";
-import { keyAlias, platformKeyholder } from "./keyholder.ts";
+import { devKeyholder, keyAlias, platformKeyholder } from "./keyholder.ts";
 
 const MESSAGE = new Uint8Array([1, 2, 3]);
 const BODY = new Uint8Array([4, 5]);
@@ -203,5 +203,39 @@ describe("a platform keyholder's presence signature keeps why a key did not sign
     expect(await cancelled.holder.presence("intent", {}, "Confirm")).toEqual({ ok: false, reason: "cancelled" });
     expect(cancelled.asked).toEqual([keyAlias("tag", "biometric")]);
     expect(await rigged(["invalidated"]).holder.presence("intent", {}, "Confirm")).toEqual({ ok: true, signed: SIGNATURE });
+  });
+});
+
+describe("a keyholder names the proven activation it is given (crypto objects spec, rule 369)", () => {
+  const proven = { proven: true } as unknown as ProvenActivation;
+
+  it("hands it to the core in every signature, background or presence, on a phone's device and a dev device", async () => {
+    const named: unknown[] = [];
+    const platform = {
+      info: () => ({ id: new Uint8Array(16), identity: new Uint8Array(65), keys: [{ role: "background" }, { role: "passcode" }] }),
+      prepare: (_type: string, _members: unknown, _role: string, options: unknown) => {
+        named.push(options);
+        return { ok: true, message: MESSAGE, body: BODY };
+      },
+      finish: (input: { readonly signature: Uint8Array }) => ({ ok: true, signed: input.signature }),
+    } as unknown as PlatformDevice;
+    const keys = {
+      signNow: () => SIGNATURE,
+      sign: async () => ({ ok: true, signature: SIGNATURE }),
+      biometrics: () => "unavailable",
+    } as unknown as PlatformKeys;
+    const phone = platformKeyholder(platform, keys, "tag");
+    expect(phone.background("intent", {}, { proven }).ok).toBe(true);
+    expect((await phone.presence("lock-open", {}, "Open", { proven })).ok).toBe(true);
+    const dev = devKeyholder({
+      info: () => ({ id: new Uint8Array(16), identity: new Uint8Array(65) }),
+      sign: (_type: string, _members: unknown, _role: string, options: unknown) => {
+        named.push(options);
+        return { ok: true, signed: SIGNATURE };
+      },
+    } as unknown as DevDevice);
+    expect(dev.background("intent", {}, { proven }).ok).toBe(true);
+    expect((await dev.presence("lock-open", {}, "Open", { proven })).ok).toBe(true);
+    expect(named).toEqual([{ proven }, { proven }, { proven }, { proven }]);
   });
 });

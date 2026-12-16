@@ -21,6 +21,7 @@ import type {
   Pairing,
   PlatformDevice,
   PlatformKey,
+  ProvenActivation,
   Result,
   Rotation,
   SyloCrypto,
@@ -67,6 +68,8 @@ import { randomBytes } from "../platform/random.ts";
 import { type BackendTarget, BackendUnreachable, fetchChain, postHead, registerDevice } from "../recovery/backend.ts";
 import type { PendingRotation, RotatingDevice, RotationMade, RotationPlan, RotationSigners } from "../rotation/device.ts";
 import { isLookShaped } from "../routines/look.ts";
+import { ConnectionProofs, type ProofChecked } from "../server/connection.ts";
+import { boundCore, type ServerCore } from "../server/core.ts";
 import { coreLogReader, type LogReader } from "../unlock-log/core-reader.ts";
 import type { CardKeys, HeldCode, PurchaseSigned } from "../vault/card-keys.ts";
 import type { Answer, BiometricCheck, PresenceClass, VaultKeys } from "../vault/keys.ts";
@@ -75,7 +78,7 @@ import { CancelKeeper } from "./cancel-keeper.ts";
 import { openCrypto } from "./crypto";
 import type { DevicePlatform, EnrollingDevice } from "./enroll.ts";
 import { type KeyLevel, LOCKED_ANSWER, type PlatformKeys } from "./key-store.ts";
-import { devKeyholder, type Keyholder, keyAlias, type PresenceCheck, platformKeyholder } from "./keyholder.ts";
+import { devKeyholder, type Keyholder, keyAlias, type Naming, type PresenceCheck, platformKeyholder } from "./keyholder.ts";
 import type { OpenCrypto } from "./open-crypto.ts";
 // biome-ignore lint/correctness/useImportExtensions: without an extension, Metro takes platform-keys.native.ts on phones and platform-keys.ts on the web.
 import { platformKeys } from "./platform-keys";
@@ -258,6 +261,20 @@ export type RoutineSigned = ({ readonly ok: true } & SignedRoutine) | { readonly
 export interface DeviceSigner extends SessionSigner {
   readonly approvals?: ApprovalDevice;
   readonly home?: HomeDevice;
+  /** The proofs of a connection a pinned install opens to its server (client protocol, rules 1168 and 1169), on this device's core. */
+  readonly connection?: DeviceConnection;
+}
+
+/**
+ * One proven connection at a time, on the device's own crypto instance (crypto objects spec, rules 364 and 369): the sessions and sub-intents the device signs
+ * while one is open are sealed to, and name, the activation its proofs proved last, never an activation's bytes.
+ */
+export interface DeviceConnection {
+  /** A new connection's nonce for its `hello`, the one before dropped; undefined where the core gives none (an instance with no server). */
+  opened(origin: string): string | undefined;
+  /** The core's check of a `welcome`'s or a `rekey`'s proof on the connection open now; `no_connection` where none is. */
+  check(activationKey: string, proof: string): ProofChecked;
+  closed(): void;
 }
 
 /** A session this device signed: the frame for your Sylo, and the intent's bytes for the Unlock Log. */
@@ -387,7 +404,7 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
   /** The codes held in the core for a purchase, behind the handle the card store holds (crypto objects spec, rule 161). */
   readonly #cardCodes = new WeakMap<HeldCode, CardCode>();
   readonly #holder: Keyholder;
-  readonly #kept: Kept;
+  #kept: Kept;
   readonly #store: DeviceStore;
   /** The `hands` grants this device made, which a sealed view takes the extension's key from. */
   readonly #hands: HandsRegistry;
@@ -434,6 +451,13 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
   #rotates: boolean | undefined;
   /** The id of the session intent this device signed last: what a sub-intent names as its `parent` (rule 67). */
   #lastSession: Uint8Array | undefined;
+  /**
+   * The proven connection open now to the pinned server (client protocol, rule 1168): what this device's sessions are sealed to. `unopened` when one was asked
+   * for and the core gave no nonce: this device then signs nothing for that connection.
+   */
+  #connection: ConnectionProofs | "unopened" | undefined;
+  /** This run's sealing of the kept record again once the core marked this device (crypto objects spec, rule 369), while it runs or once it ran. */
+  #markKept: Promise<void> | undefined;
   /** When this device last signed a sub-intent that names `peers`: at most one in ten minutes (the people spec, rule 43). */
   #peersSubAt: number | undefined;
   /** The read of that time as the device kept it, once asked. */
@@ -1482,15 +1506,34 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
   }
 
   #signIntent(members: TapeMap, keyObject: Uint8Array): SignedSession | undefined {
-    return this.#sealed(this.#holder.background("intent", members), keyObject);
+    const naming = this.#naming();
+    return naming === undefined ? undefined : this.#sealed(this.#holder.background("intent", members, naming), keyObject, naming);
   }
 
   async #signIntentAsync(members: TapeMap, keyObject: Uint8Array): Promise<SignedSession | undefined> {
-    return this.#sealed(await this.#holder.backgroundAsync("intent", members), keyObject);
+    // the handle is taken once, so a rekey proven while the key signs leaves this intent's seal and its `aud` on the one activation: the core then refuses it
+    // as `superseded_activation`, and the session signs again for the latest
+    const naming = this.#naming();
+    return naming === undefined ? undefined : this.#sealed(await this.#holder.backgroundAsync("intent", members, naming), keyObject, naming);
   }
 
-  #sealed(signed: Result<{ readonly signed: Uint8Array }>, keyObject: Uint8Array): SignedSession | undefined {
-    const sealed = signed.ok ? this.#holder.held.sealIntentKeys({ activationKey: keyObject, intent: signed.signed }) : undefined;
+  /**
+   * The activation an intent names and its keys are sealed to: on a proven connection, the one its proofs proved last (crypto objects spec, rule 369), which
+   * the core writes and checks against the members, and none before one is proven (nothing is signed); with no proven connection open, the activation key
+   * object's bytes, as before.
+   */
+  #naming(): Naming | undefined {
+    const connection = this.#connection;
+    if (connection === undefined) {
+      return {};
+    }
+    const proven = connection === "unopened" ? undefined : connection.latest;
+    return proven === undefined ? undefined : { proven };
+  }
+
+  #sealed(signed: Result<{ readonly signed: Uint8Array }>, keyObject: Uint8Array, naming: Naming): SignedSession | undefined {
+    const to = naming.proven === undefined ? { activationKey: keyObject } : { proven: naming.proven };
+    const sealed = signed.ok ? this.#holder.held.sealIntentKeys({ ...to, intent: signed.signed }) : undefined;
     if (!signed.ok || sealed === undefined || !sealed.ok) {
       return undefined;
     }
@@ -1527,7 +1570,93 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
         return SILENT_SCOPES.includes(scope) ? this.signSubIntentAsync(activationKey, scope).then(logged) : undefined;
       },
       approvals: labels === undefined ? approvals : { ...approvals, subscribe: labels.subscribe },
+      connection: {
+        opened: (origin) => this.openServerConnection(origin),
+        check: (activationKey, proof) => this.checkServerProof(activationKey, proof),
+        closed: () => this.closeServerConnection(),
+      },
     };
+  }
+
+  /**
+   * A new connection's nonce for the `hello` of a proven connection to the pinned server at `origin` (client protocol, rule 1168), drawn by this device's core
+   * and kept there for the connection's life, for this device's account; the connection before it goes, with every activation its proofs proved. Undefined
+   * where the core gives none: an instance with no server, or a device in no chain yet.
+   */
+  openServerConnection(origin: string): string | undefined {
+    this.closeServerConnection();
+    this.#connection = "unopened";
+    let account: Uint8Array;
+    try {
+      account = this.account();
+    } catch {
+      return undefined;
+    }
+    const opened = ConnectionProofs.open(this.#crypto, origin, account);
+    if ("refused" in opened) {
+      return undefined;
+    }
+    this.#connection = opened;
+    return opened.nonce;
+  }
+
+  /** The core's check of a `welcome`'s or a `rekey`'s proof on the connection open now (rule 1169): `no_connection` where none is. */
+  checkServerProof(activationKey: string, proof: string): ProofChecked {
+    const connection = this.#connection;
+    return connection === undefined || connection === "unopened" ? { ok: false, code: "no_connection" } : connection.check(activationKey, proof);
+  }
+
+  /** Drops the connection open now, if any, and with it what its proofs proved: this device seals to no activation of it from now on. */
+  closeServerConnection(): void {
+    const connection = this.#connection;
+    this.#connection = undefined;
+    if (connection !== undefined && connection !== "unopened") {
+      connection.drop();
+    }
+  }
+
+  /**
+   * The core's part for a proof of the pinned server on this device's own instance (core/server/core.ts): a proof whose signed `ext` says the server proves its
+   * connections marks this device there (crypto objects spec, rule 369), and the record it keeps is sealed again before the burst the proof was asked for.
+   */
+  serverCore(): ServerCore {
+    return boundCore(this.#crypto, () => this.#keepMark());
+  }
+
+  /**
+   * Seals this device's kept record again once the core marked it (rule 369), once a run: until then the core seals it to no activation and lets it name none
+   * (`record_unsealed`). Never while a rotation it made keeps a new key or after one replaced it: the record under its tag is the new root's then, and stays
+   * unmarked until that settles, so the device keeps refusing.
+   */
+  #keepMark(): Promise<void> {
+    this.#markKept ??= this.#inTurn(async () => {
+      const kept = this.#kept;
+      const held = this.#holder.held;
+      if (this.#superseded) {
+        throw new DeviceUnavailable("a device a rotation replaced keeps no record", { code: "mark:superseded" });
+      }
+      if (kept.kind === "dev") {
+        // a phone's core gives out no dev device's file, and so can't keep this one's mark
+        const file = kept.device.export();
+        const next: Kept = { ...kept, file };
+        await keep(this.#store, this.#slot, next, this.#heads, this.#sentUnder);
+        this.#kept = next;
+        return;
+      }
+      const vaultPk = kept.keys.publicKey(keyAlias(kept.tag, "vault"));
+      if (keepsNext(kept.keys, kept.tag) || vaultPk === undefined || !("sealVault" in held)) {
+        throw new DeviceUnavailable("this device's record can't be sealed again now", { code: "mark:unsealed" });
+      }
+      const sealed = held.sealVault(vaultPk);
+      if (!sealed.ok) {
+        throw new DeviceUnavailable(`the crypto core refused to seal this device: ${sealed.code}`, { code: `mark:${sealed.code}` });
+      }
+      kept.keys.store(vaultName(kept.tag), sealed.vault);
+    }).catch((error: unknown) => {
+      this.#markKept = undefined;
+      throw error;
+    });
+    return this.#markKept;
   }
 
   /**
@@ -2328,10 +2457,13 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
   #lockMembers(
     ask: LockStatementAsk,
     base: { account: Uint8Array; bundle: Uint8Array; device: Uint8Array; lock: Uint8Array; kid: Uint8Array; nbf: number; exp: number },
+    naming: Naming,
   ): ["lock-open" | "lock-put" | "lock-pw", ReturnType<SyloCrypto["lockOpenMembers"]>] {
     switch (ask.kind) {
-      case "open":
-        return ["lock-open", this.#crypto.lockOpenMembers({ ...base, items: ask.items, work: ask.work, activation: ask.activation })];
+      case "open": {
+        const named = naming.proven === undefined ? { activation: ask.activation } : { proven: naming.proven };
+        return ["lock-open", this.#crypto.lockOpenMembers({ ...base, items: ask.items, work: ask.work, ...named })];
+      }
       case "put":
         return ["lock-put", this.#crypto.lockPutMembers({ ...base, items: ask.items })];
       default:
@@ -2441,7 +2573,7 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
   async signLock(
     ask: LockStatementAsk,
     prompt: string | PresenceCheck,
-  ): Promise<{ readonly ok: true; readonly statement: Uint8Array } | { readonly ok: false; readonly reason: string }> {
+  ): Promise<{ readonly ok: true; readonly statement: Uint8Array; readonly proven?: ProvenActivation } | { readonly ok: false; readonly reason: string }> {
     // The one boundary for Locked's statements: a key that is software-level or asks nobody never signs one, and nothing is asked of the person first.
     const locks = this.locksWithCheck();
     if (!locks.ok) {
@@ -2456,13 +2588,19 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
       nbf: ask.nbf,
       exp: ask.exp,
     };
-    const [type, made] = this.#lockMembers(ask, base);
+    // An opening names the activation its releases are sealed to: on a proven connection the one its proofs proved last (crypto objects spec, rule 369),
+    // given back for the releases, and none before one is proven. No other statement names an activation.
+    const naming = ask.kind === "open" ? this.#naming() : {};
+    if (naming === undefined) {
+      return { ok: false, reason: "no_connection" };
+    }
+    const [type, made] = this.#lockMembers(ask, base, naming);
     if (!made.ok) {
       return { ok: false, reason: made.code };
     }
-    const signed = await this.#holder.presence(type, made.members as TapeMap, prompt);
+    const signed = await this.#holder.presence(type, made.members as TapeMap, prompt, naming);
     if (signed.ok) {
-      return { ok: true, statement: signed.signed };
+      return { ok: true, statement: signed.signed, ...(naming.proven === undefined ? {} : { proven: naming.proven }) };
     }
     if (signed.reason === "invalidated") {
       this.#lockInvalid = true;
@@ -4127,6 +4265,7 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
   /** Drops this device's keys from the core's memory, keeping what it stored: another instance of it carries on. */
   close(): void {
     this.#chain = undefined;
+    this.#connection = undefined;
     this.#crypto.dropAll();
   }
 

@@ -19,6 +19,8 @@ const world = vi.hoisted(() => ({
   // the gate's deps as the owner made them, whether its proof fails, and whether erasing the server's devices fails
   gateDeps: undefined as undefined | { onNewer?: (server: unknown) => void },
   proofFails: false,
+  // what the gate's proof says: whether the server proves its connections
+  proves: true,
   forgetFails: false,
   // whether leaving anyway stops at its devices, and whether the namespace's erase stops
   anywayFails: false,
@@ -164,6 +166,10 @@ vi.mock("@/core/device/this-device", () => ({
   thisDevice: () =>
     withGhosts({
       identity: async () => undefined,
+      account: async () => {
+        world.log.push("device.account");
+        return undefined;
+      },
       cache: async () => undefined,
       sealedView: undefined,
       lock: undefined,
@@ -191,6 +197,7 @@ vi.mock("@/core/server/gate", () => ({
       prove: async () => {
         world.log.push("gate.prove");
         if (world.proofFails) throw new Error("the proof didn't pass");
+        return { ok: true, server: {}, proves: world.proves, marked: false };
       },
       fetch: (base: unknown) => base,
       proving: (base: unknown) => base,
@@ -581,6 +588,7 @@ describe("a server of the person's own", () => {
     world.offers = false;
     world.pin = undefined;
     world.proofFails = false;
+    world.proves = true;
     world.forgetFails = false;
     world.anywayFails = false;
     world.eraseFails = false;
@@ -664,9 +672,25 @@ describe("a server of the person's own", () => {
     await expect(input?.token()).rejects.toThrow();
   });
 
+  it("gives the chat each socket's own proof: the device opened, then the proof, which alone says whether that socket is proven", async () => {
+    world.offers = true;
+    world.pin = PIN;
+    await launch(A);
+    const input = (world.chats.at(-1) as { input?: { server?: { origin: string; socket: () => Promise<unknown> } } } | undefined)?.input;
+    expect(input?.server?.origin).toBe(PIN.origin);
+    world.log.length = 0;
+    expect(await input?.server?.socket()).toMatchObject({ proves: true });
+    expect(world.log).toEqual(["edge.token", "device.account", "gate.prove"]);
+    world.proves = false;
+    expect(await input?.server?.socket()).toMatchObject({ proves: false });
+    world.proofFails = true;
+    await expect(input?.server?.socket()).rejects.toThrow();
+  });
+
   it("keeps the held token and the plain token for an install with no pin", async () => {
     await launch(A);
-    const input = (world.chats.at(-1) as { input?: { token: () => Promise<unknown>; heldToken: unknown } } | undefined)?.input;
+    const input = (world.chats.at(-1) as { input?: { token: () => Promise<unknown>; heldToken: unknown; server?: unknown } } | undefined)?.input;
+    expect(input?.server).toBeUndefined();
     expect(input?.heldToken).toBeTypeOf("function");
     world.log.length = 0;
     await input?.token();

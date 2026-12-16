@@ -1,7 +1,8 @@
 import type { ImageEngine } from "@sylo/loop/feed-image-check";
 import { PRODUCTION_HUB_ORIGIN, STAGING_HUB_ORIGIN } from "@sylo/protocol/deployments";
 import { describe, expect, it } from "vitest";
-import { servicesFor } from "./choose.ts";
+import { serverLimits } from "./address-limits.ts";
+import { servicesFor, sourceLimitsFor } from "./choose.ts";
 import { hubSource } from "./hub.ts";
 import { KEPT_TOTALS, notHere, onlyTheirChrome, whenOffered } from "./services.ts";
 
@@ -193,5 +194,18 @@ describe("servicesFor, Sylo's own browser", () => {
       expect(onlyTheirChrome({ ownBrowser: notHere(reason) }), reason).toBe(true);
     }
     expect(onlyTheirChrome({ ownBrowser: { runs: "box" } })).toBe(false);
+  });
+});
+
+describe("servicesFor, the count per source on the Worker's open routes", () => {
+  it("leaves it to Cloudflare's bindings in the cloud and to nobody at a home, and gives a standalone server the edge process's one count", () => {
+    for (const deployment of ["staging", "production", "local", undefined]) {
+      expect(servicesFor({ SYLO_ENV: deployment }).sourceLimits, deployment).toEqual(notHere("cloud"));
+      expect(sourceLimitsFor({ SYLO_ENV: deployment }), deployment).toEqual(notHere("cloud"));
+    }
+    expect(servicesFor({ SYLO_ENV: "home" }).sourceLimits).toEqual(notHere("home"));
+    expect(sourceLimitsFor({ SYLO_ENV: "home" })).toEqual(notHere("home"));
+    expect(servicesFor({ SYLO_ENV: "standalone" }).sourceLimits).toBe(serverLimits());
+    expect(sourceLimitsFor({ SYLO_ENV: "standalone" })).toBe(serverLimits());
   });
 });

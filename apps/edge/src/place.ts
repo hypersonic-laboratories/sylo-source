@@ -1,16 +1,16 @@
 // The edge's `edge_place` (backend API spec, rule 141): where the edge saw a request come from, as Cloudflare's own lookup of the requester's
 // address gives it (`request.cf`), signed by the crypto core with the edge's service key, for a joining device or browser to pass on with its
-// offer. No credential, the simplest limit per source, and no address kept: the limit is Cloudflare's rate limiting binding `PLACE_LIMIT`,
-// keyed by the address's SHA-256 (module scope here is every Durable Object's, so the edge counts nothing itself), and the route logs only
-// its status.
+// offer. No credential, the simplest limit per source, and no address kept: in the cloud the limit is Cloudflare's rate limiting binding
+// `PLACE_LIMIT`, keyed by the address's SHA-256 (module scope here is every Durable Object's, so the cloud's edge counts nothing itself); a
+// standalone server, which has no binding, counts in its edge's memory for one window (`Services.sourceLimits`). The route logs only its status.
 import { type CompiledModule, type Environment, SyloCrypto } from "@sylo/crypto";
 import { decodeEdgeRequest, type PlaceToken, type RequestCredentials } from "@sylo/protocol/api/routes";
 import { serviceHeaders } from "@sylo/protocol/api/service";
 import { cryptoEnvironment, type Deployment, readDeployment, type SigningEnv } from "./env.ts";
 import { type Log, logEvent } from "./log.ts";
 import { readServiceKey } from "./service-key.ts";
-import { serverIdentityFor } from "./services/choose.ts";
-import { type InstanceFor, instanceOptions, ServerIdentityMissing } from "./services/services.ts";
+import { serverIdentityFor, sourceLimitsFor } from "./services/choose.ts";
+import { type InstanceFor, instanceOptions, ServerIdentityMissing, whenOffered } from "./services/services.ts";
 import type { StandaloneEnv } from "./services/standalone.ts";
 
 export const PLACE_PATH = "/v1/place";
@@ -144,7 +144,7 @@ async function answer(request: Request, env: PlaceEnv & SigningEnv & StandaloneE
   if (!decoded.ok) {
     return json(DECODE_STATUSES[decoded.code] ?? 400, { error: decoded.code });
   }
-  if (env.PLACE_LIMIT !== undefined && !(await env.PLACE_LIMIT.limit({ key: await sourceKey(request) })).success) {
+  if (await pastLimit(request, env, now)) {
     return json(429, { error: "rate_limited" }, { "retry-after": RETRY_AFTER_SECONDS });
   }
   const deployment: Deployment | undefined = readDeployment(env.SYLO_ENV);
@@ -158,6 +158,17 @@ async function answer(request: Request, env: PlaceEnv & SigningEnv & StandaloneE
     return json(503, { error: "unavailable" });
   }
   return json(200, { place: signPlace(module, { ...instance, secret: env.EDGE_SERVICE_KEY }, now, request) });
+}
+
+/**
+ * Whether the source is past this route's limit: by Cloudflare's binding wherever one is bound, keyed by its address's hash, as in the cloud; with none,
+ * by this place's own count where it keeps one (a standalone server's, `Services.sourceLimits`).
+ */
+async function pastLimit(request: Request, env: PlaceEnv, now: number): Promise<boolean> {
+  if (env.PLACE_LIMIT !== undefined) {
+    return !(await env.PLACE_LIMIT.limit({ key: await sourceKey(request) })).success;
+  }
+  return whenOffered(sourceLimitsFor(env))?.admit("place", request, now) === false;
 }
 
 /** The signer's instance's options, with the server where the place has one; none where its identity is missing, which signs nothing. */

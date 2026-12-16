@@ -911,6 +911,7 @@ import {
   minorOf,
   phaseOf,
   roleOf,
+  serverNonceOf,
   setAccepted,
   setActsFirst,
   setAwaitingSync,
@@ -925,6 +926,7 @@ import {
   setMachine,
   setPhase,
   setScheme,
+  setServerNonce,
   setThumbs,
   setWhere,
   signersOf,
@@ -8846,7 +8848,7 @@ export class Sylo extends DurableObject<SyloEnv> {
     // A client ahead of the transcript holds one the server no longer has: it gets the replay from the start and drops its copy.
     const afterSeq = hello.afterSeq > latestSeq ? 0 : hello.afterSeq;
     const minor = Math.min(hello.minor, SERVER_MINOR);
-    const speech = settleHelloCaps(socket, hello, minor, false, this.#withheldCaps());
+    const speech = this.#settleClientCaps(socket, hello, minor);
     if (hello.locale !== undefined) {
       this.#keepLocale(hello.locale);
     }
@@ -8856,6 +8858,8 @@ export class Sylo extends DurableObject<SyloEnv> {
       this.#reportZone(socket, hello.zone);
     }
     const sealed = this.#sealed;
+    // A proven connection's welcome names this activation in a proof for its own nonce (rule 1168); every other's is as it always was.
+    const proof = this.#welcomeProof(socket, sealed);
     // With the transcript's position as the sync read it, which a message stored beside this hello has moved on (`#settledSync`).
     const welcomeAt = (at: number): ServerFrame => ({
       type: "welcome",
@@ -8865,6 +8869,7 @@ export class Sylo extends DurableObject<SyloEnv> {
       // From minor 10 on, the highest minor your Sylo speaks, so a device can tell it is older (rule 10).
       ...(minor >= DIAGNOSTICS_MINOR ? { serverMinor: SERVER_MINOR } : {}),
       ...capsAnswer(socket),
+      ...proof,
     });
     // The journal's counts are in the clear, so a device sees them before keys are held (rule 317); the rest of the sync waits for keys. Made
     // before anything is sent, so a session can't land between `welcome` and the connection waiting for its sync; and keys that came while it
@@ -11736,7 +11741,77 @@ export class Sylo extends DurableObject<SyloEnv> {
     }
     this.#rekeyedAt = now;
     this.#log("rekey.sent", {});
-    this.#broadcastToAll({ type: "rekey", activationKey: sealed.keys.activationKey });
+    const open = this.ctx.getWebSockets(CLIENT_TAG).filter((socket) => phaseOf(socket) === "open");
+    // Each proven connection is sent a proof for its own nonce (rule 1168), after a hibernation too, as the nonce is kept with the connection.
+    this.#broadcastToAll({ type: "rekey", activationKey: sealed.keys.activationKey }, this.#serverProofsFor(open, sealed));
+  }
+
+  /**
+   * A client's `hello` capabilities settled (rule 10), and a proven connection's nonce kept with it (rule 1168): only where this place has a server's identity
+   * and the hello carried a nonce beside `server_proof`; elsewhere the capability is not settled, and the connection is as it always was.
+   */
+  #settleClientCaps(socket: WebSocket, hello: HelloFrame, minor: number): Speech {
+    const nonce = this.#helloNonce(hello);
+    const speech = settleHelloCaps(socket, hello, minor, false, nonce === undefined ? [...this.#withheldCaps(), "server_proof"] : this.#withheldCaps());
+    if (nonce !== undefined && speaks(speech, "server_proof")) {
+      setServerNonce(socket, nonce);
+    }
+    return speech;
+  }
+
+  /** A proven connection's welcome's proof for this activation (rule 1168); nothing for any other, nor where this Sylo keeps nothing sealed. */
+  #welcomeProof(socket: WebSocket, sealed: Sealed | undefined): { readonly serverProof?: string } {
+    const proof = sealed === undefined ? undefined : this.#serverProofsFor([socket], sealed).get(socket);
+    return proof === undefined ? {} : { serverProof: proof };
+  }
+
+  /**
+   * The nonce a hello carried for its connection to be proven (client protocol, rule 1168): only where this place has a server's identity, and only 32 bytes
+   * in their one spelling; undefined for every other hello, which is answered as it always was. It is kept only beside a settled `server_proof`.
+   */
+  #helloNonce(hello: HelloFrame): string | undefined {
+    const { serverNonce } = hello;
+    if (serverNonce === undefined || whenOffered(this.#services.serverIdentity) === undefined) {
+      return undefined;
+    }
+    return decodeBase64url(serverNonce)?.length === 32 ? serverNonce : undefined;
+  }
+
+  /**
+   * The server proof each proven connection of `sockets` is sent with this activation (client protocol, rule 1168), base64url: made by the core with the
+   * server's key, for the connection's own nonce, this activation key object's id and this account, in one instance dropped before any is sent. Empty where
+   * this place has no server's identity, so nothing about any other connection changes; a connection whose proof the core refused gets none, and its
+   * device refuses the frame.
+   */
+  #serverProofsFor(sockets: readonly WebSocket[], sealed: Sealed): ReadonlyMap<WebSocket, string> {
+    const identity = whenOffered(this.#services.serverIdentity);
+    const proven =
+      identity === undefined
+        ? []
+        : sockets.flatMap((socket) => {
+            const nonce = serverNonceOf(socket);
+            const bytes = nonce === undefined ? undefined : decodeBase64url(nonce);
+            return bytes === undefined ? [] : [{ socket, nonce: bytes }];
+          });
+    if (identity === undefined || proven.length === 0) {
+      return new Map();
+    }
+    const aud = sealed.keys.activationId;
+    const account = sealed.keys.account;
+    const made = identity.proveConnections(
+      cryptoModule,
+      proven.map(({ nonce }) => ({ nonce, aud, account })),
+    );
+    const proofs = new Map<WebSocket, string>();
+    proven.forEach(({ socket }, at) => {
+      const one = made[at];
+      if (one?.ok === true) {
+        proofs.set(socket, encodeBase64url(one.proof));
+      } else {
+        this.#log("server_proof.refused", { code: one?.code ?? "none" });
+      }
+    });
+    return proofs;
   }
 
   /** The rows the statements read since the last line, by statement shape, when they are many: one line a step, content-free. */
@@ -13501,17 +13576,17 @@ export class Sylo extends DurableObject<SyloEnv> {
   }
 
   /** Presence and `rekey` reach every open connection, those whose sync waits for keys too: they're what the device needs to bring them. */
-  #broadcastToAll(frame: ServerFrame): void {
+  #broadcastToAll(frame: ServerFrame, proofs?: ReadonlyMap<WebSocket, string>): void {
     // Words of a reply that wait to be sent go before this frame, as they were made before it.
     this.#deltas.flush();
-    this.#sendToClients(frame, (socket) => phaseOf(socket) === "open");
+    this.#sendToClients(frame, (socket) => phaseOf(socket) === "open", proofs);
   }
 
   /**
    * Each client gets the frame as its minor reads it, a UI block in your Sylo's words as its plain text below 22 (rule 275); a browser's,
    * what a companion gets (rule 254).
    */
-  #sendToClients(frame: ServerFrame, reaches: (socket: WebSocket) => boolean): void {
+  #sendToClients(frame: ServerFrame, reaches: (socket: WebSocket) => boolean, proofs?: ReadonlyMap<WebSocket, string>): void {
     if (!isLive(frame)) {
       this.#sentToClients += 1;
       if (frame.type === "message" && this.#syncsReading > 0) {
@@ -13535,12 +13610,30 @@ export class Sylo extends DurableObject<SyloEnv> {
       if (this.#toldReadOnly(frame, socket, reaches)) {
         continue;
       }
-      const text = reaches(socket) && this.#frameReaches(frame, socket) ? textFor(read, speechOf(socket), texts, refused) : undefined;
+      const text =
+        reaches(socket) && this.#frameReaches(frame, socket)
+          ? this.#textOf(frame, socket, proofs, (speech) => textFor(read, speech, texts, refused), refused)
+          : undefined;
       if (text !== undefined) {
         trySend(socket, text);
         this.#proofWatch.sent(socket);
       }
     }
+  }
+
+  /** A frame's text for `socket`: the shared text of its speech, or, for a proven connection's `rekey`, its own with the proof for its nonce (rule 1168). */
+  #textOf(
+    frame: ServerFrame,
+    socket: WebSocket,
+    proofs: ReadonlyMap<WebSocket, string> | undefined,
+    shared: (speech: Speech) => string | undefined,
+    refused: (error: FrameError) => void,
+  ): string | undefined {
+    const proof = proofs?.get(socket);
+    if (proof === undefined || frame.type !== "rekey") {
+      return shared(speechOf(socket));
+    }
+    return encodeOrSkip({ ...frame, serverProof: proof }, speechOf(socket), refused);
   }
 
   /**

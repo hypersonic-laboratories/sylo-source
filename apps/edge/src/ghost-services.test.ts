@@ -30,6 +30,7 @@ describe("a ghost's services", () => {
       backendTransport: true,
       serverIdentity: true,
       peers: true,
+      sourceLimits: true,
     };
     expect(Object.keys(GHOST_SERVICE_CLASS).sort()).toEqual(Object.keys(filled).sort());
     for (const kind of Object.values(GHOST_SERVICE_CLASS)) {

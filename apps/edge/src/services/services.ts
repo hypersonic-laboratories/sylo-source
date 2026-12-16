@@ -89,9 +89,24 @@ export interface ServerIdentity {
   readonly server: Uint8Array;
   /**
    * A proof for one device's nonce asked over HTTP (rules 363 and 370), made now by the core, in an instance of `module` that holds the key for this
-   * one proof; the core's code when it refuses. The connection proofs, once wired, are made here with the same key.
+   * one proof; the core's code when it refuses. It says `proves`: this server proves every `welcome` and `rekey` of a connection that asks it to.
    */
-  prove(module: CompiledModule, nonce: Uint8Array): { readonly ok: true; readonly proof: Uint8Array } | { readonly ok: false; readonly code: string };
+  prove(module: CompiledModule, nonce: Uint8Array): ProofMade;
+  /**
+   * A connection proof for each of `asks`, in order (rule 363, `use` `"connection"`; the client protocol's rule 1168), made now by the core in one
+   * instance of `module` that holds the key for this batch alone and is dropped before any is sent; the core's code for one it refused.
+   */
+  proveConnections(module: CompiledModule, asks: readonly ConnectionAsk[]): readonly ProofMade[];
+}
+
+/** A server proof the core made, or the code it refused one with. */
+export type ProofMade = { readonly ok: true; readonly proof: Uint8Array } | { readonly ok: false; readonly code: string };
+
+/** What a connection proof names (crypto objects spec, rule 363): the connection's nonce, the frame's activation key object's id and the account. */
+export interface ConnectionAsk {
+  readonly nonce: Uint8Array;
+  readonly aud: Uint8Array;
+  readonly account: Uint8Array;
 }
 
 /** The place's own outbound fetch, read at each call, so a test's stand-in for the global one is the one used. */
@@ -174,6 +189,20 @@ export interface Services {
    * server has none either: the route is our cloud's.
    */
   readonly peers: Service<PeerRoute>;
+  /**
+   * The edge's own count of requests per source on its routes that take no credential, `/v1/place` and the tunnel's. The cloud counts them with its rate
+   * limiting bindings (`PLACE_LIMIT`, `HOME_LIMIT`), which the routes read as before, and a home serves neither route. A standalone server has no binding,
+   * so its edge counts them itself, in memory, by the address its front door writes.
+   */
+  readonly sourceLimits: Service<SourceLimits>;
+}
+
+/** The routes a stranger reaches with no credential that the edge counts per source, each apart: `edge_place`, and the tunnel's (home spec, rules 1, 63). */
+export type CountedRoute = "place" | "home";
+
+/** A count of requests per source over a window: whether one more of this request's source to `route` may go on, counting it. */
+export interface SourceLimits {
+  admit(route: CountedRoute, request: Request, now: number): boolean;
 }
 
 export function notHere(reason: NotHereReason): NotHere {

@@ -56,7 +56,7 @@ const unpinned = (environment: "production" | "staging" = "production") => SyloC
 const pinnedTo = (id: Uint8Array) => SyloCrypto.instantiate(cryptoModule, { environment: "production", server: id });
 
 describe("a standalone server's proof, checked by the crypto core as a device checks it", () => {
-  it("passes on an install with no pin, and states the server's key, its one origin, its addresses on it, its release, API version and sign-in", async () => {
+  it("passes on an install with no pin, and states the server's key, its one origin, its addresses on it, its release, API version, sign-in and proven connections", async () => {
     const { answer, verdict } = await check(unpinned(), TEST_SERVER_ORIGIN, edgeOf());
     expect(answer.status).toBe(200);
     expect(answer.headers.get("content-type")).toBe("application/json");
@@ -74,7 +74,7 @@ describe("a standalone server's proof, checked by the crypto core as a device ch
       release: TEST_SERVER_RELEASE,
       apiVersion: API_VERSION,
       code: "printed",
-      proves: false,
+      proves: true,
       marked: false,
     });
   });

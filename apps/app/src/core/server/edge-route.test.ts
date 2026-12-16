@@ -3,8 +3,9 @@
 // it. The app doesn't build the edge's sources, so the test loads those two modules by path when it runs.
 import { type CompiledModule, SyloCrypto } from "@sylo/crypto";
 import { loadModule } from "@sylo/crypto/node";
-import { encodeBase64url } from "@sylo/protocol/base64url";
+import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import { beforeAll, describe, expect, it } from "vitest";
+import { ConnectionProofs } from "./connection.ts";
 import { instanceOptions, openServerCore } from "./core.ts";
 import { askProof } from "./proof.ts";
 
@@ -16,12 +17,19 @@ interface EdgeRoute {
   serverProofRoute(request: Request, identity: unknown, module: CompiledModule, log: () => void): Promise<Response>;
 }
 interface EdgeIdentity {
-  standaloneIdentity(env: Readonly<Record<string, string>>): unknown;
+  standaloneIdentity(env: Readonly<Record<string, string>>): ProvesConnections;
+}
+/** The edge's connection proofs (`ServerIdentity.proveConnections`), as it makes them for a `welcome` or a `rekey`. */
+interface ProvesConnections {
+  proveConnections(
+    module: CompiledModule,
+    asks: readonly { readonly nonce: Uint8Array; readonly aud: Uint8Array; readonly account: Uint8Array }[],
+  ): readonly ({ readonly ok: true; readonly proof: Uint8Array } | { readonly ok: false; readonly code: string })[];
 }
 
 let module: CompiledModule;
 let route: EdgeRoute;
-let identity: unknown;
+let identity: ProvesConnections;
 let serverKey: { readonly id: string; readonly fingerprint: string };
 let otherKey: string;
 
@@ -75,7 +83,9 @@ describe("the app's proof client against the edge's route", () => {
         release: "2026.12.1",
         code: "printed",
       },
-      proves: false,
+      // the server proves its connections, and this bundle has the wiring: the instance is marked (crypto objects spec, rule 369)
+      proves: true,
+      marked: true,
     });
   });
 
@@ -85,5 +95,35 @@ describe("the app's proof client against the edge's route", () => {
 
   it("is server_changed on an install pinned to another key, and shows the key that answered", async () => {
     expect(await appAsks(otherKey)).toEqual({ ok: false, code: "server_changed", fingerprint: serverKey.fingerprint });
+  });
+});
+
+describe("the edge's proofs of a connection against the app's check of them (client protocol, rules 1168 and 1169)", () => {
+  const account = new Uint8Array(32).fill(5);
+  const activation = () => SyloCrypto.instantiate(module, { environment: "production" }).createActivation();
+
+  /** The app's nonce for a connection, and the core's verdict on the edge's proof for `asked`, as the edge makes it for a `welcome` or a `rekey`. */
+  function checked(asked: (nonce: Uint8Array) => { readonly nonce: Uint8Array; readonly aud: Uint8Array; readonly account: Uint8Array }, frame: Uint8Array) {
+    const opened = ConnectionProofs.open(SyloCrypto.instantiate(module, instanceOptions("production", serverKey.id)), ORIGIN, account);
+    if ("refused" in opened) {
+      throw new Error(opened.refused);
+    }
+    const [made] = identity.proveConnections(module, [asked(decodeBase64url(opened.nonce) ?? new Uint8Array())]);
+    if (made === undefined || !made.ok) {
+      throw new Error("the edge made no proof");
+    }
+    return opened.check(encodeBase64url(frame), encodeBase64url(made.proof));
+  }
+
+  it("passes for the hello's nonce, the frame's activation and the account", () => {
+    const one = activation();
+    expect(checked((nonce) => ({ nonce, aud: one.id, account }), one.keyObject)).toEqual({ ok: true });
+  });
+
+  it("is refused for another nonce, another activation or another account", () => {
+    const one = activation();
+    expect(checked(() => ({ nonce: new Uint8Array(32).fill(1), aud: one.id, account }), one.keyObject)).toEqual({ ok: false, code: "wrong_challenge" });
+    expect(checked((nonce) => ({ nonce, aud: activation().id, account }), one.keyObject)).toEqual({ ok: false, code: "wrong_audience" });
+    expect(checked((nonce) => ({ nonce, aud: one.id, account: new Uint8Array(32).fill(6) }), one.keyObject)).toEqual({ ok: false, code: "wrong_account" });
   });
 });

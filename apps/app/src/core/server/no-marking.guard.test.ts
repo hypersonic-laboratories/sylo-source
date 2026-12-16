@@ -1,8 +1,6 @@
-// No crypto instance the app makes is started with the connection proofs' wiring (`activations: "proven"`, crypto objects spec, rule 369): that
-// wiring is a later change, and until it comes the core marks no device, so no kept record has to be sealed again for a mark. The change that
-// wires the proofs takes the option and, on the instance that holds the device, runs `serverChallenge`, then `verifyServerProof`, and when that
-// passes with `marked`, `device.sealVault(vaultPk)` and stores the blob before any burst and any seal or signature naming an activation, then
-// the burst (in the gate, core/server/gate.ts, where the proof before each burst is asked today). It changes this test with them.
+// The connection proofs' wiring (`activations: "proven"`, crypto objects spec, rule 369) is asked of a crypto instance in one place: the options every
+// instance of an install pinned to a server is made with (core.ts `instanceOptions`), beside its server and never without it. An install with no pin makes
+// its instances exactly as before, so the core marks nothing there.
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
@@ -16,10 +14,15 @@ const sources = ts.sys
   .readDirectory(SRC, [".ts", ".tsx"])
   .map((file) => ({ name: file.slice(SRC.length), text: ts.sys.readFile(file) ?? "" }))
   .filter((file) => !/\.test\.tsx?$/.test(file.name));
+const WIRING = /\bactivations\s*:\s*["']proven["']/;
+const EVERY = new RegExp(WIRING.source, "g");
 
 describe("the connection proofs' wiring", () => {
-  it("is not asked of any crypto instance yet", () => {
-    expect(sources.filter((file) => /\bactivations\s*:\s*["']proven["']/.test(file.text)).map((file) => file.name)).toEqual([]);
+  it("is asked of a crypto instance only by a pinned install's options, beside its server", () => {
+    expect(sources.filter((file) => WIRING.test(file.text)).map((file) => file.name)).toEqual(["core/server/core.ts"]);
+    const core = sources.find((file) => file.name === "core/server/core.ts")?.text ?? "";
+    expect(core.match(EVERY) ?? []).toHaveLength(1);
+    expect(core).toContain('return { environment, server: id, activations: "proven" } as InstanceOptions;');
   });
 
   it("is seen (the check can fail)", () => {

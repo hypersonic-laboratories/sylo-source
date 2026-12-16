@@ -11,6 +11,8 @@ describe("what a check of a server came to", () => {
 
   it("sorts every refusal into the line the screens say for it", () => {
     expect(problemOf({ ok: false, code: "unreachable" })).toBe("unreachable");
+    // a 429 says the server is busy, never that it isn't one or that another key answers
+    expect(problemOf({ ok: false, code: "busy", waitMs: 30_000 })).toBe("busy");
     expect(problemOf({ ok: false, code: "invalid_address" })).toBe("not_a_server");
     expect(problemOf({ ok: false, code: "server_changed" })).toBe("changed");
     expect(problemOf({ ok: false, code: "unknown_critical_extension" })).toBe("newer_app");

@@ -44,5 +44,7 @@ export function cloudServices(env: CloudServicesEnv, sylo?: SyloOf): Services {
     // Sylo's own deployments have no server key: their instances are made with no server, and no proof is asked of them.
     serverIdentity: notHere("cloud"),
     peers: peerRoute(env.SYLO_ENV, sylo) ?? notHere("not_configured"),
+    // Cloudflare's rate limiting bindings count the open routes here (`PLACE_LIMIT`, `HOME_LIMIT`), read where the routes are: the edge counts nothing itself.
+    sourceLimits: notHere("cloud"),
   };
 }

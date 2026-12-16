@@ -5,9 +5,10 @@ import type { Address, Certificates } from "./variables.ts";
 
 /**
  * The edge's paths a server serves (apps/edge/src/main.ts `route`): its connection, its own routes of the backend API spec (`edge_place`,
- * `edge_purge`, `edge_cancel`, `edge_heads`), the connectors' callback, the site icons, the map, and the route the server proves its identity on
- * (crypto objects spec, rule 370), that one path exactly: nothing else under `/.well-known/` is the edge's. Everything else, `/health` among it, is
- * the backend's. Left out: the dev and trace routes, the phone line's and Slack's webhooks, which a server of a person's own never runs.
+ * `edge_purge`, `edge_cancel`, `edge_heads`), the connectors' callback, the map, and the route the server proves its identity on (crypto objects
+ * spec, rule 370), that one path exactly: nothing else under `/.well-known/` is the edge's. Everything else, `/health` among it, is the backend's.
+ * Left out: the dev and trace routes, the phone line's and Slack's webhooks, which a server of a person's own never runs; and the site icons
+ * (`/v1/favicon`), which only the web build asks, where only a phone can be pinned to such a server yet: each ask fetches from the server's address.
  *
  * Caddy answers an ACME challenge (`/.well-known/acme-challenge/<token>`, on port 80) itself, before any route here, while its order waits for one; any
  * other time that path, which no pattern here matches, reaches the backend, which answers 404.
@@ -25,7 +26,6 @@ export const EDGE_PATHS: readonly string[] = [
   "/home/*",
   "/oauth/callback",
   "/oauth/client.json",
-  "/v1/favicon",
   "/v1/map/*",
   "/v1/place",
   "/v1/purge/*",
@@ -99,6 +99,7 @@ https://${site} {
 ${issuer(input)}
 
 	@edge path ${EDGE_PATHS.join(" ")}
+	# The edge counts /v1/place and the tunnel's route per source by CF-Connecting-IP, overwritten here on every request, so a client never chooses it.
 	handle @edge {
 		reverse_proxy ${edge} {
 			header_up X-Real-IP {remote_host}

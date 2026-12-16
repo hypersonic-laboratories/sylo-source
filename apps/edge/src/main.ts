@@ -65,7 +65,7 @@ import { isPlaceRoute, networkPlace, type PlaceEnv, placeRoute } from "./place.t
 import { isPurgeRoute, purgeRoute } from "./purge.ts";
 import { serverProofRoute } from "./server-proof.ts";
 import { readServiceKey } from "./service-key.ts";
-import { placeMisconfiguration, placeWarnings, serverIdentityFor, WARNINGS_HEADER } from "./services/choose.ts";
+import { placeMisconfiguration, placeWarnings, serverIdentityFor, sourceLimitsFor, WARNINGS_HEADER } from "./services/choose.ts";
 import { whenOffered } from "./services/services.ts";
 import { checkSessionToken, isSessionToken, sessionKeysValid } from "./session.ts";
 import type { SlackEnv } from "./slack/config.ts";
@@ -453,7 +453,7 @@ async function home(request: Request, env: EdgeEnv, pathname: string): Promise<R
   if (!offersHome(headers.get("sec-websocket-protocol"))) {
     return refused(400, "no_subprotocol");
   }
-  if (env.HOME_LIMIT !== undefined && !(await env.HOME_LIMIT.limit({ key: await sourceKey(request) })).success) {
+  if (await pastHomeLimit(request, env)) {
     return refused(429, "rate_limited", { "retry-after": HOME_RETRY_AFTER_SECONDS });
   }
   return syloStub(env, `${account}.main`).fetch(`https://sylo.invalid${HOME_ROUTE}`, { headers: { upgrade: "websocket" } });
@@ -491,13 +491,24 @@ async function callStop(request: Request, env: EdgeEnv, pathname: string, accoun
   if ((await request.arrayBuffer()).byteLength > 0) {
     return refused(400, "body_not_empty");
   }
-  if (env.HOME_LIMIT !== undefined && !(await env.HOME_LIMIT.limit({ key: await sourceKey(request) })).success) {
+  if (await pastHomeLimit(request, env)) {
     return refused(429, "rate_limited", { "retry-after": HOME_RETRY_AFTER_SECONDS });
   }
   const name = `${account}.main`;
   const answer = await syloStub(env, name).relayCallStop(name, { call, proof, target: pathname });
   logEvent("home.route", { status: answer.status, route: "call_stop" });
   return Response.json(answer.body, { status: answer.status });
+}
+
+/**
+ * Whether a source is past the tunnel's limit, which its upgrades and a call's stop share: by Cloudflare's binding wherever one is bound, as in the
+ * cloud; with none, by this place's own count where it keeps one (a standalone server's, `Services.sourceLimits`).
+ */
+async function pastHomeLimit(request: Request, env: EdgeEnv): Promise<boolean> {
+  if (env.HOME_LIMIT !== undefined) {
+    return !(await env.HOME_LIMIT.limit({ key: await sourceKey(request) })).success;
+  }
+  return whenOffered(sourceLimitsFor(env))?.admit("home", request, Date.now()) === false;
 }
 
 /** A source's key for a limit: a hash of its address, which nothing keeps. */

@@ -31,7 +31,8 @@ export type ServerView =
   /**
    * Another key answers at the pinned server's address: the pinned fingerprint (and the other one, when the core gave it), and nothing was sent.
    * `stopped`: Leave this server was asked and stopped, with why; `anyway`: leaving anyway is offered for that stop (session/owner.ts), and
-   * `stake`, what a kept key rotation puts at stake.
+   * `stake`, what a kept key rotation puts at stake. `tried`: Try again met a busy server or reached nothing, which says nothing of its key, so the
+   * stop stays.
    */
   | {
       readonly step: "changed";
@@ -42,6 +43,7 @@ export type ServerView =
       readonly stopped?: LeaveStop;
       readonly anyway?: true;
       readonly stake?: RotationStake;
+      readonly tried?: "busy" | "unreachable";
     }
   /**
    * Leave anyway, asked after a leave stopped (`why`): what it does, said before it is done, and the person's confirmation or Cancel.
@@ -55,6 +57,9 @@ export type ServerView =
       readonly busy: boolean;
       readonly failed?: true;
     };
+
+/** The stop screen's view. */
+type StopView = Extract<ServerView, { readonly step: "changed" }>;
 
 export interface ServerFlowDeps {
   readonly environment: Environment;
@@ -126,7 +131,8 @@ export class ServerFlow {
     await this.#check(view.text);
   }
 
-  async #check(text: string): Promise<void> {
+  /** The address asked; `stop`, the stop screen Try again was pressed on, which a busy answer or none leaves as it was. */
+  async #check(text: string, stop?: StopView): Promise<void> {
     const gen = ++this.#gen;
     this.#set({ step: "address", text, checking: true });
     const core = await this.#deps.core().catch(() => undefined);
@@ -143,10 +149,14 @@ export class ServerFlow {
     const ask = this.#deps.ask ?? askProof;
     const outcome = await ask({ core, origin });
     if (gen !== this.#gen) return;
-    await this.#took(text, origin, outcome);
+    await this.#took(text, origin, outcome, stop);
   }
 
-  async #took(text: string, origin: string, outcome: ProofOutcome): Promise<void> {
+  async #took(text: string, origin: string, outcome: ProofOutcome, stop?: StopView): Promise<void> {
+    if (stop !== undefined && !outcome.ok && (outcome.code === "busy" || outcome.code === "unreachable")) {
+      this.#set({ ...stop, tried: outcome.code });
+      return;
+    }
     const pin = this.#deps.pin;
     if (!outcome.ok && outcome.code === "server_changed" && pin !== undefined) {
       const shown = outcome.fingerprint;
@@ -186,18 +196,21 @@ export class ServerFlow {
   async again(): Promise<void> {
     const view = this.#view;
     if (view.step !== "changed" || view.busy) return;
-    await this.#check(view.origin);
+    const { tried: _before, ...stop } = view;
+    await this.#check(view.origin, stop);
   }
 
   /** "Leave this server" on the stop screen: the install's server is cleared, its old fingerprint kept. */
   async leaveServer(): Promise<void> {
     const view = this.#view;
     if (view.step !== "changed" || view.busy) return;
-    this.#set({ ...view, busy: true });
+    // what the last Try again met is no longer the news: the leave says its own
+    const { tried: _before, ...stop } = view;
+    this.#set({ ...stop, busy: true });
     await this.#deps.leave().catch((error: unknown) => {
       const said = this.#deps.stopped?.();
       this.#set({
-        ...view,
+        ...stop,
         busy: false,
         stopped: leaveStopOf(error),
         ...(said?.anyway === true ? { anyway: true as const } : {}),
@@ -210,7 +223,8 @@ export class ServerFlow {
   askLeaveAnyway(): void {
     const view = this.#view;
     if (view.step !== "changed" || view.busy || view.stopped === undefined || view.anyway !== true) return;
-    this.#asked = view;
+    const { tried: _before, ...stop } = view;
+    this.#asked = stop;
     this.#set({ step: "leave-anyway", origin: view.origin, why: view.stopped, stake: view.stake ?? "unknown", busy: false });
   }
 

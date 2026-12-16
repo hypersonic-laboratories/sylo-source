@@ -64,7 +64,7 @@ import type { FetchFn } from "@/core/device/enroll";
 import { retireInterimDevice } from "@/core/device/interim";
 import { watchDeviceMaking } from "@/core/device/making";
 import { keptAsked, linkRemoteGrant } from "@/core/device/remote-grant";
-import { type RotationStake, thisDevice } from "@/core/device/this-device";
+import { type RotationStake, type ThisDevice, thisDevice } from "@/core/device/this-device";
 import { linkDevices } from "@/core/devices/link";
 import { devicesCore } from "@/core/devices/use-devices";
 import { appLog } from "@/core/diagnostics/app-log";
@@ -98,6 +98,7 @@ import { routinesCore } from "@/core/routines/use-routines";
 import { openServerCore, type ProvenPin, type ProvenServer, pinOf, type ServerCore } from "@/core/server/core";
 import { type GateOutcome, type ServerGate, serverGate } from "@/core/server/gate";
 import { forgetPin, type Pin, saveLeft, savePin } from "@/core/server/pin";
+import { gateCore, provedSocket } from "@/core/server/socket";
 import { unlockLogCore } from "@/core/unlock-log/use-unlock-log";
 import { setVaultAudit } from "@/core/vault/audit";
 import { cardStore, payCore } from "@/core/vault/use-cards";
@@ -326,7 +327,9 @@ class SessionOwner {
     const isCompanion = thisPageLogin(Platform.OS) === "companion";
     // A 401 on the session's renewal or on any call this device makes is the app's first sign of a purge: the deletion's core hears each one
     const refusals = new SessionRefusals();
-    const gate = pin === undefined ? undefined : this.#gateFor(pin);
+    // the device made below, for the gate: a proof checked on its own instance marks it there (crypto objects spec, rule 369)
+    let opened: ThisDevice | undefined;
+    const gate = pin === undefined ? undefined : this.#gateFor(pin, () => opened?.serverCore());
     // a pinned install's calls wait for the gate; every other install's go as they always did
     const watched = gate === undefined ? refusals.watching() : gate.fetch(refusals.watching());
     const client = endpoints.ok && endpoints.value.apiOrigin !== undefined ? new SignInClient(endpoints.value.apiOrigin, watched) : undefined;
@@ -346,6 +349,7 @@ class SessionOwner {
       dropEarlyOpen();
       return undefined;
     })();
+    opened = device;
     // What the phone keeps outside the store is another environment's until someone signs in to this one here: its wipes wait for that (./launch-wipe.ts)
     const wipes = heldWipes({
       wipeCache: () => closeCache({ wipe: true }),
@@ -383,19 +387,10 @@ class SessionOwner {
    * The gate of an install pinned to `pin`. A passing proof that states a newer release, API version or code delivery is kept in the pin; one
    * that names other addresses on the server's host rebuilds the install for them, as an address change does.
    */
-  #gateFor(pin: Pin): ServerGate {
-    // one instance of the core's part for the install's life, opened at the first burst
-    let opened: Promise<ServerCore | undefined> | undefined;
-    const core = (): Promise<ServerCore | undefined> => {
-      opened ??= openServerCore(pin.env, pin.keyId, openCrypto).catch((error: unknown) => {
-        opened = undefined;
-        throw error;
-      });
-      return opened;
-    };
+  #gateFor(pin: Pin, deviceCore: () => ServerCore | undefined): ServerGate {
     return serverGate({
       pin,
-      core,
+      core: gateCore(deviceCore, () => openServerCore(pin.env, pin.keyId, openCrypto)),
       onNewer: (server) => void this.#keepNewer(pin, server),
       onMoved: (server) => void this.changeServer(pinOf(pin.env, server)).catch(() => undefined),
     });
@@ -895,10 +890,17 @@ function accountBody(h: Hooks, o: SessionOwner, install: Install) {
     const backendToken = sessions === undefined ? undefined : () => sessions.backendToken();
     // a pinned install's socket opens only right after a proof of the server, its upgrade carrying the edge token: never on a token held from before
     const opening = gate === undefined || token === undefined ? token : provedToken(token, gate);
+    // and is a proven connection by that proof's word alone (client protocol, rule 1168), checked on the device's instance once it is open
+    const pinned = install.pin;
+    const server =
+      gate === undefined || pinned === undefined || token === undefined
+        ? undefined
+        : { origin: pinned.origin, socket: provedSocket({ token, gate, open: async () => device?.account() }) };
     return {
       url: endpoints.value.connectUrl,
       token: opening,
       heldToken: gate === undefined ? heldToken : undefined,
+      ...(server === undefined ? {} : { server }),
       tokenFailed: (failed) => sessions?.letGo(failed),
       renewAhead: () => sessions?.renewAhead(),
       signer: () => device?.signer(backendToken) ?? Promise.resolve(undefined),
@@ -919,6 +921,7 @@ function accountBody(h: Hooks, o: SessionOwner, install: Install) {
     cacheTried,
     homeTickets,
     gate,
+    install.pin,
   ]);
   const chat = chatStore(h, chatInput);
   // the language the person set the app to goes to your Sylo, now and whenever they change it, so what it writes on its own is in it

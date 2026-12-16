@@ -1,6 +1,6 @@
 // Asking a server for its proof (./proof.ts): the request carries the core's nonce and nothing else, follows no redirect, and every verdict is the core's.
 import { describe, expect, it } from "vitest";
-import { askProof, PROOF_PATH } from "./proof.ts";
+import { askProof, BUSY_WAIT, busyWaitMs, PROOF_PATH } from "./proof.ts";
 import { fakeCore, fakeServer, passing, SAMPLE_PIN } from "./test-rig.ts";
 
 describe("asking a server for its proof", () => {
@@ -58,6 +58,22 @@ describe("asking a server for its proof", () => {
     }
   });
 
+  it("is busy, not no server, when the server answers 429: the core is asked nothing, the nonce is let go, and the wait comes from Retry-After", async () => {
+    const core = fakeCore();
+    const busy = async () => Response.json({ error: "rate_limited" }, { status: 429, headers: { "retry-after": "30" } });
+    expect(await askProof({ core, origin: SAMPLE_PIN.origin, fetch: busy })).toEqual({ ok: false, code: "busy", waitMs: 30_000 });
+    expect(core.verified).toEqual([]);
+    expect(core.dropped).toEqual(core.nonces);
+  });
+
+  it("keeps every other answer that is no proof as no server: a 5xx included, which a front door may send while its server restarts", async () => {
+    for (const status of [400, 404, 413, 500, 502, 503, 504]) {
+      const core = fakeCore();
+      const answer = async () => Response.json({ error: "x" }, { status, headers: { "retry-after": "30" } });
+      expect(await askProof({ core, origin: SAMPLE_PIN.origin, fetch: answer }), `status ${status}`).toEqual({ ok: false, code: "not_a_server" });
+    }
+  });
+
   it("asks with a new nonce each time: a retry is a new proof", async () => {
     const core = fakeCore();
     const server = fakeServer();
@@ -77,5 +93,44 @@ describe("a proof that came back from elsewhere", () => {
     };
     expect(await askProof({ core, origin: SAMPLE_PIN.origin, fetch: moved })).toEqual({ ok: false, code: "unreachable" });
     expect(core.verified).toEqual([]);
+  });
+
+  it("is unreachable when the 429 came from there too: a busy answer from another origin says nothing of this server", async () => {
+    const core = fakeCore();
+    const moved = async (): Promise<Response> => {
+      const answer = Response.json({ error: "rate_limited" }, { status: 429, headers: { "retry-after": "30" } });
+      Object.defineProperty(answer, "url", { value: "https://elsewhere.example.com/.well-known/sylo-server" });
+      return answer;
+    };
+    expect(await askProof({ core, origin: SAMPLE_PIN.origin, fetch: moved })).toEqual({ ok: false, code: "unreachable" });
+  });
+});
+
+describe("how long a busy server is left alone", () => {
+  it("is its Retry-After in whole seconds, between a second and a minute, and ten seconds where it said nothing this side reads", () => {
+    const { leastMs, unsaidMs, mostMs } = BUSY_WAIT;
+    expect([leastMs, unsaidMs, mostMs]).toEqual([1_000, 10_000, 60_000]);
+    const cases: readonly (readonly [string | null, number])[] = [
+      ["30", 30_000],
+      [" 30 ", 30_000],
+      ["1", 1_000],
+      ["60", 60_000],
+      // zero can't make the app ask at once, and a huge wait can't keep it from asking for long
+      ["0", leastMs],
+      ["61", mostMs],
+      ["86400", mostMs],
+      ["9".repeat(400), mostMs],
+      // missing, negative or anything else: the unsaid wait, never at once and never for long
+      [null, unsaidMs],
+      ["", unsaidMs],
+      ["-5", unsaidMs],
+      ["1.5", unsaidMs],
+      ["1e9", unsaidMs],
+      ["soon", unsaidMs],
+      ["Wed, 21 Oct 2026 07:28:00 GMT", unsaidMs],
+    ];
+    for (const [header, wait] of cases) {
+      expect(busyWaitMs(header), `Retry-After ${header}`).toBe(wait);
+    }
   });
 });

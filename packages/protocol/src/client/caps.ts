@@ -235,6 +235,7 @@ export const CAPS = {
   screen_holds: { what: "a view names its screen, and a run names the screen that holds its browser, so each screen words a hold as its own or another's" },
   sealed_view: { minor: 71 },
   send_not_kept: { what: "an error may say not_kept: a message the server took failed again on its resend and was not kept, shown Not sent (#5835)" },
+  server_proof: { what: "a pinned install names its connection's nonce in hello; welcome and every rekey carry a server proof for it (rules 1168 and 1169)" },
   signin: { minor: 45 },
   signin_answers: { what: "a full device names it in hello only while it can answer a sign-in from its Vault, so the edge counts only such holders (#2483)" },
   signin_code: { minor: 64 },
@@ -307,8 +308,14 @@ export type Cap = keyof typeof CAPS;
 /** Every name, sorted: the edge keeps a connection's capabilities as indices into this list. */
 export const CAP_NAMES: readonly Cap[] = (Object.keys(CAPS) as Cap[]).sort();
 
-/** The names this build has code for and says in its `hello`: the capabilities that have no minor. */
-export const ADVERTISED_CAPS: readonly Cap[] = CAP_NAMES.filter((name) => !("minor" in CAPS[name]));
+/**
+ * The capabilities a client says only as a fact of its install, never as one of its build: `server_proof` goes with the nonce of a connection to a server a person
+ * runs for themselves, which the session adds itself (client protocol, rule 1168), so every other `hello` names exactly what it named before.
+ */
+export const INSTALL_CAPS: readonly Cap[] = ["server_proof"];
+
+/** The names this build has code for and says in its `hello`: the capabilities that have no minor, but those of an install. */
+export const ADVERTISED_CAPS: readonly Cap[] = CAP_NAMES.filter((name) => !("minor" in CAPS[name]) && !INSTALL_CAPS.includes(name));
 
 /** What a connection speaks: the minor its `hello` and `welcome` settled, and the capabilities the `welcome` named. */
 export interface Speech {

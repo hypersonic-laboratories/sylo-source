@@ -549,6 +549,17 @@ describe("what never erases the new root key", () => {
     expect((await p.open())?.id).toEqual(p.made.id);
   });
 
+  it("the instance that took it: a mark never seals its record again, so the vault under its tag stays the new key's", async () => {
+    const p = await phone();
+    await p.turning.begin(NEW, "prompt");
+    await p.complete();
+    expect(p.device.superseded).toBe(true);
+    const held = p.keys.blobs.get(p.vault);
+    await expect(p.device.serverCore().kept?.()).rejects.toMatchObject({ code: "mark:superseded" });
+    expect(p.keys.blobs.get(p.vault)).toEqual(held);
+    expect((await p.open())?.id).toEqual(p.made.id);
+  });
+
   it("forget, while a new key is kept: its head may be stored, and the key here the only copy", async () => {
     const p = await phone();
     await p.turning.begin(NEW, "prompt");

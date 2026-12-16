@@ -250,3 +250,14 @@ describe("frameTypeOf", () => {
     expect(frameTypeOf(new ArrayBuffer(2), "malformed")).toBeUndefined();
   });
 });
+
+describe("a pinned server's frame its proof didn't prove", () => {
+  it("is logged by which frame it was and the core's code, and by nothing of the frame", () => {
+    const log = new AppLog();
+    const observer = new ChatObserver(log, new LinkWatch(), () => undefined);
+    observer.received('{"v":1,"type":"rekey","activationKey":"a2V5"}', [{ kind: "server_unproven", frame: "rekey", code: "wrong_audience" }]);
+    const [last] = log.getSnapshot().toReversed().slice(-1);
+    expect(last).toMatchObject({ level: "error", event: "connection.unproven", fields: { type: "rekey", code: "wrong_audience" } });
+    expect(JSON.stringify(log.getSnapshot())).not.toContain("a2V5");
+  });
+});

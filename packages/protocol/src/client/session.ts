@@ -225,6 +225,7 @@ import {
   REPLY_MINOR,
   REVISE_MINOR,
   type ReceiptFrame,
+  type RekeyFrame,
   type RemoteAttachStageFrame,
   type RemoteFileFindFrame,
   type RemoteFileFoundFrame,
@@ -442,6 +443,26 @@ export interface SessionSigner {
   subIntent?(activationKey: string, scope: string, confirmed?: true): SessionFrame | Promise<SessionFrame | undefined> | undefined;
 }
 
+/**
+ * A connection's proofs of a server a person runs for themselves (client protocol, capability `server_proof`, rules 1168 and 1169), made and checked by the
+ * device's crypto core: this session only carries their bytes and acts on the core's answer, comparing nothing itself.
+ */
+export interface ServerProofs {
+  /**
+   * A proven connection's nonce (`connected` with `serverProof`), base64url, which the core drew and keeps until `closed`: `hello` carries it with
+   * `server_proof`, and the connection's `welcome` and each `rekey` must then carry a proof for it. Undefined where the core drew none: the connection is
+   * then taken no more than one whose proof failed. Never asked for a connection that is not proven, whose `hello` is as it always was.
+   */
+  opened(): string | undefined;
+  /**
+   * The core's check of a `welcome`'s or a `rekey`'s proof for the activation key object it carries (crypto objects spec, rule 364): what the device
+   * signs for that activation next is sealed to the activation this check proved (rule 369). The code is the core's.
+   */
+  check(activationKey: string, proof: string): { readonly ok: true } | { readonly ok: false; readonly code: string };
+  /** The connection closed: its nonce and every activation its proofs proved go with it. */
+  closed(): void;
+}
+
 /** A signature a step asked for and has not got yet: `pending` settles with the frame (undefined when the device won't sign), which goes back through `signed(token, …)`. */
 export interface AskedSign {
   readonly token: number;
@@ -459,6 +480,12 @@ export type AccountReturn = (typeof accountReturns)[number];
 export const SESSION_MINOR = CAPS_MINOR;
 // What an op may carry that only a connection of `SOURCES_MINOR` takes (rules 371 and 382).
 const WEIGHT_OP_MEMBERS = ["sensitive", "importance", "faded"] as const;
+
+/**
+ * What refusing a proven connection's `hello` means the server can't prove it (rule 1169): `invalid_frame`, a server that doesn't know `serverNonce` or `caps`
+ * (rule 246). Any other refusal goes the way of a lost connection, whose next socket takes a proof and a nonce of its own.
+ */
+const UNPROVABLE_HELLO: readonly string[] = ["invalid_frame"];
 /** The minor that brought routines (rules 111 to 120). */
 const ROUTINES_MINOR = 4;
 /** The minor that brought running a routine now (rules 132 to 136). */
@@ -1682,6 +1709,11 @@ export type ChatEvent =
   | { readonly kind: "refused"; readonly code: ErrorCode; readonly pending?: Pending }
   | { readonly kind: "unreadable"; readonly code: ErrorCode }
   | { readonly kind: "outdated" }
+  /**
+   * A proven connection's server didn't prove a frame (rule 1169): its `welcome`, and the session closes the connection and connects no more
+   * (`serverUnproven`); or a `rekey`, which is ignored, and nothing is signed for it. `code` is the core's, or `missing` for a frame with no proof.
+   */
+  | { readonly kind: "server_unproven"; readonly frame: "welcome" | "rekey"; readonly code: string }
   | { readonly kind: "disconnected" }
   | { readonly kind: "steered_as_message" }
   | { readonly kind: "stop_sent"; readonly run?: Run }
@@ -1707,6 +1739,11 @@ export interface SessionOptions {
   readonly now?: () => number;
   /** The device that signs sessions for a sealed Sylo; without one, the client speaks only to a plaintext one. */
   readonly signer?: SessionSigner;
+  /**
+   * An install pinned to a server a person runs for themselves: each connection it opens with a nonce is proven (rules 1168 and 1169). None for every
+   * other install, whose `hello` and handling of `welcome` and `rekey` are as they always were.
+   */
+  readonly serverProofs?: ServerProofs;
   /**
    * The time zone the device is in now, by its IANA name (`Intl.DateTimeFormat().resolvedOptions().timeZone`), read as each connection
    * opens: `hello` carries it to a Sylo that takes it, for the person's days (rule 246). None when absent, or when it answers undefined.
@@ -1902,6 +1939,13 @@ export class ChatSession {
   readonly #newId: () => string;
   readonly #now: () => number;
   readonly #signer: SessionSigner | undefined;
+  readonly #serverProofs: ServerProofs | undefined;
+  /** Whether the open connection's own proof of the server said it is proven (rule 1168): then nothing of it is taken without a proof of the connection. */
+  #serverProving: boolean = false;
+  /** The nonce the open connection's `hello` carried (rule 1168): its `welcome` and each `rekey` are taken only with a proof for it. */
+  #serverNonce: string | undefined;
+  /** The code a proven connection's `welcome` was refused with (rule 1169): the session connects no more until it is started again. */
+  #serverUnproven: string | undefined;
   readonly #zone: (() => string | undefined) | undefined;
   readonly #locale: (() => string | undefined) | undefined;
   /** The language the person set the app to, told to a Sylo that speaks `reply_language` after each `welcome` and when it changes. */
@@ -2185,6 +2229,7 @@ export class ChatSession {
     this.#newId = options.newId;
     this.#now = options.now ?? Date.now;
     this.#signer = options.signer;
+    this.#serverProofs = options.companion === true ? undefined : options.serverProofs;
     this.#zone = options.zone;
     this.#locale = options.locale;
     this.#caps = options.caps ?? ADVERTISED_CAPS;
@@ -2221,6 +2266,14 @@ export class ChatSession {
    */
   get hasEnded(): boolean {
     return this.#hasEnded;
+  }
+
+  /**
+   * The code the server's proof of this connection's `welcome` was refused with (rule 1169): the connection is closed and the client connects no more until
+   * it is started again. Undefined otherwise.
+   */
+  get serverUnproven(): string | undefined {
+    return this.#serverUnproven;
   }
 
   /** The device list as your Sylo last said it (rule 256), or undefined until one comes: never on a companion's connection. */
@@ -7131,9 +7184,10 @@ export class ChatSession {
    * A socket opened: the client speaks first, then sends a barrier so it knows when the sync is over. A companion's barrier waits for the
    * `welcome` after its proof, which the sync follows (rules 250 and 251). `proven`: the socket is a home channel whose channel proof already
    * proved the companion, which is open at its first `welcome`, with no challenge and no `companion` frame (rules 950 and 968); `grant` the
-   * companion's web intent, which that channel's `hello` carries for the computer to check its proof with (rule 979), and no other hello.
+   * companion's web intent, which that channel's `hello` carries for the computer to check its proof with (rule 979), and no other hello. `serverProof`:
+   * the proof of the server asked just before this socket said it is a proven connection (rule 1168), so its hello carries the device's nonce.
    */
-  connected(how: { readonly proven?: true; readonly grant?: string } = {}): Step {
+  connected(how: { readonly proven?: true; readonly grant?: string; readonly serverProof?: true } = {}): Step {
     const proven = how.proven === true && this.#isCompanion;
     this.#phase = proven ? "proven" : "hello";
     this.#newGeneration();
@@ -7143,6 +7197,12 @@ export class ChatSession {
     this.#helloAfterSeq = this.#highestSeq;
     this.#challenge = undefined;
     this.#signinAnswersSaid = this.#signinAnswers;
+    this.#serverProofs?.closed();
+    this.#serverUnproven = undefined;
+    this.#serverProving = how.serverProof === true && this.#serverProofs !== undefined;
+    this.#serverNonce = this.#serverProving ? this.#serverProofs?.opened() : undefined;
+    // the activation another connection's welcome named is no longer this one's: nothing names one until this connection's welcome is proven
+    this.#forgetUnproven();
     const client = this.#client === undefined ? {} : { client: typeof this.#client === "function" ? this.#client() : this.#client };
     const grant = proven && how.grant !== undefined ? { grant: how.grant } : {};
     this.#frames.push(
@@ -7155,6 +7215,7 @@ export class ChatSession {
         ...this.#helloLocale(),
         ...this.#helloCaps(),
         ...grant,
+        ...(this.#serverNonce === undefined ? {} : { serverNonce: this.#serverNonce }),
       }),
     );
     if (this.#isCompanion) {
@@ -7193,12 +7254,15 @@ export class ChatSession {
    * an older one refuses a `hello` with a member it doesn't know, nor after a `hello` it refused, and not when there are none to say.
    */
   #helloCaps(): { readonly caps?: Cap[] } {
+    // `server_proof` is a fact of the install: said with the connection's nonce, to any Sylo, as one that can't take it can't prove the connection either
+    const proving: Cap[] = this.#serverNonce === undefined ? [] : ["server_proof"];
     if (this.#caps.length === 0 || this.#helloRefused || (this.#serverMinor !== undefined && this.#serverMinor < CAPS_MINOR)) {
-      return {};
+      return proving.length === 0 ? {} : { caps: proving };
     }
     // `signin_answers` is a fact of the device, not of the build: it is said only while the device can answer (client protocol, capability `signin_answers`)
     const caps = this.#caps.filter((name) => name !== "signin_answers" || this.#signinAnswers);
-    return caps.length === 0 ? {} : { caps };
+    const said = proving.length === 0 ? caps : [...caps, ...proving].sort();
+    return said.length === 0 ? {} : { caps: said };
   }
 
   /**
@@ -7212,6 +7276,9 @@ export class ChatSession {
 
   disconnected(): Step {
     if (this.#phase !== "closed") {
+      this.#serverProofs?.closed();
+      this.#serverNonce = undefined;
+      this.#forgetUnproven();
       this.#phase = "closed";
       this.#newGeneration();
       this.#challenge = undefined;
@@ -7734,9 +7801,7 @@ export class ChatSession {
         this.#pong();
         break;
       case "rekey":
-        if (this.#phase === "open") {
-          this.#sign(frame.activationKey, () => this.#keysMayHaveCome("session"));
-        }
+        this.#rekey(frame);
         break;
       case "profile":
         this.#setServerProfile(frame);
@@ -8760,9 +8825,7 @@ export class ChatSession {
       }
       return;
     }
-    // A companion's connection opens only at the welcome after its proof (rule 251): one before it is a Sylo that takes no companion now.
-    if (this.#isCompanion && this.#phase !== "proven") {
-      this.#takesNoCompanion();
+    if (!this.#opens(frame)) {
       return;
     }
     // A client ahead of the transcript holds one your Sylo no longer has, and replays it from the start (rule 41).
@@ -8819,6 +8882,60 @@ export class ChatSession {
     this.#phase = "proving";
     this.#challenge = frame.challenge;
     this.#events.push({ kind: "challenge", activationKey: frame.activationKey, challenge: frame.challenge });
+  }
+
+  /**
+   * Whether a `welcome` opens the connection. A companion's opens only after its proof (rule 251): one before it is a Sylo that takes no companion now. A
+   * proven connection's opens only once the server proved it (rule 1169): nothing is sent, signed or kept of one that didn't prove.
+   */
+  #opens(frame: WelcomeFrame): boolean {
+    if (this.#isCompanion && this.#phase !== "proven") {
+      this.#takesNoCompanion();
+      return false;
+    }
+    // the frame carries a proof only where it settled `server_proof` (frames.ts), so one that didn't is a welcome with none
+    return this.#proven("welcome", frame.activationKey, frame.serverProof);
+  }
+
+  /** A `rekey` on an open connection: signed for once a proven connection's server proved it (rule 1169), and on every other connection as it comes. */
+  #rekey(frame: RekeyFrame): void {
+    if (this.#phase === "open" && this.#proven("rekey", frame.activationKey, frame.serverProof)) {
+      this.#sign(frame.activationKey, () => this.#keysMayHaveCome("session"));
+    }
+  }
+
+  /**
+   * Whether a frame of a proven connection is proven for its activation key (rule 1169), by the core's check of its proof; true at once on every other
+   * connection. A refusal is told, with the core's code; a refused `welcome` closes the connection and the session connects no more until it is started
+   * again (`serverUnproven`), so it never goes on unproven.
+   */
+  #proven(kind: "welcome" | "rekey", activationKey: string | undefined, proof: string | undefined): boolean {
+    const proofs = this.#serverProofs;
+    if (!this.#serverProving || proofs === undefined) {
+      return true;
+    }
+    let checked: { readonly ok: true } | { readonly ok: false; readonly code: string };
+    if (this.#serverNonce === undefined) {
+      // a proven connection the device drew no nonce for proves nothing, and is taken no more than one whose proof failed
+      checked = { ok: false, code: "no_nonce" };
+    } else {
+      checked = activationKey === undefined || proof === undefined ? { ok: false, code: "missing" } : proofs.check(activationKey, proof);
+    }
+    if (checked.ok) {
+      return true;
+    }
+    if (kind === "welcome") {
+      this.#serverUnproven = checked.code;
+    }
+    this.#events.push({ kind: "server_unproven", frame: kind, code: checked.code });
+    return false;
+  }
+
+  /** On a proven connection, the activation another connection's `welcome` named is forgotten: nothing is signed for it before this one's is proven. */
+  #forgetUnproven(): void {
+    if (this.#serverProving) {
+      this.#activationKey = undefined;
+    }
   }
 
   /** A Sylo that takes no companion here, an older one or one that keeps nothing sealed (rule 250): told as `unavailable`, tried again later. */
@@ -9448,6 +9565,13 @@ export class ChatSession {
     // until a `welcome` says a minor that takes it again.
     if (this.#phase === "hello") {
       this.#helloRefused = true;
+      // A server that refuses a proven connection's `hello` as one it can't read takes no nonce, so it proves none of the connection: the session connects
+      // no more (rule 1169).
+      if (this.#serverProving && UNPROVABLE_HELLO.includes(frame.code)) {
+        this.#serverUnproven = frame.code;
+        this.#events.push({ kind: "server_unproven", frame: "welcome", code: frame.code });
+        return;
+      }
     }
     const pending = frame.clientMessageId === undefined ? undefined : this.#pending.get(frame.clientMessageId);
     // An older server refuses a companion's Files read with a bare `device_required` (rule 779): the reads open are told at once (see `HeldFiles`).

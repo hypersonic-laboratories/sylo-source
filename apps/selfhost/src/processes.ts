@@ -4,6 +4,7 @@ import { execFile } from "node:child_process";
 import { request } from "node:http";
 import { connect } from "node:net";
 import { IMAGE, PORTS, RUNTIME, USERS, VOLUME } from "./layout.ts";
+import type { ModelWords } from "./model-words.ts";
 import { initdbArgs, postgresBinary, readyArgs, serverArgs, singleUserArgs } from "./postgres.ts";
 import { edgeReadiness, edgeWarnings } from "./readiness.ts";
 import { EDGE_SECRETS, KEY_FILES, SERVER_KEY_ID, SERVER_SECRET } from "./secrets.ts";
@@ -190,8 +191,11 @@ export function edgeKeyFiles(settings: Settings): string[] {
   return [KEY_FILES.edge, ...(settings.runsAs.identity ? [KEY_FILES.server, KEY_FILES.serverId] : [])];
 }
 
-/** The edge on workerd, reading the configuration at `EDGE_CONFIG`; `say` takes the warnings a healthy edge names. */
-export function edgeService(settings: Settings, say: (line: string) => void): Service {
+/**
+ * The edge on workerd, reading the configuration at `EDGE_CONFIG`; `say` takes the warnings a healthy edge names, and what `words` makes of the model calls
+ * its output logs.
+ */
+export function edgeService(settings: Settings, say: (line: string) => void, words: ModelWords): Service {
   const args = edgeArgs({ config: EDGE_CONFIG, objects: VOLUME.objects, listen: `127.0.0.1:${PORTS.edge}`, backend: `127.0.0.1:${PORTS.backend}` });
   return {
     name: "edge",
@@ -208,6 +212,12 @@ export function edgeService(settings: Settings, say: (line: string) => void): Se
     ],
     user: USERS.edge,
     env: { PATH, ...edgeEnvironment(settings) },
+    watch: (line) => {
+      const said = words.read(line);
+      if (said !== undefined) {
+        say(said);
+      }
+    },
     ready: async () => {
       const answer = await healthAnswer(PORTS.edge);
       const ready = edgeReadiness(answer);

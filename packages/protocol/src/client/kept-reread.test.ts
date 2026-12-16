@@ -3,7 +3,7 @@
 // `leftOff`, `holder`...), and a relaunch would draw what the live chat did not. Also the capability `reply_opener`: the message that opened the reply a task was
 // started in, on its run and its messages, lowered away for a connection that did not say it.
 import { describe, expect, it } from "vitest";
-import { ADVERTISED_CAPS, CAP_NAMES, CAPS } from "./caps.ts";
+import { ADVERTISED_CAPS, CAP_NAMES, CAPS, INSTALL_CAPS } from "./caps.ts";
 import { decodeServerFrame, encodeServerFrame, OWN_SPEECH, rereadOwn } from "./codec.ts";
 import { CAP_LOWERINGS, forCaps, PROTOCOL_MINOR, type ServerFrame } from "./frames.ts";
 import { ChatSession, SESSION_MINOR } from "./session.ts";
@@ -549,13 +549,14 @@ const VECTORS: Readonly<Record<string, ServerFrame>> = {
   data_plane: { type: "data_end", chan: 1 },
   // its lowering refuses the frame for a connection that lacks the name (the code has no older form)
   send_not_kept: { type: "error", code: "not_kept", version: "1.273", clientMessageId: "msg-1" },
+  server_proof: { type: "rekey", activationKey: "activation", serverProof: "proof" },
   windows_host: { type: "hosts", hosts: [{ hostId: "pc-1", platform: "windows", state: "offline", since: AT, linkedAt: AT }] },
 };
 
 describe("a kept frame read back (rereadOwn)", () => {
-  it("is written with this build's newest minor and every capability it says in its hello", () => {
+  it("is written with this build's newest minor and every capability it says in its hello, an install's own among them", () => {
     expect(OWN_SPEECH.minor).toBe(PROTOCOL_MINOR);
-    expect([...OWN_SPEECH.caps].sort()).toEqual([...ADVERTISED_CAPS].sort());
+    expect([...OWN_SPEECH.caps].sort()).toEqual([...ADVERTISED_CAPS, ...INSTALL_CAPS].sort());
   });
 
   it("keeps the turn and the opener of a run's message and of a run's start, which a bare minor strips", () => {
@@ -611,10 +612,10 @@ describe("a kept frame read back (rereadOwn)", () => {
     }
   });
 
-  it("is a named capability each lowering is for, and every one is advertised", () => {
+  it("is a named capability each lowering is for, and every one is said: by a build, or by an install", () => {
     for (const [cap] of CAP_LOWERINGS) {
       expect(CAPS[cap]).not.toHaveProperty("minor");
-      expect(ADVERTISED_CAPS).toContain(cap);
+      expect([...ADVERTISED_CAPS, ...INSTALL_CAPS]).toContain(cap);
       expect(CAP_NAMES).toContain(cap);
     }
   });

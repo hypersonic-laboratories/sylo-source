@@ -5,7 +5,7 @@
  * the device for a fresh statement inside the call. A change the connection cannot answer (a browser under a grant sends no statement) is refused in plain words.
  */
 import { t } from "@lingui/core/macro";
-import type { SyloCrypto } from "@sylo/crypto";
+import type { ProvenActivation, SyloCrypto } from "@sylo/crypto";
 import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import type { LockedItem, LockInfo } from "@sylo/protocol/client/drive-locked";
 import { LOCKED_ITEMS_MAX, MAX_LOCKED_BATCH } from "@sylo/protocol/client/drive-locked";
@@ -705,9 +705,11 @@ export class RealLockedWorld implements LockedWorld {
   #release(
     keys: LockKeys,
     items: readonly string[],
-    opened: { statement: Uint8Array; activation: Uint8Array },
+    opened: { statement: Uint8Array; activation: Uint8Array; proven?: ProvenActivation | undefined },
     work: string,
   ): { item: string; sealed: string }[] | undefined {
+    // sealed to the activation the opening named: on a proven connection the one its proof proved, which a marked device takes in place of a key (rule 369)
+    const to = opened.proven === undefined ? { activationPk: opened.activation } : { proven: opened.proven };
     const decoded = this.#host.statementId === undefined ? this.#host.crypto.decodeObject("lock-open", opened.statement) : undefined;
     const statementId = this.#host.statementId?.(opened.statement) ?? (decoded?.ok ? decoded.id : undefined);
     if (statementId === undefined) return undefined;
@@ -720,7 +722,7 @@ export class RealLockedWorld implements LockedWorld {
       if (unwrapped === undefined || !unwrapped.ok) return undefined;
       try {
         const sealed = this.#host.crypto.lockReleaseSeal({
-          activationPk: opened.activation,
+          ...to,
           account: keys.account,
           lock: keys.lock,
           item,

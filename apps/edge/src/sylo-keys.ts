@@ -691,6 +691,11 @@ export class SyloKeys implements Sealer {
     return this.#activation.keyObject;
   }
 
+  /** The activation key object's id (crypto objects spec, rule 11), as the core gives it: what a connection's server proof names as `aud` (rule 363). */
+  get activationId(): Uint8Array {
+    return this.#activation.id;
+  }
+
   get hasChain(): boolean {
     return this.#chain !== undefined;
   }

@@ -3,6 +3,7 @@
  * fill Locked. The shared `LockedWorld` (./real-world) asks only this; each platform fills it. The web fills it here (./web-lock-device.ts); the phone's Secure Enclave /
  * Keystore key and the desktop's presence key are the next slice and fill the same interface. No keyed operation is here: the core does every seal, wrap and signature.
  */
+import type { ProvenActivation } from "@sylo/crypto";
 import type { LockWhy } from "@/core/device/app-device";
 import type { CheckResult } from "./lock-session";
 
@@ -13,11 +14,17 @@ export type HeldLock = { readonly lock: Uint8Array; readonly kid: Uint8Array; re
  * A statement a presence key signed, or why there is none: `cancelled` (the person dismissed the check: nothing is shown), `failed` (the check was shown and not passed), `invalidated`,
  * `unavailable` (nothing to ask in), a `LockWhy` where the device can't sign for Locked, `closed` (no lock named), or the core's or the connection's code. Never folded into one another.
  */
-export type LockSigned = { readonly ok: true; readonly statement: Uint8Array } | { readonly ok: false; readonly reason: string };
+/**
+ * A statement signed, or why not. An opening signed on a proven connection gives back the activation it named (crypto objects spec, rule 369),
+ * which its releases are sealed to in place of a key.
+ */
+export type LockSigned =
+  | { readonly ok: true; readonly statement: Uint8Array; readonly proven?: ProvenActivation }
+  | { readonly ok: false; readonly reason: string };
 
 /** An opening's statement and the activation key its releases are sealed to, or why there is none. */
 export type LockOpenSigned =
-  | { readonly ok: true; readonly statement: Uint8Array; readonly activation: Uint8Array }
+  | { readonly ok: true; readonly statement: Uint8Array; readonly activation: Uint8Array; readonly proven?: ProvenActivation }
   | { readonly ok: false; readonly reason: string };
 
 /** The lock's public names, which a statement names: both are in `lock-info`, so signing a write needs no open Locked. */

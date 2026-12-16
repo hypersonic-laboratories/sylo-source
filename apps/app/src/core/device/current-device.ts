@@ -6,6 +6,7 @@ import type { AccountLabels, ApprovalSigned } from "../chat/approval.ts";
 import { delegatedHome } from "../home/device.ts";
 import type { Published } from "../people/own-line.ts";
 import type { BackendTarget } from "../recovery/backend.ts";
+import type { ServerCore } from "../server/core.ts";
 import { completeScopes } from "./account-scopes.ts";
 import { type AppDevice, type Custody, type DeviceSigner, DeviceUnavailable, type Moved, type Retired } from "./app-device.ts";
 import type { CustodyState, LastMove } from "./custody-state.ts";
@@ -282,6 +283,14 @@ export class CurrentDevice {
     this.#observe();
   }
 
+  /**
+   * The core's part for a proof of the pinned server on the instance of the device open now (core/server/core.ts), so a proof that marks it marks that device
+   * (crypto objects spec, rule 369); undefined while none is open, and nothing is opened for it.
+   */
+  serverCore(): ServerCore | undefined {
+    return this.#current?.serverCore();
+  }
+
   /** Lets go of the device opened here, if any: its keys leave the core's memory and what it stored stays, for the next install to open. */
   async close(): Promise<void> {
     const opened = this.#opened;
@@ -332,6 +341,12 @@ export class CurrentDevice {
       subIntent: (activationKey, scope) => {
         const device = this.#current;
         return device === undefined ? undefined : signerOf(device).subIntent?.(activationKey, scope);
+      },
+      // a proven connection's nonce and checks are the current device's, on its own instance, and go with it
+      connection: {
+        opened: (origin) => this.#current?.openServerConnection(origin),
+        check: (activationKey, proof) => this.#current?.checkServerProof(activationKey, proof) ?? { ok: false, code: "no_connection" },
+        closed: () => this.#current?.closeServerConnection(),
       },
       approvals: {
         read: (action) => this.#current?.readAction(action, labels?.label),

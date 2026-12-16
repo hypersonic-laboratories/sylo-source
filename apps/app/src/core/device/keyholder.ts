@@ -1,7 +1,7 @@
 // Who signs for this device: the crypto core's dev device, whose software keys it holds itself (the web build, tests), or a platform device,
 // whose keys the phone holds in hardware. Either way the core makes and checks every object; with platform keys it builds what each key
 // signs, the phone signs it, and the core finishes it from the phone's DER signature (crypto objects spec, rules 15 and 31).
-import type { DevDevice, DeviceSigned, KeyRole, PlatformDevice, Result, TapeMap } from "@sylo/crypto";
+import type { DevDevice, DeviceSigned, KeyRole, PlatformDevice, ProvenActivation, Result, TapeMap } from "@sylo/crypto";
 import { type HeldLockOpen, type HoldPurpose, LOCKED_ANSWER, type PlatformKeys, type PresenceHold } from "./key-store.ts";
 
 /**
@@ -13,6 +13,11 @@ export type PresenceSigned =
   | { readonly ok: true; readonly signed: Uint8Array }
   | { readonly ok: false; readonly reason: "cancelled" | "unavailable" | "failed" | "invalidated" }
   | { readonly ok: false; readonly reason: "refused"; readonly code: string };
+
+/** The activation an object names, as a proof of the connection proved it (crypto objects spec, rule 369); none names it by its bytes, as before. */
+export interface Naming {
+  readonly proven?: ProvenActivation;
+}
 
 /** A biometric or credential check whose sheet was shown and not passed (a wrong password, a lockout): not the same as having no such check. */
 export interface CredentialFailed {
@@ -41,15 +46,21 @@ export interface Keyholder {
   readonly held: DevDevice | PlatformDevice;
   readonly id: Uint8Array;
   readonly identity: Uint8Array;
-  /** An object signed silently with the background key, or the core's code for why not. */
-  background(type: DeviceSigned, members: TapeMap): Result<{ readonly signed: Uint8Array }>;
+  /**
+   * An object signed silently with the background key, or the core's code for why not. One that names an activation names `proven`'s where it is given,
+   * which a marked device takes in place of an activation's bytes (crypto objects spec, rule 369).
+   */
+  background(type: DeviceSigned, members: TapeMap, options?: Naming): Result<{ readonly signed: Uint8Array }>;
   /**
    * `background` without holding the JavaScript thread: the core prepares and finishes it as ever, and where the phone can, its key signs off
    * that thread. Nothing synchronous runs on the platform's key once the binary has `signBackground`.
    */
-  backgroundAsync(type: DeviceSigned, members: TapeMap): Promise<Result<{ readonly signed: Uint8Array }>>;
-  /** An object signed with a presence key, after the check it needs, which shows `prompt`, or under a check an approval holds. */
-  presence(type: DeviceSigned, members: TapeMap, asked: string | PresenceCheck): Promise<PresenceSigned>;
+  backgroundAsync(type: DeviceSigned, members: TapeMap, options?: Naming): Promise<Result<{ readonly signed: Uint8Array }>>;
+  /**
+   * An object signed with a presence key, after the check it needs, which shows `prompt`, or under a check an approval holds. One that names an activation (a
+   * Locked opening) names `proven`'s where it is given, as `background` does.
+   */
+  presence(type: DeviceSigned, members: TapeMap, asked: string | PresenceCheck, options?: Naming): Promise<PresenceSigned>;
   /** A check for an approval's presence signature, made by this keyholder alone; with a `purpose` it is made for that one thing. */
   check(prompt: string, purpose?: HoldPurpose): PresenceCheck;
   /**
@@ -99,10 +110,10 @@ export function devKeyholder(device: DevDevice): Keyholder {
     held: device,
     id: info.id,
     identity: info.identity,
-    background: (type, members) => device.sign(type, members, "background"),
-    backgroundAsync: async (type, members) => device.sign(type, members, "background"),
-    presence: async (type, members) => {
-      const signed = device.sign(type, members, "passcode");
+    background: (type, members, options = {}) => device.sign(type, members, "background", options),
+    backgroundAsync: async (type, members, options = {}) => device.sign(type, members, "background", options),
+    presence: async (type, members, _asked, options = {}) => {
+      const signed = device.sign(type, members, "passcode", options);
       return signed.ok ? { ok: true, signed: signed.signed } : { ok: false, reason: "refused", code: signed.code };
     },
     check: (prompt) => ({ prompt, end: () => undefined }),
@@ -142,8 +153,8 @@ export function platformKeyholder(device: PlatformDevice, keys: PlatformKeys, ta
     held: device,
     id: info.id,
     identity: info.identity,
-    background: (type, members) => {
-      const prepared = device.prepare(type, members, "background");
+    background: (type, members, options = {}) => {
+      const prepared = device.prepare(type, members, "background", options);
       if (!prepared.ok) {
         return prepared;
       }
@@ -155,8 +166,8 @@ export function platformKeyholder(device: PlatformDevice, keys: PlatformKeys, ta
       }
       return signWith(type, "background", prepared.body, signature);
     },
-    backgroundAsync: async (type, members) => {
-      const prepared = device.prepare(type, members, "background");
+    backgroundAsync: async (type, members, options = {}) => {
+      const prepared = device.prepare(type, members, "background", options);
       if (!prepared.ok) {
         return prepared;
       }
@@ -170,7 +181,7 @@ export function platformKeyholder(device: PlatformDevice, keys: PlatformKeys, ta
       }
       return signWith(type, "background", prepared.body, signature);
     },
-    presence: async (type, members, asked) => {
+    presence: async (type, members, asked, options = {}) => {
       const hold = typeof asked === "string" ? undefined : holds.get(asked);
       if (typeof asked !== "string") {
         spent.add(asked);
@@ -179,7 +190,7 @@ export function platformKeyholder(device: PlatformDevice, keys: PlatformKeys, ta
       const checkedSign = (alias: string, message: Uint8Array) => (hold === undefined ? keys.sign(alias, message, prompt) : hold.sign(alias, message));
       // One key's try: its outcome, or the reason it gave to try the next key (no check set up for this one, it failed, or it stopped opening).
       const attempt = async (role: KeyRole): Promise<PresenceSigned | { readonly next: "unavailable" | "failed" | "invalidated" }> => {
-        const prepared = device.prepare(type, members, role);
+        const prepared = device.prepare(type, members, role, options);
         if (!prepared.ok) {
           return { ok: false, reason: "refused", code: prepared.code };
         }

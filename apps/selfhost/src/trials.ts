@@ -2,7 +2,7 @@
 //
 //   node --conditions=@sylo/source apps/selfhost/src/trials.ts [--image <tag>] [--key-file <env file>] [--renewal] [--prefix <name>] [trial ...]
 //
-// With no trial named it runs those that need no model key: missing, frontdoor, start, paths, forged, signin, identity, restart, kill, outside,
+// With no trial named it runs those that need no model key: missing, frontdoor, start, paths, forged, signin, identity, restart, kill, limits, outside,
 // own-database, caps, pebble. With --key-file (an env file holding OPENROUTER_API_KEY, read here and handed to Docker by name, never printed) it runs
 // turn, kill-turn and measure instead, which sign dev users in through the front door with the terminal client and talk to the model, on an image of
 // their own it builds from the one named, with trial-deployment.ts in deployment.ts's place. Every container, network, volume and image it makes is
@@ -445,9 +445,11 @@ const TRIALS: Readonly<Record<string, (context: Context) => Promise<string>>> = 
       if ((answer?.status !== 400 && answer?.status !== 404) || by === "no one we know") {
         throw new Error(`${path} answered ${answer?.status ?? "nothing"} from ${by}: ${(answer?.body ?? "").slice(0, 80)}`);
       }
-      // The edge has its proof's route by its one spelling: another, which the front door sends it, is no route there.
-      if (expectedUpstream(path) === "edge" && by !== "the edge") {
-        throw new Error(`${path}, which the front door sends the edge, answered ${answer.status} from ${by}`);
+      // The edge has its proof's route by its one spelling: another, which the front door sends it, is no route there. A path the front door keeps
+      // from the edge, the site icons among them, is the backend's answer, and nothing is fetched for it.
+      const expected = expectedUpstream(path);
+      if (expected !== undefined && by !== `the ${expected}`) {
+        throw new Error(`${path}, which the front door sends the ${expected}, answered ${answer.status} from ${by}`);
       }
       answers.push(`${path} ${answer.status} ${answer.body.trim()} from ${by}`);
     }
@@ -535,6 +537,16 @@ const TRIALS: Readonly<Record<string, (context: Context) => Promise<string>>> = 
     const ms = await serving();
     const after = logs(SERVER, restarted);
     return `killed and started again: serving in ${Math.round(ms / 1000)} s${after.includes("was interrupted") ? ", Postgres recovered from its log" : ""}`;
+  },
+
+  async limits() {
+    // The edge's counts start afresh on the minute: from the start of one, every count is this trial's, and its requests take a few seconds of it.
+    await sleep(MINUTE_MS - (Date.now() % MINUTE_MS) + 2_000);
+    const said: string[] = [];
+    for (const route of LIMITED) {
+      said.push(await limitedFromOneAddress(route));
+    }
+    return said.join("\n  ");
   },
 
   async outside(context) {
@@ -936,7 +948,22 @@ const TRIALS: Readonly<Record<string, (context: Context) => Promise<string>>> = 
 };
 
 const NEED_KEY = new Set(["turn", "kill-turn", "measure"]);
-const DEFAULT = ["missing", "frontdoor", "start", "paths", "forged", "signin", "identity", "restart", "kill", "outside", "own-database", "caps", "pebble"];
+const DEFAULT = [
+  "missing",
+  "frontdoor",
+  "start",
+  "paths",
+  "forged",
+  "signin",
+  "identity",
+  "restart",
+  "kill",
+  "limits",
+  "outside",
+  "own-database",
+  "caps",
+  "pebble",
+];
 
 /**
  * A device at first use, then pinned: the proof checked under the key it carries, its fingerprint the printed one; then on an install pinned to that key,
@@ -1093,6 +1120,100 @@ async function startsAndStops(context: Context, name: string, options: readonly 
   return `${extra === "" ? "alone" : `with ${extra}`}: served, and docker stop ended cleanly in ${Math.round(stopMs / 100) / 10} s`;
 }
 
+const MINUTE_MS = 60_000;
+
+/**
+ * The routes the edge counts per source on a standalone server, as the `limits` trial asks them, with the answer each gives below its limit: a place
+ * token, and a call's stop on the tunnel's route, with a request proof of the form the route takes, which the relay answers 404 as no account has a home.
+ */
+const LIMITED = [
+  { name: "/v1/place", method: "GET", path: "/v1/place", headers: {}, answered: 200 },
+  { name: "the tunnel's route", method: "POST", path: `/home/${"A".repeat(43)}/calls/trial/end`, headers: { "sylo-proof": "A".repeat(86) }, answered: 404 },
+] as const;
+
+interface Asked {
+  readonly status: number;
+  readonly body: string;
+  readonly retryAfter: string | undefined;
+}
+
+/**
+ * 31 asks of a route from this machine, each forging another address in every header a client could, then one from inside the container: the 31st
+ * must be refused as the cloud refuses, and the other address answered at once after. What happened, or a throw at the first thing that is wrong.
+ */
+async function limitedFromOneAddress(route: (typeof LIMITED)[number]): Promise<string> {
+  const answered: number[] = [];
+  let refusal: Asked | undefined;
+  for (let ask = 1; ask <= 31 && refusal === undefined; ask += 1) {
+    const forged = `198.51.100.${ask}`;
+    const headers = { ...route.headers, "cf-connecting-ip": forged, "x-real-ip": forged, "x-forwarded-for": forged, forwarded: `for=${forged}` };
+    const answer = await askFront(route.method, route.path, headers);
+    if (answer === undefined) {
+      throw new Error(`${route.name}: no answer to request ${ask}`);
+    }
+    refusal = answer.status === 429 ? answer : undefined;
+    if (refusal === undefined) {
+      answered.push(answer.status);
+    }
+  }
+  judgeLimited(route, answered, refusal);
+  const inside = askFromInside(route.method, route.path, route.headers);
+  if (inside !== route.answered) {
+    throw new Error(`${route.name}: another address, the container's own, was answered ${inside} at once after`);
+  }
+  const forgedThen = 'each forging another address in every header, then 429 {"error":"rate_limited"} with Retry-After 60';
+  return `${route.name}: 30 answered ${route.answered}, ${forgedThen}; from the container's own address at once after, ${inside}`;
+}
+
+/** Throws unless 30 were answered as the route answers below its limit and the next was refused with the cloud's body and wait. */
+function judgeLimited(route: (typeof LIMITED)[number], answered: readonly number[], refusal: Asked | undefined): void {
+  if (refusal === undefined) {
+    throw new Error(`${route.name}: 31 requests from one address, each forging another, were never limited: a forged header was taken as their source`);
+  }
+  if (answered.length !== 30 || answered.some((status) => status !== route.answered)) {
+    const statuses = [...new Set(answered)].join(", ");
+    throw new Error(`${route.name}: refused after ${answered.length} requests answered ${statuses}, not 30 answered ${route.answered}`);
+  }
+  if (refusal.body.trim() !== '{"error":"rate_limited"}' || refusal.retryAfter !== "60") {
+    throw new Error(`${route.name}: the refusal said ${refusal.body.trim()} with Retry-After ${refusal.retryAfter ?? "none"}`);
+  }
+}
+
+/** One request through the front door on loopback, as the trials' other requests arrive: its status, body and Retry-After. */
+function askFront(method: string, path: string, headers: Readonly<Record<string, string>>): Promise<Asked | undefined> {
+  return new Promise((resolve) => {
+    const sent = { ...(method === "POST" ? { "content-length": "0" } : {}), ...headers };
+    const asked = request(
+      { host: "127.0.0.1", port: HTTPS, path, method, headers: sent, agent: false, rejectUnauthorized: false, timeout: 10_000 },
+      (answer) => {
+        let body = "";
+        answer.setEncoding("utf8");
+        answer.on("data", (chunk: string) => {
+          body += chunk;
+        });
+        answer.on("end", () => resolve({ status: answer.statusCode ?? 0, body, retryAfter: answer.headers["retry-after"]?.toString() }));
+      },
+    );
+    asked.once("error", () => resolve(undefined));
+    asked.once("timeout", () => asked.destroy(new Error("timed out")));
+    asked.end();
+  });
+}
+
+/**
+ * The same request from inside the container, to the front door on the container's own loopback, which it sees as another address than a request
+ * from this machine; its status, 0 for no answer. The options go as base64, which no shell or argument quoting changes.
+ */
+function askFromInside(method: string, path: string, headers: Readonly<Record<string, string>>): number {
+  const options = { host: "127.0.0.1", port: 443, path, method, headers: { ...(method === "POST" ? { "content-length": "0" } : {}), ...headers } };
+  const encoded = Buffer.from(JSON.stringify({ ...options, rejectUnauthorized: false, timeout: 10_000 })).toString("base64");
+  const script =
+    `const o=JSON.parse(Buffer.from('${encoded}','base64').toString());const r=require('node:https').request(o,(a)=>{a.resume();` +
+    "a.on('end',()=>console.log(a.statusCode))});r.on('error',()=>console.log(0));r.on('timeout',()=>r.destroy());r.end()";
+  const run = docker(["exec", SERVER, "node", "-e", script]);
+  return Number(run.stdout.trim()) || 0;
+}
+
 /** Which layer refused a path, by its body: the backend's refusals are JSON naming an error code, the edge's 404 plain text. */
 function answeredBy(body: string | undefined): string {
   const text = body?.trim() ?? "";
@@ -1108,7 +1229,8 @@ function expectedUpstream(asked: string): "edge" | "backend" | undefined {
   if (asked === "/connect" || asked.toLowerCase().replaceAll("%2e", ".") === "/.well-known/sylo-server") {
     return "edge";
   }
-  return asked.includes("dev") || asked === "/health" || asked.startsWith("/.well-known/") ? "backend" : undefined;
+  const keptFromTheEdge = asked.includes("dev") || asked === "/health" || asked.startsWith("/.well-known/") || asked.startsWith("/v1/favicon");
+  return keptFromTheEdge ? "backend" : undefined;
 }
 
 /** Throws when what an upstream got carries a forged address, a Forwarded header, no X-Real-IP, or, at the edge, two addresses that differ. */
@@ -1262,7 +1384,9 @@ async function main(): Promise<number> {
     renewal: values.renewal,
   };
   // The later trials run on the server `start` made; start one when none was named.
-  const needsServer = chosen.some((name) => ["paths", "forged", "signin", "identity", "restart", "kill", "turn", "kill-turn", "measure"].includes(name));
+  const needsServer = chosen.some((name) =>
+    ["paths", "forged", "signin", "identity", "restart", "kill", "limits", "turn", "kill-turn", "measure"].includes(name),
+  );
   const order = needsServer && !chosen.includes("start") ? ["start", ...chosen] : chosen;
   let failed = false;
   try {

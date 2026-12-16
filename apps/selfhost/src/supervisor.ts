@@ -29,6 +29,8 @@ export interface ProcessSpec {
   readonly input?: string;
   /** Its standard output is kept for the caller rather than written to the container's: a key tool's JSON. */
   readonly capture?: true;
+  /** Reads each line it writes once the line is passed on, changing nothing: the edge's, for what its model calls say of the person's settings. */
+  readonly watch?: (line: string) => void;
 }
 
 export type Spawn = (spec: ProcessSpec) => Child;

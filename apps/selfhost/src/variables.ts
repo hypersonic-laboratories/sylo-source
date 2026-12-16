@@ -49,15 +49,21 @@ export const BACKEND_BINDING = "BACKEND";
 
 /** Each account's day of paid work in dollars when `SYLO_DAY_LIMIT_USD` is unset or unreadable, as the edge holds it; for the banner alone. */
 export const DEFAULT_DAY_LIMIT_USD = "20";
+/** The paid calls a dollar of the day allows, as the edge counts them beside the dollars (`SPEND_DAY_CALLS_PER_USD`); for the banner alone. */
+export const DAY_CALLS_PER_USD = 1000;
 /** The word that removes the day's ceiling, exactly as the edge reads it. */
 const NO_DAY_LIMIT = "off";
-/** A number of dollars the edge reads (plain decimals); for the banner alone, as the edge is the one that reads the value. */
-const DOLLARS = /^(?:0|[1-9]\d{0,5})(?:\.\d{1,2})?$/;
+/** A number of dollars as the edge reads one (plain decimals, `readSpendDay`); for the banner alone, as the edge is the one that reads the value. */
+const DOLLARS = /^[0-9]+(?:\.[0-9]+)?$/;
+const COUNT = new Intl.NumberFormat("en-US");
+
+/** The person's setting that holds the key every model call is made with, as the start's refusals and the model's words name it. */
+export const MODEL_KEY = "OPENROUTER_API_KEY";
 
 /** The variables a person sets, and the test overrides beside them. Every other `SYLO_` name is refused, as a typo would otherwise do nothing. */
 export const PERSON = [
   "SYLO_ADDRESS",
-  "OPENROUTER_API_KEY",
+  MODEL_KEY,
   "SYLO_ALLOWED_EMAILS",
   "SYLO_DAY_LIMIT_USD",
   "SYLO_MODEL",
@@ -313,7 +319,7 @@ export function readSettings(env: Environment, deployment: Deployment = STANDALO
   // Read into an object, as `required` takes any text its reader answers for a problem.
   const openrouter = required(
     env,
-    "OPENROUTER_API_KEY",
+    MODEL_KEY,
     "your OpenRouter key, which every model call is made with",
     (value) => (API_KEY.test(value) ? { key: value } : "must be the key alone, with no spaces or quotes around it"),
     problems,
@@ -434,17 +440,20 @@ export function insideDatabaseUrl(password: string): string {
   return `postgres://sylo:${password}@${encodeURIComponent(RUNTIME.postgresSocket)}/sylo`;
 }
 
-/** The day's ceiling as the edge will hold it, for the start's banner, never repeating a value it can't read. */
+/** The day's ceiling as the edge will hold it, dollars and calls, for the start's banner, never repeating a value it can't read. */
 function dayLimitSaid(value: string | undefined): string {
   if (value === NO_DAY_LIMIT) {
     return "off: no ceiling";
   }
-  if (value !== undefined && DOLLARS.test(value) && Number(value) > 0) {
-    return `${value} dollars per account`;
+  const readable = value !== undefined && DOLLARS.test(value) && Number.isFinite(Number(value)) && Number(value) > 0;
+  const dollars = readable ? value : DEFAULT_DAY_LIMIT_USD;
+  let note = "";
+  if (!readable) {
+    note = value === undefined ? " (the default)" : " (SYLO_DAY_LIMIT_USD could not be read)";
   }
-  return value === undefined
-    ? `${DEFAULT_DAY_LIMIT_USD} dollars per account (the default)`
-    : `${DEFAULT_DAY_LIMIT_USD} dollars per account (SYLO_DAY_LIMIT_USD could not be read)`;
+  // The edge's rounding: float dust never takes a call off, and a ceiling above nothing allows one call at least.
+  const calls = Math.max(1, Math.round(Number(dollars) * DAY_CALLS_PER_USD));
+  return `${dollars} dollars per account${note}; also ${COUNT.format(DAY_CALLS_PER_USD)} paid calls per dollar (${COUNT.format(calls)}), whichever comes first`;
 }
 
 /** How people sign in, for the start's banner: where the first sign-in code will appear. */

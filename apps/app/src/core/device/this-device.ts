@@ -32,6 +32,7 @@ import { standingAccount } from "../recovery/standing.ts";
 import { placeOf } from "../rotation/standing.ts";
 import { depositRecipient, receiptKeySet } from "../routines/key-set.ts";
 import { type RoutineDevice, routineDevice } from "../routines/routine-device.ts";
+import type { ServerCore } from "../server/core.ts";
 import type { Pin } from "../server/pin.ts";
 import { LogKeeper } from "../unlock-log/keeper.ts";
 import type { UnlockLogChat, UnlockLogSource } from "../unlock-log/unlock-log-core.ts";
@@ -84,6 +85,11 @@ export interface ThisDevice {
   signer(backendToken: (() => Promise<string>) | undefined): Promise<DeviceSigner | undefined>;
   /** The account this device's chain is, or undefined where it can't run the crypto core. */
   account(): Promise<Uint8Array | undefined>;
+  /**
+   * The core's part for a proof of the pinned server on the open device's own instance, so a proof that marks it marks this device (crypto objects spec,
+   * rule 369); undefined while none is open.
+   */
+  serverCore(): ServerCore | undefined;
   /**
    * What the Mac's own host signs as (client protocol, rule 972): this device's keys' tag and the newest head it verified, or undefined for a
    * device whose keys the page holds, or one another device removed.
@@ -662,6 +668,7 @@ export function thisDevice(
         }
         return false;
       }),
+    serverCore: () => current.serverCore(),
     signer: async (backendToken) => {
       if (apiOrigin === undefined || backendToken === undefined) {
         return (await open())?.signer(undefined, labels);

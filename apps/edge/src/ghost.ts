@@ -108,6 +108,8 @@ export const GHOST_SERVICE_CLASS = {
   peers: "refused",
   // A ghost is given no handle to the boundary: an Uncensored ghost's model is made by the object (`Sylo#uncensoredGhostModel`) from the same boundary and passed in with the message.
   uncensored: "refused",
+  // The count of the Worker's open routes per source, which no turn uses.
+  sourceLimits: "refused",
 } as const satisfies Record<keyof Services, "read" | "refused" | "ephemeral">;
 
 interface Answer {
