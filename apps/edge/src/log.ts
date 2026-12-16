@@ -617,6 +617,7 @@ export type LogEvent =
   | "routine.inactive"
   | "routine.active"
   | "routine.resign_asked"
+  | "routine.signer_gone"
   | "routine.released"
   | "taskkey.asked"
   | "taskkey.refused"

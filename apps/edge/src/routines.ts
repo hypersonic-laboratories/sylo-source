@@ -89,6 +89,11 @@ export const REGISTER_RETRY_MS: readonly number[] = Object.freeze([60_000, 5 * 6
  * caught up with, or a clock ahead of its own. Every other code holds for as long as the intent does, so sending it again changes nothing.
  */
 const PASSING_REFUSALS: readonly string[] = Object.freeze(["unknown_bundle_head", "unknown_key", "not_yet_valid"]);
+/**
+ * The intent refusals (crypto objects spec, rule 70) that say the key which signed a routine's intent no longer stands, as when its device left the chain: no
+ * deposit or renewal mends them, only a device that is still listed signing the routine again. `unknown_key` comes only after a newer chain was fetched.
+ */
+const SIGNER_GONE: readonly string[] = Object.freeze(["unknown_key", "wrong_key_role", "bad_signature", "wrong_device"]);
 /** The least time between two prunings of the settled cards. */
 const PRUNE_EVERY_MS = 60 * 60_000;
 /**
@@ -851,6 +856,7 @@ export class RoutineDesk {
   async recover(): Promise<void> {
     this.expireDue();
     this.askResign(this.#host.now());
+    await this.#resignOrphaned(this.#host.now());
     for (const card of this.#untold("run")) {
       this.#tell(card.cardId);
     }
@@ -1382,7 +1388,7 @@ export class RoutineDesk {
       this.#forget(routine);
       this.#listChanged();
       this.wake();
-    } else if ((code === "intent_refused" && detail === "expired") || code === "budget_exhausted") {
+    } else if ((code === "intent_refused" && (detail === "expired" || SIGNER_GONE.includes(detail ?? ""))) || code === "budget_exhausted") {
       this.#resign(kept, at, "now");
     } else if (!SKIPPING_CODES.includes(code) && !REQUEST_CODES.includes(code)) {
       // `no_deposit`, `deposit_refused`, `nothing_released`, `rotated_epoch`, `chain_refused`, any other intent refusal, and any code this version doesn't know.
@@ -1414,6 +1420,21 @@ export class RoutineDesk {
     const before = this.#releases();
     if (before !== undefined && (before.seq === undefined || receipt.seq > before.seq)) {
       this.setReleases({ since: before.since, receipts: receipt });
+    }
+  }
+
+  /**
+   * Asks a device to sign again each routine whose newest intent no longer verifies because the key that signed it is gone (`SIGNER_GONE`): its device was
+   * removed, and no device left holds what a deposit or renewal needs. Checked as each session's keys come, so the routine is re-signed before an occurrence fails.
+   */
+  async #resignOrphaned(now: number): Promise<void> {
+    for (const kept of this.#kept("state <> 'stopping'")) {
+      const parent = kept.intentId === kept.rootId ? {} : { parent: kept.root };
+      const verified = await this.#host.keys.verifyBackground({ intent: kept.intent, ...parent, cancelled: this.#cancelled() }, this.#host.heads);
+      if (!verified.ok && SIGNER_GONE.includes(verified.code)) {
+        this.#log("routine.signer_gone", { code: verified.code });
+        this.#resign(kept, now, "now");
+      }
     }
   }
 

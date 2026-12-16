@@ -22,6 +22,8 @@ interface Calls {
   answer: RegisterAnswer;
   /** The words the desk sealed, as text, in order. */
   readonly sealed: string[];
+  /** What the background check of an intent answers, when a test sets it: a refusal's code. */
+  verifyCode?: string;
 }
 
 function deskOn(storage: DurableObjectStorage, clock: { now: number }, calls: Calls, over: Partial<RoutineHost> = {}): RoutineDesk {
@@ -30,7 +32,7 @@ function deskOn(storage: DurableObjectStorage, clock: { now: number }, calls: Ca
     log: () => undefined,
     keys: {
       decodeObject: () => ({ ok: false, code: "malformed" }),
-      verifyBackground: async () => ({ ok: false, code: "malformed" }),
+      verifyBackground: async () => ({ ok: false, code: calls.verifyCode ?? "malformed" }),
       encodeAllowances: () => ({ ok: false, code: "invalid_object" }),
       listedEpochs: () => [],
       unlocked: true,
@@ -165,12 +167,12 @@ it("asks again to sign a routine after a refusal that needs it, but not for a we
 
 it("lists a routine refused for a reason a device can mend as waiting on a device, and keeps sending one refused for a chain the backend lacks", async () => {
   await runInDurableObject(syloStub(env, `routine-alarm-${crypto.randomUUID()}`), async (_i, state) => {
-    const made = answering({ ok: false, code: "intent_refused", detail: "bad_signature" });
+    const made = answering({ ok: false, code: "intent_refused", detail: "wrong_parent" });
     const clock = { now: OCC - 10 * 60_000 };
     const desk = deskOn(state.storage, clock, made);
     desk.due(clock.now);
     await settle();
-    expect(row(state.storage)).toMatchObject({ register_refused: "bad_signature", needs: "deposit" });
+    expect(row(state.storage)).toMatchObject({ register_refused: "wrong_parent", needs: "deposit" });
     const listed = made.frames.filter((frame) => frame.type === "routines").at(-1);
     expect(listed).toMatchObject({ routines: [{ routine: "r1", needs: "deposit" }] });
 
@@ -183,6 +185,51 @@ it("lists a routine refused for a reason a device can mend as waiting on a devic
     desk.due(clock.now);
     await settle();
     expect(made.register).toBe(3);
+  });
+});
+
+for (const code of ["wrong_key_role", "bad_signature", "wrong_device"]) {
+  it(`asks a device to sign again a routine refused ${code}, whose signer is gone, rather than waiting on a deposit nobody can make`, async () => {
+    await runInDurableObject(syloStub(env, `routine-alarm-${crypto.randomUUID()}`), async (_i, state) => {
+      const made = answering({ ok: false, code: "intent_refused", detail: code });
+      const clock = { now: OCC - 10 * 60_000 };
+      const desk = deskOn(state.storage, clock, made);
+      desk.due(clock.now);
+      await settle();
+      expect(row(state.storage)).toMatchObject({ register_refused: code, needs: null });
+      expect(made.frames).toContainEqual(expect.objectContaining({ type: "card", kind: "routine", state: "open", routine: "r1" }));
+      expect(Number(state.storage.sql.exec("SELECT count(*) AS n FROM routine_cards WHERE work = 'resign'").one().n)).toBe(1);
+    });
+  });
+}
+
+it("asks a device to sign again a routine whose occurrence was refused unknown_key, the device that signed it having left the chain", async () => {
+  await runInDurableObject(syloStub(env, `routine-alarm-${crypto.randomUUID()}`), async (_i, state) => {
+    const made = answering({ ok: true });
+    const clock = { now: OCC - 10 * 60_000 };
+    const desk = deskOn(state.storage, clock, made);
+    await desk.refused("r1", "intent_refused", "unknown_key", clock.now);
+    expect(row(state.storage)).toMatchObject({ needs: null });
+    expect(Number(state.storage.sql.exec("SELECT count(*) AS n FROM routine_cards WHERE work = 'resign'").one().n)).toBe(1);
+  });
+});
+
+it("asks a device to sign again, as the keys come, a routine whose signing device left the chain, and only that one", async () => {
+  await runInDurableObject(syloStub(env, `routine-alarm-${crypto.randomUUID()}`), async (_i, state) => {
+    const made = answering({ ok: true });
+    const clock = { now: OCC - 10 * 60_000 };
+    const desk = deskOn(state.storage, clock, made);
+    const resigns = (): number => Number(state.storage.sql.exec("SELECT count(*) AS n FROM routine_cards WHERE work = 'resign'").one().n);
+    // A refusal that says nothing of the signer (here the stand-in's own) asks nobody.
+    await desk.recover();
+    expect(resigns()).toBe(0);
+    made.verifyCode = "unknown_key";
+    await desk.recover();
+    expect(resigns()).toBe(1);
+    expect(made.frames).toContainEqual(expect.objectContaining({ type: "card", kind: "routine", state: "open", routine: "r1" }));
+    // The next session's keys find the card still open: it is not asked twice.
+    await desk.recover();
+    expect(resigns()).toBe(1);
   });
 });
 
