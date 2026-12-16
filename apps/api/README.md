@@ -296,6 +296,12 @@ as `standalone` too, takes them and no other deployment's edge does. Otherwise i
 pairs, the 7-day deletion wait, app origins named in full, one APNs app, no stored test storage limit read. It also differs from production in
 what it has of ours, which is nothing:
 
+- **Its server's identity.** The server has an identity key, which its edge alone holds (crypto objects spec, rule 368), and the backend is given
+  its key id alone, `SERVER_KEY_ID`, a public value: its crypto core is made for that server, so it takes only an account whose chain's `!server`
+  names it, and refuses any other, an account of Sylo's own with none among them, as `bundle_refused` with `wrong_server` (crypto objects spec,
+  rule 367). The backend never holds the key: an app checks the server's proof at the edge's own route (crypto objects spec, rule 370).
+  `pnpm --filter @sylo/api server-key new` makes such a key with the core and writes it to a pipe, and `server-key public` reads a kept key's
+  public parts from its seed on stdin; a server's image runs both as the edge's user, never the backend's.
 - **No key set.** It carries no key-release key set and refuses `KEYRELEASE_KEY_SET`, so every receipt is refused, as on a backend whose
   environment has none yet.
 - **No error tracker.** It refuses `GLITCHTIP_DSN`: its errors stay in its own log.
@@ -343,6 +349,7 @@ open edition, which the image's default command starts, refuses to start, servin
 | `SYLO_ENV` | yes | `local`, `staging`, `production` or `standalone`, a server a person runs by themselves ("A standalone server") |
 | `STANDALONE_ENVIRONMENT` | no | On a standalone server, the environment it checks every signature, chain and proof under: `production` when unset, which the apps a store ships sign as, or `staging`, for testing with staging's builds. Any other value, an empty one included, refuses the start, and so does the variable under any other `SYLO_ENV` |
 | `ALLOWED_EMAILS` | with `standalone` | Who may sign in to a standalone server: 1 to 64 addresses the sign-in form takes, comma-separated, in any case (matched lower-cased). Required there and refused under any other `SYLO_ENV`; a refusal names the variable, never an address |
+| `SERVER_KEY_ID` | with `standalone` | The key id of the server's identity key, base64url of 32 bytes, as the server made it (`server-key`): its crypto core is made for that server, so it takes only accounts made for it. Public; the key itself is the edge's alone. Required there and refused under any other `SYLO_ENV`, whose core would then refuse every account of Sylo's own; empty counts as unset |
 | `SYLO_EDITION` | no | The edition the deployment runs, `commercial` or `open`: it must be the one the process's entry starts ("Running it"), or the process refuses to serve or migrate (`config.invalid` naming `SYLO_EDITION`), so a start command naming the wrong entry fails its deploy. A value that is neither, an empty one included, is refused too. Unset, the open edition starts and the commercial entry refuses, so a commercial deployment always sets it |
 | `DATABASE_URL` | yes | `postgres://user:password@host:port/database`, with no TLS parameters. A host percent-encoded from a `/` is the folder of Postgres's unix socket, as libpq writes it (`postgres://user:password@%2Frun%2Fpostgresql/database`), which takes `DATABASE_TLS=off` |
 | `DATABASE_TLS` | yes | `verify` (the server's certificate must check out) or `off` (only on a network that already encrypts, such as Railway's private network) |

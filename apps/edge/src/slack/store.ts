@@ -7,12 +7,15 @@ import { SLACK_ACCOUNT } from "@sylo/protocol/api/routes";
 import { BackendClient } from "../backend.ts";
 import { cryptoEnvironment, readDeployment, type SigningEnv } from "../env.ts";
 import { coreSigner, readServiceKey } from "../service-key.ts";
-import { backendFetchFor } from "../services/choose.ts";
+import { backendFetchFor, serverIdentityFor } from "../services/choose.ts";
+import { type InstanceFor, instanceOptions, ServerIdentityMissing } from "../services/services.ts";
 import type { StandaloneEnv } from "../services/standalone.ts";
 import type { InstallRow, InstallStore } from "./installs.ts";
 
 /** The Worker variables the store reads. */
-export interface SlackBackendEnv extends SigningEnv, Pick<StandaloneEnv, "BACKEND"> {
+export interface SlackBackendEnv
+  extends SigningEnv,
+    Pick<StandaloneEnv, "BACKEND" | "SERVER_KEY" | "SERVER_KEY_ID" | "SERVER_ORIGIN" | "SIGN_IN_CODE" | "SYLO_RELEASE"> {
   readonly SYLO_ENV?: string | undefined;
   readonly BACKEND_URL?: string | undefined;
   readonly SLACK_SERVICE_KEY?: string | undefined;
@@ -55,10 +58,26 @@ export function slackBackend(env: SlackBackendEnv, module: CompiledModule, send?
   if (key === undefined || environment === undefined || deployment === "home" || env.BACKEND_URL === undefined || env.BACKEND_URL === "") {
     return undefined;
   }
-  const signer = coreSigner(module, { environment, name: key.name, seed: key.seed });
+  const instance = slackInstance(environment, env);
+  if (instance === undefined) {
+    return undefined;
+  }
+  const signer = coreSigner(module, { ...instance, name: key.name, seed: key.seed });
   // The place's own way to its backend, as every account's client takes (on a standalone server, its `BACKEND` binding), unless a test hands one.
   const way = send ?? backendFetchFor(env);
   return new SlackBackend(new BackendClient({ url: env.BACKEND_URL, account: SLACK_ACCOUNT, signer, ...(way === undefined ? {} : { fetch: way }) }));
+}
+
+/** The gateway's crypto instance's options, with the server where the place has one; none where its identity is missing, so no request is signed. */
+function slackInstance(environment: InstanceFor["environment"], env: SlackBackendEnv): InstanceFor | undefined {
+  try {
+    return instanceOptions(environment, { serverIdentity: serverIdentityFor(env) });
+  } catch (error) {
+    if (error instanceof ServerIdentityMissing) {
+      return undefined;
+    }
+    throw error;
+  }
 }
 
 const teamPath = (teamId: string) => `/v1/slack/installs/${teamId}`;

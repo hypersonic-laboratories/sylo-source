@@ -21,6 +21,8 @@ export interface BundleDescription {
   readonly settings: Readonly<Record<string, string>>;
   /** The home's picture engine beside the bundle (apps/home's `buildImageSandbox`): its code and the library's module, by file name. */
   readonly imageSandbox: { readonly code: string; readonly wasm: string };
+  /** The image's release, as its build was told (`build.ts --release`): the edge's `SYLO_RELEASE`, which its proofs name. */
+  readonly release: string;
 }
 
 export interface EdgeConfigInput {
@@ -52,6 +54,8 @@ const MODULE_NAME = /^[A-Za-z0-9_.-]+$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const FLAG = /^[a-z0-9_]+$/;
 const VARIABLE = /^[A-Z][A-Z0-9_]*$/;
+/** A release as the image's build names one: a version or a commit, 1 to 64 characters a server proof's `release` takes as they are. */
+export const RELEASE = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/;
 /** A network workerd's `allow` names: its public internet, or an address range. */
 const NETWORK = /^(?:public|[0-9a-f.:]+\/\d{1,3})$/;
 
@@ -79,7 +83,10 @@ export function edgeConfig(input: EdgeConfigInput): string {
   }
   const settingNames = Object.keys(bundle.settings).filter((name) => !input.environment.includes(name));
   const binding = input.backendBinding;
-  const names = [...settingNames, ...input.environment, "HOME_IMAGE_SANDBOX", "HOME_IMAGE_WASM", binding];
+  if (!RELEASE.test(bundle.release)) {
+    throw new Error("a release that isn't 1 to 64 letters, digits and . _ + -");
+  }
+  const names = [...settingNames, ...input.environment, "HOME_IMAGE_SANDBOX", "HOME_IMAGE_WASM", "SYLO_RELEASE", binding];
   if (names.some((name) => !VARIABLE.test(name)) || new Set(names).size !== names.length) {
     throw new Error("a variable's name that isn't one, or a variable bound twice");
   }
@@ -92,6 +99,7 @@ export function edgeConfig(input: EdgeConfigInput): string {
   }
   const allow = input.outbound.map(text).join(", ");
   const engine = `\n    (name = "HOME_IMAGE_SANDBOX", text = embed ${text(bundle.imageSandbox.code)}),\n    (name = "HOME_IMAGE_WASM", data = embed ${text(bundle.imageSandbox.wasm)}),`;
+  const release = `\n    (name = "SYLO_RELEASE", text = ${text(bundle.release)}),`;
   const s = SERVICES;
   return `# A Sylo server's edge: the cloud's edge Worker on workerd (apps/selfhost). Written at each start; nothing in it is secret.
 using Workerd = import "/workerd/workerd.capnp";
@@ -124,7 +132,7 @@ const edge :Workerd.Worker = (
   cacheApiOutbound = ${text(s.cache)},
   bindings = [
     (name = ${text(SYLO_CLASS.binding)}, durableObjectNamespace = ${text(SYLO_CLASS.name)}),
-    (name = "LOADER", workerLoader = ()),${engine}
+    (name = "LOADER", workerLoader = ()),${engine}${release}
     (name = ${text(binding)}, service = ${text(s.backend)}),${settings}${fromEnvironment}
   ],
 );

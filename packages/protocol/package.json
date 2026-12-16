@@ -586,6 +586,11 @@
       "types": "./dist/json.d.ts",
       "default": "./dist/json.js"
     },
+    "./server-proof": {
+      "@sylo/source": "./src/server-proof.ts",
+      "types": "./dist/server-proof.d.ts",
+      "default": "./dist/server-proof.js"
+    },
     "./keyrelease/binding": {
       "@sylo/source": "./src/keyrelease/binding.ts",
       "types": "./dist/keyrelease/binding.d.ts",

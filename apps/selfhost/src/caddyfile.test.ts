@@ -37,6 +37,13 @@ describe("the front door", () => {
     expect(file).not.toMatch(/uri |rewrite|strip_prefix|handle_path/);
   });
 
+  it("routes the server's proof to the edge by that one path, and leaves every other path under /.well-known/ to Caddy's ACME challenges and the backend", () => {
+    expect(EDGE_PATHS).toContain("/.well-known/sylo-server");
+    expect(EDGE_PATHS.filter((path) => path.startsWith("/.well-known/"))).toEqual(["/.well-known/sylo-server"]);
+    expect(file).toMatch(/@edge path [^\n]* \/\.well-known\/sylo-server(?: |\n)/);
+    expect(file).not.toMatch(/\/\.well-known\/sylo-server\*|\/\.well-known\/\*|acme-challenge/);
+  });
+
   it("overwrites the requester's address headers, so a client never chooses its own", () => {
     expect(file.match(/header_up X-Real-IP \{remote_host\}/g)).toHaveLength(2);
     expect(file).toContain("header_up CF-Connecting-IP {remote_host}");

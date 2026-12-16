@@ -13,6 +13,8 @@ import {
   readAddress,
   readSettings,
   type Settings,
+  serverOrigin,
+  signInCode,
 } from "./variables.ts";
 
 // A made-up key in the shape of one, with nothing a secret scanner takes for a real one.
@@ -170,8 +172,32 @@ describe("the person's variables", () => {
 describe("the mapping", () => {
   const settings = settingsOf({ ...PUBLIC, SYLO_DAY_LIMIT_USD: "7" });
 
-  it("gives the edge its deployment, its way to the backend, the model key and the day's ceiling, and nothing else", () => {
-    expect(edgeEnvironment(settings)).toEqual({ SYLO_ENV: "standalone", BACKEND_URL: "https://203.0.113.7", OPENROUTER_API_KEY: KEY, SPEND_DAY_USD: "7" });
+  it("gives the edge its deployment, its way to the backend, the model key, the day's ceiling and what its proofs state, and nothing else", () => {
+    expect(edgeEnvironment(settings)).toEqual({
+      SYLO_ENV: "standalone",
+      BACKEND_URL: "https://203.0.113.7",
+      OPENROUTER_API_KEY: KEY,
+      SPEND_DAY_USD: "7",
+      SERVER_ORIGIN: "https://203.0.113.7",
+      SIGN_IN_CODE: "printed",
+    });
+  });
+
+  it("says a code is emailed exactly where the backend is given a mail sender, and printed where it is given none, from the one setting", () => {
+    const mailed = settingsOf({ ...PUBLIC, CLOUDFLARE_EMAIL_TOKEN: "t", CLOUDFLARE_ACCOUNT_ID: "a", EMAIL_FROM: "sylo@example.com" });
+    for (const each of [settings, mailed]) {
+      const sender = "CLOUDFLARE_EMAIL_TOKEN" in backendEnvironment(each);
+      expect(edgeEnvironment(each).SIGN_IN_CODE).toBe(sender ? "email" : "printed");
+      expect(signInCode(each)).toBe(sender ? "email" : "printed");
+    }
+    expect(edgeEnvironment(mailed).SIGN_IN_CODE).toBe("email");
+  });
+
+  it("names in the proofs the origin the core's normalisation writes: an IPv6 address as the URL standard serializes one, and a trial's port", () => {
+    expect(serverOrigin({ address: { kind: "ipv6", host: "2001:db8:0:0:0:0:0:1" }, publicPort: undefined })).toBe("https://[2001:db8::1]");
+    expect(serverOrigin({ address: { kind: "ipv6", host: "2001:db8::1" }, publicPort: 18443 })).toBe("https://[2001:db8::1]:18443");
+    expect(serverOrigin({ address: { kind: "ipv4", host: "192.0.2.7" }, publicPort: undefined })).toBe("https://192.0.2.7");
+    expect(serverOrigin({ address: { kind: "name", host: "sylo.example.com" }, publicPort: undefined })).toBe("https://sylo.example.com");
   });
 
   it("gives the backend its deployment, loopback, the public origin, the allowlist, blobs on the volume and the front door's header", () => {
@@ -226,6 +252,7 @@ describe("the mapping", () => {
   it("prints what is known about the server, and no secret", () => {
     const lines = banner(settings).join("\n");
     expect(lines).toContain("https://203.0.113.7");
+    expect(lines).not.toContain("fingerprint");
     expect(lines).toContain("standalone, signing as production");
     expect(lines).toContain("7 dollars per account");
     expect(lines).not.toContain(KEY);
@@ -233,11 +260,25 @@ describe("the mapping", () => {
   });
 });
 
+describe("the server's fingerprint", () => {
+  it("is printed beside the address, on a line of its own that says what it is for and that it is no secret", () => {
+    const lines = banner(settingsOf({ ...PUBLIC, SYLO_ADDRESS: "192.0.2.7" }), {}, "K7MPQ-9WX4J-3HDRT-ZB8EN");
+    const at = lines.findIndex((line) => line.includes("https://192.0.2.7"));
+    expect(lines[at + 1]).toBe("  fingerprint  K7MPQ-9WX4J-3HDRT-ZB8EN  (your app shows the same when you set this server up; it is not a secret)");
+  });
+});
+
 describe("the deployment", () => {
   it("is standalone: the edge reaches the backend by its binding at the server's own https origin, out to public addresses only, with no dev sign-in", () => {
     const settings = settingsOf(PUBLIC);
-    expect(settings.runsAs).toMatchObject({ name: "standalone", backendUrl: "https://203.0.113.7", outbound: ["public"] });
-    expect(edgeEnvironment(settings)).toEqual({ SYLO_ENV: "standalone", BACKEND_URL: "https://203.0.113.7", OPENROUTER_API_KEY: KEY });
+    expect(settings.runsAs).toMatchObject({ name: "standalone", backendUrl: "https://203.0.113.7", outbound: ["public"], identity: true });
+    expect(edgeEnvironment(settings)).toEqual({
+      SYLO_ENV: "standalone",
+      BACKEND_URL: "https://203.0.113.7",
+      OPENROUTER_API_KEY: KEY,
+      SERVER_ORIGIN: "https://203.0.113.7",
+      SIGN_IN_CODE: "printed",
+    });
     expect(backendEnvironment(settings)).toMatchObject({ SYLO_ENV: "standalone", ALLOWED_EMAILS: "person@example.com" });
     expect(backendEnvironment(settings)).not.toHaveProperty("DEV_SIGN_IN_KEYS");
     expect(problemsOf({ ...PUBLIC, SYLO_TEST_DEV_SIGN_IN_KEYS: '{"dev-a":"key"}' })).toEqual([
@@ -256,8 +297,9 @@ describe("the deployment", () => {
 
   it("is local in the model trials' own build alone, which signs dev users in and fetches the backend on loopback", () => {
     const settings = settingsOf({ ...PUBLIC, SYLO_TEST_DEV_SIGN_IN_KEYS: '{"dev-a":"key"}' }, TRIAL);
-    expect(settings.runsAs).toMatchObject({ name: "local", backendUrl: "http://127.0.0.1:8080", outbound: ["public", "127.0.0.1/32"] });
+    expect(settings.runsAs).toMatchObject({ name: "local", backendUrl: "http://127.0.0.1:8080", outbound: ["public", "127.0.0.1/32"], identity: false });
     expect(edgeEnvironment(settings)).toMatchObject({ SYLO_ENV: "local", BACKEND_URL: "http://127.0.0.1:8080" });
+    expect(edgeEnvironment(settings)).not.toHaveProperty("SERVER_ORIGIN");
     expect(backendEnvironment(settings)).toMatchObject({ SYLO_ENV: "local", DEV_SIGN_IN_KEYS: '{"dev-a":"key"}' });
     expect(backendEnvironment(settings)).not.toHaveProperty("ALLOWED_EMAILS");
     expect(problemsOf({ ...PUBLIC, SYLO_TEST_DEV_SIGN_IN_KEYS: "dev-a" }, TRIAL)).toHaveLength(1);

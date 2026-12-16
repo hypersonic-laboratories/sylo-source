@@ -37,6 +37,8 @@ COPY . .
 
 FROM base AS build
 ARG TARGETARCH
+# The image's release, which its proofs and its start's banner name: a version or the commit, given with --build-arg; unset, "unreleased".
+ARG SYLO_RELEASE=unreleased
 RUN pnpm install --frozen-lockfile --filter @sylo/api... --filter @sylo/selfhost...
 COPY --from=wasm /repo/crypto/wasm/dist/wasm/sylo_crypto.wasm crypto/wasm/dist/wasm/sylo_crypto.wasm
 # The open edition alone: the commercial one is no part of a server of a person's own, and the public copy carries none, so both trees build
@@ -45,7 +47,7 @@ RUN rm -rf apps/api/src/commercial
 WORKDIR /repo/apps/api
 RUN node node_modules/typescript/bin/tsc -b
 WORKDIR /repo
-RUN node --conditions=@sylo/source apps/selfhost/src/build.ts --out /out/edge
+RUN node --conditions=@sylo/source apps/selfhost/src/build.ts --out /out/edge --release "${SYLO_RELEASE}"
 RUN node apps/selfhost/src/workerd-pin.ts --arch "${TARGETARCH}" --out /tmp/workerd.tgz \
   && tar -xzf /tmp/workerd.tgz -C /tmp package/bin/workerd \
   && install -m 0755 /tmp/package/bin/workerd /out/workerd \

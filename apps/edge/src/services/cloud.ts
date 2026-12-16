@@ -39,5 +39,7 @@ export function cloudServices(env: CloudServicesEnv): Services {
     computers: { reaches: "hosts" },
     receipts: { against: "key_set" },
     backendTransport: OUTBOUND,
+    // Sylo's own deployments have no server key: their instances are made with no server, and no proof is asked of them.
+    serverIdentity: notHere("cloud"),
   };
 }

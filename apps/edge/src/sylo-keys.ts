@@ -43,6 +43,7 @@ import { HOME_RECEIPTS, type ReceiptKeys } from "./keyrelease.ts";
 import { OpenedMemo } from "./opened-memo.ts";
 import type { ExpectedPackage, ManifestOutline, MoveManifest, PackageBeingOpened } from "./package.ts";
 import { type Resealed, type SealedScope, SealedStoreLocked, SealedStoreUnavailable, type Sealer, type SealingContext } from "./sealed-store.ts";
+import type { InstanceFor } from "./services/services.ts";
 
 /**
  * Where newer heads of the account's chain come from: the backend's `get_bundle`, from a `seq` on. Rejects with `AccountUnknown` when the
@@ -191,11 +192,15 @@ export class SyloKeys implements Sealer {
   /** The earliest expiry among the intents held when the keys last changed: from then on the memo may stand on an intent that has lapsed. */
   #memoValidUntil = Number.POSITIVE_INFINITY;
 
-  constructor(module: CompiledModule, environment: Environment, account: Uint8Array, storage: DurableObjectStorage, now: () => number = Date.now) {
+  /**
+   * `instance` is the environment the core serves, or with it the server a standalone server's instances are made for (`instanceOptions`): an instance
+   * with a server opens only an account whose chain names it (crypto objects spec, rule 367).
+   */
+  constructor(module: CompiledModule, instance: Environment | InstanceFor, account: Uint8Array, storage: DurableObjectStorage, now: () => number = Date.now) {
     this.account = account.slice();
     this.#storage = storage;
     this.#now = now;
-    this.#crypto = SyloCrypto.instantiate(module, { environment });
+    this.#crypto = SyloCrypto.instantiate(module, typeof instance === "string" ? { environment: instance } : instance);
     storage.sql.exec(SCHEMA);
     this.#chain = this.#openStored();
   }

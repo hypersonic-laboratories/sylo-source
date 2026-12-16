@@ -36,6 +36,7 @@ export const IMAGE = {
   backendEntry: "/app/apps/api/dist/main.js",
   sessionKeyTool: "/app/apps/api/dist/session-key.js",
   serviceKeyTool: "/app/apps/api/dist/service-key.js",
+  serverKeyTool: "/app/apps/api/dist/server-key.js",
   edgeBundle: "/opt/sylo/edge",
   workerd: "/usr/local/bin/workerd",
   caddy: "/usr/bin/caddy",
@@ -56,6 +57,9 @@ export const USERS = {
   edge: { name: "sylo-edge", uid: 997, gid: 997 },
   front: { name: "sylo-front", uid: 996, gid: 996 },
 } as const satisfies Readonly<Record<string, User>>;
+
+/** The supervisor's own user, which owns the keys' folder and the server's key id: it alone starts the others. */
+export const ROOT: User = { name: "root", uid: 0, gid: 0 };
 
 /** The ports on loopback. Only the front door listens beyond it, on 80 and 443. */
 export const PORTS = { backend: 8080, edge: 8787, http: 80, https: 443 } as const;

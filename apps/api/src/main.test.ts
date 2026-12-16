@@ -161,6 +161,7 @@ describe("a standalone server's process", () => {
       DATABASE_TLS: "off",
       EDGE_URL: "http://127.0.0.1:8787",
       ALLOWED_EMAILS: "ana@example.com",
+      SERVER_KEY_ID: Buffer.alloc(32, 0x51).toString("base64url"),
     };
     expect((await run(["migrate"], env)).code).toBe(0);
     const port = await freePort();

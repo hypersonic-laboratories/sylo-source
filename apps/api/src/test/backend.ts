@@ -400,6 +400,9 @@ function clientAddressHeaderFor(options: BackendOptions, deployment: Deployment)
 /** The addresses a standalone test backend lets sign in unless the test lists others. */
 export const STANDALONE_ALLOWED: readonly string[] = Object.freeze(["ana@example.com", "ben@example.com"]);
 
+/** The key id of a standalone test backend's server, unless the test names another: public, as the backend is given it. */
+export const STANDALONE_SERVER: Uint8Array = new Uint8Array(32).fill(0x51);
+
 /**
  * The environment the backend checks under, and a standalone one's own settings, which only `loadConfig` can make: read here from variables naming
  * the test's keys, its environment (production unless given) and its list. Any other deployment checks under its own name and has none.
@@ -412,6 +415,7 @@ function placementOf(deployment: Deployment, options: BackendOptions, session: K
     SYLO_ENV: deployment,
     STANDALONE_ENVIRONMENT: options.environment ?? "production",
     ALLOWED_EMAILS: (options.allowedEmails ?? STANDALONE_ALLOWED).join(","),
+    SERVER_KEY_ID: encodeBase64url(STANDALONE_SERVER),
     DATABASE_URL: "postgres://sylo@127.0.0.1/sylo",
     DATABASE_TLS: "off",
     EDGE_URL: "http://127.0.0.1:8787",

@@ -381,6 +381,7 @@
     "@sylo/protocol/work-ledger": "../../packages/protocol/src/work-ledger.ts",
     "@sylo/protocol/work-ledger-text": "../../packages/protocol/src/work-ledger-text.ts",
     "@sylo/protocol/json": "../../packages/protocol/src/json.ts",
+    "@sylo/protocol/server-proof": "../../packages/protocol/src/server-proof.ts",
     "@sylo/protocol/keyrelease/binding": "../../packages/protocol/src/keyrelease/binding.ts",
     "@sylo/protocol/keyrelease/key-set": "../../packages/protocol/src/keyrelease/key-set.ts",
     "@sylo/protocol/keyrelease/schedule": "../../packages/protocol/src/keyrelease/schedule.ts",

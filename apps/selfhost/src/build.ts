@@ -2,7 +2,7 @@
 // and compatibility settings, into `edge-worker.js` and its other modules; the home's picture engine beside them, as a home carries it; and
 // `bundle.json`, which a start reads to write workerd's configuration: the files, the compatibility settings and production's carried settings.
 //
-//   node --conditions=@sylo/source apps/selfhost/src/build.ts --out <absolute folder>
+//   node --conditions=@sylo/source apps/selfhost/src/build.ts --out <absolute folder> [--release <version or commit>]
 // The crypto core's module must be built first (crypto/wasm/dist/wasm/sylo_crypto.wasm), as for any edge bundle.
 
 import { spawnSync } from "node:child_process";
@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { unstable_readConfig } from "wrangler";
 import { carriedSettings } from "./edge-settings.ts";
-import type { BundleDescription, EdgeModule } from "./workerd-config.ts";
+import { type BundleDescription, type EdgeModule, RELEASE } from "./workerd-config.ts";
 
 const EDGE = fileURLToPath(new URL("../../edge/", import.meta.url));
 const EDGE_CONFIG = join(EDGE, "wrangler.jsonc");
@@ -55,8 +55,14 @@ export function edgeSettings(): {
   return { date: edge.compatibility_date, flags: edge.compatibility_flags, alias, productionVars: production.vars };
 }
 
-/** Builds the bundle and its description into `folder`, which is emptied first. */
-export async function buildEdge(folder: string): Promise<BundleDescription> {
+/** What an image built with no release named says it is: a build of no release, which its proofs and banner say as it is. */
+export const UNRELEASED = "unreleased";
+
+/** Builds the bundle and its description into `folder`, which is emptied first; `release` is what the image says it is. */
+export async function buildEdge(folder: string, release: string = UNRELEASED): Promise<BundleDescription> {
+  if (!RELEASE.test(release)) {
+    throw new Error("a release is 1 to 64 letters, digits and . _ + -, starting with a letter or a digit");
+  }
   const { date, flags, alias, productionVars } = edgeSettings();
   // Before the slow part: a production var nobody has decided on stops the build here.
   const settings = carriedSettings(productionVars);
@@ -92,7 +98,7 @@ export async function buildEdge(folder: string): Promise<BundleDescription> {
     }
     const { buildImageSandbox } = (await import(HOME_BUILD)) as ImageSandboxBuilder;
     const { code, wasm } = buildImageSandbox(folder);
-    const description: BundleDescription = { modules, compatibilityDate: date, compatibilityFlags: flags, settings, imageSandbox: { code, wasm } };
+    const description: BundleDescription = { modules, compatibilityDate: date, compatibilityFlags: flags, settings, imageSandbox: { code, wasm }, release };
     writeFileSync(join(folder, BUNDLE_DESCRIPTION), `${JSON.stringify(description, null, 2)}\n`);
     return description;
   } finally {
@@ -101,12 +107,12 @@ export async function buildEdge(folder: string): Promise<BundleDescription> {
 }
 
 if (import.meta.main) {
-  const { values } = parseArgs({ options: { out: { type: "string" } } });
+  const { values } = parseArgs({ options: { out: { type: "string" }, release: { type: "string" } } });
   if (values.out === undefined) {
     process.stderr.write("Give the folder to build into (--out).\n");
     process.exitCode = 1;
   } else {
-    const built = await buildEdge(resolve(values.out));
+    const built = await buildEdge(resolve(values.out), values.release === undefined || values.release === "" ? UNRELEASED : values.release);
     process.stdout.write(
       `${built.modules.map((module) => `${module.name} (${module.type})`).join(", ")} and ${BUNDLE_DESCRIPTION} in ${resolve(values.out)}\n`,
     );

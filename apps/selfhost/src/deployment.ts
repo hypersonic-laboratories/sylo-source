@@ -11,6 +11,8 @@ export const deployment: Deployment = {
   // the BACKEND binding, so its outbound network stays public-only.
   backendUrl: (origin) => origin,
   outbound: ["public"],
+  // The server proves itself with the identity key its first start makes, and its edge and backend are given the key's id.
+  identity: true,
   read(env: Environment, problems: string[]) {
     const signing = env[SIGNING] === "" ? undefined : env[SIGNING];
     if (signing !== undefined && signing !== "production" && signing !== "staging") {

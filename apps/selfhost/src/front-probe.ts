@@ -25,6 +25,13 @@ export const PATH_CASES = [
   "/CONNECT",
   "/connect/",
   "/v1/map/..%2f..%2fdev",
+  "/.well-known/sylo-server",
+  // The front door's matcher ignores case and decodes escapes, so these reach the edge, which has no route by another spelling: its plain 404.
+  "/.WELL-KNOWN/SYLO-SERVER",
+  "/%2ewell-known/sylo-server",
+  "/.well-known/sylo-server/",
+  "/.well-known/sylo-serverx",
+  "/.well-known/acme-challenge/probe",
 ] as const;
 
 /** What a client forges, each from a documentation range, on an edge route and a backend one. */

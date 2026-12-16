@@ -15,9 +15,11 @@ export function readServiceKey(secret: string | undefined): { readonly name: str
   return name === undefined || seed?.length !== 32 ? undefined : { name, seed };
 }
 
-/** The edge's service key as the Worker reads it, and the environment the edge serves, which its core instance is made for. */
+/** The edge's service key as the Worker reads it, and the environment the edge serves, which its core instance is made for, with its server where it has one. */
 export interface ServiceKeyInit {
   readonly environment: Environment;
+  /** A standalone server's key id, which every crypto instance it makes names (`instanceOptions`); absent everywhere else. */
+  readonly server?: Uint8Array;
   readonly name: string;
   readonly seed: Uint8Array;
 }
@@ -27,7 +29,8 @@ export interface ServiceKeyInit {
  * the seed is wiped once the core holds it. The core reads optional members only as own members, so each request is built member by member.
  */
 export function coreSigner(module: CompiledModule, init: ServiceKeyInit): ServiceSigner {
-  const key = SyloCrypto.instantiate(module, { environment: init.environment }).importServiceKey(init.seed);
+  const instance = init.server === undefined ? { environment: init.environment } : { environment: init.environment, server: init.server };
+  const key = SyloCrypto.instantiate(module, instance).importServiceKey(init.seed);
   init.seed.fill(0);
   return {
     key: init.name,

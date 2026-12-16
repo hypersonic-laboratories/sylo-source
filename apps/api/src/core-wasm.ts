@@ -4,12 +4,12 @@
 
 import { createHash } from "node:crypto";
 
-import { type BundleChain, type Pin as CorePin, SyloCrypto, SyloCryptoError, type TapeMap } from "@sylo/crypto";
+import { type BundleChain, type Pin as CorePin, type InstanceOptions, SyloCrypto, SyloCryptoError, type TapeMap } from "@sylo/crypto";
 import { loadModule } from "@sylo/crypto/node";
 import type { PlaceToken } from "@sylo/protocol/api/routes";
 import type { Header } from "@sylo/protocol/api/rules";
 import { decodeBase64url } from "@sylo/protocol/base64url";
-import { ENVIRONMENTS, type Environment } from "./config.ts";
+import { type Config, ENVIRONMENTS, type Environment } from "./config.ts";
 import {
   type CancelRecord,
   type ChainTrust,
@@ -82,9 +82,19 @@ export interface CoreLimits {
  */
 export const CORE_LIMITS: CoreLimits = { renewAbove: 1_073_741_824, renewEveryMs: 600_000 };
 
-/** The release build of the core, loaded from the package's own file, as `environment`'s verifier: in production it refuses every dev device. */
-export async function loadCore(environment: Environment): Promise<Core> {
-  return wasmCore(SyloCrypto.instantiate(await loadModule(), { environment, maxCallBytes: MAX_CALL_BYTES }));
+/**
+ * The release build of the core, loaded from the package's own file, as the verifier of the environment the backend checks under: in production it
+ * refuses every dev device. On a standalone server it is made for that server, so it takes only accounts whose chain names it (crypto objects spec,
+ * rule 367).
+ */
+export async function loadCore(placement: Pick<Config, "environment" | "standalone">): Promise<Core> {
+  return wasmCore(SyloCrypto.instantiate(await loadModule(), coreOptions(placement)));
+}
+
+/** What the backend's one instance is made with: with no standalone server, exactly as before; on one, also its server's key id. */
+export function coreOptions(placement: Pick<Config, "environment" | "standalone">): InstanceOptions {
+  const { environment, standalone } = placement;
+  return standalone === undefined ? { environment, maxCallBytes: MAX_CALL_BYTES } : { environment, maxCallBytes: MAX_CALL_BYTES, server: standalone.server };
 }
 
 /**

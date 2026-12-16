@@ -6,6 +6,7 @@ import { PRODUCTION_GLITCHTIP_HOST } from "./errors.ts";
 import worker, { type EdgeEnv } from "./main.ts";
 import { WARNINGS_HEADER } from "./services/choose.ts";
 import { checkSessionToken } from "./session.ts";
+import { type TestServer, testServer } from "./test-server.ts";
 import { accountOf, keysSecret, mintToken, type SessionKey, sessionKey } from "./test-session.ts";
 
 /** What a standalone server's configuration does not bind: Cloudflare's own resources, and the tests' Max list, which names a dev user. */
@@ -24,15 +25,25 @@ const NOT_BOUND = [
 ];
 
 let key: SessionKey;
+let server: TestServer;
+let another: TestServer;
 
 beforeAll(async () => {
   key = await sessionKey("session-1");
+  server = testServer();
+  another = testServer();
 });
 
-/** A standalone server's edge: the backend's session keys, its address and the edge's service key, and nothing of Cloudflare's. */
+/** A standalone server's edge: the backend's session keys, its address, the edge's service key and the server's identity, and nothing of Cloudflare's. */
 function standalone(overrides: Partial<EdgeEnv> = {}): EdgeEnv {
   const kept = Object.entries(env as unknown as Record<string, unknown>).filter(([name]) => !NOT_BOUND.includes(name));
-  return { ...(Object.fromEntries(kept) as unknown as EdgeEnv), SYLO_ENV: "standalone", SESSION_TOKEN_KEYS: keysSecret(key), ...overrides };
+  return {
+    ...(Object.fromEntries(kept) as unknown as EdgeEnv),
+    SYLO_ENV: "standalone",
+    SESSION_TOKEN_KEYS: keysSecret(key),
+    ...server.variables,
+    ...overrides,
+  };
 }
 
 async function health(bindings: EdgeEnv): Promise<[number, string]> {
@@ -66,6 +77,62 @@ describe("a standalone server's health check", () => {
     const { EDGE_SERVICE_KEY: _key, ...noKey } = standalone();
     for (const unfit of [noBackend, noKey, standalone({ BACKEND_URL: "http://backend.example.com" }), standalone({ EDGE_SERVICE_KEY: "no-key" })]) {
       expect(await health(unfit)).toEqual([503, "backend_unconfigured\n"]);
+    }
+  });
+});
+
+describe("what a standalone server's health check asks of its identity", () => {
+  it("fails without an identity key it can read, as no app could set the server up or reach it", async () => {
+    const unset = null as unknown as string;
+    for (const change of [
+      { SERVER_KEY: undefined },
+      { SERVER_KEY: unset },
+      { SERVER_KEY: "x".repeat(43) },
+      { SERVER_KEY: `${server.variables.SERVER_KEY}A` },
+      { SERVER_KEY_ID: undefined },
+      { SERVER_KEY_ID: unset },
+      { SERVER_KEY_ID: server.variables.SERVER_KEY_ID.slice(2) },
+    ]) {
+      expect(await health(standalone(change as Partial<EdgeEnv>)), JSON.stringify(change)).toEqual([503, "server_key_invalid\n"]);
+    }
+  });
+
+  it("fails on a key whose id isn't the one its configuration names, the one its backend's core is made for", async () => {
+    expect(await health(standalone({ SERVER_KEY_ID: another.variables.SERVER_KEY_ID }))).toEqual([503, "server_key_mismatch\n"]);
+    expect(await health(standalone({ SERVER_KEY: another.variables.SERVER_KEY }))).toEqual([503, "server_key_mismatch\n"]);
+  });
+
+  it("fails when what its proofs state is missing or out of the form the core takes, so it would make no proof", async () => {
+    const unset = null as unknown as string;
+    for (const change of [
+      { SERVER_ORIGIN: undefined },
+      { SERVER_ORIGIN: unset },
+      { SERVER_ORIGIN: "http://server.example.com" },
+      { SERVER_ORIGIN: "https://Server.example.com" },
+      { SERVER_ORIGIN: "https://server.example.com/" },
+      { SERVER_ORIGIN: "https://server.example.com:443" },
+      { SERVER_ORIGIN: "https://[2001:db8:0:0:0:0:0:1]" },
+      { SIGN_IN_CODE: undefined },
+      { SIGN_IN_CODE: "sms" },
+      { SYLO_RELEASE: undefined },
+      { SYLO_RELEASE: "" },
+      { SYLO_RELEASE: "x".repeat(65) },
+    ]) {
+      expect(await health(standalone(change as Partial<EdgeEnv>)), JSON.stringify(change)).toEqual([503, "server_proof_unconfigured\n"]);
+    }
+    expect(await health(standalone({ SERVER_ORIGIN: "https://[2001:db8::1]:8443", SIGN_IN_CODE: "email" }))).toEqual([200, "ok"]);
+  });
+
+  it("names its environment first: an environment it can't sign under is said before anything of its key", async () => {
+    const { SERVER_KEY: _key, ...keyless } = standalone({ STANDALONE_ENVIRONMENT: "local" });
+    expect(await health(keyless as EdgeEnv)).toEqual([503, "standalone_environment_invalid\n"]);
+  });
+
+  it("asks nothing of an identity on Sylo's own deployments, whatever is set there", async () => {
+    const { DEV_TOKENS: _tokens, KEYRELEASE: _binding, ADMIN_ACCOUNTS: _admins, ...local } = env as unknown as EdgeEnv;
+    for (const change of [{}, { SERVER_KEY: "x" }, { ...server.variables, SERVER_KEY_ID: another.variables.SERVER_KEY_ID }]) {
+      const response = await worker.fetch(new Request("https://edge.example.com/health"), { ...local, ...change } as EdgeEnv);
+      expect([response.status, await response.text()], JSON.stringify(Object.keys(change))).toEqual([200, "ok"]);
     }
   });
 });

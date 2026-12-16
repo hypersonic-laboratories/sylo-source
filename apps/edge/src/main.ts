@@ -1,5 +1,6 @@
 import cryptoModule from "@sylo/crypto/sylo_crypto.wasm";
 import { readKeySet } from "@sylo/protocol/keyrelease/key-set";
+import { SERVER_PROOF_PATH } from "@sylo/protocol/server-proof";
 import type { SlackDelivered, SlackEnvelope } from "@sylo/slack/contract";
 import { BoxHomeRoute } from "./box/home-route.ts";
 import { readHost, readWhere, WHERE_DEV_PATH } from "./box/mac-route.ts";
@@ -62,8 +63,10 @@ import { isPhoneRoute, phoneRoute } from "./phone/routes.ts";
 import { syloPhoneDesk } from "./phone-desk.ts";
 import { isPlaceRoute, networkPlace, type PlaceEnv, placeRoute } from "./place.ts";
 import { isPurgeRoute, purgeRoute } from "./purge.ts";
+import { serverProofRoute } from "./server-proof.ts";
 import { readServiceKey } from "./service-key.ts";
-import { placeMisconfiguration, placeWarnings, WARNINGS_HEADER } from "./services/choose.ts";
+import { placeMisconfiguration, placeWarnings, serverIdentityFor, WARNINGS_HEADER } from "./services/choose.ts";
+import { whenOffered } from "./services/services.ts";
 import { checkSessionToken, isSessionToken, sessionKeysValid } from "./session.ts";
 import type { SlackEnv } from "./slack/config.ts";
 import { readInstallConfig } from "./slack/config.ts";
@@ -127,8 +130,8 @@ function misconfiguration(env: EdgeEnv): string | undefined {
   if (production !== undefined) {
     return production;
   }
-  // A standalone server's own: the environment it signs under, which it may not guess.
-  const place = placeMisconfiguration(env);
+  // A standalone server's own: the environment it signs under, which it may not guess, and its identity key, without which no app can reach it.
+  const place = placeMisconfiguration(env, cryptoModule);
   if (place !== undefined) {
     return place;
   }
@@ -820,10 +823,15 @@ const DEV_ROUTES: Readonly<Record<string, (request: Request, env: EdgeEnv) => Pr
   "/dev/core-memory": coreMemoryForDev,
 });
 
-/** The routes that take no account: the health check and the site icons. */
+/** The routes that take no account: the health check, the site icons, and a server's proof where the place has a server's identity. */
 function openRoute(request: Request, env: EdgeEnv, pathname: string): Response | Promise<Response> | undefined {
   if (request.method === "GET" && pathname === "/health") {
     return health(env);
+  }
+  // Only a place with a server's identity has the route (crypto objects spec, rule 370); anywhere else the path is answered as any unknown one.
+  const identity = pathname === SERVER_PROOF_PATH ? whenOffered(serverIdentityFor(env)) : undefined;
+  if (identity !== undefined) {
+    return serverProofRoute(request, identity, cryptoModule);
   }
   return pathname === FAVICON_PATH ? faviconRoute(request, (url, init) => fetch(url, init), caches.default) : undefined;
 }

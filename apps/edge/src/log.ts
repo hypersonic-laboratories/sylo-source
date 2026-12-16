@@ -146,6 +146,7 @@ export type LogEvent =
   | "purge.refused"
   | "purge.wiped"
   | "place.answered"
+  | "server_proof.answered"
   | "sylo.purged"
   | "sylo.purged_composio"
   | "session.opened"

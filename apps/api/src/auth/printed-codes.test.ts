@@ -19,7 +19,7 @@ const BASE = {
   SESSION_TOKEN_KEYS: JSON.stringify({ "session-1": SESSION.publicKey }),
   SERVICE_KEYS: JSON.stringify({ "edge-1": keyPair().publicKey }),
 };
-const STANDALONE_ENV = { ...BASE, SYLO_ENV: "standalone", ALLOWED_EMAILS: "ana@example.com" };
+const STANDALONE_ENV = { ...BASE, SYLO_ENV: "standalone", ALLOWED_EMAILS: "ana@example.com", SERVER_KEY_ID: Buffer.alloc(32, 0x51).toString("base64url") };
 
 function capture(): { readonly lines: string[]; readonly write: (line: string) => void } {
   const lines: string[] = [];

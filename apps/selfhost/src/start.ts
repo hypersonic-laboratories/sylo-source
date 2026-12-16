@@ -1,12 +1,13 @@
-// The image's entry, run as root: checks the person's variables, prepares the volume, makes the first start's secrets, then starts Postgres
-// (unless DATABASE_URL names the person's own), runs the migrations, and starts the backend, the edge on workerd and the front door, each as its
-// own user under the supervisor, and prints what is known about the server. It exits 2 for something the person must change, 1 otherwise.
+// The image's entry, run as root: checks the person's variables, prepares the volume, makes the first start's secrets and keeps the server's identity
+// key, then starts Postgres (unless DATABASE_URL names the person's own), runs the migrations, and starts the backend, the edge on workerd and the front
+// door, each as its own user under the supervisor, and prints what is known about the server, its fingerprint among it. It exits 2 for something the
+// person must change, 1 otherwise.
 import { randomBytes } from "node:crypto";
 import { existsSync, linkSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { caddyfile } from "./caddyfile.ts";
 import { folder, isEmptyFile, Refusal, secureOwned, writeOwned } from "./files.ts";
-import { IMAGE, RUN, RUNTIME, USERS, type User, VOLUME } from "./layout.ts";
+import { IMAGE, ROOT, RUN, RUNTIME, USERS, VOLUME } from "./layout.ts";
 import { clusterFolder, clusterState, HBA, makeRoleStatements, newPasswordStatement, otherMajorRefusal } from "./postgres.ts";
 import {
   backendService,
@@ -20,15 +21,14 @@ import {
   migrateSpec,
   postgresService,
   STOP_BUDGET_MS,
+  serverKeyToolSpec,
   singleUserSpec,
 } from "./processes.ts";
-import { databaseFile, ensureKeys, KEY_FILES, type KeyPair, keepFile, type SecretsIo } from "./secrets.ts";
+import { databaseFile, ensureKeys, ensureServerKey, KEY_FILES, type KeyPair, keepFile, type SecretsIo, type ServerKeyPublic } from "./secrets.ts";
 import { spawnProcess } from "./spawn.ts";
 import { StartError, Supervisor } from "./supervisor.ts";
 import { BACKEND_BINDING, banner, readSettings, type Settings } from "./variables.ts";
 import { type BundleDescription, edgeConfig } from "./workerd-config.ts";
-
-const ROOT: User = { name: "root", uid: 0, gid: 0 };
 
 function log(event: string, fields: Readonly<Record<string, string | number>> = {}): void {
   process.stdout.write(`${JSON.stringify({ event, ...fields })}\n`);
@@ -83,6 +83,28 @@ function isKeyPair(value: unknown): value is KeyPair {
   return typeof value === "object" && value !== null && "private" in value && typeof value.private === "string" && "public" in value;
 }
 
+function isServerKeyPublic(value: unknown): value is ServerKeyPublic {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  const { identity, server, fingerprint } = value as Record<string, unknown>;
+  return typeof identity === "string" && typeof server === "string" && typeof fingerprint === "string";
+}
+
+/** What the server-key tool printed, as the start reads it: `public`'s parts, and with `new` the seed beside them. */
+async function serverKeyRun(
+  supervisor: Supervisor,
+  mode: "new" | "public",
+  seed?: string,
+): Promise<{ readonly private?: unknown; readonly public: ServerKeyPublic }> {
+  const printed: unknown = JSON.parse(await supervisor.run(serverKeyToolSpec(mode, seed)));
+  const known = typeof printed === "object" && printed !== null ? (printed as Record<string, unknown>) : {};
+  if (!isServerKeyPublic(known.public)) {
+    throw new StartError(`server-key ${mode} printed something else than a server key`);
+  }
+  return { private: known.private, public: known.public };
+}
+
 function secretsIo(supervisor: Supervisor): SecretsIo {
   return {
     exists: existsSync,
@@ -97,6 +119,17 @@ function secretsIo(supervisor: Supervisor): SecretsIo {
       return pair;
     },
     randomHex: (bytes) => randomBytes(bytes).toString("hex"),
+    read: (path) => readFileSync(path, "utf8"),
+    newServerKey: async () => {
+      const made = await serverKeyRun(supervisor, "new");
+      if (typeof made.private !== "string") {
+        throw new StartError("server-key new printed no key");
+      }
+      return { private: made.private, public: made.public };
+    },
+    serverKeyPublic: async (seed) => (await serverKeyRun(supervisor, "public", seed)).public,
+    // A file system's own folder aside: a new disk mounted at /data/blobs, as the README offers, comes with one.
+    holdsAnything: (path) => readdirSync(path).some((name) => name !== "lost+found"),
   };
 }
 
@@ -145,6 +178,10 @@ async function serve(settings: Settings, supervisor: Supervisor): Promise<number
   const bundle = JSON.parse(readFileSync(`${IMAGE.edgeBundle}/bundle.json`, "utf8")) as BundleDescription;
   const io = secretsIo(supervisor);
   log("keys", { state: await ensureKeys(io) });
+  const identity = settings.runsAs.identity ? await ensureServerKey(io) : undefined;
+  if (identity !== undefined) {
+    log("server_key", { state: identity.state });
+  }
   if (settings.database.kind === "inside") {
     await supervisor.start(postgresService(await preparePostgres(supervisor, io)));
   }
@@ -154,7 +191,7 @@ async function serve(settings: Settings, supervisor: Supervisor): Promise<number
   await supervisor.start(edgeService(settings, (line) => process.stdout.write(`${line}\n`)));
   writeOwned(CADDYFILE, caddyfile({ address: settings.address, certificates: settings.certificates, renewInterval: settings.renewInterval }), USERS.front);
   await supervisor.start(frontService());
-  process.stdout.write(`${banner(settings, bundle.settings).join("\n")}\n`);
+  process.stdout.write(`${banner(settings, bundle.settings, identity?.key.fingerprint).join("\n")}\n`);
   const ended = await supervisor.ended;
   log("server.stopping", { because: ended.name });
   await supervisor.stop();

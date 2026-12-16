@@ -64,7 +64,9 @@ from `apps/edge/.dev.vars`, one `NAME=value` per line, which git ignores; restar
   don't parse), `backend_unconfigured` (staging and production without the backend's https address in `BACKEND_URL` or a readable
   `EDGE_SERVICE_KEY`), `key_set_invalid` (a local `KEYRELEASE_KEY_SET` that breaks the key release spec's rule 4), `key_set_missing` (staging or
   production with the key-release Worker bound and no key set for it in the build), `standalone_environment_invalid` (a standalone server whose
-  `STANDALONE_ENVIRONMENT` names no environment it signs under), or `eu_jurisdiction_unavailable`. A passing check may also name warnings in a
+  `STANDALONE_ENVIRONMENT` names no environment it signs under), `server_key_invalid`, `server_key_mismatch` and `server_proof_unconfigured` (a
+  standalone server whose identity key is unreadable, isn't the one `SERVER_KEY_ID` names, or whose proofs' members are out of form), or
+  `eu_jurisdiction_unavailable`. A passing check may also name warnings in a
   `sylo-warnings` header, content-free codes apart by commas, its answer still `ok`: today only a standalone server's `spend_day_unreadable`
   ([`docs/architecture/standalone.md`](../../docs/architecture/standalone.md)).
 - `GET /connect`: the WebSocket to your Sylo. Its frames are the client protocol's:
@@ -95,6 +97,14 @@ from `apps/edge/.dev.vars`, one `NAME=value` per line, which git ignores; restar
   read it, 30 a minute from one source (`rate_limited` with `Retry-After: 60`), counted by Cloudflare's rate limiting binding `PLACE_LIMIT`
   keyed by the address's SHA-256 alone (staging and production bind it; a deployment without it, as local development, sets no limit). It
   logs only its status (`place.answered`), and answers `unavailable` without the service key.
+- `POST /.well-known/sylo-server`: a standalone server's proof of its identity (crypto objects spec, rule 370), and only there: on every other
+  deployment the path is answered as any unknown one. The body is `{"nonce": "<base64url of 32 bytes>"}` and nothing else, at most 256 bytes;
+  the answer `{"proof": "<base64url>"}`, a server proof the core makes with the server's key (`SERVER_KEY`) in an instance made for this one
+  request, naming the server's origin (`SERVER_ORIGIN`), the edge's connection and the backend on it, its release (`SYLO_RELEASE`), the backend
+  API's version and how a sign-in code arrives (`SIGN_IN_CODE`). No credentials, any origin may read it (a browser's preflight is answered), and
+  nothing of a request is kept; it logs only its status (`server_proof.answered`). Its refusals: `too_large` (413), `malformed` and
+  `invalid_request` (400), `not_found` (404) for another method, `unavailable` (503). It has no limit per source yet
+  ([`docs/architecture/standalone.md`](../../docs/architecture/standalone.md)).
 
 ## Connecting
 

@@ -5,8 +5,12 @@ import type { Address, Certificates } from "./variables.ts";
 
 /**
  * The edge's paths a server serves (apps/edge/src/main.ts `route`): its connection, its own routes of the backend API spec (`edge_place`,
- * `edge_purge`, `edge_cancel`, `edge_heads`), the connectors' callback, the site icons and the map. Everything else, `/health` among it, is
+ * `edge_purge`, `edge_cancel`, `edge_heads`), the connectors' callback, the site icons, the map, and the route the server proves its identity on
+ * (crypto objects spec, rule 370), that one path exactly: nothing else under `/.well-known/` is the edge's. Everything else, `/health` among it, is
  * the backend's. Left out: the dev and trace routes, the phone line's and Slack's webhooks, which a server of a person's own never runs.
+ *
+ * Caddy answers an ACME challenge (`/.well-known/acme-challenge/<token>`, on port 80) itself, before any route here, while its order waits for one; any
+ * other time that path, which no pattern here matches, reaches the backend, which answers 404.
  *
  * How Caddy 2.11's `path` matcher reads a request (its documentation, "Request matchers", path): it decodes the path's percent-escapes and resolves
  * its dot segments before it compares, collapses repeated slashes (no pattern here has two), ignores case, and treats slashes as significant (`/home/*`
@@ -27,6 +31,7 @@ export const EDGE_PATHS: readonly string[] = [
   "/v1/purge/*",
   "/v1/cancel/*",
   "/v1/heads/*",
+  "/.well-known/sylo-server",
 ];
 
 export interface FrontDoorInput {

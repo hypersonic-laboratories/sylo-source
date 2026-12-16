@@ -4,6 +4,7 @@
 // a person tries it.
 
 import type { FlightStatus, Places } from "@sylo/cli/context";
+import type { CompiledModule, Environment } from "@sylo/crypto";
 import { LIBRARY_TOTALS, type LibraryTotals } from "@sylo/loop/artifact-store";
 import type { Ceiling } from "@sylo/loop/extract";
 import type { ImageEngine } from "@sylo/loop/feed-image-check";
@@ -78,6 +79,20 @@ export interface BackendTransport {
   readonly fetch: typeof fetch;
 }
 
+/**
+ * A server's own identity (crypto objects spec, rules 363 and 368): the key a server a person runs by themselves made at its first start. Sylo's own
+ * deployments and a home have none: their crypto instances are made with no server, and nothing there answers for one.
+ */
+export interface ServerIdentity {
+  /** The key id (rule 12) of the identity key, a public value: every crypto instance here is made with it as its server (rule 367). */
+  readonly server: Uint8Array;
+  /**
+   * A proof for one device's nonce asked over HTTP (rules 363 and 370), made now by the core, in an instance of `module` that holds the key for this
+   * one proof; the core's code when it refuses. The connection proofs, once wired, are made here with the same key.
+   */
+  prove(module: CompiledModule, nonce: Uint8Array): { readonly ok: true; readonly proof: Uint8Array } | { readonly ok: false; readonly code: string };
+}
+
 /** The place's own outbound fetch, read at each call, so a test's stand-in for the global one is the one used. */
 export const OUTBOUND: BackendTransport = Object.freeze({ fetch: (input: RequestInfo | URL, init?: RequestInit) => fetch(input, init) });
 
@@ -146,10 +161,48 @@ export interface Services {
    * same container, so its outbound can stay public-only. A home's records and routes go through its keeper (`HomeBackend`), so it has none.
    */
   readonly backendTransport: Service<BackendTransport>;
+  /**
+   * The server's own identity key, which only a server a person runs by themselves has: its proofs are made with it, and every crypto instance the place
+   * makes is made for its server. The cloud and a home have none, by design; a standalone server not given one it can read is `not_configured`, and makes
+   * no crypto instance at all (`instanceServer`).
+   */
+  readonly serverIdentity: Service<ServerIdentity>;
 }
 
 export function notHere(reason: NotHereReason): NotHere {
   return { notHere: reason };
+}
+
+/** A crypto instance asked for where the place should have a server's identity and has none it can read: none is made, so nothing opens. */
+export class ServerIdentityMissing extends Error {
+  override readonly name = "ServerIdentityMissing";
+}
+
+/**
+ * What every crypto instance here is made with beside its environment (crypto objects spec, rule 367): its server where the place has an identity, and
+ * nothing where it has none by design, so every other place's instances are made exactly as before. Where the identity is missing it throws: an instance
+ * with no server would open accounts made for none, which a server of a person's own never holds.
+ */
+export function instanceServer(services: Pick<Services, "serverIdentity">): { readonly server?: Uint8Array } {
+  const identity = services.serverIdentity;
+  if (!("notHere" in identity)) {
+    return { server: identity.server.slice() };
+  }
+  if (identity.notHere === "not_configured") {
+    throw new ServerIdentityMissing("this server's identity key is not configured, so no crypto instance is made");
+  }
+  return {};
+}
+
+/** A crypto instance's options as this place makes every one: the environment it serves, and its server where the place has one (`instanceServer`). */
+export interface InstanceFor {
+  readonly environment: Environment;
+  readonly server?: Uint8Array;
+}
+
+/** The options every crypto instance the edge makes is made with: `{ environment }` alone wherever the place has no server's identity, as before. */
+export function instanceOptions(environment: Environment, services: Pick<Services, "serverIdentity">): InstanceFor {
+  return { environment, ...instanceServer(services) };
 }
 
 /** Whether the person's own Chrome is the only browser here: this place has none of Sylo's own (the commands spec, rule 214). */

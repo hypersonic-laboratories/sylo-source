@@ -12,6 +12,8 @@ export const deployment: Deployment = {
   // A local edge fetches the backend's loopback port with its global fetch, which its outbound network must then allow.
   backendUrl: () => `http://127.0.0.1:${PORTS.backend}`,
   outbound: ["public", "127.0.0.1/32"],
+  // A local edge and backend have no server identity: a trial's own build makes and gives none.
+  identity: false,
   read(env: Environment, problems: string[]) {
     const keys = env[DEV_SIGN_IN]?.trim() || undefined;
     if (keys !== undefined && !keys.startsWith("{")) {

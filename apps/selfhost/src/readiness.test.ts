@@ -7,12 +7,18 @@ describe("the edge's health at start", () => {
     expect(edgeReadiness(undefined)).toBe(false);
   });
 
-  it.each(["session_keys_invalid", "backend_unconfigured", "standalone_environment_invalid", "key_set_missing", "unknown_environment"])(
-    "stops the start on %s, naming it",
-    (code) => {
-      expect(edgeReadiness({ status: 503, body: code })).toBe(code);
-    },
-  );
+  it.each([
+    "session_keys_invalid",
+    "backend_unconfigured",
+    "standalone_environment_invalid",
+    "server_key_invalid",
+    "server_key_mismatch",
+    "server_proof_unconfigured",
+    "key_set_missing",
+    "unknown_environment",
+  ])("stops the start on %s, naming it", (code) => {
+    expect(edgeReadiness({ status: 503, body: code })).toBe(code);
+  });
 
   it("names nothing but a code, and keeps waiting on any other answer", () => {
     expect(edgeReadiness({ status: 503, body: "Service Unavailable <html>" })).toBe(false);

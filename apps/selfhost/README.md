@@ -15,8 +15,11 @@ image's build leaves that file out, and a test reads the Dockerfile to check tha
 From the repository's root (this repository or the public copy `pnpm oss --to <folder>` writes; both build the same image):
 
 ```sh
-docker build -f apps/selfhost/Dockerfile -t sylo-server .
+docker build -f apps/selfhost/Dockerfile -t sylo-server --build-arg SYLO_RELEASE="$(git rev-parse --short=12 HEAD)" .
 ```
+
+`SYLO_RELEASE` is the image's release, 1 to 64 letters, digits and `. _ + -`: a version or the commit. The server's proofs name it, so an app shows it
+and can tell a server that needs updating, and the banner prints it. Unset, the image says it is `unreleased`.
 
 The build compiles the crypto core's release module as the backend's image does (its crate gates included), the backend's open edition
 (`apps/api/src/commercial` is removed first, as the public copy has none), and the edge's bundle with wrangler's dry run (`src/build.ts`).
@@ -32,6 +35,11 @@ file, so the lane that adds the var sees it in `checks`. No CI job builds the im
 docker run -d --name sylo --restart unless-stopped -p 80:80 -p 443:443 -v sylo-data:/data \
   -e SYLO_ADDRESS=203.0.113.7 -e OPENROUTER_API_KEY -e SYLO_ALLOWED_EMAILS=person@example.com sylo-server
 ```
+
+At every start, once every process is up, the server prints a banner beginning with its address and its **fingerprint**, twenty symbols in four
+groups of five (`K7MPQ-9WX4J-3HDRT-ZB8EN`). The fingerprint is the server's identity key's, which the app shows when the person points it at this
+server: they compare the two before the app trusts it. It is not a secret, and it stays the same across restarts, upgrades and a new address, for as
+long as the volume keeps the key.
 
 A server needs a public address, with ports 80 and 443 reachable from the internet: the start refuses an address the internet can't reach
 (private, shared, loopback, link-local), as Let's Encrypt issues no certificate for one. A machine reachable only on a home network is not
@@ -79,8 +87,9 @@ Known limits of this version:
 
 - No request rate limit at the front door. The edge's own limits on `/v1/place` and the tunnel route are Cloudflare bindings, absent on
   workerd, so those two routes take any number of requests here (the tunnel refuses each, as no account has a home), and Caddy's standard build
-  has no limiter. This is open: a limiter inside the edge for the standalone deployment, where the cloud's limiter plugs in, closes it before the
-  image is published.
+  has no limiter. The proof's route (`/.well-known/sylo-server`) has none either: anyone may ask it, as an app must before it signs in, and each ask
+  costs the server one crypto instance's start and one signature, with nothing kept. This is open: a limiter inside the edge for the standalone
+  deployment, where the cloud's limiter plugs in, closes it before the image is published.
 - No Slack and no phone line. The front door sends the edge's Slack and phone webhooks (`/slack/`, `/phone/`) and its developer-only paths
   (`/dev/`, `/debug/traces/`) to the backend, which answers 404; the edge refuses its developer-only paths on a standalone server anyway.
 - No server reachable only on a home network (above).
@@ -109,14 +118,26 @@ The volume, `/data`:
 | `objects/` | `sylo-edge` | Every account's Durable Objects, in workerd's SQLite |
 | `blobs/` | `sylo-api` | The backend's blobs (`BLOB_DIR`), linked into place once checked, so the file system must take hard links (the start checks) |
 | `caddy/` | `sylo-front` | The certificates and the ACME account; losing it means new orders, which Let's Encrypt limits per address |
-| `keys/` | root, `0711` | `backend.env` (`sylo-api`), `edge.env` (`sylo-edge`), `database.env` (`sylo-api`), each `0600`, given its owner and mode again at every start; an empty one stops the start, naming it |
+| `keys/` | root, `0711` | `backend.env` (`sylo-api`), `edge.env` (`sylo-edge`), `database.env` (`sylo-api`) and `server.env` (`sylo-edge`, the server's identity key), each `0600`, given its owner and mode again at every start, an empty one stopping the start by name; and `server-id.env` (root, `0644`), the key's public id, which the backend and the edge both read |
 
 One volume is one file system, so the blobs and Postgres share its disk, and a full disk stops both. To keep blobs on another disk, mount a second
 volume at `/data/blobs` (`-v sylo-blobs:/data/blobs` beside `-v sylo-data:/data`): the start takes the folder as it finds it, gives it to the
 backend's user and checks it takes hard links.
 
 Made at the first start and kept: the session tokens' key pair and the edge's service key (by the backend's own `session-key` and
-`service-key` tools), the edge's `HOME_TOKEN_KEY`, and the inside database's password. Each file is written whole (written beside, synced,
+`service-key` tools), the edge's `HOME_TOKEN_KEY`, the inside database's password, and the server's identity key (by the crypto core, through the
+backend's `server-key` tool, run as the edge's user so the backend's never holds it).
+
+The identity key is never made again over one the volume had: it is the identity of every account on the server, which every app set up for it
+pinned, so another key is another server to them, and the accounts on it can't be opened. A start finding `server.env` gone from a volume that had
+a key (its id is kept in `server-id.env`) or that a server ran on (any of `/data/postgres`, `/data/objects`, `/data/blobs` or `/data/caddy` holds
+anything but a file system's `lost+found`, each written only after the first start made its key) stops, exit 2, naming which, and says to restore
+the file from a backup of the volume; a `server.env` that is empty, holds another key than that id, or holds no key, stops it the same way.
+Starting on a new volume instead makes a new server: every app set up for this one stops and shows that the server changed, and the accounts on
+this one can't be opened there. Back the volume up whole, or at least `/data/keys/server.env` and `server-id.env`, which are as private as the
+volume: whoever holds the key and the address can be the server. With a database of your own (`DATABASE_URL`) the database is not asked: a new
+volume on it makes a new key, and the accounts in it can't be opened, so before a new volume's first start copy both key files onto it, into
+`/data/keys`. Each file is written whole (written beside, synced,
 renamed, its folder synced). The backend reads its file with Node's `--env-file`, workerd's through a shell running as its user. The role's
 statement runs in single-user Postgres with `log_min_error_statement=panic`, so a failing one is never echoed, password and all, to the output.
 
@@ -130,7 +151,7 @@ health check (`src/health.ts`) fails on one.
 18444 and 18480 on loopback:
 
 ```sh
-node --conditions=@sylo/source apps/selfhost/src/trials.ts --image sylo-server          # missing, frontdoor, start, paths, forged, signin, restart, kill, outside, pebble
+node --conditions=@sylo/source apps/selfhost/src/trials.ts --image sylo-server          # missing, frontdoor, start, paths, forged, signin, identity, restart, kill, outside, pebble
 node --conditions=@sylo/source apps/selfhost/src/trials.ts --image sylo-server --key-file apps/edge/.dev.vars turn kill-turn measure
 ```
 
@@ -140,7 +161,11 @@ a doubled slash, capitals, a trailing slash), the address headers when a client 
 `Forwarded`, and one request from outside the container through a published port, with the address it arrived as. `paths` asks the same
 paths of the whole server and checks each answer and which layer gave it. `forged` sends 40 pairing lookups that find nothing, each forging
 another `X-Real-IP`, and expects the 31st to wait: the backend counts each by the address it really came from, so a forged header buys no new
-allowance. `signin` tries the printed code. `pebble` gets a certificate from Pebble, Let's Encrypt's test server, on a Docker network of its own
+allowance. `signin` tries the printed code. `identity` asks the server for its proof through the front door as an app does, with the crypto core of
+the repository's own build as the app's: the proof verifies, the fingerprint the client computes from the proof's key is the one the banner printed,
+an install pinned to that key passes and refuses a replayed answer and one for another address, the key files have their owners and modes, the edge's
+log of the route holds its status alone, a restart prints the same fingerprint, and a server on a fresh volume (published on 18444) prints another,
+at which the pinned install stops (`server_changed`). `pebble` gets a certificate from Pebble, Let's Encrypt's test server, on a Docker network of its own
 (`--renewal` waits for the unattended renewal of its ten-minute certificate).
 
 The second line signs dev users in through the front door with the terminal client (`tools/chat`) and talks to the model. A standalone server

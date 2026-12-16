@@ -10,6 +10,7 @@ const BUNDLE: BundleDescription = {
   compatibilityFlags: ["nodejs_compat"],
   settings: { MODEL_ID: "provider/model-1", CORE_MEMORY: "1" },
   imageSandbox: { code: "image-sandbox.js", wasm: "image-sandbox.wasm" },
+  release: "2026.12.1",
 };
 
 describe("the edge's workerd configuration", () => {
@@ -20,6 +21,14 @@ describe("the edge's workerd configuration", () => {
     expect(config).toContain('(name = "SYLO", durableObjectNamespace = "Sylo")');
     expect(config).toContain('durableObjectStorage = (localDisk = "objects")');
     expect(config).not.toMatch(/NewsPool|PhoneCall|NEWS_POOL|PHONE_CALL|KEYRELEASE|COUNTS|IMAGES"|BOX_BACKUPS/);
+  });
+
+  it("binds the image's release as the edge's SYLO_RELEASE, which its proofs name, and refuses one a proof's release couldn't hold", () => {
+    expect(config).toContain('(name = "SYLO_RELEASE", text = "2026.12.1")');
+    for (const release of ["", "with space", "x".repeat(65), '1"2', "-leading"]) {
+      expect(() => edgeConfig({ bundle: { ...BUNDLE, release }, environment: [], backendBinding: "BACKEND", outbound: ["public"] }), release).toThrow();
+    }
+    expect(() => edgeConfig({ bundle: BUNDLE, environment: ["SYLO_RELEASE"], backendBinding: "BACKEND", outbound: ["public"] })).toThrow(/twice/);
   });
 
   it("embeds each module and keeps the edge's compatibility settings", () => {

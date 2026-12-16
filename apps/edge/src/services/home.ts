@@ -49,5 +49,7 @@ export function homeServices(env: LocalEnv & HomeImagesEnv & HomeGatewayEnv & Re
     receipts: { against: "home_device" },
     // The account's routes go through the keeper (`HomeBackend`), never a backend's address.
     backendTransport: notHere("home"),
+    // A home serves an account of Sylo's cloud, whose chain names no server.
+    serverIdentity: notHere("home"),
   };
 }

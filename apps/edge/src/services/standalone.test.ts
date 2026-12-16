@@ -5,8 +5,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { reachBox } from "../box/reach.ts";
 import { HOME_RECEIPTS, receiptKeysFor } from "../keyrelease.ts";
 import type { LogEvent, LogFields } from "../log.ts";
-import { placeWarnings, servicesFor } from "./choose.ts";
-import { notHere, OUTBOUND, whenOffered } from "./services.ts";
+import { TEST_SERVER_ORIGIN, testServer } from "../test-server.ts";
+import { placeWarnings, serverIdentityFor, servicesFor } from "./choose.ts";
+import { instanceServer, notHere, OUTBOUND, ServerIdentityMissing, whenOffered } from "./services.ts";
 import { standaloneServices } from "./standalone.ts";
 
 afterEach(() => {
@@ -45,6 +46,8 @@ describe("a standalone server's services", () => {
     expect(services.computers).toEqual({ reaches: "hosts" });
     expect(services.receipts).toEqual(notHere("standalone"));
     expect(services.backendTransport).toBe(OUTBOUND);
+    // No identity key was given: no crypto instance is made, rather than one with no server.
+    expect(services.serverIdentity).toEqual(notHere("not_configured"));
   });
 
   it("read no live Hub whatever HUB_LIVE says, nor a news pool, both being ours or the cron's", () => {
@@ -145,5 +148,61 @@ describe("what a release's receipt is checked against", () => {
     expect(servicesFor({ SYLO_ENV: "production" }).receipts).toEqual({ against: "key_set" });
     expect(receiptKeysFor({}, "home", servicesFor({ SYLO_ENV: "home" }).receipts)).toBe(HOME_RECEIPTS);
     expect(receiptKeysFor({}, undefined, servicesFor({}).receipts)).toBeUndefined();
+  });
+});
+
+describe("a standalone server's identity", () => {
+  it("is its key's id and the core's proofs with its key, given the key, its id, its origin, its release and how its codes arrive", () => {
+    const server = testServer();
+    const identity = whenOffered(servicesFor({ SYLO_ENV: "standalone", ...server.variables }).serverIdentity);
+    expect(identity?.server).toEqual(server.id);
+    expect(instanceServer({ serverIdentity: identity ?? notHere("not_configured") })).toEqual({ server: server.id });
+  });
+
+  it("is not configured, and makes no crypto instance, with any part of it missing or out of form, or an environment it can't sign under", () => {
+    const { variables } = testServer();
+    const unfit: Record<string, unknown>[] = [
+      { SERVER_KEY: undefined },
+      { SERVER_KEY: null },
+      { SERVER_KEY: `${variables.SERVER_KEY}A` },
+      { SERVER_KEY_ID: undefined },
+      { SERVER_KEY_ID: variables.SERVER_KEY_ID.slice(1) },
+      { SERVER_ORIGIN: undefined },
+      { SERVER_ORIGIN: "http://server.example.com" },
+      { SIGN_IN_CODE: undefined },
+      { SIGN_IN_CODE: "Email" },
+      { SYLO_RELEASE: undefined },
+      { SYLO_RELEASE: "" },
+      { STANDALONE_ENVIRONMENT: "local" },
+    ];
+    for (const change of unfit) {
+      const services = servicesFor({ SYLO_ENV: "standalone", ...variables, ...change });
+      expect(services.serverIdentity, JSON.stringify(change)).toEqual(notHere("not_configured"));
+      expect(() => instanceServer(services), JSON.stringify(change)).toThrow(ServerIdentityMissing);
+    }
+  });
+
+  it("is none, by design, in the cloud and at a home, whatever is set, so their instances are made with no server", () => {
+    const { variables } = testServer();
+    for (const deployment of ["local", "staging", "production", undefined]) {
+      const services = servicesFor({ SYLO_ENV: deployment, ...variables });
+      expect(services.serverIdentity, deployment).toEqual(notHere("cloud"));
+      expect(instanceServer(services), deployment).toEqual({});
+    }
+    expect(servicesFor({ SYLO_ENV: "home", ...variables }).serverIdentity).toEqual(notHere("home"));
+    expect(instanceServer(servicesFor({ SYLO_ENV: "home", ...variables }))).toEqual({});
+  });
+
+  it("is picked for the Worker's own routes exactly as each place's services say it", () => {
+    const { variables, id } = testServer();
+    for (const deployment of ["local", "staging", "production", "home", "standalone", "unknown", undefined]) {
+      for (const handed of [{}, variables, { ...variables, SERVER_ORIGIN: TEST_SERVER_ORIGIN.replace("https", "http") }]) {
+        const picked = serverIdentityFor({ SYLO_ENV: deployment, ...handed });
+        const placed = servicesFor({ SYLO_ENV: deployment, ...handed }).serverIdentity;
+        const kind = (identity: typeof picked) => ("notHere" in identity ? identity : { server: identity.server });
+        expect(kind(picked), `${deployment} ${Object.keys(handed).length}`).toEqual(kind(placed));
+      }
+    }
+    expect(whenOffered(serverIdentityFor({ SYLO_ENV: "standalone", ...variables }))?.server).toEqual(id);
   });
 });

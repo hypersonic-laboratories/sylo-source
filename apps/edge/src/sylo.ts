@@ -865,7 +865,7 @@ import { routineSendWords, type SendWords, taskSendWords, turnSendWords } from "
 import { senderWords } from "./sent-from-words.ts";
 import { coreSigner, readServiceKey } from "./service-key.ts";
 import { servicesFor } from "./services/choose.ts";
-import { onlyTheirChrome, type Services, whenOffered } from "./services/services.ts";
+import { instanceOptions, onlyTheirChrome, type Services, whenOffered } from "./services/services.ts";
 import { planSaidBy } from "./services/spend-day.ts";
 import { sessionControl } from "./session-control.ts";
 import { PendingControls, planOf } from "./session-control-pending.ts";
@@ -16619,9 +16619,10 @@ export class Sylo extends DurableObject<SyloEnv> {
       return undefined;
     }
     const core = (): SyloCrypto => {
-      this.#appSealCrypto ??= SyloCrypto.instantiate(cryptoModule, {
-        environment: cryptoEnvironment(readDeployment(this.env.SYLO_ENV), this.env) ?? "local",
-      });
+      this.#appSealCrypto ??= SyloCrypto.instantiate(
+        cryptoModule,
+        instanceOptions(cryptoEnvironment(readDeployment(this.env.SYLO_ENV), this.env) ?? "local", this.#services),
+      );
       return this.#appSealCrypto;
     };
     return appSealFor(this.env, {
@@ -17195,7 +17196,7 @@ export class Sylo extends DurableObject<SyloEnv> {
     const seed = text === undefined ? undefined : (JSON.parse(text) as HubSeed);
     const core = (): HubCore => {
       // The Hub's checks use no key, so this instance is apart from the object's keys and drops nothing of theirs.
-      this.#hubCrypto ??= SyloCrypto.instantiate(cryptoModule, { environment: cryptoEnvironment(deployment, this.env) ?? "local" });
+      this.#hubCrypto ??= SyloCrypto.instantiate(cryptoModule, instanceOptions(cryptoEnvironment(deployment, this.env) ?? "local", this.#services));
       return this.#hubCrypto;
     };
     // The desk reads staging's Hub (`env` below): production's seed is not read here yet, so its live head is not looked for either.
@@ -24499,9 +24500,10 @@ export class Sylo extends DurableObject<SyloEnv> {
     if (keys !== undefined) {
       return (input) => keys.sealTrace(input);
     }
-    this.#traceCrypto ??= SyloCrypto.instantiate(cryptoModule, {
-      environment: cryptoEnvironment(readDeployment(this.env.SYLO_ENV), this.env) ?? "local",
-    });
+    this.#traceCrypto ??= SyloCrypto.instantiate(
+      cryptoModule,
+      instanceOptions(cryptoEnvironment(readDeployment(this.env.SYLO_ENV), this.env) ?? "local", this.#services),
+    );
     const crypto = this.#traceCrypto;
     return (input) => {
       const sealed = crypto.sealTrace(input);
@@ -25222,13 +25224,15 @@ function sealedFor(
   deployment: Deployment | undefined,
   account: Uint8Array,
   log: Log,
-  services: Pick<Services, "keptTotals" | "backendTransport">,
+  services: Pick<Services, "keptTotals" | "backendTransport" | "serverIdentity">,
 ): Sealed {
   const environment = cryptoEnvironment(deployment, env);
   if (deployment === undefined || environment === undefined) {
     throw new Error("a sealed Sylo needs a known deployment");
   }
-  const keys = new SyloKeys(cryptoModule, environment, account, storage);
+  // On a standalone server the keys' instance is made for its server, so it opens only accounts whose chain names it; elsewhere exactly as before.
+  const instance = instanceOptions(environment, services);
+  const keys = new SyloKeys(cryptoModule, instance, account, storage);
   const store = new SealedStore(storage, keys, log, services.keptTotals);
   if (isHome(deployment)) {
     // At home the records stay in this storage and the account's routes go through the computer's keeper: no key of ours is bound there.
@@ -25238,7 +25242,7 @@ function sealedFor(
   if (env.BACKEND_URL === undefined || env.BACKEND_URL === "" || serviceKey === undefined) {
     return { keys, store, backend: undefined };
   }
-  const signer = coreSigner(cryptoModule, { environment, name: serviceKey.name, seed: serviceKey.seed });
+  const signer = coreSigner(cryptoModule, { ...instance, name: serviceKey.name, seed: serviceKey.seed });
   const way = whenOffered(services.backendTransport);
   const client = new BackendClient({ url: env.BACKEND_URL, account: encodeBase64url(account), signer, ...(way === undefined ? {} : { fetch: way.fetch }) });
   return { keys, store, backend: new SyloBackend(client, keys) };

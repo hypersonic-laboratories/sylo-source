@@ -1,12 +1,13 @@
 // The one place that asks where this Sylo runs in order to pick its services.
+import type { CompiledModule } from "@sylo/crypto";
 import { readDeployment, type SigningEnv } from "../env.ts";
 import type { ReportsEnv } from "../errors.ts";
 import type { HomeGatewayEnv } from "../model/home-gateway.ts";
 import type { LocalEnv } from "../model/local.ts";
 import { type CloudServicesEnv, cloudServices } from "./cloud.ts";
 import { type HomeImagesEnv, homeServices } from "./home.ts";
-import { type Services, whenOffered } from "./services.ts";
-import { type StandaloneEnv, standaloneMisconfiguration, standaloneServices, standaloneWarnings } from "./standalone.ts";
+import { notHere, type ServerIdentity, type Service, type Services, whenOffered } from "./services.ts";
+import { type StandaloneEnv, standaloneIdentity, standaloneMisconfiguration, standaloneServices, standaloneWarnings } from "./standalone.ts";
 
 export function servicesFor(
   env: CloudServicesEnv &
@@ -14,7 +15,8 @@ export function servicesFor(
     HomeImagesEnv &
     HomeGatewayEnv &
     ReportsEnv &
-    StandaloneEnv & { readonly SYLO_ENV?: string | undefined; readonly HOME_ENVIRONMENT?: string | undefined },
+    StandaloneEnv &
+    SigningEnv & { readonly SYLO_ENV?: string | undefined; readonly HOME_ENVIRONMENT?: string | undefined },
 ): Services {
   switch (readDeployment(env.SYLO_ENV)) {
     case "home":
@@ -31,9 +33,27 @@ export function backendFetchFor(env: Parameters<typeof servicesFor>[0]): typeof 
   return whenOffered(servicesFor(env).backendTransport)?.fetch;
 }
 
+/**
+ * This place's own identity (`Services.serverIdentity`), for what the Worker serves outside any one Sylo: the proof's route and the crypto instance a
+ * request makes. Picked here alone, without the rest of the place's services, which say what they lack as each Sylo starts.
+ */
+export function serverIdentityFor(env: StandaloneEnv & SigningEnv & { readonly SYLO_ENV?: string | undefined }): Service<ServerIdentity> {
+  switch (readDeployment(env.SYLO_ENV)) {
+    case "home":
+      return notHere("home");
+    case "standalone":
+      return standaloneIdentity(env);
+    default:
+      return notHere("cloud");
+  }
+}
+
 /** Why this place's own configuration stops the deploy, beside what `main.ts` asks of every deployment: only a standalone server's says anything. */
-export function placeMisconfiguration(env: StandaloneEnv & SigningEnv & { readonly SYLO_ENV?: string | undefined }): string | undefined {
-  return readDeployment(env.SYLO_ENV) === "standalone" ? standaloneMisconfiguration(env) : undefined;
+export function placeMisconfiguration(
+  env: StandaloneEnv & SigningEnv & { readonly SYLO_ENV?: string | undefined },
+  module: CompiledModule,
+): string | undefined {
+  return readDeployment(env.SYLO_ENV) === "standalone" ? standaloneMisconfiguration(env, module) : undefined;
 }
 
 /**

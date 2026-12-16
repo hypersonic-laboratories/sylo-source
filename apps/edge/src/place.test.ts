@@ -9,6 +9,7 @@ import type { LogEvent, LogFields } from "./log.ts";
 import worker, { type EdgeEnv } from "./main.ts";
 import { placeRoute } from "./place.ts";
 import { readServiceKey } from "./service-key.ts";
+import { testServer } from "./test-server.ts";
 
 const edgeEnv = env as unknown as EdgeEnv;
 const BERLIN = { country: "DE", region: "Berlin", city: "Berlin" };
@@ -65,7 +66,7 @@ describe("edge_place", () => {
   });
 
   it("signs on a standalone server under the environment it names, production's unless it names staging, and not at all under another", async () => {
-    const standalone = { ...edgeEnv, SYLO_ENV: "standalone" } as EdgeEnv;
+    const standalone = { ...edgeEnv, SYLO_ENV: "standalone", ...testServer().variables } as EdgeEnv;
     for (const [named, environment] of [
       [undefined, "production"],
       ["staging", "staging"],

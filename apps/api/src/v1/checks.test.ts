@@ -238,7 +238,7 @@ describe("the backend's core", () => {
     expect(() => createBackend(deps("production", new FakeCore("local")))).toThrow("another environment");
     expect(() => createBackend(deps("production", new FakeCore("staging")))).toThrow("another environment");
     expect((await realCore("production")).environment).toBe("production");
-    expect((await loadCore("staging")).environment).toBe("staging");
+    expect((await loadCore({ environment: "staging", standalone: undefined })).environment).toBe("staging");
   });
 
   it("is never one made for an environment the core knows but the backend doesn't run in", async () => {

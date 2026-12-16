@@ -92,7 +92,7 @@ async function serve<Settings extends object>(
   release: string | undefined,
 ): Promise<void> {
   const migrations = await readMigrations(MIGRATIONS_DIR);
-  const core = await loadCore(config.environment);
+  const core = await loadCore(config);
   const refused = refusedKeyVariables(config, (key) => core.checkPublicKey(key));
   if (refused.length > 0) {
     log.event("config.invalid", { variables: refused.join(","), details: "an Ed25519 public key the crypto core refuses" });

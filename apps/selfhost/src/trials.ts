@@ -2,7 +2,7 @@
 //
 //   node --conditions=@sylo/source apps/selfhost/src/trials.ts [--image <tag>] [--key-file <env file>] [--renewal] [trial ...]
 //
-// With no trial named it runs those that need no model key: missing, frontdoor, start, paths, forged, signin, restart, kill, outside, pebble. With
+// With no trial named it runs those that need no model key: missing, frontdoor, start, paths, forged, signin, identity, restart, kill, outside, pebble. With
 // --key-file (an env file holding OPENROUTER_API_KEY, read here and handed to Docker by name, never printed) it runs turn, kill-turn and measure
 // instead, which sign dev users in through the front door with the terminal client and talk to the model, on an image of their own it builds from the
 // one named, with trial-deployment.ts in deployment.ts's place. Every container, network, volume and image it makes is named sylo-selfhost-image*,
@@ -32,6 +32,63 @@ const PEBBLE_IMAGE = "ghcr.io/letsencrypt/pebble:2.10.3@sha256:0c81f05db371f436c
 // biome-ignore lint/security/noSecrets: an image digest, pinned.
 const POSTGRES_IMAGE = "postgres:17-alpine@sha256:eee6c6e1b0894fa4fe0075eb054af9fd1cf39a35321c2d4110626cfe506411fb";
 const USERS = ["dev-server-a", "dev-server-b", "dev-server-c", "dev-server-d"] as const;
+/** A fingerprint as the start prints it: twenty symbols of the pairing alphabet (31, with no I, L or O) in four groups (crypto objects spec, rule 366). */
+const FINGERPRINT = /^\s+fingerprint\s+([23456789ABCDEFGHJKMNPQRSTUVWXYZ]{5}(?:-[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{5}){3})\s/m;
+
+/** The crypto core as a device runs it, from the repository's own source and built module: the trial is the app's client, not the server. */
+interface ClientCore {
+  serverChallenge(origin: string): { ok: true; challenge: object; nonce: Uint8Array; origin: string } | { ok: false; code: string };
+  verifyServerProof(input: { challenge: object; proof: Uint8Array }): {
+    ok: boolean;
+    code?: string;
+    fingerprint?: string;
+    identity?: Uint8Array;
+    server?: Uint8Array;
+    origin?: string;
+  };
+  serverFingerprint(identity: Uint8Array): { ok: boolean; fingerprint?: string };
+}
+interface CryptoPackage {
+  // biome-ignore lint/style/useNamingConvention: the crypto package's own export.
+  readonly SyloCrypto: { instantiate(module: unknown, options: { environment: string; server?: Uint8Array }): ClientCore };
+}
+// The selfhost package doesn't depend on the crypto package, so its source is loaded by its path when a trial runs, as build.ts loads the home's builder.
+const CRYPTO_ENTRY = new URL("crypto/wasm/ts/index.ts", ROOT).href;
+const CRYPTO_NODE = new URL("crypto/wasm/ts/node.ts", ROOT).href;
+
+async function clientCore(server?: Uint8Array): Promise<ClientCore> {
+  const { SyloCrypto } = (await import(CRYPTO_ENTRY)) as CryptoPackage;
+  const { loadModule } = (await import(CRYPTO_NODE)) as { loadModule(): Promise<unknown> };
+  return SyloCrypto.instantiate(await loadModule(), { environment: "production", ...(server === undefined ? {} : { server }) });
+}
+
+/** The newest fingerprint the server printed, since `since` when given. */
+function printedFingerprint(container: string, since?: string): string | undefined {
+  const lines = logs(container, since)
+    .split("\n")
+    .filter((line) => FINGERPRINT.test(`${line}\n`));
+  return lines.at(-1)?.match(FINGERPRINT)?.[1];
+}
+
+/** One proof asked as the app asks it, through the front door on `port`, dialling `origin`, and the core's verdict on it, with the proof's own bytes. */
+async function askProof(
+  core: ClientCore,
+  origin: string,
+  port = HTTPS,
+): Promise<{ verdict: ReturnType<ClientCore["verifyServerProof"]>; proof: Uint8Array; nonce: string }> {
+  const drawn = core.serverChallenge(origin);
+  if (!drawn.ok) {
+    throw new Error(`the core refused ${origin}: ${drawn.code}`);
+  }
+  const nonce = Buffer.from(drawn.nonce).toString("base64url");
+  const answer = await postTo(port, "/.well-known/sylo-server", { nonce });
+  const proof = answer?.status === 200 ? (JSON.parse(answer.body) as { proof?: unknown }).proof : undefined;
+  if (typeof proof !== "string") {
+    throw new Error(`no proof came back from the front door: ${answer?.status ?? "nothing"} ${(answer?.body ?? "").slice(0, 80)}`);
+  }
+  const bytes = new Uint8Array(Buffer.from(proof, "base64url"));
+  return { verdict: core.verifyServerProof({ challenge: drawn.challenge, proof: bytes }), proof: bytes, nonce };
+}
 
 interface Run {
   readonly status: number | null;
@@ -82,20 +139,22 @@ function front(
 
 /** A JSON post through the front door, as an app makes one. */
 function post(path: string, body: unknown): Promise<{ readonly status: number; readonly body: string } | undefined> {
+  return postTo(HTTPS, path, body);
+}
+
+/** A JSON post to the front door published on `port`. */
+function postTo(port: number, path: string, body: unknown): Promise<{ readonly status: number; readonly body: string } | undefined> {
   return new Promise((resolve) => {
     const text = JSON.stringify(body);
     const headers = { "content-type": "application/json", "content-length": String(Buffer.byteLength(text)) };
-    const asked = request(
-      { host: "127.0.0.1", port: HTTPS, path, method: "POST", headers, agent: false, rejectUnauthorized: false, timeout: 10_000 },
-      (answer) => {
-        let received = "";
-        answer.setEncoding("utf8");
-        answer.on("data", (chunk: string) => {
-          received += chunk;
-        });
-        answer.on("end", () => resolve({ status: answer.statusCode ?? 0, body: received }));
-      },
-    );
+    const asked = request({ host: "127.0.0.1", port, path, method: "POST", headers, agent: false, rejectUnauthorized: false, timeout: 10_000 }, (answer) => {
+      let received = "";
+      answer.setEncoding("utf8");
+      answer.on("data", (chunk: string) => {
+        received += chunk;
+      });
+      answer.on("end", () => resolve({ status: answer.statusCode ?? 0, body: received }));
+    });
     asked.once("error", () => resolve(undefined));
     asked.once("timeout", () => asked.destroy(new Error("timed out")));
     asked.end(text);
@@ -372,12 +431,17 @@ const TRIALS: Readonly<Record<string, (context: Context) => Promise<string>>> = 
 
   async paths() {
     const answers: string[] = [];
-    for (const path of PATH_CASES.filter((target) => target !== "/connect" && target !== "/health")) {
+    // The connection, the health check and the server's proof are routes; the identity trial asks the proof's.
+    for (const path of PATH_CASES.filter((target) => target !== "/connect" && target !== "/health" && target !== "/.well-known/sylo-server")) {
       const answer = await front(path);
       const by = answeredBy(answer?.body);
       // Each is refused by whichever service the split sent it to: none is a route either serves.
       if ((answer?.status !== 400 && answer?.status !== 404) || by === "no one we know") {
         throw new Error(`${path} answered ${answer?.status ?? "nothing"} from ${by}: ${(answer?.body ?? "").slice(0, 80)}`);
+      }
+      // The edge has its proof's route by its one spelling: another, which the front door sends it, is no route there.
+      if (expectedUpstream(path) === "edge" && by !== "the edge") {
+        throw new Error(`${path}, which the front door sends the edge, answered ${answer.status} from ${by}`);
       }
       answers.push(`${path} ${answer.status} ${answer.body.trim()} from ${by}`);
     }
@@ -425,6 +489,16 @@ const TRIALS: Readonly<Record<string, (context: Context) => Promise<string>>> = 
     return "the code printed in docker logs signed in through the front door; an address not on the list got the same answer and no code";
   },
 
+  async identity(context) {
+    const origin = `https://127.0.0.1:${HTTPS}`;
+    // The banner follows the front door's start, so a client may be served a moment before it is printed.
+    const printed = await until("the fingerprint in the start's banner", 30_000, () => printedFingerprint(SERVER));
+    const { server, said } = await firstUse(origin, printed);
+    said.push(await keptAcrossRestart(origin, printed, server));
+    said.push(await anotherOnFreshVolume(context, printed, server));
+    return said.join("\n  ");
+  },
+
   async restart() {
     const before = keyHashes();
     const stopped = Date.now();
@@ -462,31 +536,26 @@ const TRIALS: Readonly<Record<string, (context: Context) => Promise<string>>> = 
     const pg = `${PREFIX}-pg`;
     const server = `${PREFIX}-outside`;
     const volume = `${PREFIX}-data-outside`;
-    remove(server, pg);
-    docker(["volume", "rm", volume]);
-    docker(["network", "rm", net]);
-    must(["network", "create", net]);
-    try {
-      must(
-        ["run", "--detach", "--name", pg, "--network", net, "-e", "POSTGRES_USER=sylo", "-e", "POSTGRES_DB=sylo", "-e", "POSTGRES_PASSWORD", POSTGRES_IMAGE],
-        {
-          POSTGRES_PASSWORD: "trial-password-outside",
-        },
-      );
-      await until("the outside Postgres", 60_000, () => (docker(["exec", pg, "pg_isready", "-U", "sylo", "-d", "sylo"]).status === 0 ? true : undefined));
-      // Its first start restarts once it has made its database; the second readiness is the one that lasts.
-      await sleep(3_000);
-      await until("the outside Postgres again", 60_000, () => (docker(["exec", pg, "pg_isready", "-U", "sylo", "-d", "sylo"]).status === 0 ? true : undefined));
+    const second = `${PREFIX}-outside-new`;
+    const secondVolume = `${PREFIX}-data-outside-new`;
+    const clear = () => {
+      remove(server, second, pg);
+      docker(["volume", "rm", volume]);
+      docker(["volume", "rm", secondVolume]);
+      docker(["network", "rm", net]);
+    };
+    // A server on the outside database, on its own volume.
+    const startOn = (name: string, data: string) =>
       must(
         [
           "run",
           "--detach",
           "--name",
-          server,
+          name,
           "--network",
           net,
           "-v",
-          `${volume}:/data`,
+          `${data}:/data`,
           "-e",
           "SYLO_ADDRESS=127.0.0.1",
           "-e",
@@ -503,21 +572,52 @@ const TRIALS: Readonly<Record<string, (context: Context) => Promise<string>>> = 
         ],
         { OPENROUTER_API_KEY: "sk-or-v1-trial-without-a-model-key", DATABASE_URL: `postgres://sylo:trial-password-outside@${pg}:5432/sylo` },
       );
-      await until("the server on the outside database", 240_000, () => {
-        const health = docker(["exec", server, "node", "/opt/sylo/selfhost/health.ts"]);
+    const healthy = (name: string) =>
+      until(`the server on the outside database (${name})`, 240_000, () => {
+        const health = docker(["exec", name, "node", "/opt/sylo/selfhost/health.ts"]);
         return health.status === 0 ? true : undefined;
       });
+    clear();
+    must(["network", "create", net]);
+    try {
+      must(
+        ["run", "--detach", "--name", pg, "--network", net, "-e", "POSTGRES_USER=sylo", "-e", "POSTGRES_DB=sylo", "-e", "POSTGRES_PASSWORD", POSTGRES_IMAGE],
+        {
+          POSTGRES_PASSWORD: "trial-password-outside",
+        },
+      );
+      await until("the outside Postgres", 60_000, () => (docker(["exec", pg, "pg_isready", "-U", "sylo", "-d", "sylo"]).status === 0 ? true : undefined));
+      // Its first start restarts once it has made its database; the second readiness is the one that lasts.
+      await sleep(3_000);
+      await until("the outside Postgres again", 60_000, () => (docker(["exec", pg, "pg_isready", "-U", "sylo", "-d", "sylo"]).status === 0 ? true : undefined));
+      startOn(server, volume);
+      await healthy(server);
       const output = logs(server);
       const inside = must(["exec", server, "ls", "-A", "/data/postgres"]);
       const migrations = must(["exec", pg, "psql", "-U", "sylo", "-d", "sylo", "-tAc", "SELECT count(*) FROM api.schema_migrations"]);
       if (output.includes("[postgres]") || output.includes("postgres.made") || inside !== "") {
         throw new Error("the inside Postgres started beside the outside one");
       }
-      return `served on the outside Postgres (${migrations} migrations applied there); the inside one never started, its folder empty`;
+      const first = await until("the outside server's banner", 30_000, () => printedFingerprint(server));
+      // No folder of the volume holds the person's own database: the rest of what a server writes there decides.
+      const named = await refusedWithoutKey(server);
+      if (named.startsWith("/data/postgres")) {
+        throw new Error(`without its key files, a server on the outside database named ${named}`);
+      }
+      // The database is not asked: a new volume on it is a new server, which the README tells a person to restore the key onto first.
+      startOn(second, secondVolume);
+      await healthy(second);
+      const other = await until("the new volume's banner", 30_000, () => printedFingerprint(second));
+      if (other === first || !logs(second).includes('"event":"server_key","state":"made"')) {
+        throw new Error(`a new volume on the same database printed ${other} after ${first}`);
+      }
+      return [
+        `served on the outside Postgres (${migrations} migrations applied there); the inside one never started, its folder empty`,
+        `its two key files removed, the next start stopped, exit 2: ${named}`,
+        `a new volume on the same database: a new key made, printed ${other} after ${first}`,
+      ].join("\n  ");
     } finally {
-      remove(server, pg);
-      docker(["volume", "rm", volume]);
-      docker(["network", "rm", net]);
+      clear();
     }
   },
 
@@ -677,7 +777,120 @@ const TRIALS: Readonly<Record<string, (context: Context) => Promise<string>>> = 
 };
 
 const NEED_KEY = new Set(["turn", "kill-turn", "measure"]);
-const DEFAULT = ["missing", "frontdoor", "start", "paths", "forged", "signin", "restart", "kill", "outside", "pebble"];
+const DEFAULT = ["missing", "frontdoor", "start", "paths", "forged", "signin", "identity", "restart", "kill", "outside", "pebble"];
+
+/**
+ * A device at first use, then pinned: the proof checked under the key it carries, its fingerprint the printed one; then on an install pinned to that key,
+ * a replayed answer and an answer for another address refused. Also the key files' modes, and the edge's log of the route holding its status alone.
+ */
+async function firstUse(origin: string, printed: string): Promise<{ readonly server: Uint8Array; readonly said: string[] }> {
+  const since = new Date().toISOString();
+  const first = await askProof(await clientCore(), origin);
+  if (!first.verdict.ok || first.verdict.fingerprint !== printed || first.verdict.origin !== origin) {
+    throw new Error(`the first proof: ${JSON.stringify({ ok: first.verdict.ok, code: first.verdict.code, fingerprint: first.verdict.fingerprint })}`);
+  }
+  const computed = (await clientCore()).serverFingerprint(first.verdict.identity ?? new Uint8Array()).fingerprint;
+  if (computed !== printed) {
+    throw new Error(`the fingerprint the client computes from the proof's key, ${computed}, isn't the printed one`);
+  }
+  const server = first.verdict.server ?? new Uint8Array();
+  const pinned = await clientCore(server);
+  const again = await askProof(pinned, origin);
+  const replayed = pinned.serverChallenge(origin);
+  const replay = replayed.ok ? pinned.verifyServerProof({ challenge: replayed.challenge, proof: again.proof }) : undefined;
+  const relayed = await askProof(pinned, `https://192.0.2.10:${HTTPS}`);
+  if (!again.verdict.ok || replay?.code !== "wrong_challenge" || relayed.verdict.code !== "wrong_origin") {
+    throw new Error(`pinned: ${again.verdict.code ?? "passes"}; a replayed answer ${replay?.code}; another address ${relayed.verdict.code}`);
+  }
+  const modes = must(["exec", SERVER, "stat", "-c", "%n %a %U", "/data/keys/server.env", "/data/keys/server-id.env"]);
+  if (modes !== "/data/keys/server.env 600 sylo-edge\n/data/keys/server-id.env 644 root") {
+    throw new Error(`the key files' modes: ${modes}`);
+  }
+  const lines = logs(SERVER, since);
+  const seen = [first, again, relayed].some((asked) => lines.includes(asked.nonce) || lines.includes(Buffer.from(asked.proof).toString("base64url")));
+  if (!lines.includes('"server_proof.answered"') || seen || lines.includes("192.0.2.10")) {
+    throw new Error("the edge's log of the route holds more than its status");
+  }
+  return {
+    server,
+    said: [
+      `printed at start: ${printed}`,
+      `the proof through the front door verifies on an install with no pin; the fingerprint the client computes from its key: ${computed}, the same`,
+      "pinned to that key: passes; a replayed answer is wrong_challenge; dialled at another address, wrong_origin",
+      `key files: ${modes.replace("\n", "; ")}; the edge's log of the route names its status alone`,
+    ],
+  };
+}
+
+/** Stopped and started again: the same key, the same fingerprint printed, and the install pinned to it still passes. */
+async function keptAcrossRestart(origin: string, printed: string, server: Uint8Array): Promise<string> {
+  must(["stop", "--time", "30", SERVER]);
+  const restarted = new Date().toISOString();
+  must(["start", SERVER]);
+  await serving();
+  const again = await until("the banner after the restart", 30_000, () => printedFingerprint(SERVER, restarted));
+  const kept = await askProof(await clientCore(server), origin);
+  if (again !== printed || !kept.verdict.ok || !logs(SERVER, restarted).includes('"event":"server_key","state":"kept"')) {
+    throw new Error(`after a restart: printed ${again}, the pinned install ${kept.verdict.ok ? "passes" : kept.verdict.code}`);
+  }
+  return `restarted: the key kept, printed ${again}, the same; the pinned install passes`;
+}
+
+/** A server on a volume of its own is another server: another fingerprint printed, at which the install pinned to the first stops. */
+async function anotherOnFreshVolume(context: Context, printed: string, server: Uint8Array): Promise<string> {
+  const fresh = `${PREFIX}-fresh`;
+  const freshData = `${PREFIX}-fresh-data`;
+  remove(fresh);
+  docker(["volume", "rm", freshData]);
+  const { args, env } = serverEnv(context);
+  const ported = args.map((arg) => (arg === `SYLO_TEST_PUBLIC_PORT=${HTTPS}` ? `SYLO_TEST_PUBLIC_PORT=${PROBE_PORT}` : arg));
+  try {
+    must(
+      ["run", "--detach", "--name", fresh, "--restart", "no", "-v", `${freshData}:/data`, "-p", `127.0.0.1:${PROBE_PORT}:443`, ...ported, context.image],
+      env,
+    );
+    await until("the fresh server", 240_000, async () => ((await front("/health", {}, PROBE_PORT))?.status === 200 ? true : undefined));
+    const other = await until("the fresh server's banner", 30_000, () => printedFingerprint(fresh));
+    const changed = await askProof(await clientCore(server), `https://127.0.0.1:${PROBE_PORT}`, PROBE_PORT);
+    if (other === printed || changed.verdict.code !== "server_changed" || changed.verdict.fingerprint !== other) {
+      throw new Error(`a fresh volume's server: printed ${other}, the pinned install ${changed.verdict.code} ${changed.verdict.fingerprint}`);
+    }
+    // A first start decides its key before it makes its database, so the folder is empty there and the key is made.
+    if (!logs(fresh).includes('"event":"server_key","state":"made"')) {
+      throw new Error("a fresh volume's first start didn't make its key");
+    }
+    const named = await refusedWithoutKey(fresh);
+    if (!named.startsWith("/data/postgres holds its database")) {
+      throw new Error(`without its key files, a server on its own database named ${named}`);
+    }
+    return [
+      `a fresh volume: printed ${other}, another, its key made at its first start; the install pinned to the first is server_changed there, shown ${changed.verdict.fingerprint}`,
+      `its two key files removed, the next start stopped, exit 2: ${named}`,
+    ].join("\n  ");
+  } finally {
+    remove(fresh);
+    docker(["volume", "rm", freshData]);
+  }
+}
+
+/**
+ * Removes both key files from a server's volume and starts it again, which must stop at once, exit 2, naming what on the volume shows a server ran there.
+ * The whole log is read: no earlier start of the container says it.
+ */
+async function refusedWithoutKey(container: string): Promise<string> {
+  must(["exec", container, "rm", "/data/keys/server.env", "/data/keys/server-id.env"]);
+  must(["stop", "--time", "30", container]);
+  must(["start", container]);
+  const code = await until("the start without its key", 60_000, () => {
+    const [status, exit] = must(["inspect", "--format", "{{.State.Status}} {{.State.ExitCode}}", container]).split(" ");
+    return status === "exited" ? exit : undefined;
+  });
+  const named = logs(container).match(/is gone, but a server ran on this volume: (\S+ holds [^.]+)\. Restore it from a backup of this volume\./)?.[1];
+  if (code !== "2" || named === undefined) {
+    throw new Error(`without its key files the start exited ${code}: ${logs(container).trim().split("\n").at(-1) ?? ""}`);
+  }
+  return named;
+}
 
 /** Which layer refused a path, by its body: the backend's refusals are JSON naming an error code, the edge's 404 plain text. */
 function answeredBy(body: string | undefined): string {
@@ -690,10 +903,11 @@ function answeredBy(body: string | undefined): string {
 
 /** The upstream a target must reach: the edge's own path, or the backend for a dev route and the backend's own; undefined, either may. */
 function expectedUpstream(asked: string): "edge" | "backend" | undefined {
-  if (asked === "/connect") {
+  // Caddy's path matcher ignores case and decodes escapes, so the proof's path spelled otherwise reaches the edge too.
+  if (asked === "/connect" || asked.toLowerCase().replaceAll("%2e", ".") === "/.well-known/sylo-server") {
     return "edge";
   }
-  return asked.includes("dev") || asked === "/health" ? "backend" : undefined;
+  return asked.includes("dev") || asked === "/health" || asked.startsWith("/.well-known/") ? "backend" : undefined;
 }
 
 /** Throws when what an upstream got carries a forged address, a Forwarded header, no X-Real-IP, or, at the edge, two addresses that differ. */
@@ -832,7 +1046,7 @@ async function main(): Promise<number> {
     renewal: values.renewal,
   };
   // The later trials run on the server `start` made; start one when none was named.
-  const needsServer = chosen.some((name) => ["paths", "forged", "signin", "restart", "kill", "turn", "kill-turn", "measure"].includes(name));
+  const needsServer = chosen.some((name) => ["paths", "forged", "signin", "identity", "restart", "kill", "turn", "kill-turn", "measure"].includes(name));
   const order = needsServer && !chosen.includes("start") ? ["start", ...chosen] : chosen;
   let failed = false;
   try {

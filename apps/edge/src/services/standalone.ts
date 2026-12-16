@@ -3,12 +3,15 @@
 // ours. workerd runs no cron, so the Worker's `scheduled` never runs here: the news pool it refreshes is none (`newsPool`), and the model-credit probe, which
 // tells our tracker of our model account, has nothing to tell (a person's own key that runs dry is said in the turn). The docs' table says the same in words
 // (`docs/architecture/standalone.md`).
+import { type CompiledModule, type Environment, type ServerProofMembers, SyloCrypto, SyloCryptoError } from "@sylo/crypto";
 import type { Ceiling } from "@sylo/loop/extract";
+import { API_VERSION } from "@sylo/protocol/api/routes";
+import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import { cryptoEnvironment, type SigningEnv } from "../env.ts";
 import { type Log, logEvent } from "../log.ts";
 import type { HomeImagesEnv } from "./home.ts";
 import { sandboxedImages } from "./image-sandbox.ts";
-import { type BackendTransport, notHere, OUTBOUND, type Services } from "./services.ts";
+import { type BackendTransport, notHere, OUTBOUND, type ServerIdentity, type Service, type Services, whenOffered } from "./services.ts";
 import { readSpendDay } from "./spend-day.ts";
 
 /** The bindings a standalone server's configuration gives the services; workerd binds a variable it was given no value for as null. */
@@ -17,9 +20,19 @@ export interface StandaloneEnv extends HomeImagesEnv {
   readonly SPEND_DAY_USD?: string | null | undefined;
   /** The backend in the server's own container, as its configuration binds it (a workerd `external` service), so the global outbound stays public-only. */
   readonly BACKEND?: Pick<Fetcher, "fetch"> | null | undefined;
+  /** The server's identity key, base64url of its 32-byte seed: made at its first start, held by the edge alone, read only by the core (crypto objects spec, rule 368). */
+  readonly SERVER_KEY?: string | null | undefined;
+  /** That key's id (rule 12), base64url of 32 bytes: public, the same value the server's backend is given, and every crypto instance's server here. */
+  readonly SERVER_KEY_ID?: string | null | undefined;
+  /** The server's one public origin, as the core's normalisation writes one (rule 363): its proofs name it, and its edge and backend on it. */
+  readonly SERVER_ORIGIN?: string | null | undefined;
+  /** How a sign-in code reaches the person, which its proofs say: `email`, from a mail sender, or `printed`, in the server's own output. */
+  readonly SIGN_IN_CODE?: string | null | undefined;
+  /** The server's release, text of 1 to 64 characters, which its proofs name. */
+  readonly SYLO_RELEASE?: string | undefined;
 }
 
-export function standaloneServices(env: StandaloneEnv, log: Log = logEvent): Services {
+export function standaloneServices(env: StandaloneEnv & SigningEnv, log: Log = logEvent): Services {
   const { LOADER, HOME_IMAGE_SANDBOX, HOME_IMAGE_WASM } = env;
   const hasEngine = LOADER !== undefined && HOME_IMAGE_SANDBOX !== undefined && HOME_IMAGE_WASM !== undefined;
   return {
@@ -50,15 +63,107 @@ export function standaloneServices(env: StandaloneEnv, log: Log = logEvent): Ser
     // Our key-release Worker's keys are no server's own: no released key is taken here, so a receipt is checked against nothing.
     receipts: notHere("standalone"),
     backendTransport: backendOf(env.BACKEND),
+    serverIdentity: standaloneIdentity(env),
   };
 }
 
+const KEY_TEXT = /^[A-Za-z0-9_-]{43}$/;
+
+/** 32 bytes from their base64url, or undefined for anything else. */
+function keyBytes(text: string | null | undefined): Uint8Array | undefined {
+  const bytes = typeof text === "string" && KEY_TEXT.test(text) ? decodeBase64url(text) : undefined;
+  return bytes?.length === 32 ? bytes : undefined;
+}
+
+/** What a proof states beside its use and its nonce, from the server's configuration. */
+type Statement = Omit<ServerProofMembers, "use" | "nonce" | "aud" | "account" | "proves">;
+
+/** The server's identity as its configuration gives it, or `not_configured` when any part of it is missing or out of form: then no instance is made. */
+export function standaloneIdentity(env: StandaloneEnv & SigningEnv): Service<ServerIdentity> {
+  const environment = cryptoEnvironment("standalone", env);
+  const server = keyBytes(env.SERVER_KEY_ID);
+  const { SERVER_KEY: secret, SERVER_ORIGIN: origin, SIGN_IN_CODE: code, SYLO_RELEASE: release } = env;
+  // The edge and the backend share the server's one origin, routed by path at its front door: so `api` is the origin, and `connect` the edge's on it.
+  const host = typeof origin === "string" && origin.startsWith("https://") ? origin.slice("https://".length) : undefined;
+  if (
+    environment === undefined ||
+    server === undefined ||
+    typeof secret !== "string" ||
+    keyBytes(secret) === undefined ||
+    typeof origin !== "string" ||
+    host === undefined ||
+    (code !== "email" && code !== "printed") ||
+    typeof release !== "string" ||
+    release === ""
+  ) {
+    return notHere("not_configured");
+  }
+  const states: Statement = { origin, connect: `wss://${host}/connect`, api: origin, release, apiVersion: API_VERSION, code };
+  return { server, prove: (module, nonce) => proveWith(module, { environment, server, secret }, nonce, states) };
+}
+
 /**
- * Why a standalone server's own configuration fails its health check, as a content-free code: an environment it cannot sign under (`STANDALONE_ENVIRONMENT`).
- * What every deployment is asked besides is `main.ts`'s.
+ * One proof in an instance of its own, made for the server and dropped before the answer goes: it holds the key and nothing else, and nothing of it stays
+ * between requests. The core checks every member's form, and signs only on the instance of the key's own server (rule 368).
  */
-export function standaloneMisconfiguration(env: StandaloneEnv & SigningEnv): string | undefined {
-  return cryptoEnvironment("standalone", env) === undefined ? "standalone_environment_invalid" : undefined;
+function proveWith(
+  module: CompiledModule,
+  key: { readonly environment: Environment; readonly server: Uint8Array; readonly secret: string },
+  nonce: Uint8Array,
+  states: Statement,
+): { readonly ok: true; readonly proof: Uint8Array } | { readonly ok: false; readonly code: string } {
+  const seed = keyBytes(key.secret);
+  if (seed === undefined) {
+    return { ok: false, code: "invalid_key" };
+  }
+  let crypto: SyloCrypto | undefined;
+  try {
+    crypto = SyloCrypto.instantiate(module, { environment: key.environment, server: key.server });
+    const made = crypto.importServerKey(seed).prove({ use: "server", nonce, ...states });
+    return made.ok ? { ok: true, proof: made.proof } : { ok: false, code: made.code };
+  } catch (error) {
+    // The core refusing a misuse (a key that isn't this server's): no proof, and nothing of the error in the answer.
+    if (error instanceof SyloCryptoError) {
+      return { ok: false, code: "refused" };
+    }
+    throw error;
+  } finally {
+    // On every path, a throw included: the key's handle goes with its instance now, not when the instance is collected.
+    seed.fill(0);
+    crypto?.dropAll();
+  }
+}
+
+/**
+ * Why a standalone server's own configuration fails its health check, as a content-free code: an environment it cannot sign under (`STANDALONE_ENVIRONMENT`);
+ * an identity key it cannot read (`server_key_invalid`) or whose id isn't the one its configuration names, which its backend's core is made for
+ * (`server_key_mismatch`); or what its proofs state out of form, so the core makes no proof (`server_proof_unconfigured`). Without its identity no app can
+ * set the server up or reach it, and its object makes no crypto instance. What every deployment is asked besides is `main.ts`'s.
+ */
+export function standaloneMisconfiguration(env: StandaloneEnv & SigningEnv, module: CompiledModule): string | undefined {
+  const environment = cryptoEnvironment("standalone", env);
+  if (environment === undefined) {
+    return "standalone_environment_invalid";
+  }
+  const server = keyBytes(env.SERVER_KEY_ID);
+  const seed = keyBytes(env.SERVER_KEY);
+  if (server === undefined || seed === undefined) {
+    return "server_key_invalid";
+  }
+  const crypto = SyloCrypto.instantiate(module, { environment, server });
+  try {
+    if (encodeBase64url(crypto.importServerKey(seed).public().server) !== env.SERVER_KEY_ID) {
+      return "server_key_mismatch";
+    }
+    const origin = typeof env.SERVER_ORIGIN === "string" ? crypto.normaliseOrigin(env.SERVER_ORIGIN) : undefined;
+    const identity = whenOffered(standaloneIdentity(env));
+    // One proof, as the route makes one: the core checks every member's form, so a server that passes here answers a device.
+    const proved = origin?.ok === true && origin.origin === env.SERVER_ORIGIN ? identity?.prove(module, new Uint8Array(32)) : undefined;
+    return proved?.ok === true ? undefined : "server_proof_unconfigured";
+  } finally {
+    seed.fill(0);
+    crypto.dropAll();
+  }
 }
 
 /** What a standalone server's health check warns of while it serves, as content-free codes: a day ceiling it could not read, taken as the default. */

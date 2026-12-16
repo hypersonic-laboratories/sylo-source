@@ -4,6 +4,7 @@
 import cryptoModule from "@sylo/crypto/sylo_crypto.wasm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BackendClient } from "../backend.ts";
+import { testServer } from "../test-server.ts";
 import { backendInstallStore, SlackBackend, slackBackend } from "./store.ts";
 
 interface Sent {
@@ -101,7 +102,13 @@ describe("the gateway's backend client", () => {
       },
     };
     const global = vi.spyOn(globalThis, "fetch");
-    const env = { SYLO_ENV: "standalone", BACKEND_URL: "https://sylo.example.com", SLACK_SERVICE_KEY: `slack:${"A".repeat(43)}`, BACKEND: Backend };
+    const env = {
+      SYLO_ENV: "standalone",
+      BACKEND_URL: "https://sylo.example.com",
+      SLACK_SERVICE_KEY: `slack:${"A".repeat(43)}`,
+      BACKEND: Backend,
+      ...testServer().variables,
+    };
     const backend = slackBackend(env, cryptoModule);
     if (backend === undefined) {
       throw new Error("a standalone server with the gateway's key has the client");

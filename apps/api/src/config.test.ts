@@ -919,8 +919,8 @@ describe("another edition's variables", () => {
 });
 
 describe("a standalone server", () => {
-  const Standalone = { ...VALID, SYLO_ENV: "standalone", EDGE_URL: "http://127.0.0.1:8787", ALLOWED_EMAILS: "ana@example.com" };
   const id = (seed: number) => Buffer.alloc(32, seed).toString("base64url");
+  const Standalone = { ...VALID, SYLO_ENV: "standalone", EDGE_URL: "http://127.0.0.1:8787", ALLOWED_EMAILS: "ana@example.com", SERVER_KEY_ID: id(7) };
   const keySet = JSON.stringify({ env: "local", generations: [{ generation: 1, sign: DEV.publicKey, recipient: EDGE.publicKey, kem: 32 }] });
 
   it("checks under production, which store builds sign as, unless STANDALONE_ENVIRONMENT names staging", () => {
@@ -991,6 +991,30 @@ describe("a standalone server", () => {
       expect(error.variables, value).toEqual(["ALLOWED_EMAILS"]);
       expect(error.message, value).not.toContain("ana");
       expect(error.message, value).not.toContain("person");
+    }
+  });
+
+  it("needs its identity key's id, base64url of 32 bytes, and keeps it for the crypto core; a malformed one refused, naming the variable alone", () => {
+    expect(loadConfig(Standalone).standalone?.server).toEqual(new Uint8Array(32).fill(7));
+    for (const value of [
+      undefined,
+      "",
+      id(7).slice(1),
+      `${id(7)}A`,
+      `${id(7).slice(0, 42)}+`,
+      Buffer.alloc(31, 7).toString("base64url"),
+      id(7).toUpperCase(),
+    ]) {
+      const error = configError({ ...Standalone, SERVER_KEY_ID: value });
+      expect(error.variables, String(value)).toEqual(["SERVER_KEY_ID"]);
+      expect(error.message, String(value)).not.toContain(id(7));
+    }
+  });
+
+  it("is the only deployment with an identity key's id: Sylo's own refuse one, as their core would then refuse every account of theirs", () => {
+    for (const deployment of ["local", "staging", "production"]) {
+      expect(configError({ ...VALID, SYLO_ENV: deployment, SERVER_KEY_ID: id(7) }).variables, deployment).toEqual(["SERVER_KEY_ID"]);
+      expect(loadConfig({ ...VALID, SYLO_ENV: deployment, SERVER_KEY_ID: "" }).standalone, deployment).toBeUndefined();
     }
   });
 

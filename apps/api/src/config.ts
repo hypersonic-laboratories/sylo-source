@@ -58,6 +58,11 @@ declare const madeByLoadConfig: unique symbol;
 export interface Standalone {
   readonly [madeByLoadConfig]: true;
   readonly allowedEmails: ReadonlySet<string>;
+  /**
+   * The key id of the server's identity key (`SERVER_KEY_ID`, crypto objects spec, rules 367 and 368): public, the edge alone holding the key. The crypto
+   * core is made for it, so it takes only accounts whose chain names this server.
+   */
+  readonly server: Uint8Array;
 }
 
 /** Where Postgres is and how to reach it. TLS comes from `DATABASE_TLS` alone: `sslmode` in a URL changes meaning between pg versions. */
@@ -515,6 +520,21 @@ const envHead = {
     .max(400)
     .refine(isReviewLogin, "must be address:code, the address one the sign-in form takes, in lower case, and the code of the sign-in code's length")
     .optional(),
+  // A standalone server's key id: base64url of 32 bytes, one spelling, so a value that names no key id is refused rather than read as none (empty is unset).
+  SERVER_KEY_ID: z
+    .string()
+    .transform((text, ctx) => {
+      if (text === "") {
+        return undefined;
+      }
+      const bytes = /^[A-Za-z0-9_-]{43}$/.test(text) ? decodeBase64url(text) : undefined;
+      if (bytes?.length !== 32) {
+        ctx.addIssue({ code: "custom", message: "must be the base64url of the server's 32-byte key id" });
+        return z.NEVER;
+      }
+      return bytes;
+    })
+    .optional(),
   // Addresses the sign-in form takes, comma-separated, matched as sign-in normalizes them: the message names the shape, never an address.
   ALLOWED_EMAILS: z
     .string()
@@ -928,20 +948,28 @@ function glitchtipDsnOf(data: z.infer<typeof envSchema>): string | undefined {
   return dsn;
 }
 
-// A standalone server's settings, which no other deployment has: its allowlist is required there, so registration is closed, and refused anywhere
-// else, where nothing would read it (an empty one counts as unset).
+// A standalone server's settings, which no other deployment has: its allowlist is required there, so registration is closed, and its key id, so the
+// crypto core knows which server it is. Each is refused anywhere else: an allowlist nothing would read, and a key id that would make the core refuse every
+// account of Sylo's own (an empty one counts as unset).
 function standaloneOf(data: z.infer<typeof envSchema>): Standalone | undefined {
   const allowed = data.ALLOWED_EMAILS;
+  const server = data.SERVER_KEY_ID;
   if (data.SYLO_ENV !== "standalone") {
     if (allowed !== undefined) {
       throw new ConfigError(["ALLOWED_EMAILS"], "ALLOWED_EMAILS: only a standalone server takes a list of who may sign in");
+    }
+    if (server !== undefined) {
+      throw new ConfigError(["SERVER_KEY_ID"], "SERVER_KEY_ID: only a standalone server has an identity key");
     }
     return undefined;
   }
   if (allowed === undefined) {
     throw new ConfigError(["ALLOWED_EMAILS"], "ALLOWED_EMAILS: a standalone server needs the addresses that may sign in");
   }
-  return Object.freeze({ allowedEmails: allowed }) as Standalone;
+  if (server === undefined) {
+    throw new ConfigError(["SERVER_KEY_ID"], "SERVER_KEY_ID: a standalone server needs its identity key's id, which the edge's key must match");
+  }
+  return Object.freeze({ allowedEmails: allowed, server }) as Standalone;
 }
 
 // The environment the crypto core checks under: the deployment's own name, or a standalone server's pick, production unless staging is named. Set

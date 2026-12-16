@@ -9,6 +9,9 @@ import { serviceHeaders } from "@sylo/protocol/api/service";
 import { cryptoEnvironment, type Deployment, readDeployment, type SigningEnv } from "./env.ts";
 import { type Log, logEvent } from "./log.ts";
 import { readServiceKey } from "./service-key.ts";
+import { serverIdentityFor } from "./services/choose.ts";
+import { type InstanceFor, instanceOptions, ServerIdentityMissing } from "./services/services.ts";
+import type { StandaloneEnv } from "./services/standalone.ts";
 
 export const PLACE_PATH = "/v1/place";
 /** What the edge says when Cloudflare's lookup gave no country it can name (rule 141). */
@@ -103,17 +106,13 @@ function countryName(code: string): string {
  * Signs a place token with the edge's service key in an instance of the core of its own, made for this one token: it holds that key and
  * nothing else, and goes with the request. The core leaves out a region or a city that doesn't fit (rule 141).
  */
-export function signPlace(
-  module: CompiledModule,
-  init: { readonly environment: Environment; readonly secret: string },
-  at: number,
-  request: Request,
-): PlaceToken {
+export function signPlace(module: CompiledModule, init: InstanceFor & { readonly secret: string }, at: number, request: Request): PlaceToken {
   const key = readServiceKey(init.secret);
   if (key === undefined) {
     throw new Error("the edge's service key isn't one");
   }
-  const signer = SyloCrypto.instantiate(module, { environment: init.environment }).importServiceKey(key.seed);
+  const { secret: _secret, ...instance } = init;
+  const signer = SyloCrypto.instantiate(module, instance).importServiceKey(key.seed);
   key.seed.fill(0);
   return signer.signPlace({ key: key.name, at, ...placeOf(request) });
 }
@@ -125,7 +124,7 @@ export function signPlace(
  */
 export async function placeRoute(
   request: Request,
-  env: PlaceEnv & SigningEnv,
+  env: PlaceEnv & SigningEnv & StandaloneEnv,
   module: CompiledModule,
   options: { readonly now?: number; readonly log?: Log } = {},
 ): Promise<Response> {
@@ -135,7 +134,7 @@ export async function placeRoute(
   return response;
 }
 
-async function answer(request: Request, env: PlaceEnv & SigningEnv, module: CompiledModule, now: number): Promise<Response> {
+async function answer(request: Request, env: PlaceEnv & SigningEnv & StandaloneEnv, module: CompiledModule, now: number): Promise<Response> {
   if (request.method === "OPTIONS") {
     return new Response(null, { status: 204, headers: CORS });
   }
@@ -154,5 +153,21 @@ async function answer(request: Request, env: PlaceEnv & SigningEnv, module: Comp
   if (environment === undefined || deployment === "home" || env.EDGE_SERVICE_KEY === undefined || readServiceKey(env.EDGE_SERVICE_KEY) === undefined) {
     return json(503, { error: "unavailable" });
   }
-  return json(200, { place: signPlace(module, { environment, secret: env.EDGE_SERVICE_KEY }, now, request) });
+  const instance = placeInstance(environment, env);
+  if (instance === undefined) {
+    return json(503, { error: "unavailable" });
+  }
+  return json(200, { place: signPlace(module, { ...instance, secret: env.EDGE_SERVICE_KEY }, now, request) });
+}
+
+/** The signer's instance's options, with the server where the place has one; none where its identity is missing, which signs nothing. */
+function placeInstance(environment: Environment, env: PlaceEnv & SigningEnv & StandaloneEnv): InstanceFor | undefined {
+  try {
+    return instanceOptions(environment, { serverIdentity: serverIdentityFor(env) });
+  } catch (error) {
+    if (error instanceof ServerIdentityMissing) {
+      return undefined;
+    }
+    throw error;
+  }
 }

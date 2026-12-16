@@ -6,7 +6,7 @@ import { connect } from "node:net";
 import { IMAGE, PORTS, RUNTIME, USERS, VOLUME } from "./layout.ts";
 import { initdbArgs, postgresBinary, readyArgs, serverArgs, singleUserArgs } from "./postgres.ts";
 import { edgeReadiness, edgeWarnings } from "./readiness.ts";
-import { EDGE_SECRETS, KEY_FILES } from "./secrets.ts";
+import { EDGE_SECRETS, KEY_FILES, SERVER_KEY_ID, SERVER_SECRET } from "./secrets.ts";
 import type { ProcessSpec, Service } from "./supervisor.ts";
 import { backendEnvironment, edgeEnvironment, type Settings } from "./variables.ts";
 import { edgeArgs } from "./workerd-config.ts";
@@ -69,6 +69,23 @@ function postgresAccepts(): Promise<boolean> {
   });
 }
 
+/**
+ * The backend's server-key tool, run as the edge's user, the key's one reader, its JSON read from a pipe: `new` makes a key in the crypto core, `public`
+ * reads a kept key's public parts from its seed on standard input. The backend's own user never sees the key.
+ */
+export function serverKeyToolSpec(mode: "new" | "public", seed?: string): ProcessSpec {
+  return {
+    name: `server-key ${mode}`,
+    command: process.execPath,
+    args: [IMAGE.serverKeyTool, mode],
+    user: USERS.edge,
+    env: { PATH },
+    cwd: IMAGE.app,
+    capture: true,
+    ...(seed === undefined ? {} : { input: `${seed}\n` }),
+  };
+}
+
 /** One of the backend's key tools, run as the backend's user, its JSON read from a pipe. */
 export function keyToolSpec(tool: "session-key" | "service-key", name: string): ProcessSpec {
   return {
@@ -115,7 +132,12 @@ export function postgresService(cluster: string): Service {
 }
 
 function backendCommand(settings: Settings, args: readonly string[]): Pick<ProcessSpec, "command" | "args" | "user" | "env" | "cwd"> {
-  const envFiles = [KEY_FILES.backend, ...(settings.database.kind === "inside" ? [KEY_FILES.database] : [])].map((file) => `--env-file=${file}`);
+  const envFiles = [
+    KEY_FILES.backend,
+    ...(settings.database.kind === "inside" ? [KEY_FILES.database] : []),
+    // The server key's id, public, which the backend's crypto core is made for; never the key, which is the edge's alone.
+    ...(settings.runsAs.identity ? [KEY_FILES.serverId] : []),
+  ].map((file) => `--env-file=${file}`);
   return {
     command: process.execPath,
     args: [...NODE_FLAGS, ...envFiles, IMAGE.backendEntry, ...args],
@@ -140,9 +162,14 @@ export function backendService(settings: Settings): Service {
   };
 }
 
-/** The names the edge's configuration binds from its environment: its own variables and its keys file's. */
+/** The names the edge's configuration binds from its environment: its own variables and its keys files'. */
 export function edgeVariableNames(settings: Settings): string[] {
-  return [...Object.keys(edgeEnvironment(settings)), ...EDGE_SECRETS];
+  return [...Object.keys(edgeEnvironment(settings)), ...EDGE_SECRETS, ...(settings.runsAs.identity ? [SERVER_SECRET, SERVER_KEY_ID] : [])];
+}
+
+/** The files the edge's shell reads into workerd's environment, each readable by the edge's user: its keys, and the server key with its id where it has one. */
+export function edgeKeyFiles(settings: Settings): string[] {
+  return [KEY_FILES.edge, ...(settings.runsAs.identity ? [KEY_FILES.server, KEY_FILES.serverId] : [])];
 }
 
 /** The edge on workerd, reading the configuration at `EDGE_CONFIG`; `say` takes the warnings a healthy edge names. */
@@ -150,9 +177,17 @@ export function edgeService(settings: Settings, say: (line: string) => void): Se
   const args = edgeArgs({ config: EDGE_CONFIG, objects: VOLUME.objects, listen: `127.0.0.1:${PORTS.edge}`, backend: `127.0.0.1:${PORTS.backend}` });
   return {
     name: "edge",
-    // workerd reads no env file, so a shell running as the edge's user reads its own and hands it on.
+    // workerd reads no env file, so a shell running as the edge's user reads its own, each up to the `--`, and hands them on.
     command: "/bin/sh",
-    args: ["-c", 'set -a && . "$1" && set +a && shift && exec "$@"', "sh", KEY_FILES.edge, IMAGE.workerd, ...args],
+    args: [
+      "-c",
+      'set -a && while [ "$1" != -- ]; do . "$1" && shift; done && shift && set +a && exec "$@"',
+      "sh",
+      ...edgeKeyFiles(settings),
+      "--",
+      IMAGE.workerd,
+      ...args,
+    ],
     user: USERS.edge,
     env: { PATH, ...edgeEnvironment(settings) },
     ready: async () => {

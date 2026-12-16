@@ -39,6 +39,8 @@ import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import { MAX_CALL_AT, MAX_CALL_PARTS } from "@sylo/protocol/client/call";
 import { cryptoEnvironment, readDeployment } from "../env.ts";
 import { errorName, logEvent } from "../log.ts";
+import { serverIdentityFor } from "../services/choose.ts";
+import { instanceOptions } from "../services/services.ts";
 import { answeringCloseCode } from "../sockets.ts";
 import { syloNamespace } from "../sylo.ts";
 import type { SyloEnv } from "../sylo-env.ts";
@@ -488,9 +490,11 @@ export class PhoneCall extends DurableObject<SyloEnv> implements PhoneCallApi {
   }
 
   #core(): SyloCrypto {
-    this.#crypto ??= SyloCrypto.instantiate(cryptoModule, {
-      environment: cryptoEnvironment(readDeployment(this.env.SYLO_ENV), this.env) ?? "local",
-    });
+    // A standalone server binds no call object; were one made there, its instance would be made for the server as every other is.
+    this.#crypto ??= SyloCrypto.instantiate(
+      cryptoModule,
+      instanceOptions(cryptoEnvironment(readDeployment(this.env.SYLO_ENV), this.env) ?? "local", { serverIdentity: serverIdentityFor(this.env) }),
+    );
     return this.#crypto;
   }
 

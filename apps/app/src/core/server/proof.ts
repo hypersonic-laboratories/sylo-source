@@ -1,15 +1,13 @@
 // Asking a server to prove itself (crypto objects spec, rules 363 and 364): the crypto core makes the nonce, the server signs a proof for it
 // with its identity key, and the core checks the answer and spends the nonce. This file only carries bytes between the two: it reads no member
 // of the proof and decides nothing about it. Nothing of the person's goes with the request: no cookie, no token, no header of ours.
+import { readServerProofAnswer, SERVER_PROOF_PATH, serverProofRequest } from "@sylo/protocol/server-proof";
 import type { FetchFn } from "../device/enroll.ts";
 import type { ProofVerdict, ServerCore } from "./core.ts";
 
-/** The route every server answers its proof on. */
-export const PROOF_PATH = "/.well-known/sylo-server";
-// a proof's limit is 4096 bytes (rule 363), so its base64url is at most this long
-const PROOF_CHARS = 5462;
+/** The route every server answers its proof on (crypto objects spec, rule 370), as the server's edge serves it. */
+export const PROOF_PATH = SERVER_PROOF_PATH;
 const PROOF_TIMEOUT_MS = 10_000;
-const B64U = /^[A-Za-z0-9_-]+$/;
 
 /** What asking came to: the core's verdict, or that nothing that could be a proof came back. */
 export type ProofOutcome =
@@ -42,7 +40,7 @@ export async function askProof({ core, origin, fetch: given }: AskProof): Promis
     response = await send(url, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ nonce: challenge.nonce }),
+      body: serverProofRequest(challenge.nonce),
       redirect: "error",
       credentials: "omit",
       cache: "no-store",
@@ -53,8 +51,9 @@ export async function askProof({ core, origin, fetch: given }: AskProof): Promis
     return { ok: false, code: "unreachable" };
   }
   const body: unknown = response.status === 200 ? await response.json().catch(() => undefined) : await response.body?.cancel().catch(() => undefined);
-  const proof = typeof body === "object" && body !== null ? Reflect.get(body, "proof") : undefined;
-  if (typeof proof !== "string" || proof.length === 0 || proof.length > PROOF_CHARS || !B64U.test(proof)) {
+  // what a server sends, read as the server's side writes it: 1 to 5462 characters of base64url, a proof's 4096 bytes at most (rule 363)
+  const proof = readServerProofAnswer(body);
+  if (proof === undefined) {
     core.drop(challenge);
     return { ok: false, code: "not_a_server" };
   }

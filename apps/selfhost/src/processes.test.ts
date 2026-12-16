@@ -3,6 +3,7 @@ import { USERS } from "./layout.ts";
 import {
   backendService,
   edgeService,
+  edgeVariableNames,
   frontService,
   initdbSpec,
   keyToolSpec,
@@ -10,6 +11,7 @@ import {
   postgresService,
   STOP_BUDGET_MS,
   STOP_MS,
+  serverKeyToolSpec,
   singleUserSpec,
 } from "./processes.ts";
 import { spawnProcess } from "./spawn.ts";
@@ -37,6 +39,8 @@ function everyProcess(settings: Settings) {
   return {
     "session-key": keyToolSpec("session-key", "session-1"),
     "service-key": keyToolSpec("service-key", "edge-1"),
+    "server-key new": serverKeyToolSpec("new"),
+    "server-key public": serverKeyToolSpec("public", "A".repeat(43)),
     initdb: initdbSpec("/data/postgres/17.init"),
     "postgres-setup": singleUserSpec("/data/postgres/17.init", "SELECT 1;\n"),
     postgres: postgresService("/data/postgres/17"),
@@ -52,6 +56,9 @@ describe("the processes a start runs", () => {
     const expected: Readonly<Record<string, (typeof USERS)[keyof typeof USERS]>> = {
       "session-key": USERS.backend,
       "service-key": USERS.backend,
+      // The server key's one reader makes it and reads it: the backend's user never holds the key.
+      "server-key new": USERS.edge,
+      "server-key public": USERS.edge,
       initdb: USERS.postgres,
       "postgres-setup": USERS.postgres,
       postgres: USERS.postgres,
@@ -82,6 +89,21 @@ describe("the processes a start runs", () => {
     // The inside database's URL comes from its keys file, read by the backend's own Node.
     expect(everyProcess(SETTINGS).backend.args).toContain("--env-file=/data/keys/database.env");
     expect(processes.backend.args).not.toContain("--env-file=/data/keys/database.env");
+  });
+
+  it("hands the server key to the edge alone, from files its own shell reads, and the key's public id to the backend too", () => {
+    const processes = everyProcess(SETTINGS);
+    expect(processes.edge.args.slice(3, 7)).toEqual(["/data/keys/edge.env", "/data/keys/server.env", "/data/keys/server-id.env", "--"]);
+    expect(processes.backend.args).toContain("--env-file=/data/keys/server-id.env");
+    expect(processes.migrate.args).toContain("--env-file=/data/keys/server-id.env");
+    expect(processes.backend.args.join(" ")).not.toContain("server.env");
+    expect(edgeVariableNames(SETTINGS)).toEqual(expect.arrayContaining(["SERVER_KEY", "SERVER_KEY_ID", "SERVER_ORIGIN", "SIGN_IN_CODE"]));
+    for (const [name, spec] of Object.entries(processes)) {
+      expect("SERVER_KEY" in spec.env, name).toBe(false);
+    }
+    // The seed reaches the tool on its standard input alone, never its arguments or environment.
+    const read = serverKeyToolSpec("public", "A".repeat(43));
+    expect([read.input, read.args.join(" ").includes("AAAA"), read.capture]).toEqual([`${"A".repeat(43)}\n`, false, true]);
   });
 
   it("stops within Docker's default ten seconds between SIGTERM and SIGKILL, the front door first and Postgres last, with what is left", () => {

@@ -1,18 +1,48 @@
 import { describe, expect, it } from "vitest";
 import { Refusal } from "./files.ts";
-import { USERS } from "./layout.ts";
-import { BACKEND_SECRETS, databaseFile, EDGE_SECRETS, ensureKeys, envLine, envNames, KEY_FILES, keepFile, type SecretsIo } from "./secrets.ts";
+import { ROOT, USERS, VOLUME } from "./layout.ts";
+import {
+  BACKEND_SECRETS,
+  databaseFile,
+  EDGE_SECRETS,
+  ensureKeys,
+  ensureServerKey,
+  envLine,
+  envNames,
+  KEY_FILES,
+  keepFile,
+  RAN_HERE,
+  type SecretsIo,
+  type ServerKeyPublic,
+} from "./secrets.ts";
 
-/** A volume in memory: each file with its owner, and how many times each key tool ran. */
-function volume(existing: readonly string[] = [], empty: readonly string[] = []) {
-  const files = new Map<string, { text: string; owner: string }>(existing.map((path) => [path, { text: empty.includes(path) ? "" : "kept", owner: "?" }]));
+/** A server key as the tool gives one: its seed, and the public parts the core computes from it, each standing apart by `n`. */
+function serverKey(n: number): { readonly private: string; readonly public: ServerKeyPublic } {
+  const text = (char: string) => `${char.repeat(42)}A`;
+  return {
+    private: text(String.fromCharCode(97 + n)),
+    public: { identity: text("I"), server: text(String.fromCharCode(65 + n)), fingerprint: `K7MPQ-9WX4J-3HDRT-ZB8E${n}` },
+  };
+}
+
+/** A volume in memory: each file with its owner and mode, how many times each key tool ran, and the folders that hold anything. */
+function volume(
+  existing: readonly string[] = [],
+  empty: readonly string[] = [],
+  texts: Readonly<Record<string, string>> = {},
+  holding: readonly string[] = [],
+) {
+  const files = new Map<string, { text: string; owner: string; mode?: number }>(
+    existing.map((path) => [path, { text: empty.includes(path) ? "" : (texts[path] ?? "kept"), owner: "?" }]),
+  );
   const runs: string[] = [];
   const secured: string[] = [];
   let counter = 0;
+  let made = 0;
   const io: SecretsIo = {
     exists: (path) => files.has(path),
     isEmpty: (path) => files.get(path)?.text === "",
-    write: (path, text, owner) => void files.set(path, { text, owner: owner.name }),
+    write: (path, text, owner, mode) => void files.set(path, { text, owner: owner.name, ...(mode === undefined ? {} : { mode }) }),
     secure: (path, owner) => {
       secured.push(`${path} ${owner.name}`);
     },
@@ -22,9 +52,24 @@ function volume(existing: readonly string[] = [], empty: readonly string[] = [])
       return Promise.resolve({ private: `${name}:private-${counter}`, public: { [name]: `public-${counter}` } });
     },
     randomHex: (bytes) => "a".repeat(bytes * 2),
+    read: (path) => files.get(path)?.text ?? "",
+    newServerKey: () => {
+      runs.push("server-key new");
+      made += 1;
+      return Promise.resolve(serverKey(made));
+    },
+    serverKeyPublic: (seed) => {
+      runs.push("server-key public");
+      const n = seed.charCodeAt(0) - 97;
+      return Promise.resolve(serverKey(n).public);
+    },
+    holdsAnything: (folder) => holding.includes(folder),
   };
   return { io, files, runs, secured };
 }
+
+const keyLine = (n: number) => envLine("SERVER_KEY", serverKey(n).private);
+const idLine = (n: number) => envLine("SERVER_KEY_ID", serverKey(n).public.server);
 
 describe("the first start's secrets", () => {
   it("makes the session pair, the service key and the edge's token key once, each file its one reader's", async () => {
@@ -80,5 +125,97 @@ describe("the first start's secrets", () => {
     expect(() => envLine("A", "two\nlines")).toThrow();
     expect(() => envLine("lower", "x")).toThrow();
     expect(databaseFile("b".repeat(64))).toBe(`DATABASE_URL='postgres://sylo:${"b".repeat(64)}@%2Frun%2Fsylo%2Fpostgres/sylo'\n`);
+  });
+});
+
+describe("the server's identity key", () => {
+  it("is made once by the core, the seed the edge's alone and the id public beside it, the key written first", async () => {
+    const { io, files, runs } = volume();
+    expect(await ensureServerKey(io)).toEqual({ state: "made", key: serverKey(1).public });
+    expect(runs).toEqual(["server-key new"]);
+    expect([...files.keys()]).toEqual([KEY_FILES.server, KEY_FILES.serverId]);
+    expect(files.get(KEY_FILES.server)).toEqual({ text: keyLine(1), owner: USERS.edge.name });
+    expect(files.get(KEY_FILES.serverId)).toEqual({ text: idLine(1), owner: ROOT.name, mode: 0o644 });
+    expect(files.get(KEY_FILES.serverId)?.text).not.toContain(serverKey(1).private);
+  });
+
+  it("is kept at every later start, never made again: given its reader and mode, its public parts read from it by the core", async () => {
+    const { io, files, runs, secured } = volume(
+      [KEY_FILES.server, KEY_FILES.serverId],
+      [],
+      { [KEY_FILES.server]: keyLine(1), [KEY_FILES.serverId]: idLine(1) },
+      RAN_HERE.map((written) => written.folder),
+    );
+    expect(await ensureServerKey(io)).toEqual({ state: "kept", key: serverKey(1).public });
+    expect(runs).toEqual(["server-key public"]);
+    expect(secured).toEqual([`${KEY_FILES.server} ${USERS.edge.name}`]);
+    expect(files.get(KEY_FILES.server)?.text).toBe(keyLine(1));
+    expect(files.get(KEY_FILES.serverId)).toEqual({ text: idLine(1), owner: ROOT.name, mode: 0o644 });
+  });
+
+  it("writes its id again when only the id is gone, as a start cut short between the two leaves it", async () => {
+    const { io, files } = volume([KEY_FILES.server], [], { [KEY_FILES.server]: keyLine(2) });
+    expect((await ensureServerKey(io)).state).toBe("kept");
+    expect(files.get(KEY_FILES.serverId)?.text).toBe(idLine(2));
+  });
+
+  it("stops the start, never making another, when the key is gone from a volume that had one or that a server ran on, naming what is there", async () => {
+    // Postgres's cluster among them: the backend makes an account before the edge makes its object, so objects alone can be empty while accounts exist.
+    expect(RAN_HERE.map((written) => written.folder)).toEqual([VOLUME.postgres, VOLUME.objects, VOLUME.blobs, VOLUME.caddy]);
+    for (const [where, made] of [
+      [KEY_FILES.serverId, volume([KEY_FILES.serverId], [], { [KEY_FILES.serverId]: idLine(1) })],
+      ...RAN_HERE.map((written) => [written.folder, volume([], [], {}, [written.folder])] as const),
+    ] as const) {
+      await expect(ensureServerKey(made.io), where).rejects.toThrow(Refusal);
+      await expect(ensureServerKey(made.io), where).rejects.toThrow(`${KEY_FILES.server}) is gone, but a server ran on this volume`);
+      await expect(ensureServerKey(made.io), where).rejects.toThrow(`: ${where} holds its `);
+      expect(made.runs, where).toEqual([]);
+      expect(made.files.has(KEY_FILES.server), where).toBe(false);
+    }
+  });
+
+  it("is made on a volume no server ran on, the session keys of a first start cut short before it included", async () => {
+    const { io, files } = volume([KEY_FILES.backend, KEY_FILES.edge], [], {}, [VOLUME.keys]);
+    expect((await ensureServerKey(io)).state).toBe("made");
+    expect(files.get(KEY_FILES.serverId)?.text).toBe(idLine(1));
+  });
+
+  it("stops the start on a key file of another key than the one this server was made with, or of none, and on an empty one", async () => {
+    const swapped = volume([KEY_FILES.server, KEY_FILES.serverId], [], { [KEY_FILES.server]: keyLine(3), [KEY_FILES.serverId]: idLine(1) });
+    await expect(ensureServerKey(swapped.io)).rejects.toThrow("another key than the one this server was made with");
+    expect(swapped.files.get(KEY_FILES.serverId)?.text).toBe(idLine(1));
+    for (const text of [envLine("SERVER_KEY", "short"), "garbage", `${keyLine(1)}${keyLine(2)}`]) {
+      const broken = volume([KEY_FILES.server], [], { [KEY_FILES.server]: text });
+      await expect(ensureServerKey(broken.io), text).rejects.toThrow(`${KEY_FILES.server} holds no server key`);
+      expect(broken.runs, text).toEqual([]);
+    }
+    // Its own words: removing it makes no new key while its id stays, and a new volume is a new server to every app set up for this one.
+    for (const [what, made] of [
+      ["empty", volume([KEY_FILES.server, KEY_FILES.serverId], [KEY_FILES.server], { [KEY_FILES.serverId]: idLine(1) })],
+      ["of no key", volume([KEY_FILES.server], [], { [KEY_FILES.server]: "garbage" })],
+      ["swapped", swapped],
+    ] as const) {
+      const refused = await ensureServerKey(made.io).then(
+        () => "",
+        (error: unknown) => (error instanceof Refusal ? error.message : "not a refusal"),
+      );
+      expect(refused, what).toContain("Restore it from a backup of this volume.");
+      expect(refused, what).toContain("every app set up for this one stops and shows that the server changed");
+      expect(refused, what).not.toContain("remove it");
+    }
+    const empty = volume([KEY_FILES.server], [KEY_FILES.server]);
+    await expect(ensureServerKey(empty.io)).rejects.toThrow(`${KEY_FILES.server} is empty: it is this server's identity key`);
+    expect(empty.runs).toEqual([]);
+    expect(empty.secured).toEqual([]);
+  });
+
+  it("is never touched by the session and service keys' remaking: those two files alone are made again", async () => {
+    const { io, files } = volume([KEY_FILES.backend, KEY_FILES.server, KEY_FILES.serverId], [], {
+      [KEY_FILES.server]: keyLine(1),
+      [KEY_FILES.serverId]: idLine(1),
+    });
+    expect(await ensureKeys(io)).toBe("made");
+    expect(files.get(KEY_FILES.server)?.text).toBe(keyLine(1));
+    expect(files.get(KEY_FILES.serverId)?.text).toBe(idLine(1));
   });
 });

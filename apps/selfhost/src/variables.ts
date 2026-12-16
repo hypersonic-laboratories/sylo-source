@@ -17,6 +17,11 @@ export interface Deployment {
   backendUrl(origin: string): string;
   /** The edge's outbound network, as workerd's `allow` takes it. */
   readonly outbound: readonly string[];
+  /**
+   * Whether the server has an identity key, which the start makes once and keeps (`secrets.ts`, `ensureServerKey`): the edge proves itself with it, and
+   * the edge and the backend are both given its id. A deployment without one is given none, and the start makes none.
+   */
+  readonly identity: boolean;
   /** Its own variables, read: what the edge and the backend take beside the mapping's, and the banner's words for it. */
   read(env: Environment, problems: string[]): DeploymentRead;
 }
@@ -36,6 +41,7 @@ export interface RunsAs extends DeploymentRead {
   readonly name: string;
   readonly backendUrl: string;
   readonly outbound: readonly string[];
+  readonly identity: boolean;
 }
 
 /** The workerd `external` service binding the edge reaches the backend by, at the loopback port the command line names. */
@@ -343,6 +349,7 @@ export function readSettings(env: Environment, deployment: Deployment = STANDALO
         name: deployment.name,
         backendUrl: deployment.backendUrl(publicOrigin({ address, publicPort: trial.publicPort })),
         outbound: deployment.outbound,
+        identity: deployment.identity,
         ...own,
       },
     },
@@ -355,7 +362,23 @@ export function publicOrigin(settings: Pick<Settings, "address" | "publicPort">)
   return `https://${host}${settings.publicPort === undefined ? "" : `:${settings.publicPort}`}`;
 }
 
-/** The edge's own variables, beside the secrets in its keys file (`secrets.ts`) and production's settings the build carries (`edge-settings.ts`). */
+/**
+ * The origin clients reach the server at, as the crypto core's normalisation writes one (crypto objects spec, rule 363), which the server's proofs name:
+ * `publicOrigin`'s, its IPv6 address written as the URL standard serializes one.
+ */
+export function serverOrigin(settings: Pick<Settings, "address" | "publicPort">): string {
+  return new URL(publicOrigin(settings)).origin;
+}
+
+/**
+ * How a sign-in code reaches the person, which the edge's proofs say: `email` where the backend is given a mail sender (`backendEnvironment`), `printed`
+ * where it is given none and prints its codes. The one `settings.mail` decides both, so the two never disagree.
+ */
+export function signInCode(settings: Pick<Settings, "mail">): "email" | "printed" {
+  return settings.mail === undefined ? "printed" : "email";
+}
+
+/** The edge's own variables, beside the secrets in its keys files (`secrets.ts`) and production's settings the build carries (`edge-settings.ts`). */
 export function edgeEnvironment(settings: Settings): Readonly<Record<string, string>> {
   return {
     SYLO_ENV: settings.runsAs.name,
@@ -364,6 +387,8 @@ export function edgeEnvironment(settings: Settings): Readonly<Record<string, str
     ...(settings.dayLimit === undefined ? {} : { SPEND_DAY_USD: settings.dayLimit }),
     ...settings.models,
     ...settings.runsAs.edgeVariables,
+    // What the server's proofs state beside its key, which its keys files give the edge (`SERVER_KEY`, `SERVER_KEY_ID`).
+    ...(settings.runsAs.identity ? { SERVER_ORIGIN: serverOrigin(settings), SIGN_IN_CODE: signInCode(settings) } : {}),
   };
 }
 
@@ -436,12 +461,16 @@ function modelsSaid(settings: Settings, carried: Readonly<Record<string, string>
   return `turns ${said("MODEL_ID")}, background ${said("BACKGROUND_MODEL_ID")}`;
 }
 
-/** What the start prints once every process is up: what is known about the server now, and nothing secret. */
-export function banner(settings: Settings, carried: Readonly<Record<string, string>> = {}): readonly string[] {
+/**
+ * What the start prints once every process is up: what is known about the server now, and nothing secret. `fingerprint` is the server's identity key's,
+ * which the app shows when the server is set up: it is public, and printed at every start so the person can compare the two.
+ */
+export function banner(settings: Settings, carried: Readonly<Record<string, string>> = {}, fingerprint?: string): readonly string[] {
   const signIn = signInWay(settings);
   return [
     "Sylo server",
     `  address      ${publicOrigin(settings)}`,
+    ...(fingerprint === undefined ? [] : [`  fingerprint  ${fingerprint}  (your app shows the same when you set this server up; it is not a secret)`]),
     `  deployment   ${settings.runsAs.said}`,
     `  sign-in      ${signIn}; ${settings.allowedCount} address${settings.allowedCount === 1 ? "" : "es"} allowed`,
     `  database     ${settings.database.kind === "inside" ? "inside the image" : "your own (DATABASE_URL)"}`,

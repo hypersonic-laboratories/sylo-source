@@ -119,6 +119,14 @@ export interface SyloEnv
   /** The edge's service key, `<name>:<base64url of its 32-byte private key>`, which signs every request to the backend. */
   readonly EDGE_SERVICE_KEY?: string;
   /**
+   * A standalone server's identity (`StandaloneEnv`, ./services/standalone.ts): its key's seed, a secret the edge alone holds; the key's id, public; its one
+   * origin; how a sign-in code reaches the person (`email` or `printed`). Read only on a standalone server, and ignored everywhere else.
+   */
+  readonly SERVER_KEY?: string;
+  readonly SERVER_KEY_ID?: string;
+  readonly SERVER_ORIGIN?: string;
+  readonly SIGN_IN_CODE?: string;
+  /**
    * The key the HMACs of the codes and refresh tokens our OAuth clients gave an account are made under (64 hex characters, 32 random bytes), a
    * Worker secret: without it a home's gateway exchanges and renews nothing (the home spec, rule 72; `home/issued.ts`).
    */
