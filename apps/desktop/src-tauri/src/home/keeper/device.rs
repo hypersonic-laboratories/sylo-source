@@ -110,6 +110,52 @@ impl Hosted {
     pub fn vault(&self) -> String {
         format!("sylo.vault.{}", self.tag)
     }
+
+    /// The record's text, as the take-in writes it: what `parse` reads back.
+    pub fn text(&self) -> String {
+        serde_json::json!({
+            "account": b64u::encode(&self.account),
+            "device": b64u::encode(&self.device),
+            "tag": self.tag,
+            "environment": self.environment,
+            "backend": self.backend,
+            "pin": { "seq": self.pin.0, "head": b64u::encode(&self.pin.1) },
+        })
+        .to_string()
+    }
+}
+
+/// The roles a device's keys are listed under (crypto objects spec, rule 31).
+pub const ROLES: [&str; 3] = ["background", "biometric", "passcode"];
+
+/// Whether `entry`, a device a head lists as the core's `chain.last` gives one, carries exactly the keys the system holds under `tag`: the
+/// background key and every presence key, each the one listed under its role, and no other (as `Device::open_tagged` checks a vault's).
+/// A rotation writes the device it keeps afresh, under a new id and with the keys it holds (crypto objects spec, rule 336), so this is how
+/// a computer knows the entry a rotation kept is its own. `Err` when the key store can't say.
+///
+/// # Errors
+/// `unavailable` as above.
+pub fn carries_own_keys(keys: &dyn Store, tag: &str, entry: &Tape) -> Result<bool, Fault> {
+    let Some(Tape::Array(listed)) = core::member(entry, "keys") else { return Ok(false) };
+    let mut seen = 0;
+    for role in ROLES {
+        let here = keys.public(&format!("sylo.{tag}.{role}")).map_err(|_| unavailable())?;
+        let named: Vec<&Tape> = listed.iter().filter(|key| core::text(key, "role").as_deref() == Ok(role)).collect();
+        let there = match named.as_slice() {
+            [] => None,
+            [key] => Some(core::bytes(key, "pk")?),
+            _ => return Ok(false),
+        };
+        if role == "background" && here.is_none() {
+            return Ok(false);
+        }
+        if here.as_ref().map(<[u8; 65]>::as_slice) != there.as_deref() {
+            return Ok(false);
+        }
+        seen += named.len();
+    }
+    // A key under a role this device holds none of is no key of its own.
+    Ok(seen == listed.len())
 }
 
 /// A key set's tag as the app names one: 1 to 32 letters, digits, `-` and `_`.
@@ -154,9 +200,18 @@ impl<'a> Device<'a> {
     /// [`Fault::Refused`] with `no_device` when the vault or a key is gone or another, else the core's or the key store's failure as
     /// `unavailable`.
     pub fn open(core: &'a Core, keys: &'a dyn Store, hosted: &Hosted) -> Result<Self, Fault> {
+        Self::open_as(core, keys, hosted, hosted.device)
+    }
+
+    /// The same, for the device `id`: the one the keeper holds as its own now, which a rotation that kept this computer gave a new id
+    /// (crypto objects spec, rule 336). Until the window seals the vault again under that id, nothing opens (`no_device`).
+    ///
+    /// # Errors
+    /// As [`Device::open`].
+    pub fn open_as(core: &'a Core, keys: &'a dyn Store, hosted: &Hosted, id: [u8; 16]) -> Result<Self, Fault> {
         let device = Self::open_tagged(core, keys, &hosted.tag)?;
-        // The vault under this tag is the device the record names, or nothing here signs for it.
-        if device.id != hosted.device {
+        // The vault under this tag is the device the keeper holds as its own, or nothing here signs for it.
+        if device.id != id {
             return Err(Fault::Refused(String::from("no_device")));
         }
         Ok(device)
@@ -280,9 +335,17 @@ impl<'a> Signer<'a> {
     /// # Errors
     /// [`Fault::Refused`] with `no_device` when the system holds no background key under the tag, `unavailable` when it can't say.
     pub fn open(core: &'a Core, keys: &'a dyn Store, hosted: &Hosted) -> Result<Self, Fault> {
+        Self::open_as(core, keys, hosted, hosted.device)
+    }
+
+    /// The same, signing as the device `id`: the one the keeper holds as its own now (`Device::open_as`).
+    ///
+    /// # Errors
+    /// As [`Signer::open`].
+    pub fn open_as(core: &'a Core, keys: &'a dyn Store, hosted: &Hosted, id: [u8; 16]) -> Result<Self, Fault> {
         let background = hosted.alias("background");
         let public = keys.public(&background).map_err(|_| unavailable())?.ok_or_else(|| Fault::Refused(String::from("no_device")))?;
-        Ok(Self { core, keys, id: hosted.device, public, background })
+        Ok(Self { core, keys, id, public, background })
     }
 }
 

@@ -35,7 +35,7 @@ import { tunnelWaitMs } from "../sylo-timing.ts";
 import { type HandedPart, HomeCalls } from "./calls.ts";
 import { type ChannelSides, HomeChannels } from "./channels.ts";
 import { type Authority, GatewayClient } from "./gateway-client.ts";
-import { keeperClock, keeperTicket, keeperTunnelProof } from "./keeper.ts";
+import { type KeeperAnswer, keeperClock, keeperTicket, keeperTunnelProof } from "./keeper.ts";
 import { type HeldItem, HeldMail } from "./mailbox.ts";
 import { HomePeerLine } from "./peers.ts";
 import { type HaltCode, HomeTunnel } from "./tunnel.ts";
@@ -209,6 +209,11 @@ export class HomeRuntime implements HomeGateway {
   #route: string | undefined;
   /** The keeper's code when it last refused a ticket, which `not_home` makes the tunnel read heads (rule 68). */
   #ticketRefusal: string | undefined;
+  /**
+   * The home a rotation head this object pinned names, until a tunnel is next welcomed: a rotation made on this computer keeps it under a
+   * new id (crypto objects spec, rule 336), so the relay's `not_the_home` for the old one is answered with a new ticket, not a hold (rule 8).
+   */
+  #rotatedHome: Uint8Array | undefined;
   /** Whether the tunnel's last hello said `starting`, so its welcome after the hold lifted says `ready` (rule 53). */
   #saidStarting: boolean = false;
   /** The pieces of a move's transfer asked for and not yet answered, by request id (rules 52 and 54). */
@@ -403,16 +408,11 @@ export class HomeRuntime implements HomeGateway {
   ): Promise<{ proof: string; ticket: string; runtime: string; storage: number; state: "starting" | "ready" } | { readonly heads: number } | undefined> {
     const keeper = this.#host.env.HOME_KEEPER;
     await keeperClock(keeper, time);
-    let ticket = this.#ticket ?? (await this.#newTicket());
-    if (ticket === undefined) {
+    const held = this.#ticket ?? (await this.#newTicket());
+    if (held === undefined) {
       return this.#chainAfter(this.#ticketRefusal);
     }
-    let proof = await keeperTunnelProof(keeper, challenge, ticket.id);
-    if (!proof.ok && proof.code === "wrong_ticket") {
-      // The keeper signed a ticket since (an earlier start of this runtime asked): this activation's is asked for again.
-      ticket = await this.#newTicket();
-      proof = ticket === undefined ? proof : await keeperTunnelProof(keeper, challenge, ticket.id);
-    }
+    const { ticket, proof } = await this.#proofFor(challenge, held);
     if (!proof.ok || ticket === undefined) {
       const code = proof.ok ? "no_ticket" : proof.code;
       this.#keeperRefused("tunnel_proof", code);
@@ -428,6 +428,25 @@ export class HomeRuntime implements HomeGateway {
       storage: this.#host.storageVersion,
       state: holding ? "starting" : "ready",
     };
+  }
+
+  /**
+   * The keeper's tunnel proof for `challenge` under `ticket`, or under a new ticket: when the keeper signed one since (an earlier start of this
+   * runtime asked), or when a rotation made here kept this computer under a new id and the new ticket names it (`#keptByRotation`).
+   */
+  async #proofFor(challenge: Uint8Array, ticket: Ticket): Promise<{ readonly ticket: Ticket | undefined; readonly proof: KeeperAnswer<Uint8Array> }> {
+    const keeper = this.#host.env.HOME_KEEPER;
+    let current: Ticket | undefined = ticket;
+    let proof = await keeperTunnelProof(keeper, challenge, ticket.id);
+    if (!proof.ok && proof.code === "wrong_ticket") {
+      current = await this.#newTicket();
+      proof = current === undefined ? proof : await keeperTunnelProof(keeper, challenge, current.id);
+    }
+    if (!proof.ok && proof.code === "not_home" && (await this.#keptByRotation())) {
+      current = this.#ticket;
+      proof = current === undefined ? proof : await keeperTunnelProof(keeper, challenge, current.id);
+    }
+    return { ticket: current, proof };
   }
 
   /**
@@ -458,6 +477,27 @@ export class HomeRuntime implements HomeGateway {
     return this.#ticket;
   }
 
+  /**
+   * After a rotation head that names a home was pinned (`rotated`): a new ticket from the keeper, and whether it names that home, which a
+   * rotation made on this computer gave its new id. The keeper signs one only on its own verified chain, so this is no word of the relay's or
+   * the runtime's. Once it does, the home is this computer's again and nothing more is asked for it.
+   */
+  async #keptByRotation(): Promise<boolean> {
+    const home = this.#rotatedHome;
+    if (home === undefined) {
+      return false;
+    }
+    const ticket = await this.#newTicket();
+    const decoded = ticket === undefined ? undefined : this.#host.keys.decodeObject("home-ticket", ticket.bytes);
+    const device = decoded?.ok === true ? decoded.object.device : undefined;
+    const kept = device instanceof Uint8Array && sameBytes(device, home);
+    this.#host.log("home.tunnel", { step: "rotated_home", kept: kept ? 1 : 0 });
+    if (kept && this.#rotatedHome === home) {
+      this.#rotatedHome = undefined;
+    }
+    return kept;
+  }
+
   /** This computer's device, as the keeper's newest ticket names it; undefined before one. */
   get device(): Uint8Array | undefined {
     return this.#device;
@@ -486,6 +526,7 @@ export class HomeRuntime implements HomeGateway {
 
   #opened(time: number, route: string): void {
     this.#route = route;
+    this.#rotatedHome = undefined;
     this.#updateNeeded = false;
     const holding = this.#host.holding();
     if (this.#saidStarting && !holding) {
@@ -550,6 +591,13 @@ export class HomeRuntime implements HomeGateway {
    * verifies, is none of them and stays.
    */
   rotated(): void {
+    // The home the head names, which a rotation made on this computer keeps under a new id: the relay's refusal of the old id is then
+    // answered with a new ticket (`#halted`).
+    this.#rotatedHome = this.#host.keys.home() ?? undefined;
+    if (this.#tunnel.held === "not_the_home") {
+      // The relay's refusal came before this object pinned the head (the relay closes the tunnel as it pins): it is answered now.
+      this.#homeAfterRotation();
+    }
     this.#proven.clear();
     this.#closed.clear();
     setTimeout(this.#channels.openNow(), REMOVED_GRACE_MS);
@@ -810,6 +858,21 @@ export class HomeRuntime implements HomeGateway {
     } else if (code === "not_home" || code === "not_the_home") {
       this.#host.notHome("relay");
     }
+    if (code === "not_the_home" && this.#rotatedHome !== undefined) {
+      this.#homeAfterRotation();
+    }
+  }
+
+  /**
+   * The relay closed the tunnel bound to the id a rotation made here replaced: a ticket naming the new one opens the next at once, rather
+   * than after the hold. A ticket naming another device leaves the hold as it is.
+   */
+  #homeAfterRotation(): void {
+    void this.#keptByRotation().then((kept) => {
+      if (kept) {
+        this.#tunnel.homeAgain();
+      }
+    });
   }
 
   /** The computer goes to sleep or to an update (rule 47): every key and channel goes, the relay is told, and the tunnel closes. */

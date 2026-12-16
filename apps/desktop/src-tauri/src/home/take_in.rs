@@ -473,8 +473,9 @@ impl Record {
     }
 }
 
-/// Writes `device.json` for a take-in whose head the backend holds, then removes the take-in's record: the only way `device.json` is ever
-/// written. Writing it again changes nothing.
+/// Writes `device.json` for a take-in whose head the backend holds, then removes the take-in's record: the only way `device.json` is first
+/// written. The keeper writes it again only to follow a rotation made on this computer, under the same lock (`Keeper::rewrite_record`).
+/// Writing it again changes nothing.
 ///
 /// # Errors
 /// `InvalidData` for a record with nothing signed; the system's otherwise.

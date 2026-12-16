@@ -16,7 +16,11 @@
 //! pins any head, on its own chain, and with it forgets every release and stamp it kept (its record's `rotated`) and the runtime's ticket. It
 //! holds no key between requests, so there is none to forget or to take over: a computer the rotation removed is wiped by its agent (home
 //! spec, rule 67), its window erases the device's vault, and a computer paired again is a new device, which a new move in names to a new
-//! keeper. A rotation head replaces a plain head the keeper pinned at its place (`replace_fork`), and nothing else does.
+//! keeper. A rotation made on this computer keeps it, under a new id (crypto objects spec, rules 336 and 340): the keeper knows the entry
+//! the rotation kept as its own by its keys, exactly this tag's background and presence keys, takes that id as its own in the same locked
+//! step as the pin (`Inner::own`), then writes `device.json` again for the agent's other readers. Where this computer stands is always read
+//! from the chain and the keys (`standing`), never from the file's id alone, so no crash between the two wipes a computer the rotation kept.
+//! A rotation head replaces a plain head the keeper pinned at its place (`replace_fork`), and nothing else does.
 //!
 //! **What it signs.** With the background key, never a presence key: home tickets for the runtime it started, while its newest head names its device as the
 //! home; a tunnel proof for its own newest ticket; request proofs for the backend routes rule 159 lists for a host, and for no other; home
@@ -259,6 +263,10 @@ struct EdgeTime {
 
 struct Inner {
     kept: Kept,
+    /// The home device's id as the keeper holds it now: the record's, until a rotation it pinned kept this computer under a new one.
+    own: [u8; 16],
+    /// The id the keeper last knew `device.json` to name: written again while it differs from `own` (`follow_own`).
+    recorded: [u8; 16],
     runtime: Option<Runtime>,
     edge: Option<EdgeTime>,
     /// What the backend took of the newest packages the runtime sent, the oldest first.
@@ -295,6 +303,8 @@ fn package_blob(id: &str) -> Option<([u8; 16], Option<u64>)> {
 /// The keeper of one home.
 pub struct Keeper {
     hosted: Hosted,
+    /// The record the take-in wrote (`device.json`) in the keeper's folder, written again when a rotation keeps this computer.
+    record: PathBuf,
     account: String,
     keys: Box<dyn Store>,
     network: Box<dyn Network>,
@@ -436,17 +446,104 @@ impl Keeper {
         let store = store::Store::at(folder);
         let kept = store.load(clock())?;
         let account = b64u::encode(&hosted.account);
-        Ok(Self {
+        let own = hosted.device;
+        let keeper = Self {
             hosted,
+            record: folder.join(device::FILE),
             account,
             keys,
             network,
             store,
             clock,
             log,
-            inner: Mutex::new(Inner { kept, runtime: None, edge: None, sent: Vec::new(), unverified: None }),
+            inner: Mutex::new(Inner { kept, own, recorded: own, runtime: None, edge: None, sent: Vec::new(), unverified: None }),
             moving: None,
-        })
+        };
+        keeper.settle_own();
+        Ok(keeper)
+    }
+
+    /// A keeper that starts on a chain whose rotation kept this computer, its record not yet written again (a stop between the pin and the
+    /// write): it takes the kept entry's id as its own, as it did when it pinned the head, and writes the record now.
+    fn settle_own(&self) {
+        let mut inner = self.inner();
+        if inner.kept.heads.is_empty() {
+            return;
+        }
+        let Ok(core) = Core::open(&self.hosted.environment) else { return };
+        if let Ok((chain, _)) = self.held_chain(&core, &inner.kept) {
+            let heads = self.held(&inner.kept).0;
+            // A key store that can't say now leaves the record's id held: the next ticket or look at the chain follows it.
+            let _ = self.follow_own(&core, &heads, &chain, &mut inner);
+        }
+        core.end();
+    }
+
+    /// This computer's device among those the last head of `chain` (the chain `heads` make) lists, as the keeper holding `held` as its own
+    /// reads it: `held` while that head lists it; else the one entry the chain's newest rotation head kept, when it carries exactly this
+    /// tag's keys (`device::carries_own_keys`) and the last head still lists it: the device a rotation made here kept under a new id (crypto
+    /// objects spec, rule 336); else `held`, which the head no longer lists. Only a verified rotation head names it, as only the person's
+    /// own authority makes one: a plain head that lists these keys under another id moves nothing. `Err` when the core or the key store
+    /// can't say: nothing is decided on it.
+    fn own_in(&self, core: &Core, heads: &[Vec<u8>], chain: &Tape, held: [u8; 16]) -> Result<[u8; 16], Fault> {
+        let last = core.call("chain.last", vec![("chain", chain.clone())])?;
+        let Some(Tape::Array(devices)) = core::member(&last, "devices") else { return Err(Fault::Broken) };
+        let lists = |id: &[u8]| devices.iter().any(|entry| core::bytes(entry, "id").is_ok_and(|listed| listed == id));
+        if lists(&held) {
+            return Ok(held);
+        }
+        let state = core.call("chain.state", vec![("chain", chain.clone())])?;
+        let Some(Tape::Array(kinds)) = core::member(&state, "kinds") else { return Err(Fault::Broken) };
+        let Some(at) = kinds.iter().rposition(|kind| *kind == Tape::text("rotation")) else { return Ok(held) };
+        let head = heads.get(at).ok_or(Fault::Broken)?;
+        let decoded = core.call("object.decode", vec![("type", Tape::text("bundle")), ("bytes", Tape::bytes(head))])?;
+        let kept = match core::member(&decoded, "object").and_then(|object| core::member(object, "devices")) {
+            Some(Tape::Array(kept)) if kept.len() == 1 => &kept[0],
+            _ => return Ok(held),
+        };
+        let id: [u8; 16] = core::array(kept, "id")?;
+        if lists(&id) && device::carries_own_keys(self.keys.as_ref(), &self.hosted.tag, kept)? { Ok(id) } else { Ok(held) }
+    }
+
+    /// After a pin, and at each ticket and look at the chain: when `chain` keeps this computer under another id than the one held (a
+    /// rotation made here), that id is the keeper's own from now on, changed under the same lock as the pin. The record is written again
+    /// with it while it doesn't name it yet, so a write that failed is tried again at the next call.
+    ///
+    /// # Errors
+    /// `own_in`'s, when the core or the key store can't say: nothing is changed, and nothing should be decided on the id held.
+    fn follow_own(&self, core: &Core, heads: &[Vec<u8>], chain: &Tape, inner: &mut Inner) -> Result<(), Fault> {
+        let own = self.own_in(core, heads, chain, inner.own)?;
+        if own != inner.own {
+            inner.own = own;
+            self.log.event("home.keeper.kept", &[("heads", inner.kept.heads.len() as u64)]);
+        }
+        if inner.recorded != inner.own && self.rewrite_record(inner.recorded, inner.own) {
+            inner.recorded = inner.own;
+        }
+        Ok(())
+    }
+
+    /// Writes the record in the keeper's folder again naming `own` in place of `from`, in one replace (`write_private`): only a record of
+    /// this account and tag that names `from`, as the agent's other readers (a leave, the window's drop check) read it. None there (the
+    /// take-in's keeper's folder), or one that names any other device (a take-in wrote it since), is none to write. Whether there is
+    /// nothing left to write: false only when the write failed, which the next call tries again.
+    ///
+    /// Read and replaced under the move's lock (`move_in::locked`), which a take-in's `finish` writes the record under too, so a take-in
+    /// that writes it meanwhile is never overwritten by a read from before it.
+    fn rewrite_record(&self, from: [u8; 16], own: [u8; 16]) -> bool {
+        let folder = self.record.parent().unwrap_or_else(|| Path::new(""));
+        let written = move_in::locked(&folder.join(move_in::FILE), |_| {
+            let Ok(mut hosted) = Hosted::read(&self.record) else { return Ok(()) };
+            if hosted.account != self.hosted.account || hosted.tag != self.hosted.tag || hosted.device != from {
+                return Ok(());
+            }
+            hosted.device = own;
+            write_private(&self.record, hosted.text().as_bytes())
+        });
+        if written.is_err() {
+            self.log.event("home.keeper.record_unwritten", &[]);
+        }
+        written.is_ok()
     }
 
     /// This keeper during a move in, its record at `record`: with `statement`, the take-in's keeper before the commit (module docs).
@@ -573,6 +670,8 @@ impl Keeper {
             inner.kept = kept;
             if rotated {
                 self.rotation_taken(inner, false);
+                // One the key store can't say of now is followed at the next ticket or look.
+                let _ = self.follow_own(core, &heads, &chain, inner);
             }
         }
         Ok((chain, core::array(&last, "head").map_err(|fault| String::from(fault.code()))?))
@@ -647,11 +746,11 @@ impl Keeper {
             None => checked.passed.retain(|(name, _)| name != host::headers::MOVE),
         }
         let proof = {
-            let kept = self.inner().kept.clone();
+            let (kept, own) = self.held_now();
             // Signed with the background key alone, in an instance that ends before the request goes out.
             let signed = Core::open(&self.hosted.environment).and_then(|core| {
                 let bundle = self.bundle(&core, &kept).map_err(Fault::Refused)?;
-                let signer = Signer::open(&core, self.keys.as_ref(), &self.hosted)?;
+                let signer = Signer::open_as(&core, self.keys.as_ref(), &self.hosted, own)?;
                 let body = call.body;
                 signer.request_proof(&ProofOf {
                     account: &self.hosted.account,
@@ -730,11 +829,11 @@ impl Keeper {
         if host::route(method, target).is_none() {
             return Err(String::from("not_allowed"));
         }
-        let kept = self.inner().kept.clone();
+        let (kept, own) = self.held_now();
         let core = Core::open(&self.hosted.environment).map_err(|_| String::from("unavailable"))?;
         let answer = (|| {
             let bundle = self.bundle(&core, &kept)?;
-            let signer = Signer::open(&core, self.keys.as_ref(), &self.hosted).map_err(|_| String::from("unavailable"))?;
+            let signer = Signer::open_as(&core, self.keys.as_ref(), &self.hosted, own).map_err(|_| String::from("unavailable"))?;
             self.host_request(&signer, &bundle, method, target, body).map_err(|Unreached| String::from("unavailable"))
         })();
         core.end();
@@ -747,39 +846,52 @@ impl Keeper {
     /// # Errors
     /// The core's refusal of the members, or `unavailable`.
     pub fn sign_manifest(&self, members: Tape) -> Result<Vec<u8>, String> {
+        let own = self.inner().own;
         let core = Core::open(&self.hosted.environment).map_err(|_| String::from("unavailable"))?;
-        let signed = Signer::open(&core, self.keys.as_ref(), &self.hosted).and_then(|signer| signer.sign(Unattended::HomeManifest, members));
+        let signed = Signer::open_as(&core, self.keys.as_ref(), &self.hosted, own).and_then(|signer| signer.sign(Unattended::HomeManifest, members));
         core.end();
         signed.map_err(|fault| String::from(fault.code()))
     }
 
     /// Whether the chain the keeper holds still names this device as the home: `Some(false)` once a head it took (the relay's, which the
     /// runtime passes on, home spec rule 42) dropped it or named another computer; `None` while it holds no chain of its own yet.
+    ///
+    /// The keeper's own id follows the chain here too (`follow_own`): a key store that couldn't say when the rotation was pinned leaves the
+    /// old id held only until the next look.
     pub fn hosts(&self) -> Option<bool> {
-        let kept = self.inner().kept.clone();
-        if kept.heads.is_empty() {
+        let mut inner = self.inner();
+        if inner.kept.heads.is_empty() {
             return None;
         }
         let core = Core::open(&self.hosted.environment).ok()?;
-        let (chain, _) = self.held_chain(&core, &kept).ok()?;
-        Self::names_home(&core, &chain, &self.hosted.device).ok()
+        let (chain, _) = self.held_chain(&core, &inner.kept).ok()?;
+        let heads = self.held(&inner.kept).0;
+        // A key store that can't say leaves the id unknown: nothing is decided on the one held (`None`), as the agent takes `Some(false)` as
+        // this computer's leaving.
+        let hosts = self.follow_own(&core, &heads, &chain, &mut inner).ok().and_then(|()| Self::names_home(&core, &chain, &inner.own).ok());
+        core.end();
+        hosts
     }
 
     /// Where the chain the keeper verified leaves this computer (home spec, rule 67): the home, dropped, removed from the account's devices,
     /// or removed by a replaced fork and held (`Standing::Replaced`).
     /// Only a head the keeper itself verified with the core against its pin ever moves it; `None` while it holds no chain or can't open it.
+    ///
+    /// "This computer" is read from the chain and the keys, not from the record's id alone (`own_in`): a rotation made here keeps it under a
+    /// new id, and a stop between the keeper's pin and its new record never makes that a removal.
     pub fn standing(&self) -> Option<super::leave::Standing> {
-        let kept = self.inner().kept.clone();
+        let (kept, held) = self.held_now();
         if kept.heads.is_empty() {
             return None;
         }
         let core = Core::open(&self.hosted.environment).ok()?;
         let (chain, _) = self.held_chain(&core, &kept).ok()?;
+        let own = self.own_in(&core, &self.held(&kept).0, &chain, held).ok()?;
         let home = super::take_in::native::home_of(&core, &chain).ok()?;
-        let listed = super::take_in::native::lists(&core, &chain, &self.hosted.device).ok()?;
+        let listed = super::take_in::native::lists(&core, &chain, &own).ok()?;
         core.end();
         Some(match (home, listed) {
-            (Some(device), _) if device == self.hosted.device => super::leave::Standing::Home,
+            (Some(device), _) if device == own => super::leave::Standing::Home,
             // Removed by a rotation that replaced heads the keeper had pinned: held until the window, on its own chain, erased this device's
             // keys. Only keys the system says are gone count; a key store that can't say holds too.
             (_, false) if kept.replaced && !matches!(self.keys.public(&self.hosted.alias("background")), Ok(None)) => super::leave::Standing::Replaced,
@@ -794,9 +906,16 @@ impl Keeper {
         &self.hosted.account
     }
 
-    /// Which device hosts, as the take-in wrote it: its id and the tag its keys are named by.
+    /// Which device hosts: its id as the keeper holds it now (the take-in's, or the one a rotation made here kept it under) and the tag its
+    /// keys are named by.
     pub fn host(&self) -> ([u8; 16], &str) {
-        (self.hosted.device, &self.hosted.tag)
+        (self.inner().own, &self.hosted.tag)
+    }
+
+    /// The keeper's record and its own id as they are now, read together.
+    fn held_now(&self) -> (Kept, [u8; 16]) {
+        let inner = self.inner();
+        (inner.kept.clone(), inner.own)
     }
 
     /// The account's crypto environment, for a core instance of the agent's own.
@@ -812,15 +931,25 @@ impl Keeper {
         // A device whose background key the system no longer holds signs nothing again: its window erased its keys, as it does at once when a
         // rotation signed it out (client protocol, rule 258). `not_home` has the runtime read the chain from the relay (home spec, rule 68),
         // and only a head this keeper verifies there moves it; any other failure to open the key is no word, and is asked again.
-        let signer = Signer::open(&core, self.keys.as_ref(), &self.hosted).map_err(|fault| match fault {
-            Fault::Refused(code) if code == "no_device" => refusal("not_home", None),
-            _ => refusal("unavailable", None),
-        })?;
+        let open = |own: [u8; 16]| {
+            Signer::open_as(&core, self.keys.as_ref(), &self.hosted, own).map_err(|fault| match fault {
+                Fault::Refused(code) if code == "no_device" => refusal("not_home", None),
+                _ => refusal("unavailable", None),
+            })
+        };
+        let mut signer = open(inner.own)?;
         // `not_home` only where the backend says this computer isn't the home (rule 68's `not_the_home`, or a proof of a device it no longer lists):
         // a chain the keeper couldn't fetch, open or check against its pin is no word on where the Sylo lives, and the runtime tries again.
         let (chain, head) = self
             .newest_chain(&core, &signer, inner)
             .map_err(|code| if code == "backend_not_home" { refusal("not_home", None) } else { refusal("unavailable", None) })?;
+        // A rotation the fetch pinned kept this computer under a new id, or one pinned earlier did while the key store couldn't say (`own_in`
+        // asks it only while the held id is no longer listed): what is signed now names that one.
+        let heads = self.held(&inner.kept).0;
+        self.follow_own(&core, &heads, &chain, inner).map_err(|_| refusal("unavailable", None))?;
+        if signer.id() != &inner.own {
+            signer = open(inner.own)?;
+        }
         if !Self::names_home(&core, &chain, signer.id()).map_err(|_| refusal("unavailable", None))? {
             return Err(refusal("not_home", None));
         }
@@ -995,7 +1124,7 @@ impl Keeper {
         let mut verified = self.held_chain(&core, &inner.kept).map_err(Fault::Refused).and_then(|(chain, _)| verify(&chain));
         if matches!(&verified, Err(Fault::Refused(code)) if code == "unknown_bundle_head" || code == "unavailable") {
             // A head it doesn't hold: the newest chain the backend serves, once (rule 21), its requests signed with the background key.
-            let newest = Signer::open(&core, self.keys.as_ref(), &self.hosted)
+            let newest = Signer::open_as(&core, self.keys.as_ref(), &self.hosted, inner.own)
                 .map_err(|_| String::from("unavailable"))
                 .and_then(|signer| self.newest_chain(&core, &signer, &mut inner));
             verified = match newest {
@@ -1088,6 +1217,7 @@ impl Keeper {
         inner.kept = kept;
         if rotated {
             self.rotation_taken(inner, false);
+            let _ = self.follow_own(core, &heads, &chain, inner);
         }
         String::from("taken")
     }
@@ -1136,13 +1266,14 @@ impl Keeper {
         let replaced = Self::chain_of(core, &heads).and_then(|chain| {
             let kept = Self::chain_of(core, &held)?;
             let record = core::uint(&core.call("chain.state", vec![("chain", kept.clone())])?, "rotations")?;
-            core.call("chain.replace_fork", vec![("kept", kept), ("chain", chain), ("rotations", int(record))])
+            core.call("chain.replace_fork", vec![("kept", kept), ("chain", chain.clone()), ("rotations", int(record))])?;
+            Ok(chain)
         });
-        if replaced.is_err() {
+        let Ok(chain) = replaced else {
             // Whatever the test failed on, a chain with fewer rotations than the one kept among them: the head is a fork (home spec, rule 42).
             inner.unverified = Some(now);
             return fork();
-        }
+        };
         let mut kept = inner.kept.clone();
         kept.heads = heads.iter().map(|each| b64u::encode(each)).collect();
         // For good: where this chain leaves the computer was reached by a replacement, which wipes nothing alone (`standing`).
@@ -1153,6 +1284,8 @@ impl Keeper {
         }
         inner.kept = kept;
         self.rotation_taken(inner, true);
+        // A rotation made here replaced the plain head: it keeps this computer, and the keeper follows it as it follows one taken in order.
+        let _ = self.follow_own(core, &heads, &chain, inner);
         String::from("taken")
     }
 
@@ -1232,7 +1365,7 @@ impl Keeper {
             Ok(Err(refused)) => return refusal(refused.code(), None),
             Err(_) => return refusal("unavailable", None),
         };
-        let Ok(signer) = Signer::open(core, self.keys.as_ref(), &self.hosted) else { return refusal("unavailable", None) };
+        let Ok(signer) = Signer::open_as(core, self.keys.as_ref(), &self.hosted, inner.own) else { return refusal("unavailable", None) };
         let (chain, head) = match self.newest_chain(core, &signer, &mut inner) {
             Ok(found) => found,
             Err(code) if code == "unavailable" => return refusal("unavailable", None),
@@ -1253,12 +1386,12 @@ impl Keeper {
                     ],
                 );
                 match verified {
-                    Ok(verified) if core::member(&verified, "to") == Some(&Tape::bytes(signer.id())) => Ok(()),
+                    Ok(verified) if core::member(&verified, "to") == Some(&Tape::bytes(&inner.own)) => Ok(()),
                     Ok(_) => Err(String::from("wrong_device")),
                     Err(fault) => Err(String::from(fault.code())),
                 }
             }
-            Purpose::Tail => match Self::names_home(core, &chain, signer.id()) {
+            Purpose::Tail => match Self::names_home(core, &chain, &inner.own) {
                 Ok(true) => Ok(()),
                 Ok(false) => Err(String::from("not_home")),
                 Err(_) => return refusal("unavailable", None),
@@ -1268,7 +1401,7 @@ impl Keeper {
             return refusal("not_moving", Some(&code));
         }
         // The intent's keys are the device's: it opens here, after every check, and its instance ends before the answer.
-        let Ok(device) = Device::open(core, self.keys.as_ref(), &self.hosted) else { return refusal("unavailable", None) };
+        let Ok(device) = Device::open_as(core, self.keys.as_ref(), &self.hosted, inner.own) else { return refusal("unavailable", None) };
         let made = (|| {
             let epoch = core.call("chain.current_epoch", vec![("chain", chain.clone()), ("scope", Tape::text("core")), ("now", int(now))])?;
             let current = u64::try_from(match core::member(&epoch, "epoch") {
@@ -1650,8 +1783,8 @@ impl Steps for Redeeming<'_> {
         let last = self.core.call("chain.last", vec![("chain", chain.clone())]).map_err(|fault| code_of(&fault))?;
         let Some(Tape::Array(devices)) = core::member(&last, "devices") else { return Err(String::from("internal")) };
         self.found.devices = devices.iter().filter_map(|device| core::bytes(device, "id").ok()).collect();
-        // The keeper's own device, from its record without its keys: only step 8 opens the device itself.
-        if core::member(&home, "device") != Some(&Tape::bytes(&self.keeper.hosted.device)) {
+        // The keeper's own device, as it holds it now, without its keys: only step 8 opens the device itself.
+        if core::member(&home, "device") != Some(&Tape::bytes(&self.inner.own)) {
             return Err(String::from("not_home"));
         }
         self.found.chain = Some(chain);
@@ -1745,7 +1878,7 @@ impl Steps for Redeeming<'_> {
     }
 
     fn keys(&mut self) -> Result<(), String> {
-        let device = Device::open(self.core, self.keeper.keys.as_ref(), &self.keeper.hosted).map_err(|_| String::from("unavailable"))?;
+        let device = Device::open_as(self.core, self.keeper.keys.as_ref(), &self.keeper.hosted, self.inner.own).map_err(|_| String::from("unavailable"))?;
         let scopes = self
             .core
             .call(

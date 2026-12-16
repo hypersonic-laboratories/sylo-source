@@ -1219,11 +1219,13 @@ struct Watched {
     keys: SoftKeys,
     asked: Arc<AtomicU64>,
     sealed: Arc<AtomicBool>,
+    /// How many of the next reads of the passcode key's public half fail: a key store that can't say for a moment.
+    blinks: Arc<AtomicU64>,
 }
 
 impl Watched {
     fn new(keys: &SoftKeys) -> Self {
-        Self { keys: keys.clone(), asked: Arc::new(AtomicU64::new(0)), sealed: Arc::new(AtomicBool::new(false)) }
+        Self { keys: keys.clone(), asked: Arc::new(AtomicU64::new(0)), sealed: Arc::new(AtomicBool::new(false)), blinks: Arc::new(AtomicU64::new(0)) }
     }
 
     /// How many times the vault was read or its key asked.
@@ -1251,6 +1253,9 @@ impl Store for Watched {
     }
 
     fn public(&self, alias: &str) -> Result<Option<[u8; 65]>, Refusal> {
+        if alias == self::alias("passcode") && self.blinks.try_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1)).is_ok() {
+            return Err(Refusal::NoKey);
+        }
         self.keys.public(alias)
     }
 
@@ -1414,7 +1419,14 @@ impl Home {
     fn rotated(&self, on: usize) -> (Vec<u8>, Core, Tape) {
         let core = Core::open("local").expect("a core");
         let device = super::device::Device::open(&core, &self.keys, &self.hosted).expect("the device").handle();
-        let opened = core.call("chain.open", vec![("heads", core::byte_list(&self.heads[..on])), ("pinned", Tape::Null)]).expect("the chain");
+        let (head, kept) = self.rotate_on(&core, device, &self.heads[..on]);
+        (head, core, kept)
+    }
+
+    /// A rotation signed by `device` in `core` on top of `heads`, its authority this computer's trusted `biometric` key: the head, and the
+    /// device it keeps there.
+    fn rotate_on(&self, core: &Core, device: Tape, heads: &[Vec<u8>]) -> (Vec<u8>, Tape) {
+        let opened = core.call("chain.open", vec![("heads", core::byte_list(heads)), ("pinned", Tape::Null)]).expect("the chain");
         let chain = core::member(&opened, "handle").cloned().expect("a chain");
         let asked = vec![
             ("handle", device.clone()),
@@ -1438,7 +1450,96 @@ impl Home {
         ];
         let finished = core.call("device.rotate_finish", finish).expect("the rotation head");
         let kept = core::member(&finished, "device").cloned().expect("the device it keeps");
-        (bytes(&finished, "head"), core, kept)
+        (bytes(&finished, "head"), kept)
+    }
+
+    /// The id of the device `kept` in `core`: the one a rotation kept, under its new id.
+    fn id_in(core: &Core, kept: &Tape) -> [u8; 16] {
+        core::array(&core.call("device.info", vec![("handle", kept.clone())]).expect("its info"), "id").expect("its id")
+    }
+
+    /// The head that moves the Sylo back to the cloud from this computer, after the head that took it in (crypto objects spec, rule 267).
+    fn moved_back(&self) -> Vec<u8> {
+        let (signed, _, _) = super::super::leave::native::sign_leave(&self.keys, "local", TAG, &self.heads[..2], T0 + DAY + HOUR).expect("signed");
+        b64u::decode(&signed.head).expect("the head")
+    }
+
+    /// A rotation on top of `heads` (the Sylo back in the cloud) by another device of the account: the same root key and this computer's
+    /// trusted `biometric` key, but its own presence key and, unless `background` says to take this computer's, its own background key. Its
+    /// kept entry lists this computer's device no more, and doesn't carry exactly its keys: the rotation removes this computer.
+    fn rotation_by_another(&self, heads: &[Vec<u8>], background: bool, name: &str) -> Vec<u8> {
+        let core = Core::open("local").expect("a core");
+        let device = super::device::Device::open(&core, &self.keys, &self.hosted).expect("the device").handle();
+        let key = |role: &str, purpose: Purpose| {
+            let public = if role == "biometric" || (role == "background" && background) {
+                self.keys.public(&alias(role)).expect("readable").expect("this computer's key")
+            } else {
+                self.keys.generate(&format!("sylo.{name}.{role}"), purpose).expect("a key").public
+            };
+            map(vec![("role", Tape::text(role)), ("pk", Tape::bytes(&public))])
+        };
+        let listed = vec![key("background", Purpose::Background), key("biometric", Purpose::Passcode), key("passcode", Purpose::Passcode)];
+        let other = core.call("device.from_platform", vec![("device", device), ("keys", Tape::Array(listed))]).expect("another device");
+        let other = core::member(&other, "handle").cloned().expect("its handle");
+        self.rotate_on(&core, other, heads).0
+    }
+
+    /// A plain head after `prev`, at `seq`, listing what `prev` lists and naming no home, signed with this computer's device's root key.
+    fn plain_on(&self, prev: &[u8], seq: u64, at: u64) -> Vec<u8> {
+        let (core, device, _) = self.window();
+        let decoded = core.call("object.decode", vec![("type", Tape::text("bundle")), ("bytes", Tape::bytes(prev))]).expect("a head");
+        let object = core::member(&decoded, "object").expect("its members");
+        let members = vec![
+            ("seq", int(seq)),
+            ("account", Tape::bytes(&self.hosted.account)),
+            ("prev", Tape::Bytes(bytes(&decoded, "id"))),
+            ("at", int(at)),
+            ("devices", core::member(object, "devices").cloned().expect("its devices")),
+            ("scopes", core::member(object, "scopes").cloned().expect("its scopes")),
+        ];
+        bytes(&core.call("device.sign_head", vec![("handle", device), ("members", map(members))]).expect("a plain head"), "head")
+    }
+
+    /// The device the ticket the keeper signs for a new activation names, verified on `heads` as the relay and devices verify one; the
+    /// keeper's refusal's code when it signs none.
+    fn ticket_names(&self, heads: &[Vec<u8>]) -> Result<[u8; 16], String> {
+        self.ticket_names_by(&self.keeper, heads)
+    }
+
+    /// The same, of `keeper`.
+    fn ticket_names_by(&self, keeper: &Keeper, heads: &[Vec<u8>]) -> Result<[u8; 16], String> {
+        let core = Core::open("local").expect("a core");
+        let made = core.call("activation.create", vec![]).expect("an activation");
+        let handle = core::member(&made, "handle").cloned().expect("its handle");
+        let key = bytes(&core.call("activation.channel_key", vec![("handle", handle)]).expect("its channel key"), "key");
+        let body = json!({ "activation": b64u::encode(&bytes(&made, "keyObject")), "key": b64u::encode(&key) });
+        let (status, answer) = ask(keeper, Operation::Ticket, "POST", "/ticket", &body);
+        if status != 200 {
+            return Err(String::from(answer["error"].as_str().unwrap_or("none")));
+        }
+        let ticket = b64u::decode(answer["ticket"].as_str().expect("a ticket")).expect("bytes");
+        let opened = core.call("chain.open", vec![("heads", core::byte_list(heads)), ("pinned", Tape::Null)]).expect("the chain");
+        let chain = core::member(&opened, "handle").cloned().expect("a chain");
+        let verified = core
+            .call("home_ticket.verify", vec![("chain", chain), ("ticket", Tape::bytes(&ticket)), ("now", int(self.now()))])
+            .expect("a ticket the relay and devices take");
+        // Its tunnel proof is signed too, for the runtime's own newest ticket.
+        let id = bytes(&verified, "id");
+        let (status, proof) =
+            ask(keeper, Operation::TunnelProof, "POST", "/tunnel-proof", &json!({ "challenge": b64u::encode(&[7; 32]), "ticket": b64u::encode(&id) }));
+        assert_eq!(status, 200, "{proof}");
+        Ok(core::array(&verified, "device").expect("its device"))
+    }
+
+    /// The record in the home's folder, written as the take-in writes it, naming `device`.
+    fn write_record(&self, device: [u8; 16]) {
+        let hosted = Hosted { device, ..self.hosted.clone() };
+        super::write_private(&self.dir.path().join(super::device::FILE), hosted.text().as_bytes()).expect("a record");
+    }
+
+    /// The id the record in the home's folder names now.
+    fn record_names(&self) -> [u8; 16] {
+        Hosted::read(&self.dir.path().join(super::device::FILE)).expect("the record").device
     }
 
     /// A plain head after `prev`, at `seq`, signed with the root key this computer's device holds: the head a holder of that key can
@@ -1502,15 +1603,16 @@ impl Home {
 use super::super::leave::Standing;
 
 #[test]
-fn a_rotation_head_the_keeper_verified_ends_what_it_kept_and_this_computer_is_no_home_from_then_on() {
+fn a_rotation_made_here_ends_what_the_keeper_kept_and_this_computer_stays_the_home_under_its_new_id() {
     let home = home_of("hk-rotated", true);
+    home.write_record(home.hosted.device);
     let (key_object, intent, occurrence) = home.released();
     let before = home.kept();
     assert_eq!((before.served.len(), before.stamps.len(), before.heads.len()), (1, 1, 2));
     assert_eq!(home.keeper.standing(), Some(Standing::Home));
     let rotation = home.rotation(2);
     // A rotation head with a byte changed is no rotation: nothing is forgotten, and the kept release is still served.
-    let mut forged = rotation.clone();
+    let mut forged = rotation;
     let last = forged.len() - 1;
     forged[last] ^= 1;
     assert_ne!(home.head_answer(&forged), "taken");
@@ -1518,19 +1620,27 @@ fn a_rotation_head_the_keeper_verified_ends_what_it_kept_and_this_computer_is_no
     assert_eq!(home.redeem(&intent, &key_object, occurrence).1["retry"].as_bool(), Some(true));
     // The head itself, verified on the keeper's own chain: pinned like any other, and what was kept under the chain before it goes with
     // the same write. The heads, the receipt chain's head and each root's count stay.
+    let (rotation, rotating, kept_device) = home.rotated(2);
+    let new_id = Home::id_in(&rotating, &kept_device);
+    assert_ne!(new_id, home.hosted.device);
     assert_eq!(home.head_answer(&rotation), "taken");
     let after = home.kept();
     assert_eq!((after.served.len(), after.stamps.len(), after.heads.len()), (0, 0, 3));
     assert_eq!((&after.receipts, &after.roots, &after.cancels, after.since), (&before.receipts, &before.roots, &before.cancels, before.since));
     assert!(home.log.lines().iter().any(|line| line.ends_with("home.keeper.rotated replaced=0 heads=3")), "{:?}", home.log.lines());
-    // The rotation lists this computer's device no more: it is removed, which its agent wipes the home for (home spec, rule 67).
-    assert_eq!(home.keeper.standing(), Some(Standing::Removed));
-    assert_eq!(home.keeper.hosts(), Some(false));
-    // Nothing is released again, a kept release included: the activation the keeper had signed a ticket for is no longer the runtime's,
-    // and the ticket it asks for next is answered with where this computer stands, not with a chain the keeper couldn't check.
+    // The rotation kept this computer, under a new id: the entry it kept carries exactly this computer's keys. It is still the home, which
+    // nothing wipes (home spec, rule 67), the keeper holds the new id as its own, and the record says so for the agent's other readers.
+    assert_eq!(home.keeper.standing(), Some(Standing::Home));
+    assert_eq!(home.keeper.hosts(), Some(true));
+    assert_eq!(home.keeper.host().0, new_id);
+    assert_eq!(home.record_names(), new_id);
+    // Nothing is released again under the old ticket, a kept release included: the activation the keeper had signed a ticket for is no
+    // longer the runtime's. The ticket it asks for next names the new id, as does its tunnel proof's, and the relay takes it.
     let (status, answer) = home.redeem(&intent, &key_object, occurrence);
     assert_eq!((status, answer["error"].as_str()), (400, Some("activation_refused")), "{answer}");
-    assert_eq!(home.ticket_asked(), (409, Some(String::from("not_home"))));
+    let mut heads = home.heads.clone();
+    heads.push(rotation.clone());
+    assert_eq!(home.ticket_names(&heads), Ok(new_id));
     assert_eq!(home.logged(), 1, "nothing more reached the Unlock Log");
     // A head the replaced identity signs after it is refused by its own code, and moves nothing; the rotation head is answered again.
     let late = home.plain(&rotation, 3, T0 + 4 * DAY);
@@ -1541,9 +1651,114 @@ fn a_rotation_head_the_keeper_verified_ends_what_it_kept_and_this_computer_is_no
     assert_eq!(home.head_answer(&home.rotation(2)), "bundle_fork");
     assert_eq!(home.kept(), after);
     assert!(!after.replaced, "taken as the next head, it replaced nothing");
-    // A keeper started again reads the same: removed, with nothing kept to serve.
+    // A keeper started again from the record the take-in wrote reads the same: the home, under the new id.
+    let again = keeper(home.dir.path(), &home.keys, &home.hosted, &home.backend, &home.clock, &home.log);
+    assert_eq!((again.standing(), again.host().0), (Some(Standing::Home), new_id));
+}
+
+/// The rule 67 wipe still comes for a computer a rotation removed: the person moved the Sylo back to the cloud, and another device rotated.
+#[test]
+fn a_rotation_by_another_device_removes_this_computer_and_its_agent_wipes_the_home() {
+    let home = home_of("hk-rotated-away", true);
+    home.write_record(home.hosted.device);
+    let _ = home.released();
+    let back = home.moved_back();
+    assert_eq!(home.head_answer(&back), "taken");
+    assert_eq!(home.keeper.standing(), Some(Standing::Dropped));
+    let mut heads = home.heads.clone();
+    heads.push(back);
+    let rotation = home.rotation_by_another(&heads, false, "Other");
+    assert_eq!(home.head_answer(&rotation), "taken");
+    assert_eq!(home.keeper.standing(), Some(Standing::Removed));
+    assert_eq!(home.keeper.hosts(), Some(false));
+    assert_eq!(home.ticket_asked(), (409, Some(String::from("not_home"))));
+    // The keeper holds the id the take-in named, and the record stays as it was.
+    assert_eq!((home.keeper.host().0, home.record_names()), (home.hosted.device, home.hosted.device));
     let again = keeper(home.dir.path(), &home.keys, &home.hosted, &home.backend, &home.clock, &home.log);
     assert_eq!(again.standing(), Some(Standing::Removed));
+}
+
+/// Only an entry with exactly this computer's keys is its own: one that carries its background key but another presence key is another
+/// device's, whatever it shares, and the computer it doesn't keep is removed.
+#[test]
+fn an_entry_with_this_computers_background_key_but_not_its_presence_keys_is_not_its_own() {
+    let home = home_of("hk-rotated-half", true);
+    let _ = home.runtime();
+    let back = home.moved_back();
+    assert_eq!(home.head_answer(&back), "taken");
+    let mut heads = home.heads.clone();
+    heads.push(back);
+    let rotation = home.rotation_by_another(&heads, true, "Half");
+    assert_eq!(home.head_answer(&rotation), "taken");
+    assert_eq!(home.keeper.standing(), Some(Standing::Removed));
+    assert_eq!(home.keeper.host().0, home.hosted.device);
+    assert_eq!(home.ticket_asked(), (409, Some(String::from("not_home"))));
+}
+
+/// A stop between the keeper's pin of a rotation made here and its new record: the record still names the old id, which the chain no
+/// longer lists. Where the computer stands is read from the chain and the keys, so it is the home, and the record is written on the next start.
+#[test]
+fn a_stop_between_the_pin_and_the_new_record_never_makes_the_computer_removed() {
+    let home = home_of("hk-rotated-crash", true);
+    home.write_record(home.hosted.device);
+    let _ = home.runtime();
+    let (rotation, rotating, kept_device) = home.rotated(2);
+    let new_id = Home::id_in(&rotating, &kept_device);
+    assert_eq!(home.head_answer(&rotation), "taken");
+    assert_eq!(home.record_names(), new_id);
+    // The record as it was before the pin's write, as a stop between the two leaves it.
+    home.write_record(home.hosted.device);
+    assert_eq!(home.keeper.standing(), Some(Standing::Home), "the chain and the keys say so, whatever the record says");
+    let again = keeper(home.dir.path(), &home.keys, &home.hosted, &home.backend, &home.clock, &home.log);
+    assert_eq!((again.standing(), again.hosts(), again.host().0), (Some(Standing::Home), Some(true), new_id));
+    assert_eq!(home.record_names(), new_id, "written again at the start");
+    // With no record to write at all, the same.
+    std::fs::remove_file(home.dir.path().join(super::device::FILE)).expect("removed");
+    let bare = keeper(home.dir.path(), &home.keys, &home.hosted, &home.backend, &home.clock, &home.log);
+    assert_eq!((bare.standing(), bare.host().0), (Some(Standing::Home), new_id));
+}
+
+/// The window seals the vault again under the new id (crypto objects spec, rule 340, step 7), before or after the keeper pins the head. Until
+/// both have, the device opens for neither id the keeper holds, which stalls a release and wipes nothing; tickets need only the background key.
+#[test]
+fn the_keeper_pins_a_rotation_made_here_before_or_after_the_window_seals_the_vault_again() {
+    let swap = |home: &Home, rotating: &Core, kept: &Tape| {
+        let vault_pk = home.keys.public(&alias("vault")).expect("readable").expect("the vault key");
+        let sealed = rotating.call("device.seal_vault", vec![("handle", kept.clone()), ("vaultPk", Tape::bytes(&vault_pk))]).expect("its vault");
+        home.keys.store(&format!("sylo.vault.{TAG}"), &bytes(&sealed, "vault")).expect("kept");
+    };
+    let opens = |home: &Home, id: [u8; 16]| {
+        let core = Core::open("local").expect("a core");
+        super::device::Device::open_as(&core, &home.keys, &home.hosted, id).map(|device| *device.id()).map_err(|fault| String::from(fault.code()))
+    };
+    let no_device = Err(String::from("no_device"));
+    // Pinned first: the home under the new id at once, and the vault opens for it once the window sealed it.
+    let first = home_of("hk-rotated-pin-first", true);
+    let _ = first.runtime();
+    let (rotation, rotating, kept) = first.rotated(2);
+    let new_id = Home::id_in(&rotating, &kept);
+    let mut heads = first.heads.clone();
+    heads.push(rotation.clone());
+    assert_eq!(first.head_answer(&rotation), "taken");
+    assert_eq!((first.keeper.standing(), first.ticket_names(&heads)), (Some(Standing::Home), Ok(new_id)));
+    assert_eq!(opens(&first, new_id), no_device, "the vault is still the old device's");
+    swap(&first, &rotating, &kept);
+    assert_eq!(opens(&first, new_id), Ok(new_id));
+    assert_eq!(opens(&first, first.hosted.device), no_device);
+    // Sealed first: the old id's vault is gone, so nothing opens, but the keeper still hosts under the chain it holds, and tickets name
+    // the old id until the head is pinned.
+    let second = home_of("hk-rotated-swap-first", true);
+    let (rotation, rotating, kept) = second.rotated(2);
+    let new_id = Home::id_in(&rotating, &kept);
+    swap(&second, &rotating, &kept);
+    assert_eq!(opens(&second, second.hosted.device), no_device);
+    assert_eq!(second.ticket_names(&second.heads), Ok(second.hosted.device));
+    assert_eq!(second.keeper.standing(), Some(Standing::Home));
+    assert_eq!(second.head_answer(&rotation), "taken");
+    let mut heads = second.heads.clone();
+    heads.push(rotation);
+    assert_eq!((second.keeper.standing(), second.ticket_names(&heads)), (Some(Standing::Home), Ok(new_id)));
+    assert_eq!(opens(&second, new_id), Ok(new_id));
 }
 
 #[test]
@@ -1552,11 +1767,13 @@ fn a_rotation_the_backend_serves_ends_what_the_keeper_kept_when_it_next_fetches_
     let (key_object, intent, occurrence) = home.released();
     let rotation = home.rotation(2);
     home.backend.heads.lock().unwrap_or_else(PoisonError::into_inner).push(rotation);
-    // The next ticket has the keeper fetch the chain: it pins the rotation, forgets what it kept, and signs nothing for this computer.
-    assert_eq!(home.ticket_asked(), (409, Some(String::from("not_home"))));
+    // The next ticket has the keeper fetch the chain: it pins the rotation, forgets what it kept, and signs the ticket under the new id the
+    // rotation kept this computer under.
+    let heads = home.backend.heads.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    assert!(home.ticket_names(&heads).is_ok_and(|device| device != home.hosted.device));
     let after = home.kept();
     assert_eq!((after.served.len(), after.stamps.len(), after.heads.len()), (0, 0, 3));
-    assert_eq!(home.keeper.standing(), Some(Standing::Removed));
+    assert_eq!(home.keeper.standing(), Some(Standing::Home));
     let (status, answer) = home.redeem(&intent, &key_object, occurrence);
     assert_eq!((status, answer["error"].as_str()), (400, Some("activation_refused")), "{answer}");
 }
@@ -1564,6 +1781,7 @@ fn a_rotation_the_backend_serves_ends_what_the_keeper_kept_when_it_next_fetches_
 #[test]
 fn a_rotation_replaces_a_plain_head_the_keeper_pinned_and_never_the_head_that_made_this_computer_the_home() {
     let home = home_of("hk-rotated-fork", true);
+    home.write_record(home.hosted.device);
     let (key_object, intent, occurrence) = home.released();
     // Whoever holds the old root key sent a plain head past the backend: the keeper pinned it, and still hosts by it.
     let planted = home.plain(&home.heads[1], 2, T0 + 3 * DAY);
@@ -1574,9 +1792,10 @@ fn a_rotation_replaces_a_plain_head_the_keeper_pinned_and_never_the_head_that_ma
     assert_eq!(home.head_answer(&home.plain(&home.heads[1], 2, T0 + 3 * DAY + 1)), "bundle_fork");
     // A rotation made before the head that took the Sylo in would replace that head: never, whatever signed it.
     assert_eq!(home.head_answer(&home.rotation(1)), "bundle_fork");
-    // The person's rotation, at the planted head's place. One with a byte changed fails the keeper's check, and for a few seconds no
-    // other such head is checked, the genuine one included; nothing moved meanwhile.
-    let rotation = home.rotation(2);
+    // The person's rotation, made on this computer, at the planted head's place. One with a byte changed fails the keeper's check, and for a
+    // few seconds no other such head is checked, the genuine one included; nothing moved meanwhile.
+    let (rotation, rotating, kept_device) = home.rotated(2);
+    let new_id = Home::id_in(&rotating, &kept_device);
     let mut forged = rotation.clone();
     let last = forged.len() - 1;
     forged[last] ^= 1;
@@ -1591,17 +1810,42 @@ fn a_rotation_replaces_a_plain_head_the_keeper_pinned_and_never_the_head_that_ma
     assert_eq!(after.heads, vec![b64u::encode(&home.heads[0]), b64u::encode(&home.heads[1]), b64u::encode(&rotation)]);
     assert_eq!((after.served.len(), after.stamps.len()), (0, 0));
     assert!(home.log.lines().iter().any(|line| line.ends_with("home.keeper.rotated replaced=1 heads=3")), "{:?}", home.log.lines());
-    // The chain lists this computer no more, but it got there by a replacement: a rotation the person abandoned stays a valid head, and
-    // whoever relays heads could have passed it. So the folder is held, not wiped, for as long as this device's keys are here.
+    // The rotation kept this computer, under its new id: still the home, by a replacement as by a head taken in order.
     assert!(after.replaced);
-    assert_eq!(home.keeper.standing(), Some(Standing::Replaced));
+    assert_eq!((home.keeper.standing(), home.keeper.host().0, home.record_names()), (Some(Standing::Home), new_id, new_id));
     let (status, answer) = home.redeem(&intent, &key_object, occurrence);
     assert_eq!((status, answer["error"].as_str()), (400, Some("activation_refused")), "{answer}");
-    assert_eq!(home.ticket_asked(), (409, Some(String::from("not_home"))));
+    let mut heads = home.heads.clone();
+    heads.push(rotation.clone());
+    assert_eq!(home.ticket_names(&heads), Ok(new_id));
     // The planted head is now the fork, and stays out; so does anything its key signs on top of it.
     assert_eq!(home.head_answer(&planted), "bundle_fork");
-    assert_eq!(home.kept(), after);
-    // Held through a restart of the keeper, and through heads that follow on.
+    let again = keeper(home.dir.path(), &home.keys, &home.hosted, &home.backend, &home.clock, &home.log);
+    assert_eq!((again.standing(), again.host().0), (Some(Standing::Home), new_id));
+}
+
+/// A replacement that removes this computer: the person moved the Sylo back, whoever held the old root key sent a plain head past the backend,
+/// and another device's rotation replaced it.
+#[test]
+fn a_rotation_that_replaced_a_pinned_head_and_removed_this_computer_holds_the_home_until_its_keys_are_gone() {
+    let home = home_of("hk-rotated-fork-away", true);
+    let _ = home.runtime();
+    let back = home.moved_back();
+    assert_eq!(home.head_answer(&back), "taken");
+    let planted = home.plain_on(&back, 3, T0 + 3 * DAY);
+    assert_eq!(home.head_answer(&planted), "taken");
+    let mut heads = home.heads.clone();
+    heads.push(back);
+    let rotation = home.rotation_by_another(&heads, false, "Away");
+    assert_eq!(home.head_answer(&rotation), "taken");
+    let after = home.kept();
+    assert!(after.replaced);
+    assert!(home.log.lines().iter().any(|line| line.ends_with("home.keeper.rotated replaced=1 heads=4")), "{:?}", home.log.lines());
+    // The chain lists this computer no more, but it got there by a replacement: a rotation the person abandoned stays a valid head, and
+    // whoever relays heads could have passed it. So the folder is held, not wiped, for as long as this device's keys are here.
+    assert_eq!(home.keeper.standing(), Some(Standing::Replaced));
+    assert_eq!(home.ticket_asked(), (409, Some(String::from("not_home"))));
+    // Held through a restart of the keeper.
     let again = keeper(home.dir.path(), &home.keys, &home.hosted, &home.backend, &home.clock, &home.log);
     assert_eq!(again.standing(), Some(Standing::Replaced));
     // The window, on its own chain, which takes no fork, erases this device's keys when the rotation is real: only then is the
@@ -1687,4 +1931,134 @@ fn the_hosts_signer_anchors_no_link_and_names_no_device_once_a_rotation_removed_
     signer.pin_account(None);
     assert!(!signer.can_sign());
     assert_eq!(signer.proof("host", &[1; 4], T0), None);
+}
+
+/// A keeper of `home` in a folder of its own named `name`, with a record naming the take-in's id, over `watched`'s keys.
+fn watched_keeper(home: &Home, watched: &Watched, name: &str) -> (Keeper, std::path::PathBuf) {
+    let folder = home.dir.path().join(name);
+    if !folder.exists() {
+        std::fs::create_dir(&folder).expect("a folder");
+    }
+    if !folder.join(super::device::FILE).exists() {
+        super::write_private(&folder.join(super::device::FILE), home.hosted.text().as_bytes()).expect("a record");
+    }
+    let ticking = Arc::clone(&home.clock);
+    let sink: Arc<dyn crate::home::logs::Sink> = Arc::clone(&home.log) as Arc<dyn crate::home::logs::Sink>;
+    let keeper = Keeper::new(
+        home.hosted.clone(),
+        &folder,
+        Box::new(watched.clone()),
+        Box::new(Net(Arc::clone(&home.backend))),
+        Box::new(move || ticking.load(Ordering::SeqCst)),
+        sink,
+    )
+    .expect("a keeper");
+    (keeper, folder)
+}
+
+/// The id the record in `folder` names.
+fn named_in(folder: &Path) -> [u8; 16] {
+    Hosted::read(&folder.join(super::device::FILE)).expect("the record").device
+}
+
+/// A keeper of `home` that pinned this computer's own rotation, its record written: the head and the new id.
+fn pinned_own_rotation(home: &Home, keeper: &Keeper) -> (Vec<u8>, [u8; 16]) {
+    assert_eq!(home.ticket_names_by(keeper, &home.heads), Ok(home.hosted.device));
+    let (rotation, rotating, kept_device) = home.rotated(2);
+    let target = format!("/release/v1/cancel/{}", home.account());
+    let (status, answer) = ask(keeper, Operation::Release(Release::Cancel), "POST", &target, &json!({ "head": b64u::encode(&rotation) }));
+    assert_eq!((status, answer["head"].as_str()), (200, Some("taken")), "{answer}");
+    (rotation, Home::id_in(&rotating, &kept_device))
+}
+
+/// The agent takes `hosts() == Some(false)` as this computer's leaving (and a PC unregisters its task): a key store that can't say, on a chain
+/// whose rotation kept this computer and a record still naming the old id, decides nothing.
+#[test]
+fn a_key_store_that_cant_say_at_a_start_after_the_pin_is_no_word_that_this_computer_left() {
+    let home = home_of("hk-rotated-blink-start", true);
+    let watched = Watched::new(&home.keys);
+    let (keeper, folder) = watched_keeper(&home, &watched, "watched");
+    let (_, new_id) = pinned_own_rotation(&home, &keeper);
+    assert_eq!(named_in(&folder), new_id);
+    // A stop between the pin and the record's write, then a start while the key store can't say: at the start's own look and at `hosts`.
+    super::write_private(&folder.join(super::device::FILE), home.hosted.text().as_bytes()).expect("the old record");
+    drop(keeper);
+    watched.blinks.store(2, Ordering::SeqCst);
+    let (again, _) = watched_keeper(&home, &watched, "watched");
+    assert_eq!(again.hosts(), None, "nothing decided");
+    assert_eq!(watched.blinks.load(Ordering::SeqCst), 0);
+    // Once it can say: the home, under the new id, and the record written.
+    assert_eq!(again.hosts(), Some(true));
+    assert_eq!((again.host().0, named_in(&folder)), (new_id, new_id));
+}
+
+/// A record the keeper couldn't write at the pin is written at its next ticket or look, while the agent runs; and only a record naming the
+/// id it replaces: one a take-in wrote since, naming another device, is left as it is.
+#[test]
+fn a_record_the_keeper_couldnt_write_at_the_pin_is_written_at_its_next_ticket() {
+    let home = home_of("hk-rotated-record-retry", true);
+    let watched = Watched::new(&home.keys);
+    let (keeper, folder) = watched_keeper(&home, &watched, "watched");
+    // The record's replacement can't be made: its fresh file's name is taken by a folder. The keeper's own record writes elsewhere.
+    let blocked = folder.join("device.new");
+    std::fs::create_dir_all(blocked.join("held")).expect("in the way");
+    let (rotation, new_id) = pinned_own_rotation(&home, &keeper);
+    assert_eq!((keeper.host().0, named_in(&folder)), (new_id, home.hosted.device));
+    assert!(home.log.lines().iter().any(|line| line.ends_with("home.keeper.record_unwritten")), "{:?}", home.log.lines());
+    std::fs::remove_dir_all(&blocked).expect("out of the way");
+    let mut heads = home.heads.clone();
+    heads.push(rotation);
+    assert_eq!(home.ticket_names_by(&keeper, &heads), Ok(new_id));
+    assert_eq!(named_in(&folder), new_id);
+    // A record that names another device (a take-in's since) is never replaced, by the start's look or any other.
+    let other = Hosted { device: [7; 16], ..home.hosted.clone() };
+    super::write_private(&folder.join(super::device::FILE), other.text().as_bytes()).expect("another record");
+    drop(keeper);
+    let (again, _) = watched_keeper(&home, &watched, "watched");
+    assert_eq!(again.hosts(), Some(true));
+    assert_eq!(named_in(&folder), [7; 16]);
+}
+
+/// A key store that can't say for a moment when the keeper pins a rotation made here: the keeper holds the old id until its next ticket or
+/// look at whether it hosts, which take the new one, as `standing` does all along.
+#[test]
+fn a_key_store_that_couldnt_say_at_the_pin_leaves_the_old_id_only_until_the_next_ticket_or_look() {
+    for by_ticket in [true, false] {
+        let home = home_of(if by_ticket { "hk-rotated-blink-ticket" } else { "hk-rotated-blink-hosts" }, true);
+        let watched = Watched::new(&home.keys);
+        let folder = home.dir.path().join("watched");
+        std::fs::create_dir(&folder).expect("a folder");
+        let hosted = home.hosted.clone();
+        super::write_private(&folder.join(super::device::FILE), hosted.text().as_bytes()).expect("a record");
+        let ticking = Arc::clone(&home.clock);
+        let sink: Arc<dyn crate::home::logs::Sink> = Arc::clone(&home.log) as Arc<dyn crate::home::logs::Sink>;
+        let keeper = Keeper::new(
+            hosted,
+            &folder,
+            Box::new(watched.clone()),
+            Box::new(Net(Arc::clone(&home.backend))),
+            Box::new(move || ticking.load(Ordering::SeqCst)),
+            sink,
+        )
+        .expect("a keeper");
+        assert_eq!(home.ticket_names_by(&keeper, &home.heads), Ok(home.hosted.device));
+        let (rotation, rotating, kept_device) = home.rotated(2);
+        let new_id = Home::id_in(&rotating, &kept_device);
+        watched.blinks.store(1, Ordering::SeqCst);
+        let target = format!("/release/v1/cancel/{}", home.account());
+        let (status, answer) = ask(&keeper, Operation::Release(Release::Cancel), "POST", &target, &json!({ "head": b64u::encode(&rotation) }));
+        assert_eq!((status, answer["head"].as_str()), (200, Some("taken")), "{answer}");
+        assert_eq!(watched.blinks.load(Ordering::SeqCst), 0, "the key store was asked at the pin");
+        assert_eq!(keeper.host().0, home.hosted.device, "the pin couldn't take the new id");
+        assert_eq!(keeper.standing(), Some(Standing::Home), "where it stands never hung on it");
+        let mut heads = home.heads.clone();
+        heads.push(rotation);
+        if by_ticket {
+            assert_eq!(home.ticket_names_by(&keeper, &heads), Ok(new_id));
+        } else {
+            assert_eq!(keeper.hosts(), Some(true));
+        }
+        assert_eq!(keeper.host().0, new_id);
+        assert_eq!(Hosted::read(&folder.join(super::device::FILE)).expect("the record").device, new_id);
+    }
 }
