@@ -267,7 +267,7 @@ async function cardWith(client: pg.PoolClient, checkers: Checkers, posted: Poste
       throw new Error("a user with a stored head has no chain");
     }
     // A stored chain this verifier refuses takes no card, and the head held is still answered: the card's code is the chain's.
-    return held.ok ? cardAnswer(await takeCard(client, held.chain, { userId, bytes: card, now })) : { card: held.code };
+    return held.ok ? cardAnswer(await takeCard(client, held.chain, checkers.core, { userId, bytes: card, now })) : { card: held.code };
   });
 }
 
@@ -624,7 +624,7 @@ async function storeNext(client: pg.PoolClient, checkers: Checkers, posted: Post
     await settleStored(client, posted, { home: held.chain.home() !== null, rotation: kind === "rotation", before });
     await settleDevices(client, userId, { before: listedBefore, now: decoded, at: now });
     // The card last (rule 22): checked against the chain with this head, after a rotation marked the card before it, and never the head's refusal.
-    const carded = posted.card === null ? {} : cardAnswer(await takeCard(client, held.chain, { userId, bytes: posted.card, now }));
+    const carded = posted.card === null ? {} : cardAnswer(await takeCard(client, held.chain, checkers.core, { userId, bytes: posted.card, now }));
     return ok({ seq, id: encodeBase64url(verified.head), ...carded });
   });
 }

@@ -32,6 +32,7 @@ import { ChainCache } from "./v1/chains.ts";
 import { deleteDeletion, type EdgeWipe, getDeletion, type PurgePass, postDeletion, purgeDue } from "./v1/deletion.ts";
 import { deleteDeposit, getDeposit, putDeposit, sweepDeposits } from "./v1/deposits.ts";
 import { deleteDevice, getDevices, putDevice, sweepLogins } from "./v1/devices.ts";
+import { getEvidence } from "./v1/evidence.ts";
 import { type NoticeSender, postFeedback, sweepFeedback } from "./v1/feedback.ts";
 import { postIntent, sweepIntents } from "./v1/intents.ts";
 import { deleteInvite, listInvites, postInvite, postRedemption, sweepInvites } from "./v1/invites.ts";
@@ -192,7 +193,7 @@ export function createBackend<Settings extends object>(deps: BackendDeps<Setting
     put_push_token: putPushToken(pool, core, config.apnsApps),
     delete_push_token: deletePushToken(pool, core),
     post_notify: postNotify(pool, core, deps.push ?? {}, log),
-    post_feedback: postFeedback({ pool, log, notice: deps.feedback?.notice, perDay: deps.feedback?.perDay ?? FEEDBACK_PER_DAY }),
+    post_feedback: postFeedback({ pool, core, log, notice: deps.feedback?.notice, perDay: deps.feedback?.perDay ?? FEEDBACK_PER_DAY }),
     post_deletion: postDeletion(pool, config.deletionWaitMs, { email: deps.email, log }),
     delete_deletion: deleteDeletion(pool, { email: deps.email, log }),
     get_deletion: getDeletion(pool),
@@ -217,7 +218,13 @@ export function createBackend<Settings extends object>(deps: BackendDeps<Setting
     ...blobs,
   };
   const review = { pool, notifier, log };
-  const reviewHandlers = { list_reports: listReports(pool), post_review: postReview(review), post_lift: postLift(review), list_cards: listCards(pool) };
+  const reviewHandlers = {
+    list_reports: listReports(pool),
+    post_review: postReview(review),
+    post_lift: postLift(review),
+    list_cards: listCards(pool),
+    get_evidence: getEvidence(pool),
+  };
   const wipe = deps.wipe ?? (config.edgeOrigin === undefined ? undefined : edgeWipe(config.edgeOrigin, tokens, now));
   const purging = {
     pool,

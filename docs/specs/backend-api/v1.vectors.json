@@ -1,7 +1,7 @@
 {
   "$schema": "../vectors.schema.json",
   "spec": "backend-api",
-  "version": "1.64",
+  "version": "1.74",
   "cases": [
     {
       "id": "string-get-no-intent",
@@ -9472,59 +9472,346 @@
       }
     },
     {
-      "id": "decode-person-report-evidence-list",
-      "description": "A person report holding evidence, as a list: reserved (rule 179)",
+      "id": "decode-person-report-evidence",
+      "description": "A person report with one evidence item and the reporter's okay (rule 208)",
       "operation": "decode_request",
       "inputs": {
         "credentials": "bearer",
         "method": "POST",
         "target": "/v1/feedback",
-        "body": "{\"kind\":\"person\",\"target\":\"person\",\"reason\":\"harassment\",\"account\":\"U27g0ZUHePHokODjmGpd3DHCUGoXmAGQzf83pzGcg8U\",\"evidence\":[]}"
+        "body": "{\"kind\":\"person\",\"target\":\"person\",\"reason\":\"harassment\",\"account\":\"U27g0ZUHePHokODjmGpd3DHCUGoXmAGQzf83pzGcg8U\",\"evidence\":[\"GNzFX2iduQlvt0TlsUv_GAdN6sWMHHjnI0FIQ8yLY0wHJ5dtkoOwXD17Hp9Ty5PJtZ-0VppqvpBc2RoSpPsJGHSSX43sSRDYIXiiijsBLwGyVfL1Si-x0PPeuevc8ZRxAhTvX30AGDZnWv_lBFPwUOv5l_A2wL8g6zFe2QoWtus1aknZx-qw4JV35DlrfvU29ZOIvUa7hLaiSLxlhg6HvhBmQaCXg47f4LPmj38H-PsaazR7lhZMdRb3X4TD4OtkpJjBE0o4llxjrobmvX8_HLFwkmdL_WG1ozq6tf6JkDjGaB25rRS91JMPlj7-eyMLCffig9cAxPwOrLcLyQGDxzGNIDP94e_5AsM9h2e5Q9QhTbZbzaq18rJfs3-Cbz50FhBkAgZUCR_m7XGb\"],\"okay\":true}"
       },
-      "error": "evidence_not_yet"
+      "expected": {
+        "route": "post_feedback",
+        "params": {},
+        "body": {
+          "kind": "person",
+          "target": "person",
+          "reason": "harassment",
+          "account": { "hex": "536ee0d1950778f1e890e0e3986a5ddc31c2506a17980190cdff37a7319c83c5" },
+          "evidence": [
+            {
+              "hex": "18dcc55f689db9096fb744e5b14bff18074deac58c1c78e723414843cc8b634c0727976d9283b05c3d7b1e9f53cb93c9b59fb4569a6abe905cd91a12a4fb091874925f8dec4910d82178a28a3b012f01b255f2f54a2fb1d0f3deb9ebdcf194710214ef5f7d001836675affe50453f050ebf997f036c0bf20eb315ed90a16b6eb356a49d9c7eab0e09577e4396b7ef536f59388bd46bb84b6a248bc65860e87be106641a097838edfe0b3e68f7f07f8fb1a6b347b96164c7516f75f84c3e0eb64a498c1134a38965c63ae86e6bd7f3f1cb17092674bfd61b5a33abab5fe899038c6681db9ad14bdd4930f963efe7b230b09f7e283d700c4fc0eacb70bc90183c7318d2033fde1eff902c33d8767b943d4214db65bcdaab5f2b25fb37f826f3e74161064020654091fe6ed719b"
+            }
+          ],
+          "okay": true
+        }
+      }
+    },
+    {
+      "id": "decode-person-report-evidence-21",
+      "description": "A person report with 21 evidence items and a note (rule 208)",
+      "operation": "decode_request",
+      "inputs": {
+        "credentials": "bearer",
+        "method": "POST",
+        "target": "/v1/feedback",
+        "body": "{\"kind\":\"person\",\"target\":\"person\",\"reason\":\"harassment\",\"account\":\"U27g0ZUHePHokODjmGpd3DHCUGoXmAGQzf83pzGcg8U\",\"note\":\"See these.\",\"evidence\":[\"wCcGrICQChYkbnU9jwP22TB_63PbaUzZ509bB9soWFlmwls_wP32kQ\",\"ByeXbZKDsFw9ex6fU8uTybWftFaaar6QXNkaEqT7CRgYTulHDANt0eQ\",\"dJJfjexJENgheKKKOwEvAbJV8vVKL7HQ896569zxlHHZImjCElgZ-Qw-\",\"AhTvX30AGDZnWv_lBFPwUOv5l_A2wL8g6zFe2QoWtuubJjFaU0E6Tkfp2A\",\"NWpJ2cfqsOCVd-Q5a371NvWTiL1Gu4S2oki8ZYYOh77nAE8LK-8qolGxcu8\",\"EGZBoJeDjt_gs-aPfwf4-xprNHuWFkx1FvdfhMPg62SlfsT3j2pgLC-cmU64\",\"pJjBE0o4llxjrobmvX8_HLFwkmdL_WG1ozq6tf6JkDhdx9mv_K8K4ROrh73xPA\",\"xmgdua0UvdSTD5Y-_nsjCwn34oPXAMT8Dqy3C8kBg8fxx8yORDuvXChglkTu75I\",\"MY0gM_3h7_kCwz2HZ7lD1CFNtlvNqrXysl-zf4JvPnQCv7ZXOuM7g9s9sMcSASVJ\",\"FhBkAgZUCR_m7XGbgQSf8MWFa2s7V4S47sWlDbVuiDCcfEVwUnln-rGrJRTm-5SiiQ\",\"WUK7VTZ6bSFNBJl0ougOBsHkaJnE6U0O3N4VDKZiaVYk0vMuTfsY4thMiYeXgCsVIi0\",\"n1wk9D6tzgDgOtlWULBmEw9AjXVs4UhLDGqNSwMm2g8hpjo0SBP_ktLNDx4fhmj_QddM\",\"WmxK9jzEHOrPLyGZDenvb2Z8rtlgOH5nrmdYOIyuBts696Z7BVQnAvpZFvryAvbGC6435w\",\"xMDrdUBYzikoQqVkUSPbq-HT8rq2s5fSTkkg8T1gNIc0pf_mA9C8zRL-5klbaV-l5xWBHYo\",\"ZCeTNCNICbaysXJZStEeWV8NpaFBqEDhUTanLe-3pgUnSjACCQDh0btA0s1H9KasiE3wvaj5\",\"48ax_TPDi68qP5xmemZTME7SvTGgqk-z0_8rsg0OEey21wbB3ruoID2Lr5bvYNyOlqyeNDJlcg\",\"BMyhVytKJQltl2-8TfQxrztx9XRGV2XLkSm2BJ0vFmJQMEPF50BJQ-MA1F931KYmUddKzSINyr8\",\"AxSePh8RD9LJGI3JTQ1ZwVsRTN2si5AV2iRdGpQqnXqDJocSH_7g8XK4rAvu67MqTTLAvXPzq3mb\",\"rK5vPBT3DeR1U7UonFiUgOME_k-l2Z03iBmC1AiOk3SILnVPdlnoyFYqf_Ekte4GKFh2ymubM3UfYQ\",\"v8B_CnUONPOav1Rt5pvy4m0ojeE0cWeA8URQwn0rKwrNaicANowUi15vwO7AXCkczVJ08cZl-tgcBY0\",\"UKcD4sz7FSxNPD6E8BE1W1Gtdp8XkjVuP5jlo5-ilRpGVUqR5gUTkixbi_QF1MYGIayaXrIOab0mR_mr\"],\"okay\":true}"
+      },
+      "expected": {
+        "route": "post_feedback",
+        "params": {},
+        "body": {
+          "kind": "person",
+          "target": "person",
+          "reason": "harassment",
+          "account": { "hex": "536ee0d1950778f1e890e0e3986a5ddc31c2506a17980190cdff37a7319c83c5" },
+          "note": "See these.",
+          "evidence": [
+            { "hex": "c02706ac80900a16246e753d8f03f6d9307feb73db694cd9e74f5b07db28585966c25b3fc0fdf691" },
+            { "hex": "0727976d9283b05c3d7b1e9f53cb93c9b59fb4569a6abe905cd91a12a4fb0918184ee9470c036dd1e4" },
+            { "hex": "74925f8dec4910d82178a28a3b012f01b255f2f54a2fb1d0f3deb9ebdcf19471d92268c2125819f90c3e" },
+            { "hex": "0214ef5f7d001836675affe50453f050ebf997f036c0bf20eb315ed90a16b6eb9b26315a53413a4e47e9d8" },
+            { "hex": "356a49d9c7eab0e09577e4396b7ef536f59388bd46bb84b6a248bc65860e87bee7004f0b2bef2aa251b172ef" },
+            { "hex": "106641a097838edfe0b3e68f7f07f8fb1a6b347b96164c7516f75f84c3e0eb64a57ec4f78f6a602c2f9c994eb8" },
+            { "hex": "a498c1134a38965c63ae86e6bd7f3f1cb17092674bfd61b5a33abab5fe8990385dc7d9affcaf0ae113ab87bdf13c" },
+            { "hex": "c6681db9ad14bdd4930f963efe7b230b09f7e283d700c4fc0eacb70bc90183c7f1c7cc8e443baf5c28609644eeef92" },
+            { "hex": "318d2033fde1eff902c33d8767b943d4214db65bcdaab5f2b25fb37f826f3e7402bfb6573ae33b83db3db0c712012549" },
+            { "hex": "161064020654091fe6ed719b81049ff0c5856b6b3b5784b8eec5a50db56e88309c7c4570527967fab1ab2514e6fb94a289" },
+            { "hex": "5942bb55367a6d214d049974a2e80e06c1e46899c4e94d0edcde150ca662695624d2f32e4dfb18e2d84c898797802b15222d" },
+            { "hex": "9f5c24f43eadce00e03ad95650b066130f408d756ce1484b0c6a8d4b0326da0f21a63a344813ff92d2cd0f1e1f8668ff41d74c" },
+            { "hex": "5a6c4af63cc41ceacf2f21990de9ef6f667caed960387e67ae6758388cae06db3af7a67b05542702fa5916faf202f6c60bae37e7" },
+            { "hex": "c4c0eb754058ce292842a5645123dbabe1d3f2bab6b397d24e4920f13d60348734a5ffe603d0bccd12fee6495b695fa5e715811d8a" },
+            { "hex": "64279334234809b6b2b172594ad11e595f0da5a141a840e15136a72defb7a605274a30020900e1d1bb40d2cd47f4a6ac884df0bda8f9" },
+            { "hex": "e3c6b1fd33c38baf2a3f9c667a6653304ed2bd31a0aa4fb3d3ff2bb20d0e11ecb6d706c1debba8203d8baf96ef60dc8e96ac9e34326572" },
+            { "hex": "04cca1572b4a25096d976fbc4df431af3b71f574465765cb9129b6049d2f1662503043c5e7404943e300d45f77d4a62651d74acd220dcabf" },
+            { "hex": "03149e3e1f110fd2c9188dc94d0d59c15b114cddac8b9015da245d1a942a9d7a832687121ffee0f172b8ac0beeebb32a4d32c0bd73f3ab799b" },
+            { "hex": "acae6f3c14f70de47553b5289c589480e304fe4fa5d99d37881982d4088e9374882e754f7659e8c8562a7ff124b5ee06285876ca6b9b33751f61" },
+            { "hex": "bfc07f0a750e34f39abf546de69bf2e26d288de134716780f14450c27d2b2b0acd6a2700368c148b5e6fc0eec05c291ccd5274f1c665fad81c058d" },
+            { "hex": "50a703e2ccfb152c4d3c3e84f011355b51ad769f1792356e3f98e5a39fa2951a46554a91e60513922c5b8bf405d4c60621ac9a5eb20e69bd2647f9ab" }
+          ],
+          "okay": true
+        }
+      }
+    },
+    {
+      "id": "decode-person-report-evidence-twice",
+      "description": "The same item twice: the backend counts no item, and takes it as sent (rule 208)",
+      "operation": "decode_request",
+      "inputs": {
+        "credentials": "bearer",
+        "method": "POST",
+        "target": "/v1/feedback",
+        "body": "{\"kind\":\"person\",\"target\":\"person\",\"reason\":\"harassment\",\"account\":\"U27g0ZUHePHokODjmGpd3DHCUGoXmAGQzf83pzGcg8U\",\"evidence\":[\"GNzFX2iduQlvt0TlsUv_GAdN6sWMHHjnI0FIQ8yLY0wHJ5dtkoOwXD17Hp9Ty5PJtZ-0VppqvpBc2RoSpPsJGHSSX43sSRDYIXiiijsBLwGyVfL1Si-x0PPeuevc8ZRxAhTvX30AGDZnWv_lBFPwUOv5l_A2wL8g6zFe2QoWtus1aknZx-qw4JV35DlrfvU29ZOIvUa7hLaiSLxlhg6HvhBmQaCXg47f4LPmj38H-PsaazR7lhZMdRb3X4TD4OtkpJjBE0o4llxjrobmvX8_HLFwkmdL_WG1ozq6tf6JkDjGaB25rRS91JMPlj7-eyMLCffig9cAxPwOrLcLyQGDxzGNIDP94e_5AsM9h2e5Q9QhTbZbzaq18rJfs3-Cbz50FhBkAgZUCR_m7XGb\",\"GNzFX2iduQlvt0TlsUv_GAdN6sWMHHjnI0FIQ8yLY0wHJ5dtkoOwXD17Hp9Ty5PJtZ-0VppqvpBc2RoSpPsJGHSSX43sSRDYIXiiijsBLwGyVfL1Si-x0PPeuevc8ZRxAhTvX30AGDZnWv_lBFPwUOv5l_A2wL8g6zFe2QoWtus1aknZx-qw4JV35DlrfvU29ZOIvUa7hLaiSLxlhg6HvhBmQaCXg47f4LPmj38H-PsaazR7lhZMdRb3X4TD4OtkpJjBE0o4llxjrobmvX8_HLFwkmdL_WG1ozq6tf6JkDjGaB25rRS91JMPlj7-eyMLCffig9cAxPwOrLcLyQGDxzGNIDP94e_5AsM9h2e5Q9QhTbZbzaq18rJfs3-Cbz50FhBkAgZUCR_m7XGb\"],\"okay\":true}"
+      },
+      "expected": {
+        "route": "post_feedback",
+        "params": {},
+        "body": {
+          "kind": "person",
+          "target": "person",
+          "reason": "harassment",
+          "account": { "hex": "536ee0d1950778f1e890e0e3986a5ddc31c2506a17980190cdff37a7319c83c5" },
+          "evidence": [
+            {
+              "hex": "18dcc55f689db9096fb744e5b14bff18074deac58c1c78e723414843cc8b634c0727976d9283b05c3d7b1e9f53cb93c9b59fb4569a6abe905cd91a12a4fb091874925f8dec4910d82178a28a3b012f01b255f2f54a2fb1d0f3deb9ebdcf194710214ef5f7d001836675affe50453f050ebf997f036c0bf20eb315ed90a16b6eb356a49d9c7eab0e09577e4396b7ef536f59388bd46bb84b6a248bc65860e87be106641a097838edfe0b3e68f7f07f8fb1a6b347b96164c7516f75f84c3e0eb64a498c1134a38965c63ae86e6bd7f3f1cb17092674bfd61b5a33abab5fe899038c6681db9ad14bdd4930f963efe7b230b09f7e283d700c4fc0eacb70bc90183c7318d2033fde1eff902c33d8767b943d4214db65bcdaab5f2b25fb37f826f3e74161064020654091fe6ed719b"
+            },
+            {
+              "hex": "18dcc55f689db9096fb744e5b14bff18074deac58c1c78e723414843cc8b634c0727976d9283b05c3d7b1e9f53cb93c9b59fb4569a6abe905cd91a12a4fb091874925f8dec4910d82178a28a3b012f01b255f2f54a2fb1d0f3deb9ebdcf194710214ef5f7d001836675affe50453f050ebf997f036c0bf20eb315ed90a16b6eb356a49d9c7eab0e09577e4396b7ef536f59388bd46bb84b6a248bc65860e87be106641a097838edfe0b3e68f7f07f8fb1a6b347b96164c7516f75f84c3e0eb64a498c1134a38965c63ae86e6bd7f3f1cb17092674bfd61b5a33abab5fe899038c6681db9ad14bdd4930f963efe7b230b09f7e283d700c4fc0eacb70bc90183c7318d2033fde1eff902c33d8767b943d4214db65bcdaab5f2b25fb37f826f3e74161064020654091fe6ed719b"
+            }
+          ],
+          "okay": true
+        }
+      }
+    },
+    {
+      "id": "decode-person-report-evidence-list",
+      "description": "A person report holding evidence as an empty list, with okay: not 1 to 21 items (rule 208)",
+      "operation": "decode_request",
+      "inputs": {
+        "credentials": "bearer",
+        "method": "POST",
+        "target": "/v1/feedback",
+        "body": "{\"kind\":\"person\",\"target\":\"person\",\"reason\":\"harassment\",\"account\":\"U27g0ZUHePHokODjmGpd3DHCUGoXmAGQzf83pzGcg8U\",\"evidence\":[],\"okay\":true}"
+      },
+      "error": "invalid_request"
     },
     {
       "id": "decode-person-report-evidence-object",
-      "description": "A person report holding evidence, as a object: reserved (rule 179)",
+      "description": "A person report holding evidence as an object, with okay: not 1 to 21 items (rule 208)",
       "operation": "decode_request",
       "inputs": {
         "credentials": "bearer",
         "method": "POST",
         "target": "/v1/feedback",
-        "body": "{\"kind\":\"person\",\"target\":\"person\",\"reason\":\"harassment\",\"account\":\"U27g0ZUHePHokODjmGpd3DHCUGoXmAGQzf83pzGcg8U\",\"evidence\":{}}"
+        "body": "{\"kind\":\"person\",\"target\":\"person\",\"reason\":\"harassment\",\"account\":\"U27g0ZUHePHokODjmGpd3DHCUGoXmAGQzf83pzGcg8U\",\"evidence\":{},\"okay\":true}"
       },
-      "error": "evidence_not_yet"
+      "error": "invalid_request"
     },
     {
       "id": "decode-person-report-evidence-text",
-      "description": "A person report holding evidence, as a text: reserved (rule 179)",
+      "description": "A person report holding evidence as a text, with okay: not 1 to 21 items (rule 208)",
       "operation": "decode_request",
       "inputs": {
         "credentials": "bearer",
         "method": "POST",
         "target": "/v1/feedback",
-        "body": "{\"kind\":\"person\",\"target\":\"person\",\"reason\":\"harassment\",\"account\":\"U27g0ZUHePHokODjmGpd3DHCUGoXmAGQzf83pzGcg8U\",\"evidence\":\"x\"}"
+        "body": "{\"kind\":\"person\",\"target\":\"person\",\"reason\":\"harassment\",\"account\":\"U27g0ZUHePHokODjmGpd3DHCUGoXmAGQzf83pzGcg8U\",\"evidence\":\"x\",\"okay\":true}"
       },
-      "error": "evidence_not_yet"
+      "error": "invalid_request"
     },
     {
       "id": "decode-person-report-evidence-null",
-      "description": "A person report holding evidence, as a null: reserved (rule 179)",
+      "description": "A person report holding evidence as a null, with okay: not 1 to 21 items (rule 208)",
       "operation": "decode_request",
       "inputs": {
         "credentials": "bearer",
         "method": "POST",
         "target": "/v1/feedback",
-        "body": "{\"kind\":\"person\",\"target\":\"person\",\"reason\":\"harassment\",\"account\":\"U27g0ZUHePHokODjmGpd3DHCUGoXmAGQzf83pzGcg8U\",\"evidence\":null}"
+        "body": "{\"kind\":\"person\",\"target\":\"person\",\"reason\":\"harassment\",\"account\":\"U27g0ZUHePHokODjmGpd3DHCUGoXmAGQzf83pzGcg8U\",\"evidence\":null,\"okay\":true}"
       },
-      "error": "evidence_not_yet"
+      "error": "invalid_request"
     },
     {
       "id": "decode-person-report-evidence-first",
-      "description": "A person report holding evidence and a reason it doesn't list: evidence is refused first (rule 179)",
+      "description": "A person report holding evidence and a reason it doesn't list: no longer refused evidence_not_yet (rules 179 and 208)",
       "operation": "decode_request",
       "inputs": { "credentials": "bearer", "method": "POST", "target": "/v1/feedback", "body": "{\"kind\":\"person\",\"reason\":\"rude\",\"evidence\":[]}" },
-      "error": "evidence_not_yet"
+      "error": "invalid_request"
+    },
+    {
+      "id": "decode-person-report-evidence-no-okay",
+      "description": "Evidence without the reporter's okay (rule 208)",
+      "operation": "decode_request",
+      "inputs": {
+        "credentials": "bearer",
+        "method": "POST",
+        "target": "/v1/feedback",
+        "body": "{\"kind\":\"person\",\"target\":\"person\",\"reason\":\"harassment\",\"account\":\"U27g0ZUHePHokODjmGpd3DHCUGoXmAGQzf83pzGcg8U\",\"evidence\":[\"GNzFX2iduQlvt0TlsUv_GAdN6sWMHHjnI0FIQ8yLY0wHJ5dtkoOwXD17Hp9Ty5PJtZ-0VppqvpBc2RoSpPsJGHSSX43sSRDYIXiiijsBLwGyVfL1Si-x0PPeuevc8ZRxAhTvX30AGDZnWv_lBFPwUOv5l_A2wL8g6zFe2QoWtus1aknZx-qw4JV35DlrfvU29ZOIvUa7hLaiSLxlhg6HvhBmQaCXg47f4LPmj38H-PsaazR7lhZMdRb3X4TD4OtkpJjBE0o4llxjrobmvX8_HLFwkmdL_WG1ozq6tf6JkDjGaB25rRS91JMPlj7-eyMLCffig9cAxPwOrLcLyQGDxzGNIDP94e_5AsM9h2e5Q9QhTbZbzaq18rJfs3-Cbz50FhBkAgZUCR_m7XGb\"]}"
+      },
+      "error": "invalid_request"
+    },
+    {
+      "id": "decode-person-report-okay-no-evidence",
+      "description": "An okay with no evidence (rule 208)",
+      "operation": "decode_request",
+      "inputs": {
+        "credentials": "bearer",
+        "method": "POST",
+        "target": "/v1/feedback",
+        "body": "{\"kind\":\"person\",\"target\":\"person\",\"reason\":\"harassment\",\"account\":\"U27g0ZUHePHokODjmGpd3DHCUGoXmAGQzf83pzGcg8U\",\"okay\":true}"
+      },
+      "error": "invalid_request"
+    },
+    {
+      "id": "decode-person-report-okay-false",
+      "description": "Evidence with an okay that isn't true: false (rule 208)",
+      "operation": "decode_request",
+      "inputs": {
+        "credentials": "bearer",
+        "method": "POST",
+        "target": "/v1/feedback",
+        "body": "{\"kind\":\"person\",\"target\":\"person\",\"reason\":\"harassment\",\"account\":\"U27g0ZUHePHokODjmGpd3DHCUGoXmAGQzf83pzGcg8U\",\"evidence\":[\"GNzFX2iduQlvt0TlsUv_GAdN6sWMHHjnI0FIQ8yLY0wHJ5dtkoOwXD17Hp9Ty5PJtZ-0VppqvpBc2RoSpPsJGHSSX43sSRDYIXiiijsBLwGyVfL1Si-x0PPeuevc8ZRxAhTvX30AGDZnWv_lBFPwUOv5l_A2wL8g6zFe2QoWtus1aknZx-qw4JV35DlrfvU29ZOIvUa7hLaiSLxlhg6HvhBmQaCXg47f4LPmj38H-PsaazR7lhZMdRb3X4TD4OtkpJjBE0o4llxjrobmvX8_HLFwkmdL_WG1ozq6tf6JkDjGaB25rRS91JMPlj7-eyMLCffig9cAxPwOrLcLyQGDxzGNIDP94e_5AsM9h2e5Q9QhTbZbzaq18rJfs3-Cbz50FhBkAgZUCR_m7XGb\"],\"okay\":false}"
+      },
+      "error": "invalid_request"
+    },
+    {
+      "id": "decode-person-report-okay-one",
+      "description": "Evidence with an okay that isn't true: 1 (rule 208)",
+      "operation": "decode_request",
+      "inputs": {
+        "credentials": "bearer",
+        "method": "POST",
+        "target": "/v1/feedback",
+        "body": "{\"kind\":\"person\",\"target\":\"person\",\"reason\":\"harassment\",\"account\":\"U27g0ZUHePHokODjmGpd3DHCUGoXmAGQzf83pzGcg8U\",\"evidence\":[\"GNzFX2iduQlvt0TlsUv_GAdN6sWMHHjnI0FIQ8yLY0wHJ5dtkoOwXD17Hp9Ty5PJtZ-0VppqvpBc2RoSpPsJGHSSX43sSRDYIXiiijsBLwGyVfL1Si-x0PPeuevc8ZRxAhTvX30AGDZnWv_lBFPwUOv5l_A2wL8g6zFe2QoWtus1aknZx-qw4JV35DlrfvU29ZOIvUa7hLaiSLxlhg6HvhBmQaCXg47f4LPmj38H-PsaazR7lhZMdRb3X4TD4OtkpJjBE0o4llxjrobmvX8_HLFwkmdL_WG1ozq6tf6JkDjGaB25rRS91JMPlj7-eyMLCffig9cAxPwOrLcLyQGDxzGNIDP94e_5AsM9h2e5Q9QhTbZbzaq18rJfs3-Cbz50FhBkAgZUCR_m7XGb\"],\"okay\":1}"
+      },
+      "error": "invalid_request"
+    },
+    {
+      "id": "decode-person-report-okay-text",
+      "description": "Evidence with an okay that isn't true: \"true\" (rule 208)",
+      "operation": "decode_request",
+      "inputs": {
+        "credentials": "bearer",
+        "method": "POST",
+        "target": "/v1/feedback",
+        "body": "{\"kind\":\"person\",\"target\":\"person\",\"reason\":\"harassment\",\"account\":\"U27g0ZUHePHokODjmGpd3DHCUGoXmAGQzf83pzGcg8U\",\"evidence\":[\"GNzFX2iduQlvt0TlsUv_GAdN6sWMHHjnI0FIQ8yLY0wHJ5dtkoOwXD17Hp9Ty5PJtZ-0VppqvpBc2RoSpPsJGHSSX43sSRDYIXiiijsBLwGyVfL1Si-x0PPeuevc8ZRxAhTvX30AGDZnWv_lBFPwUOv5l_A2wL8g6zFe2QoWtus1aknZx-qw4JV35DlrfvU29ZOIvUa7hLaiSLxlhg6HvhBmQaCXg47f4LPmj38H-PsaazR7lhZMdRb3X4TD4OtkpJjBE0o4llxjrobmvX8_HLFwkmdL_WG1ozq6tf6JkDjGaB25rRS91JMPlj7-eyMLCffig9cAxPwOrLcLyQGDxzGNIDP94e_5AsM9h2e5Q9QhTbZbzaq18rJfs3-Cbz50FhBkAgZUCR_m7XGb\"],\"okay\":\"true\"}"
+      },
+      "error": "invalid_request"
+    },
+    {
+      "id": "decode-person-report-okay-null",
+      "description": "Evidence with an okay that isn't true: null (rule 208)",
+      "operation": "decode_request",
+      "inputs": {
+        "credentials": "bearer",
+        "method": "POST",
+        "target": "/v1/feedback",
+        "body": "{\"kind\":\"person\",\"target\":\"person\",\"reason\":\"harassment\",\"account\":\"U27g0ZUHePHokODjmGpd3DHCUGoXmAGQzf83pzGcg8U\",\"evidence\":[\"GNzFX2iduQlvt0TlsUv_GAdN6sWMHHjnI0FIQ8yLY0wHJ5dtkoOwXD17Hp9Ty5PJtZ-0VppqvpBc2RoSpPsJGHSSX43sSRDYIXiiijsBLwGyVfL1Si-x0PPeuevc8ZRxAhTvX30AGDZnWv_lBFPwUOv5l_A2wL8g6zFe2QoWtus1aknZx-qw4JV35DlrfvU29ZOIvUa7hLaiSLxlhg6HvhBmQaCXg47f4LPmj38H-PsaazR7lhZMdRb3X4TD4OtkpJjBE0o4llxjrobmvX8_HLFwkmdL_WG1ozq6tf6JkDjGaB25rRS91JMPlj7-eyMLCffig9cAxPwOrLcLyQGDxzGNIDP94e_5AsM9h2e5Q9QhTbZbzaq18rJfs3-Cbz50FhBkAgZUCR_m7XGb\"],\"okay\":null}"
+      },
+      "error": "invalid_request"
+    },
+    {
+      "id": "decode-person-report-evidence-22",
+      "description": "22 evidence items (rule 208)",
+      "operation": "decode_request",
+      "inputs": {
+        "credentials": "bearer",
+        "method": "POST",
+        "target": "/v1/feedback",
+        "body": "{\"kind\":\"person\",\"target\":\"person\",\"reason\":\"harassment\",\"account\":\"U27g0ZUHePHokODjmGpd3DHCUGoXmAGQzf83pzGcg8U\",\"evidence\":[\"GNzFX2iduQlvt0TlsUv_GAdN6sWMHHjnI0FIQ8yLY0wHJ5dtkoOwXD17Hp9Ty5PJtZ-0VppqvpBc2RoSpPsJGHSSX43sSRDYIXiiijsBLwGyVfL1Si-x0PPeuevc8ZRxAhTvX30AGDZnWv_lBFPwUOv5l_A2wL8g6zFe2QoWtus1aknZx-qw4JV35DlrfvU29ZOIvUa7hLaiSLxlhg6HvhBmQaCXg47f4LPmj38H-PsaazR7lhZMdRb3X4TD4OtkpJjBE0o4llxjrobmvX8_HLFwkmdL_WG1ozq6tf6JkDjGaB25rRS91JMPlj7-eyMLCffig9cAxPwOrLcLyQGDxzGNIDP94e_5AsM9h2e5Q9QhTbZbzaq18rJfs3-Cbz50FhBkAgZUCR_m7XGb\",\"GNzFX2iduQlvt0TlsUv_GAdN6sWMHHjnI0FIQ8yLY0wHJ5dtkoOwXD17Hp9Ty5PJtZ-0VppqvpBc2RoSpPsJGHSSX43sSRDYIXiiijsBLwGyVfL1Si-x0PPeuevc8ZRxAhTvX30AGDZnWv_lBFPwUOv5l_A2wL8g6zFe2QoWtus1aknZx-qw4JV35DlrfvU29ZOIvUa7hLaiSLxlhg6HvhBmQaCXg47f4LPmj38H-PsaazR7lhZMdRb3X4TD4OtkpJjBE0o4llxjrobmvX8_HLFwkmdL_WG1ozq6tf6JkDjGaB25rRS91JMPlj7-eyMLCffig9cAxPwOrLcLyQGDxzGNIDP94e_5AsM9h2e5Q9QhTbZbzaq18rJfs3-Cbz50FhBkAgZUCR_m7XGb\",\"GNzFX2iduQlvt0TlsUv_GAdN6sWMHHjnI0FIQ8yLY0wHJ5dtkoOwXD17Hp9Ty5PJtZ-0VppqvpBc2RoSpPsJGHSSX43sSRDYIXiiijsBLwGyVfL1Si-x0PPeuevc8ZRxAhTvX30AGDZnWv_lBFPwUOv5l_A2wL8g6zFe2QoWtus1aknZx-qw4JV35DlrfvU29ZOIvUa7hLaiSLxlhg6HvhBmQaCXg47f4LPmj38H-PsaazR7lhZMdRb3X4TD4OtkpJjBE0o4llxjrobmvX8_HLFwkmdL_WG1ozq6tf6JkDjGaB25rRS91JMPlj7-eyMLCffig9cAxPwOrLcLyQGDxzGNIDP94e_5AsM9h2e5Q9QhTbZbzaq18rJfs3-Cbz50FhBkAgZUCR_m7XGb\",\"GNzFX2iduQlvt0TlsUv_GAdN6sWMHHjnI0FIQ8yLY0wHJ5dtkoOwXD17Hp9Ty5PJtZ-0VppqvpBc2RoSpPsJGHSSX43sSRDYIXiiijsBLwGyVfL1Si-x0PPeuevc8ZRxAhTvX30AGDZnWv_lBFPwUOv5l_A2wL8g6zFe2QoWtus1aknZx-qw4JV35DlrfvU29ZOIvUa7hLaiSLxlhg6HvhBmQaCXg47f4LPmj38H-PsaazR7lhZMdRb3X4TD4OtkpJjBE0o4llxjrobmvX8_HLFwkmdL_WG1ozq6tf6JkDjGaB25rRS91JMPlj7-eyMLCffig9cAxPwOrLcLyQGDxzGNIDP94e_5AsM9h2e5Q9QhTbZbzaq18rJfs3-Cbz50FhBkAgZUCR_m7XGb\",\"GNzFX2iduQlvt0TlsUv_GAdN6sWMHHjnI0FIQ8yLY0wHJ5dtkoOwXD17Hp9Ty5PJtZ-0VppqvpBc2RoSpPsJGHSSX43sSRDYIXiiijsBLwGyVfL1Si-x0PPeuevc8ZRxAhTvX30AGDZnWv_lBFPwUOv5l_A2wL8g6zFe2QoWtus1aknZx-qw4JV35DlrfvU29ZOIvUa7hLaiSLxlhg6HvhBmQaCXg47f4LPmj38H-PsaazR7lhZMdRb3X4TD4OtkpJjBE0o4llxjrobmvX8_HLFwkmdL_WG1ozq6tf6JkDjGaB25rRS91JMPlj7-eyMLCffig9cAxPwOrLcLyQGDxzGNIDP94e_5AsM9h2e5Q9QhTbZbzaq18rJfs3-Cbz50FhBkAgZUCR_m7XGb\",\"GNzFX2iduQlvt0TlsUv_GAdN6sWMHHjnI0FIQ8yLY0wHJ5dtkoOwXD17Hp9Ty5PJtZ-0VppqvpBc2RoSpPsJGHSSX43sSRDYIXiiijsBLwGyVfL1Si-x0PPeuevc8ZRxAhTvX30AGDZnWv_lBFPwUOv5l_A2wL8g6zFe2QoWtus1aknZx-qw4JV35DlrfvU29ZOIvUa7hLaiSLxlhg6HvhBmQaCXg47f4LPmj38H-PsaazR7lhZMdRb3X4TD4OtkpJjBE0o4llxjrobmvX8_HLFwkmdL_WG1ozq6tf6JkDjGaB25rRS91JMPlj7-eyMLCffig9cAxPwOrLcLyQGDxzGNIDP94e_5AsM9h2e5Q9QhTbZbzaq18rJfs3-Cbz50FhBkAgZUCR_m7XGb\",\"GNzFX2iduQlvt0TlsUv_GAdN6sWMHHjnI0FIQ8yLY0wHJ5dtkoOwXD17Hp9Ty5PJtZ-0VppqvpBc2RoSpPsJGHSSX43sSRDYIXiiijsBLwGyVfL1Si-x0PPeuevc8ZRxAhTvX30AGDZnWv_lBFPwUOv5l_A2wL8g6zFe2QoWtus1aknZx-qw4JV35DlrfvU29ZOIvUa7hLaiSLxlhg6HvhBmQaCXg47f4LPmj38H-PsaazR7lhZMdRb3X4TD4OtkpJjBE0o4llxjrobmvX8_HLFwkmdL_WG1ozq6tf6JkDjGaB25rRS91JMPlj7-eyMLCffig9cAxPwOrLcLyQGDxzGNIDP94e_5AsM9h2e5Q9QhTbZbzaq18rJfs3-Cbz50FhBkAgZUCR_m7XGb\",\"GNzFX2iduQlvt0TlsUv_GAdN6sWMHHjnI0FIQ8yLY0wHJ5dtkoOwXD17Hp9Ty5PJtZ-0VppqvpBc2RoSpPsJGHSSX43sSRDYIXiiijsBLwGyVfL1Si-x0PPeuevc8ZRxAhTvX30AGDZnWv_lBFPwUOv5l_A2wL8g6zFe2QoWtus1aknZx-qw4JV35DlrfvU29ZOIvUa7hLaiSLxlhg6HvhBmQaCXg47f4LPmj38H-PsaazR7lhZMdRb3X4TD4OtkpJjBE0o4llxjrobmvX8_HLFwkmdL_WG1ozq6tf6JkDjGaB25rRS91JMPlj7-eyMLCffig9cAxPwOrLcLyQGDxzGNIDP94e_5AsM9h2e5Q9QhTbZbzaq18rJfs3-Cbz50FhBkAgZUCR_m7XGb\",\"GNzFX2iduQlvt0TlsUv_GAdN6sWMHHjnI0FIQ8yLY0wHJ5dtkoOwXD17Hp9Ty5PJtZ-0VppqvpBc2RoSpPsJGHSSX43sSRDYIXiiijsBLwGyVfL1Si-x0PPeuevc8ZRxAhTvX30AGDZnWv_lBFPwUOv5l_A2wL8g6zFe2QoWtus1aknZx-qw4JV35DlrfvU29ZOIvUa7hLaiSLxlhg6HvhBmQaCXg47f4LPmj38H-PsaazR7lhZMdRb3X4TD4OtkpJjBE0o4llxjrobmvX8_HLFwkmdL_WG1ozq6tf6JkDjGaB25rRS91JMPlj7-eyMLCffig9cAxPwOrLcLyQGDxzGNIDP94e_5AsM9h2e5Q9QhTbZbzaq18rJfs3-Cbz50FhBkAgZUCR_m7XGb\",\"GNzFX2iduQlvt0TlsUv_GAdN6sWMHHjnI0FIQ8yLY0wHJ5dtkoOwXD17Hp9Ty5PJtZ-0VppqvpBc2RoSpPsJGHSSX43sSRDYIXiiijsBLwGyVfL1Si-x0PPeuevc8ZRxAhTvX30AGDZnWv_lBFPwUOv5l_A2wL8g6zFe2QoWtus1aknZx-qw4JV35DlrfvU29ZOIvUa7hLaiSLxlhg6HvhBmQaCXg47f4LPmj38H-PsaazR7lhZMdRb3X4TD4OtkpJjBE0o4llxjrobmvX8_HLFwkmdL_WG1ozq6tf6JkDjGaB25rRS91JMPlj7-eyMLCffig9cAxPwOrLcLyQGDxzGNIDP94e_5AsM9h2e5Q9QhTbZbzaq18rJfs3-Cbz50FhBkAgZUCR_m7XGb\",\"GNzFX2iduQlvt0TlsUv_GAdN6sWMHHjnI0FIQ8yLY0wHJ5dtkoOwXD17Hp9Ty5PJtZ-0VppqvpBc2RoSpPsJGHSSX43sSRDYIXiiijsBLwGyVfL1Si-x0PPeuevc8ZRxAhTvX30AGDZnWv_lBFPwUOv5l_A2wL8g6zFe2QoWtus1aknZx-qw4JV35DlrfvU29ZOIvUa7hLaiSLxlhg6HvhBmQaCXg47f4LPmj38H-PsaazR7lhZMdRb3X4TD4OtkpJjBE0o4llxjrobmvX8_HLFwkmdL_WG1ozq6tf6JkDjGaB25rRS91JMPlj7-eyMLCffig9cAxPwOrLcLyQGDxzGNIDP94e_5AsM9h2e5Q9QhTbZbzaq18rJfs3-Cbz50FhBkAgZUCR_m7XGb\",\"GNzFX2iduQlvt0TlsUv_GAdN6sWMHHjnI0FIQ8yLY0wHJ5dtkoOwXD17Hp9Ty5PJtZ-0VppqvpBc2RoSpPsJGHSSX43sSRDYIXiiijsBLwGyVfL1Si-x0PPeuevc8ZRxAhTvX30AGDZnWv_lBFPwUOv5l_A2wL8g6zFe2QoWtus1aknZx-qw4JV35DlrfvU29ZOIvUa7hLaiSLxlhg6HvhBmQaCXg47f4LPmj38H-PsaazR7lhZMdRb3X4TD4OtkpJjBE0o4llxjrobmvX8_HLFwkmdL_WG1ozq6tf6JkDjGaB25rRS91JMPlj7-eyMLCffig9cAxPwOrLcLyQGDxzGNIDP94e_5AsM9h2e5Q9QhTbZbzaq18rJfs3-Cbz50FhBkAgZUCR_m7XGb\",\"GNzFX2iduQlvt0TlsUv_GAdN6sWMHHjnI0FIQ8yLY0wHJ5dtkoOwXD17Hp9Ty5PJtZ-0VppqvpBc2RoSpPsJGHSSX43sSRDYIXiiijsBLwGyVfL1Si-x0PPeuevc8ZRxAhTvX30AGDZnWv_lBFPwUOv5l_A2wL8g6zFe2QoWtus1aknZx-qw4JV35DlrfvU29ZOIvUa7hLaiSLxlhg6HvhBmQaCXg47f4LPmj38H-PsaazR7lhZMdRb3X4TD4OtkpJjBE0o4llxjrobmvX8_HLFwkmdL_WG1ozq6tf6JkDjGaB25rRS91JMPlj7-eyMLCffig9cAxPwOrLcLyQGDxzGNIDP94e_5AsM9h2e5Q9QhTbZbzaq18rJfs3-Cbz50FhBkAgZUCR_m7XGb\",\"GNzFX2iduQlvt0TlsUv_GAdN6sWMHHjnI0FIQ8yLY0wHJ5dtkoOwXD17Hp9Ty5PJtZ-0VppqvpBc2RoSpPsJGHSSX43sSRDYIXiiijsBLwGyVfL1Si-x0PPeuevc8ZRxAhTvX30AGDZnWv_lBFPwUOv5l_A2wL8g6zFe2QoWtus1aknZx-qw4JV35DlrfvU29ZOIvUa7hLaiSLxlhg6HvhBmQaCXg47f4LPmj38H-PsaazR7lhZMdRb3X4TD4OtkpJjBE0o4llxjrobmvX8_HLFwkmdL_WG1ozq6tf6JkDjGaB25rRS91JMPlj7-eyMLCffig9cAxPwOrLcLyQGDxzGNIDP94e_5AsM9h2e5Q9QhTbZbzaq18rJfs3-Cbz50FhBkAgZUCR_m7XGb\",\"GNzFX2iduQlvt0TlsUv_GAdN6sWMHHjnI0FIQ8yLY0wHJ5dtkoOwXD17Hp9Ty5PJtZ-0VppqvpBc2RoSpPsJGHSSX43sSRDYIXiiijsBLwGyVfL1Si-x0PPeuevc8ZRxAhTvX30AGDZnWv_lBFPwUOv5l_A2wL8g6zFe2QoWtus1aknZx-qw4JV35DlrfvU29ZOIvUa7hLaiSLxlhg6HvhBmQaCXg47f4LPmj38H-PsaazR7lhZMdRb3X4TD4OtkpJjBE0o4llxjrobmvX8_HLFwkmdL_WG1ozq6tf6JkDjGaB25rRS91JMPlj7-eyMLCffig9cAxPwOrLcLyQGDxzGNIDP94e_5AsM9h2e5Q9QhTbZbzaq18rJfs3-Cbz50FhBkAgZUCR_m7XGb\",\"GNzFX2iduQlvt0TlsUv_GAdN6sWMHHjnI0FIQ8yLY0wHJ5dtkoOwXD17Hp9Ty5PJtZ-0VppqvpBc2RoSpPsJGHSSX43sSRDYIXiiijsBLwGyVfL1Si-x0PPeuevc8ZRxAhTvX30AGDZnWv_lBFPwUOv5l_A2wL8g6zFe2QoWtus1aknZx-qw4JV35DlrfvU29ZOIvUa7hLaiSLxlhg6HvhBmQaCXg47f4LPmj38H-PsaazR7lhZMdRb3X4TD4OtkpJjBE0o4llxjrobmvX8_HLFwkmdL_WG1ozq6tf6JkDjGaB25rRS91JMPlj7-eyMLCffig9cAxPwOrLcLyQGDxzGNIDP94e_5AsM9h2e5Q9QhTbZbzaq18rJfs3-Cbz50FhBkAgZUCR_m7XGb\",\"GNzFX2iduQlvt0TlsUv_GAdN6sWMHHjnI0FIQ8yLY0wHJ5dtkoOwXD17Hp9Ty5PJtZ-0VppqvpBc2RoSpPsJGHSSX43sSRDYIXiiijsBLwGyVfL1Si-x0PPeuevc8ZRxAhTvX30AGDZnWv_lBFPwUOv5l_A2wL8g6zFe2QoWtus1aknZx-qw4JV35DlrfvU29ZOIvUa7hLaiSLxlhg6HvhBmQaCXg47f4LPmj38H-PsaazR7lhZMdRb3X4TD4OtkpJjBE0o4llxjrobmvX8_HLFwkmdL_WG1ozq6tf6JkDjGaB25rRS91JMPlj7-eyMLCffig9cAxPwOrLcLyQGDxzGNIDP94e_5AsM9h2e5Q9QhTbZbzaq18rJfs3-Cbz50FhBkAgZUCR_m7XGb\",\"GNzFX2iduQlvt0TlsUv_GAdN6sWMHHjnI0FIQ8yLY0wHJ5dtkoOwXD17Hp9Ty5PJtZ-0VppqvpBc2RoSpPsJGHSSX43sSRDYIXiiijsBLwGyVfL1Si-x0PPeuevc8ZRxAhTvX30AGDZnWv_lBFPwUOv5l_A2wL8g6zFe2QoWtus1aknZx-qw4JV35DlrfvU29ZOIvUa7hLaiSLxlhg6HvhBmQaCXg47f4LPmj38H-PsaazR7lhZMdRb3X4TD4OtkpJjBE0o4llxjrobmvX8_HLFwkmdL_WG1ozq6tf6JkDjGaB25rRS91JMPlj7-eyMLCffig9cAxPwOrLcLyQGDxzGNIDP94e_5AsM9h2e5Q9QhTbZbzaq18rJfs3-Cbz50FhBkAgZUCR_m7XGb\",\"GNzFX2iduQlvt0TlsUv_GAdN6sWMHHjnI0FIQ8yLY0wHJ5dtkoOwXD17Hp9Ty5PJtZ-0VppqvpBc2RoSpPsJGHSSX43sSRDYIXiiijsBLwGyVfL1Si-x0PPeuevc8ZRxAhTvX30AGDZnWv_lBFPwUOv5l_A2wL8g6zFe2QoWtus1aknZx-qw4JV35DlrfvU29ZOIvUa7hLaiSLxlhg6HvhBmQaCXg47f4LPmj38H-PsaazR7lhZMdRb3X4TD4OtkpJjBE0o4llxjrobmvX8_HLFwkmdL_WG1ozq6tf6JkDjGaB25rRS91JMPlj7-eyMLCffig9cAxPwOrLcLyQGDxzGNIDP94e_5AsM9h2e5Q9QhTbZbzaq18rJfs3-Cbz50FhBkAgZUCR_m7XGb\",\"GNzFX2iduQlvt0TlsUv_GAdN6sWMHHjnI0FIQ8yLY0wHJ5dtkoOwXD17Hp9Ty5PJtZ-0VppqvpBc2RoSpPsJGHSSX43sSRDYIXiiijsBLwGyVfL1Si-x0PPeuevc8ZRxAhTvX30AGDZnWv_lBFPwUOv5l_A2wL8g6zFe2QoWtus1aknZx-qw4JV35DlrfvU29ZOIvUa7hLaiSLxlhg6HvhBmQaCXg47f4LPmj38H-PsaazR7lhZMdRb3X4TD4OtkpJjBE0o4llxjrobmvX8_HLFwkmdL_WG1ozq6tf6JkDjGaB25rRS91JMPlj7-eyMLCffig9cAxPwOrLcLyQGDxzGNIDP94e_5AsM9h2e5Q9QhTbZbzaq18rJfs3-Cbz50FhBkAgZUCR_m7XGb\",\"GNzFX2iduQlvt0TlsUv_GAdN6sWMHHjnI0FIQ8yLY0wHJ5dtkoOwXD17Hp9Ty5PJtZ-0VppqvpBc2RoSpPsJGHSSX43sSRDYIXiiijsBLwGyVfL1Si-x0PPeuevc8ZRxAhTvX30AGDZnWv_lBFPwUOv5l_A2wL8g6zFe2QoWtus1aknZx-qw4JV35DlrfvU29ZOIvUa7hLaiSLxlhg6HvhBmQaCXg47f4LPmj38H-PsaazR7lhZMdRb3X4TD4OtkpJjBE0o4llxjrobmvX8_HLFwkmdL_WG1ozq6tf6JkDjGaB25rRS91JMPlj7-eyMLCffig9cAxPwOrLcLyQGDxzGNIDP94e_5AsM9h2e5Q9QhTbZbzaq18rJfs3-Cbz50FhBkAgZUCR_m7XGb\",\"GNzFX2iduQlvt0TlsUv_GAdN6sWMHHjnI0FIQ8yLY0wHJ5dtkoOwXD17Hp9Ty5PJtZ-0VppqvpBc2RoSpPsJGHSSX43sSRDYIXiiijsBLwGyVfL1Si-x0PPeuevc8ZRxAhTvX30AGDZnWv_lBFPwUOv5l_A2wL8g6zFe2QoWtus1aknZx-qw4JV35DlrfvU29ZOIvUa7hLaiSLxlhg6HvhBmQaCXg47f4LPmj38H-PsaazR7lhZMdRb3X4TD4OtkpJjBE0o4llxjrobmvX8_HLFwkmdL_WG1ozq6tf6JkDjGaB25rRS91JMPlj7-eyMLCffig9cAxPwOrLcLyQGDxzGNIDP94e_5AsM9h2e5Q9QhTbZbzaq18rJfs3-Cbz50FhBkAgZUCR_m7XGb\"],\"okay\":true}"
+      },
+      "error": "invalid_request"
+    },
+    {
+      "id": "decode-person-report-evidence-empty-item",
+      "description": "Evidence with empty item (rule 208)",
+      "operation": "decode_request",
+      "inputs": {
+        "credentials": "bearer",
+        "method": "POST",
+        "target": "/v1/feedback",
+        "body": "{\"kind\":\"person\",\"target\":\"person\",\"reason\":\"harassment\",\"account\":\"U27g0ZUHePHokODjmGpd3DHCUGoXmAGQzf83pzGcg8U\",\"evidence\":[\"\"],\"okay\":true}"
+      },
+      "error": "invalid_request"
+    },
+    {
+      "id": "decode-person-report-evidence-item-not-b64u",
+      "description": "Evidence with item not b64u (rule 208)",
+      "operation": "decode_request",
+      "inputs": {
+        "credentials": "bearer",
+        "method": "POST",
+        "target": "/v1/feedback",
+        "body": "{\"kind\":\"person\",\"target\":\"person\",\"reason\":\"harassment\",\"account\":\"U27g0ZUHePHokODjmGpd3DHCUGoXmAGQzf83pzGcg8U\",\"evidence\":[\"a+b=\"],\"okay\":true}"
+      },
+      "error": "invalid_request"
+    },
+    {
+      "id": "decode-person-report-evidence-item-a-number",
+      "description": "Evidence with item a number (rule 208)",
+      "operation": "decode_request",
+      "inputs": {
+        "credentials": "bearer",
+        "method": "POST",
+        "target": "/v1/feedback",
+        "body": "{\"kind\":\"person\",\"target\":\"person\",\"reason\":\"harassment\",\"account\":\"U27g0ZUHePHokODjmGpd3DHCUGoXmAGQzf83pzGcg8U\",\"evidence\":[7],\"okay\":true}"
+      },
+      "error": "invalid_request"
+    },
+    {
+      "id": "decode-person-report-evidence-item-a-list",
+      "description": "Evidence with item a list (rule 208)",
+      "operation": "decode_request",
+      "inputs": {
+        "credentials": "bearer",
+        "method": "POST",
+        "target": "/v1/feedback",
+        "body": "{\"kind\":\"person\",\"target\":\"person\",\"reason\":\"harassment\",\"account\":\"U27g0ZUHePHokODjmGpd3DHCUGoXmAGQzf83pzGcg8U\",\"evidence\":[[\"GNzFX2iduQlvt0TlsUv_GAdN6sWMHHjnI0FIQ8yLY0wHJ5dtkoOwXD17Hp9Ty5PJtZ-0VppqvpBc2RoSpPsJGHSSX43sSRDYIXiiijsBLwGyVfL1Si-x0PPeuevc8ZRxAhTvX30AGDZnWv_lBFPwUOv5l_A2wL8g6zFe2QoWtus1aknZx-qw4JV35DlrfvU29ZOIvUa7hLaiSLxlhg6HvhBmQaCXg47f4LPmj38H-PsaazR7lhZMdRb3X4TD4OtkpJjBE0o4llxjrobmvX8_HLFwkmdL_WG1ozq6tf6JkDjGaB25rRS91JMPlj7-eyMLCffig9cAxPwOrLcLyQGDxzGNIDP94e_5AsM9h2e5Q9QhTbZbzaq18rJfs3-Cbz50FhBkAgZUCR_m7XGb\"]],\"okay\":true}"
+      },
+      "error": "invalid_request"
+    },
+    {
+      "id": "decode-person-report-evidence-item-at-limit",
+      "description": "An evidence item of 61424 bytes, a peer item's limit (rule 208)",
+      "operation": "decode_request",
+      "inputs": {
+        "credentials": "bearer",
+        "method": "POST",
+        "target": "/v1/feedback",
+        "body": "{\"kind\":\"person\",\"target\":\"person\",\"reason\":\"harassment\",\"account\":\"U27g0ZUHePHokODjmGpd3DHCUGoXmAGQzf83pzGcg8U\",\"evidence\":[\"$zeros\"],\"okay\":true}",
+        "zeros": 61424
+      },
+      "expected": { "route": "post_feedback", "params": {} }
+    },
+    {
+      "id": "decode-person-report-evidence-item-over-limit",
+      "description": "An evidence item of 61425 bytes (rule 208)",
+      "operation": "decode_request",
+      "inputs": {
+        "credentials": "bearer",
+        "method": "POST",
+        "target": "/v1/feedback",
+        "body": "{\"kind\":\"person\",\"target\":\"person\",\"reason\":\"harassment\",\"account\":\"U27g0ZUHePHokODjmGpd3DHCUGoXmAGQzf83pzGcg8U\",\"evidence\":[\"$zeros\"],\"okay\":true}",
+        "zeros": 61425
+      },
+      "error": "invalid_request"
+    },
+    {
+      "id": "decode-person-report-evidence-total-at-limit",
+      "description": "18 evidence items of 1048576 bytes together (rule 208)",
+      "operation": "decode_request",
+      "inputs": {
+        "credentials": "bearer",
+        "method": "POST",
+        "target": "/v1/feedback",
+        "body": "{\"kind\":\"person\",\"target\":\"person\",\"reason\":\"harassment\",\"account\":\"U27g0ZUHePHokODjmGpd3DHCUGoXmAGQzf83pzGcg8U\",\"evidence\":[\"$zeros\",\"$zeros\",\"$zeros\",\"$zeros\",\"$zeros\",\"$zeros\",\"$zeros\",\"$zeros\",\"$zeros\",\"$zeros\",\"$zeros\",\"$zeros\",\"$zeros\",\"$zeros\",\"$zeros\",\"$zeros\",\"$zeros\",\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"],\"okay\":true}",
+        "zeros": 61424
+      },
+      "expected": { "route": "post_feedback", "params": {} }
+    },
+    {
+      "id": "decode-person-report-evidence-total-over-limit",
+      "description": "18 evidence items of 1048577 bytes together (rule 208)",
+      "operation": "decode_request",
+      "inputs": {
+        "credentials": "bearer",
+        "method": "POST",
+        "target": "/v1/feedback",
+        "body": "{\"kind\":\"person\",\"target\":\"person\",\"reason\":\"harassment\",\"account\":\"U27g0ZUHePHokODjmGpd3DHCUGoXmAGQzf83pzGcg8U\",\"evidence\":[\"$zeros\",\"$zeros\",\"$zeros\",\"$zeros\",\"$zeros\",\"$zeros\",\"$zeros\",\"$zeros\",\"$zeros\",\"$zeros\",\"$zeros\",\"$zeros\",\"$zeros\",\"$zeros\",\"$zeros\",\"$zeros\",\"$zeros\",\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"],\"okay\":true}",
+        "zeros": 61424
+      },
+      "error": "invalid_request"
     },
     {
       "id": "decode-reply-report-evidence",
@@ -9535,6 +9822,18 @@
         "method": "POST",
         "target": "/v1/feedback",
         "body": "{\"kind\":\"reply\",\"reason\":\"other\",\"reply\":\"Hi\",\"evidence\":[]}"
+      },
+      "error": "invalid_request"
+    },
+    {
+      "id": "decode-reply-report-evidence-okay",
+      "description": "A reply's report holding evidence and an okay: members its kind doesn't list (rule 5)",
+      "operation": "decode_request",
+      "inputs": {
+        "credentials": "bearer",
+        "method": "POST",
+        "target": "/v1/feedback",
+        "body": "{\"kind\":\"reply\",\"reason\":\"other\",\"reply\":\"Hi\",\"evidence\":[\"GNzFX2iduQlvt0TlsUv_GAdN6sWMHHjnI0FIQ8yLY0wHJ5dtkoOwXD17Hp9Ty5PJtZ-0VppqvpBc2RoSpPsJGHSSX43sSRDYIXiiijsBLwGyVfL1Si-x0PPeuevc8ZRxAhTvX30AGDZnWv_lBFPwUOv5l_A2wL8g6zFe2QoWtus1aknZx-qw4JV35DlrfvU29ZOIvUa7hLaiSLxlhg6HvhBmQaCXg47f4LPmj38H-PsaazR7lhZMdRb3X4TD4OtkpJjBE0o4llxjrobmvX8_HLFwkmdL_WG1ozq6tf6JkDjGaB25rRS91JMPlj7-eyMLCffig9cAxPwOrLcLyQGDxzGNIDP94e_5AsM9h2e5Q9QhTbZbzaq18rJfs3-Cbz50FhBkAgZUCR_m7XGb\"],\"okay\":true}"
       },
       "error": "invalid_request"
     },
@@ -10444,6 +10743,168 @@
       "description": "The card history from a app caller: the review page's alone (rules 10.5 and 205)",
       "operation": "decode_request",
       "inputs": { "credentials": "bearer", "method": "GET", "target": "/v1/ops/people/nYNxzj8qTFgMOb5q1MuR9vGAKC6wPQqrh4kH2oW8WlE/cards" },
+      "error": "caller_not_allowed"
+    },
+    {
+      "id": "decode-get-evidence",
+      "description": "GET /v1/ops/reports/{report}/evidence from the review page, naming the reviewer (rule 208)",
+      "operation": "decode_request",
+      "inputs": { "credentials": "review", "method": "GET", "target": "/v1/ops/reports/_nx0dTbXNJ7FLPEc3sfXDQ/evidence?reviewer=cmV2aWV3ZXJAZXhhbXBsZS5jb20" },
+      "expected": { "route": "get_evidence", "params": { "report": "_nx0dTbXNJ7FLPEc3sfXDQ", "reviewer": "reviewer@example.com" }, "body": null }
+    },
+    {
+      "id": "decode-get-evidence-reviewer-3",
+      "description": "A reviewer of 3 code points, one of them not ASCII (rule 208)",
+      "operation": "decode_request",
+      "inputs": { "credentials": "review", "method": "GET", "target": "/v1/ops/reports/_nx0dTbXNJ7FLPEc3sfXDQ/evidence?reviewer=csOpeA" },
+      "expected": { "route": "get_evidence", "params": { "report": "_nx0dTbXNJ7FLPEc3sfXDQ", "reviewer": "r\u00e9x" }, "body": null }
+    },
+    {
+      "id": "decode-get-evidence-reviewer-320",
+      "description": "A reviewer of 320 code points (rule 208)",
+      "operation": "decode_request",
+      "inputs": {
+        "credentials": "review",
+        "method": "GET",
+        "target": "/v1/ops/reports/_nx0dTbXNJ7FLPEc3sfXDQ/evidence?reviewer=w6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqQ"
+      },
+      "expected": {
+        "route": "get_evidence",
+        "params": {
+          "report": "_nx0dTbXNJ7FLPEc3sfXDQ",
+          "reviewer": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9"
+        },
+        "body": null
+      }
+    },
+    {
+      "id": "decode-get-evidence-report-id",
+      "description": "The evidence of a report id that isn't b64u of 16 bytes (rule 208)",
+      "operation": "decode_request",
+      "inputs": { "credentials": "review", "method": "GET", "target": "/v1/ops/reports/_nx0dTbXNJ7FLPEc3sfXD/evidence?reviewer=cmV2aWV3ZXJAZXhhbXBsZS5jb20" },
+      "error": "invalid_request"
+    },
+    {
+      "id": "decode-get-evidence-no-reviewer",
+      "description": "The evidence asked with no reviewer: the route requires one (rules 3 and 208)",
+      "operation": "decode_request",
+      "inputs": { "credentials": "review", "method": "GET", "target": "/v1/ops/reports/_nx0dTbXNJ7FLPEc3sfXDQ/evidence" },
+      "error": "invalid_request"
+    },
+    {
+      "id": "decode-get-evidence-query",
+      "description": "The evidence asked with a member the route doesn't list (rules 3 and 208)",
+      "operation": "decode_request",
+      "inputs": {
+        "credentials": "review",
+        "method": "GET",
+        "target": "/v1/ops/reports/_nx0dTbXNJ7FLPEc3sfXDQ/evidence?reviewer=cmV2aWV3ZXJAZXhhbXBsZS5jb20&limit=1"
+      },
+      "error": "invalid_request"
+    },
+    {
+      "id": "decode-get-evidence-reviewer-twice",
+      "description": "The reviewer named twice (rules 3 and 208)",
+      "operation": "decode_request",
+      "inputs": {
+        "credentials": "review",
+        "method": "GET",
+        "target": "/v1/ops/reports/_nx0dTbXNJ7FLPEc3sfXDQ/evidence?reviewer=cmV2aWV3ZXJAZXhhbXBsZS5jb20&reviewer=cmV2aWV3ZXJAZXhhbXBsZS5jb20"
+      },
+      "error": "invalid_request"
+    },
+    {
+      "id": "decode-get-evidence-reviewer-plain",
+      "description": "A reviewer with its words as they are, not b64u: 6 bytes that aren't UTF-8 (rules 3 and 208)",
+      "operation": "decode_request",
+      "inputs": { "credentials": "review", "method": "GET", "target": "/v1/ops/reports/_nx0dTbXNJ7FLPEc3sfXDQ/evidence?reviewer=reviewer" },
+      "error": "invalid_request"
+    },
+    {
+      "id": "decode-get-evidence-reviewer-non-canonical",
+      "description": "A reviewer with b64u that isn't canonical (rules 3 and 208)",
+      "operation": "decode_request",
+      "inputs": { "credentials": "review", "method": "GET", "target": "/v1/ops/reports/_nx0dTbXNJ7FLPEc3sfXDQ/evidence?reviewer=cmV2aWV3ZXJAZXhhbXBsZS5jb21" },
+      "error": "invalid_request"
+    },
+    {
+      "id": "decode-get-evidence-reviewer-not-utf8",
+      "description": "A reviewer with bytes that aren't UTF-8 (rules 3 and 208)",
+      "operation": "decode_request",
+      "inputs": { "credentials": "review", "method": "GET", "target": "/v1/ops/reports/_nx0dTbXNJ7FLPEc3sfXDQ/evidence?reviewer=csN4" },
+      "error": "invalid_request"
+    },
+    {
+      "id": "decode-get-evidence-reviewer-short",
+      "description": "A reviewer with 2 code points (rules 3 and 208)",
+      "operation": "decode_request",
+      "inputs": { "credentials": "review", "method": "GET", "target": "/v1/ops/reports/_nx0dTbXNJ7FLPEc3sfXDQ/evidence?reviewer=YWI" },
+      "error": "invalid_request"
+    },
+    {
+      "id": "decode-get-evidence-reviewer-long",
+      "description": "A reviewer with 321 code points (rules 3 and 208)",
+      "operation": "decode_request",
+      "inputs": {
+        "credentials": "review",
+        "method": "GET",
+        "target": "/v1/ops/reports/_nx0dTbXNJ7FLPEc3sfXDQ/evidence?reviewer=w6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOp"
+      },
+      "error": "invalid_request"
+    },
+    {
+      "id": "decode-get-evidence-reviewer-control",
+      "description": "A reviewer with a new line (rules 3 and 208)",
+      "operation": "decode_request",
+      "inputs": { "credentials": "review", "method": "GET", "target": "/v1/ops/reports/_nx0dTbXNJ7FLPEc3sfXDQ/evidence?reviewer=YQpiQGV4YW1wbGUuY29t" },
+      "error": "invalid_request"
+    },
+    {
+      "id": "decode-get-evidence-reviewer-del",
+      "description": "A reviewer with a DEL (rules 3 and 208)",
+      "operation": "decode_request",
+      "inputs": { "credentials": "review", "method": "GET", "target": "/v1/ops/reports/_nx0dTbXNJ7FLPEc3sfXDQ/evidence?reviewer=YWJ_Yw" },
+      "error": "invalid_request"
+    },
+    {
+      "id": "decode-get-evidence-post",
+      "description": "A POST to a report's evidence: no route (rule 10.2)",
+      "operation": "decode_request",
+      "inputs": {
+        "credentials": "review",
+        "method": "POST",
+        "target": "/v1/ops/reports/_nx0dTbXNJ7FLPEc3sfXDQ/evidence?reviewer=cmV2aWV3ZXJAZXhhbXBsZS5jb20",
+        "body": "{}"
+      },
+      "error": "not_found"
+    },
+    {
+      "id": "decode-caller-edge-gets-evidence",
+      "description": "A report's evidence from a service caller: the review page's alone (rules 10.5 and 208)",
+      "operation": "decode_request",
+      "inputs": {
+        "credentials": "signature",
+        "method": "GET",
+        "target": "/v1/ops/reports/_nx0dTbXNJ7FLPEc3sfXDQ/evidence?reviewer=cmV2aWV3ZXJAZXhhbXBsZS5jb20"
+      },
+      "error": "caller_not_allowed"
+    },
+    {
+      "id": "decode-caller-keyrelease-gets-evidence",
+      "description": "A report's evidence from a keyrelease caller: the review page's alone (rules 10.5 and 208)",
+      "operation": "decode_request",
+      "inputs": {
+        "credentials": "keyrelease",
+        "method": "GET",
+        "target": "/v1/ops/reports/_nx0dTbXNJ7FLPEc3sfXDQ/evidence?reviewer=cmV2aWV3ZXJAZXhhbXBsZS5jb20"
+      },
+      "error": "caller_not_allowed"
+    },
+    {
+      "id": "decode-caller-app-gets-evidence",
+      "description": "A report's evidence from a app caller: the review page's alone (rules 10.5 and 208)",
+      "operation": "decode_request",
+      "inputs": { "credentials": "bearer", "method": "GET", "target": "/v1/ops/reports/_nx0dTbXNJ7FLPEc3sfXDQ/evidence?reviewer=cmV2aWV3ZXJAZXhhbXBsZS5jb20" },
       "error": "caller_not_allowed"
     },
     {

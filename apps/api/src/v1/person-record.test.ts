@@ -15,6 +15,7 @@ import {
   type FakeHead,
   type FakeStatement,
   fakeCard,
+  fakeCardKey,
   fakeHead,
   fakeHeadId,
   fakeIdentity,
@@ -398,13 +399,45 @@ describe("put_card (rule 203)", () => {
     ]);
   });
 
+  it("refuses a card that would give its epoch a fifth signing key as too_many_keys, never one of a key it holds, and forgets a key after 90 days", async () => {
+    const backend = await started();
+    const ana = await owner(backend, "dev-a");
+    const restart = async () => {
+      backend.clock.now += 1;
+      expect((await putLine(ana, first(ana))).status).toBe(200);
+    };
+    for (const salt of ["k0", "k1", "k2", "k3"]) {
+      await restart();
+      expect((await putCard(ana, card(ana, 1, { salt }))).status, salt).toBe(200);
+    }
+    await restart();
+    expect(answered(await putCard(ana, card(ana, 1, { salt: "k4" })))).toEqual([400, refused("card_refused", "too_many_keys")]);
+    // A key the epoch holds is taken however often it comes: the oldest, then 15 times more, up to the day's 20 cards.
+    expect((await putCard(ana, card(ana, 1, { salt: "k0" }))).status).toBe(200);
+    for (let again = 0; again < 15; again += 1) {
+      await restart();
+      expect((await putCard(ana, card(ana, 1, { salt: "k0" }))).status, String(again)).toBe(200);
+    }
+    const keys = await rows(backend, "SELECT DISTINCT spk FROM api.peer_cards WHERE user_id = $1 AND epoch = 1", [ana.who.user]);
+    expect(await storedCards(ana)).toHaveLength(20);
+    expect(keys.map((row) => Buffer.from(row.spk as Uint8Array).toString("hex")).sort()).toEqual(
+      ["k0", "k1", "k2", "k3"].map((salt) => Buffer.from(fakeCardKey(salt)).toString("hex")).sort(),
+    );
+    // 90 days after k1 to k3 were replaced, only k0's newest card counts, and a new key is taken.
+    backend.clock.now += PERSON_LIMITS.keptMs + DAY_MS;
+    const later = { ...ana, who: await devSignIn(backend, "dev-a") };
+    expect((await putLine(later, first(later))).status).toBe(200);
+    expect((await putCard(later, card(ana, 1, { salt: "k4" }))).status).toBe(200);
+  });
+
   it("stores 20 cards a UTC day and refuses the 21st before anything else", async () => {
     const backend = await started();
     const ana = await owner(backend, "dev-a");
     for (let made = 0; made < PERSON_LIMITS.cardsPerDay; made += 1) {
       backend.clock.now += 1;
       expect((await putLine(ana, first(ana))).status).toBe(200);
-      expect((await putCard(ana, card(ana, 1, { salt: String(made) }))).status, String(made)).toBe(200);
+      // Four keys, each published five times: no fifth key, which step 7 would refuse.
+      expect((await putCard(ana, card(ana, 1, { salt: String(made % PERSON_LIMITS.keysPerEpoch) }))).status, String(made)).toBe(200);
     }
     expect(await storedCards(ana)).toHaveLength(20);
     expect(answered(await putCard(ana, card(ana)))).toEqual([429, refused("rate_limited")]);
@@ -872,11 +905,12 @@ describe("the card history (rule 205)", () => {
     await putLine(ana, first(ana));
     await putCard(ana, card(ana, 2));
     await post(ana, next(ana, { epochs: withPeers(1) }));
-    // A line started over has its epoch's card published again: epoch 2 once, then epoch 1 five times.
-    for (const salt of ["a", "b", "c", "d", "e"]) {
+    // A line started over has its epoch's card published again: epoch 2 once, then epoch 1 five times, under 4 keys (rule 203's most),
+    // each card's bytes its own.
+    for (const [pad, salt] of ["a", "b", "c", "d", "a"].entries()) {
       backend.clock.now += 1000;
       await putLine(ana, first(ana));
-      expect((await putCard(ana, card(ana, 1, { salt }))).status).toBe(200);
+      expect((await putCard(ana, card(ana, 1, { salt, pad }))).status).toBe(200);
     }
     const whole = cardsOf(await history(backend, ana.id));
     expect(whole).toHaveLength(6);
@@ -977,7 +1011,8 @@ describe("the limits a thief can't use up, and what a refusal costs", () => {
     for (let made = 0; made < PERSON_LIMITS.cardsPerDay; made += 1) {
       backend.clock.now += 1;
       expect((await putLine(ana, first(ana))).status).toBe(200);
-      expect((await putCard(ana, card(ana, 1, { salt: String(made) }))).status).toBe(200);
+      // Four keys, each published again: an epoch holds at most 4 (rule 203).
+      expect((await putCard(ana, card(ana, 1, { salt: String(made % PERSON_LIMITS.keysPerEpoch), pad: made }))).status).toBe(200);
     }
     // The day's 20 are used up under this identity, by whoever held its root key: a head is stored all the same, and says why its card wasn't.
     expect((await post(ana, next(ana), { card: card(ana) })).json).toMatchObject({ seq: 1, card: "rate_limited" });

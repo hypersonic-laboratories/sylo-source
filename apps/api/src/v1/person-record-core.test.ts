@@ -184,7 +184,7 @@ async function settled(
   if (sent.card === undefined) {
     return { seq };
   }
-  return { seq, card: cardWord(await takeCard(client, chain, { userId, bytes: sent.card, now })) };
+  return { seq, card: cardWord(await takeCard(client, chain, core, { userId, bytes: sent.card, now })) };
 }
 
 // What the route's answer says of a card (rule 22): `stored`, or the code that refused it.

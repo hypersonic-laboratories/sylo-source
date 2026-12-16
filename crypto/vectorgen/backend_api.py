@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 SPEC = "backend-api"
-VERSION = "1.64"
+VERSION = "1.74"
 VECTOR_FILE = Path(__file__).resolve().parents[2] / "docs" / "specs" / SPEC / "v1.vectors.json"
 
 MAX_INT = 2**53 - 1
@@ -661,16 +661,31 @@ PERSON_TARGETS = ("person", "request", "ask", "group", "group_message")
 PERSON_REASONS = ("spam", "harassment", "hate", "sexual", "violence", "self_harm", "impersonation", "other")
 
 
+EVIDENCE_ITEMS = 21
+EVIDENCE_ITEM_BYTES = 61424
+EVIDENCE_BYTES = 1048576
+
+
+def evidence_member(value: Value) -> list[bytes] | None:
+    """Rule 208: 1 to 21 items, each b64u of 1 to 61424 bytes, together at most 1048576. What an item is, the backend checks once it is decoded."""
+    if not isinstance(value, list) or not 1 <= len(value) <= EVIDENCE_ITEMS:
+        return None
+    items = [bytes_member(1, EVIDENCE_ITEM_BYTES)(item) for item in value]
+    if any(item is None for item in items) or sum(len(item) for item in items if item is not None) > EVIDENCE_BYTES:
+        return None
+    return [item for item in items if item is not None]
+
+
 def feedback_body(body: Value) -> dict[str, Value]:
     """Rules 113 and 114: a reply's report, an issue, or from 1.50 a person report (rule 179), each with exactly its own members."""
     reply = isinstance(body, dict) and body.get("kind") == "reply"
     person = isinstance(body, dict) and body.get("kind") == "person"
     members: dict[str, Callable[[Value], Value]]
-    # Rule 179: a person report holding `evidence`, whatever it holds, is refused before rule 5 would refuse it as a member the kind doesn't list.
-    require(not (person and "evidence" in body), "evidence_not_yet", "a person report's reserved evidence")
     if person:
         members = {"kind": one_of("person"), "target": one_of(*PERSON_TARGETS), "reason": one_of(*PERSON_REASONS), "account": bytes_member(32, 32)}
-        optional: dict[str, Callable[[Value], Value]] = {"note": words(1000)}
+        # Rule 208, from 1.74: `evidence` and `okay`, both or neither, and an `okay` that is `true`.
+        optional: dict[str, Callable[[Value], Value]] = {"note": words(1000), "evidence": evidence_member, "okay": lambda value: True if value is True else None}
+        require(isinstance(body, dict) and ("evidence" in body) == ("okay" in body), "invalid_request", "evidence comes with okay, and okay with evidence")
     elif reply:
         members = {"kind": one_of("reply"), "reason": one_of(*FEEDBACK_REASONS), "reply": words(32000)}
         optional = {"note": words(1000)}
@@ -700,6 +715,16 @@ def reviewer_member(value: Value) -> Value:
     """Rule 180: the reviewer's email as the access check gave it, 3 to 320 code points with no control character."""
     control = any(ord(char) < 0x20 or 0x7F <= ord(char) <= 0x9F for char in value) if is_text(value) else True
     return value if is_text(value) and 3 <= len(value) <= 320 and not control else None
+
+
+def reviewer_query(text: str) -> Value:
+    """Rule 208, from 1.74: `get_evidence`'s reviewer, b64u of the UTF-8 of rule 180's reviewer (a target holds plain characters alone)."""
+    data = from_b64u(text)
+    try:
+        spelled = data.decode("utf-8") if data is not None else None
+    except UnicodeDecodeError:
+        return None
+    return reviewer_member(spelled) if spelled is not None else None
 
 
 def review_body(body: Value) -> dict[str, Value]:
@@ -915,6 +940,7 @@ ROUTES = [
     Route("put_line", "PUT", "/v1/people/line", (APP,), "app-only", 4096, {}, lambda body: exactly(body, {"statement": bytes_member(1, 2048)}), True),
     Route("get_people_self", "GET", "/v1/people/self", (SERVICE,), "refused", 0, {}, None),
     Route("get_person", "GET", "/v1/people/{account}", BOTH, "refused", 0, {"n": query_int(0, MAX_U32)}, None),
+    Route("get_evidence", "GET", "/v1/ops/reports/{report}/evidence", (REVIEW,), "refused", 0, {"reviewer": reviewer_query}, None, required=("reviewer",)),
     Route("list_cards", "GET", "/v1/ops/people/{account}/cards", (REVIEW,), "refused", 0, {"before": query_int(0, MAX_U32), "seq": query_int(1, MAX_INT), "limit": query_int(1, 100)},
           None),
     # The edge's routes (rule 90): no credentials.
@@ -2864,13 +2890,46 @@ def people_cases(cases: Cases) -> None:
     for reason in PERSON_REASONS:
         post(f"decode-person-report-reason-{reason.replace('_', '-')}", f"A person report for {reason.replace('_', ' ')} (rule 114)",
              {**person, "reason": reason})
+    # Evidence (rule 208, from 1.74): 1 to 21 items with the reporter's okay. These bytes are no peer item: what an item is, the backend checks
+    # after the request is decoded (`evidence_invalid`), so a case here says only that the request decodes.
+    item = b64u(label("evidence item", 300))
+    post("decode-person-report-evidence", "A person report with one evidence item and the reporter's okay (rule 208)", {**person, "evidence": [item], "okay": True})
+    post("decode-person-report-evidence-21", "A person report with 21 evidence items and a note (rule 208)",
+         {**person, "note": "See these.", "evidence": [b64u(label(f"evidence item {index}", 40 + index)) for index in range(21)], "okay": True})
+    post("decode-person-report-evidence-twice", "The same item twice: the backend counts no item, and takes it as sent (rule 208)",
+         {**person, "evidence": [item, item], "okay": True})
     for name, evidence in [("list", []), ("object", {}), ("text", "x"), ("null", None)]:
-        post(f"decode-person-report-evidence-{name}", f"A person report holding evidence, as a {name}: reserved (rule 179)", {**person, "evidence": evidence},
-             "evidence_not_yet", "a person report's reserved evidence")
-    post("decode-person-report-evidence-first", "A person report holding evidence and a reason it doesn't list: evidence is refused first (rule 179)",
-         {"kind": "person", "reason": "rude", "evidence": []}, "evidence_not_yet", "a person report's reserved evidence")
+        post(f"decode-person-report-evidence-{name}", f"A person report holding evidence as {'an empty list' if name == 'list' else 'a ' + name if name != 'object' else 'an object'}, with okay: not 1 to 21 items (rule 208)",
+             {**person, "evidence": evidence, "okay": True}, "invalid_request", "evidence breaks its rules")
+    post("decode-person-report-evidence-first", "A person report holding evidence and a reason it doesn't list: no longer refused evidence_not_yet (rules 179 and 208)",
+         {"kind": "person", "reason": "rude", "evidence": []}, "invalid_request", "evidence comes with okay")
+    post("decode-person-report-evidence-no-okay", "Evidence without the reporter's okay (rule 208)", {**person, "evidence": [item]}, "invalid_request",
+         "evidence comes with okay")
+    post("decode-person-report-okay-no-evidence", "An okay with no evidence (rule 208)", {**person, "okay": True}, "invalid_request", "evidence comes with okay")
+    for name, okay in [("false", False), ("one", 1), ("text", "true"), ("null", None)]:
+        post(f"decode-person-report-okay-{name}", f"Evidence with an okay that isn't true: {json_text(okay)} (rule 208)", {**person, "evidence": [item], "okay": okay},
+             "invalid_request", "okay breaks its rules")
+    post("decode-person-report-evidence-22", "22 evidence items (rule 208)", {**person, "evidence": [item] * 22, "okay": True}, "invalid_request",
+         "evidence breaks its rules")
+    for name, evidence in [("empty-item", [""]), ("item-not-b64u", ["a+b="]), ("item-a-number", [7]), ("item-a-list", [[item]])]:
+        post(f"decode-person-report-evidence-{name}", f"Evidence with {name.replace('-', ' ')} (rule 208)", {**person, "evidence": evidence, "okay": True},
+             "invalid_request", "evidence breaks its rules")
+    sized = {**person, "evidence": ["$zeros"], "okay": True}
+    add("decode-person-report-evidence-item-at-limit", "An evidence item of 61424 bytes, a peer item's limit (rule 208)", credentials=app, method="POST",
+        target="/v1/feedback", body=json_text(sized), zeros=EVIDENCE_ITEM_BYTES)
+    add("decode-person-report-evidence-item-over-limit", "An evidence item of 61425 bytes (rule 208)", "invalid_request", "evidence breaks its rules",
+        credentials=app, method="POST", target="/v1/feedback", body=json_text(sized), zeros=EVIDENCE_ITEM_BYTES + 1)
+    # 17 items of 61424 bytes are 1044208, so an 18th of 4368 makes 1048576 together and one of 4369 a byte more.
+    rest = EVIDENCE_BYTES - 17 * EVIDENCE_ITEM_BYTES
+    for name, last, error in [("at-limit", rest, None), ("over-limit", rest + 1, "invalid_request")]:
+        together = {**person, "evidence": ["$zeros"] * 17 + [b64u(bytes(last))], "okay": True}
+        add(f"decode-person-report-evidence-total-{name}", f"18 evidence items of {17 * EVIDENCE_ITEM_BYTES + last} bytes together (rule 208)", error,
+            "evidence breaks its rules" if error else None, credentials=app, method="POST", target="/v1/feedback", body=json_text(together),
+            zeros=EVIDENCE_ITEM_BYTES)
     post("decode-reply-report-evidence", "A reply's report holding evidence: a member its kind doesn't list (rule 5)",
          {"kind": "reply", "reason": "other", "reply": "Hi", "evidence": []}, "invalid_request", "not exactly the listed members")
+    post("decode-reply-report-evidence-okay", "A reply's report holding evidence and an okay: members its kind doesn't list (rule 5)",
+         {"kind": "reply", "reason": "other", "reply": "Hi", "evidence": [item], "okay": True}, "invalid_request", "not exactly the listed members")
     for name, body in [
         ("note-1001", {**person, "note": "n" * 1001}),
         ("note-nul", {**person, "note": "stop\u0000"}),
@@ -3115,6 +3174,43 @@ def person_record_cases(cases: Cases) -> None:
     for name, credentials in [("edge", service), ("keyrelease", keyrelease), ("app", app)]:
         add(f"decode-caller-{name}-lists-cards", f"The card history from a {CALLERS[credentials]} caller: the review page's alone (rules 10.5 and 205)",
             "caller_not_allowed", credentials=credentials, method="GET", target=cards)
+
+    # `get_evidence` (rule 208, from 1.74).
+    report = b64u(label("person report", 16))
+    evidence = f"/v1/ops/reports/{report}/evidence"
+    named = b64u("reviewer@example.com".encode())
+    short_name, long_name = b64u("r\u00e9x".encode()), b64u(("\u00e9" * 320).encode())
+    read = f"{evidence}?reviewer={named}"
+    add("decode-get-evidence", "GET /v1/ops/reports/{report}/evidence from the review page, naming the reviewer (rule 208)", credentials=review,
+        method="GET", target=read)
+    add("decode-get-evidence-reviewer-3", "A reviewer of 3 code points, one of them not ASCII (rule 208)", credentials=review, method="GET",
+        target=f"{evidence}?reviewer={short_name}")
+    add("decode-get-evidence-reviewer-320", "A reviewer of 320 code points (rule 208)", credentials=review, method="GET",
+        target=f"{evidence}?reviewer={long_name}")
+    add("decode-get-evidence-report-id", "The evidence of a report id that isn't b64u of 16 bytes (rule 208)", "invalid_request", "path report",
+        credentials=review, method="GET", target=f"/v1/ops/reports/{report[:-1]}/evidence?reviewer={named}")
+    add("decode-get-evidence-no-reviewer", "The evidence asked with no reviewer: the route requires one (rules 3 and 208)", "invalid_request",
+        "query reviewer missing", credentials=review, method="GET", target=evidence)
+    add("decode-get-evidence-query", "The evidence asked with a member the route doesn't list (rules 3 and 208)", "invalid_request", "query limit",
+        credentials=review, method="GET", target=f"{read}&limit=1")
+    add("decode-get-evidence-reviewer-twice", "The reviewer named twice (rules 3 and 208)", "invalid_request", "query reviewer", credentials=review,
+        method="GET", target=f"{read}&reviewer={named}")
+    for name, text, why in [
+        ("plain", "reviewer", "its words as they are, not b64u: 6 bytes that aren't UTF-8"),
+        ("non-canonical", named[:-1] + "1", "b64u that isn't canonical"),
+        ("not-utf8", b64u(b"r\xc3x"), "bytes that aren't UTF-8"),
+        ("short", b64u(b"ab"), "2 code points"),
+        ("long", b64u(("\u00e9" * 321).encode()), "321 code points"),
+        ("control", b64u(b"a\nb@example.com"), "a new line"),
+        ("del", b64u(b"ab\x7fc"), "a DEL"),
+    ]:
+        add(f"decode-get-evidence-reviewer-{name}", f"A reviewer with {why} (rules 3 and 208)", "invalid_request", "query reviewer value",
+            credentials=review, method="GET", target=f"{evidence}?reviewer={text}")
+    add("decode-get-evidence-post", "A POST to a report's evidence: no route (rule 10.2)", "not_found", credentials=review, method="POST", target=read,
+        body=json_text({}))
+    for name, credentials in [("edge", service), ("keyrelease", keyrelease), ("app", app)]:
+        add(f"decode-caller-{name}-gets-evidence", f"A report's evidence from a {CALLERS[credentials]} caller: the review page's alone (rules 10.5 and 208)",
+            "caller_not_allowed", credentials=credentials, method="GET", target=read)
 
     # `post_bundle_head` with `line` and `card` (rule 22).
     head = b64u(label("bundle head", 1204))

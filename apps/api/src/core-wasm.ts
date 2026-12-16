@@ -25,6 +25,7 @@ import {
   type KeyCaller,
   type KeyNeed,
   type LogEntryFields,
+  type PeerItemNames,
   type Pin,
   type ProofForm,
   type ServiceRequest,
@@ -48,6 +49,26 @@ const INVITE_LOOKUP_HASH = "sylo/v1/invite-lookup-hash";
  * Chains go in head by head, and bodies only as their SHA-256, so no call passes it.
  */
 export const MAX_CALL_BYTES = 2_162_688;
+
+/**
+ * The key of the card `padPeerItemCheck` makes up: a valid Ed25519 public key that is nobody's, the SHA-256 of a fixed label, so no one
+ * holds a private key for it. The real-core test shows this label decodes as a key; a changed label must be checked the same way.
+ */
+const PAD_KEY = createHash("sha256").update("sylo/evidence-pad/0").digest();
+
+/**
+ * The card `padPeerItemCheck` checks an item against: one for the item's `from` and epoch, signed by nobody. Rule 359 only decodes a card
+ * and checks no signature of the card's own, and this one's `spk` is a valid key, so the check runs to the item's signature and hashes what
+ * a real check hashes, then fails there.
+ */
+export function padCard(crypto: SyloCrypto, names: PeerItemNames): Uint8Array {
+  const body = crypto.encodeCbor({ v: 1, type: "peer-card", account: names.from, epoch: names.epoch, kem: 32, pk: PAD_KEY, spk: PAD_KEY, at: 0 });
+  const card = body.ok ? crypto.encodeCbor({ body: body.bytes, sig: new Uint8Array(64) }) : body;
+  if (!card.ok) {
+    throw new Error("the core encoded no card to pad a check with");
+  }
+  return card.bytes;
+}
 
 /** When the core gives memory back: past `renewAbove` bytes, at an idle moment, at most once every `renewEveryMs`. */
 export interface CoreLimits {
@@ -394,6 +415,40 @@ class WasmCore implements Core {
         opened.chain.drop();
       }
     });
+  }
+
+  decodePeerItem(item: Uint8Array): CoreResult<PeerItemNames> {
+    const decoded = this.#use((crypto) => crypto.decodeObject("peer-item", item));
+    if (!decoded.ok) {
+      return decoded;
+    }
+    const { from, to, epoch } = decoded.object;
+    if (!(from instanceof Uint8Array && to instanceof Uint8Array) || typeof epoch !== "number") {
+      throw new Error("the core decoded a peer item without its accounts or its epoch");
+    }
+    return { ok: true, from, to, epoch };
+  }
+
+  peerCardKey(card: Uint8Array): CoreResult<{ readonly spk: Uint8Array }> {
+    const decoded = this.#use((crypto) => crypto.decodeObject("peer-card", card));
+    if (!decoded.ok) {
+      return decoded;
+    }
+    const { spk } = decoded.object;
+    if (!(spk instanceof Uint8Array)) {
+      throw new Error("the core decoded a peer card without its peer signing key");
+    }
+    return { ok: true, spk };
+  }
+
+  checkPeerItem(item: Uint8Array, card: Uint8Array): CoreResult<PeerItemNames> {
+    const checked = this.#use((crypto) => crypto.checkPeerItem({ item, card }));
+    return checked.ok ? { ok: true, from: checked.from, to: checked.to, epoch: checked.epoch } : checked;
+  }
+
+  padPeerItemCheck(item: Uint8Array, names: PeerItemNames): void {
+    // Whatever it answers is dropped: a pass here would mean nothing, as the card's key is no account's.
+    this.#use((crypto) => crypto.checkPeerItem({ item, card: padCard(crypto, names) }));
   }
 
   decodeLineStatement(statement: Uint8Array): CoreResult<{ readonly n: number }> {

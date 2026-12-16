@@ -266,6 +266,13 @@ export interface VerifiedPlace {
   readonly city: string | null;
 }
 
+/** What a signed peer item names (crypto objects rule 351): who signed it, for whom, and under which `peers` epoch. */
+export interface PeerItemNames {
+  readonly from: Uint8Array;
+  readonly to: Uint8Array;
+  readonly epoch: number;
+}
+
 export interface Core {
   /** The environment whose verifier this core is, fixed when it was made. */
   readonly environment: Environment;
@@ -297,6 +304,28 @@ export interface Core {
    * first statement (number 0, crypto objects rule 356). The backend takes a first statement by `put_line` alone (backend API rule 209).
    */
   decodeLineStatement(statement: Uint8Array): CoreResult<{ readonly n: number }>;
+  /**
+   * Rule 48 for a signed peer item (`decode_object` with type `peer-item`), checking no signature: the two accounts and the epoch it names
+   * (crypto objects rule 351). What an item says of itself, and no more: anyone can write these members.
+   */
+  decodePeerItem(item: Uint8Array): CoreResult<PeerItemNames>;
+  /**
+   * A peer card's peer signing public key, `spk` (crypto objects rule 346), read as rule 48 decodes a card (`decode_object` with type
+   * `peer-card`), checking no signature: what rule 203 counts an epoch's keys by, and rule 208 picks one card per key by.
+   */
+  peerCardKey(card: Uint8Array): CoreResult<{ readonly spk: Uint8Array }>;
+  /**
+   * Crypto objects rule 359 (`check_peer_item`): a signed item against one card the backend stored, with no key. It passes only when the
+   * card is the item's `from`'s, of its epoch, and the item's signature is valid under the card's peer signing key. The card's own signature
+   * isn't checked again, and nothing a receiver checks at opening is. Any refusal means this card doesn't bear the item out.
+   */
+  checkPeerItem(item: Uint8Array, card: Uint8Array): CoreResult<PeerItemNames>;
+  /**
+   * The work of one `checkPeerItem` that reaches the signature, for an item no stored card is tried against: the item checked under a card
+   * made up here for its `from` and epoch, whose key signed nothing. Its outcome is never read. It keeps the time a report takes from
+   * saying whether an account has a card of an epoch (backend API rule 208).
+   */
+  padPeerItemCheck(item: Uint8Array, names: PeerItemNames): void;
   /** The key id a receipt's `by` names, read as rule 48 decodes a receipt, checking no signature; null when it doesn't decode. */
   receiptBy(receipt: Uint8Array): Uint8Array | null;
   /** Rule 48 for a manifest (`decode_object` with type `home-manifest`), checking no signature. */

@@ -27,7 +27,14 @@ const reportRow = z.strictObject({
   warnings: z.int(),
   others: z.int(),
 });
-const entryRow = z.strictObject({ report: z.string(), target: z.string(), reason: z.string(), note: z.string().nullable(), at: z.int() });
+const entryRow = z.strictObject({
+  report: z.string(),
+  target: z.string(),
+  reason: z.string(),
+  note: z.string().nullable(),
+  at: z.int(),
+  evidence: z.int(),
+});
 const heldRow = z.strictObject({ account: z.instanceof(Uint8Array), closed: z.string().nullable() });
 const reviewBody = z.strictObject({
   action: z.enum(["dismiss", "warn", "restrict", "escalate"]),
@@ -76,18 +83,27 @@ export function listReports(pool: pg.Pool): ReviewHandler {
 }
 
 // Each report's kept entries, in the order they came: a repeat past 50, which holds only its time, is no entry of the report.
+// An entry's `evidence` counts its items and holds none of them.
 async function entriesOf(pool: pg.Pool, ids: readonly string[]): Promise<Map<string, Record<string, unknown>[]>> {
   const byReport = new Map<string, Record<string, unknown>[]>();
   if (ids.length === 0) {
     return byReport;
   }
   const { rows } = await pool.query(
-    "SELECT report, target, reason, note, at FROM api.person_report_entries WHERE report = ANY($1::text[]) AND target IS NOT NULL ORDER BY report, at, ctid",
+    "SELECT e.report, e.target, e.reason, e.note, e.at, (SELECT count(*)::int FROM api.person_report_evidence v WHERE v.entry = e.evidence) AS evidence " +
+      "FROM api.person_report_entries e WHERE e.report = ANY($1::text[]) AND e.target IS NOT NULL ORDER BY e.report, e.at, e.ctid",
     [ids],
   );
   for (const entry of rows.map((row: unknown) => entryRow.parse(row))) {
     const list = byReport.get(entry.report) ?? [];
-    list.push({ target: entry.target, reason: entry.reason, ...(entry.note === null ? {} : { note: entry.note }), at: entry.at });
+    list.push({
+      target: entry.target,
+      reason: entry.reason,
+      ...(entry.note === null ? {} : { note: entry.note }),
+      at: entry.at,
+      // How many items the entry carries, when it carries any (rule 208): `get_evidence` answers them.
+      ...(entry.evidence === 0 ? {} : { evidence: entry.evidence }),
+    });
     byReport.set(entry.report, list);
   }
   return byReport;

@@ -1,5 +1,4 @@
-// Rules 113 to 116 and 179 for a person report, against the real backend: what a report carries and its sizes, `evidence` reserved and refused
-// before anything else of the body, the reporter's own account, the account it needs, the day's 20 shared with every report, repeats folded up to
+// Rules 113 to 116 and 179 for a person report, against the real backend: what a report carries and its sizes (its evidence is evidence.test.ts's), the reporter's own account, the account it needs, the day's 20 shared with every report, repeats folded up to
 // 50 entries, reports by different people kept apart, and a notice and log lines that name neither the reporter, the account nor the note.
 import { encodeBase64url } from "@sylo/protocol/base64url";
 import { afterEach, describe, expect, it } from "vitest";
@@ -43,15 +42,16 @@ describe("a person report", () => {
     expect((await backend.pool.query("SELECT count(*)::int AS n FROM api.feedback")).rows[0].n).toBe(0);
   });
 
-  it("carries only what the reporter wrote: evidence is reserved and refused, whatever it holds and whatever else is wrong", async () => {
+  it("carries only what the reporter wrote unless they okayed evidence: evidence_not_yet is no longer answered (rule 208)", async () => {
     const backend = await started();
     const ana = await person(backend, "dev-a");
     const ben = await person(backend, "dev-b");
+    // What was reserved is read as any member is: not 1 to 21 items, or no okay beside it, is `invalid_request`. evidence.test.ts has the rest.
     for (const evidence of [[], {}, "x", null, [{ items: ["a"] }]]) {
-      const answer = await report(backend, ana, personReport(ben, { evidence }));
-      expect([answer.status, answer.json]).toEqual([400, { error: "evidence_not_yet" }]);
+      const answer = await report(backend, ana, personReport(ben, { evidence, okay: true }));
+      expect([answer.status, answer.json]).toEqual([400, { error: "invalid_request" }]);
     }
-    expect((await report(backend, ana, personReport(ben, { evidence: [], reason: "rude", extra: 1 }))).json).toEqual({ error: "evidence_not_yet" });
+    expect((await report(backend, ana, personReport(ben, { evidence: [], reason: "rude", extra: 1 }))).json).toEqual({ error: "invalid_request" });
     // Strict JSON comes first: a body that isn't is malformed, evidence or not.
     const malformed = await backend.send({
       method: "POST",
@@ -103,9 +103,9 @@ describe("a person report", () => {
     const fresh = await devSignIn(backend, "dev-c");
     const noAccount = await backend.send(json("POST", "/v1/feedback", personReport(ana), [bearer(fresh.token)]));
     expect([noAccount.status, noAccount.json]).toEqual([409, { error: "no_bundle" }]);
-    // Evidence is refused before the account is looked for (rule 10, step 9 before step 10).
+    // A body its schema refuses is refused before the account is looked for (rule 10, step 9 before step 10).
     expect((await backend.send(json("POST", "/v1/feedback", personReport(ana, { evidence: [] }), [bearer(fresh.token)]))).json).toEqual({
-      error: "evidence_not_yet",
+      error: "invalid_request",
     });
     const reply = await backend.send(json("POST", "/v1/feedback", { kind: "reply", reason: "other", reply: "Hi" }, [bearer(fresh.token)]));
     expect(reply.status).toBe(200);

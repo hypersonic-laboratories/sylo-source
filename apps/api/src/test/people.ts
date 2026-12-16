@@ -61,6 +61,9 @@ export function review(backend: TestBackend, method: string, target: string, bod
   );
 }
 
+/** The reviewer `get_evidence`'s query names in the tests (rule 208): b64u of the address's UTF-8. */
+export const READER = encodeBase64url(new TextEncoder().encode("reviewer@example.com"));
+
 /** A reviewer's action on a report, by the reviewer the access check named. */
 export function act(backend: TestBackend, reportId: string, action: string, reason = "harassment", extra: Record<string, unknown> = {}): Promise<RawAnswer> {
   return review(backend, "POST", `/v1/ops/reports/${reportId}/review`, { action, reason, reviewer: "reviewer@example.com", ...extra });

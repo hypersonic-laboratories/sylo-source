@@ -7,10 +7,12 @@ import { encodeBase64url } from "@sylo/protocol/base64url";
 import type pg from "pg";
 import type * as z from "zod";
 import type { EmailMessage, EmailSender } from "../auth/email.ts";
+import type { Core } from "../core.ts";
 import { deleteInBatches } from "../db/sweep.ts";
 import type { Logger } from "../log.ts";
 import { otherEmail } from "../mail/templates.ts";
 import { ok, refusal } from "./answers.ts";
+import { markItems, namedItems } from "./evidence.ts";
 import { type PersonReportBody, storePersonReport } from "./person-reports.ts";
 import type { RouteHandler } from "./pipeline.ts";
 import { asUser } from "./transaction.ts";
@@ -38,6 +40,8 @@ export type NoticeSender = (notice: FeedbackNotice) => void;
 
 export interface FeedbackDeps {
   readonly pool: pg.Pool;
+  /** Decodes and checks a person report's evidence (rule 208); it holds no key. */
+  readonly core: Core;
   readonly log: Logger;
   /** How the team hears of each report beside the log line; none, and the log line alone says one came. */
   readonly notice: NoticeSender | undefined;
@@ -83,26 +87,34 @@ export function postFeedback(deps: FeedbackDeps): RouteHandler {
 }
 
 /**
- * A person report (rule 179): the user's own account is `own_account`, then the day's 20 (`rate_limited`), which it counts toward like any
- * report; then it folds into the user's open report about the account, or starts one. The notice and the log line follow only a stored entry,
- * and name the target and the reason alone: never the reporter, the account or the note.
+ * A person report (rule 179): the user's own account is `own_account`; evidence holding anything that isn't a peer item between the two
+ * accounts is `evidence_invalid` (rule 208), which needs nothing stored; then the day's 20 (`rate_limited`), which it counts toward like any
+ * report; then it folds into the user's open report about the account, or starts one, with each item's check made then. The notice and the
+ * log line follow only a stored entry, and name the target and the reason alone: never the reporter, the account or the note, and nothing
+ * of the evidence, not even that there was any.
  */
 async function postPersonReport(deps: FeedbackDeps, context: Parameters<RouteHandler>[0], body: PersonReportBody) {
   const { user, now } = context;
-  if (user.account === null) {
+  const reporter = user.account;
+  if (reporter === null) {
     throw new Error("a person report reached its route with no account, which rule 10's step 10 refuses");
   }
-  if (Buffer.from(user.account).equals(Buffer.from(body.account))) {
+  if (Buffer.from(reporter).equals(Buffer.from(body.account))) {
     return refusal("own_account");
+  }
+  const items = body.evidence === undefined ? undefined : namedItems(deps.core, reporter, body.account, body.evidence);
+  if (body.evidence !== undefined && items === undefined) {
+    return refusal("evidence_invalid");
   }
   let kept = false;
   const answer = await asUser(deps.pool, user.id, async (client) => {
     if ((await sentToday(client, user.id, now)) >= deps.perDay) {
       return refusal("rate_limited");
     }
-    const stored = await storePersonReport(client, user.id, body, now);
+    const marks = items === undefined ? undefined : () => markItems(client, deps.core, user.id, body.account, items, now);
+    const stored = await storePersonReport(client, user.id, body, now, marks);
     kept = stored.kept;
-    return ok({ id: stored.id, at: now });
+    return ok({ id: stored.id, at: now, ...(stored.evidence === undefined ? {} : { evidence: stored.evidence }) });
   });
   if (answer.status === 200 && kept) {
     deps.log.event("feedback.received", { kind: "person", target: body.target, reason: body.reason, note: body.note !== undefined });

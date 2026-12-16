@@ -5,6 +5,7 @@ import { encodeBase64url } from "../base64url.ts";
 import {
   apiErrorCodes,
   decodeRequest,
+  EVIDENCE_LIMITS,
   edgePurgeRoute,
   edgeRoutes,
   errorBodySchema,
@@ -82,14 +83,35 @@ describe("decodeRequest", () => {
     expect(decodeRequest({ credentials: "host", method: "GET", target: "/v1/epochs" })).toEqual({ ok: false, code: "caller_not_allowed" });
   });
 
-  test("refuses a person report's evidence before any other member, once the body is strict JSON, and a person report needs the account (rule 179)", () => {
+  test("takes a person report's evidence with okay, both or neither, within its sizes, and a person report needs the account (rules 179 and 208)", () => {
     const account = encodeBase64url(new Uint8Array(32).fill(1));
     const person = { kind: "person", target: "person", reason: "spam", account };
     const decode = (body: unknown) => decodeRequest({ credentials: "bearer", method: "POST", target: "/v1/feedback", body: JSON.stringify(body) });
+    const refused = { ok: false, code: "invalid_request" };
+    const item = (size: number) => encodeBase64url(new Uint8Array(size).fill(7));
     expect(decode(person)).toMatchObject({ ok: true, body: { ...person, account: new Uint8Array(32).fill(1) } });
-    expect(decode({ ...person, evidence: [] })).toEqual({ ok: false, code: "evidence_not_yet" });
-    expect(decode({ kind: "person", evidence: null, reason: "nope" })).toEqual({ ok: false, code: "evidence_not_yet" });
-    expect(decode({ kind: "reply", reason: "other", reply: "x", evidence: [] })).toEqual({ ok: false, code: "invalid_request" });
+    expect(decode({ ...person, evidence: [item(3)], okay: true })).toMatchObject({ ok: true, body: { evidence: [new Uint8Array(3).fill(7)], okay: true } });
+    // `evidence_not_yet` is no longer answered: what was reserved is now read as any member is.
+    expect(decode({ ...person, evidence: [] })).toEqual(refused);
+    expect(decode({ kind: "person", evidence: null, reason: "nope" })).toEqual(refused);
+    expect(decode({ kind: "reply", reason: "other", reply: "x", evidence: [] })).toEqual(refused);
+    // Both or neither, and an okay that is `true`.
+    expect(decode({ ...person, evidence: [item(3)] })).toEqual(refused);
+    expect(decode({ ...person, okay: true })).toEqual(refused);
+    for (const okay of [false, 1, "true", null]) {
+      expect(decode({ ...person, evidence: [item(3)], okay })).toEqual(refused);
+    }
+    // 1 to 21 items, each 1 to 61424 bytes, together at most 1048576.
+    expect(decode({ ...person, evidence: [], okay: true })).toEqual(refused);
+    expect(decode({ ...person, evidence: Array.from({ length: 21 }, () => item(1)), okay: true }).ok).toBe(true);
+    expect(decode({ ...person, evidence: Array.from({ length: 22 }, () => item(1)), okay: true })).toEqual(refused);
+    expect(decode({ ...person, evidence: [""], okay: true })).toEqual(refused);
+    expect(decode({ ...person, evidence: [item(EVIDENCE_LIMITS.itemBytes)], okay: true }).ok).toBe(true);
+    expect(decode({ ...person, evidence: [item(EVIDENCE_LIMITS.itemBytes + 1)], okay: true })).toEqual(refused);
+    const rest = EVIDENCE_LIMITS.bytes - 17 * EVIDENCE_LIMITS.itemBytes;
+    const seventeen = Array.from({ length: 17 }, () => item(EVIDENCE_LIMITS.itemBytes));
+    expect(decode({ ...person, evidence: [...seventeen, item(rest)], okay: true }).ok).toBe(true);
+    expect(decode({ ...person, evidence: [...seventeen, item(rest + 1)], okay: true })).toEqual(refused);
     expect(decodeRequest({ credentials: "bearer", method: "POST", target: "/v1/feedback", body: '{"kind":"person","evidence":[' })).toEqual({
       ok: false,
       code: "malformed",
@@ -313,7 +335,7 @@ describe("the route table", () => {
 
   test("the review page calls its routes, which no other caller calls, with no intent and no account (rule 180)", () => {
     const reviewed = routes.filter((route) => route.callers.includes("review"));
-    expect(reviewed.map((route) => route.name)).toEqual(["list_reports", "post_review", "post_lift", "list_cards"]);
+    expect(reviewed.map((route) => route.name)).toEqual(["list_reports", "post_review", "post_lift", "list_cards", "get_evidence"]);
     for (const route of reviewed) {
       expect([route.callers, route.intent, route.needsAccount, route.proof]).toEqual([["review"], "refused", false, false]);
     }
@@ -387,7 +409,7 @@ describe("the route table", () => {
   });
 
   test("every refusal has a 4xx status", () => {
-    expect(apiErrorCodes).toHaveLength(74);
+    expect(apiErrorCodes).toHaveLength(75);
     for (const code of apiErrorCodes) {
       expect(errorStatuses[code]).toBeGreaterThanOrEqual(400);
       expect(errorStatuses[code]).toBeLessThan(500);

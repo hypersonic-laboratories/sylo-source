@@ -21,6 +21,7 @@ import type {
   HeldChain,
   KeyCaller,
   LineState,
+  PeerItemNames,
   Pin,
   ProofForm,
   ServiceRequest,
@@ -136,6 +137,50 @@ export interface FakeCard {
   readonly undecodable?: string;
   readonly salt?: string;
   readonly pad?: number;
+}
+
+/**
+ * A fake signed peer item (crypto objects rule 351): the accounts and the epoch it names, and `key`, which stands for the key that signed
+ * it. The fake's `checkPeerItem` takes it under a fake card of its `from` and its epoch whose `salt` is that `key` (none is the empty one).
+ */
+export interface FakeItem {
+  /** The account it says signed it, base64url. */
+  readonly from: string;
+  /** The account it is for, base64url. */
+  readonly to: string;
+  readonly epoch: number;
+  readonly key?: string;
+  /** What it says, and when: nothing checks either. */
+  readonly words?: string;
+  readonly at?: number;
+  /** A code decoding it refuses with. */
+  readonly undecodable?: string;
+  readonly pad?: number;
+}
+
+export function fakeItem(item: FakeItem): Uint8Array {
+  const { pad = 0, ...rest } = item;
+  return new TextEncoder().encode(JSON.stringify({ fake: "item", ...rest, padding: "x".repeat(pad) }));
+}
+
+function fakeItemNames(item: Uint8Array): CoreResult<PeerItemNames> {
+  const raw = parse(item, "item");
+  if (raw === undefined) {
+    return { ok: false, code: "malformed" };
+  }
+  if (typeof raw.undecodable === "string") {
+    return { ok: false, code: raw.undecodable };
+  }
+  const [from, to] = [decodeBase64url(String(raw.from)), decodeBase64url(String(raw.to))];
+  if (from === undefined || to === undefined || from.length !== 32 || to.length !== 32 || Buffer.from(from).equals(Buffer.from(to))) {
+    return { ok: false, code: "invalid_object" };
+  }
+  return { ok: true, from, to, epoch: Number(raw.epoch) };
+}
+
+/** The peer signing key the fake reads from a fake card of `salt`: 32 bytes, one per salt. */
+export function fakeCardKey(salt: string): Uint8Array {
+  return sha256("fake-peer-signing-key", salt);
 }
 
 export function fakeCard(card: FakeCard): Uint8Array {
@@ -652,6 +697,50 @@ export class FakeCore implements Core {
   // The real lookup, from the reference the invite tests check against the people vectors: an invite's lookup is a plain hash, with no key.
   inviteLookup(lookupKey: Uint8Array): Uint8Array {
     return lookupOf(lookupKey);
+  }
+
+  decodePeerItem(item: Uint8Array): CoreResult<PeerItemNames> {
+    return fakeItemNames(item);
+  }
+
+  // A fake card's peer signing key stands for its `salt`, the key a fake item's `key` names (none is the empty one).
+  peerCardKey(card: Uint8Array): CoreResult<{ readonly spk: Uint8Array }> {
+    const held = parse(card, "card");
+    if (held === undefined) {
+      return { ok: false, code: "malformed" };
+    }
+    if (typeof held.undecodable === "string") {
+      return { ok: false, code: held.undecodable };
+    }
+    return { ok: true, spk: fakeCardKey(typeof held.salt === "string" ? held.salt : "") };
+  }
+
+  // Rule 359 as the fake reads a fake item and a fake card, in the rule's order: the card, the item, the account, the epoch, the key.
+  checkPeerItem(item: Uint8Array, card: Uint8Array): CoreResult<PeerItemNames> {
+    const held = parse(card, "card");
+    if (held === undefined) {
+      return { ok: false, code: "malformed" };
+    }
+    const names = fakeItemNames(item);
+    if (!names.ok) {
+      return names;
+    }
+    if (held.account !== encodeBase64url(names.from)) {
+      return { ok: false, code: "wrong_account" };
+    }
+    if (Number(held.epoch) !== names.epoch) {
+      return { ok: false, code: names.epoch > Number(held.epoch) ? "unknown_key" : "stale_sender_key" };
+    }
+    this.itemChecks += 1;
+    const signer = parse(item, "item")?.key ?? "";
+    return signer === (held.salt ?? "") ? names : { ok: false, code: "bad_signature" };
+  }
+
+  /** How many checks reached an item's signature, the padding ones among them: what a test of rule 208's timing counts. */
+  itemChecks = 0;
+
+  padPeerItemCheck(): void {
+    this.itemChecks += 1;
   }
 
   decodeLineStatement(statement: Uint8Array): CoreResult<{ readonly n: number }> {

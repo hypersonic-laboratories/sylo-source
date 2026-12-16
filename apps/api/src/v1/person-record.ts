@@ -175,6 +175,31 @@ export async function markRotated(client: Queryable, userId: string, now: number
   await client.query("UPDATE api.peer_cards SET replaced = $2, by = 'rotation' WHERE user_id = $1 AND replaced IS NULL", [userId, now]);
 }
 
+const keyRow = z.strictObject({ spk: z.instanceof(Uint8Array).nullable(), card: z.instanceof(Uint8Array).nullable() });
+
+/** A stored card's peer signing key read from its bytes, for a card stored before 1.74; one that doesn't decode stands for a key of its own. */
+export function cardKey(core: Pick<Core, "peerCardKey">, card: Uint8Array): Uint8Array {
+  const read = core.peerCardKey(card);
+  return read.ok ? read.spk : card;
+}
+
+/**
+ * The peer signing keys, in hex, of the cards of `epoch` the history of `userId` holds at `now` (rule 205: the newest, and those replaced less
+ * than 90 days before, whether or not the sweep has deleted the rest): what rule 203's step 7 counts.
+ */
+async function epochKeys(db: Queryable, core: Pick<Core, "peerCardKey">, userId: string, epoch: number, now: number): Promise<Set<string>> {
+  const { rows } = await db.query(
+    "SELECT DISTINCT spk, CASE WHEN spk IS NULL THEN card END AS card FROM api.peer_cards " +
+      "WHERE user_id = $1 AND epoch = $2 AND (replaced IS NULL OR replaced > $3)",
+    [userId, epoch, now - PERSON_LIMITS.keptMs],
+  );
+  const keys = new Set<string>();
+  for (const { spk, card } of rows.map((each: unknown) => keyRow.parse(each))) {
+    keys.add(Buffer.from(spk ?? cardKey(core, card ?? new Uint8Array())).toString("hex"));
+  }
+  return keys;
+}
+
 /** What became of a card (rule 203): stored, or held already for its epoch, with when; or the refusal, `card_refused` with its detail. */
 export type CardOutcome =
   | { readonly ok: true; readonly epoch: number; readonly at: number }
@@ -184,12 +209,13 @@ export type CardOutcome =
 const refusedCard = (detail: string): CardOutcome => ({ ok: false, code: "card_refused", detail });
 
 /**
- * Rule 203's steps 1 to 6 and the store, in the transaction holding the account's row, against the chain as stored: `put_card`'s, and a
+ * Rule 203's steps 1 to 7 and the store, in the transaction holding the account's row, against the chain as stored: `put_card`'s, and a
  * head's `card` (rule 22), which is checked after the head is stored and against the chain with it.
  */
 export async function takeCard(
   client: Queryable,
   chain: StoredChain,
+  core: Pick<Core, "peerCardKey">,
   card: { readonly userId: string; readonly bytes: Uint8Array; readonly now: number },
 ): Promise<CardOutcome> {
   const { userId, bytes, now } = card;
@@ -223,14 +249,24 @@ export async function takeCard(
   if (newest !== undefined && newest.epoch > verified.epoch) {
     return refusedCard("stale_card");
   }
+  // Step 7: a card verify_own_card took decodes, so its key is there to read.
+  const key = core.peerCardKey(bytes);
+  if (!key.ok) {
+    throw new Error("a card the chain verified doesn't decode");
+  }
+  const keys = await epochKeys(client, core, userId, verified.epoch, now);
+  if (keys.size >= PERSON_LIMITS.keysPerEpoch && !keys.has(Buffer.from(key.spk).toString("hex"))) {
+    return refusedCard("too_many_keys");
+  }
   await client.query("UPDATE api.peer_cards SET replaced = $2, by = 'card' WHERE user_id = $1 AND replaced IS NULL", [userId, now]);
-  await client.query("INSERT INTO api.peer_cards (user_id, epoch, card, identity, rotations, stored) VALUES ($1, $2, $3, $4, $5, $6)", [
+  await client.query("INSERT INTO api.peer_cards (user_id, epoch, card, identity, rotations, stored, spk) VALUES ($1, $2, $3, $4, $5, $6, $7)", [
     userId,
     verified.epoch,
     bytes,
     state.identity,
     state.rotations,
     now,
+    key.spk,
   ]);
   return { ok: true, epoch: verified.epoch, at: now };
 }
@@ -248,7 +284,7 @@ export function putCard(deps: RecordDeps): RouteHandler {
   return ({ user, body, now }) => {
     const { card } = z.strictObject({ card: z.instanceof(Uint8Array) }).parse(body);
     return asUser(deps.pool, user.id, async (client) => {
-      const outcome = await withChain(deps.chains, client, user.id, (chain) => takeCard(client, chain, { userId: user.id, bytes: card, now }));
+      const outcome = await withChain(deps.chains, client, user.id, (chain) => takeCard(client, chain, deps.core, { userId: user.id, bytes: card, now }));
       if (outcome.ok) {
         return ok({ epoch: outcome.epoch, at: outcome.at });
       }

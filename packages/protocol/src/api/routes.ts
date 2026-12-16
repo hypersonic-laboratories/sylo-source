@@ -85,6 +85,8 @@ export const errorStatuses = {
   own_account: 400,
   too_many_blocks: 409,
   evidence_not_yet: 400,
+  // From 1.74 (rule 208, built): evidence with an item that isn't a peer item between the reporter's account and the reported one.
+  evidence_invalid: 400,
   report_not_found: 404,
   report_closed: 409,
   restricted: 403,
@@ -120,7 +122,7 @@ export const detailCodes = [
   "proof_refused",
   "cancel_refused",
   "not_the_home",
-  // From 1.54 (rules 203 and 209): the crypto objects spec's code, or `no_line` or `not_writable` for a card.
+  // From 1.54 (rules 203 and 209): the crypto objects spec's code, or `no_line`, `not_writable`, `stale_card` or `too_many_keys` for a card.
   "card_refused",
   "line_refused",
 ] as const;
@@ -258,6 +260,19 @@ export const personTargets = ["person", "request", "ask", "group", "group_messag
 export const personReasons = ["spam", "harassment", "hate", "sexual", "violence", "self_harm", "impersonation", "other"] as const;
 /** What a reviewer does with a person report (rule 182; the people spec, rule 10), and `lift`, which `post_lift` records (rule 183). */
 export const reviewActions = ["dismiss", "warn", "restrict", "escalate"] as const;
+/**
+ * A person report's evidence (rule 208; the people spec, rule 49): 1 to 21 signed peer items, each 1 to 61424 bytes (the crypto objects
+ * spec's rule 351) and together at most 1048576; a report keeps the evidence of its entries while it is at most 4194304 bytes together;
+ * and from 1.74 an item is checked against one card per peer signing key its epoch holds, at most 4 (`keys`, rule 203 keeps an epoch to
+ * them), so no report costs more than 84 checks.
+ */
+export const EVIDENCE_LIMITS = { items: 21, itemBytes: 61_424, bytes: 1_048_576, reportBytes: 4_194_304, keys: 4 } as const;
+/**
+ * What the backend could tell of an evidence item's signature when the report came (rule 208): `unchecked`, no card of the item's epoch in the
+ * signer's card history verifies it; `current`, the card that does was the account's newest then; `earlier`, `rotated` and `restarted`, a
+ * card of a higher epoch, a rotation or a line started over had replaced that card by then.
+ */
+export const evidenceChecks = ["unchecked", "current", "earlier", "rotated", "restarted"] as const;
 /** The most entries one person report holds: a repeat past it is counted and answered, and adds nothing (the people spec, rule 7). */
 export const PERSON_REPORT_ENTRIES = 50;
 /** The most blocks a user holds (rule 178; the people spec, rule 1). */
@@ -289,11 +304,13 @@ export const INVITE_LIMITS = {
 /**
  * The person record's limits (rules 203 to 207 and 209; the people spec, rules 34 to 36): the line statements one `get_person` answers, the
  * cards (under one identity) and the first statements an account stores in a UTC day, the `put_line` and the `get_person` requests an
- * account makes in an hour, how long a replaced card or line is kept, and the most test pairs a deployment names. The same in lab.
+ * account makes in an hour, how long a replaced card or line is kept, the most test pairs a deployment names, and from 1.74 the most
+ * different peer signing keys the cards of one epoch the history holds may carry (rule 203). The same in lab.
  */
 export const PERSON_LIMITS = {
   page: 256,
   cardsPerDay: 20,
+  keysPerEpoch: 4,
   firstStatementsPerDay: 20,
   lineAttemptsPerHour: 60,
   readsPerHour: 600,
@@ -525,23 +542,25 @@ export const postFeedbackBodySchema = z.discriminatedUnion("kind", [
     category: name.exactOptional(),
     screenshot: bytes(1, feedbackLimits.screenshot).refine(isScreenshotImage, "not a PNG or a JPEG").exactOptional(),
   }),
-  // From 1.50 (rules 114 and 179): a person report. Its `evidence` is reserved, refused `evidence_not_yet` before this schema reads it.
-  z.strictObject({
-    kind: z.literal("person"),
-    target: z.enum(personTargets),
-    reason: z.enum(personReasons),
-    account: bytes(32, 32),
-    note: words(feedbackLimits.note).exactOptional(),
-  }),
+  // From 1.50 (rules 114 and 179): a person report. From 1.74 (rule 208) it takes `evidence` and `okay`, both or neither: 1 to 21 signed peer
+  // items, each 1 to 61424 bytes and together at most 1048576, and the reporter's okay, `true`. What an item is, the backend checks.
+  z
+    .strictObject({
+      kind: z.literal("person"),
+      target: z.enum(personTargets),
+      reason: z.enum(personReasons),
+      account: bytes(32, 32),
+      note: words(feedbackLimits.note).exactOptional(),
+      evidence: z.array(bytes(1, EVIDENCE_LIMITS.itemBytes)).min(1).max(EVIDENCE_LIMITS.items).exactOptional(),
+      okay: z.literal(true).exactOptional(),
+    })
+    .refine(
+      (body) =>
+        (body.evidence === undefined) === (body.okay === undefined) &&
+        (body.evidence ?? []).reduce((sum, item) => sum + item.length, 0) <= EVIDENCE_LIMITS.bytes,
+      "evidence comes with okay, and is at most 1048576 bytes together",
+    ),
 ]);
-
-/**
- * Rule 179: a `person` report holding a member `evidence`, whatever it holds, is refused `evidence_not_yet` at rule 10's step 9, before rule 5
- * would refuse it as a member the kind doesn't list.
- */
-function feedbackRefusal(body: object): ApiErrorCode | undefined {
-  return Reflect.get(body, "kind") === "person" && Object.hasOwn(body, "evidence") ? "evidence_not_yet" : undefined;
-}
 
 /** Whether a request to `route` with this decoded body needs the user's account (rule 10, step 10): a `person` report does (rule 179). */
 export function needsAccountFor(found: Pick<Route, "name" | "needsAccount">, body: unknown): boolean {
@@ -569,6 +588,22 @@ const reviewer = z.string().refine((text) => {
   const length = [...text].length;
   return length >= 3 && length <= 320 && !/\p{Cc}/u.test(text);
 }, "not 3 to 320 code points without a control character");
+/**
+ * The reviewer as `get_evidence`'s query carries it (rule 208, from 1.74): b64u of the UTF-8 of rule 180's reviewer, since a target holds
+ * plain characters alone (rule 2). It is read as the reviewer it holds.
+ */
+const reviewerQuery = z
+  .string()
+  .transform((text, context) => {
+    const raw = decodeBase64url(text);
+    const spelled = raw === undefined ? undefined : decodeUtf8(raw);
+    if (spelled === undefined) {
+      context.addIssue({ code: "custom", message: "not b64u of UTF-8" });
+      return z.NEVER;
+    }
+    return spelled;
+  })
+  .pipe(reviewer);
 /** `post_review` (rule 182): the action, the reason (one of the person reasons), the reviewer, and optionally the reviewer's own words. */
 export const postReviewBodySchema = z.strictObject({
   action: z.enum(reviewActions),
@@ -897,7 +932,7 @@ export const responseSchemas = {
   put_push_token: z.looseObject({ device: encoded(16), service: name, environment: name.exactOptional(), at: time }),
   delete_push_token: empty,
   post_notify: z.looseObject({ tokens: integer(0), sent: integer(0) }),
-  post_feedback: z.looseObject({ id: idText, at: time }),
+  post_feedback: z.looseObject({ id: idText, at: time, evidence: z.enum(["kept", "dropped"]).exactOptional() }),
   post_deletion: deletionAnswer,
   delete_deletion: empty,
   get_deletion: deletionAnswer,
@@ -932,7 +967,15 @@ export const responseSchemas = {
         account: encoded(32),
         reporter: encoded(32),
         entries: z
-          .array(z.looseObject({ target: name, reason: name, note: z.string().exactOptional(), at: time }))
+          .array(
+            z.looseObject({
+              target: name,
+              reason: name,
+              note: z.string().exactOptional(),
+              at: time,
+              evidence: integer(1, EVIDENCE_LIMITS.items).exactOptional(),
+            }),
+          )
           .min(1)
           .max(PERSON_REPORT_ENTRIES),
         escalated: z.looseObject({ reviewer: z.string(), at: time }).exactOptional(),
@@ -1039,6 +1082,19 @@ export const responseSchemas = {
     // With `next`, when the page ends inside that epoch: the number of the last card answered, to send back beside `before`.
     seq: integer(1).exactOptional(),
   }),
+  get_evidence: z.looseObject({
+    entries: z
+      .array(
+        z.looseObject({
+          at: time,
+          items: z
+            .array(z.looseObject({ item: encoded(), check: z.enum(evidenceChecks), mine: z.boolean(), replaced: time.exactOptional() }))
+            .min(1)
+            .max(EVIDENCE_LIMITS.items),
+        }),
+      )
+      .max(PERSON_REPORT_ENTRIES),
+  }),
 } as const;
 
 /** The answers of the edge's routes (rules 90 to 94 and 141), which the edge Worker serves, not the backend. */
@@ -1074,8 +1130,6 @@ export interface Route {
   readonly body: z.ZodType | "bytes" | undefined;
   /** A joiner's body's schema, where it isn't an app's: a joiner's pairing carries its ticket (rule 129). */
   readonly joinerBody: z.ZodType | undefined;
-  /** A refusal of a strict JSON body before its schema reads it: a `person` report's reserved `evidence` (rule 179). */
-  readonly bodyRefusal?: ((body: object) => ApiErrorCode | undefined) | undefined;
 }
 
 /** A route of the edge Worker's (rule 90): it takes no credentials. */
@@ -1111,13 +1165,11 @@ interface RouteShape {
   readonly requiredQuery?: readonly string[];
   readonly body?: z.ZodType | "bytes";
   readonly joinerBody?: z.ZodType;
-  readonly bodyRefusal?: (body: object) => ApiErrorCode | undefined;
 }
 
 function route(routeName: RouteName, method: Method, path: string, summary: string, shape: RouteShape): Route {
   const { callers, intent, needsAccount = true, proof = false, presence = false, bodyLimit = 0, query = {}, requiredQuery = [], body, joinerBody } = shape;
-  const made = { name: routeName, method, path, summary, callers, intent, needsAccount, proof, presence, bodyLimit, query, requiredQuery, body, joinerBody };
-  return shape.bodyRefusal === undefined ? made : { ...made, bodyRefusal: shape.bodyRefusal };
+  return { name: routeName, method, path, summary, callers, intent, needsAccount, proof, presence, bodyLimit, query, requiredQuery, body, joinerBody };
 }
 
 const appOnly = { callers: APP, intent: "app-only" } as const;
@@ -1290,7 +1342,6 @@ export const routes: readonly Route[] = [
     needsAccount: false,
     bodyLimit: 6_291_456,
     body: postFeedbackBodySchema,
-    bodyRefusal: feedbackRefusal,
   }),
   route("post_deletion", "POST", "/v1/deletion", "Ask for the account's deletion, after the wait, with a presence key's proof", {
     ...appOnly,
@@ -1403,7 +1454,7 @@ export const routes: readonly Route[] = [
     bodyLimit: 1024,
     body: postRedemptionBodySchema,
   }),
-  // From 1.54 (rules 203 to 207 and 209; rule 208, evidence in a person report, is not built here): the person record. `get_people_self` comes
+  // From 1.54 (rules 203 to 207 and 209; rule 208's route, `get_evidence`, is at the end, from 1.74): the person record. `get_people_self` comes
   // before `get_person`, whose path would take `self` as an account.
   route("put_card", "PUT", "/v1/people/card", "Store the account's peer card, checked against its stored chain", {
     ...appOnly,
@@ -1504,6 +1555,15 @@ export const routes: readonly Route[] = [
   }),
   route("get_slack_links", "GET", "/v1/slack-link/links", "This account's Slack links", appOnly),
   route("delete_slack_link", "DELETE", "/v1/slack-link/links/{team}", "Unlink this account from a Slack workspace", { ...appOnly, proof: true }),
+  // From 1.74 (rule 208): a person report's evidence, each item with the check made when its entry came, for the review page alone. The reviewer
+  // who reads it is named, as the routes that act on a report name theirs, and the read is recorded.
+  route("get_evidence", "GET", "/v1/ops/reports/{report}/evidence", "A person report's evidence, each item with its check, recorded with the reviewer", {
+    callers: REVIEW,
+    intent: "refused",
+    needsAccount: false,
+    query: { reviewer: reviewerQuery },
+    requiredQuery: ["reviewer"],
+  }),
 ];
 
 /** The edge's route the backend alone calls, with a purge token, once it purged an account (rule 122): no body, and `{}` once both objects are wiped. */
@@ -1705,7 +1765,7 @@ export function decodeParts(matched: MatchedRoute, caller: RouteCaller, parts: R
     return refuse("invalid_request");
   }
   const schema = caller === "joiner" && found.joinerBody !== undefined ? found.joinerBody : found.body;
-  const body = schema === undefined || schema === "bytes" ? { ok: true as const, value: null } : decodeBody(schema, bodyText(parts.body), found.bodyRefusal);
+  const body = schema === undefined || schema === "bytes" ? { ok: true as const, value: null } : decodeBody(schema, bodyText(parts.body));
   if (!body.ok) {
     return body;
   }
@@ -1770,21 +1830,13 @@ function refuse(code: ApiErrorCode): Refused {
   return { ok: false, code };
 }
 
-function decodeBody(
-  schema: z.ZodType,
-  text: string,
-  bodyRefusal?: (body: object) => ApiErrorCode | undefined,
-): { readonly ok: true; readonly value: unknown } | Refused {
+function decodeBody(schema: z.ZodType, text: string): { readonly ok: true; readonly value: unknown } | Refused {
   if (jsonDepth(text) > MAX_JSON_DEPTH) {
     return refuse("malformed");
   }
   const parsed = parseStrictJson(text);
   if (!parsed.ok || typeof parsed.value !== "object" || parsed.value === null || Array.isArray(parsed.value)) {
     return refuse("malformed");
-  }
-  const early = bodyRefusal?.(parsed.value);
-  if (early !== undefined) {
-    return refuse(early);
   }
   const checked = schema.safeParse(parsed.value);
   return checked.success ? { ok: true, value: checked.data } : refuse("invalid_request");
