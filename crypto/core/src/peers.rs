@@ -363,7 +363,7 @@ pub enum Handoffs {
 
 /// Where a reader starts its walk of a contact's line (rule 350, steps 2 and 3): the statement it trusts already, and the served
 /// statements after it.
-fn start<'a>(first: &'a Statement, line: &'a [Statement], pin: Option<&Pinned>) -> Result<(&'a Statement, &'a [Statement])> {
+fn start<'a>(first: &'a Statement, line: &'a [Statement], pin: Option<&Pinned>, first_id: Option<&[u8; HASH_LEN]>) -> Result<(&'a Statement, &'a [Statement])> {
     // A leading statement 0 is skipped unread; what is left goes on from number 1.
     let after_first = || {
         let rest = match line.split_first() {
@@ -373,9 +373,17 @@ fn start<'a>(first: &'a Statement, line: &'a [Statement], pin: Option<&Pinned>) 
         if rest.first().is_some_and(|next| next.n != 1) { Err(Code::StaleLine) } else { Ok((first, rest)) }
     };
     let Some(pin) = pin else {
+        // Not the line the reader was told of out of band (change `verify-person-first`): told before `first` is checked any further.
+        if first_id.is_some_and(|first_id| first.id != *first_id) {
+            return Err(Code::ContactMismatch);
+        }
         first.check_first()?;
         return after_first();
     };
+    // A first id told out of band that isn't the pin's: as for a pin of another line.
+    if first_id.is_some_and(|first_id| pin.first != *first_id) {
+        return Err(Code::ContactMismatch);
+    }
     // Another statement 0: the account started its line over, or the line served is another. Told at once, whatever else is served.
     if first.id != pin.first {
         return Err(Code::ContactMismatch);
@@ -404,15 +412,21 @@ fn start<'a>(first: &'a Statement, line: &'a [Statement], pin: Option<&Pinned>) 
 /// first statement at first sight, each statement taken only when a signer in the set of the one before it signed it, and its card under
 /// the identity the walk ends at. A contact never receives a bundle head.
 ///
+/// `first_id` (change `verify-person-first`) is the id of the contact's line statement 0 as the reader got it from somewhere no server can
+/// change, an invite link or a join proof (the people spec's rules 22, 28 and 32): with it, a backend that serves another line for the
+/// account gets `contact_mismatch`, so first sight is no longer trust on first use. Only a test pair's reader gives none.
+///
 /// # Errors
-/// [`Code::TooLarge`] for more than [`MAX_SERVED`] statements; rule 48's codes; [`Code::WrongAccount`];
+/// [`Code::InvalidObject`] for a `first_id` that isn't 32 bytes, before anything else; [`Code::TooLarge`] for more than [`MAX_SERVED`]
+/// statements; rule 48's codes; [`Code::WrongAccount`];
 /// [`Code::StaleLine`] for no statement 0, a `first` that isn't number 0, or a line that doesn't
 /// reach or follow the starting statement; [`Code::InvalidObject`] for a pin at number 0 whose `line` isn't its `first`;
-/// [`Code::ContactMismatch`] for another statement 0 than the pin names, another statement at the pinned number, or a pin that says of
-/// its statement what the statement doesn't; [`Code::LineBroken`], [`Code::UnknownKey`] and [`Code::BadSignature`] as rule 356 checks each
+/// [`Code::ContactMismatch`] for a statement 0 that isn't `first_id`, a `first_id` that isn't the pin's, another statement 0 than the pin
+/// names, another statement at the pinned number, or a pin that says of its statement what the statement doesn't; [`Code::LineBroken`], [`Code::UnknownKey`] and [`Code::BadSignature`] as rule 356 checks each
 /// statement; then for the card rule 48's codes, [`Code::WrongAccount`], [`Code::InvalidKey`], [`Code::OldIdentity`] or
 /// [`Code::BadSignature`], [`Code::UnknownKem`], [`Code::RotatedEpoch`] and [`Code::StaleCard`].
-pub fn verify_person(contact: &[u8; HASH_LEN], served: &Served<'_>, pin: Option<&Pinned>, handoffs: Handoffs) -> Result<Person> {
+pub fn verify_person(contact: &[u8; HASH_LEN], served: &Served<'_>, pin: Option<&Pinned>, first_id: Option<&[u8]>, handoffs: Handoffs) -> Result<Person> {
+    let first_id = first_id.map(|first_id| <&[u8; HASH_LEN]>::try_from(first_id).map_err(|_| Code::InvalidObject)).transpose()?;
     if served.line.len() > MAX_SERVED {
         return Err(Code::TooLarge);
     }
@@ -425,7 +439,7 @@ pub fn verify_person(contact: &[u8; HASH_LEN], served: &Served<'_>, pin: Option<
     if pin.is_some_and(|pin| pin.n == 0 && pin.line != pin.first) {
         return Err(Code::InvalidObject);
     }
-    let (starting, rest) = start(&first, &line, pin)?;
+    let (starting, rest) = start(&first, &line, pin, first_id)?;
     let mut last = starting;
     // The identities the walk passed, for telling a card of one of them from any other bad card.
     let mut passed: Vec<[u8; ed25519::KEY_LEN]> = pin.map(|pin| pin.identity).into_iter().collect();

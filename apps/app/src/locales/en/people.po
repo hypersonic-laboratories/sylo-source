@@ -215,6 +215,10 @@ msgid "The people you blocked, and Unblock"
 msgstr "The people you blocked, and Unblock"
 
 #: src/features/people/InviteLinkScreen.tsx
+msgid "This invite link is from an older Sylo. Ask the person who sent it for a new one."
+msgstr "This invite link is from an older Sylo. Ask the person who sent it for a new one."
+
+#: src/features/people/InviteLinkScreen.tsx
 msgid "This invite needs a newer Sylo. Update the app, then open the link again."
 msgstr "This invite needs a newer Sylo. Update the app, then open the link again."
 

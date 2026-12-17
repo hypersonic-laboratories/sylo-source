@@ -9,6 +9,7 @@ import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { OnLine } from "../people/own-line.ts";
 import { memoryStore } from "../platform/device-store.ts";
+import { createRecovery } from "../recovery/recovery.ts";
 import { AppDevice } from "./app-device.ts";
 import { type FakeKeysOptions, fakeKeys } from "./test-keys.ts";
 import { isUpdateRequired, noteChainRefusal, resetUpdateRequiredForTests } from "./update-required.ts";
@@ -230,6 +231,34 @@ describe("a served line, checked before anything is signed on it", () => {
     const asked = vi.spyOn(BundleChain.prototype, "verifyOwnLine").mockReturnValue({ ok: false, code: "line_mismatch" });
     p.device.checkLine(LINE.statements);
     expect(asked).toHaveBeenCalledWith({ held: LINE.statements, statements: [], now: null });
+  });
+
+  it("saving recovery words on an account that has a line has the device itself check it, and the words go on to be signed", async () => {
+    const p = await phone();
+    const own = p.keys.publicKey([...p.keys.made].find(([, purpose]) => purpose === "biometric")?.[0] ?? "");
+    passing({ alg: "es256", pk: own });
+    const checks: unknown[] = [];
+    const sign = vi.spyOn(p.device, "signRecoveryCommit").mockResolvedValue({ ok: false, code: "cancelled" });
+    const recovery = createRecovery({
+      target: {
+        origin: "https://api.example.com",
+        backendToken: async () => "token",
+        fetch: async () => Response.json({ heads: p.device.devices().heads().map(encodeBase64url) }),
+      },
+      devices: { current: async () => p.device, join: async () => ({ ok: false, code: "unused" }), joined: async () => undefined },
+      platform: "ios",
+      commits: true,
+      // as the app takes it (own-line.ts): the line is used only once the device's own check passed
+      takeLine: async (device) => {
+        const checked = device.checkLine(LINE.statements);
+        checks.push(checked);
+        const line = { statements: LINE.statements, here: true };
+        return checked.ok ? { ok: true, line, card: undefined } : { ok: false, code: checked.code, plain: { ...line, statements: [] } };
+      },
+    });
+    await (await recovery.show())?.save();
+    expect(checks).toEqual([expect.objectContaining({ ok: true })]);
+    expect(sign).toHaveBeenCalledOnce();
   });
 });
 

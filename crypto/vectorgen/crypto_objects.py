@@ -21113,8 +21113,10 @@ def verify_contact_pin(chain: Chain, inputs: dict[str, Value]) -> dict[str, Valu
 
 
 def verify_person(inputs: dict[str, Value]) -> dict[str, Value]:
-    """Rule 350."""
-    contact, pin = inputs["contact"], inputs.get("pin")
+    """Rule 350, with change `verify-person-first`: an optional `first_id`, the contact's statement 0 id as the reader got it out of band."""
+    contact, pin, first_id = inputs["contact"], inputs.get("pin"), inputs.get("first_id")
+    if first_id is not None and len(first_id) != 32:
+        raise Refused("invalid_object", "a first id that isn't 32 bytes, told before anything else")
     if len(inputs["line"]) > PEER_LINE_SERVED:
         raise Refused("too_large", "more statements than one answer serves")
     first = line_statement(inputs["first"]) if "first" in inputs else None
@@ -21133,9 +21135,13 @@ def verify_person(inputs: dict[str, Value]) -> dict[str, Value]:
         return rest
 
     if pin is None:
+        if first_id is not None and first["id"] != first_id:
+            raise Refused("contact_mismatch", "not the line the reader was told of out of band")
         check_line_first(first)
         start, rest = first, after_first()
     else:
+        if first_id is not None and first_id != pin["first"]:
+            raise Refused("contact_mismatch", "a first id told out of band that isn't the pin's")
         if first["id"] != pin["first"]:
             raise Refused("contact_mismatch", "another statement 0 than the pin names")
         if pin["n"] == 0:
@@ -21790,9 +21796,11 @@ def peers_pin_cases(cases: Cases, w: World, r: Rotating, a: Ana, b: Ben) -> None
 
 def peers_person_cases(cases: Cases, w: World, r: Rotating, a: Ana) -> None:
     def add(case_id: str, description: str, line: list[bytes], error: str | None = None, first: bytes | None = a.first, card: bytes | None = None,
-            pin: dict[str, Value] | None = None, contact: bytes | None = None, reason: str = "", handoffs: bool | None = None) -> None:
+            pin: dict[str, Value] | None = None, contact: bytes | None = None, reason: str = "", handoffs: bool | None = None,
+            first_id: bytes | None = None) -> None:
         inputs: dict[str, Value] = {"contact": a.account if contact is None else contact, "line": line}
-        inputs |= {name: value for name, value in (("first", first), ("card", card), ("pin", pin), ("handoffs", handoffs)) if value is not None}
+        named = (("first", first), ("card", card), ("pin", pin), ("handoffs", handoffs), ("first_id", first_id))
+        inputs |= {name: value for name, value in named if value is not None}
         cases.add(f"verify-person-{case_id}", description, "verify_person", inputs, error, reason)
 
     at_0, at_1, at_2, at_3, at_4 = (a.pinned(statement, epoch) for statement, epoch in zip(a.line, (1, 2, 2, 3, 3), strict=True))
@@ -21942,6 +21950,25 @@ def peers_person_cases(cases: Cases, w: World, r: Rotating, a: Ana) -> None:
     add("handoffs-left-bad", "A handoff that doesn't pass is refused, not reported as moved (rule 350)", [a.set_1, by_tablet], "unknown_key", pin=at_1, handoffs=False)
     add("too-many", "More statements than one answer serves, told before any is read (rule 350)", [b"\x00"] * 257, "too_large")
     add("most", "256 statements are read: the first of them doesn't decode (rule 350)", [b"\x00"] * 256, "malformed")
+
+    # Change `verify-person-first`: the first id a reader got from an invite link or a join proof binds the line served.
+    first_id, other_first = at_0["first"], flip(at_0["first"], 0)
+    add("first-id", "First sight with the first id from a link: the line that begins there is taken (change verify-person-first)", [], card=a.card_1,
+        first_id=first_id)
+    add("first-id-line", "And a line that has moved on from it, with the new identity's card (change verify-person-first)", a.line[1:], card=a.card_3,
+        first_id=first_id)
+    add("first-id-changed", "Another first id than the line's statement 0: contact_mismatch, before a forged signature of that statement is looked at "
+        "(change verify-person-first)", [], "contact_mismatch", first=encode({**first_tampered, "sig": flip(first_tampered["sig"], 1)}), first_id=other_first)
+    add("first-id-short", "A first id of 31 bytes, with no pin: invalid_object before a line too long (change verify-person-first)", [b"\x00"] * 257,
+        "invalid_object", first_id=first_id[:31], reason="a first id that isn't 32 bytes")
+    add("first-id-short-pinned", "The same with a pin (change verify-person-first)", [b"\x00"] * 257, "invalid_object", pin=at_1, first_id=first_id[:31],
+        reason="a first id that isn't 32 bytes")
+    add("first-id-pinned", "With a pin, the pin's own first id is taken (change verify-person-first)", [a.first, a.set_1], card=a.card_2, pin=at_0,
+        first_id=first_id)
+    add("first-id-pinned-other", "With a pin, another first id than the pin's: contact_mismatch (change verify-person-first)", [a.first, a.set_1],
+        "contact_mismatch", card=a.card_2, pin=at_0, first_id=other_first)
+    add("first-id-started-over", "A line started over, against the old line's first id at first sight: contact_mismatch, where without it the new line is "
+        "taken (change verify-person-first)", [new_1], "contact_mismatch", first=again, card=a.card_3, first_id=first_id)
 
 
 def peers_item_cases(cases: Cases, w: World, r: Rotating, a: Ana, b: Ben) -> None:

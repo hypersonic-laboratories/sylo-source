@@ -1,6 +1,7 @@
-// An invite's keys and join proof through the package's API on the release module, in whichever runtime imports this (people spec 1.0,
-// rules 25 to 29): every invite_keys, join_proof and check_join_proof case of the people spec's vectors asked as the apps and your Sylo ask
-// them, the MAC key never among what comes out, and a proof made from a link whose inviter was edited refused at the real inviter.
+// An invite's keys, join proofs, contact key and contact cards through the package's API on the release module, in whichever runtime imports
+// this (people spec 1.6, rules 25 to 29, 33 and 54 to 56): every case of those operations in the people spec's vectors asked as the apps and
+// your Sylo ask them, the MAC key never among what comes out, a proof made from a link whose inviter was edited refused at the real inviter,
+// and no contact card call in a module a Worker or a browser loads: a card is a phone's.
 
 import { parseVectorFile, type VectorCase } from "@sylo/vectors/vectors";
 import { describe, expect, test } from "vitest";
@@ -61,6 +62,66 @@ export function defineInviteTests(runtime: string, load: () => Promise<CompiledM
         proof: inputs.bytes("mac"),
       });
       expect(outcome).toEqual("error" in vector ? { ok: false, code: vector.error } : { ok: true, valid: true });
+    });
+
+    test.for(cases("contact_key"))("contact_key $id", async (vector) => {
+      const inputs = vector.inputs;
+      const outcome = (await instance()).contactKey({ secret: inputs.bytes("secret"), inviter: inputs.bytes("inviter"), invite: inputs.bytes("invite") });
+      expect(outcome).toEqual("error" in vector ? { ok: false, code: vector.error } : { ok: true, key: vector.expected.bytes("key") });
+    });
+
+    test.for(cases("accept_proof"))("accept_proof $id", async (vector) => {
+      const inputs = vector.inputs;
+      const outcome = (await instance()).acceptProof({
+        secret: inputs.bytes("secret"),
+        inviter: inputs.bytes("inviter"),
+        invite: inputs.bytes("invite"),
+        redeemer: inputs.bytes("redeemer"),
+        first: inputs.bytes("first"),
+      });
+      expect(outcome).toEqual("error" in vector ? { ok: false, code: vector.error } : { ok: true, proof: vector.expected.bytes("mac") });
+    });
+
+    test.for(cases("check_accept_proof"))("check_accept_proof $id", async (vector) => {
+      const inputs = vector.inputs;
+      const outcome = (await instance()).checkAcceptProof({
+        secret: inputs.bytes("secret"),
+        inviter: inputs.bytes("inviter"),
+        invite: inputs.bytes("invite"),
+        redeemer: inputs.bytes("redeemer"),
+        first: inputs.bytes("first"),
+        proof: inputs.bytes("mac"),
+      });
+      expect(outcome).toEqual("error" in vector ? { ok: false, code: vector.error } : { ok: true, valid: true });
+    });
+
+    test("a contact card is a phone's to seal and open: the module every Worker and browser loads has no call for it", async () => {
+      // Rule 51: only a phone makes an invite, joins or completes a link, and a web device changes nothing of a person's contacts. The card's
+      // cases run in the core (crypto/vectors), through the vector build and through the mobile binding, and the calls on native instances.
+      const crypto = await instance();
+      const [vector] = cases("open_contact_card");
+      if (vector === undefined) {
+        throw new Error("the people vectors have no open_contact_card case");
+      }
+      const inputs = vector.inputs;
+      const opening = {
+        key: inputs.bytes("key"),
+        box: inputs.bytes("box"),
+        from: inputs.bytes("from"),
+        to: inputs.bytes("to"),
+        invite: inputs.bytes("invite"),
+      };
+      expect(() => crypto.openContactCard({ ...opening, rev: inputs.integer("rev") })).toThrow(/no operation `contact_card.open`/u);
+      const card = { from: inputs.bytes("from"), to: inputs.bytes("to"), rev: 1, name: "Sam", creature: "fox", at: 0 };
+      expect(() => crypto.sealContactCard({ key: inputs.bytes("key"), invite: inputs.bytes("invite"), card })).toThrow(/no operation `contact_card.seal`/u);
+    });
+
+    test.for(cases("safety_code"))("safety_code $id", async (vector) => {
+      const inputs = vector.inputs;
+      const outcome = (await instance()).safetyCode({ account: inputs.bytes("account"), identity: inputs.bytes("identity") });
+      expect(outcome).toEqual(
+        "error" in vector ? { ok: false, code: vector.error } : { ok: true, code: vector.expected.bytes("code"), text: vector.expected.text("text") },
+      );
     });
 
     test("a redeemer's proof from the link checks at the inviter, and one from a link whose inviter was edited doesn't", async () => {

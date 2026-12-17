@@ -1121,7 +1121,14 @@ fn two_people_exchange_an_item_and_one_rotates_on_her_line_with_no_head_before_i
 
     // Ben's phone checks Ana at first sight and signs a pin of what the check gives; his Sylo takes it against its own chain.
     let served = |line: Vec<Tape>, card: &Tape, pin: Tape| {
-        vec![("contact", ana.account.clone()), ("first", ana.first.clone()), ("line", Tape::Array(line)), ("card", card.clone()), ("pin", pin)]
+        vec![
+            ("contact", ana.account.clone()),
+            ("first", ana.first.clone()),
+            ("line", Tape::Array(line)),
+            ("card", card.clone()),
+            ("pin", pin),
+            ("first_id", Tape::Null),
+        ]
     };
     let seen = ok(&ben_phone, "person.verify", served(vec![], &ana.card, Tape::Null));
     let values = |seen: &Tape, epoch: Tape| {

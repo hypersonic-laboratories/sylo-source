@@ -1095,7 +1095,8 @@ export class SyloKeys implements Sealer {
 
   /**
    * What the backend serves of a contact, checked against the pin (rule 350). A person's Sylo follows no handoff: `handoffs` is never passed, so
-   * the core stops before one and answers `moved`, with no identity and no card to read.
+   * the core stops before one and answers `moved`, with no identity and no card to read. It holds a pin, so the pin's own first id binds the
+   * line, and no first id from a link or a proof is given (change `verify-person-first`): that is a full device's check at first sight.
    */
   verifyPerson(input: {
     readonly contact: Uint8Array;
@@ -1104,7 +1105,7 @@ export class SyloKeys implements Sealer {
     readonly card?: Uint8Array;
     readonly pin: Pinned;
   }): Result<PersonChecked> {
-    return this.#crypto.verifyPerson(input);
+    return this.#crypto.verifyPerson({ ...input, firstId: null });
   }
 
   /** The live sub-intent whose keys hold the `peers` secret of `epoch`, if any: the one a full device signed for a send or an opening pass (rule 344). */

@@ -47,6 +47,7 @@ function personInput(inputs: VectorFields): Parameters<SyloCrypto["verifyPerson"
     line: byteList(inputs, "line"),
     ...(names.includes("card") ? { card: inputs.bytes("card") } : {}),
     pin: names.includes("pin") ? pinned(inputs.object("pin")) : null,
+    firstId: names.includes("first_id") ? inputs.bytes("first_id") : null,
   };
 }
 

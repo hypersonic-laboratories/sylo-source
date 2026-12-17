@@ -62,7 +62,7 @@ describe("signing a contact pin", () => {
     const verify = checksTo(3);
     const signed = device.signContactPin({ contact: CONTACT, line: LINE, card: CARD, from: undefined });
     expect(signed.ok).toBe(true);
-    expect(verify).toHaveBeenCalledWith({ contact: CONTACT, first: LINE[0], line: LINE.slice(1), card: CARD, pin: null, handoffs: false });
+    expect(verify).toHaveBeenCalledWith({ contact: CONTACT, first: LINE[0], line: LINE.slice(1), card: CARD, pin: null, firstId: null, handoffs: false });
     const checked = signed.ok ? device.checkContactPin(signed.pin) : undefined;
     expect(checked).toMatchObject({ ok: true, contact: CONTACT, n: 3, line: new Uint8Array(32).fill(3), epoch: 1 });
   });

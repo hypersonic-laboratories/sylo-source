@@ -1,20 +1,21 @@
 {
   "$schema": "../vectors.schema.json",
   "spec": "people",
-  "version": "1.4",
+  "version": "1.6",
   "cases": [
     {
       "id": "write-person-link",
-      "description": "A person's invite link: the version, the id, the secret and the inviter in the fragment",
+      "description": "A person's invite link: form 2, the id, the secret, the inviter and its first id in the fragment",
       "operation": "write_invite_link",
       "inputs": {
         "host": "link.sylo.im",
         "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
         "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd816818" },
-        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" }
+        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "first": { "hex": "ad8a3da202e35161f68eb20c5496cb9da6e4abc44c6a5cc77a9b56938eeffa88" }
       },
       "expected": {
-        "url": "https://link.sylo.im/i#1.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA"
+        "url": "https://link.sylo.im/i#2.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA.rYo9ogLjUWH2jrIMVJbLnabkq8RMalzHeptWk47v-og"
       }
     },
     {
@@ -25,10 +26,11 @@
         "host": "link.staging.sylo.im",
         "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
         "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd816818" },
-        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" }
+        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "first": { "hex": "ad8a3da202e35161f68eb20c5496cb9da6e4abc44c6a5cc77a9b56938eeffa88" }
       },
       "expected": {
-        "url": "https://link.staging.sylo.im/i#1.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA"
+        "url": "https://link.staging.sylo.im/i#2.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA.rYo9ogLjUWH2jrIMVJbLnabkq8RMalzHeptWk47v-og"
       }
     },
     {
@@ -39,7 +41,8 @@
         "host": "link.sylo.im",
         "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
         "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd8168" },
-        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" }
+        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "first": { "hex": "ad8a3da202e35161f68eb20c5496cb9da6e4abc44c6a5cc77a9b56938eeffa88" }
       },
       "error": "malformed_invite"
     },
@@ -51,7 +54,8 @@
         "host": "link.sylo.im",
         "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e76600" },
         "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd816818" },
-        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" }
+        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "first": { "hex": "ad8a3da202e35161f68eb20c5496cb9da6e4abc44c6a5cc77a9b56938eeffa88" }
       },
       "error": "malformed_invite"
     },
@@ -63,38 +67,67 @@
         "host": "link.sylo.im",
         "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
         "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd816818" },
-        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055" }
+        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055" },
+        "first": { "hex": "ad8a3da202e35161f68eb20c5496cb9da6e4abc44c6a5cc77a9b56938eeffa88" }
+      },
+      "error": "malformed_invite"
+    },
+    {
+      "id": "write-short-first",
+      "description": "A first id of 31 bytes is refused",
+      "operation": "write_invite_link",
+      "inputs": {
+        "host": "link.sylo.im",
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd816818" },
+        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "first": { "hex": "ad8a3da202e35161f68eb20c5496cb9da6e4abc44c6a5cc77a9b56938eeffa" }
+      },
+      "error": "malformed_invite"
+    },
+    {
+      "id": "write-long-first",
+      "description": "A first id of 33 bytes is refused",
+      "operation": "write_invite_link",
+      "inputs": {
+        "host": "link.sylo.im",
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd816818" },
+        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "first": { "hex": "ad8a3da202e35161f68eb20c5496cb9da6e4abc44c6a5cc77a9b56938eeffa8800" }
       },
       "error": "malformed_invite"
     },
     {
       "id": "read-person-link",
-      "description": "A person's invite link reads back as written",
+      "description": "A person's invite link reads back as written, with the inviter's first id",
       "operation": "read_invite_link",
       "inputs": {
-        "url": "https://link.sylo.im/i#1.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA",
-        "link_host": "link.sylo.im"
+        "link_host": "link.sylo.im",
+        "url": "https://link.sylo.im/i#2.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA.rYo9ogLjUWH2jrIMVJbLnabkq8RMalzHeptWk47v-og"
       },
       "expected": {
         "kind": "person",
         "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
         "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd816818" },
-        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" }
+        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "first": { "hex": "ad8a3da202e35161f68eb20c5496cb9da6e4abc44c6a5cc77a9b56938eeffa88" }
       }
     },
     {
       "id": "read-staging-link",
-      "description": "A staging build reads a staging link",
+      "description": "A staging build reads a staging link, with its first id",
       "operation": "read_invite_link",
       "inputs": {
-        "url": "https://link.staging.sylo.im/i#1.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA",
+        "url": "https://link.staging.sylo.im/i#2.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA.rYo9ogLjUWH2jrIMVJbLnabkq8RMalzHeptWk47v-og",
         "link_host": "link.staging.sylo.im"
       },
       "expected": {
         "kind": "person",
         "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
         "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd816818" },
-        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" }
+        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "first": { "hex": "ad8a3da202e35161f68eb20c5496cb9da6e4abc44c6a5cc77a9b56938eeffa88" }
       }
     },
     {
@@ -102,8 +135,8 @@
       "description": "A staging link is not a production build's invite link",
       "operation": "read_invite_link",
       "inputs": {
-        "url": "https://link.staging.sylo.im/i#1.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA",
-        "link_host": "link.sylo.im"
+        "link_host": "link.sylo.im",
+        "url": "https://link.staging.sylo.im/i#2.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA.rYo9ogLjUWH2jrIMVJbLnabkq8RMalzHeptWk47v-og"
       },
       "error": "not_an_invite_link"
     },
@@ -112,8 +145,8 @@
       "description": "The pairing path is not an invite link",
       "operation": "read_invite_link",
       "inputs": {
-        "url": "https://link.sylo.im/p#1.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA",
-        "link_host": "link.sylo.im"
+        "link_host": "link.sylo.im",
+        "url": "https://link.sylo.im/p#2.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA.rYo9ogLjUWH2jrIMVJbLnabkq8RMalzHeptWk47v-og"
       },
       "error": "not_an_invite_link"
     },
@@ -122,8 +155,8 @@
       "description": "A query before the fragment is refused",
       "operation": "read_invite_link",
       "inputs": {
-        "url": "https://link.sylo.im/i?from=x#1.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA",
-        "link_host": "link.sylo.im"
+        "link_host": "link.sylo.im",
+        "url": "https://link.sylo.im/i?from=x#2.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA.rYo9ogLjUWH2jrIMVJbLnabkq8RMalzHeptWk47v-og"
       },
       "error": "not_an_invite_link"
     },
@@ -132,8 +165,8 @@
       "description": "A trailing slash on the path is refused",
       "operation": "read_invite_link",
       "inputs": {
-        "url": "https://link.sylo.im/i/#1.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA",
-        "link_host": "link.sylo.im"
+        "link_host": "link.sylo.im",
+        "url": "https://link.sylo.im/i/#2.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA.rYo9ogLjUWH2jrIMVJbLnabkq8RMalzHeptWk47v-og"
       },
       "error": "not_an_invite_link"
     },
@@ -142,8 +175,8 @@
       "description": "A port on the host is refused",
       "operation": "read_invite_link",
       "inputs": {
-        "url": "https://link.sylo.im:443/i#1.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA",
-        "link_host": "link.sylo.im"
+        "link_host": "link.sylo.im",
+        "url": "https://link.sylo.im:443/i#2.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA.rYo9ogLjUWH2jrIMVJbLnabkq8RMalzHeptWk47v-og"
       },
       "error": "not_an_invite_link"
     },
@@ -152,8 +185,8 @@
       "description": "A host in upper case is refused",
       "operation": "read_invite_link",
       "inputs": {
-        "url": "https://LINK.SYLO.IM/i#1.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA",
-        "link_host": "link.sylo.im"
+        "link_host": "link.sylo.im",
+        "url": "https://LINK.SYLO.IM/i#2.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA.rYo9ogLjUWH2jrIMVJbLnabkq8RMalzHeptWk47v-og"
       },
       "error": "not_an_invite_link"
     },
@@ -162,8 +195,8 @@
       "description": "A link over http is refused",
       "operation": "read_invite_link",
       "inputs": {
-        "url": "http://link.sylo.im/i#1.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA",
-        "link_host": "link.sylo.im"
+        "link_host": "link.sylo.im",
+        "url": "http://link.sylo.im/i#2.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA.rYo9ogLjUWH2jrIMVJbLnabkq8RMalzHeptWk47v-og"
       },
       "error": "not_an_invite_link"
     },
@@ -171,7 +204,7 @@
       "id": "read-no-fragment",
       "description": "The invite path with no fragment is not an invite link",
       "operation": "read_invite_link",
-      "inputs": { "url": "https://link.sylo.im/i", "link_host": "link.sylo.im" },
+      "inputs": { "link_host": "link.sylo.im", "url": "https://link.sylo.im/i" },
       "error": "not_an_invite_link"
     },
     {
@@ -179,8 +212,8 @@
       "description": "A group link is reserved and its fragment never read",
       "operation": "read_invite_link",
       "inputs": {
-        "url": "https://link.sylo.im/g#1.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA",
-        "link_host": "link.sylo.im"
+        "link_host": "link.sylo.im",
+        "url": "https://link.sylo.im/g#2.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA.rYo9ogLjUWH2jrIMVJbLnabkq8RMalzHeptWk47v-og"
       },
       "error": "groups_not_yet"
     },
@@ -188,26 +221,83 @@
       "id": "read-group-link-empty",
       "description": "A group link with nothing after the hash is reserved too",
       "operation": "read_invite_link",
-      "inputs": { "url": "https://link.sylo.im/g#", "link_host": "link.sylo.im" },
+      "inputs": { "link_host": "link.sylo.im", "url": "https://link.sylo.im/g#" },
       "error": "groups_not_yet"
     },
     {
-      "id": "read-version-2",
-      "description": "A link of version 2 is a later app's",
+      "id": "read-group-link-form-1",
+      "description": "A group link is reserved before its form is looked at",
       "operation": "read_invite_link",
       "inputs": {
-        "url": "https://link.sylo.im/i#2.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA",
-        "link_host": "link.sylo.im"
+        "link_host": "link.sylo.im",
+        "url": "https://link.sylo.im/g#1.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA"
+      },
+      "error": "groups_not_yet"
+    },
+    {
+      "id": "read-form-1",
+      "description": "A link of form 1, with its four parts, is too old: no build of 1.6 takes one",
+      "operation": "read_invite_link",
+      "inputs": {
+        "link_host": "link.sylo.im",
+        "url": "https://link.sylo.im/i#1.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA"
+      },
+      "error": "invite_too_old"
+    },
+    {
+      "id": "read-form-1-five-parts",
+      "description": "A link of form 1 with five parts is too old, before any part is read",
+      "operation": "read_invite_link",
+      "inputs": {
+        "link_host": "link.sylo.im",
+        "url": "https://link.sylo.im/i#1.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA.rYo9ogLjUWH2jrIMVJbLnabkq8RMalzHeptWk47v-og"
+      },
+      "error": "invite_too_old"
+    },
+    {
+      "id": "read-form-1-nothing-after",
+      "description": "A fragment of 1 alone is too old, before anything after it is read",
+      "operation": "read_invite_link",
+      "inputs": { "link_host": "link.sylo.im", "url": "https://link.sylo.im/i#1" },
+      "error": "invite_too_old"
+    },
+    {
+      "id": "read-version-3",
+      "description": "A link of form 3 is a later app's",
+      "operation": "read_invite_link",
+      "inputs": {
+        "link_host": "link.sylo.im",
+        "url": "https://link.sylo.im/i#3.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA.rYo9ogLjUWH2jrIMVJbLnabkq8RMalzHeptWk47v-og"
       },
       "error": "unknown_invite_version"
+    },
+    {
+      "id": "read-version-999999999",
+      "description": "The highest form a link may name is a later app's",
+      "operation": "read_invite_link",
+      "inputs": {
+        "link_host": "link.sylo.im",
+        "url": "https://link.sylo.im/i#999999999.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA.rYo9ogLjUWH2jrIMVJbLnabkq8RMalzHeptWk47v-og"
+      },
+      "error": "unknown_invite_version"
+    },
+    {
+      "id": "read-version-1000000000",
+      "description": "A form of ten digits is no form",
+      "operation": "read_invite_link",
+      "inputs": {
+        "link_host": "link.sylo.im",
+        "url": "https://link.sylo.im/i#1000000000.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA.rYo9ogLjUWH2jrIMVJbLnabkq8RMalzHeptWk47v-og"
+      },
+      "error": "malformed_invite"
     },
     {
       "id": "read-version-0",
       "description": "Version 0 is no version",
       "operation": "read_invite_link",
       "inputs": {
-        "url": "https://link.sylo.im/i#0.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA",
-        "link_host": "link.sylo.im"
+        "link_host": "link.sylo.im",
+        "url": "https://link.sylo.im/i#0.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA.rYo9ogLjUWH2jrIMVJbLnabkq8RMalzHeptWk47v-og"
       },
       "error": "malformed_invite"
     },
@@ -216,8 +306,8 @@
       "description": "A version with a leading zero is refused",
       "operation": "read_invite_link",
       "inputs": {
-        "url": "https://link.sylo.im/i#01.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA",
-        "link_host": "link.sylo.im"
+        "link_host": "link.sylo.im",
+        "url": "https://link.sylo.im/i#02.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA.rYo9ogLjUWH2jrIMVJbLnabkq8RMalzHeptWk47v-og"
       },
       "error": "malformed_invite"
     },
@@ -225,23 +315,26 @@
       "id": "read-empty-fragment",
       "description": "Nothing after the hash",
       "operation": "read_invite_link",
-      "inputs": { "url": "https://link.sylo.im/i#", "link_host": "link.sylo.im" },
+      "inputs": { "link_host": "link.sylo.im", "url": "https://link.sylo.im/i#" },
       "error": "malformed_invite"
     },
     {
-      "id": "read-three-parts",
-      "description": "A fragment without the inviter",
-      "operation": "read_invite_link",
-      "inputs": { "url": "https://link.sylo.im/i#1.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg", "link_host": "link.sylo.im" },
-      "error": "malformed_invite"
-    },
-    {
-      "id": "read-five-parts",
-      "description": "A fragment with a fifth part",
+      "id": "read-four-parts",
+      "description": "A fragment of form 2 without the first id",
       "operation": "read_invite_link",
       "inputs": {
-        "url": "https://link.sylo.im/i#1.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA.x",
-        "link_host": "link.sylo.im"
+        "link_host": "link.sylo.im",
+        "url": "https://link.sylo.im/i#2.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA"
+      },
+      "error": "malformed_invite"
+    },
+    {
+      "id": "read-six-parts",
+      "description": "A fragment of form 2 with a sixth part",
+      "operation": "read_invite_link",
+      "inputs": {
+        "link_host": "link.sylo.im",
+        "url": "https://link.sylo.im/i#2.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA.rYo9ogLjUWH2jrIMVJbLnabkq8RMalzHeptWk47v-og.x"
       },
       "error": "malformed_invite"
     },
@@ -250,8 +343,8 @@
       "description": "Padding after an id is refused",
       "operation": "read_invite_link",
       "inputs": {
-        "url": "https://link.sylo.im/i#1.4ZxvjY9zhtB4coTNiBPnZg==.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA",
-        "link_host": "link.sylo.im"
+        "link_host": "link.sylo.im",
+        "url": "https://link.sylo.im/i#2.4ZxvjY9zhtB4coTNiBPnZg==.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA.rYo9ogLjUWH2jrIMVJbLnabkq8RMalzHeptWk47v-og"
       },
       "error": "malformed_invite"
     },
@@ -260,8 +353,8 @@
       "description": "Base64's + and / are not base64url",
       "operation": "read_invite_link",
       "inputs": {
-        "url": "https://link.sylo.im/i#1.4ZxvjY9zhtB4coTNiBPnZg.+/yekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA",
-        "link_host": "link.sylo.im"
+        "link_host": "link.sylo.im",
+        "url": "https://link.sylo.im/i#2.4ZxvjY9zhtB4coTNiBPnZg.+/yekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA.rYo9ogLjUWH2jrIMVJbLnabkq8RMalzHeptWk47v-og"
       },
       "error": "malformed_invite"
     },
@@ -270,8 +363,8 @@
       "description": "An id whose last character carries bits past its 16 bytes is refused",
       "operation": "read_invite_link",
       "inputs": {
-        "url": "https://link.sylo.im/i#1.4ZxvjY9zhtB4coTNiBPnZh.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA",
-        "link_host": "link.sylo.im"
+        "link_host": "link.sylo.im",
+        "url": "https://link.sylo.im/i#2.4ZxvjY9zhtB4coTNiBPnZh.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA.rYo9ogLjUWH2jrIMVJbLnabkq8RMalzHeptWk47v-og"
       },
       "error": "malformed_invite"
     },
@@ -280,8 +373,38 @@
       "description": "An inviter of 31 bytes is refused",
       "operation": "read_invite_link",
       "inputs": {
-        "url": "https://link.sylo.im/i#1.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVQ",
-        "link_host": "link.sylo.im"
+        "link_host": "link.sylo.im",
+        "url": "https://link.sylo.im/i#2.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVQ.rYo9ogLjUWH2jrIMVJbLnabkq8RMalzHeptWk47v-og"
+      },
+      "error": "malformed_invite"
+    },
+    {
+      "id": "read-short-first",
+      "description": "A first id of 31 bytes is refused",
+      "operation": "read_invite_link",
+      "inputs": {
+        "link_host": "link.sylo.im",
+        "url": "https://link.sylo.im/i#2.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA.rYo9ogLjUWH2jrIMVJbLnabkq8RMalzHeptWk47v-g"
+      },
+      "error": "malformed_invite"
+    },
+    {
+      "id": "read-long-first",
+      "description": "A first id of 33 bytes is refused",
+      "operation": "read_invite_link",
+      "inputs": {
+        "link_host": "link.sylo.im",
+        "url": "https://link.sylo.im/i#2.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA.rYo9ogLjUWH2jrIMVJbLnabkq8RMalzHeptWk47v-ogA"
+      },
+      "error": "malformed_invite"
+    },
+    {
+      "id": "read-non-canonical-first",
+      "description": "A first id whose last character carries bits past its 32 bytes is refused",
+      "operation": "read_invite_link",
+      "inputs": {
+        "link_host": "link.sylo.im",
+        "url": "https://link.sylo.im/i#2.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA.rYo9ogLjUWH2jrIMVJbLnabkq8RMalzHeptWk47v-oh"
       },
       "error": "malformed_invite"
     },
@@ -290,14 +413,31 @@
       "description": "A link whose inviter was edited still reads: the keys it derives are what fail",
       "operation": "read_invite_link",
       "inputs": {
-        "url": "https://link.sylo.im/i#1.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.6hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA",
-        "link_host": "link.sylo.im"
+        "link_host": "link.sylo.im",
+        "url": "https://link.sylo.im/i#2.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.6hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA.rYo9ogLjUWH2jrIMVJbLnabkq8RMalzHeptWk47v-og"
       },
       "expected": {
         "kind": "person",
         "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
         "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd816818" },
-        "inviter": { "hex": "ea13071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" }
+        "inviter": { "hex": "ea13071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "first": { "hex": "ad8a3da202e35161f68eb20c5496cb9da6e4abc44c6a5cc77a9b56938eeffa88" }
+      }
+    },
+    {
+      "id": "read-edited-first",
+      "description": "A link whose first id was edited still reads: the redeemer's check of the inviter's line is what fails",
+      "operation": "read_invite_link",
+      "inputs": {
+        "link_host": "link.sylo.im",
+        "url": "https://link.sylo.im/i#2.4ZxvjY9zhtB4coTNiBPnZg.OHyekNU1ACsB0vwlAdt82-KoTGWhzJ61bOMgLP2BaBg.5hMHHFgcRbw2NBlO7oTeVCM6fRT7PSXr7SLfJs2AVaA.rIo9ogLjUWH2jrIMVJbLnabkq8RMalzHeptWk47v-og"
+      },
+      "expected": {
+        "kind": "person",
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd816818" },
+        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "first": { "hex": "ac8a3da202e35161f68eb20c5496cb9da6e4abc44c6a5cc77a9b56938eeffa88" }
       }
     },
     {
@@ -368,8 +508,74 @@
       "error": "malformed_invite"
     },
     {
+      "id": "contact-key-person",
+      "description": "The contact key of an invite, which is none of its lookup key, lookup and MAC key",
+      "operation": "contact_key",
+      "inputs": {
+        "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd816818" },
+        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" }
+      },
+      "expected": { "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" } }
+    },
+    {
+      "id": "contact-key-second-invite",
+      "description": "The contact key of a second invite, of another secret, inviter and id",
+      "operation": "contact_key",
+      "inputs": {
+        "secret": { "hex": "cf2540447a3c885c223e15481a6f2a38eeccb60ec25387ee5cd91abc8fb78055" },
+        "inviter": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+        "invite": { "hex": "61cca9396c4149aadd309ca4850b3f42" }
+      },
+      "expected": { "key": { "hex": "48843fc81a00713525eca84941026da589702b109c9b888ea918be048fd748f8" } }
+    },
+    {
+      "id": "contact-key-edited-inviter",
+      "description": "An edited inviter derives another contact key",
+      "operation": "contact_key",
+      "inputs": {
+        "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd816818" },
+        "inviter": { "hex": "ea13071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" }
+      },
+      "expected": { "key": { "hex": "b411c570c1be725faebfb73e8491162c0fe92714cd624cca20194dedd317d875" } }
+    },
+    {
+      "id": "contact-key-other-id",
+      "description": "Another id derives another contact key",
+      "operation": "contact_key",
+      "inputs": {
+        "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd816818" },
+        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "61cca9396c4149aadd309ca4850b3f42" }
+      },
+      "expected": { "key": { "hex": "0c56ab2d3d8ed0b2d5076d43c42e28515f8bc7ddb948ee625ec6cccdbb34089a" } }
+    },
+    {
+      "id": "contact-key-short-id",
+      "description": "An invite id of 15 bytes is refused",
+      "operation": "contact_key",
+      "inputs": {
+        "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd816818" },
+        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e7" }
+      },
+      "error": "malformed_invite"
+    },
+    {
+      "id": "contact-key-short-secret",
+      "description": "A secret of 31 bytes is refused",
+      "operation": "contact_key",
+      "inputs": {
+        "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd8168" },
+        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" }
+      },
+      "error": "malformed_invite"
+    },
+    {
       "id": "join-proof",
-      "description": "The redeemer's join proof: the MAC over the inviter, the id and the redeemer",
+      "description": "The 1.0 join proof: the MAC over the inviter, the id and the redeemer",
       "operation": "join_proof",
       "inputs": {
         "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd816818" },
@@ -405,7 +611,7 @@
     },
     {
       "id": "check-join-proof",
-      "description": "The inviter checks the redeemer's proof",
+      "description": "The inviter checks a 1.0 proof",
       "operation": "check_join_proof",
       "inputs": {
         "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd816818" },
@@ -506,6 +712,1380 @@
         "mac": { "hex": "01de62cbe5105859019b9b15902584608e4d01bfea0acdd5a684d0173350815e" }
       },
       "error": "malformed_invite"
+    },
+    {
+      "id": "check-join-accept-proof",
+      "description": "A 1.6 proof is no 1.0 proof: the two tags never pass for each other",
+      "operation": "check_join_proof",
+      "inputs": {
+        "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd816818" },
+        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "redeemer": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+        "mac": { "hex": "9404d5338a7b4b156c919b49bc617679aec04be70018919e0d6488cccd52a5f1" }
+      },
+      "error": "bad_join_proof"
+    },
+    {
+      "id": "accept-proof",
+      "description": "The join proof from 1.6: the MAC over the inviter, the id, the redeemer and its first id",
+      "operation": "accept_proof",
+      "inputs": {
+        "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd816818" },
+        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "redeemer": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+        "first": { "hex": "04bf8ed6bb515f27184d9f83128a72859cfb1d01d504b626aa3d5fefebf7322f" }
+      },
+      "expected": { "mac": { "hex": "9404d5338a7b4b156c919b49bc617679aec04be70018919e0d6488cccd52a5f1" } }
+    },
+    {
+      "id": "accept-proof-other-first",
+      "description": "Another first id gives another proof",
+      "operation": "accept_proof",
+      "inputs": {
+        "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd816818" },
+        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "redeemer": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+        "first": { "hex": "05bf8ed6bb515f27184d9f83128a72859cfb1d01d504b626aa3d5fefebf7322f" }
+      },
+      "expected": { "mac": { "hex": "88473dc3cc158a79fb3615fb713175d3b4b18f7fe152fbb5793b293467b81613" } }
+    },
+    {
+      "id": "accept-proof-short-first",
+      "description": "A first id of 31 bytes is refused",
+      "operation": "accept_proof",
+      "inputs": {
+        "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd816818" },
+        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "redeemer": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+        "first": { "hex": "04bf8ed6bb515f27184d9f83128a72859cfb1d01d504b626aa3d5fefebf732" }
+      },
+      "error": "malformed_invite"
+    },
+    {
+      "id": "check-accept-proof",
+      "description": "The inviter checks the redeemer's proof with the first id the redemption names",
+      "operation": "check_accept_proof",
+      "inputs": {
+        "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd816818" },
+        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "redeemer": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+        "first": { "hex": "04bf8ed6bb515f27184d9f83128a72859cfb1d01d504b626aa3d5fefebf7322f" },
+        "mac": { "hex": "9404d5338a7b4b156c919b49bc617679aec04be70018919e0d6488cccd52a5f1" }
+      },
+      "expected": { "valid": true }
+    },
+    {
+      "id": "check-accept-other-redeemer",
+      "description": "A proof checked against another redeemer fails",
+      "operation": "check_accept_proof",
+      "inputs": {
+        "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd816818" },
+        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "redeemer": { "hex": "a896d2dd6d531fc347446c48dd22b2dbadb272d29430332dd48639230337ce1f" },
+        "first": { "hex": "04bf8ed6bb515f27184d9f83128a72859cfb1d01d504b626aa3d5fefebf7322f" },
+        "mac": { "hex": "9404d5338a7b4b156c919b49bc617679aec04be70018919e0d6488cccd52a5f1" }
+      },
+      "error": "bad_join_proof"
+    },
+    {
+      "id": "check-accept-other-id",
+      "description": "A proof checked against another invite fails",
+      "operation": "check_accept_proof",
+      "inputs": {
+        "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd816818" },
+        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "61cca9396c4149aadd309ca4850b3f42" },
+        "redeemer": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+        "first": { "hex": "04bf8ed6bb515f27184d9f83128a72859cfb1d01d504b626aa3d5fefebf7322f" },
+        "mac": { "hex": "9404d5338a7b4b156c919b49bc617679aec04be70018919e0d6488cccd52a5f1" }
+      },
+      "error": "bad_join_proof"
+    },
+    {
+      "id": "check-accept-edited-inviter",
+      "description": "A proof made from a link whose inviter was edited fails at the real inviter",
+      "operation": "check_accept_proof",
+      "inputs": {
+        "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd816818" },
+        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "redeemer": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+        "first": { "hex": "04bf8ed6bb515f27184d9f83128a72859cfb1d01d504b626aa3d5fefebf7322f" },
+        "mac": { "hex": "90537358148256f91dc67c2b934deeddfe22084184cc9d9989df3155266cfa81" }
+      },
+      "error": "bad_join_proof"
+    },
+    {
+      "id": "check-accept-changed-first",
+      "description": "A proof checked against a first id with one byte changed fails: the backend can't name another line",
+      "operation": "check_accept_proof",
+      "inputs": {
+        "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd816818" },
+        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "redeemer": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+        "first": { "hex": "04bf8ed6bb515f27184d9f83128a72859cfb1d01d504b626aa3d5fefebf7322e" },
+        "mac": { "hex": "9404d5338a7b4b156c919b49bc617679aec04be70018919e0d6488cccd52a5f1" }
+      },
+      "error": "bad_join_proof"
+    },
+    {
+      "id": "check-accept-join-proof",
+      "description": "The 1.0 proof of the same invite and redeemer is no 1.6 proof",
+      "operation": "check_accept_proof",
+      "inputs": {
+        "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd816818" },
+        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "redeemer": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+        "first": { "hex": "04bf8ed6bb515f27184d9f83128a72859cfb1d01d504b626aa3d5fefebf7322f" },
+        "mac": { "hex": "01de62cbe5105859019b9b15902584608e4d01bfea0acdd5a684d0173350815e" }
+      },
+      "error": "bad_join_proof"
+    },
+    {
+      "id": "check-accept-short-mac",
+      "description": "A proof of 31 bytes fails",
+      "operation": "check_accept_proof",
+      "inputs": {
+        "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd816818" },
+        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "redeemer": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+        "first": { "hex": "04bf8ed6bb515f27184d9f83128a72859cfb1d01d504b626aa3d5fefebf7322f" },
+        "mac": { "hex": "9404d5338a7b4b156c919b49bc617679aec04be70018919e0d6488cccd52a5" }
+      },
+      "error": "bad_join_proof"
+    },
+    {
+      "id": "check-accept-short-first",
+      "description": "A first id of 31 bytes is refused before any MAC is computed",
+      "operation": "check_accept_proof",
+      "inputs": {
+        "secret": { "hex": "387c9e90d535002b01d2fc2501db7cdbe2a84c65a1cc9eb56ce3202cfd816818" },
+        "inviter": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "redeemer": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+        "first": { "hex": "04bf8ed6bb515f27184d9f83128a72859cfb1d01d504b626aa3d5fefebf732" },
+        "mac": { "hex": "9404d5338a7b4b156c919b49bc617679aec04be70018919e0d6488cccd52a5f1" }
+      },
+      "error": "malformed_invite"
+    },
+    {
+      "id": "seal-invite-card",
+      "description": "An invite card: no reader yet, rev 0, sealed under the contact key",
+      "operation": "seal_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "n": { "hex": "31ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352" },
+        "card": {
+          "v": 1,
+          "from": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+          "to": { "hex": "0000000000000000000000000000000000000000000000000000000000000000" },
+          "rev": 0,
+          "name": "Sam",
+          "creature": "fox",
+          "at": 1800000000000
+        }
+      },
+      "expected": {
+        "box": {
+          "hex": "a3616e582031ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352617601667365616c656458876704f14bf6c314bfd3c55ae4d927378490ce74583041fe07a79a9409e52d8217736a13f40233221454281f427cfa7bbd0766ba29a4ea31c5add19b3313fe38f1bac891981b3531be753cc76b322eba37ca54caab9671b98371ed32d61785f2016cdc64ff522a9138178bfa74e9119d23d64429cee4b998ed2dafa9f49fdc1df6af41828f5c8073"
+        }
+      }
+    },
+    {
+      "id": "seal-contact-card",
+      "description": "A contact card of rev 1, without a birthday",
+      "operation": "seal_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "n": { "hex": "31ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352" },
+        "card": {
+          "v": 1,
+          "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+          "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+          "rev": 1,
+          "name": "Hamed",
+          "creature": "hedgehog",
+          "at": 1800000000001
+        }
+      },
+      "expected": {
+        "box": {
+          "hex": "a3616e582031ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352617601667365616c6564588e6704f14bf6c314bfd3c55ae4d927378590ce745830a7ed00bbc2884c591bb60e3d84972a5610186940d322679717596221ab3a7c04ea31c5add09b3313fe38f1ba22401485f85697ba842898fe75c0de0504c6139ba006dc5984d26326a3f0b731dc64ff522a9723178bf773f3178e32c24239dfe7be88f1cb90fb47de581941e82fa23d357038be4c474aab4d2f"
+        }
+      }
+    },
+    {
+      "id": "seal-contact-card-birthday",
+      "description": "A contact card of rev 1 with a birthday",
+      "operation": "seal_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "n": { "hex": "31ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352" },
+        "card": {
+          "v": 1,
+          "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+          "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+          "rev": 1,
+          "name": "Hamed",
+          "creature": "hedgehog",
+          "at": 1800000000001,
+          "birthday": "1990-07-14"
+        }
+      },
+      "expected": {
+        "box": {
+          "hex": "a3616e582031ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352617601667365616c656458a26804f14bf6c314bfd3c55ae4d927378590ce745830a7ed00bbc2884c591bb60e3d84972a5610186940d322679717596221ab3a7c04ea31c5add09b3313fe38f1ba22401485f85697ba842898fe75c0de0504c6139ba006dc5984d26326a3f0b731dc64ff522a9723178bf773f3169525d75e28ccfbbcd1ad96c7b31f8612ce9b52e9151d234074b893d5bf0bf97663336c743d852948a9bb0b8615a9f4fddaefa937"
+        }
+      }
+    },
+    {
+      "id": "open-invite-card",
+      "description": "An invite card opens with no reader and rev 0",
+      "operation": "open_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "box": {
+          "hex": "a3616e582031ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352617601667365616c656458876704f14bf6c314bfd3c55ae4d927378490ce74583041fe07a79a9409e52d8217736a13f40233221454281f427cfa7bbd0766ba29a4ea31c5add19b3313fe38f1bac891981b3531be753cc76b322eba37ca54caab9671b98371ed32d61785f2016cdc64ff522a9138178bfa74e9119d23d64429cee4b998ed2dafa9f49fdc1df6af41828f5c8073"
+        },
+        "from": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "to": { "hex": "0000000000000000000000000000000000000000000000000000000000000000" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "rev": 0
+      },
+      "expected": {
+        "card": {
+          "v": 1,
+          "at": 1800000000000,
+          "to": { "hex": "0000000000000000000000000000000000000000000000000000000000000000" },
+          "rev": 0,
+          "from": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+          "name": "Sam",
+          "creature": "fox"
+        }
+      }
+    },
+    {
+      "id": "open-contact-card",
+      "description": "A contact card opens for its reader with its writer, invite and rev",
+      "operation": "open_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "box": {
+          "hex": "a3616e582031ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352617601667365616c6564588e6704f14bf6c314bfd3c55ae4d927378590ce745830a7ed00bbc2884c591bb60e3d84972a5610186940d322679717596221ab3a7c04ea31c5add09b3313fe38f1ba22401485f85697ba842898fe75c0de0504c6139ba006dc5984d26326a3f0b731dc64ff522a9723178bf773f3178e32c24239dfe7be88f1cb90fb47de581941e82fa23d357038be4c474aab4d2f"
+        },
+        "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+        "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "rev": 1
+      },
+      "expected": {
+        "card": {
+          "v": 1,
+          "at": 1800000000001,
+          "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+          "rev": 1,
+          "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+          "name": "Hamed",
+          "creature": "hedgehog"
+        }
+      }
+    },
+    {
+      "id": "open-contact-card-birthday",
+      "description": "A contact card with a birthday opens with it",
+      "operation": "open_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "box": {
+          "hex": "a3616e582031ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352617601667365616c656458a26804f14bf6c314bfd3c55ae4d927378590ce745830a7ed00bbc2884c591bb60e3d84972a5610186940d322679717596221ab3a7c04ea31c5add09b3313fe38f1ba22401485f85697ba842898fe75c0de0504c6139ba006dc5984d26326a3f0b731dc64ff522a9723178bf773f3169525d75e28ccfbbcd1ad96c7b31f8612ce9b52e9151d234074b893d5bf0bf97663336c743d852948a9bb0b8615a9f4fddaefa937"
+        },
+        "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+        "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "rev": 1
+      },
+      "expected": {
+        "card": {
+          "v": 1,
+          "at": 1800000000001,
+          "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+          "rev": 1,
+          "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+          "name": "Hamed",
+          "birthday": "1990-07-14",
+          "creature": "hedgehog"
+        }
+      }
+    },
+    {
+      "id": "open-other-to",
+      "description": "Opened for another reader, a box is refused",
+      "operation": "open_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "box": {
+          "hex": "a3616e582031ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352617601667365616c6564588e6704f14bf6c314bfd3c55ae4d927378590ce745830a7ed00bbc2884c591bb60e3d84972a5610186940d322679717596221ab3a7c04ea31c5add09b3313fe38f1ba22401485f85697ba842898fe75c0de0504c6139ba006dc5984d26326a3f0b731dc64ff522a9723178bf773f3178e32c24239dfe7be88f1cb90fb47de581941e82fa23d357038be4c474aab4d2f"
+        },
+        "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+        "to": { "hex": "a896d2dd6d531fc347446c48dd22b2dbadb272d29430332dd48639230337ce1f" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "rev": 1
+      },
+      "error": "bad_contact_card"
+    },
+    {
+      "id": "open-other-from",
+      "description": "Opened as another writer's, a box is refused",
+      "operation": "open_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "box": {
+          "hex": "a3616e582031ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352617601667365616c6564588e6704f14bf6c314bfd3c55ae4d927378590ce745830a7ed00bbc2884c591bb60e3d84972a5610186940d322679717596221ab3a7c04ea31c5add09b3313fe38f1ba22401485f85697ba842898fe75c0de0504c6139ba006dc5984d26326a3f0b731dc64ff522a9723178bf773f3178e32c24239dfe7be88f1cb90fb47de581941e82fa23d357038be4c474aab4d2f"
+        },
+        "from": { "hex": "a896d2dd6d531fc347446c48dd22b2dbadb272d29430332dd48639230337ce1f" },
+        "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "rev": 1
+      },
+      "error": "bad_contact_card"
+    },
+    {
+      "id": "open-other-invite",
+      "description": "Opened under another invite's id, a box is refused",
+      "operation": "open_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "box": {
+          "hex": "a3616e582031ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352617601667365616c6564588e6704f14bf6c314bfd3c55ae4d927378590ce745830a7ed00bbc2884c591bb60e3d84972a5610186940d322679717596221ab3a7c04ea31c5add09b3313fe38f1ba22401485f85697ba842898fe75c0de0504c6139ba006dc5984d26326a3f0b731dc64ff522a9723178bf773f3178e32c24239dfe7be88f1cb90fb47de581941e82fa23d357038be4c474aab4d2f"
+        },
+        "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+        "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "61cca9396c4149aadd309ca4850b3f42" },
+        "rev": 1
+      },
+      "error": "bad_contact_card"
+    },
+    {
+      "id": "open-other-rev",
+      "description": "Opened at another rev, a box is refused",
+      "operation": "open_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "box": {
+          "hex": "a3616e582031ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352617601667365616c6564588e6704f14bf6c314bfd3c55ae4d927378590ce745830a7ed00bbc2884c591bb60e3d84972a5610186940d322679717596221ab3a7c04ea31c5add09b3313fe38f1ba22401485f85697ba842898fe75c0de0504c6139ba006dc5984d26326a3f0b731dc64ff522a9723178bf773f3178e32c24239dfe7be88f1cb90fb47de581941e82fa23d357038be4c474aab4d2f"
+        },
+        "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+        "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "rev": 2
+      },
+      "error": "bad_contact_card"
+    },
+    {
+      "id": "open-invite-card-as-contact",
+      "description": "An invite card is no contact card of rev 0 to a reader",
+      "operation": "open_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "box": {
+          "hex": "a3616e582031ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352617601667365616c656458876704f14bf6c314bfd3c55ae4d927378490ce74583041fe07a79a9409e52d8217736a13f40233221454281f427cfa7bbd0766ba29a4ea31c5add19b3313fe38f1bac891981b3531be753cc76b322eba37ca54caab9671b98371ed32d61785f2016cdc64ff522a9138178bfa74e9119d23d64429cee4b998ed2dafa9f49fdc1df6af41828f5c8073"
+        },
+        "from": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "rev": 0
+      },
+      "error": "bad_contact_card"
+    },
+    {
+      "id": "open-changed-sealed",
+      "description": "A box with one byte of sealed changed is refused",
+      "operation": "open_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "box": {
+          "hex": "a3616e582031ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352617601667365616c6564588e6704f14bf6c314bfd3c55ae4d927378590ce745830a7ed00bbc2884c591bb60e3d84972a5610186940d322679717596221ab3a7c04ea31c5add09b3313fe38f1ba22401485f85697ba842898fe75c0de0504c6139ba006dc5984d26326a3f0b731dc64ff522a9723178bf773f3178e32c24239dfe7be88f1cb90fb47de581941e82fa23d357038be4c474aab4d2e"
+        },
+        "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+        "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "rev": 1
+      },
+      "error": "bad_contact_card"
+    },
+    {
+      "id": "open-other-key",
+      "description": "A box under another contact key is refused",
+      "operation": "open_contact_card",
+      "inputs": {
+        "key": { "hex": "0c56ab2d3d8ed0b2d5076d43c42e28515f8bc7ddb948ee625ec6cccdbb34089a" },
+        "box": {
+          "hex": "a3616e582031ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352617601667365616c6564588e6704f14bf6c314bfd3c55ae4d927378590ce745830a7ed00bbc2884c591bb60e3d84972a5610186940d322679717596221ab3a7c04ea31c5add09b3313fe38f1ba22401485f85697ba842898fe75c0de0504c6139ba006dc5984d26326a3f0b731dc64ff522a9723178bf773f3178e32c24239dfe7be88f1cb90fb47de581941e82fa23d357038be4c474aab4d2f"
+        },
+        "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+        "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "rev": 1
+      },
+      "error": "bad_contact_card"
+    },
+    {
+      "id": "open-short-sealed",
+      "description": "A sealed shorter than its tag doesn't open",
+      "operation": "open_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "box": { "hex": "a3616e582031ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352617601667365616c65644f6704f14bf6c314bfd3c55ae4d92737" },
+        "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+        "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "rev": 1
+      },
+      "error": "bad_contact_card"
+    },
+    {
+      "id": "open-box-1025",
+      "description": "A box of 1025 bytes is refused before it is read",
+      "operation": "open_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "box": {
+          "hex": "a3616e582031ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352617601667365616c65645903cf000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+        },
+        "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+        "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "rev": 1
+      },
+      "error": "malformed_card"
+    },
+    {
+      "id": "open-box-short-n",
+      "description": "A box whose n is 31 bytes is refused",
+      "operation": "open_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "box": {
+          "hex": "a3616e581f31ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca3617601667365616c6564588e6704f14bf6c314bfd3c55ae4d927378590ce745830a7ed00bbc2884c591bb60e3d84972a5610186940d322679717596221ab3a7c04ea31c5add09b3313fe38f1ba22401485f85697ba842898fe75c0de0504c6139ba006dc5984d26326a3f0b731dc64ff522a9723178bf773f3178e32c24239dfe7be88f1cb90fb47de581941e82fa23d357038be4c474aab4d2f"
+        },
+        "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+        "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "rev": 1
+      },
+      "error": "malformed_card"
+    },
+    {
+      "id": "open-box-fourth-member",
+      "description": "A box with a fourth member is refused",
+      "operation": "open_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "box": {
+          "hex": "a4616e582031ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352617601617700667365616c6564588e6704f14bf6c314bfd3c55ae4d927378590ce745830a7ed00bbc2884c591bb60e3d84972a5610186940d322679717596221ab3a7c04ea31c5add09b3313fe38f1ba22401485f85697ba842898fe75c0de0504c6139ba006dc5984d26326a3f0b731dc64ff522a9723178bf773f3178e32c24239dfe7be88f1cb90fb47de581941e82fa23d357038be4c474aab4d2f"
+        },
+        "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+        "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "rev": 1
+      },
+      "error": "malformed_card"
+    },
+    {
+      "id": "open-box-v-2",
+      "description": "A box of v 2 is refused",
+      "operation": "open_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "box": {
+          "hex": "a3616e582031ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352617602667365616c6564588e6704f14bf6c314bfd3c55ae4d927378590ce745830a7ed00bbc2884c591bb60e3d84972a5610186940d322679717596221ab3a7c04ea31c5add09b3313fe38f1ba22401485f85697ba842898fe75c0de0504c6139ba006dc5984d26326a3f0b731dc64ff522a9723178bf773f3178e32c24239dfe7be88f1cb90fb47de581941e82fa23d357038be4c474aab4d2f"
+        },
+        "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+        "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "rev": 1
+      },
+      "error": "malformed_card"
+    },
+    {
+      "id": "open-box-not-canonical",
+      "description": "A box whose map length takes more bytes than it needs is refused",
+      "operation": "open_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "box": {
+          "hex": "b90003616e582031ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352617601667365616c6564588e6704f14bf6c314bfd3c55ae4d927378590ce745830a7ed00bbc2884c591bb60e3d84972a5610186940d322679717596221ab3a7c04ea31c5add09b3313fe38f1ba22401485f85697ba842898fe75c0de0504c6139ba006dc5984d26326a3f0b731dc64ff522a9723178bf773f3178e32c24239dfe7be88f1cb90fb47de581941e82fa23d357038be4c474aab4d2f"
+        },
+        "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+        "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "rev": 1
+      },
+      "error": "malformed_card"
+    },
+    {
+      "id": "open-short-key",
+      "description": "A contact key of 31 bytes is refused",
+      "operation": "open_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c3882" },
+        "box": {
+          "hex": "a3616e582031ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352617601667365616c6564588e6704f14bf6c314bfd3c55ae4d927378590ce745830a7ed00bbc2884c591bb60e3d84972a5610186940d322679717596221ab3a7c04ea31c5add09b3313fe38f1ba22401485f85697ba842898fe75c0de0504c6139ba006dc5984d26326a3f0b731dc64ff522a9723178bf773f3178e32c24239dfe7be88f1cb90fb47de581941e82fa23d357038be4c474aab4d2f"
+        },
+        "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+        "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "rev": 1
+      },
+      "error": "malformed_card"
+    },
+    {
+      "id": "open-rev-2-32",
+      "description": "A rev past 2^32 - 1 is refused",
+      "operation": "open_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "box": {
+          "hex": "a3616e582031ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352617601667365616c6564588e6704f14bf6c314bfd3c55ae4d927378590ce745830a7ed00bbc2884c591bb60e3d84972a5610186940d322679717596221ab3a7c04ea31c5add09b3313fe38f1ba22401485f85697ba842898fe75c0de0504c6139ba006dc5984d26326a3f0b731dc64ff522a9723178bf773f3178e32c24239dfe7be88f1cb90fb47de581941e82fa23d357038be4c474aab4d2f"
+        },
+        "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+        "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "rev": 4294967296
+      },
+      "error": "malformed_card"
+    },
+    {
+      "id": "open-card-other-rev",
+      "description": "A box whose card says another rev than the box was sealed for is refused",
+      "operation": "open_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "box": {
+          "hex": "a3616e582031ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352617601667365616c6564588e6704f14bf6c314bfd3c55ae4d927378590ce745830a7ed00bbc2884c591bb60e3d84972a5610186940d322679717596221ab3a7c04ea31c5add39b3313fe38f1ba22401485f85697ba842898fe75c0de0504c6139ba006dc5984d26326a3f0b731dc64ff522a9723178bf773f3178e32c24239dfe7be88f1cb90fb47de588ca1484c19a0d25e31962652be627ef6"
+        },
+        "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+        "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "rev": 1
+      },
+      "error": "bad_contact_card"
+    },
+    {
+      "id": "open-card-other-to",
+      "description": "A box whose card names another reader than the box was sealed for is refused",
+      "operation": "open_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "box": {
+          "hex": "a3616e582031ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352617601667365616c6564588e6704f14bf6c314bfd3c55ae4d927378590ce745830e968d57af7c716266ac67b3bb73146d99e906686bc2f71512efd8424658de7bbea31c5add09b3313fe38f1ba22401485f85697ba842898fe75c0de0504c6139ba006dc5984d26326a3f0b731dc64ff522a9723178bf773f3178e32c24239dfe7be88f1cb90fb47de58a30b3a3f8d82fea381c9ec9fc5b5dddc"
+        },
+        "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+        "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "rev": 1
+      },
+      "error": "bad_contact_card"
+    },
+    {
+      "id": "open-card-member-more",
+      "description": "A card with a member more than rule 55's is refused",
+      "operation": "open_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "box": {
+          "hex": "a3616e582031ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352617601667365616c656458966804f14bf6c314bfd3c55ae4d927378590ce745830a7ed00bbc2884c591bb60e3d84972a5610186940d322679717596221ab3a7c04ea31c5add09b3313fe38f1ba22401485f85697ba842898fe75c0de0504c6139ba006dc5984d26326a3f0b731dc64ff522a9723178bf773fe049438d7590daceab592f1ce83eb5dd45797ca5eed02102d53f51ff7ada8ae0d4580f6e7af8ba1996d"
+        },
+        "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+        "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "rev": 1
+      },
+      "error": "malformed_card"
+    },
+    {
+      "id": "open-card-member-missing",
+      "description": "A card without its creature is refused",
+      "operation": "open_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "box": {
+          "hex": "a3616e582031ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352617601667365616c6564587c6604f14bf6c314bfd3c55ae4d927378590ce745830a7ed00bbc2884c591bb60e3d84972a5610186940d322679717596221ab3a7c04ea31c5add09b3313fe38f1ba22401485f85697ba842898fe75c0de0504c6139ba006dc5984d26326a3f0b731dc64ff522a9723178bf7731290f6e52fc1c6a7aa780af71c89ebed"
+        },
+        "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+        "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "rev": 1
+      },
+      "error": "malformed_card"
+    },
+    {
+      "id": "open-card-v-2",
+      "description": "A card of v 2 is refused",
+      "operation": "open_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "box": {
+          "hex": "a3616e582031ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352617601667365616c6564588e6704f148f6c314bfd3c55ae4d927378590ce745830a7ed00bbc2884c591bb60e3d84972a5610186940d322679717596221ab3a7c04ea31c5add09b3313fe38f1ba22401485f85697ba842898fe75c0de0504c6139ba006dc5984d26326a3f0b731dc64ff522a9723178bf773f3178e32c24239dfe7be88f1cb90fb47de58e30bbe8daf072febee90f9aa14369826"
+        },
+        "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+        "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "rev": 1
+      },
+      "error": "malformed_card"
+    },
+    {
+      "id": "open-card-not-canonical",
+      "description": "A card whose map length takes more bytes than it needs is refused",
+      "operation": "open_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "box": {
+          "hex": "a3616e582031ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352617601667365616c6564588f7862e63c95c001d0c8c55b4662633bd4f3d86f6f48611814a086cc15a091b4236a24fd70dc67012e293ce47f5911969fd84077a9f12920d2bea7fe3107e33ac4c20e8e5d8cefb880a5797da996428b17a9ec83e04793ae24e0c394cb5b5f99d62f456ef05e22970e3e87ff72ff1c9f25c65738d8f0b388fcca93f94ad9509828d1fe734335a0b2dd1d12406ecee305"
+        },
+        "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+        "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "rev": 1
+      },
+      "error": "malformed_card"
+    },
+    {
+      "id": "open-card-not-a-map",
+      "description": "A card that is no map is refused",
+      "operation": "open_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "box": {
+          "hex": "a3616e582031ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352617601667365616c6564524164176c8336e2dd21177cb6d3c9bc05d40e"
+        },
+        "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+        "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "rev": 1
+      },
+      "error": "malformed_card"
+    },
+    {
+      "id": "seal-name-65",
+      "description": "A name of 65 code points is refused",
+      "operation": "seal_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "n": { "hex": "31ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352" },
+        "card": {
+          "v": 1,
+          "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+          "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+          "rev": 1,
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "creature": "hedgehog",
+          "at": 1800000000001
+        }
+      },
+      "error": "malformed_card"
+    },
+    {
+      "id": "seal-name-empty",
+      "description": "An empty name is refused",
+      "operation": "seal_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "n": { "hex": "31ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352" },
+        "card": {
+          "v": 1,
+          "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+          "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+          "rev": 1,
+          "name": "",
+          "creature": "hedgehog",
+          "at": 1800000000001
+        }
+      },
+      "error": "malformed_card"
+    },
+    {
+      "id": "seal-name-not-nfc",
+      "description": "A name not in NFC is refused",
+      "operation": "seal_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "n": { "hex": "31ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352" },
+        "card": {
+          "v": 1,
+          "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+          "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+          "rev": 1,
+          "name": "Zoe\u0308",
+          "creature": "hedgehog",
+          "at": 1800000000001
+        }
+      },
+      "error": "malformed_card"
+    },
+    {
+      "id": "seal-name-u202e",
+      "description": "A name holding a right-to-left override is refused",
+      "operation": "seal_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "n": { "hex": "31ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352" },
+        "card": {
+          "v": 1,
+          "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+          "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+          "rev": 1,
+          "name": "Sam\u202e",
+          "creature": "hedgehog",
+          "at": 1800000000001
+        }
+      },
+      "error": "malformed_card"
+    },
+    {
+      "id": "seal-name-u200e",
+      "description": "A name holding a left-to-right mark is refused",
+      "operation": "seal_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "n": { "hex": "31ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352" },
+        "card": {
+          "v": 1,
+          "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+          "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+          "rev": 1,
+          "name": "Sam\u200e",
+          "creature": "hedgehog",
+          "at": 1800000000001
+        }
+      },
+      "error": "malformed_card"
+    },
+    {
+      "id": "seal-name-u2066",
+      "description": "A name holding a left-to-right isolate is refused",
+      "operation": "seal_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "n": { "hex": "31ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352" },
+        "card": {
+          "v": 1,
+          "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+          "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+          "rev": 1,
+          "name": "Sam\u2066",
+          "creature": "hedgehog",
+          "at": 1800000000001
+        }
+      },
+      "error": "malformed_card"
+    },
+    {
+      "id": "seal-name-u061c",
+      "description": "A name holding an Arabic letter mark is refused",
+      "operation": "seal_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "n": { "hex": "31ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352" },
+        "card": {
+          "v": 1,
+          "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+          "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+          "rev": 1,
+          "name": "Sam\u061c",
+          "creature": "hedgehog",
+          "at": 1800000000001
+        }
+      },
+      "error": "malformed_card"
+    },
+    {
+      "id": "seal-name-u200b",
+      "description": "A name holding a zero-width space is refused",
+      "operation": "seal_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "n": { "hex": "31ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352" },
+        "card": {
+          "v": 1,
+          "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+          "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+          "rev": 1,
+          "name": "Sam\u200b",
+          "creature": "hedgehog",
+          "at": 1800000000001
+        }
+      },
+      "error": "malformed_card"
+    },
+    {
+      "id": "seal-name-u2060",
+      "description": "A name holding a word joiner is refused",
+      "operation": "seal_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "n": { "hex": "31ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352" },
+        "card": {
+          "v": 1,
+          "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+          "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+          "rev": 1,
+          "name": "Sam\u2060",
+          "creature": "hedgehog",
+          "at": 1800000000001
+        }
+      },
+      "error": "malformed_card"
+    },
+    {
+      "id": "seal-name-ufeff",
+      "description": "A name holding a zero-width no-break space is refused",
+      "operation": "seal_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "n": { "hex": "31ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352" },
+        "card": {
+          "v": 1,
+          "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+          "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+          "rev": 1,
+          "name": "Sam\ufeff",
+          "creature": "hedgehog",
+          "at": 1800000000001
+        }
+      },
+      "error": "malformed_card"
+    },
+    {
+      "id": "seal-name-u2028",
+      "description": "A name holding a line separator is refused",
+      "operation": "seal_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "n": { "hex": "31ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352" },
+        "card": {
+          "v": 1,
+          "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+          "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+          "rev": 1,
+          "name": "Sam\u2028",
+          "creature": "hedgehog",
+          "at": 1800000000001
+        }
+      },
+      "error": "malformed_card"
+    },
+    {
+      "id": "seal-name-u0007",
+      "description": "A name holding a control character is refused",
+      "operation": "seal_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "n": { "hex": "31ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352" },
+        "card": {
+          "v": 1,
+          "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+          "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+          "rev": 1,
+          "name": "Sam\u0007",
+          "creature": "hedgehog",
+          "at": 1800000000001
+        }
+      },
+      "error": "malformed_card"
+    },
+    {
+      "id": "seal-name-ending-space",
+      "description": "A name ending in a space is refused",
+      "operation": "seal_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "n": { "hex": "31ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352" },
+        "card": {
+          "v": 1,
+          "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+          "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+          "rev": 1,
+          "name": "Sam ",
+          "creature": "hedgehog",
+          "at": 1800000000001
+        }
+      },
+      "error": "malformed_card"
+    },
+    {
+      "id": "seal-name-starting-space",
+      "description": "A name starting with a no-break space is refused",
+      "operation": "seal_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "n": { "hex": "31ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352" },
+        "card": {
+          "v": 1,
+          "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+          "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+          "rev": 1,
+          "name": "\u00a0Sam",
+          "creature": "hedgehog",
+          "at": 1800000000001
+        }
+      },
+      "error": "malformed_card"
+    },
+    {
+      "id": "seal-creature-not-a-name",
+      "description": "A creature that isn't a name is refused",
+      "operation": "seal_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "n": { "hex": "31ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352" },
+        "card": {
+          "v": 1,
+          "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+          "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+          "rev": 1,
+          "name": "Hamed",
+          "creature": "Hedgehog",
+          "at": 1800000000001
+        }
+      },
+      "error": "malformed_card"
+    },
+    {
+      "id": "seal-creature-33",
+      "description": "A creature of 33 characters is refused",
+      "operation": "seal_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "n": { "hex": "31ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352" },
+        "card": {
+          "v": 1,
+          "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+          "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+          "rev": 1,
+          "name": "Hamed",
+          "creature": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "at": 1800000000001
+        }
+      },
+      "error": "malformed_card"
+    },
+    {
+      "id": "seal-rev-2-32",
+      "description": "A rev of 2^32 is refused",
+      "operation": "seal_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "n": { "hex": "31ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352" },
+        "card": {
+          "v": 1,
+          "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+          "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+          "rev": 4294967296,
+          "name": "Hamed",
+          "creature": "hedgehog",
+          "at": 1800000000001
+        }
+      },
+      "error": "malformed_card"
+    },
+    {
+      "id": "seal-birthday-02-30",
+      "description": "No 30 February",
+      "operation": "seal_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "n": { "hex": "31ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352" },
+        "card": {
+          "v": 1,
+          "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+          "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+          "rev": 1,
+          "name": "Hamed",
+          "creature": "hedgehog",
+          "at": 1800000000001,
+          "birthday": "02-30"
+        }
+      },
+      "error": "malformed_card"
+    },
+    {
+      "id": "seal-birthday-2026-02-29",
+      "description": "No 29 February in 2026",
+      "operation": "seal_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "n": { "hex": "31ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352" },
+        "card": {
+          "v": 1,
+          "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+          "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+          "rev": 1,
+          "name": "Hamed",
+          "creature": "hedgehog",
+          "at": 1800000000001,
+          "birthday": "2026-02-29"
+        }
+      },
+      "error": "malformed_card"
+    },
+    {
+      "id": "seal-birthday-year-0",
+      "description": "No year 0",
+      "operation": "seal_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "n": { "hex": "31ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352" },
+        "card": {
+          "v": 1,
+          "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+          "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+          "rev": 1,
+          "name": "Hamed",
+          "creature": "hedgehog",
+          "at": 1800000000001,
+          "birthday": "0000-01-01"
+        }
+      },
+      "error": "malformed_card"
+    },
+    {
+      "id": "seal-birthday-13-01",
+      "description": "No thirteenth month",
+      "operation": "seal_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "n": { "hex": "31ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352" },
+        "card": {
+          "v": 1,
+          "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+          "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+          "rev": 1,
+          "name": "Hamed",
+          "creature": "hedgehog",
+          "at": 1800000000001,
+          "birthday": "13-01"
+        }
+      },
+      "error": "malformed_card"
+    },
+    {
+      "id": "seal-birthday-1-1",
+      "description": "A month and day of one digit each are refused",
+      "operation": "seal_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "n": { "hex": "31ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352" },
+        "card": {
+          "v": 1,
+          "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+          "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+          "rev": 1,
+          "name": "Hamed",
+          "creature": "hedgehog",
+          "at": 1800000000001,
+          "birthday": "1-1"
+        }
+      },
+      "error": "malformed_card"
+    },
+    {
+      "id": "seal-contact-card-no-reader",
+      "description": "A contact card of rev 1 always names its reader",
+      "operation": "seal_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "n": { "hex": "31ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352" },
+        "card": {
+          "v": 1,
+          "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+          "to": { "hex": "0000000000000000000000000000000000000000000000000000000000000000" },
+          "rev": 1,
+          "name": "Hamed",
+          "creature": "hedgehog",
+          "at": 1800000000001
+        }
+      },
+      "error": "malformed_card"
+    },
+    {
+      "id": "seal-invite-card-with-reader",
+      "description": "An invite card of rev 0 has no reader yet",
+      "operation": "seal_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "n": { "hex": "31ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352" },
+        "card": {
+          "v": 1,
+          "from": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+          "to": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+          "rev": 0,
+          "name": "Sam",
+          "creature": "fox",
+          "at": 1800000000000
+        }
+      },
+      "error": "malformed_card"
+    },
+    {
+      "id": "seal-short-n",
+      "description": "An n of 31 bytes is refused",
+      "operation": "seal_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "n": { "hex": "31ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca3" },
+        "card": {
+          "v": 1,
+          "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+          "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+          "rev": 1,
+          "name": "Hamed",
+          "creature": "hedgehog",
+          "at": 1800000000001
+        }
+      },
+      "error": "malformed_card"
+    },
+    {
+      "id": "seal-short-key",
+      "description": "A contact key of 31 bytes is refused",
+      "operation": "seal_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c3882" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "n": { "hex": "31ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352" },
+        "card": {
+          "v": 1,
+          "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+          "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+          "rev": 1,
+          "name": "Hamed",
+          "creature": "hedgehog",
+          "at": 1800000000001
+        }
+      },
+      "error": "malformed_card"
+    },
+    {
+      "id": "seal-name-64-four-byte",
+      "description": "A name of 64 code points of four bytes each is taken",
+      "operation": "seal_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "n": { "hex": "31ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352" },
+        "card": {
+          "v": 1,
+          "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+          "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+          "rev": 1,
+          "name": "\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94",
+          "creature": "hedgehog",
+          "at": 1800000000001
+        }
+      },
+      "expected": {
+        "box": {
+          "hex": "a3616e582031ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352617601667365616c656459018b6704f14bf6c314bfd3c55ae4d927378590ce745830a7ed00bbc2884c591bb60e3d84972a5610186940d322679717596221ab3a7c04ea31c5add09b3313fe38f1ba22401485f85697ba842898fe75c0de0504c6139ba006dc5984d26326a3f0b731dc64ff522a8b6a76160db10f8463f137c6d30b16267f323b07018925cf6009ae7af8ded6c49e6c624d48c809e199fd97e3b0463291e1eeb5a3bd68a666b0925ac9e02bbbdeab23f4273d24b2fcf60e8f79c98b35456a6d665c9469ccee7f4c67c495a935d19d8de9f0974e615df891c8bcec26c777b7ff95c3166db48f970c3472746755d32826ab6bf66b1c8e4a416333c0def56462d77d32bf9c477e29b7f9f5ba05d079952f2c855210d7cfca12e75a99da251d546e699d8ee6ceafdfb74ccb27356d9fcd095e59393adeb8347544d9a02f0fae298acd8d3c171923dd40de5745c2c968f8cec46adbbb31a4c5b6634de8f53fe9a53a86f8d3df1e8b444f36397ced702e6fbd1120a4c3e0e8f33d1baa6849ee664fbb4d031c608019cba1a0fa6c4475700296474a8a"
+        }
+      }
+    },
+    {
+      "id": "open-name-64-four-byte",
+      "description": "And opens again",
+      "operation": "open_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "box": {
+          "hex": "a3616e582031ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352617601667365616c656459018b6704f14bf6c314bfd3c55ae4d927378590ce745830a7ed00bbc2884c591bb60e3d84972a5610186940d322679717596221ab3a7c04ea31c5add09b3313fe38f1ba22401485f85697ba842898fe75c0de0504c6139ba006dc5984d26326a3f0b731dc64ff522a8b6a76160db10f8463f137c6d30b16267f323b07018925cf6009ae7af8ded6c49e6c624d48c809e199fd97e3b0463291e1eeb5a3bd68a666b0925ac9e02bbbdeab23f4273d24b2fcf60e8f79c98b35456a6d665c9469ccee7f4c67c495a935d19d8de9f0974e615df891c8bcec26c777b7ff95c3166db48f970c3472746755d32826ab6bf66b1c8e4a416333c0def56462d77d32bf9c477e29b7f9f5ba05d079952f2c855210d7cfca12e75a99da251d546e699d8ee6ceafdfb74ccb27356d9fcd095e59393adeb8347544d9a02f0fae298acd8d3c171923dd40de5745c2c968f8cec46adbbb31a4c5b6634de8f53fe9a53a86f8d3df1e8b444f36397ced702e6fbd1120a4c3e0e8f33d1baa6849ee664fbb4d031c608019cba1a0fa6c4475700296474a8a"
+        },
+        "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+        "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "rev": 1
+      },
+      "expected": {
+        "card": {
+          "v": 1,
+          "at": 1800000000001,
+          "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+          "rev": 1,
+          "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+          "name": "\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94\ud83e\udd94",
+          "creature": "hedgehog"
+        }
+      }
+    },
+    {
+      "id": "seal-creature-dragon",
+      "description": "A creature no device offers is taken: a reader draws it as the hedgehog",
+      "operation": "seal_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "n": { "hex": "31ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352" },
+        "card": {
+          "v": 1,
+          "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+          "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+          "rev": 1,
+          "name": "Hamed",
+          "creature": "dragon",
+          "at": 1800000000001
+        }
+      },
+      "expected": {
+        "box": {
+          "hex": "a3616e582031ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352617601667365616c6564588c6704f14bf6c314bfd3c55ae4d927378590ce745830a7ed00bbc2884c591bb60e3d84972a5610186940d322679717596221ab3a7c04ea31c5add09b3313fe38f1ba22401485f85697ba842898fe75c0de0504c6139ba006dc5984d26326a3f0b731dc64ff522a9723178bf773f3178e32c24239dfe7b084e6ce90f141a84e5c31ad78c490fb3126f91a1ab3cf"
+        }
+      }
+    },
+    {
+      "id": "seal-birthday-02-29",
+      "description": "02-29 with no year is taken, read as in a leap year",
+      "operation": "seal_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "n": { "hex": "31ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352" },
+        "card": {
+          "v": 1,
+          "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+          "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+          "rev": 1,
+          "name": "Hamed",
+          "creature": "hedgehog",
+          "at": 1800000000001,
+          "birthday": "02-29"
+        }
+      },
+      "expected": {
+        "box": {
+          "hex": "a3616e582031ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352617601667365616c6564589d6804f14bf6c314bfd3c55ae4d927378590ce745830a7ed00bbc2884c591bb60e3d84972a5610186940d322679717596221ab3a7c04ea31c5add09b3313fe38f1ba22401485f85697ba842898fe75c0de0504c6139ba006dc5984d26326a3f0b731dc64ff522a9723178bf773f3169525d75e28ccfbb3d0a682c5a747d24d9ace4eff151d2a5c64ae91d8bf01fa427c2d7bb74fed8b55404a528a88e260"
+        }
+      }
+    },
+    {
+      "id": "seal-rev-highest",
+      "description": "The highest rev, 2^32 - 1, is taken",
+      "operation": "seal_contact_card",
+      "inputs": {
+        "key": { "hex": "953259f711a8c88bf85904b9ebbe9757fd430813dbeceec393691d373c388282" },
+        "invite": { "hex": "e19c6f8d8f7386d0787284cd8813e766" },
+        "n": { "hex": "31ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352" },
+        "card": {
+          "v": 1,
+          "from": { "hex": "0cc28b82957b6c738edbea82b5fe379b7336c5192a827ac384c26a17eb82e3fd" },
+          "to": { "hex": "e613071c581c45bc3634194eee84de54233a7d14fb3d25ebed22df26cd8055a0" },
+          "rev": 4294967295,
+          "name": "Hamed",
+          "creature": "hedgehog",
+          "at": 1800000000001
+        }
+      },
+      "expected": {
+        "box": {
+          "hex": "a3616e582031ce202e5875d3529ffd09c5fcb05149fa07de91227526cbf9612e51fa8ca352617601667365616c656458926704f14bf6c314bfd3c55ae4d927378590ce745830a7ed00bbc2884c591bb60e3d84972a5610186940d322679717596221ab3a7c04ea31c5adcb00aa9e6e31cfe841efc72761ef704b9f881e0f4ee5031cc20ee119f9b263832a9273f2ccb03edb53887dc22b9c0a1b83f75ffa199933cb553ec8e3a295e6ca9ff64ad5589ac755eda19a52facf2bd97f7e782ad94b6ed442"
+        }
+      }
+    },
+    {
+      "id": "safety-code",
+      "description": "An account's safety code and its text",
+      "operation": "safety_code",
+      "inputs": {
+        "account": { "hex": "3b28669725b244f3b47f1bb4d97a661a3069da20cef9d1e7429cd3d39511e3d2" },
+        "identity": { "hex": "3108197f62cda03ce2d28eedd5592d9b4e2c3f71d47580f83ec20e43ee06b92b" }
+      },
+      "expected": { "code": { "hex": "558a1fb17c4ca9d52397e2620788a7e8768b37c4346580c4535d2d944bef5a7d" }, "text": "53020 32279 69799 47940 37075 52015" }
+    },
+    {
+      "id": "safety-code-other-account",
+      "description": "Another account's code",
+      "operation": "safety_code",
+      "inputs": {
+        "account": { "hex": "49751d4f33f68e5efddb88f9b2eb2e465832c270b03aa106e5a0264e011e4466" },
+        "identity": { "hex": "3c6c0ee11d9796ee0cc85f7a8e9fd0ccbee8663d728e761fefdff71f591abb51" }
+      },
+      "expected": { "code": { "hex": "5bd2ba1495b98fe25db1e7a77d4d31f8f44995fd5ea8f3915ee9950b85621541" }, "text": "34261 26769 52209 52637 60574 40194" }
+    },
+    {
+      "id": "safety-code-other-identity",
+      "description": "The same account under another identity has another code",
+      "operation": "safety_code",
+      "inputs": {
+        "account": { "hex": "3b28669725b244f3b47f1bb4d97a661a3069da20cef9d1e7429cd3d39511e3d2" },
+        "identity": { "hex": "3c6c0ee11d9796ee0cc85f7a8e9fd0ccbee8663d728e761fefdff71f591abb51" }
+      },
+      "expected": { "code": { "hex": "bd221893393bf8db236c7e9caf638aed08949dbf33992baf58df83ce3a8e94aa" }, "text": "54841 81484 19274 06591 09080 37710" }
+    },
+    {
+      "id": "safety-code-leading-zeros",
+      "description": "A group below 10000 is written with its leading zeros",
+      "operation": "safety_code",
+      "inputs": {
+        "account": { "hex": "3b28669725b244f3b47f1bb4d97a661a3069da20cef9d1e7429cd3d39511e3d2" },
+        "identity": { "hex": "f6cb0947bbc269dbbbe472e0828ef043dd928ca96effccd637bdc9c74b963b8d" }
+      },
+      "expected": { "code": { "hex": "2e67499da26b4dfd71d05aaa0e0ab1cd824914fcda1d0172b6e7b7a55537bde6" }, "text": "73346 56048 03601 23260 04694 11159" }
+    },
+    {
+      "id": "safety-code-short-account",
+      "description": "An account id of 31 bytes is refused",
+      "operation": "safety_code",
+      "inputs": {
+        "account": { "hex": "3b28669725b244f3b47f1bb4d97a661a3069da20cef9d1e7429cd3d39511e3" },
+        "identity": { "hex": "3108197f62cda03ce2d28eedd5592d9b4e2c3f71d47580f83ec20e43ee06b92b" }
+      },
+      "error": "malformed_input"
+    },
+    {
+      "id": "safety-code-long-identity",
+      "description": "An identity key of 33 bytes is refused",
+      "operation": "safety_code",
+      "inputs": {
+        "account": { "hex": "3b28669725b244f3b47f1bb4d97a661a3069da20cef9d1e7429cd3d39511e3d2" },
+        "identity": { "hex": "3108197f62cda03ce2d28eedd5592d9b4e2c3f71d47580f83ec20e43ee06b92b00" }
+      },
+      "error": "malformed_input"
     },
     {
       "id": "store-held",

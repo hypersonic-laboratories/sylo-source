@@ -98,7 +98,7 @@ fn verify_person(inputs: In<'_>) -> Outcome {
     let pin = if inputs.has("pin") { Some(pinned_of(inputs.object("pin")?)?) } else { None };
     // The spec's operation is a full device's, which follows handoffs; `handoffs` false is anyone else's check.
     let handoffs = if inputs.has("handoffs") && !inputs.boolean("handoffs")? { Handoffs::Left } else { Handoffs::Followed };
-    let person = peers::verify_person(&inputs.array_of("contact")?, &served, pin.as_ref(), handoffs)?;
+    let person = peers::verify_person(&inputs.array_of("contact")?, &served, pin.as_ref(), inputs.optional_bytes("first_id")?, handoffs)?;
     let out = pinned_out(Out::new(), &person.pinned)?.tree("moved", Tree::Bool(person.moved));
     match person.card {
         Some(card) => out.int("epoch", card.epoch.into())?.bytes("kid", &card.kid).bytes("spk", &card.spk).done(),

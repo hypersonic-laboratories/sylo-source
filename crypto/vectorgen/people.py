@@ -6,25 +6,28 @@
 
 Expected outputs are never written by hand: each case states its inputs and, for a refusal, the code it means to reach, and this file's own
 implementation of the spec computes the outputs and confirms the code. It uses only Python's standard library: HKDF is its own, checked against
-RFC 5869's test case 3 (no salt) before anything is written. CI runs `--check`, packages/vectors/src/people.test.ts checks every case of the
-invite operations again with Node's own HKDF and HMAC, and apps/edge/src/peer-store.test.ts runs every `peer_store` case against the code a
-person's Sylo runs, with the crypto core reading each envelope's header.
+RFC 5869's test case 3 (no salt), and ChaCha20-Poly1305 is its own, checked against RFC 8439's AEAD test vector (section 2.8.2), before anything
+is written. CI runs `--check`, packages/vectors/src/people.test.ts checks every case of the invite and card operations again with Node's own
+HKDF, HMAC, SHA-256 and ChaCha20-Poly1305, and apps/edge/src/peer-store.test.ts runs every `peer_store` case against the code a person's Sylo
+runs, with the crypto core reading each envelope's header.
 """
 
 from __future__ import annotations
 
 import argparse
 import base64
+import calendar
 import hashlib
 import hmac
 import json
 import re
 import sys
+import unicodedata
 from pathlib import Path
 from typing import Any
 
 SPEC = "people"
-VERSION = "1.4"
+VERSION = "1.6"
 ROOT = Path(__file__).resolve().parents[2]
 VECTOR_FILE = ROOT / "docs" / "specs" / SPEC / "v1.vectors.json"
 
@@ -36,6 +39,12 @@ ID_BYTES = 16
 SECRET_BYTES = 32
 ACCOUNT_BYTES = 32
 MAC_BYTES = 32
+FIRST_BYTES = 32
+KEY_BYTES = 32
+N_BYTES = 32
+BOX_LIMIT = 1024
+MAX_REV = 2**32 - 1
+MAX_INT = 2**53 - 1
 
 
 class Refused(Exception):
@@ -133,14 +142,15 @@ def from_b64u(text: str, size: int) -> bytes:
     return data
 
 
-# The people spec: rules 21 to 29.
+# The people spec: rules 21 to 29 and 54 to 56, as of 1.6.
 
 
-def write_invite_link(host: str, invite: bytes, secret: bytes, inviter: bytes) -> str:
+def write_invite_link(host: str, invite: bytes, secret: bytes, inviter: bytes, first: bytes) -> str:
     require(len(invite) == ID_BYTES, "malformed_invite", "an invite id is 16 bytes")
     require(len(secret) == SECRET_BYTES, "malformed_invite", "a secret is 32 bytes")
     require(len(inviter) == ACCOUNT_BYTES, "malformed_invite", "an account id is 32 bytes")
-    return f"https://{host}/i#1.{b64u(invite)}.{b64u(secret)}.{b64u(inviter)}"
+    require(len(first) == FIRST_BYTES, "malformed_invite", "a first id is 32 bytes")
+    return f"https://{host}/i#2.{b64u(invite)}.{b64u(secret)}.{b64u(inviter)}.{b64u(first)}"
 
 
 VERSION_TEXT = re.compile(r"^[1-9][0-9]{0,8}$")
@@ -153,15 +163,18 @@ def read_invite_link(url: str, link_host: str) -> dict[str, Value]:
         raise Refused("groups_not_yet", "a group link is reserved")
     require(url.startswith(person), "not_an_invite_link", "not this build's invite link form")
     parts = url[len(person) :].split(".")
-    if VERSION_TEXT.fullmatch(parts[0]) is not None and parts[0] != "1":
+    if parts[0] == "1":
+        raise Refused("invite_too_old", "a link of form 1, which no build of 1.6 takes")
+    if VERSION_TEXT.fullmatch(parts[0]) is not None and parts[0] != "2":
         raise Refused("unknown_invite_version", "a later version's link")
-    require(parts[0] == "1", "malformed_invite", "no version 1")
-    require(len(parts) == 4, "malformed_invite", "not four parts")
+    require(parts[0] == "2", "malformed_invite", "no version 2")
+    require(len(parts) == 5, "malformed_invite", "not five parts")
     return {
         "kind": "person",
         "invite": from_b64u(parts[1], ID_BYTES),
         "secret": from_b64u(parts[2], SECRET_BYTES),
         "inviter": from_b64u(parts[3], ACCOUNT_BYTES),
+        "first": from_b64u(parts[4], FIRST_BYTES),
     }
 
 
@@ -200,6 +213,302 @@ def check_join_proof(secret: bytes, inviter: bytes, invite: bytes, redeemer: byt
     return {"valid": True}
 
 
+def accept_proof(secret: bytes, inviter: bytes, invite: bytes, redeemer: bytes, first: bytes) -> bytes:
+    """Rule 28 from 1.6: the proof binds the redeemer's own first id under the tag `sylo/v1/invite-accept`."""
+    sizes(secret, inviter, invite)
+    require(len(redeemer) == ACCOUNT_BYTES, "malformed_invite", "an account id is 32 bytes")
+    require(len(first) == FIRST_BYTES, "malformed_invite", "a first id is 32 bytes")
+    mac_key = invite_keys(secret, inviter, invite)["mac_key"]
+    return hmac.new(mac_key, tagged("sylo/v1/invite-accept", inviter, invite, redeemer, first), hashlib.sha256).digest()
+
+
+def check_accept_proof(secret: bytes, inviter: bytes, invite: bytes, redeemer: bytes, first: bytes, mac: bytes) -> dict[str, Value]:
+    expected = accept_proof(secret, inviter, invite, redeemer, first)
+    require(len(mac) == MAC_BYTES, "bad_join_proof", "a join proof's MAC is 32 bytes")
+    require(hmac.compare_digest(expected, mac), "bad_join_proof", "the MAC does not verify")
+    return {"valid": True}
+
+
+def contact_key(secret: bytes, inviter: bytes, invite: bytes) -> bytes:
+    """Rule 54: the key every card between the two accounts linked through the invite is sealed under."""
+    sizes(secret, inviter, invite)
+    return hkdf(secret, tagged("sylo/v1/contact-key", inviter, invite))
+
+
+# ChaCha20-Poly1305 (RFC 8439), for the card's box (rule 56).
+
+
+def chacha20_block(key: bytes, counter: int, nonce: bytes) -> bytes:
+    def rotl(value: int, by: int) -> int:
+        return ((value << by) & 0xFFFFFFFF) | (value >> (32 - by))
+
+    def quarter(state: list[int], a: int, b: int, c: int, d: int) -> None:
+        state[a] = (state[a] + state[b]) & 0xFFFFFFFF
+        state[d] = rotl(state[d] ^ state[a], 16)
+        state[c] = (state[c] + state[d]) & 0xFFFFFFFF
+        state[b] = rotl(state[b] ^ state[c], 12)
+        state[a] = (state[a] + state[b]) & 0xFFFFFFFF
+        state[d] = rotl(state[d] ^ state[a], 8)
+        state[c] = (state[c] + state[d]) & 0xFFFFFFFF
+        state[b] = rotl(state[b] ^ state[c], 7)
+
+    words = [0x61707865, 0x3320646E, 0x79622D32, 0x6B206574]
+    words += [int.from_bytes(key[i : i + 4], "little") for i in range(0, 32, 4)]
+    words += [counter] + [int.from_bytes(nonce[i : i + 4], "little") for i in range(0, 12, 4)]
+    state = list(words)
+    for _ in range(10):
+        quarter(state, 0, 4, 8, 12)
+        quarter(state, 1, 5, 9, 13)
+        quarter(state, 2, 6, 10, 14)
+        quarter(state, 3, 7, 11, 15)
+        quarter(state, 0, 5, 10, 15)
+        quarter(state, 1, 6, 11, 12)
+        quarter(state, 2, 7, 8, 13)
+        quarter(state, 3, 4, 9, 14)
+    return b"".join(((state[i] + words[i]) & 0xFFFFFFFF).to_bytes(4, "little") for i in range(16))
+
+
+def chacha20(key: bytes, counter: int, nonce: bytes, data: bytes) -> bytes:
+    out = bytearray()
+    for block in range(0, len(data), 64):
+        stream = chacha20_block(key, counter + block // 64, nonce)
+        out += bytes(a ^ b for a, b in zip(data[block : block + 64], stream))
+    return bytes(out)
+
+
+def poly1305(key: bytes, message: bytes) -> bytes:
+    r = int.from_bytes(key[:16], "little") & 0x0FFFFFFC0FFFFFFC0FFFFFFC0FFFFFFF
+    s = int.from_bytes(key[16:32], "little")
+    p = (1 << 130) - 5
+    accumulator = 0
+    for at in range(0, len(message), 16):
+        accumulator = (accumulator + int.from_bytes(message[at : at + 16] + b"\x01", "little")) * r % p
+    return ((accumulator + s) % (1 << 128)).to_bytes(16, "little")
+
+
+def aead_mac_data(ad: bytes, ciphertext: bytes) -> bytes:
+    def pad(data: bytes) -> bytes:
+        return bytes(-len(data) % 16)
+
+    return ad + pad(ad) + ciphertext + pad(ciphertext) + len(ad).to_bytes(8, "little") + len(ciphertext).to_bytes(8, "little")
+
+
+def aead_seal(key: bytes, nonce: bytes, plaintext: bytes, ad: bytes) -> bytes:
+    ciphertext = chacha20(key, 1, nonce, plaintext)
+    return ciphertext + poly1305(chacha20_block(key, 0, nonce)[:32], aead_mac_data(ad, ciphertext))
+
+
+def aead_open(key: bytes, nonce: bytes, sealed: bytes, ad: bytes) -> bytes | None:
+    if len(sealed) < 16:
+        return None
+    ciphertext, tag = sealed[:-16], sealed[-16:]
+    if not hmac.compare_digest(poly1305(chacha20_block(key, 0, nonce)[:32], aead_mac_data(ad, ciphertext)), tag):
+        return None
+    return chacha20(key, 1, nonce, ciphertext)
+
+
+def check_aead() -> None:
+    """RFC 8439, section 2.8.2: the AEAD's own test vector."""
+    key = bytes(range(0x80, 0xA0))
+    nonce = bytes.fromhex("070000004041424344454647")
+    ad = bytes.fromhex("50515253c0c1c2c3c4c5c6c7")
+    plaintext = b"Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, sunscreen would be it."
+    sealed = aead_seal(key, nonce, plaintext, ad)
+    if sealed[:16].hex() != "d31a8d34648e60db7b86afbc53ef7ec2" or sealed[-16:].hex() != "1ae10b594f09e26a7e902ecbd0600691":
+        raise SystemExit("ChaCha20-Poly1305 does not match RFC 8439's test vector")
+    if aead_open(key, nonce, sealed, ad) != plaintext:
+        raise SystemExit("ChaCha20-Poly1305 does not open what it sealed")
+
+
+# Canonical CBOR read back: the profile's values, refusing what the profile has no room for; canonical exactly when it encodes again to the
+# same bytes, since the profile gives each value one encoding.
+
+
+class NotCbor(Exception):
+    pass
+
+
+def decode_cbor(data: bytes) -> Value:
+    def argument(at: int, info: int) -> tuple[int, int]:
+        if info < 24:
+            return info, at
+        size = {24: 1, 25: 2, 26: 4, 27: 8}.get(info)
+        if size is None or at + size > len(data):
+            raise NotCbor("no such head")
+        return int.from_bytes(data[at : at + size], "big"), at + size
+
+    def item(at: int, depth: int) -> tuple[Value, int]:
+        if depth > 16 or at >= len(data):
+            raise NotCbor("too deep or cut short")
+        major, info = data[at] >> 5, data[at] & 0x1F
+        if major == 7:
+            if data[at] in (0xF4, 0xF5):
+                return data[at] == 0xF5, at + 1
+            raise NotCbor("no other simple value or float")
+        value, at = argument(at + 1, info)
+        if major in (0, 1):
+            if value > MAX_INT:
+                raise NotCbor("an integer past 2^53 - 1")
+            return (value if major == 0 else -1 - value), at
+        if major in (2, 3):
+            if at + value > len(data):
+                raise NotCbor("cut short")
+            chunk = data[at : at + value]
+            if major == 2:
+                return chunk, at + value
+            try:
+                return chunk.decode("utf-8"), at + value
+            except UnicodeDecodeError as error:
+                raise NotCbor("not UTF-8") from error
+        if major == 4:
+            items = []
+            for _ in range(value):
+                one, at = item(at, depth + 1)
+                items.append(one)
+            return items, at
+        if major == 5:
+            members: dict[str, Value] = {}
+            for _ in range(value):
+                key, at = item(at, depth + 1)
+                if not isinstance(key, str) or key in members:
+                    raise NotCbor("a map's key is text, once")
+                members[key], at = item(at, depth + 1)
+            return members, at
+        raise NotCbor("no tags")
+
+    value, end = item(0, 1)
+    if end != len(data) or cbor(value) != data:
+        raise NotCbor("not the one encoding of its value")
+    return value
+
+
+# The contact card (rule 55) and its box (rule 56).
+
+CARD_MEMBERS = {"v", "from", "to", "rev", "name", "creature", "at"}
+NO_READER = bytes(32)
+WHITE_SPACE = {*range(0x09, 0x0E), 0x20, 0x85, 0xA0, 0x1680, *range(0x2000, 0x200B), 0x2028, 0x2029, 0x202F, 0x205F, 0x3000}
+REFUSED_IN_NAMES = {
+    *range(0x00, 0x20),
+    *range(0x7F, 0xA0),
+    0x061C,
+    0x200E,
+    0x200F,
+    *range(0x202A, 0x202F),
+    *range(0x2066, 0x206A),
+    *range(0x200B, 0x200E),
+    0x2060,
+    0xFEFF,
+    0x2028,
+    0x2029,
+}
+CREATURE = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")
+BIRTHDAY = re.compile(r"^(?:([0-9]{4})-)?([0-9]{2})-([0-9]{2})$")
+
+
+def is_int(value: Value, low: int, high: int) -> bool:
+    return type(value) is int and low <= value <= high
+
+
+def is_card_name(name: Value) -> bool:
+    return (
+        isinstance(name, str)
+        and 1 <= len(name) <= 64
+        and not any(ord(c) in REFUSED_IN_NAMES for c in name)
+        and ord(name[0]) not in WHITE_SPACE
+        and ord(name[-1]) not in WHITE_SPACE
+        and unicodedata.is_normalized("NFC", name)
+    )
+
+
+def is_birthday(text: Value) -> bool:
+    match = BIRTHDAY.fullmatch(text) if isinstance(text, str) else None
+    if match is None:
+        return False
+    year = int(match.group(1)) if match.group(1) is not None else None
+    month, day = int(match.group(2)), int(match.group(3))
+    if year == 0 or not 1 <= month <= 12:
+        return False
+    # MM-DD is read as in a leap year, so 02-29 is one.
+    return 1 <= day <= calendar.monthrange(2000 if year is None else year, month)[1]
+
+
+def check_card(card: Value) -> None:
+    shaped = (
+        isinstance(card, dict)
+        and CARD_MEMBERS <= set(card) <= CARD_MEMBERS | {"birthday"}
+        and is_int(card.get("v"), 1, 1)
+        and isinstance(card.get("from"), bytes)
+        and len(card["from"]) == ACCOUNT_BYTES
+        and isinstance(card.get("to"), bytes)
+        and len(card["to"]) == ACCOUNT_BYTES
+        and is_int(card.get("rev"), 0, MAX_REV)
+        # An invite card is the one of rev 0, and only it has no reader.
+        and (card["rev"] == 0) == (card["to"] == NO_READER)
+        and is_card_name(card.get("name"))
+        and isinstance(card.get("creature"), str)
+        and len(card["creature"]) <= 32
+        and CREATURE.fullmatch(card["creature"]) is not None
+        and ("birthday" not in card or is_birthday(card["birthday"]))
+        and is_int(card.get("at"), 0, MAX_INT)
+    )
+    require(shaped, "malformed_card", "not a card of rule 55")
+
+
+def card_key_and_ad(key: bytes, n: bytes, writer: bytes, reader: bytes, invite: bytes, rev: int) -> tuple[bytes, bytes]:
+    return hkdf(key, tagged("sylo/v1/contact-card", n)), tagged("sylo/v1/contact-card-ad", writer, reader, invite, rev)
+
+
+def box_of(key: bytes, invite: bytes, n: bytes, plaintext: bytes, writer: bytes, reader: bytes, rev: int) -> bytes:
+    """A box of `plaintext` sealed for a writer, reader and rev: any bytes, so a case can seal what no writer would."""
+    card_key, ad = card_key_and_ad(key, n, writer, reader, invite, rev)
+    return cbor({"v": 1, "n": n, "sealed": aead_seal(card_key, bytes(12), plaintext, ad)})
+
+
+def seal_contact_card(key: bytes, invite: bytes, n: bytes, card: dict[str, Value]) -> bytes:
+    require(len(key) == KEY_BYTES and len(invite) == ID_BYTES and len(n) == N_BYTES, "malformed_card", "a key, an id or an n of the wrong size")
+    check_card(card)
+    sealed = box_of(key, invite, n, cbor(card), card["from"], card["to"], card["rev"])
+    require(len(sealed) <= BOX_LIMIT, "malformed_card", "a box over 1024 bytes")
+    return sealed
+
+
+def open_contact_card(key: bytes, sealed_box: bytes, writer: bytes, reader: bytes, invite: bytes, rev: int) -> dict[str, Value]:
+    sized = len(key) == KEY_BYTES and len(writer) == ACCOUNT_BYTES and len(reader) == ACCOUNT_BYTES and len(invite) == ID_BYTES
+    require(sized and is_int(rev, 0, MAX_REV), "malformed_card", "a key, an account, an id or a rev of the wrong size")
+    require(len(sealed_box) <= BOX_LIMIT, "malformed_card", "a box over 1024 bytes")
+    try:
+        members = decode_cbor(sealed_box)
+    except NotCbor as error:
+        raise Refused("malformed_card", "a box that isn't canonical CBOR") from error
+    shaped = (
+        isinstance(members, dict)
+        and set(members) == {"v", "n", "sealed"}
+        and is_int(members["v"], 1, 1)
+        and isinstance(members["n"], bytes)
+        and len(members["n"]) == N_BYTES
+        and isinstance(members["sealed"], bytes)
+    )
+    require(shaped, "malformed_card", "not exactly v 1, n of 32 bytes and sealed")
+    card_key, ad = card_key_and_ad(key, members["n"], writer, reader, invite, rev)
+    plaintext = aead_open(card_key, bytes(12), members["sealed"], ad)
+    require(plaintext is not None, "bad_contact_card", "sealed doesn't open")
+    try:
+        card = decode_cbor(plaintext)
+    except NotCbor as error:
+        raise Refused("malformed_card", "a card that isn't canonical CBOR") from error
+    check_card(card)
+    require(card["from"] == writer and card["to"] == reader and card["rev"] == rev, "bad_contact_card", "another from, to or rev")
+    return {"card": card}
+
+
+def safety_code(account: bytes, identity: bytes) -> dict[str, Value]:
+    """Rule 33: H(T("sylo/v1/safety-code", account, identity)), and six groups of five digits."""
+    require(len(account) == ACCOUNT_BYTES and len(identity) == 32, "malformed_input", "an account id and an identity key are 32 bytes")
+    code = sha256(tagged("sylo/v1/safety-code", account, identity))
+    text = " ".join(f"{int.from_bytes(code[5 * i : 5 * i + 5], 'big') % 100000:05d}" for i in range(6))
+    return {"code": code, "text": text}
+
+
 # The cases. Every input is made from a fixed label, so the file holds no real account, link or person.
 
 
@@ -218,6 +527,9 @@ INVITER = fixed("inviter account", ACCOUNT_BYTES)
 REDEEMER = fixed("redeemer account", ACCOUNT_BYTES)
 OTHER_INVITE = fixed("another invite id", ID_BYTES)
 OTHER_REDEEMER = fixed("another redeemer account", ACCOUNT_BYTES)
+FIRST = fixed("inviter first id", FIRST_BYTES)
+REDEEMER_FIRST = fixed("redeemer first id", FIRST_BYTES)
+SECOND_SECRET = fixed("second invite secret", SECRET_BYTES)
 
 
 def edited(account: bytes) -> bytes:
@@ -229,7 +541,7 @@ def edited(account: bytes) -> bytes:
 
 
 EDITED_INVITER = edited(INVITER)
-LINK = write_invite_link(PRODUCTION_HOST, INVITE, SECRET, INVITER)
+LINK = write_invite_link(PRODUCTION_HOST, INVITE, SECRET, INVITER, FIRST)
 FRAGMENT = LINK.split("#", 1)[1]
 
 
@@ -793,11 +1105,17 @@ def store_cases() -> list[dict[str, Value]]:
 
 
 OPERATIONS = {
-    "write_invite_link": lambda i: {"url": write_invite_link(i["host"], i["invite"], i["secret"], i["inviter"])},
+    "write_invite_link": lambda i: {"url": write_invite_link(i["host"], i["invite"], i["secret"], i["inviter"], i["first"])},
     "read_invite_link": lambda i: read_invite_link(i["url"], i["link_host"]),
     "invite_keys": lambda i: invite_keys(i["secret"], i["inviter"], i["invite"]),
     "join_proof": lambda i: {"mac": join_proof(i["secret"], i["inviter"], i["invite"], i["redeemer"])},
     "check_join_proof": lambda i: check_join_proof(i["secret"], i["inviter"], i["invite"], i["redeemer"], i["mac"]),
+    "accept_proof": lambda i: {"mac": accept_proof(i["secret"], i["inviter"], i["invite"], i["redeemer"], i["first"])},
+    "check_accept_proof": lambda i: check_accept_proof(i["secret"], i["inviter"], i["invite"], i["redeemer"], i["first"], i["mac"]),
+    "contact_key": lambda i: {"key": contact_key(i["secret"], i["inviter"], i["invite"])},
+    "seal_contact_card": lambda i: {"box": seal_contact_card(i["key"], i["invite"], i["n"], i["card"])},
+    "open_contact_card": lambda i: open_contact_card(i["key"], i["box"], i["from"], i["to"], i["invite"], i["rev"]),
+    "safety_code": lambda i: safety_code(i["account"], i["identity"]),
 }
 
 
@@ -823,36 +1141,27 @@ def parts_with(index: int, text: str) -> str:
     return ".".join(parts)
 
 
-def build() -> dict[str, Value]:
-    check_hkdf()
-    proof = join_proof(SECRET, INVITER, INVITE, REDEEMER)
-    edited_proof = join_proof(SECRET, EDITED_INVITER, INVITE, REDEEMER)
+def link_cases() -> list[dict[str, Value]]:
+    """Rules 22 and 23 as of 1.6: the form `2`, with the inviter's first id; the form `1` refused as too old."""
     id_text = b64u(INVITE)
     loose_id = id_text[:-1] + {"A": "B", "Q": "R", "g": "h", "w": "x"}[id_text[-1]]
-    write = {"host": PRODUCTION_HOST, "invite": INVITE, "secret": SECRET, "inviter": INVITER}
-    keys = {"secret": SECRET, "inviter": INVITER, "invite": INVITE}
-    join = {**keys, "redeemer": REDEEMER}
-    cases = [
-        case("write-person-link", "A person's invite link: the version, the id, the secret and the inviter in the fragment", "write_invite_link", write),
-        case(
-            "write-staging-link",
-            "The same invite on staging's link host",
-            "write_invite_link",
-            {**write, "host": STAGING_HOST},
-        ),
+    first_text = b64u(FIRST)
+    loose_first = first_text[:-1] + chr(ord(first_text[-1]) + 1)
+    write = {"host": PRODUCTION_HOST, "invite": INVITE, "secret": SECRET, "inviter": INVITER, "first": FIRST}
+    read = {"link_host": PRODUCTION_HOST}
+    form_1 = ".".join(["1", *FRAGMENT.split(".")[1:4]])
+    return [
+        case("write-person-link", "A person's invite link: form 2, the id, the secret, the inviter and its first id in the fragment", "write_invite_link", write),
+        case("write-staging-link", "The same invite on staging's link host", "write_invite_link", {**write, "host": STAGING_HOST}),
         case("write-short-secret", "A secret of 31 bytes is refused", "write_invite_link", {**write, "secret": SECRET[:31]}, "malformed_invite"),
         case("write-long-id", "An invite id of 17 bytes is refused", "write_invite_link", {**write, "invite": INVITE + b"\x00"}, "malformed_invite"),
-        case(
-            "write-short-inviter",
-            "An inviter of 31 bytes is refused",
-            "write_invite_link",
-            {**write, "inviter": INVITER[:31]},
-            "malformed_invite",
-        ),
-        case("read-person-link", "A person's invite link reads back as written", "read_invite_link", {"url": LINK, "link_host": PRODUCTION_HOST}),
+        case("write-short-inviter", "An inviter of 31 bytes is refused", "write_invite_link", {**write, "inviter": INVITER[:31]}, "malformed_invite"),
+        case("write-short-first", "A first id of 31 bytes is refused", "write_invite_link", {**write, "first": FIRST[:31]}, "malformed_invite"),
+        case("write-long-first", "A first id of 33 bytes is refused", "write_invite_link", {**write, "first": FIRST + b"\x00"}, "malformed_invite"),
+        case("read-person-link", "A person's invite link reads back as written, with the inviter's first id", "read_invite_link", {**read, "url": LINK}),
         case(
             "read-staging-link",
-            "A staging build reads a staging link",
+            "A staging build reads a staging link, with its first id",
             "read_invite_link",
             {"url": link_with(FRAGMENT, STAGING_HOST), "link_host": STAGING_HOST},
         ),
@@ -860,142 +1169,197 @@ def build() -> dict[str, Value]:
             "read-other-environment",
             "A staging link is not a production build's invite link",
             "read_invite_link",
-            {"url": link_with(FRAGMENT, STAGING_HOST), "link_host": PRODUCTION_HOST},
+            {**read, "url": link_with(FRAGMENT, STAGING_HOST)},
             "not_an_invite_link",
         ),
-        case(
-            "read-pairing-path",
-            "The pairing path is not an invite link",
-            "read_invite_link",
-            {"url": link_with(FRAGMENT, path="/p"), "link_host": PRODUCTION_HOST},
-            "not_an_invite_link",
-        ),
+        case("read-pairing-path", "The pairing path is not an invite link", "read_invite_link", {**read, "url": link_with(FRAGMENT, path="/p")}, "not_an_invite_link"),
         case(
             "read-query",
             "A query before the fragment is refused",
             "read_invite_link",
-            {"url": link_with(FRAGMENT, path="/i?from=x"), "link_host": PRODUCTION_HOST},
+            {**read, "url": link_with(FRAGMENT, path="/i?from=x")},
             "not_an_invite_link",
         ),
         case(
             "read-trailing-slash",
             "A trailing slash on the path is refused",
             "read_invite_link",
-            {"url": link_with(FRAGMENT, path="/i/"), "link_host": PRODUCTION_HOST},
+            {**read, "url": link_with(FRAGMENT, path="/i/")},
             "not_an_invite_link",
         ),
         case(
             "read-port",
             "A port on the host is refused",
             "read_invite_link",
-            {"url": link_with(FRAGMENT, host=f"{PRODUCTION_HOST}:443"), "link_host": PRODUCTION_HOST},
+            {**read, "url": link_with(FRAGMENT, host=f"{PRODUCTION_HOST}:443")},
             "not_an_invite_link",
         ),
         case(
             "read-upper-case-host",
             "A host in upper case is refused",
             "read_invite_link",
-            {"url": link_with(FRAGMENT, host=PRODUCTION_HOST.upper()), "link_host": PRODUCTION_HOST},
+            {**read, "url": link_with(FRAGMENT, host=PRODUCTION_HOST.upper())},
             "not_an_invite_link",
         ),
-        case(
-            "read-http",
-            "A link over http is refused",
-            "read_invite_link",
-            {"url": LINK.replace("https://", "http://", 1), "link_host": PRODUCTION_HOST},
-            "not_an_invite_link",
-        ),
+        case("read-http", "A link over http is refused", "read_invite_link", {**read, "url": LINK.replace("https://", "http://", 1)}, "not_an_invite_link"),
         case(
             "read-no-fragment",
             "The invite path with no fragment is not an invite link",
             "read_invite_link",
-            {"url": f"https://{PRODUCTION_HOST}/i", "link_host": PRODUCTION_HOST},
+            {**read, "url": f"https://{PRODUCTION_HOST}/i"},
             "not_an_invite_link",
         ),
-        case(
-            "read-group-link",
-            "A group link is reserved and its fragment never read",
-            "read_invite_link",
-            {"url": link_with(FRAGMENT, path="/g"), "link_host": PRODUCTION_HOST},
-            "groups_not_yet",
-        ),
+        case("read-group-link", "A group link is reserved and its fragment never read", "read_invite_link", {**read, "url": link_with(FRAGMENT, path="/g")}, "groups_not_yet"),
         case(
             "read-group-link-empty",
             "A group link with nothing after the hash is reserved too",
             "read_invite_link",
-            {"url": link_with("", path="/g"), "link_host": PRODUCTION_HOST},
+            {**read, "url": link_with("", path="/g")},
             "groups_not_yet",
         ),
         case(
-            "read-version-2",
-            "A link of version 2 is a later app's",
+            "read-group-link-form-1",
+            "A group link is reserved before its form is looked at",
             "read_invite_link",
-            {"url": link_with(parts_with(0, "2")), "link_host": PRODUCTION_HOST},
+            {**read, "url": link_with(form_1, path="/g")},
+            "groups_not_yet",
+        ),
+        case(
+            "read-form-1",
+            "A link of form 1, with its four parts, is too old: no build of 1.6 takes one",
+            "read_invite_link",
+            {**read, "url": link_with(form_1)},
+            "invite_too_old",
+        ),
+        case(
+            "read-form-1-five-parts",
+            "A link of form 1 with five parts is too old, before any part is read",
+            "read_invite_link",
+            {**read, "url": link_with(parts_with(0, "1"))},
+            "invite_too_old",
+        ),
+        case(
+            "read-form-1-nothing-after",
+            "A fragment of 1 alone is too old, before anything after it is read",
+            "read_invite_link",
+            {**read, "url": link_with("1")},
+            "invite_too_old",
+        ),
+        case(
+            "read-version-3",
+            "A link of form 3 is a later app's",
+            "read_invite_link",
+            {**read, "url": link_with(parts_with(0, "3"))},
             "unknown_invite_version",
         ),
         case(
-            "read-version-0",
-            "Version 0 is no version",
+            "read-version-999999999",
+            "The highest form a link may name is a later app's",
             "read_invite_link",
-            {"url": link_with(parts_with(0, "0")), "link_host": PRODUCTION_HOST},
+            {**read, "url": link_with(parts_with(0, "999999999"))},
+            "unknown_invite_version",
+        ),
+        case(
+            "read-version-1000000000",
+            "A form of ten digits is no form",
+            "read_invite_link",
+            {**read, "url": link_with(parts_with(0, "1000000000"))},
             "malformed_invite",
         ),
+        case("read-version-0", "Version 0 is no version", "read_invite_link", {**read, "url": link_with(parts_with(0, "0"))}, "malformed_invite"),
         case(
             "read-version-leading-zero",
             "A version with a leading zero is refused",
             "read_invite_link",
-            {"url": link_with(parts_with(0, "01")), "link_host": PRODUCTION_HOST},
+            {**read, "url": link_with(parts_with(0, "02"))},
             "malformed_invite",
         ),
-        case("read-empty-fragment", "Nothing after the hash", "read_invite_link", {"url": link_with(""), "link_host": PRODUCTION_HOST}, "malformed_invite"),
+        case("read-empty-fragment", "Nothing after the hash", "read_invite_link", {**read, "url": link_with("")}, "malformed_invite"),
         case(
-            "read-three-parts",
-            "A fragment without the inviter",
+            "read-four-parts",
+            "A fragment of form 2 without the first id",
             "read_invite_link",
-            {"url": link_with(FRAGMENT.rsplit(".", 1)[0]), "link_host": PRODUCTION_HOST},
+            {**read, "url": link_with(FRAGMENT.rsplit(".", 1)[0])},
             "malformed_invite",
         ),
-        case(
-            "read-five-parts",
-            "A fragment with a fifth part",
-            "read_invite_link",
-            {"url": link_with(FRAGMENT + ".x"), "link_host": PRODUCTION_HOST},
-            "malformed_invite",
-        ),
+        case("read-six-parts", "A fragment of form 2 with a sixth part", "read_invite_link", {**read, "url": link_with(FRAGMENT + ".x")}, "malformed_invite"),
         case(
             "read-padding",
             "Padding after an id is refused",
             "read_invite_link",
-            {"url": link_with(parts_with(1, id_text + "==")), "link_host": PRODUCTION_HOST},
+            {**read, "url": link_with(parts_with(1, id_text + "=="))},
             "malformed_invite",
         ),
         case(
             "read-standard-alphabet",
             "Base64's + and / are not base64url",
             "read_invite_link",
-            {"url": link_with(parts_with(2, "+/" + b64u(SECRET)[2:])), "link_host": PRODUCTION_HOST},
+            {**read, "url": link_with(parts_with(2, "+/" + b64u(SECRET)[2:]))},
             "malformed_invite",
         ),
         case(
             "read-non-canonical-id",
             "An id whose last character carries bits past its 16 bytes is refused",
             "read_invite_link",
-            {"url": link_with(parts_with(1, loose_id)), "link_host": PRODUCTION_HOST},
+            {**read, "url": link_with(parts_with(1, loose_id))},
             "malformed_invite",
         ),
         case(
             "read-short-inviter",
             "An inviter of 31 bytes is refused",
             "read_invite_link",
-            {"url": link_with(parts_with(3, b64u(INVITER[:31]))), "link_host": PRODUCTION_HOST},
+            {**read, "url": link_with(parts_with(3, b64u(INVITER[:31])))},
+            "malformed_invite",
+        ),
+        case(
+            "read-short-first",
+            "A first id of 31 bytes is refused",
+            "read_invite_link",
+            {**read, "url": link_with(parts_with(4, b64u(FIRST[:31])))},
+            "malformed_invite",
+        ),
+        case(
+            "read-long-first",
+            "A first id of 33 bytes is refused",
+            "read_invite_link",
+            {**read, "url": link_with(parts_with(4, b64u(FIRST + b"\x00")))},
+            "malformed_invite",
+        ),
+        case(
+            "read-non-canonical-first",
+            "A first id whose last character carries bits past its 32 bytes is refused",
+            "read_invite_link",
+            {**read, "url": link_with(parts_with(4, loose_first))},
             "malformed_invite",
         ),
         case(
             "read-edited-inviter",
             "A link whose inviter was edited still reads: the keys it derives are what fail",
             "read_invite_link",
-            {"url": link_with(parts_with(3, b64u(EDITED_INVITER))), "link_host": PRODUCTION_HOST},
+            {**read, "url": link_with(parts_with(3, b64u(EDITED_INVITER)))},
         ),
+        case(
+            "read-edited-first",
+            "A link whose first id was edited still reads: the redeemer's check of the inviter's line is what fails",
+            "read_invite_link",
+            {**read, "url": link_with(parts_with(4, b64u(flip(FIRST, 0))))},
+        ),
+    ]
+
+
+def key_and_proof_cases() -> list[dict[str, Value]]:
+    """Rules 25 to 29 and 54: an invite's keys, its contact key, and the join proofs of 1.0 and 1.6."""
+    proof = join_proof(SECRET, INVITER, INVITE, REDEEMER)
+    edited_proof = join_proof(SECRET, EDITED_INVITER, INVITE, REDEEMER)
+    accepted = accept_proof(SECRET, INVITER, INVITE, REDEEMER, REDEEMER_FIRST)
+    edited_accepted = accept_proof(SECRET, EDITED_INVITER, INVITE, REDEEMER, REDEEMER_FIRST)
+    keys = {"secret": SECRET, "inviter": INVITER, "invite": INVITE}
+    join = {**keys, "redeemer": REDEEMER}
+    accept = {**join, "first": REDEEMER_FIRST}
+    derived = invite_keys(SECRET, INVITER, INVITE)
+    if contact_key(SECRET, INVITER, INVITE) in (derived["lookup_key"], derived["mac_key"], derived["lookup"]):
+        raise SystemExit("the contact key is one of the invite's other keys")
+    return [
         case("keys-person", "The lookup key, its hash and the MAC key of an invite", "invite_keys", keys),
         case(
             "keys-edited-inviter",
@@ -1006,16 +1370,21 @@ def build() -> dict[str, Value]:
         case("keys-other-id", "The same secret and inviter with another id derive other keys", "invite_keys", {**keys, "invite": OTHER_INVITE}),
         case("keys-short-secret", "A secret of 31 bytes is refused", "invite_keys", {**keys, "secret": SECRET[:31]}, "malformed_invite"),
         case("keys-short-id", "An invite id of 15 bytes is refused", "invite_keys", {**keys, "invite": INVITE[:15]}, "malformed_invite"),
-        case("join-proof", "The redeemer's join proof: the MAC over the inviter, the id and the redeemer", "join_proof", join),
-        case("join-proof-other-redeemer", "Another redeemer's proof for the same invite differs", "join_proof", {**join, "redeemer": OTHER_REDEEMER}),
+        case("contact-key-person", "The contact key of an invite, which is none of its lookup key, lookup and MAC key", "contact_key", keys),
         case(
-            "join-proof-short-redeemer",
-            "A redeemer of 31 bytes is refused",
-            "join_proof",
-            {**join, "redeemer": REDEEMER[:31]},
-            "malformed_invite",
+            "contact-key-second-invite",
+            "The contact key of a second invite, of another secret, inviter and id",
+            "contact_key",
+            {"secret": SECOND_SECRET, "inviter": REDEEMER, "invite": OTHER_INVITE},
         ),
-        case("check-join-proof", "The inviter checks the redeemer's proof", "check_join_proof", {**join, "mac": proof}),
+        case("contact-key-edited-inviter", "An edited inviter derives another contact key", "contact_key", {**keys, "inviter": EDITED_INVITER}),
+        case("contact-key-other-id", "Another id derives another contact key", "contact_key", {**keys, "invite": OTHER_INVITE}),
+        case("contact-key-short-id", "An invite id of 15 bytes is refused", "contact_key", {**keys, "invite": INVITE[:15]}, "malformed_invite"),
+        case("contact-key-short-secret", "A secret of 31 bytes is refused", "contact_key", {**keys, "secret": SECRET[:31]}, "malformed_invite"),
+        case("join-proof", "The 1.0 join proof: the MAC over the inviter, the id and the redeemer", "join_proof", join),
+        case("join-proof-other-redeemer", "Another redeemer's proof for the same invite differs", "join_proof", {**join, "redeemer": OTHER_REDEEMER}),
+        case("join-proof-short-redeemer", "A redeemer of 31 bytes is refused", "join_proof", {**join, "redeemer": REDEEMER[:31]}, "malformed_invite"),
+        case("check-join-proof", "The inviter checks a 1.0 proof", "check_join_proof", {**join, "mac": proof}),
         case(
             "check-edited-inviter",
             "A proof made from a link whose inviter was edited fails at the real inviter",
@@ -1030,13 +1399,7 @@ def build() -> dict[str, Value]:
             {**join, "redeemer": OTHER_REDEEMER, "mac": proof},
             "bad_join_proof",
         ),
-        case(
-            "check-other-id",
-            "A proof checked against another invite fails",
-            "check_join_proof",
-            {**join, "invite": OTHER_INVITE, "mac": proof},
-            "bad_join_proof",
-        ),
+        case("check-other-id", "A proof checked against another invite fails", "check_join_proof", {**join, "invite": OTHER_INVITE, "mac": proof}, "bad_join_proof"),
         case("check-first-byte", "A proof with its first byte changed fails", "check_join_proof", {**join, "mac": flip(proof, 0)}, "bad_join_proof"),
         case("check-last-byte", "A proof with its last byte changed fails", "check_join_proof", {**join, "mac": flip(proof, 31)}, "bad_join_proof"),
         case("check-short-mac", "A proof of 31 bytes fails", "check_join_proof", {**join, "mac": proof[:31]}, "bad_join_proof"),
@@ -1047,7 +1410,248 @@ def build() -> dict[str, Value]:
             {**join, "secret": SECRET[:31], "mac": proof},
             "malformed_invite",
         ),
+        case(
+            "check-join-accept-proof",
+            "A 1.6 proof is no 1.0 proof: the two tags never pass for each other",
+            "check_join_proof",
+            {**join, "mac": accepted},
+            "bad_join_proof",
+        ),
+        case("accept-proof", "The join proof from 1.6: the MAC over the inviter, the id, the redeemer and its first id", "accept_proof", accept),
+        case("accept-proof-other-first", "Another first id gives another proof", "accept_proof", {**accept, "first": flip(REDEEMER_FIRST, 0)}),
+        case(
+            "accept-proof-short-first",
+            "A first id of 31 bytes is refused",
+            "accept_proof",
+            {**accept, "first": REDEEMER_FIRST[:31]},
+            "malformed_invite",
+        ),
+        case("check-accept-proof", "The inviter checks the redeemer's proof with the first id the redemption names", "check_accept_proof", {**accept, "mac": accepted}),
+        case(
+            "check-accept-other-redeemer",
+            "A proof checked against another redeemer fails",
+            "check_accept_proof",
+            {**accept, "redeemer": OTHER_REDEEMER, "mac": accepted},
+            "bad_join_proof",
+        ),
+        case(
+            "check-accept-other-id",
+            "A proof checked against another invite fails",
+            "check_accept_proof",
+            {**accept, "invite": OTHER_INVITE, "mac": accepted},
+            "bad_join_proof",
+        ),
+        case(
+            "check-accept-edited-inviter",
+            "A proof made from a link whose inviter was edited fails at the real inviter",
+            "check_accept_proof",
+            {**accept, "mac": edited_accepted},
+            "bad_join_proof",
+        ),
+        case(
+            "check-accept-changed-first",
+            "A proof checked against a first id with one byte changed fails: the backend can't name another line",
+            "check_accept_proof",
+            {**accept, "first": flip(REDEEMER_FIRST, 31), "mac": accepted},
+            "bad_join_proof",
+        ),
+        case(
+            "check-accept-join-proof",
+            "The 1.0 proof of the same invite and redeemer is no 1.6 proof",
+            "check_accept_proof",
+            {**accept, "mac": proof},
+            "bad_join_proof",
+        ),
+        case("check-accept-short-mac", "A proof of 31 bytes fails", "check_accept_proof", {**accept, "mac": accepted[:31]}, "bad_join_proof"),
+        case(
+            "check-accept-short-first",
+            "A first id of 31 bytes is refused before any MAC is computed",
+            "check_accept_proof",
+            {**accept, "first": REDEEMER_FIRST[:31], "mac": accepted},
+            "malformed_invite",
+        ),
     ]
+
+
+SAM_NAME = "Sam"
+AT = 1_800_000_000_000
+CARD_N = fixed("card n", N_BYTES)
+
+
+def card_cases() -> list[dict[str, Value]]:
+    """Rules 55 and 56: a card sealed in its box under the pair's contact key, opened again, and every refusal."""
+    key = contact_key(SECRET, INVITER, INVITE)
+    other_key = contact_key(SECRET, INVITER, OTHER_INVITE)
+    invite_card = {"v": 1, "from": INVITER, "to": NO_READER, "rev": 0, "name": SAM_NAME, "creature": "fox", "at": AT}
+    contact = {"v": 1, "from": REDEEMER, "to": INVITER, "rev": 1, "name": "Hamed", "creature": "hedgehog", "at": AT + 1}
+    with_birthday = {**contact, "birthday": "1990-07-14"}
+    seal = {"key": key, "invite": INVITE, "n": CARD_N}
+    invite_box = seal_contact_card(key, INVITE, CARD_N, invite_card)
+    contact_box = seal_contact_card(key, INVITE, CARD_N, contact)
+    birthday_box = seal_contact_card(key, INVITE, CARD_N, with_birthday)
+    opening = {"key": key, "box": contact_box, "from": REDEEMER, "to": INVITER, "invite": INVITE, "rev": 1}
+
+    def sealed_of(plaintext: bytes, rev: int = 1) -> bytes:
+        return box_of(key, INVITE, CARD_N, plaintext, REDEEMER, INVITER, rev)
+
+    def box_with(**members: Value) -> bytes:
+        box = decode_cbor(contact_box)
+        box.update(members)
+        return cbor(box)
+
+    sealed = decode_cbor(contact_box)["sealed"]
+    # A box of exactly 1025 bytes, well formed: its sealed made as long as that takes.
+    padded = cbor({"v": 1, "n": CARD_N, "sealed": bytes(1025 - len(cbor({"v": 1, "n": CARD_N, "sealed": b""})) - 2)})
+    if len(padded) != 1025:
+        raise SystemExit(f"the box of 1025 bytes is {len(padded)}")
+    contact_cbor = cbor(contact)
+    loose_card = b"\xb8\x07" + contact_cbor[1:]
+    loose_box = b"\xb9\x00\x03" + contact_box[1:]
+    long_name = "\U0001f994" * 64
+
+    def refused(case_id: str, description: str, **changed: Value) -> dict[str, Value]:
+        return case(case_id, description, "seal_contact_card", {**seal, "card": {**contact, **changed}}, "malformed_card")
+
+    def opened(case_id: str, description: str, error: str | None = None, **changed: Value) -> dict[str, Value]:
+        return case(case_id, description, "open_contact_card", {**opening, **changed}, error)
+
+    names = [
+        ("u202e", "\u202e", "a right-to-left override"),
+        ("u200e", "\u200e", "a left-to-right mark"),
+        ("u2066", "\u2066", "a left-to-right isolate"),
+        ("u061c", "\u061c", "an Arabic letter mark"),
+        ("u200b", "\u200b", "a zero-width space"),
+        ("u2060", "\u2060", "a word joiner"),
+        ("ufeff", "\ufeff", "a zero-width no-break space"),
+        ("u2028", "\u2028", "a line separator"),
+        ("u0007", "\u0007", "a control character"),
+    ]
+    return [
+        case("seal-invite-card", "An invite card: no reader yet, rev 0, sealed under the contact key", "seal_contact_card", {**seal, "card": invite_card}),
+        case("seal-contact-card", "A contact card of rev 1, without a birthday", "seal_contact_card", {**seal, "card": contact}),
+        case("seal-contact-card-birthday", "A contact card of rev 1 with a birthday", "seal_contact_card", {**seal, "card": with_birthday}),
+        opened(
+            "open-invite-card",
+            "An invite card opens with no reader and rev 0",
+            box=invite_box,
+            **{"from": INVITER, "to": NO_READER, "rev": 0},
+        ),
+        opened("open-contact-card", "A contact card opens for its reader with its writer, invite and rev"),
+        opened("open-contact-card-birthday", "A contact card with a birthday opens with it", box=birthday_box),
+        opened("open-other-to", "Opened for another reader, a box is refused", "bad_contact_card", to=OTHER_REDEEMER),
+        opened("open-other-from", "Opened as another writer's, a box is refused", "bad_contact_card", **{"from": OTHER_REDEEMER}),
+        opened("open-other-invite", "Opened under another invite's id, a box is refused", "bad_contact_card", invite=OTHER_INVITE),
+        opened("open-other-rev", "Opened at another rev, a box is refused", "bad_contact_card", rev=2),
+        opened("open-invite-card-as-contact", "An invite card is no contact card of rev 0 to a reader", "bad_contact_card", box=invite_box, **{"from": INVITER, "rev": 0}),
+        opened("open-changed-sealed", "A box with one byte of sealed changed is refused", "bad_contact_card", box=box_with(sealed=flip(sealed, len(sealed) - 1))),
+        opened("open-other-key", "A box under another contact key is refused", "bad_contact_card", key=other_key),
+        opened("open-short-sealed", "A sealed shorter than its tag doesn't open", "bad_contact_card", box=box_with(sealed=sealed[:15])),
+        opened("open-box-1025", "A box of 1025 bytes is refused before it is read", "malformed_card", box=padded),
+        opened("open-box-short-n", "A box whose n is 31 bytes is refused", "malformed_card", box=box_with(n=CARD_N[:31])),
+        opened("open-box-fourth-member", "A box with a fourth member is refused", "malformed_card", box=box_with(w=0)),
+        opened("open-box-v-2", "A box of v 2 is refused", "malformed_card", box=box_with(v=2)),
+        opened("open-box-not-canonical", "A box whose map length takes more bytes than it needs is refused", "malformed_card", box=loose_box),
+        opened("open-short-key", "A contact key of 31 bytes is refused", "malformed_card", key=key[:31]),
+        opened("open-rev-2-32", "A rev past 2^32 - 1 is refused", "malformed_card", rev=2**32),
+        opened(
+            "open-card-other-rev",
+            "A box whose card says another rev than the box was sealed for is refused",
+            "bad_contact_card",
+            box=sealed_of(cbor({**contact, "rev": 2})),
+        ),
+        opened(
+            "open-card-other-to",
+            "A box whose card names another reader than the box was sealed for is refused",
+            "bad_contact_card",
+            box=sealed_of(cbor({**contact, "to": OTHER_REDEEMER})),
+        ),
+        opened(
+            "open-card-member-more",
+            "A card with a member more than rule 55's is refused",
+            "malformed_card",
+            box=sealed_of(cbor({**contact, "photo": b"\x01"})),
+        ),
+        opened(
+            "open-card-member-missing",
+            "A card without its creature is refused",
+            "malformed_card",
+            box=sealed_of(cbor({key: value for key, value in contact.items() if key != "creature"})),
+        ),
+        opened("open-card-v-2", "A card of v 2 is refused", "malformed_card", box=sealed_of(cbor({**contact, "v": 2}))),
+        opened("open-card-not-canonical", "A card whose map length takes more bytes than it needs is refused", "malformed_card", box=sealed_of(loose_card)),
+        opened("open-card-not-a-map", "A card that is no map is refused", "malformed_card", box=sealed_of(cbor([1]))),
+        refused("seal-name-65", "A name of 65 code points is refused", name="a" * 65),
+        refused("seal-name-empty", "An empty name is refused", name=""),
+        refused("seal-name-not-nfc", "A name not in NFC is refused", name="Zoe\u0308"),
+        *[refused(f"seal-name-{label}", f"A name holding {words} is refused", name=f"Sam{char}") for label, char, words in names],
+        refused("seal-name-ending-space", "A name ending in a space is refused", name="Sam "),
+        refused("seal-name-starting-space", "A name starting with a no-break space is refused", name="\u00a0Sam"),
+        refused("seal-creature-not-a-name", "A creature that isn't a name is refused", creature="Hedgehog"),
+        refused("seal-creature-33", "A creature of 33 characters is refused", creature="a" * 33),
+        refused("seal-rev-2-32", "A rev of 2^32 is refused", rev=2**32),
+        refused("seal-birthday-02-30", "No 30 February", birthday="02-30"),
+        refused("seal-birthday-2026-02-29", "No 29 February in 2026", birthday="2026-02-29"),
+        refused("seal-birthday-year-0", "No year 0", birthday="0000-01-01"),
+        refused("seal-birthday-13-01", "No thirteenth month", birthday="13-01"),
+        refused("seal-birthday-1-1", "A month and day of one digit each are refused", birthday="1-1"),
+        refused("seal-contact-card-no-reader", "A contact card of rev 1 always names its reader", to=NO_READER),
+        case(
+            "seal-invite-card-with-reader",
+            "An invite card of rev 0 has no reader yet",
+            "seal_contact_card",
+            {**seal, "card": {**invite_card, "to": REDEEMER}},
+            "malformed_card",
+        ),
+        case("seal-short-n", "An n of 31 bytes is refused", "seal_contact_card", {**seal, "n": CARD_N[:31], "card": contact}, "malformed_card"),
+        case("seal-short-key", "A contact key of 31 bytes is refused", "seal_contact_card", {**seal, "key": key[:31], "card": contact}, "malformed_card"),
+        case("seal-name-64-four-byte", "A name of 64 code points of four bytes each is taken", "seal_contact_card", {**seal, "card": {**contact, "name": long_name}}),
+        opened(
+            "open-name-64-four-byte",
+            "And opens again",
+            box=seal_contact_card(key, INVITE, CARD_N, {**contact, "name": long_name}),
+        ),
+        case("seal-creature-dragon", "A creature no device offers is taken: a reader draws it as the hedgehog", "seal_contact_card", {**seal, "card": {**contact, "creature": "dragon"}}),
+        case("seal-birthday-02-29", "02-29 with no year is taken, read as in a leap year", "seal_contact_card", {**seal, "card": {**contact, "birthday": "02-29"}}),
+        case("seal-rev-highest", "The highest rev, 2^32 - 1, is taken", "seal_contact_card", {**seal, "card": {**contact, "rev": MAX_REV}}),
+    ]
+
+
+def safety_cases() -> list[dict[str, Value]]:
+    """Rule 33: the safety code, six groups of five digits."""
+    account, identity = fixed("safety account", ACCOUNT_BYTES), fixed("safety identity", 32)
+    other_account, other_identity = fixed("another safety account", ACCOUNT_BYTES), fixed("another safety identity", 32)
+    # A fixed identity whose code has a group with a leading zero, found by counting labels.
+    zeroed = next(
+        candidate
+        for candidate in (fixed(f"safety identity with a leading zero {count}", 32) for count in range(1000))
+        if any(group.startswith("0") for group in safety_code(account, candidate)["text"].split(" "))
+    )
+    return [
+        case("safety-code", "An account's safety code and its text", "safety_code", {"account": account, "identity": identity}),
+        case("safety-code-other-account", "Another account's code", "safety_code", {"account": other_account, "identity": other_identity}),
+        case("safety-code-other-identity", "The same account under another identity has another code", "safety_code", {"account": account, "identity": other_identity}),
+        case("safety-code-leading-zeros", "A group below 10000 is written with its leading zeros", "safety_code", {"account": account, "identity": zeroed}),
+        case(
+            "safety-code-short-account",
+            "An account id of 31 bytes is refused",
+            "safety_code",
+            {"account": account[:31], "identity": identity},
+            "malformed_input",
+        ),
+        case(
+            "safety-code-long-identity",
+            "An identity key of 33 bytes is refused",
+            "safety_code",
+            {"account": account, "identity": identity + b"\x00"},
+            "malformed_input",
+        ),
+    ]
+
+
+def build() -> dict[str, Value]:
+    check_hkdf()
+    check_aead()
+    cases = [*link_cases(), *key_and_proof_cases(), *card_cases(), *safety_cases()]
     return {"$schema": "../vectors.schema.json", "spec": SPEC, "version": VERSION, "cases": [*cases, *store_cases()]}
 
 

@@ -124,7 +124,8 @@ export function createRecovery(input: {
   /** How a commitment by `device` takes the account's served line before it signs; undefined where this build reads none. */
   const lineOf = (device: WordsDevice): { readonly line?: LineSource } => {
     const take = input.takeLine;
-    const check = device.checkLine;
+    // bound: the device reads its own chain to check the line
+    const check = device.checkLine?.bind(device);
     return take === undefined || check === undefined
       ? {}
       : { line: () => take({ account: () => device.account(), checkLine: (statements) => check(statements) }) };

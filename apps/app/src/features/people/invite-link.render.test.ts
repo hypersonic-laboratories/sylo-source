@@ -135,6 +135,15 @@ describe("what a screen reader is told", () => {
     expect(html).toContain("That&#x27;s a group invite. Groups are coming.");
   });
 
+  it("asks for a new link when the link is of the old form, in each language", () => {
+    expect(markup({ kind: "person", reading: "invite_too_old" }, "en")).toContain(
+      "This invite link is from an older Sylo. Ask the person who sent it for a new one.",
+    );
+    for (const locale of ["ko", "es"] as const) {
+      expect(markup({ kind: "person", reading: "invite_too_old" }, locale).replace(/<[^>]*>/g, " ")).not.toMatch(/older Sylo|Ask the person/);
+    }
+  });
+
   it("says nothing about a link before there is one", () => {
     expect(markup({ kind: "person" }, "en")).not.toContain("aria-live");
   });

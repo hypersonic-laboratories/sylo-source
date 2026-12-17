@@ -2799,9 +2799,12 @@ export class SyloCrypto {
   }
 
   /** Checks what the backend serves of a contact (crypto objects spec, rule 350): `first`, its line statement number 0, or null when none
-   * was served; `line`, statements in order; `card`, its newest card when one was served; and `pin`, the values of a verified contact pin
-   * for that contact, or null at first sight. Both `first` and `pin` are always given, so no caller is at first sight by a forgotten
-   * member. Each statement after the starting one is taken only when a signer in the set of the one before it signed it. Gives where the
+   * was served; `line`, statements in order; `card`, its newest card when one was served; `pin`, the values of a verified contact pin
+   * for that contact, or null at first sight; and `firstId`, the id of the contact's statement 0 as the reader got it from an invite link
+   * or a join proof (change `verify-person-first`; the people spec's rules 22, 28 and 32), or null for a test pair's reader. With it, a
+   * line served that doesn't begin there is `contact_mismatch`, so first sight no longer rests on the backend's word; one not of 32
+   * bytes is `invalid_object` before anything else. `first`, `pin` and `firstId` are always given, so no caller is at first sight by a
+   * forgotten member. Each statement after the starting one is taken only when a signer in the set of the one before it signed it. Gives where the
    * walk ended and, with a card, its epoch and keys. `contact_mismatch` for another statement 0 or another statement at the pinned
    * number, which nothing mends but the two people linking again; `stale_line`, `line_broken`, `unknown_key`, `bad_signature`,
    * `old_identity`, `rotated_epoch`, `stale_card` and the rest leave the pin as it is; `too_large` for more than 256 statements in `line`.
@@ -2816,10 +2819,19 @@ export class SyloCrypto {
     readonly line: readonly Uint8Array[];
     readonly card?: Uint8Array;
     readonly pin: Pinned | null;
+    readonly firstId: Uint8Array | null;
     readonly handoffs?: boolean;
   }): Result<PersonChecked> {
     const pin = input.pin === null ? null : pinnedArguments(input.pin);
-    const args = { contact: input.contact, first: input.first, line: [...input.line], card: input.card ?? null, pin, handoffs: input.handoffs === true };
+    const args = {
+      contact: input.contact,
+      first: input.first,
+      line: [...input.line],
+      card: input.card ?? null,
+      pin,
+      first_id: input.firstId,
+      handoffs: input.handoffs === true,
+    };
     return result(this.#call("person.verify", args), (results): PersonChecked => {
       if (results.moved !== false) {
         return { moved: true, n: number(results.n), line: bytes(results.line) };
@@ -3294,8 +3306,107 @@ export class SyloCrypto {
     return result(this.#call("invite.keys", args), (results) => ({ lookupKey: bytes(results.lookupKey), lookup: bytes(results.lookup) }));
   }
 
-  /** The join proof a redeemer gives the inviter (people spec, rule 28, `join_proof`): the HMAC under the invite's MAC key of the inviter,
-   * the invite's id and the `redeemer`'s account id (32 bytes), 32 bytes. `malformed_invite` for a part of the wrong size. */
+  /** The contact key of an invite (people spec, rule 54, `contact_key`): `HKDF(secret, T("sylo/v1/contact-key", inviter, id))`, 32 bytes,
+   * which every card between the two people linked through the invite is sealed under, the invite card included. Both sides derive it from
+   * the link's secret and keep it in their own sealed `contact` record (rule 59); the backend never holds it. `malformed_invite` for a part
+   * of the wrong size. */
+  contactKey(input: { readonly secret: Uint8Array; readonly inviter: Uint8Array; readonly invite: Uint8Array }): Result<{ readonly key: Uint8Array }> {
+    const args = { secret: input.secret, inviter: input.inviter, invite: input.invite };
+    return result(this.#call("invite.contact_key", args), (results) => ({ key: bytes(results.key) }));
+  }
+
+  /** The join proof a redeemer gives the inviter from 1.6 (people spec, rule 28, `accept_proof`): the HMAC under the invite's MAC key of
+   * the inviter, the invite's id, the `redeemer`'s account id and its own `first` id (32 bytes each), 32 bytes. Binding `first` lets the
+   * inviter check the redeemer's line against an id no server chose. `malformed_invite` for a part of the wrong size. */
+  acceptProof(input: {
+    readonly secret: Uint8Array;
+    readonly inviter: Uint8Array;
+    readonly invite: Uint8Array;
+    readonly redeemer: Uint8Array;
+    readonly first: Uint8Array;
+  }): Result<{ readonly proof: Uint8Array }> {
+    const args = { secret: input.secret, inviter: input.inviter, invite: input.invite, redeemer: input.redeemer, first: input.first };
+    return result(this.#call("invite.accept_proof", args), (results) => ({ proof: bytes(results.proof) }));
+  }
+
+  /** The inviter's check of a join proof from 1.6 (people spec, rule 29, `check_accept_proof`): made again from the `secret` it kept, its
+   * own account id as `inviter`, the invite's id, and the `redeemer` and `first` id the redemption names, and compared in constant time.
+   * Only once it passes does the inviter take that account and first id, which the backend handed it. `malformed_invite` for a part of the
+   * wrong size, before the proof is looked at; then `bad_join_proof` for a proof that isn't 32 bytes or doesn't verify. */
+  checkAcceptProof(input: {
+    readonly secret: Uint8Array;
+    readonly inviter: Uint8Array;
+    readonly invite: Uint8Array;
+    readonly redeemer: Uint8Array;
+    readonly first: Uint8Array;
+    readonly proof: Uint8Array;
+  }): Result<{ readonly valid: true }> {
+    const { secret, inviter, invite, redeemer, first, proof } = input;
+    return result(this.#call("invite.check_accept_proof", { secret, inviter, invite, redeemer, first, proof }), (results) => {
+      if (results.valid !== true) {
+        throw new SyloCryptoError("the core gave a check that isn't `valid: true`");
+      }
+      return { valid: true as const };
+    });
+  }
+
+  /** Seals a contact card (people spec, rules 55 and 56, `seal_contact_card`) under the pair's contact `key` for the `invite` whose key it
+   * is: a box of at most 1024 bytes, with a fresh 32-byte `n` the core draws for this box alone, bound to the card's `from`, `to`, the
+   * invite and `rev`. An invite card has `to` 32 zero bytes and `rev` 0; a contact card names its reader and a `rev` from 1. `rev` travels
+   * beside the box, not in it. `malformed_card` for a card not of rule 55's shape (a name not in NFC or holding a control, direction or
+   * invisible character, or starting or ending with a space; a creature that isn't a name; a birthday that isn't a day; a `rev` past
+   * 2^32 - 1), or a key or id of the wrong size. A phone's native instance alone (rule 51): the WebAssembly module has no such call. */
+  sealContactCard(input: { readonly key: Uint8Array; readonly invite: Uint8Array; readonly card: ContactCard }): Result<{ readonly box: Uint8Array }> {
+    const { card } = input;
+    const given = { ...card, birthday: card.birthday ?? null };
+    return result(this.#call("contact_card.seal", { key: input.key, invite: input.invite, card: given }), (results) => ({ box: bytes(results.box) }));
+  }
+
+  /** Opens a box (people spec, rule 56, `open_contact_card`) under the contact `key`, as the card `from` wrote for `to` under `invite` at
+   * `rev`, as the backend's answer gave it: `to` 32 zero bytes and `rev` 0 for an invite card. `malformed_card` for a key or id of the wrong
+   * size, a box over 1024 bytes or not of its shape, or what it opens to not a card of rule 55; `bad_contact_card` for a box that doesn't
+   * open with what it was given, or whose card names another `from`, `to` or `rev`. The caller keeps, for each writer and contact key, the
+   * highest `rev` it opened, and a card at or below it changes nothing. A phone's native instance alone (rule 51): the WebAssembly module has
+   * no such call. */
+  openContactCard(input: {
+    readonly key: Uint8Array;
+    readonly box: Uint8Array;
+    readonly from: Uint8Array;
+    readonly to: Uint8Array;
+    readonly invite: Uint8Array;
+    readonly rev: number;
+  }): Result<{ readonly card: ContactCard }> {
+    const { key, box, from, to, invite, rev } = input;
+    return result(this.#call("contact_card.open", { key, box, from, to, invite, rev }), (results) => {
+      const card = map(results.card);
+      const birthday = orNull(card.birthday, text);
+      return {
+        card: {
+          from: bytes(card.from),
+          to: bytes(card.to),
+          rev: number(card.rev),
+          name: text(card.name),
+          creature: text(card.creature),
+          ...(birthday === null ? {} : { birthday }),
+          at: number(card.at),
+        },
+      };
+    });
+  }
+
+  /** An account's safety code (people spec, rule 33, `safety_code`): `H(T("sylo/v1/safety-code", account, identity))` of the 32-byte
+   * `account` id and `identity` key, and its `text`, six groups of five digits joined by one space, which two people compare in person or on
+   * a call. It changes at every rotation. `malformed_input` for an input of another size. */
+  safetyCode(input: { readonly account: Uint8Array; readonly identity: Uint8Array }): Result<{ readonly code: Uint8Array; readonly text: string }> {
+    return result(this.#call("person.safety_code", { account: input.account, identity: input.identity }), (results) => ({
+      code: bytes(results.code),
+      text: text(results.text),
+    }));
+  }
+
+  /** The join proof of 1.0 (people spec, rule 28, `join_proof`; kept for its vectors alone, and no device of 1.6 makes or takes it): the
+   * HMAC under the invite's MAC key of the inviter, the invite's id and the `redeemer`'s account id (32 bytes), 32 bytes.
+   * `malformed_invite` for a part of the wrong size. */
   joinProof(input: {
     readonly secret: Uint8Array;
     readonly inviter: Uint8Array;
@@ -3306,7 +3417,7 @@ export class SyloCrypto {
     return result(this.#call("invite.join_proof", args), (results) => ({ proof: bytes(results.proof) }));
   }
 
-  /** The inviter's check of a join proof (people spec, rule 29, `check_join_proof`): made again from the `secret` it kept, its own account
+  /** The inviter's check of a 1.0 join proof (people spec, rule 29, `check_join_proof`; kept for its vectors alone): made again from the `secret` it kept, its own account
    * id as `inviter`, the invite's id and the `redeemer` the redemption names, and compared in constant time. `malformed_invite` for a part
    * of the wrong size, before the proof is looked at; then `bad_join_proof` for a proof that isn't 32 bytes or doesn't verify. */
   checkJoinProof(input: {
@@ -3864,6 +3975,19 @@ function consumedBy(set: Held): void {
 /** A pin's values (rule 349) as the core's operations take them. */
 function pinnedArguments(pin: Pinned): TapeMap {
   return { first: pin.first, n: pin.n, line: pin.line, rotations: pin.rotations, identity: pin.identity, floor: pin.floor, epoch: pin.epoch };
+}
+
+/** A contact card (people spec, rule 55): what one person shows a contact. `to` is 32 zero bytes and `rev` 0 for an invite card. `name`
+ * and `creature` are the writer's own word; a reader draws a creature it doesn't know as the hedgehog. */
+export interface ContactCard {
+  readonly from: Uint8Array;
+  readonly to: Uint8Array;
+  readonly rev: number;
+  readonly name: string;
+  readonly creature: string;
+  /** `MM-DD` or `YYYY-MM-DD`, when the writer shares it. */
+  readonly birthday?: string;
+  readonly at: number;
 }
 
 /** What `SyloCrypto.verifyPerson` gives. `moved` true: the contact handed on to a new identity and the caller follows no handoff, so it

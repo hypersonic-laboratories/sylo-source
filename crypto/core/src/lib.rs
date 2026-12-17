@@ -18,6 +18,7 @@ pub mod cbor;
 pub mod chain;
 pub mod check;
 pub mod code;
+pub mod contact;
 pub mod dev;
 pub mod ed25519;
 pub mod envelope;
@@ -41,6 +42,8 @@ pub mod line;
 pub mod link;
 pub mod lock;
 pub mod make;
+pub mod nfc;
+mod nfc_tables;
 pub mod notice_keys;
 pub mod object;
 pub mod otp;
@@ -96,6 +99,8 @@ mod card_tests;
 mod chain_tests;
 #[cfg(test)]
 mod code_tests;
+#[cfg(test)]
+mod contact_tests;
 #[cfg(test)]
 mod decode_tests;
 #[cfg(test)]

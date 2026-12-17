@@ -1101,6 +1101,9 @@ fn dispatch(operation: &str, args: Args<'_>, state: &mut State, random: &mut dyn
         "site" | "otp" => site::dispatch(operation, args),
         "hub" => hub::dispatch(operation, args),
         "invite" => invite::dispatch(operation, args),
+        // A contact card's box (the people spec, rules 55 and 56) is a phone's alone: native instances only.
+        #[cfg(not(target_arch = "wasm32"))]
+        "contact_card" => invite::card(operation, args, random),
         "trace" => trace::dispatch(operation, args, state, random),
         "web_unlock" if operation == "web_unlock.verify" => chain::dispatch(operation, args, state),
         "web_rest" | "web_unlock" => web::dispatch(operation, args, state, random),
@@ -2146,6 +2149,64 @@ mod tests {
         let short = vec![("secret", Tape::bytes(&[0x5e; 31])), ("inviter", Tape::bytes(&[0x1a; 32])), ("invite", Tape::bytes(&[0x1d; 16]))];
         assert_eq!(run(&mut state, &mut random, "invite.keys", short), (Status::Refused, Tape::text("malformed_invite")));
         assert_eq!(run(&mut state, &mut random, "invite.mac_key", link([0x1a; 32])).0, Status::Misuse);
+    }
+
+    #[test]
+    fn a_link_gives_its_contact_key_and_a_1_6_proof_and_cards_seal_with_an_n_the_core_draws() {
+        let (mut state, mut random) = (State::default(), Counter(0));
+        run(&mut state, &mut random, "instance.init", vec![("environment", Tape::text("staging"))]);
+        let link = vec![("secret", Tape::bytes(&[0x5e; 32])), ("inviter", Tape::bytes(&[0x1a; 32])), ("invite", Tape::bytes(&[0x1d; 16]))];
+        let (status, key) = run(&mut state, &mut random, "invite.contact_key", link.clone());
+        assert_eq!(status, Status::Done, "{key:?}");
+        let core = sylo_crypto_core::invite::contact_key(&[0x5e; 32], &[0x1a; 32], &[0x1d; 16]).unwrap();
+        assert_eq!(member(&key, "key"), Tape::bytes(core.expose()));
+
+        // The proof of 1.6 binds the redeemer's first id: another first id fails at the inviter.
+        let accept = |first: u8| [link.clone(), vec![("redeemer", Tape::bytes(&[0x2b; 32])), ("first", Tape::bytes(&[first; 32]))]].concat();
+        let proof = member(&run(&mut state, &mut random, "invite.accept_proof", accept(0x3c)).1, "proof");
+        let check = |first: u8, proof: Tape| [accept(first), vec![("proof", proof)]].concat();
+        let checked = run(&mut state, &mut random, "invite.check_accept_proof", check(0x3c, proof.clone()));
+        assert_eq!(checked, (Status::Done, map(vec![("valid", Tape::Bool(true))])));
+        let refused = run(&mut state, &mut random, "invite.check_accept_proof", check(0x3d, proof));
+        assert_eq!(refused, (Status::Refused, Tape::text("bad_join_proof")));
+
+        // A card is sealed with an n drawn here, never the caller's, so two seals of one card differ, and each opens for its reader alone.
+        let card = map(vec![
+            ("from", Tape::bytes(&[0x2b; 32])),
+            ("to", Tape::bytes(&[0x1a; 32])),
+            ("rev", Tape::Int(1)),
+            ("name", Tape::text("Sam")),
+            ("creature", Tape::text("fox")),
+            ("birthday", Tape::Null),
+            ("at", Tape::Int(1_800_000_000_000)),
+        ]);
+        let seal = vec![("key", member(&key, "key")), ("invite", Tape::bytes(&[0x1d; 16])), ("card", card.clone()), ("n", Tape::bytes(&[0; 32]))];
+        let first = member(&run(&mut state, &mut random, "contact_card.seal", seal.clone()).1, "box");
+        let second = member(&run(&mut state, &mut random, "contact_card.seal", seal).1, "box");
+        assert_ne!(first, second);
+        let opening = |sealed: Tape, to: u8| {
+            vec![
+                ("key", member(&key, "key")),
+                ("box", sealed),
+                ("from", Tape::bytes(&[0x2b; 32])),
+                ("to", Tape::bytes(&[to; 32])),
+                ("invite", Tape::bytes(&[0x1d; 16])),
+                ("rev", Tape::Int(1)),
+            ]
+        };
+        for sealed in [first.clone(), second] {
+            assert_eq!(run(&mut state, &mut random, "contact_card.open", opening(sealed, 0x1a)), (Status::Done, map(vec![("card", card.clone())])));
+        }
+        assert_eq!(run(&mut state, &mut random, "contact_card.open", opening(first, 0x1b)), (Status::Refused, Tape::text("bad_contact_card")));
+        let named = map(vec![("from", Tape::bytes(&[0x2b; 32])), ("to", Tape::bytes(&[0x1a; 32])), ("rev", Tape::Int(1)), ("name", Tape::text(" Sam"))]);
+        let unnamed = vec![("key", member(&key, "key")), ("invite", Tape::bytes(&[0x1d; 16])), ("card", named)];
+        assert_eq!(run(&mut state, &mut random, "contact_card.seal", unnamed).0, Status::Misuse, "a card without its creature is the caller's mistake");
+
+        let safety = run(&mut state, &mut random, "person.safety_code", vec![("account", Tape::bytes(&[1; 32])), ("identity", Tape::bytes(&[2; 32]))]);
+        let (want, text) = sylo_crypto_core::contact::safety_code(&[1; 32], &[2; 32]).unwrap();
+        assert_eq!(safety, (Status::Done, map(vec![("code", Tape::bytes(&want)), ("text", Tape::text(&text))])));
+        let short = run(&mut state, &mut random, "person.safety_code", vec![("account", Tape::bytes(&[1; 31])), ("identity", Tape::bytes(&[2; 32]))]);
+        assert_eq!(short, (Status::Refused, Tape::text("malformed_input")));
     }
 
     /// An instance in `environment` with `server` (crypto objects rule 367), a dev device it keeps and that device's genesis.

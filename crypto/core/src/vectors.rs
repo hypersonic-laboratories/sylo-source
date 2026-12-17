@@ -16,6 +16,7 @@ use crate::card;
 use crate::cbor::{self, Map, Value};
 use crate::chain::{Chain, Pin, Verifier};
 use crate::check::ScopeEpoch;
+use crate::contact::{self, ContactCard};
 use crate::ed25519::Seed;
 use crate::envelope::{self, Authentication, RewrapTo};
 use crate::error::Code;
@@ -297,8 +298,19 @@ pub const KEY_RELEASE: [&str; 1] = ["derive_keyrelease"];
 /// The Hub spec's operations the core implements: all of them.
 pub const HUB: [&str; 3] = ["verify_head", "check_index", "check_entry"];
 
-/// The people spec's operations the core implements: an invite's keys and the join proof. The link form is the shared link reader's.
-pub const PEOPLE: [&str; 3] = ["invite_keys", "join_proof", "check_join_proof"];
+/// The people spec's operations the core implements: an invite's keys, the join proofs, the contact key, a contact card's box and the
+/// safety code. The link form is the shared link reader's.
+pub const PEOPLE: [&str; 9] = [
+    "invite_keys",
+    "join_proof",
+    "check_join_proof",
+    "contact_key",
+    "accept_proof",
+    "check_accept_proof",
+    "seal_contact_card",
+    "open_contact_card",
+    "safety_code",
+];
 
 /// A value of a vector file: JSON's, with bytes apart from text.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2062,19 +2074,83 @@ fn hub(operation: &str, inputs: In<'_>) -> Outcome {
 /// The people spec's invite derivations and join proof (rules 25 to 29), each from the case's bytes as given, so a part of the wrong size
 /// reaches the core's own check.
 fn people(operation: &str, inputs: In<'_>) -> Outcome {
+    match operation {
+        "seal_contact_card" => {
+            let card = contact_card_of(inputs.object("card")?)?;
+            Out::new().bytes("box", &contact::seal_with(inputs.bytes("key")?, inputs.bytes("invite")?, inputs.bytes("n")?, &card)?).done()
+        }
+        "open_contact_card" => {
+            let (key, sealed) = (inputs.bytes("key")?, inputs.bytes("box")?);
+            let (from, to, invite) = (inputs.bytes("from")?, inputs.bytes("to")?, inputs.bytes("invite")?);
+            // A `rev` below 0 is no `rev` of rule 55, refused as one past 2^32 - 1 is.
+            let rev = u64::try_from(inputs.int("rev")?).map_err(|_| Failure::Refused(Code::MalformedCard))?;
+            Out::new().tree("card", contact_card_tree(&contact::open(key, sealed, from, to, invite, rev)?)).done()
+        }
+        "safety_code" => {
+            let (code, text) = contact::safety_code(inputs.bytes("account")?, inputs.bytes("identity")?)?;
+            Out::new().bytes("code", &code).text("text", &text).done()
+        }
+        _ => invite_case(operation, inputs),
+    }
+}
+
+/// The operations of an invite's link parts: its keys and its proofs.
+fn invite_case(operation: &str, inputs: In<'_>) -> Outcome {
     let (secret, inviter, invite) = (inputs.bytes("secret")?, inputs.bytes("inviter")?, inputs.bytes("invite")?);
     match operation {
         "invite_keys" => {
             let keys = invite::keys(secret, inviter, invite)?;
             Out::new().bytes("lookup_key", keys.lookup_key()).bytes("lookup", keys.lookup()).bytes("mac_key", keys.mac_key()).done()
         }
+        "contact_key" => Out::new().bytes("key", invite::contact_key(secret, inviter, invite)?.expose()).done(),
         "join_proof" => Out::new().bytes("mac", &invite::join_proof(secret, inviter, invite, inputs.bytes("redeemer")?)?).done(),
         "check_join_proof" => {
             invite::check_join_proof(secret, inviter, invite, inputs.bytes("redeemer")?, inputs.bytes("mac")?)?;
             Out::new().tree("valid", Tree::Bool(true)).done()
         }
+        "accept_proof" => Out::new().bytes("mac", &invite::accept_proof(secret, inviter, invite, inputs.bytes("redeemer")?, inputs.bytes("first")?)?).done(),
+        "check_accept_proof" => {
+            invite::check_accept_proof(secret, inviter, invite, inputs.bytes("redeemer")?, inputs.bytes("first")?, inputs.bytes("mac")?)?;
+            Out::new().tree("valid", Tree::Bool(true)).done()
+        }
         other => Err(misuse(format!("no operation `{other}`"))),
     }
+}
+
+/// A contact card as a case gives it: rule 55's members, `v` among them. A member of the wrong type or size is a card not of rule 55's shape.
+fn contact_card_of(card: In<'_>) -> Result<ContactCard, Failure> {
+    let refused = || Failure::Refused(Code::MalformedCard);
+    let account = |name: &str| card.bytes(name).and_then(|bytes| <[u8; 32]>::try_from(bytes).map_err(|_| refused()));
+    let count = |name: &str| card.int(name).and_then(|int| u64::try_from(int).map_err(|_| refused()));
+    if card.int("v")? != 1 {
+        return Err(refused());
+    }
+    Ok(ContactCard {
+        from: account("from")?,
+        to: account("to")?,
+        rev: count("rev")?,
+        name: String::from(card.text("name")?),
+        creature: String::from(card.text("creature")?),
+        birthday: if card.has("birthday") { Some(String::from(card.text("birthday")?)) } else { None },
+        at: count("at")?,
+    })
+}
+
+/// A contact card's members as a case's `expected` gives them.
+fn contact_card_tree(card: &ContactCard) -> Tree {
+    let int = |value: u64| Tree::Int(i64::try_from(value).unwrap_or(i64::MAX));
+    let mut members = Members::new();
+    members.insert(String::from("v"), Tree::Int(1));
+    members.insert(String::from("from"), Tree::Bytes(card.from.to_vec()));
+    members.insert(String::from("to"), Tree::Bytes(card.to.to_vec()));
+    members.insert(String::from("rev"), int(card.rev));
+    members.insert(String::from("name"), Tree::Text(card.name.clone()));
+    members.insert(String::from("creature"), Tree::Text(card.creature.clone()));
+    if let Some(birthday) = &card.birthday {
+        members.insert(String::from("birthday"), Tree::Text(birthday.clone()));
+    }
+    members.insert(String::from("at"), int(card.at));
+    Tree::Map(members)
 }
 
 fn key_release(operation: &str, inputs: In<'_>) -> Outcome {

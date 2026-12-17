@@ -239,7 +239,10 @@ export class PeerPerson {
     const { crypto: core, device, chain } = this.person;
     const [first, ...rest] = contact.line;
     const line = held === null ? rest : contact.line.slice(held.n);
-    const checked = ok(core.verifyPerson({ contact: contact.account, first: first ?? null, line, card, pin: held, handoffs: true }), "the contact's record");
+    const checked = ok(
+      core.verifyPerson({ contact: contact.account, first: first ?? null, line, card, pin: held, firstId: null, handoffs: true }),
+      "the contact's record",
+    );
     if (checked.moved || checked.card === null) {
       throw new Error("a device follows the handoff, and pins a card");
     }

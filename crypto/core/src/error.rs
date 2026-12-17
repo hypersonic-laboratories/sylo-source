@@ -254,6 +254,13 @@ pub enum Code {
     MalformedInvite,
     /// A join proof that isn't 32 bytes or doesn't verify (the people spec, rule 29).
     BadJoinProof,
+    /// An account id or an identity key that isn't 32 bytes (the people spec, rule 33).
+    MalformedInput,
+    /// A contact card or a box not of its shape, or a key, an id or an `n` of the wrong size (the people spec, rules 55 and 56).
+    MalformedCard,
+    /// A box that doesn't open under the contact key with what it was given, or whose card names another `from`, `to` or `rev` (the
+    /// people spec, rule 56).
+    BadContactCard,
     /// A server proof of the other `use` (crypto objects spec, rule 364).
     WrongUse,
     /// A server proof signed by another key than the one the instance's server names (crypto objects spec, rule 364).
@@ -393,6 +400,9 @@ impl Code {
             Self::LineMismatch => "line_mismatch",
             Self::MalformedInvite => "malformed_invite",
             Self::BadJoinProof => "bad_join_proof",
+            Self::MalformedInput => "malformed_input",
+            Self::MalformedCard => "malformed_card",
+            Self::BadContactCard => "bad_contact_card",
             Self::WrongUse => "wrong_use",
             Self::ServerChanged => "server_changed",
             Self::ServerMoved => "server_moved",
@@ -405,7 +415,7 @@ impl Code {
     }
 
     /// Every code, in the order of the enum: the specs' tables, then [`Code::Internal`].
-    pub const ALL: [Self; 120] = [
+    pub const ALL: [Self; 123] = [
         Self::TooLarge,
         Self::Malformed,
         Self::NonCanonical,
@@ -518,6 +528,9 @@ impl Code {
         Self::LineMismatch,
         Self::MalformedInvite,
         Self::BadJoinProof,
+        Self::MalformedInput,
+        Self::MalformedCard,
+        Self::BadContactCard,
         Self::WrongUse,
         Self::ServerChanged,
         Self::ServerMoved,

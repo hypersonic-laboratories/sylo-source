@@ -218,7 +218,17 @@ export const OPERATIONS: Readonly<Record<string, readonly string[]>> = {
   ],
   "key-release": ["derive_keyrelease"],
   hub: ["verify_head", "check_index", "check_entry"],
-  people: ["invite_keys", "join_proof", "check_join_proof"],
+  people: [
+    "invite_keys",
+    "join_proof",
+    "check_join_proof",
+    "contact_key",
+    "accept_proof",
+    "check_accept_proof",
+    "seal_contact_card",
+    "open_contact_card",
+    "safety_code",
+  ],
 };
 
 function tape(value: VectorValue): TapeValue {

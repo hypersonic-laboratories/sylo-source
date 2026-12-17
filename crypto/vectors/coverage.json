@@ -275,7 +275,17 @@
       "runner": "core (Rust)",
       "where": "crypto/vectors/tests/core.rs",
       "spec": "people",
-      "operations": ["invite_keys", "join_proof", "check_join_proof"]
+      "operations": [
+        "invite_keys",
+        "join_proof",
+        "check_join_proof",
+        "contact_key",
+        "accept_proof",
+        "check_accept_proof",
+        "seal_contact_card",
+        "open_contact_card",
+        "safety_code"
+      ]
     },
     {
       "runner": "core (WebAssembly, Node)",
@@ -536,7 +546,17 @@
       "runner": "core (WebAssembly, Node)",
       "where": "crypto/wasm/test/node/crypto.test.ts",
       "spec": "people",
-      "operations": ["invite_keys", "join_proof", "check_join_proof"]
+      "operations": [
+        "invite_keys",
+        "join_proof",
+        "check_join_proof",
+        "contact_key",
+        "accept_proof",
+        "check_accept_proof",
+        "seal_contact_card",
+        "open_contact_card",
+        "safety_code"
+      ]
     },
     {
       "runner": "core (WebAssembly, workerd)",
@@ -797,7 +817,17 @@
       "runner": "core (WebAssembly, workerd)",
       "where": "crypto/wasm/test/workers/crypto.test.ts",
       "spec": "people",
-      "operations": ["invite_keys", "join_proof", "check_join_proof"]
+      "operations": [
+        "invite_keys",
+        "join_proof",
+        "check_join_proof",
+        "contact_key",
+        "accept_proof",
+        "check_accept_proof",
+        "seal_contact_card",
+        "open_contact_card",
+        "safety_code"
+      ]
     },
     {
       "runner": "core (mobile binding)",
@@ -1046,7 +1076,17 @@
       "runner": "core (mobile binding)",
       "where": "crypto/mobile/tests/vectors.rs",
       "spec": "people",
-      "operations": ["invite_keys", "join_proof", "check_join_proof"]
+      "operations": [
+        "invite_keys",
+        "join_proof",
+        "check_join_proof",
+        "contact_key",
+        "accept_proof",
+        "check_accept_proof",
+        "seal_contact_card",
+        "open_contact_card",
+        "safety_code"
+      ]
     },
     {
       "runner": "desktop host (Rust)",

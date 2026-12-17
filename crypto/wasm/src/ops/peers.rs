@@ -4,6 +4,7 @@
 //! its statement) is a native instance's alone: no Worker or page holds an ARK or the recovery words.
 
 use sylo_crypto_core::chain::Chain;
+use sylo_crypto_core::contact;
 use sylo_crypto_core::line;
 use sylo_crypto_core::peers::{self, Handoffs, Item, Opening, Pinned, SenderCards, Served};
 use sylo_crypto_core::random::Random;
@@ -96,20 +97,27 @@ pub(super) fn dispatch(operation: &str, args: Args<'_>, state: &State) -> Result
             ))
         }
         "person.verify" => {
-            // `first` and `pin` are always given, as bytes or a map, or null: a caller says whether it was served a statement 0 and whether
-            // it holds a pin, so that neither is first sight by a forgotten argument.
+            // `first`, `pin` and `first_id` are always given, as bytes or a map, or null: a caller says whether it was served a statement 0,
+            // whether it holds a pin and whether it holds the contact's first id from a link or a join proof (change `verify-person-first`),
+            // so that none is first sight on the backend's word by a forgotten argument.
             let first = if *args.get("first")? == Tape::Null { None } else { Some(args.bytes("first")?) };
+            let first_id = if *args.get("first_id")? == Tape::Null { None } else { Some(args.bytes("first_id")?) };
             let pin = if *args.get("pin")? == Tape::Null { None } else { Some(pinned_of(args.map("pin")?)?) };
             let line = args.byte_list("line")?;
             let served = Served { first, line: &line, card: args.optional_bytes("card")? };
             // A handoff is followed only when the caller says so: a full device's own check. Anyone else (a person's Sylo, a relay) leaves
             // it out and is told the contact moved, by the core and not by its own reading of the result.
             let handoffs = if args.present("handoffs") && args.boolean("handoffs")? { Handoffs::Followed } else { Handoffs::Left };
-            let person = peers::verify_person(args.array_of("contact")?, &served, pin.as_ref(), handoffs)?;
+            let person = peers::verify_person(args.array_of("contact")?, &served, pin.as_ref(), first_id, handoffs)?;
             let card = person
                 .card
                 .map_or(Tape::Null, |card| results([("epoch", number(card.epoch)), ("kid", Tape::bytes(&card.kid)), ("spk", Tape::bytes(&card.spk))]));
             Ok(with(pinned_members(&person.pinned), vec![("card", card), ("moved", Tape::Bool(person.moved))]))
+        }
+        "person.safety_code" => {
+            // The people spec's rule 33: shown on a contact's page and the person's own card, compared in person or on a call.
+            let (code, text) = contact::safety_code(args.bytes("account")?, args.bytes("identity")?)?;
+            Ok(results([("code", Tape::bytes(&code)), ("text", Tape::text(&text))]))
         }
         "peer_item.check" => {
             // Rule 359, with no key and no chain: the card is the caller's, and nothing of its own signature is checked here.

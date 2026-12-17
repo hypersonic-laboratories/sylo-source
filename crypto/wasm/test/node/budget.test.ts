@@ -165,8 +165,13 @@ const KIB = 1024;
 // by 2 KiB more and the gzip line stays. The hosts that end in a number, rule G's four places, the re-seal, a connection's forward proofs and the
 // members digest take it to 1585555 raw (1548.4 KiB, 1.5 KiB more) and 564671 gzipped (551.4 KiB, 0.8 KiB more): the raw line is raised by 2
 // KiB and the gzip line by 1 KiB, to keep the margin a CI build has landed over a local one.
-const RELEASE_RAW = 1552 * KIB;
-const RELEASE_GZIP = 554 * KIB;
+// Linking two people (the people spec's 1.6: the join proof that binds the redeemer's first id and its check, the contact key, the safety
+// code, `verify_person`'s `first_id`, and their calls) takes the same local build to 1591691 bytes raw (1554.4 KiB) and 566494 gzipped by this
+// test (553.2 KiB). A contact card's box and the NFC tables its names are checked with stay out: a phone's native instance alone seals or
+// opens one (rule 51); with them in, the module was 1647155 raw and its data crossed a 64 KiB page. The raw line is raised by 6 KiB and the
+// gzip line by 2 KiB, to keep the margin a CI build has landed over a local one.
+const RELEASE_RAW = 1558 * KIB;
+const RELEASE_GZIP = 556 * KIB;
 // Every instance starts with its stack (128 KiB, tools/ci/rust.sh) and the module's data, the public suffix list's 150 KB of rules among it;
 // one per person's object, so this counts per person. The module's data, the Hub reader's included, crossed a 64 KiB page: 384 to 448 KiB.
 const INSTANCE_START = 448 * KIB;

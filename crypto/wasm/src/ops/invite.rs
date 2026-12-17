@@ -1,9 +1,22 @@
-//! An invite's keys bound to its inviter and the join proof (people spec 1.0, rules 25 to 29). The secret comes in with the link it is part
-//! of; what goes out is the lookup key, which a redeemer sends the backend, its lookup, which the inviter posts, and a proof. The MAC key
-//! stays here: a proof is made and checked in the core, so no call hands it out.
+//! An invite's keys bound to its inviter, the join proofs, the contact key and the contact card's box (people spec 1.6, rules 25 to 29, 54
+//! to 56). The secret comes in with the link it is part of; what goes out is the lookup key, which a redeemer sends the backend, its lookup,
+//! which the inviter posts, a proof, and the contact key, which each side keeps in its own sealed `contact` record. The MAC key stays here:
+//! a proof is made and checked in the core, so no call hands it out.
+//!
+//! A contact card's box is sealed and opened by a phone alone (rule 51: only a phone makes an invite, joins or completes a link, and a web
+//! device changes nothing of a person's contacts), so its calls are native instances' only, which leaves the card's name tables (NFC) out
+//! of the module every Worker loads. A box's `n` is drawn here for every box, never taken from the caller.
 
+#[cfg(not(target_arch = "wasm32"))]
+use sylo_crypto_core::Code;
+#[cfg(not(target_arch = "wasm32"))]
+use sylo_crypto_core::contact::{self, ContactCard};
 use sylo_crypto_core::invite;
+#[cfg(not(target_arch = "wasm32"))]
+use sylo_crypto_core::random::Random;
 
+#[cfg(not(target_arch = "wasm32"))]
+use super::int;
 use super::{Args, Fault, results, unknown};
 use crate::tape::Tape;
 
@@ -14,12 +27,45 @@ fn parts(args: Args<'_>) -> Result<Parts<'_>, Fault> {
     Ok((args.bytes("secret")?, args.bytes("inviter")?, args.bytes("invite")?))
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+/// A card as the caller gives it (rule 55): `from`, `to`, `rev`, `name`, `creature`, `at` and optionally `birthday`. An account id of the
+/// wrong size is a card not of rule 55's shape, as the core refuses one.
+fn card_of(card: Args<'_>) -> Result<ContactCard, Fault> {
+    let account = |name: &str| card.bytes(name).and_then(|bytes| <[u8; 32]>::try_from(bytes).map_err(|_| Fault::from(Code::MalformedCard)));
+    Ok(ContactCard {
+        from: account("from")?,
+        to: account("to")?,
+        rev: card.uint("rev")?,
+        name: String::from(card.text("name")?),
+        creature: String::from(card.text("creature")?),
+        birthday: card.optional_text("birthday")?.map(String::from),
+        at: card.uint("at")?,
+    })
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn card_tape(card: &ContactCard) -> Result<Tape, Fault> {
+    Ok(results([
+        ("from", Tape::bytes(&card.from)),
+        ("to", Tape::bytes(&card.to)),
+        ("rev", int(card.rev)?),
+        ("name", Tape::text(&card.name)),
+        ("creature", Tape::text(&card.creature)),
+        ("birthday", card.birthday.as_deref().map_or(Tape::Null, Tape::text)),
+        ("at", int(card.at)?),
+    ]))
+}
+
 pub(super) fn dispatch(operation: &str, args: Args<'_>) -> Result<Tape, Fault> {
     match operation {
         "invite.keys" => {
             let (secret, inviter, invite) = parts(args)?;
             let keys = invite::keys(secret, inviter, invite)?;
             Ok(results([("lookupKey", Tape::bytes(keys.lookup_key())), ("lookup", Tape::bytes(keys.lookup()))]))
+        }
+        "invite.contact_key" => {
+            let (secret, inviter, invite) = parts(args)?;
+            Ok(results([("key", Tape::bytes(invite::contact_key(secret, inviter, invite)?.expose()))]))
         }
         "invite.join_proof" => {
             let (secret, inviter, invite) = parts(args)?;
@@ -29,6 +75,33 @@ pub(super) fn dispatch(operation: &str, args: Args<'_>) -> Result<Tape, Fault> {
             let (secret, inviter, invite) = parts(args)?;
             invite::check_join_proof(secret, inviter, invite, args.bytes("redeemer")?, args.bytes("proof")?)?;
             Ok(results([("valid", Tape::Bool(true))]))
+        }
+        "invite.accept_proof" => {
+            let (secret, inviter, invite) = parts(args)?;
+            let proof = invite::accept_proof(secret, inviter, invite, args.bytes("redeemer")?, args.bytes("first")?)?;
+            Ok(results([("proof", Tape::bytes(&proof))]))
+        }
+        "invite.check_accept_proof" => {
+            let (secret, inviter, invite) = parts(args)?;
+            invite::check_accept_proof(secret, inviter, invite, args.bytes("redeemer")?, args.bytes("first")?, args.bytes("proof")?)?;
+            Ok(results([("valid", Tape::Bool(true))]))
+        }
+        _ => Err(unknown(operation)),
+    }
+}
+
+/// A contact card's calls (rules 55 and 56): native instances only.
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn card(operation: &str, args: Args<'_>, random: &mut dyn Random) -> Result<Tape, Fault> {
+    match operation {
+        "contact_card.seal" => {
+            let card = card_of(args.map("card")?)?;
+            Ok(results([("box", Tape::bytes(&contact::seal(args.bytes("key")?, args.bytes("invite")?, &card, random)?))]))
+        }
+        "contact_card.open" => {
+            let (from, to, invite) = (args.bytes("from")?, args.bytes("to")?, args.bytes("invite")?);
+            let card = contact::open(args.bytes("key")?, args.bytes("box")?, from, to, invite, args.uint("rev")?)?;
+            Ok(results([("card", card_tape(&card)?)]))
         }
         _ => Err(unknown(operation)),
     }

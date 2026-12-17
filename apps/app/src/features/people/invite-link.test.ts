@@ -23,7 +23,7 @@ const STAGING = STAGING_LINK_HOST;
 
 /** A link from fixed bytes: no real invite. */
 function link(host = STAGING): string {
-  const written = writeInviteLink(host, new Uint8Array(16).fill(7), new Uint8Array(32).fill(8), new Uint8Array(32).fill(9));
+  const written = writeInviteLink(host, new Uint8Array(16).fill(7), new Uint8Array(32).fill(8), new Uint8Array(32).fill(9), new Uint8Array(32).fill(6));
   if (!written.ok) throw new Error(written.code);
   return written.url;
 }
@@ -72,7 +72,8 @@ describe("an invite link the app is opened with", () => {
 
   it("hands on why a link of this host doesn't read: a later form, or a part missing or changed", () => {
     const fragment = link().split("#")[1] ?? "";
-    expect(opened(`https://${STAGING}/i#2.${fragment.slice(2)}`).handed).toEqual(["unknown_invite_version"]);
+    expect(opened(`https://${STAGING}/i#3.${fragment.slice(2)}`).handed).toEqual(["unknown_invite_version"]);
+    expect(opened(`https://${STAGING}/i#1.${fragment.slice(2)}`).handed).toEqual(["invite_too_old"]);
     expect(opened(`https://${STAGING}/i#${fragment.slice(0, -1)}`).handed).toEqual(["malformed_invite"]);
   });
 
@@ -128,11 +129,12 @@ describe("a pasted invite link", () => {
     expect(readInviteHere(`  ${link()}\n`, "staging")).toBe("invite");
   });
 
-  it("is refused in the spec's order: a group's, not an invite link, a later form, a part missing or changed", () => {
+  it("is refused in the spec's order: a group's, not an invite link, the old form, a later form, a part missing or changed", () => {
     expect(readInviteHere(`https://${STAGING}/g#1.x`, "staging")).toBe("groups_not_yet");
     expect(readInviteHere("hello", "staging")).toBe("not_an_invite_link");
     expect(readInviteHere(link("link.sylo.im"), "staging")).toBe("not_an_invite_link");
-    expect(readInviteHere(link().replace("#1.", "#3."), "staging")).toBe("unknown_invite_version");
+    expect(readInviteHere(link().replace("#2.", "#1."), "staging")).toBe("invite_too_old");
+    expect(readInviteHere(link().replace("#2.", "#3."), "staging")).toBe("unknown_invite_version");
     expect(readInviteHere(`${link()}A`, "staging")).toBe("malformed_invite");
   });
 

@@ -3304,6 +3304,9 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
       line: walk.line,
       ...(input.card === undefined ? {} : { card: input.card }),
       pin: held,
+      // No first id yet. Walking from a held pin, the pin already fixes statement 0 (rule 350). With no pin (`input.from` absent) this
+      // is still first sight on the backend's word, until linking passes the first id from the link or the join proof (people rule 32).
+      firstId: null,
       handoffs: false,
     });
     if (!checked.ok) {

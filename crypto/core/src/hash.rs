@@ -128,8 +128,18 @@ pub enum Tag {
     InviteLookupHash,
     /// HKDF `info` of an invite's MAC key (people spec, rule 26).
     InviteMac,
-    /// What a redeemer's join proof is made over (people spec, rule 28).
+    /// What a redeemer's join proof was made over until the people spec's 1.6 (rule 28); kept for its vectors alone.
     InviteJoin,
+    /// What a redeemer's join proof is made over from the people spec's 1.6, binding its first id (rule 28).
+    InviteAccept,
+    /// HKDF `info` of an invite's contact key (people spec, rule 54).
+    ContactKey,
+    /// HKDF `info` of a contact card box's key, from its `n` (people spec, rule 56).
+    ContactCard,
+    /// The associated data of a contact card box: its writer, reader, invite and `rev` (people spec, rule 56).
+    ContactCardAd,
+    /// An account's safety code (people spec, rule 33).
+    SafetyCode,
     /// The recovery signing key from the recovery entropy (rule 330).
     RecoverySign,
     /// The hash a trust or rotate statement names: a head's body without its statements and without `pop` (rule 332).
@@ -195,6 +205,11 @@ impl Tag {
             Self::InviteLookupHash => "sylo/v1/invite-lookup-hash",
             Self::InviteMac => "sylo/v1/invite-mac",
             Self::InviteJoin => "sylo/v1/invite-join",
+            Self::InviteAccept => "sylo/v1/invite-accept",
+            Self::ContactKey => "sylo/v1/contact-key",
+            Self::ContactCard => "sylo/v1/contact-card",
+            Self::ContactCardAd => "sylo/v1/contact-card-ad",
+            Self::SafetyCode => "sylo/v1/safety-code",
             Self::RecoverySign => "sylo/v1/recovery-sign",
             Self::HeadDigest => "sylo/v1/head-digest",
             Self::RotatePop => "sylo/v1/rotate-pop",

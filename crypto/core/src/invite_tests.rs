@@ -129,3 +129,57 @@ fn the_keys_debug_output_shows_no_key() {
     assert!(!shown.contains(&listed(keys.lookup_key())), "{shown}");
     assert!(!shown.contains(&listed(keys.mac_key())), "{shown}");
 }
+
+const FIRST: [u8; 32] = [0x3c; 32];
+
+#[test]
+fn an_accept_proof_binds_the_redeemers_first_id_and_checks_at_the_inviter() {
+    let proof = invite::accept_proof(&SECRET, &INVITER, &ID, &REDEEMER, &FIRST).expect("a link's parts and a first id make a proof");
+    assert_eq!(invite::check_accept_proof(&SECRET, &INVITER, &ID, &REDEEMER, &FIRST, &proof), Ok(()));
+    assert_eq!(Tag::InviteAccept.as_str(), "sylo/v1/invite-accept");
+    // A backend that names another first id, another redeemer, another invite or an edited inviter makes the proof fail.
+    for (inviter, id, redeemer, first) in [
+        (INVITER.to_vec(), ID.to_vec(), REDEEMER.to_vec(), edited(&FIRST, 0)),
+        (INVITER.to_vec(), ID.to_vec(), edited(&REDEEMER, 31), FIRST.to_vec()),
+        (INVITER.to_vec(), edited(&ID, 3), REDEEMER.to_vec(), FIRST.to_vec()),
+        (edited(&INVITER, 0), ID.to_vec(), REDEEMER.to_vec(), FIRST.to_vec()),
+    ] {
+        assert_eq!(invite::check_accept_proof(&SECRET, &inviter, &id, &redeemer, &first, &proof), Err(Code::BadJoinProof));
+    }
+    assert_eq!(invite::check_accept_proof(&SECRET, &INVITER, &ID, &REDEEMER, &FIRST, &edited(&proof, 31)), Err(Code::BadJoinProof));
+    assert_eq!(invite::check_accept_proof(&SECRET, &INVITER, &ID, &REDEEMER, &FIRST, &proof[..31]), Err(Code::BadJoinProof));
+}
+
+#[test]
+fn neither_proof_passes_for_the_other() {
+    let accept = invite::accept_proof(&SECRET, &INVITER, &ID, &REDEEMER, &FIRST).expect("makes");
+    let join = invite::join_proof(&SECRET, &INVITER, &ID, &REDEEMER).expect("makes");
+    assert_ne!(accept, join);
+    assert_eq!(invite::check_accept_proof(&SECRET, &INVITER, &ID, &REDEEMER, &FIRST, &join), Err(Code::BadJoinProof));
+    assert_eq!(invite::check_join_proof(&SECRET, &INVITER, &ID, &REDEEMER, &accept), Err(Code::BadJoinProof));
+}
+
+#[test]
+fn a_part_of_the_wrong_size_is_refused_before_any_mac() {
+    assert_eq!(invite::accept_proof(&SECRET, &INVITER, &ID, &REDEEMER, &FIRST[..31]), Err(Code::MalformedInvite));
+    assert_eq!(invite::accept_proof(&SECRET, &INVITER, &ID, &REDEEMER[..31], &FIRST), Err(Code::MalformedInvite));
+    // A first id of the wrong size is told before a proof of the wrong size.
+    assert_eq!(invite::check_accept_proof(&SECRET, &INVITER, &ID, &REDEEMER, &[0x3c; 33], &[0; 31]), Err(Code::MalformedInvite));
+    assert_eq!(invite::check_accept_proof(&SECRET[..31], &INVITER, &ID, &REDEEMER, &FIRST, &[0; 32]), Err(Code::MalformedInvite));
+}
+
+#[test]
+fn the_contact_key_is_bound_to_the_inviter_and_the_id_and_is_neither_other_key() {
+    let key = invite::contact_key(&SECRET, &INVITER, &ID).expect("a link's parts derive a contact key");
+    let expected = hash::hkdf(&SECRET, &hash::tagged(Tag::ContactKey, &[Value::bytes(&INVITER), Value::bytes(&ID)]).expect("encodes")).expect("derives");
+    assert_eq!(key.expose(), expected.expose());
+    assert_eq!(Tag::ContactKey.as_str(), "sylo/v1/contact-key");
+    let keys = invite::keys(&SECRET, &INVITER, &ID).expect("derives");
+    assert_ne!(key.expose(), keys.lookup_key());
+    assert_ne!(key.expose(), keys.mac_key());
+    assert_ne!(key.expose(), invite::contact_key(&SECRET, &edited(&INVITER, 0), &ID).expect("derives").expose());
+    assert_ne!(key.expose(), invite::contact_key(&SECRET, &INVITER, &edited(&ID, 0)).expect("derives").expose());
+    assert_eq!(invite::contact_key(&SECRET, &INVITER, &ID[..15]).err(), Some(Code::MalformedInvite));
+    assert_eq!(invite::contact_key(&SECRET[..31], &INVITER, &ID).err(), Some(Code::MalformedInvite));
+    assert_eq!(format!("{key:?}"), "Secret<32>(..)", "a contact key's Debug shows none of it");
+}

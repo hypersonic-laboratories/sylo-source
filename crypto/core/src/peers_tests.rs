@@ -364,15 +364,15 @@ fn a_rotation_on_a_line_gives_no_head_before_its_handoff() {
     let pin = pinned_at(&account.line[0], &account.line[1], 1);
     let line = [account.line[1].as_slice(), handoff.as_slice()];
     let served = Served { first: Some(&account.line[0]), line: &line, card: Some(&card) };
-    let person = peers::verify_person(after.account(), &served, Some(&pin), Handoffs::Followed).unwrap();
+    let person = peers::verify_person(after.account(), &served, Some(&pin), None, Handoffs::Followed).unwrap();
     assert_eq!((person.pinned.identity, person.pinned.rotations, person.pinned.n), (*after.identity(), 1, 2));
     // Anyone but a full device leaves the handoff: the walk stops before it, the contact is moved, and no card is taken.
-    let left = peers::verify_person(after.account(), &served, Some(&pin), Handoffs::Left).unwrap();
+    let left = peers::verify_person(after.account(), &served, Some(&pin), None, Handoffs::Left).unwrap();
     assert!(left.moved && left.card.is_none());
     assert_eq!((left.pinned.identity, left.pinned.rotations, left.pinned.n), (*chain.identity(), 0, 1));
     assert!(!person.moved);
     let hidden = Served { line: &line[..1], ..served };
-    assert_eq!(peers::verify_person(after.account(), &hidden, Some(&pin), Handoffs::Followed).err(), Some(Code::BadSignature));
+    assert_eq!(peers::verify_person(after.account(), &hidden, Some(&pin), None, Handoffs::Followed).err(), Some(Code::BadSignature));
 
     // The words rotate the same account: the recovery key signs the handoff in the core, in the same act.
     let by_words = plan(T0 + 10, Authority::Words, typed);
@@ -472,7 +472,7 @@ fn a_sylo_signs_and_seals_an_item_only_with_the_secret_of_its_own_newest_card() 
 
     // Ben's phone checks Ana at first sight and signs a pin of what the check gives; his Sylo takes the pin against its own chain.
     let served = Served { first: Some(&ana.line[0]), line: &[], card: Some(&ana_card) };
-    let person = peers::verify_person(ana_chain.account(), &served, None, Handoffs::Followed).unwrap();
+    let person = peers::verify_person(ana_chain.account(), &served, None, None, Handoffs::Followed).unwrap();
     let says = person.pinned;
     let int = |value: u32| Value::Int(i64::from(value));
     let members = Map::new()
@@ -682,7 +682,7 @@ fn after_a_rotation_an_item_sealed_before_opens_through_the_link_and_the_old_key
     // Ben, once his phone walked the handoff, refuses what the old peer signing key signed: below the floor, whatever the grace would say.
     let line: Vec<&[u8]> = ana.line.iter().skip(1).map(Vec::as_slice).collect();
     let served = Served { first: Some(&ana.line[0]), line: &line, card: Some(&new_card) };
-    let person = peers::verify_person(after.account(), &served, Some(&pinned_at(&ana.line[0], &ana.line[1], 1)), Handoffs::Followed).unwrap();
+    let person = peers::verify_person(after.account(), &served, Some(&pinned_at(&ana.line[0], &ana.line[1], 1)), None, Handoffs::Followed).unwrap();
     assert_eq!((person.pinned.floor, person.pinned.epoch), (2, 2));
     let reading = |cards: SenderCards<'_>, floor: u32| {
         let opening = Opening { account: ben_chain.account(), from: after.account(), cards, floor, stored: T0 + 150, now: T0 + 300 };
@@ -803,4 +803,40 @@ fn a_line_is_signed_after_its_first_statement_by_each_heads_own_signer() {
     // So no device signs on such a tip (rule 357).
     assert_eq!(line::tip_of(&after, &made_up).err(), Some(Code::UnknownKey));
     assert_eq!(line::tip_of(&after, &genuine).unwrap().n, 1);
+}
+
+#[test]
+fn a_first_id_from_a_link_or_a_proof_binds_the_line_at_first_sight_and_against_a_pin() {
+    let random = &mut Counter(7900);
+    let (ana, other) = (Lined::new(random), Lined::new(random));
+    let ana_chain = ana.chain();
+    let card = ana.phone.card(&ana_chain, 1, random);
+    let first_id = Statement::decode(&ana.line[0]).unwrap().id;
+    let served = Served { first: Some(&ana.line[0]), line: &[], card: Some(&card) };
+    let check = |served: &Served<'_>, pin: Option<&Pinned>, first_id: Option<&[u8]>| {
+        peers::verify_person(ana_chain.account(), served, pin, first_id, Handoffs::Followed).map(|person| person.pinned.first)
+    };
+    // The right first id is taken, as is none (a test pair's reader), and the check gives that id as `first`.
+    assert_eq!(check(&served, None, Some(&first_id)), Ok(first_id));
+    assert_eq!(check(&served, None, None), Ok(first_id));
+    // Another is `contact_mismatch`, before the statement is checked further: even a line of another account's own first statement.
+    let mut changed = first_id;
+    changed[0] ^= 0x01;
+    assert_eq!(check(&served, None, Some(&changed)), Err(Code::ContactMismatch));
+    // A first id of the wrong size is `invalid_object` before anything else, a line too long included.
+    let long: Vec<&[u8]> = vec![ana.line[0].as_slice(); 257];
+    let too_long = Served { first: Some(&ana.line[0]), line: &long, card: None };
+    assert_eq!(check(&too_long, None, Some(&first_id[..31])), Err(Code::InvalidObject));
+    assert_eq!(check(&too_long, None, Some(&first_id)), Err(Code::TooLarge));
+    // With a pin: the pin's own first id is taken; another is `contact_mismatch`, and a short one `invalid_object`.
+    let pin = pinned_at(&ana.line[0], &ana.line[0], 1);
+    assert_eq!(check(&served, Some(&pin), Some(&first_id)), Ok(first_id));
+    assert_eq!(check(&served, Some(&pin), Some(&changed)), Err(Code::ContactMismatch));
+    assert_eq!(check(&too_long, Some(&pin), Some(&first_id[..31])), Err(Code::InvalidObject));
+    // A line that checks on its own but isn't the one the reader was told of: `contact_mismatch`, where without the first id it passed.
+    let other_chain = other.chain();
+    let elsewhere = Served { first: Some(&other.line[0]), line: &[], card: None };
+    let first_sight = |first_id: Option<&[u8]>| peers::verify_person(other_chain.account(), &elsewhere, None, first_id, Handoffs::Followed).err();
+    assert_eq!(first_sight(None), None);
+    assert_eq!(first_sight(Some(&first_id)), Some(Code::ContactMismatch));
 }

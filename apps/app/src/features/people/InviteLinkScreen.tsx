@@ -55,6 +55,8 @@ export function readingLine(reading: InviteReading): string {
       return t`That's a group invite. Groups are coming.`;
     case "not_an_invite_link":
       return t`That isn't an invite link for this app.`;
+    case "invite_too_old":
+      return t`This invite link is from an older Sylo. Ask the person who sent it for a new one.`;
     case "unknown_invite_version":
       return t`This invite needs a newer Sylo. Update the app, then open the link again.`;
     case "malformed_invite":

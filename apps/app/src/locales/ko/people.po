@@ -215,6 +215,10 @@ msgid "The people you blocked, and Unblock"
 msgstr "차단한 사람과 차단 해제"
 
 #: src/features/people/InviteLinkScreen.tsx
+msgid "This invite link is from an older Sylo. Ask the person who sent it for a new one."
+msgstr "이전 버전 사일로에서 만든 초대 링크예요. 보낸 사람에게 새 링크를 요청하세요."
+
+#: src/features/people/InviteLinkScreen.tsx
 msgid "This invite needs a newer Sylo. Update the app, then open the link again."
 msgstr "이 초대를 열려면 최신 사일로가 필요해요. 앱을 업데이트한 다음 링크를 다시 여세요."
 

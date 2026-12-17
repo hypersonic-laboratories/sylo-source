@@ -340,6 +340,7 @@ describe("the card and a rotation, checked by the real core", () => {
       line: (served.line as unknown[]).map(decoded),
       card: decoded(served.card),
       pin: null,
+      firstId: null,
       handoffs: true,
     });
     expect(checked).toMatchObject({ ok: true, moved: false, n: 2, rotations: 0, card: { epoch: 2 } });
@@ -381,6 +382,7 @@ describe("the card and a rotation, checked by the real core", () => {
       line: (served.line as unknown[]).map(decoded).slice(1),
       card: decoded(served.card),
       pin: null,
+      firstId: null,
       handoffs: true,
     });
     expect(walked).toMatchObject({ ok: true, moved: false, n: 3, rotations: 1, card: { epoch: 3 } });
