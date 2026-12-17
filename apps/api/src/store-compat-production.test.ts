@@ -1,14 +1,15 @@
-// Production's store builds keep working on whatever backend a release puts there (docs/ops/store-guard.md, "Production's builds"). Apple build 53 and Play
-// version code 45 call the backend API as it was at commit 7dfc93a (API 1.15, packages/protocol/frozen) and sign in with production's review login. They take
-// no update, so the backend must go on answering their requests: every route they call, every parameter and body they send, and the sign-in a reviewer does.
+// Production's store builds keep working on whatever backend a release puts there (docs/ops/store-guard.md, "Production's builds"). Apple build 64 calls
+// the backend API as it was at commit 9668f81 (API 1.15, packages/protocol/frozen) and signs in with production's review login. It takes no update, so the
+// backend must go on answering its requests: every route it calls, every parameter and body it sends, and the sign-in a reviewer does.
 // It runs only where STORE_COMPAT_PRODUCTION is "on" (vitest.config.ts): the gate's run of a push to production, while the repository
-// variable is. When a newer build takes these builds' place, freeze its commit and point this file at it.
+// variable is. When a newer build takes this one's place, freeze its commit and point this file at it.
 
 import type { TapeMap } from "@sylo/crypto";
 import * as auth from "@sylo/protocol/api/auth";
+import * as billing from "@sylo/protocol/api/billing";
 import { type Route, responseSchemas, routes } from "@sylo/protocol/api/routes";
 import { encodeBase64url } from "@sylo/protocol/base64url";
-import * as frozen from "@sylo/protocol/frozen/7dfc93a";
+import * as frozen from "@sylo/protocol/frozen/9668f81";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { memoryStore } from "./blob-store.ts";
@@ -29,8 +30,15 @@ afterEach(async () => {
   await Promise.all(backends.splice(0).map((backend) => backend.close()));
 });
 
-/** The routes the shipped app calls, as they were. */
-const shipped = frozen.api.routes.filter((route) => Array.isArray(route.callers) && route.callers.includes("app")) as unknown as Route[];
+/**
+ * Routes the shipped contract opens to the app that the build itself has no code to call: its invite screen only says that invites are coming, so making and
+ * redeeming one may change under it. A route goes here only once a search of the app at the frozen commit finds no caller.
+ */
+const NOT_CALLED: ReadonlySet<string> = new Set(["post_invite", "post_redemption"]);
+
+/** The routes open to the app, as they were, and of them the ones the build calls. */
+const openToApp = frozen.api.routes.filter((route) => Array.isArray(route.callers) && route.callers.includes("app")) as unknown as Route[];
+const shipped = openToApp.filter((route) => !NOT_CALLED.has(route.name));
 
 const label = (route: Route): string => `${route.method} ${route.path}`;
 const nowOf = (was: Route): Route | undefined => routes.find((each) => each.method === was.method && each.path === was.path);
@@ -119,6 +127,8 @@ describe("the store builds' API, as shipped", () => {
   it("is the version the builds were made from, and the backend still serves it", () => {
     expect(frozen.api.API_MINOR).toBe(15);
     expect(shipped.length).toBeGreaterThan(20);
+    // Each route set aside is one the frozen contract has, so a later freeze can't carry a stale name along.
+    expect(openToApp.length - shipped.length).toBe(NOT_CALLED.size);
   });
 
   it("serves every route the app calls, as it calls it", () => {
@@ -153,6 +163,37 @@ describe("the store builds' API, as shipped", () => {
       ...asked.flatMap(([what, was, now]) => notWithin(before(was), after(now)).map((problem) => `${what} ${problem}`)),
       ...answered.flatMap(([what, was, now]) => notWithin(after(now), before(was)).map((problem) => `${what} ${problem}`)),
     ]).toEqual([]);
+  });
+
+  it("keeps the billing paths the app calls, the bodies it sends there and the answers it reads", () => {
+    for (const name of ["state", "checkout", "portal", "code", "appleBegin", "appleTransaction"] as const) {
+      expect(billing.billingPaths[name]).toBe(frozen.billing.billingPaths[name]);
+    }
+    const asked: [string, unknown, unknown][] = [
+      ["checkout body", frozen.billing.checkoutBodySchema, billing.checkoutBodySchema],
+      ["portal body", frozen.billing.portalBodySchema, billing.portalBodySchema],
+      ["code body", frozen.billing.codeBodySchema, billing.codeBodySchema],
+      ["Apple begin body", frozen.billing.appleBeginBodySchema, billing.appleBeginBodySchema],
+      ["Apple transaction body", frozen.billing.appleTransactionBodySchema, billing.appleTransactionBodySchema],
+    ];
+    const answered: [string, unknown, unknown][] = [
+      ["state answer", frozen.billing.billingStateSchema, billing.billingStateSchema],
+      ["Stripe page answer", frozen.billing.billingUrlSchema, billing.billingUrlSchema],
+      ["code answer", frozen.billing.billingCodeSchema, billing.billingCodeSchema],
+      ["Apple begin answer", frozen.billing.appleBeginSchema, billing.appleBeginSchema],
+    ];
+    expect([
+      ...asked.flatMap(([what, was, now]) => notWithin(before(was), after(now)).map((problem) => `${what} ${problem}`)),
+      ...answered.flatMap(([what, was, now]) => notWithin(after(now), before(was)).map((problem) => `${what} ${problem}`)),
+    ]).toEqual([]);
+    expect(billing.APPLE_TRANSACTION_LIMIT).toBeGreaterThanOrEqual(frozen.billing.APPLE_TRANSACTION_LIMIT);
+    expect(billing.APPLE_PRODUCT_SUFFIXES).toMatchObject(frozen.billing.APPLE_PRODUCT_SUFFIXES);
+  });
+
+  it("refuses an Apple transaction for good only with a code and a status the app takes as final, so it never posts one again for ever", () => {
+    // The app finishes a transaction on a 200 or on one of these at its own status; any other answer keeps it, to be posted again.
+    expect(frozen.billing.APPLE_FINAL_REFUSALS).toEqual(expect.arrayContaining([...billing.APPLE_FINAL_REFUSALS]));
+    expect(billing.billingErrorStatuses).toMatchObject(frozen.billing.billingErrorStatuses);
   });
 });
 

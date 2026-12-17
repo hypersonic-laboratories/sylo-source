@@ -1,5 +1,5 @@
-// What the tests use of the frozen wire contract (protocol-7dfc93a.mjs): the codec and API schemas of the commit production's Apple build 53 and Play version code 45
-// were made from, exactly as they shipped. Typed loosely on purpose: the tests check frames as the wire carries them, not through this commit's types.
+// What the tests use of the frozen wire contract (protocol-9668f81.mjs): the codec and API schemas of the commit production's Apple build 64 was made
+// from, exactly as they shipped. Typed loosely on purpose: the tests check frames as the wire carries them, not through this commit's types.
 
 /** A frame as the wire carries it, less its `v` envelope member. */
 export interface Frame {
@@ -36,6 +36,15 @@ export interface Route {
 }
 export const api: { readonly API_MINOR: number; readonly routes: readonly Route[]; readonly [name: string]: unknown };
 export const auth: { readonly authPaths: { readonly [name: string]: string }; readonly [name: string]: unknown };
+/** The billing routes as the shipped client knows them: their paths, bodies and answers, and the refusals after which it finishes an Apple transaction. */
+export const billing: {
+  readonly billingPaths: { readonly [name: string]: string };
+  readonly billingErrorStatuses: { readonly [code: string]: number };
+  readonly APPLE_FINAL_REFUSALS: readonly string[];
+  readonly APPLE_PRODUCT_SUFFIXES: { readonly [offer: string]: string };
+  readonly APPLE_TRANSACTION_LIMIT: number;
+  readonly [name: string]: unknown;
+};
 
 /** zod's `toJSONSchema` (as `toJsonSchema`) bundled with the frozen schemas, for comparing a frozen request body with the current one. */
 export interface JsonSchema {

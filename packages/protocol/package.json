@@ -731,9 +731,9 @@
       "types": "./dist/client/pay-held.d.ts",
       "default": "./dist/client/pay-held.js"
     },
-    "./frozen/7dfc93a": {
-      "types": "./frozen/protocol-7dfc93a.d.mts",
-      "default": "./frozen/protocol-7dfc93a.mjs"
+    "./frozen/9668f81": {
+      "types": "./frozen/protocol-9668f81.d.mts",
+      "default": "./frozen/protocol-9668f81.mjs"
     },
     "./frozen/f3c63d6": {
       "types": "./frozen/protocol-f3c63d6.d.mts",

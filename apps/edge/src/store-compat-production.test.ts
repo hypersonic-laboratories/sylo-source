@@ -1,16 +1,16 @@
-// Production's store builds keep working on whatever edge a release puts there (docs/ops/store-guard.md, "Production's builds"). Apple build 53 and Play
-// version code 45 speak the client protocol of commit 7dfc93a, minor 273 with the capabilities their hello names, have production's edge baked in and take no
-// update, so that edge must go on serving them. This replays what a reviewer does on one (open, sign in, chat, a reminder, a web lookup, Personal Info, the
+// Production's store builds keep working on whatever edge a release puts there (docs/ops/store-guard.md, "Production's builds"). Apple build 64 speaks
+// the client protocol of commit 9668f81, minor 273 with the capabilities its hello names, has production's edge baked in and takes no update, so that edge
+// must go on serving it. This replays what a reviewer does on one (open, sign in, chat, a reminder, a web lookup, Personal Info, the
 // tabs and the Settings screens) as that client, against the current edge in workerd, and reads every frame it sends back with the codec as it shipped
 // (packages/protocol/frozen), not the current one. It runs only where STORE_COMPAT_PRODUCTION is "on" (vitest.config.ts): the gate's run of a push
-// to production, while the repository variable is. When a newer build takes these builds' place, freeze its commit and point this file at it.
+// to production, while the repository variable is. When a newer build takes this one's place, freeze its commit and point this file at it.
 
 import { env } from "cloudflare:workers";
 import type { SearchResult } from "@sylo/cli/context";
 import type { StreamFn } from "@sylo/loop/agent-run";
 import { readingModel, type Scripted } from "@sylo/loop/testing";
-import type { Frame } from "@sylo/protocol/frozen/7dfc93a";
-import * as frozen from "@sylo/protocol/frozen/7dfc93a";
+import type { Frame } from "@sylo/protocol/frozen/9668f81";
+import * as frozen from "@sylo/protocol/frozen/9668f81";
 import { afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import worker, { type EdgeEnv } from "./main.ts";
 import { SERVER_MINOR } from "./sylo.ts";
@@ -31,16 +31,17 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-// What a build made for a store says of itself (apps/app/src/core/chat/store.ts at 7dfc93a, STORE_CLIENT_NAME): the version and the mark of the literal line.
-const STORE_CLIENT = "sylo-app-store/1.0.0+literal";
+// What the build says of itself (apps/app/src/core/chat/store.ts at 9668f81, CLIENT_NAME): the app's one name, as no build names itself a store's any more, its
+// version, and its marks: the literal line, a Sylo back from a computer, and the words of acting first.
+const STORE_CLIENT = "sylo-app/1.0.0+literal+home-back+acts-first";
 const WAIT_MS = 15_000;
 const TEST_MS = 40_000;
 
-// How the build opens its socket, copied from apps/app/src/core/chat/connection.ts at 7dfc93a (lines 20, 24 and 723): it offers [SUBPROTOCOL, BEARER_PREFIX + token]
+// How the build opens its socket, copied from apps/app/src/core/chat/connection.ts at 9668f81 (lines 20, 24 and 740): it offers [SUBPROTOCOL, BEARER_PREFIX + token]
 // and closes a socket whose answered protocol is not SUBPROTOCOL. Written out here on purpose: the edge's own constants are what a change would touch.
 const SHIPPED_SUBPROTOCOL = "sylo";
 const SHIPPED_BEARER_PREFIX = "sylo.bearer.";
-// The barrier the build sends after its hello (packages/protocol/src/client/session.ts at 7dfc93a, BARRIER_WIRE): not the keepalive's exact text, so the runtime cannot answer it alone and your
+// The barrier the build sends after its hello (packages/protocol/src/client/session.ts at 9668f81, BARRIER_WIRE): not the keepalive's exact text, so the runtime cannot answer it alone and your
 // Sylo answers it after everything before it, the sync included.
 const SHIPPED_BARRIER = '{"v":1,"type":"ping" }';
 
@@ -141,12 +142,12 @@ async function connectLikeTheBuild(person: TestPerson, token?: string): Promise<
   return { response, device: new ShippedDevice(response.webSocket) };
 }
 
-// The capabilities the build says: every one it has code for, but `no_gates`, which production's build never offers, and `signin_answers`, which only a
-// device that can answer says (packages/protocol/src/client/session.ts at 7dfc93a, #helloCaps).
-const shippedCaps = (answers: boolean): string[] => frozen.ADVERTISED_CAPS.filter((name) => name !== "no_gates" && (answers || name !== "signin_answers"));
+// The capabilities the build says: every one it has code for, but `signin_answers`, which only a device that can answer says
+// (packages/protocol/src/client/session.ts at 9668f81, #helloCaps).
+const shippedCaps = (answers: boolean): string[] => frozen.ADVERTISED_CAPS.filter((name) => answers || name !== "signin_answers");
 
 /**
- * The hello a build sends (session.ts connected() at 7dfc93a): its minor, afterSeq, client name, the device's zone when it knows one, its locale and its
+ * The hello a build sends (session.ts connected() at 9668f81): its minor, afterSeq, client name, the device's zone when it knows one, its locale and its
  * capabilities.
  */
 function hello(zone: string | null, answers = true): Frame {
@@ -180,7 +181,7 @@ async function open(zone: string | null = "Europe/Paris", answers = true): Promi
     throw new Error("the edge sent the store build no activation key");
   }
   // The session intent is made by this repository's crypto (the format of the sealed object is not pinned here); the frame that carries it is the build's own, with
-  // exactly the members apps/app/src/core/device/app-device.ts at 7dfc93a sends.
+  // exactly the members apps/app/src/core/device/app-device.ts at 9668f81 sends.
   const { intent, sealedKeys } = person.session(key);
   device.send({ type: "session", intent, sealedKeys });
   await device.barrier();
@@ -223,14 +224,14 @@ describe("the store builds' protocol, as shipped", () => {
   it("is the one the builds were made from, and the edge still serves it", () => {
     expect(frozen.PROTOCOL_VERSION).toBe("1.273");
     expect(frozen.PROTOCOL_MINOR).toBe(273);
-    expect(shippedCaps(true)).toHaveLength(95);
+    expect(shippedCaps(true)).toHaveLength(120);
     expect(SERVER_MINOR).toBeGreaterThanOrEqual(frozen.PROTOCOL_MINOR);
   });
 
   it("opens through the Worker's connect at the shipped minor, whether or not the device knows its zone: the welcome and the first sync read cleanly", {
     timeout: TEST_MS,
   }, async () => {
-    // The build leaves `zone` out of its hello when it has none to name, and after a hello its Sylo refused (session.ts #helloZone at 7dfc93a): both are the build.
+    // The build leaves `zone` out of its hello when it has none to name, and after a hello its Sylo refused (session.ts #helloZone at 9668f81): both are the build.
     // Its `signin_answers` is said only by a device that can answer: both are the build too.
     for (const [zone, answers] of [
       ["Europe/Paris", true],

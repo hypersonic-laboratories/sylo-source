@@ -22,6 +22,10 @@ T
 if [ -f "$work/packages/protocol/src/client/caps.ts" ]; then
   echo 'export { ADVERTISED_CAPS } from "./packages/protocol/src/client/caps.ts";' >> "$work/entry.ts"
 fi
+# A build that can pay speaks the billing routes too, which are outside the API's table.
+if [ -f "$work/packages/protocol/src/api/billing.ts" ]; then
+  echo 'export * as billing from "./packages/protocol/src/api/billing.ts";' >> "$work/entry.ts"
+fi
 esbuild="$(find "$root/node_modules/.pnpm" \( -path '*@esbuild+*/node_modules/@esbuild/*/bin/esbuild' -o -path '*@esbuild+*/node_modules/@esbuild/*/esbuild.exe' \) | head -1)"
 [ -x "$esbuild" ] || { echo "no esbuild under node_modules/.pnpm: run pnpm install" >&2; exit 1; }
 "$esbuild" "$work/entry.ts" --bundle --format=esm --platform=node --target=es2022 --minify --legal-comments=none \
