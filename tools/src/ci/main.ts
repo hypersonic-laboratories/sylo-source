@@ -6,7 +6,7 @@ import { gitHubApi } from "../deploy/github.ts";
 import { affectedFiles, affectedIo } from "./affected.ts";
 import { listTestFiles, readTimings, shardFiles, updateTimings } from "./balance.ts";
 import { biomeTargets, checkWithBiome, fileIn, spawnBiome } from "./biome-changed.ts";
-import { benchChanged, browserChanged, desktopChanged, desktopLintChanged, desktopSystems, moduleKey, rustChanged } from "./changes.ts";
+import { benchChanged, browserChanged, desktopChanged, desktopLintChanged, desktopSystems, moduleKey, rustChanged, selfhostImageChanged } from "./changes.ts";
 import { devRed, gateBase, lastGreen as lastDevGreen } from "./dev-red.ts";
 import { attribute, failedIds, lastPassedTip, parseObservations, reportDevTests, testedRange } from "./dev-tests.ts";
 import { flakyScan, retryIo, runRetrying } from "./flaky.ts";
@@ -18,6 +18,7 @@ import { mainRed, mainRevert } from "./main-red.ts";
 import { checkMigrations } from "./migrations.ts";
 import { type PassGit, passOutput, pipelinePass } from "./pipeline-pass.ts";
 import { parseQuarantineRun, quarantineRuns, readFlaky, requiredArgs, runQuarantine } from "./quarantine.ts";
+import { lastTriedImage } from "./selfhost-image.ts";
 import {
   changedPaths,
   checksProblems,
@@ -46,6 +47,8 @@ export const HELP = `Usage:
   node tools/src/ci/main.ts desktop-lint-changed <before> <after>
   node tools/src/ci/main.ts browser-changed <before> <after>
   node tools/src/ci/main.ts bench-changed <before> <after>
+  node tools/src/ci/main.ts selfhost-image-changed <before> <after>
+  GH_TOKEN=<token> GITHUB_REPOSITORY=<owner/name> TIP=<sha> node tools/src/ci/main.ts selfhost-image-base
   node tools/src/ci/main.ts biome-changed <before> <after>
   node tools/src/ci/main.ts module-key <commit>
   node tools/src/ci/main.ts typecheck-seed
@@ -83,6 +86,12 @@ browser-changed
               Node), and browser=false when they don't; true as above. Says why on stderr.
 bench-changed prints bench=true when those commits change what gate.yml's bench job builds and checks (the bench's container image, the
               runner, the terminal client and the packages they import), and bench=false when they don't; true as above. Says why on stderr.
+selfhost-image-changed
+              prints selfhost-image=true when those commits change what selfhost-image.yml's test build builds and tries (the server image's
+              packages, what its Dockerfile copies, the installs' inputs and the copy-out), and selfhost-image=false when they don't; true as above.
+selfhost-image-base
+              prints base=<sha>: the commit the newest successful run of selfhost-image.yml tried (its run's name says it), when it is TIP
+              or an ancestor of it; empty when none is or GitHub can't be read. Reads GH_TOKEN, GITHUB_REPOSITORY and TIP. Says why on stderr.
 biome-changed runs Biome (biome ci --error-on-warnings) on the files those commits changed that exist here and are of a kind Biome reads, as
               gate.yml's Biome step does for a lane's pull request into dev, and exits as Biome did; nothing runs when none is. The whole repository
               (package.json's lint) when one changes how Biome judges other files (biome-changed.ts) or there's no <before>. Says what it checks on stderr.
@@ -151,7 +160,14 @@ export class UsageError extends Error {
 export type CiCommand =
   | { readonly kind: "help" }
   | {
-      readonly kind: "rust-changed" | "desktop-changed" | "desktop-lint-changed" | "browser-changed" | "bench-changed" | "biome-changed";
+      readonly kind:
+        | "rust-changed"
+        | "desktop-changed"
+        | "desktop-lint-changed"
+        | "browser-changed"
+        | "bench-changed"
+        | "selfhost-image-changed"
+        | "biome-changed";
       readonly before: string;
       readonly after: string;
     }
@@ -171,6 +187,7 @@ export type CiCommand =
         | "dev-red"
         | "dev-gate-base"
         | "dev-tests-base"
+        | "selfhost-image-base"
         | "dev-tests-failures"
         | "dev-tests-report"
         | "typecheck-seed"
@@ -198,6 +215,7 @@ export function parseCiArgs(argv: readonly string[]): CiCommand {
     verb === "dev-red" ||
     verb === "dev-gate-base" ||
     verb === "dev-tests-base" ||
+    verb === "selfhost-image-base" ||
     verb === "dev-tests-failures" ||
     verb === "dev-tests-report" ||
     verb === "typecheck-seed" ||
@@ -224,6 +242,7 @@ export function parseCiArgs(argv: readonly string[]): CiCommand {
     verb !== "desktop-lint-changed" &&
     verb !== "browser-changed" &&
     verb !== "bench-changed" &&
+    verb !== "selfhost-image-changed" &&
     verb !== "biome-changed" &&
     verb !== "test-parts"
   ) {
@@ -325,8 +344,8 @@ function commits(verb: string, rest: readonly string[]): { readonly before: stri
   return { before, after };
 }
 
-/** `rust=`, `desktop=`, `desktop-lint=`, `browser=` or `bench=` for $GITHUB_OUTPUT. */
-export function output(name: "rust" | "desktop" | "desktop-lint" | "browser" | "bench", decision: Decision): string {
+/** `rust=`, `desktop=`, `desktop-lint=`, `browser=`, `bench=` or `selfhost-image=` for $GITHUB_OUTPUT. */
+export function output(name: "rust" | "desktop" | "desktop-lint" | "browser" | "bench" | "selfhost-image", decision: Decision): string {
   return `${name}=${decision.run}`;
 }
 
@@ -337,6 +356,7 @@ const CHANGED = {
   "desktop-lint-changed": { decide: desktopLintChanged, output: "desktop-lint" },
   "browser-changed": { decide: browserChanged, output: "browser" },
   "bench-changed": { decide: benchChanged, output: "bench" },
+  "selfhost-image-changed": { decide: selfhostImageChanged, output: "selfhost-image" },
 } as const;
 
 /** `test-parts=` for $GITHUB_OUTPUT: the test matrix's entries, on one line. */
@@ -517,6 +537,28 @@ async function runDevGateBase(): Promise<number> {
   return 0;
 }
 
+/** `base=` for $GITHUB_OUTPUT. Never fails the job: when GitHub can't be read, or no run is known, the base is empty and the image is built. */
+async function runSelfhostImageBase(): Promise<number> {
+  const tip = fromEnv("TIP");
+  const isAncestor = (sha: string): boolean => {
+    try {
+      runGit(["merge-base", "--is-ancestor", sha, tip]);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  let base: string | undefined;
+  try {
+    base = await lastTriedImage(gitHubApi(process.env.GITHUB_REPOSITORY, process.env.GH_TOKEN, process.env.GITHUB_API_URL, fetch), tip, isAncestor);
+  } catch (error) {
+    process.stderr.write(`selfhost-image-base: the test build's runs couldn't be read (${(error as Error).message})\n`);
+  }
+  process.stderr.write(`selfhost-image-base: ${base === undefined ? "no successful run is known on the tip or an ancestor of it" : `from ${base}`}\n`);
+  process.stdout.write(`base=${base ?? ""}\n`);
+  return 0;
+}
+
 async function runDevTests(kind: "dev-tests-base" | "dev-tests-failures" | "dev-tests-report", root: string): Promise<number> {
   const api = gitHubApi(process.env.GITHUB_REPOSITORY, process.env.GH_TOKEN, process.env.GITHUB_API_URL, fetch);
   if (kind === "dev-tests-base") {
@@ -614,7 +656,8 @@ async function main(argv: readonly string[]): Promise<number> {
     case "desktop-changed":
     case "desktop-lint-changed":
     case "browser-changed":
-    case "bench-changed": {
+    case "bench-changed":
+    case "selfhost-image-changed": {
       const changed = CHANGED[command.kind];
       const decision = changed.decide(command.before, command.after);
       process.stderr.write(`${decision.why}\n`);
@@ -670,6 +713,8 @@ async function main(argv: readonly string[]): Promise<number> {
     case "dev-tests-failures":
     case "dev-tests-report":
       return runDevTests(command.kind, root);
+    case "selfhost-image-base":
+      return runSelfhostImageBase();
     case "main-red": {
       const api = gitHubApi(process.env.GITHUB_REPOSITORY, process.env.GH_TOKEN, process.env.GITHUB_API_URL, fetch);
       const rangeOf = async (redSha: string): Promise<string | undefined> => {

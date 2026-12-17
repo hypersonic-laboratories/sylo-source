@@ -168,6 +168,7 @@ export const OSS_DENIED: readonly DeniedRule[] = [
     reason: "the test of the release module's build script, which needs this repository's origin branches and image pin",
   },
   { prefix: "tools/src/ci/production-variables.test.ts", reason: "the test of production's variables in the release workflows (.github/)" },
+  { prefix: "tools/src/ci/selfhost-image.test.ts", reason: "the test of the server image's test build on this repository's runners (.github/workflows/)" },
   {
     prefix: "tools/src/ci/release-review.ts",
     reason: "what the release review reads under production's environment, from the workflows (.github/) and the Railway project",

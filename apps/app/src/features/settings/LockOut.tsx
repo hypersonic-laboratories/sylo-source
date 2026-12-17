@@ -1,6 +1,6 @@
 /**
  * "Remove and lock out" on a device's page (Settings → Devices → a device), beside the plain removal: the cost in plain words before the
- * person agrees, then who confirms it (the recovery words, Face ID or a fingerprint), the wait, and what came of it. It takes the place of
+ * person agrees, then who confirms it (the recovery words, Face ID, a fingerprint or Touch ID), the wait, and what came of it. It takes the place of
  * the page's commands while it is open, as the plain removal's question does. A device that can't do it says why and what to do instead,
  * and offers no button. What each press asks is lock-out.ts's; this draws it.
  *
@@ -18,7 +18,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { StyleSheet, View } from "react-native";
 import { useSecureScreen } from "@/core/device/secure-screen";
 import type { DevicesState } from "@/core/devices/use-devices";
-import { AFTER_WORDS, LOCK_OUT_WORDS, lockOutBlockLine } from "@/core/rotation/words";
+import { AFTER_WORDS, LOCK_OUT_WORDS, lockOutBlockLine, lockOutLede } from "@/core/rotation/words";
 import { radius, useTheme } from "@/design";
 import { useLanguageUpdates } from "@/i18n/Provider";
 import { Field, Text } from "@/ui";
@@ -51,7 +51,7 @@ export function LockOutRow({ flow, snapshot, label }: { flow: LockOutFlow; snaps
   const { standing } = snapshot;
   // unknown yet, or a build that doesn't offer it: no row and no sentence, as if it weren't there
   if (standing === undefined || (!standing.can && standing.why === "off")) return null;
-  if (!standing.can) return <QuietLine text={lockOutBlockLine(standing.why)} />;
+  if (!standing.can) return <QuietLine text={lockOutBlockLine(standing.why, standing)} />;
   return (
     <Group plain>
       <Row tone="danger" title={label ?? LOCK_OUT_WORDS.action} onPress={() => flow.open()} accessibilityHint={LOCK_OUT_WORDS.actionHint} />
@@ -116,7 +116,7 @@ function Confirming({ flow, snapshot }: { flow: LockOutFlow; snapshot: LockOutSn
   if (standing?.can !== true) return null;
   const typed = asksWords(snapshot);
   const canChoose = standing.way === "biometric" && standing.words === "ask";
-  const lede = standing.way === "words" ? LOCK_OUT_WORDS.wordsLede : typed ? LOCK_OUT_WORDS.biometricLede : LOCK_OUT_WORDS.newWordsLede;
+  const lede = lockOutLede(standing, typed);
   return (
     <Group plain>
       <View style={styles.block}>

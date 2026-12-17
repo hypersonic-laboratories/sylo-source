@@ -41,7 +41,7 @@ use std::sync::atomic::Ordering;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, HANDLE, MAX_PATH, WAIT_TIMEOUT};
+use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, FILETIME, HANDLE, MAX_PATH, WAIT_TIMEOUT};
 use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next};
 use windows::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
@@ -49,8 +49,8 @@ use windows::Win32::System::JobObjects::{
 };
 use windows::Win32::System::SystemInformation::GetSystemWindowsDirectoryW;
 use windows::Win32::System::Threading::{
-    CREATE_NO_WINDOW, CREATE_SUSPENDED, INFINITE, OpenProcess, OpenThread, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
-    PROCESS_TERMINATE, QueryFullProcessImageNameW, ResumeThread, THREAD_SUSPEND_RESUME, TerminateProcess, WaitForSingleObject,
+    CREATE_NO_WINDOW, CREATE_SUSPENDED, GetProcessTimes, INFINITE, OpenProcess, OpenThread, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, QueryFullProcessImageNameW, ResumeThread, THREAD_SUSPEND_RESUME, TerminateProcess, WaitForSingleObject,
 };
 use windows::core::{PCWSTR, PWSTR};
 
@@ -117,6 +117,22 @@ pub fn alive(pid: u32) -> bool {
         Ok(handle) => !ended_within(&unsafe { OwnedHandle::from_raw_handle(handle.0) }, 0),
         Err(error) => error.code() == ERROR_ACCESS_DENIED.to_hresult(),
     }
+}
+
+/// When the process `pid` was made, in the system's time (100 ns since 1601): `None` for a process that isn't there or can't be read. With
+/// the number, it names one process: a number used again later was made at another time.
+pub fn started(pid: u32) -> Option<u64> {
+    if pid == 0 {
+        return None;
+    }
+    // SAFETY: plain values; the handle it gives is closed by the `OwnedHandle`.
+    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
+    // SAFETY: the handle OpenProcess just gave, which nothing else owns.
+    let process = unsafe { OwnedHandle::from_raw_handle(handle.0) };
+    let (mut creation, mut exit, mut kernel, mut user) = (FILETIME::default(), FILETIME::default(), FILETIME::default(), FILETIME::default());
+    // SAFETY: an open handle with PROCESS_QUERY_LIMITED_INFORMATION and four places for the times.
+    unsafe { GetProcessTimes(HANDLE(process.as_raw_handle()), &raw mut creation, &raw mut exit, &raw mut kernel, &raw mut user) }.ok()?;
+    Some((u64::from(creation.dwHighDateTime) << 32) | u64::from(creation.dwLowDateTime))
 }
 
 /// Whether the process `process` has ended, waiting up to `wait_ms` for that. A wait that fails says it has, so the runtime is started again, rather than

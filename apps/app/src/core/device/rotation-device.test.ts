@@ -104,6 +104,14 @@ describe("who signs a rotation on a phone", () => {
     expect(p.device.commitsRecovery()).toBe(false);
   });
 
+  it("on the computer that hosts the person's Sylo, its own keys sign: only a home that is another device is said to be elsewhere", async () => {
+    const p = await phone();
+    vi.spyOn(BundleChain.prototype, "home").mockReturnValue(p.device.id);
+    expect(p.turning.signers()).toEqual({ committed: false, biometric: true, homeElsewhere: false, wrapNamed: false });
+    vi.spyOn(BundleChain.prototype, "home").mockReturnValue(new Uint8Array(16).fill(5));
+    expect(p.turning.signers()).toMatchObject({ homeElsewhere: true });
+  });
+
   it("a core without the rotation calls (the WebAssembly module, a phone's older binary) offers none, and commits no words", async () => {
     const instance = SyloCrypto.instantiate(cachedModule, { environment: "staging" });
     const device = await AppDevice.open(memoryStore(), "staging", { now: () => NOW, crypto: async () => instance, keys: fakeKeys() });

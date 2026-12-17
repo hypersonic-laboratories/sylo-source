@@ -2,7 +2,9 @@ import { t } from "@lingui/core/macro";
 /**
  * Settings › Privacy › Blocked people: the person's own blocks, read from the backend (core/people, `list_blocks`), and Unblock on each, which
  * waits for the backend (`delete_block`, signed by this device) before the row goes, so a row never comes back after it seemed gone. A store
- * made per screen (`createBlocks`), so nothing of one person's list outlives the page into the next session. Nobody is told of a block or an
+ * made per screen (`createBlocks`), so nothing of one person's list outlives the page into the next session. The source the session gives
+ * tells the person's own Sylo of an unblock once the backend took it (core/people/told-blocks.ts, client protocol rule 1113), where the build
+ * keeps contacts; the row goes on the backend's word alone. Nobody is told of a block or an
  * unblock (people spec, rule 3); the same in lab and in the default mode, since a block protects the person who made it (rule 4).
  */
 import { createStore, type StoreApi } from "zustand/vanilla";

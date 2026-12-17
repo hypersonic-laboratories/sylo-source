@@ -340,6 +340,8 @@ export function evaluate(expression: string, context: EvalContext): Value {
               .includes(String(args[1] ?? "").toLowerCase());
       case "fromjson":
         return typeof args[0] === "string" ? (JSON.parse(args[0]) as Value) : (args[0] ?? null);
+      case "tojson":
+        return JSON.stringify(args[0] ?? null);
       default:
         throw new Error(`Function ${name} is not supported in a condition`);
     }

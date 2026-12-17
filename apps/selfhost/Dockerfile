@@ -53,9 +53,11 @@ RUN node apps/selfhost/src/workerd-pin.ts --arch "${TARGETARCH}" --out /tmp/work
   && tar -xzf /tmp/workerd.tgz -C /tmp package/bin/workerd \
   && install -m 0755 /tmp/package/bin/workerd /out/workerd \
   && /out/workerd --version
-# The supervisor and what it imports, run by Node from source; the build's own files, the trials with their variant and probe, and the tests stay behind.
+# The supervisor and what it imports, run by Node from source; the build's own files, the trials with their variant, probe and stand-in model, and the
+# tests stay behind.
 RUN mkdir -p /out/selfhost && cp apps/selfhost/src/*.ts apps/selfhost/NOTICE /out/selfhost/ \
-  && rm /out/selfhost/*.test.ts /out/selfhost/build.ts /out/selfhost/workerd-pin.ts /out/selfhost/trials.ts /out/selfhost/trial-deployment.ts /out/selfhost/front-probe.ts \
+  && rm /out/selfhost/*.test.ts /out/selfhost/build.ts /out/selfhost/workerd-pin.ts /out/selfhost/trials.ts /out/selfhost/trial-deployment.ts \
+    /out/selfhost/front-probe.ts /out/selfhost/model-stand-in.ts \
   && printf '{ "type": "module" }\n' >/out/selfhost/package.json
 
 FROM base AS deps

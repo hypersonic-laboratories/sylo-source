@@ -21,7 +21,7 @@ import { type AfterRotation, afterOf, keepAfter, readAfter } from "../rotation/a
 import { type RotationRoutes, rotationRoutes } from "../rotation/backend.ts";
 import { type LockedOut, type LockOutChoice, type LockOutInput, lockOut, resumeLockOut } from "../rotation/lock-out.ts";
 import { loadLockedOut, lockedOutNotice, noteErased, noteLockedOut } from "../rotation/locked-out.ts";
-import { LOCK_OUT_OFF, type LockOutStanding, placeOf, standingOf } from "../rotation/standing.ts";
+import { type HomeNamed, type HomeSystem, LOCK_OUT_OFF, type LockOutStanding, placeOf, standingOf } from "../rotation/standing.ts";
 import { lockOutLine, lockOutPrompt } from "../rotation/words.ts";
 import { type DevicesRoutes, type DevicesTarget, devicesRoutes, type LoginRow, type Registration } from "./backend.ts";
 import type { DevicesDevice, ListedEntry } from "./device.ts";
@@ -80,6 +80,19 @@ export interface DevicesSource {
    */
   readonly offersLockOut?: boolean;
   /**
+   * Whether this build offers "Remove and lock out" on the computer that hosts the person's Sylo too (the app's `RELEASE.lockOutAtHome`;
+   * client protocol change `rotation-at-home`), beside `offersLockOut`, which it needs. On that computer the desktop app then signs it as a
+   * phone does, once `homeFollows` says yes; anywhere else on such an account the words send the person to that computer, by its name.
+   * Off or left out, a computer starts none and the words say only the move back to the cloud.
+   */
+  readonly offersLockOutAtHome?: boolean;
+  /**
+   * On the desktop app, whether the agent running on this computer says its keeper follows a rotation made here (`home_status`'s
+   * `carries`): the window can update before the agent restarts onto the same build (home spec, rule 49), and an agent without it would
+   * take its own rotation for its removal and wipe the person's Sylo. Left out, or no yes, nothing is begun here.
+   */
+  readonly homeFollows?: () => Promise<boolean>;
+  /**
    * Takes the account's served line, checked against `device`'s own chain, just before a head that may move it is signed (crypto objects
    * spec, rule 357), where the build reads one (`RELEASE.peers`). Left out, every head is made as it always was.
    */
@@ -116,6 +129,14 @@ export type Place = RecordPlace;
 
 /** Where the last head of this device's own chain says the Sylo lives: on this very device (the computer that hosts it), on another, or in the cloud. */
 export type ChainHome = "here" | "elsewhere" | "cloud";
+
+/** The system of a desktop that can host the person's Sylo, from what it registers as: a Mac or a PC (rule 265: no other hosts). */
+function homeSystem(platform: string): HomeSystem | undefined {
+  if (platform === "macos") {
+    return "mac";
+  }
+  return platform === "windows" ? "windows" : undefined;
+}
 
 /** Where the chat reaches your Sylo (core/home/transport.ts): on the person's computer the names records are asked of it, through an open channel. */
 export type DevicesReach = Pick<HomeView, "where" | "state" | "channel" | "steps" | "back">;
@@ -407,19 +428,77 @@ export class DevicesCore {
     }
     const place = placeOf(this.#source.platform);
     if (place === "desktop") {
-      // On an account whose Sylo lives on a computer, this one or another, the way there starts with moving it back to the cloud.
-      const home = await this.chainHome().catch(() => undefined);
-      return home === "here" || home === "elsewhere" ? { can: false, why: "desktop_home" } : standingOf(place, undefined, undefined);
+      return this.#desktopStanding();
     }
     if (place !== "phone" || this.#source.reopen === undefined) {
       return standingOf(place, undefined, undefined);
     }
+    const standing = await this.#signedStanding("phone", undefined);
+    if (standing.can || standing.why !== "home_elsewhere") {
+      return standing;
+    }
+    // a rotation is made from the home (rule 340, step 3): where the build offers it there, the words name that computer
+    const named = await this.#homeNamed();
+    return named === undefined ? standing : { ...standing, home: named };
+  }
+
+  /**
+   * The desktop app's standing: on the computer that hosts the person's Sylo, where it is offered there, it signs as a phone does (Touch ID
+   * or the words on a Mac, the words alone on a PC); on another computer of such an account, the words send the person to that computer
+   * where it is offered, or back through the cloud first; on an account whose Sylo is in the cloud, to the phone.
+   */
+  async #desktopStanding(): Promise<LockOutStanding> {
+    const home = await this.chainHome().catch(() => undefined);
+    const system = homeSystem(this.#source.platform);
+    if (home === "here" && system !== undefined && (await this.#offersHere())) {
+      const standing = await this.#signedStanding("home", system);
+      return { ...standing, on: system };
+    }
+    if (home === "here" || home === "elsewhere") {
+      const named = home === "elsewhere" ? await this.#homeNamed() : undefined;
+      return { can: false, why: "desktop_home", ...(named === undefined ? {} : { home: named }) };
+    }
+    return standingOf("desktop", undefined, undefined);
+  }
+
+  /** Who signs a lock-out on this device, a phone or the computer that hosts, from its own chain and keys and the account's recovery wrap. */
+  async #signedStanding(place: "phone" | "home", system: HomeSystem | undefined): Promise<LockOutStanding> {
     const said = (await this.#rotatingDevice())?.rotation?.()?.signers();
-    // a key the phone's new face or finger ended signs nothing again: the committed words do (rule 334)
-    const signers = said !== undefined && !("blocked" in said) && this.#isBiometricEnded ? { ...said, biometric: false } : said;
+    // a key the phone's new face or finger ended signs nothing again: the committed words do (rule 334); a PC's presence keys are all
+    // `passcode` keys, which never sign one (rule 331): only its words do
+    const signers = said !== undefined && !("blocked" in said) && (system === "windows" || this.#isBiometricEnded) ? { ...said, biometric: false } : said;
     const needsWrap = signers !== undefined && !("blocked" in signers) && signers.biometric && !signers.committed && !signers.wrapNamed;
     const served = needsWrap ? await this.#rotation.wrap() : undefined;
     return standingOf(place, signers, served === undefined || served === "network" ? undefined : served !== null);
+  }
+
+  /**
+   * Whether a lock-out may be begun on this desktop: the build offers it at the home, this device can be opened again under its new id, and
+   * the agent running here says its keeper follows the rotation (home spec, rule 49). The chain naming this computer is the caller's check.
+   */
+  async #offersHere(): Promise<boolean> {
+    if (this.#source.offersLockOutAtHome !== true || this.#source.reopen === undefined || this.#source.homeFollows === undefined) {
+      return false;
+    }
+    return (await this.#source.homeFollows().catch(() => false)) === true;
+  }
+
+  /**
+   * The computer that hosts the person's Sylo, as the words name it, where the build offers a lock-out there: its name from the device
+   * list when the list has it. Undefined where the build doesn't offer it, so the words say only the move back to the cloud.
+   */
+  async #homeNamed(): Promise<HomeNamed | undefined> {
+    if (this.#source.offersLockOutAtHome !== true) {
+      return undefined;
+    }
+    const device = await this.#source.current().catch(() => undefined);
+    const home = device?.home?.();
+    if (home === undefined || home === null) {
+      return {};
+    }
+    const id = encodeBase64url(home);
+    const name = this.#snapshot.devices.find((each) => each.id === id)?.name;
+    return name === undefined || name.length === 0 ? {} : { name };
   }
 
   /**
@@ -434,7 +513,7 @@ export class DevicesCore {
       if (input === undefined) {
         return { ok: false, code: "unavailable_here" };
       }
-      if (this.#source.offersLockOut !== true) {
+      if (this.#source.offersLockOut !== true || !(await this.#beginsHere(choice))) {
         return this.#resumeOnly(device);
       }
       // a new key kept here that doesn't read throws: told by its code, like any other reason nothing was signed
@@ -448,6 +527,22 @@ export class DevicesCore {
       await (!result.ok && result.code === "locked_out" ? this.#checkRemoved() : this.#refresh()).catch((error: unknown) => this.#failed(error));
       return result;
     });
+  }
+
+  /**
+   * Whether a new lock-out may be begun here: anywhere but the desktop app, as the crypto core decides; on the desktop app only on the
+   * computer that hosts the person's Sylo, where it is offered (`#offersHere`), and on a PC only with the recovery words, as its presence
+   * keys are all `passcode` keys, which never sign one (rule 331). One a computer already keeps is still seen through.
+   */
+  async #beginsHere(choice: LockOutChoice): Promise<boolean> {
+    if (placeOf(this.#source.platform) !== "desktop") {
+      return true;
+    }
+    const system = homeSystem(this.#source.platform);
+    if (system === undefined || (system === "windows" && choice.way !== "words")) {
+      return false;
+    }
+    return (await this.chainHome().catch(() => undefined)) === "here" && (await this.#offersHere());
   }
 
   /**

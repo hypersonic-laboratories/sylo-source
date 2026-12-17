@@ -148,7 +148,7 @@ export class LockOutFlow {
       this.#set({ step: "done", text: "", result: { state: result.state, ...words, ...(result.wordsLost === true ? { wordsLost: true } : {}) } });
       return;
     }
-    const line = lockOutLine(result.code, result.kept === true);
+    const line = lockOutLine(result.code, result.kept === true, standing.on);
     this.#set({ step: "confirming", problem: result.retryAfter === undefined ? line : `${line} ${waitLine(result.retryAfter)}` });
     if (REREAD.has(result.code)) {
       // what the device says now is not what the row said: read again, so the step asks for what can still sign (the recovery words once

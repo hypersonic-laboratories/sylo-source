@@ -9,10 +9,10 @@ import { loadModule } from "@sylo/crypto/node";
 import { encodeSessionClaims, joinSessionToken, parseSessionToken } from "@sylo/protocol/api/session-token";
 import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { credentialsFor } from "./credentials.ts";
+import { credentialsFor, SERVER_SETTING, serverOf } from "./credentials.ts";
 import { addDevKeys } from "./dev-key.ts";
 import { deviceFile, deviceIdentity, enroll } from "./enroll.ts";
-import { sessionFile } from "./sign-in.ts";
+import { SignInError, sessionFile } from "./sign-in.ts";
 
 const NOW = Date.UTC(2026, 9, 8, 9, 0, 0);
 const BEARER = /^Bearer (.+)$/;
@@ -235,5 +235,30 @@ describe("enrolling the terminal client", () => {
     backend.refusesIdentity = true;
     const refused = credentialsFor({ home, env: "staging", user: "dev-test", api: backend.url, environ: {} });
     await expect(refused.token()).rejects.toThrow("refused dev-test's genesis: bundle_refused, key_mismatch");
+  });
+});
+
+describe("the terminal client on a server of a person's own", () => {
+  const server = new Uint8Array(32).fill(7);
+
+  it("makes a device whose genesis names the server it is given: it opens there and on no instance of Sylo's own or of another server", async () => {
+    const device = { home, env: "staging" as const, user: "dev-test", now: () => NOW, server };
+    await deviceIdentity(device);
+    const saved = JSON.parse(readFileSync(deviceFile(home, "staging"), "utf8")) as Record<string, { genesis?: string } | undefined>;
+    const genesis = decodeBase64url(saved["dev-test"]?.genesis ?? "") ?? new Uint8Array();
+    const opens = async (on?: Uint8Array) =>
+      SyloCrypto.instantiate(await loadModule(), { environment: "staging", ...(on === undefined ? {} : { server: on }) }).openChain({
+        heads: [genesis],
+        pinned: null,
+      }).ok;
+    expect([await opens(server), await opens(), await opens(new Uint8Array(32).fill(8))]).toEqual([true, false, false]);
+  });
+
+  it("takes the server from SYLO_CHAT_SERVER, as a key id's 32 bytes alone", () => {
+    expect(serverOf({})).toBeUndefined();
+    expect(serverOf({ [SERVER_SETTING]: "" })).toBeUndefined();
+    expect(serverOf({ [SERVER_SETTING]: encodeBase64url(server) })).toEqual(server);
+    expect(() => serverOf({ [SERVER_SETTING]: encodeBase64url(new Uint8Array(31)) })).toThrow("SYLO_CHAT_SERVER is a server's key id: 32 bytes in base64url");
+    expect(() => serverOf({ [SERVER_SETTING]: "not base64url!" })).toThrow(SignInError);
   });
 });

@@ -1,15 +1,18 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// Files the public copy carries at paths it never takes from this repository: its own CI, which must never run here, so it can't be kept in this
-// repository's .github/, its own README, a front page for people who find the project, where this repository's README is the team's setup
-// page (it names AGENTS.md, docs/ops and the lanes, which stay here), and how to report a security problem. Each is kept in PUBLIC_DIR,
-// which the copy carries too, so a reader there finds the file a sync writes it from.
+// Files the public copy carries at paths it never takes from this repository: its own CI and the workflow that builds and stores the server image,
+// which must never run here, so they can't be kept in this repository's .github/, its own README, a front page for people who find the project,
+// where this repository's README is the team's setup page (it names AGENTS.md, docs/ops and the lanes, which stay here), and how to report a
+// security problem. Each is kept in PUBLIC_DIR, which the copy carries too, so a reader there finds the file a sync writes it from.
 
 export const PUBLIC_DIR = "tools/src/oss/public/";
 
 /** The public copy's CI, by its path there. */
 export const PUBLIC_CI = ".github/workflows/ci.yml";
+
+/** The workflow that builds the server image there, tries it and, for a version tag alone, stores it in GitHub's registry, by its path there. */
+export const PUBLIC_IMAGE = ".github/workflows/image.yml";
 
 /** The public copy's README, by its path there. */
 export const PUBLIC_README = "README.md";
@@ -20,6 +23,7 @@ export const PUBLIC_SECURITY = "SECURITY.md";
 /** Each file the copy adds from PUBLIC_DIR: its path in the copy, and the path it is kept at here. */
 export const PUBLIC_FILES: Readonly<Record<string, string>> = {
   [PUBLIC_CI]: `${PUBLIC_DIR}ci.yml`,
+  [PUBLIC_IMAGE]: `${PUBLIC_DIR}image.yml`,
   [PUBLIC_README]: `${PUBLIC_DIR}README.md`,
   [PUBLIC_SECURITY]: `${PUBLIC_DIR}SECURITY.md`,
 };

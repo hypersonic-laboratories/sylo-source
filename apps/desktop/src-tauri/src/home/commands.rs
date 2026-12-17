@@ -3,7 +3,8 @@
 //! - `home_status`, read-only: it reads the state file and the take-in's and the leave's records the agent writes, and starts, stops or asks
 //!   nothing. It says where the home stands (`state`: `none`, `preparing`, `moving`, `home` or `failed`, with the take-in's `step`, `done` and
 //!   `code`), how the runtime stands, a move back to the cloud under way (`leave`: its `step`, `back`, and `code` after one that stopped short,
-//!   `leave::shown`) and, on a computer that hosts, "Update automatically";
+//!   `leave::shown`), on a computer that hosts, "Update automatically", and what the running agent carries that the window must not assume
+//!   (`carries`, `state::carried`: `rotation_at_home` once its keeper follows a rotation made here);
 //! - `home_take_in {tag, heads, moved?}`, taking your Sylo in on this computer (`take_in`), run or resumed from where it stands: the page names its
 //!   own device's key set and hands the account's chain, both public, and the native side checks both and trusts neither. For an account
 //!   with a Sylo to move it answers `{ok: false, code: "begin", statement, abort?}`: the page ends the cloud's move of `abort` if given, sends
@@ -361,7 +362,12 @@ fn answer(identifier: &str) -> Value {
     }
     let found = super::state::read(&places.state());
     let not_home = found.as_ref().is_some_and(|state| state.runtime.code == Some(super::state::Code::NotHome));
+    let carries = super::state::read_carries(&places.carries());
+    let carried = super::state::carried(found.as_ref(), carries.as_ref(), super::supervise::alive, super::supervise::started);
     let mut answer = super::state::status(found, super::supervise::alive);
+    if !carried.is_empty() {
+        answer["carries"] = json!(carried);
+    }
     if let Some(leave) = super::leave::shown(&places) {
         answer["leave"] = leave;
     }

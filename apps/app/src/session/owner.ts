@@ -56,7 +56,7 @@ import { deletionCore } from "@/core/deletion/use-deletion";
 import { showDesktopNotice } from "@/core/desktop/app";
 import { windowHome } from "@/core/desktop/home";
 import { backTeller } from "@/core/desktop/home-back";
-import type { TakeInSource } from "@/core/desktop/home-commands";
+import { carriesRotationAtHome, type TakeInSource } from "@/core/desktop/home-commands";
 import { desktopDrop } from "@/core/desktop/home-drop";
 import { openCrypto } from "@/core/device/crypto";
 import { dropEarlyOpen } from "@/core/device/early-open";
@@ -91,6 +91,9 @@ import { linkHostFor } from "@/core/pairing/backend";
 import { JoinAskWatch, joinNoticeRoutes } from "@/core/pairing/join-notice";
 import { placeForCode } from "@/core/pairing/open-approvers";
 import type { PairingSources } from "@/core/pairing/use-pairing";
+import { ContactsClient } from "@/core/people/contacts-client";
+import { startPinKeeper } from "@/core/people/pin-keeper";
+import { blocksTellSylo } from "@/core/people/told-blocks";
 import { deviceStore, eraseServerNamespace, installPins, leavesKept, phoneRawStore, replaceStore, sharesPhone, signedInHere } from "@/core/platform/storage";
 import { standingOf } from "@/core/recovery/standing";
 import { lockRecipient } from "@/core/routines/key-set";
@@ -342,6 +345,8 @@ class SessionOwner {
           edgeOrigin: endpoints.value.edgeOrigin,
           // the one switch for "Remove and lock out" and putting recovery words on record (release.ts)
           lockOut: RELEASE.lockOut,
+          // and on the computer that hosts the person's Sylo too (release.ts)
+          lockOutAtHome: RELEASE.lockOutAtHome,
           // the one switch for the account's card and line (release.ts)
           peers: RELEASE.peers,
         });
@@ -982,6 +987,8 @@ function accountBody(h: Hooks, o: SessionOwner, install: Install) {
   // set's name and chain go to `home_leave`, which asks the person with its own sheet (client protocol, rule 997)
   const takeInRef = useRef<TakeInSource | undefined>(undefined);
   const nativeDrop = useMemo(() => (DESKTOP ? desktopDrop(async () => takeInRef.current?.who()) : undefined), []);
+  // on the computer that hosts, a lock-out is begun only while the agent running there says its keeper follows it (home spec, rule 49)
+  const homeFollows = useMemo(() => (DESKTOP ? async () => carriesRotationAtHome(await windowHome(true).status()) : undefined), []);
   // this device's own "Remove and lock out" is stored and it holds the new root key: its next session is signed now, naming the new head
   const rotated = useCallback(() => chatRef.current?.signAgain(), []);
   const devices = devicesCore(h, {
@@ -997,6 +1004,7 @@ function accountBody(h: Hooks, o: SessionOwner, install: Install) {
     ...(DESKTOP ? { onLockedOut: lockedOut } : {}),
     onRotated: rotated,
     ...(nativeDrop === undefined ? {} : { nativeDrop }),
+    ...(homeFollows === undefined ? {} : { homeFollows }),
   });
   // "Download your data" reads the whole account as this device, with the session's backend token, once it is on the account
   const exports = useMemo(
@@ -1188,11 +1196,23 @@ function accountBody(h: Hooks, o: SessionOwner, install: Install) {
   // a report carries what the person typed: on a pinned install it waits for a proof of its own
   const reportSend = useMemo(() => gate?.proving(feedbackFetch), [gate]);
   const feedback = feedbackSenderOf(h, endpoints.ok ? endpoints.value : undefined, isCompanion ? companionTokens : sessions, reportSend);
-  // the person's own blocks, standing and Terms record (core/people): each write is signed by this device, so only once it is on the account
-  const people = useMemo(
-    () => (isSignedIn && isOnAccount && sessions !== undefined ? device?.people?.(() => sessions.backendToken()) : undefined),
-    [isSignedIn, isOnAccount, sessions, device],
+  // the person's lists at their Sylo (core/people/contacts-client.ts): read and changed through one client for each chat, where the build
+  // keeps contacts (`RELEASE.peers`); a companion's connection is refused each frame of them (client protocol, rule 1113), so it gets none
+  const contacts = useMemo(() => (RELEASE.peers && !isCompanion && chat !== undefined ? new ContactsClient(chat) : undefined), [chat, isCompanion]);
+  useEffect(() => (contacts === undefined ? undefined : () => contacts.dispose()), [contacts]);
+  // the person's own blocks, standing and Terms record (core/people): each write is signed by this device, so only once it is on the account;
+  // a block or an unblock tells the Sylo once the backend took it (core/people/told-blocks.ts, rule 1113)
+  const people = useMemo(() => {
+    const backend = isSignedIn && isOnAccount && sessions !== undefined ? device?.people?.(() => sessions.backendToken()) : undefined;
+    return backend !== undefined && contacts !== undefined ? blocksTellSylo(backend, () => contacts) : backend;
+  }, [isSignedIn, isOnAccount, sessions, device, contacts]);
+  // the contact pins handed to the Sylo after a move home or back, a fresh cloud object or a rotation (core/people/pin-keeper.ts): on a full
+  // device alone, which `pins` gives only where the build keeps contacts
+  const pinSource = useMemo(
+    () => (isSignedIn && isOnAccount && sessions !== undefined && !isCompanion ? device?.pins?.(() => sessions.backendToken()) : undefined),
+    [isSignedIn, isOnAccount, sessions, device, isCompanion],
   );
+  useEffect(() => startPinKeeper({ keeps: RELEASE.peers, chat, client: contacts, source: pinSource }), [chat, contacts, pinSource]);
   // this device's side of a sealed view of a task in the person's own Chrome: made once this device is on the account
   const [deviceSealedView, setSealedView] = useState<SealedViewDevice | undefined>(undefined);
   // a browser's web login watches the person's own Chrome as well: its session key signs the offer under its grant (core/companion/view-device.ts)

@@ -5,6 +5,12 @@
 //!
 //! The file can outlive the agent that wrote it (a kill, a crash, a logout), so a reader believes a running status only while the process
 //! that wrote it is alive; anything it can't read is "stopped", the plainer reading.
+//!
+//! Beside it, `home/carries.json`, written once by each agent as it starts: its process, when that process started as the system says, and
+//! what its build carries that a window must not assume (home spec, rule 49: the window can update before the agent restarts onto the same
+//! build). A reader takes a word from it only while the agent that wrote `state.json` is alive, is the process that wrote it, and started
+//! when the file says, so neither a rollback's older agent nor another process given the same number later carries anything a newer agent
+//! wrote. Its own file, so a window older than the agent still reads `state.json`, whose form takes no new member.
 
 use std::fs;
 use std::io::{self, Read};
@@ -20,6 +26,13 @@ pub const FILE: &str = "state.json";
 const VERSION: u32 = 1;
 /// The most a reader takes: the file is a few hundred bytes.
 const MAX_BYTES: u64 = 16 * 1024;
+/// What the running agent carries, in the home's folder.
+pub const CARRIES_FILE: &str = "carries.json";
+/// The keeper takes a rotation made on this computer, which keeps it, as its own (the crypto objects spec's change `rotate-from-home`; home
+/// spec, rules 42 and 67): the window offers "Remove and lock out" here only once the running agent says so.
+pub const ROTATION_AT_HOME: &str = "rotation_at_home";
+/// What this build's agent carries: the only words a reader passes on.
+pub const CARRIED: [&str; 1] = [ROTATION_AT_HOME];
 
 /// Where the runtime stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -113,14 +126,40 @@ impl State {
     }
 }
 
+/// What an agent carries: its process, when it started (`supervise::started`, which with the number names one process), and the words of
+/// `CARRIED` its build has.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Carries {
+    pub agent: u32,
+    pub started: u64,
+    pub carries: Vec<String>,
+}
+
+impl Carries {
+    /// What this build's agent, process `agent` started at `started`, carries.
+    pub fn this_build(agent: u32, started: u64) -> Self {
+        Self { agent, started, carries: CARRIED.iter().map(|word| String::from(*word)).collect() }
+    }
+}
+
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 
 /// Writes `state` to `path` whole: a new 0600 file beside it, flushed and renamed over the old one, so a reader never finds half of it.
 pub fn write(path: &Path, state: &State) -> io::Result<()> {
+    write_json(path, state)
+}
+
+/// Writes what the agent carries to `path`, whole, as `write` does the state.
+pub fn write_carries(path: &Path, carries: &Carries) -> io::Result<()> {
+    write_json(path, carries)
+}
+
+fn write_json(path: &Path, value: &impl Serialize) -> io::Result<()> {
     let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "not a file's path"));
     };
-    let text = serde_json::to_vec(state).map_err(io::Error::other)?;
+    let text = serde_json::to_vec(value).map_err(io::Error::other)?;
     let temp = dir.join(format!(".{}.{}.{}.tmp", name.to_string_lossy(), std::process::id(), NEXT_TEMP.fetch_add(1, Ordering::Relaxed)));
     let written = super::private::write_whole(&temp, path, &text);
     if written.is_err() {
@@ -131,12 +170,30 @@ pub fn write(path: &Path, state: &State) -> io::Result<()> {
 
 /// The state at `path`, when it is one this build wrote: `None` for a missing, oversized, unreadable or other file.
 pub fn read(path: &Path) -> Option<State> {
+    serde_json::from_slice::<State>(&small(path)?).ok().filter(|state| state.version == VERSION)
+}
+
+/// What an agent wrote it carries at `path`: `None` for a missing, oversized or unreadable file.
+pub fn read_carries(path: &Path) -> Option<Carries> {
+    serde_json::from_slice::<Carries>(&small(path)?).ok()
+}
+
+fn small(path: &Path) -> Option<Vec<u8>> {
     let mut text = Vec::new();
     fs::File::open(path).ok()?.take(MAX_BYTES + 1).read_to_end(&mut text).ok()?;
-    if u64::try_from(text.len()).ok()? > MAX_BYTES {
-        return None;
+    (u64::try_from(text.len()).ok()? <= MAX_BYTES).then_some(text)
+}
+
+/// The words of `CARRIED` the running agent carries: what `carries` says, only when the agent that wrote the state `found` is alive, wrote
+/// it, and started when it says (`started` gives a process's start, `None` when it can't be read). Nothing for a stopped agent, another
+/// process's file, a number the system gave another process since, or a word this build doesn't know.
+pub fn carried(found: Option<&State>, carries: Option<&Carries>, alive: impl Fn(u32) -> bool, started: impl Fn(u32) -> Option<u64>) -> Vec<&'static str> {
+    match (found, carries) {
+        (Some(state), Some(carries)) if state.agent == carries.agent && alive(state.agent) && started(state.agent) == Some(carries.started) => {
+            CARRIED.iter().copied().filter(|word| carries.carries.iter().any(|said| said == word)).collect()
+        }
+        _ => Vec::new(),
     }
-    serde_json::from_slice::<State>(&text).ok().filter(|state| state.version == VERSION)
 }
 
 /// What `home_status` answers for the state `found`, where `alive` says whether a process still runs. Until a Sylo has moved to this Mac
@@ -163,7 +220,7 @@ mod tests {
 
     use serde_json::json;
 
-    use super::{Code, FILE, Runtime, State, Status, read, status, write};
+    use super::{CARRIES_FILE, Carries, Code, FILE, ROTATION_AT_HOME, Runtime, State, Status, carried, read, read_carries, status, write, write_carries};
     use crate::hands::testing::TempDir;
 
     fn running() -> State {
@@ -213,6 +270,50 @@ mod tests {
         assert_eq!(answer["runtime"]["status"], json!("stopped"));
         let crashing = State::new(9, Runtime { status: Status::Failing, restarts: 7, at: 9, version: None, code: Some(Code::Crashed) });
         assert_eq!(status(Some(crashing), |_| false)["runtime"], json!({"status": "stopped", "restarts": 7, "at": 9}));
+    }
+
+    #[test]
+    fn what_the_agent_carries_is_read_only_from_the_live_agent_that_wrote_the_state() {
+        let dir = TempDir::new("home-carries");
+        let path = dir.path().join(CARRIES_FILE);
+        assert_eq!(read_carries(&path), None);
+        write_carries(&path, &Carries::this_build(4242, 77)).expect("written");
+        let carries = read_carries(&path).expect("read back");
+        assert_eq!(carries, Carries { agent: 4242, started: 77, carries: vec![String::from(ROTATION_AT_HOME)] });
+        let state = running();
+        let at = |_| Some(77);
+        assert_eq!(carried(Some(&state), Some(&carries), |pid| pid == 4242, at), vec![ROTATION_AT_HOME]);
+        // the agent that wrote the state is gone, or another one wrote it (a rollback's older build), or nothing was written
+        assert!(carried(Some(&state), Some(&carries), |_| false, at).is_empty());
+        let other = Carries { agent: 7, ..carries.clone() };
+        assert!(carried(Some(&state), Some(&other), |_| true, at).is_empty());
+        assert!(carried(None, Some(&carries), |_| true, at).is_empty());
+        assert!(carried(Some(&state), None, |_| true, at).is_empty());
+        // the number given to another process since (it started at another time), or a start that can't be read: nothing is carried
+        assert!(carried(Some(&state), Some(&carries), |_| true, |_| Some(78)).is_empty());
+        assert!(carried(Some(&state), Some(&carries), |_| true, |_| None).is_empty());
+        // a word this build doesn't know is never passed on
+        let unknown = Carries { agent: 4242, started: 77, carries: vec![String::from("anything_else")] };
+        assert!(carried(Some(&state), Some(&unknown), |_| true, at).is_empty());
+        for text in [r#"{"agent":1,"started":1,"carries":[],"more":1}"#, r#"{"agent":1,"carries":[]}"#, "{}", "", "[]"] {
+            fs::write(&path, text).expect("written by hand");
+            assert_eq!(read_carries(&path), None, "{text}");
+        }
+    }
+
+    // The live start of this very process names it, and reads the same each time; a number no process has reads as none.
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    #[test]
+    fn a_process_is_named_by_its_number_and_its_start() {
+        let me = std::process::id();
+        let start = crate::home::supervise::started(me).expect("this process's start");
+        assert_eq!(crate::home::supervise::started(me), Some(start));
+        let state = State::new(me, running().runtime);
+        let carries = Carries::this_build(me, start);
+        let read = carried(Some(&state), Some(&carries), crate::home::supervise::alive, crate::home::supervise::started);
+        assert_eq!(read, vec![ROTATION_AT_HOME]);
+        let reused = Carries { started: start.wrapping_add(1), ..carries };
+        assert!(carried(Some(&state), Some(&reused), crate::home::supervise::alive, crate::home::supervise::started).is_empty());
     }
 
     #[test]

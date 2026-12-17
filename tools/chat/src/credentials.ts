@@ -2,6 +2,7 @@
 // environment given a backend's address), or a dev token where none does (local). Staging's backend has only the address
 // Railway generated, which the repository doesn't hold, so it comes from --api or SYLO_API_URL.
 
+import { decodeBase64url } from "@sylo/protocol/base64url";
 import type { SessionSigner } from "@sylo/protocol/client/session";
 import { type KeySetRead, newest, readKeySet, readKeySetText } from "@sylo/protocol/keyrelease/key-set";
 import { type Approver, DevApprover } from "./approver.ts";
@@ -59,6 +60,25 @@ export function apiFor(input: Pick<CredentialsInput, "env" | "api" | "environ"> 
   }
 }
 
+/**
+ * On a server of a person's own, the key id of its identity key (base64url, 32 bytes: what a server proof names), which the dev device's every head
+ * then names (crypto objects spec, rule 367). Unset for Sylo's own deployments.
+ */
+export const SERVER_SETTING = "SYLO_CHAT_SERVER";
+
+/** The server `SERVER_SETTING` names, or none; anything but a key id's 32 bytes refuses, as a device would make an account under nothing. */
+export function serverOf(environ: Readonly<Record<string, string | undefined>>): Uint8Array | undefined {
+  const text = environ[SERVER_SETTING];
+  if (text === undefined || text === "") {
+    return undefined;
+  }
+  const server = decodeBase64url(text);
+  if (server?.length !== 32) {
+    throw new SignInError(`${SERVER_SETTING} is a server's key id: 32 bytes in base64url`);
+  }
+  return server;
+}
+
 /** Set to `1` in the environment, the client signs in as this computer's lab device (a person's own account) instead of a dev user. */
 export const LAB_DEVICE_SETTING = "SYLO_CHAT_LAB_DEVICE";
 
@@ -95,7 +115,8 @@ export function credentialsFor(input: CredentialsInput): Credentials {
     const devToken = loadToken(input);
     return { source: devToken.source, userId: devToken.userId, token: () => Promise.resolve(devToken.token) };
   }
-  const device = { home: input.home, env: input.env, user: input.user };
+  const server = serverOf(input.environ);
+  const device = { home: input.home, env: input.env, user: input.user, ...(server === undefined ? {} : { server }) };
   // The sign-in names this terminal's identity key, so the account can start only from this terminal's genesis.
   const session = new DevSession({ ...device, api, identity: () => deviceIdentity(device) });
   // One device for the sessions it signs and the approvals, loaded once it is asked for (after the first token has enrolled it); a load

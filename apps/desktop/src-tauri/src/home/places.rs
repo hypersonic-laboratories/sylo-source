@@ -118,6 +118,11 @@ impl Places {
         self.root.join(super::state::FILE)
     }
 
+    /// What the running agent carries (`state::Carries`), which `home_status` reads beside the state.
+    pub fn carries(&self) -> PathBuf {
+        self.root.join(super::state::CARRIES_FILE)
+    }
+
     /// The lock one agent holds for as long as it runs.
     pub fn lock(&self) -> PathBuf {
         self.root.join("agent.lock")

@@ -352,6 +352,57 @@ export function benchChanged(before: string, after: string, git: Git = runGit): 
 }
 
 /**
+ * What the server image's test build (selfhost-image.yml) builds and tries, as glob paths from the repository's root: the workflow, the files every
+ * install reads, the workspace packages the backend, the image's own package and the terminal client are built from, the spec data those packages load,
+ * what the image's Dockerfile copies by name, and the copy-out, which decides what the public copy the image is built from holds. The shared inputs are
+ * inputs here, as the image installs from them whole. tools/src/ci/selfhost-image.test.ts holds the list to the tree.
+ */
+export const SELFHOST_IMAGE_INPUTS: readonly string[] = [
+  ".github/workflows/selfhost-image.yml",
+  ".nvmrc",
+  "package.json",
+  "patches/**",
+  "pnpm-lock.yaml",
+  "pnpm-workspace.yaml",
+  "tsconfig.base.json",
+  "tsconfig.json",
+  "apps/api/**",
+  "apps/edge/**",
+  "apps/home/**",
+  "apps/selfhost/**",
+  "crypto/**",
+  "docs/specs/**",
+  "packages/bundle/**",
+  "packages/call/**",
+  "packages/cli/**",
+  "packages/connectors/**",
+  "packages/diagnostics/**",
+  "packages/domain/**",
+  "packages/growth/**",
+  "packages/loop/**",
+  "packages/mepedia/**",
+  "packages/protocol/**",
+  "packages/slack/**",
+  "packages/vectors/**",
+  "tools/chat/**",
+  "tools/ci/key-origins.sh",
+  "tools/ci/rust.sh",
+  "tools/ci/rust_checks.py",
+  "tools/ci/toolchain.sh",
+  "tools/ci/toolchain/lock.json",
+  "tools/deps.allowlist.json",
+  "tools/package.json",
+  "tools/src/deps-check.ts",
+  "tools/src/oss/**",
+];
+
+/** Whether the commits after `before` up to `after` change what the server image's test build builds and tries: SELFHOST_IMAGE_INPUTS. */
+export function selfhostImageChanged(before: string, after: string, git: Git = runGit): Decision {
+  const lockfile = (read: (path: string) => string): string => read("pnpm-lock.yaml");
+  return inputsChanged(before, after, { inputs: SELFHOST_IMAGE_INPUTS, fingerprint: lockfile, what: "the image's test build builds", runs: "it runs" }, git);
+}
+
+/**
  * The cache key of the WebAssembly module built from `commit`: a hash of the git ids of MODULE_INPUTS there, so two commits share a module
  * exactly when crypto/ and its build scripts are the same.
  */

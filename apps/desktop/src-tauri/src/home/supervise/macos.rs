@@ -71,6 +71,18 @@ pub fn alive(pid: u32) -> bool {
     answered == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
 }
 
+/// When the process `pid` started, in microseconds since the epoch, as the system says: `None` for a process that isn't there or can't be
+/// read. With the number, it names one process: a number used again later starts at another time.
+pub fn started(pid: u32) -> Option<u64> {
+    let pid = libc::c_int::try_from(pid).ok().filter(|pid| *pid > 0)?;
+    // SAFETY: a plain struct of numbers, which all-zero bytes make a valid value of.
+    let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    let size = libc::c_int::try_from(std::mem::size_of::<libc::proc_bsdinfo>()).ok()?;
+    // SAFETY: `info` is writable memory of the size given, which outlives the call.
+    let read = unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 0, (&raw mut info).cast(), size) };
+    (read == size).then(|| info.pbi_start_tvsec.saturating_mul(1_000_000).saturating_add(info.pbi_start_tvusec))
+}
+
 /// The program the process `pid` runs, as the system knows it.
 fn program_of(pid: libc::pid_t) -> Option<PathBuf> {
     let mut buffer = vec![0_u8; usize::try_from(libc::PROC_PIDPATHINFO_MAXSIZE).ok()?];

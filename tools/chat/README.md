@@ -89,6 +89,11 @@ sent, or no usable token or device; 3 your Sylo speaks a newer protocol.
 `--url` connects to another `ws://` or `wss://` address with the environment's credentials. `--api` and `SYLO_API_URL` take `https://`, or
 `http://` on this computer only, since a sign-in and a session's secret cross it.
 
+On a server of a person's own (`apps/selfhost`), `SYLO_CHAT_SERVER` gives the key id of the server's identity key (base64url, what its proof names): the
+dev device's every head then names that server, as the server requires (crypto objects spec, rule 367). Such a server takes a dev device only when it signs
+as staging (its `STANDALONE_ENVIRONMENT`), and signs no dev user in: the image's `walk` trial signs its person in by the printed code and keeps the session
+where this client keeps its own.
+
 ## Dev users
 
 `--user` names the dev user. It defaults to the `SYLO_DEV_USER` environment variable, else `dev-me`: set `SYLO_DEV_USER` to your own.

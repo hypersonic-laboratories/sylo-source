@@ -11,6 +11,7 @@ import { type DeviceStore, memoryStore } from "../platform/device-store.ts";
 import { readAfter } from "./after.ts";
 import type { PendingRotation, RotatingDevice, RotationMade, RotationSigners } from "./device.ts";
 import { resetLockedOutForTests } from "./locked-out.ts";
+import { lockOutBlockLine } from "./words.ts";
 
 const ACCOUNT = new Uint8Array(32).fill(4);
 const ID = new Uint8Array(16).fill(1);
@@ -19,8 +20,29 @@ const ROTATION = Uint8Array.of(9, 9);
 const NOW = 1_800_000_000_000;
 const WORDS = Array.from({ length: 24 }, (_, index) => `word${index}`).join(" ");
 const TRUSTED: RotationSigners = { committed: false, biometric: true, homeElsewhere: false, wrapNamed: false };
+/** The computer that hosts the person's Sylo, where it isn't this device. */
+const HOME = new Uint8Array(16).fill(5);
+/** This device's id once its rotation is finished. */
+const KEPT = new Uint8Array(16).fill(2);
 
-function phone(options: { store?: DeviceStore; onAccount?: boolean; makes?: RotationMade; signers?: RotationSigners; down?: boolean; off?: boolean } = {}) {
+function phone(
+  options: {
+    store?: DeviceStore;
+    onAccount?: boolean;
+    makes?: RotationMade;
+    signers?: RotationSigners;
+    down?: boolean;
+    off?: boolean;
+    /** What this device registers as: `ios` when left out. */
+    platform?: string;
+    /** Where the chain says the Sylo lives: this device, another computer, or the cloud (left out). */
+    home?: "here" | "elsewhere";
+    /** The build offers it on the computer that hosts too (RELEASE.lockOutAtHome). */
+    atHome?: boolean;
+    /** What the agent running on this computer says of the rotation; left out, no answer is given at all. */
+    follows?: boolean | "throws";
+  } = {},
+) {
   const store = options.store ?? memoryStore();
   const served: Uint8Array[] = [GENESIS];
   const state = {
@@ -66,14 +88,28 @@ function phone(options: { store?: DeviceStore; onAccount?: boolean; makes?: Rota
       return true;
     },
     headOf: (head: Uint8Array) => ({ seq: 1, id: head }),
-    listed: () => [{ id: ID, dev: false }],
+    listed: () => [{ id: ID, dev: false }, ...(options.home === "elsewhere" ? [{ id: HOME, dev: false }] : [])],
     lockedOut: () => false,
     keptByRotation: () => false,
+    removalBlocked: () => undefined,
+    home: () => homeOf(),
     rotation: () => turning,
   } as unknown as DevicesDevice;
   // once its rotation is finished the phone is the kept device: opened again under a new id, its chain listing its own keys
-  const kept = { ...device, id: new Uint8Array(16).fill(2), keptByRotation: () => true } as unknown as DevicesDevice;
+  const kept = { ...device, id: KEPT, keptByRotation: () => true } as unknown as DevicesDevice;
   const now = (): DevicesDevice => (state.finished ? kept : device);
+  // where the chain says the Sylo lives: this device, under its new id once its rotation is finished; another computer; or the cloud
+  function homeOf(): Uint8Array | null {
+    if (options.home === "here") {
+      return state.finished ? KEPT : ID;
+    }
+    return options.home === "elsewhere" ? HOME : null;
+  }
+  // the registrations the backend lists: this device, and the computer that hosts where it isn't this one
+  const registered = (): Response => {
+    const listed = [{ id: ID, platform: options.platform ?? "ios" }, ...(options.home === "elsewhere" ? [{ id: HOME, platform: "macos" }] : [])];
+    return Response.json({ devices: listed.map((each) => ({ device: encodeBase64url(each.id), platform: each.platform, at: NOW, listed: true })) });
+  };
   const answer = (request: string, body: unknown): Response => {
     if (state.down) {
       if (request === "POST https://api.example.com/v1/bundle") {
@@ -88,6 +124,9 @@ function phone(options: { store?: DeviceStore; onAccount?: boolean; makes?: Rota
       state.posts += 1;
       served.push(ROTATION);
       return Response.json({ seq: 1, id: encodeBase64url(new Uint8Array(32)), sent: body });
+    }
+    if (request === "GET https://api.example.com/v1/devices") {
+      return registered();
     }
     if (request === "GET https://api.example.com/v1/ark-wrap") {
       return Response.json({ error: "wrap_not_found" }, { status: 404 });
@@ -105,7 +144,7 @@ function phone(options: { store?: DeviceStore; onAccount?: boolean; makes?: Rota
       fetch: async (url, init) => answer(`${init?.method ?? "GET"} ${String(url)}`, init?.body),
     },
     store,
-    platform: "ios",
+    platform: options.platform ?? "ios",
     label: () => "A phone",
     erase: async () => {
       state.erased += 1;
@@ -113,6 +152,17 @@ function phone(options: { store?: DeviceStore; onAccount?: boolean; makes?: Rota
     reopen: async () => now(),
     // the build offers it (RELEASE.lockOut), but where a test says it doesn't
     ...(options.off === true ? {} : { offersLockOut: true }),
+    ...(options.atHome === true ? { offersLockOutAtHome: true } : {}),
+    ...(options.follows === undefined
+      ? {}
+      : {
+          homeFollows: async () => {
+            if (options.follows === "throws") {
+              throw new Error("no host");
+            }
+            return options.follows === true;
+          },
+        }),
     onRotated: () => {
       state.rotated += 1;
     },
@@ -308,5 +358,86 @@ describe("a biometric key a new face or finger ended", () => {
     const p = phone({ makes: { ok: false, code: "invalidated" } });
     await p.core.lockOut({ way: "biometric" });
     expect(await p.core.lockOutStanding()).toEqual({ can: false, why: "no_signer" });
+  });
+});
+
+describe("on the computer that hosts the person's Sylo, where the build offers it there", () => {
+  const home = { home: "here", atHome: true, follows: true } as const;
+
+  test("a Mac whose Touch ID key the account trusts signs it as a phone does, and the words name Touch ID", async () => {
+    const p = phone({ ...home, platform: "macos" });
+    expect(await p.core.lockOutStanding()).toEqual({ can: true, way: "biometric", words: "new", on: "mac" });
+    expect(await p.core.lockOut({ way: "biometric", newWords: true })).toMatchObject({ ok: true, words: WORDS });
+    expect(p.state.begun).toBe(1);
+    expect(p.state.posts).toBe(1);
+  });
+
+  test("a Mac with no trusted Touch ID key signs with the recovery words, and says so where it has none", async () => {
+    const words = phone({ ...home, platform: "macos", signers: { ...TRUSTED, biometric: false, committed: true } });
+    expect(await words.core.lockOutStanding()).toEqual({ can: true, way: "words", on: "mac" });
+    const none = phone({ ...home, platform: "macos", signers: { ...TRUSTED, biometric: false } });
+    expect(await none.core.lockOutStanding()).toEqual({ can: false, why: "no_signer", on: "mac" });
+  });
+
+  test("a PC signs with the recovery words alone, whatever its keys say, and with none on record signs nothing", async () => {
+    const words = phone({ ...home, platform: "windows", signers: { ...TRUSTED, committed: true } });
+    expect(await words.core.lockOutStanding()).toEqual({ can: true, way: "words", on: "windows" });
+    const none = phone({ ...home, platform: "windows" });
+    expect(await none.core.lockOutStanding()).toEqual({ can: false, why: "no_signer", on: "windows" });
+    expect(await none.core.lockOut({ way: "biometric", newWords: true })).toEqual({ ok: false, code: "unavailable_here" });
+    expect(none.state.begun).toBe(0);
+  });
+
+  test("is neither offered nor begun while the agent running there doesn't say its keeper follows the rotation", async () => {
+    for (const follows of [false, "throws", undefined] as const) {
+      const p = phone({ home: "here", atHome: true, platform: "macos", ...(follows === undefined ? {} : { follows }) });
+      expect(await p.core.lockOutStanding()).toEqual({ can: false, why: "desktop_home" });
+      expect(await p.core.lockOut({ way: "biometric", newWords: true })).toEqual({ ok: false, code: "unavailable_here" });
+      expect(p.state.begun).toBe(0);
+      expect(p.state.posts).toBe(0);
+    }
+  });
+
+  test("is neither offered nor begun in a build that doesn't offer it there, and the words say only the move back", async () => {
+    const p = phone({ home: "here", follows: true, platform: "macos" });
+    const standing = await p.core.lockOutStanding();
+    expect(standing).toEqual({ can: false, why: "desktop_home" });
+    expect(await p.core.lockOut({ way: "biometric", newWords: true })).toEqual({ ok: false, code: "unavailable_here" });
+    expect(p.state.begun).toBe(0);
+    expect(!standing.can && lockOutBlockLine(standing.why, standing)).toContain("move your Sylo back to Sylo's cloud first");
+  });
+
+  test("another computer on the account isn't offered it, and its words send the person to the home, by its name", async () => {
+    const p = phone({ home: "elsewhere", atHome: true, follows: true, platform: "macos" });
+    await p.core.refresh();
+    const standing = await p.core.lockOutStanding();
+    const name = p.core.getSnapshot().devices.find((each) => each.id === encodeBase64url(HOME))?.name;
+    expect(name).toBeTruthy();
+    expect(standing).toEqual({ can: false, why: "desktop_home", home: { name } });
+    expect(!standing.can && lockOutBlockLine(standing.why, standing)).toContain(`Your Sylo lives on ${name}. To lock a device out, open Sylo on that computer`);
+    expect(await p.core.lockOut({ way: "biometric", newWords: true })).toEqual({ ok: false, code: "unavailable_here" });
+    expect(p.state.begun).toBe(0);
+  });
+
+  test("a computer on an account whose Sylo is in the cloud still says to use the phone", async () => {
+    const p = phone({ atHome: true, follows: true, platform: "windows" });
+    expect(await p.core.lockOutStanding()).toEqual({ can: false, why: "desktop" });
+    expect(await p.core.lockOut({ way: "words", words: WORDS })).toEqual({ ok: false, code: "unavailable_here" });
+    expect(p.state.begun).toBe(0);
+  });
+
+  test("a phone on a home account keeps home_elsewhere, and names the computer where the build offers it there", async () => {
+    const elsewhere = { ...TRUSTED, homeElsewhere: true };
+    const offered = phone({ home: "elsewhere", atHome: true, signers: elsewhere });
+    await offered.core.refresh();
+    const name = offered.core.getSnapshot().devices.find((each) => each.id === encodeBase64url(HOME))?.name;
+    const standing = await offered.core.lockOutStanding();
+    expect(standing).toEqual({ can: false, why: "home_elsewhere", home: { name } });
+    const line = !standing.can ? lockOutBlockLine(standing.why, standing) : "";
+    expect(line).toContain(`Your Sylo lives on ${name}. To lock a device out, open Sylo on that computer and do it there.`);
+    expect(line).toContain("move your Sylo back to Sylo's cloud first, then do it from this phone");
+    // a build that doesn't offer it there says only the move back
+    const before = phone({ home: "elsewhere", signers: elsewhere });
+    expect(await before.core.lockOutStanding()).toEqual({ can: false, why: "home_elsewhere" });
   });
 });

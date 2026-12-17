@@ -27,8 +27,14 @@ The build compiles the crypto core's release module as the backend's image does 
 workerd comes from the npm package `pnpm-lock.yaml` pins, checked against the lockfile's integrity line (`src/workerd-pin.ts`), so the image's
 workerd and its bundle are a pair. Production's model and loop settings are read from `apps/edge/wrangler.jsonc` at build time
 (`src/edge-settings.ts`): a production var that file neither carries nor leaves out stops the build, and a unit test runs the same check over that
-file, so the lane that adds the var sees it in `checks`. No CI job builds the image; the trials below are run by hand. The home's picture engine
-(`apps/home`'s `buildImageSandbox`, ImageMagick in WebAssembly) goes beside the bundle, bound as `HOME_IMAGE_SANDBOX` and `HOME_IMAGE_WASM`.
+file, so the lane that adds the var sees it in `checks`. The home's picture engine (`apps/home`'s `buildImageSandbox`, ImageMagick in WebAssembly) goes
+beside the bundle, bound as `HOME_IMAGE_SANDBOX` and `HOME_IMAGE_WASM`.
+
+`check-image.sh <tag> <release> [<prefix>]` builds the image from the tree it runs in and then runs every trial below that needs no secret; it stores nothing. The
+public repository's `image` workflow runs it on GitHub's hosted runners for a version tag `v<release>` (the release a digit first) and only then stores that
+image in GitHub's registry (`ghcr.io/<owner>/sylo-server`, under its version, and as `latest` when it is the newest version stored), and by hand as a dry run;
+the private repository's test build runs it on a written public copy at night, when `main` changed what the image is built from. Neither needs a secret, and the public workflow's own file (`.github/workflows/image.yml` there, written from
+`tools/src/oss/public/image.yml`) says what it runs and which of its jobs may write to the registry.
 
 ## Run
 
@@ -49,6 +55,8 @@ and a new address, for as long as the volume keeps the key.
 A server needs a public address, with ports 80 and 443 reachable from the internet: the start refuses an address the internet can't reach
 (private, shared, loopback, link-local), as Let's Encrypt issues no certificate for one. A machine reachable only on a home network is not
 served by this version.
+
+The image is built for amd64 (Intel and AMD) machines, and not yet for arm64.
 
 | Variable | Required | What it is |
 |---|---|---|
@@ -237,7 +245,7 @@ health check (`src/health.ts`) fails on one.
 another, so trials from two checkouts on one machine never meet) and ports 18443, 18444 and 18480 on loopback:
 
 ```sh
-node --conditions=@sylo/source apps/selfhost/src/trials.ts --image sylo-server          # missing, frontdoor, start, paths, forged, signin, identity, restart, kill, limits, outside, own-database, caps, pebble
+node --conditions=@sylo/source apps/selfhost/src/trials.ts --image sylo-server          # missing, frontdoor, start, paths, forged, signin, identity, restart, kill, limits, outside, own-database, caps, pebble, walk
 node --conditions=@sylo/source apps/selfhost/src/trials.ts --image sylo-server --key-file apps/edge/.dev.vars turn kill-turn measure
 ```
 
@@ -259,6 +267,23 @@ copied onto that volume it starts and prints the first's fingerprint; and a wron
 no key made. `caps` starts and stops the image with the least
 capabilities above (as a host's network takes them, and with `no-new-privileges` on Docker's own), and with none. `pebble` gets a certificate from
 Pebble, Let's Encrypt's test server, on a Docker network of its own (`--renewal` waits for the unattended renewal of its ten-minute certificate).
+
+`walk` is a person's first use of the image as shipped, on a server of its own published on 18444: the address on the list signs in by the code the server
+printed, naming the identity of the terminal client's device; an address not on the list gets the same answer, no code is printed for it, and a code tried for
+its challenge is refused; then the terminal client (`tools/chat`) enrolls as the account's first device and sends a message, and the answer comes back to it from
+a stand-in model. The stand-in (`src/model-stand-in.ts`, mounted into a container of the image as the probe is, and left out of the image) is an https server for
+the model provider's host the image carries (production's `MODEL_BASE_URL`), with a certificate from a root it makes at its start; it answers a turn's streamed
+call, a call that isn't streamed and embeddings with fixed words, and prints, for each call, whether it carried the person's key as its bearer and
+`provider.zdr` with `data_collection: deny`, never its content. The server is the image unchanged but for three things of the trial's: the provider's host name
+resolves to the stand-in (`--add-host`), the stand-in's root is put among the system's certificates (`/etc/ssl/certs/<its subject hash>.0`, where workerd reads
+them on Linux), and `STANDALONE_ENVIRONMENT=staging`, as the terminal's device is a development device. The two share a Docker network in a documentation range
+(`198.51.100.0/24`), which the edge's outbound filter takes for public, as it takes the provider's. So the walk shows the edge reaching the address it carries
+over TLS it checks, with the person's key and the routing that keeps nothing, and a reply reaching the device through the front door. It doesn't show what the
+real provider answers, or which models it serves; nor a name resolved by public DNS, a root a public authority holds, or signing as production, which refuses
+a development device. The image's workerd, with the edge's network settings and without that root, refused the stand-in's certificate (tried by hand).
+The terminal is pinned to the server by the key id a first proof gives (`SYLO_CHAT_SERVER`), as the server's heads require. A second device joining by its
+typed code is not walked: the terminal client is a joiner only (`pnpm chat lab join`), and the side that types the code and approves is the app's
+(`apps/app/src/core/pairing/approver.ts`), on the app's own device and presence check, which a trial would need to drive from a development device.
 
 The second line signs dev users in through the front door with the terminal client (`tools/chat`) and talks to the model. A standalone server
 takes no dev sign-in, so the trial first builds an image of its own, `sylo-selfhost-image:trial-local`, from the one named: `FROM` it, with

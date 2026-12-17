@@ -1,0 +1,262 @@
+name: image
+# The server image (apps/selfhost), built from this repository's own tree on GitHub's hosted runners, tried in Docker, and stored in GitHub's registry
+# only for a version tag, so anyone can read the code an image came from and the run that made it. By hand it is a dry run that stores nothing. Written
+# here at .github/workflows/image.yml from tools/src/oss/public/image.yml by the copy-out, which replaces it on each copy: change that one.
+# A version is a release's: v and the release tag's name after its prefix (v2026-12-16-1), a digit first. A tag runs this file as that tag's commit has
+# it, so what keeps the store to releases is the repository's rule on who may push v* tags.
+on:
+  push:
+    tags: ["v[0-9]*"]
+  workflow_dispatch:
+permissions: {}
+# One run per tag or ref at a time, none cut off: a store stopped half-way would leave the version without `latest`, or `latest` without its record.
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash
+jobs:
+  # Runs this repository's code (the build, the install, the trials) with a token that can only read the repository, and stores nothing.
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    # Provisional, until runs measure it: the crypto core's crate gates and release build, the image, an install and the trials.
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    outputs:
+      release: ${{ steps.release.outputs.release }}
+      archive: ${{ steps.saved.outputs.archive }}
+      image: ${{ steps.saved.outputs.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # A tag v<release> names the release the server states (its banner, its proofs, the backend's start line); a run by hand states its commit. A
+      # release starts with a digit, as every release tag's name after its prefix does.
+      - name: The release the image states
+        id: release
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
+        run: |
+          if [[ ${EVENT} == push ]]; then
+            if [[ ! ${REF} =~ ^refs/tags/v([0-9][0-9A-Za-z._-]{0,62})$ ]]; then
+              echo "::error title=image::A version tag is v, then 1 to 63 letters, digits and . _ - starting with a digit; ${REF} is not one."
+              exit 1
+            fi
+            release="${BASH_REMATCH[1]}"
+          else
+            release="${SHA:0:12}"
+          fi
+          echo "release=${release}" >>"${GITHUB_OUTPUT}"
+      # A hosted runner's disk holds the image's build stages beside its own images only once the tools this job never uses are gone.
+      - name: Free the runner's disk of what this job never uses
+        run: |
+          df -h /
+          unused=(
+            /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /usr/share/swift /usr/lib/jvm
+            /opt/hostedtoolcache/CodeQL /opt/hostedtoolcache/go /opt/hostedtoolcache/PyPy /opt/hostedtoolcache/Ruby
+            /usr/local/share/powershell /usr/local/share/chromium /usr/share/miniconda /usr/lib/google-cloud-sdk /opt/az /opt/microsoft /opt/google
+          )
+          sudo rm -rf -- "${unused[@]}" || echo "::warning::Not all of it could be removed."
+          docker image prune --all --force >/dev/null || echo "::warning::The runner's own Docker images were not removed."
+          df -h /
+      # pnpm at the version package.json's packageManager names.
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      # What the trials load beside Node's own modules: the terminal client, with the crypto core's sources. No install script runs.
+      - name: The trials' client, from the lockfile
+        run: pnpm install --frozen-lockfile --ignore-scripts --filter "@sylo/chat..."
+      - name: The image, built and tried
+        env:
+          RELEASE: ${{ steps.release.outputs.release }}
+        run: bash apps/selfhost/check-image.sh sylo-server:candidate "${RELEASE}"
+      # Only a version tag's image goes on: one archive, its digest and the image's id beside it, so the store job pushes exactly what was tried here.
+      - name: The image, saved for the store job
+        id: saved
+        if: github.event_name == 'push'
+        run: |
+          mkdir -p -- .image
+          docker save --output .image/sylo-server.tar sylo-server:candidate
+          echo "archive=$(sha256sum -- .image/sylo-server.tar | cut -d ' ' -f 1)" >>"${GITHUB_OUTPUT}"
+          echo "image=$(docker image inspect --format '{{.Id}}' sylo-server:candidate)" >>"${GITHUB_OUTPUT}"
+      # Named by the run and the commit; the store job unpacks only an archive with the digest above, so another entry under this key is refused.
+      - name: The image, handed to the store job
+        if: github.event_name == 'push'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .image/sylo-server.tar
+          key: image-${{ github.run_id }}-${{ github.sha }}
+  # The one job that may write to the registry, for a version tag alone. It checks nothing out and runs none of this repository's code: it loads the
+  # archive the build job tried, by its digest and the image's id, pushes it under its version, records the provenance where GitHub keeps one, and
+  # moves latest only to the newest version stored. Run again alone (its failed jobs only), it takes the same archive, finds its version already holding
+  # that image, and finishes what an earlier attempt left: the provenance and latest. A version holding another image is refused: tag a new version.
+  store:
+    name: store
+    needs: build
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # One store at a time, whatever the tag, so the comparison before latest moves sees every version stored before it. GitHub keeps one job waiting
+    # in a group: a third tag while one stores and one waits replaces the waiting one, which ends cancelled, its version unstored until it runs again.
+    concurrency:
+      group: image-store
+      cancel-in-progress: false
+    permissions:
+      packages: write
+      # The provenance's signing token and its record (actions/attest), used only while the repository is public.
+      id-token: write
+      attestations: write
+    steps:
+      # Each is read as words before it is used: an empty digest would check nothing, and an empty release would tag nothing.
+      - name: What the build job said
+        env:
+          RELEASE: ${{ needs.build.outputs.release }}
+          ARCHIVE: ${{ needs.build.outputs.archive }}
+          IMAGE: ${{ needs.build.outputs.image }}
+        run: |
+          if [[ ! ${RELEASE} =~ ^[0-9][0-9A-Za-z._-]{0,62}$ || ! ${ARCHIVE} =~ ^[0-9a-f]{64}$ || ! ${IMAGE} =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error title=image::The build job named no release, no digest of its archive or no image id, so nothing is stored."
+            exit 1
+          fi
+      - name: The image, from the build job
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .image/sylo-server.tar
+          key: image-${{ github.run_id }}-${{ github.sha }}
+          fail-on-cache-miss: true
+      - name: The image, loaded only if it is the one tried
+        env:
+          ARCHIVE: ${{ needs.build.outputs.archive }}
+          IMAGE: ${{ needs.build.outputs.image }}
+        run: |
+          printf '%s  %s\n' "${ARCHIVE}" .image/sylo-server.tar | sha256sum --check --strict --quiet
+          docker load --input .image/sylo-server.tar
+          loaded="$(docker image inspect --format '{{.Id}}' sylo-server:candidate)"
+          if [[ ${loaded} != "${IMAGE}" ]]; then
+            echo "::error title=image::The archive loaded as ${loaded}, not the image the build job tried (${IMAGE})."
+            exit 1
+          fi
+      # The login stays in Docker's config for the steps after this one: actions/attest reads the registry's credentials from there to push the
+      # provenance beside the image. The last step signs out, whatever happened.
+      - name: Signed in to the registry
+        env:
+          ACTOR: ${{ github.actor }}
+          TOKEN: ${{ github.token }}
+        run: printf '%s' "${TOKEN}" | docker login ghcr.io --username "${ACTOR}" --password-stdin
+      # Whether the version is stored is asked with a token for pull and push, as docker push asks for one: the registry gives it to this job's token
+      # whether or not the package exists yet (no first push could be made otherwise), so a 404 under it means the version isn't stored. An ask for pull
+      # alone can be refused for a package that doesn't exist (anonymously the registry refuses it, 403), and any answer but 200 or 404 stops the step.
+      # The registry's copy is judged against the tried image's id: Docker's containerd image store names an image by its manifest's digest, the classic
+      # store by its config's, so the stored manifest must be the one, or name that config. The job's token reaches curl on its input, never its command.
+      - name: Pushed under its version, unless the version holds another image
+        id: push
+        env:
+          RELEASE: ${{ needs.build.outputs.release }}
+          OWNER: ${{ github.repository_owner }}
+          IMAGE: ${{ needs.build.outputs.image }}
+          ACTOR: ${{ github.actor }}
+          TOKEN: ${{ github.token }}
+        run: |
+          repository="${OWNER,,}/sylo-server"
+          name="ghcr.io/${repository}"
+          digest_of() { docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' | jq -r .digest; }
+          config_of() { docker buildx imagetools inspect --raw "$1" | jq -r '.config.digest // empty'; }
+          tried() { [[ "$(digest_of "$1")" == "${IMAGE}" || "$(config_of "$1")" == "${IMAGE}" ]]; }
+          scope="repository:${repository}:pull,push"
+          bearer="$(printf 'user = "%s:%s"\n' "${ACTOR}" "${TOKEN}" \
+            | curl --fail --silent --show-error --config - "https://ghcr.io/token?scope=${scope}&service=ghcr.io" | jq -r .token)"
+          kinds="application/vnd.oci.image.index.v1+json,application/vnd.oci.image.manifest.v1+json"
+          kinds="${kinds},application/vnd.docker.distribution.manifest.list.v2+json,application/vnd.docker.distribution.manifest.v2+json"
+          status="$(printf 'header = "Authorization: Bearer %s"\n' "${bearer}" | curl --silent --show-error --config - --head --output /dev/null \
+            --write-out '%{http_code}' --header "Accept: ${kinds}" "https://ghcr.io/v2/${repository}/manifests/${RELEASE}")"
+          case ${status} in
+            200)
+              if ! tried "${name}:${RELEASE}"; then
+                echo "::error title=image::${name}:${RELEASE} is already stored, as another image: a version is pushed once, so tag a new version."
+                exit 1
+              fi
+              echo "${name}:${RELEASE} already holds the image this run tried: the steps below finish what an earlier attempt left."
+              ;;
+            404)
+              docker tag sylo-server:candidate "${name}:${RELEASE}"
+              docker push "${name}:${RELEASE}"
+              ;;
+            *)
+              echo "::error title=image::Asked whether ${name}:${RELEASE} is stored, the registry answered ${status}, not 200 or 404: nothing is pushed."
+              exit 1
+              ;;
+          esac
+          digest="$(digest_of "${name}:${RELEASE}")"
+          if [[ ! ${digest} =~ ^sha256:[0-9a-f]{64}$ ]] || ! tried "${name}:${RELEASE}"; then
+            echo "::error title=image::The registry holds no digest of the image tried here under ${name}:${RELEASE}."
+            exit 1
+          fi
+          echo "name=${name}" >>"${GITHUB_OUTPUT}"
+          echo "digest=${digest}" >>"${GITHUB_OUTPUT}"
+          printf 'Stored `%s@%s` as `%s`.\n' "${name}" "${digest}" "${RELEASE}" >>"${GITHUB_STEP_SUMMARY}"
+      # GitHub keeps build provenance for a public repository on every plan, and for a private one only on Enterprise Cloud: until this repository is
+      # public the step is skipped, and the tag and this run are what say where the image came from. An event that carries no word of it skips too.
+      - name: The image's build provenance
+        if: toJSON(github.event.repository.private) == 'false'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ steps.push.outputs.name }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+      # latest names the newest version stored, never an older one stored after it. Versions compare as GNU sort's version order does (sort -V): a run
+      # of digits as a number, anything else as text, so 2026-12-16-10 comes after 2026-12-16-9. The versions are the registry's own list of tags.
+      - name: latest moved to it, if it is the newest version stored
+        env:
+          RELEASE: ${{ needs.build.outputs.release }}
+          OWNER: ${{ github.repository_owner }}
+          ACTOR: ${{ github.actor }}
+          TOKEN: ${{ github.token }}
+          NAME: ${{ steps.push.outputs.name }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          repository="${OWNER,,}/sylo-server"
+          bearer="$(printf 'user = "%s:%s"\n' "${ACTOR}" "${TOKEN}" \
+            | curl --fail --silent --show-error --config - "https://ghcr.io/token?scope=repository:${repository}:pull&service=ghcr.io" | jq -r .token)"
+          # Every page of the list, by its Link header (the distribution spec's paging), at most 20; a list still paging on after them stops the step, so a
+          # partial list never decides latest.
+          tags=""
+          next="/v2/${repository}/tags/list?n=1000"
+          for ((page = 1; ; page++)); do
+            if ((page > 20)); then
+              echo "::error title=image::The registry's list of tags goes on past 20 pages, so the versions can't all be compared; latest stays."
+              exit 1
+            fi
+            printf 'header = "Authorization: Bearer %s"\n' "${bearer}" | curl --fail --silent --show-error --config - \
+              --dump-header "${RUNNER_TEMP}/tags.headers" --output "${RUNNER_TEMP}/tags.json" "https://ghcr.io${next}"
+            tags+="$(jq -r '.tags // [] | .[]' "${RUNNER_TEMP}/tags.json")"$'\n'
+            next="$(tr -d '\r' <"${RUNNER_TEMP}/tags.headers" | sed -n -E 's/^[Ll][Ii][Nn][Kk]: *<([^>]*)>.*rel="?next"?.*$/\1/p' \
+              | sed 's#^https://ghcr\.io##')"
+            [[ -n ${next} ]] || break
+            if [[ ${next} != "/v2/${repository}/tags/list?"* || ${next} =~ [[:space:]\"\'\`] ]]; then
+              echo "::error title=image::The registry's next page is not its list of tags; latest stays."
+              exit 1
+            fi
+          done
+          newest="$({ grep -E '^[0-9][0-9A-Za-z._-]{0,62}$' <<<"${tags}" || true; echo "${RELEASE}"; } | sort -V | tail -n 1)"
+          if [[ ${newest} != "${RELEASE}" ]]; then
+            echo "::notice title=image::${RELEASE} is stored, and latest stays on ${newest}, a newer version."
+            exit 0
+          fi
+          # A carbon copy by the digest pushed, not a new list around it, so both tags name one manifest.
+          docker buildx imagetools create --prefer-index=false --tag "${NAME}:latest" "${NAME}@${DIGEST}"
+          if [[ "$(docker buildx imagetools inspect "${NAME}:latest" --format '{{json .Manifest}}' | jq -r .digest)" != "${DIGEST}" ]]; then
+            echo "::error title=image::${NAME}:latest does not name ${DIGEST}."
+            exit 1
+          fi
+          printf 'latest names `%s`.\n' "${RELEASE}" >>"${GITHUB_STEP_SUMMARY}"
+      - name: Signed out of the registry
+        if: always()
+        run: docker logout ghcr.io

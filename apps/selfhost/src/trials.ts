@@ -3,12 +3,13 @@
 //   node --conditions=@sylo/source apps/selfhost/src/trials.ts [--image <tag>] [--key-file <env file>] [--renewal] [--prefix <name>] [trial ...]
 //
 // With no trial named it runs those that need no model key: missing, frontdoor, start, paths, forged, signin, identity, restart, kill, limits, outside,
-// own-database, caps, pebble. With --key-file (an env file holding OPENROUTER_API_KEY, read here and handed to Docker by name, never printed) it runs
+// own-database, caps, pebble, walk. With --key-file (an env file holding OPENROUTER_API_KEY, read here and handed to Docker by name, never printed) it runs
 // turn, kill-turn and measure instead, which sign dev users in through the front door with the terminal client and talk to the model, on an image of
 // their own it builds from the one named, with trial-deployment.ts in deployment.ts's place. Every container, network, volume and image it makes is
 // named sylo-selfhost-image* (or --prefix's name), and all but the image are removed at the end; ports 18443, 18444 and 18480 on loopback. It exits 1
 // at the first trial that fails.
 import { spawn, spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:https";
 import { tmpdir } from "node:os";
@@ -17,6 +18,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { FORGED, PATH_CASES, type ProbeCase, type Received } from "./front-probe.ts";
+import { HOST, isTurn, type Asked as ModelCall, REPLY, ROOT_PEM } from "./model-stand-in.ts";
 
 const DEFAULT_PREFIX = "sylo-selfhost-image";
 /** A name Docker takes for a container, a volume, a network and an image's repository alike. */
@@ -62,10 +64,10 @@ interface CryptoPackage {
 const CRYPTO_ENTRY = new URL("crypto/wasm/ts/index.ts", ROOT).href;
 const CRYPTO_NODE = new URL("crypto/wasm/ts/node.ts", ROOT).href;
 
-async function clientCore(server?: Uint8Array): Promise<ClientCore> {
+async function clientCore(server?: Uint8Array, environment = "production"): Promise<ClientCore> {
   const { SyloCrypto } = (await import(CRYPTO_ENTRY)) as CryptoPackage;
   const { loadModule } = (await import(CRYPTO_NODE)) as { loadModule(): Promise<unknown> };
-  return SyloCrypto.instantiate(await loadModule(), { environment: "production", ...(server === undefined ? {} : { server }) });
+  return SyloCrypto.instantiate(await loadModule(), { environment, ...(server === undefined ? {} : { server }) });
 }
 
 /** The newest fingerprint the server printed, since `since` when given. */
@@ -182,17 +184,17 @@ async function until<T>(what: string, timeoutMs: number, check: () => Promise<T 
 }
 
 /** Waits for the whole server: the backend's health through the front door, and the edge's own route behind it; a server that stopped fails at once. */
-async function serving(timeoutMs = 240_000, container = SERVER): Promise<number> {
+async function serving(timeoutMs = 240_000, container = SERVER, port = HTTPS): Promise<number> {
   const started = Date.now();
   await until("the backend's health through the front door", timeoutMs, async () => {
     if (docker(["inspect", "--format", "{{.State.Running}}", container]).stdout.trim() !== "true") {
       const last = logs(container).trim().split("\n").at(-1) ?? "";
       throw new Error(`the server stopped: ${last}`);
     }
-    return (await front("/health"))?.status === 200 ? true : undefined;
+    return (await front("/health", {}, port))?.status === 200 ? true : undefined;
   });
   // The edge answers a plain request for its connection itself; the backend would answer its JSON 404.
-  const edge = await front("/connect");
+  const edge = await front("/connect", {}, port);
   if (edge === undefined || edge.body.includes('"not_found"')) {
     throw new Error("the front door didn't route /connect to the edge");
   }
@@ -284,9 +286,18 @@ function keyHashes(): string {
   return must(["exec", SERVER, "sh", "-c", "cd /data/keys && sha256sum *.env"]);
 }
 
+/** Where the terminal client reaches a server: the environment its files and crypto core are for, the front door's port, and that door's authority. */
+interface Door {
+  readonly env: "local" | "staging";
+  readonly port: number;
+  readonly root: string;
+  /** A server of a person's own: its key id, base64url, which the client's device names in every head (the client's SYLO_CHAT_SERVER). */
+  readonly server?: string;
+}
+
 /** The terminal client, as a dev user signed in through the front door, trusting the front door's own authority. */
-function chat(context: Context, user: string, args: readonly string[], timeoutMs = 180_000): Promise<Run> {
-  const root = join(context.chatHome, "caddy-root.crt");
+function chat(context: Context, user: string, args: readonly string[], timeoutMs = 180_000, door?: Door): Promise<Run> {
+  const { env, port, root, server } = door ?? { env: "local", port: HTTPS, root: join(context.chatHome, "caddy-root.crt") };
   return new Promise((resolve) => {
     const child = spawn(
       process.execPath,
@@ -294,19 +305,25 @@ function chat(context: Context, user: string, args: readonly string[], timeoutMs
         "--conditions=@sylo/source",
         "tools/chat/src/main.ts",
         "--env",
-        "local",
+        env,
         "--user",
         user,
         "--api",
-        `https://127.0.0.1:${HTTPS}`,
+        `https://127.0.0.1:${port}`,
         "--url",
-        `wss://127.0.0.1:${HTTPS}/connect`,
+        `wss://127.0.0.1:${port}/connect`,
         ...args,
       ],
       {
         cwd: ROOT,
-        // biome-ignore lint/style/noProcessEnv: the client runs with this process's PATH, its home moved to the trial's folder.
-        env: { ...process.env, HOME: context.chatHome, USERPROFILE: context.chatHome, NODE_EXTRA_CA_CERTS: root },
+        env: {
+          // biome-ignore lint/style/noProcessEnv: the client runs with this process's PATH, its home moved to the trial's folder.
+          ...process.env,
+          HOME: context.chatHome,
+          USERPROFILE: context.chatHome,
+          NODE_EXTRA_CA_CERTS: root,
+          ...(server === undefined ? {} : { SYLO_CHAT_SERVER: server }),
+        },
       },
     );
     let stdout = "";
@@ -325,9 +342,12 @@ function chat(context: Context, user: string, args: readonly string[], timeoutMs
   });
 }
 
-function copyCaddyRoot(context: Context): void {
-  const root = must(["exec", SERVER, "cat", "/data/caddy/pki/authorities/local/root.crt"]);
-  writeFileSync(join(context.chatHome, "caddy-root.crt"), `${root}\n`);
+/** The front door's own authority, which the terminal client is told to trust: written into the trial's folder, its path returned. */
+function copyCaddyRoot(context: Context, container = SERVER, name = "caddy-root.crt"): string {
+  const root = must(["exec", container, "cat", "/data/caddy/pki/authorities/local/root.crt"]);
+  const path = join(context.chatHome, name);
+  writeFileSync(path, `${root}\n`);
+  return path;
 }
 
 /** Each process's resident memory in the container, read from /proc as the image carries no ps. */
@@ -892,6 +912,8 @@ const TRIALS: Readonly<Record<string, (context: Context) => Promise<string>>> = 
     }
   },
 
+  walk: walkThrough,
+
   async turn(context) {
     const [user] = USERS;
     const sent = await chat(context, user, ["--send", "What is 7 times 6? Answer in one short sentence.", "--wait-reply", "--timeout", "150"]);
@@ -963,6 +985,7 @@ const DEFAULT = [
   "own-database",
   "caps",
   "pebble",
+  "walk",
 ];
 
 /**
@@ -1270,6 +1293,185 @@ function judgeProbe(cases: readonly ProbeCase[], outside: Received | undefined):
   said.push(`every address header forged, on /v1/place the edge got ${JSON.stringify(edge)}, on /health the backend got ${JSON.stringify(backend)}`);
   said.push(`a request from outside the container through the published port arrived as ${outside?.headers["x-real-ip"]}`);
   return said.join("\n  ");
+}
+
+/**
+ * The walk's own server and stand-in model, on a network of their own. Its range is a documentation one, which the edge's outbound filter (public
+ * addresses only) takes for public, as it takes a provider's; the server is published on PROBE_PORT, which no other trial holds while it runs.
+ */
+const WALK = {
+  server: `${PREFIX}-walk`,
+  data: `${PREFIX}-walk-data`,
+  model: `${PREFIX}-walk-model`,
+  net: `${PREFIX}-walk-net`,
+  subnet: "198.51.100.0/24",
+  modelAddress: "198.51.100.30",
+} as const;
+const PERSON = "person@example.com";
+const STRANGER = "stranger@example.com";
+/** The walk's person as the terminal client's files name them: its device, made here, becomes their account's first. */
+const WALK_USER = "walk-person";
+/** Where the walk talks to its server: the client's staging files and crypto core, as the server checks and signs as staging. */
+const WALK_DOOR = { env: "staging", port: PROBE_PORT } as const;
+
+// The terminal client's enrolment, loaded by its path as the crypto core is: the sign-in names the identity of the device it makes.
+const CHAT_ENROLL = new URL("tools/chat/src/enroll.ts", ROOT).href;
+interface ChatEnroll {
+  deviceIdentity(input: { readonly home: string; readonly env: "staging"; readonly user: string; readonly server: Uint8Array }): Promise<Uint8Array>;
+}
+
+/** The model provider's host the image calls: production's MODEL_BASE_URL as the build carried it into the edge bundle's description. */
+function carriedModelHost(image: string): string {
+  const script = "const b=JSON.parse(require('fs').readFileSync('/opt/sylo/edge/bundle.json','utf8'));console.log(b.settings.MODEL_BASE_URL)";
+  const base = URL.parse(must(["run", "--rm", "--entrypoint", "node", image, "-e", script]));
+  if (base?.protocol !== "https:" || !HOST.test(base.hostname)) {
+    throw new Error(`the image carries no https model address with a host name: ${base?.href ?? "none"}`);
+  }
+  return base.hostname;
+}
+
+/** The stand-in model, started on the walk's network at its own address; the root it signs its certificate with, copied to `root`, and that root's hash. */
+async function startModel(context: Context, host: string, key: string, root: string): Promise<string> {
+  const standIn = fileURLToPath(new URL("model-stand-in.ts", import.meta.url));
+  must(
+    [
+      ...["run", "--detach", "--name", WALK.model, "--network", WALK.net, "--ip", WALK.modelAddress],
+      ...["--mount", `type=bind,source=${standIn},target=/opt/sylo/selfhost/model-stand-in.ts,readonly`, "-e", "STAND_IN_KEY"],
+      ...["--entrypoint", "node", context.image, "/opt/sylo/selfhost/model-stand-in.ts", "--host", host],
+    ],
+    { STAND_IN_KEY: key },
+  );
+  const hash = await until("the stand-in model", 60_000, () => {
+    if (must(["inspect", "--format", "{{.State.Status}}", WALK.model]) === "exited") {
+      throw new Error(`the stand-in model stopped: ${logs(WALK.model).trim().split("\n").at(-1) ?? ""}`);
+    }
+    return logs(WALK.model).match(/^stand-in\.ready ([0-9a-f]{8})$/m)?.[1];
+  });
+  must(["cp", `${WALK.model}:${ROOT_PEM}`, root]);
+  return hash;
+}
+
+/**
+ * The image as shipped, with three things of the trial's: the provider's host name resolving to the stand-in, the stand-in's root among the system's,
+ * in the hashed folder workerd reads them from, and the image's own test setting that has it check and sign as staging, which takes a dev device.
+ */
+function startWalkServer(context: Context, host: string, key: string, root: string, hash: string): void {
+  must(
+    [
+      ...["create", "--name", WALK.server, "--restart", "no", "--network", WALK.net, "--add-host", `${host}:${WALK.modelAddress}`],
+      ...["-v", `${WALK.data}:/data`, "-p", `127.0.0.1:${PROBE_PORT}:443`, "-e", "SYLO_ADDRESS=127.0.0.1", "-e", `SYLO_ALLOWED_EMAILS=${PERSON}`],
+      ...["-e", "SYLO_TEST_TLS=internal", "-e", `SYLO_TEST_PUBLIC_PORT=${PROBE_PORT}`, "-e", "STANDALONE_ENVIRONMENT=staging", "-e", "OPENROUTER_API_KEY"],
+      context.image,
+    ],
+    { OPENROUTER_API_KEY: key },
+  );
+  must(["cp", root, `${WALK.server}:/etc/ssl/certs/${hash}.0`]);
+  must(["start", WALK.server]);
+}
+
+/**
+ * The person's sign-in by the code the server printed, naming the identity of the terminal's device, whose session the client then keeps. The device
+ * is made for the server it was given, whose key id a first proof says, as an app's first use takes it.
+ */
+async function signedInByPrintedCode(context: Context, server: Uint8Array): Promise<string> {
+  const { deviceIdentity } = (await import(CHAT_ENROLL)) as ChatEnroll;
+  const identity = await deviceIdentity({ home: context.chatHome, env: WALK_DOOR.env, user: WALK_USER, server });
+  const since = new Date().toISOString();
+  const started = await postTo(PROBE_PORT, "/auth/email/start", { email: PERSON });
+  const challenge = started?.status === 200 ? (JSON.parse(started.body) as { challenge?: string }).challenge : undefined;
+  if (challenge === undefined) {
+    throw new Error(`the sign-in start answered ${started?.status ?? "nothing"}`);
+  }
+  const code = await until("the printed sign-in code", 30_000, () => logs(WALK.server, since).match(/Sylo sign-in code for person@example\.com: (\d+)/)?.[1]);
+  const verified = await postTo(PROBE_PORT, "/auth/email/verify", { challenge, code, identity: Buffer.from(identity).toString("base64url") });
+  const session = verified?.status === 200 ? (JSON.parse(verified.body) as { session?: unknown }).session : undefined;
+  if (typeof session !== "string") {
+    throw new Error(`the printed code didn't sign in (${verified?.status ?? "nothing"} ${(verified?.body ?? "").slice(0, 80)})`);
+  }
+  // Kept as the client keeps a session of its own sign-in: it renews from it, and its first token makes this device the account's first.
+  const sessions = join(context.chatHome, ".sylo", `sessions-${WALK_DOOR.env}.json`);
+  writeFileSync(sessions, `${JSON.stringify({ [WALK_USER]: { session } }, null, 2)}\n`, { mode: 0o600 });
+  return `${PERSON}: the code printed in docker logs signed in through the front door, naming the identity of the terminal's device`;
+}
+
+/** An address not on the list: its start answered as anyone's, no code printed, and a code tried for its challenge refused. */
+async function strangerRefused(): Promise<string> {
+  const since = new Date().toISOString();
+  const started = await postTo(PROBE_PORT, "/auth/email/start", { email: STRANGER });
+  const challenge = started?.status === 200 ? (JSON.parse(started.body) as { challenge?: string }).challenge : undefined;
+  await sleep(2_000);
+  if (challenge === undefined || /sign-in code for/.test(logs(WALK.server, since))) {
+    throw new Error(`an address not on the list was answered ${started?.status ?? "nothing"}, or a code was printed for it`);
+  }
+  const tried = await postTo(PROBE_PORT, "/auth/email/verify", { challenge, code: "000000" });
+  if (tried === undefined || tried.status === 200 || tried.body.includes('"session"')) {
+    throw new Error(`a code tried for an address not on the list answered ${tried?.status ?? "nothing"}`);
+  }
+  return `${STRANGER}: its start answered as anyone's, no code printed, and a code tried for it refused: ${tried.status} ${tried.body.trim()}`;
+}
+
+/** What reached the stand-in: at least one streamed turn, and every call that sends anything with the person's key and the routing that keeps nothing. */
+function modelCalls(): string {
+  const asked = logs(WALK.model)
+    .split("\n")
+    .filter((line) => line.startsWith("stand-in.asked "))
+    .map((line) => JSON.parse(line.slice("stand-in.asked ".length)) as ModelCall);
+  const turns = asked.filter(isTurn);
+  const unguarded = asked.filter((call) => call.method === "POST" && (!call.key || !call.privacy));
+  if (turns.length === 0 || unguarded.length > 0) {
+    throw new Error(`the stand-in saw ${turns.length} streamed turns, and these without the key or the routing: ${JSON.stringify(unguarded)}`);
+  }
+  const paths = [...new Set(asked.map((call) => `${call.method} ${call.path}`))].join(", ");
+  return `the stand-in, at the host the image carries over workerd's checked TLS, took ${asked.length} calls (${paths}), each POST with the person's key, provider.zdr and data_collection deny`;
+}
+
+/**
+ * The person's first walk through the shipped image: sign-in by the printed code, an address not on the list refused, and a message from the
+ * terminal client, enrolled as the account's first device, answered by the stand-in model. A second device's join is not walked (README, "Try it").
+ */
+async function walkThrough(context: Context): Promise<string> {
+  const work = mkdtempSync(join(tmpdir(), "sylo-walk-"));
+  const clear = () => {
+    remove(WALK.server, WALK.model);
+    docker(["volume", "rm", WALK.data]);
+    docker(["network", "rm", WALK.net]);
+  };
+  // A key of the trial's own, which the stand-in expects as the bearer: the person's, as far as the server can tell.
+  const key = `sk-or-v1-stand-in-${randomBytes(16).toString("hex")}`;
+  clear();
+  must(["network", "create", "--subnet", WALK.subnet, WALK.net]);
+  try {
+    const host = carriedModelHost(context.image);
+    const root = join(work, "model-root.pem");
+    startWalkServer(context, host, key, root, await startModel(context, host, key, root));
+    try {
+      await serving(240_000, WALK.server, PROBE_PORT);
+    } catch (error) {
+      throw new Error(`${error instanceof Error ? error.message : String(error)}; workerd said: ${edgeErrors(WALK.server)}`, { cause: error });
+    }
+    const proved = await askProof(await clientCore(undefined, WALK_DOOR.env), `https://127.0.0.1:${PROBE_PORT}`, PROBE_PORT);
+    const server = proved.verdict.server;
+    if (!proved.verdict.ok || server === undefined) {
+      throw new Error(`the walk's server proved nothing at first use: ${proved.verdict.code ?? "no key id"}`);
+    }
+    const door: Door = { ...WALK_DOOR, root: copyCaddyRoot(context, WALK.server, "walk-root.crt"), server: Buffer.from(server).toString("base64url") };
+    const said = [await signedInByPrintedCode(context, server), await strangerRefused()];
+    const sent = await chat(context, WALK_USER, ["--send", "Hello from the walk.", "--wait-reply", "--timeout", "150"], 240_000, door);
+    if (sent.status !== 0 || !sent.stdout.includes(REPLY)) {
+      const last = sent.stderr.trim().split("\n").at(-1) ?? "";
+      throw new Error(`no answer from the stand-in model (exit ${sent.status}): ${last}; workerd said: ${edgeErrors(WALK.server)}`);
+    }
+    said.push("the terminal client enrolled as the account's first device, sent a message, and the stand-in model's words came back to it");
+    said.push(modelCalls());
+    return said.join("\n  ");
+  } catch (error) {
+    const kept = join(tmpdir(), `${WALK.server}.log`);
+    writeFileSync(kept, `${logs(WALK.server)}\n--- the stand-in model\n${logs(WALK.model)}`);
+    throw new Error(`${error instanceof Error ? error.message : String(error)} (the walk's output: ${kept})`, { cause: error });
+  } finally {
+    clear();
+    rmSync(work, { recursive: true, force: true });
+  }
 }
 
 /**

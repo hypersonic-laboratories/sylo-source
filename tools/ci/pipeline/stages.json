@@ -585,6 +585,30 @@
       "ownedPaths": [".github/workflows/oss-publish.yml", "tools/src/oss/publish.ts"]
     },
     {
+      "id": "selfhost-image",
+      "where": ["selfhost-image.yml:test-build"],
+      "runner": "sylo-main",
+      "triggers": [
+        {
+          "event": "schedule"
+        },
+        {
+          "event": "workflow_dispatch"
+        }
+      ],
+      "secrets": [],
+      "environment": null,
+      "credentials": ["docker"],
+      "toolchains": ["node", "pnpm", "docker"],
+      "minFreeDiskGb": 15,
+      "needsAqua": false,
+      "canary": {
+        "mode": "none",
+        "cadence": "none"
+      },
+      "ownedPaths": [".github/workflows/selfhost-image.yml", "apps/selfhost/check-image.sh"]
+    },
+    {
       "id": "main-red",
       "where": ["main-red.yml:alarm"],
       "runner": "sylo-main",
@@ -1022,6 +1046,76 @@
         "cadence": "none"
       },
       "ownedPaths": [".github/workflows/deploy.yml"]
+    },
+    {
+      "id": "prod.public-image",
+      "where": ["deploy.yml:public-image-copy", "deploy.yml:public-image-tag"],
+      "runner": "sylo-main",
+      "triggers": [
+        {
+          "event": "push",
+          "github": {
+            "ref": "refs/tags/prod-1"
+          }
+        },
+        {
+          "event": "push",
+          "github": {
+            "ref": "refs/tags/prod-1"
+          },
+          "failed": ["production"],
+          "expect": "skip"
+        },
+        {
+          "event": "push",
+          "github": {
+            "ref": "refs/tags/prod-1"
+          },
+          "failed": ["production-crates"],
+          "expect": "skip"
+        },
+        {
+          "event": "push",
+          "github": {
+            "ref": "refs/tags/prod-1"
+          },
+          "failed": ["public-image-copy"],
+          "expect": "skip",
+          "jobs": ["deploy.yml:public-image-tag"]
+        },
+        {
+          "event": "push",
+          "expect": "skip"
+        },
+        {
+          "event": "push",
+          "github": {
+            "ref": "refs/heads/production"
+          },
+          "expect": "skip"
+        },
+        {
+          "event": "workflow_dispatch",
+          "inputs": {
+            "target": "staging"
+          },
+          "github": {
+            "ref": "refs/tags/prod-1"
+          },
+          "expect": "skip"
+        }
+      ],
+      "secrets": ["SYLO_SOURCE_DEPLOY_KEY"],
+      "environment": "public-copy",
+      "credentials": ["git-push"],
+      "toolchains": ["node", "pnpm", "git"],
+      "minFreeDiskGb": 5,
+      "needsAqua": false,
+      "canary": {
+        "mode": "none",
+        "cadence": "none"
+      },
+      "ownedPaths": [".github/workflows/deploy.yml", "tools/src/oss/publish.ts"]
     },
     {
       "id": "prod.extension",

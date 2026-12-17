@@ -5,6 +5,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 # A newer push to a pull request or to main cancels the run it supersedes.
@@ -17,6 +18,9 @@ defaults:
 jobs:
   check:
     name: check
+    # A push to main is each sync of the copy, and a private repository pays for its hosted minutes: until this one is public, a push runs nothing,
+    # and a pull request or a run by hand still does. An event that carries no word of it runs no push.
+    if: github.event_name != 'push' || toJSON(github.event.repository.private) == 'false'
     runs-on: ubuntu-latest
     # Provisional, until runs measure it: the install, the whole typecheck, the crypto module's crate gates and two builds, and two projects' tests.
     timeout-minutes: 60

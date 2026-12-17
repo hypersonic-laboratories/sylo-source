@@ -6616,6 +6616,10 @@ msgstr "No se compró nada, así que no se te cobró."
 msgid "Nothing was changed. This needs Face ID or your fingerprint."
 msgstr "No cambió nada. Esto necesita Face ID o tu huella."
 
+#: src/core/rotation/words.ts
+msgid "Nothing was changed. This needs Touch ID."
+msgstr "No cambió nada. Esto necesita Touch ID."
+
 #: src/features/routines/RoutineSheet.tsx
 msgid "Nothing was saved: the check on this device was dismissed."
 msgstr "No se guardó nada: se descartó la verificación de este dispositivo."
@@ -10133,8 +10137,16 @@ msgid "Thinking"
 msgstr "Pensando"
 
 #: src/core/rotation/words.ts
+msgid "This account can't lock a device out from this PC: it has no recovery words on record. Remove still signs a device out."
+msgstr "Esta cuenta no puede bloquear un dispositivo desde esta PC: no tiene palabras de recuperación registradas. Quitar sigue cerrando la sesión de un dispositivo."
+
+#: src/core/rotation/words.ts
 msgid "This account can't lock a device out: it has no recovery words on record, and this device has no Face ID or fingerprint key your account trusts. Remove still signs a device out."
 msgstr "Esta cuenta no puede bloquear un dispositivo: no tiene palabras de recuperación registradas y este dispositivo no tiene una clave de Face ID o de huella en la que tu cuenta confíe. Quitar sigue cerrando la sesión de un dispositivo."
+
+#: src/core/rotation/words.ts
+msgid "This account can't lock a device out: it has no recovery words on record, and this Mac has no Touch ID key your account trusts. Remove still signs a device out."
+msgstr "Esta cuenta no puede bloquear un dispositivo: no tiene palabras de recuperación registradas y esta Mac no tiene una clave de Touch ID en la que tu cuenta confíe. Quitar sigue cerrando la sesión de un dispositivo."
 
 #: src/apps/pod/AppKeysHost.tsx
 msgid "This app"
@@ -10874,6 +10886,10 @@ msgstr "Herramientas, versión {version}"
 msgid "Touch ID"
 msgstr "Touch ID"
 
+#: src/core/rotation/words.ts
+msgid "Touch ID didn't work here, so nothing was changed. Try again."
+msgstr "Touch ID no funcionó aquí, así que no cambió nada. Inténtalo de nuevo."
+
 #: src/presence/plush/shapes.ts
 msgid "Triangle"
 msgstr "Triángulo"
@@ -11001,12 +11017,20 @@ msgid "Type your recovery words to confirm it's you."
 msgstr "Escribe tus palabras de recuperación para confirmar que eres tú."
 
 #: src/core/rotation/words.ts
+msgid "Type your recovery words to confirm it's you. On a PC, only your recovery words can do this."
+msgstr "Escribe tus palabras de recuperación para confirmar que eres tú. En una PC, solo tus palabras de recuperación pueden hacerlo."
+
+#: src/core/rotation/words.ts
 msgid "Type your recovery words to go on."
 msgstr "Escribe tus palabras de recuperación para continuar."
 
 #: src/core/rotation/words.ts
 msgid "Type your recovery words, then confirm with Face ID or your fingerprint."
 msgstr "Escribe tus palabras de recuperación y luego confirma con Face ID o tu huella."
+
+#: src/core/rotation/words.ts
+msgid "Type your recovery words, then confirm with Touch ID."
+msgstr "Escribe tus palabras de recuperación y luego confirma con Touch ID."
 
 #: src/apps/code/CodeSidebarColumn.tsx
 #: src/apps/code/SessionMenu.tsx
@@ -12351,6 +12375,10 @@ msgstr "Me escribiste el Día de Año Nuevo."
 msgid "You'll confirm with Face ID or your fingerprint."
 msgstr "Confirmarás con Face ID o tu huella."
 
+#: src/core/rotation/words.ts
+msgid "You'll confirm with Touch ID."
+msgstr "Confirmarás con Touch ID."
+
 #: src/features/hub/words.ts
 msgid "You'll need"
 msgstr "Necesitarás"
@@ -13010,12 +13038,28 @@ msgid "Your Sylo isn't working on {computer} right now."
 msgstr "Tu Sylo no está funcionando en {computer} en este momento."
 
 #: src/core/rotation/words.ts
+msgid "Your Sylo lives on {computer}. To lock a device out, open Sylo on that computer and do it there. If you can't get to it, move your Sylo back to Sylo's cloud first, then do it from this phone."
+msgstr "Tu Sylo vive en {computer}. Para bloquear un dispositivo, abre Sylo en esa computadora y hazlo allí. Si no puedes llegar a ella, primero vuelve a pasar tu Sylo a la nube de Sylo y después hazlo desde este teléfono."
+
+#: src/core/rotation/words.ts
+msgid "Your Sylo lives on {computer}. To lock a device out, open Sylo on that computer and do it there. If you can't get to it, move your Sylo back to Sylo's cloud first, then use the Sylo app on your phone."
+msgstr "Tu Sylo vive en {computer}. Para bloquear un dispositivo, abre Sylo en esa computadora y hazlo allí. Si no puedes llegar a ella, primero vuelve a pasar tu Sylo a la nube de Sylo y después usa la app de Sylo en tu teléfono."
+
+#: src/core/rotation/words.ts
 msgid "Your Sylo lives on a computer. To remove a device and lock it out, move your Sylo back to Sylo's cloud first, then use the Sylo app on your phone."
 msgstr "Tu Sylo vive en una computadora. Para quitar un dispositivo y bloquearlo, primero vuelve a pasar tu Sylo a la nube de Sylo y después usa la app de Sylo en tu teléfono."
 
 #: src/core/rotation/words.ts
+msgid "Your Sylo lives on another computer. To lock a device out, open Sylo on that computer and do it there. If you can't get to it, move your Sylo back to Sylo's cloud first, then use the Sylo app on your phone."
+msgstr "Tu Sylo vive en otra computadora. Para bloquear un dispositivo, abre Sylo en esa computadora y hazlo allí. Si no puedes llegar a ella, primero vuelve a pasar tu Sylo a la nube de Sylo y después usa la app de Sylo en tu teléfono."
+
+#: src/core/rotation/words.ts
 msgid "Your Sylo lives on your computer. To lock a device out, move your Sylo back to Sylo's cloud first, then do it from this phone."
 msgstr "Tu Sylo vive en tu computadora. Para bloquear un dispositivo, primero vuelve a pasar tu Sylo a la nube de Sylo y después hazlo desde este teléfono."
+
+#: src/core/rotation/words.ts
+msgid "Your Sylo lives on your computer. To lock a device out, open Sylo on that computer and do it there. If you can't get to it, move your Sylo back to Sylo's cloud first, then do it from this phone."
+msgstr "Tu Sylo vive en tu computadora. Para bloquear un dispositivo, abre Sylo en esa computadora y hazlo allí. Si no puedes llegar a ella, primero vuelve a pasar tu Sylo a la nube de Sylo y después hazlo desde este teléfono."
 
 #: src/features/routines/PlaceLine.tsx
 msgid "Your Sylo looks up the weather for this place."
@@ -13056,6 +13100,10 @@ msgstr "Tu barra de pestañas: {labels}"
 #: src/features/routines/model.ts
 msgid "Your time, {zoneName}"
 msgstr "Tu hora, {zoneName}"
+
+#: src/core/rotation/words.ts
+msgid "Your Touch ID fingerprints changed since this Mac was set up, so it can't confirm this with them. Use your recovery words."
+msgstr "Tus huellas de Touch ID cambiaron desde que se configuró esta Mac, así que no puede confirmar esto con ellas. Usa tus palabras de recuperación."
 
 #: src/core/export/writing.ts
 msgid "Your Unlock Log"

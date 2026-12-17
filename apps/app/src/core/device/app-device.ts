@@ -19,6 +19,7 @@ import type {
   KeyRole,
   LineActBegun,
   Pairing,
+  Pinned,
   PlatformDevice,
   PlatformKey,
   ProvenActivation,
@@ -63,6 +64,7 @@ import {
 } from "../pairing/devices.ts";
 import { isOnLine, type LineChecked, type LineSigner, type OnLine, USE_PHONE } from "../people/own-line.ts";
 import { PEERS_CORE } from "../people/peers-core.ts";
+import type { PinChecked, PinSigned, PinsDevice, SignPinInput } from "../people/pin-keeper.ts";
 import type { DeviceStore } from "../platform/device-store.ts";
 import { randomBytes } from "../platform/random.ts";
 import { type BackendTarget, BackendUnreachable, fetchChain, postHead, registerDevice } from "../recovery/backend.ts";
@@ -3244,6 +3246,145 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
     return made.ok ? { ok: true, card: made.card, epoch: made.epoch } : { ok: false, code: made.code };
   }
 
+  /**
+   * This device's part in the contact pins (people spec, rule 35; crypto objects spec, rules 349 and 350): checking a pin against its own
+   * chain, signing one, and the `core` records they are kept in. Undefined on a web device, which holds no `peers` key and signs no pin
+   * (rules 344 and 349), and where the core knows no `peers` (change `peers`).
+   */
+  pinsDevice(): PinsDevice | undefined {
+    if (this.#webEntries().has(encodeBase64url(this.id)) || (this.#crypto.coreVersion ?? 0) < PEERS_CORE) {
+      return undefined;
+    }
+    return {
+      account: () => this.account(),
+      checkContactPin: (pin, held) => this.checkContactPin(pin, held),
+      signContactPin: (input) => this.signContactPin(input),
+      requestProof: (request) => this.requestProof({ ...request, account: this.account() }),
+      sealRecord: (scope, ctx, plaintext) => this.#sealRecord(scope, ctx, plaintext),
+      openRecord: (scope, ctx, envelope) => this.openRecord(scope, ctx, envelope),
+    };
+  }
+
+  /** A contact pin checked against this device's own chain (rule 349), and against `held`, a pin it holds for the same contact, when given. */
+  checkContactPin(pin: Uint8Array, held?: Uint8Array): PinChecked {
+    const checked = refusedOnThrow(() => this.#openedChain().verifyContactPin({ pin, ...(held === undefined ? {} : { held }) }));
+    return checked.ok ? { ok: true, contact: checked.contact, n: checked.n, line: checked.line, epoch: checked.epoch } : { ok: false, code: checked.code };
+  }
+
+  /**
+   * Checks what the backend served of a contact (`verify_person`, rule 350) and signs a contact pin of what the check gives (rule 349), with
+   * the background key; nothing is sent. Left without `from`, the contact is at first sight: for a check the person makes as they link. With
+   * `from`, the walk starts there, and only where that is a start (`#pinStart`): one that passes its check, or one this device signed itself
+   * before a rotation of the account's own (rule 349); any other is refused `no_start`, never taken as first sight. No handoff is
+   * followed here (`moved`): taking another identity waits for a check the person confirms (people spec, rule 35.4). With `at`, the pin is
+   * signed at that statement (client protocol rule 1112, `ahead`): `stale_line` where the served line doesn't reach it yet, `contact_mismatch`
+   * where another statement stands there. Never on a web device (`full_device_required`).
+   */
+  signContactPin(input: SignPinInput): PinSigned {
+    if (this.#webEntries().has(encodeBase64url(this.id))) {
+      return { ok: false, code: "full_device_required" };
+    }
+    const signed = refusedOnThrow(() => this.#signContactPin(input));
+    return signed.ok ? { ok: true, pin: signed.pin } : { ok: false, code: signed.code };
+  }
+
+  #signContactPin(input: SignPinInput): Result<{ readonly pin: Uint8Array }> {
+    const start = input.from === undefined ? { ok: true as const, held: null } : this.#pinStart(input.contact, input.from);
+    if (!start.ok) {
+      return start;
+    }
+    const held = start.held;
+    const walk = walkOf(input, held);
+    if (!walk.ok) {
+      return walk;
+    }
+    const checked = this.#crypto.verifyPerson({
+      contact: input.contact,
+      first: walk.first,
+      line: walk.line,
+      ...(input.card === undefined ? {} : { card: input.card }),
+      pin: held,
+      handoffs: false,
+    });
+    if (!checked.ok) {
+      return checked;
+    }
+    if (checked.moved) {
+      return { ok: false, code: "moved" };
+    }
+    const mismatched = input.at !== undefined && (checked.n !== input.at.n || compareBytes(checked.line, input.at.line) !== 0);
+    const epoch = checked.card?.epoch ?? held?.epoch;
+    if (mismatched || epoch === undefined) {
+      return { ok: false, code: mismatched ? "contact_mismatch" : "no_card" };
+    }
+    const members: TapeMap = {
+      account: this.account(),
+      own: this.#openedChain().lineState().rotations,
+      contact: input.contact,
+      first: checked.first,
+      n: checked.n,
+      line: checked.line,
+      rotations: checked.rotations,
+      identity: checked.identity,
+      floor: checked.floor,
+      epoch,
+      at: this.#now(),
+    };
+    const signed = this.#holder.background("contact-pin", members);
+    return signed.ok ? { ok: true, pin: signed.signed } : signed;
+  }
+
+  /**
+   * Where a walk of `contact`'s line starts from `pin` (rule 349): its values where it passes its check against this device's chain. A pin
+   * stale for a rotation of the account's own is a start only where this device signed it itself: its signature is checked, by the core, against
+   * the chain as it stood before that rotation (the heads up to the one that made it stale), the signer must be this device, and the key one
+   * this device holds itself (an older head could list another key under its id). Its `own` is
+   * what the core answered before it looked at the signature, so nothing of a stale pin is taken until that check passed. Any other pin is no
+   * start (`no_start`): a removed device's, another device's from before the rotation, one forged under this device's name. The contact is then
+   * left for the person to link again; nothing is pinned on the backend's word.
+   */
+  #pinStart(contact: Uint8Array, pin: Uint8Array): Result<{ readonly held: Pinned }> {
+    const checked = this.#openedChain().verifyContactPin({ pin });
+    if (checked.ok) {
+      return compareBytes(checked.contact, contact) === 0 ? { ok: true, held: checked } : { ok: false, code: "contact_mismatch" };
+    }
+    if (checked.code !== "stale_pin") {
+      return { ok: false, code: NO_START };
+    }
+    const before = this.#chainBefore(pin);
+    const signed = before === undefined ? undefined : before.verifyContactPin({ pin });
+    if (signed?.ok !== true || compareBytes(signed.device, this.id) !== 0 || compareBytes(signed.contact, contact) !== 0) {
+      return { ok: false, code: NO_START };
+    }
+    // signed with this device's own keys, as it holds them, and not with a key an older head listed under its id
+    const by = this.#crypto.decodeObject("contact-pin", pin);
+    const kid = by.ok ? by.object.by : undefined;
+    if (!(kid instanceof Uint8Array) || !this.#ownKids().some((own) => compareBytes(own, kid) === 0)) {
+      return { ok: false, code: NO_START };
+    }
+    return { ok: true, held: signed };
+  }
+
+  /**
+   * The account's chain as it stood before the rotation that made `pin` stale: its heads up to, and not with, the rotation head past the pin's
+   * `own`; undefined where there is no such rotation or the core refuses. The pin's `own` only picks the heads: the core checks it again.
+   */
+  #chainBefore(pin: Uint8Array): BundleChain | undefined {
+    const decoded = this.#crypto.decodeObject("contact-pin", pin);
+    const own = decoded.ok ? decoded.object.own : undefined;
+    const kinds = this.#openedChain().state().kinds;
+    if (typeof own !== "number" || !Number.isInteger(own) || own < 0 || kinds.length !== this.#heads.length) {
+      return undefined;
+    }
+    const rotations = kinds.flatMap((kind, at) => (kind === "rotation" ? [at] : []));
+    const cut = rotations[own];
+    if (cut === undefined || cut === 0) {
+      return undefined;
+    }
+    const opened = this.#crypto.openChain({ heads: this.#heads.slice(0, cut), pinned: null });
+    return opened.ok ? opened.chain : undefined;
+  }
+
   /** Whether the last head lists an epoch of `scope`, current or not (as `missingScopes` judges the scopes every account has). */
   listsEpoch(scope: string): boolean {
     return this.peersEpochOf(scope) !== undefined;
@@ -3892,10 +4033,14 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
    * lists exactly the device that made it, afresh, with its own keys (rule 336): so a chain that moved to another identity and lists this
    * device's keys is this device's own rotation, never its removal, whatever became of the record it kept of it.
    */
+  /** The key ids of the keys this device holds itself, as its key holder tells them. */
+  #ownKids(): readonly Uint8Array[] {
+    const info = this.#holder.held.info();
+    return "keys" in info ? info.keys.map((key) => key.kid) : [info.background.kid, info.passcode.kid];
+  }
+
   #listsOwnKeys(): boolean {
-    const held = this.#holder.held;
-    const info = held.info();
-    const own = "keys" in info ? info.keys.map((key) => key.kid) : [info.background.kid, info.passcode.kid];
+    const own = this.#ownKids();
     return this.#openedChain()
       .last()
       .devices.some((entry) => entry.keys.some((listed) => own.some((kid) => compareBytes(kid, listed.kid) === 0)));
@@ -4605,6 +4750,22 @@ function webEntriesOf(decoded: { readonly ok: boolean; readonly object?: TapeMap
     }
   }
   return entries;
+}
+
+/** A pin given to walk from that is none (rule 349): the contact waits for the person to link again. */
+const NO_START = "no_start";
+
+/**
+ * What `verify_person` is given of a served line (rule 350): statement 0, and the statements from the held pin's on, or from statement 1 at
+ * first sight; with `at`, none past that statement, and `stale_line` where the line doesn't reach it yet.
+ */
+function walkOf(input: SignPinInput, held: Pinned | null): Result<{ readonly first: Uint8Array; readonly line: readonly Uint8Array[] }> {
+  const first = input.line[0];
+  if (first === undefined || (input.at !== undefined && input.line.length <= input.at.n)) {
+    return { ok: false, code: "stale_line" };
+  }
+  const from = held === null ? 1 : held.n;
+  return { ok: true, first, line: input.line.slice(from, input.at === undefined ? undefined : input.at.n + 1) };
 }
 
 function isMap(value: TapeMap[string]): value is TapeMap {

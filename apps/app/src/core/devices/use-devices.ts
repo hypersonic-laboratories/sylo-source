@@ -55,6 +55,8 @@ export interface DevicesInput {
   readonly onLockedOut?: () => void | Promise<void>;
   /** On a desktop, the app's own native code that signs the head bringing the Sylo back without its computer (devices-core.ts). */
   readonly nativeDrop?: DevicesSource["nativeDrop"];
+  /** On a desktop, whether the agent running there says its keeper follows a rotation made on this computer (devices-core.ts). */
+  readonly homeFollows?: DevicesSource["homeFollows"];
   /** Told once this device's own "Remove and lock out" is stored: the chat signs its next session at once, naming the new head. */
   readonly onRotated?: () => void;
 }
@@ -71,7 +73,7 @@ function present<T extends Record<string, unknown>>(values: T): { [K in keyof T]
 /** The device list's core while the person is signed in, reading from the start; undefined where there is no backend. */
 export function devicesCore(
   h: Hooks,
-  { device, endpoints, sessions, refusals, endLogin, onLoginEnded, onErased, onRemoved, onLockedOut, nativeDrop, onRotated }: DevicesInput,
+  { device, endpoints, sessions, refusals, endLogin, onLoginEnded, onErased, onRemoved, onLockedOut, nativeDrop, homeFollows, onRotated }: DevicesInput,
 ): DevicesCore | undefined {
   const core = h.memo(() => {
     const source = sessions === undefined || endpoints === undefined ? undefined : device?.devices(() => sessions.backendToken(), endpoints.edgeOrigin);
@@ -80,9 +82,9 @@ export function devicesCore(
       : new DevicesCore({
           ...source,
           label: deviceLabel,
-          ...present({ refusals, endLogin, onLoginEnded, onErased, onRemoved, onLockedOut, nativeDrop, onRotated }),
+          ...present({ refusals, endLogin, onLoginEnded, onErased, onRemoved, onLockedOut, nativeDrop, homeFollows, onRotated }),
         });
-  }, [device, endpoints, sessions, refusals, endLogin, onLoginEnded, onErased, onRemoved, onLockedOut, nativeDrop, onRotated]);
+  }, [device, endpoints, sessions, refusals, endLogin, onLoginEnded, onErased, onRemoved, onLockedOut, nativeDrop, homeFollows, onRotated]);
   h.effect(() => {
     if (core === undefined) {
       return;

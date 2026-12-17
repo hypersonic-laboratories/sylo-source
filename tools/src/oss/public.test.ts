@@ -1,11 +1,13 @@
+// biome-ignore-all lint/suspicious/noTemplateCurlyInString: the breakages are workflow text, whose GitHub Actions expressions look like template strings.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { asList, asObj, asStr, jobsOf, parseYaml } from "../ci/stages.ts";
+import { asList, asObj, asStr, jobsOf, parseYaml, runWorkflow } from "../ci/stages.ts";
+import { imageWorkflowProblems, PUBLIC_ONLY, RELEASE_REF, STORE_IF } from "./image-workflow.ts";
 import { licenceFiles } from "./licences.ts";
 import { classifyPath } from "./paths.ts";
-import { PUBLIC_CI, PUBLIC_DIR, PUBLIC_FILES, PUBLIC_README, PUBLIC_SECURITY, publicFiles } from "./public.ts";
+import { PUBLIC_CI, PUBLIC_DIR, PUBLIC_FILES, PUBLIC_IMAGE, PUBLIC_README, PUBLIC_SECURITY, publicFiles } from "./public.ts";
 import { BUILD, type CopyCommand, INSTALL, TYPECHECK_HEAP, testCommand } from "./standalone.ts";
 
 // The public copy's own CI, read where this repository keeps it; the copy carries that file too, so this holds there as it does here.
@@ -66,12 +68,31 @@ describe("how the copy says to report a security problem", () => {
 
 describe("the copy's CI", () => {
   it("runs on a push to main and on every pull request, reads the repository only, and cancels a run a newer push supersedes", () => {
-    expect(workflow.on).toEqual({ push: { branches: ["main"] }, pull_request: null });
+    expect(workflow.on).toEqual({ push: { branches: ["main"] }, pull_request: null, workflow_dispatch: null });
     expect(workflow.permissions).toEqual({ contents: "read" });
     expect(jobs.map((job) => job.permissions)).toEqual(jobs.map(() => undefined));
     const concurrency = asObj(workflow.concurrency);
     expect(concurrency["cancel-in-progress"]).toBe(true);
     expect(asStr(concurrency.group)).toMatch(/github\.workflow.*github\.event\.pull_request\.number \|\| github\.ref/);
+  });
+
+  // Each sync of the copy is a push to its main: while the repository is private its hosted minutes are paid, so a push runs nothing until it is public.
+  it("runs a push to main only once the repository is public, and a pull request or a run by hand whatever its visibility", () => {
+    const check = jobs.map((job) => asStr(job.if));
+    expect(check).toEqual(jobs.map(() => `github.event_name != 'push' || ${PUBLIC_ONLY}`));
+    const runs = (event: string, repository: Record<string, string | boolean>) => {
+      const github = Object.fromEntries(Object.entries(repository).map(([field, value]) => [`event.repository.${field}`, value]));
+      return runWorkflow(workflow, { event, github }).check;
+    };
+    const whenPrivate = { private: true };
+    expect([runs("push", whenPrivate), runs("push", { private: false }), runs("pull_request", whenPrivate), runs("workflow_dispatch", whenPrivate)]).toEqual([
+      "skipped",
+      "success",
+      "success",
+      "success",
+    ]);
+    // An event that carries no word of it runs no push, and another field saying "public" is not taken for it.
+    expect([runs("push", {}), runs("push", { visibility: "public" })]).toEqual(["skipped", "skipped"]);
   });
 
   it("runs on GitHub's hosted runners, with no secret, variable, environment or runner of ours", () => {
@@ -114,5 +135,179 @@ describe("the copy's CI", () => {
     expect(runs.filter((step) => step.run.includes("${{"))).toEqual([]);
     // The heap is the only environment a step is given.
     expect(steps.flatMap((step) => Object.keys(asObj(step.env)))).toEqual(BUILD.filter((command) => command.heap).map(() => "NODE_OPTIONS"));
+  });
+});
+
+// The image workflow as the copy carries it, then broken one way at a time: each breakage must be named, so the check is shown to see it.
+describe("the copy's image workflow", () => {
+  const imageSource = PUBLIC_FILES[PUBLIC_IMAGE] ?? "";
+  const image = readFileSync(join(REPO_ROOT, imageSource), "utf8");
+  const broken = (from: string, to: string): string[] => {
+    expect(image, from).toContain(from);
+    return imageWorkflowProblems(image.replace(from, to));
+  };
+
+  it("holds to every rule: a version tag or a run by hand starts it, the build tries what it hands on, and only the store job writes", () => {
+    expect(imageWorkflowProblems(image)).toEqual([]);
+    const imageJobs = jobsOf(asObj(parseYaml(image)));
+    const runs = (trigger: Parameters<typeof runWorkflow>[1]) => runWorkflow(asObj(parseYaml(image)), trigger);
+    expect(runs({ event: "push", github: { ref: "refs/tags/v2026-12-16-1" } })).toEqual({ build: "success", store: "success" });
+    expect(runs({ event: "workflow_dispatch", github: { ref: "refs/heads/main" } })).toEqual({ build: "success", store: "skipped" });
+    expect(runs({ event: "workflow_dispatch", github: { ref: "refs/tags/v2026-12-16-1" } }).store).toBe("skipped");
+    expect(asStr(asObj(imageJobs.store).if)).toBe(STORE_IF);
+  });
+
+  it("names a trigger a stranger's pull request, a branch or a schedule could start, and a dispatch that takes inputs", () => {
+    expect(broken("  workflow_dispatch:\n", "  workflow_dispatch:\n  pull_request:\n")).toEqual([
+      "starts on pull_request: only a pushed version tag and a run by hand start it",
+    ]);
+    expect(broken('    tags: ["v[0-9]*"]\n', '    tags: ["v[0-9]*"]\n    branches: [main]\n')).toEqual([
+      'starts on a push of {"tags":["v[0-9]*"],"branches":["main"]}: only of a tag v and a digit',
+    ]);
+    // vtest or vnext would be built and stored as a version.
+    expect(broken('    tags: ["v[0-9]*"]\n', '    tags: ["v*"]\n')).toEqual(['starts on a push of {"tags":["v*"]}: only of a tag v and a digit']);
+    expect(broken("  workflow_dispatch:\n", "  workflow_dispatch:\n    inputs:\n      store:\n        type: boolean\n")).toEqual([
+      "has no run by hand with no inputs, its dry run",
+    ]);
+  });
+
+  it("names a write scope anywhere but the store job, and a store job that runs for anything but a pushed version tag", () => {
+    expect(broken("    permissions:\n      contents: read\n", "    permissions:\n      contents: read\n      packages: write\n")).toEqual([
+      'build has the permissions {"contents":"read","packages":"write"}, not {"contents":"read"}',
+    ]);
+    expect(broken("permissions: {}\n", "permissions:\n  contents: read\n")).toEqual([
+      'grants {"contents":"read"} to every job: the workflow grants nothing, each job its own',
+    ]);
+    expect(broken(`    if: ${STORE_IF}\n`, "    if: startsWith(github.ref, 'refs/tags/v')\n")).toEqual([
+      "store runs if startsWith(github.ref, 'refs/tags/v'), not only for a pushed version tag",
+    ]);
+    expect(broken("    needs: build\n", "")).toEqual(["store doesn't wait for build, which tries what it stores"]);
+  });
+
+  it("names a store job that reads the repository, runs its code or pushes what it didn't check", () => {
+    const restore = "      - name: The image, from the build job\n";
+    const checkout = "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          persist-credentials: false\n";
+    expect(broken(restore, `${checkout}${restore}`)).toEqual([
+      "store runs actions/checkout: it checks nothing out and runs only actions/cache/restore and actions/attest",
+    ]);
+    expect(broken("          docker load --input", "          node tools/patch.ts\n          docker load --input")).toEqual([
+      "store runs the repository's code or a package: node tools/patch.ts",
+    ]);
+    // biome-ignore lint/security/noSecrets: workflow text, which only looks random to the check.
+    expect(broken("          printf '%s  %s\\n' \"${ARCHIVE}\" .image/sylo-server.tar | sha256sum --check --strict --quiet\n", "")).toEqual([
+      "store pushes an image it didn't first check against the archive's digest",
+    ]);
+    expect(broken("          fail-on-cache-miss: true\n", "")).toEqual(["store takes the image from no hand-off of this run's own, or goes on without one"]);
+    expect(broken(`        if: ${PUBLIC_ONLY}\n`, "        if: github.event.repository.private == false\n")).toEqual([
+      "store attests whatever the repository's visibility, which GitHub refuses on a private one below Enterprise Cloud",
+    ]);
+    expect(broken('          if [[ ${loaded} != "${IMAGE}" ]]; then\n', "          if false; then\n")).toEqual([
+      "store pushes an image it didn't first check against the id of the image the build job tried",
+    ]);
+    expect(broken("RELEASE} =~ ^[0-9][0-9A-Za-z._-]{0,62}$ ||", "RELEASE} =~ ^[0-9A-Za-z][0-9A-Za-z._-]{0,62}$ ||")).toEqual([
+      "store takes the build job's release without reading it as a release (^[0-9][0-9A-Za-z._-]{0,62}$)",
+    ]);
+  });
+
+  it("names a version pushed twice, a registry copy not judged after the push, and latest moved without the comparison or beside another store", () => {
+    expect(broken('              if ! tried "${name}:${RELEASE}"; then\n', "              if false; then\n")).toEqual([
+      "store pushes a version without first refusing one the registry holds as another image",
+    ]);
+    expect(broken(' || ! tried "${name}:${RELEASE}"; then\n', "; then\n")).toEqual([
+      "store doesn't judge the registry's copy against the tried image after the push",
+    ]);
+    expect(broken('          if [[ ${newest} != "${RELEASE}" ]]; then\n', "          if false; then\n")).toEqual([
+      "store moves latest without first comparing the version with every version stored",
+    ]);
+    expect(broken("    concurrency:\n      group: image-store\n      cancel-in-progress: false\n", "")).toEqual([
+      "store stores beside another tag's store, or cuts one off, so latest could be moved back",
+    ]);
+    expect(broken("  cancel-in-progress: false\ndefaults:", "  cancel-in-progress: true\ndefaults:")).toEqual([
+      "cuts a run off for a newer one: a store stopped half-way leaves its version half done",
+    ]);
+  });
+
+  it("names a push on any answer but a 404 to a token for pull and push, and one with no stop for the others", () => {
+    const pushOn = "store pushes on an answer other than a 404 to a token for pull and push, which alone says the version isn't stored";
+    expect(broken("            404)\n", "            404 | 403)\n")).toEqual([pushOn]);
+    expect(broken('not 200 or 404: nothing is pushed."\n              exit 1\n', 'not 200 or 404: nothing is pushed."\n              true\n')).toEqual([
+      pushOn,
+    ]);
+    expect(broken('scope="repository:${repository}:pull,push"', 'scope="repository:${repository}:pull"')).toEqual([pushOn]);
+  });
+
+  it("names latest decided on part of the registry's list, or on tags that aren't versions, and a token on curl's command line", () => {
+    const partial = "store could decide latest on part of the registry's list: every page followed, a bounded number, each ask failing on an error";
+    const listing = "curl --fail --silent --show-error --config - \\\n              --dump-header";
+    expect(broken(listing, listing.replace("--fail ", ""))).toEqual([partial]);
+    expect(broken("            if ((page > 20)); then\n", "            if false; then\n")).toEqual([partial]);
+    expect(broken("            [[ -n ${next} ]] || break\n", "            break\n")).toEqual([partial]);
+    // biome-ignore lint/security/noSecrets: workflow text, which only looks random to the check.
+    expect(broken("grep -E '^[0-9][0-9A-Za-z._-]{0,62}$' <<<\"${tags}\"", "grep -E '.' <<<\"${tags}\"")).toEqual([
+      "store compares the release with tags that aren't versions (a version starts with a digit)",
+    ]);
+    const asked =
+      'printf \'user = "%s:%s"\\n\' "${ACTOR}" "${TOKEN}" \\\n            | curl --fail --silent --show-error --config - "https://ghcr.io/token?scope=${scope}';
+    expect(broken(asked, 'curl --fail --silent --show-error --user "${ACTOR}:${TOKEN}" "https://ghcr.io/token?scope=${scope}')).toEqual([
+      "puts a token on curl's command line, where the runner's other processes can read it: it goes on curl's input",
+    ]);
+  });
+
+  it("names a login lost before the provenance, a sign-out that can be skipped, and a push before the login", () => {
+    const signedOut = "      - name: Signed out of the registry\n        if: always()\n        run: docker logout ghcr.io\n";
+    const outOfPlace = "store signs out anywhere but its last step, which runs whatever happened, after the provenance that needs the login";
+    expect(broken(signedOut, "")).toEqual([outOfPlace]);
+    expect(broken(signedOut, signedOut.replace("        if: always()\n", ""))).toEqual([outOfPlace]);
+    // biome-ignore lint/security/noSecrets: workflow text, which only looks random to the check.
+    const named = '          name="ghcr.io/${repository}"\n';
+    expect(broken(named, `${named}          trap 'docker logout ghcr.io' EXIT\n`)).toEqual([outOfPlace]);
+    expect(broken('"${TOKEN}" | docker login ghcr.io --username "${ACTOR}" --password-stdin', '"${TOKEN}" >/dev/null')).toEqual([
+      "store pushes before it signs in",
+    ]);
+  });
+
+  it("names a build job that hands on an untried image, or one from a run by hand, or under another run's key", () => {
+    // biome-ignore lint/security/noSecrets: workflow text, which only looks random to the check.
+    expect(broken('        run: bash apps/selfhost/check-image.sh sylo-server:candidate "${RELEASE}"\n', "        run: echo skipped\n")).toEqual([
+      "build hands on an image the trials haven't tried",
+    ]);
+    expect(broken("        id: saved\n        if: github.event_name == 'push'\n", "        id: saved\n")).toEqual([
+      "build hands on an image for a run by hand, which stores nothing",
+    ]);
+    expect(broken("          key: image-${{ github.run_id }}-${{ github.sha }}\n", "          key: image-${{ github.sha }}\n")).toEqual([
+      "build hands the image on under a key that isn't this run's own",
+    ]);
+    expect(broken(`=~ ${RELEASE_REF} ]]`, "=~ ^refs/tags/v(.+)$ ]]")).toEqual([
+      "build takes a release from a tag that isn't v and a digit (^refs/tags/v([0-9][0-9A-Za-z._-]{0,62})$)",
+    ]);
+    const install = 'pnpm install --frozen-lockfile --ignore-scripts --filter "@sylo/chat..."';
+    expect(broken(install, install.replace(" --ignore-scripts", ""))).toEqual(["build installs other than exactly from the lockfile with no install script"]);
+  });
+
+  it("names an action taken by a tag, a kept checkout token, a shared cache, a secret, our runners and an expression in a command", () => {
+    // biome-ignore lint/security/noSecrets: an action's commit, pinned.
+    expect(broken("actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6", "actions/attest@v4")).toEqual([
+      "takes actions/attest@v4, not pinned by its full commit",
+    ]);
+    expect(broken("          persist-credentials: false\n", "")).toEqual(["keeps the checkout's token in the work tree"]);
+    expect(broken("          package-manager-cache: false\n", "")).toEqual([
+      "takes setup-node's package cache, which a pull request's run of another workflow could have written",
+    ]);
+    expect(broken('--tag "${NAME}:latest"', '--cache-from type=gha --tag "${NAME}:latest"')).toEqual([
+      "names a secret, a variable, a runner of ours or a shared build cache",
+    ]);
+    expect(broken("          TOKEN: ${{ github.token }}\n", "          TOKEN: ${{ secrets.REGISTRY_TOKEN }}\n")).toEqual([
+      "names a secret, a variable, a runner of ours or a shared build cache",
+    ]);
+    expect(broken("    runs-on: ubuntu-latest\n    timeout-minutes: 30\n", "    runs-on: [self-hosted, sylo-main]\n    timeout-minutes: 30\n")).toEqual([
+      'store runs on ["self-hosted","sylo-main"], not GitHub\'s ubuntu-latest',
+      "names a secret, a variable, a runner of ours or a shared build cache",
+    ]);
+    expect(
+      broken(
+        'bash apps/selfhost/check-image.sh sylo-server:candidate "${RELEASE}"',
+        "bash apps/selfhost/check-image.sh sylo-server:candidate ${{ github.ref_name }}",
+      ),
+    ).toEqual(["expands an expression inside a command (The image, built and tried): values go through the environment"]);
   });
 });

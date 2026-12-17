@@ -2,13 +2,12 @@
 // `rekey` names its activation key, the device signs a session intent for that activation with its background key, silently, and seals the
 // `core` and `conversation` keys to it, which it sends as a `session` frame. It writes each intent it signs to the person's Unlock Log (backend
 // API spec, rule 76). An app on a phone does the same with its hardware keys; this is the terminal client's dev device, whose keys are a file.
-import { type BundleChain, type DevDevice, SyloCrypto, type TapeMap } from "@sylo/crypto";
+import type { BundleChain, DevDevice, SyloCrypto, TapeMap } from "@sylo/crypto";
 import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import type { SessionFrame } from "@sylo/protocol/client/frames";
 import type { SessionSigner } from "@sylo/protocol/client/session";
 import { loadCore } from "./core-module.ts";
-import { type DeviceInput, savedDevice } from "./enroll.ts";
-import { deploymentOf } from "./options.ts";
+import { type DeviceInput, deviceCore, savedDevice } from "./enroll.ts";
 
 /** The scopes a session names: what your Sylo reads and writes in the conversation (crypto objects spec, rule 68). */
 export const SESSION_SCOPES = ["conversation", "core"] as const;
@@ -104,7 +103,7 @@ export class SigningDevice implements SessionSigner {
 
 /** The user's saved dev device, with its own chain (the genesis it signed), in a crypto core instance of its own. */
 export async function loadSigningDevice(input: DeviceInput, log?: IntentLog): Promise<SigningDevice> {
-  const crypto = SyloCrypto.instantiate(await loadCore(), { environment: deploymentOf(input.env) });
+  const crypto = deviceCore(await loadCore(), input);
   const { device, genesis } = savedDevice(crypto, input);
   const opened = crypto.openChain({ heads: [genesis], pinned: null });
   if (!opened.ok) {

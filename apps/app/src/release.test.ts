@@ -153,6 +153,19 @@ describe("RELEASE.lockOut", () => {
   });
 });
 
+describe("RELEASE.lockOutAtHome", () => {
+  it("is on exactly where lockOut is: in staging and local builds, and off in production and a build that names no environment", async () => {
+    for (const env of ["staging", "local", "production", undefined]) {
+      vi.stubEnv("EXPO_PUBLIC_SYLO_ENV", env);
+      vi.stubEnv("EXPO_PUBLIC_SYLO_STORE", undefined);
+      vi.resetModules();
+      const { RELEASE } = await import("./release");
+      expect(RELEASE.lockOutAtHome).toBe(RELEASE.lockOut);
+      expect(RELEASE.lockOutAtHome).toBe(env === "staging" || env === "local");
+    }
+  });
+});
+
 describe("RELEASE.peers", () => {
   it("is on exactly where lockOut is: a rotation is what makes the keys it publishes safe to hand out", async () => {
     for (const env of ["staging", "local", "production", undefined]) {

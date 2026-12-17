@@ -3,7 +3,7 @@
 import { describe, expect, test, vi } from "vitest";
 import type { LockedOut, LockOutChoice } from "@/core/rotation/lock-out";
 import type { LockOutStanding } from "@/core/rotation/standing";
-import { AFTER_WORDS, LOCK_OUT_WORDS, lockOutBlockLine, lockOutLine, SIGNED_OUT_WORDS, waitLine } from "@/core/rotation/words";
+import { AFTER_WORDS, LOCK_OUT_WORDS, lockOutBlockLine, lockOutLede, lockOutLine, SIGNED_OUT_WORDS, waitLine } from "@/core/rotation/words";
 import { asksWords, heldItem, LockOutFlow } from "./lock-out";
 
 const WORDS = Array.from({ length: 24 }, () => "abandon").join(" ");
@@ -274,5 +274,48 @@ describe("the words", () => {
   test("the routines line counts", () => {
     expect(AFTER_WORDS.routines(1)).toContain("1 routine needs");
     expect(AFTER_WORDS.routines(3)).toContain("3 routines need");
+  });
+});
+
+describe("on the computer that hosts the person's Sylo", () => {
+  test("a Mac asks with Touch ID, never Face ID or a fingerprint, from the first line to each failure", async () => {
+    const mac: LockOutStanding = { can: true, way: "biometric", words: "ask", on: "mac" };
+    expect(lockOutLede(mac, true)).toBe("Type your recovery words, then confirm with Touch ID.");
+    expect(lockOutLede({ ...mac, words: "new" }, false)).toBe("You'll confirm with Touch ID.");
+    for (const code of ["cancelled", "invalidated", "unavailable", "failed"]) {
+      expect(lockOutLine(code, false, "mac")).toContain("Touch ID");
+      expect(lockOutLine(code, false, "mac")).not.toContain("Face ID");
+    }
+    // the flow says the failure in the Mac's words
+    const { flow } = flowOn(mac, [{ ok: false, code: "cancelled" }]);
+    await flow.read();
+    flow.open();
+    flow.next();
+    flow.type(WORDS);
+    await flow.confirm();
+    expect(flow.getSnapshot().problem).toBe("Nothing was changed. This needs Touch ID.");
+  });
+
+  test("a PC asks for the recovery words alone, and says so", () => {
+    expect(lockOutLede({ can: true, way: "words", on: "windows" }, true)).toContain("only your recovery words");
+    expect(lockOutBlockLine("no_signer", { on: "windows" })).toContain("from this PC");
+    expect(lockOutBlockLine("no_signer", { on: "mac" })).toContain("Touch ID");
+    // a phone still says its own
+    expect(lockOutLede({ can: true, way: "biometric", words: "ask" }, true)).toBe(LOCK_OUT_WORDS.biometricLede);
+    expect(lockOutLede({ can: true, way: "words" }, true)).toBe(LOCK_OUT_WORDS.wordsLede);
+  });
+
+  test("a phone and another computer are sent to that computer by name, with the move back for a computer out of reach", () => {
+    const phone = lockOutBlockLine("home_elsewhere", { home: { name: "Studio Mac" } });
+    expect(phone).toContain("Your Sylo lives on Studio Mac. To lock a device out, open Sylo on that computer and do it there.");
+    expect(phone).toContain("move your Sylo back to Sylo's cloud first, then do it from this phone");
+    const computer = lockOutBlockLine("desktop_home", { home: { name: "Studio Mac" } });
+    expect(computer).toContain("Your Sylo lives on Studio Mac.");
+    expect(computer).toContain("then use the Sylo app on your phone");
+    // its name unknown: still the way through that computer; the build not offering it there: only the move back
+    expect(lockOutBlockLine("home_elsewhere", { home: {} })).toContain("open Sylo on that computer");
+    expect(lockOutBlockLine("desktop_home", { home: {} })).toContain("another computer");
+    expect(lockOutBlockLine("home_elsewhere")).not.toContain("open Sylo on that computer");
+    expect(lockOutBlockLine("desktop_home")).not.toContain("open Sylo on that computer");
   });
 });

@@ -8,6 +8,7 @@ import { filePathOf } from "../../../test-support/file-path.ts";
 import { windowHome as phoneHome } from "./home.ts";
 import { windowHome } from "./home.web.ts";
 import {
+  carriesRotationAtHome,
   HOME_COMMANDS,
   type HomeInvoke,
   homeOver,
@@ -133,6 +134,16 @@ describe("home_status's answer", () => {
     expect(readHomeStatus({ ok: true, state: "none", runtime: {} })).toEqual({ ok: true });
     expect(readHomeStatus({ ok: true, backup: { on: true, state: "full", last_at: 7 }, update: { auto: true } })).toEqual({ ok: true, update: { auto: true } });
     expect(readHomeStatus({ ok: true, backup: { on: "yes", state: "paused" } })).toEqual({ ok: true });
+  });
+
+  it("says what the running agent carries, and only the words this build knows", () => {
+    const carrying = readHomeStatus({ ok: true, state: "none", runtime: {}, carries: ["rotation_at_home", "anything_else"] });
+    expect(carrying).toEqual({ ok: true, carries: ["rotation_at_home"] });
+    expect(carriesRotationAtHome(carrying)).toBe(true);
+    // an agent from before it, a member that isn't a list, or no answer: nothing is carried
+    for (const answer of [{ ok: true }, { ok: true, carries: "rotation_at_home" }, { ok: true, carries: [7] }, { ok: false, code: "unavailable" }]) {
+      expect(carriesRotationAtHome(readHomeStatus(answer))).toBe(false);
+    }
   });
 
   it("is no answer when it doesn't read", () => {

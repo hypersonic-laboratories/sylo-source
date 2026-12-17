@@ -100,6 +100,16 @@ export const RELEASE = {
   lockOut: TESTING_ENVS.includes(process.env.EXPO_PUBLIC_SYLO_ENV ?? ""),
 
   /**
+   * "Remove and lock out" on the computer that hosts the person's Sylo (client protocol change `rotation-at-home`): the desktop app there
+   * makes the rotation as a phone does (Touch ID or the recovery words on a Mac, the words alone on a PC) and signs its handoff, and
+   * elsewhere on such an account the words send the person to that computer by name. Needs `lockOut`, and on the computer an agent that
+   * says its keeper follows the rotation (home_status's `carries`): a keeper without it would take the rotation for its removal and wipe
+   * the person's Sylo. No rotation has run on a real computer yet, so it is on only in staging and local builds, and off in production.
+   * Off, a computer starts none and the words say only the move back to the cloud, as before.
+   */
+  lockOutAtHome: TESTING_ENVS.includes(process.env.EXPO_PUBLIC_SYLO_ENV ?? ""),
+
+  /**
    * The person record (core/people/own-line.ts; multiplayer phase 0): this account's card and line, which another person's Sylo seals to
    * and checks. On, a phone adds a `peers` epoch, publishes the first statement and the card, makes every head that changes who may hand
    * the account on together with its line statement, and signs a short sub-intent that names `peers` when your Sylo asks. Off, the app

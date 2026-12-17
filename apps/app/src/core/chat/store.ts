@@ -29,6 +29,7 @@ import type {
   ClientFrame,
   ConfirmCardFrame,
   ConnectionsHeldFrame,
+  ContactsFrame,
   DevicesFrame,
   GhostLine,
   GhostLostFrame,
@@ -128,6 +129,7 @@ import { setGuest } from "../guest.ts";
 import type { HomeDevice } from "../home/device.ts";
 import { TicketShelf } from "../home/tickets.ts";
 import { HomeReach, type HomeView } from "../home/transport.ts";
+import type { ContactList, ContactsChange, ContactsEvent } from "../people/contacts-client.ts";
 import { newId as randomId } from "../platform/random.ts";
 import type { ApprovalDevice, ApprovalSigned, ApprovalWords, EmailParts } from "./approval.ts";
 import {
@@ -1090,6 +1092,7 @@ export class ChatStore {
   readonly #secretsHeard = new Map<string, AppSecretsFrame>();
   readonly #routinesHeard = new Map<string, AppRoutinesFrame>();
   readonly #podLoginsListeners = new Set<(frame: PodLoginsFrame) => void>();
+  readonly #contactsListeners = new Set<(event: ContactsEvent) => void>();
   readonly #podLoginCopyListeners = new Set<(frame: PodLoginCopyFrame) => void>();
   #loginsLease: boolean = false;
   #loginsEpoch: (() => Promise<boolean>) | undefined;
@@ -2252,6 +2255,40 @@ export class ChatStore {
     this.#podLoginsListeners.add(listener);
     return () => this.#podLoginsListeners.delete(listener);
   };
+
+  /** Whether the blocked, muted and contacts lists are read and changed on this connection (capability `contacts`, client protocol rules 1112 and 1113). */
+  get takesContacts(): boolean {
+    return this.#session.takesContacts;
+  }
+
+  /** The lists' sizes and what waits, as this connection was told last (rule 1112); none before the sync brought it. */
+  get contactsHeard(): ContactsFrame | undefined {
+    return this.#session.contactsHeard;
+  }
+
+  /** Hears each `contacts` frame, each page of a list and each answer to a change (rules 1112 and 1113), until the returned function is called. */
+  readonly onContacts = (listener: (event: ContactsEvent) => void): (() => void) => {
+    this.#contactsListeners.add(listener);
+    return () => this.#contactsListeners.delete(listener);
+  };
+
+  /** Asks for a page of `list` past `after` (rule 1112); false when the connection does not speak `contacts`. The answer is a `contacts_page`. */
+  contactsGet(list: ContactList, limit: number, after?: string): boolean {
+    if (!this.#session.takesContacts) {
+      return false;
+    }
+    this.#run(() => this.#session.contactsGet(list, limit, after));
+    return true;
+  }
+
+  /** Changes a list (rule 1113); false when the connection does not speak `contacts`. The answer is a `contacts_result` under the change's `requestId`. */
+  contactsSet(change: ContactsChange): boolean {
+    if (!this.#session.takesContacts) {
+      return false;
+    }
+    this.#run(() => this.#session.contactsSet(change));
+    return true;
+  }
 
   /** Whether the login your Sylo made is listed and its copy asked for on this connection (capability `pod_made`, client protocol rules 1165 and 1166). */
   get takesPodMade(): boolean {
@@ -4962,6 +4999,7 @@ export class ChatStore {
     this.#tellTaskKeys(step.events);
     this.#tellBundles(step.events);
     this.#tellPodLogins(step.events);
+    this.#tellContacts(step.events);
     this.#tellDevices(step.events);
     this.#tellRuns(step.events);
     this.#tellViews(step.events);
@@ -5339,6 +5377,14 @@ export class ChatStore {
       }
       if (event.kind === "pod_login_copy") {
         this.#tellEach(this.#podLoginCopyListeners, event.copy);
+      }
+    }
+  }
+
+  #tellContacts(events: readonly ChatEvent[]): void {
+    for (const event of events) {
+      if (event.kind === "contacts" || event.kind === "contacts_page" || event.kind === "contacts_result") {
+        this.#tellEach(this.#contactsListeners, event);
       }
     }
   }
@@ -6221,6 +6267,10 @@ function showsNothing(event: ChatEvent): boolean {
     event.kind === "picture" ||
     event.kind === "pictures" ||
     event.kind === "home_move" ||
+    // the person's lists at their Sylo: told to their own listeners above, shown nowhere in the chat
+    event.kind === "contacts" ||
+    event.kind === "contacts_page" ||
+    event.kind === "contacts_result" ||
     event.kind === "thumb" ||
     event.kind === "still" ||
     event.kind === "still_none" ||

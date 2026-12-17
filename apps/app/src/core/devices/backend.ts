@@ -395,6 +395,28 @@ export async function postChangeset(
   return appliedOf(await asPerson(target, "POST", path, body, proof));
 }
 
+/**
+ * The newest version of one `core` record of `kind` (`get_record`, rule 44), the computer's on a home account: its id, version and envelope, or
+ * undefined for one never written or deleted.
+ */
+export async function readCoreRecord(target: BackendSide, kind: string, id: string): Promise<Answered<StoredRecord | undefined>> {
+  const path = `/v1/records/${RECORD_SCOPE}/${encodeURIComponent(kind)}/${encodeURIComponent(id)}`;
+  const received = await asPerson(homeRouted(target), "GET", path);
+  if (received?.status === 404 && errorOf(received) === "record_not_found") {
+    return { ok: true, value: undefined };
+  }
+  const read = answered(received, responseSchemas.get_record, (data) => {
+    const record = data.record;
+    if ("deleted" in record && record.deleted === true) {
+      return { kept: undefined };
+    }
+    const envelope = "envelope" in record && typeof record.envelope === "string" ? decodeBase64url(record.envelope) : undefined;
+    // a version withheld from this device (`epoch_not_granted`) is no answer to act on
+    return envelope === undefined ? undefined : { kept: { id: record.id, version: record.version, envelope } };
+  });
+  return read.ok ? { ok: true, value: read.value.kept } : read;
+}
+
 /** The routes at the backend and the edge `target` names, with the person's backend token. */
 export function devicesRoutes(target: DevicesTarget): DevicesRoutes {
   const fetchFn: FetchFn = target.fetch ?? ((url, init) => fetch(url, init));

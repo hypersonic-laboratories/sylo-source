@@ -5,7 +5,7 @@ import { plural, t } from "@lingui/core/macro";
 import { cantChangeTrustedLine, lineTroubleLine, lockOutStrandedLine } from "../people/line-words.ts";
 import { LINE_TROUBLE, USE_PHONE } from "../people/own-line.ts";
 import type { WordsProblem } from "../recovery/words.ts";
-import type { LockOutBlock } from "./standing.ts";
+import type { HomeNamed, HomeSystem, LockOutBlock, LockOutStanding } from "./standing.ts";
 
 /** What the presence check says as the person locks their other devices out. Fixed words: the screen asking first says what it does. */
 export const lockOutPrompt = (): string => t`Confirm it's you to lock out your other devices`;
@@ -95,13 +95,34 @@ export const LOCK_OUT_WORDS = Object.freeze({
   },
 });
 
-/** Why a lock-out didn't go, as a sentence. `kept`: a signed change is still on this device and goes again without a new check. */
-export function lockOutLine(code: string, kept = false): string {
+/**
+ * What the confirm step says first, for the way `standing` signs: on a Mac that hosts the person's Sylo, Touch ID; on a PC, the recovery
+ * words alone; on a phone, Face ID or a fingerprint. `typed`: the recovery words are typed here.
+ */
+export function lockOutLede(standing: Extract<LockOutStanding, { readonly can: true }>, typed: boolean): string {
+  if (standing.way === "words") {
+    return standing.on === "windows"
+      ? t`Type your recovery words to confirm it's you. On a PC, only your recovery words can do this.`
+      : LOCK_OUT_WORDS.wordsLede;
+  }
+  if (standing.on === "mac") {
+    return typed ? t`Type your recovery words, then confirm with Touch ID.` : t`You'll confirm with Touch ID.`;
+  }
+  return typed ? LOCK_OUT_WORDS.biometricLede : LOCK_OUT_WORDS.newWordsLede;
+}
+
+/**
+ * Why a lock-out didn't go, as a sentence. `kept`: a signed change is still on this device and goes again without a new check. `on`: this
+ * device is the Mac or PC that hosts the person's Sylo, whose check is Touch ID, never Face ID or a fingerprint.
+ */
+export function lockOutLine(code: string, kept = false, on?: HomeSystem): string {
   switch (code) {
     case "cancelled":
-      return t`Nothing was changed. This needs Face ID or your fingerprint.`;
+      return on === "mac" ? t`Nothing was changed. This needs Touch ID.` : t`Nothing was changed. This needs Face ID or your fingerprint.`;
     case "invalidated":
-      return t`Your Face ID or fingerprints changed since this device was set up, so it can't confirm this with them. Use your recovery words.`;
+      return on === "mac"
+        ? t`Your Touch ID fingerprints changed since this Mac was set up, so it can't confirm this with them. Use your recovery words.`
+        : t`Your Face ID or fingerprints changed since this device was set up, so it can't confirm this with them. Use your recovery words.`;
     case "rotation_unread":
     case "rotation_foreign":
       return t`This device holds a key from an earlier lock-out that it can't use, so it can't lock out other devices or erase its keys. Lock out from another of your devices, or with your recovery words on a new one.`;
@@ -112,7 +133,9 @@ export function lockOutLine(code: string, kept = false): string {
       return t`This device isn't signed in any more. Sign out, sign in again, then try again.`;
     case "unavailable":
     case "failed":
-      return t`Face ID or your fingerprint didn't work here, so nothing was changed. Try again.`;
+      return on === "mac"
+        ? t`Touch ID didn't work here, so nothing was changed. Try again.`
+        : t`Face ID or your fingerprint didn't work here, so nothing was changed. Try again.`;
     case "chain_held":
       return t`Your account is busy with another change. Wait a few minutes and try again.`;
     case "statement_missing":
@@ -136,7 +159,7 @@ export function lockOutLine(code: string, kept = false): string {
     case "home_elsewhere":
     case "no_signer":
     case "keys_moving":
-      return lockOutBlockLine(code);
+      return lockOutBlockLine(code, on === undefined ? {} : { on });
     // a computer signs no handoff (crypto objects spec, rule 357): said as the lock-out's own block is
     case USE_PHONE:
       return lockOutBlockLine("desktop");
@@ -164,18 +187,38 @@ export function waitLine(seconds: number): string {
   return plural(minutes, { one: "Try again in about # minute.", other: "Try again in about # minutes." });
 }
 
-/** Why "Remove and lock out" can't be done from this device, and what to do instead. */
-export function lockOutBlockLine(why: LockOutBlock): string {
+/**
+ * Why "Remove and lock out" can't be done from this device, and what to do instead. `home`: the way through the computer that hosts the
+ * person's Sylo is offered, and that computer's name where it is known; `on`: this device is that computer.
+ */
+export function lockOutBlockLine(why: LockOutBlock, about: { readonly on?: HomeSystem; readonly home?: HomeNamed } = {}): string {
+  const computer = about.home?.name;
   switch (why) {
     case "web":
       return t`To remove a device and lock it out, use the Sylo app on your phone. A browser can't do it.`;
     case "desktop":
       return t`To remove a device and lock it out, use the Sylo app on your phone.`;
     case "desktop_home":
-      return t`Your Sylo lives on a computer. To remove a device and lock it out, move your Sylo back to Sylo's cloud first, then use the Sylo app on your phone.`;
+      if (about.home === undefined) {
+        return t`Your Sylo lives on a computer. To remove a device and lock it out, move your Sylo back to Sylo's cloud first, then use the Sylo app on your phone.`;
+      }
+      return computer === undefined
+        ? t`Your Sylo lives on another computer. To lock a device out, open Sylo on that computer and do it there. If you can't get to it, move your Sylo back to Sylo's cloud first, then use the Sylo app on your phone.`
+        : t`Your Sylo lives on ${computer}. To lock a device out, open Sylo on that computer and do it there. If you can't get to it, move your Sylo back to Sylo's cloud first, then use the Sylo app on your phone.`;
     case "home_elsewhere":
-      return t`Your Sylo lives on your computer. To lock a device out, move your Sylo back to Sylo's cloud first, then do it from this phone.`;
+      if (about.home === undefined) {
+        return t`Your Sylo lives on your computer. To lock a device out, move your Sylo back to Sylo's cloud first, then do it from this phone.`;
+      }
+      return computer === undefined
+        ? t`Your Sylo lives on your computer. To lock a device out, open Sylo on that computer and do it there. If you can't get to it, move your Sylo back to Sylo's cloud first, then do it from this phone.`
+        : t`Your Sylo lives on ${computer}. To lock a device out, open Sylo on that computer and do it there. If you can't get to it, move your Sylo back to Sylo's cloud first, then do it from this phone.`;
     case "no_signer":
+      if (about.on === "mac") {
+        return t`This account can't lock a device out: it has no recovery words on record, and this Mac has no Touch ID key your account trusts. Remove still signs a device out.`;
+      }
+      if (about.on === "windows") {
+        return t`This account can't lock a device out from this PC: it has no recovery words on record. Remove still signs a device out.`;
+      }
       return t`This account can't lock a device out: it has no recovery words on record, and this device has no Face ID or fingerprint key your account trusts. Remove still signs a device out.`;
     case "keys_moving":
       return t`This device is still setting up its keys. Try again in a moment.`;

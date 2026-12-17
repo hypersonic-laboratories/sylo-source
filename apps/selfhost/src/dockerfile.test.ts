@@ -15,8 +15,10 @@ function arg(text: string, name: string): string | undefined {
 
 /** The supervisor's files the final stage carries: the package's sources less those the build stage removes, read from the Dockerfile itself. */
 function shippedSources(): string[] {
+  // The removal's continued lines joined, so a name on any of them counts.
   const removed =
-    DOCKERFILE.match(/&& rm (\/out\/selfhost\/[^\n\\]+)/)?.[1]
+    DOCKERFILE.replaceAll("\\\n", " ")
+      .match(/&& rm ((?:\/out\/selfhost\/\S+\s+)+)/)?.[1]
       ?.trim()
       .split(/\s+/) ?? [];
   const names = removed.map((path) => path.slice("/out/selfhost/".length));
@@ -87,6 +89,7 @@ describe("the image's Dockerfile", () => {
     expect(shipped).not.toContain("trial-deployment.ts");
     expect(shipped).not.toContain("trials.ts");
     expect(shipped).not.toContain("front-probe.ts");
+    expect(shipped).not.toContain("model-stand-in.ts");
     for (const name of shipped) {
       const source = read(name);
       // The backend's other deployments are local, staging and production; the last two appear only as the signing environment's values.

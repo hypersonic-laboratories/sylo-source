@@ -46,7 +46,7 @@ use windows as system;
 pub use macos::CONTROL_FD;
 pub use output::Output;
 use system::{Pid, Started};
-pub use system::{alive, args, end_left_behind};
+pub use system::{alive, args, end_left_behind, started};
 #[cfg(target_os = "windows")]
 pub use windows::{system_root, temp_env};
 

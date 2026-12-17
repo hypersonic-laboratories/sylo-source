@@ -10,6 +10,7 @@ import { readAfter } from "./after.ts";
 import type { HeadPosted, RotationRoutes } from "./backend.ts";
 import type { PendingRotation, RotatingDevice, RotationMade, RotationPlan, RotationSigners } from "./device.ts";
 import { type LockOutInput, lockOut, resumeLockOut } from "./lock-out.ts";
+import { standingOf } from "./standing.ts";
 
 const GENESIS = Uint8Array.of(1);
 const ROTATION = Uint8Array.of(9, 9);
@@ -558,5 +559,24 @@ describe("only another head at its place ends a rotation", () => {
     const w = world();
     expect(await resumeLockOut(w.input)).toBeUndefined();
     expect(w.log).toEqual([]);
+  });
+});
+
+describe("the computer that hosts the person's Sylo, as a place a rotation is made", () => {
+  test("goes the phone's way: its trusted biometric key signs, else the committed words, else nothing", () => {
+    expect(standingOf("home", TRUSTED, undefined)).toEqual({ can: true, way: "biometric", words: "ask" });
+    expect(standingOf("home", { ...TRUSTED, committed: false, wrapNamed: false }, false)).toEqual({ can: true, way: "biometric", words: "new" });
+    expect(standingOf("home", { ...TRUSTED, biometric: false }, undefined)).toEqual({ can: true, way: "words" });
+    expect(standingOf("home", { committed: false, biometric: false, homeElsewhere: false, wrapNamed: false }, undefined)).toEqual({
+      can: false,
+      why: "no_signer",
+    });
+    expect(standingOf("home", { blocked: "keys_moving" }, undefined)).toEqual({ can: false, why: "keys_moving" });
+    expect(standingOf("home", undefined, undefined)).toEqual({ can: false, why: "unavailable" });
+  });
+
+  test("another computer and a browser still make none", () => {
+    expect(standingOf("desktop", TRUSTED, true)).toEqual({ can: false, why: "desktop" });
+    expect(standingOf("web", TRUSTED, true)).toEqual({ can: false, why: "web" });
   });
 });

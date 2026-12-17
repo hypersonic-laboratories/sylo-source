@@ -178,6 +178,16 @@ fn host(identifier: &str, version: &str, given: &system::Given) -> i32 {
         system::already_running(&places);
         return 0;
     };
+    // What this build carries, said once by the agent that holds the lock: the window offers what needs it only while this very process
+    // runs, known by its number and its start. A start that can't be read says nothing, and no earlier agent's word is left standing.
+    match supervise::started(std::process::id()) {
+        Some(start) => {
+            let _ = state::write_carries(&places.carries(), &state::Carries::this_build(std::process::id(), start));
+        }
+        None => {
+            let _ = std::fs::remove_file(places.carries());
+        }
+    }
     let agent_log: Arc<dyn Sink> = Arc::new(Log::new(&places.logs()));
     let reports = Arc::new(Reports::of_this_build(&places.logs(), Arc::clone(&agent_log)));
     let sink: Arc<dyn Sink> = Arc::new(Reporting::new(agent_log, Arc::clone(&reports), version));

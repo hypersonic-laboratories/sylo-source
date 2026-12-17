@@ -109,8 +109,17 @@ export type HomeStatus =
       /** A leave record is there that this computer can't read: it keeps its copy, as that move may be past its head. */
       readonly leaveUnreadable?: true;
       readonly update?: HomeUpdate;
+      /**
+       * What the agent running now carries that the window must not assume (home spec, rule 49: the window can update before the agent
+       * restarts onto the same build). `rotation_at_home`: its keeper follows a rotation made on this computer as its own.
+       */
+      readonly carries?: readonly HomeCarried[];
     }
   | { readonly ok: false };
+
+/** The words `home_status`'s `carries` may hold that this build reads: any other is left out. */
+export const HOME_CARRIED = ["rotation_at_home"] as const;
+export type HomeCarried = (typeof HOME_CARRIED)[number];
 
 /** Why a switch wasn't turned, or a word not taken: `not_home` where this computer hosts no Sylo. */
 export const SWITCH_REFUSALS = ["declined", "throttled", "busy", "refused", "not_home", "unavailable", "unsupported"] as const;
@@ -188,13 +197,21 @@ export function readHomeStatus(value: unknown): HomeStatus {
   const unreadable = isRecord(value.leave) && value.leave.unreadable === true && Object.keys(value.leave).length === 1;
   // an update member that doesn't read hides the switch, and says nothing of the rest
   const update = isRecord(value.update) && typeof value.update.auto === "boolean" ? { auto: value.update.auto } : undefined;
+  // a word this build doesn't know, or a member that isn't a list, says nothing is carried
+  const carries = Array.isArray(value.carries) ? value.carries.flatMap((word) => oneOf(HOME_CARRIED, word) ?? []) : [];
   return {
     ok: true,
     ...(where === undefined ? {} : { where }),
     ...(leave === undefined ? {} : { leave }),
     ...(unreadable ? { leaveUnreadable: true as const } : {}),
     ...(update === undefined ? {} : { update }),
+    ...(carries.length === 0 ? {} : { carries }),
   };
+}
+
+/** Whether the agent running on this computer says its keeper follows a rotation made here: false for no answer, or one that doesn't say. */
+export function carriesRotationAtHome(status: HomeStatus): boolean {
+  return status.ok && status.carries?.includes("rotation_at_home") === true;
 }
 
 /** A volume's name as a person reads it: short, one line, nothing a path or a control character could smuggle in. */

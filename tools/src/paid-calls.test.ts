@@ -70,6 +70,8 @@ const OWNERS: Readonly<Record<string, string>> = {
     "configuration only: the server image's build names MODEL_BASE_URL as one of production's settings it carries into the edge's configuration; it sends nothing",
   "apps/selfhost/src/trials.ts":
     "a trial rig, not in the image: hands the model key to the server's container by name; its model trials send a turn through that server's edge, which meters it, and no request to a provider of its own",
+  "apps/selfhost/src/model-stand-in.ts":
+    "a trial rig, not in the image: the walk's stand-in for the model provider answers the edge's model requests itself, on a Docker network of the trial's own, and sends none to a provider",
 };
 
 function owned(path: string): boolean {
@@ -126,8 +128,9 @@ describe("paid calls", () => {
       expect(owned("apps/selfhost/src/start.ts"), named).toBe(false);
       expect(owned("apps/selfhost/src/variables.ts"), named).toBe(true);
     }
-    // The image's files build no request to a provider: no provider's address, no completions path, no model request.
-    for (const path of sources(join(ROOT, "apps/selfhost/src"))) {
+    // The image's files build no request to a provider: no provider's address, no completions path, no model request. The walk's stand-in answers
+    // those requests instead, and the Dockerfile leaves it out of the image (dockerfile.test.ts).
+    for (const path of sources(join(ROOT, "apps/selfhost/src")).filter((file) => !file.endsWith("model-stand-in.ts"))) {
       expect(readFileSync(path, "utf8"), relative(ROOT, path)).not.toMatch(
         /openrouter\.ai|chat\/completions|chatCompletionsUrl|createModelStreamFn|postChatRequest|buildChatRequest/,
       );

@@ -4,7 +4,7 @@
 // starts the account only under that identity. The device's file holds its ARK and keys in the clear, so it stays in ~/.sylo and is only a dev
 // device's: production's verifiers refuse every chain that lists one.
 import { join } from "node:path";
-import { type DevDevice, SyloCrypto } from "@sylo/crypto";
+import { type CompiledModule, type DevDevice, SyloCrypto } from "@sylo/crypto";
 import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import { MAINTAINER_STATE_FOLDER } from "@sylo/protocol/box/sylo-config";
 import { loadCore } from "./core-module.ts";
@@ -24,8 +24,18 @@ export interface DeviceInput {
   readonly home: string;
   readonly env: Environment;
   readonly user: string;
+  /**
+   * The key id of the server the account lives on, for a server of a person's own: every head the device signs names it, and every chain it opens
+   * must (crypto objects spec, rule 367). None for Sylo's own deployments.
+   */
+  readonly server?: Uint8Array;
   readonly files?: Files;
   readonly now?: () => number;
+}
+
+/** A crypto core instance for the device's deployment, and for its server where it has one of its own. */
+export function deviceCore(module: CompiledModule, input: Pick<DeviceInput, "env" | "server">): SyloCrypto {
+  return SyloCrypto.instantiate(module, { environment: deploymentOf(input.env), ...(input.server === undefined ? {} : { server: input.server }) });
 }
 
 export interface EnrollInput extends DeviceInput {
@@ -71,7 +81,7 @@ export function savedDevice(crypto: SyloCrypto, input: DeviceInput): { readonly 
 
 /** The identity public key of the user's dev device, made now if there is none yet: what a sign-in names. */
 export async function deviceIdentity(input: DeviceInput): Promise<Uint8Array> {
-  const crypto = SyloCrypto.instantiate(await loadCore(), { environment: deploymentOf(input.env) });
+  const crypto = deviceCore(await loadCore(), input);
   try {
     return savedDevice(crypto, input).device.info().identity;
   } finally {
@@ -92,7 +102,7 @@ export class GenesisRefused extends SignInError {
 /** Posts the device's genesis and registers the device. Another genesis already stored for the user is final: retrying can't change it. */
 export async function enroll(input: EnrollInput): Promise<void> {
   const now = (input.now ?? Date.now)();
-  const crypto = SyloCrypto.instantiate(await loadCore(), { environment: deploymentOf(input.env) });
+  const crypto = deviceCore(await loadCore(), input);
   try {
     const { device, genesis } = savedDevice(crypto, input);
     const stored = await send(input, "POST", "/v1/bundle", JSON.stringify({ head: encodeBase64url(genesis) }));

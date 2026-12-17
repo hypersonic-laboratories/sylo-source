@@ -23,6 +23,7 @@ import type { PairingDevices } from "../pairing/devices.ts";
 import { type PeopleBackend, peopleBackend } from "../people/backend.ts";
 import { recordPrompt } from "../people/line-words.ts";
 import { type LineReader, type OnLine, type Published, publishRecord, readOwnRecord, type TakenLine, takeLine } from "../people/own-line.ts";
+import { type PinSource, pinSource } from "../people/pin-keeper.ts";
 import type { DeviceStore } from "../platform/device-store.ts";
 import { type BackendTarget, fetchChain, postHead } from "../recovery/backend.ts";
 import { type PlatformKitStore, savedKit } from "../recovery/kit-store.ts";
@@ -178,6 +179,12 @@ export interface ThisDevice {
    */
   people?(backendToken: () => Promise<string>): PeopleBackend | undefined;
   /**
+   * What the pin keeper works with (core/people/pin-keeper.ts), with the person's backend token: this device while it is the session's
+   * account's full device, the `core` records, and a contact's record. Undefined where this build keeps no contacts (`RELEASE.peers` off) or
+   * has no backend.
+   */
+  pins?(backendToken: () => Promise<string>): PinSource | undefined;
+  /**
    * This device for its notice keys (core/notifications/notice-keys.ts), with the person's backend token: it opens only while this device is the
    * session's account's, so one account's keys are never handed to the extension under another's session, and is `removed` once another device
    * removed it. Undefined where this build has no backend.
@@ -215,7 +222,18 @@ export interface ThisDevice {
   ):
     | Pick<
         DevicesSource,
-        "device" | "current" | "target" | "store" | "platform" | "erase" | "reopen" | "offersLockOut" | "takeLine" | "lookAgain" | "reportLine"
+        | "device"
+        | "current"
+        | "target"
+        | "store"
+        | "platform"
+        | "erase"
+        | "reopen"
+        | "offersLockOut"
+        | "offersLockOutAtHome"
+        | "takeLine"
+        | "lookAgain"
+        | "reportLine"
       >
     | undefined;
   /**
@@ -279,6 +297,12 @@ export function thisDevice(
      */
     readonly lockOut?: boolean;
     /**
+     * Whether this build offers "Remove and lock out" on the computer that hosts the person's Sylo too (the app's `RELEASE.lockOutAtHome`,
+     * beside `lockOut`): there the desktop app signs its handoff, and the card that goes again after it, as a phone does (client protocol
+     * change `rotation-at-home`). Left out, the desktop app signs no line statement.
+     */
+    readonly lockOutAtHome?: boolean;
+    /**
      * Whether this build keeps up the account's card and line (the app's `RELEASE.peers`). Left out, nothing is read or published, no
      * `peers` scope is named, and every head is made as it always was.
      */
@@ -294,26 +318,40 @@ export function thisDevice(
   const opening = { onSetAside: reportSetAside, onMade: (made: { readonly id: Uint8Array; readonly ms: number }) => making.keysMade(made.id, made.ms) };
   // A phone signs line statements; the desktop app and a browser sign none, and say to use the phone (crypto objects spec, rule 357).
   const signsLine = placeOf(platform) === "phone";
+  // The desktop app on the computer that hosts the person's Sylo signs them too where the build offers a lock-out there (client protocol
+  // change `rotation-at-home`): the lock-out's handoff, whose head the core makes only at the home (rule 340, step 3), and the card look.
+  const signsAtHome = options.lockOutAtHome === true && options.lockOut === true && placeOf(platform) === "desktop";
   const lineTaker = (target: BackendTarget): ((device: LineReader, lockOut?: boolean) => Promise<TakenLine>) | undefined =>
-    options.peers === true ? (device, lockOut) => takeLine({ device, store, target, here: signsLine, ...(lockOut === true ? { lockOut } : {}) }) : undefined;
+    options.peers === true
+      ? (device, lockOut) => takeLine({ device, store, target, here: signsLine || (signsAtHome && lockOut === true), ...(lockOut === true ? { lockOut } : {}) })
+      : undefined;
+  // On the home computer the look runs only after a rotation made here owes its card (lock-out.ts `cardOwed`, told through `lookAgain`),
+  // never on its own, and it asks for no presence check. That look is the whole of publishRecord: where the account still lacks them it
+  // can add a `peers` epoch head and sign the first line statement with the identity key, besides sending the card. Held in memory only.
+  let isCardOwedAtHome = false;
   const current = new CurrentDevice({
-    // The look that publishes the account's first statement and card where they are missing: a phone's alone, in a build that does.
-    ...(options.peers === true && signsLine
+    // The look that publishes the account's first statement and card where they are missing: a phone's; and the home computer's, only
+    // after its own lock-out owes the card, in a build that does. Only a phone names `peers` in what it signs for the chat (sub-intents).
+    ...(options.peers === true && (signsLine || signsAtHome)
       ? {
-          peers: true,
+          peers: signsLine,
           publish: async (device: AppDevice, target: BackendTarget): Promise<Published> => {
+            if (!looksHere(signsLine, isCardOwedAtHome, () => isHome(device))) {
+              // a computer signs no statement and sends no card, but the card its own lock-out at the home owes
+              return { state: "waiting", why: "use_phone" };
+            }
             const token = await target.backendToken().catch(() => undefined);
             if (token === undefined || accountOf(token) !== encodeBase64url(device.account())) {
               // signed in to another account, or to none: nothing of this device's account is asked for or sent
               return { state: "waiting", why: "session" };
             }
-            return publishRecord({
+            const published = await publishRecord({
               device,
               store,
               target,
               prompt: recordPrompt(),
-              // nobody is shown a check for an app they aren't looking at
-              mayAsk: () => AppState.currentState !== "background" && AppState.currentState !== "inactive",
+              // nobody is shown a check for an app they aren't looking at; the home computer, sending its owed card, asks for none
+              mayAsk: () => signsLine && AppState.currentState !== "background" && AppState.currentState !== "inactive",
               routes: {
                 chain: () => fetchChain(target).catch(() => undefined),
                 postHead: async (head) => {
@@ -326,6 +364,10 @@ export function thisDevice(
                 },
               },
             });
+            if (published.state === "published") {
+              isCardOwedAtHome = false;
+            }
+            return published;
           },
           // told where the upkeep of the account's bundle is, under its own code (`record:line_mismatch`): content-free, as that is
           reportRecord: reportScopesFailure,
@@ -827,6 +869,21 @@ export function thisDevice(
           }),
     people: (backendToken) =>
       apiOrigin === undefined ? undefined : peopleBackend(() => forSession(backend(apiOrigin, backendToken)), backend(apiOrigin, backendToken)),
+    pins: (backendToken) => {
+      if (options.peers !== true || apiOrigin === undefined) {
+        return undefined;
+      }
+      const target = backend(apiOrigin, backendToken);
+      // a web device gives none: it signs no pin (core/device/app-device.ts, `pinsDevice`)
+      return pinSource(
+        target,
+        async () => (await forSession(target))?.pinsDevice(),
+        async () => {
+          const listed = await peopleBackend(() => forSession(target), target).listBlocks();
+          return listed.ok ? { ok: true, value: new Set(listed.value.map((block) => block.account)) } : { ok: false, code: listed.reason };
+        },
+      );
+    },
     deletion: (backendToken, onDeleted) =>
       apiOrigin === undefined
         ? undefined
@@ -912,8 +969,12 @@ export function thisDevice(
         platform,
         erase: (account: string) => eraseAccount(account),
         offersLockOut: options.lockOut === true,
+        offersLockOutAtHome: options.lockOutAtHome === true,
         ...withTaker(lineTaker(target)),
-        lookAgain: () => current.lookAgain(),
+        lookAgain: () => {
+          isCardOwedAtHome = signsAtHome;
+          current.lookAgain();
+        },
         // content-free, under the site the account's upkeep reports to: which mismatch a lock-out signed past
         reportLine: (code: string) => reportScopesFailure(`record:lock_out:${code}`),
         // After "Remove and lock out" this device's record names the new root key's vault and the rotation head: opened again from it, it
@@ -946,6 +1007,26 @@ export function thisDevice(
             },
           },
   };
+}
+
+/**
+ * Whether the look at the account's line and card runs on this device now: always on a phone (`signsLine`); on a computer only for the
+ * card a lock-out made there owes (`owedAtHome`), and only while its chain names it as the home. Never a look of a computer's own.
+ */
+export function looksHere(signsLine: boolean, owedAtHome: boolean, isHomeNow: () => boolean): boolean {
+  return signsLine || (owedAtHome && isHomeNow());
+}
+
+/** Whether the last head of `device`'s own chain names it as the computer that hosts the person's Sylo (crypto objects spec, rule 265). */
+function isHome(device: AppDevice): boolean {
+  let home: Uint8Array | null | undefined;
+  try {
+    home = device.devices().home?.();
+  } catch {
+    // a chain that won't read names no home
+    return false;
+  }
+  return home != null && home.length === device.id.length && home.every((byte, index) => byte === device.id[index]);
 }
 
 /** Rejects while `slot` still holds a device's record: a device that wasn't erased with its keys keeps the leave from going on. */
