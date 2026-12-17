@@ -18,6 +18,7 @@ function standalone(server: Uint8Array, environment: "production" | "staging" = 
     STANDALONE_ENVIRONMENT: environment,
     ALLOWED_EMAILS: "ana@example.com",
     SERVER_KEY_ID: encodeBase64url(server),
+    UNLISTED_CHALLENGE_KEY: "5a".repeat(32),
     DATABASE_URL: "postgres://sylo@127.0.0.1/sylo",
     DATABASE_TLS: "off",
     EDGE_URL: "http://127.0.0.1:8787",

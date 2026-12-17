@@ -5,7 +5,7 @@ import { emailStartedSchema } from "@sylo/protocol/api/auth";
 import { encodeBase64url } from "@sylo/protocol/base64url";
 import { afterEach, describe, expect, it } from "vitest";
 import * as z from "zod";
-import { json, type RawAnswer, type SignedIn, startBackend, type TestBackend } from "../test/backend.ts";
+import { emailedCode, json, type RawAnswer, type SignedIn, startBackend, type TestBackend } from "../test/backend.ts";
 import { FAKE_IDENTITY, fakeEnvelope } from "../test/fake-core.ts";
 import { appWrite, deviceId, enroll } from "../test/fake-requests.ts";
 import { NOTICE_STALE_MS, NUDGE_AFTER_MS, NUDGE_UNTIL_MS } from "./outbox.ts";
@@ -31,7 +31,7 @@ async function signUp(backend: TestBackend, email: string, language?: string): P
   const headers: [string, string][] = language === undefined ? [] : [["accept-language", language]];
   const start = await backend.send(json("POST", "/auth/email/start", { email }, headers));
   const { challenge } = emailStartedSchema.parse(start.json);
-  const code = (backend.emails.at(-1)?.text ?? "").match(/\n([0-9]{6})\n/)?.[1] ?? "";
+  const code = emailedCode(backend);
   const verified = await backend.send(json("POST", "/auth/email/verify", { challenge, code, identity: encodeBase64url(FAKE_IDENTITY) }));
   const body = z.looseObject({ backendToken: z.string(), user: z.string() }).parse(verified.json);
   return { session: "", token: body.backendToken, edgeToken: "", expires: 0, user: body.user };

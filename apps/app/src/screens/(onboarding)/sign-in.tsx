@@ -5,7 +5,7 @@
  * in once more (the reason under the heading).
  *
  * Sample-data build, dev only: the same screen on a stand-in that emails nothing and takes 123456 (?state=, features/onboarding/signin/sample.ts;
- * &returning=1 for a device that was on an account before).
+ * &returning=1 for a device that was on an account before; &email=1 for a pinned server that emails its codes).
  */
 
 import { Trans } from "@lingui/react/macro";
@@ -26,7 +26,7 @@ import { SERVER_WORDS } from "@/features/onboarding/server/words";
 import { type SignInDeps, SignInFlow } from "@/features/onboarding/signin/flow";
 import type { SignInServer } from "@/features/onboarding/signin/SignIn";
 import { SignIn } from "@/features/onboarding/signin/SignIn";
-import { isSignInDevState, SIGN_IN_SEEDS, sampleClient } from "@/features/onboarding/signin/sample";
+import { isPinnedSignInDevState, isSignInDevState, SIGN_IN_SEEDS, sampleClient, samplePinnedClient } from "@/features/onboarding/signin/sample";
 import { RELEASE } from "@/release";
 import { useOnward } from "@/session/onward";
 import { sessionOwner } from "@/session/owner";
@@ -224,11 +224,12 @@ function pinnedServer(pin: Pin, leave: () => void = leaveOrSayWhy): SignInServer
 }
 
 function SampleSignIn() {
-  const params = useLocalSearchParams<{ state?: string; returning?: string }>();
+  const params = useLocalSearchParams<{ state?: string; returning?: string; email?: string }>();
   const state = __DEV__ && isSignInDevState(params.state) ? params.state : "email";
   const noBackend = state === "no-backend";
+  const pinned = isPinnedSignInDevState(state);
   const flow = useFlow(
-    { client: noBackend ? undefined : sampleClient, identity: async () => undefined, onSignedIn: () => {} },
+    { client: noBackend ? undefined : pinned ? samplePinnedClient : sampleClient, identity: async () => undefined, onSignedIn: () => {} },
     {
       view: { ...SIGN_IN_SEEDS[state], ...(noBackend ? { showsDevToken: false } : null) },
       ...(SIGN_IN_SEEDS[state].step === "code" ? { challenge: "sample-challenge" } : null),
@@ -244,7 +245,7 @@ function SampleSignIn() {
       rise={state === "email"}
       returning={__DEV__ && params.returning === "1"}
       {...(state === "again" ? { reason: signInAgainLine() } : {})}
-      {...(state === "pinned" || state === "pinned-code" ? { server: pinnedServer(SAMPLE_SERVER_PIN, () => undefined) } : {})}
+      {...(pinned ? { server: pinnedServer(params.email === "1" ? { ...SAMPLE_SERVER_PIN, code: "email" } : SAMPLE_SERVER_PIN, () => undefined) } : {})}
     />
   );
 }

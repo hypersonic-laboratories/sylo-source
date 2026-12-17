@@ -1,22 +1,46 @@
 // Who may sign in to a standalone server: the addresses its configuration lists (`ALLOWED_EMAILS`), and nobody else (backend API spec, rule 228).
 // It decides who the person is, once, at sign-in, where identity is decided, and limits nothing their Sylo does. An address not on the list is
-// answered as a listed one is, with nothing kept, sent or counted for it, so an answer never tells a stranger who is listed.
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+// answered as a listed one is: its ask is counted as any ask is, nothing is kept or sent for it, and its challenge ends and burns as a row does.
+import { createCipheriv, createDecipheriv, type KeyObject, randomInt } from "node:crypto";
 import type { Standalone } from "../config.ts";
 import { CODE_MINUTES } from "../mail/templates.ts";
+import { MAX_ATTEMPTS } from "./email-codes.ts";
+import { OPEN_SEND_LIMITS, SOURCES_HELD } from "./open-send-limits.ts";
 
-const MINUTE_MS = 60_000;
-/** A challenge's length, a real one's (`email-codes.ts`): its random part, then the tag that marks an unlisted address's. */
+const CODE_MS = CODE_MINUTES * 60_000;
+/** A challenge's length, a real one's (`email-codes.ts`). */
 const CHALLENGE_BYTES = 16;
-const RANDOM_BYTES = 10;
+const COUNTER_SPAN = 0x1_0000;
+
+// An unlisted address's challenge is one AES-256 block, the block cipher alone (ECB over one block is the pseudorandom permutation itself), so to
+// anyone without the key it reads as the 16 random bytes a real challenge is. Its plaintext: bytes 0 to 5 the millisecond it was made, big-endian
+// (good to the year 10889); 6 and 7 this list's count of the challenges it made, from a random start, so two made in one millisecond differ; 8 to 15
+// zero. Only a block that decrypts to those 8 zero bytes is one: a real challenge, or any other 16 bytes, does with odds of 1 in 2^64.
+const ZERO_FROM = 8;
+
+/**
+ * The unlisted challenges whose wrong tries are held at once, until each one's code would have expired. Past it the one first tried is dropped and
+ * reads as untried: to push one out an asker must make and try this many others within its 10 minutes, as many asks as `SOURCES_HELD` sources have in
+ * an hour, past which the source count no longer holds them anyway.
+ */
+export const UNLISTED_TRIES_HELD = SOURCES_HELD * OPEN_SEND_LIMITS.sourceHour;
+
+/** One unlisted challenge's wrong tries, and when a row made with it would expire. */
+interface Tries {
+  readonly expires: number;
+  wrong: number;
+}
 
 export class SignInList {
   readonly #addresses: ReadonlySet<string>;
-  // This process's alone and gone at its next start, so an unlisted address's challenge made before a restart reads as an expired one.
-  readonly #key = randomBytes(32);
+  readonly #key: KeyObject;
+  #made = randomInt(0, COUNTER_SPAN);
+  // In memory alone, as nothing is kept for an unlisted address: a restart forgets the tries, though not the challenge, which its key outlives.
+  readonly #tries = new Map<string, Tries>();
 
-  constructor(standalone: Standalone) {
+  constructor(standalone: Pick<Standalone, "allowedEmails" | "unlistedKey">) {
     this.#addresses = standalone.allowedEmails;
+    this.#key = standalone.unlistedKey;
   }
 
   /** Whether `email`, as sign-in normalizes it, may sign in. */
@@ -29,35 +53,64 @@ export class SignInList {
     return [...this.#addresses];
   }
 
-  /**
-   * A challenge for an address not on the list: 16 bytes no reader tells from a real one, kept nowhere. The last 6 tag the first 10 with the
-   * minute it was made, under this process's key, so `isUnlisted` knows it for the code's lifetime after.
-   */
+  /** A challenge for an address not on the list, made at `now` (a whole millisecond): 16 bytes no reader tells from a real one, kept nowhere. */
   unlistedChallenge(now: number): Uint8Array {
-    const random = randomBytes(RANDOM_BYTES);
-    return Buffer.concat([random, this.#tag(random, Math.floor(now / MINUTE_MS))]);
+    const block = Buffer.alloc(CHALLENGE_BYTES);
+    block.writeUIntBE(now, 0, 6);
+    block.writeUInt16BE(this.#made, 6);
+    this.#made = (this.#made + 1) % COUNTER_SPAN;
+    const cipher = createCipheriv("aes-256-ecb", this.#key, null).setAutoPadding(false);
+    return Buffer.concat([cipher.update(block), cipher.final()]);
   }
 
-  /** Whether `challenge` is one `unlistedChallenge` made within the code's lifetime, to the minute: a code tried for it is refused as a wrong one is. */
-  isUnlisted(challenge: Uint8Array, now: number): boolean {
+  /**
+   * The answer to a wrong code for `challenge` when it is one `unlistedChallenge` made, under this key at any start; undefined for any other 16 bytes.
+   * It answers as a row does (`email-codes.ts`): `wrong_code` until the millisecond its row would expire (`expires <= now` ends both, whichever way the
+   * clock moved), its `MAX_ATTEMPTS`th wrong code burning it, then `code_expired`. Decided with no wait in it, so two tries at once count as two.
+   */
+  unlistedTry(challenge: Uint8Array, now: number): "wrong_code" | "code_expired" | undefined {
+    const made = this.#madeAt(challenge);
+    if (made === undefined) {
+      return undefined;
+    }
+    const id = Buffer.from(challenge).toString("base64url");
+    const expires = made + CODE_MS;
+    if (expires <= now) {
+      this.#tries.delete(id);
+      return "code_expired";
+    }
+    const tries = this.#tries.get(id) ?? this.#hold(id, expires, now);
+    if (tries.wrong >= MAX_ATTEMPTS) {
+      return "code_expired";
+    }
+    tries.wrong += 1;
+    return "wrong_code";
+  }
+
+  /** How many unlisted challenges' tries are held now. */
+  get triesHeld(): number {
+    return this.#tries.size;
+  }
+
+  #madeAt(challenge: Uint8Array): number | undefined {
     if (challenge.length !== CHALLENGE_BYTES) {
-      return false;
+      return undefined;
     }
-    const random = challenge.subarray(0, RANDOM_BYTES);
-    const tag = challenge.subarray(RANDOM_BYTES);
-    const minute = Math.floor(now / MINUTE_MS);
-    let found = false;
-    for (let made = minute - CODE_MINUTES; made <= minute; made += 1) {
-      found = timingSafeEqual(this.#tag(random, made), tag) || found;
-    }
-    return found;
+    const decipher = createDecipheriv("aes-256-ecb", this.#key, null).setAutoPadding(false);
+    const block = Buffer.concat([decipher.update(challenge), decipher.final()]);
+    return block.subarray(ZERO_FROM).every((byte) => byte === 0) ? block.readUIntBE(0, 6) : undefined;
   }
 
-  #tag(random: Uint8Array, minute: number): Buffer {
-    return createHmac("sha256", this.#key)
-      .update(random)
-      .update(String(minute))
-      .digest()
-      .subarray(0, CHALLENGE_BYTES - RANDOM_BYTES);
+  // From the front, which a Map keeps in the order first tried: expired ones go, and the first live one too while the map is full.
+  #hold(id: string, expires: number, now: number): Tries {
+    for (const [first, held] of this.#tries) {
+      if (held.expires > now && this.#tries.size < UNLISTED_TRIES_HELD) {
+        break;
+      }
+      this.#tries.delete(first);
+    }
+    const tries: Tries = { expires, wrong: 0 };
+    this.#tries.set(id, tries);
+    return tries;
   }
 }

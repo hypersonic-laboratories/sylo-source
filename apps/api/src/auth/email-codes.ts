@@ -1,7 +1,8 @@
 import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
-import { CODE_DIGITS } from "@sylo/protocol/api/auth";
+import { CODE_DIGITS, LETTER_CODE_ALPHABET, LETTER_CODE_LENGTH, type SignInCodeKind } from "@sylo/protocol/api/auth";
 import type pg from "pg";
 import * as z from "zod";
+import type { Config } from "../config.ts";
 import type { EmailLanguage } from "../mail/language.ts";
 import { CODE_MINUTES } from "../mail/templates.ts";
 import type { SignInList } from "./allowlist.ts";
@@ -27,6 +28,19 @@ const CODE_MS = CODE_MINUTES * 60_000;
 // The row's key: the client's challenge id is 16 random bytes it alone holds, so its hash names the row and gives a reader nothing to search.
 function rowId(challenge: Uint8Array): Buffer {
   return createHash("sha256").update(challenge).digest();
+}
+
+/** The codes a deployment makes and takes: a standalone server's letters, any other's digits, never both (backend API spec, rule 228). */
+export function codeKindOf(config: Pick<Config, "standalone">): SignInCodeKind {
+  return config.standalone === undefined ? "digits" : "letters";
+}
+
+/** A new code of `kind`, as it is kept and sent: each digit or letter drawn on its own, uniformly, from a CSPRNG. */
+export function drawCode(kind: SignInCodeKind): string {
+  if (kind === "digits") {
+    return String(randomInt(0, 10 ** CODE_DIGITS)).padStart(CODE_DIGITS, "0");
+  }
+  return Array.from({ length: LETTER_CODE_LENGTH }, () => LETTER_CODE_ALPHABET[randomInt(0, LETTER_CODE_ALPHABET.length)]).join("");
 }
 
 function codeHash(challenge: Uint8Array, code: string): Buffer {
@@ -62,6 +76,9 @@ async function wrongTries(client: pg.PoolClient, email: string, now: number): Pr
   return z.strictObject({ wrong: z.int() }).parse(rows[0]).wrong;
 }
 
+/** A drawn code of the deployment's kind, or the review sign-in's fixed one. */
+export type CodeMade = { readonly kind: SignInCodeKind } | { readonly fixed: string };
+
 /**
  * A new challenge for an address, and the code the email carries; or `rate_limited` once the address had its codes for the day. Every code
  * counts, used or burned, until the sweep; only one whose email didn't go out (`codeNotSent`) stops counting. `fixed` is the review sign-in's code:
@@ -73,9 +90,10 @@ export function newCode(
   pool: pg.Pool,
   email: string,
   now: number,
-  fixed?: string,
+  made: CodeMade,
   lang?: EmailLanguage,
 ): Promise<{ readonly challenge: Uint8Array; readonly code: string } | "rate_limited" | "review_paused"> {
+  const fixed = "fixed" in made ? made.fixed : undefined;
   return inTransaction(pool, async (client) => {
     // One address at a time, so requests racing for the last code of the day can't both see room for it.
     await lockAddress(client, email);
@@ -90,7 +108,7 @@ export function newCode(
       return "rate_limited";
     }
     const challenge = randomBytes(16);
-    const code = fixed ?? String(randomInt(0, 10 ** CODE_DIGITS)).padStart(CODE_DIGITS, "0");
+    const code = "fixed" in made ? made.fixed : drawCode(made.kind);
     await client.query("INSERT INTO api.email_codes (id, email, code_hash, state, created, expires, lang) VALUES ($1, $2, $3, 'live', $4, $5, $6)", [
       rowId(challenge),
       email,
@@ -150,10 +168,10 @@ export interface CodeTries {
   /** Told of a wrong code, with the address the challenge was sent to and whether it was the last the challenge allows; never the code. */
   readonly wrong?: (email: string, burned: boolean) => void;
   /**
-   * A standalone server's list of who may sign in. A challenge an unlisted address was given, kept nowhere, is answered as a wrong code for as long
-   * as a code lives; the right code for an address taken off the list since its start is too, and burns its challenge, so no user is made for it.
+   * A standalone server's list of who may sign in. A challenge an unlisted address was given, kept nowhere, is answered as a row with no right code
+   * would be; the right code for an address taken off the list since its start is a wrong one, and burns its challenge, so no user is made for it.
    */
-  readonly list?: Pick<SignInList, "allows" | "isUnlisted"> | undefined;
+  readonly list?: Pick<SignInList, "allows" | "unlistedTry"> | undefined;
   /** Told when a right code is refused because the list no longer holds its address; never the address. */
   readonly unlisted?: (() => void) | undefined;
 }
@@ -172,10 +190,9 @@ async function reviewHeld(
   return (await wrongTries(client, review.email, now)) >= REVIEW_WRONG_PER_HOUR ? "review_paused" : undefined;
 }
 
-// A challenge that takes no code: expired, but where no row holds it and it is one an unlisted address was given, kept nowhere, which answers as a
-// wrong code would while a code lives.
+// A challenge that takes no code: expired, but where no row holds it and it is one an unlisted address was given, kept nowhere, it answers as a row would.
 function endedChallenge(missing: boolean, challenge: Uint8Array, now: number, list: CodeTries["list"]): "wrong_code" | "code_expired" {
-  return missing && list?.isUnlisted(challenge, now) === true ? "wrong_code" : "code_expired";
+  return (missing ? list?.unlistedTry(challenge, now) : undefined) ?? "code_expired";
 }
 
 // The right code: it uses the challenge, but for an address the list no longer holds, whose challenge it burns, refused as a wrong code.

@@ -99,10 +99,10 @@ export const SERVER_WORDS = {
     return t`Your server wrote a code in its log`;
   },
   get printedHint() {
-    return t`Look in your server’s output for the 6-digit code.`;
+    return t`Look in your server’s output for the 8‑letter code.`;
   },
   get printedField() {
-    return t`Code from your server’s log, 6 digits`;
+    return t`Code from your server’s log, 8 letters`;
   },
   get printedResting() {
     return t`It shows a moment after you continue.`;

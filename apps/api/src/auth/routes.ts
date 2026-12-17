@@ -10,11 +10,11 @@ import {
   devSignInBodySchema,
   devSignInInput,
   emailStartBodySchema,
-  emailVerifyBodySchema,
   normalizeEmail,
   PHONE_BODY_LIMIT,
   phoneBodySchema,
   sessionBodySchema,
+  verifyBodySchemas,
 } from "@sylo/protocol/api/auth";
 import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import { decodeUtf8, parseStrictJson } from "@sylo/protocol/json";
@@ -29,7 +29,7 @@ import type { LogFields, Logger } from "../log.ts";
 import { emailLanguage } from "../mail/language.ts";
 import { acceptNonce } from "../nonces.ts";
 import { SignInList } from "./allowlist.ts";
-import { codeNotSent, codesSent, codeUnsure, newCode, takeCode } from "./email-codes.ts";
+import { codeKindOf, codeNotSent, codesSent, codeUnsure, newCode, takeCode } from "./email-codes.ts";
 import type { PhoneVerifier } from "./firebase.ts";
 import type { CodeDelivery } from "./printed-codes.ts";
 import { createSession, renewSession, revokeSession, type Session, type SessionStart, sessionById } from "./sessions.ts";
@@ -147,6 +147,7 @@ export function addAuthRoutes(app: Hono, deps: AuthDeps): void {
 
   // A standalone server's list of who may sign in, checked at the start, the verify and each renewal; none anywhere else.
   const list = deps.config.standalone === undefined ? undefined : new SignInList(deps.config.standalone);
+  const codeKind = codeKindOf(deps.config);
   // Content-free: that an address the list doesn't hold asked, and where, never which address.
   const unlisted = (at: "start" | "verify" | "renewal"): void => deps.log.event("auth.unlisted", { at });
 
@@ -248,7 +249,7 @@ export function addAuthRoutes(app: Hono, deps: AuthDeps): void {
       return reviewLimited(c, "stopped", stopped);
     }
     // Its language is kept as anyone's is (rule 210), though no email goes: the reviewer's account is what anyone's would be.
-    const created = await newCode(deps.pool, review.email, now, review.code, emailLanguage(c.req.header("accept-language")));
+    const created = await newCode(deps.pool, review.email, now, { fixed: review.code }, emailLanguage(c.req.header("accept-language")));
     if (created === "review_paused") {
       return reviewLimited(c, "paused", REVIEW_PAUSE_RETRY);
     }
@@ -271,10 +272,9 @@ export function addAuthRoutes(app: Hono, deps: AuthDeps): void {
     if (limited !== undefined) {
       return limited;
     }
-    // Past the limits a listed address meets, and counted against its source as any ask is, so a stranger probing addresses meets the source's
-    // limit; the address itself is let off again, and nothing is kept, sent or printed for it.
+    // Past the limits a listed address meets, and counted against its source and itself as any ask is, so its asks meet the same refusal on the same
+    // ask; nothing is kept, sent or printed for it.
     if (list !== undefined && !list.allows(email)) {
-      deps.sends.refused(email, now);
       unlisted("start");
       return c.json({ challenge: encodeBase64url(list.unlistedChallenge(now)) });
     }
@@ -282,7 +282,7 @@ export function addAuthRoutes(app: Hono, deps: AuthDeps): void {
       return reviewStart(c, review, now);
     }
     const language = emailLanguage(c.req.header("accept-language"));
-    const created = await newCode(deps.pool, email, now, undefined, language);
+    const created = await newCode(deps.pool, email, now, { kind: codeKind }, language);
     if (created === "rate_limited" || created === "review_paused") {
       return refuse(c, "rate_limited");
     }
@@ -297,7 +297,8 @@ export function addAuthRoutes(app: Hono, deps: AuthDeps): void {
     if (deps.codes === undefined) {
       return refuse(c, "email_unavailable");
     }
-    const body = await readBody(c, emailVerifyBodySchema);
+    // The other kind's code is refused here, as any body of another shape is, before any challenge is looked at.
+    const body = await readBody(c, verifyBodySchemas[codeKind]);
     const now = deps.now();
     const source = sourceOf(c);
     const review = reviewLogin();

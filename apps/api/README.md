@@ -50,8 +50,8 @@ address, a code, a challenge, a secret or a token; the one line a standalone ser
 | Route | Takes | Answers |
 |---|---|---|
 | `POST /auth/dev` | `name`, `at`, `nonce`, optional `identity`, `sig`: a dev user's name and an Ed25519 signature, by the key `DEV_SIGN_IN_KEYS` lists for them, over `sylo-dev-sign-in/1`, this backend's own origin, the environment, the name, `at`, `nonce` and `identity` (or nothing), one per line. `at` within 60 s of now, `nonce` used once | A new session. Not in production or on a standalone server, nor where `DEV_SIGN_IN_KEYS` or the backend's origin is unset: 404 `not_found` |
-| `POST /auth/email/start` | `email`: an ASCII address, lower-cased | `{"challenge"}`, once a 6-digit code is sent there through Cloudflare Email Sending. Ten codes per address a day, every one counted, used or not, until a day passes (`rate_limited`); a code whose email Cloudflare refused counts for nothing, and one whose send ended with no answer either way (after a second try) counts, as it may have gone out (both `email_failed`); `email_unavailable` without `CLOUDFLARE_EMAIL_TOKEN`, but on a standalone server, which prints the code instead. There, only for an address `ALLOWED_EMAILS` lists: any other gets a challenge all the same, past the same limits and counted against its source as any ask is, with nothing kept, sent or counted for the address |
-| `POST /auth/email/verify` | `challenge`, `code`, optional `identity` | A new session, for the address's user, made on its first sign-in. A code works once, for 10 minutes; five wrong codes burn the challenge (`wrong_code`, then `code_expired`). On a standalone server a challenge an unlisted address was given takes no code (`wrong_code` for its 10 minutes, then `code_expired`), nor does one for an address taken off the list since (`wrong_code`), and no user is made for either |
+| `POST /auth/email/start` | `email`: an ASCII address, lower-cased | `{"challenge"}`, once a 6-digit code is sent there through Cloudflare Email Sending. Ten codes per address a day, every one counted, used or not, until a day passes (`rate_limited`); a code whose email Cloudflare refused counts for nothing, and one whose send ended with no answer either way (after a second try) counts, as it may have gone out (both `email_failed`); `email_unavailable` without `CLOUDFLARE_EMAIL_TOKEN`, but on a standalone server, which prints the code instead. There, only for an address `ALLOWED_EMAILS` lists: any other gets a challenge all the same, past the same limits and counted against its source and itself as any ask is, with nothing kept or sent for it |
+| `POST /auth/email/verify` | `challenge`, `code`, optional `identity` | A new session, for the address's user, made on its first sign-in. A code works once, for 10 minutes; five wrong codes burn the challenge (`wrong_code`, then `code_expired`). On a standalone server a challenge an unlisted address was given takes no code: it is answered as a row would be, `wrong_code` to the millisecond of its 10 minutes, burned by the fifth, then `code_expired`, across a restart too; nor does one for an address taken off the list since (`wrong_code`), and no user is made for either |
 | `POST /auth/token` | `session`: the session's secret | `{"backendToken", "edgeToken", "expires"}`, and the session now ends 30 days from now (never past a year from its sign-in); `unauthenticated` once it ended. One statement, so a sign-out racing it never comes undone. On a standalone server a session whose user's address is no longer listed is ended instead (`unauthenticated`) |
 | `POST /auth/sign-out` | `session` | `{}`, whether or not the session was still live |
 | `POST /auth/phone` | With `Authorization: Bearer <backend token>`: `idToken`, the ID token Firebase's phone step gave the app | `{"phoneVerified"}`, the time in ms the session's user is now phone-verified from. `phone_refused` (400) for a token that isn't Firebase's for this project, from a phone sign-in made in the last 10 minutes, naming a phone number; `phone_unavailable` (503) without `FIREBASE_PROJECT_ID`, or while Google's keys can't be fetched; `unauthenticated` without a live session's backend token |
@@ -318,24 +318,26 @@ what it has of ours, which is nothing:
   an hour and keep the owner from getting one until the hour has passed. The start line's `source` says which it counts by: `connection` or
   `header`.
 - **Who may sign in.** `ALLOWED_EMAILS` lists the addresses that may sign in, and registration is otherwise closed. An address not on it is
-  answered at `POST /auth/email/start` as a listed one is, with a challenge: its ask meets the same limits and counts against its source, as any
-  ask does, so a stranger probing addresses meets the source's limit, but nothing is kept, sent, printed or counted for the address; the output
-  gets one content-free `auth.unlisted` line (`at: "start"`), and a code tried for that challenge is refused `wrong_code`, as a wrong code is, until
-  the code's 10 minutes are up, then `code_expired`. A verify for an address taken off the list after its start is refused `wrong_code` too, and
+  answered at `POST /auth/email/start` as a listed one is, with a challenge: its ask meets the same limits and counts against its source and the
+  address itself, in memory, as any ask does, so it meets `rate_limited` on the same ask as a listed one, with the same wait; nothing is kept, sent
+  or printed for it, and the output gets one content-free `auth.unlisted` line (`at: "start"`). Its challenge is one AES block under
+  `UNLISTED_CHALLENGE_KEY` holding the millisecond it was made (`src/auth/allowlist.ts`), so a code tried for it is answered as one tried for a
+  row: `wrong_code` until that millisecond's 10 minutes are up, the fifth wrong one the last, then `code_expired`, across a restart too. Its wrong
+  codes are counted in memory, at most 40,000 challenges' at once (the first tried dropped past that); the limits' counts hold at most 10,000
+  sources and 10,000 addresses a window, the first counted dropped past that. A verify for an address taken off the list after its start is refused `wrong_code` too, and
   makes no user. At `POST /auth/token` a session whose user's address is no longer listed is ended (`unauthenticated`), so taking an address off
   ends that person's sessions within a token's 15 minutes. The list decides who has an account on the server, and nothing their Sylo does.
 
-  What holds is that the start's answer has the same shape and status for a listed and an unlisted address. These still tell them apart, so who
-  is listed is no secret from someone who tries: a listed address reaches `rate_limited` (limit `address`, five an hour, ten a day) after its own asks and an
-  unlisted one never does; an unlisted address's challenge never burns after five wrong codes, and lives to the minute rather than exactly ten;
-  the time an answer takes, as a listed address's start writes a row and, with a sender, sends an email; and after a restart an unlisted
-  address's challenge reads `code_expired` at once, as its tag's key was the process's, while a listed one still reads `wrong_code` for up to
-  10 minutes.
+  What holds is that the start's and the verify's answers are the same for a listed and an unlisted address, refusals and waits included. These
+  still tell them apart, each at a cost: the time an answer takes, as a listed address's start writes a row and, with a sender, sends an email;
+  the database's 10 codes a day for a listed address, which refuse it `rate_limited` with no `Retry-After` once the counts in memory start afresh
+  (at midnight UTC, or a restart); a sender that refuses an address (`email_failed`); the backend's own hour and day, which count listed
+  addresses' codes alone; and a restart, or 40,000 other unlisted challenges tried within one's 10 minutes, which forget that one's wrong codes.
 - **The printed code.** With no mail sender set (`CLOUDFLARE_EMAIL_TOKEN` unset), a listed address's sign-in code is written to standard error as
   one plain line, outside the structured log on standard output and never to an error tracker:
 
   ```
-  Sylo sign-in code for person@example.com: 123456 (it works once, for 10 minutes)
+  Sylo sign-in code for person@example.com: BCDF-GHJK (it works once, for 10 minutes)
   ```
 
   It is the one place a log of this backend holds an address or a code (`src/auth/printed-codes.ts`). No other email goes without a sender. Anyone
@@ -353,6 +355,7 @@ open edition, which the image's default command starts, refuses to start, servin
 | `SYLO_ENV` | yes | `local`, `staging`, `production` or `standalone`, a server a person runs by themselves ("A standalone server") |
 | `STANDALONE_ENVIRONMENT` | no | On a standalone server, the environment it checks every signature, chain and proof under: `production` when unset, which the apps a store ships sign as, or `staging`, for testing with staging's builds. Any other value, an empty one included, refuses the start, and so does the variable under any other `SYLO_ENV` |
 | `ALLOWED_EMAILS` | with `standalone` | Who may sign in to a standalone server: 1 to 64 addresses the sign-in form takes, comma-separated, in any case (matched lower-cased). Required there and refused under any other `SYLO_ENV`; a refusal names the variable, never an address |
+| `UNLISTED_CHALLENGE_KEY` | with `standalone` | The key a standalone server makes its challenges for addresses off its list under: 32 bytes in lowercase hex, secret, which the server's image makes when its volume lacks it and keeps (`unlisted.env`). Required there and refused under any other `SYLO_ENV`; a refusal names the variable, never the value; empty counts as unset |
 | `SERVER_KEY_ID` | with `standalone` | The key id of the server's identity key, base64url of 32 bytes, as the server made it (`server-key`): its crypto core is made for that server, so it takes only accounts made for it. Public; the key itself is the edge's alone. Required there and refused under any other `SYLO_ENV`, whose core would then refuse every account of Sylo's own; empty counts as unset |
 | `SYLO_EDITION` | no | The edition the deployment runs, `commercial` or `open`: it must be the one the process's entry starts ("Running it"), or the process refuses to serve or migrate (`config.invalid` naming `SYLO_EDITION`), so a start command naming the wrong entry fails its deploy. A value that is neither, an empty one included, is refused too. Unset, the open edition starts and the commercial entry refuses, so a commercial deployment always sets it |
 | `DATABASE_URL` | yes | `postgres://user:password@host:port/database`, with no TLS parameters. A host percent-encoded from a `/` is the folder of Postgres's unix socket, as libpq writes it (`postgres://user:password@%2Frun%2Fpostgresql/database`), which takes `DATABASE_TLS=off` |

@@ -135,7 +135,27 @@ On a machine with 2 GB of memory, the image idled at 638 MiB (`docker stats`, no
 Running it:
 
 - **The sign-in code.** With no mail sender, each code is printed in the container's output beside the address it is for:
-  `docker logs sylo 2>&1 | grep "sign-in code"`.
+  `docker logs sylo 2>&1 | grep "sign-in code"`. Its codes, printed or emailed, are 8 letters in two groups of four, such as `BCDF-GHJK`, and
+  never hold a digit: the app on your server sends it nothing with a digit in it, as a code of digits is one Sylo's own service sent.
+- **A code nobody asked for** (a line in the output, or an email, for an address on your list, when no one with that address was signing in)
+  means someone else asked for it: to find out whether that address is on your list, or to use up its codes so it can't get one. They can't read
+  the code, which only the output or that address's mailbox holds. The server answers an address that isn't on the list exactly as one that is,
+  refusals included, so a few asks tell them nothing; an ask for an address not on the list prints no code, only a line holding
+  `"event":"auth.unlisted"`, which names no address. An address gets at most 5 codes in a clock hour, 10 in a day (UTC) and 10 in any 24 hours,
+  and each source address may ask 4 times an hour and 8 a day, whichever addresses it asks for.
+
+  Only signing in on a new device needs a code: the first time, or again after signing out or leaving the server. A device that is already
+  signed in keeps its session without a code, whatever anyone asks. To get back in while an address's codes are used up:
+
+  - Add the new device from one that is still signed in ("Add a device"): one of the two shows a code, you type it on the other, and the
+    signed-in one approves. No email code is needed.
+  - Wait: the hour's 5 start afresh at the next clock hour; after 10, the next comes once the oldest of them is a day old.
+  - Restart the server (`docker restart sylo`): it forgets the counts it keeps in memory, each address's hour and day and each source's, so an
+    address that hasn't had 10 codes in the last 24 hours gets one again at once. The database's count of 10 in any 24 hours stays.
+
+  Where every client arrives as one address (Docker Desktop, rootless Docker or a daemon with `iptables` off, above), everyone shares one source's
+  4 asks an hour and 8 a day: 4 asks from anywhere, for any address, on the list or not, keep everyone from getting a code until the hour ends.
+  Run it on a rootful daemon, or with `--network host` on Linux.
 - **After a power loss or a hard reset,** Docker's log file can end in a torn line, and plain `docker logs` then stops there
   (`error from daemon in stream: Error grabbing logs`), showing nothing newer. `docker logs --tail 200 sylo` still reads the newest lines.
 - **A start that refuses** (exit 2: a setting missing or malformed, a key file lost or emptied) is started again by `--restart unless-stopped`, over
@@ -193,7 +213,7 @@ The volume, `/data`:
 | `objects/` | `sylo-edge` | Every account's Durable Objects, in workerd's SQLite |
 | `blobs/` | `sylo-api` | The backend's blobs (`BLOB_DIR`), linked into place once checked, so the file system must take hard links (the start checks) |
 | `caddy/` | `sylo-front` | The certificates and the ACME account; losing it means new orders, which Let's Encrypt limits per address |
-| `keys/` | root, `0711` | `backend.env` (`sylo-api`), `edge.env` (`sylo-edge`), `database.env` (`sylo-api`) and `server.env` (`sylo-edge`, the server's identity key), each `0600`, given its owner and mode again at every start, an empty one stopping the start by name; and `server-id.env` (root, `0644`), the key's public id, which the backend and the edge both read |
+| `keys/` | root, `0711` | `backend.env` (`sylo-api`), `edge.env` (`sylo-edge`), `database.env` (`sylo-api`) and `server.env` (`sylo-edge`, the server's identity key) and `unlisted.env` (`sylo-api`, the key of its challenges for addresses off the list), each `0600`, given its owner and mode again at every start, an empty one stopping the start by name; and `server-id.env` (root, `0644`), the key's public id, which the backend and the edge both read |
 
 One volume is one file system, so the blobs and Postgres share its disk, and a full disk stops both. To keep blobs on another disk, mount a second
 volume at `/data/blobs` (`-v sylo-blobs:/data/blobs` beside `-v sylo-data:/data`): the start takes the folder as it finds it, gives it to the
@@ -201,7 +221,9 @@ backend's user and checks it takes hard links.
 
 Made at the first start and kept: the session tokens' key pair and the edge's service key (by the backend's own `session-key` and
 `service-key` tools), the edge's `HOME_TOKEN_KEY`, the inside database's password, and the server's identity key (by the crypto core, through the
-backend's `server-key` tool, run as the edge's user so the backend's never holds it).
+backend's `server-key` tool, run as the edge's user so the backend's never holds it). The backend's `UNLISTED_CHALLENGE_KEY`, which a challenge
+for an address off the list is made under so it outlives a restart, is made at any start whose volume lacks it, a volume an earlier image set up
+included; losing it only ends such challenges early.
 
 The identity key is never made again over one the volume had: it is the identity of every account on the server, which every app set up for it
 pinned, so another key is another server to them, and the accounts on it can't be opened. A start finding `server.env` gone from a volume that had
@@ -255,6 +277,9 @@ slash, capitals, a trailing slash), the address headers when a client forges `CF
 one request from outside the container through a published port, with the address it arrived as. `paths` asks the same paths of the whole server and
 checks each answer and which layer gave it. `forged` sends 40 pairing lookups that find nothing, each forging another `X-Real-IP`, and expects the
 31st to wait: the backend counts each by the address it really came from, so a forged header buys no new allowance. `signin` tries the printed code.
+`restart` stops and starts the server, which keeps its keys and database; a wrong code tried after it on the challenges a listed and an unlisted address
+were given before it answers alike; and a start on the volume with `unlisted.env` taken off, as an earlier image left it, makes that file again and
+keeps every other key.
 `identity` asks the server for its proof through the front door as an app does, with the crypto core of the repository's own build as the app's: the
 proof verifies, the fingerprint the client computes from the proof's key is the one the banner printed, an install pinned to that key passes and
 refuses a replayed answer and one for another address, the key files have their owners and modes, the edge's log of the route holds its status alone,

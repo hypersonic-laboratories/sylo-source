@@ -1,7 +1,7 @@
-// The secrets that are ours in the cloud, made by the image at its first start and kept on its volume, never handled by the person: the session
-// tokens' key pair and the edge's service key (by the backend's own tools), the edge's HOME_TOKEN_KEY, the inside database's password, and the server's
-// identity key (by the crypto core, through the backend's server-key tool). One env file per reader, readable by it alone: the backend and workerd each
-// read their own when they start, and nothing prints a key. The server key's id is public and read by both.
+// The secrets that are ours in the cloud, made by the image at its first start and kept on its volume, never handled by the person: the session tokens'
+// key pair and the edge's service key (by the backend's own tools), the edge's HOME_TOKEN_KEY, the inside database's password, the server's identity key
+// (by the crypto core, through the backend's server-key tool) and the backend's key for unlisted addresses' challenges. One env file per reader, readable
+// by it alone: the backend and workerd each read their own when they start, and nothing prints a key. The server key's id is public and read by both.
 import { Refusal } from "./files.ts";
 import { ROOT, USERS, type User, VOLUME } from "./layout.ts";
 import { type OwnDatabaseAnswer, unansweredSaid } from "./own-database.ts";
@@ -16,6 +16,8 @@ export const KEY_FILES = {
   server: `${VOLUME.keys}/server.env`,
   /** Its key id (`SERVER_KEY_ID`), public, which the backend and the edge both read, and by which a later start knows this volume had a key. */
   serverId: `${VOLUME.keys}/server-id.env`,
+  /** The key the backend makes its challenges for addresses off the list under (`UNLISTED_CHALLENGE_KEY`), the backend's alone. */
+  unlisted: `${VOLUME.keys}/unlisted.env`,
 } as const;
 
 /** The names each file holds, which the edge's configuration binds without reading a value. */
@@ -24,6 +26,7 @@ export const BACKEND_SECRETS = ["SESSION_TOKEN_KEY", "SESSION_TOKEN_KEYS", "SERV
 /** The server key's file and its id's, which the edge's configuration binds too; the backend reads only the id's. */
 export const SERVER_SECRET = "SERVER_KEY";
 export const SERVER_KEY_ID = "SERVER_KEY_ID";
+export const UNLISTED_SECRET = "UNLISTED_CHALLENGE_KEY";
 
 /** A server key's public parts, as the crypto core computes them: base64url of its identity and of its key id, and the fingerprint the start prints. */
 export interface ServerKeyPublic {
@@ -95,6 +98,19 @@ export async function ensureKeys(io: SecretsIo): Promise<"made" | "kept"> {
     envLine("SESSION_TOKEN_KEYS", sessionPublic) + envLine("EDGE_SERVICE_KEY", service.private) + envLine("HOME_TOKEN_KEY", io.randomHex(32)),
     USERS.edge,
   );
+  return "made";
+}
+
+/**
+ * The key of the backend's challenges for addresses its list doesn't hold, made apart from the others whenever the volume lacks it: so a volume set up
+ * before there was one gets it at its next start, and each other file stays as it was. Losing it only ends those challenges early.
+ */
+export function ensureUnlistedKey(io: Pick<SecretsIo, "exists" | "isEmpty" | "secure" | "write" | "randomHex">): "made" | "kept" {
+  if (io.exists(KEY_FILES.unlisted)) {
+    keepFile(io, KEY_FILES.unlisted, USERS.backend);
+    return "kept";
+  }
+  io.write(KEY_FILES.unlisted, envLine(UNLISTED_SECRET, io.randomHex(32)), USERS.backend);
   return "made";
 }
 

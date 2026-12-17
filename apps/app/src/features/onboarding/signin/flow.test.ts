@@ -1,21 +1,23 @@
 // Sign-in on the designed look drives src/core's SignInClient as src/core's own screen does: the same calls with the same arguments, the
 // same checks before them, the same lines; a refused code shakes and empties, a right one seals and only then hands the session on, once.
-import { describe, expect, it, vi } from "vitest";
 
+import type { SignInCodeKind } from "@sylo/protocol/api/auth";
+import { describe, expect, it, vi } from "vitest";
 import type { Credential } from "../../../core/auth/credentials";
 import { PENDING_MS, type PendingSignIn } from "../../../core/auth/pending-sign-in";
-import type { SignedIn, SignInProblem, SignInResult } from "../../../core/auth/sign-in-client";
-import { FIRST_VIEW, KEEP_MS, LINES, problemLine, RESEND_S, SignInFlow } from "./flow";
+import { type FetchFn, type SignedIn, SignInClient, type SignInProblem, type SignInResult } from "../../../core/auth/sign-in-client";
+import { codeWells, FIRST_VIEW, KEEP_MS, LINES, problemLine, RESEND_S, SignInFlow } from "./flow";
 
 const CHALLENGE = "challenge-1";
 const SIGNED_IN: SignedIn = { session: "session-secret", user: "user-1", backendToken: "b", edgeToken: "e", expires: 1 };
 
 /** A backend that answers as the test says, and records each call as src/core's client would make it. */
-function backend() {
+function backend(codes: SignInCodeKind = "digits") {
   const calls: unknown[][] = [];
   const starts: SignInResult<string>[] = [];
   const verifies: SignInResult<SignedIn>[] = [];
   const client = {
+    codes,
     startEmail: vi.fn(async (email: string) => {
       calls.push(["startEmail", email]);
       return starts.shift() ?? { ok: true as const, value: CHALLENGE };
@@ -30,9 +32,11 @@ function backend() {
 
 const refuse = (problem: SignInProblem) => ({ ok: false as const, problem });
 
-function setup(options: { readonly identity?: string | undefined; readonly keep?: (credential: Credential) => Promise<void> } = {}) {
+function setup(
+  options: { readonly identity?: string | undefined; readonly keep?: (credential: Credential) => Promise<void>; readonly codes?: SignInCodeKind } = {},
+) {
   const identity = "identity" in options ? options.identity : "identity-key";
-  const b = backend();
+  const b = backend(options.codes);
   const signedIn: Credential[] = [];
   // what the device keeps of a code on its way: the last save, none after a forget
   const kept: { pending: PendingSignIn | undefined } = { pending: undefined };
@@ -71,7 +75,7 @@ describe("the email step", () => {
     const { flow, calls } = await atCode();
     // the address as typed: the client trims it, as it does for src/core's screen
     expect(calls).toEqual([["startEmail", "  Someone@Example.com "]]);
-    expect(flow.view).toMatchObject({ step: "code", sentTo: "Someone@Example.com", digits: "", status: "idle", left: RESEND_S, line: null, sending: false });
+    expect(flow.view).toMatchObject({ step: "code", sentTo: "Someone@Example.com", code: "", status: "idle", left: RESEND_S, line: null, sending: false });
   });
 
   it("refuses an address the backend wouldn't take without asking it, and says how one looks", async () => {
@@ -143,11 +147,11 @@ describe("the code step", () => {
   it("spends no try on a keystroke that leaves the same six (a whole code already in the wells)", async () => {
     const b = backend();
     const flow = new SignInFlow(() => ({ client: b.client, identity: async () => undefined, onSignedIn: () => {} }), {
-      view: { step: "code", sentTo: "someone@example.com", digits: "123456" },
+      view: { step: "code", sentTo: "someone@example.com", code: "123456" },
       challenge: CHALLENGE,
     });
     await flow.typeCode("1234567");
-    expect(flow.view.digits).toBe("123456");
+    expect(flow.view.code).toBe("123456");
     expect(b.calls).toEqual([]);
   });
 
@@ -164,10 +168,10 @@ describe("the code step", () => {
     s.verifies.push(refuse("wrong_code"));
     await s.flow.typeCode(" 123-456 ");
     expect(s.calls[1]).toEqual(["verifyEmail", CHALLENGE, "123456", "identity-key"]);
-    expect(s.flow.view.digits).toBe("123456");
+    expect(s.flow.view.code).toBe("123456");
     s.flow.settleWrong();
     await s.flow.typeCode("1234567");
-    expect(s.flow.view.digits).toBe("123456");
+    expect(s.flow.view.code).toBe("123456");
     await s.flow.typeCode("1234567");
     expect(s.calls).toHaveLength(3);
   });
@@ -176,11 +180,11 @@ describe("the code step", () => {
     const s = await atCode();
     s.verifies.push(refuse("wrong_code"));
     await s.flow.typeCode("111111");
-    expect(s.flow.view).toMatchObject({ status: "wrong", digits: "111111", line: { text: problemLine("wrong_code"), tone: "danger" } });
+    expect(s.flow.view).toMatchObject({ status: "wrong", code: "111111", line: { text: problemLine("wrong_code"), tone: "danger" } });
     await s.flow.typeCode("2");
-    expect(s.flow.view.digits).toBe("111111");
+    expect(s.flow.view.code).toBe("111111");
     s.flow.settleWrong();
-    expect(s.flow.view).toMatchObject({ status: "idle", digits: "" });
+    expect(s.flow.view).toMatchObject({ status: "idle", code: "" });
     expect(s.signedIn).toEqual([]);
     s.flow.finish();
     expect(s.signedIn).toEqual([]);
@@ -198,7 +202,7 @@ describe("the code step", () => {
       const s = await atCode();
       s.verifies.push(refuse(problem));
       await s.flow.typeCode("111111");
-      expect(s.flow.view).toMatchObject({ status: "idle", digits: "", left: RESEND_S, line: { text: problemLine(problem), tone: "danger" } });
+      expect(s.flow.view).toMatchObject({ status: "idle", code: "", left: RESEND_S, line: { text: problemLine(problem), tone: "danger" } });
     }
   });
 
@@ -217,7 +221,7 @@ describe("the code step", () => {
     expect(s.flow.view.status).toBe("checking");
     // the wells hold still while it's checked: nothing typed lands
     await s.flow.typeCode("1");
-    expect(s.flow.view.digits).toBe("123456");
+    expect(s.flow.view.code).toBe("123456");
     await s.flow.verify("123456");
     expect(s.flow.backToEmail()).toBe(false);
     answer({ ok: true, value: SIGNED_IN });
@@ -239,7 +243,7 @@ describe("the code step", () => {
     await s.flow.typeCode("12");
     expect(await s.flow.resend()).toBe(true);
     expect(s.calls[1]).toEqual(["startEmail", "Someone@Example.com"]);
-    expect(s.flow.view).toMatchObject({ digits: "", left: RESEND_S, line: { text: LINES.newCode, tone: "tertiary" } });
+    expect(s.flow.view).toMatchObject({ code: "", left: RESEND_S, line: { text: LINES.newCode, tone: "tertiary" } });
     // the new code goes with the new challenge
     await s.flow.typeCode("123456");
     expect(s.calls[2]).toEqual(["verifyEmail", "challenge-2", "123456", "identity-key"]);
@@ -272,7 +276,7 @@ describe("the code step", () => {
     await s.flow.typeCode("111111");
     await s.flow.verify("111111");
     expect(s.calls.filter(([name]) => name === "verifyEmail")).toEqual([]);
-    expect(s.flow.view).toMatchObject({ digits: "", status: "idle" });
+    expect(s.flow.view).toMatchObject({ code: "", status: "idle" });
     sent({ ok: true, value: "challenge-2" });
     await resending;
     await s.flow.typeCode("222222");
@@ -318,9 +322,135 @@ describe("the code step", () => {
   it("goes back to the address as typed, and a code typed after that goes nowhere", async () => {
     const s = await atCode();
     expect(s.flow.backToEmail()).toBe(true);
-    expect(s.flow.view).toMatchObject({ step: "email", email: "  Someone@Example.com ", digits: "" });
+    expect(s.flow.view).toMatchObject({ step: "email", email: "  Someone@Example.com ", code: "" });
     await s.flow.verify("123456");
     expect(s.calls).toHaveLength(1);
+  });
+});
+
+/** What a person may type, paste or have filled in that holds a digit: our cloud's code as it comes, dressed as a letter code, in any script. */
+const WITH_DIGITS = [
+  "1",
+  "BCDF1",
+  "123456",
+  " 123-456 ",
+  "BC123456",
+  "BCDFGHJ1",
+  "BCDF-1234",
+  "１２３４５６",
+  "BCDFGHJ１",
+  "١٢٣٤٥٦",
+  "BCDF-GHJ٣",
+  "۱۲۳۴۵۶",
+  "BCDFGHJ²",
+  "Sylo sign-in code for someone@example.com: BCDF-GHJK (it works once, for 10 minutes)",
+];
+
+describe("the code step on a server of the person's own", () => {
+  const atLetters = () => atCode({ codes: "letters" });
+
+  it("takes eight letters: a code typed in lower case, with spaces or a hyphen, goes as its capitals once whole", async () => {
+    const s = await atLetters();
+    expect([s.flow.codes, codeWells(s.flow.codes), codeWells("digits")]).toEqual(["letters", 8, 6]);
+    await s.flow.typeCode("bcdf");
+    await s.flow.typeCode("bcdf-ghj");
+    expect([s.flow.view.code, s.calls.length]).toEqual(["BCDFGHJ", 1]);
+    await s.flow.typeCode("bcdf-ghjk");
+    expect(s.calls[1]).toEqual(["verifyEmail", CHALLENGE, "BCDFGHJK", "identity-key"]);
+    expect(s.flow.view).toMatchObject({ code: "BCDFGHJK", status: "right" });
+  });
+
+  it("pasted whole, goes at once, and a ninth letter spends no try on the same eight", async () => {
+    const s = await atLetters();
+    s.verifies.push(refuse("wrong_code"));
+    await s.flow.typeCode(" BCDF GHJK\n");
+    expect(s.calls[1]).toEqual(["verifyEmail", CHALLENGE, "BCDFGHJK", "identity-key"]);
+    s.flow.settleWrong();
+    await s.flow.typeCode("BCDFGHJK");
+    await s.flow.typeCode("BCDFGHJKM");
+    expect(s.calls).toHaveLength(3);
+  });
+
+  it("sends nothing for a text holding a digit, typed, pasted or filled in, in any script: the wells empty and the line says why", async () => {
+    for (const typed of WITH_DIGITS) {
+      const s = await atLetters();
+      await s.flow.typeCode("BCDFGHJ");
+      await s.flow.typeCode(typed);
+      expect(s.calls, typed).toEqual([["startEmail", "  Someone@Example.com "]]);
+      expect(s.flow.view, typed).toMatchObject({ code: "", status: "idle", line: { text: LINES.digitCode, tone: "danger" } });
+      // asked to check it straight, as a screen that skipped the field would: still nothing sent
+      await s.flow.verify(typed);
+      expect(s.calls, typed).toHaveLength(1);
+      expect(s.flow.view.line).toEqual({ text: LINES.digitCode, tone: "danger" });
+    }
+  });
+
+  it("sends no letters outside its alphabet: with all eight in it says which letters its codes never have, keeps them to fix, and clears at the next change", async () => {
+    const s = await atLetters();
+    await s.flow.typeCode("ABCDEFG");
+    expect([s.flow.view.code, s.flow.view.line]).toEqual(["ABCDEFG", null]);
+    await s.flow.typeCode("ABCDEFGH");
+    expect([s.flow.view.code, s.flow.view.line, s.calls.length]).toEqual(["ABCDEFGH", { text: LINES.outsideLetters, tone: "danger" }, 1]);
+    // a ninth letter on the full wells changes nothing, the line included
+    await s.flow.typeCode("ABCDEFGHJ");
+    expect([s.flow.view.code, s.flow.view.line, s.calls.length]).toEqual(["ABCDEFGH", { text: LINES.outsideLetters, tone: "danger" }, 1]);
+    await s.flow.typeCode("BCDFGHJ");
+    expect([s.flow.view.code, s.flow.view.line, s.calls.length]).toEqual(["BCDFGHJ", null, 1]);
+    await s.flow.typeCode("BCDFGHJK");
+    expect(s.calls[1]).toEqual(["verifyEmail", CHALLENGE, "BCDFGHJK", "identity-key"]);
+    expect(problemLine("digit_code")).toBe(LINES.digitCode);
+  });
+
+  it("never sends a code cut out of a longer paste: the wells keep what they held and the line says how many letters a code has", async () => {
+    for (const pasted of ["BCDFGHJKM", "SYNC BCDFGHJK", "BCDFGHJKBCDFGHJK", " bcdf-ghjk-m "]) {
+      const s = await atLetters();
+      await s.flow.typeCode("BC");
+      await s.flow.typeCode(pasted);
+      expect([s.flow.view.code, s.flow.view.line, s.calls.length], pasted).toEqual(["BC", { text: LINES.enterLetters, tone: "danger" }, 1]);
+    }
+  });
+
+  it("sends a code copied with a mark after it, and one pasted after full wells that hold a wrong one", async () => {
+    const marked = await atLetters();
+    await marked.flow.typeCode("BCDF-GHJK.");
+    expect(marked.calls[1]).toEqual(["verifyEmail", CHALLENGE, "BCDFGHJK", "identity-key"]);
+    const wrong = await atLetters();
+    await wrong.flow.typeCode("ABCDEFGH");
+    expect([wrong.flow.view.line?.text, wrong.calls.length]).toEqual([LINES.outsideLetters, 1]);
+    await wrong.flow.typeCode("ABCDEFGHBCDF-GHJK");
+    expect(wrong.calls[1]).toEqual(["verifyEmail", CHALLENGE, "BCDFGHJK", "identity-key"]);
+  });
+
+  it("makes no request at all for a text holding a digit, through the real client: only the start reaches the server", async () => {
+    const asked: string[] = [];
+    const fetchFn: FetchFn = async (url, init) => {
+      asked.push(`${new URL(url).pathname} ${String(init.body)}`);
+      return new Response(JSON.stringify({ challenge: "AAAAAAAAAAAAAAAAAAAAAA" }), { status: 200 });
+    };
+    for (const typed of WITH_DIGITS) {
+      asked.length = 0;
+      const flow = new SignInFlow(() => ({
+        client: new SignInClient("https://sylo.example.com", fetchFn, "letters"),
+        identity: async () => undefined,
+        onSignedIn: () => {},
+      }));
+      flow.typeEmail("someone@example.com");
+      expect(await flow.sendCode()).toBe("sent");
+      await flow.typeCode(typed);
+      await flow.verify(typed);
+      expect(asked, typed).toEqual(['/auth/email/start {"email":"someone@example.com"}']);
+    }
+  });
+
+  it("is the unpinned path's as it was where the backend is Sylo's own: digits alone, and letters never kept", async () => {
+    const s = await atCode();
+    expect(s.flow.codes).toBe("digits");
+    await s.flow.typeCode("BCDFGHJK");
+    expect([s.flow.view.code, s.calls.length]).toEqual(["", 1]);
+    await s.flow.typeCode("１２３４５６");
+    expect([s.flow.view.code, s.calls.length, s.flow.view.line]).toEqual(["", 1, null]);
+    await s.flow.typeCode("123456");
+    expect(s.calls[1]).toEqual(["verifyEmail", CHALLENGE, "123456", "identity-key"]);
   });
 });
 
@@ -334,7 +464,7 @@ describe("sent back to sign in once more", () => {
     expect(s.flow.view).toMatchObject({ step: "code", status: "right" });
     s.flow.finish();
     s.flow.again();
-    expect(s.flow.view).toMatchObject({ step: "email", email: "  Someone@Example.com ", status: "idle", digits: "", line: null });
+    expect(s.flow.view).toMatchObject({ step: "email", email: "  Someone@Example.com ", status: "idle", code: "", line: null });
     // a new code, a new challenge: the sign-in goes as the first did
     s.starts.push({ ok: true, value: "challenge-2" });
     expect(await s.flow.sendCode()).toBe("sent");
@@ -376,7 +506,7 @@ describe("a code on its way across an app restart", () => {
       step: "code",
       email: "Someone@Example.com",
       sentTo: "Someone@Example.com",
-      digits: "",
+      code: "",
       status: "idle",
       left: RESEND_S - 12,
       line: null,
@@ -404,7 +534,7 @@ describe("a code on its way across an app restart", () => {
     await s.flow.typeCode("000000");
     expect(s.flow.view).toMatchObject({ step: "code", status: "wrong", line: { text: problemLine("wrong_code"), tone: "danger" } });
     s.flow.settleWrong();
-    expect(s.flow.view).toMatchObject({ step: "code", status: "idle", digits: "" });
+    expect(s.flow.view).toMatchObject({ step: "code", status: "idle", code: "" });
     expect(s.kept.pending).toMatchObject({ challenge: CHALLENGE });
   });
 

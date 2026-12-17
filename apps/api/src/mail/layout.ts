@@ -12,7 +12,7 @@ import { MARK_CID, MARK_SIZE, markAttachment } from "./mark.ts";
 export type Block =
   /** A paragraph of our own words. */
   | { readonly kind: "text"; readonly text: string }
-  /** A one-time code, drawn large, on its own, easy to read and copy. Digits only. */
+  /** A one-time code, drawn large, on its own, easy to read and copy: digits, or a standalone server's letters in two groups of four. */
   | { readonly kind: "code"; readonly code: string }
   /** A short list of facts as label and value rows: what happened, on which device, when. */
   | { readonly kind: "facts"; readonly rows: readonly { readonly label: string; readonly value: string }[] };
@@ -105,13 +105,14 @@ export function checkedUrl(url: string): string {
   return parsed.href;
 }
 
-const CODE = /^[0-9]{4,10}$/;
+// Drawn into the HTML as it is, so held to these characters: digits, or a standalone server's two groups of four letters.
+const CODE = /^(?:[0-9]{4,10}|[A-Z]{4}-[A-Z]{4})$/;
 
 /** Draws an email in the layout, its mark named by `cid:` (a preview swaps in a data: URL a browser can show: ./preview.ts). */
 export function renderEmail(parts: EmailParts): RenderedEmail {
   for (const block of parts.blocks) {
     if (block.kind === "code" && !CODE.test(block.code)) {
-      throw new RangeError("a code is digits");
+      throw new RangeError("a code is digits, or letters in two groups of four");
     }
   }
   const checked: EmailParts = {
@@ -214,11 +215,11 @@ function paragraph(words: string, last: boolean): string {
   return `<p class="s-ink2" style="margin:0 0 ${last ? 0 : 16}px;font-family:${FONT};font-size:16px;line-height:24px;color:${L.secondary};">${escapeHtml(words)}</p>`;
 }
 
-function code(digits: string, last: boolean): string {
+function code(shown: string, last: boolean): string {
   return [
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:4px 0 ${last ? 0 : 20}px;"><tr>`,
     `<td class="s-well s-ink s-code" bgcolor="${L.well}" align="center" style="background-color:${L.well};border-radius:14px;padding:22px 12px;`,
-    `font-family:${FONT};font-size:36px;line-height:44px;font-weight:600;letter-spacing:6px;font-variant-numeric:tabular-nums;color:${L.primary};">${digits}</td>`,
+    `font-family:${FONT};font-size:36px;line-height:44px;font-weight:600;letter-spacing:6px;font-variant-numeric:tabular-nums;color:${L.primary};">${shown}</td>`,
     `</tr></table>`,
   ].join("");
 }

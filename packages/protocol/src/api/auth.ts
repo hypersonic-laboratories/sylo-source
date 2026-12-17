@@ -26,6 +26,52 @@ export function isSignInEmail(text: string): boolean {
 }
 export const CODE_DIGITS = 6;
 
+/**
+ * Which sign-in codes a deployment makes and takes, and never the other: a standalone server's letters (backend API spec, rule 228), every other
+ * deployment's `CODE_DIGITS` digits.
+ */
+export type SignInCodeKind = "digits" | "letters";
+
+/**
+ * A standalone server's codes are `LETTER_CODE_LENGTH` of these 20 consonants (20^8 codes, over 2^34), shown in two groups of four: no vowel, so
+ * no code spells a word, and no L, which reads as I or 1. No digit either, so an app on such a server refuses any text holding one: a code of
+ * digits is one Sylo's own service sent, and a server handed it could sign in there as the person.
+ */
+// biome-ignore lint/security/noSecrets: the letter codes' alphabet, which only looks random to the check.
+export const LETTER_CODE_ALPHABET = "BCDFGHJKMNPQRSTVWXYZ";
+export const LETTER_CODE_LENGTH = 8;
+const LETTER_CODE = new RegExp(`^[${LETTER_CODE_ALPHABET}]{${LETTER_CODE_LENGTH}}$`);
+// What a person may type between a letter code's letters: spaces, and a hyphen of any of the forms a copy from a page or an email can hold.
+const LETTER_CODE_TYPED = /^[A-Za-z\s\-\u00AD\u2010-\u2013\u2212]*$/u;
+
+/** Whether `text` holds a number of any script: ASCII digits, full-width ones, Arabic-Indic ones, superscripts, circled numbers. */
+export function holdsDigit(text: string): boolean {
+  return /\p{N}/u.test(text);
+}
+
+/** A letter code as it is kept and sent: its letters, upper case, with nothing between them. */
+export function isLetterCode(text: string): boolean {
+  return LETTER_CODE.test(text);
+}
+
+/** A letter code as a person reads it: `BCDF-GHJK`. */
+export function shownLetterCode(code: string): string {
+  const half = LETTER_CODE_LENGTH / 2;
+  return `${code.slice(0, half)}-${code.slice(half)}`;
+}
+
+/**
+ * The letter code in what a person typed or pasted, in lower case or upper, with spaces or a hyphen between its letters; undefined for anything
+ * else, and for any text holding a digit, which is never read as a code in part.
+ */
+export function readLetterCode(text: string): string | undefined {
+  if (holdsDigit(text) || !LETTER_CODE_TYPED.test(text)) {
+    return undefined;
+  }
+  const letters = text.replace(/[^A-Za-z]/g, "").toUpperCase();
+  return isLetterCode(letters) ? letters : undefined;
+}
+
 export const authPaths = {
   dev: "/auth/dev",
   emailStart: "/auth/email/start",
@@ -57,6 +103,10 @@ export const emailStartBodySchema = z.strictObject({
     .refine((text) => LOCAL_PART.test(text), "a local part of up to 64 characters"),
 });
 export const emailVerifyBodySchema = z.strictObject({ challenge: bytes(16), code: z.string().regex(new RegExp(`^[0-9]{${CODE_DIGITS}}$`)), identity });
+/** A standalone server's verify: the code as `readLetterCode` gives it, so a code of digits is refused before any challenge is looked at. */
+export const letterVerifyBodySchema = z.strictObject({ challenge: bytes(16), code: z.string().regex(LETTER_CODE), identity });
+/** The verify body each kind of code is sent in: a deployment reads its own kind's alone. */
+export const verifyBodySchemas = { digits: emailVerifyBodySchema, letters: letterVerifyBodySchema } as const;
 /** `/auth/token` and `/auth/sign-out`: the session's secret, which only the device that signed in holds. */
 export const sessionBodySchema = z.strictObject({ session: bytes(32) });
 /** `POST /auth/phone`, with the person's backend token: the ID token Firebase gave the app at the end of its phone step. */

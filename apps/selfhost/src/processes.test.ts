@@ -112,6 +112,16 @@ describe("the processes a start runs", () => {
     expect([read.input, read.args.join(" ").includes("AAAA"), read.capture]).toEqual([`${"A".repeat(43)}\n`, false, true]);
   });
 
+  it("gives the backend's key for unlisted addresses' challenges to the backend and its migrations alone, and none where the deployment has no list", () => {
+    const processes = everyProcess(SETTINGS);
+    for (const [name, spec] of Object.entries(processes)) {
+      const reads = spec.args.includes("--env-file=/data/keys/unlisted.env") || spec.args.includes("/data/keys/unlisted.env");
+      expect(reads, name).toBe(name === "backend" || name === "migrate");
+    }
+    const listless = { ...SETTINGS, runsAs: { ...SETTINGS.runsAs, allowlist: false } };
+    expect([...backendService(listless).args, ...migrateSpec(listless).args]).not.toContain("--env-file=/data/keys/unlisted.env");
+  });
+
   it("asks the person's own database as the backend will connect to it, with nothing else of the backend's: no key file and no other variable", () => {
     const processes = everyProcess(OWN_DATABASE);
     const ask = processes["server-database"];

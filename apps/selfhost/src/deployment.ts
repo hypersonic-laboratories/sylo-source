@@ -13,6 +13,8 @@ export const deployment: Deployment = {
   outbound: ["public"],
   // The server proves itself with the identity key its first start makes, and its edge and backend are given the key's id.
   identity: true,
+  // It lets in only the addresses the person lists, and answers any other as it does a listed one.
+  allowlist: true,
   read(env: Environment, problems: string[]) {
     const signing = env[SIGNING] === "" ? undefined : env[SIGNING];
     if (signing !== undefined && signing !== "production" && signing !== "staging") {

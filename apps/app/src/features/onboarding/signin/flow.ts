@@ -3,7 +3,8 @@
  * looks (features/onboarding/signin/SignIn.tsx draws it). It drives src/core's SignInClient exactly as src/core's own sign-in screen does
  * (core/auth/sign-in-screen.tsx): the same calls with the same arguments, the same checks before them, the same lines for the same
  * problems, the same dev-token path where the edge takes dev tokens. What differs is only the look: the code is six wells, a refused code
- * shakes and drops out, and a right one seals before the session goes on.
+ * shakes and drops out, and a right one seals before the session goes on. On a server of the person's own the code is eight letters, and a
+ * text holding a digit is dropped whole and said to be Sylo's own service's code, before the client would refuse to send it.
  *
  *   const flow = new SignInFlow(() => ({ client, identity, onSignedIn }));
  *   flow.typeEmail("someone@example.com"); await flow.sendCode();   // the code step, a code on its way
@@ -14,7 +15,8 @@
  * nothing here logs. The view is what the screen draws, and nothing in it is a secret but the code the person typed.
  */
 import { t } from "@lingui/core/macro";
-import { CODE_LENGTH, codeEntry } from "../../../core/auth/code-entry";
+import { holdsDigit, LETTER_CODE_LENGTH, type SignInCodeKind } from "@sylo/protocol/api/auth";
+import { CODE_LENGTH, codeEntry, letterEntry } from "../../../core/auth/code-entry";
 import { type Credential, devTokenProblem } from "../../../core/auth/credentials";
 import { PENDING_MS, type PendingSignIn } from "../../../core/auth/pending-sign-in";
 import { isEmailAddress, isEmailCode, type SignInClient, type SignInProblem } from "../../../core/auth/sign-in-client";
@@ -45,6 +47,17 @@ export const LINES = {
   get enterCode() {
     return t`Enter the six digits from the email.`;
   },
+  get enterLetters() {
+    return t`Enter the 8 letters of the code.`;
+  },
+  // eight letters, one of them one its codes never have: the letters stay, so the person changes the one
+  get outsideLetters() {
+    return t`Your server’s codes never have A, E, I, O, U or L. Check each letter and change the wrong one.`;
+  },
+  // said when the person types or pastes a digit on a server of their own: the one way a server could be handed a code of Sylo's own service
+  get digitCode() {
+    return t`A code with numbers is from Sylo’s own service, and your server never needs it. Your server’s codes are 8 letters.`;
+  },
   get newCode() {
     return t`New code sent.`;
   },
@@ -73,6 +86,8 @@ export function problemLine(problem: SignInProblem): string {
     case "email_unavailable":
     case "email_failed":
       return t`The email couldn't be sent just now. Try again in a moment.`;
+    case "digit_code":
+      return LINES.digitCode;
     default:
       return t`Something went wrong. Try again.`;
   }
@@ -92,8 +107,8 @@ export interface SignInView {
   readonly email: string;
   /** Where the code went, as the backend was sent it (trimmed); empty before a code was sent. */
   readonly sentTo: string;
-  /** The code's digits as typed: at most six. */
-  readonly digits: string;
+  /** The code as typed: at most six digits, or on a server of the person's own at most eight letters, upper case. */
+  readonly code: string;
   readonly status: CodeStatus;
   /** The email step's Continue is asking for a code. */
   readonly sending: boolean;
@@ -110,7 +125,7 @@ export interface SignInView {
 
 export interface SignInDeps {
   /** The backend to sign in at, where this build has one. */
-  readonly client: Pick<SignInClient, "startEmail" | "verifyEmail"> | undefined;
+  readonly client: Pick<SignInClient, "startEmail" | "verifyEmail" | "codes"> | undefined;
   /** The identity key of the device that would start the account, where this device can enroll (session.identity). */
   readonly identity: () => Promise<string | undefined>;
   readonly onSignedIn: (credential: Credential) => void;
@@ -128,7 +143,7 @@ export const FIRST_VIEW: SignInView = {
   step: "email",
   email: "",
   sentTo: "",
-  digits: "",
+  code: "",
   status: "idle",
   sending: false,
   resending: false,
@@ -161,6 +176,11 @@ export class SignInFlow {
 
   get view(): SignInView {
     return this.#view;
+  }
+
+  /** The codes the backend takes, read from the latest client at each call: a server of the person's own takes letters. */
+  get codes(): SignInCodeKind {
+    return this.#deps().client?.codes ?? "digits";
   }
 
   subscribe = (listener: () => void): (() => void) => {
@@ -197,7 +217,7 @@ export class SignInFlow {
     this.#challenge = started.value;
     const sentTo = this.#view.email.trim();
     this.#deps().pending?.save({ email: sentTo, challenge: started.value, expires: Date.now() + PENDING_MS });
-    this.#set({ sending: false, step: "code", sentTo, digits: "", status: "idle", left: RESEND_S, line: null });
+    this.#set({ sending: false, step: "code", sentTo, code: "", status: "idle", left: RESEND_S, line: null });
     return "sent";
   }
 
@@ -210,7 +230,7 @@ export class SignInFlow {
     if (this.#deps().client === undefined || v.step !== "email" || v.email !== "" || v.sending || this.#challenge !== undefined) return false;
     this.#challenge = pending.challenge;
     const waited = Math.max(0, Math.floor((now - (pending.expires - PENDING_MS)) / 1000));
-    this.#set({ step: "code", email: pending.email, sentTo: pending.email, digits: "", status: "idle", left: Math.max(0, RESEND_S - waited), line: null });
+    this.#set({ step: "code", email: pending.email, sentTo: pending.email, code: "", status: "idle", left: Math.max(0, RESEND_S - waited), line: null });
     return true;
   }
 
@@ -220,17 +240,34 @@ export class SignInFlow {
     if (v.step !== "code" || v.status === "checking" || v.status === "right" || v.resending) return false;
     this.#challenge = undefined;
     this.#deps().pending?.forget();
-    this.#set({ step: "email", digits: "", status: "idle", line: null });
+    this.#set({ step: "email", code: "", status: "idle", line: null });
     return true;
   }
 
-  /** A change to the code: its digits, and a whole code that wasn't there before goes at once (one filled in from Mail needs no press). */
+  /**
+   * A change to the code: its digits or letters, and a whole code that wasn't there before goes at once (one filled in from Mail needs no
+   * press). On a server of the person's own, a text holding a digit is dropped whole: nothing of it stays to be sent.
+   */
   async typeCode(text: string): Promise<void> {
     const v = this.#view;
     // while a code is checked, sealed, or dropping out after a refusal, or a new one is on its way, the wells hold still
     if (v.step !== "code" || v.status !== "idle" || v.resending) return;
-    const entry = codeEntry(text, v.digits);
-    this.#set({ digits: entry.digits, ...(v.line?.tone === "danger" || v.line?.tone === "tertiary" ? { line: null } : null) });
+    const quiet = v.line?.tone === "danger" || v.line?.tone === "tertiary" ? { line: null } : null;
+    if (this.codes === "letters") {
+      const entry = letterEntry(text, v.code);
+      if (entry.digit) {
+        this.#set({ code: "", line: { text: LINES.digitCode, tone: "danger" } });
+        return;
+      }
+      // a ninth letter on full wells goes nowhere, as a seventh digit does, and leaves whatever the line says
+      if (entry.refused === "long" && v.code.length === LETTER_CODE_LENGTH) return;
+      const said = entry.refused === "outside" ? LINES.outsideLetters : LINES.enterLetters;
+      this.#set({ code: entry.letters, ...(entry.refused === undefined ? quiet : { line: { text: said, tone: "danger" } }) });
+      if (entry.isNew) await this.verify(entry.letters);
+      return;
+    }
+    const entry = codeEntry(text, v.code);
+    this.#set({ code: entry.digits, ...quiet });
     if (entry.isNew) await this.verify(entry.digits);
   }
 
@@ -243,8 +280,11 @@ export class SignInFlow {
     if (client === undefined || challenge === undefined || v.step !== "code" || v.status === "checking" || v.status === "right" || v.resending) {
       return;
     }
-    if (!isEmailCode(entered)) {
-      this.#set({ line: { text: LINES.enterCode, tone: "danger" } });
+    const codes = this.codes;
+    if (!isEmailCode(entered, codes)) {
+      const digit = codes === "letters" && holdsDigit(entered);
+      const said = codes === "digits" ? LINES.enterCode : digit ? LINES.digitCode : LINES.enterLetters;
+      this.#set({ line: { text: said, tone: "danger" }, ...(digit ? { code: "" } : null) });
       return;
     }
     this.#set({ status: "checking", line: null });
@@ -270,14 +310,14 @@ export class SignInFlow {
       this.#set({ status: "wrong", line, ...(verified.problem === "code_expired" ? { left: 0 } : null) });
       return;
     }
-    // not the code's fault (the connection, the backend): no shake, the digits go, the line says what happened
-    this.#set({ status: "idle", digits: "", line });
+    // not the code's fault (the connection, the backend): no shake, the code goes, the line says what happened
+    this.#set({ status: "idle", code: "", line });
   }
 
   /** After the shake: the wells empty, ready for the code again. */
   settleWrong() {
     if (this.#view.status !== "wrong") return;
-    this.#set({ status: "idle", digits: "" });
+    this.#set({ status: "idle", code: "" });
   }
 
   /** A new code to the same address, once the last is old enough. */
@@ -293,7 +333,7 @@ export class SignInFlow {
     }
     this.#challenge = started.value;
     this.#deps().pending?.save({ email: v.sentTo, challenge: started.value, expires: Date.now() + PENDING_MS });
-    this.#set({ resending: false, digits: "", status: "idle", left: RESEND_S, line: { text: LINES.newCode, tone: "tertiary" } });
+    this.#set({ resending: false, code: "", status: "idle", left: RESEND_S, line: { text: LINES.newCode, tone: "tertiary" } });
     return true;
   }
 
@@ -334,7 +374,7 @@ export class SignInFlow {
     if (v.step !== "code" || v.status !== "right" || this.#signedIn !== undefined) return;
     this.#challenge = undefined;
     this.#deps().pending?.forget();
-    this.#set({ step: "email", digits: "", status: "idle", line: null, sending: false, resending: false, left: 0 });
+    this.#set({ step: "email", code: "", status: "idle", line: null, sending: false, resending: false, left: 0 });
   }
 
   showDevToken() {
@@ -359,3 +399,8 @@ export class SignInFlow {
 
 /** The six wells. */
 export const CODE_WELLS = CODE_LENGTH;
+
+/** The wells a code of `codes` fills: six digits, or a server of the person's own's eight letters. */
+export function codeWells(codes: SignInCodeKind): number {
+  return codes === "letters" ? LETTER_CODE_LENGTH : CODE_WELLS;
+}

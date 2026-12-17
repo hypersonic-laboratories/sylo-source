@@ -22,6 +22,11 @@ export interface Deployment {
    * the edge and the backend are both given its id. A deployment without one is given none, and the start makes none.
    */
   readonly identity: boolean;
+  /**
+   * Whether the backend takes a list of who may sign in (`ALLOWED_EMAILS`), and with it the key its challenges for unlisted addresses are made under,
+   * which the start makes when the volume lacks it (`secrets.ts`, `ensureUnlistedKey`). A deployment without a list is given neither.
+   */
+  readonly allowlist: boolean;
   /** Its own variables, read: what the edge and the backend take beside the mapping's, and the banner's words for it. */
   read(env: Environment, problems: string[]): DeploymentRead;
 }
@@ -42,6 +47,7 @@ export interface RunsAs extends DeploymentRead {
   readonly backendUrl: string;
   readonly outbound: readonly string[];
   readonly identity: boolean;
+  readonly allowlist: boolean;
 }
 
 /** The workerd `external` service binding the edge reaches the backend by, at the loopback port the command line names. */
@@ -356,6 +362,7 @@ export function readSettings(env: Environment, deployment: Deployment = STANDALO
         backendUrl: deployment.backendUrl(publicOrigin({ address, publicPort: trial.publicPort })),
         outbound: deployment.outbound,
         identity: deployment.identity,
+        allowlist: deployment.allowlist,
         ...own,
       },
     },

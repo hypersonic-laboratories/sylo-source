@@ -8,6 +8,7 @@ import {
   EDGE_SECRETS,
   ensureKeys,
   ensureServerKey,
+  ensureUnlistedKey,
   envLine,
   envNames,
   KEY_FILES,
@@ -130,6 +131,32 @@ describe("the first start's secrets", () => {
     expect(() => envLine("A", "two\nlines")).toThrow();
     expect(() => envLine("lower", "x")).toThrow();
     expect(databaseFile("b".repeat(64))).toBe(`DATABASE_URL='postgres://sylo:${"b".repeat(64)}@%2Frun%2Fsylo%2Fpostgres/sylo'\n`);
+  });
+});
+
+describe("the backend's key for unlisted addresses' challenges", () => {
+  it("is made when the volume lacks it, its file the backend's alone, on a new volume and on one set up before there was one", async () => {
+    const fresh = volume();
+    await ensureKeys(fresh.io);
+    expect(ensureUnlistedKey(fresh.io)).toBe("made");
+    const made = fresh.files.get(KEY_FILES.unlisted);
+    expect([made?.owner, made?.mode, made?.text]).toEqual([USERS.backend.name, undefined, `UNLISTED_CHALLENGE_KEY='${"a".repeat(64)}'\n`]);
+    // A volume an earlier image set up: its keys and the server's identity, and no file for this key.
+    const kept = [KEY_FILES.backend, KEY_FILES.edge, KEY_FILES.server, KEY_FILES.serverId, KEY_FILES.database];
+    const earlier = volume(kept);
+    expect(await ensureKeys(earlier.io)).toBe("kept");
+    expect(ensureUnlistedKey(earlier.io)).toBe("made");
+    expect(earlier.runs).toEqual([]);
+    expect(kept.map((path) => earlier.files.get(path)?.text)).toEqual(kept.map(() => "kept"));
+    expect(envNames(earlier.files.get(KEY_FILES.unlisted)?.text ?? "")).toEqual(["UNLISTED_CHALLENGE_KEY"]);
+  });
+
+  it("is kept at every later start, given its reader and mode again, and stops the start by name when empty", () => {
+    const { io, files, secured } = volume([KEY_FILES.unlisted]);
+    expect(ensureUnlistedKey(io)).toBe("kept");
+    expect([files.get(KEY_FILES.unlisted)?.text, secured]).toEqual(["kept", [`${KEY_FILES.unlisted} ${USERS.backend.name}`]]);
+    const emptied = volume([KEY_FILES.unlisted], [KEY_FILES.unlisted]);
+    expect(() => ensureUnlistedKey(emptied.io)).toThrow(`${KEY_FILES.unlisted} is empty`);
   });
 });
 

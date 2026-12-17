@@ -10,12 +10,14 @@
  *  2. The code: the Code step (screens/(onboarding)/phone-code.tsx): six wells in a tray, the companion on its edge where it sat on the plate. Digits
  *     roll in; a whole code pasted or filled in from Mail rolls in at once and goes; a refused code shakes and drops out with the head tilt
  *     and `error`; a right one seals (each outline closing in mint), the companion hops with `success`, and only then does the session go
- *     on. "Send a new code" after 30 real seconds; "Wrong email?" goes back to the address.
+ *     on. "Send a new code" after 30 real seconds; "Wrong email?" goes back to the address. On a server of the person's own, eight letter
+ *     wells, nothing offered to fill them in, and a digit typed or pasted empties them and says why (the flow's `codes`).
  *
  * Everything it does to sign in is SignInFlow's (flow.ts), which drives src/core's SignInClient as src/core's screen does. What the
  * backend hands back never reaches this file. Reduce Motion: the wells crossfade, the companion doesn't travel, the steps cross-fade.
  *
- * Dev (sample-data build): ?state=email|typing|invalid|sending|failed|again|dev-token|no-backend|code|filled|wrong|right|resend|resending.
+ * Dev (sample-data build): ?state=email|typing|invalid|sending|failed|again|dev-token|no-backend|code|filled|wrong|right|resend|resending, and
+ * on a server of the person's own pinned|pinned-code|pinned-filled|pinned-digit.
  */
 import { plural, t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
@@ -55,7 +57,7 @@ import { CodeField, codeGeometry, codeRightDoneMs, codeWrongDoneMs } from "@/ui/
 import { NEVER_INSET } from "@/ui/scroll-inset";
 import { useFontScale } from "../../../ui/useFontScale";
 import { EmailPlate } from "./EmailPlate";
-import { CODE_WELLS, type SignInFlow, type SignInView } from "./flow";
+import { codeWells, type SignInFlow, type SignInView } from "./flow";
 import { carriedFocus, hasKeyboard, heardFocus, type StepFocus } from "./focus";
 
 const TRAY_PAD = 14;
@@ -89,6 +91,7 @@ const COPY = {
     return t`Check your email.`;
   },
   codeLede: (to: string) => t`We emailed a 6‑digit code to ${to}.`,
+  lettersLede: (to: string) => t`We emailed an 8‑letter code to ${to}.`,
   get resting() {
     return t`It can take a minute. Check spam too.`;
   },
@@ -244,7 +247,8 @@ export function SignIn({ flow, reason, returning = false, acceptsDevTokens, hasC
   // ── the code's room: the keyboard-aware scroll aims at the caret, which in the hidden input sits near the wells' top, so the room asked
   //    for is the wells plus the status line under them
   const column = Math.min(winW - layout.gutter.compact * 2, layout.onboardingColumn);
-  const scrollRoom = codeGeometry(column - TRAY_PAD * 2, CODE_WELLS).h + MESSAGE_ROOM + Math.ceil(typeScale.footnote.lineHeight * fontScale);
+  const codes = flow.codes;
+  const scrollRoom = codeGeometry(column - TRAY_PAD * 2, codeWells(codes), codes).h + MESSAGE_ROOM + Math.ceil(typeScale.footnote.lineHeight * fontScale);
 
   const enter = reduced
     ? stepMotion("calm", () => FadeIn.duration(ms(duration.quick)))
@@ -525,6 +529,8 @@ function CodeStep({
   const { colors: c } = theme;
   const reduced = useReducedMotion();
   const input = useRef<ComponentRef<typeof TextInput>>(null);
+  const codes = flow.codes;
+  const wells = codeWells(codes);
   // the code is private: the companion covers its eyes while the wells have the focus, until a right code lets it hop
   useCoverEyes((focused || !!forceFocus) && view.status !== "right");
 
@@ -555,9 +561,9 @@ function CodeStep({
     if (view.status !== "wrong") return;
     haptic("error");
     if (!reduced) tilt.set(withSequence(withSpring(QUIZ, springs.snap), withDelay(ms(650), withSpring(0, springs.glide))));
-    const t = setTimeout(() => flow.settleWrong(), ms(codeWrongDoneMs(CODE_WELLS)));
+    const t = setTimeout(() => flow.settleWrong(), ms(codeWrongDoneMs(wells)));
     return () => clearTimeout(t);
-  }, [view.status, reduced, tilt, flow]);
+  }, [view.status, reduced, tilt, flow, wells]);
 
   // ── right: the seal closes, the companion hops with `success`, then the session goes on by itself
   useEffect(() => {
@@ -569,21 +575,21 @@ function CodeStep({
           setMood("pleased");
           if (!reduced) hop.set(withSequence(withTiming(-distance.base, { duration: ms(duration.quick), easing: ease.out }), withSpring(0, springs.plush)));
         },
-        ms(codeRightDoneMs(CODE_WELLS)),
+        ms(codeRightDoneMs(wells)),
       ),
       setTimeout(
         () => {
           input.current?.blur();
           flow.finish();
         },
-        ms(codeRightDoneMs(CODE_WELLS) + HAND_ON_MS),
+        ms(codeRightDoneMs(wells) + HAND_ON_MS),
       ),
     ];
     return () => timers.forEach(clearTimeout);
-  }, [view.status, reduced, hop, flow, setMood]);
+  }, [view.status, reduced, hop, flow, setMood, wells]);
 
   // it rises a little while digits go in, and the last one sends it
-  const digitCount = view.digits.length;
+  const digitCount = view.code.length;
   const lastDigits = useRef(digitCount);
   useEffect(() => {
     if (digitCount > lastDigits.current && view.status !== "right") nudgeMascot(hop, reduced);
@@ -604,7 +610,7 @@ function CodeStep({
       <BrandHeading
         eyebrow={COPY.eyebrow}
         title={printed ? SERVER_WORDS.printedCode : COPY.codeTitle}
-        lede={printed ? SERVER_WORDS.printedHint : COPY.codeLede(view.sentTo)}
+        lede={printed ? SERVER_WORDS.printedHint : codes === "letters" ? COPY.lettersLede(view.sentTo) : COPY.codeLede(view.sentTo)}
         size="compact"
         align="center"
       />
@@ -613,14 +619,17 @@ function CodeStep({
         <View style={[styles.tray, { backgroundColor: c.bg.surface, boxShadow: theme.elevation.card }]}>
           <CodeField
             ref={input}
-            value={view.digits}
+            value={view.code}
             onChangeText={(text) => void flow.typeCode(text)}
             width={column - TRAY_PAD * 2}
-            length={CODE_WELLS}
+            length={wells}
+            kind={codes}
             status={view.status}
             forceFocus={forceFocus}
             onFocusChange={onFocusChange}
-            accessibilityLabel={printed ? SERVER_WORDS.printedField : t`Code from the email, 6 digits`}
+            accessibilityLabel={
+              printed ? SERVER_WORDS.printedField : codes === "letters" ? t`Code from the email, 8 letters` : t`Code from the email, 6 digits`
+            }
           />
         </View>
       </View>

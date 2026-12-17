@@ -31,6 +31,7 @@ import {
   databaseFile,
   ensureKeys,
   ensureServerKey,
+  ensureUnlistedKey,
   KEY_FILES,
   type KeyDatabase,
   type KeyPair,
@@ -191,6 +192,9 @@ async function serve(settings: Settings, supervisor: Supervisor): Promise<number
   const bundle = JSON.parse(readFileSync(`${IMAGE.edgeBundle}/bundle.json`, "utf8")) as BundleDescription;
   const io = secretsIo(supervisor);
   log("keys", { state: await ensureKeys(io) });
+  if (settings.runsAs.allowlist) {
+    log("unlisted_key", { state: ensureUnlistedKey(io) });
+  }
   // The person's own database is asked as the backend's user, before the backend's configuration (which names the key's id) can exist.
   const database: KeyDatabase =
     settings.database.kind === "own" ? { kind: "own", ask: async () => readAnswer(await supervisor.run(serverDatabaseSpec(settings))) } : { kind: "inside" };

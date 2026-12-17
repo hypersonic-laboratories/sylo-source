@@ -9,15 +9,21 @@ import {
   CODE_DIGITS,
   EMAIL,
   emailStartedSchema,
+  holdsDigit,
   phoneSchema,
+  readLetterCode,
+  type SignInCodeKind,
   signedInSchema,
   tokenSchema,
 } from "@sylo/protocol/api/auth";
 
 const REQUEST_TIMEOUT_MS = 15_000;
 
-/** Why a call didn't give what it asked for: the backend's own code, or that it couldn't be reached or answered something else. */
-export type SignInProblem = AuthErrorCode | "network" | "unexpected";
+/**
+ * Why a call didn't give what it asked for: the backend's own code, that it couldn't be reached or answered something else, or a code holding a
+ * digit, which a server of the person's own is never sent (`digit_code`).
+ */
+export type SignInProblem = AuthErrorCode | "network" | "unexpected" | "digit_code";
 
 export type SignInResult<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly problem: SignInProblem };
 
@@ -48,10 +54,13 @@ export type FetchFn = (url: string, init: RequestInit) => Promise<Response>;
 export class SignInClient {
   readonly #origin: string;
   readonly #fetch: FetchFn;
+  /** The codes the backend takes: Sylo's own service's digits, or the letters of a server of the person's own. */
+  readonly codes: SignInCodeKind;
 
-  constructor(origin: string, fetchFn: FetchFn = (url, init) => fetch(url, init)) {
+  constructor(origin: string, fetchFn: FetchFn = (url, init) => fetch(url, init), codes: SignInCodeKind = "digits") {
     this.#origin = origin;
     this.#fetch = fetchFn;
+    this.codes = codes;
   }
 
   /** Asks the backend to email a sign-in code; the challenge goes back with the code. */
@@ -63,9 +72,20 @@ export class SignInClient {
     return result.ok ? { ok: true, value: result.value.challenge } : result;
   }
 
-  /** `identity` is the identity public key of the device that will start the user's account, when this one will: its genesis must name it. */
+  /**
+   * `identity` is the identity public key of the device that will start the user's account, when this one will: its genesis must name it. A
+   * server of the person's own is sent its letters alone, and never a text holding a digit, not even in part: a code of digits is one Sylo's own
+   * service sent, and a server handed it could sign in there as the person.
+   */
   verifyEmail(challenge: string, code: string, identity?: string): Promise<SignInResult<SignedIn>> {
-    return this.#post(authPaths.emailVerify, { challenge, code: code.trim(), ...(identity === undefined ? {} : { identity }) }, signedInSchema);
+    if (this.codes === "letters" && holdsDigit(code)) {
+      return Promise.resolve({ ok: false, problem: "digit_code" });
+    }
+    const sent = this.codes === "letters" ? readLetterCode(code) : code.trim();
+    if (sent === undefined) {
+      return Promise.resolve({ ok: false, problem: "invalid_request" });
+    }
+    return this.#post(authPaths.emailVerify, { challenge, code: sent, ...(identity === undefined ? {} : { identity }) }, signedInSchema);
   }
 
   /** A dev user's ticket, signed with the user's key on a maintainer's computer (core/auth/dev-sign-in.ts); the backend takes it only where it has dev keys. */
@@ -152,7 +172,7 @@ export function isEmailAddress(text: string): boolean {
   return EMAIL.test(trimmed) && /^[^@]{1,64}@/.test(trimmed);
 }
 
-/** Whether a code has the shape the backend sends: six digits. */
-export function isEmailCode(text: string): boolean {
-  return new RegExp(`^[0-9]{${CODE_DIGITS}}$`).test(text.trim());
+/** Whether a code has the shape the backend sends: six digits, or a server of the person's own's letters as a person may type them. */
+export function isEmailCode(text: string, codes: SignInCodeKind = "digits"): boolean {
+  return codes === "letters" ? readLetterCode(text) !== undefined : new RegExp(`^[0-9]{${CODE_DIGITS}}$`).test(text.trim());
 }

@@ -503,8 +503,18 @@ const TRIALS: Readonly<Record<string, (context: Context) => Promise<string>>> = 
     if (challenge === undefined) {
       throw new Error(`the sign-in start answered ${asked?.status ?? "nothing"}`);
     }
-    const code = await until("the printed sign-in code", 30_000, () => logs(SERVER, since).match(/Sylo sign-in code for person@example\.com: (\d+)/)?.[1]);
-    const verified = await post("/auth/email/verify", { challenge, code });
+    const shown = await until(
+      "the printed sign-in code",
+      30_000,
+      () => logs(SERVER, since).match(/Sylo sign-in code for person@example\.com: ([A-Z]{4}-[A-Z]{4})/)?.[1],
+    );
+    // A code of digits, the kind Sylo's own service sends, is refused for its shape before the challenge is looked at.
+    const digits = await post("/auth/email/verify", { challenge, code: "123456" });
+    if (digits?.status !== 400) {
+      throw new Error(`a code of digits answered ${digits?.status ?? "nothing"}: the server takes letter codes alone`);
+    }
+    // As the app sends it: its 8 letters, without the hyphen it is shown with.
+    const verified = await post("/auth/email/verify", { challenge, code: shown.replace("-", "") });
     if (verified?.status !== 200) {
       throw new Error(`the printed code didn't sign in (${verified?.status ?? "nothing"})`);
     }
@@ -514,7 +524,7 @@ const TRIALS: Readonly<Record<string, (context: Context) => Promise<string>>> = 
     if (stranger?.status !== 200 || logs(SERVER, strangerSince).includes("stranger@example.com")) {
       throw new Error("an address not on the list was answered differently, or its code was printed");
     }
-    return "the code printed in docker logs signed in through the front door; an address not on the list got the same answer and no code";
+    return "a code of digits refused (400); the letter code printed in docker logs signed in through the front door; an address not on the list got the same answer and no code";
   },
 
   async identity(context) {
@@ -527,7 +537,10 @@ const TRIALS: Readonly<Record<string, (context: Context) => Promise<string>>> = 
     return said.join("\n  ");
   },
 
-  async restart() {
+  async restart(context) {
+    // A listed and an unlisted address each asked before the restart, and a wrong code tried on each after it: the same answer.
+    const asked = await Promise.all([PERSON, STRANGER].map((email) => post("/auth/email/start", { email })));
+    const challenges = asked.map((answer) => (answer?.status === 200 ? (JSON.parse(answer.body) as { challenge?: string }).challenge : undefined));
     const before = keyHashes();
     const stopped = Date.now();
     must(["stop", "--time", "30", SERVER]);
@@ -547,7 +560,12 @@ const TRIALS: Readonly<Record<string, (context: Context) => Promise<string>>> = 
     if (!second.includes('"state":"kept"') || second.includes("postgres.made")) {
       throw new Error("the second start didn't keep its keys and database");
     }
-    return `docker stop took ${Math.round(stopMs / 100) / 10} s, exit 0, Postgres shut down cleanly; restarted with the same keys (sha256 equal) and database`;
+    const tried = await Promise.all(challenges.map((challenge) => post("/auth/email/verify", { challenge, code: "BBBBBBBB" })));
+    const [listed, unlisted] = tried.map((answer) => `${answer?.status ?? "nothing"} ${answer?.body.trim() ?? ""}`);
+    if (challenges.includes(undefined) || listed !== '401 {"error":"wrong_code"}' || unlisted !== listed) {
+      throw new Error(`a wrong code after the restart: ${listed} for a listed address's challenge, ${unlisted} for an unlisted one's`);
+    }
+    return `docker stop took ${Math.round(stopMs / 100) / 10} s, exit 0, Postgres shut down cleanly; restarted with the same keys (sha256 equal) and database; a wrong code tried after it on a listed and an unlisted address's challenge asked before it answered alike, ${listed}\n  ${await unlistedKeyMadeOnKeptVolume(context)}`;
   },
 
   async kill() {
@@ -989,6 +1007,32 @@ const DEFAULT = [
 ];
 
 /**
+ * A volume set up before the backend had a key for its unlisted addresses' challenges, as an earlier image left it: the server stopped, that file taken
+ * off its volume, and started again, which makes the file and keeps every other key.
+ */
+async function unlistedKeyMadeOnKeptVolume(context: Context): Promise<string> {
+  const others = () =>
+    keyHashes()
+      .split("\n")
+      .filter((line) => !line.endsWith("unlisted.env"))
+      .join("\n");
+  const kept = others();
+  must(["stop", "--time", "30", SERVER]);
+  must(["run", "--rm", "-v", `${DATA}:/data`, "--entrypoint", "rm", context.image, "/data/keys/unlisted.env"]);
+  const started = new Date().toISOString();
+  must(["start", SERVER]);
+  await serving();
+  const made = logs(SERVER, started).includes('"event":"unlisted_key","state":"made"');
+  const mode = must(["exec", SERVER, "stat", "-c", "%n %a %U", "/data/keys/unlisted.env"]);
+  if (!made || others() !== kept || mode !== "/data/keys/unlisted.env 600 sylo-api") {
+    throw new Error(
+      `a start on a volume without unlisted.env: ${made ? "made it" : "didn't say it made it"} (${mode}), its other keys ${others() === kept ? "kept" : "changed"}`,
+    );
+  }
+  return "a start on the volume with unlisted.env taken off, as an earlier image left it, made it again, the backend's alone (600), and kept every other key";
+}
+
+/**
  * A device at first use, then pinned: the proof checked under the key it carries, its fingerprint the printed one; then on an install pinned to that key,
  * a replayed answer and an answer for another address refused. Also the key files' modes, and the edge's log of the route holding its status alone.
  */
@@ -1382,7 +1426,12 @@ async function signedInByPrintedCode(context: Context, server: Uint8Array): Prom
   if (challenge === undefined) {
     throw new Error(`the sign-in start answered ${started?.status ?? "nothing"}`);
   }
-  const code = await until("the printed sign-in code", 30_000, () => logs(WALK.server, since).match(/Sylo sign-in code for person@example\.com: (\d+)/)?.[1]);
+  const shown = await until(
+    "the printed sign-in code",
+    30_000,
+    () => logs(WALK.server, since).match(/Sylo sign-in code for person@example\.com: ([A-Z]{4}-[A-Z]{4})/)?.[1],
+  );
+  const code = shown.replace("-", "");
   const verified = await postTo(PROBE_PORT, "/auth/email/verify", { challenge, code, identity: Buffer.from(identity).toString("base64url") });
   const session = verified?.status === 200 ? (JSON.parse(verified.body) as { session?: unknown }).session : undefined;
   if (typeof session !== "string") {
@@ -1403,7 +1452,7 @@ async function strangerRefused(): Promise<string> {
   if (challenge === undefined || /sign-in code for/.test(logs(WALK.server, since))) {
     throw new Error(`an address not on the list was answered ${started?.status ?? "nothing"}, or a code was printed for it`);
   }
-  const tried = await postTo(PROBE_PORT, "/auth/email/verify", { challenge, code: "000000" });
+  const tried = await postTo(PROBE_PORT, "/auth/email/verify", { challenge, code: "BBBBBBBB" });
   if (tried === undefined || tried.status === 200 || tried.body.includes('"session"')) {
     throw new Error(`a code tried for an address not on the list answered ${tried?.status ?? "nothing"}`);
   }

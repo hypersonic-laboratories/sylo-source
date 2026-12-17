@@ -349,7 +349,9 @@ class SessionOwner {
     const gate = pin === undefined ? undefined : this.#gateFor(pin, () => opened?.serverCore());
     // a pinned install's calls wait for the gate; every other install's go as they always did
     const watched = gate === undefined ? refusals.watching() : gate.fetch(refusals.watching());
-    const client = endpoints.ok && endpoints.value.apiOrigin !== undefined ? new SignInClient(endpoints.value.apiOrigin, watched) : undefined;
+    // a server of the person's own takes letter codes, and its client sends it nothing holding a digit: digits are Sylo's own service's codes
+    const codes = pin === undefined ? "digits" : "letters";
+    const client = endpoints.ok && endpoints.value.apiOrigin !== undefined ? new SignInClient(endpoints.value.apiOrigin, watched, codes) : undefined;
     // a browser under the switch logs in through a phone and makes no device; the desktop window and the phones keep theirs (web-login.ts)
     const device = (() => {
       if (endpoints.ok && !isCompanion) {

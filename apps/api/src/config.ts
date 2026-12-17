@@ -1,4 +1,4 @@
-import { createPrivateKey, createPublicKey, type KeyObject } from "node:crypto";
+import { createPrivateKey, createPublicKey, createSecretKey, type KeyObject } from "node:crypto";
 import { isAbsolute } from "node:path";
 import { CODE_DIGITS, DEV_NAME, isSignInEmail, normalizeEmail } from "@sylo/protocol/api/auth";
 import { APNS_APP, DEFAULT_APNS_APP, isTermsVersion } from "@sylo/protocol/api/routes";
@@ -63,6 +63,11 @@ export interface Standalone {
    * core is made for it, so it takes only accounts whose chain names this server.
    */
   readonly server: Uint8Array;
+  /**
+   * The key a challenge for an address the list doesn't hold is made under (`UNLISTED_CHALLENGE_KEY`, `auth/allowlist.ts`): AES-256, kept with the
+   * server's other first-start secrets, so such a challenge outlives a restart as a row does. A key object, so no print of the config shows it.
+   */
+  readonly unlistedKey: KeyObject;
 }
 
 /** Where Postgres is and how to reach it. TLS comes from `DATABASE_TLS` alone: `sslmode` in a URL changes meaning between pg versions. */
@@ -557,6 +562,20 @@ const envHead = {
       return entries.length === 0 ? undefined : (Object.freeze(new Set(entries.map(normalizeEmail))) as ReadonlySet<string>);
     })
     .optional(),
+  // A standalone server's 32 bytes in lowercase hex, as its image's first start writes them (empty is unset); the message names the shape, never the value.
+  UNLISTED_CHALLENGE_KEY: z
+    .string()
+    .transform((text, ctx) => {
+      if (text === "") {
+        return undefined;
+      }
+      if (!/^[0-9a-f]{64}$/.test(text)) {
+        ctx.addIssue({ code: "custom", message: "must be 32 bytes in lowercase hex (64 characters)" });
+        return z.NEVER;
+      }
+      return createSecretKey(Buffer.from(text, "hex"));
+    })
+    .optional(),
   CLOUDFLARE_EMAIL_TOKEN: z
     .string()
     .max(256)
@@ -954,18 +973,22 @@ function glitchtipDsnOf(data: z.infer<typeof envSchema>): string | undefined {
   return dsn;
 }
 
-// A standalone server's settings, which no other deployment has: its allowlist is required there, so registration is closed, and its key id, so the
-// crypto core knows which server it is. Each is refused anywhere else: an allowlist nothing would read, and a key id that would make the core refuse every
-// account of Sylo's own (an empty one counts as unset).
+// A standalone server's settings, which no other deployment has: its allowlist is required there, so registration is closed, its key id, so the
+// crypto core knows which server it is, and the key its unlisted addresses' challenges are made under. Each is refused anywhere else: an allowlist and
+// a key nothing would read, and a key id that would make the core refuse every account of Sylo's own (an empty one counts as unset).
 function standaloneOf(data: z.infer<typeof envSchema>): Standalone | undefined {
   const allowed = data.ALLOWED_EMAILS;
   const server = data.SERVER_KEY_ID;
+  const unlistedKey = data.UNLISTED_CHALLENGE_KEY;
   if (data.SYLO_ENV !== "standalone") {
     if (allowed !== undefined) {
       throw new ConfigError(["ALLOWED_EMAILS"], "ALLOWED_EMAILS: only a standalone server takes a list of who may sign in");
     }
     if (server !== undefined) {
       throw new ConfigError(["SERVER_KEY_ID"], "SERVER_KEY_ID: only a standalone server has an identity key");
+    }
+    if (unlistedKey !== undefined) {
+      throw new ConfigError(["UNLISTED_CHALLENGE_KEY"], "UNLISTED_CHALLENGE_KEY: only a standalone server has a list, and so challenges for addresses off it");
     }
     return undefined;
   }
@@ -975,7 +998,13 @@ function standaloneOf(data: z.infer<typeof envSchema>): Standalone | undefined {
   if (server === undefined) {
     throw new ConfigError(["SERVER_KEY_ID"], "SERVER_KEY_ID: a standalone server needs its identity key's id, which the edge's key must match");
   }
-  return Object.freeze({ allowedEmails: allowed, server }) as Standalone;
+  if (unlistedKey === undefined) {
+    throw new ConfigError(
+      ["UNLISTED_CHALLENGE_KEY"],
+      "UNLISTED_CHALLENGE_KEY: a standalone server needs the key its challenges for addresses off its list are made under, which its image's start makes",
+    );
+  }
+  return Object.freeze({ allowedEmails: allowed, server, unlistedKey }) as Standalone;
 }
 
 // The environment the crypto core checks under: the deployment's own name, or a standalone server's pick, production unless staging is named. Set

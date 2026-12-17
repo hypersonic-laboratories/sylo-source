@@ -1385,6 +1385,10 @@ msgstr "A browser on a computer"
 msgid "a card"
 msgstr "a card"
 
+#: src/features/onboarding/signin/flow.ts
+msgid "A code with numbers is from Sylo’s own service, and your server never needs it. Your server’s codes are 8 letters."
+msgstr "A code with numbers is from Sylo’s own service, and your server never needs it. Your server’s codes are 8 letters."
+
 #: src/features/pairing/add-ways.ts
 msgid "A computer"
 msgstr "A computer"
@@ -2956,9 +2960,13 @@ msgstr "Code copied. Clears in 1 minute."
 msgid "Code from the email, 6 digits"
 msgstr "Code from the email, 6 digits"
 
+#: src/features/onboarding/signin/SignIn.tsx
+msgid "Code from the email, 8 letters"
+msgstr "Code from the email, 8 letters"
+
 #: src/features/onboarding/server/words.ts
-msgid "Code from your server’s log, 6 digits"
-msgstr "Code from your server’s log, 6 digits"
+msgid "Code from your server’s log, 8 letters"
+msgstr "Code from your server’s log, 8 letters"
 
 #: src/features/settings/slack/SlackBody.tsx
 msgid "Code threads"
@@ -4089,6 +4097,10 @@ msgstr "Enter its code again"
 #: src/screens/(onboarding)/phone-code.tsx
 msgid "Enter the 6‑digit code we texted you."
 msgstr "Enter the 6‑digit code we texted you."
+
+#: src/features/onboarding/signin/flow.ts
+msgid "Enter the 8 letters of the code."
+msgstr "Enter the 8 letters of the code."
 
 #: src/features/onboarding/where/words.ts
 msgid "Enter the code"
@@ -5631,8 +5643,8 @@ msgid "Look closely: {list}. Pasting is safer than typing."
 msgstr "Look closely: {list}. Pasting is safer than typing."
 
 #: src/features/onboarding/server/words.ts
-msgid "Look in your server’s output for the 6-digit code."
-msgstr "Look in your server’s output for the 6-digit code."
+msgid "Look in your server’s output for the 8‑letter code."
+msgstr "Look in your server’s output for the 8‑letter code."
 
 #: src/features/settings/connector-permissions.ts
 #: src/features/settings/custom/custom-core.ts
@@ -11407,6 +11419,10 @@ msgstr "We couldn’t send a new code just now. Try again in a moment."
 msgid "We emailed a 6‑digit code to {to}."
 msgstr "We emailed a 6‑digit code to {to}."
 
+#: src/features/onboarding/signin/SignIn.tsx
+msgid "We emailed an 8‑letter code to {to}."
+msgstr "We emailed an 8‑letter code to {to}."
+
 #: src/features/onboarding/where/words.ts
 msgid "We keep your place. Close the app any time."
 msgstr "We keep your place. Close the app any time."
@@ -12427,6 +12443,10 @@ msgstr "Your server wrote a code in its log"
 #: src/features/onboarding/server/words.ts
 msgid "Your server, {address}, code starting {group}"
 msgstr "Your server, {address}, code starting {group}"
+
+#: src/features/onboarding/signin/flow.ts
+msgid "Your server’s codes never have A, E, I, O, U or L. Check each letter and change the wrong one."
+msgstr "Your server’s codes never have A, E, I, O, U or L. Check each letter and change the wrong one."
 
 #: src/features/onboarding/server/words.ts
 msgid "Your server’s new address"

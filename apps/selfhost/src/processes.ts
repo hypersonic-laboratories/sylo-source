@@ -138,6 +138,7 @@ function backendCommand(settings: Settings, args: readonly string[]): Pick<Proce
     ...(settings.database.kind === "inside" ? [KEY_FILES.database] : []),
     // The server key's id, public, which the backend's crypto core is made for; never the key, which is the edge's alone.
     ...(settings.runsAs.identity ? [KEY_FILES.serverId] : []),
+    ...(settings.runsAs.allowlist ? [KEY_FILES.unlisted] : []),
   ].map((file) => `--env-file=${file}`);
   return {
     command: process.execPath,

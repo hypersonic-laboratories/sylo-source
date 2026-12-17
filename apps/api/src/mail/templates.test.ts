@@ -54,9 +54,22 @@ describe("the sign-in email", () => {
     }
   });
 
-  it("takes only digits for a code", () => {
+  it("takes only digits for a code, or letters in two groups of four", () => {
     expect(() => signInEmail("12a456")).toThrow(RangeError);
     expect(() => signInEmail("<b>1</b>")).toThrow(RangeError);
+    for (const code of ["BCDFGHJK", "bcdf-ghjk", "BCDF-GHJ1", "BCDF GHJK", "BCD-FGHJK", "BCDF-GHJK-"]) {
+      expect(() => signInEmail(code), code).toThrow(RangeError);
+    }
+  });
+
+  it("draws a standalone server's letter code where the digits go, and changes nothing else", () => {
+    for (const language of LANGUAGES) {
+      const digits = signInEmail("042719", language);
+      const letters = signInEmail("BCDF-GHJK", language);
+      expect(letters.subject).toBe(digits.subject);
+      expect(letters.text).toBe(digits.text.replace("\n042719\n", "\nBCDF-GHJK\n"));
+      expect(letters.html).toBe(digits.html.replace(">042719</td>", ">BCDF-GHJK</td>"));
+    }
   });
 });
 

@@ -1,4 +1,5 @@
 import { generateKeyPairSync } from "node:crypto";
+import { inspect } from "node:util";
 import * as deployments from "@sylo/protocol/deployments";
 import { describe, expect, it } from "vitest";
 import * as z from "zod";
@@ -921,7 +922,15 @@ describe("another edition's variables", () => {
 
 describe("a standalone server", () => {
   const id = (seed: number) => Buffer.alloc(32, seed).toString("base64url");
-  const Standalone = { ...VALID, SYLO_ENV: "standalone", EDGE_URL: "http://127.0.0.1:8787", ALLOWED_EMAILS: "ana@example.com", SERVER_KEY_ID: id(7) };
+  const UnlistedKey = "5a".repeat(32);
+  const Standalone = {
+    ...VALID,
+    SYLO_ENV: "standalone",
+    EDGE_URL: "http://127.0.0.1:8787",
+    ALLOWED_EMAILS: "ana@example.com",
+    SERVER_KEY_ID: id(7),
+    UNLISTED_CHALLENGE_KEY: UnlistedKey,
+  };
   const keySet = JSON.stringify({ env: "local", generations: [{ generation: 1, sign: DEV.publicKey, recipient: EDGE.publicKey, kem: 32 }] });
 
   it("checks under production, which store builds sign as, unless STANDALONE_ENVIRONMENT names staging", () => {
@@ -1016,6 +1025,24 @@ describe("a standalone server", () => {
     for (const deployment of ["local", "staging", "production"]) {
       expect(configError({ ...VALID, SYLO_ENV: deployment, SERVER_KEY_ID: id(7) }).variables, deployment).toEqual(["SERVER_KEY_ID"]);
       expect(loadConfig({ ...VALID, SYLO_ENV: deployment, SERVER_KEY_ID: "" }).standalone, deployment).toBeUndefined();
+    }
+  });
+
+  it("needs the key its unlisted addresses' challenges are made under, 32 bytes in lowercase hex, held where no print of the config shows it", () => {
+    const key = loadConfig(Standalone).standalone?.unlistedKey;
+    expect([key?.type, key?.symmetricKeySize, key?.export().toString("hex")]).toEqual(["secret", 32, UnlistedKey]);
+    expect(`${JSON.stringify(loadConfig(Standalone))}${inspect(loadConfig(Standalone), { depth: 8 })}`).not.toContain(UnlistedKey);
+    for (const value of [undefined, "", UnlistedKey.slice(1), `${UnlistedKey}a`, UnlistedKey.toUpperCase(), `${"5a".repeat(31)}5g`, ` ${UnlistedKey}`]) {
+      const error = configError({ ...Standalone, UNLISTED_CHALLENGE_KEY: value });
+      expect(error.variables, String(value)).toEqual(["UNLISTED_CHALLENGE_KEY"]);
+      expect(error.message, String(value)).not.toMatch(/5a5a|5A5A/);
+    }
+  });
+
+  it("is the only deployment with an unlisted addresses' key, as no other has a list", () => {
+    for (const deployment of ["local", "staging", "production"]) {
+      expect(configError({ ...VALID, SYLO_ENV: deployment, UNLISTED_CHALLENGE_KEY: UnlistedKey }).variables, deployment).toEqual(["UNLISTED_CHALLENGE_KEY"]);
+      expect(loadConfig({ ...VALID, SYLO_ENV: deployment, UNLISTED_CHALLENGE_KEY: "" }).standalone, deployment).toBeUndefined();
     }
   });
 

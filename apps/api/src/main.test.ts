@@ -162,6 +162,7 @@ describe("a standalone server's process", () => {
       EDGE_URL: "http://127.0.0.1:8787",
       ALLOWED_EMAILS: "ana@example.com",
       SERVER_KEY_ID: Buffer.alloc(32, 0x51).toString("base64url"),
+      UNLISTED_CHALLENGE_KEY: "5a".repeat(32),
     };
     expect((await run(["migrate"], env)).code).toBe(0);
     const port = await freePort();
@@ -182,9 +183,9 @@ describe("a standalone server's process", () => {
     // Node may write its own warnings there too; the code is one line of its own.
     const codeLines = () => printed.split("\n").filter((line) => line.startsWith("Sylo sign-in code"));
     await expect.poll(codeLines, { timeout: 5_000 }).toHaveLength(1);
-    expect(codeLines()[0]).toMatch(/^Sylo sign-in code for ana@example\.com: [0-9]{6} \(it works once, for 10 minutes\)$/);
-    const code = codeLines()[0]?.match(/: ([0-9]{6}) /)?.[1] ?? "";
+    expect(codeLines()[0]).toMatch(/^Sylo sign-in code for ana@example\.com: [A-Z]{4}-[A-Z]{4} \(it works once, for 10 minutes\)$/);
+    const code = codeLines()[0]?.match(/: ([A-Z]{4}-[A-Z]{4}) /)?.[1] ?? "";
     expect(JSON.stringify(lines)).not.toContain("ana@");
-    expect(lines.flatMap((line) => Object.values(line).map(String)).filter((value) => value === code)).toEqual([]);
+    expect(lines.flatMap((line) => Object.values(line).map(String)).filter((value) => value === code || value === code.replace("-", ""))).toEqual([]);
   });
 });

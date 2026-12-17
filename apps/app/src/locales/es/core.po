@@ -11344,6 +11344,10 @@ msgstr "Bóveda"
 msgid "Verification code, {length} digits"
 msgstr "Código de verificación, {length} dígitos"
 
+#: src/ui/CodeField.tsx
+msgid "Verification code, {length} letters"
+msgstr "Código de verificación, {length} letras"
+
 #: src/features/hub/words.ts
 msgid "Verified copy"
 msgstr "Copia verificada"

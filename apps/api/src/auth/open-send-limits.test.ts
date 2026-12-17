@@ -2,7 +2,7 @@
 // and that waiting it is enough, the backend-wide stop, and that no limit can be off.
 import { describe, expect, it } from "vitest";
 import { MAX_CODES_PER_DAY } from "./email-codes.ts";
-import { OPEN_SEND_LIMITS, OpenSendCounts, type OpenSendLimits } from "./open-send-limits.ts";
+import { ADDRESSES_HELD, OPEN_SEND_LIMITS, OpenSendCounts, type OpenSendLimits, SOURCES_HELD } from "./open-send-limits.ts";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -298,6 +298,43 @@ describe("the counts", () => {
     asked(one, PERSON, OPEN_SEND_LIMITS.addressHour, T0);
     expect(one.ask(FROM, PERSON, T0 + 10_000, false)).toMatchObject({ limit: "address" });
     expect(other.ask(FROM, PERSON, T0 + 10_000, false)).toBeUndefined();
+  });
+});
+
+describe("what the counts hold", () => {
+  it(`hold at most ${SOURCES_HELD} sources and ${ADDRESSES_HELD} addresses a window, dropping the one counted first, which refuses nobody`, () => {
+    const sends = new OpenSendCounts();
+    asked(sends, PERSON, OPEN_SEND_LIMITS.addressHour - 1, T0);
+    // A flood of new addresses, each from a source of its own past those PERSON's asks came from.
+    const flood = Math.max(SOURCES_HELD, ADDRESSES_HELD);
+    for (let each = 0; each < flood; each++) {
+      expect(sends.ask(elsewhere(OPEN_SEND_LIMITS.addressHour + each), `flood${each}@example.com`, T0 + 10_000, false)).toBeUndefined();
+    }
+    expect(sends.held(T0 + 10_000)).toEqual({ sources: { hour: SOURCES_HELD, day: SOURCES_HELD }, addresses: { hour: ADDRESSES_HELD, day: ADDRESSES_HELD } });
+    // PERSON was counted first, so dropped: a whole hour's asks again, from the sources it used before, which were dropped too.
+    asked(sends, PERSON, OPEN_SEND_LIMITS.addressHour, T0 + 20_000);
+    expect(sends.ask(FROM, PERSON, T0 + 30_000, false)).toMatchObject({ limit: "address" });
+    // The last of the flood is held: its one ask counted, four more go on, then its hour is full.
+    const last = `flood${flood - 1}@example.com`;
+    for (let each = 1; each < OPEN_SEND_LIMITS.addressHour; each++) {
+      expect(sends.ask(elsewhere(60_000 + each), last, T0 + 40_000, false)).toBeUndefined();
+    }
+    expect(sends.ask(elsewhere(60_000), last, T0 + 40_000, false)).toMatchObject({ limit: "address" });
+    expect(sends.held(T0 + 40_000).addresses.hour).toBe(ADDRESSES_HELD);
+    // The next hour starts its window empty; the day's stays full.
+    expect(sends.held(T0 + HOUR)).toEqual({ sources: { hour: 0, day: SOURCES_HELD }, addresses: { hour: 0, day: ADDRESSES_HELD } });
+  });
+
+  it("drop a source counted first as they drop an address: its hour's asks are its own again", () => {
+    const sends = new OpenSendCounts();
+    for (let each = 0; each < OPEN_SEND_LIMITS.sourceHour; each++) {
+      expect(sends.ask(FROM, `first${each}@example.com`, T0, false)).toBeUndefined();
+    }
+    expect(sends.ask(FROM, "one-more@example.com", T0, false)).toMatchObject({ limit: "source" });
+    for (let each = 0; each < SOURCES_HELD; each++) {
+      sends.ask(elsewhere(each), `other${each}@example.com`, T0 + 1, false);
+    }
+    expect(sends.ask(FROM, "one-more@example.com", T0 + 2, false)).toBeUndefined();
   });
 });
 

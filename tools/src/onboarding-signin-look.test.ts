@@ -32,18 +32,21 @@ describe("the sign-in route", () => {
   it("hands the session on only after the seal closes, never loses it on leaving, and empties the wells after a shake", () => {
     const screen = code("features/onboarding/signin/SignIn.tsx");
     expect(screen).toMatch(
-      /setTimeout\(\s*\(\) => \{\s*input\.current\?\.blur\(\);\s*flow\.finish\(\);\s*\},\s*ms\(codeRightDoneMs\(CODE_WELLS\) \+ HAND_ON_MS\),?\s*\)/,
+      /setTimeout\(\s*\(\) => \{\s*input\.current\?\.blur\(\);\s*flow\.finish\(\);\s*\},\s*ms\(codeRightDoneMs\(wells\) \+ HAND_ON_MS\),?\s*\)/,
     );
     // the page itself, not the code step: a code still being checked when it goes hands its session on as it lands
     expect(screen).toMatch(/const view = useFlowView\(flow\);\s*useEffect\(\(\) => \{\s*flow\.arrive\(\);\s*return \(\) => flow\.leave\(\);\s*\}, \[flow\]\);/);
     expect(screen).not.toContain("() => flow.finish(), [flow]");
-    expect(screen).toContain("const t = setTimeout(() => flow.settleWrong(), ms(codeWrongDoneMs(CODE_WELLS)));");
+    expect(screen).toContain("const t = setTimeout(() => flow.settleWrong(), ms(codeWrongDoneMs(wells)));");
     expect(screen).toContain("const t = setTimeout(() => flow.tick(), 1000);");
     // Back and Android's back from the code go to the address, not out of sign-in
     expect(screen).toMatch(/if \(view\.step === "code"\) flow\.backToEmail\(\);\s*else leave\(\);/);
     expect(screen).toContain('flow.view.step === "code" ? (flow.backToEmail(), true) : false');
     // the code's wells are the shared CodeField; a whole code from Mail or Messages goes through the flow
     expect(screen).toContain("onChangeText={(text) => void flow.typeCode(text)}");
+    // their kind is the flow's, so a server of the person's own gets letter wells with nothing offered to fill them in (ui/codeInput.ts)
+    expect(screen).toContain("kind={codes}");
+    expect(screen).toContain("const codes = flow.codes;");
   });
 });
 

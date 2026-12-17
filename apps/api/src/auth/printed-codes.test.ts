@@ -19,7 +19,13 @@ const BASE = {
   SESSION_TOKEN_KEYS: JSON.stringify({ "session-1": SESSION.publicKey }),
   SERVICE_KEYS: JSON.stringify({ "edge-1": keyPair().publicKey }),
 };
-const STANDALONE_ENV = { ...BASE, SYLO_ENV: "standalone", ALLOWED_EMAILS: "ana@example.com", SERVER_KEY_ID: Buffer.alloc(32, 0x51).toString("base64url") };
+const STANDALONE_ENV = {
+  ...BASE,
+  SYLO_ENV: "standalone",
+  ALLOWED_EMAILS: "ana@example.com",
+  SERVER_KEY_ID: Buffer.alloc(32, 0x51).toString("base64url"),
+  UNLISTED_CHALLENGE_KEY: "5a".repeat(32),
+};
 
 function capture(): { readonly lines: string[]; readonly write: (line: string) => void } {
   const lines: string[] = [];
@@ -43,21 +49,21 @@ function sender(): EmailSender & { readonly sent: EmailMessage[] } {
 }
 
 describe("the delivery of sign-in codes", () => {
-  it("prints on a standalone server with no sender: one line holding the address and the code, and nothing else", async () => {
+  it("prints on a standalone server with no sender: one line holding the address and the code in two groups of four, and nothing else", async () => {
     const out = capture();
     const delivery = codeDelivery(loadConfig(STANDALONE_ENV), undefined, out.write);
-    expect(await delivery?.deliver("ana@example.com", "012345", "ko")).toBe("sent");
-    expect(out.lines).toEqual(["Sylo sign-in code for ana@example.com: 012345 (it works once, for 10 minutes)\n"]);
-    expect(out.lines).toEqual([printedCodeLine("ana@example.com", "012345")]);
+    expect(await delivery?.deliver("ana@example.com", "BCDFGHJK", "ko")).toBe("sent");
+    expect(out.lines).toEqual(["Sylo sign-in code for ana@example.com: BCDF-GHJK (it works once, for 10 minutes)\n"]);
+    expect(out.lines).toEqual([printedCodeLine("ana@example.com", "BCDF-GHJK")]);
   });
 
-  it("emails instead, and prints nothing, where a standalone server has a sender", async () => {
+  it("emails instead, and prints nothing, where a standalone server has a sender: the code in two groups of four there too", async () => {
     const out = capture();
     const email = sender();
     const delivery = codeDelivery(loadConfig(STANDALONE_ENV), email, out.write);
-    expect(await delivery?.deliver("ana@example.com", "012345", "en")).toBe("sent");
+    expect(await delivery?.deliver("ana@example.com", "BCDFGHJK", "en")).toBe("sent");
     expect(email.sent.map((message) => message.to)).toEqual(["ana@example.com"]);
-    expect(email.sent[0]?.text).toContain("\n012345\n");
+    expect(email.sent[0]?.text).toContain("\nBCDF-GHJK\n");
     expect(out.lines).toEqual([]);
   });
 
@@ -69,5 +75,6 @@ describe("the delivery of sign-in codes", () => {
     const email = sender();
     await codeDelivery(config, email, out.write)?.deliver("ana@example.com", "012345", "en");
     expect([email.sent.length, out.lines]).toEqual([1, []]);
+    expect(email.sent[0]?.text).toContain("\n012345\n");
   });
 });

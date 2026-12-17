@@ -91,6 +91,39 @@ describe("SignInClient", () => {
   });
 });
 
+describe("SignInClient for a server of the person's own", () => {
+  const challenge = encodeBase64url(new Uint8Array(16).fill(2));
+
+  it("makes no request for a code holding a digit, whatever is around it and in whatever script", async () => {
+    const { fetch, calls } = backend({ "/auth/email/verify": json(200, {}) });
+    const client = new SignInClient(ORIGIN, fetch, "letters");
+    for (const code of ["123456", " 123456\n", "BC123456", "BCDFGHJ1", "BCDF-1234", "１２３４５６", "١٢٣٤٥٦", "BCDFGHJ٣", "BCDFGHJ²", "1"]) {
+      expect(await client.verifyEmail(challenge, code), code).toEqual({ ok: false, problem: "digit_code" });
+    }
+    expect(calls).toEqual([]);
+  });
+
+  it("makes none for what is no letter code either, and sends a letter code as its eight capitals", async () => {
+    const signedIn = { session: SESSION, backendToken: token("backend"), edgeToken: token("edge"), expires: NOW + 1, user: "user-1" };
+    const { fetch, calls } = backend({ "/auth/email/verify": json(200, signedIn) });
+    const client = new SignInClient(ORIGIN, fetch, "letters");
+    for (const code of ["", "BCDFGHJ", "ABCDEFGH", "BCDF:GHJK", "BCDFGHJＫ"]) {
+      expect(await client.verifyEmail(challenge, code), code).toEqual({ ok: false, problem: "invalid_request" });
+    }
+    expect(calls).toEqual([]);
+    expect(await client.verifyEmail(challenge, " bcdf-ghjk ", "identity")).toEqual({ ok: true, value: signedIn });
+    expect(calls).toEqual([{ url: `${ORIGIN}/auth/email/verify`, body: { challenge, code: "BCDFGHJK", identity: "identity" } }]);
+  });
+
+  it("is Sylo's own service's client unless told: its codes go as typed, trimmed, as they always did", async () => {
+    const { fetch, calls } = backend({ "/auth/email/verify": json(400, { error: "invalid_request" }) });
+    const client = new SignInClient(ORIGIN, fetch);
+    expect(client.codes).toBe("digits");
+    expect(await client.verifyEmail(challenge, " BCDFGHJK ")).toEqual({ ok: false, problem: "invalid_request" });
+    expect(calls).toEqual([{ url: `${ORIGIN}/auth/email/verify`, body: { challenge, code: "BCDFGHJK" } }]);
+  });
+});
+
 describe("addresses and codes", () => {
   it("takes what the backend takes", () => {
     expect(isEmailAddress("someone@example.com")).toBe(true);
@@ -100,6 +133,8 @@ describe("addresses and codes", () => {
     expect(isEmailCode("123456")).toBe(true);
     expect(isEmailCode("12345")).toBe(false);
     expect(isEmailCode("12345a")).toBe(false);
+    expect(isEmailCode("BCDFGHJK")).toBe(false);
+    expect([isEmailCode("bcdf-ghjk", "letters"), isEmailCode("123456", "letters"), isEmailCode("BCDFGHJ1", "letters")]).toEqual([true, false, false]);
   });
 });
 

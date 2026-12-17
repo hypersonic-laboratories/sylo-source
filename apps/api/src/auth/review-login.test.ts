@@ -340,7 +340,7 @@ describe("the review address's wrong codes, counted over all its challenges", ()
   async function reviewChallenges(backend: TestBackend, count: number): Promise<Uint8Array[]> {
     const challenges: Uint8Array[] = [];
     for (let made = 0; made < count; made++) {
-      const created = await newCode(backend.pool, REVIEW.email, backend.clock.now, REVIEW.code);
+      const created = await newCode(backend.pool, REVIEW.email, backend.clock.now, { fixed: REVIEW.code });
       challenges.push(typeof created === "string" ? new Uint8Array() : created.challenge);
     }
     return challenges;

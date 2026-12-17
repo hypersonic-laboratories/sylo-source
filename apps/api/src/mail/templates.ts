@@ -70,7 +70,7 @@ const signInWords: Words<[code: string]> = {
   }),
 };
 
-/** The sign-in email. `code` is digits only; the layout refuses anything else. */
+/** The sign-in email. `code` is as shown: digits, or a standalone server's letters in two groups of four; the layout refuses anything else. */
 export function signInEmail(code: string, language: EmailLanguage = "en"): RenderedEmail {
   return draw(signInWords, language, code);
 }

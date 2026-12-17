@@ -14,6 +14,7 @@ export const deployment: Deployment = {
   outbound: ["public", "127.0.0.1/32"],
   // A local edge and backend have no server identity: a trial's own build makes and gives none.
   identity: false,
+  allowlist: false,
   read(env: Environment, problems: string[]) {
     const keys = env[DEV_SIGN_IN]?.trim() || undefined;
     if (keys !== undefined && !keys.startsWith("{")) {

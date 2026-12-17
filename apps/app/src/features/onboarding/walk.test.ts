@@ -373,6 +373,7 @@ class App {
 
   /** The account's backend, as src/core's SignInClient reaches it: any address gets a code, and only the emailed one signs in. */
   readonly backend = {
+    codes: "digits" as const,
     startEmail: async (email: string): Promise<SignInResult<string>> => {
       this.calls.push(`startEmail:${email.trim()}`);
       return { ok: true, value: "challenge" };

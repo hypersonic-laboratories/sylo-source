@@ -19,6 +19,10 @@
  *
  * Composition: Animated.View(row, shake) > Well×6 (recess, focus ring, danger ring, success fill +
  *   Svg outline, digit) · mid dash · Caret (slide > blink) · TextInput (hidden owner)
+ *
+ * kind 'letters' (a code of a server of the person's own): eight wells as 4 + 4, a letter keyboard in
+ *   capitals, and no autofill of any kind, as the phone would offer a code of digits from Sylo's own
+ *   service. Every change goes to the host as typed, so a host that refuses a digit sees it.
  */
 import { t } from "@lingui/core/macro";
 import { type ComponentRef, forwardRef, useEffect, useRef, useState } from "react";
@@ -42,6 +46,7 @@ import { useTheme } from "../design/theme";
 import { radius } from "../design/tokens";
 import { useReducedMotion } from "../design/useReducedMotion";
 import { codeDigits } from "./codeDigits";
+import { type CodeKind, codeInputProps } from "./codeInput";
 
 export type CodeStatus = "idle" | "checking" | "wrong" | "right";
 
@@ -51,6 +56,7 @@ export type CodeFieldProps = {
   /** Width available for the row; wells size from it (computed, never measured). */
   width: number;
   length?: number;
+  kind?: CodeKind;
   status?: CodeStatus;
   editable?: boolean;
   /** Dev states: draw the caret and focus ring without a keyboard. */
@@ -62,6 +68,9 @@ export type CodeFieldProps = {
 
 const GAP = 8;
 const MID_GAP = 22; // why: 3 + 3 reads like the code is said ("123 456"); the dash marks the pause
+// why: eight letter wells, 4 + 4 as the code is shown (BCDF-GHJK), fit a 320 pt phone's tray only on tighter gaps
+const LETTER_GAP = 6;
+const LETTER_MID_GAP = 16;
 const MAX_WELL = 56;
 /** Wrong: per-digit fall (exits ~60% of the roll-in) and the stagger between wells. */
 const FALL_MS = 180;
@@ -80,24 +89,29 @@ export function codeWrongDoneMs(length = 6): number {
   return FALL_STAGGER * (length - 1) + FALL_MS + 40;
 }
 
-export function codeGeometry(width: number, length = 6) {
-  const mid = length === 6 ? MID_GAP : GAP;
-  const w = Math.min(MAX_WELL, Math.floor((width - GAP * (length - 2) - mid) / length));
+export function codeGeometry(width: number, length = 6, kind: CodeKind = "digits") {
+  const letters = kind === "letters";
+  const gap = letters ? LETTER_GAP : GAP;
+  // the well the second group starts at, where the dash sits before it
+  const split = letters ? Math.floor(length / 2) : length === 6 ? 3 : undefined;
+  const mid = split === undefined ? gap : letters ? LETTER_MID_GAP : MID_GAP;
+  const w = Math.min(MAX_WELL, Math.floor((width - gap * (length - 2) - mid) / length));
   const h = Math.round(w * 1.24);
-  const x = (i: number) => i * (w + GAP) + (length === 6 && i >= 3 ? mid - GAP : 0);
+  const x = (i: number) => i * (w + gap) + (split !== undefined && i >= split ? mid - gap : 0);
   const rowWidth = x(length - 1) + w;
-  return { w, h, x, rowWidth, mid };
+  return { w, h, x, rowWidth, mid, split };
 }
 
 export const CodeField = forwardRef<ComponentRef<typeof TextInput>, CodeFieldProps>(function CodeField(
-  { value, onChangeText, width, length = 6, status = "idle", editable = true, forceFocus, onFocusChange, style, accessibilityLabel },
+  { value, onChangeText, width, length = 6, kind = "digits", status = "idle", editable = true, forceFocus, onFocusChange, style, accessibilityLabel },
   ref,
 ) {
   const theme = useTheme();
   const { colors: c } = theme;
   const reduced = useReducedMotion();
   const [focused, setFocused] = useState(false);
-  const { w, h, x, rowWidth, mid } = codeGeometry(width, length);
+  const { w, h, x, rowWidth, mid, split } = codeGeometry(width, length, kind);
+  const letters = kind === "letters";
 
   // ── paste / autofill: stagger the roll by 40 ms from the first new digit
   // (state from the previous render, React's documented pattern; no refs read during render)
@@ -140,26 +154,22 @@ export const CodeField = forwardRef<ComponentRef<typeof TextInput>, CodeFieldPro
             reduced={reduced}
           />
         ))}
-        {length === 6 ? <View style={[styles.dash, { left: x(3) - mid / 2 - 4, top: h / 2 - 1, backgroundColor: c.border.strong }]} /> : null}
+        {split !== undefined ? <View style={[styles.dash, { left: x(split) - mid / 2 - 4, top: h / 2 - 1, backgroundColor: c.border.strong }]} /> : null}
         <Caret x={x(active) + w / 2 - 1} h={h} visible={caretOn} index={active} reduced={reduced} />
       </Animated.View>
 
       <TextInput
         ref={ref}
         value={value}
-        onChangeText={(t) => onChangeText(codeDigits(t, length))}
+        onChangeText={(t) => onChangeText(letters ? t : codeDigits(t, length))}
         editable={editable}
-        keyboardType="number-pad"
-        inputMode="numeric"
-        textContentType="oneTimeCode"
-        autoComplete={Platform.OS === "android" ? "sms-otp" : "one-time-code"}
-        importantForAutofill="yes"
+        {...codeInputProps(kind, Platform.OS)}
         caretHidden
         autoCorrect={false}
         spellCheck={false}
         keyboardAppearance={theme.isDark ? "dark" : "light"}
         selectionColor="transparent"
-        accessibilityLabel={accessibilityLabel ?? t`Verification code, ${length} digits`}
+        accessibilityLabel={accessibilityLabel ?? (letters ? t`Verification code, ${length} letters` : t`Verification code, ${length} digits`)}
         accessibilityValue={{ text: value ? value.split("").join(" ") : t`Empty` }}
         onFocus={() => {
           setFocused(true);

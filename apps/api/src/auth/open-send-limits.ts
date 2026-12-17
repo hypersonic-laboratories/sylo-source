@@ -37,17 +37,30 @@ export const OPEN_SEND_LIMITS: OpenSendLimits = Object.freeze({
 
 const LIMIT_NAMES = ["sourceHour", "sourceDay", "addressHour", "addressDay", "overallHour", "overallDay"] as const;
 
+/**
+ * The sources, and the addresses, one window counts at once: the asker picks both, an address on no list among them. Past it the key counted first in
+ * the window is dropped, which hands that key's asks back and refuses nobody; to push one out an asker must bring this many new keys into the window,
+ * each through a source's own limit. A listed and an unlisted address are held and dropped alike.
+ */
+export const SOURCES_HELD = 10_000;
+export const ADDRESSES_HELD = 10_000;
+
 // The database's counts slide, so room opens as old codes age out: these say when trying again is worth it, not when it surely succeeds.
 const OVERALL_RETRY_SECONDS = { hour: 600, day: 3_600 } as const;
 
-/** Counts by key in a fixed window aligned to the epoch: they all start afresh with the next window, so none is kept past its own. */
+/**
+ * Counts by key in a fixed window aligned to the epoch: they all start afresh with the next window, so none is kept past its own. At most `held` keys,
+ * the one counted first in the window dropped for a new one past that.
+ */
 class FixedWindow {
   readonly #ms: number;
+  readonly #held: number;
   #start = Number.NEGATIVE_INFINITY;
   #counts = new Map<string, number>();
 
-  constructor(ms: number) {
+  constructor(ms: number, held: number) {
     this.#ms = ms;
+    this.#held = held;
   }
 
   count(key: string, now: number): number {
@@ -57,7 +70,20 @@ class FixedWindow {
 
   add(key: string, now: number): void {
     const held = this.count(key, now);
+    if (held === 0 && this.#counts.size >= this.#held) {
+      // A Map iterates in insertion order: its first key is the one first counted in this window.
+      const first = this.#counts.keys().next();
+      if (first.done !== true) {
+        this.#counts.delete(first.value);
+      }
+    }
     this.#counts.set(key, held + 1);
+  }
+
+  /** How many keys the window holds now. */
+  size(now: number): number {
+    this.#roll(now);
+    return this.#counts.size;
   }
 
   /** Takes back one count of `key` in the current window; a key it holds none of is left as it is. */
@@ -86,10 +112,20 @@ class FixedWindow {
   }
 }
 
-/** An hour's window and a day's over one kind of key, and the refusal once either holds `hour` or `day` counts of a key. */
+/** An hour's window and a day's over one kind of key, each holding at most `held` keys, and the refusal once either holds `hour` or `day` counts of a key. */
 class HourAndDay {
-  readonly #hour = new FixedWindow(HOUR_MS);
-  readonly #day = new FixedWindow(DAY_MS);
+  readonly #hour: FixedWindow;
+  readonly #day: FixedWindow;
+
+  constructor(held: number) {
+    this.#hour = new FixedWindow(HOUR_MS, held);
+    this.#day = new FixedWindow(DAY_MS, held);
+  }
+
+  /** The keys the hour's window holds and the day's. */
+  held(now: number): { readonly hour: number; readonly day: number } {
+    return { hour: this.#hour.size(now), day: this.#day.size(now) };
+  }
 
   /** The seconds to wait once the key's hour or day is full, or undefined. Waiting out the day also waits out its hour, so the day's is told first. */
   full(key: string, now: number, hour: number, day: number): number | undefined {
@@ -111,14 +147,15 @@ class HourAndDay {
 }
 
 /**
- * One backend's counts of the codes asked for from each source and for each address. Only an ask that goes on is counted, so the memory holds about a
- * day's codes sent. The source is the requester's address, which is the connection's unless the deployment names a header its front door writes
- * (`../client-address.ts`): one the asker could choose would hand them a new source with every ask.
+ * One backend's counts of the codes asked for from each source and for each address, a standalone server's unlisted addresses' asks among them. Only
+ * an ask that goes on is counted, and each window holds at most `SOURCES_HELD` sources and `ADDRESSES_HELD` addresses. The source is the requester's
+ * address, which is the connection's unless the deployment names a header its front door writes (`../client-address.ts`): one the asker could choose
+ * would hand them a new source with every ask.
  */
 export class OpenSendCounts implements CodeSendGate {
   readonly limits: OpenSendLimits;
-  readonly #sources = new HourAndDay();
-  readonly #addresses = new HourAndDay();
+  readonly #sources = new HourAndDay(SOURCES_HELD);
+  readonly #addresses = new HourAndDay(ADDRESSES_HELD);
 
   // A limit that is not a whole number above zero (Infinity, NaN, a fraction, none) would let every send through, so it stops the backend's start.
   // Each is read once into the gate's own frozen copy, which is what is checked: the caller's object, changed or a getter, can't lift one later.
@@ -167,6 +204,14 @@ export class OpenSendCounts implements CodeSendGate {
   /** The email for an ask that went on went nowhere, or the backend's limit stopped it: the address is not charged for it. */
   refused(email: string, now: number): void {
     this.#addresses.undo(email, now);
+  }
+
+  /** How many sources and addresses the hour's and the day's windows hold now. */
+  held(now: number): {
+    readonly sources: { readonly hour: number; readonly day: number };
+    readonly addresses: { readonly hour: number; readonly day: number };
+  } {
+    return { sources: this.#sources.held(now), addresses: this.#addresses.held(now) };
   }
 
   /** The refusal for the backend as a whole, from the database's count of codes sent, or undefined; the day's first, as its wait is the longer. */

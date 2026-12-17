@@ -16,6 +16,8 @@ const world = vi.hoisted(() => ({
   offers: false,
   pin: undefined as unknown,
   endpointPins: [] as unknown[],
+  // the codes each install's sign-in client was made to take
+  clientCodes: [] as unknown[],
   // the gate's deps as the owner made them, whether its proof fails, and whether erasing the server's devices fails
   gateDeps: undefined as undefined | { onNewer?: (server: unknown) => void },
   proofFails: false,
@@ -159,6 +161,9 @@ vi.mock("@/core/auth/refusals", () => ({
 }));
 vi.mock("@/core/auth/sign-in-client", () => ({
   SignInClient: class {
+    constructor(_origin: unknown, _fetch: unknown, codes: unknown) {
+      world.clientCodes.push(codes);
+    }
     signOut(session: string) {
       world.signedOutAt.push(session);
     }
@@ -434,6 +439,7 @@ async function launch(credential: unknown) {
   world.standingSetters.length = 0;
   world.signedOutAt.length = 0;
   world.endpointPins.length = 0;
+  world.clientCodes.length = 0;
   const { sessionOwner } = await import("./owner.ts");
   const { useSession } = await import("./session.ts");
   sessionOwner.start();
@@ -607,15 +613,17 @@ describe("a server of the person's own", () => {
     const { sessionOwner } = await launch(A);
     expect(world.log).not.toContain("pin.read");
     expect(world.endpointPins).toEqual([undefined]);
+    expect(world.clientCodes).toEqual(["digits"]);
     expect(sessionOwner.server.get()).toBeUndefined();
     await expect(sessionOwner.chooseServer({ pin: PIN } as never)).rejects.toThrow();
   });
 
-  it("builds a pinned install's endpoints from its pin, once the pin is read", async () => {
+  it("builds a pinned install's endpoints from its pin, once the pin is read, and a sign-in client that takes letter codes alone", async () => {
     world.offers = true;
     world.pin = PIN;
     const { sessionOwner } = await launch(undefined);
     expect(world.endpointPins).toEqual([PIN]);
+    expect(world.clientCodes).toEqual(["letters"]);
     expect(sessionOwner.server.get()).toBe(PIN);
   });
 
@@ -631,6 +639,7 @@ describe("a server of the person's own", () => {
     const cleared = ["server.forgetCredential", "server.forgetPending", "pin.save"];
     expect(world.log.filter((line) => cleared.includes(line))).toEqual(cleared);
     expect(world.endpointPins).toEqual([undefined, PIN]);
+    expect(world.clientCodes).toEqual(["digits", "letters"]);
     expect(sessionOwner.server.get()).toBe(PIN);
     expect(world.readKept).toBe(readsBefore + 1);
     expect(useSession.getState().loaded).toBe(true);

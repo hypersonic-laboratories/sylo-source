@@ -309,7 +309,7 @@ describe("the server's fingerprint", () => {
 describe("the deployment", () => {
   it("is standalone: the edge reaches the backend by its binding at the server's own https origin, out to public addresses only, with no dev sign-in", () => {
     const settings = settingsOf(PUBLIC);
-    expect(settings.runsAs).toMatchObject({ name: "standalone", backendUrl: "https://203.0.113.7", outbound: ["public"], identity: true });
+    expect(settings.runsAs).toMatchObject({ name: "standalone", backendUrl: "https://203.0.113.7", outbound: ["public"], identity: true, allowlist: true });
     expect(edgeEnvironment(settings)).toEqual({
       SYLO_ENV: "standalone",
       BACKEND_URL: "https://203.0.113.7",
@@ -335,7 +335,13 @@ describe("the deployment", () => {
 
   it("is local in the model trials' own build alone, which signs dev users in and fetches the backend on loopback", () => {
     const settings = settingsOf({ ...PUBLIC, SYLO_TEST_DEV_SIGN_IN_KEYS: '{"dev-a":"key"}' }, TRIAL);
-    expect(settings.runsAs).toMatchObject({ name: "local", backendUrl: "http://127.0.0.1:8080", outbound: ["public", "127.0.0.1/32"], identity: false });
+    expect(settings.runsAs).toMatchObject({
+      name: "local",
+      backendUrl: "http://127.0.0.1:8080",
+      outbound: ["public", "127.0.0.1/32"],
+      identity: false,
+      allowlist: false,
+    });
     expect(edgeEnvironment(settings)).toMatchObject({ SYLO_ENV: "local", BACKEND_URL: "http://127.0.0.1:8080" });
     expect(edgeEnvironment(settings)).not.toHaveProperty("SERVER_ORIGIN");
     expect(backendEnvironment(settings)).toMatchObject({ SYLO_ENV: "local", DEV_SIGN_IN_KEYS: '{"dev-a":"key"}' });

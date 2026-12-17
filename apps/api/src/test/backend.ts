@@ -1,6 +1,6 @@
 // The real backend for a test: its own empty database, migrated, served on a free local port, with test keys, a clock the test moves, and an
 // email transport that keeps what it would send. Requests go over HTTP as written, raw headers and targets included.
-import { generateKeyPairSync, type KeyObject, sign } from "node:crypto";
+import { generateKeyPairSync, type KeyObject, randomBytes, sign } from "node:crypto";
 import { request as httpRequest, type Server } from "node:http";
 import { devSignInInput, emailStartedSchema, signedInSchema } from "@sylo/protocol/api/auth";
 import { DEFAULT_APNS_APP } from "@sylo/protocol/api/routes";
@@ -34,8 +34,8 @@ import { FAKE_IDENTITY, FakeCore } from "./fake-core.ts";
 export const START = Date.UTC(2026, 9, 8, 9, 0, 0);
 /** A deletion's wait unless a test gives one: production's 7 days. */
 const DEFAULT_WAIT_MS = 7 * 86_400_000;
-// The line the sign-in email puts its code on.
-const CODE_LINE = /\n([0-9]{6})\n/;
+// The line the sign-in email puts its code on: 6 digits, or a standalone server's letters in two groups of four.
+const CODE_LINE = /\n([0-9]{6}|[A-Z]{4}-[A-Z]{4})\n/;
 const MIGRATIONS_DIR = new URL("../../migrations/", import.meta.url);
 
 export interface KeyPair {
@@ -113,6 +113,11 @@ export interface TestBackend {
   notices(): Promise<number>;
   /** One pass of the reminders (rule 213), as the hourly sweep runs it, at the test's clock. */
   nudges(): Promise<number>;
+  /**
+   * The backend's process started again on the same database, keys and clock, with nothing of its memory kept: its edition's counts among it. A
+   * standalone one keeps its unlisted challenges' key, as its volume does, and takes `allowedEmails` as its new list where given.
+   */
+  restart(options?: { readonly allowedEmails?: readonly string[] }): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -270,7 +275,9 @@ export async function startBackend(options: BackendOptions = {}): Promise<TestBa
   const deployment = options.deployment ?? "local";
   const sessionKey = newKeyPair();
   const serviceKey = newKeyPair();
-  const { environment, standalone } = placementOf(deployment, options, sessionKey, serviceKey);
+  // The key a standalone server's image keeps on its volume for its unlisted addresses' challenges, which a restart keeps too.
+  const keys: PlacementKeys = { session: sessionKey, service: serviceKey, unlisted: randomBytes(32).toString("hex") };
+  const { environment, standalone } = placementOf(deployment, options, keys);
   // Before the database is made, so a backend whose edition fails to load leaves none behind.
   const edition = await editionOf(options);
   const db: TestDatabase = await createTestDatabase();
@@ -332,35 +339,46 @@ export async function startBackend(options: BackendOptions = {}): Promise<TestBa
   const alerted: Error[] = [];
   const core = options.core ?? new FakeCore(environment);
   const blobs = options.blobs === null ? undefined : (options.blobs ?? memoryStore());
-  const backend = createBackend({
-    config,
-    // An edition that reads settings has them bound into its parts (`TestEdition`).
-    settings: {},
-    pool,
-    core,
-    email: options.email === false ? undefined : sender,
-    codes: codeDelivery(config, options.email === false ? undefined : sender, (line) => printed.push(line)),
-    phone: options.phone,
-    blobs,
-    ...editionFetchOf(options),
-    ...(options.push === undefined ? {} : { push: options.push }),
-    feedback: {
-      ...(options.email === false ? {} : { notice: emailNotice(sender, [FEEDBACK_TO], log, options.reviewPage) }),
-      ...(options.feedbackPerDay === undefined ? {} : { perDay: options.feedbackPerDay }),
-    },
-    ...deletionDeps(options),
-    ...personLimitsOf(options),
-    edition,
-    health: async () => undefined,
-    now: () => clock.now,
-    log,
-    report: () => undefined,
-    alert: (error) => alerted.push(error),
-  });
-  const server: Server = await listen(backend.listener, { port: 0, host: "127.0.0.1", log });
-  const port = boundPort(server);
+  // One process's backend, made again at a restart with nothing of the last one's memory: the gates' counts and the list's tries.
+  const make = (placed: Config["standalone"]) => {
+    const placedConfig = { ...config, standalone: placed };
+    return createBackend({
+      config: placedConfig,
+      // An edition that reads settings has them bound into its parts (`TestEdition`).
+      settings: {},
+      pool,
+      core,
+      email: options.email === false ? undefined : sender,
+      codes: codeDelivery(placedConfig, options.email === false ? undefined : sender, (line) => printed.push(line)),
+      phone: options.phone,
+      blobs,
+      ...editionFetchOf(options),
+      ...(options.push === undefined ? {} : { push: options.push }),
+      feedback: {
+        ...(options.email === false ? {} : { notice: emailNotice(sender, [FEEDBACK_TO], log, options.reviewPage) }),
+        ...(options.feedbackPerDay === undefined ? {} : { perDay: options.feedbackPerDay }),
+      },
+      ...deletionDeps(options),
+      ...personLimitsOf(options),
+      edition,
+      health: async () => undefined,
+      now: () => clock.now,
+      log,
+      report: () => undefined,
+      alert: (error) => alerted.push(error),
+    });
+  };
+  let backend = make(standalone);
+  let server: Server = await listen(backend.listener, { port: 0, host: "127.0.0.1", log });
+  let port = boundPort(server);
+  const stop = async () => {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  };
   return {
-    url: `http://127.0.0.1:${port}`,
+    get url() {
+      return `http://127.0.0.1:${port}`;
+    },
     pool,
     core,
     deployment,
@@ -379,13 +397,19 @@ export async function startBackend(options: BackendOptions = {}): Promise<TestBa
     devKeys,
     blobs,
     send: (request) => send(port, request),
-    check: backend.check,
-    purge: backend.purge,
-    notices: backend.notices,
-    nudges: backend.nudges,
+    check: (request) => backend.check(request),
+    purge: () => backend.purge(),
+    notices: () => backend.notices(),
+    nudges: () => backend.nudges(),
+    async restart(restarted = {}) {
+      await stop();
+      const listed = restarted.allowedEmails === undefined ? options : { ...options, allowedEmails: restarted.allowedEmails };
+      backend = make(placementOf(deployment, listed, keys).standalone);
+      server = await listen(backend.listener, { port: 0, host: "127.0.0.1", log });
+      port = boundPort(server);
+    },
     async close() {
-      server.closeAllConnections();
-      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await stop();
       await pool.end();
       await db.drop();
     },
@@ -403,11 +427,18 @@ export const STANDALONE_ALLOWED: readonly string[] = Object.freeze(["ana@example
 /** The key id of a standalone test backend's server, unless the test names another: public, as the backend is given it. */
 export const STANDALONE_SERVER: Uint8Array = new Uint8Array(32).fill(0x51);
 
+/** The keys a test backend's variables name: its session pair, the edge's service key, and a standalone one's unlisted challenges' key in hex. */
+interface PlacementKeys {
+  readonly session: KeyPair;
+  readonly service: KeyPair;
+  readonly unlisted: string;
+}
+
 /**
  * The environment the backend checks under, and a standalone one's own settings, which only `loadConfig` can make: read here from variables naming
  * the test's keys, its environment (production unless given) and its list. Any other deployment checks under its own name and has none.
  */
-function placementOf(deployment: Deployment, options: BackendOptions, session: KeyPair, service: KeyPair): Pick<Config, "environment" | "standalone"> {
+function placementOf(deployment: Deployment, options: BackendOptions, keys: PlacementKeys): Pick<Config, "environment" | "standalone"> {
   if (deployment !== "standalone") {
     return { environment: deployment, standalone: undefined };
   }
@@ -416,12 +447,13 @@ function placementOf(deployment: Deployment, options: BackendOptions, session: K
     STANDALONE_ENVIRONMENT: options.environment ?? "production",
     ALLOWED_EMAILS: (options.allowedEmails ?? STANDALONE_ALLOWED).join(","),
     SERVER_KEY_ID: encodeBase64url(STANDALONE_SERVER),
+    UNLISTED_CHALLENGE_KEY: keys.unlisted,
     DATABASE_URL: "postgres://sylo@127.0.0.1/sylo",
     DATABASE_TLS: "off",
     EDGE_URL: "http://127.0.0.1:8787",
-    SESSION_TOKEN_KEY: `session-1:${encodeBase64url(session.seed)}`,
-    SESSION_TOKEN_KEYS: JSON.stringify({ "session-1": encodeBase64url(session.publicKey) }),
-    SERVICE_KEYS: JSON.stringify({ "edge-1": encodeBase64url(service.publicKey) }),
+    SESSION_TOKEN_KEY: `session-1:${encodeBase64url(keys.session.seed)}`,
+    SESSION_TOKEN_KEYS: JSON.stringify({ "session-1": encodeBase64url(keys.session.publicKey) }),
+    SERVICE_KEYS: JSON.stringify({ "edge-1": encodeBase64url(keys.service.publicKey) }),
   });
 }
 
@@ -547,11 +579,16 @@ export function bearer(token: string): readonly [string, string] {
   return ["authorization", `Bearer ${token}`];
 }
 
+/** The code the last email carries, as the app sends it: a letter code without its hyphen. */
+export function emailedCode(backend: Pick<TestBackend, "emails">): string {
+  return ((backend.emails.at(-1)?.text ?? "").match(CODE_LINE)?.[1] ?? "").replace("-", "");
+}
+
 /** Signs a person in by email, reading the code from the test transport, as a person reads it from the email. */
 export async function emailSignIn(backend: TestBackend, email: string, options: SignInOptions = {}): Promise<SignedIn> {
   const started = await backend.send(json("POST", "/auth/email/start", { email }));
   const { challenge } = emailStartedSchema.parse(started.json);
-  const code = (backend.emails.at(-1)?.text ?? "").match(CODE_LINE)?.[1] ?? "";
+  const code = emailedCode(backend);
   const identityBytes = options.identity === undefined ? FAKE_IDENTITY : options.identity;
   const identity = identityBytes === null ? {} : { identity: encodeBase64url(identityBytes) };
   const answer = await backend.send(json("POST", "/auth/email/verify", { challenge, code, ...identity }));

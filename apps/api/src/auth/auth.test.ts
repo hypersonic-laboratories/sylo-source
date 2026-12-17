@@ -220,6 +220,21 @@ describe("email sign-in", () => {
     expect((await backend.send(json("POST", "/auth/email/verify", { challenge, code: right }))).json).toEqual({ error: "code_expired" });
   });
 
+  it.each(["local", "staging", "production"] as const)(
+    "on %s makes and takes only 6 digits: a standalone server's letter code is refused as a body of another shape, and no try is counted",
+    async (deployment) => {
+      const backend = await backendWith({ deployment });
+      const { challenge } = await start(backend, "letters@example.com");
+      const right = codeIn(backend);
+      expect(right).toMatch(/^[0-9]{6}$/);
+      for (const code of ["BCDFGHJK", "BCDF-GHJK", "bcdfghjk", "BCDFGHJKMN", "BCDFGH"]) {
+        const answer = await backend.send(json("POST", "/auth/email/verify", { challenge, code }));
+        expect([answer.status, answer.json], code).toEqual([400, { error: "invalid_request" }]);
+      }
+      expect((await backend.send(json("POST", "/auth/email/verify", { challenge, code: right }))).status).toBe(200);
+    },
+  );
+
   it("lets a code expire after ten minutes", async () => {
     const backend = await backendWith();
     const { challenge } = await start(backend, "late@example.com");
