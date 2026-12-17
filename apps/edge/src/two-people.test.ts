@@ -545,14 +545,15 @@ describe.skipIf(testBuild() === undefined)("a hello between two people's Sylos",
     expect(await put(ben, ana.account, ana.seal({ to: ben.account, card, epoch: 1 }))).toEqual({ answer: "held" });
     expect(await put(ben, ana.account, ana.seal({ to: ben.account, card, epoch: 2 }))).toEqual({ answer: "held" });
     // Within ten minutes of its last read the Sylo may not ask for her record again: the older item opens, and the newer one stays stored. Both ids were
-    // reached under Ben's secret before either envelope was fetched, so neither counts any more, as two ids that were never stored wouldn't.
+    // reached under Ben's secret before either envelope was fetched, as two ids that were never stored would be; each still counts as held for Ana to its
+    // `exp`.
     vi.setSystemTime(start + 2 * MINUTE);
     await open(receiver, ben);
     expect(await count()).toBe(2);
     expect(await rows(ben, "SELECT held, kept FROM peer_seen")).toEqual([
-      { held: 0, kept: 0 },
-      { held: 0, kept: 0 },
-      { held: 0, kept: 0 },
+      { held: 1, kept: 0 },
+      { held: 1, kept: 0 },
+      { held: 1, kept: 0 },
     ]);
     expect(await rows(ben, "SELECT COUNT(*) AS n FROM peer_items")).toEqual([{ n: 1 }]);
     expect(latest(receiver.device)).toMatchObject({ openable: 0, notOpened: 0 });
@@ -715,6 +716,55 @@ describe.skipIf(testBuild() === undefined)("a hello between two people's Sylos",
       await production(ben, false);
     }
     sender.device.close();
+  });
+
+  it("opens a hello from a contact that no test pair names, shadows it once removed, and still refuses the route in production", async () => {
+    // No test pairs: Ana and Ben are linked, a contact row each way, and each device pinned the other (rules 35, 38 and 53).
+    const made = await world(3, []);
+    const [ana, ben, cat] = [person(made, 0), person(made, 1), person(made, 2)];
+    made.backend.contactRows.add(`${ana.id} ${ben.id}`);
+    made.backend.contactRows.add(`${ben.id} ${ana.id}`);
+    const sender = await online(ana);
+    const receiver = await online(ben);
+    expect(latest(receiver.device)?.testPeers ?? []).toEqual([]);
+    await pin(sender, ana, ben);
+    await pin(receiver, ben, ana);
+    const sent = await hello(sender, ana, ben);
+    expect(sent).toMatchObject({ result: "sent", to: ben.id });
+    expect(await rows(ben, "SELECT seq FROM peer_items")).toHaveLength(1);
+    await open(receiver, ben);
+    expect(itemsOf(receiver.device.arrivals.map((arrival) => arrival.frame))).toMatchObject([{ kind: "hello", from: ana.id, id: sent.id }]);
+    expect(await rows(ben, "SELECT seq FROM peer_items")).toEqual([]);
+
+    // Ben removes Ana. Her next hello is answered as any other, and nothing of it is stored: what Cat, never a contact, is answered and kept as.
+    expect(
+      await asked(receiver.device, { type: "contacts_set", requestId: nextRequest(), list: "contacts", op: "remove", account: ana.id }, "contacts_result"),
+    ).toMatchObject({ ok: true });
+    const card = ben.card();
+    const fromAna = await put(ben, ana.account, ana.seal({ to: ben.account, card }));
+    const fromCat = await put(ben, cat.account, cat.seal({ to: ben.account, card }));
+    expect([fromAna, fromCat]).toEqual([{ answer: "held" }, { answer: "held" }]);
+    expect(await rows(ben, "SELECT seq FROM peer_items")).toEqual([]);
+    const charged = await rows(ben, "SELECT charged FROM peer_seen ORDER BY seq");
+    expect(charged.map((row) => row.charged)).toEqual([1, 0, 0]);
+
+    // In production the route stays refused, to a contact as to anyone, before the Sylo reads anything.
+    await pin(receiver, ben, ana);
+    await runInDurableObject(stubOf(ben.name), async (instance) => {
+      const mutable = instance as unknown as { env: { SYLO_ENV?: string } };
+      mutable.env = { ...mutable.env, SYLO_ENV: "production" };
+    });
+    try {
+      expect(await put(ben, ana.account, ana.seal({ to: ben.account, card }))).toEqual({ answer: "refused", code: "not_available" });
+    } finally {
+      await runInDurableObject(stubOf(ben.name), async (instance) => {
+        const mutable = instance as unknown as { env: { SYLO_ENV?: string } };
+        mutable.env = { ...mutable.env, SYLO_ENV: "local" };
+      });
+    }
+    expect(await rows(ben, "SELECT seq FROM peer_items")).toEqual([]);
+    sender.device.close();
+    receiver.device.close();
   });
 
   it("answers a connection that no full device's key signed for full_device_required, for a send and for the hellos that came", async () => {

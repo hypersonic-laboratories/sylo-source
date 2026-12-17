@@ -524,10 +524,10 @@ describe.skipIf(testBuild() === undefined)("what the reviews found", { timeout: 
       rig.record.down = true;
       await release(rig, ben);
       await rig.desk.keysCame();
-      // The backend failed: the item is there, held to no limit, and nothing was counted as not opened.
+      // The backend failed: the item is there, unreached, counting as held to its `exp` like any id, and nothing was counted as not opened.
       expect([
         count(rig, "SELECT COUNT(*) AS n FROM peer_items"),
-        count(rig, "SELECT COUNT(*) AS n FROM peer_seen WHERE held = 0 AND kept = 1"),
+        count(rig, "SELECT COUNT(*) AS n FROM peer_seen WHERE held = 1 AND kept = 1"),
         rig.desk.frame().notOpened,
         rig.told.length,
       ]).toEqual([1, 1, 0, 0]);
@@ -968,7 +968,7 @@ describe.skipIf(testBuild() === undefined)("what is kept of a sender that is blo
     });
   });
 
-  it("stops counting an id as held only when a pass holds the secret of the epoch it is sealed to, stored or not", async () => {
+  it("reaches an id only when a pass holds the secret of the epoch it is sealed to, stored or not, and counts it as held to its exp all the same", async () => {
     const [ana, ben, cat] = [await PeerPerson.make(), await PeerPerson.make(), await PeerPerson.make()];
     await rigged(ben.account, ben.person.heads, async (rig) => {
       // Ana is admitted and Cat is blocked; Ben pinned both. Each sends one item sealed to Ben's epoch 1, then one to his epoch 2.
@@ -985,28 +985,30 @@ describe.skipIf(testBuild() === undefined)("what is kept of a sender that is blo
       for (const who of [ana, cat]) {
         expect(await rig.desk.put(who.account, who.seal({ to: ben.account, card: newer, at: rig.clock.now }))).toEqual({ answer: "held" });
       }
-      const held = (who: PeerPerson): number =>
-        count(rig, "SELECT COUNT(*) AS n FROM peer_seen WHERE held = 1 AND sender = ?", who.account.buffer.slice(0) as ArrayBuffer);
-      const kept = (who: PeerPerson): number =>
+      // What a pass changes is whether an id is reached (`kept` 0); what each sender is shown it holds, `held`, stays 2 for each until the ids' `exp`.
+      const unreached = (who: PeerPerson): number =>
         count(rig, "SELECT COUNT(*) AS n FROM peer_seen WHERE kept = 1 AND sender = ?", who.account.buffer.slice(0) as ArrayBuffer);
-      expect([held(ana), held(cat), count(rig, "SELECT COUNT(*) AS n FROM peer_items")]).toEqual([2, 2, 2]);
-      // A pass with no secret frees nothing of either.
+      const holds = (who: PeerPerson): number =>
+        count(rig, "SELECT COUNT(*) AS n FROM peer_seen WHERE held = 1 AND exp > ? AND sender = ?", rig.clock.now, who.account.buffer.slice(0) as ArrayBuffer);
+      expect([unreached(ana), unreached(cat), count(rig, "SELECT COUNT(*) AS n FROM peer_items")]).toEqual([2, 2, 2]);
+      // A pass with no secret reaches nothing of either.
       await rig.desk.keysCame();
-      expect([held(ana), held(cat)]).toEqual([2, 2]);
-      // The secret of epoch 2 alone: one of each stops counting, the one sealed to it, and the one sealed to epoch 1 counts on, for both alike.
+      expect([unreached(ana), unreached(cat)]).toEqual([2, 2]);
+      // The secret of epoch 2 alone: one of each is reached, the one sealed to it, and the one sealed to epoch 1 waits, for both alike. Each sender is
+      // shown it holds both, opened or not.
       await release(rig, ben, 2);
       await rig.desk.keysCame();
-      expect([held(ana), held(cat), kept(ana), kept(cat), rig.told.length]).toEqual([1, 1, 1, 1, 1]);
+      expect([unreached(ana), unreached(cat), holds(ana), holds(cat), rig.told.length]).toEqual([1, 1, 2, 2, 1]);
       rig.clock.now += MINUTE + 1;
       await release(rig, ben, 1);
       await rig.desk.keysCame();
-      expect([held(ana), held(cat), kept(ana), kept(cat), rig.told.length]).toEqual([0, 0, 0, 0, 2]);
+      expect([unreached(ana), unreached(cat), holds(ana), holds(cat), rig.told.length]).toEqual([0, 0, 2, 2, 2]);
       // Nothing of Cat's was ever stored or told.
       expect(count(rig, "SELECT COUNT(*) AS n FROM peer_seen WHERE charged = 1 AND sender = ?", cat.account.buffer.slice(0) as ArrayBuffer)).toBe(0);
     });
   });
 
-  it("frees nothing a pass didn't reach before its secret went, and decides what it reaches before it opens anything, stored or not", async () => {
+  it("reaches nothing a pass didn't get to before its secret went, and decides what it reaches before it opens anything, stored or not", async () => {
     const [ana, ben, cat] = [await PeerPerson.make(), await PeerPerson.make(), await PeerPerson.make()];
     await rigged(ben.account, ben.person.heads, async (rig) => {
       rig.self.testPeers = [ana.id, cat.id];
@@ -1022,11 +1024,12 @@ describe.skipIf(testBuild() === undefined)("what is kept of a sender that is blo
       await put(ana);
       await put(cat);
       await put(ana);
+      // Whether each id is still unreached (`kept`): what a pass changes. What its sender is shown it holds counts every one until its `exp`.
       const held = (): number[] =>
         rig.storage.sql
-          .exec("SELECT held FROM peer_seen ORDER BY seq")
+          .exec("SELECT kept FROM peer_seen ORDER BY seq")
           .toArray()
-          .map((row) => Number(row.held));
+          .map((row) => Number(row.kept));
       // Ben's Sylo holds no card of either yet, so the pass waits on a record at the first id it comes to, Cat's. While it waits, the secret goes.
       const gate = Promise.withResolvers<void>();
       rig.record.wait = gate.promise;
@@ -1077,6 +1080,219 @@ describe.skipIf(testBuild() === undefined)("what is kept of a sender that is blo
   });
 });
 
+// From 1.6 a contact is admitted for `hello` alone (rule 38): a pin that is neither moved nor changed and not blocked. Nothing else moves: the flag is still
+// read where an item is stored and where one that opened is handled, so a removed, moved or changed contact is a stranger to the store, and a blocked one is
+// any blocked sender.
+describe.skipIf(testBuild() === undefined)("a contact, admitted for hello alone (rule 38, from 1.6)", { timeout: 120_000 }, () => {
+  const count = (rig: Rig, query: string, ...values: (ArrayBuffer | number)[]): number => Number(rig.storage.sql.exec(query, ...values).one().n);
+  const of = (who: PeerPerson): ArrayBuffer => who.account.buffer.slice(0) as ArrayBuffer;
+  /** Whether an envelope of `who`'s is stored, and how many of its ids were charged to the receiver's shared totals. */
+  const storedOf = (rig: Rig, who: PeerPerson): [number, number] => [
+    count(rig, "SELECT COUNT(*) AS n FROM peer_items WHERE sender = ?", of(who)),
+    count(rig, "SELECT COUNT(*) AS n FROM peer_seen WHERE charged = 1 AND sender = ?", of(who)),
+  ];
+  /** What is kept of one sender, as rule 40 lists it: its row and each id with what it counts as, but for what was charged and its own key ids. */
+  const keptOf = (rig: Rig, who: PeerPerson): unknown => ({
+    row: rig.storage.sql.exec("SELECT calls, day, items, heard FROM peer_senders WHERE account = ?", of(who)).toArray(),
+    ids: rig.storage.sql.exec("SELECT exp, held, kept FROM peer_seen WHERE sender = ? ORDER BY seq", of(who)).toArray(),
+  });
+
+  it("stores a pinned contact's hello though no test pair names it, opens it, and drops at open a kind with words from it", async () => {
+    const [ana, ben, cat] = [await PeerPerson.make(), await PeerPerson.make(), await PeerPerson.make()];
+    await rigged(ben.account, ben.person.heads, async (rig) => {
+      const card = ben.card();
+      rig.self.card = card;
+      // Ana is a contact and in no test pair; Cat is in a test pair and no contact: both are admitted.
+      rig.self.testPeers = [cat.id];
+      await pinned(rig, ben, ana);
+      const hello = ana.seal({ to: ben.account, card, at: rig.clock.now });
+      expect(await rig.desk.put(ana.account, hello)).toEqual({ answer: "held" });
+      expect(await rig.desk.put(ana.account, ana.seal({ to: ben.account, card, at: rig.clock.now, kind: "note", body: Uint8Array.of(1) }))).toEqual({
+        answer: "held",
+      });
+      expect(await rig.desk.put(cat.account, cat.seal({ to: ben.account, card, at: rig.clock.now }))).toEqual({ answer: "held" });
+      expect(storedOf(rig, ana)).toEqual([2, 2]);
+      expect(storedOf(rig, cat)).toEqual([1, 1]);
+      expect(rig.storage.kv.get("peers.totals")).toMatchObject({ items: 3 });
+      // A pass opens Ana's hello and tells the devices; her note opens and is dropped, a kind this version admits from nobody. Cat has no pin: nothing of
+      // hers opens, and her envelope waits.
+      await release(rig, ben);
+      await rig.desk.keysCame();
+      expect(rig.told).toHaveLength(1);
+      expect(rig.desk.frame()).toMatchObject({ notOpened: 1 });
+      expect(storedOf(rig, ana)[0]).toBe(0);
+      expect(storedOf(rig, cat)[0]).toBe(1);
+      const hellos = rig.storage.sql.exec("SELECT sender FROM peer_hellos").toArray();
+      expect(hellos.map((row) => b64(new Uint8Array(row.sender as ArrayBuffer)))).toEqual([ana.id]);
+    });
+  });
+
+  it("answers and keeps a removed contact exactly as a stranger, and stores and charges nothing of either", async () => {
+    const [ana, ben, cat] = [await PeerPerson.make(), await PeerPerson.make(), await PeerPerson.make()];
+    await rigged(ben.account, ben.person.heads, async (rig) => {
+      const card = ben.card();
+      rig.self.card = card;
+      // Ana was a contact and is removed; Cat never was. Each sends the same: one item, the same again, one too large, and past the day's 30.
+      await pinned(rig, ben, ana);
+      expect(await rig.desk.set({ type: "contacts_set", requestId: "r", list: "contacts", op: "remove", account: ana.id })).toMatchObject({ ok: true });
+      const said = async (who: PeerPerson): Promise<string[]> => {
+        const item = who.seal({ to: ben.account, card, at: rig.clock.now, exp: rig.clock.now + DAY });
+        const answers = [await rig.desk.put(who.account, item), await rig.desk.put(who.account, item), await rig.desk.put(who.account, new Uint8Array(65_537))];
+        for (let n = 0; n < 31; n += 1) {
+          answers.push(await rig.desk.put(who.account, who.seal({ to: ben.account, card, at: rig.clock.now, exp: rig.clock.now + DAY })));
+        }
+        return answers.map((answer) => (answer.answer === "refused" ? `refused/${answer.code}` : answer.answer));
+      };
+      const fromAna = await said(ana);
+      const fromCat = await said(cat);
+      expect(fromAna).toEqual(fromCat);
+      expect(fromAna.slice(0, 3)).toEqual(["held", "held", "refused/too_large"]);
+      expect(fromAna.slice(3)).toEqual([...Array.from({ length: 29 }, () => "held"), "busy", "busy"]);
+      expect(keptOf(rig, ana)).toEqual(keptOf(rig, cat));
+      expect([storedOf(rig, ana), storedOf(rig, cat)]).toEqual([
+        [0, 0],
+        [0, 0],
+      ]);
+      expect(rig.storage.kv.get("peers.totals")).toBeUndefined();
+    });
+  });
+
+  it("admits a contact no more once it is moved or changed, and a blocked one never, with the same answers as when it was admitted", async () => {
+    const [ana, ben, cat, dan] = [await PeerPerson.make(), await PeerPerson.make(), await PeerPerson.make(), await PeerPerson.make()];
+    await rigged(ben.account, ben.person.heads, async (rig) => {
+      const card = ben.card();
+      rig.self.card = card;
+      for (const who of [ana, cat, dan]) {
+        await pinned(rig, ben, who);
+      }
+      // Dan is blocked: a contact and still nothing of his is stored or charged.
+      rig.self.blocks = [dan.id];
+      expect(await rig.desk.set({ type: "contacts_set", requestId: "b", list: "blocked", op: "add", account: dan.id })).toMatchObject({ ok: true });
+      const put = (who: PeerPerson) => rig.desk.put(who.account, who.seal({ to: ben.account, card, at: rig.clock.now }));
+      for (const who of [ana, cat, dan]) {
+        expect(await put(who)).toEqual({ answer: "held" });
+      }
+      expect([storedOf(rig, ana), storedOf(rig, cat), storedOf(rig, dan)]).toEqual([
+        [1, 1],
+        [1, 1],
+        [0, 0],
+      ]);
+
+      // Ana hands her line on to another identity: the next pass reads her record and makes her moved, whether or not anything of hers was stored. Cat's keys
+      // don't match the ones Ben's device pinned: changed.
+      const handed = ana.handOn(ana.person.current("peers").epoch + 1);
+      rig.records.set(ana.id, { line: ana.line, card: handed.card });
+      rig.clock.now += 11 * MINUTE;
+      await release(rig, ben);
+      await rig.desk.keysCame();
+      rig.storage.sql.exec("UPDATE peer_contacts SET state = 'changed' WHERE account = ?", of(cat));
+      expect(
+        rig.storage.sql
+          .exec("SELECT state FROM peer_contacts ORDER BY state")
+          .toArray()
+          .map((row) => row.state),
+      ).toEqual(["changed", "moved", "ok"]);
+      // Moved, changed or blocked, each is held as before, and nothing new of any is stored or charged.
+      const before = [storedOf(rig, ana), storedOf(rig, cat), storedOf(rig, dan)];
+      for (const who of [ana, cat, dan]) {
+        expect(await put(who)).toEqual({ answer: "held" });
+      }
+      expect([storedOf(rig, ana), storedOf(rig, cat), storedOf(rig, dan)]).toEqual(before);
+
+      // Unblocked, Dan is a contact neither moved nor changed: admitted again from his next item, and what he sent while blocked stays unstored.
+      rig.self.blocks = [];
+      expect(await rig.desk.set({ type: "contacts_set", requestId: "u", list: "blocked", op: "remove", account: dan.id })).toMatchObject({ ok: true });
+      expect(await put(dan)).toEqual({ answer: "held" });
+      expect(storedOf(rig, dan)).toEqual([1, 1]);
+    });
+  });
+
+  it("answers and keeps a contact, a removed one, one never linked and a blocked one, pin kept or removed, the same past 100 held over days, with passes opening the contact's", async () => {
+    const [ben, x] = [await PeerPerson.make(), await PeerPerson.make()];
+    const pin = ben.pinFor(x, x.card());
+    const card = ben.card();
+    const start = Date.now() + HOUR;
+    type How = "contact" | "removed" | "never" | "blocked" | "unlinked";
+    /**
+     * How Ben's device stands to X: pinned, pinned and removed, never pinned, pinned and blocked, or blocked as a device blocks a contact (rule 58), which
+     * removes the pin in the same step.
+     */
+    const link = async (rig: Rig, how: How): Promise<void> => {
+      const tell = (list: "contacts" | "blocked", op: "add" | "remove") =>
+        rig.desk.set({ type: "contacts_set", requestId: "s", list, op, account: x.id, ...(list === "contacts" && op === "add" ? { pin: b64(pin) } : {}) });
+      const steps: readonly (readonly ["contacts" | "blocked", "add" | "remove"])[] = {
+        contact: [["contacts", "add"]] as const,
+        removed: [
+          ["contacts", "add"],
+          ["contacts", "remove"],
+        ] as const,
+        never: [] as const,
+        blocked: [
+          ["contacts", "add"],
+          ["blocked", "add"],
+        ] as const,
+        unlinked: [
+          ["contacts", "add"],
+          ["blocked", "add"],
+          ["contacts", "remove"],
+        ] as const,
+      }[how];
+      rig.self.blocks = how === "blocked" || how === "unlinked" ? [x.id] : [];
+      for (const [list, op] of steps) {
+        expect(await tell(list, op)).toMatchObject({ ok: true });
+      }
+    };
+    /** Five days of 30 items from X, each living 6 days, with a pass at the end of each day: past the 100 X may hold at once on its fourth day. */
+    const run = (how: How) =>
+      rigged(ben.account, ben.person.heads, async (rig) => {
+        rig.clock.now = start;
+        rig.self.card = card;
+        rig.records.set(x.id, { line: x.line, card: x.card() });
+        await link(rig, how);
+        const said: string[] = [];
+        const held: number[] = [];
+        for (let day = 0; day < 5; day += 1) {
+          for (let n = 0; n < 31; n += 1) {
+            rig.clock.now += MINUTE;
+            const answer = await rig.desk.put(x.account, x.seal({ to: ben.account, card, at: rig.clock.now, exp: rig.clock.now + 6 * DAY }));
+            said.push(answer.answer);
+          }
+          // A pass each day, as Ben's phone would release one: it opens what a contact's Sylo stored, and reaches the ids of every pinned sender.
+          await release(rig, ben);
+          await rig.desk.keysCame();
+          held.push(
+            Number(
+              rig.storage.sql
+                .exec("SELECT COUNT(*) AS n FROM peer_seen WHERE sender = ? AND exp > ?", x.account.buffer.slice(0) as ArrayBuffer, rig.clock.now)
+                .one().n,
+            ),
+          );
+          rig.clock.now = (Math.floor(rig.clock.now / DAY) + 1) * DAY + HOUR;
+        }
+        const sender = x.account.buffer.slice(0) as ArrayBuffer;
+        return {
+          said,
+          held,
+          opened: rig.told.length,
+          row: rig.storage.sql.exec("SELECT calls, day, items, heard FROM peer_senders WHERE account = ?", sender).toArray(),
+          ids: rig.storage.sql.exec("SELECT exp, held FROM peer_seen WHERE sender = ? ORDER BY seq", sender).toArray(),
+        };
+      });
+    const contact = await run("contact");
+    // The contact's items were opened, every day's; and on the fourth day it reached the 100 it may hold at once, opened or not.
+    expect(contact.opened).toBe(100);
+    const day = (n: number) => contact.said.slice(n * 31, (n + 1) * 31);
+    expect(day(0)).toEqual([...Array.from({ length: 30 }, () => "held"), "busy"]);
+    expect(day(3)).toEqual([...Array.from({ length: 10 }, () => "held"), ...Array.from({ length: 21 }, () => "busy")]);
+    expect(day(4)).toEqual(Array.from({ length: 31 }, () => "busy"));
+    for (const how of ["removed", "never", "blocked", "unlinked"] as const) {
+      const other = await run(how);
+      expect(other.opened, how).toBe(0);
+      expect({ ...other, opened: 0 }, how).toEqual({ ...contact, opened: 0 });
+    }
+  });
+});
+
 describe.skipIf(testBuild() === undefined)("what the fourth review found", { timeout: 120_000 }, () => {
   const contactRow = (rig: Rig): Record<string, unknown> | undefined =>
     rig.storage.sql.exec("SELECT walked_n, hex(pin) AS pin, asked FROM peer_contacts").toArray()[0];
@@ -1101,7 +1317,7 @@ describe.skipIf(testBuild() === undefined)("what the fourth review found", { tim
     });
   });
 
-  it("counts toward a pass due every id no pass has reached of a sender with a pin, stored or not, and frees a blocked sender's at that pass", async () => {
+  it("counts toward a pass due every id no pass has reached of a sender with a pin, stored or not, and reaches a blocked sender's at that pass", async () => {
     const [ana, ben] = [await PeerPerson.make(), await PeerPerson.make()];
     await rigged(ben.account, ben.person.heads, async (rig) => {
       // Ana is pinned and blocked: nothing of hers is stored, and her ids are still what a pass comes due for.
@@ -1117,7 +1333,8 @@ describe.skipIf(testBuild() === undefined)("what the fourth review found", { tim
       await rig.desk.keysCame();
       // The pass reached all three, as it would have reached three stored ones, and opened nothing.
       expect([rig.desk.frame().openable, rig.told.length]).toEqual([0, 0]);
-      expect(rig.storage.sql.exec("SELECT held, kept FROM peer_seen").toArray()).toEqual(Array.from({ length: 3 }, () => ({ held: 0, kept: 0 })));
+      // Reached, and each still counts as held for Ana until its `exp`.
+      expect(rig.storage.sql.exec("SELECT held, kept FROM peer_seen").toArray()).toEqual(Array.from({ length: 3 }, () => ({ held: 1, kept: 0 })));
     });
   });
 
@@ -1496,6 +1713,8 @@ describe.skipIf(testBuild() === undefined)(
       readonly said: readonly string[];
       /** What is kept of X at the end: its row and its ids, with what each counts as. Nothing of what was charged, and no key id, which is each run's own. */
       readonly kept: unknown;
+      /** Which of X's ids a pass reached, and X's contact: alike for X blocked or not, and with no pin for an unadmitted X, compared for a blocked one. */
+      readonly reach: unknown;
       /** How many items opened and were told to Ben's devices, and how many ids of X stopped counting as held before their `exp`. */
       readonly opened: number;
       readonly freed: number;
@@ -1629,12 +1848,12 @@ describe.skipIf(testBuild() === undefined)(
     }
 
     /** One run of a plan in a fresh Sylo of a fresh Ben, from the same moment of the clock. */
-    async function play(made: Plan, start: number, flag: "blocked" | "plain" | "unadmitted"): Promise<Played> {
+    async function play(made: Plan, start: number, flag: "blocked" | "plain" | "unadmitted", pinX: boolean = made.pinX): Promise<Played> {
       const [x, ben, h] = [await PeerPerson.make(), await PeerPerson.make(), await PeerPerson.make()];
       return rigged(ben.account, ben.person.heads, async (rig) => {
         rig.clock.now = start;
         const cast = castOf(rig, { x, ben, h }, flag);
-        for (const who of [...(made.pinX ? [x] : []), ...(made.pinH ? [h] : [])]) {
+        for (const who of [...(pinX ? [x] : []), ...(made.pinH ? [h] : [])]) {
           await pinned(rig, ben, who);
         }
         const due: string[] = [];
@@ -1650,10 +1869,14 @@ describe.skipIf(testBuild() === undefined)(
           said: cast.said,
           due,
           opened: rig.told.length,
-          freed: Number(sql.exec("SELECT COUNT(*) AS n FROM peer_seen WHERE sender = ? AND held = 0", sender).one().n),
+          freed: Number(sql.exec("SELECT COUNT(*) AS n FROM peer_seen WHERE sender = ? AND kept = 0", sender).one().n),
           kept: {
             row: sql.exec("SELECT calls, day, items, heard FROM peer_senders WHERE account = ?", sender).toArray(),
-            ids: sql.exec("SELECT hex(id) AS id, exp, held, kept FROM peer_seen WHERE sender = ? ORDER BY id", sender).toArray(),
+            ids: sql.exec("SELECT hex(id) AS id, exp, held FROM peer_seen WHERE sender = ? ORDER BY id", sender).toArray(),
+          },
+          reach: {
+            // Which of X's ids a pass reached: the receiver's own work, which rests on X's pin and Ben's keys, never on X's flag.
+            ids: sql.exec("SELECT hex(id) AS id, kept FROM peer_seen WHERE sender = ? ORDER BY id", sender).toArray(),
             // What Ben's Sylo made of X's contact: a record read for X comes about alike whether X's items were stored or not.
             contact: sql.exec("SELECT state FROM peer_contacts WHERE account = ?", sender).toArray(),
           },
@@ -1661,7 +1884,17 @@ describe.skipIf(testBuild() === undefined)(
       });
     }
 
-    it("answers X the same, and keeps the same of X, whichever way its flag stands: 30 sequences of some days each, three runs of each", async () => {
+    /** Two runs that differ in X's flag alone, step for step. */
+    function alike(name: string, other: Played, base: Played): void {
+      // Everyone's answers, X's among them: with three senders no shared total is reached, so nothing shows through.
+      expect(other.said, `${name}: the answers`).toEqual(base.said);
+      expect(other.kept, `${name}: what is kept of X`).toEqual(base.kept);
+      // What a pass reached of X, and whether a pass came due after every step, are the same too.
+      expect(other.reach, `${name}: what a pass reached`).toEqual(base.reach);
+      expect(other.due, `${name}: a pass due`).toEqual(base.due);
+    }
+
+    it("answers X the same, and keeps the same of X, whichever way its flag stands: 30 sequences of some days each, three or four runs of each", async () => {
       const words = new Set<string>();
       let [opened, freed, moved] = [0, 0, 0];
       for (let seed = 1; seed <= 30; seed += 1) {
@@ -1669,17 +1902,21 @@ describe.skipIf(testBuild() === undefined)(
         // An hour ahead of the wall clock, so whatever a run stamps with the real time (a head, a card, a line) is in every run's past alike.
         const start = Date.now() + HOUR;
         const plain = await play(made, start, "plain");
-        for (const flag of ["blocked", "unadmitted"] as const) {
-          const other = await play(made, start, flag);
-          // Everyone's answers, X's among them: with three senders no shared total is reached, so nothing shows through.
-          expect(other.said, `seed ${seed}, X ${flag}: the answers`).toEqual(plain.said);
-          expect(other.kept, `seed ${seed}, X ${flag}: what is kept of X`).toEqual(plain.kept);
-          // And whether a pass came due, after every step: a pass that came due for X's ids only where they were stored would free them only there.
-          expect(other.due, `seed ${seed}, X ${flag}: a pass due`).toEqual(plain.due);
+        // An unadmitted X has no pin: from 1.6 a pin of a contact neither moved nor changed admits it (rule 38), so X pinned outside the test pairs would be
+        // admitted, and the run would compare admitted with admitted. It is compared with a plain run whose X, in a test pair, has no pin either: the two
+        // differ in admission alone. (A pin makes a pass come due for X's ids, and a pass reads newer heads, which changes what anyone is told `stale_key`;
+        // that is the receiver's pin, not X's flag.)
+        const unpinned = made.pinX ? await play(made, start, "plain", false) : plain;
+        const runs = [
+          ["blocked", await play(made, start, "blocked"), plain],
+          ["unadmitted", await play(made, start, "unadmitted", false), unpinned],
+        ] as const;
+        for (const [flag, other, base] of runs) {
+          alike(`seed ${seed}, X ${flag}`, other, base);
           freed += other.freed;
         }
         opened += plain.opened;
-        moved += JSON.stringify(plain.kept).includes('"state":"moved"') ? 1 : 0;
+        moved += JSON.stringify(plain.reach).includes('"state":"moved"') ? 1 : 0;
         for (const each of plain.said) {
           words.add(each);
         }
@@ -1692,7 +1929,7 @@ describe.skipIf(testBuild() === undefined)(
         "x refused/too_large",
         "x stale_key",
       ]);
-      // And the passes did open items, and did stop ids of a blocked or unadmitted X from counting as held, with nothing of X's stored.
+      // And the passes did open items, and did reach ids of a blocked or unadmitted X, with nothing of X's stored.
       expect(opened).toBeGreaterThan(50);
       // And X's contact was made moved by a read of its record in some of them, in every run alike.
       expect(moved).toBeGreaterThan(0);

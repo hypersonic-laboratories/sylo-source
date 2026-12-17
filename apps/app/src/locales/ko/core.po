@@ -6098,6 +6098,10 @@ msgstr "내 사일로를 클라우드로 옮기는 중…"
 msgid "Music"
 msgstr "음악"
 
+#: src/screens/settings/_layout.tsx
+msgid "My card"
+msgstr "내 카드"
+
 #: src/core/pairing/words.ts
 msgid "My computer, 30 days"
 msgstr "내 컴퓨터, 30일"
@@ -7314,6 +7318,10 @@ msgstr "임시 일정"
 #: src/presence/rig/species.ts
 msgid "Penguin"
 msgstr "펭귄"
+
+#: src/screens/settings/_layout.tsx
+msgid "People"
+msgstr "사람"
 
 #: src/core/deletion/words.ts
 msgid "Permanently deletes everything, encrypted data included, after 7 days to change your mind."
@@ -8620,6 +8628,10 @@ msgstr "사이드 패널 나누기"
 #: src/core/pairing/words.ts
 msgid "Shared computer, 12 hours"
 msgstr "공용 컴퓨터, 12시간"
+
+#: src/screens/settings/_layout.tsx
+msgid "Sharing"
+msgstr "공유"
 
 #: src/screens/settings/_layout.tsx
 msgid "Sharing with AI services"

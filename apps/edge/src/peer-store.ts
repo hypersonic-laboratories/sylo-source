@@ -50,9 +50,9 @@ export const AT_AHEAD_MS = 300_000;
 /** How far from the Sylo's clock, before or after, an epoch may be current and still be taken (rule 39, step 7). */
 export const TAKEABLE_SLACK_MS = 120_000;
 /**
- * The most envelopes stored in all, those held to no limit among them (rule 41): 1000, which is at most 65536000 bytes. Not hard: a sender reads it as the
- * others' plus its own ids no pass has reached, so the one sender being answered can have up to 270 waiting envelopes past it (30 a day over the 9 UTC days an
- * item stored up to 5 minutes before its `at`, living 7 days from it, can touch), 1270 in all, at most 83230720 bytes.
+ * The most envelopes stored in all (rule 41): 1000, which is at most 65536000 bytes. A sender reads it as the others' plus its own ids not past their `exp`,
+ * which include every envelope of its own that is stored, so it is hard; and since every id counts as held until its `exp` (from people 1.6), the 500 held
+ * comes first: it stands as a bound, not as the check that decides.
  */
 export const MAX_STORED_ITEMS = 1000;
 /** The most senders whose counts are kept at once (rule 41). */
@@ -97,9 +97,12 @@ export interface SenderState {
   readonly calls: readonly number[];
   /** The new ids taken from it this UTC day. */
   readonly items: number;
-  /** Its ids that count as held now: taken, not yet reached by an opening pass that could open them, and not past their `exp`. */
+  /**
+   * Its ids that count as held now: every id taken from it and not past its `exp`. Nothing a pass does lowers it, opening included, so it is the same for a
+   * sender whose items are opened and one whose never are (rule 40, from a review of 1.6).
+   */
   readonly held: number;
-  /** Its envelopes that are stored now, or would be: taken and neither opened, dropped nor past their `exp`. */
+  /** Its envelopes that are stored now, or would be: the same ids, each counted until its `exp` whether it was opened, dropped or stored at all. */
   readonly kept: number;
   /** Whether `(from, id)` was taken before and its `exp` hasn't passed. */
   seen(id: Uint8Array): boolean;
@@ -112,7 +115,7 @@ export interface SenderState {
 export interface OthersTotals {
   /** Items charged to the day's total by everyone else. */
   readonly items: number;
-  /** Items everyone else holds that count toward the held total. */
+  /** Items everyone else holds that count toward the held total: those charged to the receiver and not past their `exp`, opened or not. */
   readonly held: number;
   /** Envelopes stored for everyone else. */
   readonly stored: number;

@@ -47,14 +47,21 @@ interface World {
   readonly cat: PeerPerson;
 }
 
-/** Ana in the cloud, Ben at home (his object a relay), Cat in the cloud; Ana and Ben a test pair, each with a card the backend serves. */
-async function world(): Promise<World> {
+/**
+ * Ana in the cloud, Ben at home (his object a relay), Cat in the cloud, each with a card the backend serves; Ana and Ben a test pair, or with `linked` no
+ * test pair at all and a contact row each way between Ana and Ben instead (the people spec, rules 38 and 53, from 1.6).
+ */
+async function world(linked = false): Promise<World> {
   const home = new HomePerson({ scopes: SCOPES });
   const [ana, ben, cat] = [await PeerPerson.make(), (await PeerPerson.of(home)) as PeerPerson & { readonly person: HomePerson }, await PeerPerson.make()];
   const backend = new TestBackend(ana.person, ben.person, cat.person);
+  if (linked) {
+    backend.contactRows.add(`${ana.id} ${ben.id}`);
+    backend.contactRows.add(`${ben.id} ${ana.id}`);
+  }
   for (const [who, pairs] of [
-    [ana, [ben.id]],
-    [ben, [ana.id]],
+    [ana, linked ? [] : [ben.id]],
+    [ben, linked ? [] : [ana.id]],
     [cat, []],
   ] as const) {
     backend.peopleSelf.set(who.id, { card: cardOf(who), testPeers: pairs });
@@ -243,15 +250,60 @@ describe.skipIf(testBuild() === undefined)("a hello between a Sylo in the cloud 
         await home.pump();
         expect(home.items).toHaveLength(1);
         expect(await relayRows(ben, "SELECT * FROM peer_items")).toEqual([]);
-        // And Ana's ids are kept alike, the blocked one's as the other's.
+        // And Ana's ids are kept alike, the blocked one's as the other's: reached, and held to their `exp`.
         expect(await relayRows(ben, "SELECT held, kept FROM peer_seen ORDER BY seq")).toEqual([
-          { held: 0, kept: 0 },
-          { held: 0, kept: 0 },
+          { held: 1, kept: 0 },
+          { held: 1, kept: 0 },
         ]);
 
         // An envelope whose context names another receiver is refused at the relay's store-time checks, and never handed on.
         const elsewhere = ana.seal({ to: cat.account, card: cardOf(cat) });
         expect(await put(ben, ana.account, elsewhere)).toEqual({ answer: "refused", code: "bad_envelope" });
+      });
+    });
+  });
+
+  it("admits a contact that no test pair names at the relay and opens its hello on the computer; once removed, nothing of it is stored", async () => {
+    const { ana, ben } = await world(true);
+    const scratch = syloStub(env, `${b64(crypto.getRandomValues(new Uint8Array(32)))}.main`);
+    await runInDurableObject(scratch, async (_instance, state) => {
+      await computer(ben, state.storage, async (home) => {
+        // Ben's phone pins Ana over its channel; the computer tells the relay, whose contacts list is all that admits her there.
+        const pin = ben.pinFor(ana, cardOf(ana));
+        expect(await home.desk.set({ type: "contacts_set", requestId: "p", list: "contacts", op: "add", account: ana.id, pin: b64(pin) })).toMatchObject({
+          ok: true,
+        });
+        await vi.waitFor(async () => expect(await relayRows(ben, "SELECT state FROM peer_contacts")).toEqual([{ state: "ok" }]));
+        expect(home.desk.frame().testPeers ?? []).toEqual([]);
+
+        const sender = await online(ana);
+        expect(
+          await asked(
+            sender.device,
+            { type: "contacts_set", requestId: "a", list: "contacts", op: "add", account: ben.id, pin: b64(ana.pinFor(ben, cardOf(ben))) },
+            "contacts_result",
+          ),
+        ).toMatchObject({ ok: true });
+        const sent = await hello(sender, ana, ben, "c1");
+        expect(sent).toMatchObject({ result: "sent", to: ben.id });
+        await vi.waitFor(() => expect(home.items).toHaveLength(1));
+        await release(home.keys, ben);
+        await home.desk.keysCame();
+        expect(home.came).toEqual([sent.id]);
+        await vi.waitFor(async () => expect(await relayRows(ben, "SELECT * FROM peer_items")).toEqual([]));
+
+        // Ben removes Ana: the relay drops her contact, and her next hello is answered as before, stored nowhere and handed on to nothing.
+        expect(await home.desk.set({ type: "contacts_set", requestId: "r", list: "contacts", op: "remove", account: ana.id })).toMatchObject({ ok: true });
+        await vi.waitFor(async () => expect(await relayRows(ben, "SELECT * FROM peer_contacts")).toEqual([]));
+        const after = await hello(sender, ana, ben, "c2");
+        expect(after).toMatchObject({ result: sent.result, to: ben.id });
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        await home.pump();
+        expect(home.items).toHaveLength(1);
+        expect(await relayRows(ben, "SELECT * FROM peer_items")).toEqual([]);
+        // The first was charged to Ben as an admitted sender's item, the second as nothing.
+        expect((await relayRows(ben, "SELECT charged FROM peer_seen ORDER BY seq")).map((row) => row.charged)).toEqual([1, 0]);
+        sender.device.close();
       });
     });
   });

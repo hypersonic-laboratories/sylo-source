@@ -368,32 +368,51 @@ export function pollPairing(deps: PairingDeps): JoinerHandler {
   return async ({ params, body, now }) => {
     const id = pairingId(params);
     const { ticket } = body as { readonly ticket: Uint8Array };
-    const before = await pairingById(deps.pool, id, false);
-    return transaction(deps.pool, async (client) => {
-      const row = await lockedForPoll(client, id, before?.user_id ?? null);
-      const step = decide(row, { ticket }, { route: "poll_pairing", caller: "joiner", now, share: false, same: false });
-      if (!step.ok || row === undefined) {
-        return logged(refusal(step.ok ? "pairing_not_found" : step.code), row?.kind, row?.state);
+    for (let attempt = 1; ; attempt += 1) {
+      const before = await pairingById(deps.pool, id, false);
+      const answer = await transaction(deps.pool, async (client) => {
+        const row = await lockedForPoll(client, id, before?.user_id ?? null);
+        if (row === MOVED) {
+          return MOVED_ANSWER;
+        }
+        const step = decide(row, { ticket }, { route: "poll_pairing", caller: "joiner", now, share: false, same: false });
+        if (!step.ok || row === undefined) {
+          return logged(refusal(step.ok ? "pairing_not_found" : step.code), row?.kind, row?.state);
+        }
+        return logged(ok(await polled(client, deps, row, { step, ticket, now })), row.kind, step.state);
+      });
+      // A pairing bound to a user between the read and the lock: the transaction held only the pairing and has rolled back, and the poll
+      // starts again with that user's row first. A pairing is bound once (an answer sets its user and nothing moves it after), so the
+      // second try finds the user it locks; the limit only stops a loop the code can't reach.
+      if (answer !== MOVED_ANSWER) {
+        return answer;
       }
-      return logged(ok(await polled(client, deps, row, { step, ticket, now })), row.kind, step.state);
-    });
+      if (attempt >= POLL_ATTEMPTS) {
+        throw new Error("a pairing's user changed under every poll");
+      }
+    }
   };
 }
 
+/** How many times a poll starts again when the pairing was bound to a user between its read and its lock. */
+const POLL_ATTEMPTS = 3;
+/** What `lockedForPoll` gives for a pairing now bound to a user other than the one locked. */
+const MOVED: unique symbol = Symbol("moved");
+/** The answer a moved poll rolls back with; never sent, since the poll starts again. */
+const MOVED_ANSWER: Answer = refusal("pairing_not_found");
+
 /**
- * The pairing a poll reads, under its row lock. The user's row is taken first, as every app route takes it before the pairing's, so a claim
- * and an approval never wait on each other; a pairing bound to its user between the two reads (by an answer) takes it after, out of that
- * order, which only a deadlock's retry undoes.
+ * The pairing a poll reads, under its row lock. The user's row is taken first, as every app route and the purge (rule 121) take it before the
+ * pairing's, so a claim, an approval and a purge never wait on each other. No user's row is ever taken after the pairing's: a pairing bound
+ * to a user between the read and the lock (by an answer) gives `MOVED`, and the poll rolls back and starts again with that user first. (Taking
+ * it after, as this did, could wait in a circle with a purge holding that user and deleting the pairing.)
  */
-async function lockedForPoll(client: pg.PoolClient, id: Uint8Array, user: string | null): Promise<PairingRow | undefined> {
+async function lockedForPoll(client: pg.PoolClient, id: Uint8Array, user: string | null): Promise<PairingRow | undefined | typeof MOVED> {
   if (user !== null) {
     await client.query("SELECT 1 FROM api.users WHERE id = $1 FOR UPDATE", [user]);
   }
   const row = await pairingById(client, id, true);
-  if (row?.user_id != null && row.user_id !== user) {
-    await client.query("SELECT 1 FROM api.users WHERE id = $1 FOR UPDATE", [row.user_id]);
-  }
-  return row;
+  return row?.user_id != null && row.user_id !== user ? MOVED : row;
 }
 
 // A poll's answer: the state, the approver's share on a joiner's pairing, and once claimed the transfer and the session.

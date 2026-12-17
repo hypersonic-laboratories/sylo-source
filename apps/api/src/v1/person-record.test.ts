@@ -609,18 +609,30 @@ describe("post_bundle_head with line and card (rule 22)", () => {
 });
 
 /** Two people who each accepted the multiplayer terms, the second having used an invite of the first. */
-async function invitedPair(backend: TestBackend, byEmail = false): Promise<{ readonly ana: Owner; readonly ben: Owner }> {
+/**
+ * Two accounts linked by a redemption (rule 188), which from 1.76 makes a contact row for each (rule 232): each with the terms and a line,
+ * which the invite routes need. `byEmail` signs them in by email, as a deployment that takes no dev sign-in needs, and then answers the
+ * redemption's refusal too: such a deployment that names no multiplayer terms version refuses it.
+ */
+async function invitedPair(backend: TestBackend, byEmail = false): Promise<{ readonly ana: Owner; readonly ben: Owner; readonly redeemed: RawAnswer }> {
   // Production takes no dev sign-in: its people sign in by email.
   const ana = await owner(backend, "dev-a", {}, byEmail ? await emailSignIn(backend, "ana@example.com") : undefined);
   const ben = await owner(backend, "dev-b", {}, byEmail ? await emailSignIn(backend, "ben@example.com") : undefined);
   for (const each of [ana, ben]) {
-    expect((await write(each, "PUT", "/v1/terms", { version: MULTIPLAYER })).status).toBe(200);
+    await write(each, "PUT", "/v1/terms", { version: MULTIPLAYER });
+    expect((await putLine(each, first(each))).status).toBe(200);
   }
   const made = makeInvite(ana.account);
-  expect((await write(ana, "POST", "/v1/invites", made.body)).status).toBe(200);
-  expect((await write(ben, "POST", `/v1/invites/${made.path}/redemption`, made.redemption)).status).toBe(200);
-  return { ana, ben };
+  await write(ana, "POST", "/v1/invites", made.body);
+  const redeemed = await write(ben, "POST", `/v1/invites/${made.path}/redemption`, made.redemption);
+  if (!byEmail) {
+    expect(redeemed.status).toBe(200);
+  }
+  return { ana, ben, redeemed };
 }
+
+/** An account's record while it has a line and no card: its statement 0, and the line after it, which is empty. */
+const lineOnly = (person: Owner) => ({ account: person.id, first: b64(person.line[0] ?? new Uint8Array()), line: [] });
 
 /** Stores statements straight into the account's line, as heads with their statements would over years. */
 async function lengthen(person: Owner, upTo: number, pad = 0): Promise<void> {
@@ -678,14 +690,14 @@ describe("get_person (rule 204)", () => {
     expect((await getPerson(ana, ana.id, 257)).json).toEqual({ account: ana.id, first: line[0], line: [b64(ana.line[257] ?? new Uint8Array())] });
   });
 
-  it("serves each account of a used invite the other's record, and an unrelated account and an unknown one the same refusal", async () => {
+  it("serves each account of a redemption the other's record, by their rows, and an unrelated account and an unknown one the same refusal", async () => {
     const backend = await started();
     const { ana, ben } = await invitedPair(backend);
     await putLine(ana, first(ana));
     await putCard(ana, card(ana));
     const record = { account: ana.id, first: b64(ana.line[0] ?? new Uint8Array()), line: [], card: b64(card(ana)), at: START };
     expect(answered(await getPerson(ben, ana.id))).toEqual([200, record]);
-    expect(answered(await getPerson(ana, ben.id))).toEqual([200, { account: ben.id }]);
+    expect(answered(await getPerson(ana, ben.id))).toEqual([200, lineOnly(ben)]);
     const cat = await owner(backend, "dev-c");
     const nobody = b64(new Uint8Array(32).fill(0xee));
     const unrelated = await getPerson(cat, ana.id);
@@ -720,25 +732,39 @@ describe("get_person (rule 204)", () => {
   });
 
   it("answers a related account that was deleted as person_gone, and to an unrelated one as unknown", async () => {
-    const backend = await started({ deletionWaitMs: 60_000 });
+    // A test pair relates the two whatever is stored: the purge deletes every contact row naming the account it purges (rule 121).
+    const backend = await started({ deletionWaitMs: 60_000, peopleTestPairs: [[accountNamed("dev-a"), accountNamed("dev-b")]] });
     const { ana, ben } = await invitedPair(backend);
     const cat = await owner(backend, "dev-c");
     expect((await write(ben, "POST", "/v1/deletion", undefined, { role: "biometric" })).status).toBe(200);
     backend.clock.now += 60_000;
     expect(await backend.purge()).toMatchObject({ purged: 1 });
-    // The invite ana made is kept, and names the account that used it.
+    expect(await rows(backend, "SELECT 1 FROM api.contacts")).toHaveLength(0);
     expect(answered(await getPerson(ana, ben.id))).toEqual([410, refused("person_gone")]);
     expect(answered(await getPerson(cat, ben.id))).toEqual(UNKNOWN);
   });
 
+  it("answers an account linked only by rows the purge deleted as unknown: the relation went with the rows", async () => {
+    const backend = await started({ deletionWaitMs: 60_000 });
+    const { ana, ben } = await invitedPair(backend);
+    expect((await write(ben, "POST", "/v1/deletion", undefined, { role: "biometric" })).status).toBe(200);
+    backend.clock.now += 60_000;
+    expect(await backend.purge()).toMatchObject({ purged: 1 });
+    expect(answered(await getPerson(ana, ben.id))).toEqual(UNKNOWN);
+  });
+
   it.each(["production", "standalone"] as const)(
-    "on %s answers an account its own record alone: no invite and no test pair opens another's",
+    "on %s naming no multiplayer terms version answers an account its own record alone: no redemption is taken, so no row opens another's",
     async (deployment) => {
-      // A real config refuses test pairs there (config.test.ts); were one to reach the backend, it would open nothing either.
-      const backend = await started({ deployment, peopleTestPairs: [[accountNamed("dev-a"), accountNamed("dev-b")]] });
-      const { ana, ben } = await invitedPair(backend, true);
+      // No code reads the deployment's name here (rule 204, from 1.76): naming no multiplayer terms version keeps production closed, since
+      // every redemption is then refused (rule 188, step 2). A real config refuses test pairs there (config.test.ts).
+      const backend = await startBackend({ devNames: NAMES, deployment });
+      backends.push(backend);
+      const { ana, ben, redeemed } = await invitedPair(backend, true);
+      expect(answered(redeemed)).toEqual([403, refused("terms_required")]);
+      expect(await rows(backend, "SELECT 1 FROM api.contacts")).toHaveLength(0);
       await putLine(ana, first(ana));
-      expect(answered(await getPerson(ana, ana.id))).toEqual([200, { account: ana.id, first: b64(ana.line[0] ?? new Uint8Array()), line: [] }]);
+      expect(answered(await getPerson(ana, ana.id))).toEqual([200, lineOnly(ana)]);
       expect(answered(await getPerson(ben, ana.id))).toEqual(UNKNOWN);
       expect(answered(await getPerson(ana, ben.id))).toEqual(UNKNOWN);
       expect(answered(await backend.send(serviceRequest(backend, { method: "GET", target: `/v1/people/${ana.id}`, account: ben.account })))).toEqual(UNKNOWN);
@@ -752,13 +778,13 @@ describe("get_person (rule 204)", () => {
     const { ana, ben } = await invitedPair(backend);
     await putLine(ana, first(ana));
     const before = (await getPerson(ben, ana.id)).json;
+    // Ana's block deletes her own row (rule 178); Ben's row still relates the two either way, and the block itself is never read.
     expect((await write(ana, "PUT", `/v1/blocks/${ben.id}`)).status).toBe(200);
-    expect((await write(ben, "PUT", `/v1/blocks/${ana.id}`)).status).toBe(200);
     for (const each of [ana, ben]) {
       await backend.pool.query("INSERT INTO api.restrictions (user_id, reason, at) VALUES ($1, 'spam', $2)", [each.who.user, backend.clock.now]);
     }
     expect(answered(await getPerson(ben, ana.id))).toEqual([200, before]);
-    expect(answered(await getPerson(ana, ben.id))).toEqual([200, { account: ben.id }]);
+    expect(answered(await getPerson(ana, ben.id))).toEqual([200, lineOnly(ben)]);
   });
 
   it("refuses the 601st request of an hour from one asking account, a refused one counted too, and names no asked account in its log line", async () => {
@@ -1073,17 +1099,19 @@ describe("the limits a thief can't use up, and what a refusal costs", () => {
     expect(counts.add("a", START + 121 * minute)).toBe(1);
   });
 
-  it("relates two accounts by an invite only for the 90 days it is kept, whether or not the sweep has deleted it", async () => {
+  it("relates two accounts by their rows past the invite's 90 days, after the sweep deleted it: the invite no longer relates anyone", async () => {
     const backend = await started();
     const { ana, ben } = await invitedPair(backend);
-    backend.clock.now = START + INVITE_LIMITS.keptMs - 1;
-    const early = { ...ben, who: await devSignIn(backend, "dev-b") };
-    expect((await getPerson(early, ana.id)).status).toBe(200);
     backend.clock.now = START + INVITE_LIMITS.keptMs;
+    expect(await sweepPeople(backend.pool, backend.clock.now)).toBeGreaterThan(0);
+    expect(await rows(backend, "SELECT 1 FROM api.invites")).toHaveLength(0);
     const late = { ...ben, who: await devSignIn(backend, "dev-b") };
-    expect(await rows(backend, "SELECT 1 FROM api.invites")).toHaveLength(1);
+    expect((await getPerson(late, ana.id)).status).toBe(200);
+    const anaLate = { ...ana, who: await devSignIn(backend, "dev-a") };
+    expect((await getPerson(anaLate, ben.id)).status).toBe(200);
+    // Both rows gone, the two are unrelated, whatever an invite once said.
+    await backend.pool.query("DELETE FROM api.contacts");
     expect(answered(await getPerson(late, ana.id))).toEqual(UNKNOWN);
-    expect(answered(await getPerson({ ...ana, who: await devSignIn(backend, "dev-a") }, ben.id))).toEqual(UNKNOWN);
   });
 });
 

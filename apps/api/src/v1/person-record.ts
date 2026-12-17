@@ -1,13 +1,13 @@
 // The person record (docs/specs/backend-api/v1.md, rules 203 to 207 and 209; docs/specs/people/v1.md, rules 32 to 38): an account's line and
 // its newest peer card, each checked by the crypto core against the stored chain before it is stored, and served, with no bundle head, to an
 // account related to it. The backend holds no key: a card and a line statement are public objects, and no contact relies on these checks
-// (crypto objects rules 347 and 358). Every key rule here is the same in lab and in the default mode: lab lifts nothing of it. On
-// `production`, in this version, an account is related to itself alone.
-import { cardReplacements, INVITE_LIMITS, MAX_BLOCKS, PERSON_LIMITS } from "@sylo/protocol/api/routes";
+// (crypto objects rules 347 and 358). Every key rule here is the same in lab and in the default mode: lab lifts nothing of it. From 1.76
+// two accounts are related by a contact row either way, on every deployment: no code here reads the deployment's name (rule 204).
+import { cardReplacements, MAX_BLOCKS, PERSON_LIMITS } from "@sylo/protocol/api/routes";
 import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import type pg from "pg";
 import * as z from "zod";
-import { type Deployment, isLenient, type TestPair } from "../config.ts";
+import type { Deployment, TestPair } from "../config.ts";
 import type { Core } from "../core.ts";
 import { deleteInBatches } from "../db/sweep.ts";
 import { type Answer, ok, refusal } from "./answers.ts";
@@ -16,7 +16,7 @@ import { wasDeleted } from "./deletion.ts";
 import { rotatedOf, writableOf } from "./epochs.ts";
 import type { ReviewHandler, RouteHandler } from "./pipeline.ts";
 import { standingOf } from "./standing.ts";
-import { asUser, withChain } from "./transaction.ts";
+import { asUser, inSnapshot, withChain } from "./transaction.ts";
 
 type Queryable = Pick<pg.Pool, "query">;
 
@@ -160,7 +160,8 @@ export async function checkHeadLine(client: Queryable, core: Core, chain: Stored
 }
 
 // Whether the account has a line now: its statement 0, one row.
-async function hasLine(db: Queryable, userId: string): Promise<boolean> {
+/** Whether the account has a line (rule 209): `put_card`'s `no_line`, and from 1.76 the invite routes' `line_required` (rules 186 and 188). */
+export async function hasLine(db: Queryable, userId: string): Promise<boolean> {
   const { rows } = await db.query("SELECT 1 FROM api.peer_lines WHERE user_id = $1 AND replaced IS NULL AND n = 0", [userId]);
   return rows.length > 0;
 }
@@ -335,7 +336,8 @@ export function putLine(deps: RecordDeps): RouteHandler {
 
 // A refusal for an hour's limit counted in memory, with the whole seconds until a request would be within it, as the other limits
 // counted in memory answer (rules 127 and 155).
-function limited(wait: number): Answer {
+/** A refusal of an hour's limit, with the whole seconds until a request would be within it (rules 204, 209 and 229). */
+export function limited(wait: number): Answer {
   return { ...refusal("rate_limited"), headers: { "retry-after": String(wait) } };
 }
 
@@ -449,36 +451,21 @@ export function testPeersOf(pairs: readonly TestPair[], account: Uint8Array): Ui
   return peers.sort((a, b) => Buffer.compare(a, b));
 }
 
-// Whether a kept invite one of the two accounts made was used by the other (rules 188 and 204), either way round. An invite is kept 90 days
-// from when it was made (rule 186): one past that relates nobody, whether or not the hourly sweep has deleted it yet.
-async function invited(db: Queryable, pair: { readonly asking: Uint8Array; readonly account: Uint8Array }, now: number): Promise<boolean> {
+// Whether either account holds a contact row naming the other (rules 204 and 232), whichever holds it, as the rows stand at the request.
+// A row is made only by a redemption, which a deployment naming no multiplayer terms version refuses (rule 188, step 2): that, and no
+// reading of the deployment's name, is how `production` stays closed until it names one.
+async function linked(db: Queryable, pair: { readonly asking: Uint8Array; readonly account: Uint8Array }): Promise<boolean> {
   const { rows } = await db.query(
-    "SELECT 1 FROM api.invites i JOIN api.users u ON u.id = i.user_id " +
-      "WHERE i.made > $3 AND ((u.account = $1 AND i.used_by = $2) OR (u.account = $2 AND i.used_by = $1)) LIMIT 1",
-    [pair.asking, pair.account, now - INVITE_LIMITS.keptMs],
+    "SELECT 1 FROM api.contacts c JOIN api.users u ON u.id = c.user_id WHERE (u.account = $1 AND c.contact = $2) OR (u.account = $2 AND c.contact = $1) LIMIT 1",
+    [pair.asking, pair.account],
   );
   return rows.length > 0;
 }
 
-/** Runs `read` in one read-only snapshot of the database: what it reads is as of one moment, whatever is stored meanwhile. */
-async function inSnapshot<T>(pool: pg.Pool, read: (client: pg.PoolClient) => Promise<T>): Promise<T> {
-  const client = await pool.connect();
-  try {
-    await client.query("BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY");
-    const result = await read(client);
-    await client.query("COMMIT");
-    return result;
-  } catch (error) {
-    await client.query("ROLLBACK").catch(() => undefined);
-    throw error;
-  } finally {
-    client.release();
-  }
-}
-
 /**
- * `get_person` (rule 204): the line and newest card of `account`, and no bundle head, for an account related to it: the account itself, or,
- * on a backend that isn't `production`, the other account of a used invite that is kept or of a test pair. Every case of step 2 costs the
+ * `get_person` (rule 204): the line and newest card of `account`, and no bundle head, for an account related to it: the account itself, an
+ * account either of whose contact rows names the other, or the other account of a test pair (which only a deployment that isn't
+ * `production` holds: the config refuses any other). Every case of step 2 costs the
  * same reads and answers the same. A block between the two and a restriction of either are never read. Who holds the account, whether it
  * was deleted, its line and its card are read in one snapshot: a line started over or a rotation stored meanwhile shows whole or not at
  * all, and an account purged meanwhile is either still served whole or `person_gone`, never a record with no one behind it.
@@ -499,10 +486,10 @@ export function getPerson(deps: PersonDeps): RouteHandler {
     const paired = testPeersOf(deps.testPairs, asking).some((peer) => sameBytes(peer, account));
     const from = typeof params.n === "number" ? params.n : 1;
     return inSnapshot(deps.pool, async (client) => {
-      const byInvite = await invited(client, { asking, account }, now);
+      const byRow = await linked(client, { asking, account });
       const held = await client.query("SELECT id FROM api.users WHERE account = $1", [account]);
       const deleted = await wasDeleted(client, account);
-      const related = sameBytes(asking, account) || (isLenient(deps.deployment) && (byInvite || paired));
+      const related = sameBytes(asking, account) || byRow || paired;
       if (!related || (held.rows.length === 0 && !deleted)) {
         return refusal("person_unknown");
       }
@@ -510,14 +497,14 @@ export function getPerson(deps: PersonDeps): RouteHandler {
         return refusal("person_gone");
       }
       const { id: userId } = z.strictObject({ id: z.string() }).parse(held.rows[0]);
-      return ok({ account: encodeBase64url(account), ...(await recordOf(client, userId, from)) });
+      return ok({ account: encodeBase64url(account), ...(await personRecordOf(client, userId, from)) });
     });
   };
 }
 
 // The account's record from statement `from` on (rule 204), read in the caller's snapshot. From 0 the line begins with statement 0, which
 // is then `first` too; from any other number statement 0 is read beside the page.
-async function recordOf(client: Queryable, userId: string, from: number): Promise<Record<string, unknown>> {
+export async function personRecordOf(client: Queryable, userId: string, from: number): Promise<Record<string, unknown>> {
   const after = await client.query("SELECT n, id, statement FROM api.peer_lines WHERE user_id = $1 AND replaced IS NULL AND n >= $2 ORDER BY n LIMIT $3", [
     userId,
     from,

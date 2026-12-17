@@ -25,7 +25,7 @@ const FIRST_SCREEN: Readonly<Record<string, string>> = {
   "./EmailPlate.tsx": "c013260a501078cc10603cf6cdee89176332d26e1135a6e59e08572e20d6898d",
   "./flow.ts": "98968d5398651c779d3f5ae173d8eb7c34538180d84a1a8f1c4c230903e417c6",
   "./focus.ts": "b692236628a27db7d6992619305eb6b0a2e87ee986e5b8521b0da3285fbe4a0a",
-  "../../../screens/(onboarding)/sign-in.tsx": "3e040e7c96acedaebb24e40e10ed9a8c3c6952fb6fc3abb1b80ec3f7495f1c8b",
+  "../../../screens/(onboarding)/sign-in.tsx": "4737b5d5d0ad532e53173c9282e6ac2c8f65f39846c7d2b3406f6f4b07c430f9",
   "../../../ui/BrandHeading.tsx": "e5a2aed4b3c1dc7fbf2ae035b942644cfab52904e37a83925fde182ce5b932b1",
   "../../../core/diagnostics/taps.ts": "8d88fdc7964b849a20689953828e9384735917da189a671bf24483776b8d90c0",
 };

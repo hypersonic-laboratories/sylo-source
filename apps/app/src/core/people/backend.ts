@@ -65,10 +65,12 @@ export type PeopleFailure =
   | { readonly ok: false; readonly reason: "signed_out" | "no_device" | "network" }
   | { readonly ok: false; readonly reason: "refused"; readonly code: string };
 
-type Called = { readonly ok: true; readonly json: unknown } | PeopleFailure;
+/** What a people route answered: its JSON on a 200, or why not. */
+export type Called = { readonly ok: true; readonly json: unknown } | PeopleFailure;
 
-interface Call {
-  readonly method: "GET" | "PUT" | "DELETE";
+/** One request to a people route: with `proof`, it carries this device's request proof for exactly these bytes (rule 85). */
+export interface Call {
+  readonly method: "GET" | "PUT" | "POST" | "DELETE";
   readonly path: string;
   readonly body?: string;
   readonly proof?: boolean;
@@ -110,10 +112,10 @@ async function answerOf(response: Response): Promise<Called> {
   return response.status >= 400 && response.status < 500 && code !== undefined ? { ok: false, reason: "refused", code } : { ok: false, reason: "network" };
 }
 
-export function peopleBackend(open: () => Promise<PeopleSigner | undefined>, target: BackendTarget): PeopleBackend {
+/** A call to the people routes at `target`, with the session's token and, where asked, this device's request proof. */
+export function peopleCaller(open: () => Promise<PeopleSigner | undefined>, target: BackendTarget): (request: Call) => Promise<Called> {
   const send = target.fetch ?? ((url: string, init: RequestInit) => fetch(url, init));
-
-  const call = async (request: Call): Promise<Called> => {
+  return async (request: Call): Promise<Called> => {
     const auth = await bearer(target);
     if (!auth.ok) {
       return auth;
@@ -136,7 +138,10 @@ export function peopleBackend(open: () => Promise<PeopleSigner | undefined>, tar
       return { ok: false, reason: "network" };
     }
   };
+}
 
+export function peopleBackend(open: () => Promise<PeopleSigner | undefined>, target: BackendTarget): PeopleBackend {
+  const call = peopleCaller(open, target);
   return {
     listBlocks: async () => {
       const blocks: Block[] = [];

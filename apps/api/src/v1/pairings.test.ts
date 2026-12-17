@@ -414,6 +414,56 @@ describe("one responder, one claim", () => {
   });
 });
 
+describe("a poll and a purge", () => {
+  // Waits until `count` statements are blocked on a lock, so the test can tell a request has queued behind a row it holds.
+  async function waitingOnLocks(backend: TestBackend, count: number): Promise<void> {
+    for (let tries = 0; tries < 500; tries += 1) {
+      const { rows } = await backend.pool.query("SELECT count(*)::int AS n FROM pg_locks WHERE NOT granted");
+      if ((rows[0] as { n: number }).n >= count) {
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    throw new Error(`fewer than ${count} statements came to wait on a lock`);
+  }
+
+  it("never waits in a circle: a pairing bound to a user while the poll waits on it is polled again with that user's row first", async () => {
+    const { backend } = await started();
+    const phone = await approver(backend);
+    const pairing = await joinerMakes(backend, "device");
+    const id = Buffer.from(pairing.id, "base64url");
+    // One transaction binds the pairing to the phone's user while holding it, as an answer does; the poll read it unbound and queues behind it.
+    const binder = await backend.pool.connect();
+    const purger = await backend.pool.connect();
+    try {
+      await binder.query("BEGIN");
+      await binder.query("SELECT 1 FROM api.pairings WHERE id = $1 FOR UPDATE", [id]);
+      await binder.query("UPDATE api.pairings SET user_id = $2 WHERE id = $1", [id, phone.user.user]);
+      const polled = poll(backend, pairing);
+      await waitingOnLocks(backend, 1);
+      // Then a purge takes that user's row, as rule 121 does before it deletes the user's pairings, and the binder lets the pairing go. (The
+      // stand-in takes it FOR NO KEY UPDATE: the binder's write holds a key-share lock on that row, which FOR UPDATE would wait on. The poll's
+      // FOR UPDATE waits on either, so the circle is the same.)
+      await purger.query("BEGIN");
+      await purger.query("SELECT 1 FROM api.users WHERE id = $1 FOR NO KEY UPDATE", [phone.user.user]);
+      await binder.query("COMMIT");
+      // The poll now holds the pairing. Taking the user's row after it, as it once did, waited on the purge while the purge's delete of the
+      // pairing waited on the poll; the database broke that circle by failing one of them. Now the poll lets the pairing go and queues on the user.
+      await waitingOnLocks(backend, 1);
+      await purger.query("DELETE FROM api.pairings WHERE user_id = $1", [phone.user.user]);
+      await purger.query("COMMIT");
+      const answer = await polled;
+      expect(answer.status).toBe(404);
+      expect(answer.json).toEqual({ error: "pairing_not_found" });
+    } finally {
+      await binder.query("ROLLBACK").catch(() => undefined);
+      await purger.query("ROLLBACK").catch(() => undefined);
+      binder.release();
+      purger.release();
+    }
+  });
+});
+
 describe("the limits", () => {
   it("refuses a source's joiner requests past 150 a minute, with Retry-After, a lookup that finds nothing counting 5", async () => {
     const { backend } = await started();

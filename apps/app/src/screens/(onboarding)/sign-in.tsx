@@ -42,7 +42,16 @@ function useFlow(deps: SignInDeps, seed?: ConstructorParameters<typeof SignInFlo
   return flow;
 }
 
+/** The key id of the server the install is pinned to, or the cloud. */
+const serverNow = (): string => sessionOwner.server.get()?.keyId ?? "cloud";
+
+/** One page for each server: this one stays mounted while the person chooses or leaves a server, and a page holds its install's store. */
 function LiveSignIn() {
+  const server = useSyncExternalStore(sessionOwner.server.subscribe, serverNow, serverNow);
+  return <ServerSignIn key={server} madeFor={server} />;
+}
+
+function ServerSignIn({ madeFor }: { madeFor: string }) {
   const endpoints = useSession((s) => s.endpoints);
   const server = useSignInServer(endpoints?.env);
   // the pinned server answered with another key: the stop screen, with nothing sent to it (features/onboarding/server)
@@ -86,10 +95,12 @@ function LiveSignIn() {
       store === undefined
         ? undefined
         : async (credential: Credential) => {
+            // the person moved to another server while the code was checked: the session is no longer wanted here
+            if (serverNow() !== madeFor) return;
             recordConsent();
             await saveCredential(store, credential);
           },
-    [store],
+    [store, madeFor],
   );
   const flow = useFlow({ client, identity, onSignedIn, ...(pending ? { pending } : {}), ...(keep ? { keep } : {}) });
   const hasClient = client !== undefined;

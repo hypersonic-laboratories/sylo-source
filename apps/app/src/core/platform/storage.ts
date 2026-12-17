@@ -69,9 +69,11 @@ export function phoneRawStore(): DeviceStore {
 
 // One for the install: the marker is read once, whichever of the app's stores asks first, and again only when the install is rebuilt for
 // another server (`replaceStore`).
-let phone: EnvironmentStore | undefined;
+let phone: LeavableStore | undefined;
 
-function phoneStore(): EnvironmentStore {
+type LeavableStore = EnvironmentStore & { readonly leave?: () => void };
+
+function phoneStore(): LeavableStore {
   phone ??= installPins.offered ? pinnedStoreOf(nativeStore(), builtFor(), installPins) : environmentStoreOf(nativeStore(), builtFor());
   return phone;
 }
@@ -82,6 +84,22 @@ function phoneStore(): EnvironmentStore {
  */
 export function replaceStore(): void {
   phone = undefined;
+}
+
+/** As `replaceStore`, for a server that was left: whatever still holds its store writes nothing more under a name that may be set up again. */
+export function leaveStore(): void {
+  phone?.leave?.();
+  phone = undefined;
+}
+
+/** The store of the server of `keyId`, before the install is pinned to it (session/owner.ts `chooseServer`). */
+export function serverStore(keyId: string): DeviceStore {
+  const environment = builtFor();
+  if (environment === undefined) {
+    throw new Error("a build that names no environment keeps no server's namespace");
+  }
+  const space = namespaceName(environment, keyId);
+  return { ...environmentStore(nativeStore(), space).store, space };
 }
 
 /** Deletes every name the server's namespace wrote (./environment-store.ts `erase`); refused for an environment's own namespace. */
@@ -97,14 +115,17 @@ export async function eraseServerNamespace(): Promise<void> {
  * A build that offers a server of the person's own reads the pin before the marker: the namespace is the environment's, or the environment
  * and the pinned server's key id. Until the pin is read nothing is read or kept, as while the store won't say whose it is.
  */
-function pinnedStoreOf(raw: DeviceStore, environment: Environment | undefined, pins: PinState): EnvironmentStore {
+function pinnedStoreOf(raw: DeviceStore, environment: Environment | undefined, pins: PinState): LeavableStore {
   if (environment === undefined) {
     return environmentStoreOf(raw, undefined);
   }
   let inner: Promise<EnvironmentStore> | undefined;
   const judged = (): Promise<EnvironmentStore | undefined> => {
     if (inner === undefined) {
-      const mine = pins.read().then((pin) => environmentStore(raw, namespaceName(environment, pin?.keyId)));
+      const mine = pins.read().then((pin) => {
+        space = namespaceName(environment, pin?.keyId);
+        return environmentStore(raw, space);
+      });
       inner = mine;
       mine.catch(() => {
         if (inner === mine) {
@@ -115,13 +136,26 @@ function pinnedStoreOf(raw: DeviceStore, environment: Environment | undefined, p
     return inner.catch(() => undefined);
   };
   const closed = () => new StoreClosed("the device's store didn't say which environment it is");
+  let isLeft = false;
+  let space: string | undefined;
   return {
+    leave: () => {
+      isLeft = true;
+    },
     store: {
+      // as judged, or as it would be now; none until the pin is read, before which the install makes nothing that writes
+      get space() {
+        const now = pins.now();
+        return space ?? (now.known ? namespaceName(environment, now.pin?.keyId) : undefined);
+      },
       get: async (key) => (await judged())?.store.get(key),
       set: async (key, value) => {
         const store = await judged();
         if (store === undefined) {
           throw closed();
+        }
+        if (isLeft) {
+          throw new StoreClosed("this server was left");
         }
         await store.store.set(key, value);
       },
@@ -135,7 +169,12 @@ function pinnedStoreOf(raw: DeviceStore, environment: Environment | undefined, p
     },
     keeping: async () => (await judged())?.keeping() ?? { names: "closed" },
     leavesKept: async () => (await judged())?.leavesKept() ?? true,
-    signedIn: async () => (await judged())?.signedIn(),
+    signedIn: async () => {
+      const store = await judged();
+      if (!isLeft) {
+        await store?.signedIn();
+      }
+    },
     sharesPhone: async () => (await judged())?.sharesPhone() ?? true,
     erase: async () => {
       const store = await judged();

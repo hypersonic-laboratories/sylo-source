@@ -1,6 +1,7 @@
 // The store the app is handed (./storage.ts): on a phone its build's environment's alone, read from the build's own settings; on the web the
 // page's storage as it is. And where SessionBridge holds its wipes for it, kept in the source.
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { forgetCredential, loadCredential, saveCredential } from "../auth/credentials.ts";
 import { PIN_KEY, pinText } from "../server/pin.ts";
 import { SAMPLE_PIN } from "../server/test-rig.ts";
 import { MARKER_KEY } from "./environment-store.ts";
@@ -150,6 +151,49 @@ describe("the store of a build that offers a server of the person's own", () => 
     await storage.signedInHere();
     await storage.eraseServerNamespace();
     expect(Object.fromEntries(phone.keychain)).toEqual({ ...STAGING_STATE, [MARKER_KEY]: "staging", [PIN_KEY]: pinText(pinned) });
+  });
+
+  it("after a server is left, takes nothing more from a page that still holds its store: the cloud's sign-in is never found there again", async () => {
+    const credential = { kind: "session", session: "A".repeat(43), user: "cloud-person" } as const;
+    const storage = await built("staging", "ios", { [MARKER_KEY]: "staging", [PIN_KEY]: pinText(pinned) }, true);
+    // the sign-in page took its store while the install was on the server, and stays open through the leave
+    const page = storage.deviceStore();
+    await saveCredential(page, { ...credential, user: "server-person" });
+    await storage.eraseServerNamespace();
+    storage.installPins.adopt(undefined);
+    storage.leaveStore();
+    // signed in to the cloud, kept by that page and by the session, then signed out where the install keeps it
+    await saveCredential(page, credential).catch(() => undefined);
+    await saveCredential(storage.deviceStore(), credential);
+    await forgetCredential(storage.deviceStore());
+    expect([...phone.keychain.keys()].filter((key) => key.startsWith(prefix))).toEqual([]);
+    // the same server set up again: nobody is signed in there
+    storage.installPins.adopt(pinned);
+    storage.replaceStore();
+    expect(await loadCredential(storage.deviceStore())).toBeUndefined();
+  });
+
+  it("names the namespace each store keeps, the one it was made for through every later move", async () => {
+    const storage = await built("staging", "ios", { ...STAGING_STATE, [MARKER_KEY]: "staging" }, true);
+    const cloud = storage.deviceStore();
+    expect(cloud.space).toBeUndefined();
+    await cloud.get("sylo.credential");
+    expect(cloud.space).toBe("staging");
+    storage.installPins.adopt(pinned);
+    storage.replaceStore();
+    const server = storage.deviceStore();
+    expect([cloud.space, server.space, storage.serverStore(pinned.keyId).space]).toEqual(["staging", `staging@${pinned.keyId}`, `staging@${pinned.keyId}`]);
+    await server.get("sylo.credential");
+    storage.installPins.adopt(undefined);
+    storage.leaveStore();
+    expect([server.space, storage.deviceStore().space]).toEqual([`staging@${pinned.keyId}`, "staging"]);
+  });
+
+  it("a sign-in left under a server's name goes by that server's store alone: its device stays, and all of the cloud's", async () => {
+    const names = { [`${prefix}sylo.device`]: "the server's device", [`${prefix}sylo.names`]: '["sylo.credential","sylo.device"]' };
+    const storage = await built("staging", "ios", { ...STAGING_STATE, [MARKER_KEY]: "staging", ...names, [`${prefix}sylo.credential`]: "the cloud's" }, true);
+    await forgetCredential(storage.serverStore(pinned.keyId));
+    expect(Object.fromEntries(phone.keychain)).toEqual({ ...STAGING_STATE, [MARKER_KEY]: "staging", ...names });
   });
 
   it("says whether the install is pinned to whoever asks: unknown until the pin is read, then as read or adopted", async () => {

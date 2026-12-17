@@ -31,6 +31,9 @@ export function Chips<T extends string>({
   value,
   onChange,
   fillRow = false,
+  optionLabel,
+  disabled = false,
+  overflow,
 }: {
   id: string;
   label: string;
@@ -39,6 +42,12 @@ export function Chips<T extends string>({
   onChange: (v: T) => void;
   /** One row of equal chips across the whole width, whenever they fit (a setting's few choices). */
   fillRow?: boolean;
+  /** What a screen reader calls a chip, where its title alone doesn't say it ("Family, selected, only you see this"). */
+  optionLabel?: (option: { id: T; title: string }, selected: boolean) => string;
+  /** Shown, not changed (a device that only reads). */
+  disabled?: boolean;
+  /** Where no line or even rows fit: one line that scrolls (the default), or one to a row, so no chip sits half past the card's edge. */
+  overflow?: "scroll" | "stack";
 }) {
   const { colors } = useTheme();
   const fontScale = useFontScale();
@@ -54,7 +63,7 @@ export function Chips<T extends string>({
   };
   const onKeyDown = (e: { key: string; preventDefault: () => void }) => {
     const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
-    if (!step) return;
+    if (!step || disabled) return;
     e.preventDefault();
     choose(at + step);
   };
@@ -67,6 +76,7 @@ export function Chips<T extends string>({
       aria-label={label}
       fillRow={fillRow}
       reach={CHIP_REACH}
+      {...(overflow === undefined ? {} : { overflow })}
       {...({ onKeyDown } as object)}
     >
       {(fill) =>
@@ -77,10 +87,11 @@ export function Chips<T extends string>({
               key={o.id}
               nativeID={`${id}-${o.id}`}
               onPress={() => choose(i)}
+              disabled={disabled}
               pressScale="pressSmall"
               accessibilityRole="radio"
-              accessibilityLabel={o.title}
-              accessibilityState={{ checked: on }}
+              accessibilityLabel={optionLabel ? optionLabel(o, on) : o.title}
+              accessibilityState={{ checked: on, disabled }}
               aria-checked={on}
               {...(Platform.OS === "web" ? ({ focusable: on, tabIndex: on ? 0 : -1 } as object) : null)}
               // the chip's own box is 48 tall to press, the pill inside it 36 as drawn (EvenOptions takes the difference back)
@@ -262,6 +273,8 @@ export function ChoicesRow<T extends string>({
   options,
   value,
   onChange,
+  optionLabel,
+  disabled,
 }: {
   id: string;
   title: string;
@@ -269,6 +282,8 @@ export function ChoicesRow<T extends string>({
   options: readonly { id: T; title: string }[];
   value: T;
   onChange: (v: T) => void;
+  optionLabel?: (option: { id: T; title: string }, selected: boolean) => string;
+  disabled?: boolean;
 }) {
   return (
     <View style={styles.choices}>
@@ -280,7 +295,18 @@ export function ChoicesRow<T extends string>({
           </Text>
         ) : null}
       </View>
-      <Chips id={id} label={title} options={options} value={value} onChange={onChange} fillRow />
+      <Chips
+        id={id}
+        label={title}
+        options={options}
+        value={value}
+        onChange={onChange}
+        fillRow
+        // a setting's few choices stay in view: at the largest text sizes one to a row, never a line whose last chip is cut by the card
+        overflow="stack"
+        {...(optionLabel === undefined ? {} : { optionLabel })}
+        {...(disabled === undefined ? {} : { disabled })}
+      />
     </View>
   );
 }

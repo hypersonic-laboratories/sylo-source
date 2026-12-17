@@ -22,7 +22,9 @@ import { type PushDevice, pushDevice } from "../notifications/push-device.ts";
 import type { PairingDevices } from "../pairing/devices.ts";
 import { type PeopleBackend, peopleBackend } from "../people/backend.ts";
 import { recordPrompt } from "../people/line-words.ts";
-import { type LineReader, type OnLine, type Published, publishRecord, readOwnRecord, type TakenLine, takeLine } from "../people/own-line.ts";
+import type { LinksContext } from "../people/link-context.ts";
+import { linkRoutes } from "../people/links-backend.ts";
+import { type LineReader, type OnLine, type Published, publishRecord, readFirstKept, readOwnRecord, type TakenLine, takeLine } from "../people/own-line.ts";
 import { type PinSource, pinSource } from "../people/pin-keeper.ts";
 import type { DeviceStore } from "../platform/device-store.ts";
 import { type BackendTarget, fetchChain, postHead } from "../recovery/backend.ts";
@@ -185,6 +187,12 @@ export interface ThisDevice {
    */
   pins?(backendToken: () => Promise<string>): PinSource | undefined;
   /**
+   * What linking two people works with (core/people/people.ts), with the person's backend token: this device while it is the session's
+   * account's full device, the link routes, the blocks, the `core` records, a contact's record and the account's first id as this device
+   * remembers it. Undefined where this build keeps no contacts (`RELEASE.peers` off) or has no backend.
+   */
+  links?(backendToken: () => Promise<string>): LinksSource | undefined;
+  /**
    * This device for its notice keys (core/notifications/notice-keys.ts), with the person's backend token: it opens only while this device is the
    * session's account's, so one account's keys are never handed to the extension under another's session, and is `removed` once another device
    * removed it. Undefined where this build has no backend.
@@ -274,6 +282,9 @@ function worse(a: RotationStake, b: RotationStake): RotationStake {
   const order: readonly RotationStake[] = ["new_words", "no_wrap", "unknown", "typed", "none"];
   return order.indexOf(a) <= order.indexOf(b) ? a : b;
 }
+
+/** What linking two people works with (core/people/people.ts): everything of `LinksContext` this device's backend gives. */
+export type LinksSource = Pick<LinksContext, "device" | "reader" | "routes" | "blocks" | "records" | "person" | "firstId">;
 
 export function thisDevice(
   store: DeviceStore,
@@ -883,6 +894,31 @@ export function thisDevice(
           return listed.ok ? { ok: true, value: new Set(listed.value.map((block) => block.account)) } : { ok: false, code: listed.reason };
         },
       );
+    },
+    links: (backendToken) => {
+      if (options.peers !== true || apiOrigin === undefined) {
+        return undefined;
+      }
+      const target = backend(apiOrigin, backendToken);
+      const people = peopleBackend(() => forSession(target), target);
+      return {
+        // a web device gives none: it holds no `peers` key and changes nothing of the person's contacts (people spec, rule 51)
+        device: async () => (await forSession(target))?.linksDevice(),
+        reader: async () => {
+          const opened = await forSession(target);
+          return opened === undefined
+            ? undefined
+            : { account: () => opened.account(), openRecord: (scope, context, envelope) => opened.openRecord(scope, context, envelope) };
+        },
+        routes: linkRoutes(() => forSession(target), target),
+        blocks: people,
+        records: devicesRoutes({ ...target, edgeOrigin: "" }),
+        person: async (account) => {
+          const read = await readOwnRecord(target, account);
+          return read.ok ? { ok: true, line: read.line, card: read.card } : { ok: false, code: read.code };
+        },
+        firstId: async (account) => (await readFirstKept(store, account))?.id,
+      };
     },
     deletion: (backendToken, onDeleted) =>
       apiOrigin === undefined

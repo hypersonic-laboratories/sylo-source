@@ -29,6 +29,7 @@ import type { NotificationsCore } from "@/core/notifications/notifications-core"
 import type { KnownProfile, Profile } from "@/core/onboarding/profile";
 import type { PairingSources } from "@/core/pairing/use-pairing";
 import type { PeopleBackend } from "@/core/people/backend";
+import type { People } from "@/core/people/people";
 import type { Recovery } from "@/core/recovery/recovery";
 import type { Standing } from "@/core/recovery/standing";
 import type { RoutinesCore } from "@/core/routines/routines-core";
@@ -126,6 +127,11 @@ export type SessionState = {
   feedback: FeedbackSender | undefined;
   /** The person's own blocks, standing and Terms record at the backend (src/core/people), once this device is on the signed-in account. */
   people: PeopleBackend | undefined;
+  /**
+   * Linking two people (src/core/people/people.ts): invites, joining, contacts, cards, removal and Stop all sharing, behind `RELEASE.people`;
+   * none in a companion, before this device is on the account, or where the build keeps no contacts.
+   */
+  links: People | undefined;
   /** This device's side of a sealed view of a task in the person's own Chrome (src/core/browser/sealed-device.ts); none until this device is on the account. */
   sealedView: SealedViewDevice | undefined;
   /** Pairing (src/core/pairing: useJoinPairing, useApprovePairing): joining through another device, and adding one once on the account. */
@@ -186,6 +192,7 @@ export const useSession = create<SessionState>()(() => ({
   notifications: undefined,
   feedback: undefined,
   people: undefined,
+  links: undefined,
   sealedView: undefined,
   pairing: undefined,
   devices: undefined,

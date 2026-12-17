@@ -12,13 +12,16 @@
 // Rule 40 by construction. What is kept of one sender, `peer_seen` and `peer_senders`, is written, counted and let go by the same statements whether or not the
 // sender is blocked or admitted. The flag is read at two places and no other: `#store`, where `applyFlag` (./peer-store.ts) decides whether the envelope's bytes
 // are stored and whether the item is charged to the receiver's shared totals; and `#handle`, where an item that already opened is dropped unhandled when its
-// sender is no longer admitted. `#senderView`, which reads everything a sender's answer rests on, names neither list (peers-flag.guard.test.ts holds it to that).
-// Every decision of what counts as held, what a pass reaches and whether a pass is due reads `peer_seen` and the key state alone; the stored envelopes,
+// sender is no longer admitted. The flag is made of the blocked list and of admission, `#admitted`: the test pairs, and from 1.6 a contact neither moved nor
+// changed (rule 38). `#senderView`, which reads everything a sender's answer rests on, names none of them (peers-flag.guard.test.ts holds it to that).
+// What a sender is shown it holds is every id taken from it until that id's `exp`, whatever a pass did (from a review of people 1.6): `peer_seen`'s `kept`
+// says only whether a pass has reached an id yet, for the pass and the openable count, and no sender's answer reads it. Every decision of what a pass
+// reaches and whether a pass is due reads `peer_seen` and the key state alone; the stored envelopes,
 // `peer_items`, are read to fetch bytes after the decision, for the receiver's own count of what it stores, and for the others' part of the 1000 stored.
 //
 // A Sylo on the person's computer (rule 48; the home spec, rules 77 and 78) runs the same desk in two halves. Its relay, the account's object at the edge,
 // which holds no key, is a desk with a `tunnel`: it answers `peerPut` with the same steps, keeps the lists as the runtime last told it and as its own read of the
-// backend gives them, and hands each envelope to the runtime instead of opening it. There an id stops counting as held when the relay, with a tunnel open,
+// backend gives them, and hands each envelope to the runtime instead of opening it. There an id counts as reached when the relay, with a tunnel open,
 // reaches it: `#reachHome`, one statement over `peer_seen` and the contacts list alone, which names no flag and no stored envelope, as `#reachIds` is for a pass.
 // The half that hands envelopes on, `#handOn`, reads the stored envelopes after that and writes nothing of a sender. The runtime is a desk with a `relay`: it
 // checks every pin, line and card it is handed itself, keeps its own working copy and ids opened, opens, and seals what a device asks it to send.
@@ -128,7 +131,8 @@ const SCHEMA = `
     UNIQUE (sender, id)
   );
   CREATE INDEX IF NOT EXISTS peer_seen_exp ON peer_seen (exp);
-  CREATE INDEX IF NOT EXISTS peer_seen_charged ON peer_seen (sender) WHERE charged = 1 AND held = 1;
+  DROP INDEX IF EXISTS peer_seen_charged;
+  CREATE INDEX IF NOT EXISTS peer_seen_charged_live ON peer_seen (sender, exp) WHERE charged = 1;
   CREATE TABLE IF NOT EXISTS peer_senders (
     account BLOB PRIMARY KEY,
     calls TEXT NOT NULL,
@@ -768,8 +772,10 @@ export class PeersDesk {
 
   #listed(list: "blocked" | "muted", account: Uint8Array): boolean {
     const listed = this.#sql.exec("SELECT 1 FROM peer_lists WHERE list = ? AND account = ? AND gone = 0", list, blob(account)).toArray().length > 0;
-    // At home the blocks the relay holds count too, those made only at the backend among them (the home spec, rule 77).
-    return listed || (list === "blocked" && this.#sql.exec("SELECT 1 FROM peer_told_blocks WHERE account = ?", blob(account)).toArray().length > 0);
+    // At home the blocks the relay holds count too, those made only at the backend among them (the home spec, rule 77). Both are read every time, so the
+    // work of reading the flag is the same whichever way it stands.
+    const told = this.#sql.exec("SELECT 1 FROM peer_told_blocks WHERE account = ?", blob(account)).toArray().length > 0;
+    return listed || (list === "blocked" && told);
   }
 
   #contact(account: Uint8Array): ContactRow | undefined {
@@ -777,9 +783,22 @@ export class PeersDesk {
     return row === undefined ? undefined : contactOf(row);
   }
 
-  /** Whether a sender is admitted (rule 38): in this version, only the other account of one of this account's test pairs. */
+  /**
+   * Whether a sender is admitted (rule 38): the other account of one of this account's test pairs, and from 1.6 a contact whose pin is neither moved nor
+   * changed, the same test as rule 43's openable. Each is admitted for `hello` alone, the one kind `KINDS` holds. Read by `#hidden` alone, so a contact
+   * changes what the flag says and not where it is read: a removed, moved or changed contact is handled as a stranger is, a blocked one as any blocked sender.
+   * Both halves are read every time, and of the contact its state alone.
+   */
   #admitted(account: Uint8Array): boolean {
-    return this.#self()?.testPeers.includes(encodeBase64url(account)) === true;
+    const paired = this.#self()?.testPeers.includes(encodeBase64url(account)) === true;
+    const contact = this.#contactState(account);
+    return paired || contact === "ok" || contact === "ahead";
+  }
+
+  /** A contact's state alone, for admission: no pin, no card and no line, undefined for an account that is no contact. */
+  #contactState(account: Uint8Array): string | undefined {
+    const row = this.#sql.exec("SELECT state FROM peer_contacts WHERE account = ?", blob(account)).toArray()[0];
+    return row === undefined ? undefined : String(row.state);
   }
 
   /** Whether what a sender left here may be opened (rule 43): it has a pin and is neither moved nor changed. */
@@ -791,12 +810,15 @@ export class PeersDesk {
    * The flag of rule 40: whether a sender is on the blocked list or isn't admitted. `#store` reads it once, for `applyFlag`; nothing that answers a sender does.
    */
   #hidden(account: Uint8Array): boolean {
-    return this.#listed("blocked", account) || !this.#admitted(account);
+    // Both halves are read every time, whichever way the first stands.
+    const blocked = this.#listed("blocked", account);
+    const admitted = this.#admitted(account);
+    return blocked || !admitted;
   }
 
   /**
    * Blocks an account from this second (rule 40): the envelopes the Sylo holds from it are dropped unopened, and what they charged to the receiver's shared
-   * totals is taken back out. Nothing of the sender's own is touched: its ids stay taken until their `exp` and count as held and as kept exactly as before, and
+   * totals is taken back out. Nothing of the sender's own is touched: its ids stay taken until their `exp` and count as held exactly as before, and
    * its row keeps its calls, its day, its items and when it was last heard from. So neither its answers nor how long its counts last say anything of the
    * block. `changed` is when a device made the block, or 0 for one the backend's list gave.
    */
@@ -1312,9 +1334,9 @@ export class PeersDesk {
   #senderView(from: Uint8Array, now: number, chain: SenderView["chain"]): SenderView {
     const sender = blob(from);
     const row = this.#sender(from, now);
-    const own = this.#sql
-      .exec("SELECT COALESCE(SUM(held), 0) AS held, COALESCE(SUM(kept), 0) AS kept FROM peer_seen WHERE sender = ? AND exp > ?", sender, now)
-      .one();
+    // Every id taken from it counts as held, and as an envelope stored or that would be, until its `exp`, whatever became of it: no pass, opening or
+    // wait lowers either (rules 40 and 41, from a review of 1.6). So a sender's own counts move by its own calls and the clock alone.
+    const own = this.#sql.exec("SELECT COUNT(*) AS n FROM peer_seen WHERE sender = ? AND exp > ?", sender, now).one();
     const count = (query: string, ...values: (ArrayBuffer | number)[]): number => Number(this.#sql.exec(query, ...values).one().n);
     return {
       production: this.#host.refusesRoute(),
@@ -1327,13 +1349,13 @@ export class PeersDesk {
         known: row.known,
         calls: row.calls,
         items: row.items,
-        held: Number(own.held),
-        kept: Number(own.kept),
+        held: Number(own.n),
+        kept: Number(own.n),
         seen: (id) => this.#sql.exec("SELECT 1 FROM peer_seen WHERE sender = ? AND id = ? AND exp > ?", sender, blob(id), now).toArray().length > 0,
       },
       others: {
         items: Math.max(0, this.#totals(now).items - row.charged),
-        held: count("SELECT COUNT(*) AS n FROM peer_seen WHERE charged = 1 AND held = 1 AND sender != ? AND exp > ?", sender, now),
+        held: count("SELECT COUNT(*) AS n FROM peer_seen WHERE charged = 1 AND sender != ? AND exp > ?", sender, now),
         stored: count("SELECT COUNT(*) AS n FROM peer_items WHERE sender != ?", sender),
       },
       senders: count("SELECT COUNT(*) AS n FROM peer_senders"),
@@ -1432,7 +1454,8 @@ export class PeersDesk {
   }
 
   /**
-   * A new id taken from a sender: it is kept until its `exp`, counting as held and as stored, whichever way the flag stands. The flag's two words are
+   * A new id taken from a sender: it is kept until its `exp`, counting as held and as stored until then, whichever way the flag stands and whatever a pass
+   * does with it; `held` is written 1 and read by nothing (the count is of the ids not past their `exp`), and `kept` 1 until a pass reaches it. The flag's two words are
    * applied here and nowhere else: `keep`, the envelope's bytes are stored; `charge`, the item is in the receiver's shared totals.
    */
   #keepTaken(from: Uint8Array, item: StoredItem, flag: Pick<StoreOutcome, "keep" | "charge">, envelope: Uint8Array, now: number): void {
@@ -1795,7 +1818,7 @@ export class PeersDesk {
       this.#reset();
     }, SECRET_MS);
     const turn = this.#take();
-    // At home the pass opens what the relay handed (the home spec, rule 77); the relay decided what counts as held when it reached each id.
+    // At home the pass opens what the relay handed (the home spec, rule 77); the relay decided what is reached when it reached each id.
     const pass = this.#passing.then(() => (this.#host.relay === undefined ? this.#pass() : this.#homePass()));
     this.#passing = pass.catch(() => undefined);
     return pass.finally(() => this.#letGo(turn));
@@ -1835,7 +1858,8 @@ export class PeersDesk {
   /**
    * One opening pass (rule 43), in two halves. The first decides, from what is kept of each sender and the key state alone: every id no pass has reached, of a
    * sender whose items could be opened, oldest first, stored or not. The second does the work the first left: it fetches the envelopes stored for ids a pass
-   * has reached and opens them. So whether an id goes on counting, and whether a pass comes due, never rests on whether its envelope was kept (rule 40).
+   * has reached and opens them. So whether an id is reached, and whether a pass comes due, never rests on whether its envelope was kept (rule 40); and what
+   * a sender is shown it holds rests on neither.
    */
   async #pass(): Promise<void> {
     this.rotated();
@@ -1863,7 +1887,8 @@ export class PeersDesk {
   /**
    * The half of a pass that decides (rule 43): `peer_seen`, the contacts and the key state, and never the stored envelopes. An id the walk reaches while the
    * pass can have the secret of the epoch it is sealed to (`SyloKeys.peersReach`: held, or through the chain's links), and while its sender has a card to
-   * check it under, stops counting as held and as kept; with no card to be had now, it stops counting as held and waits. Everything is read again after each
+   * check it under, is reached: `kept` 0, so its envelope, if one is stored, may be opened, and it counts toward no pass due; with no card to be had now, it
+   * waits, unreached. Neither changes what its sender is shown it holds, which is every id until its `exp`. Everything is read again after each
    * wait. True when the secret went before the walk ended.
    */
   async #reachIds(ask: (from: Uint8Array) => Promise<Asked>): Promise<boolean> {
@@ -1895,9 +1920,10 @@ export class PeersDesk {
       if (id === "cut") {
         return true;
       }
-      // Rule 40's one statement: the id stops counting because the pass, able to have the secret of its epoch, reached it. Stored or not, the same.
+      // Rule 40's one statement: the id is reached because the pass, able to have the secret of its epoch, reached it. Stored or not, the same; and it
+      // still counts as held for its sender until its `exp`.
       if (id !== undefined && keys.peersReach(id.kid)) {
-        this.#sql.exec("UPDATE peer_seen SET held = 0, kept = 0 WHERE seq = ?", entry);
+        this.#sql.exec("UPDATE peer_seen SET kept = 0 WHERE seq = ?", entry);
       }
     }
     return keys.peersHeld() === undefined && rows.length === 0;
@@ -1905,7 +1931,7 @@ export class PeersDesk {
 
   /**
    * An id the walk is at, as it is now, when its sender is openable and has a card to check it under; with none, the sender's record is asked for and
-   * everything read again. `cut` once the secret has gone. An id that waits for a record counts toward no held limit from then on (rule 43, step 1).
+   * everything read again. `cut` once the secret has gone. An id that waits for a record stays unreached, and keeps a pass due (rule 43, step 1).
    */
   async #checkable(entry: number, ask: (from: Uint8Array) => Promise<Asked>): Promise<{ readonly kid: Uint8Array } | "cut" | undefined> {
     const read = (): { readonly id: UnreachedId | undefined; readonly contact: ContactRow | undefined } => {
@@ -1930,7 +1956,7 @@ export class PeersDesk {
       return undefined;
     }
     if (usableCard(contact) === undefined) {
-      // No card to check it under yet: it stays for a later pass, and counts toward no held limit from now on.
+      // No card to check it under yet: it stays for a later pass, unreached, counting as held to its `exp` like every id.
       this.#uncount(entry, outcome);
       return undefined;
     }
@@ -2026,9 +2052,11 @@ export class PeersDesk {
     });
   }
 
-  /** An id that waits for a record the Sylo may not ask for now counts toward no held limit from then on (rule 43, step 1): its envelope, if one is stored, stays. */
-  #uncount(entry: number, outcome: Asked): void {
-    this.#sql.exec("UPDATE peer_seen SET held = 0 WHERE seq = ?", entry);
+  /**
+   * An id that waits for a record the Sylo may not ask for now (rule 43, step 1): logged, and nothing written. It stays unreached, so it keeps a pass due, and
+   * counts as held to its `exp` like every id; its envelope, if one is stored, stays.
+   */
+  #uncount(_entry: number, outcome: Asked): void {
     this.#host.log("peers.open", { ok: false, code: UNCOUNTED[outcome] ?? "no_card" });
   }
 
@@ -2040,7 +2068,7 @@ export class PeersDesk {
     const now = this.#host.now();
     const sender = blob(item.from);
     // Its own member of the table, never a name every object answers to. The flag's second and last reading: an item that opened from a sender that is no
-    // longer admitted, or is blocked, is dropped here. The envelope leaves the store either way, and its id stopped counting when the pass reached it, before
+    // longer admitted, or is blocked, is dropped here. The envelope leaves the store either way, and its id was reached when the pass reached it, before
     // its bytes were fetched, so nothing a sender is told moves.
     const admitted = Object.hasOwn(KINDS, item.kind) && !this.#hidden(item.from);
     if (!admitted || item.body.length > 0) {
@@ -2205,7 +2233,7 @@ export class PeersDesk {
   }
 
   /**
-   * Rule 40 at a relay: with a tunnel open, every id taken from a sender with a pin that no tunnel has reached stops counting as held and as kept, stored or
+   * Rule 40 at a relay: with a tunnel open, every id taken from a sender with a pin that no tunnel has reached is reached (`kept` 0), stored or
    * not. The relay holds no key, so the runtime's being there is its key state; what becomes of an envelope after, the runtime's answer, changes nothing kept
    * of its sender. The statement reads `peer_seen` and the contacts list alone: no flag, no stored envelope, and no contact's state, which is the runtime's word.
    */
@@ -2213,7 +2241,7 @@ export class PeersDesk {
     if (this.#host.tunnel?.open() === undefined) {
       return;
     }
-    this.#sql.exec("UPDATE peer_seen SET held = 0, kept = 0 WHERE kept = 1 AND exp > ? AND sender IN (SELECT account FROM peer_contacts)", now);
+    this.#sql.exec("UPDATE peer_seen SET kept = 0 WHERE kept = 1 AND exp > ? AND sender IN (SELECT account FROM peer_contacts)", now);
   }
 
   /**

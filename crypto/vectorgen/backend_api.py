@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 SPEC = "backend-api"
-VERSION = "1.74"
+VERSION = "1.76"
 VECTOR_FILE = Path(__file__).resolve().parents[2] / "docs" / "specs" / SPEC / "v1.vectors.json"
 
 MAX_INT = 2**53 - 1
@@ -794,6 +794,24 @@ def approval_body(body: Value) -> dict[str, Value]:
     return exactly(body, {"transfer": bytes_member(1, 2105344), **present})
 
 
+BOX_BYTES = 1024
+CARDS_PER_PUT = 100
+
+
+def contact_cards_body(body: Value) -> dict[str, Value]:
+    """Rule 233, from 1.76: 1 to 100 entries, each `to`, an account id, `rev`, 1 to 4294967295, and `card`, a box of 1 to 1024 bytes; no `to` twice."""
+    decoded = exactly(body, {"cards": lambda value: value if isinstance(value, list) else None})
+    entries = decoded["cards"]
+    require(1 <= len(entries) <= CARDS_PER_PUT, "invalid_request", "1 to 100 entries")
+    out = []
+    for entry in entries:
+        require(isinstance(entry, dict), "invalid_request", "an entry is an object")
+        out.append(exactly(entry, {"to": bytes_member(32, 32), "rev": lambda value: value if is_int(value, 1, MAX_U32) else None,
+                                   "card": bytes_member(1, BOX_BYTES)}))
+    require(len({item["to"] for item in out}) == len(out), "invalid_request", "a to that comes twice")
+    return {"cards": out}
+
+
 def body_changeset(body: dict[str, Value]) -> dict[str, Value]:
     decoded = exactly(body, {"id": bytes_member(16, 16), "changes": lambda value: value if isinstance(value, list) else None})
     changes = decoded["changes"]
@@ -927,13 +945,27 @@ ROUTES = [
     # The AI consent record (rules 220 and 221), added in 1.64: its version, a day, and no word of the disclosure.
     Route("put_ai_consent", "PUT", "/v1/ai-consent", (APP,), "app-only", 256, {}, lambda body: exactly(body, {"version": terms_version}), True),
     Route("delete_ai_consent", "DELETE", "/v1/ai-consent", (APP,), "app-only", 0, {}, None, True),
-    # Invites (rules 186 to 188), added in 1.50: an invite's id, kind and lookup, and a redemption's lookup key, and nothing else.
-    Route("post_invite", "POST", "/v1/invites", (APP,), "app-only", 1024, {},
-          lambda body: exactly(body, {"id": bytes_member(16, 16), "kind": one_of("person"), "lookup": bytes_member(32, 32)}), True),
+    # Invites (rules 186 to 188), added in 1.50: an invite's id, kind and lookup, and a redemption's lookup key, and nothing else; from 1.76 the
+    # invite card's box, and a redemption's join proof, first id and card box.
+    Route("post_invite", "POST", "/v1/invites", (APP,), "app-only", 4096, {},
+          lambda body: exactly(body, {"id": bytes_member(16, 16), "kind": one_of("person"), "lookup": bytes_member(32, 32),
+                                      "card": bytes_member(1, BOX_BYTES)}), True),
     Route("delete_invite", "DELETE", "/v1/invites/{invite}", (APP,), "app-only", 0, {}, None, True),
     Route("list_invites", "GET", "/v1/invites", (APP,), "app-only", 0, {"after": lambda text: PARAMS["invite"](text), "limit": query_int(1, 100)}, None),
-    Route("post_redemption", "POST", "/v1/invites/{invite}/redemption", (APP,), "app-only", 1024, {},
-          lambda body: exactly(body, {"lookup_key": bytes_member(32, 32)}), True),
+    Route("post_redemption", "POST", "/v1/invites/{invite}/redemption", (APP,), "app-only", 4096, {},
+          lambda body: exactly(body, {"lookup_key": bytes_member(32, 32), "proof": bytes_member(32, 32), "first": bytes_member(32, 32),
+                                      "card": bytes_member(1, BOX_BYTES)}), True),
+    # Looks, "Not them", contacts and their cards (rules 229 to 233), added in 1.76. A look writes nothing and takes no proof.
+    Route("post_invite_peek", "POST", "/v1/invites/{invite}/peek", (APP,), "app-only", 1024, {},
+          lambda body: exactly_with(body, {"lookup_key": bytes_member(32, 32)}, {"n": lambda value: value if is_int(value, 0, MAX_U32) else None})),
+    Route("post_invite_undo", "POST", "/v1/invites/{invite}/undo", (APP,), "app-only", 0, {}, None, True),
+    Route("list_redemptions", "GET", "/v1/invites/redeemed", (APP,), "app-only", 0,
+          {"after": lambda text: PARAMS["invite"](text), "limit": query_int(1, 100)}, None),
+    Route("list_contacts", "GET", "/v1/contacts", (APP,), "app-only", 0, {"after": lambda text: PARAMS["account"](text), "limit": query_int(1, 1000)},
+          None),
+    Route("delete_contact", "DELETE", "/v1/contacts/{account}", (APP,), "app-only", 0, {}, None, True),
+    Route("put_contact_cards", "PUT", "/v1/contact-cards", (APP,), "app-only", 262144, {}, contact_cards_body, True),
+    Route("list_contact_cards", "GET", "/v1/contact-cards", (APP,), "app-only", 0, {"after": query_int(0, MAX_INT), "limit": query_int(1, 100)}, None),
     # The person record (rules 203 to 207 and 209; rule 208's routes come with its code), added in 1.54. `get_people_self` comes before
     # `get_person`, whose path would take `self` as an account.
     Route("put_card", "PUT", "/v1/people/card", (APP,), "app-only", 8192, {}, lambda body: exactly(body, {"card": bytes_member(1, 4096)}), True),
@@ -2948,10 +2980,24 @@ def people_cases(cases: Cases) -> None:
     invite_id = b64u(label("invite id", 16))
     lookup = b64u(label("invite lookup", 32))
     lookup_key = b64u(label("invite lookup key", 32))
-    invite = {"id": invite_id, "kind": "person", "lookup": lookup}
+    # From 1.76 an invite carries the invite card's box (rule 186), and a redemption the join proof, the first id and the card's box (rule 188).
+    box = b64u(label("invite card box", 200))
+    invite = {"id": invite_id, "kind": "person", "lookup": lookup, "card": box}
     redemption = f"/v1/invites/{invite_id}/redemption"
-    add("decode-post-invite", "POST /v1/invites with an id, the kind person and a lookup, with a proof (rule 186)", credentials=app, method="POST",
-        target="/v1/invites", proof=proof, body=json_text(invite))
+    joined = {"lookup_key": lookup_key, "proof": b64u(label("join proof", 32)), "first": b64u(label("first id", 32)), "card": b64u(label("joiner box", 300))}
+    add("decode-post-invite", "POST /v1/invites with an id, the kind person, a lookup and a card, with a proof (rule 186)", credentials=app,
+        method="POST", target="/v1/invites", proof=proof, body=json_text(invite))
+    for name, size in [("card-1", 1), ("card-1024", 1024)]:
+        add(f"decode-post-invite-{name}", f"An invite with a card box of {size} bytes (rule 186)", credentials=app, method="POST", target="/v1/invites",
+            proof=proof, body=json_text({**invite, "card": b64u(label("invite card box", size))}))
+    standard = base64.b64encode(label("invite card box standard", 300)).decode()
+    assert "+" in standard or "/" in standard or "=" in standard
+    for name, card in [("card-1025", b64u(label("invite card box", 1025))), ("card-empty", ""), ("card-standard", standard)]:
+        add(f"decode-post-invite-{name}", f"An invite breaking its rules: {name.replace('-', ' ')} (rules 5 and 186)", "invalid_request",
+            "card breaks its rules", credentials=app, method="POST", target="/v1/invites", proof=proof, body=json_text({**invite, "card": card}))
+    add("decode-post-invite-no-card", "An invite with no card: from 1.76 it is required (rules 5 and 186)", "invalid_request",
+        "not exactly the listed members", credentials=app, method="POST", target="/v1/invites", proof=proof,
+        body=json_text({"id": invite_id, "kind": "person", "lookup": lookup}))
     for name, body in [
         ("kind-group", {**invite, "kind": "group"}),
         ("id-15", {**invite, "id": b64u(label("invite id", 15))}),
@@ -2965,11 +3011,11 @@ def people_cases(cases: Cases) -> None:
             "invalid_request", "not exactly the listed members", credentials=app, method="POST", target="/v1/invites", proof=proof,
             body=json_text({**invite, **extra}))
     add("decode-post-invite-no-lookup", "An invite with no lookup (rules 5 and 186)", "invalid_request", "not exactly the listed members",
-        credentials=app, method="POST", target="/v1/invites", proof=proof, body=json_text({"id": invite_id, "kind": "person"}))
+        credentials=app, method="POST", target="/v1/invites", proof=proof, body=json_text({"id": invite_id, "kind": "person", "card": box}))
     add("decode-post-invite-no-proof", "An invite with no request proof (rules 85 and 86)", "proof_required", credentials=app, method="POST",
         target="/v1/invites", body=json_text(invite))
-    add("decode-post-invite-over-limit", "An invite of 1025 bytes (rule 10.3)", "too_large", credentials=app, method="POST", target="/v1/invites",
-        proof=proof, body=json_text(invite), pad=1025 - len(json_text(invite)))
+    add("decode-post-invite-over-limit", "An invite of 4097 bytes: from 1.76 the limit is 4096 (rule 10.3)", "too_large", credentials=app,
+        method="POST", target="/v1/invites", proof=proof, body=json_text(invite), pad=4097 - len(json_text(invite)))
     add("decode-delete-invite", "DELETE /v1/invites/{invite} with a proof, from an app caller (rule 187)", credentials=app, method="DELETE",
         target=f"/v1/invites/{invite_id}", proof=proof)
     add("decode-delete-invite-short-id", "A cancel of an invite id of 15 bytes (rule 187)", "invalid_request", "path invite", credentials=app,
@@ -2981,19 +3027,122 @@ def people_cases(cases: Cases) -> None:
     for name, query in [("limit-0", "limit=0"), ("limit-101", "limit=101"), ("after-short", f"after={invite_id[:-1]}")]:
         add(f"decode-list-invites-{name}", f"An invite list with {query.split('=')[0]} out of its rules (rules 3 and 187)", "invalid_request", "query",
             credentials=app, method="GET", target=f"/v1/invites?{query}")
-    add("decode-post-redemption", "POST /v1/invites/{invite}/redemption with a lookup key, with a proof (rule 188)", credentials=app, method="POST",
-        target=redemption, proof=proof, body=json_text({"lookup_key": lookup_key}))
-    for name, body in [("mac", {"lookup_key": lookup_key, "mac": lookup}), ("proof", {"lookup_key": lookup_key, "proof": lookup}),
-                       ("lookup", {"lookup": lookup})]:
-        add(f"decode-post-redemption-{name}", f"A redemption carrying a {name}: it takes the lookup key alone (rules 5 and 188)", "invalid_request",
-            "not exactly the listed members", credentials=app, method="POST", target=redemption, proof=proof, body=json_text(body))
+    add("decode-post-redemption", "POST /v1/invites/{invite}/redemption with a lookup key, a join proof, a first id and a card, with a proof (rule 188)",
+        credentials=app, method="POST", target=redemption, proof=proof, body=json_text(joined))
+    for name, body in [("mac", {**joined, "mac": lookup}), ("lookup", {**joined, "lookup": lookup}), ("key-alone", {"lookup_key": lookup_key})]:
+        add(f"decode-post-redemption-{name}", f"A redemption carrying {name.replace('-', ' ')}: it takes its four members alone (rules 5 and 188)",
+            "invalid_request", "not exactly the listed members", credentials=app, method="POST", target=redemption, proof=proof, body=json_text(body))
+    for member in ("lookup_key", "proof", "first", "card"):
+        add(f"decode-post-redemption-without-{member.replace('_', '-')}", f"A redemption with no {member.replace('_', ' ')}: all four are required (rules 5 and 188)",
+            "invalid_request", "not exactly the listed members", credentials=app, method="POST", target=redemption, proof=proof,
+            body=json_text({key: value for key, value in joined.items() if key != member}))
+    for member, size in [("proof", 31), ("proof", 33), ("first", 31), ("first", 33), ("card", 1025)]:
+        add(f"decode-post-redemption-{member}-{size}", f"A redemption with a {member} of {size} bytes (rule 188)", "invalid_request",
+            f"{member} breaks its rules", credentials=app, method="POST", target=redemption, proof=proof,
+            body=json_text({**joined, member: b64u(label(f"redemption {member}", size))}))
     add("decode-post-redemption-key-31", "A redemption with a lookup key of 31 bytes (rule 188)", "invalid_request", "lookup_key breaks its rules",
-        credentials=app, method="POST", target=redemption, proof=proof, body=json_text({"lookup_key": b64u(label("invite lookup key", 31))}))
+        credentials=app, method="POST", target=redemption, proof=proof, body=json_text({**joined, "lookup_key": b64u(label("invite lookup key", 31))}))
+    add("decode-post-redemption-over-limit", "A redemption of 4097 bytes (rule 10.3)", "too_large", credentials=app, method="POST", target=redemption,
+        proof=proof, body=json_text(joined), pad=4097 - len(json_text(joined)))
     add("decode-post-redemption-no-proof", "A redemption with no request proof (rules 85 and 86)", "proof_required", credentials=app, method="POST",
-        target=redemption, body=json_text({"lookup_key": lookup_key}))
+        target=redemption, body=json_text(joined))
     for name, credentials in [("edge", service), ("keyrelease", keyrelease), ("review", review)]:
         add(f"decode-caller-{name}-redeems", f"A redemption from a {CALLERS[credentials]} caller: only apps make and redeem invites (rule 10.5)",
-            "caller_not_allowed", credentials=credentials, method="POST", target=redemption, body=json_text({"lookup_key": lookup_key}))
+            "caller_not_allowed", credentials=credentials, method="POST", target=redemption, body=json_text(joined))
+
+
+def contacts_cases(cases: Cases) -> None:
+    """Looks, "Not them", contacts and their cards (rules 229 to 233), added in 1.76: what each route takes. What they do is the backend's to test."""
+
+    def add(case_id: str, description: str, error: str | None = None, because: str | None = None, **inputs: Value) -> None:
+        cases.add(case_id, description, "decode_request", inputs, lambda: decode_request(inputs), error, because)
+
+    service, app, keyrelease, review = "signature", "bearer", "keyrelease", "review"
+    proof = b64u(label("request proof", 250))
+    invite_id = b64u(label("invite id", 16))
+    lookup_key = b64u(label("invite lookup key", 32))
+    contact = b64u(label("contact account", 32))
+    peek = f"/v1/invites/{invite_id}/peek"
+    undo = f"/v1/invites/{invite_id}/undo"
+
+    # `post_invite_peek` (rule 229): the lookup key and an optional `n`; no proof, and no other member.
+    add("decode-post-invite-peek", "POST /v1/invites/{invite}/peek with a lookup key, from an app caller with no proof (rule 229)", credentials=app,
+        method="POST", target=peek, body=json_text({"lookup_key": lookup_key}))
+    for name, n in [("n-0", 0), ("n-max", MAX_U32)]:
+        add(f"decode-post-invite-peek-{name}", f"A look with n at {n} (rules 204 and 229)", credentials=app, method="POST", target=peek,
+            body=json_text({"lookup_key": lookup_key, "n": n}))
+    add("decode-post-invite-peek-n-past", "A look with n past 4294967295 (rule 229)", "invalid_request", "n breaks its rules", credentials=app,
+        method="POST", target=peek, body=json_text({"lookup_key": lookup_key, "n": MAX_U32 + 1}))
+    add("decode-post-invite-peek-proof-member", "A look carrying a proof member: it takes the lookup key and n alone (rules 5 and 229)",
+        "invalid_request", "not exactly the listed members", credentials=app, method="POST", target=peek,
+        body=json_text({"lookup_key": lookup_key, "proof": b64u(label("join proof", 32))}))
+    add("decode-post-invite-peek-sylo-proof", "A look with Sylo-Proof: it writes nothing and takes none (rules 10.8 and 229)", "invalid_request",
+        "a proof", credentials=app, method="POST", target=peek, proof=proof, body=json_text({"lookup_key": lookup_key}))
+    for name, credentials in [("edge", service), ("keyrelease", keyrelease), ("review", review)]:
+        add(f"decode-caller-{name}-peeks", f"A look from a {CALLERS[credentials]} caller: only apps look (rule 10.5)", "caller_not_allowed",
+            credentials=credentials, method="POST", target=peek, body=json_text({"lookup_key": lookup_key}))
+
+    # `post_invite_undo` (rule 230): no body, with a proof.
+    add("decode-post-invite-undo", "POST /v1/invites/{invite}/undo with a proof, from an app caller (rule 230)", credentials=app, method="POST",
+        target=undo, proof=proof)
+    add("decode-post-invite-undo-body", "An undo with a body: the route takes none (rules 4 and 10.3)", "too_large", credentials=app, method="POST",
+        target=undo, proof=proof, body="{}")
+    add("decode-post-invite-undo-no-proof", "An undo with no request proof (rules 85 and 86)", "proof_required", credentials=app, method="POST",
+        target=undo)
+    add("decode-post-invite-undo-short-id", "An undo of an invite id of 15 bytes (rule 230)", "invalid_request", "path invite", credentials=app,
+        method="POST", target=f"/v1/invites/{b64u(label('invite id', 15))}/undo", proof=proof)
+
+    # `list_redemptions` (rule 231) and `list_contacts` (rule 232): `after` and `limit` at and past their bounds.
+    for route, path, after, top in [("redemptions", "/v1/invites/redeemed", invite_id, 100), ("contacts", "/v1/contacts", contact, 1000)]:
+        rule = "231" if route == "redemptions" else "232"
+        add(f"decode-list-{route}", f"GET {path} after an id, with a limit of {top} (rule {rule})", credentials=app, method="GET",
+            target=f"{path}?after={after}&limit={top}")
+        add(f"decode-list-{route}-limit-1", f"GET {path} with a limit of 1 (rule {rule})", credentials=app, method="GET", target=f"{path}?limit=1")
+        for name, query in [("limit-0", "limit=0"), (f"limit-{top + 1}", f"limit={top + 1}"), ("after-short", f"after={after[:-1]}")]:
+            add(f"decode-list-{route}-{name}", f"A list of {route} with {query.split('=')[0]} out of its rules (rules 3 and {rule})", "invalid_request",
+                "query", credentials=app, method="GET", target=f"{path}?{query}")
+
+    # `delete_contact` (rule 232): an account id, with a proof.
+    add("decode-delete-contact", "DELETE /v1/contacts/{account} with a proof, from an app caller (rule 232)", credentials=app, method="DELETE",
+        target=f"/v1/contacts/{contact}", proof=proof)
+    add("decode-delete-contact-short-account", "A contact delete of an account id of 31 bytes (rule 232)", "invalid_request", "path account",
+        credentials=app, method="DELETE", target=f"/v1/contacts/{b64u(label('contact account', 31))}", proof=proof)
+    add("decode-delete-contact-no-proof", "A contact delete with no request proof (rules 85 and 86)", "proof_required", credentials=app,
+        method="DELETE", target=f"/v1/contacts/{contact}")
+
+    # `put_contact_cards` (rule 233): 1 to 100 entries, each `to`, `rev` and `card`; no `to` twice.
+    def entry(index: int, **more: Value) -> dict[str, Value]:
+        return {"to": b64u(label(f"card reader {index}", 32)), "rev": 1, "card": b64u(label(f"contact box {index}", 64)), **more}
+
+    def put(case_id: str, description: str, cards_value: Value, error: str | None = None, because: str | None = None) -> None:
+        add(case_id, description, error, because, credentials=app, method="PUT", target="/v1/contact-cards", proof=proof,
+            body=json_text({"cards": cards_value}))
+
+    put("decode-put-contact-cards", "PUT /v1/contact-cards with one entry, with a proof (rule 233)", [entry(0)])
+    put("decode-put-contact-cards-100", "A card put with 100 entries (rule 233)", [entry(index) for index in range(100)])
+    put("decode-put-contact-cards-rev-max", "A card put with a rev of 4294967295 and a box of 1024 bytes (rule 233)",
+        [entry(0, rev=MAX_U32, card=b64u(label("contact box", 1024)))])
+    put("decode-put-contact-cards-0", "A card put with no entries (rule 233)", [], "invalid_request", "1 to 100 entries")
+    put("decode-put-contact-cards-101", "A card put with 101 entries (rule 233)", [entry(index) for index in range(101)], "invalid_request",
+        "1 to 100 entries")
+    put("decode-put-contact-cards-to-twice", "A card put naming one reader twice (rule 233)", [entry(0), entry(0, rev=2)], "invalid_request",
+        "a to that comes twice")
+    for name, more in [("rev-0", {"rev": 0}), ("rev-past", {"rev": MAX_U32 + 1}), ("card-1025", {"card": b64u(label("contact box", 1025))}),
+                       ("to-31", {"to": b64u(label("card reader", 31))})]:
+        put(f"decode-put-contact-cards-{name}", f"A card put breaking its rules: {name.replace('-', ' ')} (rules 5 and 233)", [entry(0, **more)],
+            "invalid_request", "breaks its rules")
+    put("decode-put-contact-cards-member", "A card entry with a member it doesn't list (rules 5 and 233)", [{**entry(0), "seq": 1}], "invalid_request",
+        "not exactly the listed members")
+    add("decode-put-contact-cards-no-proof", "A card put with no request proof (rules 85 and 86)", "proof_required", credentials=app, method="PUT",
+        target="/v1/contact-cards", body=json_text({"cards": [entry(0)]}))
+
+    # `list_contact_cards` (rule 233): `after`, a seq, and `limit`; no other query member.
+    for name, query in [("after-0", "after=0&limit=1"), ("after-max", f"after={MAX_INT}&limit=100")]:
+        add(f"decode-list-contact-cards-{name}", f"GET /v1/contact-cards with {query.replace('&', ' and ')} (rule 233)", credentials=app, method="GET",
+            target=f"/v1/contact-cards?{query}")
+    for name, query in [("after-past", f"after={MAX_INT + 1}"), ("limit-0", "limit=0"), ("limit-101", "limit=101"), ("since", "since=0")]:
+        add(f"decode-list-contact-cards-{name}", f"A card list with {query.split('=')[0]} out of its rules (rules 3 and 233)", "invalid_request", "query",
+            credentials=app, method="GET", target=f"/v1/contact-cards?{query}")
 
 
 def deletion_cases(cases: Cases) -> None:
@@ -4677,6 +4826,7 @@ def build() -> dict[str, Value]:
     deletion_cases(cases)
     join_notice_cases(cases)
     people_cases(cases)
+    contacts_cases(cases)
     person_record_cases(cases)
     edge_cases(cases)
     activation_cases(cases)

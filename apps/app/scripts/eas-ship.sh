@@ -38,7 +38,7 @@
 # update alone. A build links the crypto core's
 # libraries, which tools/ci/rust.sh builds into crypto/mobile just before (`mobile <platform> release`): EAS packages them and compiles no Rust.
 # EAS's servers see none of this environment, so `build` writes the build settings to .env, which Expo reads as it bundles the build's JavaScript,
-# with the build's profile, which only the build's own JavaScript carries: an update is one bundle for every profile.
+# with the build's profile, which only the build's own JavaScript carries.
 set -Eeuo pipefail
 if ((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] < 404)); then
   printf 'error: bash 4.4 or later required, found %s\n' "${BASH_VERSION}" >&2
@@ -99,11 +99,13 @@ upload_sourcemaps() {
     log "warning: the ${1} update's source maps weren't uploaded"
 }
 
-fingerprint_of() {
+# The fingerprint a build of the platform and profile has, as EAS computes it: under that profile's own settings.
+fingerprint_of() (
+  export_profile_env "$2"
   pnpm exec expo-updates runtimeversion:resolve --platform "$1" |
     node -e 'const { runtimeVersion } = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
       if (typeof runtimeVersion !== "string" || runtimeVersion === "") { process.exitCode = 1; } else { process.stdout.write(runtimeVersion); }'
-}
+)
 
 # The platforms whose bundle is over its budget, missing or empty, found by check_bundle_budget and failed at the end of the run.
 OVER_BUDGET=()
@@ -123,27 +125,31 @@ fail_over_budget() {
     die "the size budget (tools/bundle-budget.json) failed for: ${OVER_BUDGET[*]}; the updates are published, see the message above"
 }
 
-# Publishes the channel's update for the platform, then uploads its source maps and checks its bundle against the size budget.
+# Publishes the channel's update for the platform under the settings of the build profile it is for, as only a build with the update's fingerprint
+# takes it, then uploads its source maps and checks its bundle against the size budget.
 publish() {
-  local channel="$1" platform="$2"
+  local channel="$1" platform="$2" profile="$3"
   log "Publishing the ${channel} update for ${platform}."
   # Unsigned until the security pass, which signs the updates (EAS_UPDATE_PRIVATE_KEY, --private-key-path).
-  eas update --non-interactive --channel "${channel}" --environment "${ENVIRONMENT}" --platform "${platform}" --message "${BRANCH}@${SHA:0:12}" ||
-    die "the ${channel} update for ${platform} did not publish"
+  (
+    export_profile_env "${profile}"
+    eas update --non-interactive --channel "${channel}" --environment "${ENVIRONMENT}" --platform "${platform}" --message "${BRANCH}@${SHA:0:12}"
+  ) || die "the ${channel} update for ${platform} did not publish"
   upload_sourcemaps "${platform}"
   check_bundle_budget "${platform}"
 }
 
-# Starts no build: where no store build has the update's fingerprint, it warns that the update reaches no tester until the nightly run builds one,
-# or one is started by hand.
+# Each platform's update is made as its store build is, which is what testers install: a staging build installed from a link has another fingerprint
+# and takes none. Starts no build: where no store build has the update's fingerprint, it warns that the update reaches no tester until the nightly
+# run builds one, or one is started by hand.
 update_staging() {
   [[ ${PLATFORMS:?} =~ ^(android|android,ios)$ ]] || die "PLATFORMS is android or android,ios"
   local platform fingerprint store
   for platform in android ios; do
     [[ ,${PLATFORMS}, == *",${platform},"* ]] || continue
-    publish staging "${platform}"
-    fingerprint="$(fingerprint_of "${platform}")" || die "no fingerprint for ${platform}"
     store="${STORE_PROFILE[${platform}]}"
+    publish staging "${platform}" "${store}"
+    fingerprint="$(fingerprint_of "${platform}" "${store}")" || die "no fingerprint for ${platform}"
     if has_build "${platform}" "${store}" "${fingerprint}"; then
       log "A ${STORE_NAME[${store}]} build has fingerprint ${fingerprint}: the update reaches it."
     else
@@ -155,23 +161,25 @@ until the nightly run builds a ${STORE_NAME[${store}]} build, or one is started 
 }
 
 # Exports the env of an eas.json build profile (its extends chain merged), so a command computing a fingerprint sees what that profile's builds do:
-# EXPO_PUBLIC_SYLO_STORE=1 changes the native fingerprint, and a review update must match the review builds', not staging's.
+# EXPO_PUBLIC_SYLO_STORE=1 changes the native fingerprint, and an update reaches only the builds whose fingerprint it has. Called in a subshell, so
+# one profile's settings never reach the next command's.
 export_profile_env() {
-  local line
-  while IFS= read -r line; do export "${line}"; done < <(
-    node -e 'const { build } = JSON.parse(require("node:fs").readFileSync("eas.json", "utf8"));
-      const chain = (name) => (build[name].extends ? chain(build[name].extends) : []).concat([build[name].env ?? {}]);
-      for (const [key, value] of Object.entries(Object.assign({}, ...chain(process.argv[1])))) console.log(`${key}=${value}`);' "$1"
-  )
+  local lines line
+  lines="$(node -e 'const { build } = JSON.parse(require("node:fs").readFileSync("eas.json", "utf8"));
+    const chain = (name) => (build[name].extends ? chain(build[name].extends) : []).concat([build[name].env ?? {}]);
+    for (const [key, value] of Object.entries(Object.assign({}, ...chain(process.argv[1])))) console.log(`${key}=${value}`);' "$1")" ||
+    die "eas.json's settings for the $1 profile can't be read"
+  while IFS= read -r line; do
+    [[ -z ${line} ]] || export "${line?}" || die "eas.json's settings for the $1 profile hold one that can't be exported"
+  done <<<"${lines}"
 }
 
 # Both platforms, as a store reviews both. Only review builds with the update's fingerprint take it, so an update that would miss the review
 # builds of either platform is refused before anything is published. It never starts a build.
 update_review() {
   local platform fingerprint missing=0
-  export_profile_env review
   for platform in android ios; do
-    fingerprint="$(fingerprint_of "${platform}")" || die "no fingerprint for ${platform}"
+    fingerprint="$(fingerprint_of "${platform}" review)" || die "no fingerprint for ${platform}"
     if has_build "${platform}" review "${fingerprint}"; then
       log "A review build for ${platform} has fingerprint ${fingerprint}: the update reaches it."
     else
@@ -181,7 +189,7 @@ update_review() {
   done
   ((missing == 0)) || die "no review build has this fingerprint: make new review builds instead"
   for platform in android ios; do
-    publish review "${platform}"
+    publish review "${platform}" review
   done
   fail_over_budget
 }
@@ -198,12 +206,12 @@ update() {
 }
 
 # Which of the builds asked for are due, as android=, ios= (staging's), play= and testflight= lines for the workflow, each named in the job's
-# summary: one is due when no build of its profile has the platform's fingerprint, or when FORCE_BUILD=true. Staging's take each of PLATFORMS.
+# summary: one is due when no build of its profile has the fingerprint that profile gives the platform, or when FORCE_BUILD=true. Staging's take each of PLATFORMS.
 due() {
   (($# > 0)) || die "name the builds asked for: testflight, play or staging"
   [[ ${PLATFORMS:?} =~ ^(android|android,ios)$ ]] || die "PLATFORMS is android or android,ios"
   [[ ${FORCE_BUILD:-false} =~ ^(true|false)$ ]] || die "FORCE_BUILD is true or false"
-  local -A asked=() fingerprints=()
+  local -A asked=()
   local name key platform profile label fingerprint
   for name in "$@"; do
     [[ ${name} =~ ^(testflight|play|staging)$ ]] || die "the builds asked for are testflight, play or staging"
@@ -224,10 +232,7 @@ due() {
       printf '%s=false\n' "${key}"
       continue
     fi
-    if [[ -z ${fingerprints[${platform}]:-} ]]; then
-      fingerprints[${platform}]="$(fingerprint_of "${platform}")" || die "no fingerprint for ${platform}"
-    fi
-    fingerprint="${fingerprints[${platform}]}"
+    fingerprint="$(fingerprint_of "${platform}" "${profile}")" || die "no fingerprint for ${platform}"
     if [[ ${FORCE_BUILD:-false} == true ]]; then
       say "${label}: starting, as the run forces it."
       printf '%s=true\n' "${key}"

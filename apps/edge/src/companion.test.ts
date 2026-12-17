@@ -320,7 +320,8 @@ describe("a browser under a grant", () => {
     // A device's session brings the keys, and the browser's sync reads the conversation under them.
     phone.send(sessionFor(w.person, activationKey));
     await vi.waitFor(() => expect(replies(device)).toContain("Morning to you too."), { timeout: 8000 });
-  });
+    // its own waits are a session that runs out after 4 s and two of up to 8 s: the default 5 s failed it on a loaded runner
+  }, 30_000);
 
   it("answers a browser's heads_get from its first welcome, before any proof, with the account's pinned chain (rule 967)", async () => {
     use(scriptedModel([]));

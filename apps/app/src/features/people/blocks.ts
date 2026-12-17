@@ -9,6 +9,7 @@ import { t } from "@lingui/core/macro";
  */
 import { createStore, type StoreApi } from "zustand/vanilla";
 import type { Block, PeopleBackend } from "@/core/people/backend";
+import type { People } from "@/core/people/people";
 import { i18n } from "@/i18n";
 
 /**
@@ -17,9 +18,17 @@ import { i18n } from "@/i18n";
  */
 export type BlocksProblem = "offline" | "unavailable" | "on-phone";
 
+/** The name and creature kept for a blocked account when it was a contact (core/people, `blocked-name`). */
+export interface BlockedName {
+  readonly name: string;
+  readonly creature: string;
+}
+
 export interface BlocksState {
   readonly status: "loading" | "ready" | "problem";
   readonly blocks: readonly Block[];
+  /** The names kept for blocked accounts that were contacts, by account: none in a build without people. */
+  readonly names: ReadonlyMap<string, BlockedName>;
   readonly problem: BlocksProblem | undefined;
   /** The account whose unblock is on its way. */
   readonly unblocking: string | undefined;
@@ -40,6 +49,8 @@ export interface BlockRow {
   readonly account: string;
   readonly title: string;
   readonly line: string;
+  /** The creature their card showed, when a name was kept. */
+  readonly creature?: string;
   /** What a screen reader says for Unblock: which account it unblocks. */
   readonly unblockName: string;
 }
@@ -48,10 +59,14 @@ export interface BlockRow {
  * The blocks store for one visit to the page, reading and writing through `people` (undefined: no session that can), on a browser logged in
  * through a phone when `companion` is set.
  */
-export function createBlocks(people: () => PeopleBackend | undefined, { companion = false }: { readonly companion?: boolean } = {}): StoreApi<BlocksState> {
+export function createBlocks(
+  people: () => PeopleBackend | undefined,
+  { companion = false, links }: { readonly companion?: boolean; readonly links?: () => Pick<People, "blockedNames" | "forgetBlockedName"> | undefined } = {},
+): StoreApi<BlocksState> {
   return createStore<BlocksState>()((set, get) => ({
     status: "loading",
     blocks: [],
+    names: new Map(),
     problem: undefined,
     unblocking: undefined,
     unblockFailed: undefined,
@@ -63,9 +78,23 @@ export function createBlocks(people: () => PeopleBackend | undefined, { companio
       }
       // a list already read stays while it is read again
       if (get().status === "problem") set({ status: "loading", problem: undefined });
-      const answer = await source.listBlocks();
+      const [answer, names] = await Promise.all([
+        source.listBlocks(),
+        links?.()
+          ?.blockedNames()
+          .catch(() => undefined),
+      ]);
       if (answer.ok) {
-        set({ status: "ready", blocks: newestFirst(answer.value), problem: undefined });
+        set({ status: "ready", blocks: newestFirst(answer.value), problem: undefined, ...(names === undefined ? {} : { names }) });
+        // a name kept for someone no longer blocked (an Unblock whose forgetting didn't finish, or one made on another device) goes now
+        const blocked = new Set(answer.value.map((block) => block.account));
+        for (const account of names?.keys() ?? []) {
+          if (!blocked.has(account)) {
+            void links?.()
+              ?.forgetBlockedName(account)
+              .catch(() => undefined);
+          }
+        }
       } else if (get().status !== "ready") {
         set({ status: "problem", problem: answer.reason === "network" ? "offline" : "unavailable" });
       }
@@ -77,6 +106,10 @@ export function createBlocks(people: () => PeopleBackend | undefined, { companio
       const answer = await source.unblock(account);
       if (answer.ok) {
         set({ unblocking: undefined, blocks: get().blocks.filter((block) => block.account !== account) });
+        // the name kept for the list goes with the block: nothing of the person stays behind
+        void links?.()
+          ?.forgetBlockedName(account)
+          .catch(() => undefined);
         return true;
       }
       set({ unblocking: undefined, unblockFailed: account });
@@ -90,26 +123,25 @@ function newestFirst(blocks: readonly Block[]): readonly Block[] {
 }
 
 /** The page's view of the store's state, in the words on screen. */
-export function blocksView(state: Pick<BlocksState, "status" | "blocks" | "problem">): BlocksView {
+export function blocksView(state: Pick<BlocksState, "status" | "blocks" | "problem"> & { readonly names?: ReadonlyMap<string, BlockedName> }): BlocksView {
   if (state.status === "loading") return { kind: "loading" };
   if (state.status === "problem") return { kind: "problem", problem: state.problem ?? "unavailable" };
   if (state.blocks.length === 0) return { kind: "empty" };
-  return { kind: "list", rows: state.blocks.map(blockRow) };
+  return { kind: "list", rows: state.blocks.map((block) => blockRow(block, state.names?.get(block.account))) };
 }
 
 /**
- * A blocked account as a row. Nobody has a name in Sylo yet (contacts come with the next phase), so a row names the account by the start and
- * end of its id, the way a key is shown, and says when it was blocked.
+ * A blocked account as a row: by the name their card gave when they were a contact and the name was kept, otherwise as someone you blocked;
+ * and when it was blocked.
  */
-export function blockRow(block: Block): BlockRow {
-  const short = shortAccount(block.account);
+export function blockRow(block: Block, kept?: BlockedName): BlockRow {
   const day = i18n.date(new Date(block.at), { year: "numeric", month: "short", day: "numeric" });
-  return { account: block.account, title: t`Account ${short}`, line: t`Blocked ${day}`, unblockName: t`Unblock account ${short}` };
-}
-
-/** An account id cut to its first six and last four characters: enough to tell two apart, as a key's fingerprint is. */
-export function shortAccount(account: string): string {
-  return account.length <= 12 ? account : `${account.slice(0, 6)}…${account.slice(-4)}`;
+  if (kept !== undefined && kept.name.length > 0) {
+    const name = kept.name;
+    return { account: block.account, title: name, line: t`Blocked ${day}`, unblockName: t`Unblock ${name}`, creature: kept.creature };
+  }
+  // no account id is ever shown (people spec, rule 32): someone with no name kept is named by the day alone
+  return { account: block.account, title: t`Someone you blocked`, line: t`Blocked ${day}`, unblockName: t`Unblock someone you blocked on ${day}` };
 }
 
 export const BLOCKED_WORDS = {

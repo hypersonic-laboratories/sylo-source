@@ -56,6 +56,30 @@ describe("a key written in order", () => {
     expect(await store.get(KEY)).toBeUndefined();
   });
 
+  it("keeps two namespaces apart: a sign-in that lands late after its sign-out is gone again, whatever was asked of another since", async () => {
+    vi.useFakeTimers();
+    const key = orderedKey(KEY);
+    const { holding, store: cloud, held } = heldStore();
+    const server: DeviceStore = { ...memoryStore(), space: "staging@server" };
+    const late = key.write(holding, "the cloud's");
+    const gone = key.write(holding, undefined);
+    await vi.advanceTimersByTimeAsync(TURN_MS);
+    await gone;
+    await key.write(server, "the server's");
+    held[0]?.land();
+    await late;
+    expect(await cloud.get(KEY)).toBeUndefined();
+    expect(await server.get(KEY)).toBe("the server's");
+  });
+
+  it("makes no namespace wait for another's held write", async () => {
+    const key = orderedKey(KEY);
+    void key.write(heldStore().holding, "never lands");
+    const server: DeviceStore = { ...memoryStore(), space: "staging@server" };
+    await key.write(server, "the server's");
+    expect(await server.get(KEY)).toBe("the server's");
+  });
+
   it("goes on after a write the store refused, and the refusal reaches its caller", async () => {
     const key = orderedKey(KEY);
     const store = memoryStore();

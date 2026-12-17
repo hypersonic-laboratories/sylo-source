@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { START, startBackend, type TestBackend } from "../test/backend.ts";
 import { realCore } from "../test/core.ts";
 import { editedRedemption, inviteKeys, lookupOf, type MadeInvite, makeInvite } from "../test/invites.ts";
-import { act, type Person, person, personReport, read, renewed, report, review, write } from "../test/people.ts";
+import { act, giveLine, type Person, person, personReport, read, renewed, report, review, write } from "../test/people.ts";
 import { USER_TABLES } from "./deletion.ts";
 import { sweepInvites } from "./invites.ts";
 
@@ -30,10 +30,11 @@ async function started(options: Parameters<typeof startBackend>[0] = {}): Promis
   return backend;
 }
 
-/** A person who accepted the multiplayer terms, as the app records them (rule 185). */
+/** A person who accepted the multiplayer terms, as the app records them (rule 185), with a line (rule 209), which the invite routes need from 1.76. */
 async function agreed(backend: TestBackend, name: string): Promise<Person> {
   const who = await person(backend, name);
   expect((await write(backend, who, "PUT", "/v1/terms", { version: MULTIPLAYER })).status).toBe(200);
+  await giveLine(backend, who);
   return who;
 }
 
@@ -133,7 +134,7 @@ describe("post_invite (rule 186)", () => {
     expect([later.status, later.json?.made]).toEqual([200, backend.clock.now]);
   });
 
-  it("takes nothing but the id, the kind person and the lookup: no secret, lookup key or MAC key reaches the backend", async () => {
+  it("takes nothing but the id, the kind person, the lookup and the card's box: no secret, lookup key or MAC key reaches the backend", async () => {
     const backend = await started();
     const ana = await agreed(backend, "dev-a");
     const made = makeInvite(ana.account);
@@ -152,6 +153,8 @@ describe("post_invite (rule 186)", () => {
       { ...made.body, kind: "group" },
       { ...made.body, id: encodeBase64url(new Uint8Array(15)) },
       { ...made.body, lookup: made.path },
+      { id: made.body.id, kind: made.body.kind, lookup: made.body.lookup },
+      { ...made.body, card: "" },
     ]) {
       expect(await statusOf(write(backend, ana, "POST", "/v1/invites", body))).toEqual([400, { error: "invalid_request" }]);
     }
@@ -283,7 +286,13 @@ describe("post_redemption (rule 188)", () => {
     expect(await statusOf(redeem(backend, ben, made, made.redemption))).toEqual(INVALID);
     const listed = (await read(backend, ana, "/v1/invites")).json?.invites as Record<string, unknown>[];
     expect(listed.find((one) => one.id === made.path)).toMatchObject({ cancelled: START + 1000 });
-    expect(listed.find((one) => one.id === used.path)).toEqual({ ...used.answer, used: START, used_by: ben.id });
+    expect(listed.find((one) => one.id === used.path)).toEqual({
+      ...used.answer,
+      used: START,
+      used_by: ben.id,
+      proof: used.redemption.proof,
+      first: used.redemption.first,
+    });
   });
 
   it("keeps only the lookup: a wrong lookup key matches nothing, and no row holds the secret, the lookup key or the MAC key, before or after", async () => {
@@ -298,14 +307,15 @@ describe("post_redemption (rule 188)", () => {
       }
     };
     await check();
-    expect(await statusOf(redeem(backend, ben, made, { lookup_key: encodeBase64url(made.lookup) }))).toEqual(INVALID);
-    expect(await statusOf(redeem(backend, ben, made, { lookup_key: encodeBase64url(made.macKey) }))).toEqual(INVALID);
+    expect(await statusOf(redeem(backend, ben, made, { ...made.redemption, lookup_key: encodeBase64url(made.lookup) }))).toEqual(INVALID);
+    expect(await statusOf(redeem(backend, ben, made, { ...made.redemption, lookup_key: encodeBase64url(made.macKey) }))).toEqual(INVALID);
     expect((await redeem(backend, ben, made, made.redemption)).status).toBe(200);
     await check();
-    expect((await rowBytes(backend, made.id)).map((bytes) => bytes.length).sort()).toEqual([16, 32, 32]);
+    // The id, the lookup, the inviter's card box, and from the redemption the redeemer's account, the join proof and the first id.
+    expect((await rowBytes(backend, made.id)).map((bytes) => bytes.length).sort((a, b) => a - b)).toEqual([16, 32, 32, 32, 32, 96]);
   });
 
-  it("takes the lookup key alone: the MAC key, a join proof or the secret never reach the backend, and no log line holds the invite", async () => {
+  it("takes its four members alone: the MAC key or the secret never reach the backend, and no log line holds the invite, a proof, a first id or a box", async () => {
     const backend = await started();
     const ana = await agreed(backend, "dev-a");
     const ben = await agreed(backend, "dev-b");
@@ -313,10 +323,25 @@ describe("post_redemption (rule 188)", () => {
     for (const extra of [{ mac_key: encodeBase64url(made.macKey) }, { mac: encodeBase64url(made.macKey) }, { secret: encodeBase64url(made.secret) }]) {
       expect(await statusOf(redeem(backend, ben, made, { ...made.redemption, ...extra })), Object.keys(extra)[0]).toEqual([400, { error: "invalid_request" }]);
     }
+    expect(await statusOf(redeem(backend, ben, made, { lookup_key: made.redemption.lookup_key }))).toEqual([400, { error: "invalid_request" }]);
     expect(await statusOf(redeem(backend, ben, made, { mac: encodeBase64url(made.macKey) }))).toEqual([400, { error: "invalid_request" }]);
     expect((await redeem(backend, ben, made, made.redemption)).status).toBe(200);
+    expect((await read(backend, ana, "/v1/invites")).status).toBe(200);
+    expect((await read(backend, ana, "/v1/contacts")).status).toBe(200);
     const logs = JSON.stringify(backend.logged);
-    for (const text of [made.path, made.body.lookup, made.redemption.lookup_key, encodeBase64url(made.macKey), encodeBase64url(made.secret)]) {
+    for (const text of [
+      made.path,
+      made.body.lookup,
+      made.body.card,
+      made.redemption.lookup_key,
+      made.redemption.proof,
+      made.redemption.first,
+      made.redemption.card,
+      ana.id,
+      ben.id,
+      encodeBase64url(made.macKey),
+      encodeBase64url(made.secret),
+    ]) {
       expect(logs.includes(text), text).toBe(false);
     }
   });
@@ -332,6 +357,17 @@ describe("post_redemption (rule 188)", () => {
     expect(await statusOf(redeem(backend, ben, made, edited))).toEqual(INVALID);
     expect(await statusOf(redeem(backend, ben, made, editedRedemption(made, ben.account)))).toEqual(INVALID);
     expect(await statusOf(redeem(backend, ben, made, made.redemption))).toEqual([200, { id: made.path, kind: "person", inviter: ana.id, used: START }]);
+  });
+
+  it("keeps the join proof and first id with the invite and answers them in list_invites, and never the invite's card", async () => {
+    const backend = await started();
+    const ana = await agreed(backend, "dev-a");
+    const ben = await agreed(backend, "dev-b");
+    const made = await invite(backend, ana);
+    expect((await redeem(backend, ben, made, made.redemption)).status).toBe(200);
+    const listed = (await read(backend, ana, "/v1/invites")).json?.invites as Record<string, unknown>[];
+    expect(listed).toEqual([{ ...made.answer, used: START, used_by: ben.id, proof: made.redemption.proof, first: made.redemption.first }]);
+    expect(JSON.stringify(listed).includes(made.body.card)).toBe(false);
   });
 
   it("refuses a blocked inviter's invite, a block either way round, with the answer an unknown invite gets, and opens once it is removed", async () => {

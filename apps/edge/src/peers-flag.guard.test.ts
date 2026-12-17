@@ -85,9 +85,21 @@ describe("the flag of rule 40", () => {
     expect(naming(/#hidden\(/u)).toEqual(["#store", "#handle"]);
     expect(naming(/applyFlag\(/u)).toEqual(["#store"]);
     // The two lists the flag is made of are read for it by `#hidden` alone; `#setListed` reads the blocked list to change it.
-    const flag = 'return this.#listed("blocked", account) || !this.#admitted(account);';
-    expect(method(DESK, "#hidden")).toContain(flag);
+    // Both halves are read every time, whichever way the first stands.
+    expect(method(DESK, "#hidden")).toMatch(
+      /const blocked = this\.#listed\("blocked", account\);\s*const admitted = this\.#admitted\(account\);\s*return blocked \|\| !admitted;/u,
+    );
     expect(naming(/#admitted\(/u)).toEqual([]);
+    // Admission is the test pairs and, from 1.6, a contact neither moved nor changed (rule 38): what it reads, and nothing else, and only for `#hidden`.
+    expect(method(DESK, "#admitted")).toMatch(
+      /const paired = this\.#self\(\)\?\.testPeers\.includes\(encodeBase64url\(account\)\) === true;\s*const contact = this\.#contactState\(account\);\s*return paired \|\| contact === "ok" \|\| contact === "ahead";/u,
+    );
+    // Of a contact, admission reads its state alone, by a helper nothing else calls.
+    expect(method(DESK, "#contactState").match(/SELECT [^"]*/gu)).toEqual(["SELECT state FROM peer_contacts WHERE account = ?"]);
+    expect(naming(/#contactState\(/u)).toEqual(["#admitted"]);
+    // And rule 43's openable, which the pass reads, is the same two states.
+    expect(method(DESK, "#openable")).toMatch(/return contact !== undefined && \(contact\.state === "ok" \|\| contact\.state === "ahead"\);/u);
+    expect(method(DESK, "#admitted")).not.toMatch(/blocked|peer_lists|peer_seen|peer_senders|peer_items|state IN|#listed/u);
     // `#setListed` reads the person's own list for its bound from the table, not through `#listed`, which holds the relay's blocks too at home.
     expect(naming(/#listed\("blocked"/u)).toEqual([]);
     // In `#store` the decision is made first, from a view that was built with no flag, and the flag is applied to it after.
@@ -119,8 +131,17 @@ describe("the flag of rule 40", () => {
     ]) {
       expect(method(DESK, name), name).not.toMatch(FLAG);
     }
+    // What a sender is shown it holds is a count of its ids not past their `exp`: no column a pass writes is read for it, nor for the others' held total.
+    const view = method(DESK, "#senderView");
+    expect(view).not.toMatch(/\bheld\b\s*=|\bkept\b\s*=|SUM\(/u);
+    expect(view).toMatch(/SELECT COUNT\(\*\) AS n FROM peer_seen WHERE sender = \? AND exp > \?/u);
+    expect(view).toMatch(/SELECT COUNT\(\*\) AS n FROM peer_seen WHERE charged = 1 AND sender != \? AND exp > \?/u);
     // `put` reads the Sylo's own account, which carries the lists, and never looks into them.
     expect(method(DESK, "put")).not.toMatch(/blocked|admitted|testPeers|#listed|#hidden/u);
+    // Nor, from 1.6, into the contacts list, which admission now reads: a sender's answer and its counts rest on no contact's row or state.
+    for (const name of ["put", "#store", "#senderView", "#sender", "#keepSender", "#keepTaken", "#totals", "#sweep"]) {
+      expect(method(DESK, name), name).not.toMatch(/peer_contacts|#contact\(|#openable\(/u);
+    }
   });
 
   it("leaves a sender's row to the one writer, a call that counted: a block writes only what was charged, and an unblock nothing", () => {
@@ -129,7 +150,9 @@ describe("the flag of rule 40", () => {
       [...all].filter(([, text]) => new RegExp(`(?:INSERT[A-Z ]* INTO|UPDATE|DELETE FROM) ${table}\\b`, "u").test(text)).map(([name]) => name);
     expect(writers("peer_senders")).toEqual(["#block", "#keepSender", "#sweep"]);
     // A relay reaches ids by `#reachHome`, as a pass does by `#reachIds` (the home spec, rule 77).
-    expect(writers("peer_seen")).toEqual(["#block", "#sweep", "#keepTaken", "#reachIds", "#uncount", "#reachHome"]);
+    expect(writers("peer_seen")).toEqual(["#block", "#sweep", "#keepTaken", "#reachIds", "#reachHome"]);
+    // No statement lowers what a sender is shown it holds: `held` is written once, at the take, and an id counts until its `exp` (from a review of 1.6).
+    expect(DESK).not.toMatch(/SET [^"]*\bheld\b/u);
     const block = method(DESK, "#block");
     // Of the sender's row, `#block` writes the one column that is the receiver's; of its ids, the one word that says what was charged.
     expect(block.match(/UPDATE peer_senders SET [^"]*/gu)).toEqual(["UPDATE peer_senders SET charged = 0 WHERE account = ?"]);
@@ -161,7 +184,7 @@ describe("the flag of rule 40", () => {
     expect(method(DESK, "frame")).toMatch(/FROM peer_seen JOIN peer_contacts ON peer_contacts\.account = peer_seen\.sender WHERE [^"]*peer_seen\.kept = 1/u);
     // Reached: by the key state alone, the core's reach through the chain's links (`peersReach`), and both counts go at once, stored or not.
     expect(method(DESK, "#reachIds")).toMatch(
-      /if \(id !== undefined && keys\.peersReach\(id\.kid\)\) \{\s*this\.#sql\.exec\("UPDATE peer_seen SET held = 0, kept = 0 WHERE seq = \?", entry\);/u,
+      /if \(id !== undefined && keys\.peersReach\(id\.kid\)\) \{\s*this\.#sql\.exec\("UPDATE peer_seen SET kept = 0 WHERE seq = \?", entry\);/u,
     );
     // In a pass the half that decides runs first and is handed nothing of the half that opens, which writes nothing of what is kept of a sender.
     const pass = method(DESK, "#pass");
@@ -231,7 +254,7 @@ describe("the flag of rule 40 at a relay (the home spec, rule 77)", () => {
     expect(reach).not.toMatch(/peer_items|peer_handed|peer_records|state IN|#storedItem|envelope/u);
     // Both counts go at once, stored or not, for every id of a sender with a pin, while the runtime is there to open.
     expect(reach.match(/UPDATE peer_seen SET [^"]*/gu)).toEqual([
-      "UPDATE peer_seen SET held = 0, kept = 0 WHERE kept = 1 AND exp > ? AND sender IN (SELECT account FROM peer_contacts)",
+      "UPDATE peer_seen SET kept = 0 WHERE kept = 1 AND exp > ? AND sender IN (SELECT account FROM peer_contacts)",
     ]);
     expect(reach).toMatch(/if \(this\.#host\.tunnel\?\.open\(\) === undefined\) \{\s*return;/u);
   });

@@ -7,8 +7,10 @@ import { getUrlWithReactNavigationConcessions, parseQueryParams } from "expo-rou
 import ts from "typescript";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { filePathOf } from "../../../test-support/file-path";
+import { takeInviteFragment } from "../../boot/invite-fragment.ts";
 import { setPinned } from "../../core/server/pinned";
 import {
+  absorbEntryInvite,
   handOpenedInvite,
   INVITE_ROUTES,
   type InviteReading,
@@ -93,33 +95,63 @@ describe("an invite link the app is opened with", () => {
     expect(opened(link(), "local")).toEqual({ route: undefined, handed: [] });
   });
 
-  it("is kept for the screen once, and holds no part of the link", () => {
+  it("is kept for the screen once, in memory alone: a person's invite whole (to look at and join), anything else only as what it read as", () => {
     routeOpenedInvite(link(), "staging");
-    expect(takeOpenedInvite("/i")).toBe("invite");
+    expect(takeOpenedInvite("/i")).toEqual({ reading: "invite", link: link() });
     expect(takeOpenedInvite("/i")).toBeUndefined();
+    const fragment = link().split("#")[1] ?? "";
+    routeOpenedInvite(`https://${STAGING}/i#${fragment.slice(0, -1)}`, "staging");
+    expect(takeOpenedInvite("/i")).toEqual({ reading: "malformed_invite" });
   });
 
   it("is kept for its own route's screen: a group's link says nothing on the person's invite screen", () => {
     routeOpenedInvite(`https://${STAGING}/g#x`, "staging");
     expect(takeOpenedInvite("/i")).toBeUndefined();
     routeOpenedInvite(`https://${STAGING}/g#x`, "staging");
-    expect(takeOpenedInvite("/g")).toBe("groups_not_yet");
+    expect(takeOpenedInvite("/g")).toEqual({ reading: "groups_not_yet" });
   });
 
   it("reaches a screen already on top, and leaves nothing behind for the next bare /i", () => {
     const heard: (InviteReading | undefined)[] = [];
-    const stop = onOpenedInvite("/i", (reading) => heard.push(reading));
+    const stop = onOpenedInvite("/i", (taken) => heard.push(taken?.reading));
     routeOpenedInvite(link(), "staging");
     routeOpenedInvite(`https://${STAGING}/g#x`, "staging");
     expect(heard).toEqual(["invite"]);
-    expect(takeOpenedInvite("/g")).toBe("groups_not_yet");
+    expect(takeOpenedInvite("/g")).toEqual({ reading: "groups_not_yet" });
     routeOpenedInvite(`https://${STAGING}/i#${link().split("#")[1]?.slice(0, -1)}`, "staging");
     expect(heard).toEqual(["invite", "malformed_invite"]);
     expect(takeOpenedInvite("/i")).toBeUndefined();
     stop();
     handOpenedInvite("/i", "invite");
     expect(heard).toEqual(["invite", "malformed_invite"]);
-    expect(takeOpenedInvite("/i")).toBe("invite");
+    expect(takeOpenedInvite("/i")).toEqual({ reading: "invite" });
+  });
+});
+
+describe("an invite the web build's entry took out of its address", () => {
+  it("is handed on to the invite screen as an opened link: a person's whole, once; a group's as groups not yet", () => {
+    const holder = {};
+    const fragment = `#${link().split("#")[1] ?? ""}`;
+    const replaced: string[] = [];
+    const win = {
+      location: { pathname: "/i", search: "", hash: fragment },
+      history: { state: { id: "r1" }, replaceState: (_data: unknown, _unused: string, url: string) => void replaced.push(url) },
+    };
+    takeInviteFragment(win, holder, () => undefined);
+    absorbEntryInvite("staging", holder);
+    expect(takeOpenedInvite("/i")).toEqual({ reading: "invite", link: link() });
+    absorbEntryInvite("staging", holder);
+    expect(takeOpenedInvite("/i")).toBeUndefined();
+    takeInviteFragment({ ...win, location: { pathname: "/g", search: "", hash: "#anything" } }, holder, () => undefined);
+    absorbEntryInvite("staging", holder);
+    expect(takeOpenedInvite("/g")).toEqual({ reading: "groups_not_yet" });
+  });
+
+  it("goes if its screen didn't take it soon, so taken once holds", () => {
+    const timers: (() => void)[] = [];
+    handOpenedInvite("/i", "invite", link(), (run) => void timers.push(run));
+    for (const run of timers) run();
+    expect(takeOpenedInvite("/i")).toBeUndefined();
   });
 });
 
@@ -156,7 +188,7 @@ describe("the router's hook", () => {
   it("reads the build's own environment", () => {
     vi.stubEnv("EXPO_PUBLIC_SYLO_ENV", "staging");
     expect(redirectInvitePath(link())).toBe("/i");
-    expect(takeOpenedInvite("/i")).toBe("invite");
+    expect(takeOpenedInvite("/i")).toEqual({ reading: "invite", link: link() });
     vi.stubEnv("EXPO_PUBLIC_SYLO_ENV", "local");
     expect(redirectInvitePath(link())).toBeUndefined();
   });

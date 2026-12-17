@@ -7,25 +7,117 @@ msgstr ""
 "X-Generator: @lingui/cli\n"
 "Language: ko\n"
 
-#: src/features/people/blocks.ts
-msgid "Account {short}"
-msgstr "계정 {short}"
+#: src/features/people/sharing-words.ts
+msgid "{count, plural, one {# invite} other {# invites}}"
+msgstr "{count, plural, other {초대 #개를}}"
+
+#: src/features/people/sharing-words.ts
+msgid "{count, plural, other {all # contacts}}"
+msgstr "{count, plural, other {연락처 #명을 모두}}"
+
+#: src/features/people/people-words.ts
+msgid "{day}, from your personal info"
+msgstr "{day}, 개인 정보에서 가져옴"
+
+#: src/features/people/people-words.ts
+msgid "{name} accepted"
+msgstr "{name}님이 수락했어요"
+
+#: src/features/people/invite-words.ts
+msgid "{name} can now see your card, and you can see theirs."
+msgstr "이제 {name}님은 내 카드를, 나는 {name}님의 카드를 볼 수 있어요."
+
+#: src/features/people/invite-words.ts
+msgid "{name} invited you"
+msgstr "{name}님이 초대했어요"
+
+#: src/features/people/people-words.ts
+msgid "{name} was blocked"
+msgstr "{name}님을 차단했어요"
+
+#: src/features/people/people-words.ts
+msgid "{name} was removed"
+msgstr "{name}님을 삭제했어요"
+
+#: src/features/people/people-words.ts
+msgid "{name} was removed and can’t reach you"
+msgstr "{name}님을 삭제했어요. 이제 연락할 수 없어요"
+
+#: src/features/people/people-words.ts
+msgid "{name}’s keys don’t match. Remove them and connect again."
+msgstr "{name}님의 키가 일치하지 않아요. 삭제하고 다시 연결하세요."
+
+#: src/features/people/people-words.ts
+msgid "{word}, only you see this"
+msgstr "{word}, 나만 볼 수 있어요"
+
+#: src/features/people/people-words.ts
+msgid "A contact can check it’s really you by comparing this code with the one they see."
+msgstr "연락처에 있는 사람이 이 코드를 자기 화면의 코드와 비교해 정말 나인지 확인할 수 있어요."
+
+#: src/features/people/people-words.ts
+msgid "Accept invites on your phone. Here you can see who you’re connected to."
+msgstr "초대는 휴대폰에서 수락하세요. 여기서는 연결된 사람을 볼 수 있어요."
 
 #: src/features/people/report.ts
 msgid "Add a note (optional)"
 msgstr "메모 추가 (선택)"
 
+#: src/features/people/people-words.ts
+msgid "Add your birthday in Personal info first."
+msgstr "먼저 개인 정보에 생일을 추가하세요."
+
+#: src/features/people/people-words.ts
+msgid "Add your name."
+msgstr "이름을 입력하세요."
+
+#: src/features/people/people-words.ts
+msgid "Agree to the updated Terms first. Open Sylo again to see them."
+msgstr "먼저 업데이트된 이용약관에 동의하세요. 사일로를 다시 열면 볼 수 있어요."
+
+#: src/features/people/invite-words.ts
+msgid "Agree to the updated Terms to join."
+msgstr "참여하려면 업데이트된 이용약관에 동의하세요."
+
 #: src/features/people/terms.ts
 msgid "Agrees to the updated Terms and Privacy Policy"
 msgstr "업데이트된 이용약관과 개인정보 처리방침에 동의해요"
+
+#: src/features/people/people-words.ts
+msgid "An invite works once and runs out in 7 days. Only share it with someone you know."
+msgstr "초대는 한 번만 쓸 수 있고 7일 뒤에 만료돼요. 아는 사람에게만 보내세요."
+
+#: src/features/people/people-words.ts
+msgid "An invite you joined is no longer valid."
+msgstr "참여한 초대가 더 이상 유효하지 않아요."
+
+#: src/features/people/people-words.ts
+msgid "Another of your devices changed this just now. Try again."
+msgstr "방금 다른 기기에서 이 내용을 바꿨어요. 다시 시도하세요."
 
 #: src/features/people/report.ts
 msgid "Anything not covered above"
 msgstr "위에 없는 내용"
 
+#: src/features/people/sharing-words.ts
+msgid "Asks before anything changes"
+msgstr "바뀌기 전에 먼저 물어봐요"
+
 #: src/features/people/report.ts
 msgid "Attacks people for who they are"
 msgstr "사람들을 그들의 정체성 때문에 공격해요"
+
+#: src/features/people/people-words.ts
+msgid "Back to People"
+msgstr "사람으로 돌아가기"
+
+#: src/features/people/people-words.ts
+msgid "Birthday"
+msgstr "생일"
+
+#: src/features/people/people-words.ts
+msgid "Block"
+msgstr "차단"
 
 #: src/features/people/blocks.ts
 msgid "Blocked {day}"
@@ -36,30 +128,102 @@ msgstr "{day}에 차단함"
 msgid "Blocked people"
 msgstr "차단한 사람"
 
+#: src/features/people/people-words.ts
+msgid "Blocks {name}. They can’t reach you, and aren’t told."
+msgstr "{name}님을 차단해요. 더 이상 연락할 수 없고, 알림도 가지 않아요."
+
 #: src/features/people/terms.ts
 msgid "By continuing, you agree to the updated Terms and Privacy Policy."
 msgstr "계속하면 업데이트된 이용약관과 개인정보 처리방침에 동의하게 돼요."
 
 #: src/features/people/blocks.ts
+#: src/features/people/people-words.ts
 #: src/features/people/report.ts
 msgid "Can’t reach Sylo. Check your connection and try again."
 msgstr "사일로에 연결할 수 없어요. 연결을 확인하고 다시 시도해 주세요."
 
+#: src/features/people/page-link-words.ts
+#: src/features/people/people-words.ts
 #: src/features/people/report.ts
 msgid "Cancel"
 msgstr "취소"
+
+#: src/features/people/sharing-words.ts
+msgid "Cancel {what}?"
+msgstr "{what} 취소할까요?"
+
+#: src/features/people/people-words.ts
+msgid "Cancel the invite made {day}"
+msgstr "{day}에 만든 초대 취소"
+
+#: src/features/people/sharing-words.ts
+msgid "Cancel your open invites?"
+msgstr "열린 초대를 취소할까요?"
+
+#: src/features/people/people-words.ts
+msgid "Change this on your phone or computer."
+msgstr "휴대폰이나 컴퓨터에서 바꾸세요."
+
+#: src/features/people/people-words.ts
+msgid "Change your card on your phone."
+msgstr "카드는 휴대폰에서 바꾸세요."
+
+#: src/features/people/people-words.ts
+msgid "Check it’s really {name}"
+msgstr "정말 {name}님인지 확인"
+
+#: src/features/people/invite-words.ts
+msgid "Checking the invite"
+msgstr "초대를 확인하는 중"
+
+#: src/features/people/page-link-words.ts
+msgid "Choose a person page in your Mepedia"
+msgstr "Mepedia에서 인물 페이지를 골라요"
 
 #: src/features/people/report.ts
 msgid "Choose why you’re reporting them."
 msgstr "신고하는 이유를 선택해 주세요."
 
+#: src/features/people/people-words.ts
+msgid "Compare this code with {name} in person or on a call. If it matches, you’re connected to the right person."
+msgstr "이 코드를 {name}님과 직접 만나거나 통화하며 비교하세요. 같다면 맞는 사람과 연결된 거예요."
+
+#: src/features/people/invite-words.ts
+msgid "Connects you and {name} on Sylo"
+msgstr "사일로에서 나와 {name}님을 연결해요"
+
+#: src/features/people/people-words.ts
+msgid "Contacts"
+msgstr "연락처"
+
 #: src/features/people/terms.ts
 msgid "Continue"
 msgstr "계속"
 
+#: src/features/people/people-words.ts
+msgid "Creature"
+msgstr "캐릭터"
+
+#: src/features/people/invite-words.ts
 #: src/features/people/report.ts
 msgid "Done"
 msgstr "완료"
+
+#: src/features/people/sharing-words.ts
+msgid "Edit"
+msgstr "편집"
+
+#: src/features/people/sharing-words.ts
+msgid "Edit your card"
+msgstr "내 카드 편집"
+
+#: src/features/people/people-words.ts
+msgid "Family"
+msgstr "가족"
+
+#: src/features/people/people-words.ts
+msgid "Friends"
+msgstr "친구"
 
 #: src/features/people/InviteLinkScreen.tsx
 msgid "Groups are coming"
@@ -73,30 +237,203 @@ msgstr "괴롭힘 또는 따돌림"
 msgid "Hate"
 msgstr "혐오"
 
+#: src/features/people/invite-words.ts
+msgid "How you know {name}"
+msgstr "{name}님과의 관계"
+
 #: src/features/people/report.ts
 msgid "Insults, pressure or contact you don’t want"
 msgstr "모욕, 압박 또는 원하지 않는 연락"
 
+#: src/features/people/invite-words.ts
 #: src/features/people/InviteLinkScreen.tsx
 msgid "Invite link"
 msgstr "초대 링크"
+
+#: src/features/people/people-words.ts
+msgid "Invite someone"
+msgstr "초대하기"
+
+#: src/features/people/PeopleScreen.tsx
+msgid "Invite someone you know."
+msgstr "아는 사람을 초대해 보세요."
+
+#: src/features/people/invite-words.ts
+msgid "Invites are accepted in the Sylo app on your phone. Open this link there."
+msgstr "초대는 휴대폰의 사일로 앱에서 수락해요. 그곳에서 이 링크를 여세요."
 
 #: src/features/people/InviteLinkScreen.tsx
 msgid "Invites are coming"
 msgstr "초대 기능이 곧 나와요"
 
+#: src/features/people/invite-words.ts
+msgid "Is {name} family?"
+msgstr "{name}님은 가족인가요?"
+
+#: src/features/people/page-link-words.ts
+msgid "Is this the {name} on your {page} page?"
+msgstr "{page} 페이지의 그 {name}님인가요?"
+
+#: src/features/people/people-words.ts
+msgid "Is this who you invited? If not, they’re removed and can’t reach you."
+msgstr "초대한 사람이 맞나요? 아니라면 삭제되고 더 이상 연락할 수 없어요."
+
+#: src/features/people/people-words.ts
+msgid "It changes when either of you locks a device out."
+msgstr "둘 중 한 명이 기기를 잠가 내보내면 코드가 바뀌어요."
+
+#: src/features/people/people-words.ts
+msgid "It’s too late for Not them now. Open them to remove or block them."
+msgstr "이제는 ‘다른 사람이에요’를 쓸 수 없어요. 열어서 삭제하거나 차단하세요."
+
+#: src/features/people/invite-words.ts
+msgid "Join"
+msgstr "참여"
+
+#: src/features/people/invite-words.ts
+msgid "Join me on Sylo"
+msgstr "사일로에서 나와 연결해요"
+
+#: src/features/people/invite-words.ts
+msgid "Joining"
+msgstr "참여하는 중"
+
+#: src/features/people/people-words.ts
+msgid "Just joined"
+msgstr "방금 참여함"
+
+#: src/features/people/sharing-words.ts
+msgid "Keep sharing"
+msgstr "계속 공유하기"
+
+#: src/features/people/people-words.ts
+msgid "Label"
+msgstr "라벨"
+
+#: src/features/people/people-words.ts
+msgid "Labels are only for you. Nobody else sees them."
+msgstr "라벨은 나만 볼 수 있어요. 다른 사람에게는 보이지 않아요."
+
+#: src/features/people/page-link-words.ts
+msgid "Link a page"
+msgstr "페이지 연결"
+
+#: src/features/people/page-link-words.ts
+msgid "Link the {page} page"
+msgstr "{page} 페이지 연결"
+
+#: src/features/people/page-link-words.ts
+msgid "Linked to {name}"
+msgstr "{name}님과 연결됨"
+
+#: src/features/people/page-link-words.ts
+msgid "Linked to your {page} page"
+msgstr "{page} 페이지와 연결했어요"
+
+#: src/features/people/sharing-words.ts
+msgid "Loading what you share"
+msgstr "공유 중인 항목을 불러오는 중"
+
 #: src/features/people/blocks.ts
 msgid "Loading your blocked people"
 msgstr "차단한 사람을 불러오는 중"
+
+#: src/features/people/people-words.ts
+msgid "Loading your people"
+msgstr "사람 목록을 불러오는 중"
+
+#: src/features/people/people-words.ts
+msgid "Made {day}"
+msgstr "{day}에 만듦"
+
+#: src/features/people/people-words.ts
+msgid "Make invites on your phone."
+msgstr "초대는 휴대폰에서 만드세요."
+
+#: src/features/people/people-words.ts
+msgid "Make invites on your phone. Here you can label, remove or block people."
+msgstr "초대는 휴대폰에서 만드세요. 여기서는 라벨을 붙이거나 삭제하거나 차단할 수 있어요."
+
+#: src/features/people/invite-words.ts
+#: src/features/people/people-words.ts
+msgid "Make your card"
+msgstr "내 카드 만들기"
+
+#: src/features/people/CardFirstSheet.tsx
+#: src/features/people/invite-words.ts
+msgid "Make your card first"
+msgstr "먼저 카드를 만드세요"
+
+#: src/features/people/invite-words.ts
+msgid "Make your card first, so {name} knows it’s you."
+msgstr "먼저 카드를 만드세요. 그래야 {name}님이 나인 걸 알 수 있어요."
+
+#: src/features/people/people-words.ts
+msgid "Make your card first, so the person you invite knows it’s you."
+msgstr "먼저 카드를 만드세요. 그래야 초대받은 사람이 나인 걸 알 수 있어요."
+
+#: src/features/people/invite-words.ts
+msgid "Make your card first, so they know it’s you."
+msgstr "먼저 카드를 만드세요. 그래야 상대가 나인 걸 알 수 있어요."
+
+#: src/features/people/people-words.ts
+msgid "Makes an invite link and opens the share sheet"
+msgstr "초대 링크를 만들고 공유 시트를 열어요"
+
+#: src/features/people/page-link-words.ts
+msgid "Mepedia"
+msgstr "Mepedia"
+
+#: src/features/people/people-words.ts
+msgid "My card"
+msgstr "내 카드"
+
+#: src/features/people/people-words.ts
+msgid "Name"
+msgstr "이름"
+
+#: src/features/people/PeopleScreen.tsx
+msgid "No one yet."
+msgstr "아직 아무도 없어요."
+
+#: src/features/people/people-words.ts
+msgid "No one yet. Invite someone from the Sylo app on your phone."
+msgstr "아직 아무도 없어요. 휴대폰의 사일로 앱에서 초대해 보세요."
 
 #: src/features/people/PrivacyScreen.tsx
 msgid "Nobody is told when you block them."
 msgstr "차단해도 상대방에게 알리지 않아요."
 
+#: src/features/people/sharing-words.ts
+msgid "Nobody is told. Your Mepedia pages stay. People can invite you again. They keep the card they last saw."
+msgstr "아무에게도 알리지 않아요. Mepedia 페이지는 그대로 남아요. 다른 사람이 다시 초대할 수 있어요. 상대방에게는 마지막으로 본 카드가 남아요."
+
+#: src/features/people/invite-words.ts
 #: src/features/people/InviteLinkScreen.tsx
 msgid "Not now"
 msgstr "나중에"
 
+#: src/features/people/invite-words.ts
+msgid "Not right now"
+msgstr "지금은 안 돼요"
+
+#: src/features/people/people-words.ts
+msgid "Not them"
+msgstr "다른 사람이에요"
+
+#: src/features/people/people-words.ts
+msgid "Not them: {name} isn’t who you invited"
+msgstr "다른 사람이에요: {name}님은 내가 초대한 사람이 아니에요"
+
+#: src/features/people/page-link-words.ts
+msgid "Not this one"
+msgstr "이 페이지가 아니에요"
+
+#: src/features/people/invite-words.ts
+msgid "Nothing more to do. You can open their page to see their card."
+msgstr "더 할 일은 없어요. 페이지를 열어 카드를 볼 수 있어요."
+
+#: src/features/people/invite-words.ts
 #: src/features/people/InviteLinkScreen.tsx
 msgid "Nothing to paste. Copy the invite link first."
 msgstr "붙여넣을 내용이 없어요. 먼저 초대 링크를 복사하세요."
@@ -105,21 +442,94 @@ msgstr "붙여넣을 내용이 없어요. 먼저 초대 링크를 복사하세�
 msgid "Nudity or sexual messages"
 msgstr "노출 또는 성적인 메시지"
 
+#: src/features/people/people-words.ts
+msgid "OK"
+msgstr "확인"
+
+#: src/features/people/people-words.ts
+msgid "OK: {name} is who you invited"
+msgstr "확인: {name}님은 내가 초대한 사람이 맞아요"
+
+#: src/features/people/invite-words.ts
+msgid "Only join if you know {name}."
+msgstr "{name}님을 아는 경우에만 참여하세요."
+
+#: src/features/people/people-words.ts
+msgid "Only you see this"
+msgstr "나만 볼 수 있어요"
+
+#: src/features/people/InviteOpenScreen.tsx
+#: src/features/people/PageLinkParts.tsx
+msgid "Only you see this."
+msgstr "나만 볼 수 있어요."
+
+#: src/features/people/page-link-words.ts
+msgid "Only you see this. {name} isn’t told."
+msgstr "나만 볼 수 있어요. {name}님에게는 알리지 않아요."
+
+#: src/features/people/page-link-words.ts
+msgid "Only you see this. Your contact isn’t told, and the page stays as it is."
+msgstr "나만 볼 수 있어요. 상대방에게 알리지 않고, 페이지는 그대로 남아요."
+
+#: src/features/people/invite-words.ts
+msgid "Open an invite"
+msgstr "초대 열기"
+
+#: src/features/people/invite-words.ts
+msgid "Open an invite link"
+msgstr "초대 링크 열기"
+
+#: src/features/people/people-words.ts
+msgid "Open invites"
+msgstr "열린 초대"
+
+#: src/features/people/invite-words.ts
+msgid "Open their page"
+msgstr "페이지 열기"
+
+#: src/features/people/invite-words.ts
+msgid "Open this on your phone"
+msgstr "휴대폰에서 여세요"
+
+#: src/features/people/page-link-words.ts
+msgid "Opens the page in Mepedia"
+msgstr "Mepedia에서 페이지를 열어요"
+
 #: src/features/people/terms.ts
 msgid "Opens the Terms on sylo.im"
 msgstr "sylo.im에서 이용약관을 열어요"
 
+#: src/features/people/PageContactChip.tsx
+msgid "Opens their contact page"
+msgstr "연락처 페이지를 열어요"
+
+#: src/features/people/invite-words.ts
 #: src/features/people/InviteLinkScreen.tsx
 msgid "Part of this link is missing or changed. Ask for a new one."
 msgstr "이 링크의 일부가 빠졌거나 바뀌었어요. 새 링크를 요청하세요."
 
+#: src/features/people/invite-words.ts
+msgid "Paste a link someone sent you"
+msgstr "받은 링크를 붙여넣어요"
+
+#: src/features/people/invite-words.ts
 #: src/features/people/InviteLinkScreen.tsx
 msgid "Paste an invite link"
 msgstr "초대 링크 붙여넣기"
 
+#: src/features/people/invite-words.ts
+msgid "Paste an invite link someone sent you."
+msgstr "받은 초대 링크를 붙여넣으세요."
+
+#: src/features/people/people-words.ts
+#: src/features/people/PeopleRow.tsx
 #: src/features/people/PrivacyScreen.tsx
 msgid "People"
 msgstr "사람"
+
+#: src/features/people/people-words.ts
+msgid "People isn’t available on this device yet."
+msgstr "이 기기에서는 아직 사람 기능을 쓸 수 없어요."
 
 #: src/features/people/report.ts
 msgid "Posing as you, someone you know or someone well known"
@@ -137,10 +547,74 @@ msgstr "개인정보 보호"
 msgid "Read the Terms"
 msgstr "이용약관 읽기"
 
+#: src/features/people/people-words.ts
+msgid "Remove"
+msgstr "삭제"
+
+#: src/features/people/sharing-words.ts
+msgid "Remove {who} and cancel {what}?"
+msgstr "{who} 삭제하고 {what} 취소할까요?"
+
+#: src/features/people/sharing-words.ts
+msgid "Remove {who} and cancel your open invites?"
+msgstr "{who} 삭제하고 열린 초대를 취소할까요?"
+
+#: src/features/people/sharing-words.ts
+msgid "Remove {who}?"
+msgstr "{who} 삭제할까요?"
+
+#: src/features/people/sharing-words.ts
+msgid "Remove your contact and cancel {what}?"
+msgstr "연락처를 삭제하고 {what} 취소할까요?"
+
+#: src/features/people/sharing-words.ts
+msgid "Remove your contact and cancel your open invites?"
+msgstr "연락처를 삭제하고 열린 초대를 취소할까요?"
+
+#: src/features/people/sharing-words.ts
+msgid "Remove your contact?"
+msgstr "연락처를 삭제할까요?"
+
+#: src/features/people/people-words.ts
+msgid "Removes {name} from your contacts. They aren’t told."
+msgstr "{name}님을 연락처에서 삭제해요. 알림은 가지 않아요."
+
+#: src/features/people/sharing-words.ts
+msgid "Removes every contact and cancels your open invites. Nobody is told."
+msgstr "모든 연락처를 삭제하고 열린 초대를 취소해요. 아무에게도 알리지 않아요."
+
+#: src/features/people/people-words.ts
+msgid "Report"
+msgstr "신고"
+
 #: src/features/people/report.ts
 #: src/features/people/ReportPersonSheet.tsx
 msgid "Report this person"
 msgstr "이 사람 신고하기"
+
+#: src/features/people/people-words.ts
+msgid "Reports {name} to the people who review reports"
+msgstr "신고를 검토하는 사람들에게 {name}님을 신고해요"
+
+#: src/features/people/people-words.ts
+msgid "Runs out {day}"
+msgstr "{day}에 만료"
+
+#: src/features/people/PeopleParts.tsx
+msgid "Safety code: {spoken}"
+msgstr "안전 코드: {spoken}"
+
+#: src/features/people/people-words.ts
+msgid "Save"
+msgstr "저장"
+
+#: src/features/people/people-words.ts
+msgid "Saved. Your contacts get the new card."
+msgstr "저장했어요. 연락처에 새 카드가 전달돼요."
+
+#: src/features/people/people-words.ts
+msgid "Saves your card and sends it to your contacts"
+msgstr "카드를 저장하고 연락처에 보내요"
 
 #: src/features/people/report.ts
 msgid "Self-harm"
@@ -158,9 +632,50 @@ msgstr "신고를 검토하는 담당자에게 이 신고를 보내요"
 msgid "Sexual content"
 msgstr "성적인 콘텐츠"
 
+#: src/features/people/people-words.ts
+msgid "Share my birthday"
+msgstr "내 생일 공유"
+
+#: src/features/people/sharing-words.ts
+msgid "Sharing"
+msgstr "공유"
+
+#: src/features/people/sharing-words.ts
+msgid "Sharing stopped. Nobody was told."
+msgstr "공유를 중단했어요. 아무에게도 알리지 않았어요."
+
+#: src/features/people/invite-words.ts
+msgid "Sign in to Sylo first, then open the link again."
+msgstr "먼저 사일로에 로그인한 다음 링크를 다시 여세요."
+
+#: src/features/people/invite-words.ts
+#: src/features/people/page-link-words.ts
+msgid "Skip"
+msgstr "건너뛰기"
+
+#: src/features/people/sharing-words.ts
+msgid "Some of it didn’t finish."
+msgstr "일부가 끝나지 않았어요."
+
+#: src/features/people/sharing-words.ts
+msgid "Some of it will finish when your Sylo is back."
+msgstr "나머지는 Sylo가 다시 연결되면 끝나요."
+
+#: src/features/people/people-words.ts
+msgid "Someone"
+msgstr "누군가"
+
+#: src/features/people/people-words.ts
+msgid "Someone used one of your invites, but it couldn’t be checked, so it was cancelled."
+msgstr "누군가 내 초대를 사용했지만 확인할 수 없어서 취소했어요."
+
 #: src/features/people/blocks.ts
 msgid "Someone you block can’t reach you with an invite, and is never told."
 msgstr "차단한 사람은 초대로 나에게 연락할 수 없고, 차단 사실도 알 수 없어요."
+
+#: src/features/people/blocks.ts
+msgid "Someone you blocked"
+msgstr "내가 차단한 사람"
 
 #: src/features/people/report.ts
 msgid "Something else"
@@ -178,13 +693,50 @@ msgstr "곧 이런 링크로 내 사일로를 다른 사람의 사일로와 연�
 msgid "Spam"
 msgstr "스팸"
 
+#: src/features/people/sharing-words.ts
+msgid "Stop all sharing"
+msgstr "모든 공유 중단"
+
+#: src/features/people/people-words.ts
+msgid "Stop all sharing is still finishing. It goes on the next time Sylo can reach your records."
+msgstr "모든 공유 중지가 아직 끝나지 않았어요. 다음에 사일로가 기록에 연결되면 이어서 진행해요."
+
+#: src/features/people/invite-words.ts
+#: src/features/people/people-words.ts
+msgid "Stop all sharing is still finishing. Try again once it’s done."
+msgstr "모든 공유 중지가 아직 끝나지 않았어요. 끝나면 다시 시도하세요."
+
+#: src/features/people/sharing-words.ts
+msgid "Stop all sharing?"
+msgstr "모든 공유를 중단할까요?"
+
+#: src/features/people/sharing-words.ts
+msgid "Stopping all sharing"
+msgstr "모든 공유를 중단하는 중"
+
 #: src/features/people/report.ts
 msgid "Suicide, self-injury or eating disorders"
 msgstr "자살, 자해 또는 섭식 장애"
 
+#: src/features/people/invite-words.ts
+msgid "Sylo couldn’t finish checking this invite. Try again in a few minutes."
+msgstr "사일로가 이 초대를 끝까지 확인하지 못했어요. 몇 분 뒤 다시 시도하세요."
+
 #: src/features/people/terms.ts
 msgid "Sylo has zero tolerance for abusive or objectionable content and for people who post it."
 msgstr "사일로는 악의적이거나 불쾌한 콘텐츠와 이를 올리는 사람을 절대 용납하지 않아요."
+
+#: src/features/people/invite-words.ts
+msgid "Sylo is still setting up your account. Try again in a minute."
+msgstr "사일로가 아직 계정을 준비하고 있어요. 잠시 후 다시 시도하세요."
+
+#: src/features/people/people-words.ts
+msgid "Sylo is still setting up your card. Try again in a minute."
+msgstr "사일로가 아직 카드를 준비하고 있어요. 잠시 후 다시 시도하세요."
+
+#: src/features/people/people-words.ts
+msgid "Take out the space at the start or end."
+msgstr "앞이나 뒤의 공백을 지우세요."
 
 #: src/features/people/report.ts
 msgid "Thank you for helping keep Sylo safe."
@@ -195,6 +747,7 @@ msgid "Thanks, we’ll review your report."
 msgstr "감사해요. 신고 내용을 검토할게요."
 
 #: src/features/people/blocks.ts
+#: src/features/people/people-words.ts
 msgid "That didn’t go through. Try again in a moment."
 msgstr "처리되지 않았어요. 잠시 후 다시 시도해 주세요."
 
@@ -206,18 +759,75 @@ msgstr "보내지지 않았어요. 잠시 후 다시 시도해 주세요."
 msgid "That isn't an invite link for this app."
 msgstr "이 앱의 초대 링크가 아니에요."
 
+#: src/features/people/invite-words.ts
+msgid "That isn’t an invite link for this app."
+msgstr "이 앱의 초대 링크가 아니에요."
+
+#: src/features/people/people-words.ts
+msgid "That name is too long."
+msgstr "이름이 너무 길어요."
+
 #: src/features/people/InviteLinkScreen.tsx
 msgid "That's a group invite. Groups are coming."
 msgstr "그룹 초대예요. 그룹 기능이 곧 나와요."
+
+#: src/features/people/invite-words.ts
+msgid "That’s a group invite. Groups are coming."
+msgstr "그룹 초대예요. 그룹 기능은 곧 나와요."
+
+#: src/features/people/people-words.ts
+msgid "The code can’t be shown on this device."
+msgstr "이 기기에서는 코드를 보여줄 수 없어요."
+
+#: src/features/people/people-words.ts
+msgid "The code isn’t ready yet. Check again in a little while."
+msgstr "코드가 아직 준비되지 않았어요. 잠시 후 다시 확인하세요."
+
+#: src/features/people/people-words.ts
+msgid "The invite from {name} is no longer valid."
+msgstr "{name}님이 보낸 초대가 더 이상 유효하지 않아요."
 
 #: src/features/people/PrivacyScreen.tsx
 msgid "The people you blocked, and Unblock"
 msgstr "차단한 사람과 차단 해제"
 
+#: src/features/people/invite-words.ts
+msgid "The person you invite sees your name and creature before they join, so they know it’s you."
+msgstr "초대받은 사람은 참여하기 전에 내 이름과 캐릭터를 봐요. 그래서 나인 걸 알 수 있어요."
+
+#: src/features/people/page-link-words.ts
+msgid "There are no person pages in your Mepedia yet."
+msgstr "Mepedia에 아직 인물 페이지가 없어요."
+
+#: src/features/people/people-words.ts
+msgid "They’re not in your contacts any more."
+msgstr "이제 연락처에 없는 사람이에요."
+
+#: src/features/people/people-words.ts
+msgid "This device isn’t ready for People yet. Try again in a moment."
+msgstr "이 기기는 아직 사람 기능을 쓸 준비가 안 됐어요. 잠시 후 다시 시도하세요."
+
+#: src/features/people/invite-words.ts
+msgid "This invite can’t be opened"
+msgstr "이 초대를 열 수 없어요"
+
+#: src/features/people/invite-words.ts
+msgid "This invite couldn’t be checked. Ask {name} for a new link."
+msgstr "이 초대를 확인할 수 없었어요. {name}님에게 새 링크를 요청하세요."
+
+#: src/features/people/invite-words.ts
+msgid "This invite couldn’t be checked. Ask the person who sent it for a new link."
+msgstr "이 초대를 확인할 수 없었어요. 보낸 사람에게 새 링크를 요청하세요."
+
+#: src/features/people/invite-words.ts
+msgid "This invite is no longer valid. Ask for a new link."
+msgstr "이 초대는 더 이상 유효하지 않아요. 새 링크를 요청하세요."
+
 #: src/features/people/InviteLinkScreen.tsx
 msgid "This invite link is from an older Sylo. Ask the person who sent it for a new one."
 msgstr "이전 버전 사일로에서 만든 초대 링크예요. 보낸 사람에게 새 링크를 요청하세요."
 
+#: src/features/people/invite-words.ts
 #: src/features/people/InviteLinkScreen.tsx
 msgid "This invite needs a newer Sylo. Update the app, then open the link again."
 msgstr "이 초대를 열려면 최신 사일로가 필요해요. 앱을 업데이트한 다음 링크를 다시 여세요."
@@ -226,11 +836,41 @@ msgstr "이 초대를 열려면 최신 사일로가 필요해요. 앱을 업데�
 msgid "This is an invite link. It opens once invites are here, so keep it until then."
 msgstr "초대 링크예요. 초대 기능이 나오면 열리니 그때까지 보관해 두세요."
 
+#: src/features/people/invite-words.ts
+msgid "This is your invite"
+msgstr "내 초대예요"
+
+#: src/features/people/invite-words.ts
+msgid "This is your own invite. Send it to someone you know."
+msgstr "내가 만든 초대예요. 아는 사람에게 보내세요."
+
+#: src/features/people/invite-words.ts
+msgid "This link is from an older Sylo. Ask for a new link."
+msgstr "이전 버전 사일로의 링크예요. 새 링크를 요청하세요."
+
+#: src/features/people/page-link-words.ts
+msgid "This page isn’t in your Mepedia anymore"
+msgstr "이 페이지는 이제 Mepedia에 없어요"
+
+#: src/features/people/invite-words.ts
+msgid "This phone isn’t ready for invites yet. Try again in a moment."
+msgstr "이 휴대폰은 아직 초대를 받을 준비가 안 됐어요. 잠시 후 다시 시도하세요."
+
+#: src/features/people/people-words.ts
+msgid "This version of Sylo can’t make invites."
+msgstr "이 버전의 사일로에서는 초대를 만들 수 없어요."
+
 #: src/features/people/report.ts
 msgid "Threatens or encourages harm"
 msgstr "위해를 가하겠다고 위협하거나 부추겨요"
 
+#: src/features/people/people-words.ts
+msgid "Trusted"
+msgstr "신뢰함"
+
 #: src/features/people/blocks.ts
+#: src/features/people/people-words.ts
+#: src/features/people/sharing-words.ts
 msgid "Try again"
 msgstr "다시 시도"
 
@@ -239,25 +879,57 @@ msgid "Unblock"
 msgstr "차단 해제"
 
 #: src/features/people/blocks.ts
-msgid "Unblock account {short}"
-msgstr "계정 {short} 차단 해제"
+msgid "Unblock {name}"
+msgstr "{name}님 차단 해제"
+
+#: src/features/people/blocks.ts
+msgid "Unblock someone you blocked on {day}"
+msgstr "{day}에 차단한 사람 차단 해제"
 
 #: src/features/people/blocks.ts
 msgid "Unblocked"
 msgstr "차단 해제됨"
 
+#: src/features/people/page-link-words.ts
+msgid "Unlink"
+msgstr "연결 해제"
+
+#: src/features/people/page-link-words.ts
+msgid "Unlink {name} from this page"
+msgstr "이 페이지에서 {name}님 연결 해제"
+
+#: src/features/people/page-link-words.ts
+msgid "Unlink the {page} page"
+msgstr "{page} 페이지 연결 해제"
+
+#: src/features/people/page-link-words.ts
+msgid "Unlinked. The page stays as it is."
+msgstr "연결을 해제했어요. 페이지는 그대로 남아요."
+
 #: src/features/people/report.ts
 msgid "Unwanted ads, links or the same message again and again"
 msgstr "원하지 않는 광고, 링크 또는 같은 메시지의 반복"
+
+#: src/features/people/people-words.ts
+msgid "Use a name people can read."
+msgstr "다른 사람이 읽을 수 있는 이름을 쓰세요."
 
 #: src/features/people/report.ts
 msgid "Violence or threats"
 msgstr "폭력 또는 위협"
 
+#: src/features/people/people-words.ts
+msgid "Waiting for {name}’s new keys."
+msgstr "{name}님의 새 키를 기다리는 중이에요."
+
 #: src/features/people/terms.ts
 #: src/features/people/TermsSheet.tsx
 msgid "We’ve updated our terms"
 msgstr "이용약관이 업데이트되었어요"
+
+#: src/features/people/sharing-words.ts
+msgid "What your contacts see"
+msgstr "연락처에게 보이는 내용"
 
 #: src/features/people/BlockedScreen.tsx
 msgid "When you block someone, they’re listed here."
@@ -267,13 +939,78 @@ msgstr "누군가를 차단하면 여기에 표시돼요."
 msgid "Why are you reporting them?"
 msgstr "신고하는 이유가 무엇인가요?"
 
+#: src/features/people/page-link-words.ts
+msgid "Yes"
+msgstr "네"
+
+#: src/features/people/page-link-words.ts
+msgid "Yes, link the {page} page"
+msgstr "네, {page} 페이지를 연결해요"
+
+#: src/features/people/invite-words.ts
+msgid "You and {name} are connected"
+msgstr "{name}님과 연결됐어요"
+
+#: src/features/people/invite-words.ts
+msgid "You can’t accept invites right now."
+msgstr "지금은 초대를 수락할 수 없어요."
+
+#: src/features/people/people-words.ts
+msgid "You can’t make invites right now."
+msgstr "지금은 초대를 만들 수 없어요."
+
+#: src/features/people/people-words.ts
+msgid "You have a lot of open invites. Cancel one first."
+msgstr "열린 초대가 너무 많아요. 먼저 하나를 취소하세요."
+
 #: src/features/people/BlockedScreen.tsx
 msgid "You haven’t blocked anyone."
 msgstr "아직 차단한 사람이 없어요."
 
+#: src/features/people/sharing-words.ts
+msgid "You haven’t made a card yet"
+msgstr "아직 카드를 만들지 않았어요"
+
+#: src/features/people/invite-words.ts
+msgid "You’re already connected to {name}"
+msgstr "이미 {name}님과 연결되어 있어요"
+
+#: src/features/people/invite-words.ts
+#: src/features/people/people-words.ts
+msgid "You’re connected to as many people as Sylo allows."
+msgstr "사일로에서 연결할 수 있는 최대 인원과 연결되어 있어요."
+
+#: src/features/people/people-words.ts
+msgid "You’re not connected to {name} any more."
+msgstr "이제 {name}님과 연결되어 있지 않아요."
+
+#: src/features/people/people-words.ts
+msgid "You’re not connected to someone any more."
+msgstr "이제 연결되어 있지 않은 사람이 있어요."
+
+#: src/features/people/ContactScreen.tsx
+msgid "You’re not connected to this person any more."
+msgstr "이제 이 사람과 연결되어 있지 않아요."
+
+#: src/features/people/SharingScreen.tsx
+msgid "You’re not sharing with anyone."
+msgstr "아무와도 공유하고 있지 않아요."
+
+#: src/features/people/people-words.ts
+msgid "You’ve made a lot of invites today. Try again tomorrow."
+msgstr "오늘 초대를 많이 만들었어요. 내일 다시 시도하세요."
+
+#: src/features/people/invite-words.ts
+msgid "You’ve opened a lot of invites today. Try again tomorrow."
+msgstr "오늘 초대를 많이 열었어요. 내일 다시 시도하세요."
+
 #: src/features/people/report.ts
 msgid "You’ve sent a lot of reports today. Try again tomorrow."
 msgstr "오늘 신고를 너무 많이 보냈어요. 내일 다시 시도해 주세요."
+
+#: src/features/people/invite-words.ts
+msgid "Your agreement to the Terms couldn’t be saved. Try again."
+msgstr "이용약관 동의를 저장하지 못했어요. 다시 시도하세요."
 
 #: src/features/people/blocks.ts
 msgid "Your blocked people are kept in the Sylo app on your phone. Open it there to see or unblock them."
@@ -283,6 +1020,44 @@ msgstr "차단한 사람 목록은 휴대폰의 Sylo 앱에 있어요. 휴대폰
 msgid "Your blocked people can’t be shown right now. Try again in a moment."
 msgstr "지금은 차단한 사람을 표시할 수 없어요. 잠시 후 다시 시도해 주세요."
 
+#: src/features/people/people-words.ts
+#: src/features/people/sharing-words.ts
+msgid "Your card"
+msgstr "내 카드"
+
+#: src/features/people/PeopleRow.tsx
+msgid "Your card and the people you’re connected to"
+msgstr "내 카드와 연결된 사람"
+
+#: src/features/people/people-words.ts
+msgid "Your card can’t be saved like this. Check the name."
+msgstr "이대로는 카드를 저장할 수 없어요. 이름을 확인하세요."
+
+#: src/features/people/sharing-words.ts
+msgid "Your card, your contacts and Stop all sharing"
+msgstr "내 카드, 연락처, 모든 공유 중단"
+
+#: src/features/people/page-link-words.ts
+msgid "Your contact · {name}"
+msgstr "내 연락처 · {name}"
+
+#: src/features/people/MyCardScreen.tsx
+#: src/features/people/people-words.ts
+msgid "Your contacts see this."
+msgstr "연락처에 있는 사람들이 이걸 봐요."
+
+#: src/features/people/people-words.ts
+msgid "Your name and creature, for the people you invite"
+msgstr "초대한 사람에게 보이는 내 이름과 캐릭터"
+
+#: src/features/people/people-words.ts
+msgid "Your people can’t be shown right now. Try again in a moment."
+msgstr "지금은 사람 목록을 보여줄 수 없어요. 잠시 후 다시 시도하세요."
+
 #: src/features/people/report.ts
 msgid "Your report includes their account and what you choose here, and nothing from your chats. They’re not told you reported them."
 msgstr "신고에는 상대방의 계정과 여기에서 선택한 내용만 포함되고, 채팅 내용은 포함되지 않아요. 상대방에게는 신고 사실을 알리지 않아요."
+
+#: src/features/people/people-words.ts
+msgid "Your safety code"
+msgstr "내 안전 코드"

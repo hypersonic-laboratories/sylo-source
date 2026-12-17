@@ -472,8 +472,8 @@ type RowProps = {
   soon?: boolean;
   accessibilityHint?: string;
   /**
-   * What a screen reader says for a row that is words alone, where the title, line and detail read out as written would not say it
-   * (a share shown as "<1%" is heard as "under 1 percent"). A row that is a button takes `accessibilityHint` instead.
+   * What a screen reader says for the row, where the title, line and detail read out as written would not say it (a share shown as "<1%"
+   * is heard as "under 1 percent", a badge drawn at the row's end). A row that is a button says it as its name.
    */
   accessibilityLabel?: string;
 };
@@ -615,7 +615,7 @@ export function Row({
       disabled={off}
       pressScale="pressLarge"
       accessibilityRole={href || external ? "link" : "button"}
-      accessibilityLabel={label}
+      accessibilityLabel={accessibilityLabel ?? label}
       accessibilityHint={accessibilityHint ?? (external ? t`Opens in your browser` : undefined)}
       accessibilityState={{ busy, disabled: off || (soon && Platform.OS === "ios"), expanded }}
       aria-busy={busy}

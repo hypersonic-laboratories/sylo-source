@@ -163,11 +163,17 @@ describe.skipIf(testBuild() === undefined)("a home's opening of what its relay h
       await rig.desk.homeItem(item);
       expect(acks(rig)).toEqual(["opened", "opened"]);
       expect(rig.came).toHaveLength(1);
-      // An item of a kind or a sender this account doesn't admit opens and is dropped: here a sender the test pairs don't name.
+      // From 1.6 a contact is admitted for `hello` though no test pair names it (the people spec, rule 38): its hello opens.
       rig.desk.homeSelf({ type: "peer_self", at: Date.now(), restricted: false, termsOk: true, testPeers: [] });
       await rig.desk.homeItem(handed(xia, ben, pin));
-      expect(acks(rig)).toEqual(["opened", "opened", "dropped"]);
-      expect(rig.came).toHaveLength(1);
+      expect(acks(rig)).toEqual(["opened", "opened", "opened"]);
+      expect(rig.came).toHaveLength(2);
+      // An item of a kind or a sender this account doesn't admit opens and is dropped: a kind with words from a contact, and a hello from a contact blocked.
+      await rig.desk.homeItem(handed(xia, ben, pin, { envelope: xia.seal({ to: ben.account, card: cardOf(ben), kind: "note", body: Uint8Array.of(1) }) }));
+      expect(await rig.desk.set({ type: "contacts_set", requestId: "b", list: "blocked", op: "add", account: xia.id })).toMatchObject({ ok: true });
+      await rig.desk.homeItem(handed(xia, ben, pin));
+      expect(acks(rig)).toEqual(["opened", "opened", "opened", "dropped", "dropped"]);
+      expect(rig.came).toHaveLength(2);
     });
   });
 

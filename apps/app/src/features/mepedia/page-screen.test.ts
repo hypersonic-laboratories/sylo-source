@@ -93,6 +93,7 @@ vi.mock("@/ui/Skeleton", () => stubs());
 vi.mock("@/ui/Toast", () => stubs());
 vi.mock("./article", () => stubs());
 vi.mock("./ConnectionChips", () => stubs());
+vi.mock("../people/PageContactChip", () => stubs());
 vi.mock("./correct-in-chat", () => stubs());
 vi.mock("./EditSheet", () => stubs());
 vi.mock("./FactRow", () => stubs());

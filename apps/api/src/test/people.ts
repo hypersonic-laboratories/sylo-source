@@ -1,5 +1,6 @@
 // Helpers for the people routes' tests (backend API rules 178 to 185): people with an account and a listed device, their app requests, and the
 // review page's requests, signed with its key and naming the zero account. Every account here is a fake head's id: no real person's.
+import { randomBytes } from "node:crypto";
 import { encodeBase64url } from "@sylo/protocol/base64url";
 import { bearer, devSignIn, json, type RawAnswer, type RawRequest, type SignedIn, type TestBackend } from "./backend.ts";
 import { appWrite, deviceId, enroll, type ServiceInit, serviceRequest } from "./fake-requests.ts";
@@ -79,6 +80,21 @@ export interface ListedReport {
 /** The reports a `list_reports` answer holds. */
 export function reportsOf(answer: RawAnswer): readonly ListedReport[] {
   return (answer.json?.reports ?? []) as readonly ListedReport[];
+}
+
+/**
+ * Gives `who`'s account a line (rule 209), as a stored first statement would: the invite routes refuse an account with none from 1.76
+ * (`line_required`). The bytes are no real statement: nothing here reads them but `get_person`, which serves them as they are.
+ */
+export async function giveLine(backend: TestBackend, who: Pick<Person, "user">): Promise<Uint8Array> {
+  const statement = new Uint8Array(randomBytes(64));
+  await backend.pool.query("INSERT INTO api.peer_lines (user_id, gen, n, id, statement, stored) VALUES ($1, 0, 0, $2, $3, $4)", [
+    who.user,
+    new Uint8Array(randomBytes(32)),
+    statement,
+    backend.clock.now,
+  ]);
+  return statement;
 }
 
 /** The rows a table holds for a user. */

@@ -38,7 +38,15 @@ const MOST_CONFLICTS = 3;
 
 /** A pin that passed the core's check against this device's own chain (rule 349): whose it is and where it stands on their line. */
 export type PinChecked =
-  | { readonly ok: true; readonly contact: Uint8Array; readonly n: number; readonly line: Uint8Array; readonly epoch: number }
+  | {
+      readonly ok: true;
+      readonly contact: Uint8Array;
+      readonly n: number;
+      readonly line: Uint8Array;
+      readonly epoch: number;
+      /** The contact's identity key the pin holds: what its safety code is made of (the people spec, rule 33). */
+      readonly identity?: Uint8Array;
+    }
   | { readonly ok: false; readonly code: string };
 
 /** What a pin is signed from (rule 350): the contact's record as the backend served it, and where this device stands. */
@@ -54,6 +62,12 @@ export interface SignPinInput {
   readonly from: Uint8Array | undefined;
   /** The statement to sign at, for a contact the Sylo walked `ahead` to (rule 1112): its number and id. Left out, the end of the walk. */
   readonly at?: { readonly n: number; readonly line: Uint8Array };
+  /**
+   * With no `from`: the id of the contact's line statement 0 as this device took it from an invite link or a join proof (the people spec,
+   * rules 32 and 35.1), which the served line must begin with (`contact_mismatch`). A device that holds neither a pin nor such an id
+   * pins nothing on the backend's word but for a test pair.
+   */
+  readonly firstId?: Uint8Array;
 }
 
 export type PinSigned = { readonly ok: true; readonly pin: Uint8Array } | { readonly ok: false; readonly code: string };

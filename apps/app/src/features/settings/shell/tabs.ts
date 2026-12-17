@@ -160,6 +160,8 @@ export const HIDDEN_SETTINGS_ROUTES: ReadonlySet<string> = new Set([
   ...(RELEASE.settings.details ? [] : ["details", "detail"]),
   ...(RELEASE.settings.recoveryWords ? [] : ["recovery-words", "emergency-kit"]),
   ...(RELEASE.settings.unlockLog ? [] : ["unlock-log"]),
+  // People (multiplayer): only in a build that links people, with Privacy's Sharing
+  ...(RELEASE.people ? [] : ["people", "sharing"]),
   // the AI consent's page, where the app asks it (the iPhone app); a dev build on sample data opens it anywhere, to look at it
   ...(AI_CONSENT_ASKED || MOCK ? [] : ["ai-consent"]),
 ]);

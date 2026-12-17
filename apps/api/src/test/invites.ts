@@ -44,10 +44,20 @@ export interface MadeInvite {
   readonly macKey: Uint8Array;
   /** The id as a path carries it: b64u of 16 bytes. */
   readonly path: string;
-  /** What `post_invite` takes (rule 186): the id, the kind and the lookup, and nothing else. */
-  readonly body: { readonly id: string; readonly kind: "person"; readonly lookup: string };
-  /** What `post_redemption` takes (rule 188) from a redeemer holding the link: the lookup key alone. */
-  readonly redemption: { readonly lookup_key: string };
+  /** What `post_invite` takes (rule 186): the id, the kind, the lookup and, from 1.76, the invite card's box, and nothing else. */
+  readonly body: { readonly id: string; readonly kind: "person"; readonly lookup: string; readonly card: string };
+  /**
+   * What `post_redemption` takes (rule 188) from a redeemer holding the link: the lookup key and, from 1.76, a join proof, a first id and the
+   * redeemer's card box. The backend checks none of the last three, so these are random bytes of the right sizes.
+   */
+  readonly redemption: { readonly lookup_key: string; readonly proof: string; readonly first: string; readonly card: string };
+  /** What `post_invite_peek` takes (rule 229): the lookup key alone. */
+  readonly peek: { readonly lookup_key: string };
+}
+
+/** Random bytes in b64u, for a box or a proof the backend never opens. */
+export function opaque(size: number): string {
+  return encodeBase64url(new Uint8Array(randomBytes(size)));
 }
 
 /** Makes an invite as the inviter's device does: a random id and secret, and the keys derived from them and `inviter`. */
@@ -61,12 +71,13 @@ export function makeInvite(inviter: Uint8Array): MadeInvite {
     secret,
     ...keys,
     path,
-    body: { id: path, kind: "person", lookup: encodeBase64url(keys.lookup) },
-    redemption: { lookup_key: encodeBase64url(keys.lookupKey) },
+    body: { id: path, kind: "person", lookup: encodeBase64url(keys.lookup), card: opaque(96) },
+    redemption: { lookup_key: encodeBase64url(keys.lookupKey), proof: opaque(32), first: opaque(32), card: opaque(80) },
+    peek: { lookup_key: encodeBase64url(keys.lookupKey) },
   };
 }
 
 /** The redemption a link whose inviter was edited to `edited` makes: its lookup key derives from the edited account, so it matches nothing. */
-export function editedRedemption(invite: MadeInvite, edited: Uint8Array): { readonly lookup_key: string } {
-  return { lookup_key: encodeBase64url(inviteKeys(invite.secret, edited, invite.id).lookupKey) };
+export function editedRedemption(invite: MadeInvite, edited: Uint8Array): MadeInvite["redemption"] {
+  return { ...invite.redemption, lookup_key: encodeBase64url(inviteKeys(invite.secret, edited, invite.id).lookupKey) };
 }

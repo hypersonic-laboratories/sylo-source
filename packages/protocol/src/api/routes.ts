@@ -91,10 +91,14 @@ export const errorStatuses = {
   report_closed: 409,
   restricted: 403,
   terms_required: 403,
+  // From 1.76 (rules 186 and 188, step 2a): the user's own account has no line.
+  line_required: 403,
   // From 1.50 (rules 186 to 188): the invite routes.
   invite_taken: 409,
   too_many_invites: 409,
   invite_invalid: 404,
+  // From 1.76 (rules 186, 188 and 229): the user holds 5000 contact rows.
+  too_many_contacts: 409,
   // From 1.54 (rules 203, 204 and 209): the person record.
   card_refused: 400,
   line_refused: 400,
@@ -300,6 +304,22 @@ export const INVITE_LIMITS = {
   firstDayMs: 86_400_000,
   firstDay: 5,
   perDay: 30,
+} as const;
+/**
+ * Contact rows and their cards (rules 229 to 234; the people spec, rules 50 to 60): the rows an account holds, the looks a user makes in an
+ * hour, the 30 days from `used` an inviter may answer "Not them" and a redeemer may look or retry, a box's bytes, a card put's entries and
+ * the card puts a user makes in a UTC day, and the highest `rev`. The same in lab.
+ */
+export const CONTACT_LIMITS = {
+  rows: 5000,
+  looksPerHour: 60,
+  undoMs: 2_592_000_000,
+  boxBytes: 1024,
+  cardsPerPut: 100,
+  putsPerDay: 100,
+  maxRev: 4_294_967_295,
+  listPage: 1000,
+  cardsPage: 100,
 } as const;
 /**
  * The person record's limits (rules 203 to 207 and 209; the people spec, rules 34 to 36): the line statements one `get_person` answers, the
@@ -641,11 +661,38 @@ export const putSlackStateBodySchema = z.strictObject({ expires_at: z.int().min(
 export const postLiftBodySchema = z.strictObject({ reviewer, note: words(feedbackLimits.note) });
 /**
  * `post_invite` (rule 186): the invite id the inviter's device made, its kind, and its lookup, the hash of its lookup key (the people spec, rule
- * 25). Nothing else: no secret, no lookup key and no MAC key reaches the backend.
+ * 25), and from 1.76 `card`, the box of the inviter's invite card (the people spec, rules 55 and 56), which the backend never opens. Nothing
+ * else: no secret, no lookup key and no MAC key reaches the backend.
  */
-export const postInviteBodySchema = z.strictObject({ id: bytes(16, 16), kind: z.enum(inviteKinds), lookup: bytes(32, 32) });
-/** `post_redemption` (rule 188): the lookup key the link derives (the people spec, rule 25), and nothing else: never the MAC key or a proof. */
-export const postRedemptionBodySchema = z.strictObject({ lookup_key: bytes(32, 32) });
+export const postInviteBodySchema = z.strictObject({
+  id: bytes(16, 16),
+  kind: z.enum(inviteKinds),
+  lookup: bytes(32, 32),
+  card: bytes(1, CONTACT_LIMITS.boxBytes),
+});
+/**
+ * `post_redemption` (rule 188): the lookup key the link derives (the people spec, rule 25), and from 1.76 the join proof, the redeemer's own
+ * first id and the box of the redeemer's card to the inviter, all four required. Never the MAC key or the secret; the backend checks none of
+ * `proof`, `first` and `card`, which only the inviter's device can.
+ */
+export const postRedemptionBodySchema = z.strictObject({
+  lookup_key: bytes(32, 32),
+  proof: bytes(32, 32),
+  first: bytes(32, 32),
+  card: bytes(1, CONTACT_LIMITS.boxBytes),
+});
+/** `post_invite_peek` (rule 229, from 1.76): the lookup key, and optionally the line statement the asker pinned, as `get_person`'s `n`. */
+export const postInvitePeekBodySchema = z.strictObject({ lookup_key: bytes(32, 32), n: integer(0, MAX_U32).exactOptional() });
+/** One entry of `put_contact_cards` (rule 233): the reader's account, the box's `rev` and the box. */
+const contactCardEntry = z.strictObject({ to: bytes(32, 32), rev: integer(1, CONTACT_LIMITS.maxRev), card: bytes(1, CONTACT_LIMITS.boxBytes) });
+/** `put_contact_cards` (rule 233, from 1.76): 1 to 100 entries, no `to` twice. */
+export const putContactCardsBodySchema = z.strictObject({
+  cards: z
+    .array(contactCardEntry)
+    .min(1)
+    .max(CONTACT_LIMITS.cardsPerPut)
+    .refine((cards) => new Set(cards.map((card) => encodeBase64url(card.to))).size === cards.length, "a to that comes twice"),
+});
 /** A pairing's kind, and which side made it (rule 128). */
 export const pairingKinds = ["device", "browser"] as const;
 export const pairingSides = ["joiner", "approver"] as const;
@@ -1044,10 +1091,51 @@ export const responseSchemas = {
   post_invite: z.looseObject(inviteAnswer),
   delete_invite: empty,
   list_invites: z.looseObject({
-    invites: z.array(z.looseObject({ ...inviteAnswer, cancelled: time.exactOptional(), used: time.exactOptional(), used_by: encoded(32).exactOptional() })),
+    invites: z.array(
+      z.looseObject({
+        ...inviteAnswer,
+        cancelled: time.exactOptional(),
+        used: time.exactOptional(),
+        used_by: encoded(32).exactOptional(),
+        // From 1.76 (rule 187): the join proof and the redeemer's first id a redemption carried, and when the inviter answered "Not them".
+        proof: encoded(32).exactOptional(),
+        first: encoded(32).exactOptional(),
+        undone: time.exactOptional(),
+      }),
+    ),
     next: encoded(16).exactOptional(),
   }),
   post_redemption: z.looseObject({ id: encoded(16), kind: name, inviter: encoded(32), used: time }),
+  // From 1.76 (rules 229 to 233): a look, "Not them", the redeemer's redemptions, contact rows and their cards.
+  post_invite_peek: z.looseObject({
+    id: encoded(16),
+    kind: name,
+    inviter: encoded(32),
+    expires: time,
+    card: encoded(),
+    used: time.exactOptional(),
+    person: z.looseObject({
+      first: encoded().exactOptional(),
+      line: z.array(encoded()).max(PERSON_LIMITS.page).exactOptional(),
+      more: z.literal(true).exactOptional(),
+      card: encoded().exactOptional(),
+      at: time.exactOptional(),
+    }),
+  }),
+  post_invite_undo: z.looseObject({ id: encoded(16), undone: time }),
+  list_redemptions: z.looseObject({
+    redemptions: z.array(z.looseObject({ id: encoded(16), inviter: encoded(32), used: time, undone: time.exactOptional() })),
+    next: encoded(16).exactOptional(),
+  }),
+  list_contacts: z.looseObject({ contacts: z.array(z.looseObject({ account: encoded(32), made: time })), next: encoded(32).exactOptional() }),
+  delete_contact: empty,
+  put_contact_cards: z.looseObject({
+    cards: z.array(z.looseObject({ to: encoded(32), rev: integer(1, MAX_U32).exactOptional(), code: z.string().regex(CODE).exactOptional() })),
+  }),
+  list_contact_cards: z.looseObject({
+    cards: z.array(z.looseObject({ from: encoded(32), rev: integer(1, MAX_U32), card: encoded(), stored: time, seq: integer(1, MAX_INT) })),
+    next: integer(1, MAX_INT).exactOptional(),
+  }),
   put_card: z.looseObject({ epoch: integer(1, MAX_U32), at: time }),
   put_line: z.looseObject({ n: integer(0, MAX_U32), line: encoded(32) }),
   get_people_self: z.looseObject({
@@ -1437,10 +1525,10 @@ export const routes: readonly Route[] = [
     body: putAiConsentBodySchema,
   }),
   route("delete_ai_consent", "DELETE", "/v1/ai-consent", "Withdraw the person's AI consent: its record goes", { ...appOnly, proof: true }),
-  route("post_invite", "POST", "/v1/invites", "Make an invite: its id, kind and the hash of its lookup key, never its secret", {
+  route("post_invite", "POST", "/v1/invites", "Make an invite: its id, kind, the hash of its lookup key and the invite card's box, never its secret", {
     ...appOnly,
     proof: true,
-    bodyLimit: 1024,
+    bodyLimit: 4096,
     body: postInviteBodySchema,
   }),
   route("delete_invite", "DELETE", "/v1/invites/{invite}", "Cancel one of the user's invites that isn't used", { ...appOnly, proof: true }),
@@ -1448,11 +1536,50 @@ export const routes: readonly Route[] = [
     ...appOnly,
     query: { after: pathParams.invite, limit: decimal(1, 100) },
   }),
-  route("post_redemption", "POST", "/v1/invites/{invite}/redemption", "Redeem an invite with the lookup key its link derives", {
+  route(
+    "post_redemption",
+    "POST",
+    "/v1/invites/{invite}/redemption",
+    "Redeem an invite with the lookup key its link derives, the join proof, the redeemer's first id and its card's box",
+    {
+      ...appOnly,
+      proof: true,
+      bodyLimit: 4096,
+      body: postRedemptionBodySchema,
+    },
+  ),
+  // From 1.76 (rules 229 to 233): a look before joining, which changes nothing and takes no proof; "Not them"; the redeemer's redemptions;
+  // contact rows and their cards. `list_redemptions`'s path never matches an invite id, which is 22 characters.
+  route("post_invite_peek", "POST", "/v1/invites/{invite}/peek", "Look at an invite before joining: its card and the inviter's record; changes nothing", {
+    ...appOnly,
+    bodyLimit: 1024,
+    body: postInvitePeekBodySchema,
+  }),
+  route("post_invite_undo", "POST", "/v1/invites/{invite}/undo", "Not them: undo a redemption of the user's invite within 30 days of it", {
     ...appOnly,
     proof: true,
-    bodyLimit: 1024,
-    body: postRedemptionBodySchema,
+  }),
+  route("list_redemptions", "GET", "/v1/invites/redeemed", "The kept invites the user used, newest first, with whether each was undone", {
+    ...appOnly,
+    query: { after: pathParams.invite, limit: decimal(1, 100) },
+  }),
+  route("list_contacts", "GET", "/v1/contacts", "The user's own contact rows, by the contact's account id's bytes", {
+    ...appOnly,
+    query: { after: pathParams.account, limit: decimal(1, CONTACT_LIMITS.listPage) },
+  }),
+  route("delete_contact", "DELETE", "/v1/contacts/{account}", "Delete the user's row naming an account, and the user's card to it", {
+    ...appOnly,
+    proof: true,
+  }),
+  route("put_contact_cards", "PUT", "/v1/contact-cards", "Store the user's card boxes to contacts its rows name, the highest rev kept", {
+    ...appOnly,
+    proof: true,
+    bodyLimit: 262_144,
+    body: putContactCardsBodySchema,
+  }),
+  route("list_contact_cards", "GET", "/v1/contact-cards", "The card boxes written to the user by accounts its rows name, by seq", {
+    ...appOnly,
+    query: { after: decimal(0, MAX_INT), limit: decimal(1, CONTACT_LIMITS.cardsPage) },
   }),
   // From 1.54 (rules 203 to 207 and 209; rule 208's route, `get_evidence`, is at the end, from 1.74): the person record. `get_people_self` comes
   // before `get_person`, whose path would take `self` as an account.

@@ -29,13 +29,15 @@ import { deleteBlock, listBlocks, putBlock } from "./v1/blocks.ts";
 import { getBundle, postBundleHead } from "./v1/bundle.ts";
 import { postCancel } from "./v1/cancels.ts";
 import { ChainCache } from "./v1/chains.ts";
+import { listContactCards, putContactCards } from "./v1/contact-cards.ts";
+import { deleteContact, listContacts } from "./v1/contacts.ts";
 import { deleteDeletion, type EdgeWipe, getDeletion, type PurgePass, postDeletion, purgeDue } from "./v1/deletion.ts";
 import { deleteDeposit, getDeposit, putDeposit, sweepDeposits } from "./v1/deposits.ts";
 import { deleteDevice, getDevices, putDevice, sweepLogins } from "./v1/devices.ts";
 import { getEvidence } from "./v1/evidence.ts";
 import { type NoticeSender, postFeedback, sweepFeedback } from "./v1/feedback.ts";
 import { postIntent, sweepIntents } from "./v1/intents.ts";
-import { deleteInvite, listInvites, postInvite, postRedemption, sweepInvites } from "./v1/invites.ts";
+import { deleteInvite, listInvites, listRedemptions, postInvite, postInvitePeek, postInviteUndo, postRedemption, sweepInvites } from "./v1/invites.ts";
 import { getJoinNotice, type JoinNoticeLimits, postJoinNotice, sweepJoinNotices } from "./v1/join-notice.ts";
 import { pairingHandlers, sweepPairingIds, sweepPairings } from "./v1/pairings.ts";
 import { getPeopleSelf, getPerson, listCards, putCard, putLine, sweepPersonRecords } from "./v1/person-record.ts";
@@ -210,6 +212,13 @@ export function createBackend<Settings extends object>(deps: BackendDeps<Setting
     delete_invite: deleteInvite(pool),
     list_invites: listInvites(pool),
     post_redemption: postRedemption(invites),
+    post_invite_peek: postInvitePeek(invites),
+    post_invite_undo: postInviteUndo(pool),
+    list_redemptions: listRedemptions(pool),
+    list_contacts: listContacts(pool),
+    delete_contact: deleteContact(pool),
+    put_contact_cards: putContactCards(pool),
+    list_contact_cards: listContactCards(pool),
     put_card: putCard(store),
     put_line: putLine({ ...store, ...(deps.lineAttemptsPerHour === undefined ? {} : { lineAttemptsPerHour: deps.lineAttemptsPerHour }) }),
     get_person: getPerson({ ...people, ...(deps.personReadsPerHour === undefined ? {} : { readsPerHour: deps.personReadsPerHour }) }),

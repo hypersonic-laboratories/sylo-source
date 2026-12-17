@@ -114,6 +114,8 @@ vi.mock("@/core/platform/storage", () => ({
   },
   phoneRawStore: () => ({}),
   replaceStore: () => world.log.push("store.replace"),
+  leaveStore: () => world.log.push("store.leave"),
+  serverStore: () => ({ server: true }),
   eraseServerNamespace: async () => {
     world.log.push("namespace.erase");
     if (world.eraseFails) throw new Error("the store stopped");
@@ -142,8 +144,9 @@ vi.mock("@/core/auth/credentials", () => ({
     sessions === undefined ? undefined : async () => sessions.edgeToken(),
   heldEdgeToken: (_credential: unknown, sessions: unknown) => (sessions === undefined ? undefined : () => undefined),
   saveCredential: async () => undefined,
-  forgetCredential: async () => {
-    world.log.push("forgetCredential");
+  forgetCredential: async (store: { server?: true }) => {
+    world.log.push(store.server === true ? "server.forgetCredential" : "forgetCredential");
+    if (store.server === true && world.eraseFails) throw new Error("the store stopped");
   },
 }));
 vi.mock("@/core/auth/refusals", () => ({
@@ -307,7 +310,11 @@ vi.mock("@/auth/endSession", () => ghost.module());
 vi.mock("@/boot/keep/app", () => ghost.module());
 vi.mock("@/core/app-presence-platform", () => ghost.module());
 vi.mock("@/core/auth/account-facts", () => ghost.module());
-vi.mock("@/core/auth/pending-sign-in", () => ghost.module());
+vi.mock("@/core/auth/pending-sign-in", () => ({
+  forgetPendingSignIn: async (store: { server?: true }) => {
+    if (store.server === true) world.log.push("server.forgetPending");
+  },
+}));
 vi.mock("@/core/auth/phone-step", () => ghost.module());
 vi.mock("@/core/billing/billing-api", () => ghost.module());
 vi.mock("@/core/billing/billing-client", () => ghost.module());
@@ -620,10 +627,61 @@ describe("a server of the person's own", () => {
     await sessionOwner.chooseServer({ pin: PIN } as never);
     await settle();
     expect(world.log.filter((line) => /^(pin|device|store)\./.test(line)).slice(0, 4)).toEqual(["pin.save", "device.close", "pin.adopt", "store.replace"]);
+    // a sign-in an earlier build left under the server's name goes before the pin is there to find it
+    const cleared = ["server.forgetCredential", "server.forgetPending", "pin.save"];
+    expect(world.log.filter((line) => cleared.includes(line))).toEqual(cleared);
     expect(world.endpointPins).toEqual([undefined, PIN]);
     expect(sessionOwner.server.get()).toBe(PIN);
     expect(world.readKept).toBe(readsBefore + 1);
     expect(useSession.getState().loaded).toBe(true);
+  });
+
+  it("is not chosen where a sign-in under its name can't be cleared: no pin is written", async () => {
+    world.offers = true;
+    world.eraseFails = true;
+    const { sessionOwner } = await launch(undefined);
+    world.log.length = 0;
+    await expect(sessionOwner.chooseServer({ pin: PIN } as never)).rejects.toThrow();
+    expect(world.log).not.toContain("pin.save");
+    expect(sessionOwner.server.get()).toBeUndefined();
+  });
+
+  it("takes a session only where it was made: one that comes after the person chose or left a server is ended there and signs nobody in", async () => {
+    world.offers = true;
+    const { sessionOwner, useSession } = await launch(undefined);
+    const onCloud = useSession.getState().signIn;
+    await sessionOwner.chooseServer({ pin: PIN } as never);
+    await settle();
+    world.signedOutAt.length = 0;
+    world.log.length = 0;
+    onCloud(A as never);
+    // nor is it found in the cloud's store later, where the page may have kept it
+    expect(world.log).toEqual(["forgetCredential"]);
+    expect(useSession.getState().credential).toBeUndefined();
+    expect(world.signedOutAt).toEqual([A.session]);
+    // the server moving to another address keeps its sign-in, so a session made just before the move still counts
+    const onServer = useSession.getState().signIn;
+    await sessionOwner.changeServer({ pin: { ...PIN, origin: "https://203.0.113.5" } } as never);
+    await settle();
+    onServer(A as never);
+    expect(useSession.getState().credential).toBe(A);
+    sessionOwner.signOut();
+    await sessionOwner.leaveServer();
+    await settle();
+    onServer(A as never);
+    expect(useSession.getState().credential).toBeUndefined();
+    expect(sessionOwner.server.get()).toBeUndefined();
+  });
+
+  it("replaces the store when a server is chosen or moves, and closes it when one is left", async () => {
+    world.offers = true;
+    const { sessionOwner } = await launch(undefined);
+    world.log.length = 0;
+    await sessionOwner.chooseServer({ pin: PIN } as never);
+    await settle();
+    await sessionOwner.leaveServer();
+    await settle();
+    expect(world.log.filter((line) => line.startsWith("store."))).toEqual(["store.replace", "store.leave"]);
   });
 
   it("is chosen only signed out, and only once", async () => {

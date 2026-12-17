@@ -35,6 +35,11 @@ const DEVICE_TERMS: TermsLocal = {
   keep: (version) => useOnboarding.getState().set({ termsVersion: version }),
 };
 
+/** Records the person's agreement to the current Terms here and at the backend: what an invite or a join refused `terms_required` asks first. */
+export function agreeToTerms(): Promise<boolean> {
+  return acceptTerms(useSession.getState().people, DEVICE_TERMS, TERMS_VERSION);
+}
+
 /** Settles the Terms once the session can record them, and shows the sheet when it is to be asked. */
 export function TermsSheetHost() {
   const people = useSession((s) => s.people);

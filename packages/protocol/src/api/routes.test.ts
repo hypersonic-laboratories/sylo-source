@@ -153,30 +153,76 @@ describe("decodeRequest", () => {
     });
   });
 
-  test("takes an invite's id, kind and lookup, and a redemption's lookup key, and nothing an invite's secret or MAC key could ride in (rules 186 to 188)", () => {
+  test("takes an invite's id, kind, lookup and card box, and a redemption's lookup key, join proof, first id and card box, and nothing an invite's secret or MAC key could ride in (rules 186 to 188)", () => {
     const id = encodeBase64url(new Uint8Array(16).fill(4));
     const lookup = encodeBase64url(new Uint8Array(32).fill(5));
-    const invite = { id, kind: "person", lookup };
+    const box = encodeBase64url(new Uint8Array(1024).fill(6));
+    const invite = { id, kind: "person", lookup, card: box };
     const post = (target: string, body: unknown) => decodeRequest({ credentials: "bearer", method: "POST", target, proof: "AAAA", body: JSON.stringify(body) });
     expect(post("/v1/invites", invite)).toMatchObject({
       ok: true,
-      body: { id: new Uint8Array(16).fill(4), kind: "person", lookup: new Uint8Array(32).fill(5) },
+      body: { id: new Uint8Array(16).fill(4), kind: "person", lookup: new Uint8Array(32).fill(5), card: new Uint8Array(1024).fill(6) },
     });
     for (const body of [
       { ...invite, kind: "group" },
       { ...invite, secret: lookup },
       { ...invite, mac_key: lookup },
       { ...invite, lookup_key: lookup },
+      { id, kind: "person", lookup },
+      { ...invite, card: encodeBase64url(new Uint8Array(1025)) },
+      { ...invite, card: "" },
     ]) {
-      expect(post("/v1/invites", body), JSON.stringify(body)).toEqual({ ok: false, code: "invalid_request" });
+      expect(post("/v1/invites", body), JSON.stringify(body).slice(0, 80)).toEqual({ ok: false, code: "invalid_request" });
     }
     const redemption = `/v1/invites/${id}/redemption`;
-    expect(post(redemption, { lookup_key: lookup })).toMatchObject({ ok: true, params: { invite: id }, body: { lookup_key: new Uint8Array(32).fill(5) } });
-    for (const body of [{ lookup_key: lookup, mac: lookup }, { lookup_key: lookup, proof: lookup }, { lookup }]) {
+    const joined = { lookup_key: lookup, proof: lookup, first: lookup, card: encodeBase64url(new Uint8Array(40).fill(7)) };
+    expect(post(redemption, joined)).toMatchObject({
+      ok: true,
+      params: { invite: id },
+      body: { lookup_key: new Uint8Array(32).fill(5), proof: new Uint8Array(32).fill(5), first: new Uint8Array(32).fill(5), card: new Uint8Array(40).fill(7) },
+    });
+    for (const body of [
+      { ...joined, mac: lookup },
+      { lookup_key: lookup },
+      { lookup },
+      { ...joined, proof: encodeBase64url(new Uint8Array(31)) },
+      { ...joined, first: encodeBase64url(new Uint8Array(33)) },
+    ]) {
       expect(post(redemption, body), JSON.stringify(body)).toEqual({ ok: false, code: "invalid_request" });
     }
-    expect(post(`/v1/invites/${id.slice(0, 21)}/redemption`, { lookup_key: lookup })).toEqual({ ok: false, code: "invalid_request" });
+    expect(post(`/v1/invites/${id.slice(0, 21)}/redemption`, joined)).toEqual({ ok: false, code: "invalid_request" });
     expect(decodeRequest({ credentials: "signature", method: "GET", target: "/v1/invites" })).toEqual({ ok: false, code: "caller_not_allowed" });
+  });
+
+  test("takes a look with no proof and a lookup key and optional n, an undo and a contact delete with a proof, and card entries without a reader twice (rules 229 to 233)", () => {
+    const id = encodeBase64url(new Uint8Array(16).fill(4));
+    const key = encodeBase64url(new Uint8Array(32).fill(5));
+    const peek = (body: unknown, withProof?: string) =>
+      decodeRequest({
+        credentials: "bearer",
+        method: "POST",
+        target: `/v1/invites/${id}/peek`,
+        body: JSON.stringify(body),
+        ...(withProof === undefined ? {} : { proof: withProof }),
+      });
+    expect(peek({ lookup_key: key, n: 4_294_967_295 })).toMatchObject({ ok: true, body: { n: 4_294_967_295 } });
+    expect(peek({ lookup_key: key, n: 4_294_967_296 })).toEqual({ ok: false, code: "invalid_request" });
+    expect(peek({ lookup_key: key }, "AAAA")).toEqual({ ok: false, code: "invalid_request" });
+    expect(decodeRequest({ credentials: "bearer", method: "POST", target: `/v1/invites/${id}/undo` })).toEqual({ ok: false, code: "proof_required" });
+    expect(decodeRequest({ credentials: "bearer", method: "GET", target: "/v1/invites/redeemed?limit=100" })).toMatchObject({
+      ok: true,
+      params: { limit: 100 },
+    });
+    expect(decodeRequest({ credentials: "bearer", method: "DELETE", target: `/v1/contacts/${key}`, proof: "AAAA" })).toMatchObject({ ok: true });
+    const entry = (fill: number, rev = 1) => ({ to: encodeBase64url(new Uint8Array(32).fill(fill)), rev, card: encodeBase64url(new Uint8Array(8)) });
+    const put = (cards: unknown) =>
+      decodeRequest({ credentials: "bearer", method: "PUT", target: "/v1/contact-cards", proof: "AAAA", body: JSON.stringify({ cards }) });
+    expect(put(Array.from({ length: 100 }, (_, index) => entry(index)))).toMatchObject({ ok: true });
+    for (const cards of [[], Array.from({ length: 101 }, (_, index) => entry(index)), [entry(1), entry(1, 2)], [entry(1, 0)], [entry(1, 4_294_967_296)]]) {
+      expect(put(cards)).toEqual({ ok: false, code: "invalid_request" });
+    }
+    expect(decodeRequest({ credentials: "bearer", method: "GET", target: `/v1/contact-cards?after=${Number.MAX_SAFE_INTEGER}` })).toMatchObject({ ok: true });
+    expect(decodeRequest({ credentials: "bearer", method: "GET", target: "/v1/contact-cards?since=0" })).toEqual({ ok: false, code: "invalid_request" });
   });
 
   test("reads a Terms version as a day of the Gregorian calendar (rule 185)", () => {
@@ -262,6 +308,9 @@ describe("the route table", () => {
       "post_invite",
       "delete_invite",
       "post_redemption",
+      "post_invite_undo",
+      "delete_contact",
+      "put_contact_cards",
       "put_card",
       "put_line",
       "post_slack_link_confirm",
@@ -409,7 +458,7 @@ describe("the route table", () => {
   });
 
   test("every refusal has a 4xx status", () => {
-    expect(apiErrorCodes).toHaveLength(75);
+    expect(apiErrorCodes).toHaveLength(77);
     for (const code of apiErrorCodes) {
       expect(errorStatuses[code]).toBeGreaterThanOrEqual(400);
       expect(errorStatuses[code]).toBeLessThan(500);

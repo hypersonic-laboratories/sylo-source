@@ -57,8 +57,8 @@ Each is read when the app is bundled, and ships in it.
 | `EXPO_PUBLIC_API_URL` | The backend to sign in at (`https://`, or `http://` on this machine); local defaults to `http://127.0.0.1:8080`, production to its own, and a production build doesn't start with another |
 | `EXPO_PUBLIC_GLITCHTIP_DSN` | Our GlitchTip's DSN for the app's project; without it, nothing is reported. Production takes only `errors.sylo.im`, other builds also the address Railway generates for it |
 | `EXPO_PUBLIC_SYLO_RELEASE` | The commit the build is from, for error events and the developer screen |
-| `EXPO_PUBLIC_SYLO_BUILD_PROFILE` | The EAS build profile (`staging`, `testflight`, `play`, `review`, or `production`), which `scripts/eas-ship.sh` writes for a native build alone: an update is one bundle for every profile, so the developer screen remembers what the build's own launch said |
-| `EXPO_PUBLIC_SYLO_STORE` | `1` in the `testflight`, `play` and `review` profiles of `eas.json`, in production's (`eas.production.json`) and nowhere else: a build for a store shows no Hub (`RELEASE.hub`). The three profiles of `eas.json` take staging's environment, whose seed is signed by a key held on a maintainer's Mac; production's takes production's environment and leaves the Hub out all the same, with the rest of what a store build's first version leaves out. An update brought to such a build carries no marker, so it goes by the remembered build profile (`src/features/hub/store-build.ts`) |
+| `EXPO_PUBLIC_SYLO_BUILD_PROFILE` | The EAS build profile (`staging`, `testflight`, `play`, `review`, or `production`), which `scripts/eas-ship.sh` writes for a native build alone: an update doesn't name one, so the developer screen remembers what the build's own launch said |
+| `EXPO_PUBLIC_SYLO_STORE` | `1` in the `testflight`, `play` and `review` profiles of `eas.json`, in production's (`eas.production.json`) and nowhere else: a build for a store shows no Hub (`RELEASE.hub`). The three profiles of `eas.json` take staging's environment, whose seed is signed by a key held on a maintainer's Mac; production's takes production's environment and leaves the Hub out all the same, with the rest of what a store build's first version leaves out. An update is made under the settings of the store build it is for, so it carries the marker too; one published without it goes by the remembered build profile (`src/features/hub/store-build.ts`) |
 | `EXPO_PUBLIC_FIREBASE_API_KEY` | The Firebase project's web API key, for the phone check after email sign-in. Public, but the secret scan refuses Google API keys in the repository; without it there's no phone step |
 | `EXPO_PUBLIC_PHONE_STEP` | `on` or `off` over the environment's phone check: on for staging and production, off locally (`src/core/config/firebase.ts`) |
 | `EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN`, `EXPO_PUBLIC_FIREBASE_PROJECT_ID`, `EXPO_PUBLIC_FIREBASE_APP_ID` | A production build's own Firebase web app, with `EXPO_PUBLIC_FIREBASE_API_KEY`: all public. Production's project is written nowhere in the repository, and a production web build with one of the four missing doesn't start (it says which), unless `EXPO_PUBLIC_PHONE_STEP=off`; it never uses staging's project. No other build reads them |
@@ -133,8 +133,9 @@ eas build --platform ios --profile sylo-dev --no-wait
 ```
 
 `eas device:create` is the UDID insertion point and is the one command to run once the UDID is at hand; the build's page (and its email) then
-holds an install link for that device. The build follows the `staging` channel like every non-review build, so its JavaScript updates over the
-air, and its native changes need a new `sylo-dev` build (which `eas device:create` already covers for this device).
+holds an install link for that device. The build follows the `staging` channel like every non-review build, but staging's updates are made for
+the TestFlight and Play builds, whose fingerprint it doesn't have, so it takes none: any change needs a new `sylo-dev` build (which `eas
+device:create` already covers for this device).
 
 ## Notifications
 
@@ -230,9 +231,10 @@ and all but `review` follow the `staging` update channel:
 Production's store build is not one of these: its one profile, `production`, is in `eas.production.json`, talks to production alone and takes
 no update ([Production's store build](#productions-store-build)).
 
-A push to `main` that changes the app publishes an update to `staging`, and starts no native build. An update reaches only the builds with
-its fingerprint (everything native: dependencies, config, plugins, and the crypto core's Rust sources and the media below, which
-`fingerprint.config.js` adds), so after a native change it reaches no installed build until a new one is made. When no TestFlight or Play
+A push to `main` that changes the app publishes an update to `staging`, and starts no native build. Each platform's is made under the settings of
+its store build in `eas.json` (`testflight`, `play`), as `EXPO_PUBLIC_SYLO_STORE` changes the fingerprint: a staging build installed from a link has
+another one and takes no update. An update reaches only the builds with its fingerprint (everything native: dependencies, config, plugins, and
+the crypto core's Rust sources and the media below, which `fingerprint.config.js` adds), so after a native change it reaches no installed build until a new one is made. When no TestFlight or Play
 build has the fingerprint, the push's run ends with a warning saying so: that's the cue to start one. Updates are free to publish; EAS
 charges for each native build, so native builds start by hand ([Start a native build](#start-a-native-build)), and each night for TestFlight
 and Play, each only when no build of its kind has `main`'s fingerprint, so a night after no native change builds nothing. iOS takes part in
@@ -320,8 +322,8 @@ Native builds start by hand, from `main`; any maintainer can start one. No deplo
 Play's when due, so a native change reaches testers the next night without one; start one by hand to have it sooner. Staging's link-installed
 builds and review builds start by hand alone. Start one after a change that needs it: the push's run warned
 that no TestFlight or Play build has the commit's native fingerprint, or the change is native (a dependency, the app's config or plugins,
-the creatures, stickers or empty-state art, the crypto core). A change to JavaScript alone needs none: its update reaches every build with
-the same fingerprint within minutes.
+the creatures, stickers or empty-state art, the crypto core). A change to JavaScript alone needs none: its update reaches every TestFlight and Play
+build with the same fingerprint within minutes.
 
 In GitHub, **Actions → app → Run workflow**, branch `main`, tick what you need, then **Run workflow**. Each box builds its own kind alone:
 

@@ -202,9 +202,7 @@ describe("review builds", () => {
       encoding: "utf8",
     });
     expect(printed.split("\n").filter(Boolean).sort()).toEqual(["EXPO_PUBLIC_SYLO_STORE=1", "SYLO_APP_PROFILE=staging"]);
-    const body = (read("apps/app/scripts/eas-ship.sh").split("\nupdate_review() {")[1] ?? "").split("\n}")[0] ?? "";
-    expect(body.indexOf("export_profile_env review")).toBeGreaterThan(0);
-    expect(body.indexOf("export_profile_env review")).toBeLessThan(body.indexOf("fingerprint_of"));
+    // that the review update is checked and published under them is eas-ship.test.ts's
   });
 
   it("go to TestFlight, and to Play's internal testing, as TestFlight's and Play's builds do", () => {

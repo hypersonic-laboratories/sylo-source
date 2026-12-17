@@ -2,7 +2,7 @@
 // and a refused one keeps the row.
 import { describe, expect, it } from "vitest";
 import type { Block, PeopleAnswer, PeopleBackend } from "@/core/people/backend";
-import { blockRow, blocksView, createBlocks, shortAccount } from "./blocks";
+import { blockRow, blocksView, createBlocks } from "./blocks";
 
 // made-up account ids: b64u of 32 bytes
 const A = `${"Q".repeat(42)}E`;
@@ -51,7 +51,12 @@ describe("the list", () => {
     expect(view.kind).toBe("list");
     if (view.kind !== "list") return;
     expect(view.rows.map((row) => row.account)).toEqual([B, A]);
-    expect(view.rows[1]).toEqual({ account: A, title: "Account QQQQQQ…QQQE", line: "Blocked Nov 2, 2026", unblockName: "Unblock account QQQQQQ…QQQE" });
+    expect(view.rows[1]).toEqual({
+      account: A,
+      title: "Someone you blocked",
+      line: "Blocked Nov 2, 2026",
+      unblockName: "Unblock someone you blocked on Nov 2, 2026",
+    });
   });
 
   it("says why there is no list: no answer, or no session or device that can ask", async () => {
@@ -124,9 +129,80 @@ describe("Unblock", () => {
 });
 
 describe("a row's words", () => {
-  it("shortens an account id to its start and end, and leaves a short one whole", () => {
-    expect(shortAccount(A)).toBe("QQQQQQ…QQQE");
-    expect(shortAccount("abc")).toBe("abc");
+  it("never shows an account id: someone with no name kept is someone you blocked", () => {
+    const { account: _kept, ...shown } = blockRow({ account: A, at: 1 });
+    expect(JSON.stringify(shown)).not.toContain("QQQ");
+    expect(blockRow({ account: A, at: 1 }).title).toBe("Someone you blocked");
     expect(blockRow({ account: B, at: Date.UTC(2026, 0, 5, 12) }).line).toBe("Blocked Jan 5, 2026");
+  });
+});
+
+describe("names kept for blocked contacts", () => {
+  it("names a row by the card it last showed, and forgets that name once the person is unblocked", async () => {
+    const at = Date.UTC(2026, 11, 16, 12);
+    const forgot: string[] = [];
+    const links = {
+      blockedNames: async () => new Map([[A, { name: "Sam", creature: "fox" }]]),
+      forgetBlockedName: async (account: string) => {
+        forgot.push(account);
+        return { ok: true as const };
+      },
+    };
+    const { people } = backend({
+      ok: true,
+      value: [
+        { account: A, at },
+        { account: B, at: at - 1 },
+      ],
+    });
+    const store = createBlocks(() => people, { links: () => links });
+    await store.getState().load();
+    const view = blocksView(store.getState());
+    expect(view.kind === "list" ? view.rows.map((row) => [row.title, row.unblockName, row.creature]) : []).toEqual([
+      ["Sam", "Unblock Sam", "fox"],
+      ["Someone you blocked", "Unblock someone you blocked on Dec 16, 2026", undefined],
+    ]);
+    expect(await store.getState().unblock(A)).toBe(true);
+    await Promise.resolve();
+    expect(forgot).toEqual([A]);
+  });
+
+  it("keeps the name when the unblock didn't go through", async () => {
+    const forgot: string[] = [];
+    const links = {
+      blockedNames: async () => new Map([[A, { name: "Sam", creature: "fox" }]]),
+      forgetBlockedName: async (account: string) => {
+        forgot.push(account);
+        return { ok: true as const };
+      },
+    };
+    const { people } = backend({ ok: true, value: [{ account: A, at: 1 }] }, { ok: false, reason: "network" });
+    const store = createBlocks(() => people, { links: () => links });
+    await store.getState().load();
+    expect(await store.getState().unblock(A)).toBe(false);
+    expect(forgot).toEqual([]);
+    expect(blockRow({ account: A, at: 1 }, { name: "", creature: "fox" }).title).toBe("Someone you blocked");
+  });
+});
+
+describe("names kept for people no longer blocked", () => {
+  it("are let go when the list is read, so an Unblock whose forgetting didn't finish is finished then", async () => {
+    const forgot: string[] = [];
+    const links = {
+      blockedNames: async () =>
+        new Map([
+          [A, { name: "Sam", creature: "fox" }],
+          [B, { name: "Kim", creature: "owl" }],
+        ]),
+      forgetBlockedName: async (account: string) => {
+        forgot.push(account);
+        return { ok: true as const };
+      },
+    };
+    const { people } = backend({ ok: true, value: [{ account: A, at: 1 }] });
+    const store = createBlocks(() => people, { links: () => links });
+    await store.getState().load();
+    await Promise.resolve();
+    expect(forgot).toEqual([B]);
   });
 });

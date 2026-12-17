@@ -131,6 +131,9 @@ import s590 from "@/screens/settings/model-local";
 import s507 from "@/screens/settings/model-remove";
 import s72 from "@/screens/settings/name";
 import s73 from "@/screens/settings/never-fill";
+import s9814 from "@/screens/settings/people/[id]";
+import s9815 from "@/screens/settings/people/card";
+import s9813 from "@/screens/settings/people/index";
 import s74 from "@/screens/settings/permissions";
 import s75 from "@/screens/settings/phone";
 import s76 from "@/screens/settings/plan";
@@ -139,6 +142,7 @@ import s9812 from "@/screens/settings/privacy";
 import s78 from "@/screens/settings/recovery-words";
 import s79 from "@/screens/settings/report";
 import s80 from "@/screens/settings/routines";
+import s9816 from "@/screens/settings/sharing";
 import s700 from "@/screens/settings/slack";
 import s9001 from "@/screens/settings/sparks-usage";
 import s9002 from "@/screens/settings/sparks-usage-apps";
@@ -278,6 +282,10 @@ export const SCREENS: Record<string, () => React.ComponentType> = {
   "settings/calls/index": () => s99,
   "settings/legal": () => s67,
   "settings/privacy": () => s9812,
+  "settings/people/index": () => s9813,
+  "settings/people/[id]": () => s9814,
+  "settings/people/card": () => s9815,
+  "settings/sharing": () => s9816,
   "settings/logins": () => s68,
   "settings/logout": () => s69,
   "settings/look": () => s70,

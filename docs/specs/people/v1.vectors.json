@@ -6507,7 +6507,7 @@
     },
     {
       "id": "store-1000th-envelope",
-      "description": "With 999 envelopes stored, held to no limit, one more is taken",
+      "description": "With 999 envelopes stored, one more is taken: a hard bound, which the 500 held comes before since every id counts as held to its exp",
       "operation": "peer_store",
       "inputs": {
         "state": {
@@ -6538,7 +6538,7 @@
     },
     {
       "id": "store-1000th-envelope-blocked",
-      "description": "With 999 envelopes stored, held to no limit, one more is taken, from a blocked sender",
+      "description": "With 999 envelopes stored, one more is taken: a hard bound, which the 500 held comes before since every id counts as held to its exp, from a blocked sender",
       "operation": "peer_store",
       "inputs": {
         "state": {
@@ -6569,7 +6569,7 @@
     },
     {
       "id": "store-1000th-envelope-unadmitted",
-      "description": "With 999 envelopes stored, held to no limit, one more is taken, from a sender that isn't admitted",
+      "description": "With 999 envelopes stored, one more is taken: a hard bound, which the 500 held comes before since every id counts as held to its exp, from a sender that isn't admitted",
       "operation": "peer_store",
       "inputs": {
         "state": {
@@ -7170,51 +7170,8 @@
       "expected": { "answer": "held", "stored": true }
     },
     {
-      "id": "shadow-held-freed",
-      "description": "A blocked sender's 100 held, then an opening pass that could have opened them: none counts as held, and its next item is held",
-      "operation": "peer_store",
-      "inputs": {
-        "state": {
-          "production": false,
-          "account": { "hex": "e18e3235936e265c96ae325e1957310a0371a79e94f5ebdaa8c879fb9affcfca" },
-          "chain": "held",
-          "peers": {
-            "rotation": 0,
-            "epochs": [{ "epoch": 1, "kid": { "hex": "66ee73ecf2c5d83135aa3d966eaab033e75408d894788affa13d7eafb2077f01" }, "from": 1797408000000 }]
-          },
-          "blocked": [{ "hex": "d8e8802a6c082caa6addb662f25c8fce6324eb5786a01b5775bb3cb884198e86" }],
-          "admitted": [
-            { "hex": "d8e8802a6c082caa6addb662f25c8fce6324eb5786a01b5775bb3cb884198e86" },
-            { "hex": "204f0b05cb8fe6ba434383fb0d7ea675d16ab36e10554a06c05591ffe62b143a" }
-          ],
-          "totals": { "day": 20833, "items": 0, "held": 0, "stored": 0 },
-          "senders": [
-            {
-              "account": { "hex": "d8e8802a6c082caa6addb662f25c8fce6324eb5786a01b5775bb3cb884198e86" },
-              "calls": [],
-              "day": 20833,
-              "items": 0,
-              "charged": 0,
-              "held": 0,
-              "held_charged": 0,
-              "kept": 0,
-              "stored": 0
-            }
-          ],
-          "sender_rows": 0,
-          "seen": []
-        },
-        "from": { "hex": "d8e8802a6c082caa6addb662f25c8fce6324eb5786a01b5775bb3cb884198e86" },
-        "envelope": {
-          "hex": "a761760163637478a66261741b000001a3185c4c1862696450ba4c05e1c8d7de9f78bcbfd7498b1d2562746f5820e18e3235936e265c96ae325e1957310a0371a79e94f5ebdaa8c879fb9affcfca636578701b000001a31d82ac006375736569706565722d6974656d6466726f6d5820d8e8802a6c082caa6addb662f25c8fce6324eb5786a01b5775bb3cb884198e8663656e6358209febf2e11ddd06de58046093a9835323f61bab576a5319fa381cd35ddc43115f636b656d1820636b6964582066ee73ecf2c5d83135aa3d966eaab033e75408d894788affa13d7eafb2077f01647479706568656e76656c6f7065647772617058504690d11e4368d06126c9d97b29e19177bc25afd45df9377e72f8776202d776bbeee560b94b070008bfe0a665dde7bd81b43405f71d8dcb1aebd2826eb0101b821ac16737a36736abf2d553a558e57622fe301c738ba78353f693873e9343b1eccd1c9ab943c42523a5bd28e7f061b92d11bc17fd0a345148bfdf8f25217cb579601687c3ff574a941da0eb36876e22d6b64aa2aebf087368ba20d9d8a00f3c71c50643da447bfb5d875eed078a86a4d32b786acd532a243879bb805fc55569617cfd7010b841d2cc29117c2bc60642a37db1839ca9053cd0e0cd69311750996ffb67e914b823d5f20d91efb4119cb8fc6ac0452332e9894db6d1c4d9bab034f11dc797748e6b579a6f3e23b2294c98408d77cffb25da9ddd5be965e33274cee97cf997497f7452ff"
-        },
-        "now": 1800000000000
-      },
-      "expected": { "answer": "held", "stored": false }
-    },
-    {
       "id": "shadow-held-kept",
-      "description": "With no pin its 100 count as held until each id's exp: busy, as an unblocked sender with no pin",
+      "description": "Its 100 count as held until each id's exp, whatever a pass did with them: busy, as for any sender, a contact whose items opened among them",
       "operation": "peer_store",
       "inputs": {
         "state": {

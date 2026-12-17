@@ -147,6 +147,11 @@ function SettingsStack() {
       <Stack.Screen name="legal" options={{ title: t`Legal info` }} />
       <Stack.Screen name="privacy" options={{ title: t`Privacy` }} />
       <Stack.Screen name="blocked" options={{ title: t`Blocked people` }} />
+      <Stack.Screen name="sharing" options={{ title: t`Sharing` }} />
+      {/* People (multiplayer): the list, a contact's page (its title is their name) and My card */}
+      <Stack.Screen name="people/index" options={{ title: t`People` }} />
+      <Stack.Screen name="people/[id]" options={{ title: "" }} />
+      <Stack.Screen name="people/card" options={{ title: t`My card` }} />
       {/* every route that draws its own sheet, the app's one sheet (a transparent modal), from the one list a link reads to open Settings over the page
           the person was on (nav/settings-links): a route is a sheet by being in it. Before a provider's sign-in (connect-sheet), a disconnect, a custom
           word, a detail, Computer use's setup, Sylo in Chrome, adding / fixing / removing a model and a connection's detail, one event of Activity, a

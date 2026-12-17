@@ -92,9 +92,21 @@ import { JoinAskWatch, joinNoticeRoutes } from "@/core/pairing/join-notice";
 import { placeForCode } from "@/core/pairing/open-approvers";
 import type { PairingSources } from "@/core/pairing/use-pairing";
 import { ContactsClient } from "@/core/people/contacts-client";
+import { createPeople } from "@/core/people/people";
 import { startPinKeeper } from "@/core/people/pin-keeper";
 import { blocksTellSylo } from "@/core/people/told-blocks";
-import { deviceStore, eraseServerNamespace, installPins, leavesKept, phoneRawStore, replaceStore, sharesPhone, signedInHere } from "@/core/platform/storage";
+import {
+  deviceStore,
+  eraseServerNamespace,
+  installPins,
+  leaveStore,
+  leavesKept,
+  phoneRawStore,
+  replaceStore,
+  serverStore,
+  sharesPhone,
+  signedInHere,
+} from "@/core/platform/storage";
 import { standingOf } from "@/core/recovery/standing";
 import { lockRecipient } from "@/core/routines/key-set";
 import { routinesCore } from "@/core/routines/use-routines";
@@ -255,6 +267,8 @@ type Install = {
   readonly device: ReturnType<typeof thisDevice> | undefined;
   readonly wipes: HeldWipes;
   readonly enroll: ReturnType<typeof enrollOrSignInAgain> | undefined;
+  /** The sign-in the session publishes: a session this install's backend made signs in here alone (`SessionOwner.signInFrom`). */
+  readonly signIn: (credential: Credential) => void;
 };
 
 /** The same person on the same account: a credential that is another session of it is not another person's. */
@@ -379,7 +393,9 @@ class SessionOwner {
     this.#unwatchGate?.();
     this.serverCheck.set(undefined);
     this.#unwatchGate = gate?.subscribe(() => this.serverCheck.set(gate.last()));
-    this.#install = { pin, gate, send: watched, store, homeTickets: new TicketShelf(store), endpoints, isCompanion, refusals, client, device, wipes, enroll };
+    const signIn = (credential: Credential) => this.#signInFrom({ pin, client, store }, credential);
+    const homeTickets = new TicketShelf(store);
+    this.#install = { pin, gate, send: watched, store, homeTickets, endpoints, isCompanion, refusals, client, device, wipes, enroll, signIn };
     this.server.set(pin);
     this.#base = createHost((h) => installBody(h, this, this.#install as Install));
     this.#base.run();
@@ -414,7 +430,7 @@ class SessionOwner {
    * Throws the install away whole and builds it again from `pin`, which the caller wrote first: the account's run ends first (every effect
    * cleaned up), then the install's, the device's keys leave memory, and the store is made again for the namespace `pin` names.
    */
-  #rebuild(pin: Pin | undefined): void {
+  #rebuild(pin: Pin | undefined, newStore: () => void = replaceStore): void {
     const was = this.#install;
     this.#leaveStopped = undefined;
     this.#run?.dispose();
@@ -426,7 +442,7 @@ class SessionOwner {
     void was?.device?.close();
     dropEarlyOpen();
     installPins.adopt(pin);
-    replaceStore();
+    newStore();
     this.loaded.set(undefined);
     this.wasOn.set(false);
     useSession.setState({ ...useSession.getInitialState() });
@@ -451,6 +467,10 @@ class SessionOwner {
     }
     // nothing more goes to our error tracker in this run: the install is the person's server's from here
     stopErrorReporting();
+    // nobody is signed in on a server just chosen: a sign-in an earlier build left under its name is the cloud's, and would be sent to it
+    const server = serverStore(pin.keyId);
+    await forgetCredential(server);
+    await forgetPendingSignIn(server);
     await savePin(phoneRawStore(), pin);
     this.#rebuild(pin);
   };
@@ -535,7 +555,7 @@ class SessionOwner {
     const raw = phoneRawStore();
     await saveLeft(raw, { origin: pin.origin, fingerprint: pin.fingerprint });
     await forgetPin(raw);
-    this.#rebuild(undefined);
+    this.#rebuild(undefined, leaveStore);
   }
 
   get install(): Install {
@@ -587,6 +607,16 @@ class SessionOwner {
   /** What the kept read found (the install's body calls it once). */
   loadKept(kept: Loaded): void {
     this.#adopt(kept);
+  }
+
+  /** A session that comes once the person moved to another server, or left it, signs nobody in there: it is ended where it was made. */
+  #signInFrom({ pin, client, store }: Pick<Install, "pin" | "client" | "store">, credential: Credential): void {
+    if (this.#install !== undefined && this.#install.pin?.keyId !== pin?.keyId) {
+      forgetCredential(store).catch(() => undefined);
+      if (credential.kind === "session") void client?.signOut(credential.session);
+      return;
+    }
+    this.signIn(credential);
   }
 
   readonly signIn = (credential: Credential): void => {
@@ -770,7 +800,8 @@ function installBody(h: Hooks, o: SessionOwner, install: Install) {
 function accountBody(h: Hooks, o: SessionOwner, install: Install) {
   const { memo: useMemo, effect: useEffect, state: useState, callback: useCallback, ref: useRef, external: useExternal } = h;
   const { store, homeTickets, endpoints, isCompanion, refusals, client, device, wipes, enroll, gate, send } = install;
-  const { signIn, signOut, meet, learned, tellDeleted, taps, notificationsRef, companionCore } = o;
+  const { signIn } = install;
+  const { signOut, meet, learned, tellDeleted, taps, notificationsRef, companionCore } = o;
   const { login: companionLogin } = companion(h, companionCore);
   const signInAgain = useExternal(o.signInAgain.subscribe, o.signInAgain.get);
   const loaded = useExternal(o.loaded.subscribe, o.loaded.get);
@@ -1213,6 +1244,24 @@ function accountBody(h: Hooks, o: SessionOwner, install: Install) {
     [isSignedIn, isOnAccount, sessions, device, isCompanion],
   );
   useEffect(() => startPinKeeper({ keeps: RELEASE.peers, chat, client: contacts, source: pinSource }), [chat, contacts, pinSource]);
+  // linking two people (core/people/people.ts): on a phone it makes and joins invites and completes links at start; the desktop app removes
+  // and blocks; a web device reads alone (people spec, rule 51). Behind `RELEASE.people`; never in a companion
+  const contactsRef = useRef(contacts);
+  contactsRef.current = contacts;
+  const links = useMemo(() => {
+    const source = isSignedIn && isOnAccount && sessions !== undefined && !isCompanion ? device?.links?.(() => sessions.backendToken()) : undefined;
+    if (source === undefined || !endpoints.ok) return undefined;
+    return createPeople({
+      enabled: RELEASE.people,
+      place: Platform.OS === "ios" || Platform.OS === "android" ? "phone" : DESKTOP ? "desktop" : "web",
+      ...source,
+      store,
+      linkHost: linkHostFor(endpoints.value.env),
+      client: () => contactsRef.current,
+      ...(chat === undefined ? {} : { chat }),
+    });
+  }, [isSignedIn, isOnAccount, sessions, device, isCompanion, endpoints, store, chat]);
+  useEffect(() => links?.start(), [links]);
   // this device's side of a sealed view of a task in the person's own Chrome: made once this device is on the account
   const [deviceSealedView, setSealedView] = useState<SealedViewDevice | undefined>(undefined);
   // a browser's web login watches the person's own Chrome as well: its session key signs the offer under its grant (core/companion/view-device.ts)
@@ -1430,6 +1479,7 @@ function accountBody(h: Hooks, o: SessionOwner, install: Install) {
       notifications,
       feedback,
       people,
+      links,
       sealedView,
       pairing,
       devices,
@@ -1474,6 +1524,7 @@ function accountBody(h: Hooks, o: SessionOwner, install: Install) {
     notifications,
     feedback,
     people,
+    links,
     sealedView,
     pairing,
     devices,

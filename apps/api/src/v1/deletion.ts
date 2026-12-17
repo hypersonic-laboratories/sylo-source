@@ -14,7 +14,7 @@ import { emailLanguage, storedLanguage } from "../mail/language.ts";
 import { deletedEmail, deletionCancelledEmail, deletionRequestedEmail } from "../mail/templates.ts";
 import { ok, refusal } from "./answers.ts";
 import type { RouteHandler } from "./pipeline.ts";
-import { asUser } from "./transaction.ts";
+import { asUser, Locks } from "./transaction.ts";
 
 type Queryable = Pick<pg.Pool, "query">;
 
@@ -93,6 +93,9 @@ export const USER_TABLES = [
   "restrictions",
   "terms",
   "ai_consent",
+  "contact_cards",
+  "contacts",
+  "contact_card_puts",
   "invites",
   "slack_link_states",
   "slack_links",
@@ -402,8 +405,31 @@ async function removeObjects(blobs: BlobStore | undefined, objects: readonly str
 }
 
 /**
- * Step 3: every row of the user's in one transaction holding the user's row, the account recorded as deleted (rule 123), and the user gone,
- * with the address the confirmation goes to. The Unlock Log refuses every delete but this transaction's, which names its user for itself
+ * What step 3 reads first, holding nothing (from 1.76): the invites the user made or used, and the users whose accounts the user's contact rows
+ * name either way. From step 1 on these can only shrink: a redemption or a look refuses an invite whose inviter or redeemer is being purged
+ * (rule 188, step 7), and `post_invite` refuses the user (rule 186, step 2b), so no new invite or row names the user.
+ */
+async function purgeReach(db: Queryable, userId: string): Promise<{ readonly invites: Uint8Array[]; readonly users: string[] }> {
+  const invites = await db.query(
+    "SELECT id FROM api.invites WHERE user_id = $1 UNION SELECT i.id FROM api.invites i JOIN api.users u ON u.account = i.used_by WHERE u.id = $1",
+    [userId],
+  );
+  const users = await db.query(
+    "SELECT u.id FROM api.contacts c JOIN api.users u ON u.account = c.contact WHERE c.user_id = $1 " +
+      "UNION SELECT c.user_id FROM api.contacts c JOIN api.users me ON me.account = c.contact WHERE me.id = $1",
+    [userId],
+  );
+  return {
+    invites: invites.rows.map((row: { id: Uint8Array }) => row.id),
+    users: users.rows.map((row: { id: string }) => row.id),
+  };
+}
+
+/**
+ * Step 3: every row of the user's in one transaction, the account recorded as deleted (rule 123), and the user gone, with the address the
+ * confirmation goes to. From 1.76 it takes its rows in rule 234's order: the invites `purgeReach` read, by id, then the user rows of the user and
+ * of each account its contact rows name either way, by user id; and it deletes, beside the user's own rows, the invites the user used, the rows
+ * naming the account, and the boxes written to it. The Unlock Log refuses every delete but this transaction's, which names its user for itself
  * alone. Undefined when the user is gone already.
  */
 async function deleteRows(
@@ -411,11 +437,15 @@ async function deleteRows(
   userId: string,
   now: number,
 ): Promise<{ readonly rows: number; readonly objects: string[]; readonly email: string | null; readonly lang: string | null } | undefined> {
+  const reach = await purgeReach(pool, userId);
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
-    const locked = await client.query("SELECT account, email, lang FROM api.users WHERE id = $1 FOR UPDATE", [userId]);
-    if (locked.rows.length === 0) {
+    const locks = new Locks(client);
+    await locks.invites(reach.invites);
+    const held = await locks.users([userId, ...reach.users]);
+    const locked = await client.query("SELECT account, email, lang FROM api.users WHERE id = $1", [userId]);
+    if (!held.has(userId) || locked.rows.length === 0) {
       await client.query("ROLLBACK");
       return undefined;
     }
@@ -427,6 +457,12 @@ async function deleteRows(
       rows += (await client.query(`DELETE FROM api.${table} WHERE user_id = $1`, [userId])).rowCount ?? 0;
     }
     rows += (await client.query("DELETE FROM api.nonces WHERE kind = 'proof' AND owner = $1", [userId])).rowCount ?? 0;
+    // From 1.76 the rows naming the account and the boxes written to it, and the invites it used (rules 188, 232 and 233), in both directions.
+    rows += (await client.query("DELETE FROM api.contact_cards WHERE reader = $1", [userId])).rowCount ?? 0;
+    if (account !== null) {
+      rows += (await client.query("DELETE FROM api.contacts WHERE contact = $1", [account])).rowCount ?? 0;
+      rows += (await client.query("DELETE FROM api.invites WHERE used_by = $1", [account])).rowCount ?? 0;
+    }
     if (email !== null) {
       rows += (await client.query("DELETE FROM api.email_codes WHERE email = $1", [email])).rowCount ?? 0;
     }

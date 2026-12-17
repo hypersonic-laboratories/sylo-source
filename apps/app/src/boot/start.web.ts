@@ -5,11 +5,15 @@
 // Only a release build splits. The dev server serves one bundle, and Expo's hot-reload client (set up by the app) reads `document.currentScript`, which is null
 // inside a chunk added later; Metro replaces `__DEV__` with a constant, so the dev branch is not in a release build at all.
 import { installChunkLoader } from "./chunks.ts";
+import { takeInviteFragment } from "./invite-fragment.ts";
 import { hintLanguage } from "./language.ts";
 import { paint } from "./paint/index.ts";
 
 /** The longest the app's scripts wait for the kept chat to be drawn (the draw is a read and a decrypt, a few frames on a phone's core). */
 const HOLD_MS = 300;
+
+// an invite link's fragment (its secret) leaves the address before the router can read it, save it or write it back (./invite-fragment.ts)
+takeInviteFragment(window);
 
 if (__DEV__) {
   require("./app.ts");

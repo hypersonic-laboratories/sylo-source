@@ -1,12 +1,15 @@
 /**
- * Settings › Privacy › Blocked people: the accounts the person blocked, newest first, each with Unblock (./blocks.ts). In this version nobody
- * has a name in Sylo yet, so the list is empty for everyone, and says so.
+ * Settings › Privacy › Blocked people: the accounts the person blocked, newest first, each with Unblock (./blocks.ts). Someone blocked from
+ * their contact page is listed by the name and creature their card showed (core/people `blocked-name`, kept until they're unblocked); anyone
+ * else as "Someone you blocked" (no account id is ever shown, rule 32).
  *
  *   Blocked people
  *   Someone you block can’t reach you with an invite, and is never told.
- *   ┌ Account QQQQQQ…QQQE                        Unblock ┐
- *   │ Blocked Nov 19, 2026                              │
- *   └───────────────────────────────────────────────────┘
+ *   ┌ (🦊) Sam                                    Unblock ┐
+ *   │      Blocked Dec 16, 2026                           │
+ *   │ Someone you blocked                        Unblock  │
+ *   │ Blocked Nov 19, 2026                                │
+ *   └─────────────────────────────────────────────────────┘
  *
  *   (none)   You haven’t blocked anyone.
  *            When you block someone, they’re listed here.
@@ -19,6 +22,7 @@ import { Trans } from "@lingui/react/macro";
 import { useEffect, useMemo } from "react";
 import { StyleSheet, View } from "react-native";
 import { useStore } from "zustand";
+import { drawnCreature } from "@/core/people/contact-store";
 import { announce } from "@/design";
 import { LOADING_BLOCK, NOTE_BLOCK } from "@/features/settings/activity/layout";
 import { ErrorLine, Group, Row, SettingsPage } from "@/features/settings/parts";
@@ -27,16 +31,20 @@ import { useLanguageUpdates } from "@/i18n/Provider";
 import { useSession } from "@/session/session";
 import { Button, Skeleton, SkeletonText, Text } from "@/ui";
 import { BLOCKED_WORDS, type BlocksProblem, blocksView, createBlocks } from "./blocks";
+import { CreatureDisc } from "./PeopleParts";
 
 export function BlockedScreen() {
   useLanguageUpdates();
   const people = useSession((s) => s.people);
+  // the names kept for blocked contacts, where this build links people
+  const links = useSession((s) => s.links);
   // a browser logged in through a phone never has a people source: its list is the phone's
   const companion = useSession((s) => s.companion !== undefined);
   // one store per visit, and a new one for another session's backend
-  const store = useMemo(() => createBlocks(() => people, { companion }), [people, companion]);
+  const store = useMemo(() => createBlocks(() => people, { companion, links: () => links }), [people, companion, links]);
   const status = useStore(store, (s) => s.status);
   const blocks = useStore(store, (s) => s.blocks);
+  const names = useStore(store, (s) => s.names);
   const problem = useStore(store, (s) => s.problem);
   const unblocking = useStore(store, (s) => s.unblocking);
   const unblockFailed = useStore(store, (s) => s.unblockFailed);
@@ -45,7 +53,7 @@ export function BlockedScreen() {
   }, [store]);
   // made again when the language changes
   const locale = i18n.locale;
-  const view = useMemo(() => blocksView({ status, blocks, problem }), [status, blocks, problem, locale]);
+  const view = useMemo(() => blocksView({ status, blocks, problem, names }), [status, blocks, problem, names, locale]);
 
   const unblock = (account: string) => {
     void store
@@ -60,10 +68,11 @@ export function BlockedScreen() {
         {BLOCKED_WORDS.note()}
       </Text>
       {view.kind === "list" ? (
-        <Group plain>
+        <Group plain={view.rows.every((row) => row.creature === undefined)}>
           {view.rows.map((row) => (
             <Row
               key={row.account}
+              {...(row.creature === undefined ? {} : { leading: <CreatureDisc creature={drawnCreature(row.creature)} /> })}
               title={row.title}
               line={unblockFailed === row.account ? BLOCKED_WORDS.unblockFailed() : row.line}
               action={{

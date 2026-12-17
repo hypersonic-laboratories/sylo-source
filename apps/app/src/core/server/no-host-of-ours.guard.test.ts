@@ -50,6 +50,7 @@ const UNREACHED: Readonly<Record<string, string>> = {
   "app/web-login.tsx": "a browser's login through a phone: the web build only, which reads no pin",
   "features/web-device/origins.ts": "the key page of a browser's device: the web build only",
   "core/devices/test-web.ts": "the key page's test device: the web build only",
+  "core/people/test-links.ts": "the stand-ins of linking two people, which the tests alone import",
   "core/billing/web-link/words.ts": "the web billing link, which a pinned install's Plan screen never shows (core/billing/plan-surface.ts)",
   "features/chat/browser/live/waiting.ts": "the browser box's live view: a person's server has no box",
   "core/web-where/ask-extension.ts": "the where step's ask of our extension: a pinned install is never asked where its Sylo lives (state/onboarding.ts)",

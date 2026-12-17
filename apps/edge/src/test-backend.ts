@@ -632,6 +632,11 @@ export class TestBackend {
   >();
   /** The person records `get_person` serves (rule 204), by account id in base64url: the line from its statement 0, and the newest card. */
   readonly personRecords = new Map<string, { line: readonly Uint8Array[]; card?: Uint8Array }>();
+  /**
+   * The contact rows of the people spec's rule 53, as `owner contact` in base64url, each one direction of a link. From 1.6 a person record is served to the
+   * other account of a row either way (rule 34), as to a test pair's.
+   */
+  readonly contactRows = new Set<string>();
   /** Each `get_person` asked, in order: who asked, for whom, and from which statement. */
   readonly personAsked: { readonly asker: string; readonly account: string; readonly n: number }[] = [];
   /** How many times `get_people_self` was asked, by account. */
@@ -1178,10 +1183,12 @@ export class TestBackend {
     };
   }
 
-  // Rule 204: the line from the statement asked for and the newest card, to an account the deployment's test pairs relate to it, or itself.
+  // Rule 204: the line from the statement asked for and the newest card, to an account the deployment's test pairs relate to it, to the other account of a
+  // contact row either way (the people spec's rule 34, from 1.6), or itself.
   #person(asker: string, account: string, n: number): unknown {
     this.personAsked.push({ asker, account, n });
-    const related = asker === account || this.peopleSelf.get(asker)?.testPeers?.includes(account) === true;
+    const linked = this.contactRows.has(`${asker} ${account}`) || this.contactRows.has(`${account} ${asker}`);
+    const related = asker === account || linked || this.peopleSelf.get(asker)?.testPeers?.includes(account) === true;
     if (!related) {
       throw new Refusal(404, "person_unknown");
     }

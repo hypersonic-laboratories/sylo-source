@@ -186,9 +186,10 @@ describe.skipIf(testBuild() === undefined)("a relay's peer line", { timeout: 300
 
       rig.tunnel.open = true;
       await rig.desk.homeOpened();
-      // The account's own read first, then the envelopes: every id of a sender with a pin is reached at once, stored or not.
+      // The account's own read first, then the envelopes: every id of a sender with a pin is reached at once, stored or not, and each still counts as
+      // held for its sender until its `exp`.
       expect(taken(rig, "peer_self")).toMatchObject([{ type: "peer_self", testPeers: [xia.id], card: b64(cardOf(ben)) }]);
-      expect(seen(rig, xia.account)).toEqual({ held: 0, kept: 0, all: 20 });
+      expect(seen(rig, xia.account)).toEqual({ held: 20, kept: 0, all: 20 });
       const first = taken(rig, "peer_item");
       expect(first).toHaveLength(HANDED_AT_ONCE);
       const ids = sealed.map((envelope) => b64(rig.keys.envelopeHeader(envelope)?.ctx.id as Uint8Array));
@@ -350,13 +351,13 @@ describe.skipIf(testBuild() === undefined)("a relay's peer line", { timeout: 300
       rig.tunnel.open = true;
       await rig.desk.homeOpened();
       expect(taken(rig, "peer_item")).toEqual([]);
-      expect(seen(rig, xia.account)).toEqual({ held: 0, kept: 0, all: 2 });
+      expect(seen(rig, xia.account)).toEqual({ held: 2, kept: 0, all: 2 });
       // A contact the runtime removed is handed nothing, and its ids are reached no more.
       await rig.desk.fromHome({ type: "peer_list", list: "blocked", op: "remove", account: xia.id });
       await rig.desk.fromHome({ type: "peer_list", list: "contacts", op: "remove", account: xia.id });
       expect(await rig.desk.put(xia.account, xia.seal({ to: ben.account, card: cardOf(ben) }))).toEqual({ answer: "held" });
       expect(await handed(rig)).toEqual([]);
-      expect(seen(rig, xia.account)).toEqual({ held: 1, kept: 1, all: 3 });
+      expect(seen(rig, xia.account)).toEqual({ held: 3, kept: 1, all: 3 });
     });
   });
 
@@ -684,6 +685,66 @@ describe.skipIf(testBuild() === undefined)("a relay's lists as the runtime tells
   });
 });
 
+// From 1.6 a relay admits a contact on its own contacts list, neither moved nor changed and not blocked, for `hello` alone (the people spec, rules 38 and
+// 48): the same flag at the same place as a cloud Sylo's, read from the lists the runtime told it.
+describe.skipIf(testBuild() === undefined)("a relay's contacts, admitted for hello alone (from 1.6)", { timeout: 300_000 }, () => {
+  const stored = (rig: Rig, who: PeerPerson): number =>
+    Number(rig.storage.sql.exec("SELECT COUNT(*) AS n FROM peer_items WHERE sender = ?", who.account.slice().buffer).one().n);
+  const keptOf = (rig: Rig, who: PeerPerson): unknown => ({
+    row: rig.storage.sql.exec("SELECT calls, day, items, heard FROM peer_senders WHERE account = ?", who.account.slice().buffer).toArray(),
+    ids: rig.storage.sql.exec("SELECT exp, held, kept FROM peer_seen WHERE sender = ? ORDER BY seq", who.account.slice().buffer).toArray(),
+  });
+
+  it("stores and hands on a contact's hello that no test pair names, and none once it is moved, blocked or removed, answering alike", async () => {
+    const [ben, xia, yan] = [await PeerPerson.make(), await PeerPerson.make(), await PeerPerson.make()];
+    await relay(ben.account, ben.person.heads, async (rig) => {
+      rig.self.card = cardOf(ben);
+      await rig.desk.activate();
+      await told(rig, ben, xia);
+      const put = (who: PeerPerson) => rig.desk.put(who.account, who.seal({ to: ben.account, card: cardOf(ben), at: rig.clock.now }));
+      expect(await put(xia)).toEqual({ answer: "held" });
+      expect(stored(rig, xia)).toBe(1);
+      rig.tunnel.open = true;
+      await rig.desk.homeOpened();
+      expect(taken(rig, "peer_item").map((frame) => frame.from)).toEqual([xia.id]);
+      // The runtime's own walk made Xia moved: held as before, and nothing more stored. Back to `ok` on a device's new pin, admitted again.
+      await rig.desk.fromHome({ type: "peer_state", account: xia.id, state: "moved" });
+      expect(await put(xia)).toEqual({ answer: "held" });
+      expect(stored(rig, xia)).toBe(1);
+      await rig.desk.fromHome({ type: "peer_state", account: xia.id, state: "ok" });
+      expect(await put(xia)).toEqual({ answer: "held" });
+      expect(stored(rig, xia)).toBe(2);
+      // Blocked: what she left is dropped, and nothing new is stored.
+      await rig.desk.fromHome({ type: "peer_list", list: "blocked", op: "add", account: xia.id });
+      expect(await put(xia)).toEqual({ answer: "held" });
+      expect(stored(rig, xia)).toBe(0);
+      await rig.desk.fromHome({ type: "peer_list", list: "blocked", op: "remove", account: xia.id });
+      // Removed, she is a stranger: from here on her answers and what is kept of her move exactly as Yan's, who was never a contact.
+      await rig.desk.fromHome({ type: "peer_list", list: "contacts", op: "remove", account: xia.id });
+      rig.tunnel.open = false;
+      rig.clock.now = (Math.floor(rig.clock.now / DAY) + 1) * DAY + 1;
+      const said = async (who: PeerPerson): Promise<string[]> => {
+        const answers: string[] = [];
+        for (let n = 0; n < 31; n += 1) {
+          answers.push((await put(who)).answer);
+        }
+        return answers;
+      };
+      const [fromXia, fromYan] = [await said(xia), await said(yan)];
+      expect(fromXia).toEqual(fromYan);
+      expect(fromXia).toEqual([...Array.from({ length: 30 }, () => "held"), "busy"]);
+      expect([stored(rig, xia), stored(rig, yan)]).toEqual([0, 0]);
+      expect((keptOf(rig, xia) as { ids: unknown[] }).ids.slice(-30)).toEqual((keptOf(rig, yan) as { ids: unknown[] }).ids);
+      expect((keptOf(rig, xia) as { row: { items: number }[] }).row[0]?.items).toBe(30);
+      expect((keptOf(rig, yan) as { row: { items: number }[] }).row[0]?.items).toBe(30);
+      // And production refuses the route at a relay, contact or not.
+      await told(rig, ben, yan);
+      rig.production = true;
+      expect(await put(yan)).toEqual({ answer: "refused", code: "not_available" });
+    });
+  });
+});
+
 describe("a line cut to the tunnel's frame", () => {
   /** The cut as it was first written: the longest prefix whose whole frame fits, found by measuring each. */
   function slow(line: readonly string[], frame: (line: readonly string[]) => PeerToHomeFrame): string[] {
@@ -781,7 +842,13 @@ describe.skipIf(testBuild() === undefined)(
      * One run. `postMove`: the case after a move to the computer, where the relay holds X's contact from the cloud's days and the runtime holds none: it
      * answers every one of X's envelopes `moved` and never says otherwise.
      */
-    async function play(made: ReturnType<typeof plan>, start: number, flag: "plain" | "blocked" | "unadmitted", postMove = false): Promise<unknown> {
+    async function play(
+      made: ReturnType<typeof plan>,
+      start: number,
+      flag: "plain" | "blocked" | "unadmitted",
+      postMove = false,
+      pinX = flag !== "unadmitted",
+    ): Promise<unknown> {
       const [ben, x, h] = [await PeerPerson.make(), await PeerPerson.make(), await PeerPerson.make()];
       // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: one run of a sequence: each kind of step and what is read after it
       return relay(ben.account, ben.person.heads, async (rig) => {
@@ -790,7 +857,10 @@ describe.skipIf(testBuild() === undefined)(
         rig.self.testPeers = [h.id, ...(flag === "unadmitted" ? [] : [x.id])];
         rig.self.blocks = flag === "blocked" ? [x.id] : [];
         await rig.desk.activate();
-        await told(rig, ben, x);
+        // An unadmitted X has no pin: from 1.6 a contact neither moved nor changed is admitted (the people spec, rule 38).
+        if (pinX) {
+          await told(rig, ben, x);
+        }
         const pinH = await told(rig, ben, h);
         const people = { x, h };
         const said: string[] = [];
@@ -852,15 +922,15 @@ describe.skipIf(testBuild() === undefined)(
       });
     }
 
-    it("answers X the same, and keeps the same of X, whichever way its flag stands: 12 sequences, three runs of each", async () => {
+    it("answers X the same, and keeps the same of X, whichever way its flag stands: 12 sequences, four runs of each", async () => {
       const words = new Set<string>();
       for (let seed = 1; seed <= 12; seed += 1) {
         const made = plan(seed, 120);
         const start = Date.now() + HOUR;
         const plain = (await play(made, start, "plain")) as { readonly said: readonly string[] };
-        for (const flag of ["blocked", "unadmitted"] as const) {
-          expect(await play(made, start, flag), `seed ${seed}, X ${flag}`).toEqual(plain);
-        }
+        expect(await play(made, start, "blocked"), `seed ${seed}, X blocked`).toEqual(plain);
+        // An unadmitted X has no pin, so it is compared with a plain run whose X, in a test pair, has none either: the two differ in admission alone.
+        expect(await play(made, start, "unadmitted"), `seed ${seed}, X unadmitted`).toEqual(await play(made, start, "plain", false, false));
         for (const each of plain.said) {
           words.add(each);
         }
@@ -869,15 +939,14 @@ describe.skipIf(testBuild() === undefined)(
       expect([...words].sort()).toEqual(["x busy", "x held"]);
     });
 
-    it("answers X the same after a move to the computer, whose runtime holds no contact for X and answers it moved: 8 sequences of days, three runs each", async () => {
+    it("answers X the same after a move to the computer, whose runtime holds no contact for X and answers it moved: 8 sequences of days, four runs each", async () => {
       const words = new Set<string>();
       for (let seed = 101; seed <= 108; seed += 1) {
         const made = plan(seed, 140, true);
         const start = Date.now() + HOUR;
         const plain = (await play(made, start, "plain", true)) as { readonly said: readonly string[]; readonly held: readonly string[] };
-        for (const flag of ["blocked", "unadmitted"] as const) {
-          expect(await play(made, start, flag, true), `seed ${seed}, X ${flag}, after a move`).toEqual(plain);
-        }
+        expect(await play(made, start, "blocked", true), `seed ${seed}, X blocked, after a move`).toEqual(plain);
+        expect(await play(made, start, "unadmitted", true), `seed ${seed}, X unadmitted, after a move`).toEqual(await play(made, start, "plain", true, false));
         for (const each of plain.said) {
           words.add(each);
         }

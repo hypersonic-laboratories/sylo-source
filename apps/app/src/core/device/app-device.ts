@@ -62,6 +62,7 @@ import {
   WEB_LOGIN_MS,
   type WebLength,
 } from "../pairing/devices.ts";
+import type { LinksDevice } from "../people/link-context.ts";
 import { isOnLine, type LineChecked, type LineSigner, type OnLine, USE_PHONE } from "../people/own-line.ts";
 import { PEERS_CORE } from "../people/peers-core.ts";
 import type { PinChecked, PinSigned, PinsDevice, SignPinInput } from "../people/pin-keeper.ts";
@@ -3268,7 +3269,61 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
   /** A contact pin checked against this device's own chain (rule 349), and against `held`, a pin it holds for the same contact, when given. */
   checkContactPin(pin: Uint8Array, held?: Uint8Array): PinChecked {
     const checked = refusedOnThrow(() => this.#openedChain().verifyContactPin({ pin, ...(held === undefined ? {} : { held }) }));
-    return checked.ok ? { ok: true, contact: checked.contact, n: checked.n, line: checked.line, epoch: checked.epoch } : { ok: false, code: checked.code };
+    return checked.ok
+      ? { ok: true, contact: checked.contact, n: checked.n, line: checked.line, epoch: checked.epoch, identity: checked.identity }
+      : { ok: false, code: checked.code };
+  }
+
+  /**
+   * This device's part in linking two people (people spec, rules 25 to 29, 32, 33 and 54 to 56): the pins' part (`pinsDevice`), and the
+   * core's invite keys, join proof, contact cards and safety code. Undefined where `pinsDevice` is. The card operations are a native core's
+   * alone: elsewhere they are refused by the core, and only a phone makes, joins or completes a link (rule 51).
+   */
+  linksDevice(): LinksDevice | undefined {
+    const pins = this.pinsDevice();
+    if (pins === undefined) {
+      return undefined;
+    }
+    const done = <T extends object>(run: () => Result<T>): ({ readonly ok: true } & T) | { readonly ok: false; readonly code: string } => {
+      const made = refusedOnThrow(run);
+      return made.ok ? made : { ok: false, code: made.code };
+    };
+    return {
+      ...pins,
+      inviteKeys: (parts) => done(() => this.#crypto.inviteKeys(parts)),
+      contactKey: (parts) => done(() => this.#crypto.contactKey(parts)),
+      acceptProof: (parts) => done(() => this.#crypto.acceptProof(parts)),
+      checkAcceptProof: (parts) => done(() => this.#crypto.checkAcceptProof(parts)),
+      sealCard: (input) => done(() => this.#crypto.sealContactCard(input)),
+      openCard: (input) => done(() => this.#crypto.openContactCard(input)),
+      checkPerson: (input) =>
+        done(() => {
+          const [first, ...rest] = input.line;
+          if (first === undefined) {
+            return { ok: false as const, code: "stale_line" };
+          }
+          const checked = this.#crypto.verifyPerson({
+            contact: input.contact,
+            first,
+            line: rest,
+            ...(input.card === undefined ? {} : { card: input.card }),
+            pin: null,
+            firstId: input.firstId,
+            // first sight from a link or a join proof: statement 0 is fixed by the first id, so the walk follows each handoff that passes
+            // its check, and a contact who once locked a device out is linked at its current identity (people spec, rule 32)
+            handoffs: true,
+          });
+          if (!checked.ok) {
+            return checked;
+          }
+          return checked.moved ? { ok: false as const, code: "moved" } : { ok: true as const, identity: checked.identity };
+        }),
+      safetyCode: (input) => done(() => this.#crypto.safetyCode(input)),
+      ownIdentity: () => {
+        const state = refusedOnThrow(() => ({ ok: true as const, identity: this.#openedChain().lineState().identity }));
+        return state.ok ? state.identity : undefined;
+      },
+    };
   }
 
   /**
@@ -3304,10 +3359,11 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
       line: walk.line,
       ...(input.card === undefined ? {} : { card: input.card }),
       pin: held,
-      // No first id yet. Walking from a held pin, the pin already fixes statement 0 (rule 350). With no pin (`input.from` absent) this
-      // is still first sight on the backend's word, until linking passes the first id from the link or the join proof (people rule 32).
-      firstId: null,
-      handoffs: false,
+      // Walking from a held pin, the pin already fixes statement 0 (rule 350). With no pin (`input.from` absent), linking passes the
+      // first id from the link or the join proof (people rule 32), and a served line that doesn't begin there is `contact_mismatch`.
+      firstId: firstIdFor(input, held),
+      // only at first sight with a first id: from a held pin a new identity waits for the person's own check (rule 35.4)
+      handoffs: held === null && input.firstId !== undefined,
     });
     if (!checked.ok) {
       return checked;
@@ -4762,6 +4818,11 @@ const NO_START = "no_start";
  * What `verify_person` is given of a served line (rule 350): statement 0, and the statements from the held pin's on, or from statement 1 at
  * first sight; with `at`, none past that statement, and `stale_line` where the line doesn't reach it yet.
  */
+/** The first id a walk checks statement 0 against: the one from a link or a join proof, at first sight alone; a held pin fixes it already. */
+function firstIdFor(input: SignPinInput, held: Pinned | null): Uint8Array | null {
+  return held === null ? (input.firstId ?? null) : null;
+}
+
 function walkOf(input: SignPinInput, held: Pinned | null): Result<{ readonly first: Uint8Array; readonly line: readonly Uint8Array[] }> {
   const first = input.line[0];
   if (first === undefined || (input.at !== undefined && input.line.length <= input.at.n)) {

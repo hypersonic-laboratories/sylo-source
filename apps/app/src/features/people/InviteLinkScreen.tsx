@@ -1,5 +1,6 @@
 /**
- * What an invite link opens (`/i`, and `/g` for a group's, the people spec's rule 21): invites (or groups) are coming, what the link read as
+ * What an invite link opens in a build without people, and what a group's link (`/g`) opens in every build (the people spec's rule 21; a
+ * person's invite in a build with people is ./InviteOpenScreen.tsx): invites (or groups) are coming, what the link read as
  * when it carried one, and "Paste an invite link", which the person starts, so nothing is read from the clipboard behind their back. A field
  * takes a paste by hand too. Invites can't be redeemed yet, so nothing here sends anything: the pasted link lives in this screen's state
  * alone and goes with it. What the opened link read as is taken once as the screen opens (invite-link.ts), and again for each link that opens
@@ -24,11 +25,13 @@ import { StyleSheet, View } from "react-native";
 import { buildSettings } from "@/core/config/build-settings";
 import { PairShell } from "@/features/pairing/PairShell";
 import { useLanguageUpdates } from "@/i18n/updates";
+import { RELEASE } from "@/release";
 import { BrandHeading } from "../../ui/BrandHeading";
 import { Button, DeclineButton } from "../../ui/Button";
 import { Field } from "../../ui/Field";
 import { leaveSheet } from "../../ui/leave-sheet";
 import { Text } from "../../ui/Text";
+import { InviteOpenScreen } from "./InviteOpenScreen";
 import { INVITE_ROUTES, type InviteReading, onOpenedInvite, readInviteHere, takeOpenedInvite } from "./invite-link";
 
 /** Which link opened the screen: a person's invite, or a group's. */
@@ -107,10 +110,21 @@ function leave() {
   leaveSheet(router, "/" as Href);
 }
 
+/**
+ * The invite links' screen: a group's link, or any link in a build without people (`RELEASE.people` off), says what's coming (this file's
+ * view); a person's invite in a build with people opens the real flow (./InviteOpenScreen.tsx).
+ */
 export function InviteLinkScreen({ kind }: { readonly kind: InviteKind }) {
+  if (kind === "person" && RELEASE.people) {
+    return <InviteOpenScreen />;
+  }
+  return <ComingScreen kind={kind} />;
+}
+
+function ComingScreen({ kind }: { readonly kind: InviteKind }) {
   const route = INVITE_ROUTES[kind];
   // what the link the app was opened with read as, taken as the screen opens
-  const [opened, setOpened] = useState(() => takeOpenedInvite(route));
+  const [opened, setOpened] = useState(() => takeOpenedInvite(route)?.reading);
   const [typed, setTyped] = useState("");
   const [nothingToPaste, setNothingToPaste] = useState(false);
   const focused = useIsFocused();
@@ -119,8 +133,8 @@ export function InviteLinkScreen({ kind }: { readonly kind: InviteKind }) {
     if (!focused) {
       return undefined;
     }
-    return onOpenedInvite(route, (reading) => {
-      setOpened(reading);
+    return onOpenedInvite(route, (taken) => {
+      setOpened(taken?.reading);
       setTyped("");
       setNothingToPaste(false);
     });

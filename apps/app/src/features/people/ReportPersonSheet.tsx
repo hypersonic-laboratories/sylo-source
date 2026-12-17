@@ -14,8 +14,8 @@
  * (said under the options on Send, never a disabled button); the thanks is said only once the backend has taken it. The same in lab and in the
  * default mode.
  *
- * Route: /report-person?account=<the account id, b64u>. Opened from a person's screens as they come (the next phase); nothing in this version
- * names a person to open it from.
+ * Route: /report-person?contact=<the contact's record id>, from a contact's page (ContactScreen). The address carries the record's own random id,
+ * never an account id (people spec, rule 32): the sheet finds the account in the person's own contacts as it sends.
  */
 
 import { Trans } from "@lingui/react/macro";
@@ -34,9 +34,17 @@ import { useSession } from "@/session/session";
 import { Button, Field, lastWordsTogether, PressableScale, Text } from "@/ui";
 import { PERSON_NOTE_MAX, personReasons, personReport, REPORT_PERSON_WORDS, reportPersonProblem } from "./report";
 
+/** The account of the contact whose record id is `contact`, read from the person's own contacts; none when it isn't one of theirs. */
+async function accountOf(contact: string | undefined): Promise<string | undefined> {
+  const links = useSession.getState().links;
+  if (contact === undefined || links === undefined) return undefined;
+  const view = await links.load();
+  return view.state === "ready" ? view.contacts.find((each) => each.id === contact)?.account : undefined;
+}
+
 export function ReportPersonSheet() {
   useLanguageUpdates();
-  const params = useLocalSearchParams<{ account?: string }>();
+  const params = useLocalSearchParams<{ contact?: string }>();
   const { colors } = useTheme();
   const [reason, setReason] = useState<PersonReason | null>(null);
   const [note, setNote] = useState("");
@@ -73,8 +81,9 @@ export function ReportPersonSheet() {
       // the sample build (dev only) sends nothing; a store build always does
       if (!MOCK) {
         const sender = useSession.getState().feedback;
-        const report = personReport({ account: params.account ?? "", reason, note });
-        const answer = sender ? await sender.reportPerson(report) : undefined;
+        const account = await accountOf(params.contact);
+        const report = account === undefined ? undefined : personReport({ account, reason, note });
+        const answer = sender && report ? await sender.reportPerson(report) : undefined;
         if (!answer?.ok) {
           const problem = reportPersonProblem(answer?.reason ?? "failed");
           setError(problem);

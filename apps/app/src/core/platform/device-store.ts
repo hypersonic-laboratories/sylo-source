@@ -3,6 +3,8 @@ export interface DeviceStore {
   get(key: string): Promise<string | undefined>;
   set(key: string, value: string): Promise<void>;
   delete(key: string): Promise<void>;
+  /** The namespace it keeps its values in, on an install that may move between a server's and the cloud's: two stores of one name are one place. */
+  readonly space?: string | undefined;
 }
 
 /** A store in memory, for tests. */

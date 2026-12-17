@@ -56,10 +56,10 @@ export function callsMode(environment: string, asked: string | undefined): "soon
 /**
  * A build for a store (eas.json sets it in the testflight, play and review profiles). It differs from every other build in two platform rules only, and in no
  * behaviour: what Plan & Sparks sells and lists (`store`, read with the platform by core/billing/plan-surface.ts) and, on Android, no photo roll (the
- * permission is not declared, `libraryRollAvailable`). An over-the-air update carries no marker, so `runsInStoreBuild()` (features/hub/store-now.ts) reads
- * what the install's own bundle said on an earlier launch.
+ * permission is not declared, `libraryRollAvailable`). An over-the-air update is made with the marker of the store build it is for; for one without it,
+ * `runsInStoreBuild()` (features/hub/store-now.ts) reads what the install's own bundle said on an earlier launch.
  */
-// asked first, whatever the marker says: it is what writes down, on a launch of the build's own bundle, that this install is a store build, for the update that has no marker
+// asked first, whatever the marker says: it is what writes down, on a launch of the build's own bundle, that this install is a store build, for an update that has no marker
 const REMEMBERED_STORE_BUILD = runsInStoreBuild();
 export const STORE_BUILD: boolean = process.env.EXPO_PUBLIC_SYLO_STORE === "1" || REMEMBERED_STORE_BUILD;
 
@@ -119,6 +119,14 @@ export const RELEASE = {
    * sent on alone, and a core too old for a head that lists `peers` says to update.
    */
   peers: TESTING_ENVS.includes(process.env.EXPO_PUBLIC_SYLO_ENV ?? ""),
+
+  /**
+   * Linking two people (core/people/people.ts; multiplayer phase 1, the people spec's rules 50 to 60): invites, joining, completing a link,
+   * contact cards, labels, removal, blocking and Stop all sharing. On where `peers` is, since every link signs a pin over the person record
+   * that switch publishes: staging and local builds alone. Off, nothing is made and no route is called, and a production build does nothing
+   * here (its backend also names no multiplayer terms version, which refuses every invite route).
+   */
+  people: TESTING_ENVS.includes(process.env.EXPO_PUBLIC_SYLO_ENV ?? ""),
 
   /**
    * The tab table (nav/tabs.ts). One tab = no tab bar, no sidebar, on any platform; two or more = a bar (nav/tab-table.ts). The bar is Chat, Feed,

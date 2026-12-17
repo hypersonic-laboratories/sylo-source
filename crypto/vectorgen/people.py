@@ -976,7 +976,7 @@ def store_cases() -> list[dict[str, Value]]:
     # Rule 41's hard bounds, answered before anything is counted.
     add(
         "store-1000th-envelope",
-        "With 999 envelopes stored, held to no limit, one more is taken",
+        "With 999 envelopes stored, one more is taken: a hard bound, which the 500 held comes before since every id counts as held to its exp",
         state_of(totals=totals_of(stored=999)),
         plain,
         "held",
@@ -1049,14 +1049,8 @@ def store_cases() -> list[dict[str, Value]]:
         sealed=bea,
     )
     shadow(
-        "shadow-held-freed",
-        "A blocked sender's 100 held, then an opening pass that could have opened them: none counts as held, and its next item is held",
-        blocked(senders=[counts_of(items=0, held=0)]),
-        "held",
-    )
-    shadow(
         "shadow-held-kept",
-        "With no pin its 100 count as held until each id's exp: busy, as an unblocked sender with no pin",
+        "Its 100 count as held until each id's exp, whatever a pass did with them: busy, as for any sender, a contact whose items opened among them",
         blocked(senders=[counts_of(held=100, kept=100)]),
         "busy",
     )

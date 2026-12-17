@@ -83,6 +83,9 @@ vi.mock("../../design/theme", async () => {
 vi.mock("expo-clipboard", () => ({ getStringAsync: async () => "" }));
 vi.mock("expo-router", () => ({ router: { back: () => {}, canGoBack: () => false, replace: () => {} } }));
 vi.mock("@/features/pairing/PairShell", () => ({ PairShell: ({ children }: { children?: unknown }) => children }));
+// a build with people opens the real flow (./InviteOpenScreen.tsx, its own render test): this is the "coming" view of a build without
+vi.mock("./InviteOpenScreen", () => ({ InviteOpenScreen: () => null }));
+vi.mock("@/release", () => ({ RELEASE: { people: false } }));
 
 import { filePathOf } from "../../../test-support/file-path";
 import { type InviteKind, InviteLinkView } from "./InviteLinkScreen.tsx";

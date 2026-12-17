@@ -72,6 +72,17 @@ import { awardIn } from "./stickers.ts";
 import { type KeptTodo, type TodoList, type TodoStore, TodosRefused } from "./todo-list.ts";
 import type { SentStore } from "./transcript-sent.ts";
 
+/** The index of the first byte where `a` and `b` differ, their shorter length if one is a prefix of the other, or -1 when they are equal. */
+function firstDifference(a: Uint8Array, b: Uint8Array): number {
+  const length = Math.min(a.length, b.length);
+  for (let index = 0; index < length; index += 1) {
+    if (a[index] !== b[index]) {
+      return index;
+    }
+  }
+  return a.length === b.length ? -1 : length;
+}
+
 /** Runs `use` against a fresh, empty store. */
 export type WithStore = (
   use: (
@@ -6320,7 +6331,11 @@ export function describeStoreContract(name: string, openStore: WithStore): void 
         const big = new Uint8Array(ATTACH_CHUNK_BYTES * 2 + 17).map((_, index) => index % 251);
         const words = "word ".repeat(ATTACH_CHUNK_BYTES / 4);
         await attachments.put(file(1, words, { main: big }));
-        expect(await attachments.part("file-1", "main")).toEqual(big);
+        // compared byte by byte here, not with toEqual: its deep equality walks a megabyte one element at a time and took seconds on a
+        // loaded runner, past the test's 5 s
+        const main = await attachments.part("file-1", "main");
+        expect(main).toBeInstanceOf(Uint8Array);
+        expect(firstDifference(main as Uint8Array, big), "the first byte that differs").toBe(-1);
         expect(await attachments.part("file-1", "text")).toBe(words);
       });
     });

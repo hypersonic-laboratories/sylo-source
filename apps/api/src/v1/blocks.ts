@@ -2,12 +2,15 @@
 // written and removed from a listed device, listed only to the user. A block names any well-formed account id but the user's own, whether or not
 // the backend holds it, so no answer says whether an account exists, and none says whether someone blocked the caller. What a block does in this
 // version is keep an invite either account made from opening for the other (the people spec, rule 19), which `blockedEitherWay` answers for the
-// invite routes. The same in lab and in the default mode (rule 4 there).
+// invite routes, and from 1.76 delete the blocker's own contact row naming the blocked account, in the same step (rule 178), leaving
+// everything the blocked account owns or reads as it was, the blocker's last card to it included, so the block stays silent. The same in lab
+// and in the default mode (rule 4 there).
 import { MAX_BLOCKS } from "@sylo/protocol/api/routes";
-import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
+import { encodeBase64url } from "@sylo/protocol/base64url";
 import type pg from "pg";
 import * as z from "zod";
 import { ok, refusal } from "./answers.ts";
+import { accountParam as accountOf, holdingPair, unlink } from "./contacts.ts";
 import type { RouteHandler } from "./pipeline.ts";
 import { asUser } from "./transaction.ts";
 
@@ -15,23 +18,16 @@ type Queryable = Pick<pg.Pool, "query">;
 
 const blockRow = z.strictObject({ blocked: z.instanceof(Uint8Array), at: z.int() });
 
-/** The account a path or query names, as the route's schema checked it: b64u of 32 bytes. */
-function accountOf(text: string | number | undefined): Uint8Array {
-  const account = typeof text === "string" ? decodeBase64url(text) : undefined;
-  if (account?.length !== 32) {
-    throw new Error("an account id the route's schema took is not 32 bytes");
-  }
-  return account;
-}
-
 function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
   return Buffer.from(a).equals(Buffer.from(b));
 }
 
 /**
  * `put_block` (rule 178): after rule 10, the user's own account is `own_account`, then 5000 blocks held, none of `account`, is `too_many_blocks`.
- * The count and the insert are in the transaction holding the user's row, so blocks sent at once can't pass the limit together. A retry answers
- * when the block was first stored.
+ * The count and the insert are in the transaction holding the user's row and, from 1.76, the blocked account's, in rule 234's order, so blocks
+ * sent at once can't pass the limit together and a redemption between the two goes wholly before or after. A retry answers when the block was
+ * first stored. From 1.76, in the same transaction, the user's own row naming `account` goes (`unlink`), as `delete_contact` would, with the
+ * same statements whether or not the backend holds `account`: `account`'s row, its box to the user and the user's last box to it stay.
  */
 export function putBlock(pool: pg.Pool, max = MAX_BLOCKS): RouteHandler {
   return ({ user, params, now }) => {
@@ -39,9 +35,10 @@ export function putBlock(pool: pg.Pool, max = MAX_BLOCKS): RouteHandler {
     if (user.account !== null && sameBytes(user.account, blocked)) {
       return Promise.resolve(refusal("own_account"));
     }
-    return asUser(pool, user.id, async (client) => {
+    return holdingPair(pool, user.id, blocked, async (client) => {
       const held = await client.query("SELECT blocked, at FROM api.blocks WHERE user_id = $1 AND blocked = $2", [user.id, blocked]);
       if (held.rows.length > 0) {
+        await unlink(client, user.id, blocked);
         return ok({ account: encodeBase64url(blocked), at: blockRow.parse(held.rows[0]).at });
       }
       const { rows } = await client.query("SELECT count(*)::int AS n FROM api.blocks WHERE user_id = $1", [user.id]);
@@ -49,6 +46,7 @@ export function putBlock(pool: pg.Pool, max = MAX_BLOCKS): RouteHandler {
         return refusal("too_many_blocks");
       }
       await client.query("INSERT INTO api.blocks (user_id, blocked, at) VALUES ($1, $2, $3)", [user.id, blocked, now]);
+      await unlink(client, user.id, blocked);
       return ok({ account: encodeBase64url(blocked), at: now });
     });
   };

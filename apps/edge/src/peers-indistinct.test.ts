@@ -172,8 +172,10 @@ class Mailbox {
     const row = this.#row(who);
     const entries = [...this.#entries.values()];
     const count = (of: (entry: Entry) => boolean): number => entries.filter(of).length;
-    const [held, kept] = [count((entry) => entry.sender === who && entry.held), count((entry) => entry.sender === who && entry.kept)];
-    const othersHeld = count((entry) => entry.sender !== who && entry.charged && entry.held);
+    // Every id counts as held, and as stored or that would be, until its `exp`, whatever a pass did with it (from a review of 1.6).
+    const held = count((entry) => entry.sender === who);
+    const kept = held;
+    const othersHeld = count((entry) => entry.sender !== who && entry.charged);
     const othersStored = count((entry) => entry.sender !== who && entry.charged && entry.kept);
     return {
       production: false,
@@ -181,7 +183,8 @@ class Mailbox {
       chain: "held",
       peers: this.#peers(),
       card: undefined,
-      hidden: this.#blocked.has(who) || !this.#admitted.has(who),
+      // Admitted: a test pair, or from 1.6 a contact neither moved nor changed (rule 38).
+      hidden: this.#blocked.has(who) || !(this.#admitted.has(who) || this.#openable(who)),
       sender: {
         known: row.known,
         calls: row.calls,
@@ -294,11 +297,9 @@ class Mailbox {
         continue;
       }
       if (this.#cardless.has(entry.sender)) {
-        // No card to check it under: it waits for the record, and counts toward no held limit from now on.
-        entry.held = false;
+        // No card to check it under: it waits for the record, unreached, and counts as held to its `exp` like every id.
       } else if (reachable(this.#peers(), this.#links, (epoch) => held.has(epoch), kidOf(entry.epoch))) {
         this.linkedReaches += held.has(entry.epoch) ? 0 : 1;
-        entry.held = false;
         entry.kept = false;
       }
     }
@@ -348,7 +349,7 @@ function plan(seed: number, crowd: number, steps: number): Plan {
   const strangers = [900, 901, 902];
   const many = crowd > 3;
   const pinned = new Set<number>([...(chance(0.6) ? [X] : []), ...helpers.filter(() => chance(many ? 0.8 : 0.5))]);
-  // A crowd of an even seed is mostly senders with a pin and no card yet: what they leave is stored and held to no limit, which is how 1000 is reached.
+  // A crowd of an even seed is mostly senders with a pin and no card yet: what they leave stays stored, unreached, and held to its `exp`.
   const cardless = new Set<number>(helpers.filter((who) => pinned.has(who) && chance(many && seed % 2 === 0 ? 0.85 : 0.15)));
   const events: Event[] = [];
   const sent = new Map<number, number[]>();
@@ -418,7 +419,8 @@ function plan(seed: number, crowd: number, steps: number): Plan {
 
 /**
  * Days on which eight senders with a pin and no card yet, and X with no pin, each send their day's 30 with a week to live, with opening passes between. The
- * passes leave the eight's items stored and held to no limit, so neither the day's 300 nor the 500 held is ever reached, and the 1000 stored is.
+ * passes leave the eight's items stored and unreached. Before a review of 1.6 they were held to no limit and the 1000 stored was reached; now every id
+ * counts as held to its `exp`, and the 500 held is.
  */
 function slowPlan(seed: number): Plan {
   const random = seeded(seed);
@@ -457,11 +459,17 @@ interface Ran {
 
 /** One run of a plan. `flag` is how X stands: blocked from the start, admitted, not admitted, or blocked at one step and unblocked at a later one. */
 // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: one case for each kind of event, in the order a plan names them
-function run(made: Plan, flag: "blocked" | "plain" | "unadmitted" | { readonly block: number; readonly unblock: number }): Ran {
+function run(
+  made: Plan,
+  flag: "blocked" | "plain" | "unadmitted" | { readonly block: number; readonly unblock: number },
+  pinX: boolean = flag !== "unadmitted",
+): Ran {
+  // An unadmitted X has no pin: from 1.6 a contact neither moved nor changed is admitted (rule 38).
+  const pinned = new Set([...made.pinned].filter((who) => who !== X || pinX));
   const box = new Mailbox({
     admitted: [...made.helpers, ...(flag === "unadmitted" ? [] : [X])],
     blocked: flag === "blocked" ? [X] : [],
-    pinned: made.pinned,
+    pinned,
     cardless: made.cardless,
   });
   const said: Said[] = [];
@@ -524,26 +532,28 @@ describe("a sender that is blocked, or not admitted, can't tell (the people spec
   /** One plan run every way X's flag can stand, each against the run where X is admitted: X's answers, what is kept of X, and everyone's answers. */
   function alike(seed: number, made: Plan): Ran {
     const plain = run(made, "plain");
+    // An unadmitted X has no pin, so it is compared with a plain run whose X, in a test pair, has none either: the two differ in admission alone.
+    const unpinned = made.pinned.has(X) ? run(made, "plain", false) : plain;
     const flips = seeded(seed + 10_000);
     const block = Math.floor(flips() * made.events.length);
     const others = [
-      ["blocked from the start", run(made, "blocked")],
-      ["not admitted", run(made, "unadmitted")],
-      ["blocked and unblocked partway", run(made, { block, unblock: block + Math.floor(flips() * (made.events.length - block)) })],
+      ["blocked from the start", run(made, "blocked"), plain],
+      ["not admitted", run(made, "unadmitted"), unpinned],
+      ["blocked and unblocked partway", run(made, { block, unblock: block + Math.floor(flips() * (made.events.length - block)) }), plain],
     ] as const;
-    for (const [name, other] of others) {
+    for (const [name, other, base] of others) {
       // X's own answers, call for call.
-      expect(own(other), `seed ${seed}: ${name}, X's answers`).toEqual(own(plain));
+      expect(own(other), `seed ${seed}: ${name}, X's answers`).toEqual(own(base));
       // And what is kept of X after every event: its row, its ids, what each counts as.
-      const at = other.kept.findIndex((each, step) => each !== plain.kept[step]);
-      expect(at === -1 ? "the same" : `step ${at}: ${other.kept[at]} / ${plain.kept[at]}`, `seed ${seed}: ${name}, what is kept of X`).toBe("the same");
+      const at = other.kept.findIndex((each, step) => each !== base.kept[step]);
+      expect(at === -1 ? "the same" : `step ${at}: ${other.kept[at]} / ${base.kept[at]}`, `seed ${seed}: ${name}, what is kept of X`).toBe("the same");
       // And whether a pass comes due, after every event: the count is of ids, stored or not.
-      const differs = other.due.findIndex((each, step) => each !== plain.due[step]);
-      expect(differs === -1 ? "the same" : `step ${differs}: ${other.due[differs]} / ${plain.due[differs]}`, `seed ${seed}: ${name}, a pass due`).toBe(
+      const differs = other.due.findIndex((each, step) => each !== base.due[step]);
+      expect(differs === -1 ? "the same" : `step ${differs}: ${other.due[differs]} / ${base.due[differs]}`, `seed ${seed}: ${name}, a pass due`).toBe(
         "the same",
       );
       // With four senders no shared total is ever reached, so nobody else's answers differ either.
-      expect(firstDifference(other, plain), `seed ${seed}: ${name}, everyone's answers`).toBe(-1);
+      expect(firstDifference(other, base), `seed ${seed}: ${name}, everyone's answers`).toBe(-1);
     }
     return plain;
   }
@@ -591,8 +601,10 @@ describe("a sender that is blocked, or not admitted, can't tell (the people spec
     return shown?.check;
   }
 
-  it("shows through only where a shared total decides a third account's answer: the day's total, the held total and the stored envelopes, and no other check", () => {
-    // 60 crowded sequences, where the day's 300 and the 500 held are what is reached first, and 12 slow ones, where the 1000 stored is.
+  it("shows through only where a shared total decides a third account's answer: the day's total and the held total, and no other check", () => {
+    // 60 crowded sequences, where the day's 300 and the 500 held are what is reached first, and 12 slow ones. From a review of 1.6 every id counts as held
+    // until its `exp`, so the 500 held is reached before the 1000 stored can be: the stored envelopes are charged ids, never more than the 500 held. The
+    // 1000 stays as a hard bound, and decides nothing here.
     const plans = [
       ...Array.from({ length: 60 }, (_, n) => ({ name: `seed ${n + 5001}`, made: plan(n + 5001, 16, 900) })),
       ...Array.from({ length: 12 }, (_, n) => ({ name: `slow seed ${n + 7001}`, made: slowPlan(n + 7001) })),
@@ -600,9 +612,8 @@ describe("a sender that is blocked, or not admitted, can't tell (the people spec
     const decided = plans.map(({ name, made }) => residue(name, made));
     const times = (check: StoreCheck): number => decided.filter((each) => each === check).length;
     // The residue, by name. The senders' table is not among them: a row is kept for a blocked sender as for any other, so it fills the same either way.
-    expect([...new Set(decided.filter((each) => each !== undefined))].sort()).toEqual(["day_total", "held_total", "stored_total"]);
+    expect([...new Set(decided.filter((each) => each !== undefined))].sort()).toEqual(["day_total", "held_total"]);
     expect(decided.filter((each) => each !== undefined).length).toBeGreaterThan(30);
-    expect(times("stored_total")).toBeGreaterThanOrEqual(10);
     expect(times("day_total")).toBeGreaterThanOrEqual(5);
     expect(times("held_total")).toBeGreaterThanOrEqual(5);
   });

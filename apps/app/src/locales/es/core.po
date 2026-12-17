@@ -6098,6 +6098,10 @@ msgstr "Moviendo tu Sylo a la nube…"
 msgid "Music"
 msgstr "Música"
 
+#: src/screens/settings/_layout.tsx
+msgid "My card"
+msgstr "Mi tarjeta"
+
 #: src/core/pairing/words.ts
 msgid "My computer, 30 days"
 msgstr "Mi computadora, 30 días"
@@ -7314,6 +7318,10 @@ msgstr "Anotado en el calendario"
 #: src/presence/rig/species.ts
 msgid "Penguin"
 msgstr "Pingüino"
+
+#: src/screens/settings/_layout.tsx
+msgid "People"
+msgstr "Personas"
 
 #: src/core/deletion/words.ts
 msgid "Permanently deletes everything, encrypted data included, after 7 days to change your mind."
@@ -8620,6 +8628,10 @@ msgstr "Compartir el panel lateral"
 #: src/core/pairing/words.ts
 msgid "Shared computer, 12 hours"
 msgstr "Computadora compartida, 12 horas"
+
+#: src/screens/settings/_layout.tsx
+msgid "Sharing"
+msgstr "Compartir"
 
 #: src/screens/settings/_layout.tsx
 msgid "Sharing with AI services"

@@ -126,7 +126,11 @@ describe("the wiring, as written", () => {
     expect(device.match(/\bpeers: (?!boolean)[^,\n]+,/g) ?? []).toEqual(["peers: signsLine,"]);
     expect(device.match(/\btakeLine\(\{/g) ?? []).toHaveLength(1);
     expect(device.match(/\bpublishRecord\(/g) ?? []).toHaveLength(1);
-    expect(device.match(/\breadOwnRecord\(/g) ?? []).toHaveLength(1);
+    // a join's own line, and the record of a person being linked: each in what is given only under the option
+    expect(device.match(/\breadOwnRecord\(/g) ?? []).toHaveLength(2);
+    const links = device.slice(device.indexOf("links: (backendToken) => {"), device.indexOf("deletion: (backendToken, onDeleted)"));
+    expect(links).toMatch(/^links: \(backendToken\) => \{\s*if \(options\.peers !== true \|\| apiOrigin === undefined\) \{\s*return undefined;/);
+    expect(links.match(/\breadOwnRecord\(/g) ?? []).toHaveLength(1);
     // the pin keeper's source, a contact's record read among it, is given only under the option
     expect(device).toMatch(/pins: \(backendToken\) => \{\s*if \(options\.peers !== true \|\| apiOrigin === undefined\) \{\s*return undefined;/);
     expect(device.match(/\bpinSource\(/g) ?? []).toHaveLength(1);

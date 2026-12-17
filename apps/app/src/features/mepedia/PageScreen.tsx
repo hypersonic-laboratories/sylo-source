@@ -74,6 +74,7 @@ import type { ScrollViewInstance } from "@/ui/rn-refs";
 import { Skeleton } from "@/ui/Skeleton";
 import { Toast, toastOver } from "@/ui/Toast";
 import { useFontScale } from "../../ui/useFontScale";
+import { PageContactChip } from "../people/PageContactChip";
 import { useOwnBirthday } from "../settings/details/use-own-birthday";
 import { ARTICLE_TITLE, TITLE_MAX } from "./article";
 import { ConnectionsSection } from "./ConnectionChips";
@@ -484,6 +485,8 @@ function Page({ source }: { source: PagesSource }) {
             </View>
             {showsBar({ talk: view.talk !== undefined }) ? null : pageTools}
           </View>
+          {/* a person page the person linked to one of their contacts: the chip, with Unlink (features/people; only with people) */}
+          {you || page.own !== undefined ? null : <PageContactChip page={page} />}
 
           {/* Wikipedia's Article · Talk, ours: the page you're on, and Talk, which takes it to Chat; only where there's more than the page (pages/bar) */}
           {showsBar({ talk: view.talk !== undefined }) ? (

@@ -33,6 +33,7 @@ import { OpenAtLoginGroup } from "@/features/hands/LoginRow";
 import { LEVEL } from "@/features/onboarding/autonomy/copy";
 import { useConnectorsSource, useConnectorsState } from "@/features/onboarding/connect/use-connectors";
 import { connectorsSummary } from "@/features/onboarding/connect/view";
+import { PeopleSettingsRow, usePeopleRow } from "@/features/people/PeopleRow";
 import { uncensoredFeature } from "@/features/uncensored/gate";
 import { useVault } from "@/features/vault/store";
 import { subtitle as wordsSubtitle } from "@/features/voice/words/copy";
@@ -230,6 +231,16 @@ function PhoneCallsRow({ voice, hint }: { voice: string; hint: string }) {
   );
 }
 
+/** Settings' People row in a card of its own: nothing at all (no empty card) in a build or on a device without people. */
+function PeopleGroup({ withLine = false }: { withLine?: boolean }) {
+  if (!usePeopleRow()) return null;
+  return (
+    <Group>
+      <PeopleSettingsRow withLine={withLine} />
+    </Group>
+  );
+}
+
 /** The phone's Settings: the most used things first, then the quiet groups, then Sign out. */
 function SettingsList() {
   const { t } = useLingui();
@@ -331,6 +342,8 @@ function SettingsList() {
         />
         <Row icon={PEOPLE_PRIVACY} title={t`Privacy`} href={"/settings/privacy" as Href} accessibilityHint={t`Blocked people`} />
       </Group>
+      {/* People: a row of its own, only in a build that links people (features/people) */}
+      <PeopleGroup />
       <Group>
         <Row icon={TAB.help.icon} title={t`Help & support`} href={TAB.help.href} />
         <Row icon={TAB.legal.icon} title={t`Legal info`} detail={VERSION} href={TAB.legal.href} accessibilityHint={t`Privacy, terms, credits and notices`} />
@@ -388,6 +401,7 @@ function General() {
         {RELEASE.settings.unlockLog ? <UnlockLogRow /> : null}
         <Row icon={PEOPLE_PRIVACY} title={t`Privacy`} line={t`Blocked people`} href={"/settings/privacy" as Href} />
       </Group>
+      <PeopleGroup withLine />
       {RELEASE.uncensored ? uncensoredRow() : null}
     </SettingsPage>
   );

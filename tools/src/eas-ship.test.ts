@@ -17,6 +17,7 @@ const SOURCEMAPS = fileURLToPath(new URL("../../apps/app/scripts/sourcemaps.mts"
 const BUNDLE_BUDGET = fileURLToPath(new URL("./bundle-budget.ts", import.meta.url));
 const KEY_ORIGINS = fileURLToPath(new URL("../ci/key-origins.sh", import.meta.url));
 const BUDGET = fileURLToPath(new URL("../bundle-budget.json", import.meta.url));
+const EAS_JSON = fileURLToPath(new URL("../../apps/app/eas.json", import.meta.url));
 // The real budget the run is held to, and a bundle 0.90 MB over it, so raising the budget needs no change here.
 const BUDGET_BYTES = readBudget(BUDGET).hbcBytes;
 const OVER_BYTES = BUDGET_BYTES + 900_000;
@@ -49,7 +50,7 @@ case " $* " in
     ;;
   *" build "*) cp .env "$CALLS.env" 2>/dev/null; printf 'Build queued.\\n' ;;
   *" update "*)
-    printf '%s %s\\n' "\${SYLO_APP_PROFILE:-}" "\${EXPO_PUBLIC_SYLO_ENV:-}" >>"$CALLS.profile"
+    printf '%s %s %s\\n' "\${SYLO_APP_PROFILE:-}" "\${EXPO_PUBLIC_SYLO_ENV:-}" "\${EXPO_PUBLIC_SYLO_STORE:-}" >>"$CALLS.profile"
     [[ -z \${FAIL_UPDATE:-} ]] || exit 1
     platform="$*"; platform="\${platform#*--platform }"; platform="\${platform%% *}"
     rm -rf dist
@@ -64,7 +65,8 @@ esac
 `;
 const PNPM = `#!/usr/bin/env bash
 printf 'pnpm %s\\n' "$*" >>"$CALLS"
-printf '{"runtimeVersion":"fp-%s"}\\n' "\${@: -1}"
+store=""; [[ \${EXPO_PUBLIC_SYLO_STORE:-} != 1 ]] || store="-store"
+printf '{"runtimeVersion":"fp-%s%s"}\\n' "\${@: -1}" "$store"
 `;
 
 let root: string;
@@ -156,6 +158,7 @@ beforeEach(() => {
   mkdirSync(join(root, "tools/ci"), { recursive: true });
   copyFileSync(KEY_ORIGINS, join(root, "tools/ci/key-origins.sh"));
   chmodSync(join(root, "tools/ci/key-origins.sh"), 0o755);
+  copyFileSync(EAS_JSON, join(root, "apps/app/eas.json"));
   write("bin/npx", NPX);
   write("bin/pnpm", PNPM);
 });
@@ -172,9 +175,9 @@ describe("eas-ship.sh update", () => {
     expect(shipped.asked).toEqual([
       `${EAS} update --non-interactive --channel staging --environment production --platform android --message main@0123456789ab`,
       "pnpm exec expo-updates runtimeversion:resolve --platform android",
-      `${EAS} build:list --non-interactive --json --platform android --build-profile play --runtime-version fp-android --limit 5`,
+      `${EAS} build:list --non-interactive --json --platform android --build-profile play --runtime-version fp-android-store --limit 5`,
     ]);
-    expect(shipped.stderr).toContain("A Play build has fingerprint fp-android: the update reaches it.");
+    expect(shipped.stderr).toContain("A Play build has fingerprint fp-android-store: the update reaches it.");
     expect(shipped.stderr).not.toContain("::warning::");
     expect(shipped.summarized).toBeUndefined();
   });
@@ -185,9 +188,9 @@ describe("eas-ship.sh update", () => {
       expect(shipped.status, builds).toBe(0);
       expect(shipped.stdout, builds).toBe("");
       expect(shipped.stderr, builds).toContain(
-        "::warning::No Play build has this commit's native fingerprint (fp-android), so its android update reaches no tester until the nightly run builds a Play build, or one is started by hand",
+        "::warning::No Play build has this commit's native fingerprint (fp-android-store), so its android update reaches no tester until the nightly run builds a Play build, or one is started by hand",
       );
-      expect(shipped.summarized, builds).toContain("- No Play build has this commit's native fingerprint (fp-android)");
+      expect(shipped.summarized, builds).toContain("- No Play build has this commit's native fingerprint (fp-android-store)");
       expect(
         shipped.asked.filter((call) => / build --/.test(call)),
         builds,
@@ -200,9 +203,44 @@ describe("eas-ship.sh update", () => {
     const shipped = run(["update"], { PLATFORMS: "android,ios", BUILDS: BUILT, IOS_BUILDS: "[]" });
     expect(shipped.stdout).toBe("");
     expect(shipped.asked.filter((call) => call.includes(" update "))).toHaveLength(2);
-    expect(shipped.asked).toContain(`${EAS} build:list --non-interactive --json --platform ios --build-profile testflight --runtime-version fp-ios --limit 5`);
+    expect(shipped.asked).toContain(
+      `${EAS} build:list --non-interactive --json --platform ios --build-profile testflight --runtime-version fp-ios-store --limit 5`,
+    );
     expect(shipped.stderr.match(/::warning::No \w+ build/g)).toEqual(["::warning::No TestFlight build"]);
     expect(shipped.asked.filter((call) => / build --/.test(call))).toEqual([]);
+  });
+
+  it("publishes each platform's update under the settings its store build is made with, so the update has that build's fingerprint", () => {
+    const shipped = run(["update"], { PLATFORMS: "android,ios", BUILDS: BUILT });
+    // as the stand-ins have it, and Expo's tool does: the store setting is in the update and in the fingerprint looked for, on both platforms
+    expect(shipped.exportedAs).toEqual(["staging staging 1", "staging staging 1"]);
+    for (const [platform, store] of [
+      ["android", "play"],
+      ["ios", "testflight"],
+    ]) {
+      expect(shipped.asked.join("\n")).toContain(`--build-profile ${store} --runtime-version fp-${platform}-store `);
+    }
+  });
+
+  it("stops rather than ship under the wrong settings when a build profile can't be read", () => {
+    const { testflight: _gone, ...build } = JSON.parse(readFileSync(EAS_JSON, "utf8")).build;
+    write("apps/app/eas.json", JSON.stringify({ build }));
+    const shipped = run(["update"], { PLATFORMS: "android,ios", BUILDS: BUILT });
+    expect(shipped.status).not.toBe(0);
+    expect(shipped.stderr).toContain("eas.json's settings for the testflight profile can't be read");
+    expect(shipped.asked.filter((call) => call.includes(" update ") && call.includes("--platform ios"))).toEqual([]);
+  });
+
+  it("stops too when a setting can't be exported, and ships under a profile that sets nothing", () => {
+    const eas = JSON.parse(readFileSync(EAS_JSON, "utf8"));
+    const withPlay = (env: Record<string, string>) => write("apps/app/eas.json", JSON.stringify({ build: { ...eas.build, play: { env } } }));
+    withPlay({ "1BAD": "x" });
+    const refused = run(["update"], { BUILDS: BUILT });
+    expect(refused.status).not.toBe(0);
+    expect(refused.stderr).toContain("eas.json's settings for the play profile hold one that can't be exported");
+    expect(refused.asked).toEqual([]);
+    withPlay({});
+    expect(run(["update"], { BUILDS: BUILT })).toMatchObject({ status: 0, exportedAs: ["staging staging "] });
   });
 
   it("uploads each update's source maps with the GlitchTip token, which EAS's CLI never sees, and ships without the token or the upload", () => {
@@ -403,7 +441,7 @@ describe("eas-ship.sh due", () => {
   /** Every EAS call that would publish or build, which `due` never makes. */
   const shipping = (asked: readonly string[]) => asked.filter((call) => / (update|build) --/.test(call));
 
-  it("names each build asked for due when no build of its profile has the platform's fingerprint, resolving each fingerprint once", () => {
+  it("names each build asked for due when no build of its profile has the platform's fingerprint, each under that profile's own settings", () => {
     const due = run(["due", "testflight", "play", "staging"], { PLATFORMS: "android,ios" });
     expect(due.status).toBe(0);
     expect(due.stdout).toBe("android=true\nios=true\nplay=true\ntestflight=true\n");
@@ -412,15 +450,17 @@ describe("eas-ship.sh due", () => {
       `${EAS} build:list --non-interactive --json --platform android --build-profile staging --runtime-version fp-android --limit 5`,
       "pnpm exec expo-updates runtimeversion:resolve --platform ios",
       `${EAS} build:list --non-interactive --json --platform ios --build-profile staging --runtime-version fp-ios --limit 5`,
-      `${EAS} build:list --non-interactive --json --platform android --build-profile play --runtime-version fp-android --limit 5`,
-      `${EAS} build:list --non-interactive --json --platform ios --build-profile testflight --runtime-version fp-ios --limit 5`,
+      "pnpm exec expo-updates runtimeversion:resolve --platform android",
+      `${EAS} build:list --non-interactive --json --platform android --build-profile play --runtime-version fp-android-store --limit 5`,
+      "pnpm exec expo-updates runtimeversion:resolve --platform ios",
+      `${EAS} build:list --non-interactive --json --platform ios --build-profile testflight --runtime-version fp-ios-store --limit 5`,
     ]);
     expect(due.summarized).toBe(
       [
         "- The staging build for android: starting, as none has this commit's native fingerprint (fp-android).",
         "- The staging build for ios: starting, as none has this commit's native fingerprint (fp-ios).",
-        "- The Play build: starting, as none has this commit's native fingerprint (fp-android).",
-        "- The TestFlight build: starting, as none has this commit's native fingerprint (fp-ios).",
+        "- The Play build: starting, as none has this commit's native fingerprint (fp-android-store).",
+        "- The TestFlight build: starting, as none has this commit's native fingerprint (fp-ios-store).",
         "",
       ].join("\n"),
     );
@@ -431,7 +471,7 @@ describe("eas-ship.sh due", () => {
     expect(due.stdout).toBe("android=false\nios=false\nplay=false\ntestflight=true\n");
     expect(due.asked).toEqual([
       "pnpm exec expo-updates runtimeversion:resolve --platform ios",
-      `${EAS} build:list --non-interactive --json --platform ios --build-profile testflight --runtime-version fp-ios --limit 5`,
+      `${EAS} build:list --non-interactive --json --platform ios --build-profile testflight --runtime-version fp-ios-store --limit 5`,
     ]);
     expect(run(["due", "play"]).stdout).toBe("android=false\nios=false\nplay=true\ntestflight=false\n");
   });
@@ -441,9 +481,9 @@ describe("eas-ship.sh due", () => {
     expect(skipped.status).toBe(0);
     expect(skipped.stdout).toBe("android=false\nios=false\nplay=false\ntestflight=false\n");
     expect(skipped.summarized).toContain(
-      "- The TestFlight build: skipped, as one already has this commit's native fingerprint (fp-ios) and takes this commit by update. Run again with force ticked to build anyway.\n",
+      "- The TestFlight build: skipped, as one already has this commit's native fingerprint (fp-ios-store) and takes this commit by update. Run again with force ticked to build anyway.\n",
     );
-    expect(skipped.stderr).toContain("::notice::The Play build: skipped, as one already has this commit's native fingerprint (fp-android)");
+    expect(skipped.stderr).toContain("::notice::The Play build: skipped, as one already has this commit's native fingerprint (fp-android-store)");
     const failed = run(["due", "play"], { BUILDS: '[{"status":"ERRORED"},{"status":"CANCELED"}]' });
     expect(failed.stdout).toBe("android=false\nios=false\nplay=true\ntestflight=false\n");
     const forced = run(["due", "testflight", "play"], { BUILDS: BUILT, FORCE_BUILD: "true" });
@@ -488,13 +528,13 @@ describe("eas-ship.sh update review", () => {
     expect(shipped.asked).toEqual([
       ...["android", "ios"].flatMap((platform) => [
         `pnpm exec expo-updates runtimeversion:resolve --platform ${platform}`,
-        `${EAS} build:list --non-interactive --json --platform ${platform} --build-profile review --runtime-version fp-${platform} --limit 5`,
+        `${EAS} build:list --non-interactive --json --platform ${platform} --build-profile review --runtime-version fp-${platform}-store --limit 5`,
       ]),
       ...["android", "ios"].map(
         (platform) => `${EAS} update --non-interactive --channel review --environment production --platform ${platform} --message main@0123456789ab`,
       ),
     ]);
-    expect(shipped.stderr).toContain("A review build for ios has fingerprint fp-ios: the update reaches it.");
+    expect(shipped.stderr).toContain("A review build for ios has fingerprint fp-ios-store: the update reaches it.");
     expect(shipped.stderr).not.toContain("::warning::");
     expect(shipped.stderr).not.toContain("::error::");
   });
@@ -505,7 +545,7 @@ describe("eas-ship.sh update review", () => {
       expect(shipped.status, builds).not.toBe(0);
       expect(shipped.stdout, builds).toBe("");
       expect(
-        shipped.stderr.match(/::error::No review build for (android|ios) has fingerprint fp-\1, so this update would reach no phone/g),
+        shipped.stderr.match(/::error::No review build for (android|ios) has fingerprint fp-\1-store, so this update would reach no phone/g),
         builds,
       ).toHaveLength(2);
       expect(shipped.stderr, builds).toContain("error: no review build has this fingerprint: make new review builds instead");
@@ -519,7 +559,7 @@ describe("eas-ship.sh update review", () => {
   it("fails, publishing nothing, when only one platform has a review build with the update's fingerprint", () => {
     const shipped = run(["update", "review"], { BUILDS: BUILT, IOS_BUILDS: "[]" });
     expect(shipped.status).not.toBe(0);
-    expect(shipped.stderr).toContain("A review build for android has fingerprint fp-android: the update reaches it.");
+    expect(shipped.stderr).toContain("A review build for android has fingerprint fp-android-store: the update reaches it.");
     expect(shipped.stderr.match(/::error::No review build for \w+ has fingerprint/g)).toEqual(["::error::No review build for ios has fingerprint"]);
     expect(shipped.stderr).toContain("error: no review build has this fingerprint: make new review builds instead");
     expect(shipped.asked.filter((call) => call.includes(" update "))).toEqual([]);
@@ -541,8 +581,8 @@ describe("eas-ship.sh update review", () => {
   it("is exported under the staging config, as staging's is, so it leaves the same media to the native build", () => {
     // app.config.ts gives SYLO_APP_PROFILE=staging its update settings, assetPatternsToBeBundled included, whatever the channel.
     const steering = { SYLO_APP_PROFILE: "review", EXPO_PUBLIC_SYLO_ENV: "review" };
-    expect(run(["update", "review"], { ...steering, BUILDS: BUILT }).exportedAs).toEqual(["staging staging", "staging staging"]);
-    expect(run(["update"], { ...steering, PLATFORMS: "android,ios" }).exportedAs).toEqual(["staging staging", "staging staging"]);
+    expect(run(["update", "review"], { ...steering, BUILDS: BUILT }).exportedAs).toEqual(["staging staging 1", "staging staging 1"]);
+    expect(run(["update"], { ...steering, PLATFORMS: "android,ios" }).exportedAs).toEqual(["staging staging 1", "staging staging 1"]);
   });
 
   it("stops when the update can't publish, even with a native build asked for: a review update starts none", () => {
