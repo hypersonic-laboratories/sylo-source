@@ -116,11 +116,13 @@ describe("an ask about your Sylo itself", () => {
     expect(skillHintFor("remind me to call the garage at 9", false, undefined, view) ?? "").not.toContain("# About your Sylo");
   });
 
-  it("holds the facts: apps, skills and souls, the open bundle, sealed keys on their devices, zero retention, their own computer, and nothing it has not built", () => {
+  it("holds the facts: apps, skills and souls, the open bundle, sealed keys on their devices, zero retention, their own computer, and where its code is published", () => {
     const text = (skills().making ?? []).find((each) => each.id === "about-your-sylo")?.body ?? "";
-    for (const fact of [".sylo", "keys", "ciphertext", "zero data retention", "their own computer", "Vault", "not published yet"]) {
+    const published = ["github.com/hypersonic-laboratories/sylo-source", "AGPL-3.0", "don't offer Use your own server yet"];
+    for (const fact of [".sylo", "keys", "ciphertext", "zero data retention", "their own computer", "Vault", ...published]) {
       expect(text, fact).toContain(fact);
     }
+    expect(text).not.toContain("not published");
   });
 });
 
