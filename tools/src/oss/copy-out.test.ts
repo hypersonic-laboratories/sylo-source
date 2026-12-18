@@ -11,7 +11,7 @@ import { formatDangling } from "./dangling.ts";
 import { MACHINES_FILE, NAMES_FILE, PEOPLE_FILE, readMachines, readOtherProducts, readPeople } from "./internal.ts";
 import { AGPL_TEXT_PATH, contributing, MIT_PACKAGES, mitImportsOfAgpl, notice } from "./licences.ts";
 import { hostOf, OWN_HOST_TABLES, readOwnHosts } from "./own-hosts.ts";
-import { PUBLIC_CI, PUBLIC_FILES, PUBLIC_IMAGE } from "./public.ts";
+import { PUBLIC_CI, PUBLIC_CLA, PUBLIC_FILES, PUBLIC_IMAGE, PUBLIC_PR_FORM } from "./public.ts";
 import { formatFinding } from "./scrub.ts";
 
 const REPO_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
@@ -58,7 +58,7 @@ test("a copy takes only what the lists let through, adds the licence files and c
 
   const target = join(mkdtempSync(join(tmpdir(), "oss-out-")), "sylo-pod");
   writeCopy(root, plan, target);
-  expect(readdirSync(target).sort()).toEqual([".github", "CONTRIBUTING.md", "LICENSE", "NOTICE", "README.md", "SECURITY.md", "apps", "packages"]);
+  expect(readdirSync(target).sort()).toEqual([".github", "CLA.md", "CONTRIBUTING.md", "LICENSE", "NOTICE", "README.md", "SECURITY.md", "apps", "packages"]);
   expect(existsSync(join(target, ".git"))).toBe(false);
   expect(existsSync(join(target, "docs/plan/x.md"))).toBe(false);
   expect(readFileSync(join(target, "LICENSE"), "utf8")).toBe("GNU AFFERO GENERAL PUBLIC LICENSE\n");
@@ -84,23 +84,25 @@ test("a copy takes only what the lists let through, adds the licence files and c
   expect(statSync(join(target, "packages/cli/src/run.sh")).mode & 0o777).toBe(process.platform === "win32" ? 0o666 : 0o755);
 });
 
-test("the copy's .github/ holds its own workflows alone, byte for byte from where this repository keeps them, and nothing of this repository's", () => {
+test("the copy's .github/ holds its own workflows and form alone, byte for byte from where they are kept here, and nothing of this repository's", () => {
   // Made-up names: this repository's own are left out, so this file, which the copy carries, may not name them.
   const ours = { ".github/workflows/private.yml": "runs-on: ours\n", ".github/owners": "* someone\n" };
   const files = [...Object.keys(ours), AGPL_TEXT_PATH, "packages/cli/package.json", "packages/bundle/package.json", ...Object.values(PUBLIC_FILES)];
   const root = fakeRepo(ours);
   const plan = planCopy(root, files, 2026);
   expect(plan.copied.filter((path) => path.startsWith(".github/"))).toEqual([]);
-  expect([...plan.added.keys()].filter((path) => path.startsWith(".github/"))).toEqual([PUBLIC_CI, PUBLIC_IMAGE]);
+  expect([...plan.added.keys()].filter((path) => path.startsWith(".github/"))).toEqual([PUBLIC_CI, PUBLIC_IMAGE, PUBLIC_PR_FORM]);
   // The copy carries the file it is written from too, so a reader there finds where to change it.
   expect(plan.copied).toEqual(expect.arrayContaining(Object.values(PUBLIC_FILES)));
 
   const target = join(mkdtempSync(join(tmpdir(), "oss-out-")), "sylo-pod");
   writeCopy(root, plan, target);
   const held = readdirSync(join(target, ".github"), { recursive: true }).map(String).sort();
-  expect(held).toEqual(["workflows", join("workflows", "ci.yml"), join("workflows", "image.yml")]);
+  expect(held).toEqual(["pull_request_template.md", "workflows", join("workflows", "ci.yml"), join("workflows", "image.yml")]);
   expect(readFileSync(join(target, PUBLIC_CI), "utf8")).toBe(PUBLIC_TEXT);
   expect(readFileSync(join(target, PUBLIC_IMAGE), "utf8")).toBe(PUBLIC_TEXT);
+  expect(readFileSync(join(target, PUBLIC_PR_FORM), "utf8")).toBe(PUBLIC_TEXT);
+  expect(readFileSync(join(target, PUBLIC_CLA), "utf8")).toBe(PUBLIC_TEXT);
 });
 
 test("a file the copy adds is judged as it will be written there, by its path in the copy, and stops the copy as any finding does", () => {
@@ -309,7 +311,8 @@ test("the report counts what stays by its reason", () => {
   const root = fakeRepo({ "docs/plan/a.md": "", "docs/plan/b.md": "", "AGENTS.md": "" });
   const lines = report(planCopy(root, ["docs/plan/a.md", "docs/plan/b.md", "AGENTS.md"], 2026));
   const added = ["LICENSE", "NOTICE", "CONTRIBUTING.md", "packages/bundle/LICENSE", ".github/workflows/ci.yml", ".github/workflows/image.yml"];
-  expect(lines[0]).toBe(`3 tracked files: 0 go, 3 stay, 8 added (${[...added, "README.md", "SECURITY.md"].join(", ")})`);
+  const own = ["README.md", "SECURITY.md", "CLA.md", ".github/pull_request_template.md"];
+  expect(lines[0]).toBe(`3 tracked files: 0 go, 3 stay, 10 added (${[...added, ...own].join(", ")})`);
   expect(lines[1]).toBe("  stay     2  internal plans, launch checks and account details");
 });
 

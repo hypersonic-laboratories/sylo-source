@@ -4,10 +4,11 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { asList, asObj, asStr, jobsOf, parseYaml, runWorkflow } from "../ci/stages.ts";
+import { CLA_VERSION } from "./agreement.ts";
 import { imageWorkflowProblems, PUBLIC_ONLY, RELEASE_REF, STORE_IF } from "./image-workflow.ts";
-import { licenceFiles } from "./licences.ts";
+import { COPYRIGHT_HOLDER, contributing, licenceFiles } from "./licences.ts";
 import { classifyPath } from "./paths.ts";
-import { PUBLIC_CI, PUBLIC_DIR, PUBLIC_FILES, PUBLIC_IMAGE, PUBLIC_README, PUBLIC_SECURITY, publicFiles } from "./public.ts";
+import { PUBLIC_CI, PUBLIC_CLA, PUBLIC_DIR, PUBLIC_FILES, PUBLIC_IMAGE, PUBLIC_PR_FORM, PUBLIC_README, PUBLIC_SECURITY, publicFiles } from "./public.ts";
 import { BUILD, type CopyCommand, INSTALL, TYPECHECK_HEAP, testCommand } from "./standalone.ts";
 
 // The public copy's own CI, read where this repository keeps it; the copy carries that file too, so this holds there as it does here.
@@ -63,6 +64,76 @@ describe("how the copy says to report a security problem", () => {
     for (const link of links) {
       expect(classifyPath(link).included, link).toBe(true);
     }
+  });
+});
+
+describe("the copy's contributor agreement and the form that agrees to it", () => {
+  const read = (path: string) => readFileSync(join(REPO_ROOT, PUBLIC_FILES[path] ?? ""), "utf8");
+  const cla = read(PUBLIC_CLA);
+  const form = read(PUBLIC_PR_FORM);
+  const sentence = /^- \[ \] I have read \[CLA\.md\]\((\S+)\) \(version (\d+)\) and agree to it for this and my future contributions\.$/m;
+
+  it("are carried at the copy's root and as the form GitHub opens a pull request with, byte for byte from this repository's public folder", () => {
+    expect([PUBLIC_CLA, PUBLIC_PR_FORM]).toEqual(["CLA.md", ".github/pull_request_template.md"]);
+    expect(PUBLIC_FILES[PUBLIC_CLA]).toBe("tools/src/oss/public/CLA.md");
+    expect(PUBLIC_FILES[PUBLIC_PR_FORM]).toBe("tools/src/oss/public/pull_request_template.md");
+    const files = publicFiles(REPO_ROOT);
+    for (const path of [PUBLIC_CLA, PUBLIC_PR_FORM]) {
+      const carried = files.get(path);
+      expect(carried, path).toBeDefined();
+      expect(Buffer.from(carried ?? []).equals(readFileSync(join(REPO_ROOT, PUBLIC_FILES[path] ?? ""))), path).toBe(true);
+    }
+  });
+
+  it("starts the agreement with its title and its version, the one the code holds an author's record to", () => {
+    expect(cla.split("\n").slice(0, 4)).toEqual(["# Sylo Contributor License Agreement", "", `Version ${CLA_VERSION}`, ""]);
+    expect([...cla.matchAll(/\bversion \d+/gi)].map((match) => match[0])).toEqual([`Version ${CLA_VERSION}`]);
+  });
+
+  it("names the party the licence files name, grants a licence that may be passed on under other terms, and keeps the copyright with the author", () => {
+    expect(cla).toContain(`${COPYRIGHT_HOLDER} (the "Company")`);
+    const plain = cla.replace(/\s+/g, " ");
+    expect(plain).toContain("You hereby grant to the Company and to recipients of software distributed by the Company a perpetual, worldwide, non-exclusive");
+    expect(plain).toContain(
+      "under license terms of its choice, including terms other than those of the open source licenses under which the Work is published",
+    );
+    expect(plain).toContain("You reserve all right, title, and interest in and to Your Contributions");
+    expect(plain).toContain("it does not assign or transfer ownership of Your Contributions");
+    expect(plain).toContain("by ticking the box that names it and its version in the form of a pull request");
+    // A text still to be approved is a draft pull request here, never a word in what the copy publishes.
+    expect(cla).not.toMatch(/draft|todo|tbd/i);
+    expect(Math.max(...cla.split("\n").map((line) => line.length))).toBeLessThanOrEqual(160);
+    expect([...cla.matchAll(/\]\(([^)]+)\)/g)]).toEqual([]);
+  });
+
+  it("gives the form one box, whose sentence names the agreement at the copy's own address and the version in force", () => {
+    expect(form.match(/^\s*[-*] \[[ xX]\]/gm)).toHaveLength(1);
+    const [, link, version] = form.match(sentence) ?? [];
+    expect(version).toBe(String(CLA_VERSION));
+    // The repository the README's own links name is the one whose agreement the box agrees to.
+    const [, repository] = read(PUBLIC_README).match(/https:\/\/github\.com\/([\w-]+\/[\w.-]+)\/actions\//) ?? [];
+    expect(repository).toBeDefined();
+    expect(link).toBe(`https://github.com/${repository}/blob/main/${PUBLIC_CLA}`);
+    expect(form).toMatch(/^<!-- .*never merged with GitHub's button.*CONTRIBUTING\.md.* -->\n/);
+    expect(form).toContain("## What this changes\n");
+    expect(form).toContain("## How you checked it\n");
+  });
+
+  it("has CONTRIBUTING.md say how a person agrees and how a change lands, and claim no check that runs on a pull request", () => {
+    const words = contributing();
+    expect(words).toContain("you agree to the Sylo Contributor License Agreement ([`CLA.md`](CLA.md)), once.");
+    expect(words).toContain("The pull request form has a box for it: tick it when you open your first pull request.");
+    expect(words).toContain("they agree too, with the same sentence in a comment on it.");
+    expect(words).toContain("a pull request is never merged here with GitHub's button");
+    expect(words).not.toMatch(/check runs|can't merge|hasn't signed|you sign\b|follow its link/i);
+    expect(read(PUBLIC_README)).toMatch(/you agree to our Contributor\s+License Agreement, once, with a box in the pull request form\./);
+    expect(read(PUBLIC_README)).not.toMatch(/you sign our/);
+    // Every file it links is one the copy holds: a file it adds, or one it takes from here.
+    const added = new Set([...licenceFiles(REPO_ROOT, 2026).keys(), ...Object.keys(PUBLIC_FILES)]);
+    const links = [...words.matchAll(/\]\(([^)]+)\)/g)].map((match) => match[1] ?? "");
+    expect(links).toEqual(["CLA.md", "SECURITY.md"]);
+    expect(links.filter((link) => !added.has(link))).toEqual([]);
+    expect(Math.max(...words.split("\n").map((line) => line.length))).toBeLessThanOrEqual(160);
   });
 });
 

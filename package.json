@@ -14,6 +14,7 @@
     "oss": "node tools/src/oss/main.ts",
     "oss:standalone": "node tools/src/oss/standalone.ts",
     "oss:import": "node tools/src/oss/import.ts",
+    "oss:signer": "node tools/src/oss/signer.ts",
     "suffixes:refresh": "node tools/src/public-suffix.ts",
     "phone-lengths:refresh": "node tools/src/phone-lengths.ts",
     "deps:check": "node tools/src/deps-check.ts",

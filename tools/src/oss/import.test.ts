@@ -4,15 +4,15 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { addressKey, CLA_VERSION, formatSigners, SIGNERS_FILE, type Signer } from "./agreement.ts";
 import {
+  agreementRefusals,
   authorship,
   caseClash,
   ciProblem,
   cleanSubject,
   commitMessage,
   DEFAULT_ONTO,
-  escaped,
-  holdsUnsafe,
   identityProblem,
   importGitEnv,
   importRefs,
@@ -39,9 +39,10 @@ import {
   writtenByCopy,
 } from "./import.ts";
 import { licenceFiles } from "./licences.ts";
+import { escaped, holdsUnsafe } from "./outside-text.ts";
 import { classifyPath } from "./paths.ts";
 import { PRUNED } from "./prune.ts";
-import { PUBLIC_FILES } from "./public.ts";
+import { PUBLIC_CLA, PUBLIC_FILES, PUBLIC_PR_FORM } from "./public.ts";
 import { copyGitEnv } from "./source-git.ts";
 
 // A pull request of the copy's repository brought in here (import.ts), against repositories this test makes: the "public" repository is a local one
@@ -55,6 +56,8 @@ const NUL = String.fromCharCode(0x00);
 const RLO = String.fromCharCode(0x202e);
 const BACKSLASH = String.fromCharCode(0x5c);
 const REPLACED = String.fromCharCode(0xfffd);
+// U+212A, the Kelvin sign: no K, though a full case fold makes a k of it.
+const KELVIN = String.fromCharCode(0x212a);
 
 const ID = "ab12".repeat(10);
 const OTHER_ID = "cd34".repeat(10);
@@ -80,6 +83,8 @@ const ONE: Who = { name: "Contributor One", email: "one@example.com" };
 const TWO: Who = { name: "Contributor Two", email: "two@example.com" };
 const COPY_AUTHOR: Who = { name: "Sylo", email: "noreply@sylo.im" };
 const HERE: Who = { name: "Someone Here", email: "someone@example.com" };
+const KIM: Who = { name: "Kim", email: "kim@example.com" };
+const NOT_KIM: Who = { name: "Kim", email: `${KELVIN}im@example.com` };
 
 function commit(cwd: string, message: string, who: Who = ONE): string {
   const env = { GIT_AUTHOR_NAME: who.name, GIT_AUTHOR_EMAIL: who.email };
@@ -104,6 +109,23 @@ function put(cwd: string, files: Files): void {
 const lines = (changed: Readonly<Record<number, string>> = {}): string =>
   `${Array.from({ length: 10 }, (_, at) => changed[at + 1] ?? `line ${at + 1}`).join("\n")}\n`;
 
+// Who has agreed, as this repository's record holds it: both contributors, each under one login.
+const agreed = (login: string, who: Who, version: number = CLA_VERSION): Signer => ({
+  login,
+  addresses: [addressKey(who.email)],
+  version,
+  pullRequest: 1,
+  day: "2026-11-02",
+});
+const BOTH_AGREED: readonly Signer[] = [agreed("contributor-one", ONE), agreed("contributor-two", TWO)];
+// How the refusal of an author with no record starts, and how it ends for a pull request's number.
+const noRecord = (version: number): string =>
+  `these authors of the pull request have no record of agreeing to the contributor agreement (CLA.md, version ${version}), so none of it comes in:`;
+const toRecord = (pr: number): string[] => [
+  "each ticks the box in the pull request's form, or writes its sentence in a comment there; a maintainer who has seen it records it with",
+  `pnpm oss:signer --pr ${pr} --remote <the same> --login <their GitHub login>, and commits what that writes in ${SIGNERS_FILE}`,
+];
+
 const BYTES = Uint8Array.from({ length: 256 }, (_, at) => at);
 const REVERSED = Uint8Array.from(BYTES).reverse();
 
@@ -119,6 +141,7 @@ const PRIVATE: Files = {
   "packages/x/drift.txt": "this repository's text\n",
   "tsconfig.json": '{ "files": [], "references": [{ "path": "packages/x" }, { "path": "packages/y" }] }\n',
   "AGENTS.md": "# the working rules\n",
+  [SIGNERS_FILE]: formatSigners(BOTH_AGREED),
 };
 const PUBLIC: Files = {
   ...SHARED,
@@ -207,6 +230,8 @@ beforeAll(() => {
     ".github/workflows/ci.yml": "name: changed\n",
     "tsconfig.json": "{}\n",
     LICENSE: "another licence\n",
+    [PUBLIC_CLA]: "an agreement from outside\n",
+    [PUBLIC_PR_FORM]: "- [x] agreed already\n",
     "packages/x/drift.txt": "changed there\n",
     "packages/x/fine.txt": "fine\n",
   };
@@ -227,6 +252,15 @@ beforeAll(() => {
   // A main whose newest copy names one of the public repository's own commits as where it came from.
   const own = commit(pub, published(firstCopy), COPY_AUTHOR);
   heads.set(16, pullRequest(pub, 16, own, [{ files: changed, message: "From a copy of a copy\n" }]));
+  const shouting: Who = { name: "Contributor One", email: "One@Example.COM" };
+  heads.set(17, pullRequest(pub, 17, copy, [{ files: { "packages/x/same.txt": "louder\n" }, message: "In capitals\n", who: shouting }]));
+  heads.set(
+    18,
+    pullRequest(pub, 18, copy, [
+      { files: { "packages/x/same.txt": "by one who only looks like Kim\n" }, message: "A look-alike\n", who: NOT_KIM },
+      { files: { "packages/x/same.txt": "and by Kim\n" }, message: "The address itself\n", who: { name: "Kim", email: "KIM@example.com" } },
+    ]),
+  );
   url = pathToFileURL(pub).href;
 }, 60_000);
 
@@ -400,6 +434,16 @@ describe("the subject, the authors and the message", () => {
     expect(authorship(commits, ID)).toEqual([`the pull request's head ${ID} is none of its own commits`]);
   });
 
+  it("keeps an address that only looks like another as a co-author of its own, so each address the commit names is one the record is asked about", () => {
+    const commits = [
+      { commit: "1".repeat(40), ...NOT_KIM, subject: "a" },
+      { commit: "2".repeat(40), name: "Kim", email: "kim@example.com.", subject: "b" },
+      { commit: "3".repeat(40), name: "Kim", email: "KIM@example.com", subject: "c" },
+      { commit: "4".repeat(40), ...KIM, subject: "d" },
+    ];
+    expect(authorship(commits, "4".repeat(40))).toEqual({ author: KIM, coAuthors: [NOT_KIM, { name: "Kim", email: "kim@example.com." }] });
+  });
+
   it("refuses every author it can't take, and the head's too, all at once", () => {
     const bad = [
       { commit: "1".repeat(40), name: `Eve${ESC}`, email: "eve@example.com", subject: "a" },
@@ -411,6 +455,57 @@ describe("the subject, the authors and the message", () => {
       `the author of ${"1".repeat(40)}, "Eve${BACKSLASH}u001b" <"eve@example.com">, holds a control character`,
       `the author of ${"3".repeat(40)}, "Contributor One" <"one">, has an email address not shaped name@domain`,
     ]);
+  });
+
+  it("holds every author to a record for the text as it is now, whatever the letter case of an address, and names each who has none", () => {
+    const three: Who = { name: 'Three "the third"', email: "Three@Example.com" };
+    expect(agreementRefusals([ONE, TWO], BOTH_AGREED, "8")).toEqual([]);
+    expect(
+      agreementRefusals(
+        [
+          { name: "ONE", email: "ONE@EXAMPLE.COM" },
+          { name: "Two", email: "Two@example.com" },
+        ],
+        BOTH_AGREED,
+        "8",
+      ),
+    ).toEqual([]);
+    expect(agreementRefusals([], [], "8")).toEqual([]);
+    const refused = agreementRefusals([ONE, TWO, three, { name: "Three again", email: "three@example.com" }], [agreed("contributor-one", ONE)], "8");
+    expect(refused).toHaveLength(1);
+    expect(refused[0]?.split("\n")).toEqual([
+      noRecord(CLA_VERSION),
+      '"Contributor Two" <"two@example.com">: no record of an agreement',
+      `"Three ${BACKSLASH}"the third${BACKSLASH}"" <"Three@Example.com">: no record of an agreement`,
+      ...toRecord(8),
+    ]);
+  });
+
+  it("takes no record of an address for one of an address that only looks like it: only the case of A to Z is set aside", () => {
+    const record = [agreed("kim", KIM)];
+    expect(agreementRefusals([KIM, { name: "Kim", email: "KIM@Example.COM" }], record, "18")).toEqual([]);
+    const dotted = { name: "Kim", email: "kim@example.com." };
+    expect(agreementRefusals([KIM, NOT_KIM, dotted], record, "18")[0]?.split("\n")).toEqual([
+      noRecord(CLA_VERSION),
+      `"Kim" <"${KELVIN}im@example.com">: no record of an agreement`,
+      '"Kim" <"kim@example.com.">: no record of an agreement',
+      ...toRecord(18),
+    ]);
+    // The other way round too: a record of the look-alike is none of the address.
+    expect(agreementRefusals([KIM], [{ ...agreed("someone-else", KIM), addresses: [NOT_KIM.email] }], "18")).toHaveLength(1);
+  });
+
+  it("takes no agreement to another version of the text for one to this", () => {
+    const next = CLA_VERSION + 1;
+    const mixed = [agreed("contributor-one", ONE, next), agreed("contributor-two", TWO)];
+    expect(agreementRefusals([ONE, TWO], mixed, "8", next)[0]?.split("\n")).toEqual([
+      noRecord(next),
+      `"Contributor Two" <"two@example.com">: the record is for version ${CLA_VERSION} of its text`,
+      ...toRecord(8),
+    ]);
+    expect(agreementRefusals([ONE], mixed, "8", next)).toEqual([]);
+    // An agreement to a later text than the one in force is no agreement to this one either.
+    expect(agreementRefusals([ONE], mixed, "8", CLA_VERSION)).toHaveLength(1);
   });
 
   it("takes the subject from --title, else from the pull request's one commit, and asks for --title otherwise", () => {
@@ -537,6 +632,13 @@ describe("what a pull request may change", () => {
       "the copy writes it from tools/src/oss/public/ci.yml: make the change there",
     );
     expect(pathProblem(change("tsconfig.json", file), file, written)).toMatch(/pruned of the lines naming what stays here/);
+  });
+
+  it("refuses a change to the contributor agreement or to the form whose box agrees to it, as an author could then rewrite what they agree to", () => {
+    expect(pathProblem(change("CLA.md", file), undefined, written)).toBe("the copy writes it from tools/src/oss/public/CLA.md: make the change there");
+    expect(pathProblem(change(".github/pull_request_template.md", file), undefined, written)).toBe(
+      "the copy writes it from tools/src/oss/public/pull_request_template.md: make the change there",
+    );
   });
 
   it("refuses a path the copy doesn't take, with the copy's own reason", () => {
@@ -752,9 +854,11 @@ describe("bringing in a pull request from a local copy's repository", () => {
     const reason = (path: string) => `the copy doesn't take it: ${classifyPath(path).reason}`;
     expect(errors.join("\n").split("\n")).toEqual([
       "oss-import refused: the pull request changes what an import can't bring in, so none of it comes in:",
+      "  .github/pull_request_template.md: the copy writes it from tools/src/oss/public/pull_request_template.md: make the change there",
       "  .github/workflows/ci.yml: the copy writes it from tools/src/oss/public/ci.yml: make the change there",
       `  .github/workflows/other.yml: ${reason(".github/workflows/other.yml")}`,
       `  AGENTS.md: ${reason("AGENTS.md")}`,
+      "  CLA.md: the copy writes it from tools/src/oss/public/CLA.md: make the change there",
       "  LICENSE: the copy writes it from tools/src/oss/licences.ts: make the change there",
       `  docs/ops/run.md: ${reason("docs/ops/run.md")}`,
       `  notes.txt: ${reason("notes.txt")}`,
@@ -799,6 +903,78 @@ describe("bringing in a pull request from a local copy's repository", () => {
     expect(runImport(["--pr", "15", "--branch", "lane/import-hostile", "--onto", origin])).toBe(0);
     expect(message("lane/import-hostile")).toBe(`Fix [31m the count now\n\nPublic-Pull-Request: public#15\nPublic-Head: ${head(15)}\nPublic-Base: ${origin}\n`);
     expect(out.join("\n")).toContain(`on ${origin} (${origin})`);
+    expect(refsLeft()).toBe("");
+  });
+
+  // The record as a case's checkout holds it, committed there as a maintainer's branch would hold it; `null` takes the file away.
+  const record = (text: string | null): void => {
+    put(dir, { [SIGNERS_FILE]: text });
+    commit(dir, "The record of who agreed", HERE);
+  };
+
+  it("refuses a pull request whose author has no record of agreeing, changes nothing, and brings it in once the record holds them", () => {
+    record(formatSigners([agreed("contributor-two", TWO)]));
+    const before = checkout();
+    expect(runImport(["--pr", "7"])).toBe(1);
+    expect(errors.join("\n").split("\n")).toEqual([
+      `oss-import refused: ${noRecord(CLA_VERSION)}`,
+      '  "Contributor One" <"one@example.com">: no record of an agreement',
+      ...toRecord(7).map((line) => `  ${line}`),
+    ]);
+    expect(checkout()).toEqual(before);
+    expect(refsLeft()).toBe("");
+    // No record at all, as in the copy itself, is nobody having agreed.
+    record(null);
+    errors.length = 0;
+    expect(runImport(["--pr", "7"])).toBe(1);
+    expect(errors.join("\n")).toContain('"Contributor One" <"one@example.com">: no record of an agreement');
+    record(formatSigners(BOTH_AGREED));
+    errors.length = 0;
+    expect(runImport(["--pr", "7"])).toBe(0);
+    expect(errors).toEqual([]);
+    expect(git(dir, ["log", "-1", "--format=%ae"])).toBe("one@example.com");
+  });
+
+  it("refuses a co-author with no record beside an author who has one, with every other refusal of the pull request at once", () => {
+    record(formatSigners([agreed("contributor-one", ONE)]));
+    expect(runImport(["--pr", "8"])).toBe(1);
+    const said = errors.join("\n");
+    expect(said).toContain('  "Contributor Two" <"two@example.com">: no record of an agreement');
+    expect(said).not.toContain('"Contributor One"');
+    expect(said).toContain("oss-import refused: the pull request has 4 commits: give the commit's subject with --title");
+    expect(git(dir, ["rev-parse", "--abbrev-ref", "HEAD"])).toBe("work");
+    expect(refsLeft()).toBe("");
+  });
+
+  it("refuses an author whose address only looks like one on record, and writes that address into the commit once it has a record of its own", () => {
+    record(formatSigners([...BOTH_AGREED, agreed("kim", KIM)]));
+    expect(runImport(["--pr", "18"])).toBe(1);
+    expect(errors.join("\n").split("\n")).toEqual([
+      `oss-import refused: ${noRecord(CLA_VERSION)}`,
+      `  "Kim" <"${KELVIN}im@example.com">: no record of an agreement`,
+      ...toRecord(18).map((line) => `  ${line}`),
+      "oss-import refused: the pull request has 2 commits: give the commit's subject with --title",
+    ]);
+    expect(git(dir, ["rev-parse", "--abbrev-ref", "HEAD"])).toBe("work");
+    record(formatSigners([...BOTH_AGREED, agreed("kim", KIM), agreed("someone-else", NOT_KIM)]));
+    errors.length = 0;
+    expect(runImport(["--pr", "18", "--title", "Two hands"])).toBe(0);
+    expect(errors).toEqual([]);
+    expect(message()).toContain(`Co-authored-by: Kim <${KELVIN}im@example.com>\n`);
+    expect(git(dir, ["log", "-1", "--format=%ae"])).toBe("KIM@example.com");
+  });
+
+  it("finds an author's record whatever the letter case their commit writes the address in", () => {
+    expect(runImport(["--pr", "17"])).toBe(0);
+    expect(errors).toEqual([]);
+    expect(git(dir, ["log", "-1", "--format=%an <%ae>"])).toBe("Contributor One <One@Example.COM>");
+  });
+
+  it("refuses a record it can't read, by the file's name and before it fetches", () => {
+    record('[{ "login": "contributor-one", "addresses": ["one@example.com"] }]\n');
+    expect(runImport(["--pr", "7"])).toBe(1);
+    expect(errors.join("\n")).toMatch(/^oss-import refused: tools\/src\/oss\/internal\/signers\.json: expected \[\{ "login": /);
+    expect(() => git(dir, ["cat-file", "-e", head(7)])).toThrow();
     expect(refsLeft()).toBe("");
   });
 

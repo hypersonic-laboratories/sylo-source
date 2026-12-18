@@ -109,8 +109,8 @@ or the terminal client against other setups ([`tools/chat`](tools/chat/README.md
 
 ## Contributing
 
-Contributions are welcome. Read [`CONTRIBUTING.md`](CONTRIBUTING.md) first: before your first pull request can be merged, you sign our
-Contributor License Agreement, once. Run `pnpm check` before you open a pull request.
+Contributions are welcome. Read [`CONTRIBUTING.md`](CONTRIBUTING.md) first: before we take your first change, you agree to our Contributor
+License Agreement, once, with a box in the pull request form. Run `pnpm check` before you open a pull request.
 
 ## Security
 

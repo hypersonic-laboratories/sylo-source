@@ -1,10 +1,12 @@
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { addressKey, agreedVersion, CLA_VERSION, readSigners, SIGNERS_FILE, type Signer } from "./agreement.ts";
 import { licenceFiles } from "./licences.ts";
+import { escaped, holdsUnsafe, plainAddress, quoted } from "./outside-text.ts";
 import { classifyPath } from "./paths.ts";
 import { PRUNED } from "./prune.ts";
-import { PUBLIC_FILES } from "./public.ts";
+import { PUBLIC_CLA, PUBLIC_FILES } from "./public.ts";
 import { copyGitEnv } from "./source-git.ts";
 
 // node tools/src/oss/import.ts --pr <n> --remote <the copy's repository>: that pull request as one commit on a new branch here, for the usual pull request
@@ -26,35 +28,7 @@ export const SUBJECT_MAX = 120;
 const ORIGIN_GREP = "^GitOrigin-RevId: [0-9a-f]{40}$";
 const ORIGIN_LINE = /^GitOrigin-RevId: ([0-9a-f]{40})$/gm;
 
-// What ends a line, moves a terminal's cursor or reorders the text around it: C0 and C1 controls, DEL, the line and paragraph separators and
-// the bidi marks and controls. Nothing from the remote holding one reaches a commit, and what is printed shows each as an escape.
-const UNSAFE: readonly (readonly [number, number])[] = [
-  [0x00, 0x1f],
-  [0x7f, 0x9f],
-  [0x061c, 0x061c],
-  [0x200e, 0x200f],
-  [0x2028, 0x2029],
-  [0x202a, 0x202e],
-  [0x2066, 0x2069],
-];
-
-function unsafe(character: string): boolean {
-  const point = character.codePointAt(0) ?? 0;
-  return UNSAFE.some(([from, to]) => point >= from && point <= to);
-}
-
-export function holdsUnsafe(value: string): boolean {
-  return [...value].some(unsafe);
-}
-
 const OBJECT_ID = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
-
-/** The text with each character UNSAFE names written as its escape, so it prints on one line and as it is. */
-export function escaped(value: string): string {
-  return [...value].map((character) => (unsafe(character) ? `\\u${(character.codePointAt(0) ?? 0).toString(16).padStart(4, "0")}` : character)).join("");
-}
-
-const quoted = (value: string): string => escaped(JSON.stringify(value));
 
 /** What the command was given; the branch's default needs the pull request's number, so it is settled once that is known to be one. */
 export interface Options {
@@ -142,7 +116,7 @@ export function refNameProblem(flag: "--branch" | "--onto", name: string): strin
 /** The subject as the commit takes it: each control character a space, runs of spaces one, none at either end. */
 export function cleanSubject(subject: string): string {
   return [...subject]
-    .map((character) => (unsafe(character) ? " " : character))
+    .map((character) => (holdsUnsafe(character) ? " " : character))
     .join("")
     .replace(/\s+/g, " ")
     .trim();
@@ -174,7 +148,7 @@ export function identityProblem(who: Identity): string | undefined {
   if (/[<>]/.test(who.name)) {
     return "has < or > in its name";
   }
-  return /^[^\s<>@]+@[^\s<>@]+$/u.test(who.email) ? undefined : "has an email address not shaped name@domain";
+  return plainAddress(who.email) ? undefined : "has an email address not shaped name@domain";
 }
 
 const shownIdentity = (who: Identity): string => `${quoted(who.name)} <${quoted(who.email)}>`;
@@ -402,9 +376,9 @@ export function authorship(commits: readonly Authored[], head: string): Authorsh
   if (refused.length > 0 || last === undefined) {
     return refused;
   }
-  const seen = new Set([last.email.toLowerCase()]);
+  const seen = new Set([addressKey(last.email)]);
   const coAuthors = commits.flatMap((commit) => {
-    const key = commit.email.toLowerCase();
+    const key = addressKey(commit.email);
     if (seen.has(key)) {
       return [];
     }
@@ -412,6 +386,31 @@ export function authorship(commits: readonly Authored[], head: string): Authorsh
     return [{ name: commit.name, email: commit.email }];
   });
   return { author: { name: last.name, email: last.email }, coAuthors };
+}
+
+// Every address among the pull request's commits (its commit's author and co-authors) must be under a record for the text as it is now, whatever
+// the case of its A to Z. No option skips it: the agreement is what lets the change be licensed as CONTRIBUTING.md says.
+export function agreementRefusals(authors: readonly Identity[], signers: readonly Signer[], pr: string, version: number = CLA_VERSION): string[] {
+  const seen = new Set<string>();
+  const missing = authors.flatMap((each) => {
+    const agreed = agreedVersion(each.email, signers);
+    if (agreed === version || seen.has(addressKey(each.email))) {
+      return [];
+    }
+    seen.add(addressKey(each.email));
+    return [`${shownIdentity(each)}: ${agreed === undefined ? "no record of an agreement" : `the record is for version ${agreed} of its text`}`];
+  });
+  if (missing.length === 0) {
+    return [];
+  }
+  return [
+    [
+      `these authors of the pull request have no record of agreeing to the contributor agreement (${PUBLIC_CLA}, version ${version}), so none of it comes in:`,
+      ...missing,
+      "each ticks the box in the pull request's form, or writes its sentence in a comment there; a maintainer who has seen it records it with",
+      `pnpm oss:signer --pr ${pr} --remote <the same> --login <their GitHub login>, and commits what that writes in ${SIGNERS_FILE}`,
+    ].join("\n"),
+  ];
 }
 
 /** The commit's subject: the maintainer's `--title`, else the subject of a pull request's one commit. */
@@ -461,19 +460,24 @@ export function importGitEnv(env: NodeJS.ProcessEnv, local: readonly string[]): 
   return Object.fromEntries(Object.entries(env).filter(([name]) => !dropped.has(name)));
 }
 
-function localVariables(cwd: string, env: NodeJS.ProcessEnv): string[] {
+export function localVariables(cwd: string, env: NodeJS.ProcessEnv): string[] {
   return output(git(["rev-parse", "--local-env-vars"], cwd, copyGitEnv(env))).split("\n");
 }
 
-/** What a run starts from once nothing refuses it. */
-interface Start {
+/** A pull request of the copy's repository: its number there, and the remote that repository is fetched from. */
+export interface PullRequestAt {
   readonly pr: string;
   readonly remote: string;
+}
+
+/** What a run starts from once nothing refuses it. */
+interface Start extends PullRequestAt {
   readonly repository: string;
   readonly onto: string;
   readonly ontoCommit: string;
   readonly branch: string;
   readonly title: string | undefined;
+  readonly signers: readonly Signer[];
 }
 
 function refName(flag: "--branch" | "--onto", name: string, cwd: string, env: NodeJS.ProcessEnv): string | undefined {
@@ -504,6 +508,15 @@ function ontoOf(onto: string, cwd: string, env: NodeJS.ProcessEnv): { readonly c
   return resolved.status === 0 ? { commit: output(resolved) } : `--onto: ${onto} is no commit here (fetch origin first?)`;
 }
 
+// The record of who agreed, read in the checkout the run starts in, whose tracked files hold no change of their own.
+function signersOf(cwd: string): Signer[] | string {
+  try {
+    return readSigners(cwd);
+  } catch (error) {
+    return said(error);
+  }
+}
+
 /** Why the run can't start, all said at once and before anything is fetched, so one try names every fix; or what it starts from. */
 function ready(options: Options, env: NodeJS.ProcessEnv, gitEnv: NodeJS.ProcessEnv, cwd: string): Start | string[] {
   const pr = prProblem(options.pr);
@@ -513,6 +526,7 @@ function ready(options: Options, env: NodeJS.ProcessEnv, gitEnv: NodeJS.ProcessE
   const titled = title === undefined ? undefined : subjectProblem(title);
   const changes = git(["status", "--porcelain", "--untracked-files=no"], cwd, gitEnv).out.toString("utf8").trimEnd();
   const onto = ontoOf(options.onto, cwd, gitEnv);
+  const signers = signersOf(cwd);
   const refused = [
     ciProblem(env),
     pr,
@@ -521,11 +535,13 @@ function ready(options: Options, env: NodeJS.ProcessEnv, gitEnv: NodeJS.ProcessE
     changes === "" ? undefined : `commit or drop these first, so the import's branch starts clean and nothing of yours goes into it:\n${changes}`,
     branch === undefined ? undefined : branchProblem(branch, cwd, gitEnv),
     typeof onto === "string" ? onto : undefined,
+    typeof signers === "string" ? signers : undefined,
   ].filter((problem) => problem !== undefined);
-  if (refused.length > 0 || branch === undefined || typeof onto === "string") {
+  if (refused.length > 0 || branch === undefined || typeof onto === "string" || typeof signers === "string") {
     return refused;
   }
-  return { pr: options.pr, remote: options.remote, repository: repositoryOf(options.remote), onto: options.onto, ontoCommit: onto.commit, branch, title };
+  const { remote } = options;
+  return { pr: options.pr, remote, repository: repositoryOf(remote), onto: options.onto, ontoCommit: onto.commit, branch, title, signers };
 }
 
 /** Where the remote's two refs are fetched to for the run alone: its main and the pull request's head. */
@@ -534,17 +550,21 @@ export function importRefs(pr: string): { readonly main: string; readonly head: 
 }
 
 // Objects are checked as they arrive, as the remote is outside; no tag, no submodule and no FETCH_HEAD comes with them.
-function fetchPublic(start: Start, cwd: string, env: NodeJS.ProcessEnv): void {
+function fetchPublic(start: PullRequestAt, cwd: string, env: NodeJS.ProcessEnv): void {
   const refs = importRefs(start.pr);
   const refspecs = [`+refs/heads/main:${refs.main}`, `+refs/pull/${start.pr}/head:${refs.head}`];
   const options = ["--quiet", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules"];
   git(["-c", "fetch.fsckObjects=true", "fetch", ...options, "--", start.remote, ...refspecs], cwd, env);
 }
 
-/** Where the pull request starts on the public main, and the commit of this repository the copy there was written from. */
-interface Found {
+/** The pull request's head, and where it starts on the public main. */
+interface Span {
   readonly head: string;
   readonly base: string;
+}
+
+/** A pull request's span, and the commit of this repository the copy at its start was written from. */
+interface Found extends Span {
   readonly origin: string;
 }
 
@@ -566,14 +586,21 @@ function baselineProblem(origin: string, cwd: string, env: NodeJS.ProcessEnv): s
     : `the public main names ${origin} as the commit its copy was written from, which is no commit of this repository's own history`;
 }
 
-function baseline(start: Start, cwd: string, env: NodeJS.ProcessEnv): Found | string {
-  const refs = importRefs(start.pr);
+function spanOf(pr: string, cwd: string, env: NodeJS.ProcessEnv): Span | string {
+  const refs = importRefs(pr);
   const head = output(git(["rev-parse", "--verify", `${refs.head}^{commit}`], cwd, env));
   const merged = git(["merge-base", refs.main, head], cwd, env, [0, 1]);
-  if (merged.status !== 0) {
-    return `the pull request's head ${head} shares no history with the public repository's main: it can't say what it changed`;
+  return merged.status === 0
+    ? { head, base: output(merged) }
+    : `the pull request's head ${head} shares no history with the public repository's main: it can't say what it changed`;
+}
+
+function baseline(start: Start, cwd: string, env: NodeJS.ProcessEnv): Found | string {
+  const span = spanOf(start.pr, cwd, env);
+  if (typeof span === "string") {
+    return span;
   }
-  const base = output(merged);
+  const { head, base } = span;
   const marked = output(git(["rev-list", "--first-parent", "--max-count=1", "--extended-regexp", `--grep=${ORIGIN_GREP}`, base], cwd, env));
   const origin = marked === "" ? undefined : originOf(messageOf(marked, cwd, env));
   if (origin === undefined) {
@@ -589,12 +616,12 @@ interface Plan extends Found, Authorship {
   readonly patch: Buffer;
 }
 
-function commitsOf(found: Found, cwd: string, env: NodeJS.ProcessEnv): Authored[] | string {
+function commitsOf(found: Span, cwd: string, env: NodeJS.ProcessEnv): Authored[] | string {
   const format = "--format=%H%x00%an%x00%ae%x00%s";
   return parseAuthored(output(git(["rev-list", "--reverse", "--no-commit-header", format, found.head, `^${found.base}`], cwd, env)));
 }
 
-// Every refusal of the paths, the authors and the subject at once, so one try names every fix.
+// Every refusal of the paths, the authors, their agreement and the subject at once, so one try names every fix.
 function plan(start: Start, found: Found, cwd: string, env: NodeJS.ProcessEnv): Plan | string[] {
   const changes = parseRawDiff(git(["diff-tree", "-r", "-z", "--no-renames", "--ignore-submodules=none", found.base, found.head], cwd, env).out);
   const here = parseTree(git(["ls-tree", "-r", "-z", "--full-tree", found.origin], cwd, env).out);
@@ -604,9 +631,12 @@ function plan(start: Start, found: Found, cwd: string, env: NodeJS.ProcessEnv): 
     return [...paths, commits];
   }
   const authors = authorship(commits, found.head);
+  // An author the commit can't name is refused as such; the others are still held to the record, so one try names everyone who has to act.
+  const writable = commits.filter((commit) => identityProblem(commit) === undefined);
+  const people = [...(Array.isArray(authors) ? authors : []), ...agreementRefusals(writable, start.signers, start.pr)];
   const subject = subjectFor(start.title, commits);
-  if (paths.length > 0 || Array.isArray(authors) || typeof subject === "string") {
-    return [...paths, ...(Array.isArray(authors) ? authors : []), ...(typeof subject === "string" ? [subject] : [])];
+  if (paths.length > 0 || Array.isArray(authors) || people.length > 0 || typeof subject === "string") {
+    return [...paths, ...people, ...(typeof subject === "string" ? [subject] : [])];
   }
   const message = commitMessage(subject.subject, { pullRequest: `${start.repository}#${start.pr}`, head: found.head, base: found.origin, ...authors });
   // Fixed prefixes and no textconv, external diff or colour, whatever the caller's config says: the patch is the trees' change and nothing else.
@@ -732,6 +762,29 @@ function dropRefs(pr: string, cwd: string, env: NodeJS.ProcessEnv): void {
   if (failed.length > 0) {
     throw new Error(failed.join("; "));
   }
+}
+
+/** A pull request's commits, oldest first, fetched and read as an import does and with nothing of the fetch left behind, or why they can't be read. */
+export function pullRequestCommits(start: PullRequestAt, cwd: string, env: NodeJS.ProcessEnv): Authored[] | string {
+  let commits: Authored[] | string;
+  try {
+    fetchPublic(start, cwd, env);
+    const span = spanOf(start.pr, cwd, env);
+    commits = typeof span === "string" ? span : commitsOf(span, cwd, env);
+  } catch (error) {
+    throw dropAfter(error, start.pr, cwd, env);
+  }
+  dropRefs(start.pr, cwd, env);
+  return commits;
+}
+
+function dropAfter(error: unknown, pr: string, cwd: string, env: NodeJS.ProcessEnv): Error {
+  try {
+    dropRefs(pr, cwd, env);
+  } catch (failed) {
+    return new Error(`${said(error)}; the run's refs under refs/oss-import/${pr}/ stay: ${said(failed)}`, { cause: error });
+  }
+  return error instanceof Error ? error : new Error(said(error));
 }
 
 export function main(argv: readonly string[], env: NodeJS.ProcessEnv, source: string): number {

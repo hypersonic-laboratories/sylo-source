@@ -250,7 +250,7 @@ export const OSS_DENIED: readonly DeniedRule[] = [
   },
   {
     prefix: "tools/src/oss/internal/",
-    reason: "the copy-out's own lists of the names it looks for (other products, team members, the company's machines), which the copy leaves out",
+    reason: "the names the copy-out looks for (other products, team members, the company's machines) and the record of who agreed to the contributor agreement",
   },
   {
     prefix: "tools/src/oss/publish.",
