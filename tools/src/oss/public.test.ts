@@ -67,6 +67,31 @@ describe("how the copy says to report a security problem", () => {
   });
 });
 
+describe("how the copy's README says to run a server of one's own", () => {
+  const readme = readFileSync(join(REPO_ROOT, PUBLIC_FILES[PUBLIC_README] ?? ""), "utf8");
+  const workflowText = readFileSync(join(REPO_ROOT, PUBLIC_FILES[PUBLIC_IMAGE] ?? ""), "utf8");
+
+  it("names the image the copy's own workflow stores: GitHub's registry, the repository's owner in lower case, sylo-server", () => {
+    // The workflow's name for what it stores, from the owner GitHub gives the run.
+    expect(workflowText).toContain("          OWNER: ${{ github.repository_owner }}\n");
+    // biome-ignore lint/security/noSecrets: workflow text, which only looks random to the check.
+    expect(workflowText).toContain('          repository="${OWNER,,}/sylo-server"\n          name="ghcr.io/${repository}"\n');
+    // The owner the README's own links name is the owner of the repository that workflow runs in.
+    const [, owner] = readme.match(/https:\/\/github\.com\/([\w-]+)\/[\w.-]+\/actions\//) ?? [];
+    expect(owner).toBeDefined();
+    const [, command = ""] = readme.match(/```sh\n((?:.*\n)*?.*docker run (?:.*\\\n)*.*)\n```/) ?? [];
+    expect(command.split(/\s+/).at(-1)).toBe(`ghcr.io/${owner?.toLowerCase()}/sylo-server`);
+    expect([...readme.matchAll(/ghcr\.io\/\S+/g)].map((match) => match[0])).toEqual([`ghcr.io/${owner?.toLowerCase()}/sylo-server`]);
+  });
+
+  it("links the server's own page, which the copy holds, from the section its first row of links names", () => {
+    expect(readme).toContain("[Run your own server](#run-your-own-server)");
+    expect(readme).toContain("\n## Run your own server\n");
+    expect(readme).toContain("[`apps/selfhost`](apps/selfhost/README.md)");
+    expect(classifyPath("apps/selfhost/README.md").included).toBe(true);
+  });
+});
+
 describe("the copy's contributor agreement and the form that agrees to it", () => {
   const read = (path: string) => readFileSync(join(REPO_ROOT, PUBLIC_FILES[path] ?? ""), "utf8");
   const cla = read(PUBLIC_CLA);
