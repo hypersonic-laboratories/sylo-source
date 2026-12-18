@@ -3,7 +3,7 @@
 A Sylo server of a person's own, in one Docker image: the cloud's edge (`apps/edge`) on raw [workerd](https://github.com/cloudflare/workerd),
 the backend's open edition (`apps/api`), PostgreSQL and a front door ([Caddy](https://caddyserver.com)) that gets and renews the server's
 certificate. Nothing of ours is needed to run it, and it sends us nothing: no key release, no browser box, no phone line, no counts, no error
-tracker. This page is for a maintainer; the page a person reads to run a server is written separately.
+tracker. This page is for a person running a server of their own, and for a maintainer of the image.
 
 **The edge and the backend run as the `standalone` deployment** (`src/deployment.ts`), and the image runs no other: the edge reaches the backend
 through a `BACKEND` service binding at the server's own https origin, with its outbound network public-only; the backend prints its sign-in codes
@@ -51,6 +51,8 @@ At every start, once every process is up, the server prints a banner beginning w
 is twenty symbols in four groups of five (`K7MPQ-9WX4J-3HDRT-ZB8EN`). The fingerprint is the server's identity key's, which the app shows when the
 person points it at this server: they compare the two before the app trusts it. It is not a secret, and it stays the same across restarts, upgrades
 and a new address, for as long as the volume keeps the key.
+
+Before the server holds anything you would miss, read "Before you rely on it", below.
 
 A server needs a public address, with ports 80 and 443 reachable from the internet: the start refuses an address the internet can't reach
 (private, shared, loopback, link-local), as Let's Encrypt issues no certificate for one. A machine reachable only on a home network is not
@@ -187,6 +189,69 @@ Known limits of this version:
 - No Slack and no phone line. The front door sends the edge's Slack and phone webhooks (`/slack/`, `/phone/`) and its developer-only paths
   (`/dev/`, `/debug/traces/`) to the backend, which answers 404; the edge refuses its developer-only paths on a standalone server anyway.
 - No server reachable only on a home network (above).
+
+## Before you rely on it
+
+What to know before a server holds anything you would miss. Each point says what this version's code does.
+
+- **The container's output can sign people in.** With no mail sender set, the backend prints every sign-in code there beside its address, and a code
+  works once, for 10 minutes. So whoever can read that output (`docker logs`, Docker's log file on the host, anything the log is shipped to) and
+  reach the server can sign in as any address on the list: they ask for a code for it, as the app does, and read it there. Guard the output as you
+  guard the volume's keys, or set the three mail settings ("Run", above): codes are then emailed, and none is printed. None of the image's trials
+  sends a code by mail. A listed address whose person has not signed in yet can be signed in by whoever reads the output first, and the account is
+  then made for that reader's device.
+- **Who can read what on the machine.** A server holds on one machine what our cloud keeps in two places: the sealed data, and each account's keys
+  and messages in memory while its Sylo is awake. So whoever controls the machine (you, its provider, anyone who is root or may run Docker on it)
+  can read what the people on it share with their Sylo while it works, and the people you let in trust you with that. The volume's keys are in the
+  clear ("Inside", below), and the model key is in the container's settings, where `docker inspect sylo` shows it.
+- **Taking an address off the list** is the same step as letting one in ("Run", above), with a shorter list. The list is read when the container
+  starts, so it changes only when the container is made again, and that restart closes every open connection, everyone's. From then the backend
+  ends each of that person's sessions when its device asks for a new session token, and gives it none. A token the backend gave before the restart
+  lasts 15 minutes at most, and until it expires it still opens a connection, which the edge checks only as it opens and not again while it stays
+  open, so that connection stays open until it closes or the server next restarts; the backend takes the token too, until it expires or its device
+  asks for a new one. A device they add from one still signed in ("Add a device") gets a session and a token without the list being looked at, and
+  during its first token it can add another. Someone removed who keeps doing this keeps a way in; each session ends only when its device asks for a
+  new token. Nothing in this version lets you end them sooner. Nothing of their account is deleted. Putting the address back is another restart. A
+  device whose session was ended signs in again, with a new code; a device that asked for no token while the address was off keeps its session, and
+  its next ask gets one, with no code.
+- **What this version does not do:**
+  - No notification reaches a phone: the image gives the backend no push settings, so nothing is sent through Apple's or Google's push services.
+    A reminder that falls due while no session's keys are held stays owed, and is written in the chat only once they are; no notification is sent
+    for a reminder either way.
+  - No connected accounts, such as Gmail or Google Calendar: the image sets none of the settings a connection needs, so none is offered.
+  - No routine runs at its scheduled time. Your Sylo opens your data only under a session one of your devices started. In our cloud a separate
+    service, key release, hands a routine its keys when it comes due; a server has none, so each scheduled run is left out and the routine records
+    why. A longer task gets no key of its own either, so it works only while a session's keys are held.
+  - Your Sylo has no browser of its own, makes no phone calls and has no Slack ("Known limits of this version", above).
+  - No desktop app, web app or Chrome extension connects to it: only the phone app does ("Connecting the app", below).
+  - No account moves between our cloud and a server, in either direction: an account is made for one server's key, and no other server opens it
+    ("Inside", below).
+  - The Hub is the catalogue the image was built with; the live one is not read.
+  - No error report leaves the server: what goes wrong is in the container's output, and nobody else is told.
+  - One model provider for the server's key: OpenRouter. No other provider or address can be set ("Run", above).
+  - It needs a public address with ports 80 and 443 reachable from the internet, on an amd64 machine ("Run", above), and a clock that is right: the
+    backend takes a device's signed request only within 60 seconds of its own time.
+- **What anyone on the internet can reach.** Ports 80 and 443 answer whoever finds the address, and the front door limits no one's requests. What
+  counts requests per source is the backend, for asks for a sign-in code and for a joining device's requests, and the edge, for two of its routes,
+  `/v1/place` and `/home/` ("Run" and "Known limits of this version", above, give the numbers). The edge counts none of its other routes. The one
+  an app checks the server on, `/.well-known/sylo-server`, takes no credential: it tells anyone who asks that a Sylo server is there, with its key,
+  its release and whether its codes are printed or emailed, and makes one signature for each ask. The connection's route, `/connect`, answers
+  every ask too, refusing one that carries no session token.
+- **Backups and updates.** Everything the server keeps is on the volume ("Inside", below); with `DATABASE_URL` the database is beside it, yours to
+  back up at the same moment. Nobody else holds a copy: the server sends us nothing, so a volume or a key that is lost stays lost, and the accounts
+  made on it can't be opened. Before every update, stop the container (`docker stop sylo`) and copy the whole volume, and keep the copy as private
+  as the volume: the server's keys are in it. Then make the container again from the new image on the same volume, as when letting another person
+  in ("Run", above): every start runs the database's migrations. Going back to an older image on data a newer one has written is not something we
+  have tried, and no trial of the image does it. Where the newer image changed the database, the older one's start stops at its migrations, which
+  refuse a version they don't know. The accounts' objects (`objects/`, below) have no such check: the edge refuses nothing a newer image wrote
+  there. No trial puts a whole copy of a volume back either: `own-database` puts back the two key files alone. So take the copy before the update,
+  and don't go back without it.
+- **Connecting the app.** Only the phone app connects to a server of your own. In a build that offers it, ten quick taps on the sign-in screen's
+  heading, or the heading's own accessibility action, open **Use your own server**; no link and no notification does. You enter the address, and
+  the app shows the server's code in four groups: compare all four with the fingerprint in the server's own output ("Run", above). The App Store
+  and Google Play builds do not offer it yet. Staging's builds do, and a server for them is started with `STANDALONE_ENVIRONMENT=staging`, which is
+  for testing only, as it also accepts development devices ("Try it", below).
+- **What the image bundles,** and under which licence, is in `NOTICE` beside this file, and in the image at `/opt/sylo/selfhost/NOTICE`.
 
 ## Inside
 

@@ -45,7 +45,8 @@ address, and check that the four groups of the code the app shows match the serv
 builds do, and a server for them is started with `-e STANDALONE_ENVIRONMENT=staging`, which is for testing only as it also accepts development
 devices.
 
-[`apps/selfhost`](apps/selfhost/README.md) lists every setting, what is inside the image, how to build it from this repository and how to update it.
+[`apps/selfhost`](apps/selfhost/README.md) lists every setting, what is inside the image, how to build it from this repository and how to update it,
+and what to know [before you rely on it](apps/selfhost/README.md#before-you-rely-on-it).
 
 ## What it can do
 
