@@ -102,6 +102,10 @@ deny_asset() {
       printf '%s %s %s\n' "cargo-deny-${DENY_VERSION}-x86_64-unknown-linux-musl.tar.gz" 9f12ed4c49936e09b48bf862b595cde2fe64fcbd9d74dfacac6131ca824c8d5f \
         "cargo-deny-${DENY_VERSION}-x86_64-unknown-linux-musl/cargo-deny"
       ;;
+    Linux-aarch64 | Linux-arm64)
+      printf '%s %s %s\n' "cargo-deny-${DENY_VERSION}-aarch64-unknown-linux-musl.tar.gz" 995c82be0defc7a025cae49a2aa2644ce8245c9a3318fc4103907c6a285e8c7d \
+        "cargo-deny-${DENY_VERSION}-aarch64-unknown-linux-musl/cargo-deny"
+      ;;
     Darwin-arm64)
       printf '%s %s %s\n' "cargo-deny-${DENY_VERSION}-aarch64-apple-darwin.tar.gz" fe67d82a10d8597a3549364cb733a3f9cc1bfff9031b7ae46384a9f2a72090c3 \
         "cargo-deny-${DENY_VERSION}-aarch64-apple-darwin/cargo-deny"

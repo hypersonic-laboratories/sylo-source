@@ -1,9 +1,17 @@
 // A standalone server's own count of the edge's routes that take no credential, per source (`Services.sourceLimits`), where no Cloudflare binding
-// counts them: the cloud's bindings' limit, each route apart, in the edge process's memory alone. A restart of the edge starts every count afresh.
+// counts them: the cloud's bindings' limit, and the proof's route's own, each route apart, in the edge process's memory alone. A restart of the edge
+// starts every count afresh.
 import type { CountedRoute, SourceLimits } from "./services.ts";
 
 /** The cloud's bindings' `simple` limit, `PLACE_LIMIT`'s and `HOME_LIMIT`'s alike (`apps/edge/wrangler.jsonc`): 30 requests per source in 60 seconds. */
 export const SOURCE_LIMIT = Object.freeze({ requests: 30, windowMs: 60_000 });
+
+/**
+ * The asks one source is given in a window on the route a server proves its identity on, which no cloud binding sets: more than the other routes' 30,
+ * as a household or a carrier's shared address is one source and each of its phones asks before every connection and renewal. The windows are fixed
+ * on the minute, so one source can make up to twice this in a few seconds across a window's edge, as on the other routes with theirs.
+ */
+export const PROOF_REQUESTS = 120;
 
 /**
  * The sources one route counts at once in a window. Past it the source counted first in the window is dropped, which gives an asker nothing it doesn't
@@ -64,10 +72,13 @@ interface Window {
 }
 
 export interface AddressLimitsOptions {
+  /** The requests one source is given on a route in a window. */
   readonly requests: number;
   readonly windowMs: number;
   /** The sources one route counts at once. */
   readonly sources: number;
+  /** The requests one source is given on the proof's route in a window; `requests` where none is said. */
+  readonly proofRequests?: number;
 }
 
 /** Counts in fixed windows aligned to the epoch, per route: each window's counts go whole when the next begins, so none is kept past its own. */
@@ -75,7 +86,7 @@ export class AddressLimits implements SourceLimits {
   readonly #options: AddressLimitsOptions;
   readonly #routes = new Map<CountedRoute, Window>();
 
-  constructor(options: AddressLimitsOptions = { ...SOURCE_LIMIT, sources: SOURCES_HELD }) {
+  constructor(options: AddressLimitsOptions = { ...SOURCE_LIMIT, sources: SOURCES_HELD, proofRequests: PROOF_REQUESTS }) {
     this.#options = options;
   }
 
@@ -83,7 +94,7 @@ export class AddressLimits implements SourceLimits {
     const { counts } = this.#window(route, now);
     const source = sourceOf(request.headers.get(SOURCE_HEADER));
     const count = counts.get(source) ?? 0;
-    if (count >= this.#options.requests) {
+    if (count >= this.#given(route)) {
       return false;
     }
     if (count === 0 && counts.size >= this.#options.sources) {
@@ -97,9 +108,18 @@ export class AddressLimits implements SourceLimits {
     return true;
   }
 
+  waitMs(route: CountedRoute, now: number): number {
+    // A clock that stepped back leaves the count in a window that ends more than a window from now: the wait said is that window at most.
+    return Math.min(this.#options.windowMs, Math.max(0, this.#window(route, now).start + this.#options.windowMs - now));
+  }
+
   /** How many sources `route` counts now. */
   held(route: CountedRoute, now: number): number {
     return this.#window(route, now).counts.size;
+  }
+
+  #given(route: CountedRoute): number {
+    return route === "proof" ? (this.#options.proofRequests ?? this.#options.requests) : this.#options.requests;
   }
 
   // Only forward: a clock that steps back stays in the window it had reached, so no count is forgotten early.

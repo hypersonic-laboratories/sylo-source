@@ -1,6 +1,7 @@
 // The two real halves of a server's proof against each other: this app's proof client (proof.ts), over its own seam to the crypto core (core.ts), asks the
 // edge's route handler (apps/edge/src/server-proof.ts) with a standalone server's identity (apps/edge/src/services/standalone.ts) through a fetch handed to
-// it. The app doesn't build the edge's sources, so the test loads those two modules by path when it runs.
+// it, past the server's count per source too (apps/edge/src/services/address-limits.ts). The app doesn't build the edge's sources, so the test loads
+// those modules by path when it runs.
 import { type CompiledModule, SyloCrypto } from "@sylo/crypto";
 import { loadModule } from "@sylo/crypto/node";
 import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
@@ -12,9 +13,22 @@ import { askProof } from "./proof.ts";
 const ORIGIN = "https://server.example.com";
 const EDGE = new URL("../../../../edge/src/", import.meta.url);
 
-/** The parts of the edge's two modules the test drives, as they are written there. */
+/** The parts of the edge's three modules the test drives, as they are written there. */
 interface EdgeRoute {
-  serverProofRoute(request: Request, identity: unknown, module: CompiledModule, log: () => void): Promise<Response>;
+  serverProofRoute(request: Request, identity: unknown, module: CompiledModule, options: { readonly log: () => void } & Through): Promise<Response>;
+}
+/** A standalone server's count per source (`apps/edge/src/services/address-limits.ts`), which the route is handed with the time it answers at. */
+interface Through {
+  readonly limits?: unknown;
+  readonly now?: number;
+}
+interface EdgeLimits {
+  // biome-ignore lint/style/useNamingConvention: the edge module's own export, a class.
+  readonly AddressLimits: new (options: {
+    readonly requests: number;
+    readonly windowMs: number;
+    readonly sources: number;
+  }) => unknown;
 }
 interface EdgeIdentity {
   standaloneIdentity(env: Readonly<Record<string, string>>): ProvesConnections;
@@ -29,6 +43,7 @@ interface ProvesConnections {
 
 let module: CompiledModule;
 let route: EdgeRoute;
+let limits: EdgeLimits;
 let identity: ProvesConnections;
 let serverKey: { readonly id: string; readonly fingerprint: string };
 let otherKey: string;
@@ -36,6 +51,7 @@ let otherKey: string;
 beforeAll(async () => {
   module = await loadModule();
   route = (await import(/* @vite-ignore */ new URL("server-proof.ts", EDGE).href)) as EdgeRoute;
+  limits = (await import(/* @vite-ignore */ new URL("services/address-limits.ts", EDGE).href)) as EdgeLimits;
   const { standaloneIdentity } = (await import(/* @vite-ignore */ new URL("services/standalone.ts", EDGE).href)) as EdgeIdentity;
   const maker = SyloCrypto.instantiate(module, { environment: "production" });
   const made = maker.createServerKey();
@@ -52,7 +68,7 @@ beforeAll(async () => {
 });
 
 /** The app's check of the server, on an install pinned to `pinned` (a key id in base64url) or none, its one request handed to the edge's handler. */
-async function appAsks(pinned: string | undefined) {
+async function appAsks(pinned: string | undefined, through: Through = {}) {
   const core = await openServerCore("production", pinned, async (environment) => SyloCrypto.instantiate(module, instanceOptions(environment, pinned)));
   if (core === undefined) {
     throw new Error("the core of this build can't check a server");
@@ -63,7 +79,7 @@ async function appAsks(pinned: string | undefined) {
     origin: ORIGIN,
     fetch: async (url, init) => {
       asked.push(`${init.method ?? "GET"} ${url}`);
-      return route.serverProofRoute(new Request(url, init), identity, module, () => undefined);
+      return route.serverProofRoute(new Request(url, init), identity, module, { log: () => undefined, ...through });
     },
   });
   expect(asked).toEqual([`POST ${ORIGIN}/.well-known/sylo-server`]);
@@ -95,6 +111,15 @@ describe("the app's proof client against the edge's route", () => {
 
   it("is server_changed on an install pinned to another key, and shows the key that answered", async () => {
     expect(await appAsks(otherKey)).toEqual({ ok: false, code: "server_changed", fingerprint: serverKey.fingerprint });
+  });
+
+  it("is busy past a standalone server's limit, waiting the seconds left of the edge's window, which its Retry-After says", async () => {
+    const counted = new limits.AddressLimits({ requests: 1, windowMs: 60_000, sources: 8 });
+    const at = 29_000_000 * 60_000 + 20_000;
+    expect(await appAsks(serverKey.id, { limits: counted, now: at })).toMatchObject({ ok: true });
+    expect(await appAsks(serverKey.id, { limits: counted, now: at })).toEqual({ ok: false, code: "busy", waitMs: 40_000 });
+    expect(await appAsks(undefined, { limits: counted, now: at + 39_999 })).toEqual({ ok: false, code: "busy", waitMs: 1_000 });
+    expect(await appAsks(serverKey.id, { limits: counted, now: at + 40_000 })).toMatchObject({ ok: true });
   });
 });
 

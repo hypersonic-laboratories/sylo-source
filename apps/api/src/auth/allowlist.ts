@@ -25,6 +25,14 @@ const ZERO_FROM = 8;
  */
 export const UNLISTED_TRIES_HELD = SOURCES_HELD * OPEN_SEND_LIMITS.sourceHour;
 
+/**
+ * The listed addresses as the renewal and a pairing's approval and claim check them (`sessions.ts`), or undefined where the deployment has no list:
+ * every deployment but a standalone server.
+ */
+export function listedAddresses(standalone: Pick<Standalone, "allowedEmails"> | undefined): readonly string[] | undefined {
+  return standalone === undefined ? undefined : [...standalone.allowedEmails];
+}
+
 /** One unlisted challenge's wrong tries, and when a row made with it would expire. */
 interface Tries {
   readonly expires: number;
@@ -46,11 +54,6 @@ export class SignInList {
   /** Whether `email`, as sign-in normalizes it, may sign in. */
   allows(email: string): boolean {
     return this.#addresses.has(email);
-  }
-
-  /** The listed addresses, for the renewal's check. */
-  get addresses(): readonly string[] {
-    return [...this.#addresses];
   }
 
   /** A challenge for an address not on the list, made at `now` (a whole millisecond): 16 bytes no reader tells from a real one, kept nowhere. */

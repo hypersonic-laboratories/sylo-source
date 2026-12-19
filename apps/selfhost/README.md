@@ -31,8 +31,9 @@ file, so the lane that adds the var sees it in `checks`. The home's picture engi
 beside the bundle, bound as `HOME_IMAGE_SANDBOX` and `HOME_IMAGE_WASM`.
 
 `check-image.sh <tag> <release> [<prefix>]` builds the image from the tree it runs in and then runs every trial below that needs no secret; it stores nothing. The
-public repository's `image` workflow runs it on GitHub's hosted runners for a version tag `v<release>` (the release a digit first) and only then stores that
-image in GitHub's registry (`ghcr.io/<owner>/sylo-server`, under its version, and as `latest` when it is the newest version stored), and by hand as a dry run;
+public repository's `image` workflow runs it on GitHub's hosted runners for a version tag `v<release>` (the release a digit first), once on an amd64 runner and
+once on an arm64 one, and only when both passed stores the two in GitHub's registry as one image from the next version tag on (`ghcr.io/<owner>/sylo-server`,
+under its version, and as `latest` when it is the newest version stored), and by hand as a dry run of both;
 the private repository's test build runs it on a written public copy at night, when `main` changed what the image is built from. Neither needs a secret, and the public workflow's own file (`.github/workflows/image.yml` there, written from
 `tools/src/oss/public/image.yml`) says what it runs and which of its jobs may write to the registry.
 
@@ -174,7 +175,7 @@ Running it:
 
 Known limits of this version:
 
-- No request rate limit at the front door (Caddy's standard build has none); the edge limits two of its routes itself. `/v1/place` and the
+- No request rate limit at the front door (Caddy's standard build has none); the edge limits three of its routes itself. `/v1/place` and the
   tunnel's route (`/home/`) are limited in the cloud by Cloudflare bindings, absent on workerd, so on a server the edge counts them in its own
   memory, as many as the cloud's bindings take: 30 requests a minute from one source on each, then 429 with `Retry-After: 60`, the cloud's answer.
   The source is the address the front door writes into `CF-Connecting-IP` on every request it sends the edge, the connection's own, so a forged
@@ -182,10 +183,11 @@ Known limits of this version:
   count afresh. As with the backend's limits (above), behind Docker Desktop, rootless Docker or a daemon with `iptables` off every client arrives
   as one address and shares one allowance. The `limits` trial (`src/trials.ts`) asks each route 31 times from one address at the start of a
   minute, each forging another address in every header, and expects the 31st refused and the container's own address answered at once after.
-  Still with no limit of its own: the proof's
-  route (`/.well-known/sylo-server`), which anyone may ask, as an app must before it signs in, each ask costing one crypto instance's start and
-  one signature with nothing kept. The edge's site icons (`/v1/favicon`) are not routed to it here, and the backend answers them 404: only the
-  web build asks them, and only a phone can be pinned to a server yet, while each ask would make the server fetch from its own address.
+  The third is the proof's route (`/.well-known/sylo-server`), which anyone may ask, as an app must before it signs in, each ask costing one crypto
+  instance's start and one signature: it is counted the same way, apart from the other two, under a number of its own, 120 asks a minute from one
+  source, then answered 429 with no signature made and a `Retry-After` of the seconds left of the minute; the `limits` trial does not ask it. The edge's
+  site icons (`/v1/favicon`) are not routed to it here, and the backend answers them 404: only the web build asks them, and only a phone can be
+  pinned to a server yet, while each ask would make the server fetch from its own address.
 - No Slack and no phone line. The front door sends the edge's Slack and phone webhooks (`/slack/`, `/phone/`) and its developer-only paths
   (`/dev/`, `/debug/traces/`) to the backend, which answers 404; the edge refuses its developer-only paths on a standalone server anyway.
 - No server reachable only on a home network (above).
@@ -206,14 +208,14 @@ What to know before a server holds anything you would miss. Each point says what
   clear ("Inside", below), and the model key is in the container's settings, where `docker inspect sylo` shows it.
 - **Taking an address off the list** is the same step as letting one in ("Run", above), with a shorter list. The list is read when the container
   starts, so it changes only when the container is made again, and that restart closes every open connection, everyone's. From then the backend
-  ends each of that person's sessions when its device asks for a new session token, and gives it none. A token the backend gave before the restart
-  lasts 15 minutes at most, and until it expires it still opens a connection, which the edge checks only as it opens and not again while it stays
-  open, so that connection stays open until it closes or the server next restarts; the backend takes the token too, until it expires or its device
-  asks for a new one. A device they add from one still signed in ("Add a device") gets a session and a token without the list being looked at, and
-  during its first token it can add another. Someone removed who keeps doing this keeps a way in; each session ends only when its device asks for a
-  new token. Nothing in this version lets you end them sooner. Nothing of their account is deleted. Putting the address back is another restart. A
-  device whose session was ended signs in again, with a new code; a device that asked for no token while the address was off keeps its session, and
-  its next ask gets one, with no code.
+  gives that person no new session token, and ends each of their sessions when its device asks for one or tries to add a device. A token the backend
+  gave before the restart lasts 15 minutes at most, and until it expires it still opens a connection, which the edge checks only as it opens and not
+  again while it stays open, so that connection stays open until it closes or the server next restarts; the backend takes the token too, until it
+  expires or its session ends. Adding a device ("Add a device") from one still signed in does not get around it: the approval is refused and ends
+  the approving device's session, and a device approved before the restart gets no session when it finishes joining. Nothing in this version lets
+  you end that person's sessions sooner. Nothing of their account is deleted. Putting the address back is another restart. A device whose session
+  was ended signs in again, with a new code; a device that neither asked for a token nor tried to add a device while the address was off keeps its
+  session, and its next ask gets one, with no code.
 - **What this version does not do:**
   - No notification reaches a phone: the image gives the backend no push settings, so nothing is sent through Apple's or Google's push services.
     A reminder that falls due while no session's keys are held stays owed, and is written in the chat only once they are; no notification is sent
@@ -232,11 +234,15 @@ What to know before a server holds anything you would miss. Each point says what
   - It needs a public address with ports 80 and 443 reachable from the internet, on an amd64 machine ("Run", above), and a clock that is right: the
     backend takes a device's signed request only within 60 seconds of its own time.
 - **What anyone on the internet can reach.** Ports 80 and 443 answer whoever finds the address, and the front door limits no one's requests. What
-  counts requests per source is the backend, for asks for a sign-in code and for a joining device's requests, and the edge, for two of its routes,
-  `/v1/place` and `/home/` ("Run" and "Known limits of this version", above, give the numbers). The edge counts none of its other routes. The one
-  an app checks the server on, `/.well-known/sylo-server`, takes no credential: it tells anyone who asks that a Sylo server is there, with its key,
-  its release and whether its codes are printed or emailed, and makes one signature for each ask. The connection's route, `/connect`, answers
-  every ask too, refusing one that carries no session token.
+  counts requests per source is the backend, for asks for a sign-in code and for a joining device's requests, and the edge, for three of its
+  routes: `/v1/place` and `/home/` ("Run" and "Known limits of this version", above, give the numbers), and `/.well-known/sylo-server`, at 120 asks
+  a minute from one source. The edge counts none of its other routes. That last one, which an app checks the server on, takes no credential: it
+  tells anyone who asks that a Sylo server is there, with its key, its release and whether its codes are printed or emailed, and makes one
+  signature for each ask; past a source's 120 in a minute it answers "too many requests" (429) with the seconds to wait, and makes no signature.
+  Where every client reaches the server as one address (Docker Desktop, rootless Docker, a daemon with `iptables` off, or a proxy in front of
+  the server), every phone shares that one allowance: a stranger who uses it up keeps every phone from checking the server, and so from signing
+  in, renewing its session or connecting, for as long as they keep at it. The connection's route, `/connect`, answers every ask too, refusing one
+  that carries no session token.
 - **Backups and updates.** Everything the server keeps is on the volume ("Inside", below); with `DATABASE_URL` the database is beside it, yours to
   back up at the same moment. Nobody else holds a copy: the server sends us nothing, so a volume or a key that is lost stays lost, and the accounts
   made on it can't be opened. Before every update, stop the container (`docker stop sylo`) and copy the whole volume, and keep the copy as private

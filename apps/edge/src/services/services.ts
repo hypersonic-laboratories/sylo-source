@@ -190,19 +190,28 @@ export interface Services {
    */
   readonly peers: Service<PeerRoute>;
   /**
-   * The edge's own count of requests per source on its routes that take no credential, `/v1/place` and the tunnel's. The cloud counts them with its rate
-   * limiting bindings (`PLACE_LIMIT`, `HOME_LIMIT`), which the routes read as before, and a home serves neither route. A standalone server has no binding,
-   * so its edge counts them itself, in memory, by the address its front door writes.
+   * The edge's own count of requests per source on its routes that take no credential, `/v1/place`, the tunnel's and the server's proof's. The cloud counts
+   * the first two with its rate limiting bindings (`PLACE_LIMIT`, `HOME_LIMIT`), which the routes read as before, and has no proof's route; a home serves
+   * none of the three. A standalone server has no binding, so its edge counts them itself, in memory, by the address its front door writes.
    */
   readonly sourceLimits: Service<SourceLimits>;
 }
 
-/** The routes a stranger reaches with no credential that the edge counts per source, each apart: `edge_place`, and the tunnel's (home spec, rules 1, 63). */
-export type CountedRoute = "place" | "home";
+/**
+ * The routes a stranger reaches with no credential that the edge counts per source, each apart: `edge_place`, the tunnel's (home spec, rules 1, 63), and
+ * the one a server proves its identity on (crypto objects spec, rule 370).
+ */
+export type CountedRoute = "place" | "home" | "proof";
 
-/** A count of requests per source over a window: whether one more of this request's source to `route` may go on, counting it. */
+/** A count of requests per source over a window. */
 export interface SourceLimits {
+  /** Whether one more of this request's source to `route` may go on, counting it; one refused is not counted. */
   admit(route: CountedRoute, request: Request, now: number): boolean;
+  /**
+   * How long from `now` until `route`'s window ends and each source's count on it starts afresh, in milliseconds: what a refused source waits. Never
+   * more than one window, also after the clock stepped back.
+   */
+  waitMs(route: CountedRoute, now: number): number;
 }
 
 export function notHere(reason: NotHereReason): NotHere {

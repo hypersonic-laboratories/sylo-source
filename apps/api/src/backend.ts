@@ -2,6 +2,7 @@ import { FEEDBACK_PER_DAY } from "@sylo/protocol/api/routes";
 import type pg from "pg";
 import { createApp, createListener, type NodeListener } from "./app.ts";
 import { sweepAppleNotifications } from "./apple-notifications.ts";
+import { listedAddresses } from "./auth/allowlist.ts";
 import type { EmailSender } from "./auth/email.ts";
 import { sweepCodes } from "./auth/email-codes.ts";
 import type { PhoneVerifier } from "./auth/firebase.ts";
@@ -157,7 +158,7 @@ export function createBackend<Settings extends object>(deps: BackendDeps<Setting
     ...[...config.keyreleaseServiceKeys].map(([name, pk]) => [name, { pk, caller: "keyrelease" as const }] as const),
   ]);
   const notifier = { pool, core, senders: deps.push ?? {}, log };
-  const pairings = pairingHandlers({ pool, core, chains, tokens, counts, notifier, keys });
+  const pairings = pairingHandlers({ pool, core, chains, tokens, counts, notifier, keys, allowed: listedAddresses(config.standalone) });
   const scopes = listScopes(pool);
   const invites = { pool, core, required: config.multiplayerTerms };
   const people = { pool, deployment: config.deployment, testPairs: config.peopleTestPairs, required: config.multiplayerTerms };

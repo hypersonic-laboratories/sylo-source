@@ -203,10 +203,13 @@ A new device or a browser joins an account through one of its full devices (rule
   over the pairing's id, so a later poll answers the same session and the backend still keeps only the secret's hash. A device's session is
   one as a sign-in gives, tied to the device the approval named; a browser's is a companion session, bound to its grant and ending with it,
   whose backend token only `post_feedback` takes and whose tokens name the grant (`grant`, which a verifier takes only when it says it
-  takes companions).
+  takes companions). On a standalone server a user whose address the list no longer holds gets none: the pairing is claimed with no
+  session, and a later poll ends the session an earlier claim gave and answers none ("A standalone server", below).
 - **Approving.** A device's approval records the device, when, and by which device (`api.joins`), for its registration to come; a browser's
   checks the grant as a web intent through the core, registers it as `post_intent` does, needs its deposit held, and makes its login record
   (`api.logins`), `by` the device whose key signed the grant, as the chain lists it, whose removal ends it. Then every listed device's push token gets the `login` or `device` notice.
+  On a standalone server an approval by a user whose address the list no longer holds is refused `unauthenticated` before any of this, and the
+  session it came with is ended, as a renewal ends one.
 - **The device list.** Each registration keeps its last use to the hour, from the app requests of the session it came with (a session is
   tied to the device it first registers); `get_devices` adds that, how the device joined, and the logins, an ended one for 30 days (a grant
   whose time is up shows as `expired`). A recorded cancel naming a grant ends its companion session and its login (`cancelled`); a stored head
@@ -325,8 +328,11 @@ what it has of ours, which is nothing:
   row: `wrong_code` until that millisecond's 10 minutes are up, the fifth wrong one the last, then `code_expired`, across a restart too. Its wrong
   codes are counted in memory, at most 40,000 challenges' at once (the first tried dropped past that); the limits' counts hold at most 10,000
   sources and 10,000 addresses a window, the first counted dropped past that. A verify for an address taken off the list after its start is refused `wrong_code` too, and
-  makes no user. At `POST /auth/token` a session whose user's address is no longer listed is ended (`unauthenticated`), so taking an address off
-  ends that person's sessions within a token's 15 minutes. The list decides who has an account on the server, and nothing their Sylo does.
+  makes no user. At `POST /auth/token` a session whose user's address is no longer listed is ended (`unauthenticated`), and a pairing, whose
+  session is a sign-in's, holds that user to the same: their approval is refused and ends its session, and their new device's claim gets no
+  session (`unlistedAtPairing`, `src/auth/sessions.ts`). So from the restart that applies a shorter list, that person gets no new token, and the
+  backend takes the ones they hold for at most a token's 15 minutes; a device that asks for none keeps its session until it does. The list
+  decides who has an account on the server, and nothing their Sylo does.
 
   What holds is that the start's and the verify's answers are the same for a listed and an unlisted address, refusals and waits included. These
   still tell them apart, each at a cost: the time an answer takes, as a listed address's start writes a row and, with a sender, sends an email;

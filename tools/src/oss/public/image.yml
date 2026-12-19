@@ -1,7 +1,8 @@
 name: image
-# The server image (apps/selfhost), built from this repository's own tree on GitHub's hosted runners, tried in Docker, and stored in GitHub's registry
-# only for a version tag, so anyone can read the code an image came from and the run that made it. By hand it is a dry run that stores nothing. Written
-# here at .github/workflows/image.yml from tools/src/oss/public/image.yml by the copy-out, which replaces it on each copy: change that one.
+# The server image (apps/selfhost), built from this repository's own tree on GitHub's hosted runners, once for amd64 and once for arm64, each on a
+# runner of its own architecture, tried in Docker, and stored in GitHub's registry only for a version tag, as one image for both, so anyone can read
+# the code an image came from and the run that made it. By hand it is a dry run that stores nothing. Written here at .github/workflows/image.yml
+# from tools/src/oss/public/image.yml by the copy-out, which replaces it on each copy: change that one.
 # A version is a release's: v and the release tag's name after its prefix (v2026-12-16-1), a digit first. A tag runs this file as that tag's commit has
 # it, so what keeps the store to releases is the repository's rule on who may push v* tags.
 on:
@@ -17,18 +18,34 @@ defaults:
   run:
     shell: bash
 jobs:
-  # Runs this repository's code (the build, the install, the trials) with a token that can only read the repository, and stores nothing.
+  # Runs this repository's code (the build, the install, the trials) with a token that can only read the repository, and stores nothing. One row
+  # for each architecture, on a hosted runner of that architecture: nothing is emulated, and each row tries the image it built.
   build:
-    name: build
-    runs-on: ubuntu-latest
+    name: build (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      # A row runs to its end whatever the other does, so a dry run shows both; the store job still starts only when every row passed.
+      fail-fast: false
+      matrix:
+        # Both rows and the store job run on one named Ubuntu release, never ubuntu-latest, which GitHub moves between releases over weeks, and move
+        # together: Docker's image store, which can differ between releases' Docker, decides what an image's id is, and the store job compares ids.
+        include:
+          - arch: amd64
+            runner: ubuntu-26.04
+          - arch: arm64
+            runner: ubuntu-26.04-arm
     # Provisional, until runs measure it: the crypto core's crate gates and release build, the image, an install and the trials.
     timeout-minutes: 120
     permissions:
       contents: read
+    # A row leaves the other architecture's outputs empty, and GitHub sets no empty output, so neither row replaces the other's; the release is the same
+    # from both.
     outputs:
       release: ${{ steps.release.outputs.release }}
-      archive: ${{ steps.saved.outputs.archive }}
-      image: ${{ steps.saved.outputs.image }}
+      archive_amd64: ${{ steps.saved.outputs.archive_amd64 }}
+      image_amd64: ${{ steps.saved.outputs.image_amd64 }}
+      archive_arm64: ${{ steps.saved.outputs.archive_arm64 }}
+      image_arm64: ${{ steps.saved.outputs.image_arm64 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -77,31 +94,48 @@ jobs:
         env:
           RELEASE: ${{ steps.release.outputs.release }}
         run: bash apps/selfhost/check-image.sh sylo-server:candidate "${RELEASE}"
-      # Only a version tag's image goes on: one archive, its digest and the image's id beside it, so the store job pushes exactly what was tried here.
+      # Docker builds for the machine it runs on: an image of another architecture would mean the row's runner is not the one its name says.
+      - name: The image is of its row's architecture
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          built="$(docker image inspect --format '{{.Os}}/{{.Architecture}}' sylo-server:candidate)"
+          if [[ ${built} != "linux/${ARCH}" ]]; then
+            echo "::error title=image::The ${ARCH} row built an image for ${built}, so its runner is not an ${ARCH} one."
+            exit 1
+          fi
+      # Only a version tag's image goes on: one archive for the row's architecture, its digest and the image's id beside it under that
+      # architecture's name, so the store job pushes exactly what was tried here.
       - name: The image, saved for the store job
         id: saved
         if: github.event_name == 'push'
+        env:
+          ARCH: ${{ matrix.arch }}
         run: |
           mkdir -p -- .image
-          docker save --output .image/sylo-server.tar sylo-server:candidate
-          echo "archive=$(sha256sum -- .image/sylo-server.tar | cut -d ' ' -f 1)" >>"${GITHUB_OUTPUT}"
-          echo "image=$(docker image inspect --format '{{.Id}}' sylo-server:candidate)" >>"${GITHUB_OUTPUT}"
-      # Named by the run and the commit; the store job unpacks only an archive with the digest above, so another entry under this key is refused.
+          docker save --output ".image/sylo-server-${ARCH}.tar" sylo-server:candidate
+          echo "archive_${ARCH}=$(sha256sum -- ".image/sylo-server-${ARCH}.tar" | cut -d ' ' -f 1)" >>"${GITHUB_OUTPUT}"
+          echo "image_${ARCH}=$(docker image inspect --format '{{.Id}}' sylo-server:candidate)" >>"${GITHUB_OUTPUT}"
+      # Named by the run, the commit and the architecture; the store job unpacks only an archive with the digest above, so another entry under
+      # this key is refused.
       - name: The image, handed to the store job
         if: github.event_name == 'push'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: .image/sylo-server.tar
-          key: image-${{ github.run_id }}-${{ github.sha }}
+          path: .image/sylo-server-${{ matrix.arch }}.tar
+          key: image-${{ github.run_id }}-${{ github.sha }}-${{ matrix.arch }}
   # The one job that may write to the registry, for a version tag alone. It checks nothing out and runs none of this repository's code: it loads the
-  # archive the build job tried, by its digest and the image's id, pushes it under its version, records the provenance where GitHub keeps one, and
-  # moves latest only to the newest version stored. Run again alone (its failed jobs only), it takes the same archive, finds its version already holding
-  # that image, and finishes what an earlier attempt left: the provenance and latest. A version holding another image is refused: tag a new version.
+  # two archives the build job's rows tried, each by its digest and its image's id, pushes each under its architecture's name, lists both under the
+  # version as one image, records the provenance where GitHub keeps one, and moves latest only to the newest version stored. Run again alone (its
+  # failed jobs only), it takes the same archives, finds what an earlier attempt stored of them, and finishes the rest: an architecture not pushed,
+  # the list, the provenance, latest. A version or an architecture's name holding another image is refused: tag a new version.
   store:
     name: store
+    # Every row of the build job: an architecture whose build or trials failed leaves the whole version unstored, as a version is one image for both.
     needs: build
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
+    # The build rows' release: it loads their archives and compares the ids they tried with its Docker's.
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     # One store at a time, whatever the tag, so the comparison before latest moves sees every version stored before it. GitHub keeps one job waiting
     # in a group: a third tag while one stores and one waits replaces the waiting one, which ends cancelled, its version unstored until it runs again.
@@ -114,35 +148,62 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      # Each is read as words before it is used: an empty digest would check nothing, and an empty release would tag nothing.
+      # Each is read as words before it is used: an empty digest would check nothing, and an empty release would tag nothing. An architecture that
+      # named nothing stops the job before anything is loaded or pushed for the other.
       - name: What the build job said
         env:
           RELEASE: ${{ needs.build.outputs.release }}
-          ARCHIVE: ${{ needs.build.outputs.archive }}
-          IMAGE: ${{ needs.build.outputs.image }}
+          ARCHIVE_AMD64: ${{ needs.build.outputs.archive_amd64 }}
+          IMAGE_AMD64: ${{ needs.build.outputs.image_amd64 }}
+          ARCHIVE_ARM64: ${{ needs.build.outputs.archive_arm64 }}
+          IMAGE_ARM64: ${{ needs.build.outputs.image_arm64 }}
         run: |
-          if [[ ! ${RELEASE} =~ ^[0-9][0-9A-Za-z._-]{0,62}$ || ! ${ARCHIVE} =~ ^[0-9a-f]{64}$ || ! ${IMAGE} =~ ^sha256:[0-9a-f]{64}$ ]]; then
-            echo "::error title=image::The build job named no release, no digest of its archive or no image id, so nothing is stored."
+          if [[ ! ${RELEASE} =~ ^[0-9][0-9A-Za-z._-]{0,62}$ ]]; then
+            echo "::error title=image::The build job named no release, so nothing is stored."
             exit 1
           fi
-      - name: The image, from the build job
+          said() {
+            if [[ ! $2 =~ ^[0-9a-f]{64}$ || ! $3 =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "::error title=image::The $1 build named no digest of its archive or no image id, so nothing is stored for either architecture."
+              exit 1
+            fi
+          }
+          said amd64 "${ARCHIVE_AMD64}" "${IMAGE_AMD64}"
+          said arm64 "${ARCHIVE_ARM64}" "${IMAGE_ARM64}"
+      - name: The amd64 image, from the build job
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: .image/sylo-server.tar
-          key: image-${{ github.run_id }}-${{ github.sha }}
+          path: .image/sylo-server-amd64.tar
+          key: image-${{ github.run_id }}-${{ github.sha }}-amd64
           fail-on-cache-miss: true
-      - name: The image, loaded only if it is the one tried
+      - name: The arm64 image, from the build job
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .image/sylo-server-arm64.tar
+          key: image-${{ github.run_id }}-${{ github.sha }}-arm64
+          fail-on-cache-miss: true
+      # One at a time: both archives name their image sylo-server:candidate, so each is given its architecture's name before the next is loaded.
+      # Loading runs nothing of an image, so this runner holds the arm64 one without being able to start it.
+      - name: The images, loaded only if they are the ones tried
         env:
-          ARCHIVE: ${{ needs.build.outputs.archive }}
-          IMAGE: ${{ needs.build.outputs.image }}
+          ARCHIVE_AMD64: ${{ needs.build.outputs.archive_amd64 }}
+          IMAGE_AMD64: ${{ needs.build.outputs.image_amd64 }}
+          ARCHIVE_ARM64: ${{ needs.build.outputs.archive_arm64 }}
+          IMAGE_ARM64: ${{ needs.build.outputs.image_arm64 }}
         run: |
-          printf '%s  %s\n' "${ARCHIVE}" .image/sylo-server.tar | sha256sum --check --strict --quiet
-          docker load --input .image/sylo-server.tar
-          loaded="$(docker image inspect --format '{{.Id}}' sylo-server:candidate)"
-          if [[ ${loaded} != "${IMAGE}" ]]; then
-            echo "::error title=image::The archive loaded as ${loaded}, not the image the build job tried (${IMAGE})."
-            exit 1
-          fi
+          load() {
+            local arch="$1" archive="$2" image="$3" loaded
+            printf '%s  %s\n' "${archive}" ".image/sylo-server-${arch}.tar" | sha256sum --check --strict --quiet
+            docker load --input ".image/sylo-server-${arch}.tar"
+            loaded="$(docker image inspect --format '{{.Id}}' sylo-server:candidate)"
+            if [[ ${loaded} != "${image}" ]]; then
+              echo "::error title=image::The ${arch} archive loaded as ${loaded}, not the image its build tried (${image})."
+              exit 1
+            fi
+            docker tag sylo-server:candidate "sylo-server:${arch}"
+          }
+          load amd64 "${ARCHIVE_AMD64}" "${IMAGE_AMD64}"
+          load arm64 "${ARCHIVE_ARM64}" "${IMAGE_ARM64}"
       # The login stays in Docker's config for the steps after this one: actions/attest reads the registry's credentials from there to push the
       # provenance beside the image. The last step signs out, whatever happened.
       - name: Signed in to the registry
@@ -150,43 +211,95 @@ jobs:
           ACTOR: ${{ github.actor }}
           TOKEN: ${{ github.token }}
         run: printf '%s' "${TOKEN}" | docker login ghcr.io --username "${ACTOR}" --password-stdin
-      # Whether the version is stored is asked with a token for pull and push, as docker push asks for one: the registry gives it to this job's token
-      # whether or not the package exists yet (no first push could be made otherwise), so a 404 under it means the version isn't stored. An ask for pull
+      # Whether a name is stored is asked with a token for pull and push, as docker push asks for one: the registry gives it to this job's token
+      # whether or not the package exists yet (no first push could be made otherwise), so a 404 under it means the name isn't stored. An ask for pull
       # alone can be refused for a package that doesn't exist (anonymously the registry refuses it, 403), and any answer but 200 or 404 stops the step.
-      # The registry's copy is judged against the tried image's id: Docker's containerd image store names an image by its manifest's digest, the classic
-      # store by its config's, so the stored manifest must be the one, or name that config. The job's token reaches curl on its input, never its command.
-      - name: Pushed under its version, unless the version holds another image
+      # A copy in the registry is judged against the tried image's id: Docker's containerd image store names an image by its manifest's digest, the
+      # classic store by its config's, so the stored manifest must be the one, or name that config. The job's token reaches curl on its input, never its
+      # command.
+      # Each architecture's image is pushed under a name of its own, the architecture and then the version (amd64-<version>): it starts with a letter,
+      # so the latest step below never takes it for a version. The version is then one list of the two, made only from copies already judged, and
+      # docker pull of the version gives a machine the image of its own architecture. Nothing is pushed while the version's name answers anything but
+      # a 404, and a name found stored (an earlier attempt's) is kept when it holds the image tried and refused when it holds another.
+      - name: Pushed under its version as one image for both architectures, unless the version holds another
         id: push
         env:
           RELEASE: ${{ needs.build.outputs.release }}
           OWNER: ${{ github.repository_owner }}
-          IMAGE: ${{ needs.build.outputs.image }}
+          IMAGE_AMD64: ${{ needs.build.outputs.image_amd64 }}
+          IMAGE_ARM64: ${{ needs.build.outputs.image_arm64 }}
           ACTOR: ${{ github.actor }}
           TOKEN: ${{ github.token }}
         run: |
           repository="${OWNER,,}/sylo-server"
           name="ghcr.io/${repository}"
+          declare -A image=([amd64]="${IMAGE_AMD64}" [arm64]="${IMAGE_ARM64}")
           digest_of() { docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' | jq -r .digest; }
           config_of() { docker buildx imagetools inspect --raw "$1" | jq -r '.config.digest // empty'; }
-          tried() { [[ "$(digest_of "$1")" == "${IMAGE}" || "$(config_of "$1")" == "${IMAGE}" ]]; }
+          tried() { [[ "$(digest_of "$1")" == "$2" || "$(config_of "$1")" == "$2" ]]; }
+          # The image a stored name gives a machine of one architecture: a list's entry for Linux on it, or the one image a name holds alone.
+          image_for() {
+            docker buildx imagetools inspect --raw "$1" | jq -r --arg arch "$2" --arg own "$(digest_of "$1")" \
+              'if .manifests then .manifests[] | select(.platform.os == "linux" and .platform.architecture == $arch) | .digest else $own end'
+          }
+          # Whether the version is one list of exactly the two images tried: Linux on amd64 and on arm64 and no other platform (a build's attestation
+          # is listed as unknown/unknown, no platform), each architecture's name holding the image its build tried, and the list giving it that image.
+          whole() {
+            local arch entry platforms
+            platforms="$(docker buildx imagetools inspect --raw "${name}:${RELEASE}" \
+              | jq -r '[.manifests[]? | select(.platform.os != "unknown") | "\(.platform.os)/\(.platform.architecture)"] | sort | join(" ")')"
+            [[ ${platforms} == "linux/amd64 linux/arm64" ]] || return 1
+            for arch in amd64 arm64; do
+              tried "${name}:${arch}-${RELEASE}" "${image[${arch}]}" || return 1
+              entry="$(image_for "${name}:${RELEASE}" "${arch}")"
+              [[ ${entry} =~ ^sha256:[0-9a-f]{64}$ && ${entry} == "$(image_for "${name}:${arch}-${RELEASE}" "${arch}")" ]] || return 1
+            done
+          }
           scope="repository:${repository}:pull,push"
           bearer="$(printf 'user = "%s:%s"\n' "${ACTOR}" "${TOKEN}" \
             | curl --fail --silent --show-error --config - "https://ghcr.io/token?scope=${scope}&service=ghcr.io" | jq -r .token)"
           kinds="application/vnd.oci.image.index.v1+json,application/vnd.oci.image.manifest.v1+json"
           kinds="${kinds},application/vnd.docker.distribution.manifest.list.v2+json,application/vnd.docker.distribution.manifest.v2+json"
-          status="$(printf 'header = "Authorization: Bearer %s"\n' "${bearer}" | curl --silent --show-error --config - --head --output /dev/null \
-            --write-out '%{http_code}' --header "Accept: ${kinds}" "https://ghcr.io/v2/${repository}/manifests/${RELEASE}")"
+          # The registry's answer to whether it holds a tag.
+          asked() {
+            printf 'header = "Authorization: Bearer %s"\n' "${bearer}" | curl --silent --show-error --config - --head --output /dev/null \
+              --write-out '%{http_code}' --header "Accept: ${kinds}" "https://ghcr.io/v2/${repository}/manifests/$1"
+          }
+          # One architecture's image under its own name.
+          put() {
+            local arch="$1" part="${name}:$1-${RELEASE}" status
+            status="$(asked "${arch}-${RELEASE}")"
+            case ${status} in
+              200)
+                echo "${part} is already stored: an earlier attempt's, judged below."
+                ;;
+              404)
+                docker tag "sylo-server:${arch}" "${part}"
+                docker push "${part}"
+                ;;
+              *)
+                echo "::error title=image::Asked whether ${part} is stored, the registry answered ${status}, not 200 or 404: it is not pushed."
+                exit 1
+                ;;
+            esac
+            if ! tried "${part}" "${image[${arch}]}"; then
+              echo "::error title=image::${part} is not the ${arch} image this run tried: a name is pushed once, so tag a new version."
+              exit 1
+            fi
+          }
+          status="$(asked "${RELEASE}")"
           case ${status} in
             200)
-              if ! tried "${name}:${RELEASE}"; then
+              if ! whole; then
                 echo "::error title=image::${name}:${RELEASE} is already stored, as another image: a version is pushed once, so tag a new version."
                 exit 1
               fi
-              echo "${name}:${RELEASE} already holds the image this run tried: the steps below finish what an earlier attempt left."
+              echo "${name}:${RELEASE} already holds the two images this run tried: the steps below finish what an earlier attempt left."
               ;;
             404)
-              docker tag sylo-server:candidate "${name}:${RELEASE}"
-              docker push "${name}:${RELEASE}"
+              put amd64
+              put arm64
+              docker buildx imagetools create --tag "${name}:${RELEASE}" "${name}:amd64-${RELEASE}" "${name}:arm64-${RELEASE}"
               ;;
             *)
               echo "::error title=image::Asked whether ${name}:${RELEASE} is stored, the registry answered ${status}, not 200 or 404: nothing is pushed."
@@ -194,15 +307,16 @@ jobs:
               ;;
           esac
           digest="$(digest_of "${name}:${RELEASE}")"
-          if [[ ! ${digest} =~ ^sha256:[0-9a-f]{64}$ ]] || ! tried "${name}:${RELEASE}"; then
-            echo "::error title=image::The registry holds no digest of the image tried here under ${name}:${RELEASE}."
+          if [[ ! ${digest} =~ ^sha256:[0-9a-f]{64}$ ]] || ! whole; then
+            echo "::error title=image::The registry holds no list of exactly the two images tried here under ${name}:${RELEASE}."
             exit 1
           fi
           echo "name=${name}" >>"${GITHUB_OUTPUT}"
           echo "digest=${digest}" >>"${GITHUB_OUTPUT}"
-          printf 'Stored `%s@%s` as `%s`.\n' "${name}" "${digest}" "${RELEASE}" >>"${GITHUB_STEP_SUMMARY}"
+          printf 'Stored `%s@%s` as `%s`, for amd64 and arm64.\n' "${name}" "${digest}" "${RELEASE}" >>"${GITHUB_STEP_SUMMARY}"
       # GitHub keeps build provenance for a public repository on every plan, and for a private one only on Enterprise Cloud: until this repository is
       # public the step is skipped, and the tag and this run are what say where the image came from. An event that carries no word of it skips too.
+      # The record is for the version's list, by its digest, which names each architecture's image by digest; neither image has a record of its own.
       - name: The image's build provenance
         if: toJSON(github.event.repository.private) == 'false'
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
@@ -212,7 +326,8 @@ jobs:
           push-to-registry: true
           create-storage-record: false
       # latest names the newest version stored, never an older one stored after it. Versions compare as GNU sort's version order does (sort -V): a run
-      # of digits as a number, anything else as text, so 2026-12-16-10 comes after 2026-12-16-9. The versions are the registry's own list of tags.
+      # of digits as a number, anything else as text, so 2026-12-16-10 comes after 2026-12-16-9. The versions are the registry's own list of tags,
+      # those that start with a digit: an architecture's name (amd64-<version>) is none.
       - name: latest moved to it, if it is the newest version stored
         env:
           RELEASE: ${{ needs.build.outputs.release }}
@@ -250,7 +365,7 @@ jobs:
             echo "::notice title=image::${RELEASE} is stored, and latest stays on ${newest}, a newer version."
             exit 0
           fi
-          # A carbon copy by the digest pushed, not a new list around it, so both tags name one manifest.
+          # A carbon copy by the digest stored, not a new list around it, so both tags name one list.
           docker buildx imagetools create --prefer-index=false --tag "${NAME}:latest" "${NAME}@${DIGEST}"
           if [[ "$(docker buildx imagetools inspect "${NAME}:latest" --format '{{json .Manifest}}' | jq -r .digest)" != "${DIGEST}" ]]; then
             echo "::error title=image::${NAME}:latest does not name ${DIGEST}."

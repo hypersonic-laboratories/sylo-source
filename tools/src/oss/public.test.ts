@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { asList, asObj, asStr, jobsOf, parseYaml, runWorkflow } from "../ci/stages.ts";
 import { CLA_VERSION } from "./agreement.ts";
-import { imageWorkflowProblems, PUBLIC_ONLY, RELEASE_REF, STORE_IF } from "./image-workflow.ts";
+import { imageWorkflowProblems, PUBLIC_ONLY, RELEASE_REF, RUNNERS, STORE_IF, STORE_RUNNER } from "./image-workflow.ts";
 import { COPYRIGHT_HOLDER, contributing, licenceFiles } from "./licences.ts";
 import { classifyPath } from "./paths.ts";
 import { PUBLIC_CI, PUBLIC_CLA, PUBLIC_DIR, PUBLIC_FILES, PUBLIC_IMAGE, PUBLIC_PR_FORM, PUBLIC_README, PUBLIC_SECURITY, publicFiles } from "./public.ts";
@@ -253,6 +253,63 @@ describe("the copy's image workflow", () => {
     expect(asStr(asObj(imageJobs.store).if)).toBe(STORE_IF);
   });
 
+  // A failed row fails the whole build job, which GitHub's implied success() reads: a version is stored for both architectures or for neither.
+  it("tries the image on amd64 and on arm64, each on a hosted runner of its own architecture, and stores nothing unless both rows passed", () => {
+    const build = asObj(jobsOf(asObj(parseYaml(image))).build);
+    expect(RUNNERS).toEqual({ amd64: "ubuntu-26.04", arm64: "ubuntu-26.04-arm" });
+    expect(asObj(build.strategy).matrix).toEqual({ include: Object.entries(RUNNERS).map(([arch, runner]) => ({ arch, runner })) });
+    expect(build["runs-on"]).toBe("${{ matrix.runner }}");
+    const tag = { ref: "refs/tags/v2026-12-16-1" };
+    expect(runWorkflow(asObj(parseYaml(image)), { event: "push", github: tag, failed: ["build"] })).toEqual({ build: "failure", store: "skipped" });
+    const notEach = "not one for each of amd64 and arm64, each on a runner of its own architecture";
+    // An arm64 row on an amd64 runner would build an amd64 image, or need emulation; a row left out would store a version for one architecture.
+    expect(broken("            runner: ubuntu-26.04-arm\n", "            runner: ubuntu-26.04\n")).toEqual([
+      `build has the rows {"include":[{"arch":"amd64","runner":"ubuntu-26.04"},{"arch":"arm64","runner":"ubuntu-26.04"}]}, ${notEach}`,
+    ]);
+    expect(broken("          - arch: arm64\n            runner: ubuntu-26.04-arm\n", "")).toEqual([
+      `build has the rows {"include":[{"arch":"amd64","runner":"ubuntu-26.04"}]}, ${notEach}`,
+    ]);
+    expect(broken("    runs-on: ${{ matrix.runner }}\n", "    runs-on: ubuntu-latest\n")).toEqual([
+      'build runs on "ubuntu-latest", not its row\'s runner (${{ matrix.runner }})',
+    ]);
+    const goesOn = "goes on past a failure (continue-on-error): a version is stored only when every row and every check passed";
+    expect(broken("    timeout-minutes: 120\n", "    timeout-minutes: 120\n    continue-on-error: true\n")).toEqual([`build ${goesOn}`]);
+    expect(broken("      - name: The image, built and tried\n", "      - name: The image, built and tried\n        continue-on-error: true\n")).toEqual([
+      `build's step The image, built and tried ${goesOn}`,
+    ]);
+  });
+
+  // The store job compares the image id each row tried with the one its archive loads as, and what an id is depends on the Docker a release carries.
+  it("runs every job on GitHub's hosted runners by these named labels, of one Ubuntu release, never ubuntu-latest", () => {
+    const store = asObj(jobsOf(asObj(parseYaml(image))).store);
+    expect(store["runs-on"]).toBe(STORE_RUNNER);
+    const releaseOf = (label: string) => label.replace(/-arm$/, "");
+    expect(new Set([STORE_RUNNER, ...Object.values(RUNNERS)].map(releaseOf))).toEqual(new Set(["ubuntu-26.04"]));
+    expect(image).not.toMatch(/runs-on: ubuntu-latest|runner: ubuntu-latest/);
+    const notNamed = (label: string) =>
+      `runs a job on ${label}: GitHub's hosted runners by a named Ubuntu release alone, never ubuntu-latest or a runner of ours`;
+    const storeOn = "    runs-on: ubuntu-26.04\n    timeout-minutes: 30\n";
+    // ubuntu-latest can land on either release while GitHub moves it, so one job could run another release's Docker than the rest.
+    expect(broken(storeOn, storeOn.replace("ubuntu-26.04", "ubuntu-latest"))).toEqual([
+      'store runs on "ubuntu-latest", not GitHub\'s ubuntu-26.04',
+      notNamed('"ubuntu-latest"'),
+    ]);
+    const rows = (amd64: string, arm64: string) =>
+      `build has the rows {"include":[{"arch":"amd64","runner":"${amd64}"},{"arch":"arm64","runner":"${arm64}"}]}, not one for each of amd64 and arm64, ` +
+      "each on a runner of its own architecture";
+    expect(broken("            runner: ubuntu-26.04\n", "            runner: ubuntu-latest\n")).toEqual([
+      rows("ubuntu-latest", "ubuntu-26.04-arm"),
+      notNamed('"ubuntu-latest"'),
+    ]);
+    const apart =
+      "runs its jobs on more than one Ubuntu release (ubuntu-24.04, ubuntu-26.04): the rows and the store job move together, as the ids they compare do";
+    expect(broken("            runner: ubuntu-26.04-arm\n", "            runner: ubuntu-24.04-arm\n")).toEqual([
+      rows("ubuntu-26.04", "ubuntu-24.04-arm"),
+      apart,
+    ]);
+    expect(broken(storeOn, storeOn.replace("ubuntu-26.04", "ubuntu-24.04"))).toEqual(['store runs on "ubuntu-24.04", not GitHub\'s ubuntu-26.04', apart]);
+  });
+
   it("names a trigger a stranger's pull request, a branch or a schedule could start, and a dispatch that takes inputs", () => {
     expect(broken("  workflow_dispatch:\n", "  workflow_dispatch:\n  pull_request:\n")).toEqual([
       "starts on pull_request: only a pushed version tag and a run by hand start it",
@@ -281,37 +338,47 @@ describe("the copy's image workflow", () => {
   });
 
   it("names a store job that reads the repository, runs its code or pushes what it didn't check", () => {
-    const restore = "      - name: The image, from the build job\n";
+    const restore = "      - name: The amd64 image, from the build job\n";
     const checkout = "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          persist-credentials: false\n";
     expect(broken(restore, `${checkout}${restore}`)).toEqual([
       "store runs actions/checkout: it checks nothing out and runs only actions/cache/restore and actions/attest",
     ]);
-    expect(broken("          docker load --input", "          node tools/patch.ts\n          docker load --input")).toEqual([
-      "store runs the repository's code or a package: node tools/patch.ts",
-    ]);
-    // biome-ignore lint/security/noSecrets: workflow text, which only looks random to the check.
-    expect(broken("          printf '%s  %s\\n' \"${ARCHIVE}\" .image/sylo-server.tar | sha256sum --check --strict --quiet\n", "")).toEqual([
+    const load = '            docker load --input ".image/sylo-server-${arch}.tar"\n';
+    expect(broken(load, `            node tools/patch.ts\n${load}`)).toEqual(["store runs the repository's code or a package: node tools/patch.ts"]);
+    expect(broken('            printf \'%s  %s\\n\' "${archive}" ".image/sylo-server-${arch}.tar" | sha256sum --check --strict --quiet\n', "")).toEqual([
       "store pushes an image it didn't first check against the archive's digest",
     ]);
-    expect(broken("          fail-on-cache-miss: true\n", "")).toEqual(["store takes the image from no hand-off of this run's own, or goes on without one"]);
+    const handOff = "store takes an architecture's image from no hand-off of this run's own, or goes on without one";
+    expect(broken("          fail-on-cache-miss: true\n", "")).toEqual([handOff]);
+    expect(broken("          key: image-${{ github.run_id }}-${{ github.sha }}-arm64\n", "          key: image-${{ github.sha }}-arm64\n")).toEqual([handOff]);
+    expect(broken("          path: .image/sylo-server-arm64.tar\n", "          path: .image/sylo-server-amd64.tar\n")).toEqual([handOff]);
     expect(broken(`        if: ${PUBLIC_ONLY}\n`, "        if: github.event.repository.private == false\n")).toEqual([
       "store attests whatever the repository's visibility, which GitHub refuses on a private one below Enterprise Cloud",
     ]);
-    expect(broken('          if [[ ${loaded} != "${IMAGE}" ]]; then\n', "          if false; then\n")).toEqual([
+    expect(broken('            if [[ ${loaded} != "${image}" ]]; then\n', "            if false; then\n")).toEqual([
       "store pushes an image it didn't first check against the id of the image the build job tried",
     ]);
-    expect(broken("RELEASE} =~ ^[0-9][0-9A-Za-z._-]{0,62}$ ||", "RELEASE} =~ ^[0-9A-Za-z][0-9A-Za-z._-]{0,62}$ ||")).toEqual([
+    expect(broken("RELEASE} =~ ^[0-9][0-9A-Za-z._-]{0,62}$ ]]", "RELEASE} =~ ^[0-9A-Za-z][0-9A-Za-z._-]{0,62}$ ]]")).toEqual([
       "store takes the build job's release without reading it as a release (^[0-9][0-9A-Za-z._-]{0,62}$)",
     ]);
   });
 
+  it("names a store job that goes on when an architecture's build named nothing, or loads one without checking it by what its own build named", () => {
+    const words = "store goes on without first reading each architecture's archive digest and image id as words";
+    expect(broken('          said arm64 "${ARCHIVE_ARM64}" "${IMAGE_ARM64}"\n', "")).toEqual([words]);
+    expect(broken("$2 =~ ^[0-9a-f]{64}$ || ! $3 =~ ^sha256:[0-9a-f]{64}$", "$2 =~ ^[0-9a-f]*$ || ! $3 =~ ^sha256:")).toEqual([words]);
+    const loaded = "store doesn't load and check each architecture's archive by what that architecture's build named";
+    expect(broken('          load arm64 "${ARCHIVE_ARM64}" "${IMAGE_ARM64}"\n', "")).toEqual([loaded]);
+    // The arm64 archive checked against the amd64 build's image id.
+    const images = "          IMAGE_ARM64: ${{ needs.build.outputs.image_arm64 }}\n        run: |\n          load() {";
+    expect(broken(images, images.replace("image_arm64", "image_amd64"))).toEqual([loaded]);
+  });
+
   it("names a version pushed twice, a registry copy not judged after the push, and latest moved without the comparison or beside another store", () => {
-    expect(broken('              if ! tried "${name}:${RELEASE}"; then\n', "              if false; then\n")).toEqual([
+    expect(broken("              if ! whole; then\n", "              if false; then\n")).toEqual([
       "store pushes a version without first refusing one the registry holds as another image",
     ]);
-    expect(broken(' || ! tried "${name}:${RELEASE}"; then\n', "; then\n")).toEqual([
-      "store doesn't judge the registry's copy against the tried image after the push",
-    ]);
+    expect(broken(" || ! whole; then\n", "; then\n")).toEqual(["store doesn't judge the registry's list against the tried images after making it"]);
     expect(broken('          if [[ ${newest} != "${RELEASE}" ]]; then\n', "          if false; then\n")).toEqual([
       "store moves latest without first comparing the version with every version stored",
     ]);
@@ -324,12 +391,43 @@ describe("the copy's image workflow", () => {
   });
 
   it("names a push on any answer but a 404 to a token for pull and push, and one with no stop for the others", () => {
-    const pushOn = "store pushes on an answer other than a 404 to a token for pull and push, which alone says the version isn't stored";
-    expect(broken("            404)\n", "            404 | 403)\n")).toEqual([pushOn]);
-    expect(broken('not 200 or 404: nothing is pushed."\n              exit 1\n', 'not 200 or 404: nothing is pushed."\n              true\n')).toEqual([
+    const pushOn = "store pushes on an answer other than a 404 to a token for pull and push, which alone says a name isn't stored";
+    // An architecture's name, then the version's.
+    expect(broken("              404)\n                docker tag", "              404 | 403)\n                docker tag")).toEqual([pushOn]);
+    expect(broken("            404)\n              put amd64\n", "            404 | 403)\n              put amd64\n")).toEqual([
       pushOn,
+      "store makes the version's list from anything but the two architectures' names it judged, or for a version already stored",
     ]);
+    const notPushed = 'not 200 or 404: it is not pushed."\n                exit 1\n';
+    expect(broken(notPushed, notPushed.replace("exit 1", "true"))).toEqual([pushOn]);
+    const nothingPushed = 'not 200 or 404: nothing is pushed."\n              exit 1\n';
+    expect(broken(nothingPushed, nothingPushed.replace("exit 1", "true"))).toEqual([pushOn]);
     expect(broken('scope="repository:${repository}:pull,push"', 'scope="repository:${repository}:pull"')).toEqual([pushOn]);
+  });
+
+  it("names an architecture's name taken as stored whatever it holds, and a version's list made, or judged, other than of the two images tried", () => {
+    // biome-ignore lint/security/noSecrets: workflow text, which only looks random to the check.
+    expect(broken('            if ! tried "${part}" "${image[${arch}]}"; then\n', "            if false; then\n")).toEqual([
+      "store pushes an architecture's image without refusing a name the registry holds as another image",
+    ]);
+    const made = "store makes the version's list from anything but the two architectures' names it judged, or for a version already stored";
+    // biome-ignore lint/security/noSecrets: workflow text, which only looks random to the check.
+    expect(broken(' "${name}:amd64-${RELEASE}" "${name}:arm64-${RELEASE}"\n', ' "${name}:amd64-${RELEASE}"\n')).toEqual([made]);
+    expect(broken("              put arm64\n              docker buildx", "              docker buildx")).toEqual([
+      "store pushes on an answer other than a 404 to a token for pull and push, which alone says a name isn't stored",
+      made,
+    ]);
+    const judged = "store judges the version's list by less than exactly Linux on amd64 and arm64, each the image its row tried";
+    expect(broken('[[ ${platforms} == "linux/amd64 linux/arm64" ]] || return 1', "[[ -n ${platforms} ]] || return 1")).toEqual([judged]);
+    // biome-ignore lint/security/noSecrets: workflow text, which only looks random to the check.
+    expect(broken('              tried "${name}:${arch}-${RELEASE}" "${image[${arch}]}" || return 1\n', "")).toEqual([judged]);
+    expect(broken("            for arch in amd64 arm64; do\n", "            for arch in amd64; do\n")).toEqual([judged]);
+    expect(
+      broken(
+        "          IMAGE_ARM64: ${{ needs.build.outputs.image_arm64 }}\n          ACTOR:",
+        "          IMAGE_ARM64: ${{ needs.build.outputs.image_amd64 }}\n          ACTOR:",
+      ),
+    ).toEqual([judged]);
   });
 
   it("names latest decided on part of the registry's list, or on tags that aren't versions, and a token on curl's command line", () => {
@@ -370,8 +468,18 @@ describe("the copy's image workflow", () => {
     expect(broken("        id: saved\n        if: github.event_name == 'push'\n", "        id: saved\n")).toEqual([
       "build hands on an image for a run by hand, which stores nothing",
     ]);
-    expect(broken("          key: image-${{ github.run_id }}-${{ github.sha }}\n", "          key: image-${{ github.sha }}\n")).toEqual([
-      "build hands the image on under a key that isn't this run's own",
+    const key = "build hands the image on under a key or path that isn't this run's own and its row's architecture's";
+    const rowKey = "          key: image-${{ github.run_id }}-${{ github.sha }}-${{ matrix.arch }}\n";
+    expect(broken(rowKey, rowKey.replace("${{ github.run_id }}-", ""))).toEqual([key]);
+    // Both rows would save under one key, and the second would find it taken.
+    expect(broken(rowKey, rowKey.replace("-${{ matrix.arch }}", ""))).toEqual([key]);
+    expect(broken("          path: .image/sylo-server-${{ matrix.arch }}.tar\n", "          path: .image/sylo-server.tar\n")).toEqual([key]);
+    const checkArch = '          if [[ ${built} != "linux/${ARCH}" ]]; then\n';
+    expect(broken(checkArch, "          if false; then\n")).toEqual(["build hands on an image it didn't check is of its row's architecture"]);
+    const outputs = "build names an image's outputs other than by its row's architecture, so one row's could replace the other's";
+    expect(broken('echo "archive_${ARCH}=', 'echo "archive=')).toEqual([outputs]);
+    expect(broken("      image_arm64: ${{ steps.saved.outputs.image_arm64 }}\n", "      image_arm64: ${{ steps.saved.outputs.image_amd64 }}\n")).toEqual([
+      outputs,
     ]);
     expect(broken(`=~ ${RELEASE_REF} ]]`, "=~ ^refs/tags/v(.+)$ ]]")).toEqual([
       "build takes a release from a tag that isn't v and a digit (^refs/tags/v([0-9][0-9A-Za-z._-]{0,62})$)",
@@ -395,8 +503,16 @@ describe("the copy's image workflow", () => {
     expect(broken("          TOKEN: ${{ github.token }}\n", "          TOKEN: ${{ secrets.REGISTRY_TOKEN }}\n")).toEqual([
       "names a secret, a variable, a runner of ours or a shared build cache",
     ]);
-    expect(broken("    runs-on: ubuntu-latest\n    timeout-minutes: 30\n", "    runs-on: [self-hosted, sylo-main]\n    timeout-minutes: 30\n")).toEqual([
-      'store runs on ["self-hosted","sylo-main"], not GitHub\'s ubuntu-latest',
+    expect(broken("    runs-on: ubuntu-26.04\n    timeout-minutes: 30\n", "    runs-on: [self-hosted, sylo-main]\n    timeout-minutes: 30\n")).toEqual([
+      'store runs on ["self-hosted","sylo-main"], not GitHub\'s ubuntu-26.04',
+      'runs a job on ["self-hosted","sylo-main"]: GitHub\'s hosted runners by a named Ubuntu release alone, never ubuntu-latest or a runner of ours',
+      "names a secret, a variable, a runner of ours or a shared build cache",
+    ]);
+    // A row of ours too.
+    expect(broken("            runner: ubuntu-26.04-arm\n", "            runner: self-hosted\n")).toEqual([
+      'build has the rows {"include":[{"arch":"amd64","runner":"ubuntu-26.04"},{"arch":"arm64","runner":"self-hosted"}]}, not one for each of amd64 and ' +
+        "arm64, each on a runner of its own architecture",
+      'runs a job on "self-hosted": GitHub\'s hosted runners by a named Ubuntu release alone, never ubuntu-latest or a runner of ours',
       "names a secret, a variable, a runner of ours or a shared build cache",
     ]);
     expect(

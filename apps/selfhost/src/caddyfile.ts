@@ -99,7 +99,7 @@ https://${site} {
 ${issuer(input)}
 
 	@edge path ${EDGE_PATHS.join(" ")}
-	# The edge counts /v1/place and the tunnel's route per source by CF-Connecting-IP, overwritten here on every request, so a client never chooses it.
+	# The edge counts /v1/place, the tunnel's route and the proof's per source by CF-Connecting-IP, overwritten here on every request: no client chooses it.
 	handle @edge {
 		reverse_proxy ${edge} {
 			header_up X-Real-IP {remote_host}

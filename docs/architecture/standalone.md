@@ -60,7 +60,7 @@ As for a home, what differs lives behind one seam: `apps/edge/src/services/stand
 | `receipts` | `notHere("standalone")` | No key-release key set (above) |
 | `serverIdentity` | Its identity key and what its proofs state, from the configuration (below); `not_configured` when any part is missing or out of form, and then no crypto instance is made | The cloud answers `notHere("cloud")` and a home `notHere("home")`: Sylo's own deployments have no server key, and their instances are made with no server |
 | `backendTransport` | The `BACKEND` service binding when the configuration binds one, else the outbound fetch | The backend sits in the same container on a local port. A binding of its own (a workerd `external` service) reaches it, so the global outbound stays public-only and nothing a model writes can reach the backend. `BACKEND_URL` stays the server's public https origin: the health check takes only https, and a request's signature covers its method and target, not its host. Every backend client the edge builds takes it: the account's, and the Slack gateway's (`backendFetchFor`) |
-| `sourceLimits` | The edge process's one count (`apps/edge/src/services/address-limits.ts`): 30 requests a minute from one source on `/v1/place` and on the tunnel's route, each apart, then the cloud's 429 | No Cloudflare binding counts them there. The source is `CF-Connecting-IP`, which the front door overwrites with the connection's address on every request it sends the edge; an IPv6 address counts by its /64. The cloud answers `notHere("cloud")`, its bindings counting as before, and a home `notHere("home")`, as it serves neither route |
+| `sourceLimits` | The edge process's one count (`apps/edge/src/services/address-limits.ts`): 30 requests a minute from one source on `/v1/place` and on the tunnel's route, 120 on the proof's route, each apart, then a 429 | No Cloudflare binding counts them there. The source is `CF-Connecting-IP`, which the front door overwrites with the connection's address on every request it sends the edge; an IPv6 address counts by its /64. The cloud answers `notHere("cloud")`, its bindings counting as before, and a home `notHere("home")`, as it serves none of them; the proof's route, which the cloud does not have, takes a number of its own (`PROOF_REQUESTS`) |
 
 ### Its identity
 
@@ -78,8 +78,11 @@ the one the image prints at every start, and every account made there names its 
   origin (`SERVER_ORIGIN`), the edge's connection and the backend on it, its release (`SYLO_RELEASE`), the backend API's version and how a sign-in code
   arrives (`SIGN_IN_CODE`, `printed` or `email`, which the image derives from the same setting that gives the backend a mail sender, so the two never
   disagree). It is asked before any credential exists, so it bounds a request before reading it (256 bytes), takes one canonical nonce and nothing
-  else, reflects nothing but the nonce inside the signed proof, makes one signature per request, keeps nothing and logs the status alone. Only a place
-  with an identity has the route; every other deployment answers the path as an unknown one. Its proof says `proves`: the server proves its connections.
+  else, reflects nothing but the nonce inside the signed proof, makes one signature per request, keeps nothing of a request but its source's count and
+  logs the status alone. A source past its limit (`sourceLimits`, above) is refused before the core is asked, with a 429 whose `Retry-After` is the
+  seconds left of the minute: only a request holding one nonce as the rule asks is counted, so a refusal for a request's form is the same whatever the
+  count. Only a place with an identity has the route; every other deployment answers the path as an unknown one. Its proof says `proves`: the server
+  proves its connections.
 - **It proves each connection of an app pinned to it** (client protocol, capability `server_proof`, rules 1168 and 1169). A `hello` that names the
   capability carries the nonce the app's core drew for the connection; the object keeps it in the socket's attachment, so it outlives hibernation, and sends
   a proof with `use` `"connection"` in the `welcome` and in every `rekey`, for that nonce, the frame's activation and the account, made with the key in an
@@ -183,8 +186,11 @@ Everything else a Sylo does on its own runs from its object's alarm, which worke
   writes it in the cloud; an IPv6 address counts by its /64, as the backend's limits count one. The counts live in the edge process's memory alone, an
   address or a /64 and a number for each source for one minute, never written or logged; a route holds at most 10,000 sources a minute, dropping the
   one counted first when a new one comes, and a restart starts every count afresh. Where every client arrives as one address (Docker Desktop, rootless
-  Docker), they share one allowance. The proof's route has no limit of its own: each request costs a crypto instance's start and one signature, and
-  nothing is kept. The site icons' route is not routed to the edge at all ("Behind the front door", above).
+  Docker), they share one allowance. The proof's route, which only a standalone server has, is counted the same way, apart from the other two, under a
+  number of its own (`PROOF_REQUESTS`), 120 asks a minute from one source: each proof costs a crypto instance's start and one signature, and an ask
+  past the limit makes none. As the windows begin on the minute, a source can make up to 240 in a few seconds across a window's edge. Its 429's
+  `Retry-After` is the whole seconds left until the minute ends, where the other two say the cloud's 60. The site icons' route is not routed to the
+  edge at all ("Behind the front door", above).
 - **No place on a pairing.** workerd gives no lookup of the requester's address, so a place token says the country `XX` and no region or city, and the
   approving device shows no place.
 - **No box.** `sylo browser` and `sylo computer` say no box is reachable, and `sylo about` still describes the cloud's.
@@ -194,5 +200,5 @@ Everything else a Sylo does on its own runs from its object's alarm, which worke
 
 ## Not in this version
 
-A key set of its own for key release; the apps choosing a server; a limit per source on the proof's route; the site icons, with one; connected accounts,
+A key set of its own for key release; the apps choosing a server; the site icons, with a limit per source; connected accounts,
 calls, pushes and any provider key but the model's; moving a Sylo to or from a standalone server, or to another identity key.

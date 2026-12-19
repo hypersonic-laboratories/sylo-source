@@ -136,7 +136,7 @@ export async function renewSession(
   );
   const session = rows.length === 0 ? undefined : toSession(rows[0]);
   if (session === undefined && allowed !== undefined) {
-    return (await endUnlisted(db, secret, now, allowed)) ? "unlisted" : undefined;
+    return (await endUnlisted(db, { secret }, now, allowed)) ? "unlisted" : undefined;
   }
   if (session !== undefined) {
     await noteActive(db, session.user.id, now);
@@ -151,14 +151,44 @@ export async function renewSession(
   return session;
 }
 
-// Ends the live session a secret opens if its user's address is not on `allowed` (a dev user has none): ended, not just left unrenewed, so listing
-// the address again doesn't bring it back, and the person signs in anew.
-async function endUnlisted(db: Queryable, secret: Uint8Array, now: number, allowed: readonly string[]): Promise<boolean> {
+// Ends the live session a device's secret opens, or the one an id names, if its user's address is not on `allowed` (a dev user has none): ended, not
+// just left unrenewed, so listing the address again doesn't bring it back, and the person signs in anew.
+async function endUnlisted(
+  db: Queryable,
+  named: { readonly secret: Uint8Array } | { readonly id: Uint8Array },
+  now: number,
+  allowed: readonly string[],
+): Promise<boolean> {
+  const [column, value] = "secret" in named ? ["s.secret_hash", secretHash(named.secret)] : ["s.id", named.id];
   const { rowCount } = await db.query(
-    `UPDATE api.sessions s SET revoked = $2 FROM api.users u WHERE u.id = s.user_id AND s.secret_hash = $1 AND ${LIVE} AND NOT (coalesce(u.email, '') = ANY($3::text[]))`,
-    [secretHash(secret), now, allowed],
+    `UPDATE api.sessions s SET revoked = $2 FROM api.users u WHERE u.id = s.user_id AND ${column} = $1 AND ${LIVE} AND NOT (coalesce(u.email, '') = ANY($3::text[]))`,
+    [value, now, allowed],
   );
   return (rowCount ?? 0) > 0;
+}
+
+/**
+ * The renewal's rule where a pairing approves a device or its claim gives one a session, as a sign-in does (rule 18): with `allowed`, a standalone
+ * server's list of who may sign in, whether `user`'s address is off it (a dev user has none). When it is, the live session the pairing met, the
+ * approver's own or the one an earlier claim gave, is ended as a renewal ends one. Never off a list where there is none.
+ */
+export async function unlistedAtPairing(
+  db: Queryable,
+  met: { readonly user: string; readonly session?: Uint8Array | null | undefined },
+  now: number,
+  allowed: readonly string[] | undefined,
+): Promise<boolean> {
+  if (allowed === undefined) {
+    return false;
+  }
+  const off = await db.query("SELECT 1 FROM api.users WHERE id = $1 AND NOT (coalesce(email, '') = ANY($2::text[]))", [met.user, allowed]);
+  if ((off.rowCount ?? 0) === 0) {
+    return false;
+  }
+  if (met.session !== undefined && met.session !== null) {
+    await endUnlisted(db, { id: met.session }, now, allowed);
+  }
+  return true;
 }
 
 /** The live session a session token names, if it is the token's user's (rule 18: unknown, expired and revoked sessions are refused). */

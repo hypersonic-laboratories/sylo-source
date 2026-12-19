@@ -19,7 +19,7 @@ import { encodeBase64url } from "@sylo/protocol/base64url";
 import { LOOKUP_LENGTH, PAIRING_ALPHABET } from "@sylo/protocol/pairing-code";
 import type pg from "pg";
 import * as z from "zod";
-import { createSession, liveSession, revokeSessionsOf, type Session, toHour } from "../auth/sessions.ts";
+import { createSession, liveSession, revokeSessionsOf, type Session, toHour, unlistedAtPairing } from "../auth/sessions.ts";
 import { type SessionTokens, tokenSubject } from "../auth/tokens.ts";
 import type { User } from "../auth/users.ts";
 import type { Core, CoreResult, KeyCaller, VerifiedIntent, VerifiedPlace, VerifiedProof } from "../core.ts";
@@ -48,6 +48,8 @@ export interface PairingDeps {
   readonly notifier: Notifier;
   /** The backend's service keys with the caller each belongs to: a place token verifies only under an edge's (rule 141). */
   readonly keys: ReadonlyMap<string, { readonly pk: Uint8Array; readonly caller: KeyCaller }>;
+  /** A standalone server's list of who may sign in, as the renewal reads it (`listedAddresses`); undefined where the deployment has none (rule 228). */
+  readonly allowed?: readonly string[] | undefined;
 }
 
 const pairingRow = z.strictObject({
@@ -449,15 +451,16 @@ async function claimedSession(
   if (claim.first) {
     const user = { id: row.user_id, account: row.account };
     const web = row.kind === "device" ? await webTerms(client, deps, row, user.id) : {};
-    // A web device's entry that has already lapsed gives a session that would have ended: the pairing is claimed, with none (rule 148).
-    if (web.ends !== undefined && web.ends <= now) {
+    // A web device's entry that has already lapsed gives a session that would have ended (rule 148), and a person taken off a standalone server's
+    // list gets none, as their renewal gets none (rule 228): the pairing is claimed, with none.
+    if ((web.ends !== undefined && web.ends <= now) || (await unlistedAtPairing(client, { user: user.id }, now, deps.allowed))) {
       await client.query("UPDATE api.pairings SET state = 'claimed' WHERE id = $1", [row.id]);
       return {};
     }
     session = await claimSession(client, row, user, { secret, now, web });
     await client.query("UPDATE api.pairings SET state = 'claimed', session_id = $2 WHERE id = $1", [row.id, session.id]);
-  } else {
-    session = row.session_id === null ? undefined : await liveSession(client, row.session_id, now);
+  } else if (row.session_id !== null && !(await unlistedAtPairing(client, { user: row.user_id, session: row.session_id }, now, deps.allowed))) {
+    session = await liveSession(client, row.session_id, now);
   }
   if (session === undefined) {
     return {};
@@ -547,6 +550,11 @@ interface Approval {
  */
 export function postApproval(deps: PairingDeps): RouteHandler {
   return async (context) => {
+    // A person taken off a standalone server's list adds no device: refused as a request of an ended session is (rule 18), that session ended as
+    // a renewal ends it (rule 228). Outside the approval's transaction, whose refusal rolls back, so the session stays ended.
+    if (await unlistedAtPairing(deps.pool, { user: context.user.id, session: context.session?.id }, context.now, deps.allowed)) {
+      return refusal("unauthenticated");
+    }
     let notice: NotifyKind | undefined;
     const answer = await asUser(deps.pool, context.user.id, async (client) => {
       const approved = await approve(client, deps, context);

@@ -28,7 +28,7 @@ import type { CodeSendGate, NoteActive } from "../edition.ts";
 import type { LogFields, Logger } from "../log.ts";
 import { emailLanguage } from "../mail/language.ts";
 import { acceptNonce } from "../nonces.ts";
-import { SignInList } from "./allowlist.ts";
+import { listedAddresses, SignInList } from "./allowlist.ts";
 import { codeKindOf, codeNotSent, codesSent, codeUnsure, newCode, takeCode } from "./email-codes.ts";
 import type { PhoneVerifier } from "./firebase.ts";
 import type { CodeDelivery } from "./printed-codes.ts";
@@ -145,8 +145,10 @@ export function addAuthRoutes(app: Hono, deps: AuthDeps): void {
 
   const tokensFor = (session: Session, now: number) => deps.tokens.issue(tokenSubject(session), now);
 
-  // A standalone server's list of who may sign in, checked at the start, the verify and each renewal; none anywhere else.
+  // A standalone server's list of who may sign in, checked at the start, the verify and each renewal, and beyond these routes only where a pairing
+  // approves a device or gives it a session (`unlistedAtPairing`).
   const list = deps.config.standalone === undefined ? undefined : new SignInList(deps.config.standalone);
+  const allowed = listedAddresses(deps.config.standalone);
   const codeKind = codeKindOf(deps.config);
   // Content-free: that an address the list doesn't hold asked, and where, never which address.
   const unlisted = (at: "start" | "verify" | "renewal"): void => deps.log.event("auth.unlisted", { at });
@@ -331,7 +333,7 @@ export function addAuthRoutes(app: Hono, deps: AuthDeps): void {
   route(authPaths.token, async (c) => {
     const body = await readBody(c, sessionBodySchema);
     const now = deps.now();
-    const session = await renewSession(deps.pool, decodeBase64url(body.session) ?? new Uint8Array(), now, deps.noteActive, list?.addresses);
+    const session = await renewSession(deps.pool, decodeBase64url(body.session) ?? new Uint8Array(), now, deps.noteActive, allowed);
     if (session === "unlisted") {
       unlisted("renewal");
     }

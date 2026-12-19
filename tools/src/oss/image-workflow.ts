@@ -7,7 +7,29 @@ import { asList, asObj, asStr, jobsOf, parseYaml, triggersOf, type Yaml } from "
 export const STORE_JOB = "store";
 export const BUILD_JOB = "build";
 
-/** The store job's condition, exactly: a pushed version tag, never a run by hand, a branch or anything a pull request starts. */
+/**
+ * The build job's rows, one for each architecture the version's one image holds, each on a GitHub-hosted runner of that architecture: nothing is
+ * emulated. They and the store job run on one named Ubuntu release, never ubuntu-latest, and move together: Docker's image store, which can differ
+ * between releases' Docker, decides what an image's id is, and the store job compares the id a row tried with the one its archive loads as.
+ */
+export const RUNNERS: Readonly<Record<string, string>> = { amd64: "ubuntu-26.04", arm64: "ubuntu-26.04-arm" };
+const ARCHES = Object.keys(RUNNERS);
+
+/** The store job's runner, the build rows' release; and the build job's, each row's own. */
+export const STORE_RUNNER = "ubuntu-26.04";
+const ROW_RUNNER = "${{ matrix.runner }}";
+
+/** A GitHub-hosted runner by a named Ubuntu release, x64 or arm64: its release, then `-arm` for arm64. */
+const NAMED_RELEASE = /^(ubuntu-\d{2}\.\d{2})(?:-arm)?$/;
+
+/** The hand-off of one architecture's archive: this run's own key (the run's id first, so no other run's entry answers to it) and its path. */
+const KEY_PREFIX = "image-${{ github.run_id }}-${{ github.sha }}-";
+const handOff = (arch: string): { readonly path: string; readonly key: string } => ({ path: `.image/sylo-server-${arch}.tar`, key: `${KEY_PREFIX}${arch}` });
+
+/**
+ * The store job's condition, exactly: a pushed version tag, never a run by hand, a branch or anything a pull request starts. It names no status
+ * function, so GitHub's implied success() skips the store job when any row of the build job failed: a version is stored for both or for neither.
+ */
 export const STORE_IF = "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')";
 
 /** The tags that start it: v and a digit, as a release's version is v and its release tag's name after the prefix. */
@@ -41,8 +63,8 @@ const shown = (value: unknown): string => (value === undefined ? "null" : JSON.s
 /** The command a step runs, empty for an action. */
 const runOf = (step: Record<string, Yaml>): string => asStr(step.run) ?? "";
 
-/** Whether a cache step's key is this run's own: the run's id first, so no other run's entry answers to it. */
-const ownKey = (step: Record<string, Yaml> | undefined): boolean => asStr(asObj(step?.with).key)?.startsWith("image-${{ github.run_id }}-") === true;
+/** A build job's output for one architecture, as the store job reads it. */
+const output = (kind: "archive" | "image", arch: string): string => `\${{ needs.${BUILD_JOB}.outputs.${kind}_${arch} }}`;
 
 function triggerProblems(workflow: Record<string, Yaml>): string[] {
   const triggers = triggersOf(workflow);
@@ -66,13 +88,50 @@ function jobProblems(id: string, job: Record<string, Yaml>): string[] {
   } else if (!same(job.permissions, wanted)) {
     problems.push(`${id} has the permissions ${shown(job.permissions)}, not ${JSON.stringify(wanted)}`);
   }
-  if (job["runs-on"] !== "ubuntu-latest") {
-    problems.push(`${id} runs on ${shown(job["runs-on"])}, not GitHub's ubuntu-latest`);
+  if (id === BUILD_JOB ? job["runs-on"] !== ROW_RUNNER : job["runs-on"] !== STORE_RUNNER) {
+    problems.push(`${id} runs on ${shown(job["runs-on"])}, not ${id === BUILD_JOB ? `its row's runner (${ROW_RUNNER})` : `GitHub's ${STORE_RUNNER}`}`);
   }
   if (job.environment !== undefined) {
     problems.push(`${id} enters an environment`);
   }
   return problems;
+}
+
+/** The build job's rows: one for each architecture, on a runner of it, and nothing else. */
+function matrixProblems(job: Record<string, Yaml>): string[] {
+  const matrix = asObj(job.strategy).matrix;
+  const rows = Object.entries(RUNNERS).map(([arch, runner]) => ({ arch, runner }));
+  return same(matrix, { include: rows })
+    ? []
+    : [`${BUILD_JOB} has the rows ${shown(matrix)}, not one for each of ${ARCHES.join(" and ")}, each on a runner of its own architecture`];
+}
+
+/** Every runner the workflow names, the store job's and each row's: a named Ubuntu release on GitHub's hosted runners, the same release for all. */
+function runnerProblems(jobs: Record<string, Record<string, Yaml>>): string[] {
+  const rows = asList(asObj(asObj(jobs[BUILD_JOB]?.strategy).matrix).include).map((row) => asObj(row).runner);
+  const labels = [asObj(jobs[STORE_JOB])["runs-on"], ...rows];
+  const named = labels.map((label) => (typeof label === "string" ? label.match(NAMED_RELEASE)?.[1] : undefined));
+  const releases = [...new Set(named.filter((release) => release !== undefined))].sort();
+  return [
+    ...labels
+      .filter((_, at) => named[at] === undefined)
+      .map((label) => `runs a job on ${shown(label)}: GitHub's hosted runners by a named Ubuntu release alone, never ubuntu-latest or a runner of ours`),
+    ...(releases.length > 1
+      ? [`runs its jobs on more than one Ubuntu release (${releases.join(", ")}): the rows and the store job move together, as the ids they compare do`]
+      : []),
+  ];
+}
+
+/** A job or a step that goes on past its failure: a row whose build or trials failed would count as passed, and its version be stored. */
+function failureProblems(jobs: Record<string, Record<string, Yaml>>): string[] {
+  const going = Object.entries(jobs).flatMap(([id, job]) => [
+    ...(job["continue-on-error"] === undefined ? [] : [id]),
+    ...asList(job.steps)
+      .map(asObj)
+      .filter((step) => step["continue-on-error"] !== undefined)
+      .map((step) => `${id}'s step ${asStr(step.name) ?? asStr(step.uses) ?? "unnamed"}`),
+  ]);
+  return going.map((what) => `${what} goes on past a failure (continue-on-error): a version is stored only when every row and every check passed`);
 }
 
 function storeJobProblems(job: Record<string, Yaml>): string[] {
@@ -108,24 +167,52 @@ function before(text: string, first: string, then?: string): boolean {
   return at >= 0 && (then === undefined || at < text.indexOf(then));
 }
 
-/** What the store job pushes: the archive of this run's build alone, checked against its digest and the tried image's id before anything is pushed. */
+/** Whether `first` stands in `text` with `then` somewhere after it. */
+const followedBy = (text: string, first: string, then: string): boolean => text.includes(first) && text.indexOf(then, text.indexOf(first)) > -1;
+
+/** Whether a step reads each architecture's archive digest and image id from the build job's outputs of that architecture, under one name each. */
+function readsEachArch(step: Record<string, Yaml> | undefined, call: string): boolean {
+  const env = asObj(step?.env);
+  const run = runOf(step ?? {});
+  return ARCHES.every((arch) => {
+    const upper = arch.toUpperCase();
+    const named = env[`ARCHIVE_${upper}`] === output("archive", arch) && env[`IMAGE_${upper}`] === output("image", arch);
+    return named && run.includes(`\n${call} ${arch} "\${ARCHIVE_${upper}}" "\${IMAGE_${upper}}"`);
+  });
+}
+
+/**
+ * What the store job pushes: each architecture's archive of this run's build alone, read as words first, then checked against its digest and its
+ * tried image's id before anything is pushed. A row that named nothing stops the job before anything is loaded or pushed for the other.
+ */
 function storeImageProblems(steps: readonly Record<string, Yaml>[]): string[] {
   const problems: string[] = [];
-  const restore = steps.find((step) => asStr(step.uses)?.startsWith("actions/cache/restore@"));
-  if (asObj(restore?.with)["fail-on-cache-miss"] !== true || !ownKey(restore)) {
-    problems.push(`${STORE_JOB} takes the image from no hand-off of this run's own, or goes on without one`);
+  const restores = steps.filter((step) => asStr(step.uses)?.startsWith("actions/cache/restore@")).map((step) => asObj(step.with));
+  const handed = ARCHES.map(handOff).every(({ path, key }) =>
+    restores.some((options) => options.path === path && options.key === key && options["fail-on-cache-miss"] === true),
+  );
+  if (!handed || restores.length !== ARCHES.length) {
+    problems.push(`${STORE_JOB} takes an architecture's image from no hand-off of this run's own, or goes on without one`);
   }
-  const loaded = steps.findIndex((step) => /sha256sum --check --strict/.test(runOf(step)) && /docker load/.test(runOf(step)));
+  const said = runOf(steps[0] ?? {});
+  if (!before(said, `\${RELEASE} =~ ${RELEASE}`, "exit 1")) {
+    problems.push(`${STORE_JOB} takes the build job's release without reading it as a release (${RELEASE})`);
+  }
+  const words = followedBy(said, "$2 =~ ^[0-9a-f]{64}$ || ! $3 =~ ^sha256:[0-9a-f]{64}$", "exit 1");
+  if (!words || !readsEachArch(steps[0], "said")) {
+    problems.push(`${STORE_JOB} goes on without first reading each architecture's archive digest and image id as words`);
+  }
+  const loadAt = steps.findIndex((step) => /docker load/.test(runOf(step)));
+  const load = runOf(steps[loadAt] ?? {});
   const pushed = steps.findIndex((step) => /docker push/.test(runOf(step)));
-  if (loaded === -1 || pushed === -1 || loaded > pushed) {
+  if (loadAt === -1 || pushed === -1 || loadAt > pushed || !before(load, "| sha256sum --check --strict", "docker load")) {
     problems.push(`${STORE_JOB} pushes an image it didn't first check against the archive's digest`);
   }
-  const load = runOf(steps.find((step) => /docker load/.test(runOf(step))) ?? {});
-  if (!before(load, "docker image inspect --format '{{.Id}}' sylo-server:candidate", '!= "${IMAGE}"')) {
+  if (!before(load, "docker image inspect --format '{{.Id}}' sylo-server:candidate", '!= "${image}"')) {
     problems.push(`${STORE_JOB} pushes an image it didn't first check against the id of the image the build job tried`);
   }
-  if (!before(runOf(steps[0] ?? {}), `\${RELEASE} =~ ${RELEASE}`, "exit 1")) {
-    problems.push(`${STORE_JOB} takes the build job's release without reading it as a release (${RELEASE})`);
+  if (!readsEachArch(steps[loadAt], "load")) {
+    problems.push(`${STORE_JOB} doesn't load and check each architecture's archive by what that architecture's build named`);
   }
   return problems;
 }
@@ -136,32 +223,73 @@ const OTHER_ANSWER_STOPS = /\n\s*\*\)\n(?:(?!\s*;;)[^\n]*\n)*?\s*exit 1\n\s*;;/;
 /** A step's command with its continued lines joined, as the shell reads it. */
 const joined = (step: Record<string, Yaml>): string => runOf(step).replace(/\\\n\s*/g, " ");
 
-/** The label of the `case` arm a line of a command sits in: the nearest line above it that ends a pattern with `)`. */
-function armOf(text: string, line: string): string | undefined {
+/** The labels of the `case` arms each line of a command holding `line` sits in: the nearest line above it that ends a pattern with `)`. */
+function armsOf(text: string, line: string): (string | undefined)[] {
   const lines = text.split("\n");
-  const at = lines.findIndex((each) => each.includes(line));
-  return lines
-    .slice(0, Math.max(at, 0))
-    .reverse()
-    .map((each) => each.trim())
-    .find((each) => /^[^\s()]+(?: \| [^\s()]+)*\)$/.test(each));
+  return lines.flatMap((each, at) =>
+    each.includes(line)
+      ? [
+          lines
+            .slice(0, at)
+            .reverse()
+            .map((above) => above.trim())
+            .find((above) => /^[^\s()]+(?: \| [^\s()]+)*\)$/.test(above)),
+        ]
+      : [],
+  );
 }
 
+/** Whether every line holding `line` (one at least) sits in the arm `arm`. */
+const onlyIn = (text: string, line: string, arm: string): boolean => {
+  const arms = armsOf(text, line);
+  return arms.length > 0 && arms.every((each) => each === arm);
+};
+
+/** The list the store job makes under the version, from the two architectures' names alone. */
+const LIST = `docker buildx imagetools create --tag "\${name}:\${RELEASE}" ${ARCHES.map((arch) => `"\${name}:${arch}-\${RELEASE}"`).join(" ")}`;
+
 /**
- * What the push step holds to: whether the version is stored asked with a token for pull and push, the push only for a 404 and any other answer
- * stopping it, a version holding another image refused, and the registry's copy judged against the tried image after the push.
+ * What the push step holds to: whether a name is stored asked with a token for pull and push, a push only for a 404 and any other answer stopping it,
+ * an architecture's name or a version holding another image refused, the version's list made only from the two names judged, and that list judged
+ * against the tried images after it is made: exactly Linux on each architecture, each the image its row tried.
  */
 function storePushProblems(steps: readonly Record<string, Yaml>[]): string[] {
-  const push = joined(steps.find((step) => /docker push/.test(runOf(step))) ?? {});
+  const step = steps.find((each) => /docker push/.test(runOf(each))) ?? {};
+  const push = joined(step);
   const problems: string[] = [];
-  if (!before(push, 'scope="repository:${repository}:pull,push"', "docker push") || armOf(push, "docker push") !== "404)" || !OTHER_ANSWER_STOPS.test(push)) {
-    problems.push(`${STORE_JOB} pushes on an answer other than a 404 to a token for pull and push, which alone says the version isn't stored`);
+  const answers = [...push.matchAll(/\bcase \$\{status\} in\n([\s\S]*?)\n\s*esac\b/g)].map((match) => match[1] ?? "");
+  const stops = answers.length > 0 && answers.every((arms) => OTHER_ANSWER_STOPS.test(arms));
+  const only404 = onlyIn(push, "docker push", "404)") && ARCHES.every((arch) => onlyIn(push, `put ${arch}`, "404)"));
+  if (!before(push, 'scope="repository:${repository}:pull,push"', "docker push") || !only404 || !stops) {
+    problems.push(`${STORE_JOB} pushes on an answer other than a 404 to a token for pull and push, which alone says a name isn't stored`);
   }
-  if (!before(push, 'if ! tried "${name}:${RELEASE}"; then', "docker push") || armOf(push, 'if ! tried "${name}:${RELEASE}"; then') !== "200)") {
+  if (!onlyIn(push, "if ! whole; then", "200)")) {
     problems.push(`${STORE_JOB} pushes a version without first refusing one the registry holds as another image`);
   }
-  if (!before(push.slice(push.indexOf("docker push")), '|| ! tried "${name}:${RELEASE}"; then')) {
-    problems.push(`${STORE_JOB} doesn't judge the registry's copy against the tried image after the push`);
+  // biome-ignore lint/security/noSecrets: the workflow's own command, which only looks random to the check.
+  if (!followedBy(push, 'docker push "${part}"', 'if ! tried "${part}" "${image[${arch}]}"; then')) {
+    problems.push(`${STORE_JOB} pushes an architecture's image without refusing a name the registry holds as another image`);
+  }
+  const made = ARCHES.every((arch) => before(push, `put ${arch}\n`, LIST));
+  if (!onlyIn(push, LIST, "404)") || !made || push.split("imagetools create").length !== 2) {
+    problems.push(`${STORE_JOB} makes the version's list from anything but the two architectures' names it judged, or for a version already stored`);
+  }
+  const images = `declare -A image=(${ARCHES.map((arch) => `[${arch}]="\${IMAGE_${arch.toUpperCase()}}"`).join(" ")})`;
+  const named = ARCHES.every((arch) => asObj(step.env)[`IMAGE_${arch.toUpperCase()}`] === output("image", arch));
+  const whole =
+    before(push, images) &&
+    named &&
+    before(push, `[[ \${platforms} == "${ARCHES.map((arch) => `linux/${arch}`).join(" ")}" ]] || return 1`) &&
+    before(push, `for arch in ${ARCHES.join(" ")}; do`) &&
+    // biome-ignore lint/security/noSecrets: the workflow's own command, which only looks random to the check.
+    before(push, 'tried "${name}:${arch}-${RELEASE}" "${image[${arch}]}" || return 1') &&
+    before(push, '[[ ${entry} =~ ^sha256:[0-9a-f]{64}$ && ${entry} == "$(image_for "${name}:${arch}-${RELEASE}" "${arch}")" ]] || return 1');
+  if (!whole) {
+    problems.push(`${STORE_JOB} judges the version's list by less than exactly Linux on ${ARCHES.join(" and ")}, each the image its row tried`);
+  }
+  // After the last answer's `case`, where the list was made or found, and before the step names its digest.
+  if (!before(push.slice(push.lastIndexOf("esac")), "|| ! whole; then", 'echo "digest=${digest}"')) {
+    problems.push(`${STORE_JOB} doesn't judge the registry's list against the tried images after making it`);
   }
   return problems;
 }
@@ -212,7 +340,16 @@ function loginProblems(steps: readonly Record<string, Yaml>[]): string[] {
   return problems;
 }
 
-function buildProblems(steps: readonly Record<string, Yaml>[]): string[] {
+/** The build job's outputs: the release, and each architecture's archive digest and image id under that architecture's name. */
+const BUILD_OUTPUTS = {
+  release: "${{ steps.release.outputs.release }}",
+  ...Object.fromEntries(ARCHES.flatMap((arch) => ["archive", "image"].map((kind) => [`${kind}_${arch}`, `\${{ steps.saved.outputs.${kind}_${arch} }}`]))),
+};
+
+/** The command the build job checks its row's image with: Docker builds for the machine it runs on, so this names the runner's architecture. */
+const ROW_ARCH = `built="$(docker image inspect --format '{{.Os}}/{{.Architecture}}' sylo-server:candidate)"\nif [[ \${built} != "linux/\${ARCH}" ]]; then`;
+
+function buildProblems(job: Record<string, Yaml>, steps: readonly Record<string, Yaml>[]): string[] {
   const problems: string[] = [];
   if (!steps.some((step) => runOf(step).includes(RELEASE_REF))) {
     problems.push(`${BUILD_JOB} takes a release from a tag that isn't v and a digit (${RELEASE_REF})`);
@@ -226,12 +363,23 @@ function buildProblems(steps: readonly Record<string, Yaml>[]): string[] {
   if (tried === -1 || saved === -1 || saved < tried) {
     problems.push(`${BUILD_JOB} hands on an image the trials haven't tried`);
   }
+  const checked = steps.findIndex((step) => runOf(step).includes(ROW_ARCH) && asObj(step.env).ARCH === "${{ matrix.arch }}");
+  if (checked === -1 || checked < tried || checked > saved || !followedBy(runOf(steps[checked] ?? {}), ROW_ARCH, "exit 1")) {
+    problems.push(`${BUILD_JOB} hands on an image it didn't check is of its row's architecture`);
+  }
   const handing = steps.filter((step) => /docker save/.test(runOf(step)) || asStr(step.uses)?.startsWith("actions/cache/save@"));
   if (handing.some((step) => asStr(step.if) !== "github.event_name == 'push'")) {
     problems.push(`${BUILD_JOB} hands on an image for a run by hand, which stores nothing`);
   }
-  if (!ownKey(steps.find((step) => asStr(step.uses)?.startsWith("actions/cache/save@")))) {
-    problems.push(`${BUILD_JOB} hands the image on under a key that isn't this run's own`);
+  const save = steps.filter((step) => asStr(step.uses)?.startsWith("actions/cache/save@")).map((step) => asObj(step.with));
+  const row = handOff("${{ matrix.arch }}");
+  if (save.length !== 1 || save[0]?.path !== row.path || save[0]?.key !== row.key) {
+    problems.push(`${BUILD_JOB} hands the image on under a key or path that isn't this run's own and its row's architecture's`);
+  }
+  const named = runOf(steps[saved] ?? {});
+  const byArch = asObj(steps[saved]?.env).ARCH === "${{ matrix.arch }}" && named.includes('echo "archive_${ARCH}=') && named.includes('echo "image_${ARCH}=');
+  if (!same(job.outputs, BUILD_OUTPUTS) || !byArch) {
+    problems.push(`${BUILD_JOB} names an image's outputs other than by its row's architecture, so one row's could replace the other's`);
   }
   return problems;
 }
@@ -263,13 +411,16 @@ export function imageWorkflowProblems(text: string): string[] {
       ? []
       : ["cuts a run off for a newer one: a store stopped half-way leaves its version half done"]),
     ...Object.entries(jobs).flatMap(([id, job]) => jobProblems(id, job)),
+    ...matrixProblems(asObj(jobs[BUILD_JOB])),
+    ...runnerProblems(jobs),
+    ...failureProblems(jobs),
     ...storeJobProblems(asObj(jobs[STORE_JOB])),
     ...storeStepProblems(store),
     ...storeImageProblems(store),
     ...storePushProblems(store),
     ...latestProblems(asObj(jobs[STORE_JOB]), store),
     ...loginProblems(store),
-    ...buildProblems(stepsOf(BUILD_JOB)),
+    ...buildProblems(asObj(jobs[BUILD_JOB]), stepsOf(BUILD_JOB)),
     ...Object.keys(jobs).flatMap(stepsOf).flatMap(stepProblems),
     ...(/\b(?:secrets|vars)\.|self-hosted|cache-from|cache-to|type=gha/.test(text)
       ? ["names a secret, a variable, a runner of ours or a shared build cache"]

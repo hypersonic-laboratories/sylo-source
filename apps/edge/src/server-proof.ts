@@ -1,10 +1,11 @@
 // The route a server a person runs by themselves proves its identity on (crypto objects spec, rule 370). Anyone may ask, before any credential exists,
 // so a request is bounded before it is read: a body of 256 bytes at most, one nonce in it, one proof made by the core in an instance dropped before the
-// answer goes, nothing kept, and a log line with the status alone. Where the place has no identity there is no route (main.ts, `openRoute`).
+// answer goes, nothing of the request kept but its source's count where the place keeps one (`Services.sourceLimits`, which refuses a source past its
+// limit before the core is asked), and a log line with the status alone. Where the place has no identity there is no route (main.ts, `openRoute`).
 import type { CompiledModule } from "@sylo/crypto";
 import { readServerProofRequest, SERVER_PROOF_REQUEST_BYTES, serverProofAnswer } from "@sylo/protocol/server-proof";
 import { type Log, logEvent } from "./log.ts";
-import type { ServerIdentity } from "./services/services.ts";
+import type { ServerIdentity, SourceLimits } from "./services/services.ts";
 
 /** On every answer: nothing in one is a person's, so any page may read it, and nothing may keep it. */
 const OPEN: Readonly<Record<string, string>> = Object.freeze({ "access-control-allow-origin": "*", "cache-control": "no-store" });
@@ -25,14 +26,35 @@ function refused(status: number, code: string): Response {
   return json(status, JSON.stringify({ error: code }));
 }
 
+/**
+ * The answer to a source past its limit: `Retry-After` is the whole seconds until its count starts afresh, one at least and one window at most, and is
+ * exposed, as a browser shows a page of another origin no `Retry-After` unless the answer names it.
+ */
+function pastLimit(waitMs: number): Response {
+  const headers = { ...OPEN, "content-type": "application/json", "retry-after": String(Math.max(1, Math.ceil(waitMs / 1000))) };
+  return new Response(JSON.stringify({ error: "rate_limited" }), { status: 429, headers: { ...headers, "access-control-expose-headers": "retry-after" } });
+}
+
+export interface ServerProofOptions {
+  /** This place's count per source, where it keeps one: a source past its limit is refused before the core is asked. */
+  readonly limits?: SourceLimits | undefined;
+  readonly now?: number;
+  readonly log?: Log;
+}
+
 /** `POST /.well-known/sylo-server`, answered with a proof for the request's nonce; the log names the status alone, never the nonce or an address. */
-export async function serverProofRoute(request: Request, identity: ServerIdentity, module: CompiledModule, log: Log = logEvent): Promise<Response> {
-  const response = await answer(request, identity, module);
-  log("server_proof.answered", { status: response.status });
+export async function serverProofRoute(
+  request: Request,
+  identity: ServerIdentity,
+  module: CompiledModule,
+  options: ServerProofOptions = {},
+): Promise<Response> {
+  const response = await answer(request, identity, module, options.limits, options.now ?? Date.now());
+  (options.log ?? logEvent)("server_proof.answered", { status: response.status });
   return response;
 }
 
-async function answer(request: Request, identity: ServerIdentity, module: CompiledModule): Promise<Response> {
+async function answer(request: Request, identity: ServerIdentity, module: CompiledModule, limits: SourceLimits | undefined, now: number): Promise<Response> {
   if (request.method === "OPTIONS") {
     return new Response(null, { status: 204, headers: PREFLIGHT });
   }
@@ -46,6 +68,10 @@ async function answer(request: Request, identity: ServerIdentity, module: Compil
   const asked = body === "malformed" ? body : readServerProofRequest(body);
   if (asked === "malformed" || !asked.ok) {
     return refused(400, asked === "malformed" ? asked : asked.code);
+  }
+  // Only a request the core would be asked about is counted: every refusal above costs no signature, and is answered the same whatever the count.
+  if (limits?.admit("proof", request, now) === false) {
+    return pastLimit(limits.waitMs("proof", now));
   }
   const made = identity.prove(module, asked.nonce);
   return made.ok ? json(200, serverProofAnswer(made.proof)) : refused(503, "unavailable");

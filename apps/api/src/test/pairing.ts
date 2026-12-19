@@ -56,8 +56,17 @@ export async function approver(
   devices: readonly string[] = [PHONE, LAPTOP],
   web: readonly string[] = [],
 ): Promise<Approver> {
-  const user = await devSignIn(backend, name);
-  const account = await enroll(backend, user, devices, name, web);
+  return signedInApprover(backend, await devSignIn(backend, name), { salt: name, devices, web });
+}
+
+/** `approver` for a person signed in already, by email where a deployment takes no dev sign-in. */
+export async function signedInApprover(
+  backend: TestBackend,
+  user: SignedIn,
+  options: { readonly salt?: string; readonly devices?: readonly string[]; readonly web?: readonly string[] } = {},
+): Promise<Approver> {
+  const { salt = user.user, devices = [PHONE, LAPTOP], web = [] } = options;
+  const account = await enroll(backend, user, devices, salt, web);
   for (const device of devices) {
     const registered = await backend.send(
       appWrite(backend, user.token, device, json("PUT", `/v1/devices/${device}`, { platform: web.includes(device) ? "web" : "android" })),

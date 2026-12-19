@@ -842,7 +842,7 @@ function openRoute(request: Request, env: EdgeEnv, pathname: string): Response |
   // Only a place with a server's identity has the route (crypto objects spec, rule 370); anywhere else the path is answered as any unknown one.
   const identity = pathname === SERVER_PROOF_PATH ? whenOffered(serverIdentityFor(env)) : undefined;
   if (identity !== undefined) {
-    return serverProofRoute(request, identity, cryptoModule);
+    return serverProofRoute(request, identity, cryptoModule, { limits: whenOffered(sourceLimitsFor(env)) });
   }
   return pathname === FAVICON_PATH ? faviconRoute(request, (url, init) => fetch(url, init), caches.default) : undefined;
 }

@@ -103,9 +103,11 @@ from `apps/edge/.dev.vars`, one `NAME=value` per line, which git ignores; restar
   the answer `{"proof": "<base64url>"}`, a server proof the core makes with the server's key (`SERVER_KEY`) in an instance made for this one
   request, naming the server's origin (`SERVER_ORIGIN`), the edge's connection and the backend on it, its release (`SYLO_RELEASE`), the backend
   API's version and how a sign-in code arrives (`SIGN_IN_CODE`). No credentials, any origin may read it (a browser's preflight is answered), and
-  nothing of a request is kept; it logs only its status (`server_proof.answered`). Its refusals: `too_large` (413), `malformed` and
-  `invalid_request` (400), `not_found` (404) for another method, `unavailable` (503). It has no limit per source yet
-  ([`docs/architecture/standalone.md`](../../docs/architecture/standalone.md)).
+  nothing of a request is kept but its source's count; it logs only its status (`server_proof.answered`). Its refusals: `too_large` (413),
+  `malformed` and `invalid_request` (400), `not_found` (404) for another method, `unavailable` (503), and `rate_limited` (429) for a source past
+  its 120 asks a minute (`PROOF_REQUESTS`), counted in the edge's memory (`Services.sourceLimits`) and refused before the core is asked, with
+  `Retry-After` saying the whole seconds until the minute ends. The minutes are fixed on the clock, so a source can make up to 240 in a few seconds
+  across a minute's edge ([`docs/architecture/standalone.md`](../../docs/architecture/standalone.md)).
 
 ## Connecting
 
