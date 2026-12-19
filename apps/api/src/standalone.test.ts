@@ -7,8 +7,8 @@ import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import { afterEach, describe, expect, it } from "vitest";
 import { SignInList } from "./auth/allowlist.ts";
 import { newCode } from "./auth/email-codes.ts";
-import { createSession } from "./auth/sessions.ts";
-import { userForEmail } from "./auth/users.ts";
+import { createSession, type SessionStart } from "./auth/sessions.ts";
+import { userForDevName, userForEmail } from "./auth/users.ts";
 import { DEPLOYMENTS, ENVIRONMENTS } from "./config.ts";
 import { CODE_MINUTES } from "./mail/templates.ts";
 import { bearer, devSignInRequest, emailedCode, emailSignIn, json, type RawAnswer, type SignedIn, startBackend, type TestBackend } from "./test/backend.ts";
@@ -443,7 +443,100 @@ describe("a standalone backend's list, changed across a restart", () => {
   });
 });
 
+describe("a standalone backend's start, before it serves", () => {
+  const renew = (backend: TestBackend, session: string) => backend.send(json("POST", "/auth/token", { session }));
+  // A user with no account yet: a request whose token is taken reaches the route, which answers that there is no bundle.
+  const asked = async (backend: TestBackend, token: string) =>
+    (await backend.send({ method: "GET", target: "/v1/blocks", headers: [bearer(token)] })).json?.error === "no_bundle" ? "taken" : "refused";
+  const endedLines = (backend: TestBackend) => backend.logged.filter((line) => line.event === "auth.unlisted_ended").map((line) => line.fields);
+  const revoked = async (backend: TestBackend, id: Uint8Array) =>
+    (await backend.pool.query("SELECT revoked FROM api.sessions WHERE id = $1", [id])).rows[0]?.revoked;
+  const revokedOfUser = async (backend: TestBackend, user: string) =>
+    (await backend.pool.query("SELECT revoked FROM api.sessions WHERE user_id = $1", [user])).rows.map((row) => row.revoked);
+
+  it("ends the sessions of a person taken off the list: their token from before is refused at once, and listing them again brings none back", async () => {
+    const backend = await started({ allowedEmails: ["ana@example.com", "dan@example.com"] });
+    const dan = await emailSignIn(backend, "dan@example.com");
+    expect(await asked(backend, dan.token)).toBe("taken");
+    backend.clock.now += 60_000;
+    await backend.restart({ allowedEmails: ["ana@example.com"] });
+    const answer = await backend.send({ method: "GET", target: "/v1/blocks", headers: [bearer(dan.token)] });
+    expect([answer.status, answer.json]).toEqual([401, { error: "unauthenticated" }]);
+    expect(await revokedOfUser(backend, dan.user)).toEqual([backend.clock.now]);
+    expect((await renew(backend, dan.session)).json).toEqual({ error: "unauthenticated" });
+    await backend.restart({ allowedEmails: ["ana@example.com", "dan@example.com"] });
+    expect((await renew(backend, dan.session)).json).toEqual({ error: "unauthenticated" });
+    expect(await asked(backend, dan.token)).toBe("refused");
+  });
+
+  it("keeps a listed person's sessions: their token from before is taken after it, and their renewal answered", async () => {
+    const backend = await started({ allowedEmails: ["ana@example.com", "dan@example.com"] });
+    const ana = await emailSignIn(backend, "ana@example.com");
+    backend.clock.now += 60_000;
+    await backend.restart({ allowedEmails: ["ana@example.com"] });
+    expect(await asked(backend, ana.token)).toBe("taken");
+    expect((await renew(backend, ana.session)).status).toBe(200);
+    expect(await revokedOfUser(backend, ana.user)).toEqual([null]);
+  });
+
+  it("ends every live session of everyone off the list, of every kind, and one line counts them, naming nobody", async () => {
+    const backend = await started({ allowedEmails: ["ana@example.com", "dan@example.com", "eve@example.com"] });
+    const now = backend.clock.now;
+    const [ana, dan, eve] = await Promise.all(["ana", "dan", "eve"].map((name) => userForEmail(backend.pool, `${name}@example.com`, now)));
+    if (ana === undefined || dan === undefined || eve === undefined) {
+      throw new Error("three users");
+    }
+    // A dev user has no address, so no list holds it, though a standalone server signs none in.
+    const dev = await userForDevName(backend.pool, "dev-moved", now);
+    const grant = { id: new Uint8Array(32).fill(7), exp: now + 86_400_000 };
+    const make = async (start: Omit<SessionStart, "identity">) => (await createSession(backend.pool, { identity: null, ...start }, now)).session.id;
+    // An email sign-in's, a device pairing's, a web login's and a hands login's, a web device's and a dev user's.
+    const off = [
+      await make({ user: dan, method: "email" }),
+      await make({ user: dan, method: "pairing", device: new Uint8Array(16).fill(1) }),
+      await make({ user: dan, method: "pairing", grant }),
+      await make({ user: dan, method: "pairing", grant: { ...grant, id: new Uint8Array(32).fill(8), untilEnd: true } }),
+      await make({ user: eve, method: "pairing", device: new Uint8Array(16).fill(2), web: true }),
+      await make({ user: dev, method: "dev" }),
+    ];
+    const listed = await make({ user: ana, method: "email" });
+    // Already over, one signed out and one past its time: neither is live, so neither is counted or touched.
+    const signedOut = await make({ user: eve, method: "email" });
+    const lapsed = await make({ user: eve, method: "email" });
+    await backend.pool.query("UPDATE api.sessions SET revoked = $2 WHERE id = $1", [signedOut, now]);
+    await backend.pool.query("UPDATE api.sessions SET expires = $2 WHERE id = $1", [lapsed, now + 1]);
+    backend.clock.now += 60_000;
+    await backend.restart({ allowedEmails: ["ana@example.com"] });
+    const at = backend.clock.now;
+    expect(await Promise.all(off.map((id) => revoked(backend, id)))).toEqual(off.map(() => at));
+    expect([await revoked(backend, listed), await revoked(backend, signedOut), await revoked(backend, lapsed)]).toEqual([null, now, null]);
+    expect(endedLines(backend)).toEqual([{ sessions: 0 }, { sessions: off.length }]);
+    expect(JSON.stringify(backend.logged)).not.toContain("example.com");
+  });
+
+  it("ends nothing at a start with nothing to end, and its line says so", async () => {
+    const backend = await started({ allowedEmails: ["ana@example.com"] });
+    const ana = await emailSignIn(backend, "ana@example.com");
+    await backend.restart();
+    expect(endedLines(backend)).toEqual([{ sessions: 0 }, { sessions: 0 }]);
+    expect(await asked(backend, ana.token)).toBe("taken");
+  });
+});
+
 describe("Sylo's own deployments, which have no list", () => {
+  it.each(["staging", "production"] as const)(
+    "on %s end no session at a start and log no such line: a token from before a restart is taken after it",
+    async (deployment) => {
+      const backend = await started({ deployment });
+      const user = await emailSignIn(backend, "dan@example.com");
+      backend.clock.now += 60_000;
+      await backend.restart();
+      expect((await backend.send({ method: "GET", target: "/v1/blocks", headers: [bearer(user.token)] })).json).toEqual({ error: "no_bundle" });
+      expect((await backend.send(json("POST", "/auth/token", { session: user.session }))).status).toBe(200);
+      expect(backend.logged.filter((line) => line.event === "auth.unlisted_ended")).toEqual([]);
+    },
+  );
+
   it.each(["staging", "production"] as const)(
     "on %s send every address a code of digits, and read a challenge no row holds as expired, a standalone server's unlisted one among them",
     async (deployment) => {

@@ -1,13 +1,14 @@
 // The edge of a standalone server (`SYLO_ENV=standalone`): what its health check asks of the server's configuration, and the session tokens it takes,
 // which are its own backend's and no other deployment's.
 import { env } from "cloudflare:workers";
+import { encodeBase64url } from "@sylo/protocol/base64url";
 import { beforeAll, describe, expect, it } from "vitest";
 import { PRODUCTION_GLITCHTIP_HOST } from "./errors.ts";
 import worker, { type EdgeEnv } from "./main.ts";
 import { WARNINGS_HEADER } from "./services/choose.ts";
 import { checkSessionToken } from "./session.ts";
 import { type TestServer, testServer } from "./test-server.ts";
-import { accountOf, keysSecret, mintToken, type SessionKey, sessionKey } from "./test-session.ts";
+import { accountOf, type ClaimsOverride, keysSecret, mintToken, type SessionKey, sessionKey } from "./test-session.ts";
 
 /** What a standalone server's configuration does not bind: Cloudflare's own resources, and the tests' Max list, which names a dev user. */
 const NOT_BOUND = [
@@ -223,5 +224,83 @@ describe("the session tokens a standalone server takes", () => {
     expect(opened.status).toBe(101);
     opened.webSocket?.accept();
     opened.webSocket?.close(1000);
+  });
+});
+
+describe("a standalone server's start, before which its edge takes no token", () => {
+  const started = () => Number(server.variables.SERVER_STARTED);
+  /** A token of the server's own backend issued `before` ms before the server's start (0 at it, below 0 after it), good for 15 minutes from now. */
+  const issued = (account: number, before: number, claims: ClaimsOverride = {}) =>
+    mintToken(key, { acct: accountOf(account), env: "standalone", dev: undefined, iat: started() - before, exp: Date.now() + 15 * 60_000, ...claims });
+  const grant = encodeBase64url(new Uint8Array(32).fill(9));
+
+  it("opens no connection with a token issued before the server started, a browser's included, refusing it as an invalid one", async () => {
+    for (const claims of [{}, { grant }]) {
+      const refused = await connect(await issued(44, 1, claims), standalone());
+      expect([refused.status, await refused.text()], JSON.stringify(claims)).toEqual([401, "Unauthorized\n"]);
+    }
+  });
+
+  it("opens one with a token issued at the start or since, which is what every renewal after it gives", async () => {
+    for (const before of [0, -1_000]) {
+      const opened = await connect(await issued(44, before), standalone());
+      expect(opened.status, String(before)).toBe(101);
+      opened.webSocket?.accept();
+      opened.webSocket?.close(1000);
+    }
+  });
+
+  it("wipes nothing on a purge token issued before the start, and wipes on one issued since", async () => {
+    const account = accountOf(46);
+    // A start a second ago, so a purge token from before it is still in its minute.
+    const at = Date.now() - 1_000;
+    const purge = async (before: number) => {
+      const iat = at - before;
+      const token = await mintToken(key, { acct: account, aud: "purge", env: "standalone", dev: undefined, iat, exp: iat + 60_000 });
+      const request = new Request(`https://edge.example.com/v1/purge/${account}`, { method: "POST", headers: { authorization: `Bearer ${token}` } });
+      const answer = await worker.fetch(request, standalone({ SERVER_STARTED: String(at) }));
+      return [answer.status, await answer.json()];
+    };
+    expect(await purge(1)).toEqual([401, { error: "unauthenticated" }]);
+    expect(await purge(0)).toEqual([200, {}]);
+  });
+
+  it("fails its health check without a start it can read, as every token would then be refused", async () => {
+    const unset = null as unknown as string;
+    for (const unfit of [undefined, unset, "", "soon", "-1", "1.5", "1e3", " 1", "9007199254740992"]) {
+      expect(await health(standalone({ SERVER_STARTED: unfit as string })), String(unfit)).toEqual([503, "server_start_invalid\n"]);
+    }
+    for (const fit of ["0", String(Date.now())]) {
+      expect(await health(standalone({ SERVER_STARTED: fit })), fit).toEqual([200, "ok"]);
+    }
+  });
+
+  it("is no rule of Sylo's own deployments: their edges take a session or purge token of any age within its time, whatever start is bound", async () => {
+    const plain = (env as unknown as EdgeEnv).SYLO;
+    // workerd has no jurisdictions: one asked for serves from the plain namespace.
+    const anywhere: typeof plain = {
+      newUniqueId: (options) => plain.newUniqueId(options),
+      idFromName: (name) => plain.idFromName(name),
+      idFromString: (id) => plain.idFromString(id),
+      get: (id, options) => plain.get(id, options),
+      getByName: (name, options) => plain.getByName(name, options),
+      jurisdiction: () => plain,
+    };
+    for (const deployment of ["staging", "production"]) {
+      const old = await mintToken(key, { acct: accountOf(47), env: deployment, dev: undefined, iat: Date.now() - 10 * 60_000, exp: Date.now() + 5 * 60_000 });
+      const bindings = { ...standalone(), SYLO_ENV: deployment, SYLO: anywhere, SERVER_STARTED: String(Date.now()) };
+      const opened = await connect(old, bindings);
+      expect(opened.status, deployment).toBe(101);
+      opened.webSocket?.accept();
+      opened.webSocket?.close(1000);
+      const iat = Date.now() - 30_000;
+      const purgeToken = await mintToken(key, { acct: accountOf(48), aud: "purge", env: deployment, dev: undefined, iat, exp: iat + 60_000 });
+      const headers = { authorization: `Bearer ${purgeToken}` };
+      const purged = await worker.fetch(new Request(`https://edge.example.com/v1/purge/${accountOf(48)}`, { method: "POST", headers }), bindings);
+      expect([purged.status, await purged.json()], deployment).toEqual([200, {}]);
+    }
+    const { DEV_TOKENS: _tokens, KEYRELEASE: _binding, ADMIN_ACCOUNTS: _admins, ...local } = env as unknown as EdgeEnv;
+    const response = await worker.fetch(new Request("https://edge.example.com/health"), { ...local, SERVER_STARTED: "soon" });
+    expect([response.status, await response.text()]).toEqual([200, "ok"]);
   });
 });

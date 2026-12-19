@@ -3,13 +3,13 @@
 // then wipes the person's Durable Object and the key-release Worker's per-person object of that account, and answers once both did.
 import { edgePurgeRoute, purgedAccount } from "@sylo/protocol/api/routes";
 import { encodeBase64url } from "@sylo/protocol/base64url";
-import type { Deployment } from "./env.ts";
+import { type Deployment, type StartedEnv, tokensIssuedFrom } from "./env.ts";
 import { type KeyReleaseEnv, purgeKeyRelease } from "./keyrelease.ts";
 import { logEvent } from "./log.ts";
 import { checkPurgeToken, syloName } from "./session.ts";
 
 /** What the route needs: the backend's public keys for its tokens, and the deployment the token must be for. */
-export interface PurgeEnv extends KeyReleaseEnv {
+export interface PurgeEnv extends KeyReleaseEnv, StartedEnv {
   readonly SESSION_TOKEN_KEYS?: string;
 }
 
@@ -42,7 +42,9 @@ export async function purgeRoute(request: Request, env: PurgeEnv, deployment: De
     return json(400, { error: "invalid_request" });
   }
   const [, token] = (request.headers.get("authorization") ?? "").match(BEARER) ?? [];
-  const named = token === undefined || deployment === undefined ? undefined : await checkPurgeToken(token, env.SESSION_TOKEN_KEYS, deployment, Date.now());
+  const issuedFrom = tokensIssuedFrom(deployment, env);
+  const named =
+    token === undefined || deployment === undefined ? undefined : await checkPurgeToken(token, env.SESSION_TOKEN_KEYS, deployment, Date.now(), issuedFrom);
   if (named === undefined || named !== encodeBase64url(account)) {
     logEvent("purge.refused", { code: "unauthenticated" });
     return json(401, { error: "unauthenticated" });

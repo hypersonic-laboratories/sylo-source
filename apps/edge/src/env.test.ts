@@ -18,11 +18,13 @@ import {
   offersHandsTo,
   offersPeerRoute,
   readDeployment,
+  readStarted,
   refusesPeerRoute,
   reportsToUs,
   requiresHostProof,
   syloJurisdiction,
   syloJurisdictionFor,
+  tokensIssuedFrom,
 } from "./env.ts";
 
 /** Every predicate of one deployment, with what a standalone server answers where it is not production's answer. */
@@ -71,6 +73,8 @@ describe("a standalone server's deployment", () => {
       "offersHandsTo",
       "cryptoEnvironment",
       "refusesPeerRoute",
+      "readStarted",
+      "tokensIssuedFrom",
     ];
     const exported = Object.entries(await import("./env.ts"))
       .filter(([, value]) => typeof value === "function")
@@ -122,5 +126,28 @@ describe("the environment a standalone server signs under", () => {
     expect(cryptoEnvironment("home", { HOME_ENVIRONMENT: "production", STANDALONE_ENVIRONMENT: "staging" })).toBe("production");
     expect(cryptoEnvironment("home", { STANDALONE_ENVIRONMENT: "production" })).toBeUndefined();
     expect(cryptoEnvironment(undefined, { STANDALONE_ENVIRONMENT: "production" })).toBeUndefined();
+  });
+});
+
+describe("the earliest token a deployment's edge takes", () => {
+  it("is a standalone server's start, from the time its image gives the edge, to the millisecond", () => {
+    expect(tokensIssuedFrom("standalone", { SERVER_STARTED: "1765000000123" })).toBe(1_765_000_000_123);
+    expect(tokensIssuedFrom("standalone", { SERVER_STARTED: "0" })).toBe(0);
+  });
+
+  it("takes none on a standalone server whose start doesn't read: unset, null as workerd binds it, or not a whole number of milliseconds", () => {
+    const unset = null as unknown as string;
+    for (const unfit of [undefined, unset, "", "soon", "-1", "1.5", "1e3", " 1", "1 ", "9007199254740992", "10000000000000000"]) {
+      expect(tokensIssuedFrom("standalone", { SERVER_STARTED: unfit }), JSON.stringify(unfit)).toBe(Number.POSITIVE_INFINITY);
+      expect(readStarted(unfit), JSON.stringify(unfit)).toBeUndefined();
+    }
+  });
+
+  it("is no time at all on every other deployment, whatever is bound, so a token of any age within its time is taken there as before", () => {
+    for (const deployment of ["local", "staging", "production", "home", undefined] as const) {
+      for (const bound of [{}, { SERVER_STARTED: String(Date.now()) }, { SERVER_STARTED: "soon" }]) {
+        expect(tokensIssuedFrom(deployment, bound), `${deployment} ${JSON.stringify(bound)}`).toBe(0);
+      }
+    }
   });
 });

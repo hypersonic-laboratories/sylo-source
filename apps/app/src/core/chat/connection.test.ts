@@ -308,6 +308,30 @@ describe("a token the edge may have refused", () => {
     expect(w.sockets.at(-1)?.readyState).toBe(0);
     connection.stop();
   });
+
+  // Breaks if the token held across a server's restart is offered until its last minute: a server of a person's own takes no token issued before its
+  // start, so every phone connected to it would stay out for up to a quarter of an hour after each restart.
+  it("renews once and opens with the new token within seconds of its server's return, when the server came back refusing the one it held", async () => {
+    // The tokens the server refuses: none until it restarts.
+    const refused = new Set<string>();
+    const { w, connection } = phone({ refuses: (token) => refused.has(token) });
+    connection.start();
+    await vi.advanceTimersByTimeAsync(3_500);
+    w.sockets[0]?.accept();
+    await vi.advanceTimersByTimeAsync(10_000);
+    // The server goes away for twenty seconds, its edge's health check with it, and comes back taking no token from before.
+    w.online = false;
+    refused.add(Held);
+    w.sockets[0]?.drop(1006);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(w.renewals).toBe(0);
+    w.online = true;
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(w.renewals).toBe(1);
+    expect(w.offered.at(-1)).toBe("fresh-1");
+    expect(w.sockets.at(-1)?.readyState).toBe(0);
+    connection.stop();
+  });
 });
 
 describe("a token whose socket failed while the network was away", () => {

@@ -207,15 +207,15 @@ What to know before a server holds anything you would miss. Each point says what
   can read what the people on it share with their Sylo while it works, and the people you let in trust you with that. The volume's keys are in the
   clear ("Inside", below), and the model key is in the container's settings, where `docker inspect sylo` shows it.
 - **Taking an address off the list** is the same step as letting one in ("Run", above), with a shorter list. The list is read when the container
-  starts, so it changes only when the container is made again, and that restart closes every open connection, everyone's. From then the backend
-  gives that person no new session token, and ends each of their sessions when its device asks for one or tries to add a device. A token the backend
-  gave before the restart lasts 15 minutes at most, and until it expires it still opens a connection, which the edge checks only as it opens and not
-  again while it stays open, so that connection stays open until it closes or the server next restarts; the backend takes the token too, until it
-  expires or its session ends. Adding a device ("Add a device") from one still signed in does not get around it: the approval is refused and ends
-  the approving device's session, and a device approved before the restart gets no session when it finishes joining. Nothing in this version lets
-  you end that person's sessions sooner. Nothing of their account is deleted. Putting the address back is another restart. A device whose session
-  was ended signs in again, with a new code; a device that neither asked for a token nor tried to add a device while the address was off keeps its
-  session, and its next ask gets one, with no code.
+  starts, so it changes only when the container is made again, and that restart closes every open connection, everyone's. Before the restarted
+  backend answers anything, it ends every session of each address the list no longer holds, and its output says how many in one line
+  (`"event":"auth.unlisted_ended"`, a count and no address); and the edge takes no token issued before the restart. So from the restart that
+  person's devices are refused at once, by the backend and at every connection, and adding a device ("Add a device") does not get around it: a
+  device approved before the restart gets no session when it finishes joining. Nothing but a restart ends that person's sessions. Nothing of their
+  account is deleted. Putting the address back is another restart, and brings none of their sessions back: each of their devices signs in again,
+  with a new code. Everyone else signs nothing in again: after every restart, an update or a crash among them, a phone still holding a token from
+  before it is refused once as it connects again, and the app gets a new token from its session and connects by itself, within seconds of the
+  server's return.
 - **What this version does not do:**
   - No notification reaches a phone: the image gives the backend no push settings, so nothing is sent through Apple's or Google's push services.
     A reminder that falls due while no session's keys are held stays owed, and is written in the chat only once they are; no notification is sent

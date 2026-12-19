@@ -47,7 +47,17 @@ import { readAppFilesAsk } from "./dev-app-files.ts";
 import { readClockAsk, readUpkeepAsk } from "./dev-bench.ts";
 import { readStorageAsk } from "./dev-storage.ts";
 import { parseDevTokens, userForDevToken } from "./dev-tokens.ts";
-import { acceptsDevTokens, type Deployment, needsBackend, needsSessionKeys, offersDevRoutes, offersHands, readDeployment } from "./env.ts";
+import {
+  acceptsDevTokens,
+  type Deployment,
+  needsBackend,
+  needsSessionKeys,
+  offersDevRoutes,
+  offersHands,
+  readDeployment,
+  type StartedEnv,
+  tokensIssuedFrom,
+} from "./env.ts";
 import { ERROR_CHECK_PATH, ErrorReports, readCanary } from "./errors.ts";
 import { FAVICON_PATH, faviconRoute } from "./favicon.ts";
 import { GUEST_DEV_PATH, guestsMarkable, readGuestMark } from "./guest.ts";
@@ -87,7 +97,7 @@ export { BoxHomeRoute, NewsPool, PhoneCall, Sylo };
  * The bindings routing reads, both Worker secrets set outside the repo. `SESSION_TOKEN_KEYS` holds the backend's public keys for session
  * tokens; `DEV_TOKENS` is bound only where dev tokens are allowed.
  */
-export interface EdgeEnv extends SyloEnv, PlaceEnv, DebugRouteEnv, PhoneEnv, SlackEnv {
+export interface EdgeEnv extends SyloEnv, PlaceEnv, DebugRouteEnv, PhoneEnv, SlackEnv, StartedEnv {
   readonly SESSION_TOKEN_KEYS?: string;
   readonly DEV_TOKENS?: string;
   /** The key page's origin where the deployment names its own (a local one); production's and staging's are fixed (`KEY_PAGE_ORIGINS`). */
@@ -232,6 +242,7 @@ async function authenticate(env: EdgeEnv, token: string, presented: Presented, t
     const checked = await checkSessionToken(token, env.SESSION_TOKEN_KEYS, deployment, Date.now(), {
       companions: presented === "connect",
       vault: takes.vault,
+      issuedFrom: tokensIssuedFrom(deployment, env),
     });
     return checked.ok ? signedInAt(checked, presented) : { refused: refusedFor(checked.refusal) };
   }

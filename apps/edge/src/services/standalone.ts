@@ -7,7 +7,7 @@ import { type CompiledModule, type Environment, type ServerProofMembers, SyloCry
 import type { Ceiling } from "@sylo/loop/extract";
 import { API_VERSION } from "@sylo/protocol/api/routes";
 import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
-import { cryptoEnvironment, type SigningEnv } from "../env.ts";
+import { cryptoEnvironment, readStarted, type SigningEnv, type StartedEnv } from "../env.ts";
 import { type Log, logEvent } from "../log.ts";
 import { serverLimits } from "./address-limits.ts";
 import type { HomeImagesEnv } from "./home.ts";
@@ -26,7 +26,7 @@ import {
 import { readSpendDay } from "./spend-day.ts";
 
 /** The bindings a standalone server's configuration gives the services; workerd binds a variable it was given no value for as null. */
-export interface StandaloneEnv extends HomeImagesEnv {
+export interface StandaloneEnv extends HomeImagesEnv, StartedEnv {
   /** Each account's day of paid work, in dollars (`readSpendDay`): unset, 20; `off`, no ceiling; a value it cannot read, 20 with a warning. */
   readonly SPEND_DAY_USD?: string | null | undefined;
   /** The backend in the server's own container, as its configuration binds it (a workerd `external` service), so the global outbound stays public-only. */
@@ -173,8 +173,9 @@ function proveWith(
 /**
  * Why a standalone server's own configuration fails its health check, as a content-free code: an environment it cannot sign under (`STANDALONE_ENVIRONMENT`);
  * an identity key it cannot read (`server_key_invalid`) or whose id isn't the one its configuration names, which its backend's core is made for
- * (`server_key_mismatch`); or what its proofs state out of form, so the core makes no proof (`server_proof_unconfigured`). Without its identity no app can
- * set the server up or reach it, and its object makes no crypto instance. What every deployment is asked besides is `main.ts`'s.
+ * (`server_key_mismatch`); what its proofs state out of form, so the core makes no proof (`server_proof_unconfigured`); or a start it cannot read, before
+ * which it takes no token, so it would take none (`server_start_invalid`). Without its identity no app can set the server up or reach it, and its object
+ * makes no crypto instance. What every deployment is asked besides is `main.ts`'s.
  */
 export function standaloneMisconfiguration(env: StandaloneEnv & SigningEnv, module: CompiledModule): string | undefined {
   const environment = cryptoEnvironment("standalone", env);
@@ -195,7 +196,10 @@ export function standaloneMisconfiguration(env: StandaloneEnv & SigningEnv, modu
     const identity = whenOffered(standaloneIdentity(env));
     // One proof, as the route makes one: the core checks every member's form, so a server that passes here answers a device.
     const proved = origin?.ok === true && origin.origin === env.SERVER_ORIGIN ? identity?.prove(module, new Uint8Array(32)) : undefined;
-    return proved?.ok === true ? undefined : "server_proof_unconfigured";
+    if (proved?.ok !== true) {
+      return "server_proof_unconfigured";
+    }
+    return readStarted(env.SERVER_STARTED) === undefined ? "server_start_invalid" : undefined;
   } finally {
     seed.fill(0);
     crypto.dropAll();

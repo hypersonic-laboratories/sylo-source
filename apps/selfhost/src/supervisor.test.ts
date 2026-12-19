@@ -189,3 +189,61 @@ describe("the supervisor", () => {
     );
   });
 });
+
+describe("the start's time", () => {
+  // A start as the image runs one, up to its edge, on a clock that moves on a minute as each process starts: a time read late, or read anew, shows.
+  async function startUpToTheEdge() {
+    const made = 1_765_000_000_123;
+    let clock = made;
+    const spawned: { readonly name: string; readonly env: Readonly<Record<string, string>>; readonly at: number }[] = [];
+    const supervisor = new Supervisor({
+      spawn: (spec) => {
+        clock += 60_000;
+        spawned.push({ name: spec.name, env: spec.env, at: clock });
+        const child = new FakeChild(spec, ["SIGTERM", "SIGINT"], []);
+        if (spec.name === "session-key" || spec.name === "migrate") {
+          child.end({ code: 0, signal: null });
+        }
+        return child;
+      },
+      log: () => undefined,
+      sleep: () => new Promise((resolve) => setImmediate(resolve)),
+      now: () => clock,
+    });
+    const service = (name: string, more: Partial<Service> = {}): Service => ({
+      name,
+      command: name,
+      args: [],
+      user: USERS.edge,
+      env: { PATH: "/usr/bin" },
+      ready: () => Promise.resolve(true),
+      readyTimeoutMs: 5_000,
+      stopSignal: "SIGTERM",
+      stopTimeoutMs: 1_000,
+      ...more,
+    });
+    await supervisor.run({ name: "session-key", command: "node", args: [], user: USERS.backend, env: {} });
+    await supervisor.start(service("postgres"));
+    await supervisor.run({ name: "migrate", command: "node", args: [], user: USERS.backend, env: {} });
+    await supervisor.start(service("backend"));
+    await supervisor.start(service("edge", { startTimeIn: "SERVER_STARTED" }));
+    await supervisor.stop();
+    return { made, supervisor, spawned };
+  }
+
+  it("is the clock as the supervisor was made, before the keys, Postgres, the migrations and the backend started", async () => {
+    const { made, supervisor, spawned } = await startUpToTheEdge();
+    expect(supervisor.began).toBe(made);
+    expect(spawned.map((each) => each.name)).toEqual(["session-key", "postgres", "migrate", "backend", "edge"]);
+    expect(spawned.every((each) => each.at > supervisor.began)).toBe(true);
+  });
+
+  it("is given exactly, as digits, to the process that names a variable for it, and to no other, whose environments are as given", async () => {
+    const { made, spawned } = await startUpToTheEdge();
+    const edge = spawned.find((each) => each.name === "edge");
+    expect(edge?.env).toEqual({ PATH: "/usr/bin", SERVER_STARTED: String(made) });
+    for (const other of spawned.filter((each) => each.name !== "edge")) {
+      expect("SERVER_STARTED" in other.env, other.name).toBe(false);
+    }
+  });
+});

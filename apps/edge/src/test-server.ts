@@ -18,6 +18,8 @@ export interface TestServer {
     readonly SERVER_ORIGIN: string;
     readonly SIGN_IN_CODE: "email" | "printed";
     readonly SYLO_RELEASE: string;
+    /** When its container started, as the image's start gives it: a minute before the test made the server, so every token minted since is after it. */
+    readonly SERVER_STARTED: string;
   };
 }
 
@@ -34,6 +36,7 @@ export function testServer(): TestServer {
       SERVER_ORIGIN: TEST_SERVER_ORIGIN,
       SIGN_IN_CODE: "printed",
       SYLO_RELEASE: TEST_SERVER_RELEASE,
+      SERVER_STARTED: String(Date.now() - 60_000),
     },
   };
 }

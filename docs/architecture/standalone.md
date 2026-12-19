@@ -33,8 +33,10 @@ receipt (`Services.receipts` is `notHere("standalone")`).
 ## How it differs from the cloud
 
 The rule, as `env.ts` writes it: **a standalone server answers every predicate as production does, but has no jurisdiction, sends nothing to our error
-tracker, and takes the environment it signs under from its configuration.** So it takes no dev token and no plaintext store, offers no dev route, ghost
-chat, guest login or Drive folder, needs its backend's session keys and its backend, and takes a device host only with the host's proof. workerd has no
+tracker, takes the environment it signs under from its configuration, and takes no token issued before its start.** So it takes no dev token and no
+plaintext store, offers no dev route, ghost chat, guest login or Drive folder, needs its backend's session keys and its backend, and takes a device host
+only with the host's proof. Its list of who may sign in changes only when it starts, and its backend ends the sessions of everyone off it before it
+serves, so its edge takes no session or purge token issued before that start (`tokensIssuedFrom`, from `SERVER_STARTED`, below). workerd has no
 jurisdictions, so its Sylos are created in none (`syloJurisdiction`; every caller that names a jurisdiction asks that one function). A DSN of our tracker
 set there is refused (`reportsToUs`, `acceptsGlitchTipHost`), and no event leaves.
 
@@ -138,6 +140,7 @@ from the backend, and `ADMIN_ACCOUNTS` moves nothing. Metering, the categories a
 | `SERVER_ORIGIN` | yes | The server's one public origin, as the crypto core's normalisation writes one: `https://`, a lowercase host (a serialized IPv6 address in brackets), a port other than 443 |
 | `SIGN_IN_CODE` | yes | `printed` where the backend has no mail sender, `email` where it has one |
 | `SYLO_RELEASE` | yes | The image's release, 1 to 64 characters (`server_proof_unconfigured` for any of these three out of form) |
+| `SERVER_STARTED` | yes | When the container started, in milliseconds since the epoch, which the image's start reads before its backend runs: the edge takes no session or purge token issued before it, as the list of who may sign in changes only at a start (`server_start_invalid` for anything but a whole number) |
 | `OPENROUTER_API_KEY`, `HOME_TOKEN_KEY` | no, but needed | The model key, as in the cloud (without it messages wait); the key of the quick replies' filters and OAuth codes |
 
 workerd binds a variable it was given no value for as null, not as absent. The edge reads null and empty as unset for `STANDALONE_ENVIRONMENT`,
@@ -148,8 +151,8 @@ keeps serving, and each request fails closed on its own: under an environment it
 starts, and without the session keys no token is taken. Nothing stops the server by itself, so its start must treat a failing health check as fatal,
 and the image's test must cover each of its codes here: `session_keys_invalid`, `backend_unconfigured`, `standalone_environment_invalid`,
 `server_key_invalid` (the identity key or its id missing or unreadable), `server_key_mismatch` (a key whose id isn't `SERVER_KEY_ID`, the one the
-backend's core is made for), `server_proof_unconfigured` (the origin, the sign-in code or the release out of the form a proof takes) and
-`key_set_missing`. A passing check may carry warnings in its `sylo-warnings` header (content-free codes, comma-separated; its answer is still `ok`):
+backend's core is made for), `server_proof_unconfigured` (the origin, the sign-in code or the release out of the form a proof takes),
+`server_start_invalid` (the start missing or not a whole number of milliseconds) and `key_set_missing`. A passing check may carry warnings in its `sylo-warnings` header (content-free codes, comma-separated; its answer is still `ok`):
 today only `spend_day_unreadable`, which the image's start must print so the person sees their ceiling was taken as the default.
 
 ### Behind the front door

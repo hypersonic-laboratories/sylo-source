@@ -328,11 +328,12 @@ what it has of ours, which is nothing:
   row: `wrong_code` until that millisecond's 10 minutes are up, the fifth wrong one the last, then `code_expired`, across a restart too. Its wrong
   codes are counted in memory, at most 40,000 challenges' at once (the first tried dropped past that); the limits' counts hold at most 10,000
   sources and 10,000 addresses a window, the first counted dropped past that. A verify for an address taken off the list after its start is refused `wrong_code` too, and
-  makes no user. At `POST /auth/token` a session whose user's address is no longer listed is ended (`unauthenticated`), and a pairing, whose
-  session is a sign-in's, holds that user to the same: their approval is refused and ends its session, and their new device's claim gets no
-  session (`unlistedAtPairing`, `src/auth/sessions.ts`). So from the restart that applies a shorter list, that person gets no new token, and the
-  backend takes the ones they hold for at most a token's 15 minutes; a device that asks for none keeps its session until it does. The list
-  decides who has an account on the server, and nothing their Sylo does.
+  makes no user. Before it serves anything, its start ends every live session of a user whose address the list doesn't hold, of every kind, as
+  a renewal ends one (`endUnlistedAtStart`, `src/auth/allowlist.ts`), and says how many in one `auth.unlisted_ended` line (`sessions`, a count).
+  The list changes only at a start, so from the restart that applies a shorter list each token of that person's is refused (`unauthenticated`),
+  and a later start that lists the address again brings none of their sessions back. `POST /auth/token` ends such a session too, and a pairing,
+  whose session is a sign-in's, holds that user to the same: their approval is refused and ends its session, and their new device's claim gets
+  no session (`unlistedAtPairing`, `src/auth/sessions.ts`). The list decides who has an account on the server, and nothing their Sylo does.
 
   What holds is that the start's and the verify's answers are the same for a listed and an unlisted address, refusals and waits included. These
   still tell them apart, each at a cost: the time an answer takes, as a listed address's start writes a row and, with a sender, sends an email;

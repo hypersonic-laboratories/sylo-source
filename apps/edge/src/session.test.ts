@@ -137,6 +137,25 @@ describe("checkSessionToken", () => {
     expect(await checkSessionToken(token, keys, "staging", Date.now())).toEqual({ ok: true, name: `${accountOf(19)}.main`, dev: true });
     expect(await checkSessionToken(token, keys, "production", Date.now())).toEqual({ ok: false, refusal: "invalid" });
   });
+
+  it("refuses a token issued before `issuedFrom` as an invalid one, and takes one issued at it or after; 0, the default, takes any", async () => {
+    const at = Date.now() - 60_000;
+    const issued = (iat: number) => mintToken(key, { env: "standalone", acct: accountOf(20), dev: undefined, iat, exp: Date.now() + 60_000 });
+    const checked = async (iat: number, issuedFrom?: number) =>
+      checkSessionToken(await issued(iat), keys, "standalone", Date.now(), { companions: true, ...(issuedFrom === undefined ? {} : { issuedFrom }) });
+    expect(await checked(at - 1, at)).toEqual({ ok: false, refusal: "invalid" });
+    expect(await checked(at, at)).toMatchObject({ ok: true });
+    expect(await checked(at + 1, at)).toMatchObject({ ok: true });
+    expect(await checked(at - 1)).toMatchObject({ ok: true });
+    expect(await checked(at - 1, 0)).toMatchObject({ ok: true });
+    expect(await checked(at, Number.POSITIVE_INFINITY)).toEqual({ ok: false, refusal: "invalid" });
+  });
+
+  it("keeps a token's other refusals ahead of its issue time: a web device's from before the start is still refused as a web device's", async () => {
+    const at = Date.now();
+    const vault = await mintToken(key, { env: "standalone", acct: accountOf(21), dev: undefined, vault: true, iat: at - 1, exp: at + 60_000 });
+    expect(await checkSessionToken(vault, keys, "standalone", Date.now(), { companions: true, issuedFrom: at })).toEqual({ ok: false, refusal: "vault" });
+  });
 });
 
 describe("a companion session's token", () => {

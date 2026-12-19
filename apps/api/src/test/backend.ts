@@ -7,6 +7,7 @@ import { DEFAULT_APNS_APP } from "@sylo/protocol/api/routes";
 import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import type { KeySet } from "@sylo/protocol/keyrelease/binding";
 import pg from "pg";
+import { endUnlistedAtStart } from "../auth/allowlist.ts";
 import type { EmailMessage, EmailSender, SendResult } from "../auth/email.ts";
 import type { PhoneVerifier } from "../auth/firebase.ts";
 import type { OpenSendLimits } from "../auth/open-send-limits.ts";
@@ -115,7 +116,8 @@ export interface TestBackend {
   nudges(): Promise<number>;
   /**
    * The backend's process started again on the same database, keys and clock, with nothing of its memory kept: its edition's counts among it. A
-   * standalone one keeps its unlisted challenges' key, as its volume does, and takes `allowedEmails` as its new list where given.
+   * standalone one keeps its unlisted challenges' key, as its volume does, takes `allowedEmails` as its new list where given, and ends the sessions
+   * that list doesn't hold before it listens, as a start does.
    */
   restart(options?: { readonly allowedEmails?: readonly string[] }): Promise<void>;
   close(): Promise<void>;
@@ -369,6 +371,8 @@ export async function startBackend(options: BackendOptions = {}): Promise<TestBa
     });
   };
   let backend = make(standalone);
+  // As the process's start does (`run.ts`), before it listens.
+  await endUnlistedAtStart(pool, standalone, clock.now, log);
   let server: Server = await listen(backend.listener, { port: 0, host: "127.0.0.1", log });
   let port = boundPort(server);
   const stop = async () => {
@@ -404,7 +408,9 @@ export async function startBackend(options: BackendOptions = {}): Promise<TestBa
     async restart(restarted = {}) {
       await stop();
       const listed = restarted.allowedEmails === undefined ? options : { ...options, allowedEmails: restarted.allowedEmails };
-      backend = make(placementOf(deployment, listed, keys).standalone);
+      const placed = placementOf(deployment, listed, keys).standalone;
+      backend = make(placed);
+      await endUnlistedAtStart(pool, placed, clock.now, log);
       server = await listen(backend.listener, { port: 0, host: "127.0.0.1", log });
       port = boundPort(server);
     },

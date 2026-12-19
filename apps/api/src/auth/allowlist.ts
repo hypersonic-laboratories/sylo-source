@@ -2,10 +2,13 @@
 // It decides who the person is, once, at sign-in, where identity is decided, and limits nothing their Sylo does. An address not on the list is
 // answered as a listed one is: its ask is counted as any ask is, nothing is kept or sent for it, and its challenge ends and burns as a row does.
 import { createCipheriv, createDecipheriv, type KeyObject, randomInt } from "node:crypto";
+import type pg from "pg";
 import type { Standalone } from "../config.ts";
+import type { Logger } from "../log.ts";
 import { CODE_MINUTES } from "../mail/templates.ts";
 import { MAX_ATTEMPTS } from "./email-codes.ts";
 import { OPEN_SEND_LIMITS, SOURCES_HELD } from "./open-send-limits.ts";
+import { endUnlistedSessions } from "./sessions.ts";
 
 const CODE_MS = CODE_MINUTES * 60_000;
 /** A challenge's length, a real one's (`email-codes.ts`). */
@@ -26,11 +29,28 @@ const ZERO_FROM = 8;
 export const UNLISTED_TRIES_HELD = SOURCES_HELD * OPEN_SEND_LIMITS.sourceHour;
 
 /**
- * The listed addresses as the renewal and a pairing's approval and claim check them (`sessions.ts`), or undefined where the deployment has no list:
- * every deployment but a standalone server.
+ * The listed addresses as the start, the renewal and a pairing's approval and claim check them (`sessions.ts`), or undefined where the deployment has no
+ * list: every deployment but a standalone server.
  */
 export function listedAddresses(standalone: Pick<Standalone, "allowedEmails"> | undefined): readonly string[] | undefined {
   return standalone === undefined ? undefined : [...standalone.allowedEmails];
+}
+
+/**
+ * A backend's start, before it serves, where its deployment has a list: every live session of a user the list doesn't hold ends as a renewal ends one, and
+ * one content-free line counts them. The list changes only at a start, so this is where a person taken off it is shut out: every app request after it asks
+ * for a live session (rule 18). Where there is no list the database is asked nothing.
+ */
+export async function endUnlistedAtStart(
+  db: Pick<pg.Pool, "query">,
+  standalone: Pick<Standalone, "allowedEmails"> | undefined,
+  now: number,
+  log: Pick<Logger, "event">,
+): Promise<void> {
+  const allowed = listedAddresses(standalone);
+  if (allowed !== undefined) {
+    log.event("auth.unlisted_ended", { sessions: await endUnlistedSessions(db, now, allowed) });
+  }
 }
 
 /** One unlisted challenge's wrong tries, and when a row made with it would expire. */

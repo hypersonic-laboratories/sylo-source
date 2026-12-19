@@ -7,6 +7,7 @@ export type LogEvent =
   | "auth.send_limited"
   | "auth.signed_in"
   | "auth.unlisted"
+  | "auth.unlisted_ended"
   | "billing.alert"
   | "billing.apple_begin"
   | "billing.apple_error"

@@ -1,6 +1,7 @@
 // The image's first process: it starts each service as its own user, in order, each once the one before answers, and stops them newest first.
 // The rule when one ends on its own: the others are stopped in that order and the container exits non-zero, so the host's restart policy starts
-// the whole server again through the same steps (keys, Postgres, migrations, backend, edge, front door). No service is restarted alone.
+// the whole server again through the same steps (keys, Postgres, migrations, backend, edge, front door). No service is restarted alone. It reads
+// the start's time as it is made, before it runs anything, and tells it to a process that asks (`startTimeIn`).
 import type { User } from "./layout.ts";
 
 export interface Exit {
@@ -31,6 +32,8 @@ export interface ProcessSpec {
   readonly capture?: true;
   /** Reads each line it writes once the line is passed on, changing nothing: the edge's, for what its model calls say of the person's settings. */
   readonly watch?: (line: string) => void;
+  /** The variable of its environment the supervisor sets to when this start began (`Supervisor.began`), in milliseconds since the epoch. */
+  readonly startTimeIn?: string;
 }
 
 export type Spawn = (spec: ProcessSpec) => Child;
@@ -78,9 +81,15 @@ export class Supervisor {
   #endedOnItsOwn: (ended: { readonly name: string; readonly exit: Exit }) => void = () => undefined;
   /** The first service to end while the server runs, rather than because it was stopped. */
   readonly ended: Promise<{ readonly name: string; readonly exit: Exit }>;
+  /**
+   * When this start began: the clock as the supervisor is made, before it runs or starts any process, so before any token this start's backend issues
+   * and after every one an earlier start's issued. A standalone edge takes no token issued before it.
+   */
+  readonly began: number;
 
   constructor(deps: SupervisorDeps) {
     this.#deps = deps;
+    this.began = deps.now();
     this.ended = new Promise((resolve) => {
       this.#endedOnItsOwn = resolve;
     });
@@ -95,7 +104,7 @@ export class Supervisor {
     if (this.stopping) {
       throw new StartError(`${spec.name}: the server is stopping`);
     }
-    const child = this.#deps.spawn(spec);
+    const child = this.#spawn(spec);
     const exit = await child.exited;
     if (exit.code !== 0) {
       throw new StartError(`${spec.name} failed (${describe(exit)})`);
@@ -109,7 +118,7 @@ export class Supervisor {
       throw new StartError(`${service.name}: the server is stopping`);
     }
     const started = this.#deps.now();
-    const running: Running = { service, child: this.#deps.spawn(service), done: undefined };
+    const running: Running = { service, child: this.#spawn(service), done: undefined };
     this.#running.push(running);
     void running.child.exited.then((exit) => {
       running.done = exit;
@@ -138,6 +147,10 @@ export class Supervisor {
       }
       await this.#deps.sleep(READY_POLL_MS);
     }
+  }
+
+  #spawn(spec: ProcessSpec): Child {
+    return this.#deps.spawn(spec.startTimeIn === undefined ? spec : { ...spec, env: { ...spec.env, [spec.startTimeIn]: String(this.began) } });
   }
 
   /** Stops every service, newest first, each with its own signal and then a kill once its time is up. Calling it again waits for the same stop. */

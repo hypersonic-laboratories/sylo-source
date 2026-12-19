@@ -15,6 +15,7 @@ describe("the edge's health at start", () => {
     "server_key_mismatch",
     "server_proof_unconfigured",
     "key_set_missing",
+    "server_start_invalid",
     "unknown_environment",
   ])("stops the start on %s, naming it", (code) => {
     expect(edgeReadiness({ status: 503, body: code })).toBe(code);

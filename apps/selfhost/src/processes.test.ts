@@ -86,6 +86,15 @@ describe("the processes a start runs", () => {
     expect(() => spawnProcess({ ...spec, user: { name: "group", uid: 998, gid: 0 } })).toThrow(/would run as root/);
   });
 
+  it("has the edge alone ask the supervisor for the start's time, by the name its configuration binds, so it takes no token issued before it", () => {
+    const processes = everyProcess(SETTINGS);
+    expect(edgeVariableNames(SETTINGS)).toContain("SERVER_STARTED");
+    for (const [name, spec] of Object.entries(processes)) {
+      expect(spec.startTimeIn, name).toBe(name === "edge" ? "SERVER_STARTED" : undefined);
+      expect("SERVER_STARTED" in spec.env, name).toBe(false);
+    }
+  });
+
   it("gives each process its own environment only: the model key to the edge alone, the database to the backend alone", () => {
     const processes = everyProcess(OWN_DATABASE);
     for (const [name, spec] of Object.entries(processes)) {

@@ -43,7 +43,8 @@ describe("a standalone server's list, where a pairing approves a device or gives
   const Transfer = b64(bytesOf("transfer box", 300));
   const JoinerShare = b64(bytesOf("joiner Yb", 32));
 
-  // Dan's account, set up while his address is listed. A restart that leaves it off the list keeps his tokens' key and the clock, so they still open.
+  // Dan's account, set up while his address is listed. A restart that leaves it off the list keeps his tokens' key and the clock, and ends his sessions
+  // before it serves.
   async function listedDan(): Promise<{ readonly backend: TestBackend; readonly dan: Approver }> {
     const { backend } = await started({ deployment: "standalone", allowedEmails: [Ana, Dan] });
     return { backend, dan: await signedInApprover(backend, await emailSignIn(backend, Dan)) };
@@ -71,16 +72,29 @@ describe("a standalone server's list, where a pairing approves a device or gives
     expect((await renew(backend, ana.user.session)).status).toBe(200);
   }
 
-  it("refuses an approval by a person taken off it as a request of an ended session, ends that session as a renewal would, and approves nothing", async () => {
+  it("refuses an approval by a person taken off it as a request of an ended session, the start having ended it, and approves nothing", async () => {
     const { backend, dan } = await listedDan();
-    await backend.restart({ allowedEmails: [Ana] });
     const pairing = await offeredByJoiner(backend, dan, "device");
+    await backend.restart({ allowedEmails: [Ana] });
     const refused = await approve(backend, dan, pairing);
     expect([refused.status, refused.json]).toEqual([401, { error: "unauthenticated" }]);
     expect((await poll(backend, pairing)).json).toEqual({ state: "offered", share: JoinerShare });
     expect(await sessionsOf(backend, dan.user.user)).toEqual([{ method: "email", revoked: backend.clock.now }]);
     expect((await approverRead(backend, dan, "/v1/devices")).json).toEqual({ error: "unauthenticated" });
     expect((await renew(backend, dan.user.session)).json).toEqual({ error: "unauthenticated" });
+  });
+
+  it("refuses an approval under a session of theirs the start did not end, and ends it as a renewal would", async () => {
+    const { backend, dan } = await listedDan();
+    const pairing = await offeredByJoiner(backend, dan, "device");
+    await backend.restart({ allowedEmails: [Ana] });
+    // A session the start never met: one another backend on the same database gave after this one started, say.
+    await backend.pool.query("UPDATE api.sessions SET revoked = NULL WHERE user_id = $1", [dan.user.user]);
+    backend.clock.now += 1_000;
+    const refused = await approve(backend, dan, pairing);
+    expect([refused.status, refused.json]).toEqual([401, { error: "unauthenticated" }]);
+    expect((await poll(backend, pairing)).json).toEqual({ state: "offered", share: JoinerShare });
+    expect(await sessionsOf(backend, dan.user.user)).toEqual([{ method: "email", revoked: backend.clock.now }]);
   });
 
   it("gives no session to the claim of a pairing approved before the address came off: claimed with none, as a lapsed web entry's is", async () => {
@@ -91,29 +105,29 @@ describe("a standalone server's list, where a pairing approves a device or gives
     const claimed = await poll(backend, pairing);
     expect(claimed.json).toEqual({ state: "claimed", share: JoinerShare, transfer: Transfer });
     expect((await poll(backend, pairing)).json).toEqual(claimed.json);
-    // The approving device's own session wasn't met here: it ends at its next renewal.
-    expect(await sessionsOf(backend, dan.user.user)).toEqual([{ method: "email", revoked: null }]);
+    // The approving device's own session ended at the start, before the claim.
+    expect(await sessionsOf(backend, dan.user.user)).toEqual([{ method: "email", revoked: backend.clock.now }]);
   });
 
-  it("ends the session a claim gave before the address came off when its device polls again, and answers it none", async () => {
+  it("ends at the start the session a claim gave before the address came off, and answers its device's next poll none", async () => {
     const { backend, dan } = await listedDan();
     const pairing = await offeredByJoiner(backend, dan, "device");
     expect((await approve(backend, dan, pairing)).status).toBe(200);
     const given = (await poll(backend, pairing)).json?.session as { readonly session: string };
     await backend.restart({ allowedEmails: [Ana] });
-    expect((await poll(backend, pairing)).json).toEqual({ state: "claimed", share: JoinerShare, transfer: Transfer });
     expect(await sessionsOf(backend, dan.user.user)).toEqual([
-      { method: "email", revoked: null },
+      { method: "email", revoked: backend.clock.now },
       { method: "pairing", revoked: backend.clock.now },
     ]);
+    expect((await poll(backend, pairing)).json).toEqual({ state: "claimed", share: JoinerShare, transfer: Transfer });
     expect((await renew(backend, given.session)).json).toEqual({ error: "unauthenticated" });
   });
 
   it("refuses a person taken off it the first link of a chain of devices, each to approve the next, so no chain starts", async () => {
     const { backend, dan } = await listedDan();
     await backend.restart({ allowedEmails: [Ana] });
-    // Each device that gets in stores the head that adds it, then answers and approves the next with its own session and presence key. Without the
-    // list's check at a pairing each approval was taken and each claim gave a session, and the walk went all three links.
+    // Each device that gets in stores the head that adds it, then answers and approves the next with its own session and presence key. With neither the
+    // start's end of a removed person's sessions nor the list's check at a pairing, each approval was taken and each claim gave a session, three links in all.
     const links: { readonly approval: number; readonly session: boolean }[] = [];
     let inside = { token: dan.user.token, device: PHONE, devices: [PHONE, LAPTOP] };
     for (const [index, next] of [deviceId(9), deviceId(10), deviceId(11)].entries()) {

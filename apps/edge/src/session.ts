@@ -46,16 +46,18 @@ export function sessionKeysValid(secret: string | null | undefined): boolean {
  * picked by the name the token gives, among the backend's keys only, so a name the edge doesn't hold refuses the token. A backend token,
  * which the device sends only to the backend, is refused here, and so is a companion session's unless `companions` says the caller takes one:
  * only where a connection is opened, which passes its grant on (rule 17). A web device's token, which says `vault` (rule 148), is refused
- * `vault` unless `vault` says the caller takes one: only a vault connection from the key page does, so every other use refuses it.
+ * `vault` unless `vault` says the caller takes one: only a vault connection from the key page does, so every other use refuses it. One issued
+ * before `issuedFrom` (`tokensIssuedFrom`: a standalone server's start, 0 anywhere else) is refused as an invalid one (rule 228).
  */
 export async function checkSessionToken(
   token: string,
   keys: string | undefined,
   deployment: string,
   now: number,
-  takes: { readonly companions: boolean; readonly vault?: boolean } = { companions: false, vault: false },
+  takes: { readonly companions: boolean; readonly vault?: boolean; readonly issuedFrom?: number } = { companions: false, vault: false },
 ): Promise<SessionCheck> {
-  const verified = await verifiedClaims(token, keys, { env: deployment, aud: "edge", companions: takes.companions, vault: takes.vault === true }, now);
+  const expected = { env: deployment, aud: "edge" as const, companions: takes.companions, vault: takes.vault === true, issuedFrom: takes.issuedFrom ?? 0 };
+  const verified = await verifiedClaims(token, keys, expected, now);
   if (!verified.ok) {
     return { ok: false, refusal: verified.code === "vault" ? "vault" : "invalid" };
   }
@@ -74,24 +76,26 @@ export async function checkSessionToken(
 
 /**
  * The account a purge token names (backend API spec, rule 122), base64url: a token one of `keys` signed for `edge_purge` alone, for this
- * environment, issued for at most a minute, valid at `now`, naming an account in the slot `main`. Undefined for any other token.
+ * environment, issued for at most a minute and not before `issuedFrom` (as `checkSessionToken`), valid at `now`, naming an account in the slot
+ * `main`. Undefined for any other token.
  */
-export async function checkPurgeToken(token: string, keys: string | undefined, deployment: string, now: number): Promise<string | undefined> {
-  const verified = await verifiedClaims(token, keys, { env: deployment, aud: "purge" }, now);
+export async function checkPurgeToken(token: string, keys: string | undefined, deployment: string, now: number, issuedFrom = 0): Promise<string | undefined> {
+  const verified = await verifiedClaims(token, keys, { env: deployment, aud: "purge", issuedFrom }, now);
   if (!verified.ok || verified.claims.exp - verified.claims.iat > PURGE_TOKEN_LIFETIME_MS || verified.claims.slot !== "main") {
     return undefined;
   }
   return verified.claims.acct;
 }
 
-// A token's claims once its signature verifies under the backend's key it names, and they are for `expected` and valid at `now`; else why not
-// (`malformed` for a token or key the edge can't check, or the claims' own refusal, which is told only after the signature verified).
+// A token's claims once its signature verifies under the backend's key it names, and they are for `expected`, valid at `now` and issued no earlier than
+// `expected.issuedFrom`; else why not (`malformed` for a token or key the edge can't check, `before_start` for one issued earlier, or the claims' own
+// refusal, each told only after the signature verified).
 async function verifiedClaims(
   token: string,
   keys: string | undefined,
-  expected: { readonly env: string; readonly aud: Audience; readonly companions?: boolean; readonly vault?: boolean },
+  expected: { readonly env: string; readonly aud: Audience; readonly companions?: boolean; readonly vault?: boolean; readonly issuedFrom: number },
   now: number,
-): Promise<{ readonly ok: true; readonly claims: SessionClaims } | { readonly ok: false; readonly code: SessionClaimsRefusal | "malformed" }> {
+): Promise<{ readonly ok: true; readonly claims: SessionClaims } | { readonly ok: false; readonly code: SessionClaimsRefusal | "malformed" | "before_start" }> {
   const parsed = parseSessionToken(token);
   const key = parsed.ok ? parseSessionKeys(keys)?.get(parsed.kid) : undefined;
   if (!parsed.ok || key === undefined) {
@@ -102,5 +106,8 @@ async function verifiedClaims(
     return { ok: false, code: "malformed" };
   }
   const checked = checkSessionClaims(parsed.claims, expected, now);
-  return checked.ok ? { ok: true, claims: parsed.claims } : checked;
+  if (!checked.ok) {
+    return checked;
+  }
+  return parsed.claims.iat < expected.issuedFrom ? { ok: false, code: "before_start" } : { ok: true, claims: parsed.claims };
 }

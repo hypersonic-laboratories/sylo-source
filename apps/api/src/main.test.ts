@@ -1,5 +1,7 @@
 import { once } from "node:events";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { createSession } from "./auth/sessions.ts";
+import { userForEmail } from "./auth/users.ts";
 import { readMigrations } from "./db/migrate.ts";
 import { openEdition } from "./edition-open.ts";
 import { createTestDatabase, type TestDatabase } from "./test/database.ts";
@@ -187,5 +189,62 @@ describe("a standalone server's process", () => {
     const code = codeLines()[0]?.match(/: ([A-Z]{4}-[A-Z]{4}) /)?.[1] ?? "";
     expect(JSON.stringify(lines)).not.toContain("ana@");
     expect(lines.flatMap((line) => Object.values(line).map(String)).filter((value) => value === code || value === code.replace("-", ""))).toEqual([]);
+  });
+
+  it("ends every session of an address its list no longer holds before it opens its port, and says how many in a line naming nobody", async () => {
+    const own = await createTestDatabase();
+    const { user, password, host, port: dbPort, database } = own.config;
+    const env = {
+      ...KEYS,
+      SYLO_ENV: "standalone",
+      DATABASE_URL: `postgres://${user}:${password}@${host}:${dbPort}/${database}`,
+      DATABASE_TLS: "off",
+      EDGE_URL: "http://127.0.0.1:8787",
+      ALLOWED_EMAILS: "ana@example.com",
+      SERVER_KEY_ID: Buffer.alloc(32, 0x51).toString("base64url"),
+      UNLISTED_CHALLENGE_KEY: "5a".repeat(32),
+    };
+    try {
+      expect((await run(["migrate"], env)).code).toBe(0);
+      // Sessions an earlier start gave: one to a listed address, one to an address its list held then and doesn't now.
+      const client = await own.connect();
+      const watcher = await own.connect();
+      const before = Date.now();
+      const sessionOf = async (email: string) =>
+        (await createSession(client, { user: await userForEmail(client, email, before), method: "email", identity: null }, before)).session.id;
+      const [listed, unlisted] = [await sessionOf("ana@example.com"), await sessionOf("dan@example.com")];
+      // The unlisted session's row held, so the start's ending waits on it: while it waits, nothing may answer on the port.
+      await client.query("BEGIN");
+      await client.query("SELECT 1 FROM api.sessions WHERE id = $1 FOR UPDATE", [unlisted]);
+      const port = await freePort();
+      const { lines } = launch([], { ...env, PORT: String(port), HOST: "127.0.0.1" });
+      const waiting = async () =>
+        (
+          await watcher.query(
+            "SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = $1 AND application_name = 'sylo-api' AND wait_event_type = 'Lock'",
+            [database],
+          )
+        ).rows[0]?.n;
+      await expect.poll(waiting, { timeout: 15_000, interval: 50 }).toBeGreaterThan(0);
+      const answered = await fetch(`http://127.0.0.1:${port}/health`).then(
+        () => true,
+        () => false,
+      );
+      expect(answered).toBe(false);
+      await client.query("ROLLBACK");
+      await expect.poll(() => lines.find((line) => line.event === "server.listening"), { timeout: 10_000 }).toMatchObject({ port });
+      const ended = lines.findIndex((line) => line.event === "auth.unlisted_ended");
+      expect(lines[ended]).toEqual({ event: "auth.unlisted_ended", sessions: 1 });
+      expect(ended).toBeLessThan(lines.findIndex((line) => line.event === "server.listening"));
+      const revoked = async (id: Uint8Array) => (await client.query("SELECT revoked FROM api.sessions WHERE id = $1", [id])).rows[0]?.revoked;
+      expect(await revoked(listed)).toBeNull();
+      expect(await revoked(unlisted)).toBeGreaterThanOrEqual(before);
+      expect(JSON.stringify(lines)).not.toContain("example.com");
+      await client.end();
+      await watcher.end();
+    } finally {
+      killLaunched();
+      await own.drop();
+    }
   });
 });

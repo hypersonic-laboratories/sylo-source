@@ -227,6 +227,7 @@ async function main(): Promise<number> {
     process.stderr.write(`This Sylo server can't start:\n${read.problems.map((problem) => `  - ${problem}`).join("\n")}\n`);
     return 2;
   }
+  // Made before anything of the start runs: its first reading of the clock is the start's time, which the edge is given (`began`).
   const supervisor = new Supervisor({ spawn: spawnProcess, log, sleep: (ms) => sleep(ms), now: () => Date.now(), stopBudgetMs: STOP_BUDGET_MS });
   for (const signal of ["SIGTERM", "SIGINT"] as const) {
     process.on(signal, () => {

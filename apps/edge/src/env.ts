@@ -4,8 +4,8 @@ import type { Environment } from "@sylo/crypto";
  * Where this Worker runs: the `SYLO_ENV` var each wrangler environment sets, or `home`, a person's own computer running your Sylo in workerd
  * (apps/home), which answers every predicate here as an unknown deployment does but `requiresHostProof` and `isHome`: its records stay on that
  * computer, and what it offers follows its account's environment (`offersHandsTo`, `cryptoEnvironment`). Or `standalone`, a server a person runs
- * by themselves with no account of ours, which answers every predicate as production does, but has no jurisdiction and signs under the
- * environment its configuration names (`STANDALONE_ENVIRONMENT`, `cryptoEnvironment`).
+ * by themselves with no account of ours, which answers every predicate as production does, but has no jurisdiction, signs under the
+ * environment its configuration names (`STANDALONE_ENVIRONMENT`, `cryptoEnvironment`) and takes no token issued before its start (`tokensIssuedFrom`).
  */
 export type Deployment = "local" | "staging" | "production" | "home" | "standalone";
 
@@ -80,6 +80,30 @@ export function acceptsDevTokens(deployment: Deployment | undefined): boolean {
 /** The deployments whose backend issues session tokens, so the edge can't serve without the backend's public keys; a standalone server's among them. */
 export function needsSessionKeys(deployment: Deployment | undefined): boolean {
   return deployment === "staging" || deployment === "production" || deployment === "standalone";
+}
+
+/** The variable a standalone server's start gives its edge: when its container started, in milliseconds since the epoch, as digits. */
+export interface StartedEnv {
+  readonly SERVER_STARTED?: string | null | undefined;
+}
+
+/** A start time as `SERVER_STARTED` holds one, or undefined for anything else: unset, null as workerd binds one given no value, or not a whole number. */
+export function readStarted(value: string | null | undefined): number | undefined {
+  const started = typeof value === "string" && /^[0-9]{1,16}$/.test(value) ? Number(value) : undefined;
+  return started !== undefined && Number.isSafeInteger(started) ? started : undefined;
+}
+
+/**
+ * The earliest issue time (`iat`) of a session or purge token this edge takes. A standalone server's list of who may sign in changes only when its container
+ * starts again, so its edge takes no token issued before that start (`SERVER_STARTED`, which its image reads before its backend starts): a device holding one
+ * renews it, and one whose session the start ended gets none. A start it can't read takes none at all, as its health check says (`server_start_invalid`).
+ * Every other deployment answers 0, so a token of any age is taken as before, whatever is bound.
+ */
+export function tokensIssuedFrom(deployment: Deployment | undefined, env: StartedEnv): number {
+  if (deployment !== "standalone") {
+    return 0;
+  }
+  return readStarted(env.SERVER_STARTED) ?? Number.POSITIVE_INFINITY;
 }
 
 /**

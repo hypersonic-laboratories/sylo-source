@@ -1,5 +1,6 @@
 import pg from "pg";
 import * as z from "zod";
+import { endUnlistedAtStart } from "./auth/allowlist.ts";
 import { cloudflareSender, type EmailSender } from "./auth/email.ts";
 import { firebaseVerifier } from "./auth/firebase.ts";
 import { codeDelivery } from "./auth/printed-codes.ts";
@@ -135,6 +136,8 @@ async function serve<Settings extends object>(
     report: (error) => reports.report(error, "request"),
     alert,
   });
+  // Before the port is open, so no request meets a session of a person the list no longer holds; a database that fails it stops the start.
+  await endUnlistedAtStart(pool, config.standalone, now(), log);
   const server = await listen(backend.listener, { port: config.port, host: config.host, log });
   // The reminders (rule 213) go with the hourly jobs, after the edition's own; the queued notices (rules 211 and 212) each minute.
   const stopSweeps = startSweeps(

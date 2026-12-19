@@ -182,9 +182,15 @@ export function backendService(settings: Settings): Service {
   };
 }
 
-/** The names the edge's configuration binds from its environment: its own variables and its keys files'. */
+/**
+ * When the container started, which the edge is given by this name (`startTimeIn`, the supervisor's `began`): a standalone edge takes no session or purge
+ * token issued before it, as the list of who may sign in changes only at a start (backend API spec, rule 228).
+ */
+export const SERVER_STARTED = "SERVER_STARTED";
+
+/** The names the edge's configuration binds from its environment: its own variables, the start's time and its keys files'. */
 export function edgeVariableNames(settings: Settings): string[] {
-  return [...Object.keys(edgeEnvironment(settings)), ...EDGE_SECRETS, ...(settings.runsAs.identity ? [SERVER_SECRET, SERVER_KEY_ID] : [])];
+  return [...Object.keys(edgeEnvironment(settings)), SERVER_STARTED, ...EDGE_SECRETS, ...(settings.runsAs.identity ? [SERVER_SECRET, SERVER_KEY_ID] : [])];
 }
 
 /** The files the edge's shell reads into workerd's environment, each readable by the edge's user: its keys, and the server key with its id where it has one. */
@@ -194,7 +200,7 @@ export function edgeKeyFiles(settings: Settings): string[] {
 
 /**
  * The edge on workerd, reading the configuration at `EDGE_CONFIG`; `say` takes the warnings a healthy edge names, and what `words` makes of the model calls
- * its output logs.
+ * its output logs. The supervisor gives it the start's time in `SERVER_STARTED`.
  */
 export function edgeService(settings: Settings, say: (line: string) => void, words: ModelWords): Service {
   const args = edgeArgs({ config: EDGE_CONFIG, objects: VOLUME.objects, listen: `127.0.0.1:${PORTS.edge}`, backend: `127.0.0.1:${PORTS.backend}` });
@@ -213,6 +219,7 @@ export function edgeService(settings: Settings, say: (line: string) => void, wor
     ],
     user: USERS.edge,
     env: { PATH, ...edgeEnvironment(settings) },
+    startTimeIn: SERVER_STARTED,
     watch: (line) => {
       const said = words.read(line);
       if (said !== undefined) {

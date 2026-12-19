@@ -65,8 +65,8 @@ from `apps/edge/.dev.vars`, one `NAME=value` per line, which git ignores; restar
   `EDGE_SERVICE_KEY`), `key_set_invalid` (a local `KEYRELEASE_KEY_SET` that breaks the key release spec's rule 4), `key_set_missing` (staging or
   production with the key-release Worker bound and no key set for it in the build), `standalone_environment_invalid` (a standalone server whose
   `STANDALONE_ENVIRONMENT` names no environment it signs under), `server_key_invalid`, `server_key_mismatch` and `server_proof_unconfigured` (a
-  standalone server whose identity key is unreadable, isn't the one `SERVER_KEY_ID` names, or whose proofs' members are out of form), or
-  `eu_jurisdiction_unavailable`. A passing check may also name warnings in a
+  standalone server whose identity key is unreadable, isn't the one `SERVER_KEY_ID` names, or whose proofs' members are out of form),
+  `server_start_invalid` (a standalone server whose `SERVER_STARTED` is not a whole number of milliseconds), or `eu_jurisdiction_unavailable`. A passing check may also name warnings in a
   `sylo-warnings` header, content-free codes apart by commas, its answer still `ok`: today only a standalone server's `spend_day_unreadable`
   ([`docs/architecture/standalone.md`](../../docs/architecture/standalone.md)).
 - `GET /connect`: the WebSocket to your Sylo. Its frames are the client protocol's:
@@ -150,6 +150,12 @@ makes the whole secret invalid, since workerd's WebCrypto would take a forged si
 that passes reaches the Durable Object named by the token's account id and slot, `<account>.main` (the account id in base64url, then the slot),
 and opens nothing there by itself: a device still proves the connection. Staging and production take only session tokens, and their health
 check fails without valid keys. A session token holds dots and a dev token none, so the two never pass for each other.
+
+A standalone server's edge also takes no session or purge token issued before the server's latest start (`tokensIssuedFrom`, `src/env.ts`): the
+time in `SERVER_STARTED`, which the image's start reads before its backend runs. The server's list of who may sign in changes only at a start, and
+its backend ends the sessions of everyone off it before it serves (backend API spec, rule 228), so a token from before is refused as an invalid
+one, and a listed person's phone gets a new one from its session and connects again. Every other deployment takes a token of any age within its
+time.
 
 ## Calling the backend
 
