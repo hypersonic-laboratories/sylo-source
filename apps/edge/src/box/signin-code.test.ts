@@ -12,6 +12,7 @@ import { SealedStore, SealedStoreLocked } from "../sealed-store.ts";
 import { SyloKeys } from "../sylo-keys.ts";
 import { anyStub, keysFor } from "../test-package.ts";
 import { CODE_TAIL_MS } from "./signin-keeper.ts";
+import { holding, searchedAll, sinksOf, watchSeals } from "./test-secret-sinks.ts";
 import { dumpOf, LOGIN, type Mocked, setUp, signin, signins, WAIT_MS } from "./test-signin.ts";
 import {
   CODE,
@@ -80,9 +81,11 @@ describe("one-time codes on a sign-in", () => {
     "fills the emailed code: the phone's tap starts the look, your Sylo takes the code from the site's mail and seals it, and the phone's is mine",
     async () => {
       const opened: string[] = [];
+      const sealed = watchSeals();
       const gmail = new FakeGmail();
       const server = new FakeProviderServer({ definition: GMAIL, client: FAKE_GMAIL_CLIENT, api: gmail.answer });
       const world = await setUp(mocked, serving(server), LOGIN, { configure: codeBroker(opened), task: CODE_TASK, minor: SIGNIN_CODE_MINOR });
+      const saw = spyOnModel(mocked);
       await connectGmail(world, server);
       const other: FakeMessage = {
         id: "18c0000000000010",
@@ -132,6 +135,10 @@ describe("one-time codes on a sign-in", () => {
       expect(endedBy(world)).toBe(true);
       expect(signins(world.older).map((frame) => frame.state)).toEqual(["open", "filling", "filled"]);
       await holdsNoCode(world);
+      // Your Sylo held the code in the clear to seal it: it is in none of what it sealed for itself or the backend, its checkpoints among them.
+      const sinks = await sinksOf(world, saw, sealed);
+      searchedAll(sinks);
+      expect(holding(sinks, CODE)).toEqual([]);
     },
     WAIT_MS * 3,
   );

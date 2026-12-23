@@ -169,6 +169,11 @@ describe("what an update asks for beyond the installed version", () => {
       { server: { entry: "server/index.js", functions: ["read"], schedule: [{ run: "read", every: "6h" }] } },
       [{ kind: "run", what: "read", to: "every 6h" }],
     ],
+    [
+      "a new schedule on some days, which it names",
+      { server: { entry: "server/index.js", functions: ["read"], schedule: [{ run: "read", at: ["08:00"], days: [1, 5] }] } },
+      [{ kind: "run", what: "read", to: "at 08:00 on Mon, Fri" }],
+    ],
   ])("is growth: %s", (_what, change, adds) => {
     expect(permissionAdds(before, after(change))).toEqual(adds);
   });

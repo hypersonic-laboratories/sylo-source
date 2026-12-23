@@ -162,6 +162,37 @@ describe("an app's schedule kept from its grant sheet", () => {
     });
   });
 
+  it("keeps a routine for each entry of one function, told apart by times and days, and one signed again replaces its own alone", async () => {
+    await within(async (storage) => {
+      const schedule = [
+        { run: "daily", at: ["08:00"] },
+        { run: "daily", at: ["20:30"] },
+        { run: "daily", at: ["08:00"], days: [6, 7] },
+      ];
+      const server = { entry: "server/index.js" as const, functions: ["daily"], schedule };
+      const r = await rig(storage, () => ({ ...app(["background"]), manifest: { ...manifest.app, server } }));
+      const ref = { ...REF, run: "daily" };
+      const sign = (times: { at: number[]; days?: number[] }) => r.person.routineIntent({ schedule: { tz: "UTC", ...times }, scopes: ["core"] });
+      const live = () =>
+        r.desk
+          .appRoutines()
+          .filter((each) => each.state !== "stopping")
+          .map((each) => each.routine)
+          .sort();
+      const [morning, evening, weekend] = [sign({ at: [480] }), sign({ at: [1230] }), sign({ at: [480], days: [6, 7] })];
+      for (const signed of [morning, evening, weekend]) {
+        expect(await r.desk.keepApp(ref, signed.bytes)).toBe("kept");
+      }
+      expect(live()).toEqual([morning.routine, evening.routine, weekend.routine].sort());
+      const again = sign({ at: [1230] });
+      expect(await r.desk.keepApp(ref, again.bytes)).toBe("kept");
+      expect(live()).toEqual([morning.routine, again.routine, weekend.routine].sort());
+      // times or days no entry of the function has
+      expect(await r.desk.keepApp(ref, sign({ at: [540] }).bytes)).toBe("refused");
+      expect(await r.desk.keepApp(ref, sign({ at: [1230], days: [6, 7] }).bytes)).toBe("refused");
+    });
+  });
+
   it("answers full once the person holds the most routines", async () => {
     await within(async (storage) => {
       const r = await rig(storage, () => app(["background"]));

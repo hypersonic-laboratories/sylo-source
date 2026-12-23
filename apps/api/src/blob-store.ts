@@ -6,7 +6,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { Readable } from "node:stream";
 import { encodeBase64url } from "@sylo/protocol/base64url";
-import { type ByteStream, CLOUD_VOLUME, type Volume, type VolumeFailure, type VolumeId, type VolumeResult } from "@sylo/protocol/volume";
+import { type ByteStream, CLOUD_VOLUME, scan, type Volume, type VolumeFailure, type VolumeId, type VolumeResult } from "@sylo/protocol/volume";
 import { diskVolume } from "./disk-volume.ts";
 import { type Bucket, BucketError } from "./s3.ts";
 import { s3Volume } from "./s3-volume.ts";
@@ -19,6 +19,8 @@ export interface BlobStore {
   /** The bytes stored under `name`, from byte `start` to the end, or only `length` of them. */
   get(name: string, start: number, length?: number): Promise<Readable>;
   delete(name: string): Promise<void>;
+  /** The name of every object stored under `<owner>/`, whether a row names it or not, and of no other owner's. */
+  namesOf(owner: string): Promise<string[]>;
 }
 
 /** The HTTP status a failure is told as to a caller of the store: the provider's own where it gave one, else what the failure's code stands for. */
@@ -79,11 +81,37 @@ export function volumeOf(store: BlobStore): VolumeId {
   return store.volume ?? CLOUD_VOLUME;
 }
 
+function refused(failure: VolumeFailure): BucketError {
+  return new BucketError(statusOf(failure), { retryAfter: failure.retryAfter });
+}
+
 function value<T>(result: VolumeResult<T>): T {
   if (!result.ok) {
-    throw new BucketError(statusOf(result.failure), { retryAfter: result.failure.retryAfter });
+    throw refused(result.failure);
   }
   return result.value;
+}
+
+// A volume lists its names in byte order, so an owner's are together, all after the owner's own id: the slash ends the id, so an id that starts
+// with this one is never matched.
+async function namesUnder(volume: Volume, owner: string): Promise<string[]> {
+  const prefix = `${owner}/`;
+  const names: string[] = [];
+  const objects = scan(volume, owner);
+  for (let next = await objects.next(); ; next = await objects.next()) {
+    if (next.done === true) {
+      if (next.value !== undefined) {
+        throw refused(next.value);
+      }
+      return names;
+    }
+    const { name } = next.value;
+    if (name.startsWith(prefix)) {
+      names.push(name);
+    } else if (name > prefix) {
+      return names;
+    }
+  }
 }
 
 /**
@@ -103,6 +131,7 @@ export function volumeStore(volume: Volume): BlobStore {
     async delete(name) {
       value(await volume.delete(name));
     },
+    namesOf: (owner) => namesUnder(volume, owner),
   };
 }
 
@@ -149,5 +178,6 @@ export function memoryStore(): BlobStore & { readonly objects: Map<string, Uint8
     async delete(name) {
       objects.delete(name);
     },
+    namesOf: async (owner) => [...objects.keys()].filter((name) => name.startsWith(`${owner}/`)).sort(),
   };
 }

@@ -162,6 +162,66 @@ describe("History", () => {
     });
   });
 
+  it("leaves out what the backend relabels or plants, whatever the answer or the envelope says of itself", async () => {
+    const kept = await keptFrom(async (store) => {
+      for (const [index, text] of ["Moved", "Older", "Kept", "Turned", "Planted"].entries()) {
+        await store.transcript.admit({ from: "person", text, clientMessageId: `c-${index}` }, 1000 + index);
+      }
+      await store.notes.add("Dentist on Monday", 2000, { outside: false });
+    });
+    const messages = recordsOf(kept, "message");
+    const [moved, older, honest, turned, planted] = messages;
+    const [note] = recordsOf(kept, "note");
+    if (moved === undefined || older === undefined || honest === undefined || turned === undefined || planted === undefined || note === undefined) {
+      throw new Error("no records");
+    }
+    const carrying = (record: RecordAnswer, envelope: string): RecordAnswer => ({
+      scope: record.scope,
+      kind: record.kind,
+      id: record.id,
+      version: record.version,
+      at: record.at,
+      envelope,
+    });
+    const ctx = (record: RecordAnswer) => ({ use: "record", scope: record.scope, kind: record.kind, id: record.id, version: record.version });
+    const words = (record: RecordAnswer) => new TextEncoder().encode(person.open(record.scope, ctx(record), bytes(record.envelope ?? "")));
+    const now = Date.now();
+    // Sealed by a key holder, naming the message's own address, but to the epoch of another scope.
+    const elsewhere = person.device.seal({ chain: person.chain, scope: "core", ctx: ctx(turned), plaintext: words(turned), now });
+    // What anyone who knows the epoch's public key can seal, at the message's own address.
+    const unsigned = person.chain.sealToCurrent({ scope: "conversation", ctx: ctx(planted), plaintext: words(planted), now });
+    if (!elsewhere.ok || !unsigned.ok) {
+      throw new Error("not sealed");
+    }
+    const served = [
+      // Another message's envelope, and an older version's under a newer number.
+      carrying(moved, honest.envelope ?? ""),
+      { ...older, version: older.version + 1 },
+      honest,
+      carrying(turned, encodeBase64url(elsewhere.envelope)),
+      carrying(planted, encodeBase64url(unsigned.envelope)),
+    ];
+    // Served as they were written, all five come back.
+    await runInDurableObject(anyStorage(), async (_instance, state) => {
+      const { keys, session } = await unlocked(state.storage);
+      const { backend: honestly } = backend(keys, (_scope, kind) => ({ records: recordsOf(kept, kind), more: false }));
+      expect(await new History(new SealedStore(state.storage, keys), keys, honestly).restore(session)).toMatchObject({ ok: true, messages: 5 });
+    });
+    await runInDurableObject(anyStorage(), async (_instance, state) => {
+      const { keys, session } = await unlocked(state.storage);
+      const store = new SealedStore(state.storage, keys);
+      const { backend: relabelling } = backend(keys, (_scope, kind) => {
+        if (kind === "note") {
+          return { records: [carrying(note, honest.envelope ?? "")], more: false };
+        }
+        return kind === "message" ? { records: served, more: false } : nothing;
+      });
+      expect(await new History(store, keys, relabelling).restore(session)).toMatchObject({ ok: true, messages: 1 });
+      expect((await store.transcript.latest(0, 10)).map((message) => recordedWords(message))).toEqual(["Kept"]);
+      expect((await store.notes.list({ limit: 10 })).length).toBe(0);
+    });
+  });
+
   it("restores a listing that ends on the last page it reads", async () => {
     const kept = await keptFrom(async (store) => {
       await store.transcript.admit({ from: "person", text: "First", clientMessageId: "c-1" }, 1000);

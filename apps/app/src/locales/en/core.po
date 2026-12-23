@@ -8039,6 +8039,10 @@ msgid "Run {what} at {when}"
 msgstr "Run {what} at {when}"
 
 #: src/apps/pod/update.ts
+msgid "Run {what} at {when} {days}"
+msgstr "Run {what} at {when} {days}"
+
+#: src/apps/pod/update.ts
 msgid "Run {what} every {when}"
 msgstr "Run {what} every {when}"
 

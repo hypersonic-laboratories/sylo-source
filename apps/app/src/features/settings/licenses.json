@@ -1,9 +1,15 @@
 [
   {
-    "name": "@expo/ui",
-    "version": "58.0.11",
+    "name": "@cosmos.gl/graph",
+    "version": "3.5.1",
     "license": "MIT",
-    "url": "https://docs.expo.dev/versions/latest/sdk/ui/"
+    "url": "https://cosmosgl.github.io/graph"
+  },
+  {
+    "name": "@expo/metro-runtime",
+    "version": "57.0.16",
+    "license": "MIT",
+    "url": "https://github.com/expo/expo/tree/main/packages/@expo/metro-runtime"
   },
   {
     "name": "@legendapp/list",
@@ -12,16 +18,58 @@
     "url": "https://github.com/LegendApp/legend-list#readme"
   },
   {
-    "name": "@react-native-firebase/app",
-    "version": "26.4.0",
-    "license": "Apache-2.0",
-    "url": "https://rnfirebase.io"
+    "name": "@lingui/core",
+    "version": "6.11.0",
+    "license": "MIT",
+    "url": "https://lingui.dev"
   },
   {
-    "name": "@react-native-firebase/auth",
-    "version": "26.4.0",
-    "license": "Apache-2.0",
-    "url": "https://rnfirebase.io"
+    "name": "@lingui/react",
+    "version": "6.11.0",
+    "license": "MIT",
+    "url": "https://lingui.dev"
+  },
+  {
+    "name": "@luma.gl/core",
+    "version": "9.3.6",
+    "license": "MIT",
+    "url": "https://github.com/visgl/luma.gl"
+  },
+  {
+    "name": "@luma.gl/engine",
+    "version": "9.3.6",
+    "license": "MIT",
+    "url": "https://github.com/visgl/luma.gl"
+  },
+  {
+    "name": "@luma.gl/shadertools",
+    "version": "9.3.6",
+    "license": "MIT",
+    "url": "https://github.com/visgl/luma.gl"
+  },
+  {
+    "name": "@luma.gl/webgl",
+    "version": "9.3.6",
+    "license": "MIT",
+    "url": "https://github.com/visgl/luma.gl"
+  },
+  {
+    "name": "@maplibre/maplibre-react-native",
+    "version": "11.5.1",
+    "license": "MIT",
+    "url": "https://github.com/maplibre/maplibre-react-native#readme"
+  },
+  {
+    "name": "@react-navigation/native",
+    "version": "7.5.0",
+    "license": "MIT",
+    "url": "https://reactnavigation.org"
+  },
+  {
+    "name": "@react-navigation/native-stack",
+    "version": "7.20.0",
+    "license": "MIT",
+    "url": "https://github.com/software-mansion/react-native-screens#readme"
   },
   {
     "name": "@shopify/react-native-skia",
@@ -30,74 +78,110 @@
     "url": "https://github.com/Shopify/react-native-skia"
   },
   {
+    "name": "@ubjs/core",
+    "version": "0.31.0-6",
+    "license": "MPL-2.0",
+    "url": "https://github.com/jhugman/uniffi-bindgen-react-native/tree/0.31.0-6/typescript"
+  },
+  {
+    "name": "@xterm/addon-fit",
+    "version": "0.11.0",
+    "license": "MIT",
+    "url": "https://github.com/xtermjs/xterm.js/tree/master/addons/addon-fit"
+  },
+  {
+    "name": "@xterm/xterm",
+    "version": "6.0.0",
+    "license": "MIT",
+    "url": "https://github.com/xtermjs/xterm.js"
+  },
+  {
+    "name": "OpenIAP",
+    "version": "4.4.1",
+    "license": "MIT",
+    "url": "https://github.com/hyodotdev/openiap/blob/efa43cad20ee7534d21d28cc453a35effe1274c5/LICENSE"
+  },
+  {
     "name": "expo",
-    "version": "58.0.2",
+    "version": "57.0.26",
     "license": "MIT",
     "url": "https://github.com/expo/expo/tree/main/packages/expo"
   },
   {
+    "name": "expo-application",
+    "version": "57.0.3",
+    "license": "MIT",
+    "url": "https://docs.expo.dev/versions/latest/sdk/application/"
+  },
+  {
     "name": "expo-asset",
-    "version": "58.0.10",
+    "version": "57.0.18",
     "license": "MIT",
     "url": "https://docs.expo.dev/versions/latest/sdk/asset/"
   },
   {
+    "name": "expo-audio",
+    "version": "57.0.5",
+    "license": "MIT",
+    "url": "https://docs.expo.dev/versions/latest/sdk/audio/"
+  },
+  {
     "name": "expo-blur",
-    "version": "58.0.3",
+    "version": "57.0.3",
     "license": "MIT",
     "url": "https://docs.expo.dev/versions/latest/sdk/blur-view/"
   },
   {
-    "name": "expo-build-properties",
-    "version": "58.0.9",
+    "name": "expo-camera",
+    "version": "57.0.6",
     "license": "MIT",
-    "url": "https://docs.expo.dev/versions/latest/sdk/build-properties"
+    "url": "https://docs.expo.dev/versions/latest/sdk/camera/"
   },
   {
     "name": "expo-clipboard",
-    "version": "58.0.3",
+    "version": "57.0.2",
     "license": "MIT",
     "url": "https://docs.expo.dev/versions/latest/sdk/clipboard"
   },
   {
     "name": "expo-constants",
-    "version": "58.0.9",
+    "version": "57.0.20",
     "license": "MIT",
     "url": "https://docs.expo.dev/versions/latest/sdk/constants/"
   },
   {
     "name": "expo-device",
-    "version": "58.0.5",
+    "version": "57.0.2",
     "license": "MIT",
     "url": "https://docs.expo.dev/versions/latest/sdk/device/"
   },
   {
     "name": "expo-document-picker",
-    "version": "58.0.4",
+    "version": "57.0.3",
     "license": "MIT",
     "url": "https://docs.expo.dev/versions/latest/sdk/document-picker/"
   },
   {
     "name": "expo-file-system",
-    "version": "58.0.5",
+    "version": "57.0.7",
     "license": "MIT",
     "url": "https://docs.expo.dev/versions/latest/sdk/filesystem/"
   },
   {
     "name": "expo-font",
-    "version": "58.0.5",
+    "version": "57.0.4",
     "license": "MIT",
     "url": "https://docs.expo.dev/versions/latest/sdk/font/"
   },
   {
     "name": "expo-glass-effect",
-    "version": "58.0.3",
+    "version": "57.0.4",
     "license": "MIT",
     "url": "https://docs.expo.dev/versions/latest/sdk/glass-effect/"
   },
   {
     "name": "expo-haptics",
-    "version": "58.0.4",
+    "version": "57.0.3",
     "license": "MIT",
     "url": "https://docs.expo.dev/versions/latest/sdk/haptics/"
   },
@@ -109,33 +193,51 @@
   },
   {
     "name": "expo-image",
-    "version": "58.0.10",
+    "version": "57.0.5",
     "license": "MIT",
     "url": "https://docs.expo.dev/versions/latest/sdk/image/"
   },
   {
+    "name": "expo-image-manipulator",
+    "version": "57.0.20",
+    "license": "MIT",
+    "url": "https://docs.expo.dev/versions/latest/sdk/imagemanipulator/"
+  },
+  {
     "name": "expo-image-picker",
-    "version": "58.0.10",
+    "version": "57.0.20",
     "license": "MIT",
     "url": "https://docs.expo.dev/versions/latest/sdk/imagepicker/"
   },
   {
     "name": "expo-linear-gradient",
-    "version": "58.0.3",
+    "version": "57.0.2",
     "license": "MIT",
     "url": "https://docs.expo.dev/versions/latest/sdk/linear-gradient/"
   },
   {
     "name": "expo-linking",
-    "version": "58.0.10",
+    "version": "57.0.11",
     "license": "MIT",
     "url": "https://docs.expo.dev/versions/latest/sdk/linking"
   },
   {
     "name": "expo-local-authentication",
-    "version": "58.0.2",
+    "version": "57.0.3",
     "license": "MIT",
     "url": "https://docs.expo.dev/versions/latest/sdk/local-authentication/"
+  },
+  {
+    "name": "expo-localization",
+    "version": "57.0.2",
+    "license": "MIT",
+    "url": "https://docs.expo.dev/versions/latest/sdk/localization/"
+  },
+  {
+    "name": "expo-location",
+    "version": "57.0.20",
+    "license": "MIT",
+    "url": "https://docs.expo.dev/versions/latest/sdk/location/"
   },
   {
     "name": "expo-media-library",
@@ -144,56 +246,74 @@
     "url": "https://docs.expo.dev/versions/latest/sdk/media-library/"
   },
   {
+    "name": "expo-notifications",
+    "version": "57.0.21",
+    "license": "MIT",
+    "url": "https://docs.expo.dev/versions/latest/sdk/notifications/"
+  },
+  {
     "name": "expo-router",
-    "version": "58.0.12",
+    "version": "57.0.24",
     "license": "MIT",
     "url": "https://docs.expo.dev/routing/introduction/"
   },
   {
+    "name": "expo-screen-orientation",
+    "version": "57.0.2",
+    "license": "MIT",
+    "url": "https://docs.expo.dev/versions/latest/sdk/screen-orientation/"
+  },
+  {
     "name": "expo-secure-store",
-    "version": "58.0.2",
+    "version": "57.0.4",
     "license": "MIT",
     "url": "https://docs.expo.dev/versions/latest/sdk/securestore/"
   },
   {
     "name": "expo-sharing",
-    "version": "58.0.14",
+    "version": "57.0.22",
     "license": "MIT",
     "url": "https://docs.expo.dev/versions/latest/sdk/sharing/"
   },
   {
     "name": "expo-splash-screen",
-    "version": "58.0.4",
+    "version": "57.0.9",
     "license": "MIT",
     "url": "https://docs.expo.dev/versions/latest/sdk/splash-screen/"
   },
   {
     "name": "expo-status-bar",
-    "version": "58.0.3",
+    "version": "57.0.1",
     "license": "MIT",
     "url": "https://docs.expo.dev/versions/latest/sdk/status-bar/"
   },
   {
     "name": "expo-symbols",
-    "version": "58.0.3",
+    "version": "57.0.3",
     "license": "MIT",
     "url": "https://docs.expo.dev/versions/latest/sdk/symbols/"
   },
   {
     "name": "expo-system-ui",
-    "version": "58.0.5",
+    "version": "57.0.4",
     "license": "MIT",
     "url": "https://docs.expo.dev/versions/latest/sdk/system-ui"
   },
   {
+    "name": "expo-updates",
+    "version": "57.0.24",
+    "license": "MIT",
+    "url": "https://docs.expo.dev/versions/latest/sdk/updates/"
+  },
+  {
     "name": "expo-video",
-    "version": "58.0.6",
+    "version": "57.0.5",
     "license": "MIT",
     "url": "https://docs.expo.dev/versions/latest/sdk/video/"
   },
   {
     "name": "expo-web-browser",
-    "version": "58.0.4",
+    "version": "57.0.3",
     "license": "MIT",
     "url": "https://docs.expo.dev/versions/latest/sdk/webbrowser/"
   },
@@ -201,35 +321,35 @@
     "name": "fflate",
     "version": "0.8.3",
     "license": "MIT",
-    "url": "https://github.com/101arrowz/fflate"
+    "url": "https://101arrowz.github.io/fflate"
   },
   {
-    "name": "firebase",
-    "version": "12.19.0",
-    "license": "Apache-2.0",
-    "url": "https://firebase.google.com/"
+    "name": "maplibre-gl",
+    "version": "5.24.0",
+    "license": "BSD-3-Clause",
+    "url": "https://maplibre.org/"
   },
   {
-    "name": "OpenIAP",
-    "version": "4.4.1",
+    "name": "modern-screenshot",
+    "version": "4.7.0",
     "license": "MIT",
-    "url": "https://github.com/hyodotdev/openiap/blob/efa43cad20ee7534d21d28cc453a35effe1274c5/LICENSE"
+    "url": "https://github.com/qq15725/modern-screenshot"
   },
   {
     "name": "react",
-    "version": "19.3.0",
+    "version": "19.2.3",
     "license": "MIT",
     "url": "https://react.dev/"
   },
   {
     "name": "react-dom",
-    "version": "19.3.0",
+    "version": "19.2.3",
     "license": "MIT",
     "url": "https://react.dev/"
   },
   {
     "name": "react-native",
-    "version": "0.88.0-rc.3",
+    "version": "0.86.3",
     "license": "MIT",
     "url": "https://reactnative.dev/"
   },
@@ -246,6 +366,12 @@
     "url": "https://kirillzyusko.github.io/react-native-keyboard-controller/"
   },
   {
+    "name": "react-native-maps",
+    "version": "1.27.2",
+    "license": "MIT",
+    "url": "https://github.com/react-native-maps/react-native-maps#readme"
+  },
+  {
     "name": "react-native-mmkv",
     "version": "4.3.2",
     "license": "MIT",
@@ -259,19 +385,19 @@
   },
   {
     "name": "react-native-reanimated",
-    "version": "4.7.0",
+    "version": "4.5.1",
     "license": "MIT",
     "url": "https://docs.swmansion.com/react-native-reanimated"
   },
   {
     "name": "react-native-safe-area-context",
-    "version": "5.9.1",
+    "version": "5.7.0",
     "license": "MIT",
     "url": "https://github.com/AppAndFlow/react-native-safe-area-context#readme"
   },
   {
     "name": "react-native-screens",
-    "version": "4.28.0",
+    "version": "4.26.2",
     "license": "MIT",
     "url": "https://github.com/software-mansion/react-native-screens#readme"
   },
@@ -288,10 +414,40 @@
     "url": "https://github.com/necolas/react-native-web"
   },
   {
+    "name": "react-native-webrtc",
+    "version": "124.0.8",
+    "license": "MIT",
+    "url": "https://github.com/react-native-webrtc/react-native-webrtc"
+  },
+  {
+    "name": "react-native-webview",
+    "version": "13.16.1",
+    "license": "MIT",
+    "url": "https://github.com/react-native-webview/react-native-webview#readme"
+  },
+  {
     "name": "react-native-worklets",
-    "version": "0.13.0",
+    "version": "0.10.1",
     "license": "MIT",
     "url": "https://docs.swmansion.com/react-native-worklets"
+  },
+  {
+    "name": "toqr",
+    "version": "0.1.1",
+    "license": "MIT",
+    "url": "https://github.com/kitten/toqr"
+  },
+  {
+    "name": "uniffi-bindgen-react-native",
+    "version": "0.31.0-6",
+    "license": "MPL-2.0",
+    "url": "https://github.com/jhugman/uniffi-bindgen-react-native/tree/0.31.0-6"
+  },
+  {
+    "name": "zod",
+    "version": "4.6.6",
+    "license": "MIT",
+    "url": "https://zod.dev"
   },
   {
     "name": "zustand",

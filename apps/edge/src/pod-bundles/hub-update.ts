@@ -3,6 +3,7 @@
 // nothing; one that asks for more is stored and waits for their OK while the installed version keeps running. No fetch, no timer, no model and no paid call: it is a read of files the
 // build carries. Logs say ids, versions and counts, never a manifest's words, an origin or a key's name.
 import type { AppManifest } from "@sylo/bundle/manifest";
+import { entryWhen } from "@sylo/bundle/schedule";
 import type { UpdateAdd } from "@sylo/protocol/client/pod-bundles";
 import type { Log } from "../log.ts";
 import type { HubOther } from "../skills/hub.ts";
@@ -27,7 +28,6 @@ function canonical(value: unknown): string {
 }
 
 /** Every permission a manifest asks for, each with the words a person is shown for it. */
-// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: one list of everything a manifest can ask for, each kind a short loop
 function asked(app: AppManifest["app"]): Asked[] {
   const out: Asked[] = [];
   for (const capability of app.capabilities) {
@@ -47,7 +47,7 @@ function asked(app: AppManifest["app"]): Asked[] {
     }
   }
   for (const entry of app.server?.schedule ?? []) {
-    out.push([`run:${canonical(entry)}`, { kind: "run", what: entry.run, to: "every" in entry ? `every ${entry.every}` : `at ${entry.at.join(", ")}` }]);
+    out.push([`run:${canonical(entry)}`, { kind: "run", what: entry.run, to: entryWhen(entry) }]);
   }
   return out;
 }

@@ -68,7 +68,12 @@ export function expoBackend(): AudioBackend {
     },
     onStatus: (listener) => {
       const subscription = one().addListener("playbackStatusUpdate", (status) =>
-        listener({ positionMs: status.currentTime * 1000, playing: status.playing, didJustFinish: status.didJustFinish }),
+        listener({
+          positionMs: status.currentTime * 1000,
+          playing: status.playing,
+          waiting: status.isBuffering || !status.isLoaded,
+          didJustFinish: status.didJustFinish,
+        }),
       );
       return () => subscription.remove();
     },

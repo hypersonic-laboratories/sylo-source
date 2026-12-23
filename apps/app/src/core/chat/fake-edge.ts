@@ -45,8 +45,8 @@ export class FakeSocket implements SocketLike {
   }
 }
 
-/** A store whose socket is accepted and has heard nothing yet: the test sends the `welcome` and the sync itself. */
-export async function accepted(): Promise<{ store: ChatStore; socket: FakeSocket }> {
+/** A store whose socket is accepted and has heard nothing yet: the test sends the `welcome` and the sync itself. `sockets` holds the ones a reconnect opens, too. */
+export async function accepted(): Promise<{ store: ChatStore; socket: FakeSocket; sockets: readonly FakeSocket[] }> {
   const sockets: FakeSocket[] = [];
   let next = 0;
   const store = new ChatStore({
@@ -71,7 +71,7 @@ export async function accepted(): Promise<{ store: ChatStore; socket: FakeSocket
     throw new Error("no socket");
   }
   socket.accept();
-  return { store, socket };
+  return { store, socket, sockets };
 }
 
 export async function opened(minor = SESSION_MINOR, ...synced: ServerFrame[]): Promise<{ store: ChatStore; socket: FakeSocket }> {

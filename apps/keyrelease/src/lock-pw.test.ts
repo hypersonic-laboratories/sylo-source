@@ -7,7 +7,7 @@ import cryptoModule from "@sylo/crypto/sylo_crypto.wasm";
 import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { addressOf } from "./address.ts";
-import { MINUTE, ok, TEST_BACKEND_URL, TestBackend, TestPerson, workerKeys } from "./test-backend.ts";
+import { foundIn, MINUTE, ok, TEST_BACKEND_URL, TestBackend, TestPerson, watchConsole, workerKeys } from "./test-backend.ts";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -296,6 +296,47 @@ describe("pw.online-only", () => {
     });
     expect(dump).not.toContain(encodeBase64url(h));
     expect(dump).not.toContain(PASSWORD);
+  });
+});
+
+describe("what the Worker logs of a lock's password", () => {
+  it("is the outcome and the count alone: never the password, its hash, a key, a verifier, a request, a statement or the account", async () => {
+    const lines = watchConsole();
+    const { person, wrap, h, t } = await withPassword();
+    const wrong = await attempt(person, WRONG);
+    const right = await attempt(person, PASSWORD);
+    expect([wrong.json.outcome, right.json.outcome]).toEqual(["wrong", "ok"]);
+    const [row] = await rowOf(person);
+    const removal = statement(person, "remove", 2);
+    expect((await call(person, "lockpwstate", { lock: b64(LOCK), kid: b64(KID) })).status).toBe(200);
+    expect((await call(person, "lockpwset", { generation: 1, lock: b64(LOCK), kid: b64(KID), statement: b64(removal) })).status).toBe(200);
+    expect((await call(person, "lockpwset", { generation: 1, lock: b64(LOCK), kid: b64(KID), statement: b64(removal) })).status).toBe(403);
+
+    const written = lines().join("\n");
+    const values = {
+      account: person.account,
+      hash: h,
+      "wrong hash": hashOf(WRONG),
+      "online key": t,
+      "lock's secret": LS,
+      lock: LOCK,
+      "key id": KID,
+      verifier: new Uint8Array(row?.verifier as ArrayBuffer),
+      "right request": right.sealed,
+      "wrong request": wrong.sealed,
+      answer: decodeBase64url(String(right.json.answer)) ?? new Uint8Array(),
+      wrap,
+      statement: removal,
+    };
+    expect(Object.entries(values).filter(([, value]) => value.length < 12)).toEqual([]);
+    expect(foundIn(written, values)).toEqual([]);
+    expect(written).not.toContain(PASSWORD);
+    expect(written).not.toContain(WRONG);
+    const outcomes = lines()
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .filter((line) => line.event === "keyrelease.lock_pw");
+    expect(outcomes.map((line) => line.outcome)).toEqual(["set", "wrong", "ok", "removed"]);
+    expect([...new Set(outcomes.flatMap((line) => Object.keys(line)))].sort()).toEqual(["event", "fails", "outcome"]);
   });
 });
 

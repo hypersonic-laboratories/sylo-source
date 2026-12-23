@@ -19,7 +19,10 @@ export const GUARD_SET: readonly string[] = [
 /** The guard set runs always for a change under one of these (and whenever the fan-out cap is hit). */
 export const GUARD_TRIGGERS: readonly string[] = ["packages/loop/src/", "apps/edge/src/"];
 
-/** A test that reads files it does not import: it runs whenever a path under one of its prefixes (or equal to one) changed. */
+/** What the backend's process loads when a test starts it: its own sources, its migrations and the packages it runs from source. */
+const BACKEND_PROCESS: readonly string[] = ["apps/api/src/", "apps/api/migrations/", "packages/diagnostics/src/", "packages/protocol/src/"];
+
+/** A test that reads files it does not import, or runs them in a process of its own: it runs whenever a path under one of its prefixes (or equal to one) changed. */
 export const READS: Readonly<Record<string, readonly string[]>> = {
   "packages/loop/src/prompt-text.test.ts": ["packages/loop/prompt/", "packages/loop/src/prompt-text.ts"],
   // The no-word-gates guard reads source files it does not import; it must fail before the push, as a lane PR runs no CI.
@@ -28,7 +31,20 @@ export const READS: Readonly<Record<string, readonly string[]>> = {
   "apps/selfhost/src/edge-settings.test.ts": ["apps/edge/wrangler.jsonc"],
   "apps/selfhost/src/dockerfile.test.ts": ["apps/selfhost/Dockerfile", "apps/selfhost/NOTICE", "apps/selfhost/src/", "apps/api/Dockerfile"],
   "apps/selfhost/src/workerd-pin.test.ts": ["pnpm-lock.yaml"],
+  "apps/api/src/main.test.ts": BACKEND_PROCESS,
+  "apps/api/src/commercial/main.test.ts": BACKEND_PROCESS,
+  "apps/browser/src/broker/sylo-mcp.test.ts": ["apps/browser/image/sylo-mcp.mjs"],
+  "apps/extension/test/build.test.ts": ["apps/extension/build.mjs", "apps/extension/manifest.json", "apps/extension/src/"],
+  "apps/hub/src/submit/container.test.ts": ["apps/hub/src/submit/"],
+  "apps/keys/src/build.test.ts": ["apps/keys/build.mjs", "apps/keys/keys/", "apps/keys/src/"],
+  "apps/keys/src/release/release.test.ts": ["apps/keys/keys/", "apps/keys/releases/", "apps/keys/src/release/"],
 };
+
+/**
+ * A test named `*.guard.test.ts` pins the text of sources it reads and does not import, so nothing relates it to the change that breaks it: a project's run
+ * with every change that selects the project (all 163 of the repository's take half a minute of test time).
+ */
+export const pinsSource = (path: string): boolean => path.endsWith(".guard.test.ts");
 
 /** The extra test files a branch's changed paths add; `exists` drops a name this checkout does not have. */
 export function extraTests(changed: readonly string[], capHit: boolean, exists: (path: string) => boolean): string[] {

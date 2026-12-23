@@ -15,6 +15,8 @@ export interface LockScreenMetadata {
 export interface BackendStatus {
   readonly positionMs: number;
   readonly playing: boolean;
+  /** Loading or buffering: `playing` then says nothing of what anyone asked for. */
+  readonly waiting: boolean;
   readonly didJustFinish: boolean;
 }
 
@@ -83,6 +85,10 @@ export class MusicEngine {
   private finishedGeneration = -1;
   private voices = 0;
   private resumeAfterVoice = false;
+  /** The platform was heard doing what it was last told; until then a status may be one from before that. */
+  private caughtUp = false;
+  /** The platform stopped without being told to: the lock screen, a call, or the end of a song on a platform that says "stopped" before "finished". */
+  private stoppedOutside = false;
 
   private readonly deps: EngineDeps;
 
@@ -157,7 +163,7 @@ export class MusicEngine {
   }
 
   pause(): void {
-    this.deps.backend.pause();
+    this.tell("pause");
     if (this.status === "playing") {
       this.set({ status: "paused" });
     }
@@ -171,7 +177,7 @@ export class MusicEngine {
     if (this.status !== "paused") {
       return;
     }
-    this.deps.backend.play();
+    this.tell("play");
     this.set({ status: "playing" });
   }
 
@@ -226,7 +232,7 @@ export class MusicEngine {
   clear(): void {
     this.generation += 1;
     this.queue.clear();
-    this.deps.backend.pause();
+    this.tell("pause");
     this.deps.window.drop();
     this.status = "idle";
     this.position = 0;
@@ -254,7 +260,7 @@ export class MusicEngine {
     if (this.voices > 1 || this.status !== "playing") {
       return;
     }
-    this.deps.backend.pause();
+    this.tell("pause");
     this.resumeAfterVoice = true;
     this.set({ status: "paused" });
   }
@@ -266,7 +272,7 @@ export class MusicEngine {
     }
     this.resumeAfterVoice = false;
     this.deps.backend.applyMode();
-    this.deps.backend.play();
+    this.tell("play");
     this.set({ status: "playing" });
   }
 
@@ -311,7 +317,7 @@ export class MusicEngine {
       this.stopForApp(track);
       return;
     }
-    this.deps.backend.pause();
+    this.tell("pause");
     this.set({ status: "loading" });
     this.deps.window.ready(track).then(
       (address) => {
@@ -339,7 +345,7 @@ export class MusicEngine {
       backend.updateLockScreenMetadata(metadata);
       this.lockScreenOn = true;
     }
-    backend.play();
+    this.tell("play");
     // only Music's songs are counted as plays of the library
     if (track.origin === undefined || track.origin.app === "music") {
       this.plays.started(track.id, track.durationMs);
@@ -347,11 +353,33 @@ export class MusicEngine {
     this.set({ status: "playing" });
   }
 
+  private tell(what: "play" | "pause"): void {
+    this.caughtUp = false;
+    this.stoppedOutside = false;
+    this.deps.backend[what]();
+  }
+
+  /** The platform started or stopped on its own (the lock screen, the notification, a headset, a call): the session says what it does. */
+  private follow(playing: boolean): void {
+    if (this.needsApp || (this.status !== "playing" && this.status !== "paused")) {
+      return;
+    }
+    if (playing === (this.status === "playing")) {
+      this.caughtUp = true;
+    } else if (this.caughtUp) {
+      this.status = playing ? "playing" : "paused";
+      this.stoppedOutside = !playing;
+    }
+  }
+
   private heard(status: BackendStatus): void {
-    if (status.didJustFinish && this.finishedGeneration !== this.generation && this.status === "playing") {
+    if (status.didJustFinish && this.finishedGeneration !== this.generation && (this.status === "playing" || this.stoppedOutside)) {
       this.finishedGeneration = this.generation;
       this.finished();
       return;
+    }
+    if (!status.waiting) {
+      this.follow(status.playing);
     }
     this.position = status.positionMs;
     if (status.playing && (this.queue.current()?.origin ?? { app: "music" }).app === "music") {
@@ -371,7 +399,7 @@ export class MusicEngine {
   }
 
   private finishQueue(): void {
-    this.deps.backend.pause();
+    this.tell("pause");
     this.set({ status: this.queue.current() ? "ended" : "idle" });
   }
 
@@ -385,7 +413,7 @@ export class MusicEngine {
 
   /** The window ran out while the app was in the background: playback stops here and the notification says why. */
   private stopForApp(track: MusicTrack): void {
-    this.deps.backend.pause();
+    this.tell("pause");
     this.deps.backend.updateLockScreenMetadata({ title: this.deps.openToKeepListening, artist: track.artist, albumTitle: undefined, artworkUrl: undefined });
     this.needsApp = true;
     this.set({ status: "paused" });

@@ -2380,6 +2380,20 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
     return signed.ok ? signed.signed : undefined;
   }
 
+  /** Whose a kept cancel statement is and whether its signer is still listed, read against this device's own chain; undefined for bytes that are no statement. */
+  readCancel(statement: Uint8Array): { readonly isOwn: boolean; readonly isSignerListed: boolean } | undefined {
+    const decoded = this.#crypto.decodeObject("cancel", statement);
+    if (!decoded.ok) {
+      return undefined;
+    }
+    const { account, by } = decoded.object;
+    const last = this.#openedChain().last();
+    return {
+      isOwn: account instanceof Uint8Array && compareBytes(account, last.account) === 0,
+      isSignerListed: by instanceof Uint8Array && last.devices.some((listed) => listed.keys.some((key) => compareBytes(key.kid, by) === 0)),
+    };
+  }
+
   #signedRoutine(intent: Uint8Array, routine: string): RoutineSigned {
     const decoded = this.#crypto.decodeObject("intent", intent);
     return decoded.ok ? { ok: true, routine, intent, id: decoded.id } : decoded;

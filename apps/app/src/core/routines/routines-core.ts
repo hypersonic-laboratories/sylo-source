@@ -145,6 +145,8 @@ export class RoutinesCore {
   readonly #stopped = new Set<string>();
   /** The replaced roots this run of the app sent a cancel for. */
   readonly #cancelledRoots = new Set<string>();
+  /** The key-release Worker's storage start this run of the app last gave the device, so a list sent again sends no cancel again. */
+  #since: number | undefined;
   /** The timer that takes a routine's run-now line away, by routine. */
   readonly #lineTimers = new Map<string, ReturnType<typeof setTimeout>>();
   /** Each run now on its way, by its request id: the routine, and who waits for its answer. */
@@ -481,9 +483,14 @@ export class RoutinesCore {
   /**
    * What the list asks of a device: a cancel for a routine stopping, a cancel for each root a change replaced (`replaced`: the routine is listed under its new root, and
    * stays under the old one too until the cancel is recorded, so this holds whichever connection heard a change's answer, or none), a renewal when epochs turned, a deposit
-   * made again. A root any listed routine names as its own is never cancelled here.
+   * made again, and every cancel kept sent again when the key-release Worker's storage began anew. A root any listed routine names as its own is never cancelled here.
    */
   #tend(list: RoutinesFrame): void {
+    const since = list.releases?.since;
+    if (since !== undefined && since !== this.#since) {
+      this.#since = since;
+      void this.#device.resendCancels(since).catch(() => undefined);
+    }
     this.#cancelReplacedBy(list);
     for (const listed of list.routines) {
       if (listed.state === "stopping" && !this.#stopped.has(listed.routine)) {

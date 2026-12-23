@@ -3,10 +3,12 @@
  * set of capabilities the person's Update allows (the ones held and the ones the update adds). The update waits on the person's Sylo; the installed version keeps running.
  */
 import { t } from "@lingui/core/macro";
+import { DAY_CODES } from "@sylo/bundle/schedule";
 import type { AppGrantsFrame } from "@sylo/protocol/client/frames";
 import type { UpdateAdd } from "@sylo/protocol/client/pod-bundles";
 
 import { capabilityLabel } from "./index";
+import { daysWords } from "./schedules";
 
 /** One add as a line a person reads. */
 export function addLine(add: UpdateAdd): string {
@@ -27,9 +29,15 @@ export function addLine(add: UpdateAdd): string {
     case "keyin":
       return to === "json" ? t`Put your ${what} key in the data it sends` : t`Put your ${what} key in the body of what it sends`;
     case "run": {
-      // the edge says when as "every 6h" or "at 08:00, 12:00"
-      const when = to.replace(/^(?:every|at) /u, "");
-      return to.startsWith("at ") ? t`Run ${what} at ${when}` : t`Run ${what} every ${when}`;
+      // the edge says when as "every 6h", "at 08:00, 12:00" or "at 08:00 on Mon, Fri" (`entryWhen`)
+      if (!to.startsWith("at ")) {
+        const when = to.replace(/^every /u, "");
+        return t`Run ${what} every ${when}`;
+      }
+      const [when = "", on] = to.slice(3).split(" on ");
+      if (on === undefined) return t`Run ${what} at ${when}`;
+      const days = daysWords(on.split(", ").map((code) => (DAY_CODES as readonly string[]).indexOf(code) + 1));
+      return t`Run ${what} at ${when} ${days}`;
     }
   }
 }

@@ -83,6 +83,11 @@ function importerMap(root: string, files: ReadonlySet<string>, workspaces: Reado
   return importers;
 }
 
+/** Where these projects' test files are: their own folders, and the edge's workerd project also runs the extension's link tests. */
+export function testFolders(projects: readonly string[]): string[] {
+  return projects.includes("apps/edge") ? [...projects, "apps/extension/test/workerd"] : [...projects];
+}
+
 /**
  * The test files, among `folders`, that import (however indirectly) one of `changed`, or undefined when the graph can't answer for this change.
  * A changed code path that no longer exists is a deletion the graph does not follow.

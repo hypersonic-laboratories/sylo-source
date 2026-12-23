@@ -1,13 +1,15 @@
 /**
  * An app's schedules on this device (client protocol, rule 1094): what the grant sheet says of them in plain words, from the manifest the device verified, and what Allow does about
  * them: after the grant, one routine intent signed for each entry that has a signed form and sent as `app_routine`. A device that cannot sign still has the grant; the app then runs
- * only while Sylo is open and its detail page says so. No card is ever drawn for any of it.
+ * only while Sylo is open and its detail page says so. The update sheet's Update does the same for the schedules it showed, once the new version is here (`shownSchedules`).
+ * No card is ever drawn for any of it.
  */
 
 import { plural, t } from "@lingui/core/macro";
 import type { AppManifest } from "@sylo/bundle/manifest";
-import { intervalMinutes, routineTimes, type ScheduleEntry } from "@sylo/bundle/schedule";
+import { entryWhen, intervalMinutes, routineTimes, type ScheduleEntry } from "@sylo/bundle/schedule";
 import type { AppGrantFrame } from "@sylo/protocol/client/frames";
+import type { UpdateAdd } from "@sylo/protocol/client/pod-bundles";
 import { type AppRoutineEntry, appRoutineDrafts } from "@/core/routines/app-routines";
 import type { AppRoutineDraft } from "@/core/routines/routine-device";
 import { deviceZone } from "@/core/routines/words";
@@ -46,7 +48,8 @@ function everyWords(minutes: number): string {
   return plural(minutes, { one: "every # minute", other: "every # minutes" });
 }
 
-function daysWords(days: readonly number[]): string {
+/** Weekdays (1 is Monday) as words that follow the times: "on weekdays", "on Mon, Fri". */
+export function daysWords(days: readonly number[]): string {
   const sorted = [...new Set(days)].sort((a, b) => a - b);
   if (sorted.length === 7) return t`every day`;
   if (sorted.join() === "1,2,3,4,5") return t`on weekdays`;
@@ -109,6 +112,18 @@ export async function signSchedules(
     schedules.push({ run: entry.run, sent });
   }
   return schedules;
+}
+
+/**
+ * `manifest` with only the schedule entries the update sheet listed, each by its function, times and days: what the person's Update may sign. The list is the pod's word and the
+ * manifest is what this device verified, so an entry the sheet never showed is not signed for; it runs while Sylo is open, and the app's page says so.
+ */
+export function shownSchedules(manifest: AppManifest, adds: readonly UpdateAdd[]): AppManifest {
+  const { server } = manifest.app;
+  if (server === undefined) return manifest;
+  const shown = new Set(adds.filter((add) => add.kind === "run").map((add) => `${add.what} ${add.to}`));
+  const schedule = (server.schedule ?? []).filter((entry) => shown.has(`${entry.run} ${entryWhen(entry)}`));
+  return { ...manifest, app: { ...manifest.app, server: { ...server, schedule } } };
 }
 
 /**

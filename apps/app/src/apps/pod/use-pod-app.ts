@@ -12,7 +12,7 @@ import { mintPodBundle, type VerifiedBundle } from "@/features/apps-host/bundle"
 
 import { type GrantAnswerState, grantAnswer } from "./grant-answer";
 import { allowedFor, fetchPodBundle, needsSheet, type PodItemInfo, type PodTransport, podArtOf, podManifestOf } from "./index";
-import { type AppRoutineSigner, allowApp } from "./schedules";
+import { type AppRoutineSigner, allowApp, shownSchedules, signSchedules } from "./schedules";
 import { capabilitiesAfter } from "./update";
 
 /** The part of the chat the hook reads: the transport and the registry the `bundles` frame told. */
@@ -121,6 +121,12 @@ export function usePodApp(chat: PodChat | undefined, registryId: string, sign?: 
   const [leftWaiting, setLeftWaiting] = useState<number | undefined>(undefined);
   const [answer, setAnswer] = useState<GrantAnswerState>({ saving: false, failed: false });
   const asking = useMemo(() => grantAnswer(setAnswer), []);
+  /** The update the person pressed Update on, until the version it installs is here: its manifest, which its new schedules are signed from, comes only then. */
+  const accepted = useRef<{ app: string; version: number; adds: NonNullable<PodItemInfo["update"]>["adds"]; granted: readonly string[] } | undefined>(
+    undefined,
+  );
+  const signer = useRef(sign);
+  signer.current = sign;
   useEffect(() => {
     if (chat === undefined) return undefined;
     setFrame(chat.bundles);
@@ -152,7 +158,16 @@ export function usePodApp(chat: PodChat | undefined, registryId: string, sign?: 
     let live = true;
     setFiles(undefined);
     fetchPodBundle(chat, item).then((got) => {
-      if (live) setFiles("files" in got ? got.files : "unavailable");
+      if (!live) return;
+      setFiles("files" in got ? got.files : "unavailable");
+      const update = accepted.current;
+      if (!("files" in got) || update?.app !== registryId || update.version !== item.version) return;
+      const installed = podManifestOf(got.files);
+      if (installed === undefined) return;
+      accepted.current = undefined;
+      // what the person allowed of what this version declares: the set the pod checks the routine against
+      const granted = installed.app.capabilities.map((each) => each.api as string).filter((api) => update.granted.includes(api));
+      void signSchedules(signer.current, { id: registryId, version: item.version, manifest: shownSchedules(installed, update.adds), granted });
     });
     return () => {
       live = false;
@@ -194,9 +209,14 @@ export function usePodApp(chat: PodChat | undefined, registryId: string, sign?: 
   const accept = useCallback(() => {
     if (chat === undefined || item === undefined || waiting === undefined) return;
     // the version that waits is installed on this grant (the edge keeps nothing for a version it does not hold), and what the person had stays theirs
-    asking.begin(waiting.version, () => chat.appGrant(registryId, waiting.version, capabilitiesAfter(heldNow, waiting.adds), heldNow?.folders));
+    const granted = capabilitiesAfter(heldNow, waiting.adds);
+    accepted.current = { app: registryId, version: waiting.version, adds: waiting.adds, granted };
+    asking.begin(waiting.version, () => chat.appGrant(registryId, waiting.version, granted, heldNow?.folders));
   }, [chat, item, waiting, registryId, heldNow, asking]);
-  const leaveWaiting = useCallback(() => setLeftWaiting(waiting?.version), [waiting]);
+  const leaveWaiting = useCallback(() => {
+    accepted.current = undefined;
+    setLeftWaiting(waiting?.version);
+  }, [waiting]);
   const review = useCallback(() => setDeclined(false), []);
 
   if (chat === undefined) return { phase: "loading" };

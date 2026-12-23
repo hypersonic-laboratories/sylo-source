@@ -1,7 +1,7 @@
 // `pnpm --filter @sylo/api blob-check`, or `node apps/api/dist/blob-check.js` in the backend's own container: checks the blob bucket its
 // `BLOB_*` variables name, with the backend's own client, or the folder `BLOB_DIR` names: that it is there, writable by this process and on a
 // file system that makes hard links, then the same round trip through the folder's store. An object of random bytes is written with its SHA-256,
-// read back whole and by range, deleted, then found gone. Each step prints one content-free line: what it did, and a failure's HTTP status (for a
+// read back whole and by range, deleted, then found gone and listed no more. Each step prints one content-free line: what it did, and a failure's HTTP status (for a
 // folder's own checks, the system's error code). Nothing it prints holds a credential, a path, a name or a byte of the object.
 import { createHash, randomBytes } from "node:crypto";
 import { link, rm, writeFile } from "node:fs/promises";
@@ -59,6 +59,8 @@ export async function checkBlobs(store: BlobStore, out: CheckOutput, place = "th
         return after instanceof BucketError && after.status === 404;
       },
     ],
+    // The purge of a deleted account lists what is left: credentials that can't list fail here first. Last, so that they leave no object behind.
+    ["list", async () => !(await store.namesOf("blob-check")).includes(name)],
   ];
   for (const [step, run] of steps) {
     const passed = await run().then(

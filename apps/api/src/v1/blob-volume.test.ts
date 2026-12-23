@@ -27,6 +27,7 @@ const flakyStore: BlobStore & { readonly objects: Map<string, Uint8Array> } = {
   },
   get: (name, start, length) => store.get(name, start, length),
   delete: (name) => store.delete(name),
+  namesOf: (owner) => store.namesOf(owner),
 };
 
 beforeAll(async () => {

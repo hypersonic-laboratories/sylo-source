@@ -10,7 +10,21 @@ import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import { decodeBindingRequest } from "@sylo/protocol/keyrelease/binding";
 import { afterEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { addressOf } from "./address.ts";
-import { HOUR, MINUTE, ok, TEST_BACKEND_URL, TestBackend, TestBrowser, TestPerson, workerKeys } from "./test-backend.ts";
+import {
+  foundIn,
+  HOUR,
+  MASTER_BYTE,
+  MINUTE,
+  ok,
+  SERVICE_SEED_BYTE,
+  TEST_BACKEND_URL,
+  TestBackend,
+  TestBrowser,
+  TestPerson,
+  textsOf,
+  watchConsole,
+  workerKeys,
+} from "./test-backend.ts";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -740,5 +754,120 @@ describe("a purge", () => {
     // The backend no longer serves the account, so nothing is released for it again.
     backend.servesUpTo = 0;
     expect((await redeem(person, { intent: routine.intent, activation, occurrence })).status).not.toBe(200);
+  });
+});
+
+describe("what the Worker logs", () => {
+  it("is searched inside an Error too: a value in its message, its cause, its own fields or an Error within a line's fields is found", () => {
+    const secret = crypto.createActivation().id;
+    const planted: Readonly<Record<string, unknown>> = {
+      message: new Error(`no release for ${b64(secret)}`),
+      cause: new Error("no release", { cause: new Error(`refused ${b64(secret)}`) }),
+      "own field": Object.assign(new Error("no release"), { intent: b64(secret) }),
+      "inside a field": { event: "binding", error: new TypeError(`refused ${b64(secret)}`) },
+    };
+    const looped = new Error(`refused ${b64(secret)}`);
+    looped.cause = looped;
+    for (const [where, value] of Object.entries({ ...planted, "an error that causes itself": looped })) {
+      const lines = watchConsole();
+      // biome-ignore lint/suspicious/noConsole: the line the helper must read.
+      console.error("failed", value);
+      expect(foundIn(lines().join("\n"), { secret }), where).toEqual(["secret"]);
+      vi.restoreAllMocks();
+    }
+    // What the search says of an Error that holds nothing: its name, message and stack were read, and no value found.
+    const lines = watchConsole();
+    // biome-ignore lint/suspicious/noConsole: the line the helper must read.
+    console.error(new TypeError("no release"));
+    expect(lines().join("\n")).toMatch(/TypeError.*no release.*worker\.test/);
+    expect(foundIn(lines().join("\n"), { secret })).toEqual([]);
+  });
+
+  it("holds no intent, key, receipt, release, head or account of anyone's, on any route, answered, refused or failed", async () => {
+    const lines = watchConsole();
+    const { person, backend, routine, occurrence, activation } = await routineDue();
+    const at = person.accountText;
+    const browser = await TestBrowser.create();
+    const grant = person.grant(browser.publicKey);
+    const grantDeposit = person.deposit(grant.intent, keys.recipientPk);
+    backend.putDeposit(person, grant.intent, grantDeposit);
+    const proof = await browser.proof(crypto, { account: person.account, grant: grant.id, aud: activation.id });
+    const stamped = person.session(activation.id);
+    const bytesOf = (sent: Sent, name: string): Uint8Array => decodeBase64url(String(sent.json[name])) ?? new Uint8Array();
+
+    // The backend out of reach, then refusing a receipt with an answer that says it back, then taking it.
+    expect((await call("POST", `/v1/stamp/${at}`, { intent: b64(stamped) })).status).toBe(200);
+    backend.setDown(true);
+    expect((await redeem(person, { intent: routine.intent, activation, occurrence })).status).toBe(503);
+    backend.setDown(false);
+    backend.releaseStatus = 503;
+    expect((await redeem(person, { intent: routine.intent, activation, occurrence })).status).toBe(503);
+    backend.releaseStatus = 403;
+    backend.releaseRefusal = { error: `receipt_refused ${at}`, detail: b64(person.heads[0] ?? new Uint8Array()) };
+    expect((await redeem(person, { intent: routine.intent, activation, occurrence })).status).toBe(503);
+    backend.releaseStatus = undefined;
+    const released = await redeem(person, { intent: routine.intent, activation, occurrence });
+    expect(released.status).toBe(200);
+    expect((await redeem(person, { intent: routine.intent, activation, occurrence })).json).toMatchObject({ retry: true });
+    const granted = await redeem(person, { intent: grant.intent, activation, proof });
+    expect(granted.status).toBe(200);
+
+    // A new head, the reads of what the object keeps, a cancel, and the refusals each brings.
+    const head = person.nextHead();
+    expect((await call("POST", `/v1/cancel/${at}`, { head: b64(head) })).json).toMatchObject({ head: "taken" });
+    expect((await call("GET", `/v1/heads/${at}`)).json).toEqual({ heads: person.heads.map(b64) });
+    const state = await call("GET", `/v1/state/${at}`);
+    expect(state.json).toMatchObject({ head: b64(head), receipts: { seq: 2 } });
+    const cancel = person.cancel({ routine: routine.routine });
+    expect((await call("POST", `/v1/cancel/${at}`, { cancel: b64(cancel) })).json).toMatchObject({ cancel: "recorded" });
+    expect((await redeem(person, { intent: routine.intent, activation, occurrence })).json).toEqual({ error: "intent_refused", detail: "cancelled" });
+    expect((await call("POST", `/v1/stamp/${at}`, { intent: b64(routine.intent) })).status).toBe(403);
+    // Targets and bodies the binding refuses, with an account, an intent and a head where none belongs.
+    expect((await call("GET", `/v1/heads/${at}?from=${b64(head)}`)).status).toBe(400);
+    expect((await call("GET", `/v1/state/${at}/${b64(routine.intent)}`)).status).toBe(404);
+    expect((await call("POST", `/v1/redeem/${at}`, `{"intent":"${b64(routine.intent)}"`)).status).toBe(400);
+    expect((await call("POST", `/v1/purge/${at}`)).status).toBe(200);
+
+    const values = {
+      account: person.account,
+      "routine intent": routine.intent,
+      "routine intent id": routine.id,
+      "web intent": grant.intent,
+      "web intent id": grant.id,
+      "session intent": stamped,
+      "cancel statement": cancel,
+      "companion proof": proof,
+      "browser key": browser.publicKey,
+      "activation key object": activation.keyObject,
+      "activation id": activation.id,
+      deposit: grantDeposit,
+      receipt: bytesOf(released, "receipt"),
+      "receipt id": ok(crypto.decodeObject("receipt", bytesOf(released, "receipt"))).id,
+      release: bytesOf(released, "release"),
+      "web receipt": bytesOf(granted, "receipt"),
+      "web release": bytesOf(granted, "release"),
+      genesis: person.heads[0] ?? new Uint8Array(),
+      head,
+      "head id": person.chain.last().head,
+      "identity key": person.chain.last().identity,
+      "device id": person.device.info().id,
+      "master secret": new Uint8Array(32).fill(MASTER_BYTE),
+      "service key": new Uint8Array(32).fill(SERVICE_SEED_BYTE),
+      "signing key": keys.signPk,
+      "recipient key": keys.recipientPk,
+    };
+    expect(Object.entries(values).filter(([, value]) => value.length < 12)).toEqual([]);
+    expect(foundIn(lines().join("\n"), values)).toEqual([]);
+
+    // Not vacuous: every route wrote its line, both failures of the backend's log did, and a line with one of these values in it is found.
+    const parsed = lines().map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(new Set(parsed.map((line) => line.route))).toEqual(new Set([undefined, "stamp", "redeem", "cancel", "heads", "state", "purge"]));
+    expect(new Set(parsed.map((line) => line.event))).toEqual(new Set(["binding", "keyrelease.release_unlogged", "keyrelease.release_refused"]));
+    expect([...new Set(parsed.flatMap((line) => Object.keys(line)))].sort()).toEqual(["code", "event", "ms", "route", "seq", "status"]);
+    for (const [name, value] of Object.entries(values)) {
+      for (const text of textsOf(value)) {
+        expect(foundIn(`{"event":"binding","code":"${text}"}`, values)).toContain(name);
+      }
+    }
   });
 });

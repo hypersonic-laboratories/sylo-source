@@ -253,7 +253,7 @@ function AskingPage({ title, line, footer, children }: { title: string; line: st
     <KeyboardAvoidingView behavior="padding" style={[styles.fill, { backgroundColor: colors.bg.canvas }]}>
       <ScrollView
         style={styles.fill}
-        contentContainerStyle={[styles.content, { paddingTop: insets.top + 24, paddingBottom: 24 }, wide && styles.contentWide]}
+        contentContainerStyle={[styles.content, { paddingTop: insets.top + 24, paddingBottom: pinned ? 24 : insets.bottom + 24 }, wide && styles.contentWide]}
         keyboardShouldPersistTaps="handled"
         contentInsetAdjustmentBehavior="never"
       >

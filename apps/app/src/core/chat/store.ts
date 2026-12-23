@@ -384,7 +384,7 @@ export interface HistoryView {
 
 /** How long a read of history waits for its page. */
 const HISTORY_WAIT_MS = 12_000;
-/** The least time between two tells of the chat's listeners while the first sync replays. */
+/** The least time between two tells of the chat's listeners while a sync replays. */
 const CATCH_UP_NOTIFY_MS = 150;
 /** How many side threads (pinned first) are read in the background after a sync, and how long apart: each is one list of the record's 300 a minute. */
 const WARM_SIDES = 30;
@@ -990,6 +990,10 @@ export class ChatStore {
   readonly #connection: Connection;
   readonly #listeners = new Set<() => void>();
   #lastTold = 0;
+  /** Frames of a replay changed the chat since the snapshot was built: the next read of it, or the next tell, builds it. */
+  #isStale: boolean = false;
+  /** The snapshot moved and the listeners haven't been told. */
+  #isUntold: boolean = false;
   #catchUpTimer: ReturnType<typeof setTimeout> | undefined;
   readonly #accountListeners = new Set<(event: AccountEvent) => void>();
   #status: ConnectionStatus = { kind: "stopped" };
@@ -1442,7 +1446,12 @@ export class ChatStore {
     return () => this.#listeners.delete(listener);
   };
 
-  readonly getSnapshot = (): ChatSnapshot => this.#snapshot;
+  readonly getSnapshot = (): ChatSnapshot => {
+    if (this.#isStale) {
+      this.#refresh();
+    }
+    return this.#snapshot;
+  };
 
   start(): void {
     // after a trip to the background the connection may open with a token held, which skips the way the device is first heard on
@@ -5947,30 +5956,29 @@ export class ChatStore {
     const known = this.#readings.get(card.cardId);
     const isSameCard = known !== undefined && known !== "changed" && known.card === card;
     if (isSameCard && known.labels === this.#labels) {
-      // a card held through a lost connection reads the list again once there is one to ask
-      if (known.words !== undefined) {
-        this.#readFiles(known.words);
-      }
       return known;
     }
     const read = device.read(card.action);
-    const reading = { card, token: isSameCard ? known.token : nextReading(), words: read && this.#withFiles(read), labels: this.#labels };
+    const reading = {
+      card,
+      token: isSameCard ? known.token : nextReading(),
+      words: read && withFileNotes(read, this.#knownFiles, this.#now()),
+      labels: this.#labels,
+    };
     this.#readings.set(card.cardId, reading);
     return reading;
   }
 
   /**
-   * The words with a line under each attached file saying what it is in the person's Files. The list is read once for it (and again after a lost
-   * connection), when a card first attaches a file; until it is read the card says nothing of the files rather than a wrong thing.
+   * Starts the one read of the person's Files that a card which attaches a file waits on for the line under it (`withFileNotes`), when none is known or
+   * on its way and a connection can be asked: once, and again after a lost connection. Until it is read the card says nothing of the files rather than
+   * a wrong thing. It sends, so it follows a tell and is never part of building the snapshot, which a React render may do.
    */
-  #withFiles(words: ApprovalWords): ApprovalWords {
-    this.#readFiles(words);
-    return withFileNotes(words, this.#knownFiles, this.#now());
-  }
-
-  /** Starts the one read of the whole list a card that attaches a file waits on, when none is known or on its way and a connection can be asked. */
-  #readFiles(words: ApprovalWords): void {
-    if (!words.rows.some((row) => row.of !== undefined) || this.#knownFiles.read || this.#readingFiles || !this.#session.takesFiles) {
+  #readFilesForCards(): void {
+    if (this.#knownFiles.read || this.#readingFiles || !this.#session.takesFiles) {
+      return;
+    }
+    if (!this.#snapshot.approvals.some((view) => view.words?.rows.some((row) => row.of !== undefined))) {
       return;
     }
     this.#readingFiles = true;
@@ -6062,32 +6070,48 @@ export class ChatStore {
     }
   }
 
-  /** Builds the snapshot again and tells whoever listens, unless every part of it is what it was: then React is told nothing. */
+  /**
+   * Builds the snapshot again and tells whoever listens, unless every part of it is what it was: then React is told nothing. While a sync replays
+   * (from a connection's welcome to the sync's end, the first or a reconnect's) every frame would project the whole transcript and render the chat's
+   * consumers again: it is done at most once per CATCH_UP_NOTIFY_MS, with a trailing one, at once when the sync ends and for what this device did.
+   */
   #changed(): void {
-    const next = this.#build();
-    if (sameSnapshot(this.#snapshot, next)) {
-      return;
-    }
-    this.#snapshot = next;
-    // While the first sync replays (after the welcome, before its end) every frame is a notify and every notify a React render of the chat's
-    // consumers: tell at most once per CATCH_UP_NOTIFY_MS, with a trailing tell, and at once when the sync ends.
-    if (this.#welcomed && !this.#synced) {
+    this.#isStale = true;
+    // the opening itself is said at once: until it is, the snapshot has no open connection
+    if (this.#snapshot.isOpen && this.#session.isOpen && this.#session.isSyncing && !this.#isActing) {
       const wait = this.#lastTold + CATCH_UP_NOTIFY_MS - Date.now();
       if (wait > 0) {
-        this.#catchUpTimer ??= setTimeout(() => this.#tellListeners(), wait);
+        // a card let go and opened again under its id between two builds must not find what was read for the first
+        this.#forgetLetGo();
+        this.#catchUpTimer ??= setTimeout(() => this.#tellChanged(), wait);
         return;
       }
     }
-    this.#tellListeners();
+    this.#tellChanged();
   }
 
-  #tellListeners(): void {
-    if (this.#catchUpTimer !== undefined) {
-      clearTimeout(this.#catchUpTimer);
-      this.#catchUpTimer = undefined;
+  /** Brings the snapshot up to what the session and the thread hold. */
+  #refresh(): void {
+    this.#isStale = false;
+    const next = this.#build();
+    if (!sameSnapshot(this.#snapshot, next)) {
+      this.#snapshot = next;
+      this.#isUntold = true;
     }
-    this.#lastTold = Date.now();
-    this.#tellEach(this.#listeners, undefined);
+  }
+
+  #tellChanged(): void {
+    clearTimeout(this.#catchUpTimer);
+    this.#catchUpTimer = undefined;
+    if (this.#isStale) {
+      this.#refresh();
+    }
+    if (this.#isUntold) {
+      this.#isUntold = false;
+      this.#lastTold = Date.now();
+      this.#tellEach(this.#listeners, undefined);
+    }
+    this.#readFilesForCards();
   }
 
   /**

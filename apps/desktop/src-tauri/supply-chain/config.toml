@@ -1273,7 +1273,7 @@ version = "6.2.2"
 criteria = "safe-to-deploy"
 
 [[exemptions.tao]]
-version = "0.37.1"
+version = "0.37.2"
 criteria = "safe-to-deploy"
 
 [[exemptions.tao-macros]]

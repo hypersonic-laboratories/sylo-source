@@ -95,8 +95,10 @@ function rig(count = 4, over: { background?: boolean; noArt?: boolean } = {}) {
     store,
     window,
     drain,
-    finish: () => status?.({ positionMs: 0, playing: false, didJustFinish: true }),
-    tick: (positionMs: number) => status?.({ positionMs, playing: true, didJustFinish: false }),
+    finish: () => status?.({ positionMs: 0, playing: false, waiting: false, didJustFinish: true }),
+    /** What the platform says it does now, and whether it is only loading or buffering. */
+    platform: (playing: boolean, waiting = false) => status?.({ positionMs: 5000, playing, waiting, didJustFinish: false }),
+    tick: (positionMs: number) => status?.({ positionMs, playing: true, waiting: false, didJustFinish: false }),
     remoteNext: () => remote?.(true),
     remotePrevious: () => remote?.(false),
     presenceEvent: (event: "hidden" | "away" | "back" | "front") => presenceListener?.(event, 0),
@@ -242,6 +244,62 @@ describe("the engine", () => {
     r.engine.voiceBegan();
     r.engine.voiceEnded();
     expect(r.calls).toEqual([]);
+  });
+
+  it("shows a pause and a play from the lock screen, and the in-app control's next tap does what it says", async () => {
+    const r = rig();
+    r.engine.playNow(r.songs);
+    await r.drain();
+    r.platform(true);
+    r.platform(false);
+    expect(r.engine.getState().status).toBe("paused");
+    r.calls.length = 0;
+    r.engine.toggle();
+    expect(r.calls).toEqual(["play"]);
+    expect(r.engine.getState().status).toBe("playing");
+    r.platform(true);
+    r.platform(false);
+    r.platform(true);
+    expect(r.engine.getState().status).toBe("playing");
+  });
+
+  it("keeps playing through a song that loads or buffers", async () => {
+    const r = rig();
+    r.engine.playNow(r.songs);
+    await r.drain();
+    r.platform(false, true);
+    r.platform(true);
+    r.platform(false, true);
+    expect(r.engine.getState().status).toBe("playing");
+  });
+
+  it("takes no status from before a tap for an answer to it", async () => {
+    const r = rig();
+    r.engine.playNow(r.songs);
+    await r.drain();
+    r.platform(true);
+    r.engine.pause();
+    // the platform's last word on the song that was playing, still on its way when the person paused
+    r.platform(true);
+    expect(r.engine.getState().status).toBe("paused");
+    r.platform(false);
+    r.engine.resume();
+    r.platform(false);
+    expect(r.engine.getState().status).toBe("playing");
+  });
+
+  it("moves on when the platform says stopped before it says finished, and not when the person paused at the end", async () => {
+    const r = rig();
+    r.engine.playNow(r.songs);
+    await r.drain();
+    r.platform(true);
+    r.platform(false);
+    r.finish();
+    expect(r.engine.getState()).toMatchObject({ status: "playing", current: { id: "t2" } });
+    r.platform(true);
+    r.engine.pause();
+    r.finish();
+    expect(r.engine.getState()).toMatchObject({ status: "paused", current: { id: "t2" } });
   });
 
   it("holds the connection through the grace only while the window fills", async () => {

@@ -1,15 +1,15 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { runGit } from "../deploy/changes.ts";
+import { type Git, runGit } from "../deploy/changes.ts";
 import { listRunJobs, listSuccessfulRuns } from "../deploy/deploys.ts";
 import { gitHubApi } from "../deploy/github.ts";
-import { affectedFiles, affectedIo } from "./affected.ts";
-import { listTestFiles, readTimings, shardFiles, updateTimings } from "./balance.ts";
+import { affectedFiles, affectedIo, affectedSeconds } from "./affected.ts";
+import { listTestFiles, readTimings, shardFiles, TIMINGS_PATH, updateTimings } from "./balance.ts";
 import { biomeTargets, checkWithBiome, fileIn, spawnBiome } from "./biome-changed.ts";
 import { benchChanged, browserChanged, desktopChanged, desktopLintChanged, desktopSystems, moduleKey, rustChanged, selfhostImageChanged } from "./changes.ts";
 import { devRed, gateBase, lastGreen as lastDevGreen } from "./dev-red.ts";
 import { attribute, failedIds, lastPassedTip, parseObservations, reportDevTests, testedRange } from "./dev-tests.ts";
-import { flakyScan, retryIo, runRetrying } from "./flaky.ts";
+import { flakyScan, type RetryIo, retryIo, runRetrying } from "./flaky.ts";
 import type { Decision } from "./inputs.ts";
 import { knownRedFor, readKnownRed } from "./known-red.ts";
 import { certified, certifiedForProduction, GATE_WORKFLOW, lastGreen } from "./last-green.ts";
@@ -23,6 +23,7 @@ import {
   changedPaths,
   checksProblems,
   everything,
+  FIRST_SHARD_SECONDS,
   frontendPerformanceIn,
   type NeedResult,
   narrowLockfile,
@@ -117,8 +118,8 @@ test-parts    prints test-parts=<json>: gate.yml's test jobs, for the Vitest pro
               first fails when <after> rewrites a line of the client protocol's ledger of landed minors that <before> holds (ledger.ts).
               Also prints quarantine=<json>: the job that runs the quarantined tests (tools/ci/flaky.json) of those projects, or [].
 test-part     runs one of those jobs' tests, given as PART, and exits as Vitest did. The quarantined tests of its projects are left out. A
-              balanced part's shard runs the files tools/ci/timings.json balances into it. When it fails on named tests alone (at most 20), it
-              runs those once more; when they pass, the part passes and each is recorded as a "flaky test" annotation (flaky.ts).
+              balanced part's shard runs the files tools/ci/timings.json balances into it. It fails when Vitest's report lacks a file it was given.
+              When it fails on named tests alone (at most 20), it runs those once more; when they pass, the part passes and each is recorded as a "flaky test" annotation (flaky.ts).
 pipeline-pass prints pass=sync or pass=revert when the pull request into dev from <branch> (a sync/ or revert/ branch) with head commit <head> is exactly
               git's own merge of main into dev (every commit neither origin/dev nor origin/main holds is a merge of two parents with the tree git
               writes for them), or git's own revert, on one of the last 50 commits of origin/dev's first-parent chain, of a single-parent commit among
@@ -369,13 +370,24 @@ export function quarantineOutput(selection: Selection, root: string): string {
   return `quarantine=${JSON.stringify(quarantineRuns(readFlaky(root), selection.projects))}`;
 }
 
-/** Whether the run shards whatever it selects (`SHARD_ALWAYS=1`: the batch into main, the nightly), and the files the timings table counts the selection by. */
-function shardChoice(root: string): ShardChoice {
+/**
+ * Whether the run shards whatever it selects (`SHARD_ALWAYS=1`: the batch into main, the nightly), the files the timings table counts the selection by, and for
+ * a lane's affected run (`AFFECTED_ONLY=1`) the seconds of the tests its change reaches.
+ */
+function shardChoice(root: string, { projects, changed }: Selected): ShardChoice {
+  const seconds = readTimings(root)[PARTS[0]?.name ?? ""] ?? {};
+  const affected = process.env.AFFECTED_ONLY === "1";
   return {
-    timedFiles: Object.keys(readTimings(root)[PARTS[0]?.name ?? ""] ?? {}),
+    timedFiles: Object.keys(seconds),
     always: process.env.SHARD_ALWAYS === "1",
-    affected: process.env.AFFECTED_ONLY === "1",
+    affected,
+    ...(affected && changed !== undefined ? { affectedSeconds: affectedSeconds(root, projects, changed, seconds) } : {}),
   };
+}
+
+/** A selection with the paths it was made from, undefined when there was nothing to compare with. */
+interface Selected extends Selection {
+  readonly changed: readonly string[] | undefined;
 }
 
 function fromEnv(variable: string): string {
@@ -387,14 +399,14 @@ function fromEnv(variable: string): string {
 }
 
 /** What test-parts selects: every project with `all` or nothing to compare with, else what the commits changed. */
-function testSelection(command: Extract<CiCommand, { kind: "test-parts" | "test-parts-all" }>, root: string): Selection {
+function testSelection(command: Extract<CiCommand, { kind: "test-parts" | "test-parts-all" }>, root: string): Selected {
   if (command.kind === "test-parts-all") {
-    return everything("Every project runs.");
+    return { ...everything("Every project runs."), changed: undefined };
   }
   const changed = changedPaths(command.before, command.after);
   return changed === undefined
-    ? everything(`There's no commit ${command.before} to compare with, so every project runs.`)
-    : selectTests(narrowLockfile(changed, command.before, command.after, readWorkspace(root)), readWorkspace(root));
+    ? { ...everything(`There's no commit ${command.before} to compare with, so every project runs.`), changed }
+    : { ...selectTests(narrowLockfile(changed, command.before, command.after, readWorkspace(root)), readWorkspace(root)), changed };
 }
 
 /**
@@ -410,40 +422,59 @@ export function partArgs(root: string, run: PartRun, files?: readonly string[]):
 /** The part's name without its shard (`edge 3/8` is `edge`), which keys the timings table. */
 export const partOf = (run: Pick<PartRun, "name">): string => run.name.replace(/ \d+\/\d+$/, "");
 
-/** The files a balanced part's shard runs: the project's test files, split by their measured seconds the same way in every job of the part. */
-export function balancedFiles(root: string, run: PartRun): string[] {
-  const listed = listTestFiles(root, run.projects);
+/** A balanced part's shard: the projects' test files, or an affected run's, split by their measured seconds the same way in every job of the part. */
+export function balancedFiles(root: string, run: PartRun, listed: readonly string[] = listTestFiles(root, run.projects)): string[] {
   if (listed.length === 0 || run.shard === undefined) {
     throw new Error(`${run.name}: Vitest lists no test file for ${run.projects.join(", ")}`);
   }
-  return shardFiles(listed, readTimings(root)[partOf(run)] ?? {}, run.shard);
+  return shardFiles(listed, readTimings(root)[partOf(run)] ?? {}, run.shard, run.affected === true ? FIRST_SHARD_SECONDS : 0);
 }
 
-function runPart(root: string): number {
-  const run = parsePartRun(fromEnv("PART"));
-  const affected = run.affected === true ? affectedFiles(run.projects, "HEAD^1", affectedIo(root, runGit)) : undefined;
+/** What a part's run reads and starts, injected so a test runs one over a small repository without writing to this job's log. */
+export interface PartIo {
+  readonly git: Git;
+  readonly retry: RetryIo;
+}
+
+const partIo = (root: string): PartIo => ({ git: runGit, retry: retryIo((given, env) => runVitest(root, given, { env }).status ?? 1) });
+
+export function runPart(root: string, run: PartRun, { git, retry }: PartIo = partIo(root)): number {
+  const say = (text: string): void => retry.write(`${text}\n`);
+  const affected = run.affected === true ? affectedFiles(run.projects, "HEAD^1", affectedIo(root, git, say)) : undefined;
+  if (run.affected === true && affected === undefined && run.shard !== undefined) {
+    // The other shards split the affected list: a share of the whole projects here would leave this shard's part of that list run by none of them.
+    say(`${run.name}: the change could not be related to tests, so this shard can't tell which files are its own and the part fails`);
+    return 1;
+  }
   if (run.affected === true) {
-    process.stderr.write(
-      `${run.name}: ${affected === undefined ? "Vitest could not relate the change to tests, so every test of the projects runs" : `affected run: ${affected.why}`}\n`,
+    say(
+      `${run.name}: ${affected === undefined ? "Vitest could not relate the change to tests, so every test of the projects runs" : `affected run: ${affected.why}`}`,
     );
   }
-  const files = affected?.files ?? (run.balanced === true ? balancedFiles(root, run) : undefined);
+  if (affected?.files.length === 0) {
+    // Every affected run holds the repository's checks, so a selection empty for any other reason than this run leaving its files out is a broken one.
+    const nothing = affected.leftOut.length > 0;
+    say(
+      `${run.name}: ${nothing ? "nothing to test: every test file selected is left out of this run" : "the selection is empty and no file was left out of it, so the part fails"}`,
+    );
+    return nothing ? 0 : 1;
+  }
+  const files = run.balanced === true ? balancedFiles(root, run, affected?.files) : affected?.files;
   if (files?.length === 0) {
-    process.stderr.write(`${run.name}: the balance gave this shard no file, which happens only when the part has fewer files than shards.\n`);
+    say(`${run.name}: the balance gave this shard no file, which happens only when the part has fewer files than shards.`);
     return 0;
   }
   const args = partArgs(root, run, files);
-  process.stderr.write(
-    `${run.name}: vitest ${files === undefined ? args.join(" ") : `${args.filter((arg) => !files.includes(arg)).join(" ")} and ${files.length} files`}\n`,
-  );
+  say(`${run.name}: vitest ${files === undefined ? args.join(" ") : `${args.filter((arg) => !files.includes(arg)).join(" ")} and ${files.length} files`}`);
   return runRetrying(
     run,
     root,
     args,
-    retryIo((given, env) => runVitest(root, given, { env }).status ?? 1),
+    retry,
     // A pull request's list is its base's (the merge commit's first parent), so the change can't excuse its own failure; a change that is the list alone is
     // judged by its own. A batch into main reads dev's tip (every change to it was a list-only pull request), so it is not checked for changing the list.
     process.env.KNOWN_RED_BATCH === "1" ? readKnownRed(root, process.env.KNOWN_RED_BASE) : knownRedFor(root, process.env.KNOWN_RED_BASE),
+    files,
   );
 }
 
@@ -681,13 +712,17 @@ async function main(argv: readonly string[]): Promise<number> {
       }
       const selection = testSelection(command, root);
       process.stderr.write(`${selection.why.join("\n")}\nProjects: ${selection.projects.join(", ")}\n`);
-      process.stdout.write(`${testPartsOutput(selection, shardChoice(root))}\n${quarantineOutput(selection, root)}\n`);
+      const choice = shardChoice(root, selection);
+      if (choice.affectedSeconds !== undefined) {
+        process.stderr.write(`The change reaches tests of about ${Math.round(choice.affectedSeconds)} s in ${TIMINGS_PATH}.\n`);
+      }
+      process.stdout.write(`${testPartsOutput(selection, choice)}\n${quarantineOutput(selection, root)}\n`);
       return 0;
     }
     case "pipeline-pass":
       return pipelinePassed(command.branch, command.head);
     case "test-part":
-      return runPart(root);
+      return runPart(root, parsePartRun(fromEnv("PART")));
     case "quarantine-run":
       return runQuarantine(root, parseQuarantineRun(fromEnv("QUARANTINE")));
     case "flaky-scan": {

@@ -324,6 +324,51 @@ describe("a made app across every seam, in lab", { timeout: 90_000 }, () => {
     expect(loggedLines(logs, "podapp.answer").some((line) => line.outcome === "too_large")).toBe(true);
   });
 
+  it("(13) two times for one function are two schedules: each says whether its own routine is kept, and the first stays when the second is signed", async () => {
+    const person = new TestPerson();
+    const backend = new TestBackend(person);
+    const real = globalThis.fetch;
+    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const request = new Request(input, init);
+      return request.url.startsWith(`${TEST_BACKEND_URL}/`) ? backend.handle(request) : real(input, init);
+    });
+    const device = await connect(person.name, modes);
+    const welcome = (await device.open(0, CAPS_MINOR, "test/1.0", ["pod_bundles", "pod_app_routines"])).find((frame) => frame.type === "welcome");
+    if (welcome?.type !== "welcome") {
+      throw new Error("no welcome");
+    }
+    const { id: _, ...session } = person.session(welcome.activationKey ?? "");
+    device.send(session);
+    await device.drain();
+    const schedule = [
+      { run: "read", at: ["08:00"] },
+      { run: "read", at: ["20:30"] },
+    ];
+    const commands = appOf("digest", "export async function read() { return { ok: true }; }").map((command) =>
+      command
+        .replace('"capabilities":[]', '"capabilities":[{"api":"background","why":"Read twice a day"}]')
+        .replace('"functions":["read"]', `"functions":["read"],"schedule":${JSON.stringify(schedule)}`),
+    );
+    expect(await turn(device, "Make a digest app", commands)).toContain('Installed app "digest"');
+    device.send({ type: "app_grant", app: "digest", version: 1, capabilities: ["background"], folders: [] });
+    await device.until((frame) => frame.type === "app_grants" && frame.apps.some((each) => each.app === "digest"), WAIT_MS);
+    const states = (): readonly string[] | undefined => {
+      const told = device.arrivals.flatMap(({ frame }) => (frame.type === "app_routines" && frame.app === "digest" ? [frame] : [])).at(-1);
+      return told?.items.map((each) => each.state);
+    };
+    const sign = (at: number): void => {
+      const signed = person.routineIntent({ schedule: { tz: "UTC", at: [at] }, scopes: ["core"] });
+      device.send({ type: "app_routine", app: "digest", version: 1, run: "read", intent: signed.intent });
+    };
+    sign(480);
+    await vi.waitFor(() => expect(states()).toEqual(["kept", "none"]), WAIT_MS);
+    sign(1230);
+    await vi.waitFor(() => expect(states()).toEqual(["kept", "kept"]), WAIT_MS);
+    const shown = await turn(device, "What does it run?", ["sylo bundle show --id digest"]);
+    expect(shown).toContain("schedule: read at 08:00, signed routine: yes");
+    expect(shown).toContain("schedule: read at 20:30, signed routine: yes");
+  });
+
   it("(9) an action added in the conversation is callable at the next step of the same turn", async () => {
     const { device } = await setUp("e2e-midturn", hostAnswer, false, false);
     const read = await turn(device, "Make a pocket app and read it", [

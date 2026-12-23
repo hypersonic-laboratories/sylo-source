@@ -9495,6 +9495,10 @@ msgstr "sylo.example.com"
 msgid "Sylo’s cloud"
 msgstr "La nube de Sylo"
 
+#: src/features/settings/AboutScreen.tsx
+msgid "Sylo’s encryption on phones"
+msgstr "El cifrado de Sylo en los teléfonos"
+
 #: src/features/settings/model-connections.ts
 msgid "Sylo’s model replies in its place, so a reply that has to switch goes to Sylo’s providers. Work Sylo does in the background waits for your model instead."
 msgstr "El modelo de Sylo responde en su lugar, así que una respuesta que tenga que cambiar va a los proveedores de Sylo. El trabajo que Sylo hace en segundo plano espera a tu modelo."
@@ -11310,6 +11314,10 @@ msgstr "Usó una herramienta y leyó su respuesta"
 #: src/features/settings/details/model.ts
 msgid "Used first for this type, when a form asks"
 msgstr "Se usa primero para este tipo, cuando un formulario lo pide"
+
+#: src/features/settings/AboutScreen.tsx
+msgid "Uses uniffi, uniffi-bindgen-react-native and @ubjs/core, unchanged, under the Mozilla Public License, Version 2.0. To get their source code, open each one in the open-source licences below."
+msgstr "Usa uniffi, uniffi-bindgen-react-native y @ubjs/core, sin cambios, con licencia Mozilla Public License, Version 2.0. Para obtener su código fuente, abre cada uno en las licencias de código abierto de abajo."
 
 #: src/features/unlock-log/copy.ts
 msgid "Valid"

@@ -52,6 +52,14 @@ export const OSS_DENIED: readonly DeniedRule[] = [
   { prefix: "docs/lanes.md", reason: "the team's internal way of working: lanes, worktrees on the maintainers' machines, the tracker" },
   { prefix: "docs/OWNERSHIP.md", reason: "who in the team owns which lane" },
   { prefix: "docs/security/home.md", reason: "the threat model and its open security notes, which stay here until they are closed" },
+  {
+    prefix: "docs/security/threat-model.md",
+    reason: "the threat model of a Sylo in the cloud, which lists open gaps: whether it is published, and when, is the owner's decision",
+  },
+  {
+    prefix: "docs/security/computer-use.md",
+    reason: "the account of what leaves a linked computer, which lists open gaps: whether it is published, and when, is the owner's decision",
+  },
   { prefix: "docs/security/open-notes.md", reason: "the open security notes of the designs, which stay here until the security pass closes them" },
   { prefix: "apps/dash-gate/", reason: "the team's counts dashboard gate, which reaches Metabase on the company's private Railway network" },
   { prefix: "apps/bench/", reason: "the team's benchmark page behind the company's Cloudflare Access" },

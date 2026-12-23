@@ -15,7 +15,7 @@ vi.mock("react-native", async () => await import("react-native-web"));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 vi.mock("expo-router", () => ({
   router: { push: () => undefined, replace: () => undefined },
-  useNavigation: () => ({ addListener: () => () => undefined, getState: () => ({ index: 1 }), goBack: () => void went.push("back") }),
+  useNavigation: () => ({ addListener: () => () => undefined, getState: () => ({ index: 1 }), goBack: () => void went.push("back"), isFocused: () => true }),
   useFocusEffect: () => undefined,
 }));
 vi.mock("@/core/device/secure-screen", () => ({ useBackgrounded: () => false, useSecureScreen: () => undefined }));

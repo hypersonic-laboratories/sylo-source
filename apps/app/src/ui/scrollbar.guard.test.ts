@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { filePathOf } from "../../test-support/file-path";
 import { FRAME } from "../nav/frame-geometry";
 import { node, readFileSync } from "./headlessChrome";
 
@@ -17,7 +18,7 @@ function sources(dir: URL, out: string[] = []): string[] {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     const next = new URL(e.name + (e.isDirectory() ? "/" : ""), dir);
     if (e.isDirectory()) sources(next, out);
-    else if (/\.(ts|tsx)$/.test(e.name) && !/\.test\.tsx?$/.test(e.name)) out.push(next.pathname);
+    else if (/\.(ts|tsx)$/.test(e.name) && !/\.test\.tsx?$/.test(e.name)) out.push(filePathOf(next));
   }
   return out;
 }

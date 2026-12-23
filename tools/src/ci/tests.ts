@@ -221,7 +221,8 @@ export interface Part {
 }
 
 /**
- * One part holding every project. A pull request into dev runs one job unless its selection is wider than `shardOverFiles` test files; the batch into main,
+ * One part holding every project. A pull request into dev runs one job unless the tests its change relates to take more than one job's share of the time limit
+ * (AFFECTED_JOB_SECONDS) or it selects every project and more than `shardOverFiles` test files; the batch into main,
  * the nightly and a hand-started run run three jobs of gate.yml's `tests` matrix, each the files that tools/ci/timings.json balances into it. A pull
  * request still runs only the projects its change selects (`selectTests`). `VITEST_MAX_WORKERS` in gate.yml is a job's worker count. The first (or only)
  * job also runs the static checks and proves a failing test fails the run.
@@ -234,18 +235,37 @@ export interface ShardChoice {
   readonly timedFiles?: readonly string[];
   /** The batch into main, the nightly and a hand-started run shard whenever the part does. */
   readonly always?: boolean;
-  /** A lane's pull request into dev: a job that is not sharded runs only the tests the change relates to (affected.ts). */
+  /** A lane's pull request into dev: unless it selects every project, its jobs run only the tests the change relates to (affected.ts). */
   readonly affected?: boolean;
+  /** About how many seconds of tests those are, by the timings table (affectedSeconds): the run is one job per AFFECTED_JOB_SECONDS of them. */
+  readonly affectedSeconds?: number;
 }
 
-/** How many test files these projects hold, by the timings table: a file belongs to the project whose folder is the longest prefix of its path. */
-export function countTestFiles(projects: readonly string[], timedFiles: readonly string[]): number {
+/**
+ * The most seconds of tests, by the timings table, one job of an affected run takes. A second of the table took up to 0.6 s of a job on a busy `sylo-pr` host
+ * (a third of the suite, 2,900 s of the table, ran 15 to 31 minutes), so this is at most about 35 of the job's 60 minutes, beside up to 18 of static steps.
+ */
+export const AFFECTED_JOB_SECONDS = 3600;
+
+/**
+ * What an affected run's first shard does besides tests, in the table's seconds: the static steps, and the desktop app's lint when the change asks for it
+ * (8 to 10 minutes cold), about 9 minutes more than the other shards at the busy host's pace.
+ */
+export const FIRST_SHARD_SECONDS = 900;
+
+/** The files of `timedFiles` these projects hold: a file belongs to the project whose folder is the longest prefix of its path. */
+export function testFilesOf(projects: readonly string[], timedFiles: readonly string[]): string[] {
   const folders = Object.keys(PROJECTS);
   const selected = new Set(projects);
   return timedFiles.filter((file) => {
     const owner = folders.filter((dir) => file.startsWith(`${dir}/`)).sort((a, b) => b.length - a.length)[0];
     return owner !== undefined && selected.has(owner);
-  }).length;
+  });
+}
+
+/** How many test files these projects hold, by the timings table. */
+export function countTestFiles(projects: readonly string[], timedFiles: readonly string[]): number {
+  return testFilesOf(projects, timedFiles).length;
 }
 
 /** One run of a part: the changes job of gate.yml prints these as JSON, and the checks job runs the first. */
@@ -259,7 +279,7 @@ export interface PartRun {
   /** The shard's files come from the timings table (the part's `balanced`), not from Vitest's `--shard`. */
   readonly balanced?: true;
   readonly exitCode: boolean;
-  /** Runs the test files the change relates to, not the whole projects (affected.ts); only a job that is not sharded. */
+  /** Runs the test files the change relates to, or its shard of them, not the whole projects (affected.ts). */
   readonly affected?: true;
   /** Also runs the static checks (Biome, the typecheck, the vectors, the dependency checks): the part's first or only job. */
   readonly lint: boolean;
@@ -396,6 +416,21 @@ function projectsFor(path: string, workspace: readonly WorkspacePackage[]): { re
   return { projects: [...hits].filter((dir) => dir in PROJECTS).sort() };
 }
 
+/** How many jobs a part's chosen projects take, and whether they run only the tests the change relates to. */
+function shardsOf(part: Part, chosen: readonly string[], choice: ShardChoice): { readonly shards: number; readonly affected: boolean } {
+  // With no table to count by, or a forced shard, the part shards as it always did.
+  if (choice.always === true || part.shardOverFiles === undefined || choice.timedFiles === undefined) {
+    return { shards: part.shards, affected: false };
+  }
+  // An affected run (a lane's pull request into dev) runs only the tests the change relates to, so how many files its projects hold says nothing about its
+  // size: three shards of whole projects ran a two-file change for 30 minutes each. It shards by the seconds of those tests; a selection of every project
+  // (a global input) shards whole.
+  if (choice.affected === true && chosen.length < part.projects.length) {
+    return { shards: Math.min(part.shards, Math.max(1, Math.ceil((choice.affectedSeconds ?? 0) / AFFECTED_JOB_SECONDS))), affected: true };
+  }
+  return { shards: countTestFiles(chosen, choice.timedFiles) <= part.shardOverFiles ? 1 : part.shards, affected: false };
+}
+
 /** CI's test jobs for the selected projects: each part holding one of them, once per shard, with only the selected projects in it. */
 export function partRuns(projects: readonly string[], choice: ShardChoice = {}): PartRun[] {
   const selected = new Set(projects);
@@ -405,15 +440,7 @@ export function partRuns(projects: readonly string[], choice: ShardChoice = {}):
       return [];
     }
     const exitCode = part.exitCode === true;
-    // With no table to count by, or a forced shard, the part shards as it always did.
-    const small =
-      choice.always !== true &&
-      part.shardOverFiles !== undefined &&
-      choice.timedFiles !== undefined &&
-      // An affected run (a lane's pull request into dev) runs only the tests the change relates to, so how many files its projects hold says nothing about its
-      // size: three shards of whole projects ran a two-file change for 30 minutes each. Only a selection of every project (a global input) still shards.
-      ((choice.affected === true && chosen.length < part.projects.length) || countTestFiles(chosen, choice.timedFiles) <= part.shardOverFiles);
-    const shards = small ? 1 : part.shards;
+    const { shards, affected } = shardsOf(part, chosen, choice);
     if (shards === 1) {
       return [
         { name: part.name, projects: chosen, exitCode, lint: true, ...(choice.affected === true && choice.always !== true ? { affected: true as const } : {}) },
@@ -428,6 +455,7 @@ export function partRuns(projects: readonly string[], choice: ShardChoice = {}):
         shard,
         ...(part.balanced === true ? { balanced: true as const } : {}),
         exitCode: exitCode && at === 0,
+        ...(affected ? { affected: true as const } : {}),
         lint: at === 0,
       };
     });
@@ -489,15 +517,16 @@ export type FrontendPerformanceIn = "job" | "tests" | "none";
 
 /**
  * Where the frontend performance cases run, when the change needs them: in the tests job's affected entry (a lane's pull request into dev that is one job),
- * which runs the static checks too, so they wait for no runner slot of their own; in their own job on every other run, whose entries carry no `affected`.
+ * which runs the static checks too, so they wait for no runner slot of their own; in their own job on every other run, a wide affected one's shards
+ * included, whose first job has the static checks and a full share of the tests to fit in its time limit.
  */
 export function frontendPerformanceIn(required: boolean, runs: readonly PartRun[]): { readonly where: FrontendPerformanceIn; readonly why: string } {
   if (!required) {
     return { where: "none", why: "The change can't reach what the frontend performance cases measure, so they don't run." };
   }
-  const affected = runs.find((run) => run.lint && run.affected === true);
+  const affected = runs.find((run) => run.lint && run.affected === true && run.shard === undefined);
   return affected === undefined
-    ? { where: "job", why: "The frontend performance cases run in their own job: no test job is a lane's affected run." }
+    ? { where: "job", why: "The frontend performance cases run in their own job: no test job is a lane's whole affected run." }
     : { where: "tests", why: `The frontend performance cases run in the test job ${affected.name}, the lane's affected run.` };
 }
 
@@ -507,11 +536,11 @@ export interface NeedResult {
   readonly outputs?: Readonly<Record<string, string>>;
 }
 
-/** Whether `test-parts` holds the entry the tests job runs the frontend performance cases in: the lane's affected run, which runs the static checks too. */
+/** Whether `test-parts` holds the entry the tests job runs the frontend performance cases in: a lane's whole affected run, which runs the static checks too. */
 function hasAffectedEntry(testParts: string | undefined): boolean {
   try {
     const runs: unknown = JSON.parse(testParts ?? "[]");
-    return Array.isArray(runs) && runs.some((run: Partial<PartRun> | null) => run?.lint === true && run.affected === true);
+    return Array.isArray(runs) && runs.some((run: Partial<PartRun> | null) => run?.lint === true && run.affected === true && run.shard === undefined);
   } catch {
     return false;
   }

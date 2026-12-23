@@ -20,7 +20,9 @@ week"); your Sylo proposes the call, the person approves it on their device, and
 A card in the chat shows the call live and then how it went: what was settled, the transcript, and the recording to play back. While the
 call runs the person can listen in, tell your Sylo something only it hears, or end the call.
 
-Every call needs the person's approval on their device, unless they chose Transcendence and signed an envelope that covers it. The dial
+In the cloud a call asks on the person's device first at Conservative alone; at Proactive and Transcendence it is placed at once (`#opensCard`,
+`apps/edge/src/approvals.ts`). For a Sylo at home the relay still places a call only on an approval or an envelope the person signed
+(`apps/edge/src/home/calls.ts`), as the rest of this page describes. The dial
 policy, the Sparks check at the start and the 15-minute cap hold at every level. Calls draw their real cost from the person's Sparks.
 
 Not in this design: taking over a call, calls back to our numbers, calling people (mobile numbers), calls outside the US and Canada,

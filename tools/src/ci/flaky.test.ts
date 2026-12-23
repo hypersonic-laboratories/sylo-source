@@ -295,11 +295,34 @@ describe("a part that retries what failed", () => {
   });
 });
 
+describe("a part given test files", () => {
+  const files = ["apps/edge/src/alarm.test.ts", "apps/edge/src/b.test.ts"];
+  const given = ["run", "--project", "edge (workerd)", ...files];
+
+  it("passes when the report holds every one, and fails when it lacks one, though Vitest passed", () => {
+    const whole = harness([{ status: 0, report: { testResults: files.map((file) => passedFile(file)) } }]);
+    expect(runRetrying(part, ROOT, given, whole.io, new Set(), files)).toBe(0);
+    expect(whole.out).toEqual([]);
+    const short = harness([{ status: 0, report: { testResults: [passedFile()] } }]);
+    expect(runRetrying(part, ROOT, given, short.io, new Set(), files)).toBe(1);
+    expect(short.out.join("")).toContain("tests not run::Vitest was given 2 test files and its report lacks 1, so the part fails:%0Aapps/edge/src/b.test.ts");
+    const none = harness([{ status: 0 }]);
+    expect(runRetrying(part, ROOT, given, none.io, new Set(), files)).toBe(1);
+  });
+
+  it("fails with a file missing even when all that failed is known red, and still names what failed", () => {
+    const h = harness([{ status: 1, report: { testResults: [failing("fires")] } }]);
+    expect(runRetrying(part, ROOT, given, h.io, new Set(["apps/edge/src/alarm.test.ts::the alarm fires"]), files)).toBe(1);
+    expect(h.calls).toHaveLength(1);
+    expect(h.out.join("")).toContain("title=tests-failed::apps/edge/src/alarm.test.ts::the alarm fires");
+  });
+});
+
 describe("the test-part command", () => {
   it("runs every part through the retry, and a balanced part through its shard's files", () => {
     const main = readFileSync(new URL("./main.ts", import.meta.url), "utf8");
-    expect(main).toMatch(/return runRetrying\(\s*run,\s*root,\s*args,\s*retryIo\([\s\S]*readKnownRed\(root, process\.env\.KNOWN_RED_BASE\)/);
-    expect(main).toContain("(run.balanced === true ? balancedFiles(root, run) : undefined)");
+    expect(main).toMatch(/return runRetrying\(\s*run,\s*root,\s*args,\s*retry,[\s\S]*readKnownRed\(root, process\.env\.KNOWN_RED_BASE\)/);
+    expect(main).toContain("run.balanced === true ? balancedFiles(root, run, affected?.files) : affected?.files");
     expect(main).toContain('case "flaky-scan":');
   });
 });

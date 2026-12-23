@@ -138,7 +138,7 @@ function rig() {
       for (const listener of listeners) listener(event, 0);
     },
     voiceBegan: () => voices.forEach((v) => v.began()),
-    finish: () => status?.({ positionMs: 0, playing: false, didJustFinish: true }),
+    finish: () => status?.({ positionMs: 0, playing: false, waiting: false, didJustFinish: true }),
     outcome: (ask: string) => autoplay.useAutoplay.getState()[ask],
     sentAsk: () => (sent.find((frame) => frame.type === "music_make") as { ask: string } | undefined)?.ask,
   };

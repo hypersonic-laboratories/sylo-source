@@ -35,12 +35,13 @@ let crypto: SyloCrypto;
 let worker: KeyRelease;
 let named = 0;
 const memory = memoryStore();
-/** The bucket, which a test can make refuse deletes, as a store out of reach does. */
-const bucket: { failing: boolean } = { failing: false };
+/** The bucket, which a test can make refuse deletes or listings, as a store out of reach does. */
+const bucket: { failing: boolean; unlisted: (owner: string) => boolean } = { failing: false, unlisted: () => false };
 const store: BlobStore = {
   put: (name, body, length, sha256) => memory.put(name, body, length, sha256),
   get: (name, start, length) => memory.get(name, start, length),
   delete: (name) => (bucket.failing ? Promise.reject(new Error("bucket out of reach")) : memory.delete(name)),
+  namesOf: (owner) => (bucket.unlisted(owner) ? Promise.reject(new Error("bucket out of reach")) : memory.namesOf(owner)),
 };
 /** The edge as the purge reaches it: every wipe asked for, and what it answers now. */
 const edge: { wipes: { user: string; account: Uint8Array }[]; answer: Wiped } = { wipes: [], answer: { ok: true } };
@@ -213,6 +214,11 @@ async function emailPerson(address: string): Promise<Person> {
   expect((await backend.send(json("POST", "/v1/bundle", { head: encodeBase64url(head) }, [bearer(user.token)]))).status).toBe(200);
   const chain = ok(crypto.openChain({ heads: [head], pinned: null })).chain;
   return { backend, crypto, device, user, account: chain.last().account, heads: [head], chain, epochs: [] };
+}
+
+/** The purged users whose sweep of the bucket still waits, with when each was last tried. */
+async function sweepsWaiting(): Promise<unknown[]> {
+  return (await backend.pool.query("SELECT user_id, tried FROM api.purge_sweeps ORDER BY purged, user_id")).rows;
 }
 
 /** The `deletion.notice` lines about one kind of email, from the log's line `from` on. */
@@ -501,6 +507,179 @@ describe("the purge", () => {
     expect(backend.logged.some((line) => line.event === "deletion.failed" && line.fields.user === userOf(person))).toBe(true);
     expect(await backend.purge()).toMatchObject({ purged: 1 });
     expect((await rowsOf(userOf(person))).users).toBe(0);
+  });
+
+  it("removes the objects under a purged user's id that no row names, and nothing under any other id", async () => {
+    const person = await newPerson();
+    const user = userOf(person);
+    const waiting = await newPerson();
+    await fillStores(person);
+    const bytes = new Uint8Array([1, 2, 3]);
+    // An upload cut short before its row was written, for the purged user; the same for a user who stays, and names that only begin like the purged one's.
+    const left = `${user}/${"a".repeat(22)}`;
+    const others = [
+      `${userOf(waiting)}/${"b".repeat(22)}`,
+      `${user}x/${"c".repeat(22)}`,
+      `${user}-/${"d".repeat(22)}`,
+      `${user.slice(0, -1)}/${"e".repeat(22)}`,
+      user,
+    ];
+    for (const name of [left, ...others]) {
+      memory.objects.set(name, bytes);
+    }
+    const before = [...memory.objects.keys()].filter((name) => !name.startsWith(`${user}/`)).sort();
+
+    // Nothing is swept for a user whose purge has not completed: neither one who only asked, nor one whose purge stopped before its rows went.
+    await askDeletion(person);
+    await backend.purge();
+    expect(memory.objects.has(left)).toBe(true);
+    backend.clock.now += WAIT;
+    bucket.failing = true;
+    try {
+      expect(await backend.purge()).toMatchObject({ purged: 0 });
+    } finally {
+      bucket.failing = false;
+    }
+    expect(memory.objects.has(left)).toBe(true);
+
+    expect(await backend.purge()).toMatchObject({ purged: 1, wiped: 1 });
+    expect([...memory.objects.keys()].sort()).toEqual(before);
+    expect(await sweepsWaiting()).toEqual([]);
+    expect(backend.logged.filter((line) => line.event === "deletion.swept")).toContainEqual({ event: "deletion.swept", fields: { user, objects: 1 } });
+    for (const name of others) {
+      memory.objects.delete(name);
+    }
+  });
+
+  it("removes an object that landed between the bucket's removal and the rows' delete", async () => {
+    const person = await newPerson();
+    const user = userOf(person);
+    await askDeletion(person);
+    backend.clock.now += WAIT;
+    const late = `${user}/${"f".repeat(22)}`;
+    // The billing step runs after the bucket's removal and before the rows go.
+    await backend.pool.query("INSERT INTO api.billing_accounts (user_id, customer_id, created) VALUES ($1, 'cus_late', $2)", [user, backend.clock.now]);
+    const purged = await purgeDue(
+      {
+        pool: backend.pool,
+        blobs: store,
+        wipe,
+        email: undefined,
+        log: { event: () => undefined },
+        endCustomer: async () => void memory.objects.set(late, new Uint8Array([1])),
+        endRenewal: "closed",
+      },
+      backend.clock.now,
+    );
+    expect(purged).toMatchObject({ purged: 1, wiped: 1 });
+    expect(memory.objects.has(late)).toBe(false);
+  });
+
+  it("wipes at the edge whether or not the bucket lists, and sweeps again each pass until it does, keeping the user's id for the sweep only until then", async () => {
+    const person = await newPerson();
+    const user = userOf(person);
+    const left = `${user}/${"g".repeat(22)}`;
+    memory.objects.set(left, new Uint8Array([1]));
+    await askDeletion(person);
+    backend.clock.now += WAIT;
+    const now = backend.clock.now;
+    const kept = async () => (await backend.pool.query("SELECT user_id, wiped FROM api.deleted_accounts WHERE account = $1", [person.account])).rows;
+    edge.wipes = [];
+    bucket.unlisted = () => true;
+    try {
+      expect(await backend.purge()).toMatchObject({ purged: 1, wiped: 1, waiting: 0 });
+      expect(await kept()).toEqual([{ user_id: null, wiped: now }]);
+      expect(await sweepsWaiting()).toEqual([{ user_id: user, tried: now }]);
+      expect(backend.logged).toContainEqual({ event: "deletion.sweep_failed", fields: { user, err_name: "Error" } });
+      backend.clock.now += 60_000;
+      expect(await backend.purge()).toMatchObject({ purged: 0, wiped: 0, waiting: 0 });
+      expect(await sweepsWaiting()).toEqual([{ user_id: user, tried: now + 60_000 }]);
+    } finally {
+      bucket.unlisted = () => false;
+    }
+    expect(edge.wipes).toEqual([{ user, account: person.account }]);
+    expect(memory.objects.has(left)).toBe(true);
+
+    await backend.purge();
+    expect(memory.objects.has(left)).toBe(false);
+    expect(await sweepsWaiting()).toEqual([]);
+  });
+
+  it("sweeps while the edge can't wipe: neither step waits on the other", async () => {
+    const person = await newPerson();
+    const left = `${userOf(person)}/${"h".repeat(22)}`;
+    memory.objects.set(left, new Uint8Array([1]));
+    await askDeletion(person);
+    backend.clock.now += WAIT;
+    edge.answer = { ok: false, status: 503 };
+    try {
+      expect(await backend.purge()).toMatchObject({ purged: 1, wiped: 0, waiting: 1 });
+    } finally {
+      edge.answer = { ok: true };
+    }
+    expect(memory.objects.has(left)).toBe(false);
+    expect(await sweepsWaiting()).toEqual([]);
+    expect(await backend.purge()).toMatchObject({ wiped: 1, waiting: 0 });
+  });
+
+  it("lets no failing sweep hold up a newer deletion: 120 that can't be listed, and the newer one is wiped, then swept; once the bucket lists, all are", async () => {
+    const stuck = Array.from({ length: 120 }, () => encodeBase64url(freshNonce()));
+    const nameOf = (user: string): string => `${user}/${"i".repeat(22)}`;
+    for (const [index, user] of stuck.entries()) {
+      memory.objects.set(nameOf(user), new Uint8Array([1]));
+      // Purged and wiped long ago, each sweep tried since and failed.
+      await backend.pool.query("INSERT INTO api.purge_sweeps (user_id, purged, tried) VALUES ($1, $2, $3)", [user, index, backend.clock.now - 1000 + index]);
+    }
+    const person = await newPerson();
+    memory.objects.set(nameOf(userOf(person)), new Uint8Array([1]));
+    await askDeletion(person);
+    backend.clock.now += WAIT;
+    edge.wipes = [];
+    try {
+      bucket.unlisted = () => true;
+      expect(await backend.purge()).toMatchObject({ purged: 1, wiped: 1, waiting: 0 });
+      expect(edge.wipes).toEqual([{ user: userOf(person), account: person.account }]);
+      expect(await sweepsWaiting()).toHaveLength(121);
+
+      // The bucket lists again, but for the 120: a deletion not tried yet goes before every one that failed.
+      const newer = await newPerson();
+      memory.objects.set(nameOf(userOf(newer)), new Uint8Array([1]));
+      await askDeletion(newer);
+      backend.clock.now += WAIT;
+      bucket.unlisted = (owner) => stuck.includes(owner);
+      const from = backend.logged.length;
+      expect(await backend.purge()).toMatchObject({ purged: 1, wiped: 1, waiting: 0 });
+      expect(memory.objects.has(nameOf(userOf(newer)))).toBe(false);
+      // One failure ends the step, and the next pass starts with another user's: the one longest since its last try.
+      backend.clock.now += 60_000;
+      await backend.purge();
+      const failed = backend.logged.slice(from).filter((line) => line.event === "deletion.sweep_failed");
+      expect(failed.map((line) => line.fields.user)).toEqual(stuck.slice(0, 2));
+    } finally {
+      bucket.unlisted = () => false;
+    }
+
+    await backend.purge();
+    await backend.purge();
+    expect(await sweepsWaiting()).toEqual([]);
+    expect([...stuck, userOf(person)].filter((user) => memory.objects.has(nameOf(user)))).toEqual([]);
+  });
+
+  it("keeps no purged user's id for a sweep where there is no store to sweep", async () => {
+    const person = await newPerson();
+    await askDeletion(person);
+    backend.clock.now += WAIT;
+    const deps = {
+      pool: backend.pool,
+      blobs: undefined,
+      wipe: () => Promise.resolve({ ok: true } as const),
+      email: undefined,
+      log: { event: () => undefined },
+      endCustomer: "closed",
+      endRenewal: "closed",
+    } as const;
+    expect(await purgeDue(deps, backend.clock.now)).toMatchObject({ purged: 1, wiped: 1, waiting: 0 });
+    expect(await sweepsWaiting()).toEqual([]);
   });
 
   it("asks the edge again each pass until it wipes, keeping the purged user's id only until then", async () => {

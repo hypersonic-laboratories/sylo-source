@@ -96,7 +96,7 @@ describe("the session's sources", () => {
     });
     engine.playItem(clip);
     await drain();
-    backend.status({ positionMs: 170_000, playing: true, didJustFinish: false });
+    backend.status({ positionMs: 170_000, playing: true, waiting: false, didJustFinish: false });
     engine.dispose();
     await drain();
     expect(sent.flat()).toEqual([]);
@@ -157,14 +157,14 @@ describe("chat audio to the global player, and across tabs", () => {
     expect(state?.current?.id).toBe(clip.id);
     expect(state?.status).toBe("playing");
     // the card's own press again pauses the same item, never a second play
-    backend.status({ positionMs: 48_000, playing: true, didJustFinish: false });
+    backend.status({ positionMs: 48_000, playing: true, waiting: false, didJustFinish: false });
     expect(timeLine(useAudioNow.getState().state?.positionMs ?? 0, clip.durationMs, 390)).toBe("0:48 / 3:00");
     // the person goes from Chat to Drive to Settings: no route owns or stops the session, and the global dock is drawn on each but Chat (the composer carries it there)
     for (const route of ["/mepedia", "/library", "/settings", "/music"]) {
       expect(dockOwnedElsewhere(route)).toBe(false);
     }
     expect(dockOwnedElsewhere("/chat")).toBe(true);
-    backend.status({ positionMs: 52_000, playing: true, didJustFinish: false });
+    backend.status({ positionMs: 52_000, playing: true, waiting: false, didJustFinish: false });
     expect(useAudioNow.getState().state?.status).toBe("playing");
     expect(useAudioNow.getState().state?.positionMs).toBe(52_000);
     await toggleAudio(clip);

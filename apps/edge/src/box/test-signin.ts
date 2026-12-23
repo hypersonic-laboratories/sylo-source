@@ -204,7 +204,7 @@ export class FakeBox implements BoxPlatform {
   }
 }
 
-function sessionOf(person: TestPerson, frames: readonly ServerFrame[], sub?: "profile" | "connectors" | "files"): ClientFrame {
+function sessionOf(person: TestPerson, frames: readonly ServerFrame[], sub?: "profile" | "connectors" | "files" | "logins"): ClientFrame {
   const found = frames.find((each) => each.type === "welcome");
   const key = found?.type === "welcome" ? found.activationKey : undefined;
   if (key === undefined) {
@@ -255,6 +255,8 @@ export interface SetUpOptions {
   readonly minor?: number;
   /** The person's account lists `files` (`listed`), and the phone has also sent a sub-intent naming it (`granted`); neither by default. */
   readonly files?: "listed" | "granted";
+  /** The person's account lists the vault and `logins`, and the phone has sent a sub-intent naming `logins`: a login kept "On its own" is filled by the pod. */
+  readonly logins?: true;
   /**
    * The person's account runs in the object the tests bind as `ModesSylo` (vitest.main.ts).
    */
@@ -270,7 +272,8 @@ export interface SetUpOptions {
  * file's: it answers the backend's requests in place of the network and returns what the Worker logs, as only a test file may touch fetch.
  */
 export async function setUp(mocked: Mocked, serve: (backend: TestBackend) => readonly string[], site: string, options: SetUpOptions = {}): Promise<World> {
-  const person = new TestPerson(["connectors", "conversation", "core", ...(options.files === undefined ? [] : ["files"]), "profile"]);
+  const [files, logins, vault] = [options.files === undefined ? [] : ["files"], options.logins ? ["logins"] : [], options.logins ? ["vault"] : []];
+  const person = new TestPerson(["connectors", "conversation", "core", ...files, ...logins, "profile", ...vault]);
   // A running box keeps its object's alarm coming every 4 minutes (KEEPALIVE_MS). One left pending when the file ends holds the next file back
   // until it fires: 4 minutes of an edge shard's run on CI.
   const via = options.modes === undefined ? env : { ...env, SYLO: (env as unknown as { SYLO_MODES: typeof env.SYLO }).SYLO_MODES };
@@ -300,6 +303,9 @@ export async function setUp(mocked: Mocked, serve: (backend: TestBackend) => rea
   const phone = await connect(person.name, via);
   const welcome = await phone.open(0, minor, options.client, options.caps);
   phone.send(sessionOf(person, welcome), sessionOf(person, welcome, "profile"), ...(options.files === "granted" ? [sessionOf(person, welcome, "files")] : []));
+  if (options.logins) {
+    phone.send(sessionOf(person, welcome, "logins"));
+  }
   await phone.drain();
   const laptop = await connect(person.name, via);
   await laptop.open(0, minor, options.client, options.caps);

@@ -1,0 +1,446 @@
+[
+  {
+    "name": "aead",
+    "version": "0.6.1",
+    "license": "MIT OR Apache-2.0",
+    "url": "https://github.com/RustCrypto/traits"
+  },
+  {
+    "name": "anyhow",
+    "version": "1.0.104",
+    "license": "MIT OR Apache-2.0",
+    "url": "https://github.com/dtolnay/anyhow"
+  },
+  {
+    "name": "argon2",
+    "version": "0.6.0",
+    "license": "MIT OR Apache-2.0",
+    "url": "https://github.com/RustCrypto/password-hashes"
+  },
+  {
+    "name": "base16ct",
+    "version": "1.0.0",
+    "license": "Apache-2.0 OR MIT",
+    "url": "https://github.com/RustCrypto/formats"
+  },
+  {
+    "name": "base64ct",
+    "version": "1.8.3",
+    "license": "Apache-2.0 OR MIT",
+    "url": "https://github.com/RustCrypto/formats"
+  },
+  {
+    "name": "bitflags",
+    "version": "2.13.2",
+    "license": "MIT OR Apache-2.0",
+    "url": "https://github.com/bitflags/bitflags"
+  },
+  {
+    "name": "blake2",
+    "version": "0.11.0",
+    "license": "MIT OR Apache-2.0",
+    "url": "https://github.com/RustCrypto/hashes"
+  },
+  {
+    "name": "block-buffer",
+    "version": "0.12.1",
+    "license": "MIT OR Apache-2.0",
+    "url": "https://github.com/RustCrypto/utils"
+  },
+  {
+    "name": "bytes",
+    "version": "1.12.1",
+    "license": "MIT",
+    "url": "https://github.com/tokio-rs/bytes"
+  },
+  {
+    "name": "cfg-if",
+    "version": "1.0.5",
+    "license": "MIT OR Apache-2.0",
+    "url": "https://github.com/rust-lang/cfg-if"
+  },
+  {
+    "name": "chacha20",
+    "version": "0.10.2",
+    "license": "MIT OR Apache-2.0",
+    "url": "https://github.com/RustCrypto/stream-ciphers"
+  },
+  {
+    "name": "chacha20poly1305",
+    "version": "0.11.0",
+    "license": "Apache-2.0 OR MIT",
+    "url": "https://github.com/RustCrypto/AEADs"
+  },
+  {
+    "name": "cipher",
+    "version": "0.5.2",
+    "license": "MIT OR Apache-2.0",
+    "url": "https://github.com/RustCrypto/traits"
+  },
+  {
+    "name": "cmov",
+    "version": "0.5.4",
+    "license": "Apache-2.0 OR MIT",
+    "url": "https://github.com/RustCrypto/utils"
+  },
+  {
+    "name": "const-oid",
+    "version": "0.10.2",
+    "license": "Apache-2.0 OR MIT",
+    "url": "https://github.com/RustCrypto/formats"
+  },
+  {
+    "name": "cpubits",
+    "version": "0.1.1",
+    "license": "MIT OR Apache-2.0",
+    "url": "https://github.com/RustCrypto/utils"
+  },
+  {
+    "name": "cpufeatures",
+    "version": "0.3.1",
+    "license": "MIT OR Apache-2.0",
+    "url": "https://github.com/RustCrypto/utils"
+  },
+  {
+    "name": "crypto-bigint",
+    "version": "0.7.9",
+    "license": "Apache-2.0 OR MIT",
+    "url": "https://github.com/RustCrypto/crypto-bigint"
+  },
+  {
+    "name": "crypto-common",
+    "version": "0.2.2",
+    "license": "MIT OR Apache-2.0",
+    "url": "https://github.com/RustCrypto/traits"
+  },
+  {
+    "name": "ctutils",
+    "version": "0.4.5",
+    "license": "Apache-2.0 OR MIT",
+    "url": "https://github.com/RustCrypto/utils"
+  },
+  {
+    "name": "curve25519-dalek",
+    "version": "5.1.0",
+    "license": "BSD-3-Clause",
+    "url": "https://github.com/dalek-cryptography/curve25519-dalek/tree/main/curve25519-dalek"
+  },
+  {
+    "name": "der",
+    "version": "0.8.2",
+    "license": "Apache-2.0 OR MIT",
+    "url": "https://github.com/RustCrypto/formats"
+  },
+  {
+    "name": "digest",
+    "version": "0.11.3",
+    "license": "MIT OR Apache-2.0",
+    "url": "https://github.com/RustCrypto/traits"
+  },
+  {
+    "name": "ecdsa",
+    "version": "0.17.1",
+    "license": "Apache-2.0 OR MIT",
+    "url": "https://github.com/RustCrypto/signatures"
+  },
+  {
+    "name": "ed25519",
+    "version": "3.0.0",
+    "license": "Apache-2.0 OR MIT",
+    "url": "https://github.com/RustCrypto/signatures"
+  },
+  {
+    "name": "ed25519-dalek",
+    "version": "3.0.0",
+    "license": "BSD-3-Clause",
+    "url": "https://github.com/dalek-cryptography/curve25519-dalek/tree/main/ed25519-dalek"
+  },
+  {
+    "name": "elliptic-curve",
+    "version": "0.14.3",
+    "license": "Apache-2.0 OR MIT",
+    "url": "https://github.com/RustCrypto/traits"
+  },
+  {
+    "name": "equivalent",
+    "version": "1.0.2",
+    "license": "Apache-2.0 OR MIT",
+    "url": "https://github.com/indexmap-rs/equivalent"
+  },
+  {
+    "name": "errno",
+    "version": "0.3.14",
+    "license": "MIT OR Apache-2.0",
+    "url": "https://github.com/lambda-fairy/rust-errno"
+  },
+  {
+    "name": "fastrand",
+    "version": "2.5.0",
+    "license": "Apache-2.0 OR MIT",
+    "url": "https://github.com/smol-rs/fastrand"
+  },
+  {
+    "name": "ff",
+    "version": "0.14.0",
+    "license": "MIT OR Apache-2.0",
+    "url": "https://github.com/zkcrypto/ff"
+  },
+  {
+    "name": "getrandom",
+    "version": "0.2.17",
+    "license": "MIT OR Apache-2.0",
+    "url": "https://github.com/rust-random/getrandom"
+  },
+  {
+    "name": "getrandom",
+    "version": "0.4.3",
+    "license": "MIT OR Apache-2.0",
+    "url": "https://github.com/rust-random/getrandom"
+  },
+  {
+    "name": "group",
+    "version": "0.14.0",
+    "license": "MIT OR Apache-2.0",
+    "url": "https://github.com/zkcrypto/group"
+  },
+  {
+    "name": "hashbrown",
+    "version": "0.17.1",
+    "license": "MIT OR Apache-2.0",
+    "url": "https://github.com/rust-lang/hashbrown"
+  },
+  {
+    "name": "heck",
+    "version": "0.5.0",
+    "license": "MIT OR Apache-2.0",
+    "url": "https://github.com/withoutboats/heck"
+  },
+  {
+    "name": "hkdf",
+    "version": "0.13.0",
+    "license": "MIT OR Apache-2.0",
+    "url": "https://github.com/RustCrypto/KDFs/"
+  },
+  {
+    "name": "hmac",
+    "version": "0.13.0",
+    "license": "MIT OR Apache-2.0",
+    "url": "https://github.com/RustCrypto/MACs"
+  },
+  {
+    "name": "hpke",
+    "version": "0.14.1",
+    "license": "MIT OR Apache-2.0",
+    "url": "https://github.com/rozbb/rust-hpke"
+  },
+  {
+    "name": "hybrid-array",
+    "version": "0.4.15",
+    "license": "MIT OR Apache-2.0",
+    "url": "https://github.com/RustCrypto/hybrid-array"
+  },
+  {
+    "name": "indexmap",
+    "version": "2.14.2",
+    "license": "Apache-2.0 OR MIT",
+    "url": "https://github.com/indexmap-rs/indexmap"
+  },
+  {
+    "name": "inout",
+    "version": "0.2.2",
+    "license": "MIT OR Apache-2.0",
+    "url": "https://github.com/RustCrypto/utils"
+  },
+  {
+    "name": "libc",
+    "version": "0.2.189",
+    "license": "MIT OR Apache-2.0",
+    "url": "https://github.com/rust-lang/libc"
+  },
+  {
+    "name": "linux-raw-sys",
+    "version": "0.12.1",
+    "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
+    "url": "https://github.com/sunfishcode/linux-raw-sys"
+  },
+  {
+    "name": "num-traits",
+    "version": "0.2.19",
+    "license": "MIT OR Apache-2.0",
+    "url": "https://github.com/rust-num/num-traits"
+  },
+  {
+    "name": "once_cell",
+    "version": "1.21.4",
+    "license": "MIT OR Apache-2.0",
+    "url": "https://github.com/matklad/once_cell"
+  },
+  {
+    "name": "p256",
+    "version": "0.14.0",
+    "license": "Apache-2.0 OR MIT",
+    "url": "https://github.com/RustCrypto/elliptic-curves"
+  },
+  {
+    "name": "poly1305",
+    "version": "0.9.1",
+    "license": "Apache-2.0 OR MIT",
+    "url": "https://github.com/RustCrypto/universal-hashes"
+  },
+  {
+    "name": "primefield",
+    "version": "0.14.0",
+    "license": "Apache-2.0 OR MIT",
+    "url": "https://github.com/RustCrypto/elliptic-curves"
+  },
+  {
+    "name": "primeorder",
+    "version": "0.14.0",
+    "license": "Apache-2.0 OR MIT",
+    "url": "https://github.com/RustCrypto/elliptic-curves"
+  },
+  {
+    "name": "rand_core",
+    "version": "0.10.1",
+    "license": "MIT OR Apache-2.0",
+    "url": "https://github.com/rust-random/rand_core"
+  },
+  {
+    "name": "rfc6979",
+    "version": "0.6.0",
+    "license": "Apache-2.0 OR MIT",
+    "url": "https://github.com/RustCrypto/signatures"
+  },
+  {
+    "name": "ring",
+    "version": "0.17.14",
+    "license": "Apache-2.0 AND ISC",
+    "url": "https://github.com/briansmith/ring"
+  },
+  {
+    "name": "rustix",
+    "version": "1.1.6",
+    "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
+    "url": "https://github.com/bytecodealliance/rustix"
+  },
+  {
+    "name": "rustls",
+    "version": "0.23.46",
+    "license": "Apache-2.0 OR ISC OR MIT",
+    "url": "https://github.com/rustls/rustls"
+  },
+  {
+    "name": "rustls-pki-types",
+    "version": "1.15.1",
+    "license": "MIT OR Apache-2.0",
+    "url": "https://github.com/rustls/pki-types"
+  },
+  {
+    "name": "rustls-webpki",
+    "version": "0.103.16",
+    "license": "ISC",
+    "url": "https://github.com/rustls/webpki"
+  },
+  {
+    "name": "sec1",
+    "version": "0.8.1",
+    "license": "Apache-2.0 OR MIT",
+    "url": "https://github.com/RustCrypto/formats"
+  },
+  {
+    "name": "sha1",
+    "version": "0.11.0",
+    "license": "MIT OR Apache-2.0",
+    "url": "https://github.com/RustCrypto/hashes"
+  },
+  {
+    "name": "sha2",
+    "version": "0.11.0",
+    "license": "MIT OR Apache-2.0",
+    "url": "https://github.com/RustCrypto/hashes"
+  },
+  {
+    "name": "signature",
+    "version": "3.0.0",
+    "license": "Apache-2.0 OR MIT",
+    "url": "https://github.com/RustCrypto/traits"
+  },
+  {
+    "name": "static_assertions",
+    "version": "1.1.0",
+    "license": "MIT OR Apache-2.0",
+    "url": "https://github.com/nvzqz/static-assertions-rs"
+  },
+  {
+    "name": "subtle",
+    "version": "2.6.1",
+    "license": "BSD-3-Clause",
+    "url": "https://github.com/dalek-cryptography/subtle"
+  },
+  {
+    "name": "tempfile",
+    "version": "3.27.0",
+    "license": "MIT OR Apache-2.0",
+    "url": "https://github.com/Stebalien/tempfile"
+  },
+  {
+    "name": "typenum",
+    "version": "1.20.1",
+    "license": "MIT OR Apache-2.0",
+    "url": "https://github.com/paholg/typenum"
+  },
+  {
+    "name": "uniffi",
+    "version": "0.31.2",
+    "license": "MPL-2.0",
+    "url": "https://github.com/mozilla/uniffi-rs/tree/v0.31.2"
+  },
+  {
+    "name": "uniffi_core",
+    "version": "0.31.2",
+    "license": "MPL-2.0",
+    "url": "https://github.com/mozilla/uniffi-rs/tree/v0.31.2"
+  },
+  {
+    "name": "uniffi_pipeline",
+    "version": "0.31.2",
+    "license": "MPL-2.0",
+    "url": "https://github.com/mozilla/uniffi-rs/tree/v0.31.2"
+  },
+  {
+    "name": "universal-hash",
+    "version": "0.6.1",
+    "license": "MIT OR Apache-2.0",
+    "url": "https://github.com/RustCrypto/traits"
+  },
+  {
+    "name": "untrusted",
+    "version": "0.9.0",
+    "license": "ISC",
+    "url": "https://github.com/briansmith/untrusted"
+  },
+  {
+    "name": "webpki-roots",
+    "version": "1.0.10",
+    "license": "CDLA-Permissive-2.0",
+    "url": "https://github.com/rustls/webpki-roots"
+  },
+  {
+    "name": "wnaf",
+    "version": "0.14.1",
+    "license": "Apache-2.0 OR MIT",
+    "url": "https://github.com/RustCrypto/elliptic-curves"
+  },
+  {
+    "name": "x25519-dalek",
+    "version": "3.0.0",
+    "license": "BSD-3-Clause",
+    "url": "https://github.com/dalek-cryptography/curve25519-dalek/tree/main/x25519-dalek"
+  },
+  {
+    "name": "zeroize",
+    "version": "1.8.2",
+    "license": "Apache-2.0 OR MIT",
+    "url": "https://github.com/RustCrypto/utils"
+  }
+]

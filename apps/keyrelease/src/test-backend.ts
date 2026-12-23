@@ -5,14 +5,15 @@
 import { type BundleChain, type DevDevice, SyloCrypto, type TapeMap } from "@sylo/crypto";
 import cryptoModule from "@sylo/crypto/sylo_crypto.wasm";
 import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
+import { vi } from "vitest";
 
 /** The backend the tests' objects reach, as the test bindings name it. */
 export const TEST_BACKEND_URL = "https://backend.example.invalid";
 /** The Worker's service key in the test bindings: a seed of nines, by this name. */
 const SERVICE_KEY_NAME = "keyrelease-test";
-const SERVICE_SEED_BYTE = 9;
+export const SERVICE_SEED_BYTE = 9;
 /** The Worker's generation 1 master secret in the test bindings: 32 fives. */
-const MASTER_BYTE = 5;
+export const MASTER_BYTE = 5;
 export const MINUTE = 60_000;
 export const HOUR = 3_600_000;
 
@@ -21,6 +22,47 @@ export function ok<T extends { readonly ok: boolean }>(result: T): Extract<T, { 
     throw new Error(`refused: ${JSON.stringify(result)}`);
   }
   return result as Extract<T, { ok: true }>;
+}
+
+/** Catches every console line from here to the test's end, by any method, as Workers Logs keep them all: what was written so far, as text. */
+export function watchConsole(): () => string[] {
+  const methods = ["log", "error", "warn", "info", "debug", "trace"] as const;
+  const spies = methods.map((method) => vi.spyOn(console, method).mockImplementation(() => undefined));
+  return () => spies.flatMap((spy) => spy.mock.calls).map((parts) => parts.map(textOfPart).join(" "));
+}
+
+/** A console argument as text. An Error, at any depth, is its own fields and its name, message, stack and cause, which JSON leaves out of it. */
+function textOfPart(part: unknown): string {
+  if (typeof part === "string") {
+    return part;
+  }
+  const seen = new Set<unknown>();
+  const text = JSON.stringify(part, (_key, value: unknown) => {
+    if (!(value instanceof Error)) {
+      return value;
+    }
+    if (seen.has(value)) {
+      return "(an error above)";
+    }
+    seen.add(value);
+    const { name, message, stack, cause } = value;
+    return { ...value, name, message, stack, cause };
+  });
+  return text ?? String(part);
+}
+
+/** The texts a value would be read by in a line: its first 12 bytes in each spelling, so that a line which cut it short is found too. */
+export function textsOf(value: Uint8Array): string[] {
+  const start = value.subarray(0, 12);
+  const hex = Array.from(start, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return [encodeBase64url(start), btoa(String.fromCharCode(...start)), hex, hex.toUpperCase(), start.join(",")];
+}
+
+/** The names of the values a line, or several, holds. */
+export function foundIn(text: string, values: Readonly<Record<string, Uint8Array>>): string[] {
+  return Object.entries(values)
+    .filter(([, value]) => textsOf(value).some((each) => text.includes(each)))
+    .map(([name]) => name);
 }
 
 /** The Worker's public keys, as a build's key set carries them: from the test bindings' master secret. */

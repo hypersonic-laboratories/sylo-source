@@ -13,7 +13,10 @@ what. It describes the design being built; not every part exists yet.
   parts of your data, for what, and until when.
 - **Background work,** such as a routine at 07:00 while your phone sleeps, gets its keys from a separate **key-release Worker**. It hands them over
   only when the routine is due and within the budget you signed, and every release shows in your Unlock Log.
-- **A send to other people and a payment** need an **approval** signed on your device. The model can't grant one. Nothing else waits for you: what you asked for runs.
+- **Entering a card to pay** needs an **approval** signed on your device. The model can't grant one. A few other things ask you
+  first: a change to the Vault or to your devices, a routine you sign, a login set to "Ask me first" or used on another page of its site, a call at
+  Conservative, an action you asked to see first, and on a linked Mac a payment word, Sylo's own install step or a folder set to Ask. The rest of what
+  you asked for runs, a send to other people included.
 - **An account starts on a phone or the desktop app.** Every other device, and every browser, joins through one already signed in, by
   scanning a QR or typing the short code under it. A browser holds no keys: the device that approves it signs a **grant** for 12 hours or
   30 days, and your Sylo reads under it only while that browser is connected.
@@ -165,8 +168,8 @@ TypeScript calls it and runs no protocol crypto of its own.
   A run that yields its slice (after about 3 minutes of steps) is driven again through the same place at once: inside the alarm's drive while that
   has a minute of its slice left, else by the next alarm. It never waits for a fresh alarm that cannot start while the open one lingers.
 - **Sleep takes the keys.** The object's memory is discarded when it hibernates (seconds after it goes idle with nothing pending), when it's evicted,
-  and on every deploy. Released keys go with it, which is the point. While you're chatting it stays awake, and it drops the keys a few minutes after
-  you go quiet.
+  and on every deploy. Released keys go with it, which is the point. It holds the keys while any of your devices or a linked computer is connected, and drops them an hour
+  after the last one goes and its work ends (`IDLE_TAIL_MS`, `apps/edge/src/sylo-timing.ts`).
 - **Storage** holds only sealed checkpoints (the transcript, run state) and content-free metadata (run ids, statuses, the schedule, timestamps).
   Sealing uses public keys, so writing needs no secret. Durable data goes on to the backend as sealed changesets; the object's copy is a working
   cache.
@@ -333,7 +336,7 @@ unseal keys and presents it to the backend to read sealed data.
 
 | Intent | Signed by | When | Scopes | Lifetime |
 |---|---|---|---|---|
-| Session | The background key, silently, while you use the app | Opening the app, sending, a rekey | `core`, `conversation` | Renewed while you use the app; keys dropped a few minutes after you go quiet |
+| Session | The background key, silently, while you use the app | Opening the app, sending, a rekey | `core`, `conversation` | Renewed while a device is connected; keys dropped an hour after the last one goes |
 | Sub-intent | The background key within your policy, otherwise a tap | Your Sylo needs mail, files or a connector mid-chat | The one scope asked for | The session's |
 | Routine | A presence key; the first deposit is a described tap | Creating or widening a routine | Declared by the routine | Until cancelled; renewed each epoch while you're around |
 | Task | A presence key, within a ceiling you set | Delegating work that will outlive the app | Declared when delegated | Until the task ends or reaches its ceiling |
@@ -373,10 +376,9 @@ open anything. It doesn't protect against someone who controls both our Cloudfla
   object, so what goes out is what you approved. The [commands spec](../specs/commands/v1.md) and the [client protocol](../specs/client-protocol/v1.md)
   have the details.
 - **Work that read from outside is not limited.** There is no limited work: a send, a share, an invitation, a program on your Sylo's computer, a delete or a coding session runs when the person asked for it, whatever an email, a page or a file said. What bounds it is who the person is (identity, decided at the door) and the pillars of [`AGENTS.md`](../../AGENTS.md).
-- **Transcendence** acts first and tells the person after, as every level now does for a send; what it still changes is that a call the person's
-  signed envelope covers goes out with no card, and a sign-in is filled by itself. A payment and the Vault still need the person's device at
-  every level, a call goes out with no card only under that envelope, a change to the account (a delegate, mail forwarding, a recovery address,
-  a password) is always handed back, and an action the person asked to see first still opens its card (commands spec, rule 72).
+- **The autonomy level** decides one thing here: at Conservative a call opens its card first, and at Proactive and Transcendence it is placed at once
+  (`#opensCard`, `apps/edge/src/approvals.ts`; a level that can't be read is Proactive's). Entering a card and a change to the Vault need the person's
+  device at every level, and an action the person asked to see first still opens its card (commands spec, rule 72).
 
 ## Follow-ups and acts
 
@@ -399,27 +401,26 @@ A step a check sends back (the promise check: "you said it was done, and no comm
   Notion), whether it goes through Composio, and whether it lapsed, so your Sylo can name your connected apps to the model without keys. Never
   the account, its label or anything of its data; it goes with the record, and with everything else when your account is deleted.
 - **Site logins and codes** reach a page only from one of the person's own sources and never through the model. When the browser box refuses
-  a sign-in or code field, your Sylo asks the person's devices for it, and the person's autonomy level decides whether they are asked first:
-  at Transcendence it signs in by itself and tells them afterwards, at Proactive and Conservative the sign-in card in the chat asks once and
-  one tap is the approval, and with nothing on file the person types the code into the card. The sources:
+  a sign-in or code field, your Sylo asks the person's devices for it. At every level it signs in by itself where it can and tells them afterwards; a login set to
+  "Ask me first", and a first use on another page of a login's site, ask on their device; with nothing on file the person types the code into
+  the card. The sources:
   - **A Vault login** the phone (or any full device) holds for that origin's domain. The device seals it to the box's filler, or to a paired
     Chrome's signed key, for that one fill; the filler checks the live frame's origin before and after it types, the fields stay unreadable
-    afterwards, and the box wipes the value from every result before it leaves. At Transcendence one login for the origin's domain fills with no
-    tap; a login for another port, or several logins, ask. The level alone decides it, the same for every login and every browser of the
-    person's own, a paired Chrome or the cloud's: there is no second switch for where a login may fill, and a login fills only on its own saved site.
-  - **An authenticator code**, worked out on the device from a seed its Vault keeps and sealed to the filler like a login; by itself at
-    Transcendence when one seed takes in the exact origin.
+    afterwards, and the box wipes the value from every result before it leaves. It fills with no tap on the login's own saved
+    pages and their `www.` twin, the same in a paired Chrome as in the cloud's browser (`packages/protocol/src/client/signin-by-itself.ts`).
+  - **The sealed copy of a login** set to fill on its own, kept by your Sylo for when no device answers (`apps/edge/src/box/pod-fill.ts`).
+    The crypto core turns it into a seal for the filler; no code outside the core sees the password.
+  - **An authenticator code**, worked out on the device from a seed its Vault keeps and sealed to the filler like a login; by itself
+    when a seed takes in the exact origin.
   - **An emailed code**, taken by your Sylo's own code, never the model's: it reads the person's mail through the mail connectors, every
     connected mailbox, inbox and spam, for mail from the site's registrable domain received after the task's last action on the page,
-    takes the one code there, seals it to the filler (or a paired Chrome's signed key, checked first) at once and keeps nothing. At
-    Transcendence the look starts when the code request opens; below it, at the person's tap on the card. It looks for about three minutes,
+    takes the one code there, seals it to the filler (or a paired Chrome's signed key, checked first) at once and keeps nothing. It looks for about three minutes,
     then the task is told no code came and the person can type it on the card.
   - **An emailed sign-in link**, found the same way and opened by the box in the task's tab, never shown to the model.
   A code from a text message, and a push approval, stay with the person, who types the code in the card's form or approves on their own
   device. A site the person lists as never filled is not filled, at any level: the person takes
-  over there. The model reads only that the field is filled; the `mail` actions themselves strip one-time codes, password-reset links and
-  sign-in links from what the model reads, putting `[code hidden]` and `[link hidden]` in their place ([connectors
-  spec](../specs/connectors/v1.md), rules 31 to 37). Your Sylo never learns which logins the Vault holds. A login typed on the phone is kept
+  over there. The model reads only that the field is filled. The person's mail itself is read as written: a code or a sign-in link in a mail the
+  model opens is not hidden from it. Your Sylo never learns which logins the Vault holds, but for the ones it keeps a sealed copy of. A login typed on the phone is kept
   only if the person says so.
 - **Importing logins** from another password manager happens on the phone alone: the person picks the export file, the phone reads it and
   seals each login as a `vault` record, and the file never leaves the phone or reaches the backend or your Sylo. It reads the CSV exports
@@ -447,17 +448,18 @@ A step a check sends back (the promise check: "you said it was done, and no comm
 | What | From | Held in | How long |
 |---|---|---|---|
 | Its activation key pair | Made when the object starts | An instance field | Until it sleeps, restarts or is evicted |
-| A session intent and the scope keys sealed to it | Your device | Instance fields | Until you've been quiet a few minutes, or it sleeps |
+| A session intent and the scope keys sealed to it | Your device | Instance fields | Until an hour after your last device or linked computer goes, or it sleeps |
 | A routine or task intent and the released keys | The key-release Worker | Instance fields | The run |
 | A browser's grant and the keys released under it | The browser's proven connection; the key-release Worker | Instance fields | While that browser is connected, and two minutes after |
 | Your messages, the model's inputs and outputs | The app, the model provider | Memory; sealed at rest | The run, in memory |
 | A connector's tokens | The sealed `connectors` record, under a sub-intent | The connection made for one call | That call; never in a handler's hands, model context or output |
 | A sign-in's fill key and the seal a device answers with | The browser box, and your device | Memory, or its own storage, never opened: it holds no key that opens a seal | Until the box has taken the seal |
 | A payment from the card store: its request (merchant, amount, processor), the processor's request the box held back, with the payment's secret, the merchant's processor keys and the page's billing fields, and the processor's answer | The browser box, and the phone that approved | Memory alone, never its storage, a log or the model; the purchase's approval and outcome sealed in the run's record | The payment; the approval and outcome 120 days |
-| What a Mac you linked found for a call: a window's elements and recognized text, notes, events | That Mac, over its own connection | Memory, as any command's result; sealed at rest with the model's other inputs | The run, in memory |
+| What a Mac you linked found for a call: a window's elements and recognized text, notes, events, mail, messages, files | That Mac, over its own connection | Memory, as any command's result; sealed at rest with the chat's work | Later turns of the chat reread it, within the bounds of [`loop-history.md`](loop-history.md) and [`work-folder.md`](work-folder.md) |
 | A code from the person's mail, for one sign-in | The mail connector, under a sub-intent, at the person's tap | Memory, until it is sealed to the filler at once | The look, at most ten minutes; never its storage, a log or the model |
 | A file a page downloads in a browser task's window: its bytes | The browser box, taken in parts after each action, then dropped from the box | Memory alone, at most two files at the 10 MiB cap in one look; never a log (a log holds its type and size) or the model, which reads only the words taken from it | Until your Sylo has sealed it into the person's files, or, with no key for them yet, sealed to the scope's public key and kept in its own storage until a key comes; where files aren't kept, its words alone are kept as a document |
-| **Never** | The account root key, the data key, a `vault` secret, a saved login or its site, an authenticator's seed or its code, a card's number, expiry or code, which card paid, anything of another person's | | |
+| The copy of a login the person set to fill on its own, or one your Sylo made for a sign-up | The person's device, or the crypto core | Its own storage, sealed to `logins`, filed in the clear under the site's domain; opened only inside the crypto core, which gives back a seal for the box | Until the person takes it back |
+| **Never** | The account root key, the data key, a `vault` secret, any other saved login or its site, an authenticator's seed or its code, a card's number, expiry or code, which card paid, anything of another person's | | |
 
 ## Your Sylo's computer
 
@@ -474,8 +476,8 @@ move files with `sylo computer files`. The computer is the person's browser box:
   in `~/Sylo`, with only `PATH`, `HOME` and `LANG` in its environment, in a process group of its own that is killed whole at the run's limit
   and as it ends. Every task of the person's shares `~/Sylo`.
 - **Two kinds of run, decided at one place.** `Computers.#run` and `#start` (`apps/edge/src/computer/computers.ts`) decide for every program whether it runs
-  *offline* (the default: no network and none of the box user's home but its folder of `~/Sylo`) or *with the network* (`--network`, only for work that is not limited
-  and a folder no limited work wrote); the box enforces it with a jail and refuses any it cannot build (browser box spec, rule 161). Limited work is not refused: its run goes
+  *offline* (the default: no network and none of the box user's home but its folder of `~/Sylo`) or *with the network* (`--network`); no work counts as limited any more (every caller passes `limited: () => false`), so the
+  rules for limited work that follow are in the code and never reached. The box enforces it with a jail and refuses any it cannot build (browser box spec, rule 161). Limited work is not refused: its run goes
   offline in its folder, which is marked `steered` before anything is sent. `sylo computer mcp` is still refused while limited. A box that does not jail (below the jail's minor, or a start that answered a jailed run `unsupported`/`no_jail`, kept in `computer.jail` for that start and decided again once in the same call) keeps the old refusal for limited work, and for clean work too once any workspace or the root is `steered`, since its run sees all of `~/Sylo`. A coding session the person's work starts or feeds on the box's own code host is tainted (tool requests denied) while any workspace is `steered` (`steeredOnBox`, `Computers.steered`); one on the person's own computer is not.
 - **A task's own copy of a repo (`apps/edge/src/box/lanes.ts`).** A task that names a git repo with `--in` works in `<repo>.lane-<8 hex>`, and `sylo computer land` puts its
   commits back by fast-forward only; the record (`computer.lanes`) counts only tasks that are still running (`Runs.live`), so a record whose end a restart lost is never one a task is kept
@@ -522,29 +524,26 @@ move files with `sylo computer files`. The computer is the person's browser box:
 
 ## Your Mac
 
-A Mac you linked runs calls for your Sylo: so far a look at an app's window, and reading and changing Notes and Calendar.
-[`mac-hands.md`](mac-hands.md) has the design, and [`docs/specs/device-host/`](../specs/device-host/v1.md) the contract.
+A Mac you linked runs calls for your Sylo: it reads windows, clicks and types, works in Notes, Calendar, Mail, Messages, Contacts, WhatsApp and
+browser tabs, reads and changes files, and runs programs, the person's coding programs among them. [`mac-hands.md`](mac-hands.md) has the design
+and [`docs/specs/device-host/`](../specs/device-host/v1.md) the contract.
 
-- **The Mac decides, not your Sylo.** Each call arrives on the Mac's own connection and is checked there, in the app's native code,
-  against settings you made on that Mac: which apps, and for each whether looking, changing and deleting is allowed, asked first or
-  refused. A delete always asks, in a panel the Mac draws itself, and nothing your Sylo, the model or a page sends can answer it.
-- **An Ask says which note or event it is about.** Before it asks about deleting or changing one, the Mac reads its title from the
-  app, and shows that, never the id alone; when it can't, it refuses the call and doesn't ask. After your yes it changes only that
-  item, and only while it still is what you were shown. Text is added only to a note of plain paragraphs, as Notes would flatten any
-  other.
-- **A call is one of a fixed list of operations.** None runs a command or a script the model wrote. Notes and Calendar are worked
-  through scripts compiled into the app, which take a call's arguments as data.
-- **What leaves the Mac** is the result of a call your settings allowed: the text of a window's elements, the text recognized in a
-  picture of a window, or what a read of Notes or Calendar found. Card numbers, one-time codes and secret-like strings in it are masked
-  on the Mac first. It goes to your Sylo on Cloudflare and into the model call of that step, like any other command's result.
-- **What stays on the Mac:** the picture itself, which is read by the system's text recognition there and deleted before the call is
-  answered; a password field's value, which is never read; what the Mac read to name a note or an event in an Ask you didn't say yes
-  to; your settings, your answers, and the Mac's log of every call.
+- **The Mac checks each call itself,** in the app's native code, on its own connection: the protected apps and places, the settings the person
+  made for a folder, and whether it is paused. An app needs no setting.
+- **Few calls ask.** A control with a payment word on it, Sylo's own install step, and a folder set to Ask open a panel the Mac draws itself, which nothing
+  your Sylo, the model or a page sends can answer. A send and a delete run without asking.
+- **A call is one of a fixed list of operations.** Notes, Calendar and Mail are worked through scripts compiled into the app, which take a call's
+  arguments as data. One operation, `code_exec`, runs a program the model wrote: in the system's sandbox, with no writing and no network unless the
+  call says it changes things.
+- **What a call finds leaves the Mac:** masked of card numbers, one-time codes and secret-like strings, to your Sylo on Cloudflare and into the
+  model call of that step. A whole file handed to a site or to Files is not masked, nor is what a program sends over the network by itself.
+- **What stays on the Mac:** the picture a look takes, deleted once its text is read; a password field's value; the settings, the person's
+  answers, and the Mac's log of every call.
 
 ## Phone calls
 
-Your Sylo can phone a business for the person, from a Sylo-owned number, once they approve the call on their device or within the
-Transcendence envelope they signed. [`phone-calls.md`](phone-calls.md) has the design.
+Your Sylo can phone a business for the person, from a Sylo-owned number, when they ask. At Conservative it asks on their device first; at
+Proactive and Transcendence it places the call at once. [`phone-calls.md`](phone-calls.md) has the design.
 
 - **Telnyx runs the line and the voice,** through its AI Assistants product with our edge as the model: each turn of the call is a
   request to the edge, answered in the person's own Durable Object through the metered model layer, like any other turn.
@@ -566,7 +565,7 @@ compares the key-release Worker's receipt head with the log, so a dropped entry 
 - **One Expo codebase** (`apps/app`) for iOS, Android and a web build. A Tauri app (`apps/desktop`) wraps the web build for macOS, then Windows,
   and is a full device: its keys in the system's protected store, approvals with its biometrics, and it can start an account.
 - **On a Mac,** your Sylo can also work in the Mac's own apps when the person asks, under settings the Mac enforces itself and a panel the Mac
-  draws for every send or delete: [`mac-hands.md`](mac-hands.md) has the design.
+  draws for a payment word, Sylo's own install step and a folder set to ask: [`mac-hands.md`](mac-hands.md) has the design.
 - **The app's session lives outside its screens.** The credential, the device's keys opened for it, the tokens, the connection to your Sylo and every core
   the screens read are held by one owner (`apps/app/src/session/owner.ts`), started once per process, not by a component. Android removes the app's task
   while its process lives on, and the root layout then mounts again: the screens draw from the session as it was, and a message typed meanwhile waits in
@@ -719,7 +718,7 @@ compares the key-release Worker's receipt head with the log, so a dropped entry 
 |---|---|---|
 | Railway (backend host) | Ciphertext, wrapped deposits, your email and account data, device public keys, content-free metadata (the UTC days your account was active, kept 35 days; the daily totals of the counts hold numbers alone), the self-hosted dashboard that shows those totals, content-free error events, and the reports you choose to send us (your words, a reply you report, a screenshot), in the clear for 90 days | Nothing beyond what it stores; no key reaches the backend |
 | Cloudflare (compute host) | Your Sylo's sealed working state and content-free metadata, which names the apps you connected; anonymous counts of use in Analytics Engine (a name and a few words from a closed list, never an id or content), and for the public website a day's hash of address and browser that is written with each page view and whose salt is deleted that day; the key-release master secret, bound only to that Worker; a call's recording, sealed, until it is stored; the backups of your Sylo's box's home folder, sealed in the box to your `workspace` scope, in R2 | Your messages as they pass its TLS edge; everything your Sylo uses while it's awake, in memory; a saved login in the browser box for the moment it fills it, never in your Sylo; of a payment from the card store, the processor's request and answer in your Sylo's memory, with a test card in them, never the card |
-| Sylo's operators | What both hosts store, through their accounts; no tool shows content | Could change the code that runs, which you wouldn't see: the main limit |
+| Sylo's operators | What both hosts store, through their accounts; no tool shows content, but for the accounts a deployment lists for diagnostic traces, at most 16 whose owners agreed: what the model was given and said there, sealed to a key the team holds, for 14 days | Could change the code that runs, which you wouldn't see: the main limit |
 | The model provider (unless Groq's key is set, below) | Nothing kept: zero data retention is requested on every call. The exception is a video clip (`sylo video make`): OpenRouter's video route has no zero retention, so MiniMax, which makes it, keeps the clip briefly | The prompt and reply of each call; a video clip's words and, when asked to bring a picture to life, that picture (no account id); the words of a message or note to be embedded for search by meaning (a vector comes back and stays in your Sylo, sealed); a voice message's audio, to be written down |
 | The search provider | Per its terms | Your Sylo's search queries |
 | Groq (voice messages, where the Worker holds its key) | Per the key's account: zero data retention is that account's setting, kept by whoever holds the key; without it Groq may keep the audio for up to 30 days. A take Groq could not hear is sent on to the model provider's route as well | A voice message's audio and your custom words, which stand in place of the model provider's route for that take |

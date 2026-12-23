@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { balance, formatTimings, loads, parseShard, parseTimings, readTimings, shardFiles, TIMINGS_PATH, timingsFromLogs } from "./balance.ts";
+import { balance, formatTimings, inThisRun, loads, parseShard, parseTimings, readTimings, shardFiles, TIMINGS_PATH, timingsFromLogs } from "./balance.ts";
 import { PARTS, PROJECTS } from "./tests.ts";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
@@ -32,6 +32,13 @@ describe("balance", () => {
     expect(l).toEqual([90, 80, 70]);
   });
 
+  it("gives the first shard fewer tests by what else its job does, and every file still to exactly one", () => {
+    const shards = balance(files, seconds, 2, 60);
+    expect(loads(shards, seconds)).toEqual([90, 150]);
+    expect(shards.flat().sort()).toEqual([...files].sort());
+    expect(["1/2", "2/2"].map((shard) => shardFiles(files, seconds, shard, 60))).toEqual(shards);
+  });
+
   it("weighs a file the table lacks as the table's median, so a new test still lands somewhere", () => {
     const shards = balance([...files, "new.test.ts"], seconds, 2);
     expect(shards.flat()).toContain("new.test.ts");
@@ -45,6 +52,21 @@ describe("balance", () => {
     expect(parseShard("3/8")).toEqual({ index: 3, count: 8 });
     expect(() => parseShard("9/8")).toThrow();
     expect(() => parseShard("0/8")).toThrow();
+  });
+});
+
+describe("a selection held to what Vitest runs here", () => {
+  const onDisk = (path: string) => path !== "[app (node)] src/a.test.ts";
+
+  it("keeps the listed files and names the ones on disk that the run leaves out", () => {
+    expect(inThisRun(["src/a.test.ts", "src/off.test.ts"], ["src/a.test.ts", "src/b.test.ts"], onDisk)).toEqual({
+      files: ["src/a.test.ts"],
+      leftOut: ["src/off.test.ts"],
+    });
+  });
+
+  it("throws on a name that is no file, which is a garbled selection and never an empty one", () => {
+    expect(() => inThisRun(["[app (node)] src/a.test.ts"], ["src/a.test.ts"], onDisk)).toThrow("names what is no test file: [app (node)] src/a.test.ts");
   });
 });
 

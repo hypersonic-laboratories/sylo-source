@@ -11,7 +11,7 @@
 // Storage holds what rule 120 leaves in the clear, as the signed intents hold it (schedules, scope names and epochs, ids, states, times, an
 // allowances object's id), and the title, instructions and allowances object sealed to `core` (rule 46). Cancel records are the edge's cancel route's (cancels.ts), kept for good.
 import type { AppManifest } from "@sylo/bundle/manifest";
-import { routineTimes } from "@sylo/bundle/schedule";
+import { routineTimes, runsAt, type ScheduleEntry } from "@sylo/bundle/schedule";
 import { CommandError } from "@sylo/cli/command";
 import {
   type AlikeCard,
@@ -1573,7 +1573,10 @@ export class RoutineDesk {
       this.#log("routine.app_refused", { code: checked.code });
       return "refused";
     }
-    const same = this.appRoutines().find((each) => each.app.id === ref.app && each.app.run === ref.run && each.state !== "stopping");
+    // the entry signed again, by its times: another entry of the same function keeps its own routine
+    const same = this.appRoutines().find(
+      (each) => each.app.id === ref.app && each.app.run === ref.run && each.state !== "stopping" && runsAt(expected.entry, each.schedule),
+    );
     if (same === undefined && this.heldCount() >= MAX_ROUTINES) {
       this.#log("routine.app_refused", { code: "full" });
       return "full";
@@ -1591,18 +1594,23 @@ export class RoutineDesk {
   #expectedApp(
     ref: { readonly app: string; readonly version: number; readonly run: string },
     bytes: Uint8Array,
-  ): { readonly card: Card; readonly words: Record<string, unknown> } | undefined {
+  ): { readonly card: Card; readonly words: Record<string, unknown>; readonly entry: ScheduleEntry } | undefined {
     const installed = this.#host.installedApp?.(ref.app);
-    const entry = installed?.manifest.server?.schedule?.find((each) => each.run === ref.run);
+    const entries = installed?.manifest.server?.schedule?.filter((each) => each.run === ref.run) ?? [];
     const decoded = this.#host.keys.decodeObject("intent", bytes);
-    if (installed === undefined || entry === undefined || installed.version !== ref.version || !installed.granted.includes("background") || !decoded.ok) {
+    if (installed === undefined || installed.version !== ref.version || !installed.granted.includes("background") || !decoded.ok) {
       return undefined;
     }
     const zone = decoded.object.schedule;
     const tz = typeof zone === "object" && zone !== null && !Array.isArray(zone) && !(zone instanceof Uint8Array) ? (zone as TapeMap).tz : undefined;
-    const times = typeof tz === "string" ? routineTimes(entry, tz) : undefined;
+    const forms = entries.flatMap((each) => {
+      const signs = typeof tz === "string" ? routineTimes(each, tz) : undefined;
+      return signs === undefined ? [] : [{ entry: each, times: signs }];
+    });
+    // The function may have several entries: the one the intent signs, or the first, which the check of the card then refuses.
+    const { entry, times } = forms.find((each) => sameSchedule(zone, each.times)) ?? forms[0] ?? {};
     // A look mark is another kind of routine, and an app's is never one.
-    if (times === undefined || lookMarked(decoded.object)) {
+    if (entry === undefined || times === undefined || lookMarked(decoded.object)) {
       return undefined;
     }
     const scopes: RoutineScope[] = installed.granted.includes("files") ? ["core", "files"] : ["core"];
@@ -1633,7 +1641,7 @@ export class RoutineDesk {
       slot: undefined,
       paused: false,
     };
-    return { card, words: { ...cardWords(draft, undefined, undefined), app: { id: ref.app, run: ref.run } } };
+    return { card, entry, words: { ...cardWords(draft, undefined, undefined), app: { id: ref.app, run: ref.run } } };
   }
 
   /** The routines of pod apps that are kept, with the app function each runs; empty while the keys cannot open their words. */

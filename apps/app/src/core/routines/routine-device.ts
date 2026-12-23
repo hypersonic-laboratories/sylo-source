@@ -22,6 +22,11 @@ export interface RoutineSigner extends LoggingDevice {
   needsRenewal(listed: ListedRoutine): boolean;
   deposit(intent: Uint8Array, recipient: Uint8Array): Uint8Array | undefined;
   signCancel(target: { readonly routine: string } | { readonly intent: Uint8Array }): Uint8Array | undefined;
+  /**
+   * What a kept cancel statement says of itself: whether it is this device's account's, and whether the last head of this device's chain still lists the key
+   * that signed it. Undefined for bytes that are no statement.
+   */
+  readCancel(statement: Uint8Array): { readonly isOwn: boolean; readonly isSignerListed: boolean } | undefined;
   /** The heads of the account's chain this device holds after `seq`, oldest first: what an object whose pin is behind lacks (rule 66). */
   headsAfter(seq: number): readonly Uint8Array[];
   /** Whether the last head of this device's chain lists an epoch of `scope`, which an intent can name (crypto objects spec, rule 24). */
@@ -101,8 +106,12 @@ export interface RoutineDevice {
   redeposit(listed: ListedRoutine): Promise<boolean>;
   /** Stops a routine for good, or ends one of its intents, with a cancel statement sent to the edge's cancel route and kept for good. */
   cancel(target: { readonly routine: string } | { readonly intent: string }): Promise<CancelSent>;
-  /** Sends again each statement kept that the key-release Worker hasn't recorded (crypto objects spec, rule 98). */
-  resendCancels(): Promise<void>;
+  /**
+   * Sends again each of this account's kept statements that the key-release Worker neither recorded nor refused for good (crypto objects spec, rule 98). `since`, when the
+   * per-person object's storage began as `routines` lists it, sends every one of them again when it isn't the start this device saw last: that object lost its cancel
+   * records (key release spec, rule 37). One runs at a time; asked while one runs, a single one follows it, for the latest `since` it was given.
+   */
+  resendCancels(since?: number): Promise<void>;
   /** Whether this device's chain lists an epoch of `logins` yet: it is added with the first copy of an "On its own" login, so an intent can name `logins` only after. */
   hasLoginsEpoch(): Promise<boolean>;
   /** Whether this device has signed a routine before: the first time, the card says who holds its keys. */
@@ -111,6 +120,7 @@ export interface RoutineDevice {
 
 const INTENTS_KEY = "sylo.routines.intents";
 const CANCELS_KEY = "sylo.routines.cancels";
+const SINCE_KEY = "sylo.routines.since";
 const SIGNED_KEY = "sylo.routines.signed";
 /** The intents kept to make their deposits again: as many as there may be routines, twice over for their renewals. */
 const MAX_INTENTS = 64;
@@ -121,6 +131,21 @@ const REQUEST_TIMEOUT_MS = 15_000;
 interface KeptCancel {
   readonly statement: string;
   readonly recorded: boolean;
+  /** Refused with a code no later try changes (`isRefusedForGood`): kept, and sent again only to an object whose storage began anew. */
+  readonly refused?: true;
+}
+
+/** What came of sending a statement: whether each object recorded it, and the key-release Worker's code when that one refused it. */
+interface Delivered {
+  readonly sylo: boolean;
+  readonly keyrelease: boolean;
+  readonly refusal?: string;
+}
+
+/** The per-person object's storage start this device saw last, and whose object it is. */
+interface SeenSince {
+  readonly account?: string;
+  readonly since?: number;
 }
 
 /**
@@ -212,13 +237,12 @@ export function routineDevice(open: () => Promise<RoutineSigner | undefined>, ta
     }
   };
 
-  /** Sends a statement, with the heads your Sylo's pin lacks first when it says it can't place the statement's head (rule 98). */
-  const deliver = async (device: RoutineSigner, statement: string): Promise<{ readonly sylo: boolean; readonly keyrelease: boolean } | undefined> => {
+  /** Sends a statement, with the heads an object's pin lacks first when your Sylo or the key-release Worker says it can't place the statement's head (rule 98). */
+  const deliver = async (device: RoutineSigner, statement: string): Promise<Delivered | undefined> => {
     let answer = await postCancel(device, { cancel: statement });
-    const pin = answer?.sylo?.pin;
-    const seq = typeof pin === "object" && pin !== null ? Reflect.get(pin, "seq") : undefined;
-    if (answer?.sylo?.cancel === "unknown_bundle_head") {
-      for (const head of device.headsAfter(typeof seq === "number" ? seq : -1)) {
+    const lacking = [answer?.sylo, answer?.keyrelease].filter((each) => each?.cancel === "unknown_bundle_head");
+    if (lacking.length > 0) {
+      for (const head of device.headsAfter(Math.min(...lacking.map(pinnedSeq)))) {
         await postCancel(device, { head: encodeBase64url(head) });
       }
       answer = await postCancel(device, { cancel: statement });
@@ -226,12 +250,69 @@ export function routineDevice(open: () => Promise<RoutineSigner | undefined>, ta
     if (answer === undefined) {
       return undefined;
     }
-    return { sylo: answer.sylo?.cancel === "recorded", keyrelease: answer.keyrelease?.cancel === "recorded" };
+    const taken = answer.keyrelease?.cancel;
+    return {
+      sylo: answer.sylo?.cancel === "recorded",
+      keyrelease: taken === "recorded",
+      ...(typeof taken === "string" && taken !== "recorded" ? { refusal: taken } : {}),
+    };
   };
 
-  const keepCancels = async (cancels: readonly KeptCancel[]): Promise<void> => {
-    await target.store.set(CANCELS_KEY, JSON.stringify(cancels.slice(-MAX_CANCELS)));
+  const keptCancels = () => readJson<KeptCancel[]>(target.store, CANCELS_KEY, []);
+  // One change at a time: a statement signed while others are being sent again is never written over.
+  const changing = inTurn();
+  const changeCancels = (change: (cancels: readonly KeptCancel[]) => readonly KeptCancel[]): Promise<void> =>
+    changing(async () => target.store.set(CANCELS_KEY, JSON.stringify(change(await keptCancels()).slice(-MAX_CANCELS))));
+  const read = (device: RoutineSigner, { statement }: KeptCancel) => device.readCancel(decodeBase64url(statement) ?? new Uint8Array());
+
+  /** What is kept of a statement once `delivered` came back: recorded, refused for good, or as it was, to be sent again. */
+  const standing = (device: RoutineSigner, kept: KeptCancel, delivered: Delivered | undefined): KeptCancel => {
+    if (delivered?.keyrelease === true) {
+      return { statement: kept.statement, recorded: true };
+    }
+    const isFinal = delivered?.refusal !== undefined && isRefusedForGood(delivered.refusal, read(device, kept)?.isSignerListed ?? true);
+    return isFinal ? { ...kept, refused: true } : kept;
   };
+
+  /** Counts every statement of the account as still to send when `since` isn't the storage start seen last, and only then keeps `since`, so a stop between the two repeats it. */
+  const seeSince = async (device: RoutineSigner, since: number): Promise<void> => {
+    const account = encodeBase64url(device.account());
+    const seen = await readJson<SeenSince>(target.store, SINCE_KEY, {});
+    if (seen.account === account && seen.since === since) {
+      return;
+    }
+    await changeCancels((cancels) => cancels.map((kept) => (read(device, kept)?.isOwn === true ? { statement: kept.statement, recorded: false } : kept)));
+    await target.store.set(SINCE_KEY, JSON.stringify({ account, since } satisfies SeenSince));
+  };
+
+  const sendUnrecorded = async (device: RoutineSigner): Promise<void> => {
+    const settled = new Map<string, KeptCancel>();
+    for (const kept of await keptCancels()) {
+      // Another account's waits for this device to be on that account again: this one's objects would only refuse it.
+      if (!kept.recorded && kept.refused !== true && read(device, kept)?.isOwn === true) {
+        const after = standing(device, kept, await deliver(device, kept.statement));
+        if (after !== kept) {
+          settled.set(kept.statement, after);
+        }
+      }
+    }
+    if (settled.size > 0) {
+      await changeCancels((cancels) => cancels.map((kept) => settled.get(kept.statement) ?? kept));
+    }
+  };
+
+  const resend = async (since: number | undefined): Promise<void> => {
+    const device = await signer();
+    if (device === undefined) {
+      return;
+    }
+    if (since !== undefined) {
+      await seeSince(device, since);
+    }
+    await sendUnrecorded(device);
+  };
+  let running: Promise<unknown> = Promise.resolve();
+  let waiting: { since: number | undefined; readonly run: Promise<void> } | undefined;
 
   return {
     sign: async (card, lease = false) => {
@@ -328,24 +409,50 @@ export function routineDevice(open: () => Promise<RoutineSigner | undefined>, ta
       }
       const statement = encodeBase64url(signed);
       const delivered = await deliver(device, statement);
-      const cancels = await readJson<KeptCancel[]>(target.store, CANCELS_KEY, []);
-      await keepCancels([...cancels, { statement, recorded: delivered?.keyrelease === true }]);
+      const kept = standing(device, { statement, recorded: false }, delivered);
+      await changeCancels((cancels) => [...cancels, kept]);
       return delivered?.sylo === true ? "recorded" : "kept";
     },
-    resendCancels: async () => {
-      const device = await signer();
-      const cancels = await readJson<KeptCancel[]>(target.store, CANCELS_KEY, []);
-      if (device === undefined || cancels.every((kept) => kept.recorded)) {
-        return;
+    resendCancels: (since) => {
+      if (waiting !== undefined) {
+        waiting.since = since ?? waiting.since;
+        return waiting.run;
       }
-      const sent: KeptCancel[] = [];
-      for (const kept of cancels) {
-        const delivered = kept.recorded ? undefined : await deliver(device, kept.statement);
-        sent.push(delivered === undefined ? kept : { statement: kept.statement, recorded: delivered.keyrelease });
-      }
-      await keepCancels(sent);
+      const run = running.then(() => {
+        const latest = waiting?.since;
+        waiting = undefined;
+        return resend(latest);
+      });
+      waiting = { since, run };
+      running = run.catch(() => undefined);
+      return run;
     },
     hasSigned: async () => (await target.store.get(SIGNED_KEY)) === "1",
+  };
+}
+
+/**
+ * Whether a statement refused with `code` is refused whenever it is sent: a bad signature stays one, and a signer the account's chain no longer lists stays unknown
+ * (a removed device's keys are erased with it). While this device's own chain lists the signer, `unknown_key` is the object's chain being behind or forked, and may pass.
+ */
+function isRefusedForGood(code: string, isSignerListed: boolean): boolean {
+  return code === "bad_signature" || (code === "unknown_key" && !isSignerListed);
+}
+
+/** The `seq` of the head an object's answer says it has pinned, or -1 for one with no pin. */
+function pinnedSeq(answer: Record<string, unknown> | undefined): number {
+  const pin = answer?.pin;
+  const seq = typeof pin === "object" && pin !== null ? Reflect.get(pin, "seq") : undefined;
+  return typeof seq === "number" ? seq : -1;
+}
+
+/** Runs each piece of work given to it after the one before it has ended, however that ended. */
+function inTurn(): <T>(work: () => Promise<T>) => Promise<T> {
+  let last: Promise<unknown> = Promise.resolve();
+  return (work) => {
+    const run = last.then(work, work);
+    last = run.catch(() => undefined);
+    return run;
   };
 }
 

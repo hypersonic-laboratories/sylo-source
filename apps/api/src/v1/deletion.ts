@@ -1,7 +1,8 @@
 // Deleting an account (docs/specs/backend-api/v1.md, rules 117 to 126): a deletion asked for and cancelled with a presence key's request proof,
 // each told to the person by email, read by every device of the account, and purged once its wait ends: the bucket's bytes, every row of the
-// user's in one transaction, the person's confirmation by email, then the edge's wipe of their Durable Object and key-release object. The
-// account's id stays, so its genesis never starts it again. While it waits, the edition stops what the account pays for from renewing (rule 177).
+// user's in one transaction, the person's confirmation by email, then the edge's wipe of their Durable Object and key-release object and, apart
+// from it, the sweep of what the bucket still holds under their id. The account's id stays, so its genesis never starts it again. While it waits,
+// the edition stops what the account pays for from renewing (rule 177).
 import { encodeBase64url } from "@sylo/protocol/base64url";
 import type pg from "pg";
 import * as z from "zod";
@@ -278,8 +279,8 @@ export interface PurgePass {
 
 /**
  * One pass of rule 121, which the backend runs once a minute: each due deletion started, then purged, then every purged account's objects
- * wiped at the edge, then pending deletions' renewal stopped (rule 177). Each step is safe to repeat, so a pass cut short, or two replicas'
- * passes at once, leave nothing half done for long.
+ * wiped at the edge, then pending deletions' renewal stopped (rule 177), then the bucket swept, last as nothing waits on it. Each step is safe to
+ * repeat, so a pass cut short, or two replicas' passes at once, leave nothing half done for long.
  */
 export async function purgeDue(deps: PurgeDeps, now: number): Promise<PurgePass> {
   const { rows } = await deps.pool.query("SELECT user_id FROM api.deletions WHERE due <= $1 ORDER BY due", [now]);
@@ -294,6 +295,7 @@ export async function purgeDue(deps: PurgeDeps, now: number): Promise<PurgePass>
   }
   const wipes = await wipePurged(deps, now);
   const renewalsEnded = await endRenewals(deps, now);
+  await sweepPurged(deps, now);
   return { purged, ...wipes, renewalsEnded };
 }
 
@@ -358,20 +360,17 @@ async function purgeUser(deps: PurgeDeps, userId: string, now: number): Promise<
     return false;
   }
   const began = performance.now();
-  const before = await blobObjects(deps.pool, userId);
-  await removeObjects(deps.blobs, before);
+  const objects = await blobObjects(deps.pool, userId);
+  await removeObjects(deps.blobs, objects);
   await endBilling(deps, userId);
   const removed = await deleteRows(deps.pool, userId, now);
   if (removed === undefined) {
     return false;
   }
-  // Bytes uploaded between the first removal and the rows' delete: their rows went with the rest, so only these names are left to find them.
-  const later = removed.objects.filter((object) => !before.includes(object));
-  await removeObjects(deps.blobs, later);
   deps.log.event("deletion.purged", {
     user: userId,
     rows: removed.rows,
-    objects: before.length + later.length,
+    objects: objects.length,
     ms: Math.round(performance.now() - began),
   });
   // Rule 126's confirmation, to the address step 3 read before deleting it: as step 3 runs once, it goes once at most, never again from a purge
@@ -439,7 +438,7 @@ async function deleteRows(
   pool: pg.Pool,
   userId: string,
   now: number,
-): Promise<{ readonly rows: number; readonly objects: string[]; readonly email: string | null; readonly lang: string | null } | undefined> {
+): Promise<{ readonly rows: number; readonly email: string | null; readonly lang: string | null } | undefined> {
   const reach = await purgeReach(pool, userId);
   const client = await pool.connect();
   try {
@@ -454,7 +453,6 @@ async function deleteRows(
     }
     const { account, email, lang } = purgedRow.parse(locked.rows[0]);
     await client.query("SELECT set_config('sylo.purging', $1, true)", [userId]);
-    const objects = await blobObjects(client, userId);
     let rows = 0;
     for (const table of USER_TABLES) {
       rows += (await client.query(`DELETE FROM api.${table} WHERE user_id = $1`, [userId])).rowCount ?? 0;
@@ -477,9 +475,10 @@ async function deleteRows(
         userId,
       ]);
     }
+    await client.query("INSERT INTO api.purge_sweeps (user_id, purged) VALUES ($1, $2)", [userId, now]);
     rows += (await client.query("DELETE FROM api.users WHERE id = $1", [userId])).rowCount ?? 0;
     await client.query("COMMIT");
-    return { rows, objects, email, lang };
+    return { rows, email, lang };
   } catch (error) {
     await client.query("ROLLBACK").catch(() => undefined);
     throw error;
@@ -515,4 +514,34 @@ async function wipeOne(deps: PurgeDeps, wipe: EdgeWipe, purged: Purged, now: num
   await deps.pool.query("UPDATE api.deleted_accounts SET wiped = $2, user_id = NULL WHERE account = $1 AND wiped IS NULL", [purged.account, now]);
   deps.log.event("deletion.wiped", { user: purged.user });
   return true;
+}
+
+/**
+ * Step 5: removes the objects under each purged user's prefix that no row named: an upload cut short before its row, or one that landed after step 2.
+ * Each upload holds the user's row until it ends, so none is under way once step 3 has deleted it. A user's row in `api.purge_sweeps`, written by
+ * step 3, goes once theirs are removed. The never tried go first, then the longest since their last try, and a failure ends the step for this pass,
+ * as a bucket that is down would fail the rest alike, each after its timeout: so no user's failing sweep keeps another's from its turn.
+ */
+async function sweepPurged(deps: PurgeDeps, now: number): Promise<void> {
+  const { blobs } = deps;
+  if (blobs === undefined) {
+    // No store, so nothing to remove (`PurgeDeps`), and no reason to keep a purged user's id.
+    await deps.pool.query("DELETE FROM api.purge_sweeps");
+    return;
+  }
+  const { rows } = await deps.pool.query("SELECT user_id FROM api.purge_sweeps ORDER BY tried NULLS FIRST, purged LIMIT 100");
+  for (const { user_id: user } of rows.map((row: unknown) => dueRow.parse(row))) {
+    try {
+      const left = await blobs.namesOf(user);
+      await removeObjects(blobs, left);
+      await deps.pool.query("DELETE FROM api.purge_sweeps WHERE user_id = $1", [user]);
+      if (left.length > 0) {
+        deps.log.event("deletion.swept", { user, objects: left.length });
+      }
+    } catch (error) {
+      await deps.pool.query("UPDATE api.purge_sweeps SET tried = $2 WHERE user_id = $1", [user, now]);
+      deps.log.event("deletion.sweep_failed", { user, ...errFields(error) });
+      return;
+    }
+  }
 }

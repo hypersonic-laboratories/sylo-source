@@ -49,3 +49,27 @@ export function routineTimes(entry: ScheduleEntry, tz: string): SignedSchedule |
   }
   return { tz, at: Array.from({ length: Math.floor(1440 / every) }, (_, n) => n * every) };
 }
+
+/** Whether a routine signed with `signed` runs at exactly an entry's times and days: an app may run one function on several entries, so its name alone does not say which. */
+export function runsAt(
+  entry: ScheduleEntry,
+  signed: { readonly tz: string; readonly at: readonly number[]; readonly days?: readonly number[] | undefined },
+): boolean {
+  const times = routineTimes(entry, signed.tz);
+  return times !== undefined && JSON.stringify([times.at, times.days ?? null]) === JSON.stringify([signed.at, signed.days ?? null]);
+}
+
+/** The weekdays as `entryWhen` writes them, Monday first. */
+export const DAY_CODES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
+
+/**
+ * When an entry runs, as an update's `run` add says it in `to`: "every 6h", "at 08:00, 12:00" or "at 08:00 on Mon, Fri". The pod writes it and the device compares its own with it
+ * before it signs, so both take this one function.
+ */
+export function entryWhen(entry: ScheduleEntry): string {
+  if (!("at" in entry)) {
+    return `every ${entry.every}`;
+  }
+  const days = [...new Set(entry.days ?? [])].sort((a, b) => a - b).map((day) => DAY_CODES[day - 1]);
+  return `at ${entry.at.join(", ")}${days.length === 0 ? "" : ` on ${days.join(", ")}`}`;
+}

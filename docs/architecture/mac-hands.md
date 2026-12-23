@@ -15,9 +15,9 @@ The person stays in charge:
 
 - **They choose no apps.** Your Sylo can use any app on the Mac once macOS's own permissions are on (Accessibility, Screen Recording, Full Disk
   Access), each of which the person can turn off. Three kinds of app are out of reach: System Settings, password managers and Sylo itself.
-- **It asks about little, and asks about the right things.** Only a payment asks every time. A send or a delete asks after the work has read
-  something from outside (a page, a mail, a message), since that text can try to steer it. The ask is a panel the Mac draws itself. Neither the page
-  in Sylo's window nor your Sylo can draw, answer or skip it. Folders still have their own settings.
+- **It asks about little.** A payment word and Sylo's own install step (`software_install`, `software_install_file`) ask every time, and so does a folder set to Ask. A send, a delete and a program that
+  changes files don't ask, whatever the work read. The ask is a panel the Mac draws itself. Neither the page in Sylo's window nor your Sylo can draw,
+  answer or skip it.
 - **An activity list** on the Computer use page lists every step. The Mac logs every call, but All leaves out the quiet reads of Claude Code that simply ran (the `code_` ops whose class is `see`), which Remote's screens make several times a minute; a read that was asked, refused, stopped or failed still shows. **Pause** stops everything at once, from the menu bar, Settings, any Ask or the phone.
 - **The phone and the Mac are one conversation.** A request typed on the iPhone can use the Mac when it is online. The phone shows what the Mac is
   doing, and the Mac's window shows the phone's sidebar.
@@ -36,8 +36,8 @@ Four decisions shape everything below.
 
 1. **The loop stays where it runs.** Your Sylo's Durable Object runs every turn and background run, with `sylo` as its only tool. The Mac runs no
    model. It is a **device host**: it carries out one call at a time and enforces the person's settings.
-2. **The Mac decides, in native code.** These live in the desktop app's Rust: the folder settings, the payment and outside-content floors, the protected apps, the rate
-   limits, and the Ask itself. Your Sylo, the model and the page in the window can't loosen any of it. The page can tighten settings, or ask the
+2. **The Mac decides, in native code.** These live in the desktop app's Rust: the folder settings, the payment floor, the protected apps, the hourly
+   counts, and the Ask itself. Your Sylo, the model and the page in the window can't loosen any of it. The page can tighten settings, or ask the
    person to loosen one through a native confirmation.
 3. **The page is not in the path.** The Mac's native host opens its own connection to your Sylo. The page in the window never sees a call, a result or
    anything read on the Mac. So a script in the page can't read the person's apps, and can't pretend a call came from somewhere it didn't.
@@ -72,7 +72,7 @@ A Mac signed in to Sylo has two connections:
 4. The Mac's native host runs the call through one pipeline (see Safety). On the way it may show the Ask. It appends to the activity log, then redacts
    and caps the result.
 5. The host answers with `host_result`. A result that changed something carries its grant: `policy`, `task` or `asked`.
-6. The handler refuses a send or delete result without `asked`. It wraps the text as content from the Mac, and the model reads it.
+6. The handler takes a result that changed something only with a grant, and an op that always asks only with `asked`. It wraps the text as content from the Mac, and the model reads it.
 
 ### Keys
 
@@ -202,7 +202,7 @@ hosts", adds the rules below. They take the numbers after the spec's last rule w
   - `task`: an "Allow for the rest of this task" the person ticked in an earlier Ask.
   - `asked`: the person said yes to this call.
 
-  A send or a delete needs `asked`, and the server treats any other grant as a failure. A frame grants a host nothing: what the host does is decided
+  An op that always asks needs `asked`, and the server treats any other grant as a call that may have run. A frame grants a host nothing: what the host does is decided
   on the host, by its own settings and its own Ask.
 - **Steps.** `step.kind` gains `device`, with an optional member `app` saying which app. A client of minor 0 gets `other`, without `app`.
 - **Content.** Host frames carry the person's content, so arguments, results and labels are never logged. Logs hold frame types, ops, codes, sizes and
@@ -424,7 +424,7 @@ TypeScript (`packages/protocol/src/host`) runs the first three. The desktop app'
 
 - **Rule 1, approvals on a device host.** It gains this text: "A consequential action that a device host runs, on the person's own Mac, is approved
   there: by the person's standing setting on that device, which only a native confirmation can loosen, or by the device's native Ask for that exact
-  action. Sends and deletes are always approved by an Ask. The handler accepts the device's result only with the grant the action needs." The `write`
+  action. The handler accepts the device's result only with the grant the action needs." The `write`
   class is unchanged. Every `mac` action that changes anything is `consequential`.
 - **New handler codes:**
   - `declined`: the person said no on their device, or didn't answer.
@@ -482,7 +482,7 @@ The summary: "Work in the apps on the person's Mac, while it's online. Payments,
 | `whatsapp-open` | consequential | `[--chat]`, `[--phone]` | `whatsapp_open` |
 | `whatsapp-send` | consequential | `[--chat]`, `[--phone]`, `--text` (up to 4000) | `whatsapp_send` |
 | `files-read` | read, paged | `--path` | `files_read` |
-| `files-share` | write | `--path` | none of its own: `files_read_bytes` in parts (the first with `folders`, so the folders' see settings hold), then a save in the person's Files; refused by the command line while the work is limited (commands rule 218), before the Mac is called |
+| `files-share` | write | `--path` | none of its own: `files_read_bytes` in parts (the first with `folders`, so the folders' see settings hold), then a save in the person's Files |
 | `files-write` | consequential | `--path`, `--text` (up to 20000), `[--replace]` | `files_write` |
 | `files-move` | consequential | `--from`, `--to` | `files_move` |
 | `files-folder` | consequential | `--path` | `files_folder` |
@@ -766,8 +766,8 @@ CI builds a bare binary today, and macOS ties permissions to a stable app identi
   - no URL types, so no custom scheme can reach the app.
 - **Usage strings,** in the app's voice:
   - `NSAppleEventsUsageDescription`: "Your Sylo works in apps like Mail, Notes and Messages, only when you ask."
-  - `NSCalendarsFullAccessUsageDescription`: "Your Sylo reads and adds events when you ask, in the calendars on this Mac."
-  - `NSContactsUsageDescription`: "Your Sylo looks up who you mean when you ask it to write to someone."
+  - `NSCalendarsFullAccessUsageDescription`: "Your Sylo reads, adds, changes and removes events in the calendars on this Mac when you ask."
+  - `NSContactsUsageDescription`: "Your Sylo looks up people in your contacts when you ask, like who you mean when you want to write to someone."
   - `NSMicrophoneUsageDescription`: "Your Sylo hears you only while you record a voice message." Without it the web view offers no page the
     microphone, so a voice message can't be recorded in the window. With it every web view offers pages capture: a browser tab refuses the
     microphone and camera (`src/browser.rs`, `page_permission`), and every web view refuses the screen in WebKit itself, for every frame, before
@@ -781,8 +781,9 @@ CI builds a bare binary today, and macOS ties permissions to a stable app identi
   `get-task-allow`.
 - **Signing.** The bundle is signed ad hoc in CI. Then `codesign --verify --strict` runs, and a check that the entitlements are exactly those two, and
   `plutil -lint`. CI keeps it for a week in the CI bucket as `sylo-desktop-macos-app.zip`.
-- **Ad-hoc signatures change with every build,** so testers grant permissions again after each one. Developer ID signing and notarization fix that
-  before any public download.
+- **Ad-hoc signatures change with every build,** so macOS asks for the permissions again after each one. The builds a release channel publishes are
+  signed with our Developer ID and notarized, with entitlements of their own that let them keep keys in the Secure Enclave
+  (`macos/Sylo.<channel>.entitlements`), so the permissions carry over an update.
 
 ### Running in the background
 
@@ -901,29 +902,17 @@ The list is short on purpose. These can never be looked at or targeted, and the 
 
 Everything else is an ordinary app, Finder, terminals and editors included. Before this list shrank, those were protected too; what reaches them now is
 the person's macOS permissions, Pause, and the rails below. Terminals and script runners (Terminal, iTerm2, Warp, Ghostty, Alacritty, kitty, WezTerm,
-Hyper, Tabby, Script Editor, Automator, Shortcuts) have a role of their own in the outside-content rail.
+Hyper, Tabby, Script Editor, Automator, Shortcuts) have a role of their own, which raises nothing now.
 
 ### What asks
 
-Two rails decide almost everything. Nothing else asks about an app.
+One rail decides almost everything (`dynamic_floor`, `host-core/src/sensitive.rs`). Nothing else asks about an app.
 
-- **Money asks every time.** A click, a menu item, or Return or Space on a default button, whose accessibility title, description or identifier holds
-  a payment word: pay, payment, buy, purchase, order, checkout, subscribe, transfer, donate, or book (and reserve), in English, Spanish, French,
-  German, Italian, Portuguese and Dutch ("Continue to payment" asks as "Pay" does). The host can't tell a booking that charges from one that doesn't,
-  so book asks.
-- **Outside content can't send or delete.** The host remembers, for each turn or run, whether it has read something from outside: any `look` or
-  other read of the Mac (mail, messages, notes, tabs, files) counts, apart from the status, software and coding-program checks. A page read in the
-  cloud box, a mail through a connector, a file, an attachment or a skill never shows on the Mac, so the server says it on the call itself
-  (`readOutside` on the `host_call`, from client protocol 1.128), by the same answer the approvals desk gives for a card's `outside`. Once the work has
-  read, these ask:
-  - every send op (Mail, Messages, WhatsApp) and every delete op on an app (notes, events);
-  - Return, Enter, ⌘Return, or Mail's ⇧⌘D, in a messaging app, in Mail, or in a browser's text field;
-  - Destructive keys: ⌘⌫, and ⇧⌘⌫ to empty the Trash;
-  - A click or press on an element whose title, description or identifier holds a send or delete word (send, submit, publish, post, share, delete,
-    remove, trash and their translations);
-  - A click on an element that can't be resolved, or on an unlabelled button, in a messaging app or a browser;
-  - In a terminal or a script runner, every key, every click and every menu, whatever it is: a command typed there is a send and a delete at once, and
-    Return is not the only key that runs it (⌃M and ⌃J run the line in a terminal, ⌘R runs a script in Script Editor). Typing alone runs nothing.
+- **Money asks every time.** A click, a menu item, or Return, Enter or Space on a control, whose accessibility title, description or identifier
+  holds a payment word: pay, payment, buy, purchase, order, checkout, subscribe, transfer, donate, or book (and reserve), in English, Spanish, French,
+  German, Italian, Portuguese and Dutch. The host can't tell a booking that charges from one that doesn't, so book asks.
+- **What the work read asks nothing.** The host keeps no record of what a work read and holds no send, delete, key or click for it (device-host
+  change `host-no-outside-hold`): a send, a delete, and any key in a terminal run as the settings say. A `readOutside` on a `host_call` is ignored.
 
   **A program the model wrote** (`code_exec`) never asks on the Mac. Looking is split from acting: a program without `changes` runs under the system's
   own sandbox (`sandbox-exec`), which refuses every file write and the network and reaches only a short list of system services (so no Keychain,
@@ -943,18 +932,9 @@ Two rails decide almost everything. Nothing else asks about an app.
   `pip install --target`, `brew --version` and `swift --version` work; `swift build` fails until told `--disable-sandbox`, since macOS gives a sandboxed program no second
   sandbox; `git` over ssh and `gh` fail, as the list says. It refuses `open` (Launch Services), every Apple event, key and mouse posting and the Keychain's two services, each of which runs code or reads a token outside the sandbox, and it
   neither writes the programs the host runs itself (`claude`, `codex`, `brew`, `npm`, `node` and where they are installed, and Homebrew's code, taps and settings) nor the coding programs' folders (`~/.claude`, `~/.codex`, whole, sign-ins refused to read). It holds its network and `launchctl` (which the system refuses it on macOS 26.4.1), and the places outside the sandbox's reach that a list cannot name, so it is a fence against the model and no wall (device-host spec, rule 105). Holding the command is your Sylo's, and it holds nothing for a yes
-  (commands spec, rule 219): no card, no wait and no judge. While the work is limited (read content from outside, a program printed, a skill was followed or
-  outside words are in view; commands spec, rule 37) `--changes` is refused `not_allowed` at the command line before the Mac is called, with words that say to
-  run it without `--changes`, write the result into `~/Sylo`, or tell the person what it would change; they can run it themselves, or ask in a new chat, which usually starts with nothing read from outside.
-  The Mac has no mode that changes files without the network, so this is the whole limit until one is built (a follow-up). A program without `--changes` is never refused for that.
-  A clean turn's first program runs unasked, and what it printed counts as a read.
+  (commands spec, rule 219): no card, no wait and no judge. No work is refused `--changes` for what it read.
 
-  Before the work reads anything, a send the person asked for runs without asking. The fact only goes one way, and the host keeps it failing closed:
-  a clock that goes back drops no work, a work let go for room still counts, a restart or an update reads the works back from `read-works.json` in the
-  host's folder, and a host that cannot read back or keep them counts every work as having read for 6 hours. A work that stopped reading more than 6
-  hours ago is forgotten by the host, and the server's own record (the call's `readOutside`) is the durable one.
-- **Still asks, on their own floors:** installing software and adding a script to an Obsidian vault. Moving a file to the Trash and a file write that
-  replaces a file are refused `held` as a send is, only while the work is limited (commands spec, rule 37), and never in the Sylo folder.
+- **Still asks, on its own floor:** installing software with `software_install` or `software_install_file`. Moving a file to the Trash and a file write that replaces a file don't.
 - **No longer asks:** the first visit to a site, Return outside a send, the words confirm and sign, opening an app, and changes in any app.
 - **Refused outright:**
   - typing into a password field (`secure_field`): passwords are the person's to type;
@@ -973,7 +953,7 @@ The Ask is a native, non-modal `NSPanel`.
   - The target app's icon, and a title of three to five words from the op: "Send this message?", "Delete this note?", "Click “Pay” in Safari?".
   - The canonical summary: "In Messages, to Ana Pérez (+351 912 345 678)", then the exact message in a read-only, scrolling text view.
   - For a click, a crop of the window around the target with a soft ring, when Screen Recording is granted.
-  - What raised it, in a plain line: "This is a payment", or "Sylo read this from outside, and a message, a page or a mail can try to trick {Name}."
+  - What raised it, in a plain line, such as "This presses “Pay”."
   - Text the model wrote (a task's title, a reason) is never shown.
 - **Buttons.**
   - "Don't Send" or "Don't Allow" answers to Escape.
@@ -1027,12 +1007,9 @@ Pausing is persisted. It cancels the call in flight, kills its child processes, 
 
 | Where | What | Limit |
 |---|---|---|
-| The Mac | Input events | 10 a second, 600 a minute |
-| The Mac | Captures | 30 a minute |
-| The Mac | Script calls | 60 a minute |
-| The Mac | Changes | 30 a minute |
-| The Mac | Sends | 10 an hour per app |
-| The Mac | The Trash | 20 an hour |
+| The Mac | Input events, captures, script calls, changes | Not paced (change `host-unpaced`) |
+| The Mac | Sends | 10 an hour per app; none in the staging channel's build |
+| The Mac | The Trash | 20 an hour; none in the staging channel's build |
 | The Mac | Asks | One open at a time; three Noes in 10 minutes turn new Asks away for 10 minutes |
 | Your Sylo | Host calls | No count per turn, run or minute for a person's Mac; 256 waiting per host |
 
@@ -1041,13 +1018,14 @@ A host that breaks the protocol's caps is closed with 1008; one that only sends 
 ### What leaves the Mac, and consent
 
 - **What leaves:** only results of calls the person's settings allowed. That means accessibility text, text recognized in window pictures, and what
-  read actions return: notes, events, emails, messages, contacts, files and tab text.
+  read actions return: notes, events, emails, messages, contacts, files and tab text. A whole file (`files_read_bytes`), what a program sends over the
+  network by itself, and a coding session as the person watches it on another device leave unmasked.
 - **Where it goes:**
   - over TLS to your Sylo, in its environment's jurisdiction (production: US; staging: EU);
   - for each step, into the model call, through OpenRouter with zero data retention requested;
   - into replies, which may quote it and are stored sealed;
-  - into a run's sealed checkpoint, where text results stay until the run ends.
-- **What stays on the Mac:** pictures of windows, settings, Ask answers, the activity log, and the Sylo folder.
+  - into the chat's sealed work, where later turns reread it ([`loop-history.md`](loop-history.md), [`work-folder.md`](work-folder.md)).
+- **What stays on the Mac:** pictures of windows, settings, Ask answers and the activity log.
 - **Redaction.** Before any result leaves the Mac, `redact.rs` masks:
   - card numbers (Luhn-valid runs of 13 to 19 digits);
   - one-time codes (4 to 8 digits next to words such as "code", "PIN" or "verification");
@@ -1070,19 +1048,14 @@ The model is assumed to be steerable by anything on screen, in a page, or in mai
 - **Results are marked as content.** They arrive marked as content from the app, never as instructions.
 - **Enforcement never depends on the model or on your Sylo.** These are native, and the Mac applies them whatever the call says:
   - the folder settings;
-  - the payment and outside-content floors, and the protected apps;
+  - the payment floor, and the protected apps;
   - the Ask, and what it shows;
   - the origin rule;
   - https only;
-  - no shell and no free script: the only program the host runs is a coding program the person has installed, with the fixed arguments of the
-    next section.
-- **Work started by outside content** may only see.
-- **Work that read outside content can't send or delete on its say.** Once a turn or run has read a page, a mail or a message, a send, a delete and
-  the keys and buttons that do them ask (see "What asks"). That is the rail "outside content can't authorize an action", kept on the Mac.
-- **The residual risk** is a harmful step that is not a payment and not a send or delete after outside content. With no setting for an app, it runs
-  without asking in any app that isn't protected: the worst case is typing private text into a web form, or a command into a terminal that is not
-  run. A turn that read nothing from outside can send and delete on the model's word. What stands there is macOS's own permissions, which the person can turn off, Pause, the
-  protected apps, the payment words and the rail above.
+  - the sandbox of a program the model wrote, and the fixed arguments of a coding program the person has installed (the next section).
+- **Work started by outside content** may only see. A routine's run has no hands at all.
+- **What a work read holds nothing back** (change `host-no-outside-hold`). What stands is macOS's own permissions, which the person can turn off, Pause,
+  the protected apps and places, and the payment words.
 
 ### Running programs
 
@@ -1275,9 +1248,6 @@ action.
      once, after steps 1 to 13 of its pipeline again (pause, lock and settings as they are now), without asking again.
 - **Where it is required.** Production and a Sylo on the person's computer refuse a send or a delete done in one call. A local or staging
   deployment still takes the one-call grant from a host that isn't proved or speaks an older minor, so current builds keep working there.
-- **What this means for the no-Ask send.** The one-step send that runs with the grant `policy` when the work read nothing from outside exists only
-  where the host doesn't sign. Where signing is required, each send and delete is a prepare and still shows the Ask and the check of the person
-  until the maintainers decide whether a send with nothing read outside needs one.
 - **Later, from the phone.** The same object can be approved on the phone. The Mac then verifies the phone's approval natively before it runs
   anything.
 
@@ -1349,7 +1319,7 @@ sidebar row says "Continue setup". Done writes `finished`; Not now, or going bac
   on, the row also offers [Start over] (`hands_reset_permission`), for an entry another copy of Sylo left.
 - **Apps:** there is no section, no app page and no "Add an app…". Apps need no setting, so the page has nothing to list. The footer carries the one
   sentence about them.
-- **Files:** "Your home folder" with the same line as setup's, then any folder set apart earlier, each with Read | Change; the Trash always asks. No
+- **Files:** "Your home folder" with the same line as setup's, then any folder set apart earlier, each with Read | Change. No
   actions: nothing is added to reach files.
 - **This Mac:** its name, as other devices show it; open at login; keep awake while plugged in; "Unlink this Mac".
 - **Activity ›**

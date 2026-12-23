@@ -7,6 +7,7 @@ export const UPDATE_MORE_FIXTURE: NonNullable<PodItemInfo["update"]> = {
     { kind: "reach", what: "https://api.example.com" },
     { kind: "key", what: "example", to: "https://api.example.com" },
     { kind: "run", what: "refresh", to: "every 6h" },
+    { kind: "run", what: "digest", to: "at 08:00, 20:30 on Mon, Fri" },
   ],
 };
 

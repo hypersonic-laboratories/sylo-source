@@ -10,6 +10,9 @@ describe("the lines of an update's adds", () => {
     expect(addLine({ kind: "keyin", what: "Page key", to: "body" })).toBe("Put your Page key key in the body of what it sends");
     expect(addLine({ kind: "keyin", what: "Page key", to: "json" })).toBe("Put your Page key key in the data it sends");
     expect(addLine({ kind: "run", what: "read", to: "every 6h" })).toBe("Run read every 6h");
+    expect(addLine({ kind: "run", what: "read", to: "at 08:00, 20:30" })).toBe("Run read at 08:00, 20:30");
+    expect(addLine({ kind: "run", what: "read", to: "at 08:00, 20:30 on Mon, Sun" })).toBe("Run read at 08:00, 20:30 on Mon, Sun");
+    expect(addLine({ kind: "run", what: "read", to: "at 08:00 on Mon, Tue, Wed, Thu, Fri" })).toBe("Run read at 08:00 on weekdays");
     expect(addLine({ kind: "use", what: "web.search" })).toBe("Use: Search the web");
   });
 });

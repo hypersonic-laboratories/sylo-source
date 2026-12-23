@@ -43,7 +43,18 @@ describe("blob-check", () => {
     vi.stubEnv("BLOB_DIR", folder);
     expect(await run()).toEqual({
       code: 0,
-      lines: ["blobs: a folder, BLOB_DIR", "folder: ok", "writable: ok", "hard link: ok", "put: ok", "get: ok", "get by range: ok", "delete: ok", "gone: ok"],
+      lines: [
+        "blobs: a folder, BLOB_DIR",
+        "folder: ok",
+        "writable: ok",
+        "hard link: ok",
+        "put: ok",
+        "get: ok",
+        "get by range: ok",
+        "delete: ok",
+        "gone: ok",
+        "list: ok",
+      ],
     });
     expect(filesUnder(folder)).toEqual([]);
   });

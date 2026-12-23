@@ -130,6 +130,18 @@ describe("fetching a pod app's files", () => {
     expect(await fetchPodBundle(chat, { id: "usage", hash: podFilesHash(given) })).toEqual({ broken: true });
   });
 
+  it("asks for a new version while the one before is still on its way, and takes each version's own files only", async () => {
+    resetPodFetch();
+    const chat = new Stub();
+    const [before, after] = [files(), { ...files(), "view/index.html": enc("<p>new</p>") }];
+    const old = fetchPodBundle(chat, { id: "usage", hash: podFilesHash(before) });
+    const next = fetchPodBundle(chat, { id: "usage", hash: podFilesHash(after) });
+    expect(chat.asked).toEqual(["usage", "usage"]);
+    for (const event of [...framesOf("usage", before), ...framesOf("usage", after)]) chat.emit(event);
+    expect(await old).toEqual({ files: before });
+    expect(await next).toEqual({ files: after });
+  });
+
   it("says missing for an item the pod does not hold, and times out when the pod is silent", async () => {
     resetPodFetch();
     const chat = new Stub();

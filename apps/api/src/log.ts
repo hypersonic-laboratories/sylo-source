@@ -39,6 +39,8 @@ export type LogEvent =
   | "deletion.renewal_failed"
   | "deletion.requested"
   | "deletion.started"
+  | "deletion.sweep_failed"
+  | "deletion.swept"
   | "deletion.wipe_failed"
   | "deletion.wipe_waiting"
   | "deletion.wiped"

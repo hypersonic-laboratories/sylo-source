@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { GitHubApi } from "../deploy/github.ts";
+import { filesRun, notRun } from "./balance.ts";
 import { judge, KNOWN_RED_PATH, loadId, testId } from "./known-red.ts";
 import { FLAKY_PATH, fullName, parseFlaky, projectOf, type Quarantined, readFlaky } from "./quarantine.ts";
 import { type PartRun, vitestArgs } from "./tests.ts";
@@ -202,6 +203,16 @@ export function retryIo(run: (args: readonly string[], env: NodeJS.ProcessEnv) =
   };
 }
 
+/** Whether the report lacks a file the run was given, naming each in an annotation. */
+function lacksFiles(files: readonly string[], report: unknown, root: string, io: RetryIo): boolean {
+  const missing = notRun(files, report, root);
+  if (missing.length > 0) {
+    const said = `Vitest was given ${files.length} test files and its report lacks ${missing.length}, so the part fails:`;
+    io.write(annotate("tests not run", `${said}\n${missing.join("\n")}`));
+  }
+  return missing.length > 0;
+}
+
 /**
  * A test part's run with one retry of what failed. When Vitest fails on named tests and files that didn't load alone, those files (and no others) run
  * once more in the same job; if every one passes, the part passes, each file is logged `flaky: passed on retry` and each failed test is recorded as a
@@ -210,7 +221,8 @@ export function retryIo(run: (args: readonly string[], env: NodeJS.ProcessEnv) =
  *
  * Whatever failed is named first, in one `tests-failed` annotation with no cap (`file::full name`, `file::<load>` for a file that didn't load). A
  * failure whose ids are all in `known` (tools/ci/known-red.json as the change's base holds it) passes the part with a warning; only ids outside it
- * are retried or fail the part. An unhandled error, or a report with no failure in it, fails the part whatever the list holds.
+ * are retried or fail the part. An unhandled error, or a report with no failure in it, fails the part whatever the list holds. So does a report that lacks one
+ * of `files`, the test files `args` gives Vitest as filters: it ignores a filter that matches nothing, and the run would pass without that file's tests.
  */
 export function runRetrying(
   run: Pick<PartRun, "name" | "projects">,
@@ -218,18 +230,22 @@ export function runRetrying(
   args: readonly string[],
   io: RetryIo,
   known: ReadonlySet<string> = new Set(),
+  files: readonly string[] = [],
 ): number {
   const dir = mkdtempSync(join(tmpdir(), "part-"));
   const first = join(dir, "first.json");
   const unhandled = join(dir, "unhandled.txt");
   const status = io.vitest([...args, ...REPORTERS, `--reporter=${UNHANDLED_REPORTER}`, `--outputFile.json=${first}`], { SYLO_UNHANDLED_FILE: unhandled });
-  const seen = failures(io.readReport(first), root);
+  const report = io.readReport(first);
+  const seen = failures(report, root);
   const stale = [...(seen?.passed ?? [])].filter((id) => known.has(id));
   if (stale.length > 0) {
     io.write(annotate("known-red-stale", `These pass now: remove them from ${KNOWN_RED_PATH}:\n${stale.join("\n")}`));
   }
+  // A run that died before its report is a failure of its own, below.
+  const lacks = (status === 0 || seen !== undefined) && lacksFiles(files, report, root, io);
   if (status === 0) {
-    return 0;
+    return lacks ? 1 : 0;
   }
   const ids = seen === undefined ? [] : [...seen.tests.map(idOf), ...seen.loads.map(loadId)];
   if (seen === undefined || ids.length === 0) {
@@ -238,6 +254,9 @@ export function runRetrying(
   }
   // Written whatever follows, with no cap: the batch bisects exactly these ids (minus the known-red ones).
   io.write(annotate(FAILED_TITLE, ids.join("\n")));
+  if (lacks) {
+    return status;
+  }
   // An unhandled error is no named test: only a run that reached its end and counted none is a failure of named tests and files alone.
   if (io.readUnhandled(unhandled) !== 0) {
     io.write("flaky: the run had an unhandled error, or never counted them, so the part fails.\n");
@@ -251,19 +270,19 @@ export function runRetrying(
     return 0;
   }
   // Whole files run again, not single tests: a flake often hangs on what an earlier test of its file left, and a file that didn't load has no test to name.
-  const files = [
+  const again = [
     ...new Set([
       ...seen.tests.filter((test) => fresh.includes(idOf(test))).map((test) => test.file),
       ...seen.loads.filter((file) => fresh.includes(loadId(file))),
     ]),
   ];
-  if (files.length > MAX_RETRIED) {
-    io.write(annotate("new-red", `${files.length} files failed that ${KNOWN_RED_PATH} on the base doesn't list, and nothing is retried:\n${fresh.join("\n")}`));
+  if (again.length > MAX_RETRIED) {
+    io.write(annotate("new-red", `${again.length} files failed that ${KNOWN_RED_PATH} on the base doesn't list, and nothing is retried:\n${fresh.join("\n")}`));
     return status;
   }
   return retryOnce(
     run,
-    files,
+    again,
     seen.tests.filter((test) => fresh.includes(idOf(test))),
     args,
     root,
@@ -311,14 +330,8 @@ function retryOnce(
   const again = io.vitest(retried, {});
   const result = io.readReport(second);
   const after = failures(result, root);
-  const ran = new Set(
-    list(object(result).testResults).map((entry) =>
-      relative(root, String(object(entry).name))
-        .split(sep)
-        .join("/"),
-    ),
-  );
-  if (again !== 0 || after === undefined || after.tests.length > 0 || after.loads.length > 0 || files.some((file) => !ran.has(file))) {
+  const ran = filesRun(result, root);
+  if (again !== 0 || after === undefined || after.tests.length > 0 || after.loads.length > 0 || notRun(files, result, root).length > 0) {
     io.write(annotate("test failed twice", failedTwice(files, after, ran)));
     return again === 0 ? 1 : again;
   }

@@ -2,7 +2,7 @@
 // box and scripted devices: the request opened with the box's read, the first approval taken, the checkout read again before the box pays,
 // the held request to the approving device alone and its answer back, each way a payment ends and what the task reads of it, the stop, and
 // a processor no recogniser knows counted by its host alone, and what a companion is told. Nothing of a card or of the held request reaches a
-// log, a record or the task.
+// log, a record or the task, and nothing of a card in the processor's answer reaches anything but the box.
 
 import type { BrowserAnswer, HostArg } from "@sylo/cli/context";
 import type { PaymentRequest } from "@sylo/crypto";
@@ -552,6 +552,43 @@ describe("a payment request", () => {
     }
     for (const secret of CANARY) {
       expect(holds(said, secret)).toBe(false);
+    }
+  });
+
+  it("passes the processor's answer to the box and nowhere else, whatever it holds: a card said back in it is in no frame, call, record, storage, log or outcome", async () => {
+    const made = world();
+    const requestId = await approved(made);
+    const [number, last4, code, expiry] = CANARY;
+    // An answer the phone's core had not taken the card out of, as it does: what your Sylo does with the answer must not depend on that.
+    const card = { number, last4, cvc: code, exp: expiry };
+    const said = JSON.stringify({ id: "pi_example", object: "payment_intent", status: "succeeded", amount: 2499, payment_method: { card } });
+    const body = encodeBase64url(new TextEncoder().encode(said));
+    await made.payments.answer(ws(made.phoneA), { type: "pay_answer", requestId, ...stripeAnswer("succeeded"), body });
+    await settled();
+    expect(statesOf(made).at(-1)).toBe("paid");
+    const fulfilled = made.calls.filter((call) => call.op === "pay_fulfill").map((call) => new TextDecoder().decode(decodeBase64url(String(call.args.data))));
+    expect(fulfilled).toHaveLength(1);
+    expect(fulfilled[0]).toContain(body);
+
+    const text = (value: unknown): string =>
+      JSON.stringify(value, (_key, each: unknown) => (each instanceof Uint8Array ? new TextDecoder().decode(each.map((byte) => byte ^ 0x5a)) : each));
+    const paused = made.toDevice.map(({ frame }) => new TextDecoder().decode(decodeBase64url(frame.body ?? "")));
+    expect(paused).toEqual([BODY]);
+    const sinks = {
+      "paused request": text([made.toDevice, paused]),
+      frames: text([made.broadcasts, made.companions, made.stops, made.phoneA.sent, made.phoneB.sent]),
+      "other box calls": text(made.calls.filter((call) => call.op !== "pay_fulfill")),
+      records: text([made.records, made.stored]),
+      storage: text([...made.kept]),
+      logs: made.logs.join("\n"),
+      outcomes: made.outcomes.join("\n"),
+    };
+    for (const [name, held] of Object.entries(sinks)) {
+      expect(held.length, name).toBeGreaterThan(2);
+      expect(
+        [...CANARY, body].filter((secret) => holds(held, secret)),
+        name,
+      ).toEqual([]);
     }
   });
 

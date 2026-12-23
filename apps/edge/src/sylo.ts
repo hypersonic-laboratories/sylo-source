@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { routineTimes } from "@sylo/bundle/schedule";
+import { entryWhen, routineTimes, runsAt, type ScheduleEntry } from "@sylo/bundle/schedule";
 import { type PhoneCallEvent, type SyloPhoneCallHook, slotOfSylo } from "@sylo/call/contract";
 import { readCallRates } from "@sylo/call/meter";
 import type { ApprovedAction } from "@sylo/cli/approval";
@@ -17206,16 +17206,9 @@ export class Sylo extends DurableObject<SyloEnv> {
     if (app?.server === undefined) {
       return [];
     }
-    const signed = new Set(
-      this.#routineDesk
-        ?.appRoutines()
-        .filter((each) => each.app.id === id && each.state !== "stopping")
-        .map((each) => each.app.run),
+    const schedules = (app.server.schedule ?? []).map(
+      (entry) => `schedule: ${entry.run} ${entryWhen(entry)}, signed routine: ${this.#isEntrySigned(id, entry) ? "yes" : "no"}`,
     );
-    const schedules = (app.server.schedule ?? []).map((entry) => {
-      const when = "every" in entry ? `every ${entry.every}` : `at ${entry.at.join(", ")}`;
-      return `schedule: ${entry.run} ${when}, signed routine: ${signed.has(entry.run) ? "yes" : "no"}`;
-    });
     const keys = this.#pods.secrets.status(id, app.secrets ?? []).map((item) => `key ${item.name}: ${item.set ? "set" : "not set"}`);
     const runs = this.#appRuns
       .history(id)
@@ -17238,9 +17231,15 @@ export class Sylo extends DurableObject<SyloEnv> {
     };
   }
 
+  /** Whether a routine is kept for this schedule entry of an app: for its function, at its times. */
+  #isEntrySigned(app: string, entry: ScheduleEntry): boolean {
+    return (this.#routineDesk?.appRoutines() ?? []).some(
+      (each) => each.app.id === app && each.app.run === entry.run && each.state !== "stopping" && runsAt(entry, each.schedule),
+    );
+  }
+
   /** Where each signed-form schedule entry of the installed apps stands (rule 1094): kept as a routine, or none. Content-free. */
   #appRoutinesFrames(only?: string): AppRoutinesFrame[] {
-    const kept = new Set((this.#routineDesk?.appRoutines() ?? []).filter((each) => each.state !== "stopping").map((each) => `${each.app.id}/${each.app.run}`));
     return this.#pods.registry.frameItems().flatMap((item): AppRoutinesFrame[] => {
       const installed = item.kind === "app" && (only === undefined || only === item.id) ? this.#pods.installedApp(item.id) : undefined;
       const entries = (installed?.manifest.app.server?.schedule ?? []).filter((entry) => routineTimes(entry, "UTC") !== undefined);
@@ -17250,7 +17249,7 @@ export class Sylo extends DurableObject<SyloEnv> {
             {
               type: "app_routines",
               app: item.id,
-              items: entries.map((entry) => ({ run: entry.run, state: kept.has(`${item.id}/${entry.run}`) ? "kept" : "none" })),
+              items: entries.map((entry) => ({ run: entry.run, state: this.#isEntrySigned(item.id, entry) ? "kept" : "none" })),
             },
           ];
     });
@@ -17324,17 +17323,9 @@ export class Sylo extends DurableObject<SyloEnv> {
       installed === undefined
         ? []
         : this.#pods.grants.granted(app, { version: installed.version, capabilities: named, origins: netOrigins(installed.manifest.app) });
-    const entries = new Map(
-      installed !== undefined && granted.includes("background")
-        ? (installed.manifest.app.server?.schedule ?? []).map((entry) => [entry.run, entry] as const)
-        : [],
-    );
+    const entries = installed !== undefined && granted.includes("background") ? (installed.manifest.app.server?.schedule ?? []) : [];
     // A version that keeps an entry's name but changes its times no longer matches the routine the person signed: that one stops, and the person allows again.
-    desk.stopApp(app, (run, signed) => {
-      const entry = entries.get(run);
-      const times = entry === undefined || signed === undefined ? undefined : routineTimes(entry, signed.tz);
-      return times !== undefined && signed !== undefined && JSON.stringify([times.at, times.days ?? null]) === JSON.stringify([signed.at, signed.days ?? null]);
-    });
+    desk.stopApp(app, (run, signed) => signed !== undefined && entries.some((entry) => entry.run === run && runsAt(entry, signed)));
     this.#broadcastCap(this.#appRoutinesFrames(app)[0] ?? { type: "app_routines", app, items: [] }, "pod_app_routines", true);
   }
 

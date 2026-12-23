@@ -7,7 +7,7 @@ import { plural, t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
 import { router, useNavigation } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ScrollView, StyleSheet, View } from "react-native";
+import { BackHandler, Platform, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useBackgrounded, useSecureScreen } from "@/core/device/secure-screen";
@@ -66,7 +66,7 @@ export function LockedScreen() {
   const [said, setSaid] = useState<string | null>(null);
   // coming forward asks for the check at once; nothing is drawn until the answer says whether to show Locked, the way back or why it stayed closed
   const [entering, setEntering] = useState(true);
-  const [front, setFront] = useState(0);
+  const [inFront, setInFront] = useState(true);
   const asked = useRef(false);
   useSecureScreen();
   const covered = useBackgrounded();
@@ -74,10 +74,13 @@ export function LockedScreen() {
   useEffect(() => {
     const blur = navigation.addListener("blur", () => {
       base.session.leave();
+      // the password asked for on arrival is this visit's: left up, it would stand over the page the person went to
+      setSheet((now) => (now?.kind === "password" ? null : now));
       asked.current = false;
+      setInFront(false);
       setEntering(true);
     });
-    const focus = navigation.addListener("focus", () => setFront((n) => n + 1));
+    const focus = navigation.addListener("focus", () => setInFront(true));
     return () => {
       blur();
       focus();
@@ -99,6 +102,8 @@ export function LockedScreen() {
   const open = session.phase === "open";
   const move = frontMove({ face, phase: session.phase, hasCheck: world.hasCheck(), hasPassword: world.hasPassword(), asked: asked.current });
   useEffect(() => {
+    // leaving makes the next visit's question due at once; it waits for that visit, or the check would come up over the page the person went to
+    if (!inFront) return;
     if (move === "stay") {
       if (!asked.current) setEntering(false);
       return;
@@ -114,14 +119,27 @@ export function LockedScreen() {
       if (leavesAfter(session.why)) back();
       else setEntering(false);
     });
-    // `front` is the view coming to the front again; `move` is what the store says now
+    // `inFront` is the view coming to the front again; `move` is what the store says now
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [move, front]);
+  }, [move, inFront]);
   // what is in Locked's Trash is listed only in its own view; what is under a trashed folder is in Trash with it
   const { live: entries, roots: trashRoots } = splitTrash(session.entries);
   const [trashOpen, setTrashOpen] = useState(false);
   const folder = here === null ? undefined : entries.find((e) => e.id === here);
   const shown = childrenOf(entries, folder ? here : null);
+  const inTrash = open && trashOpen;
+  const inFolder = open && folder !== undefined;
+  const parent = folder?.parent ?? null;
+  // Android's Back goes where the button at the top goes: out of Trash, up a folder. At Locked's top the navigator takes it, and leaving closes Locked
+  useEffect(() => {
+    if (Platform.OS !== "android" || !(inTrash || inFolder)) return;
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (inTrash) setTrashOpen(false);
+      else setHere(parent);
+      return true;
+    });
+    return () => sub.remove();
+  }, [inTrash, inFolder, parent]);
   const entry = (id: string) => session.entries.find((e) => e.id === id);
   // a browser with no passkey, or opened with the password, only looks and downloads; it never sets up or deletes (spec 2.3.8)
   const canWrite = world.canWrite?.() !== false;
@@ -188,10 +206,7 @@ export function LockedScreen() {
     </View>
   ) : open ? (
     <View onTouchStart={() => session.touch()} style={styles.gap}>
-      <BackButton
-        label={folder ? (entry(folder.parent ?? "")?.name ?? lockWords.name) : t`Drive`}
-        onPress={() => (folder ? setHere(folder.parent ?? null) : back())}
-      />
+      <BackButton label={folder ? (entry(folder.parent ?? "")?.name ?? lockWords.name) : t`Drive`} onPress={() => (folder ? setHere(parent) : back())} />
       <TabTitle inline title={folder?.name ?? lockWords.name} menu={menu} />
       <View style={styles.lockLine}>
         <Glyph ios="lock.fill" web="lock" size={12} tint={colors.text.secondary} weight="semibold" />
@@ -261,10 +276,10 @@ export function LockedScreen() {
     const close = () => setSheet(null);
     if (sheet.kind === "setup") return <SetupSheet world={world} onDone={close} onDismiss={close} />;
     if (sheet.kind === "password") {
-      // a password asked for on arrival, closed without opening, leaves the way a cancelled check does
+      // a password asked for on arrival, closed without opening, leaves the way a cancelled check does; a sheet still closing after the person went elsewhere leaves nothing
       const dismiss = () => {
         close();
-        if (sheet.auto && session.phase !== "open") back();
+        if (sheet.auto && session.phase !== "open" && navigation.isFocused()) back();
       };
       return <PasswordOpenSheet session={session} onDismiss={dismiss} />;
     }

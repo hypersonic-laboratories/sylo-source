@@ -76,7 +76,13 @@ export function webBackend(): AudioBackend {
     },
     onStatus: (listener) => {
       const subscription = player.addListener("playbackStatusUpdate", (status) =>
-        listener({ positionMs: status.currentTime * 1000, playing: status.playing, didJustFinish: status.didJustFinish }),
+        listener({
+          positionMs: status.currentTime * 1000,
+          // the status calls a song at its first moment, or one that is seeking, stopped: the player itself says whether it was told to play
+          playing: player.playing,
+          waiting: status.isBuffering || !status.isLoaded,
+          didJustFinish: status.didJustFinish,
+        }),
       );
       return () => subscription.remove();
     },

@@ -145,13 +145,15 @@ const inflight = new Map<string, Promise<FetchedBundle>>();
 const kept = new Map<string, Record<string, Uint8Array>>();
 
 /**
- * The files of the installed item, asked for once at a time per item and kept per hash. What comes back is checked against `item.hash` here, so files the pod got wrong are
+ * The files of the installed item, asked for once at a time per version of it and kept per hash. What comes back is checked against `item.hash` here, so files the pod got wrong are
  * `broken` and are never shown; `mintPodBundle` hashes them once more when a bundle is made.
  */
 export function fetchPodBundle(chat: PodTransport, item: Pick<PodItemInfo, "id" | "hash">, timeoutMs = FETCH_TIMEOUT_MS): Promise<FetchedBundle> {
   const have = kept.get(item.hash);
   if (have !== undefined) return Promise.resolve({ files: have });
-  const running = inflight.get(item.id);
+  // by version too: one still on its way for the version before is not this one's
+  const key = `${item.id}/${item.hash}`;
+  const running = inflight.get(key);
   if (running !== undefined) return running;
   const asked = new Promise<FetchedBundle>((resolve) => {
     const assembler = new Assembler();
@@ -159,13 +161,15 @@ export function fetchPodBundle(chat: PodTransport, item: Pick<PodItemInfo, "id" 
     const finish = (answer: FetchedBundle): void => {
       clearTimeout(timer);
       off?.();
-      inflight.delete(item.id);
+      inflight.delete(key);
       resolve(answer);
     };
     const timer = setTimeout(() => finish({ timedOut: true }), timeoutMs);
     off = chat.onPodApp((event) => {
       if (event.kind !== "data" || event.data.id !== item.id) return;
       if (event.data.missing === true) return finish({ missing: true });
+      // `bundle_get` names no version: what comes for another one is some other request's answer
+      if (event.data.hash !== undefined && event.data.hash !== item.hash) return;
       assembler.take(event.data);
       if (assembler.broken) return finish({ broken: true });
       if (!assembler.done) return;
@@ -175,7 +179,7 @@ export function fetchPodBundle(chat: PodTransport, item: Pick<PodItemInfo, "id" 
     });
     if (!chat.bundleGet(item.id)) finish({ timedOut: true });
   });
-  inflight.set(item.id, asked);
+  inflight.set(key, asked);
   return asked;
 }
 

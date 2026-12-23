@@ -1,13 +1,18 @@
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { type AffectedIo, affectedFiles, FAILURE_TAIL, listingFailure } from "./affected.ts";
-import { CAPTURE_LIMIT, runVitest } from "./tests.ts";
+import { type AffectedIo, affectedFiles, affectedIo, affectedSeconds, FAILURE_TAIL, listingFailure } from "./affected.ts";
+import { readTimings } from "./balance.ts";
+import { AFFECTED_JOB_SECONDS, CAPTURE_LIMIT, partRuns, readWorkspace, runVitest, selectTests } from "./tests.ts";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 
 const io = (over: Partial<AffectedIo> = {}): AffectedIo => ({
   related: () => ["packages/loop/src/a.test.ts"],
-  all: () => ["tools/src/x.test.ts", "tools/src/y.test.ts"],
+  all: (projects) => [
+    ...(projects.includes("packages/loop") ? ["packages/loop/src/a.test.ts", "packages/loop/src/keep.test.ts"] : []),
+    ...(projects.includes("apps/edge") ? ["apps/edge/src/removal-acts.test.ts"] : []),
+    ...(projects.includes("tools") ? ["tools/src/x.test.ts", "tools/src/y.test.ts"] : []),
+  ],
   changed: () => ["packages/loop/src/a.ts"],
   exists: () => true,
   ...over,
@@ -47,6 +52,19 @@ describe("an affected run's files", () => {
     expect(affectedFiles(["packages/loop", "tools"], "HEAD^1", io({ related: () => undefined }))).toBeUndefined();
   });
 
+  it("adds every test of the projects that pins source text, which no import relates to the change that breaks it", () => {
+    const all = () => ["apps/app/src/a.test.ts", "apps/app/src/paint.guard.test.ts"];
+    const found = affectedFiles(["apps/app"], "HEAD^1", io({ related: () => [], changed: () => ["apps/app/src/Paint.tsx"], all }));
+    expect(found?.files).toEqual(["apps/app/src/paint.guard.test.ts"]);
+  });
+
+  it("leaves out a guard test the projects' configs leave out of this run, and says so", () => {
+    const found = affectedFiles(["apps/edge"], "HEAD^1", io({ related: () => [], all: () => ["apps/edge/src/removal-acts.test.ts"] }));
+    expect(found?.files).toEqual(["apps/edge/src/removal-acts.test.ts"]);
+    expect(found?.leftOut).toContain("apps/edge/src/own-words-one-list.test.ts");
+    expect(found?.why).toContain("left out of this run by the projects' configs: ");
+  });
+
   it("lists each file once", () => {
     const found = affectedFiles(
       ["apps/edge", "tools"],
@@ -57,6 +75,32 @@ describe("an affected run's files", () => {
   });
 });
 
+describe("the jobs an affected run takes", () => {
+  const seconds = readTimings(ROOT).tests ?? {};
+  const jobs = (path: string) => {
+    const { projects } = selectTests([path], readWorkspace(ROOT));
+    const reached = affectedSeconds(ROOT, projects, [path], seconds);
+    return { reached, runs: partRuns(projects, { timedFiles: Object.keys(seconds), affected: true, affectedSeconds: reached }) };
+  };
+
+  it("is one for a change few tests reach, and as many as its tests' seconds need, up to three, for one most tests reach", () => {
+    const narrow = jobs("apps/api/src/server.ts");
+    expect(narrow.reached).toBeLessThan(AFFECTED_JOB_SECONDS);
+    expect(narrow.runs).toHaveLength(1);
+    // The client protocol's capability list: nearly every project imports it, more tests than one job's time limit holds.
+    const wide = jobs("packages/protocol/src/client/caps.ts");
+    expect(wide.reached).toBeGreaterThan(AFFECTED_JOB_SECONDS);
+    expect(wide.runs.length).toBeGreaterThan(1);
+    expect(wide.runs.every((run) => run.affected === true && run.balanced === true)).toBe(true);
+    expect(wide.runs.map((run) => run.lint)).toEqual(wide.runs.map((_, at) => at === 0));
+  });
+
+  it("counts a project whole when the graph can't answer for the change, never less", () => {
+    const whole = affectedSeconds(ROOT, ["packages/cli"], ["packages/cli/package.json"], seconds);
+    expect(whole).toBeGreaterThan(affectedSeconds(ROOT, ["packages/cli"], ["packages/cli/README.md"], seconds));
+  });
+});
+
 // The fallback (every test of the projects) is right, but it turns a job of minutes into one of most of an hour: its log must say why the listing failed.
 describe("why the listing of related tests failed", () => {
   const ran = { status: 0, stdout: "", stderr: "" };
@@ -64,6 +108,23 @@ describe("why the listing of related tests failed", () => {
   it("says nothing when the listing answered, whatever it wrote to stderr", () => {
     expect(listingFailure({ ...ran, stderr: "a warning\n" })).toBeUndefined();
     expect(listingFailure({ ...ran, signal: null })).toBeUndefined();
+  });
+
+  it("is said, and the listing tried once more: a second that answers is the answer, and two that fail are none", () => {
+    const failed = { run: { status: 1, stdout: "", stderr: "out of memory" }, files: [] };
+    const answers = [failed, { run: ran, files: ["a.test.ts"] }, failed, failed];
+    const said: string[] = [];
+    const real = affectedIo(
+      ROOT,
+      () => "",
+      (text) => said.push(text),
+      () => answers.shift() ?? failed,
+    );
+    expect(real.related(["packages/loop"], "HEAD^1")).toEqual(["a.test.ts"]);
+    expect(said).toEqual([expect.stringMatching(/^attempt 1 of 2: .*exit status 1[\s\S]*out of memory$/)]);
+    expect(real.related(["packages/loop"], "HEAD^1")).toBeUndefined();
+    expect(answers).toEqual([]);
+    expect(said).toHaveLength(3);
   });
 
   it("names the exit status and shows the end of stderr", () => {

@@ -5,7 +5,7 @@ import { SyloCrypto } from "@sylo/crypto";
 import { loadModule } from "@sylo/crypto/node";
 import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import type { ListedRoutine, RoutineCardFrame } from "@sylo/protocol/client/frames";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { AppDevice } from "../device/app-device.ts";
 import { memoryStore } from "../platform/device-store.ts";
 import { routineDevice } from "./routine-device.ts";
@@ -255,6 +255,10 @@ describe("the app's device and a routine card", () => {
       target: "morningBriefOnWeekdays",
       role: "background",
     });
+    expect(device.readCancel(statement ?? new Uint8Array())).toEqual({ isOwn: true, isSignerListed: true });
+    const { device: another } = await deviceAndWorker();
+    expect(another.readCancel(statement ?? new Uint8Array())).toMatchObject({ isOwn: false });
+    expect(device.readCancel(new Uint8Array([1, 2, 3]))).toBeUndefined();
   });
 });
 
@@ -418,6 +422,214 @@ describe("the requests that carry a routine", () => {
     await routines.resendCancels();
     expect(requests).toHaveLength(5);
   });
+  describe("the cancel statements kept, when the key-release Worker's storage begins anew", () => {
+    /** The two objects a statement reaches, each keeping the statements it recorded; the key-release one can lose its storage, its pin with it. */
+    function objects() {
+      let statements: string[] = [];
+      let seq = 0;
+      const answer = (_path: string, body: unknown) => {
+        const { head, cancel } = body as { readonly head?: string; readonly cancel?: string };
+        if (head !== undefined) {
+          seq = Math.max(seq, 0);
+          return { status: 200, json: { keyrelease: { head: "taken", pin: { seq } }, sylo: { head: "taken" } } };
+        }
+        if (seq < 0) {
+          return { status: 200, json: { keyrelease: { cancel: "unknown_bundle_head" }, sylo: { cancel: "recorded", pin: { seq: 0 } } } };
+        }
+        statements = [...statements, cancel ?? ""];
+        return { status: 200, json: { keyrelease: { cancel: "recorded", pin: { seq } }, sylo: { cancel: "recorded", pin: { seq: 0 } } } };
+      };
+      return {
+        answer,
+        recorded: () => statements,
+        lose: () => {
+          statements = [];
+          seq = -1;
+        },
+      };
+    }
+
+    it("sends every one again, recorded ones too, with the heads that object lost, and once for each storage start", async () => {
+      const both = objects();
+      const { routines, requests } = await setUp(both.answer);
+      await routines.resendCancels(NOW);
+      await routines.cancel({ routine: "morningBriefOnWeekdays" });
+      await routines.cancel({ routine: "eveningBriefOnWeekdays" });
+      const signed = both.recorded();
+      expect(signed).toHaveLength(2);
+      // The same start again asks for nothing.
+      await routines.resendCancels(NOW);
+      expect(requests).toHaveLength(2);
+      both.lose();
+      await routines.resendCancels(NOW + DAY);
+      expect(both.recorded()).toEqual(signed);
+      expect(requests.slice(2).map((request) => Object.keys(request.body))).toEqual([["cancel"], ["head"], ["cancel"], ["cancel"]]);
+      await routines.resendCancels(NOW + DAY);
+      expect(requests).toHaveLength(6);
+    });
+
+    it("sends them once at the first start it is told of, as it can't say whether an earlier one was lost", async () => {
+      const both = objects();
+      const { routines, requests } = await setUp(both.answer);
+      await routines.cancel({ routine: "morningBriefOnWeekdays" });
+      await routines.resendCancels(NOW);
+      await routines.resendCancels(NOW);
+      expect(requests).toHaveLength(2);
+    });
+
+    it("keeps one the Worker didn't record for the next time, and one signed while the others are being sent", async () => {
+      let worker = "recorded";
+      let during: (() => void) | undefined;
+      const { routines, requests, store } = await setUp(() => {
+        during?.();
+        return { status: 200, json: { keyrelease: { cancel: worker }, sylo: { cancel: "recorded" } } };
+      });
+      await routines.resendCancels(NOW);
+      await routines.cancel({ routine: "morningBriefOnWeekdays" });
+      worker = "unavailable";
+      let signing: Promise<unknown> | undefined;
+      during = () => {
+        during = undefined;
+        signing = routines.cancel({ routine: "eveningBriefOnWeekdays" });
+      };
+      await routines.resendCancels(NOW + DAY);
+      await signing;
+      const kept = JSON.parse((await store.get("sylo.routines.cancels")) ?? "[]") as { readonly recorded: boolean }[];
+      expect(kept.map((each) => each.recorded)).toEqual([false, false]);
+      worker = "recorded";
+      const before = requests.length;
+      await routines.resendCancels();
+      await routines.resendCancels(NOW + DAY);
+      expect(requests).toHaveLength(before + 2);
+    });
+
+    const recorded = { status: 200, json: { keyrelease: { cancel: "recorded" }, sylo: { cancel: "recorded" } } };
+    const refusedWith = (code: string) => ({ status: 200, json: { keyrelease: { cancel: code }, sylo: { cancel: code } } });
+    /** Routines on `store` for whichever device `on` names when it is asked, and the paths and statements sent. */
+    function onOneStore(store: ReturnType<typeof memoryStore>, on: () => AppDevice, answer: () => { readonly status: number; readonly json: unknown }) {
+      const { fetch, requests } = fakeFetch(answer);
+      const target = {
+        origin: "https://api.example.com",
+        backendToken: async () => "token",
+        edgeOrigin: "https://edge.example.com",
+        recipient: undefined,
+        store,
+      };
+      return { routines: routineDevice(async () => on(), { ...target, fetch, now: () => NOW }), requests };
+    }
+    const routeOf = (device: AppDevice) => `https://edge.example.com/v1/cancel/${encodeBase64url(device.account())}`;
+
+    it("sends only the statements of the account this device is on, and another account's once it is on that one again", async () => {
+      const [{ device: first }, { device: second }] = [await deviceAndWorker(), await deviceAndWorker()];
+      let on = first;
+      let answer = refusedWith("unavailable");
+      const { routines, requests } = onOneStore(
+        memoryStore(),
+        () => on,
+        () => answer,
+      );
+      await routines.cancel({ routine: "morningBriefOnWeekdays" });
+      answer = recorded;
+      on = second;
+      await routines.resendCancels(NOW);
+      await routines.resendCancels();
+      expect(requests).toHaveLength(1);
+      on = first;
+      await routines.resendCancels(NOW + DAY);
+      expect(requests.map((request) => request.url)).toEqual([routeOf(first), routeOf(first)]);
+      expect(requests[1]?.body.cancel).toBe(requests[0]?.body.cancel);
+      await routines.resendCancels();
+      expect(requests).toHaveLength(2);
+    });
+
+    it("stops sending one whose signer was removed once that is why it is refused, and sends it once more to an object whose storage began anew", async () => {
+      const { device, verifier, chain } = await deviceAndWorker();
+      // Signed for this very account by a device its chain doesn't list, as one removed since is.
+      const members = { account: device.account(), bundle: chain.last().head, routine: "morningBriefOnWeekdays", at: NOW };
+      const gone = verifier.createDevDevice().sign("cancel", members, "background");
+      if (!gone.ok) {
+        throw new Error(gone.code);
+      }
+      expect(device.readCancel(gone.signed)).toEqual({ isOwn: true, isSignerListed: false });
+      const store = memoryStore();
+      const statement = encodeBase64url(gone.signed);
+      await store.set("sylo.routines.cancels", JSON.stringify([{ statement, recorded: false }]));
+      const answers = ["unavailable", "unknown_key"];
+      const { routines, requests } = onOneStore(
+        store,
+        () => device,
+        () => refusedWith(answers.shift() ?? "unknown_key"),
+      );
+      await routines.resendCancels(NOW);
+      // What may pass is sent again.
+      await routines.resendCancels(NOW);
+      expect(requests).toHaveLength(2);
+      await routines.resendCancels(NOW);
+      await routines.resendCancels();
+      expect(requests).toHaveLength(2);
+      await routines.resendCancels(NOW + DAY);
+      await routines.resendCancels();
+      expect(requests).toHaveLength(3);
+      expect(JSON.parse((await store.get("sylo.routines.cancels")) ?? "[]")).toEqual([{ statement, recorded: false, refused: true }]);
+    });
+
+    it("keeps sending one this device's own chain lists the signer of, and drops nothing for a code it doesn't know", async () => {
+      const { device } = await deviceAndWorker();
+      const answers = ["unknown_key", "unknown_key", "a_newer_code", "malformed"];
+      const { routines, requests } = onOneStore(
+        memoryStore(),
+        () => device,
+        () => (answers.length === 0 ? recorded : refusedWith(answers.shift() ?? "")),
+      );
+      await routines.cancel({ routine: "morningBriefOnWeekdays" });
+      for (let start = 0; start < 6; start += 1) {
+        await routines.resendCancels();
+      }
+      // Four refusals, the fifth recorded, and nothing after it.
+      expect(requests).toHaveLength(5);
+    });
+
+    it("runs one resend at a time, and after it a single one more for the latest start named meanwhile", async () => {
+      const { device } = await deviceAndWorker();
+      const store = memoryStore();
+      const waiting: (() => void)[] = [];
+      let sending = 0;
+      let most = 0;
+      const target = {
+        origin: "https://api.example.com",
+        backendToken: async () => "token",
+        edgeOrigin: "https://edge.example.com",
+        recipient: undefined,
+        store,
+      };
+      let held: (() => Promise<void>) | undefined;
+      let sends = 0;
+      const routines = routineDevice(async () => device, {
+        ...target,
+        fetch: async () => {
+          sends += 1;
+          sending += 1;
+          most = Math.max(most, sending);
+          await held?.();
+          sending -= 1;
+          return Response.json(recorded.json);
+        },
+      });
+      await routines.cancel({ routine: "morningBriefOnWeekdays" });
+      sends = 0;
+      held = () => new Promise<void>((resolve) => waiting.push(resolve));
+      const first = routines.resendCancels(1);
+      await vi.waitFor(() => expect(waiting).toHaveLength(1));
+      const flips = Array.from({ length: 50 }, (_, index) => routines.resendCancels(index % 2 === 0 ? 2 : 3));
+      const last = routines.resendCancels(4);
+      held = undefined;
+      waiting[0]?.();
+      await Promise.all([first, ...flips, last]);
+      expect({ sends, most }).toEqual({ sends: 2, most: 1 });
+      expect(JSON.parse((await store.get("sylo.routines.since")) ?? "{}")).toMatchObject({ since: 4 });
+    });
+  });
+
   describe("a change of a routine's schedule", () => {
     const lookScopes: RoutineCardFrame["scopes"] = ["connectors", "conversation", "core", "profile"];
     const listedOf = (routine: string, root: Uint8Array, change: Partial<ListedRoutine> = {}, looks = true): ListedRoutine => ({

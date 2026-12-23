@@ -114,7 +114,7 @@ The same runtime, relay, channel, gateway and moves; what Windows does its own w
 | Routine keys, and a logged-in browser's | Released by the agent on the Mac (a browser's to its channel, under its web login), under the same checks the cloud's key-release Worker makes, and logged in the Unlock Log. No deposit is made, not even when a browser logs in, so nothing in our cloud can unwrap a home Sylo's keys |
 | Our service key, our model and Composio keys, OAuth client secrets | Our cloud only. Nothing of ours is on the Mac |
 
-"Awake" keeps its cloud meaning: the runtime holds keys only while a device of the person's is connected (and a few minutes after), for one
+"Awake" keeps its cloud meaning: the runtime holds keys only while a device of the person's is connected (and up to an hour after), for one
 released run, or for one turn a device asked for. A Mac that sleeps, is locked with nobody connected, or has logged out holds none.
 
 ## How a device reaches it

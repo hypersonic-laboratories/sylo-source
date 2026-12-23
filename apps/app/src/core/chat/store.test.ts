@@ -1755,6 +1755,33 @@ describe("approval cards", () => {
     expect(rows[2]?.note).toBe("Not in your Drive");
   });
 
+  it("asks for the Files after telling of the card, never from a read of the snapshot, which a render may be", async () => {
+    const words = {
+      ...Words,
+      rows: [...Words.rows, { label: "Attached", value: "return.pdf (4 KB)", of: { name: "return.pdf", sha256: "B".repeat(43), size: 4096 } }],
+    };
+    const signer = () =>
+      Promise.resolve({ session: () => undefined, approvals: { read: () => words, sign: async (): Promise<ApprovalSigned> => ({ ok: true, approval: "a" }) } });
+    const t = setup(undefined, { signer });
+    t.store.start();
+    await vi.waitFor(() => expect(t.latest()).toBeDefined());
+    const socket = t.latest();
+    if (socket === undefined) {
+      throw new Error("no socket");
+    }
+    socket.accept();
+    await settled();
+    const asked = () => socket.sent.filter((frame) => frame.type === "files_list").length;
+    socket.receive({ type: "welcome", minor: 72, latestSeq: 0, serverMinor: 72 });
+    // a card of the sync's replay, not told yet: the read shows it and sends nothing
+    socket.receive(Card);
+    expect(t.store.getSnapshot().approvals[0]?.words?.rows).toHaveLength(words.rows.length);
+    await settled();
+    expect(asked()).toBe(0);
+    socket.receive({ type: "pong" });
+    await vi.waitFor(() => expect(asked()).toBe(1));
+  });
+
   it("writes the notes under attached files as unread when the connection drops, and reads the list again when it is back", async () => {
     const Sha = "B".repeat(43);
     const words = { ...Words, rows: [...Words.rows, { label: "Attached", value: "return.pdf (4 KB)", of: { name: "return.pdf", sha256: Sha, size: 4096 } }] };
@@ -3854,7 +3881,11 @@ describe("the activity log", () => {
     const t = setup();
     t.store.start();
     const socket = await accepted(t);
-    socket.receive({ type: "welcome", minor: SESSION_MINOR, latestSeq: 0, serverMinor: SESSION_MINOR }, { type: "presence", state: "idle", since: AT });
+    socket.receive(
+      { type: "welcome", minor: SESSION_MINOR, latestSeq: 0, serverMinor: SESSION_MINOR },
+      { type: "presence", state: "idle", since: AT },
+      { type: "pong" },
+    );
     expect(t.store.takesActivity).toBe(true);
     const heard: string[] = [];
     t.store.onJournal((event) => {
@@ -3886,7 +3917,11 @@ describe("the activity log", () => {
     const t = setup();
     t.store.start();
     const socket = await accepted(t);
-    socket.receive({ type: "welcome", minor: SESSION_MINOR, latestSeq: 0, serverMinor: SESSION_MINOR }, { type: "presence", state: "idle", since: AT });
+    socket.receive(
+      { type: "welcome", minor: SESSION_MINOR, latestSeq: 0, serverMinor: SESSION_MINOR },
+      { type: "presence", state: "idle", since: AT },
+      { type: "pong" },
+    );
     expect(t.store.takesKnowHow).toBe(true);
     const heard: string[] = [];
     t.store.onJournal((event) => {
@@ -3924,7 +3959,11 @@ describe("the activity log", () => {
     const t = setup();
     t.store.start();
     const socket = await accepted(t);
-    socket.receive({ type: "welcome", minor: SESSION_MINOR, latestSeq: 0, serverMinor: SESSION_MINOR }, { type: "presence", state: "idle", since: AT });
+    socket.receive(
+      { type: "welcome", minor: SESSION_MINOR, latestSeq: 0, serverMinor: SESSION_MINOR },
+      { type: "presence", state: "idle", since: AT },
+      { type: "pong" },
+    );
     expect(t.store.takesDetails).toBe(true);
     const heard: string[] = [];
     t.store.onJournal((event) => {

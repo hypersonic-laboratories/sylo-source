@@ -122,6 +122,13 @@ function fakeChat(
         listener({ kind: "routines", routines });
       }
     },
+    /** The list again, naming when the key-release Worker's storage began and where its receipts stand. */
+    listSince: (since: number, seq: number) => {
+      routines = { type: "routines", routines: [], releases: { since, seq, id: "r".repeat(43) } };
+      for (const listener of listeners) {
+        listener({ kind: "routines", routines });
+      }
+    },
     settle: (frame: RoutineCardFrame) => {
       for (const listener of listeners) {
         listener({ kind: "routine_card", card: frame });
@@ -185,8 +192,8 @@ function fakeDevice(
       asked.push("routine" in target ? `cancel routine ${target.routine}` : `cancel intent ${target.intent}`);
       return "recorded";
     },
-    resendCancels: async () => {
-      asked.push("resend");
+    resendCancels: async (since) => {
+      asked.push(since === undefined ? "resend" : `resend ${since}`);
     },
     hasSigned: async () => false,
     hasLoginsEpoch: async () => options.loginsEpoch !== false,
@@ -197,6 +204,20 @@ function fakeDevice(
 const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe("the routines core", () => {
+  it("has the cancels sent again when the list names another storage start of the key-release Worker's, and not for a newer receipt", async () => {
+    const { chat, listSince } = fakeChat();
+    const { device, asked } = fakeDevice();
+    listSince(1_000, 3);
+    const core = new RoutinesCore(chat, device);
+    await core.start();
+    expect(asked).toEqual(["resend 1000", "resend"]);
+    listSince(1_000, 4);
+    expect(asked).toHaveLength(2);
+    listSince(2_000, 1);
+    expect(asked).toEqual(["resend 1000", "resend", "resend 2000"]);
+    core.dispose();
+  });
+
   it("signs a card on the person's yes, the deposit made before the intent is sent, and says when this device never signed one", async () => {
     const { chat, sent, show } = fakeChat();
     const { device, asked } = fakeDevice();

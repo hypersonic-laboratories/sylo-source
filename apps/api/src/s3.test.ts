@@ -8,6 +8,7 @@ import { checkBlobs } from "./blob-check.ts";
 import { bucketStore } from "./blob-store.ts";
 import { loadConfig } from "./config.ts";
 import { BucketError, bucket, EMPTY_SHA256, objectAddress, signer } from "./s3.ts";
+import { S3StandIn, STANDIN_BUCKET, STANDIN_KEY } from "./test/s3-standin.ts";
 
 // AWS's published example key, time and the signatures they give, from "Signature Calculations for the Authorization Header" in the S3 API
 // reference: example values that sign nothing of ours.
@@ -292,14 +293,26 @@ describe("the blob store in R2", () => {
     await expect(store().delete("../elsewhere")).rejects.toThrow();
   });
 
-  it("passes the blob check's round trip, and the check names the step that fails and the status alone", async () => {
-    const lines: string[] = [];
-    const out = { write: (line: string) => lines.push(line) };
-    expect(await checkBlobs(store(), out)).toBe(true);
-    expect(lines).toEqual(["put: ok", "get: ok", "get by range: ok", "delete: ok", "gone: ok"]);
-    lines.length = 0;
-    expect(await checkBlobs(store("eu-west-1"), out)).toBe(false);
-    expect(lines).toEqual(["put: failed, the bucket answered 403"]);
+  it("passes the blob check's round trip, and the check names the step that fails and the status alone, a token that can't list among them", async () => {
+    const standIn = new S3StandIn();
+    await standIn.start();
+    try {
+      const lines: string[] = [];
+      const out = { write: (line: string) => lines.push(line) };
+      const at = (region: string) => bucketStore(bucket({ endpoint: standIn.endpoint, bucket: STANDIN_BUCKET, region, ...STANDIN_KEY, style: "path" }));
+      expect(await checkBlobs(at("auto"), out)).toBe(true);
+      expect(lines).toEqual(["put: ok", "get: ok", "get by range: ok", "delete: ok", "gone: ok", "list: ok"]);
+      lines.length = 0;
+      expect(await checkBlobs(at("eu-west-1"), out)).toBe(false);
+      expect(lines).toEqual(["put: failed, the bucket answered 403"]);
+      lines.length = 0;
+      const unlisted = { ...at("auto"), namesOf: () => Promise.reject(new BucketError(403)) };
+      expect(await checkBlobs(unlisted, out)).toBe(false);
+      expect(lines.at(-1)).toBe("list: failed, the bucket answered 403");
+      expect(standIn.objects.size).toBe(0);
+    } finally {
+      await standIn.stop();
+    }
   });
 
   it("fails with the status alone, carrying none of what R2 said; a range R2 ignored is caught", async () => {
