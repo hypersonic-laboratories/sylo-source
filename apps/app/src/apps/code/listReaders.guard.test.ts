@@ -23,7 +23,7 @@ describe("the list of sessions", () => {
 
   it("gives the screen the session on show, its computer and its kept id as values of their own", () => {
     const source = read("./CodeScreen.tsx");
-    expect(source).toMatch(/const sessionKey = useSessions\(\(s\) => \(holding \? undefined : sessionToShow\(/);
+    expect(source).toMatch(/const sessionKey = useSessions\(\(s\) =>\s*\(?holding\s*\? undefined\s*: sessionToShow\(/);
     expect(source).toMatch(/const hostOfShown = useSessions\(\(s\) => \(sessionKey === undefined \? undefined : s\.byKey\[sessionKey\]\?\.hostId\)\);/);
     expect(source).toMatch(/const keptId = useSessions\(\(s\) => \{/);
   });

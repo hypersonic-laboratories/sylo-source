@@ -25,6 +25,7 @@ import { haptic } from "@/design";
 import { NamePlate, type NamePlateProps } from "@/features/onboarding/name/NamePlate";
 import { finalName, isJobTitle } from "@/features/onboarding/name/names";
 import { NameChips } from "@/features/onboarding/name/Suggestions";
+import { LEDE } from "@/features/settings/page-air";
 import { useLanguageUpdates } from "@/i18n/Provider";
 import { useAgentName, useOnboarding } from "@/state/onboarding";
 import { Button, Text } from "@/ui";
@@ -125,7 +126,7 @@ export function PlateEditor({ current, settle, lede, label, hint, save, onDone, 
 }
 
 const styles = StyleSheet.create({
-  lede: { marginTop: 8, marginBottom: 20 },
+  lede: { ...LEDE, marginBottom: 20 },
   chips: { marginTop: 16 },
   nudge: { marginTop: 12 },
   button: { marginTop: 28 },

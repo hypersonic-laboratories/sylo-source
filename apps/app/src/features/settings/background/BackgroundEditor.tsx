@@ -118,7 +118,7 @@ export function BackgroundEditor() {
             <ActivityIndicator color={colors.text.secondary} />
           </View>
         ) : (
-          <QuietLine text={backgroundProblem("unreadable")} />
+          <QuietLine first text={backgroundProblem("unreadable")} />
         )}
       </SettingsPage>
     );

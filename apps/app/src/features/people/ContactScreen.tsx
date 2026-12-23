@@ -26,7 +26,7 @@
  * gone stale after they locked a device out reads as "not ready yet": the pin keeper signs it again); gone (no longer in the list: removed elsewhere, blocked, or the link went away, said in neutral
  * words, rule 60). A web device reads and changes nothing (rule 51). Nobody is told of a label, a removal, a block or a report.
  */
-import { Trans } from "@lingui/react/macro";
+import { t } from "@lingui/core/macro";
 import { type Href, router, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo } from "react";
 import { StyleSheet, View } from "react-native";
@@ -37,6 +37,8 @@ import type { People, PeoplePlace, SafetyCode } from "@/core/people/people";
 import { announce } from "@/design";
 import { ChoicesRow } from "@/features/settings/controls";
 import { birthdayWords } from "@/features/settings/details/model";
+import { PageNote, PROBLEM_ICON } from "@/features/settings/PageNote";
+import { BLOCK_AIR } from "@/features/settings/page-air";
 import { ErrorLine, Group, QuietLine, Row, SettingsPage } from "@/features/settings/parts";
 import { useLanguageUpdates } from "@/i18n/Provider";
 import { useSession } from "@/session/session";
@@ -82,6 +84,8 @@ export interface ContactHandlers {
   readonly onLinkPage?: (page: PersonPage | undefined) => void;
 }
 
+const PEOPLE_ICON = { ios: "person.2.circle", android: "group", web: "group" };
+
 export function ContactScreen() {
   useLanguageUpdates();
   const links = useSession((s) => s.links);
@@ -89,7 +93,7 @@ export function ContactScreen() {
   if (links === undefined) {
     return (
       <SettingsPage title={PEOPLE_WORDS.title()}>
-        <QuietLine text={PEOPLE_WORDS.notHere()} />
+        <QuietLine first text={PEOPLE_WORDS.notHere()} />
       </SettingsPage>
     );
   }
@@ -168,22 +172,25 @@ export function ContactView({ state, ...on }: { state: ContactState } & ContactH
   if (contact === "gone") {
     return (
       <SettingsPage title={PEOPLE_WORDS.title()}>
-        <View style={styles.block} accessibilityLiveRegion="polite" testID="contact-gone">
-          <Text variant="subheadline" color="secondary">
-            <Trans>You’re not connected to this person any more.</Trans>
-          </Text>
-          <Button variant="secondary" block={false} label={PEOPLE_WORDS.goneBack()} onPress={on.onBack} />
-        </View>
+        <PageNote
+          icon={PEOPLE_ICON}
+          line={t`You’re not connected to this person any more.`}
+          action={{ label: PEOPLE_WORDS.goneBack(), onPress: on.onBack }}
+          testID="contact-gone"
+        />
       </SettingsPage>
     );
   }
   if ("problem" in contact) {
     return (
       <SettingsPage title={PEOPLE_WORDS.title()}>
-        <View style={styles.block} accessibilityLiveRegion="polite" testID="contact-problem">
-          <ErrorLine text={contact.problem === "offline" ? PEOPLE_WORDS.offline() : PEOPLE_WORDS.unavailable()} />
-          <Button variant="secondary" block={false} label={PEOPLE_WORDS.again()} onPress={on.onAgain} />
-        </View>
+        <PageNote
+          icon={PROBLEM_ICON}
+          line={contact.problem === "offline" ? PEOPLE_WORDS.offline() : PEOPLE_WORDS.unavailable()}
+          alert
+          action={{ label: PEOPLE_WORDS.again(), onPress: on.onAgain }}
+          testID="contact-problem"
+        />
       </SettingsPage>
     );
   }
@@ -307,9 +314,8 @@ function whyNoCode(why: Exclude<CodeShown, { readonly text: string }>["why"], na
 }
 
 const styles = StyleSheet.create({
-  hero: { alignItems: "center", gap: 8 },
-  block: { marginHorizontal: 16, gap: 10, alignItems: "flex-start" },
-  loading: { marginHorizontal: 16, alignItems: "stretch" },
+  hero: { alignItems: "center", gap: 8, marginTop: BLOCK_AIR },
+  loading: { marginTop: BLOCK_AIR, marginHorizontal: 16, alignItems: "stretch" },
   error: { marginHorizontal: 16, marginBottom: 12 },
   confirm: { paddingHorizontal: 16, paddingBottom: 14, gap: 10 },
   confirmActs: { flexDirection: "row", flexWrap: "wrap", gap: 10 },

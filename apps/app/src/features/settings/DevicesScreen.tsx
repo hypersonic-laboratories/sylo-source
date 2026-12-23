@@ -54,6 +54,7 @@ import { Field, PressableScale, Text } from "@/ui";
 import { DeviceMark, MarkPlate } from "./DeviceMark";
 import { type DeviceItem, factLabel, ITEM_WORDS, type Mark } from "./device-items";
 import { LockOutPanel, LockOutRow, NewWords, useLockOut } from "./LockOut";
+import { LEDE } from "./page-air";
 import { ErrorLine, Group, GroupTitle, PLATE_INSET, Row, SettingsPage, TextAction } from "./parts";
 import type { HeaderAction } from "./SettingsHeader";
 import { useSettingsShell } from "./shell/context";
@@ -481,7 +482,7 @@ function SignOutGroup() {
 
 const styles = StyleSheet.create({
   afterWords: { paddingHorizontal: 16, paddingBottom: 8 },
-  lede: { marginTop: 8 },
+  lede: LEDE,
   problem: { marginTop: 8 },
   none: { marginHorizontal: 16 },
   editor: { paddingHorizontal: 16, paddingVertical: 12, gap: 8 },

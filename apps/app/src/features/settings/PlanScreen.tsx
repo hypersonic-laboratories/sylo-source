@@ -67,6 +67,7 @@ import { Button, Field, lastWordsTogether, Text } from "@/ui";
 import { useDevPinned } from "./dev-pinned";
 import { PRIVACY, TERMS } from "./glyphs";
 import { openSite, SITE } from "./links";
+import { BLOCK_AIR } from "./page-air";
 import { ErrorLine, Group, Row, SettingsPage } from "./parts";
 import { noLimitWords, storageWords } from "./plan-card";
 import { SparksMeter } from "./SparksMeter";
@@ -793,7 +794,7 @@ export function PlanBilling({ surface, open, plan, products, busy, problem, retu
 
 const styles = StyleSheet.create({
   // 16 in from the edge like every card on the page (the rows, Storage, the plans), 20 above and below
-  hero: { marginTop: 8, paddingHorizontal: 16, paddingVertical: 20, borderRadius: radius.card, borderCurve: "continuous", gap: 2 },
+  hero: { marginTop: BLOCK_AIR, paddingHorizontal: 16, paddingVertical: 20, borderRadius: radius.card, borderCurve: "continuous", gap: 2 },
   meter: { marginTop: 14, marginBottom: 8 },
   tabular: { fontVariant: ["tabular-nums"] },
   explain: { marginTop: 14 },

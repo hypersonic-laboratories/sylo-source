@@ -31,6 +31,7 @@ import type { ImportProgress } from "@/core/vault/vault-core";
 import { radius, useTheme } from "@/design";
 import { cardName } from "@/features/chat/cards/requests/parts";
 import { SearchField } from "@/features/library/parts";
+import { CONTROL_AIR } from "@/features/settings/page-air";
 import { pageList, SettingsPage, ToggleRow } from "@/features/settings/parts";
 import { openSettingsPage } from "@/features/settings/shell/open-page";
 import { useListMotion } from "@/features/things/motion";
@@ -41,7 +42,6 @@ import { sentenceCase, useAgentName } from "@/state/onboarding";
 import { Clay, lastWordsTogether, PressableScale, Segmented, Text } from "@/ui";
 import { Toast } from "@/ui/Toast";
 import { useBiometryName } from "@/ui/useBiometryName";
-
 import { CARD_RATIO, CardFace } from "./CardFace";
 import { useCodesUnlock } from "./codes-unlock";
 import { cardSummary } from "./format";
@@ -577,7 +577,7 @@ const styles = StyleSheet.create({
   card: { borderRadius: radius.card, borderCurve: "continuous", overflow: "hidden" },
   // a login in the list: the card's rows each carry their own ground and the card's corners at its ends, so the list can draw a window of them
   loginRow: { overflow: "hidden" },
-  search: { marginTop: 4 },
+  search: { marginTop: CONTROL_AIR },
   tabs: { marginTop: 12 },
   addTop: { marginTop: 24, overflow: "hidden", borderTopLeftRadius: radius.card, borderTopRightRadius: radius.card, borderCurve: "continuous" },
   addAlone: { borderBottomLeftRadius: radius.card, borderBottomRightRadius: radius.card },

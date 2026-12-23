@@ -22,6 +22,7 @@ import { SymbolView } from "expo-symbols";
 import { useEffect } from "react";
 import { StyleSheet, View } from "react-native";
 import { haptic, useTheme } from "@/design";
+import { LEDE } from "@/features/settings/page-air";
 import { type Glyph, Group, Row, SettingsPage } from "@/features/settings/parts";
 import { useLanguageUpdates } from "@/i18n/Provider";
 import { Button, SwipeGroup, SwipeRow, Text } from "@/ui";
@@ -171,7 +172,7 @@ function Undo({ state, onSave }: { state: WordsState; onSave: (words: WordsState
 
 const styles = StyleSheet.create({
   // the page's first words, a breath under the header; the list's own gap follows
-  lede: { marginTop: 8 },
+  lede: LEDE,
   quiet: { marginTop: 12, paddingHorizontal: 16 },
   center: { alignItems: "center", gap: 10, paddingVertical: 32, paddingHorizontal: 16 },
   add: { marginTop: 8, alignSelf: "stretch" },

@@ -48,6 +48,7 @@ import { LOG_WORDS } from "@/core/unlock-log/words";
 import { announce, cssEase, distance, duration, haptic, radius, typeScale, useReducedMotion, useTheme } from "@/design";
 import { takesPress } from "@/features/chat/cards/rest";
 import { appearStyle } from "@/features/chat/motion";
+import { NOTE } from "@/features/settings/page-air";
 import { GroupTitle, SettingsPage, STACK_AT, TextAction } from "@/features/settings/parts";
 import { Empty } from "@/features/sylo/parts";
 import { useNow } from "@/features/things/useNow";
@@ -602,7 +603,7 @@ const styles = StyleSheet.create({
   offscreen: { position: "absolute", width: 1, height: 1, opacity: 0 },
   tabular: { fontVariant: ["tabular-nums"] },
   // Settings' lede: the page's first words, on the cards' 16 pt inset
-  lede: { marginTop: 8, marginHorizontal: 16 },
+  lede: NOTE,
   section: { marginTop: 24 },
   card: { borderRadius: radius.card, borderCurve: "continuous", overflow: "hidden" },
   state: { paddingHorizontal: 16, paddingVertical: 16, gap: 4 },

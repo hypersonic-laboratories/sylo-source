@@ -35,6 +35,7 @@ import { useAgentName } from "@/state/onboarding";
 import { Button, lastWordsTogether, PressableScale, Text } from "@/ui";
 import { CloneRecorder } from "./clone-recorder";
 import { madeWords } from "./made-words";
+import { BLOCK_AIR } from "./page-air";
 import { ErrorLine, SettingsPage } from "./parts";
 import { shownSettings } from "./phone-settings";
 import { VoiceOrb } from "./VoiceOrb";
@@ -567,10 +568,10 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   problem: { marginTop: 16 },
   center: { alignSelf: "center" },
-  phase: { gap: 20, marginTop: 8 },
+  phase: { gap: 20, marginTop: BLOCK_AIR },
   head: { gap: 8, paddingHorizontal: 8 },
 
-  progress: { flexDirection: "row", gap: 6, marginTop: 4, marginBottom: 4 },
+  progress: { flexDirection: "row", gap: 6, marginTop: BLOCK_AIR, marginBottom: 4 },
   progressStep: { flex: 1, gap: 6 },
   progressBar: { height: 4, borderRadius: 2 },
 

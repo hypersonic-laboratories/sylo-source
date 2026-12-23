@@ -42,6 +42,7 @@ import { Toast } from "@/ui/Toast";
 import { useFontScale } from "../../ui/useFontScale";
 import { AI_DATA } from "./glyphs";
 import { GlyphPlate } from "./Plate";
+import { BLOCK_AIR } from "./page-air";
 import { Group, GroupTitle, Row, SettingsPage } from "./parts";
 import { useWipe, wipeBlocked, wipePod } from "./wipe";
 
@@ -181,7 +182,7 @@ function Blocked({ text }: { text: string }) {
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   flex: { flex: 1, minWidth: 0, gap: 2 },
-  privacy: { marginTop: 8, flexDirection: "row", alignItems: "flex-start", gap: 12, padding: 16, borderRadius: radius.card, borderCurve: "continuous" },
+  privacy: { marginTop: BLOCK_AIR, flexDirection: "row", alignItems: "flex-start", gap: 12, padding: 16, borderRadius: radius.card, borderCurve: "continuous" },
   wipe: { padding: 16, gap: 14, borderRadius: radius.card, borderCurve: "continuous" },
   blocked: { flexDirection: "row", alignItems: "flex-start", gap: 6 },
   // the hold's own height (a 50 pt pill) while the wipe can still be undone

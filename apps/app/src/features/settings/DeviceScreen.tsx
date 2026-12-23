@@ -38,6 +38,7 @@ import { openItem, RenameEditor } from "./DevicesScreen";
 import { type DeviceItem, ITEM_WORDS } from "./device-items";
 import { LockOutPanel, LockOutRow, useLockOut } from "./LockOut";
 import { heldItem } from "./lock-out";
+import { BLOCK_AIR, LEDE } from "./page-air";
 import { ErrorLine, Group, PLATE_INSET, Row, SettingsPage } from "./parts";
 import { useDeviceItems } from "./use-device-items";
 
@@ -93,7 +94,7 @@ function DevicePage({ id, state }: { id: string | undefined; state: DevicesState
     return (
       <SettingsPage title={t`Device`}>
         {state.state === "ready" ? null : (
-          <Text variant="body" color="secondary">
+          <Text variant="body" color="secondary" style={styles.reading}>
             <Trans>Reading your devices…</Trans>
           </Text>
         )}
@@ -210,6 +211,7 @@ function hintOf(item: DeviceItem): string {
 }
 
 const styles = StyleSheet.create({
-  head: { alignItems: "center", gap: 8, paddingBottom: 4, paddingTop: 8 },
+  reading: LEDE,
+  head: { alignItems: "center", gap: 8, paddingBottom: 4, paddingTop: BLOCK_AIR },
   bigPlate: { width: 56, height: 56, borderRadius: radius.row, borderCurve: "continuous", alignItems: "center", justifyContent: "center" },
 });

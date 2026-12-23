@@ -46,6 +46,7 @@ import { type ComponentRef, useEffect, useRef, useState } from "react";
 import { Platform, StyleSheet, type TextInput, View } from "react-native";
 import { inDesktopApp } from "@/core/platform/web-passkey";
 import { announce, haptic, useTheme } from "@/design";
+import { BLOCK_AIR } from "@/features/settings/page-air";
 import { Group, Row, SettingsPage } from "@/features/settings/parts";
 import { useLanguageUpdates } from "@/i18n/Provider";
 import { useCoverWhileFocused } from "@/presence";
@@ -548,7 +549,7 @@ export function AddLoginScreen() {
 }
 
 const styles = StyleSheet.create({
-  form: { marginTop: 16, gap: 16 },
+  form: { marginTop: BLOCK_AIR, gap: 16 },
   gap8: { gap: 8 },
   gap16: { gap: 16 },
   // the form's own words sit on the fields' edge, as their labels do

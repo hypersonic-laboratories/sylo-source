@@ -39,6 +39,7 @@ import { useLanguageUpdates } from "@/i18n/Provider";
 import { SyloPresence } from "@/presence";
 import { useLook } from "@/state/look";
 import { Text } from "@/ui";
+import { BLOCK_AIR } from "./page-air";
 
 const COMPUTER = Platform.OS === "web";
 
@@ -285,7 +286,7 @@ function PhonePreview({ name }: { name: string }) {
 }
 
 const styles = StyleSheet.create({
-  wrap: { alignItems: "center", paddingTop: 8, paddingBottom: 4 },
+  wrap: { alignItems: "center", paddingTop: BLOCK_AIR, paddingBottom: 4 },
   top: { alignItems: "center" },
   pill: { paddingHorizontal: 10, paddingVertical: 3, borderRadius: radius.full, maxWidth: "80%" },
   name: { fontWeight: "600" },

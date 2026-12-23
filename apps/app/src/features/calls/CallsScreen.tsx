@@ -28,6 +28,7 @@ import { StyleSheet, View } from "react-native";
 import { useTheme } from "@/design";
 import { CALL_GLYPHS, callToneColor } from "@/features/call/glyphs";
 import { Empty } from "@/features/library/parts";
+import { CONTROL_AIR } from "@/features/settings/page-air";
 import { ErrorLine, Group, Row, SettingsPage } from "@/features/settings/parts";
 import { useLanguageUpdates } from "@/i18n/Provider";
 import { useAgentName } from "@/state/onboarding";
@@ -76,7 +77,7 @@ export function CallsScreen() {
   return (
     <View style={styles.fill}>
       <SettingsPage title={t`Calls`}>
-        {problem && list.calls.length > 0 ? <ErrorLine text={problem} /> : null}
+        {problem && list.calls.length > 0 ? <ErrorLine text={problem} style={styles.problem} /> : null}
         {list.calls.length > 0 ? (
           <>
             <View style={styles.filter}>
@@ -199,7 +200,8 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   disc: { width: DISC, height: DISC, borderRadius: DISC / 2, alignItems: "center", justifyContent: "center" },
   empty: { marginTop: 48, gap: 6, paddingHorizontal: 24 },
-  filter: { marginTop: 8 },
+  problem: { marginTop: CONTROL_AIR },
+  filter: { marginTop: CONTROL_AIR },
   none: { marginTop: 40 },
   row: { flexDirection: "row", alignItems: "center", paddingEnd: 12 },
   open: { flex: 1, minWidth: 0 },

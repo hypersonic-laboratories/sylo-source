@@ -36,7 +36,9 @@ import { Platform, Share, StyleSheet, View } from "react-native";
 import { useStore } from "zustand";
 import type { People } from "@/core/people/people";
 import { announce } from "@/design";
-import { LOADING_BLOCK, NOTE_BLOCK } from "@/features/settings/activity/layout";
+import { LOADING_BLOCK } from "@/features/settings/activity/layout";
+import { PageNote, PROBLEM_ICON } from "@/features/settings/PageNote";
+import { BLOCK_AIR, NOTE } from "@/features/settings/page-air";
 import { ErrorLine, Group, QuietLine, Row, SettingsPage } from "@/features/settings/parts";
 import { useSettingsShell } from "@/features/settings/shell/context";
 import { useLanguageUpdates } from "@/i18n/Provider";
@@ -82,7 +84,7 @@ export function PeopleScreen() {
   if (links === undefined) {
     return (
       <SettingsPage title={PEOPLE_WORDS.title()}>
-        <QuietLine text={PEOPLE_WORDS.notHere()} />
+        <QuietLine first text={PEOPLE_WORDS.notHere()} />
       </SettingsPage>
     );
   }
@@ -289,7 +291,7 @@ function Ready({ page, acts, on }: { page: PeoplePage & { kind: "ready" }; acts:
 }
 
 function Note({ text }: { text: string }) {
-  return <QuietLine text={text} />;
+  return <QuietLine first text={text} />;
 }
 
 function Loading() {
@@ -314,22 +316,17 @@ function Loading() {
 
 function Problem({ text, onAgain }: { text: string; onAgain: () => void }) {
   useEffect(() => announce(text, { shownIn: "live-region" }), [text]);
-  return (
-    <View style={styles.block} accessibilityLiveRegion="polite" testID="people-problem">
-      <ErrorLine text={text} />
-      <Button variant="secondary" block={false} label={PEOPLE_WORDS.again()} onPress={onAgain} />
-    </View>
-  );
+  return <PageNote icon={PROBLEM_ICON} line={text} alert action={{ label: PEOPLE_WORDS.again(), onPress: onAgain }} testID="people-problem" />;
 }
 
 const styles = StyleSheet.create({
-  block: NOTE_BLOCK,
-  empty: { ...NOTE_BLOCK, marginTop: 24 },
+  empty: { ...NOTE, gap: 8 },
   loading: LOADING_BLOCK,
   bones: { gap: 18, alignSelf: "stretch" },
   error: { marginHorizontal: 16, marginTop: 8, marginBottom: 12 },
   review: { paddingBottom: 12 },
-  offer: { marginHorizontal: 16, marginBottom: 20 },
+  // the offer has 8 of its own above it: the page's one air with this
+  offer: { marginTop: BLOCK_AIR - 8, marginHorizontal: 16 },
   reviewActs: { flexDirection: "row", flexWrap: "wrap", gap: 10, paddingStart: 68, paddingEnd: 16 },
   reviewError: { paddingStart: 68, paddingEnd: 16, marginTop: 8 },
 });

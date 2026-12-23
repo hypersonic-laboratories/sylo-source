@@ -25,6 +25,7 @@ import type { MyPhoto, People, PeoplePlace, SafetyCode } from "@/core/people/peo
 import { announce } from "@/design";
 import { birthdayWords } from "@/features/settings/details/model";
 import { useDetails } from "@/features/settings/details/store";
+import { NOTE } from "@/features/settings/page-air";
 import { ErrorLine, Group, QuietLine, SettingsPage, ToggleRow } from "@/features/settings/parts";
 import { useLanguageUpdates } from "@/i18n/Provider";
 import { useSession } from "@/session/session";
@@ -68,7 +69,7 @@ export function MyCardScreen() {
   if (links === undefined) {
     return (
       <SettingsPage title={PEOPLE_WORDS.myCard()}>
-        <QuietLine text={PEOPLE_WORDS.notHere()} />
+        <QuietLine first text={PEOPLE_WORDS.notHere()} />
       </SettingsPage>
     );
   }
@@ -193,7 +194,7 @@ export function MyCardView({ state, onChange, onSave, onPhoto, onRemovePhoto }: 
 const CARD_DISC = 72;
 
 const styles = StyleSheet.create({
-  note: { marginHorizontal: 16, marginBottom: 16 },
+  note: { ...NOTE, marginBottom: 16 },
   fields: { marginHorizontal: 16, gap: 20 },
   hero: { alignItems: "center", height: CARD_DISC, marginBottom: 20 },
   photo: { marginHorizontal: 16, marginBottom: 24, gap: 10 },

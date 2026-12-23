@@ -25,6 +25,7 @@ import { useLocalSearchParams } from "expo-router";
 import { SymbolView, type SymbolViewProps } from "expo-symbols";
 import { Platform, StyleSheet, useWindowDimensions, View } from "react-native";
 import { haptic, radius, typeScale, useTheme } from "@/design";
+import { BLOCK_AIR } from "@/features/settings/page-air";
 import { useLanguageUpdates } from "@/i18n/Provider";
 import { Button, PressableScale, SwipeGroup, SwipeRow, Text } from "@/ui";
 import { useMoveIn } from "./home/use-pod";
@@ -130,7 +131,7 @@ export function ModelScreen() {
 
   return (
     <SettingsPage title={t`Model`}>
-      {status ? <QuietLine text={status} /> : null}
+      {status ? <QuietLine first text={status} /> : null}
 
       {banner ? <Banner banner={banner} /> : null}
 
@@ -401,7 +402,7 @@ const styles = StyleSheet.create({
   more: { width: 36, height: 44, alignItems: "center", justifyContent: "center" },
   warn: { flexDirection: "row", alignItems: "center", gap: 5, marginTop: 2 },
   warnText: { flexShrink: 1 },
-  banner: { flexDirection: "row", alignItems: "flex-start", gap: 10, padding: 14, marginBottom: 16, borderRadius: radius.row, borderCurve: "continuous" },
+  banner: { flexDirection: "row", alignItems: "flex-start", gap: 10, padding: 14, marginTop: BLOCK_AIR, borderRadius: radius.row, borderCurve: "continuous" },
   bannerText: { flex: 1, minWidth: 0, gap: 2 },
   bannerTitle: { fontWeight: "600" },
   actionBelow: { marginTop: 8, alignSelf: "flex-start" },

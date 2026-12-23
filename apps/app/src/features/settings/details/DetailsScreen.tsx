@@ -25,16 +25,20 @@ import { announce } from "@/design";
 import { i18n } from "@/i18n";
 import { useLanguageUpdates } from "@/i18n/Provider";
 import { useAgentName } from "@/state/onboarding";
-import { Button, Skeleton, SkeletonText, Text } from "@/ui";
+import { Skeleton, SkeletonText, Text } from "@/ui";
 import { pageIdFor } from "../../chat/ui/blocks";
 import { useMepediaSource } from "../../mepedia/noted/use-noted";
 import { usePages } from "../../mepedia/pages/use-pages";
-import { LOADING_BLOCK, NOTE_BLOCK } from "../activity/layout";
+import { LOADING_BLOCK } from "../activity/layout";
+import { PageNote, PROBLEM_ICON } from "../PageNote";
+import { NOTE } from "../page-air";
 import { Group, GroupTitle, Row, SettingsPage } from "../parts";
 import { useOpenPlace } from "../shell/context";
 import { detailGroups, detailsWords, isFull, type PersonCard, type Problem, peopleCards, problemWords } from "./model";
 import { useDetails } from "./store";
 
+/** The empty page's mark: the one on Settings' own row to it. */
+const EMPTY_ICON = { ios: "person.text.rectangle", android: "contact_page", web: "contact_page" };
 /** The header's "+" (its act: a header takes plain names, no font-specific type). */
 const ADD_ICON = { ios: "plus", android: "add", web: "add" };
 
@@ -71,12 +75,7 @@ export function DetailsScreen() {
       {status === "ready" ? (
         <>
           {empty ? (
-            <View style={styles.block} accessibilityLiveRegion="polite">
-              <Text variant="subheadline" color="secondary">
-                {words.empty}
-              </Text>
-              <Button variant="secondary" block={false} label={words.add} onPress={() => openDetail()} />
-            </View>
+            <PageNote icon={EMPTY_ICON} line={words.empty} action={{ label: words.add, onPress: () => openDetail() }} foot={words.footer} />
           ) : (
             <>
               {groups.map((group) => (
@@ -107,9 +106,11 @@ export function DetailsScreen() {
               {problemWords(name)[problem].title}
             </Text>
           ) : null}
-          <Text variant="footnote" color="tertiary" style={styles.note}>
-            {words.footer}
-          </Text>
+          {empty ? null : (
+            <Text variant="footnote" color="tertiary" style={styles.note}>
+              {words.footer}
+            </Text>
+          )}
         </>
       ) : status === "problem" && problem !== undefined ? (
         <ProblemNote why={problem} name={name} onAgain={() => void load()} />
@@ -207,22 +208,11 @@ function ProblemNote({ why, name, onAgain }: { why: Problem; name: string; onAga
   const words = problemWords(name)[why];
   const { title, line } = words;
   useEffect(() => announce(t`${title}. ${line}`, { shownIn: "live-region" }), [words]);
-  return (
-    <View style={styles.block} accessibilityLiveRegion="polite">
-      <Text variant="headline" accessibilityRole="header">
-        {words.title}
-      </Text>
-      <Text variant="subheadline" color="secondary">
-        {words.line}
-      </Text>
-      {words.again ? <Button variant="secondary" block={false} label={t`Try again`} onPress={onAgain} /> : null}
-    </View>
-  );
+  return <PageNote icon={PROBLEM_ICON} title={title} line={line} action={words.again ? { label: t`Try again`, onPress: onAgain } : undefined} />;
 }
 
 const styles = StyleSheet.create({
-  note: { marginHorizontal: 16, marginBottom: 20 },
-  block: NOTE_BLOCK,
+  note: NOTE,
   loading: LOADING_BLOCK,
   bones: { gap: 18, alignSelf: "stretch" },
 });

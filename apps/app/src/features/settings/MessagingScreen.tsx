@@ -28,6 +28,7 @@ import { lastWordsTogether, Text } from "@/ui";
 import { Toast } from "@/ui/Toast";
 import { CHANNELS, type ChannelId, type ChannelsSeed, useChannels } from "./messaging";
 import { LetterPlate } from "./Plate";
+import { LEDE } from "./page-air";
 import { Group, PLATE_INSET, Row, SettingsPage } from "./parts";
 
 const SEEDS: Record<string, ChannelsSeed> = { none: "none", whatsapp: "whatsapp", connecting: "linking" };
@@ -113,5 +114,5 @@ export function MessagingScreen() {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  lede: { marginTop: 8 },
+  lede: LEDE,
 });

@@ -31,6 +31,7 @@ import { useSession } from "@/session/session";
 import { useAgentName } from "@/state/onboarding";
 import { Button, PressableScale, Segmented, Text } from "@/ui";
 import { madeWords } from "./made-words";
+import { BLOCK_AIR } from "./page-air";
 import { Row, TextAction } from "./parts";
 import { VoiceOrb } from "./VoiceOrb";
 import { familyIndex, familyWords, type SyloVoiceId, VOICE_FAMILIES, VOICES, type VoiceId, voiceName } from "./voice";
@@ -334,7 +335,7 @@ function useTicking(on: boolean): number {
 }
 
 const styles = StyleSheet.create({
-  section: { marginTop: 8 },
+  section: { marginTop: BLOCK_AIR },
   hero: { alignItems: "center", gap: 4, paddingHorizontal: 20, paddingTop: 24, paddingBottom: 20, borderRadius: radius.card, borderCurve: "continuous" },
   heroName: { marginTop: 10 },
   hear: { marginTop: 12 },

@@ -12,6 +12,7 @@ import { useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { useAppsRecord } from "@/apps/record";
 import { APPS, setPodBuiltin, useDevSeed } from "@/apps/registry";
+import { CONTROL_AIR } from "@/features/settings/page-air";
 import { openInChat } from "@/features/things/handoff";
 import { useLanguageUpdates } from "@/i18n/Provider";
 import { type AppId, groupOf } from "@/nav/apps";
@@ -196,5 +197,5 @@ export function InstalledScreen() {
 }
 
 const styles = StyleSheet.create({
-  seg: { paddingBottom: 4 },
+  seg: { marginTop: CONTROL_AIR },
 });

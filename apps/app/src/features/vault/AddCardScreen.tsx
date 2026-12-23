@@ -40,6 +40,7 @@ import { Platform, StyleSheet, type TextInput, useWindowDimensions, View } from 
 import { inDesktopApp } from "@/core/platform/web-passkey";
 import { announce, haptic, layout } from "@/design";
 import { useDevReduceMotion } from "@/features/onboarding/useDevReduceMotion";
+import { BLOCK_AIR } from "@/features/settings/page-air";
 import { SettingsPage } from "@/features/settings/parts";
 import { clockNow } from "@/features/things/time";
 import { useLanguageUpdates } from "@/i18n/Provider";
@@ -413,8 +414,8 @@ export function AddCardScreen() {
 }
 
 const styles = StyleSheet.create({
-  preview: { alignItems: "center", paddingTop: 8 },
-  form: { marginTop: 20, gap: 16 },
+  preview: { alignItems: "center", paddingTop: BLOCK_AIR },
+  form: { marginTop: BLOCK_AIR, gap: 16 },
   tabular: { fontVariant: ["tabular-nums"] },
   cvc: { marginHorizontal: 16 },
   save: { marginTop: 4 },

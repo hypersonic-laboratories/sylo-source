@@ -29,14 +29,19 @@ import { clockNow } from "@/features/things/time";
 import { i18n } from "@/i18n";
 import { useLanguageUpdates } from "@/i18n/Provider";
 import { sentenceCase, useAgentName } from "@/state/onboarding";
-import { Button, Skeleton, SkeletonText, Text } from "@/ui";
+import { Skeleton, SkeletonText, Text } from "@/ui";
+import { PageNote, PROBLEM_ICON } from "../PageNote";
+import { NOTE } from "../page-air";
 import { ErrorLine, Group, Row, SettingsPage } from "../parts";
-import { LOADING_BLOCK, NOTE_BLOCK } from "./layout";
+import { LOADING_BLOCK } from "./layout";
 import { ACTIVITY_WORDS, activityDays, PROBLEM_WORDS, type Problem } from "./model";
 import { useActivity } from "./store";
 
 /** Where an event opens. */
 export const activityEventHref = (seq: number): Href => `/settings/activity-event?seq=${seq}` as Href;
+
+/** The empty page's mark: the one on Settings' own row to it. */
+const EMPTY_ICON = { ios: "clock.arrow.circlepath", android: "history", web: "history" };
 
 export function ActivityScreen() {
   useLanguageUpdates();
@@ -92,13 +97,7 @@ function Empty({ status, problem, onAgain }: { status: string; problem: Problem 
   useLanguageUpdates();
   if (status === "problem" && problem !== undefined) return <ProblemNote why={problem} onAgain={onAgain} />;
   if (status === "ready") {
-    return (
-      <View style={styles.block} accessibilityLiveRegion="polite">
-        <Text variant="subheadline" color="secondary">
-          {ACTIVITY_WORDS.empty}
-        </Text>
-      </View>
-    );
+    return <PageNote icon={EMPTY_ICON} line={ACTIVITY_WORDS.empty} />;
   }
   return (
     <View style={styles.loading}>
@@ -125,23 +124,12 @@ function ProblemNote({ why, onAgain }: { why: Problem; onAgain: () => void }) {
   const words = PROBLEM_WORDS[why];
   const { title, line } = words;
   useEffect(() => announce(t`${title}. ${line}`, { shownIn: "live-region" }), [words]);
-  return (
-    <View style={styles.block} accessibilityLiveRegion="polite">
-      <Text variant="headline" accessibilityRole="header">
-        {words.title}
-      </Text>
-      <Text variant="subheadline" color="secondary">
-        {words.line}
-      </Text>
-      {words.again ? <Button variant="secondary" block={false} label={t`Try again`} onPress={onAgain} /> : null}
-    </View>
-  );
+  return <PageNote icon={PROBLEM_ICON} title={title} line={line} action={words.again ? { label: t`Try again`, onPress: onAgain } : undefined} />;
 }
 
 const styles = StyleSheet.create({
-  note: { marginHorizontal: 16, marginBottom: 20 },
-  block: NOTE_BLOCK,
+  note: NOTE,
   loading: LOADING_BLOCK,
   bones: { gap: 18, alignSelf: "stretch" },
-  error: { marginHorizontal: 16, marginBottom: 12 },
+  error: { marginHorizontal: 16, marginTop: 12 },
 });

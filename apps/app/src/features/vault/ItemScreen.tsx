@@ -40,6 +40,7 @@ import { layout } from "@/design";
 import { HoldToConfirm, holdDev } from "@/features/chat/approval/HoldToConfirm";
 import { cardName } from "@/features/chat/cards/requests/parts";
 import { useDevReduceMotion } from "@/features/onboarding/useDevReduceMotion";
+import { BLOCK_AIR } from "@/features/settings/page-air";
 import { SettingsPage } from "@/features/settings/parts";
 import { useListMotion } from "@/features/things/motion";
 import { useNow } from "@/features/things/useNow";
@@ -382,9 +383,8 @@ function Gone() {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  hero: { alignItems: "center", paddingTop: 8, paddingBottom: 4 },
-  // under the page's own large title (the web, Android)
-  siteLine: { flexDirection: "row", alignItems: "center", gap: 10, marginHorizontal: 4, marginTop: -4 },
+  hero: { alignItems: "center", paddingTop: BLOCK_AIR, paddingBottom: 4 },
+  siteLine: { flexDirection: "row", alignItems: "center", gap: 10, marginHorizontal: 4, marginTop: BLOCK_AIR },
   flex: { flex: 1, minWidth: 0 },
   said: { marginHorizontal: 16, marginTop: 8 },
   end: { marginTop: 20 },

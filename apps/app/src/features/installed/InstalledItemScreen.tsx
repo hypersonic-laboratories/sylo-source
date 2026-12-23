@@ -14,6 +14,7 @@ import { useTheme } from "@/design";
 import { UninstallSheet } from "@/features/apps/UninstallSheet";
 import { useRemoveApp } from "@/features/apps/use-remove-app";
 import { Facts, GUTTER, ItemHead, Lines } from "@/features/apps-host/item-parts";
+import { BLOCK_AIR } from "@/features/settings/page-air";
 import { useSoulSource } from "@/features/sylo/customize/soul/use-soul";
 import { openYourSylo } from "@/features/sylo/open";
 import { openInChat } from "@/features/things/handoff";
@@ -207,7 +208,7 @@ function ownSoulAbout(entry: Entry): string | undefined {
 
 const styles = StyleSheet.create({
   // the page's own side margin is taken back: the family's parts keep their own (the same 16 as the permission sheet)
-  bleed: { marginHorizontal: -16 },
+  bleed: { marginTop: BLOCK_AIR, marginHorizontal: -16 },
   actions: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 14 },
   note: { marginTop: 10 },
   about: { marginTop: 20, lineHeight: 21 },

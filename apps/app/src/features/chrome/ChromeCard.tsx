@@ -4,7 +4,7 @@
  * the same steps the setup page has, as a dialog (`/settings/chrome`). Only in the desktop app's window, in a build that has the extension.
  */
 import { router, useGlobalSearchParams } from "expo-router";
-import { StyleSheet, View } from "react-native";
+import { View } from "react-native";
 
 import { StatusCard } from "@/features/hands/parts";
 import { openSettingsPage } from "@/features/settings/shell/open-page";
@@ -26,7 +26,7 @@ export function ChromeCard({ hideWhenConnected = false }: { hideWhenConnected?: 
   const { stage } = link;
   if (hideWhenConnected && stage === "connected") return null;
   return (
-    <View style={styles.gap}>
+    <View>
       <StatusCard
         tone={stage === "connected" ? "on" : stage === "waiting" || stage === "away" ? "waiting" : "off"}
         title={stage === "connected" ? link.name : CHROME.settingsTitle}
@@ -52,5 +52,3 @@ export function ChromeCard({ hideWhenConnected = false }: { hideWhenConnected?: 
     </View>
   );
 }
-
-const styles = StyleSheet.create({ gap: { marginTop: 16 } });

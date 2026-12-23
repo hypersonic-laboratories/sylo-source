@@ -33,6 +33,7 @@ import { StyleSheet, type TextInput, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { MOCK } from "@/api";
 import { announce, cssEase, duration, radius, useReducedMotion, useTheme } from "@/design";
+import { BLOCK_AIR } from "@/features/settings/page-air";
 import { useLanguageUpdates } from "@/i18n/Provider";
 import { Button, Field, lastWordsTogether, Text } from "@/ui";
 import { ProtoNote } from "./ProtoNote";
@@ -220,6 +221,6 @@ const styles = StyleSheet.create({
   long: { minHeight: 132 },
   proto: { marginTop: 24 },
   submit: { marginTop: 16 },
-  thanks: { marginTop: 8, padding: 20, gap: 8, borderRadius: radius.card, borderCurve: "continuous" },
+  thanks: { marginTop: BLOCK_AIR, padding: 20, gap: 8, borderRadius: radius.card, borderCurve: "continuous" },
   check: { width: 40, height: 40, borderRadius: radius.full, alignItems: "center", justifyContent: "center", marginBottom: 4 },
 });

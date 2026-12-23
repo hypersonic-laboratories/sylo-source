@@ -19,6 +19,7 @@ import { clipAssets } from "@/presence/clips";
 import { Text } from "@/ui";
 import licenses from "./licenses.json";
 import { openSite } from "./links";
+import { BLOCK_AIR } from "./page-air";
 import { Group, Row, SettingsPage } from "./parts";
 import { DesktopUpdatesGroup } from "./UpdateRow";
 import { VERSION } from "./words";
@@ -101,7 +102,7 @@ export function AboutScreen() {
 }
 
 const styles = StyleSheet.create({
-  hero: { alignItems: "center", paddingTop: 12, paddingBottom: 4, gap: 6 },
+  hero: { alignItems: "center", paddingTop: BLOCK_AIR, paddingBottom: 4, gap: 6 },
   mark: { width: 72, height: 72, borderRadius: 36, overflow: "hidden", borderWidth: StyleSheet.hairlineWidth },
   markImage: { width: "100%", height: "100%" },
   tabular: { fontVariant: ["tabular-nums"] },

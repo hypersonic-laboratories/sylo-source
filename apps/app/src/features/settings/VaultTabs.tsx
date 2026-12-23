@@ -30,6 +30,7 @@ import { useLanguageUpdates } from "@/i18n/Provider";
 import { RELEASE } from "@/release";
 import { sentenceCase, useAgentName } from "@/state/onboarding";
 import { lastWordsTogether, Text } from "@/ui";
+import { LEDE } from "./page-air";
 import { SettingsPage } from "./parts";
 import { SOON_PAGES, type SoonPart } from "./soon";
 
@@ -116,7 +117,7 @@ export function LoginsScreen() {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  lede: { marginTop: 8 },
+  lede: LEDE,
   soon: { flexDirection: "row", alignItems: "center", gap: 12, marginTop: 24, padding: 16, borderRadius: radius.card, borderCurve: "continuous" },
   soonText: { flex: 1 },
 });

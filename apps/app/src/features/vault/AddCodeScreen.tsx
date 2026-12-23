@@ -21,6 +21,7 @@ import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { announce, haptic } from "@/design";
+import { BLOCK_AIR } from "@/features/settings/page-air";
 import { SettingsPage } from "@/features/settings/parts";
 import { useLanguageUpdates } from "@/i18n/Provider";
 import { Button, Field, Text } from "@/ui";
@@ -142,6 +143,6 @@ export function AddCodeScreen() {
 }
 
 const styles = StyleSheet.create({
-  form: { marginTop: 16, gap: 16 },
+  form: { marginTop: BLOCK_AIR, gap: 16 },
   preview: { marginHorizontal: 16 },
 });

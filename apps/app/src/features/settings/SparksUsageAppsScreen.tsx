@@ -22,6 +22,7 @@ import { Text } from "@/ui";
 import { appUsageHref } from "../hub/app-usage-route";
 import { useAppFaces } from "../hub/use-app-faces";
 import { AppTile } from "../library/storage/parts";
+import { BLOCK_AIR } from "./page-air";
 import { Group, Row, SettingsPage } from "./parts";
 import { useOpenPlace } from "./shell/context";
 import { amount } from "./sparks";
@@ -96,5 +97,5 @@ export function SparksUsageAppsScreen() {
 }
 
 const styles = StyleSheet.create({
-  hero: { marginTop: 8, paddingHorizontal: 16, gap: 2 },
+  hero: { marginTop: BLOCK_AIR, paddingHorizontal: 16, gap: 2 },
 });

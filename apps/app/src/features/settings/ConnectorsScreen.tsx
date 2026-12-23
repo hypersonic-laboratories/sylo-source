@@ -63,6 +63,7 @@ import { useCustomSource, useCustomState } from "./custom/use-custom";
 import { FeaturedConnectors } from "./FeaturedConnectors";
 import { MoreApps } from "./MoreApps";
 import { ObsidianRow, obsidianMatches, useObsidian } from "./ObsidianVaults";
+import { CONTROL_AIR } from "./page-air";
 import { SettingsPage, TextAction } from "./parts";
 import { CALENDAR_SOON } from "./soon";
 
@@ -344,7 +345,7 @@ function Notice({ notice, retrying, onRetry }: { notice: NonNullable<ConnectorsV
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   // Settings' Group geometry (parts.tsx), drawn here so the hairlines start at the providers' words
-  search: { marginTop: 4 },
+  search: { marginTop: CONTROL_AIR },
   tabs: { marginTop: 12 },
   group: { marginTop: 24 },
   // words and their way on, one under the other, the action on the words' own edge (TextAction pulls its 8 pt of padding back)

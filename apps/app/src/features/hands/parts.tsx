@@ -19,6 +19,7 @@ import { browserRowOf } from "@/features/chrome/model";
 import { useChromeLink } from "@/features/chrome/use-chrome";
 import { CHROME } from "@/features/chrome/words";
 import { GlyphPlate } from "@/features/settings/Plate";
+import { BLOCK_AIR } from "@/features/settings/page-air";
 import { type Glyph, STACK_AT, TextAction } from "@/features/settings/parts";
 import { type Segment, Segmented } from "@/features/settings/Segmented";
 import { useWellFill } from "@/features/settings/shell/dialog";
@@ -655,7 +656,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 16,
-    marginTop: 8,
+    marginTop: BLOCK_AIR,
     paddingHorizontal: 16,
     paddingVertical: 16,
     borderRadius: radius.card,

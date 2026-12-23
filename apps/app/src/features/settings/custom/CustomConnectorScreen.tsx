@@ -28,6 +28,7 @@ import { radius, useTheme } from "@/design";
 import { ProviderPlate } from "@/features/onboarding/connect/ProviderRow";
 import { useLanguageUpdates } from "@/i18n/Provider";
 import { Button, PressableScale, Switch, Text } from "@/ui";
+import { BLOCK_AIR } from "../page-air";
 import { Row, SettingsPage } from "../parts";
 import { openSettingsPage } from "../shell/open-page";
 import {
@@ -60,7 +61,7 @@ export function CustomConnectorScreen() {
   if (server === undefined) {
     return (
       <SettingsPage title={t`Custom connector`}>
-        <View style={[styles.card, styles.empty, { backgroundColor: colors.bg.surface }]}>
+        <View style={[styles.group, styles.card, styles.empty, { backgroundColor: colors.bg.surface }]}>
           <Text variant="body" color="secondary">
             <Trans>This connector isn’t here.</Trans>
           </Text>
@@ -224,7 +225,7 @@ function Fact({ name, value }: { name: string; value: string }) {
 }
 
 const styles = StyleSheet.create({
-  head: { flexDirection: "row", alignItems: "center", gap: 16, marginHorizontal: 16, marginTop: 8 },
+  head: { flexDirection: "row", alignItems: "center", gap: 16, marginHorizontal: 16, marginTop: BLOCK_AIR },
   headText: { flex: 1, minWidth: 0, gap: 2 },
   group: { marginTop: 24 },
   groupTitle: { marginHorizontal: 16, marginBottom: 6 },

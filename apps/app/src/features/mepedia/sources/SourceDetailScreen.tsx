@@ -24,6 +24,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { announce, useTheme } from "@/design";
 import { openMessage } from "@/features/chat/open-message";
+import { PageNote, PROBLEM_ICON } from "@/features/settings/PageNote";
+import { BLOCK_AIR, NOTE } from "@/features/settings/page-air";
 import { Group, Row, SettingsPage } from "@/features/settings/parts";
 import { useNow } from "@/features/things/useNow";
 import { useLanguageUpdates } from "@/i18n/Provider";
@@ -171,15 +173,16 @@ export function SourceDetailScreen({ id, mep, sources }: { id: string; mep: Mepe
     return (
       <SettingsPage title={t`Source`}>
         <Stack.Screen options={{ title: t`Source` }} />
-        <View style={styles.block} accessibilityLiveRegion="polite">
-          <Text variant="headline">{missing?.title ?? t`Reading…`}</Text>
-          {missing?.line ? (
-            <Text variant="subheadline" color="secondary">
-              {missing.line}
-            </Text>
-          ) : null}
+        {/* one live region through both, so the change from reading to missing is spoken */}
+        <View accessibilityLiveRegion="polite">
+          {missing ? (
+            <PageNote live={false} icon={PROBLEM_ICON} title={missing.title} line={missing.line || undefined} action={{ label: t`Back`, onPress: leave }} />
+          ) : (
+            <View style={styles.reading}>
+              <Text variant="headline">{t`Reading…`}</Text>
+            </View>
+          )}
         </View>
-        {missing ? <Button label={t`Back`} variant="secondary" block={false} onPress={leave} /> : null}
       </SettingsPage>
     );
   }
@@ -346,7 +349,8 @@ const GUIDE_LEAD_LINES = 4;
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  head: { flexDirection: "row", alignItems: "center", gap: 14, paddingVertical: 4 },
+  reading: NOTE,
+  head: { flexDirection: "row", alignItems: "center", gap: 14, marginTop: BLOCK_AIR, marginBottom: 16 },
   mark: { width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center" },
   headWords: { flex: 1, gap: 2 },
   block: { paddingHorizontal: 16, paddingVertical: 14, gap: 8 },

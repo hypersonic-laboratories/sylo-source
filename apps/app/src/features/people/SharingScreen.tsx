@@ -30,7 +30,9 @@ import { StyleSheet, View } from "react-native";
 import { useStore } from "zustand";
 import type { MyCard, OpenInvite, People, PeopleContact, PeoplePlace, PeopleView } from "@/core/people/people";
 import { announce, duration, useTheme } from "@/design";
-import { LOADING_BLOCK, NOTE_BLOCK } from "@/features/settings/activity/layout";
+import { LOADING_BLOCK } from "@/features/settings/activity/layout";
+import { PageNote, PROBLEM_ICON } from "@/features/settings/PageNote";
+import { NOTE } from "@/features/settings/page-air";
 import { ErrorLine, Group, QuietLine, Row, SettingsPage } from "@/features/settings/parts";
 import { useLanguageUpdates } from "@/i18n/Provider";
 import { useSession } from "@/session/session";
@@ -100,7 +102,7 @@ export function SharingScreen() {
   if (links === undefined) {
     return (
       <SettingsPage title={SHARING_WORDS.title()}>
-        <QuietLine text={PEOPLE_WORDS.notHere()} />
+        <QuietLine first text={PEOPLE_WORDS.notHere()} />
       </SettingsPage>
     );
   }
@@ -182,7 +184,7 @@ function Ready({ page, acts, on }: { page: SharingPage & { kind: "ready" }; acts
   const card = page.myCard;
   return (
     <>
-      {canChange ? null : <QuietLine text={PEOPLE_WORDS.changesOnPhone()} />}
+      {canChange ? null : <QuietLine first text={PEOPLE_WORDS.changesOnPhone()} />}
       <Outcome stop={acts.stop} stopping={page.stopping} onAgain={on.onConfirm} />
       <Group title={SHARING_WORDS.yourCard()}>
         {card === undefined ? (
@@ -267,10 +269,10 @@ function Ready({ page, acts, on }: { page: SharingPage & { kind: "ready" }; acts
 /** What the last stop came to, or a stop an earlier visit left under way: said once, in place, above the lists. */
 function Outcome({ stop, stopping, onAgain }: { stop: StopPhase; stopping: boolean; onAgain: () => void }) {
   if (stop.phase === "done") {
-    return <QuietLine text={SHARING_WORDS.done()} />;
+    return <QuietLine first text={SHARING_WORDS.done()} />;
   }
   if (stop.phase === "waiting") {
-    return <QuietLine text={SHARING_WORDS.waiting()} />;
+    return <QuietLine first text={SHARING_WORDS.waiting()} />;
   }
   const text = stop.phase === "unfinished" ? stop.text : stop.phase === "idle" && stopping ? SHARING_WORDS.unfinished() : undefined;
   if (text === undefined) {
@@ -361,17 +363,12 @@ function Loading() {
 
 function Problem({ text, onAgain }: { text: string; onAgain: () => void }) {
   useEffect(() => announce(text, { shownIn: "live-region" }), [text]);
-  return (
-    <View style={styles.block} accessibilityLiveRegion="polite" testID="sharing-problem">
-      <ErrorLine text={text} />
-      <Button variant="secondary" block={false} label={PEOPLE_WORDS.again()} onPress={onAgain} />
-    </View>
-  );
+  return <PageNote icon={PROBLEM_ICON} line={text} alert action={{ label: PEOPLE_WORDS.again(), onPress: onAgain }} testID="sharing-problem" />;
 }
 
 const styles = StyleSheet.create({
-  block: { ...NOTE_BLOCK, marginBottom: 20 },
-  outcome: { ...NOTE_BLOCK, marginBottom: 20 },
+  block: NOTE,
+  outcome: { ...NOTE, gap: 10, alignItems: "flex-start" },
   loading: LOADING_BLOCK,
   bones: { gap: 18, alignSelf: "stretch" },
   top: { alignItems: "center", gap: 8, paddingTop: 4, marginBottom: 20 },

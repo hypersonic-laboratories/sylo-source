@@ -30,11 +30,16 @@ import { clockNow } from "@/features/things/time";
 import { i18n } from "@/i18n";
 import { useLanguageUpdates } from "@/i18n/Provider";
 import { useAgentName } from "@/state/onboarding";
-import { Button, Skeleton, SkeletonText, Text } from "@/ui";
-import { LOADING_BLOCK, NOTE_BLOCK } from "../activity/layout";
+import { Skeleton, SkeletonText, Text } from "@/ui";
+import { LOADING_BLOCK } from "../activity/layout";
+import { PageNote, PROBLEM_ICON } from "../PageNote";
+import { NOTE } from "../page-air";
 import { ErrorLine, Group, Row, SettingsPage } from "../parts";
 import { type LearnedGroup, learnedGroups, learnedWords, type Problem, problemWords, reflectedLabel, timeOf } from "./model";
 import { useLearned } from "./store";
+
+/** The empty page's mark: the one on Settings' own row to it. */
+const EMPTY_ICON = { ios: "lightbulb", android: "lightbulb", web: "lightbulb" };
 
 export function LearnedScreen() {
   useLanguageUpdates();
@@ -186,18 +191,7 @@ function Empty({
 }) {
   if (status === "problem" && problem !== undefined) return <ProblemNote why={problem} name={name} onAgain={onAgain} />;
   if (status === "ready") {
-    return (
-      <View style={styles.block} accessibilityLiveRegion="polite">
-        <Text variant="subheadline" color="secondary">
-          {empty}
-        </Text>
-        {lastLine !== undefined ? (
-          <Text variant="footnote" color="tertiary">
-            {lastLine}
-          </Text>
-        ) : null}
-      </View>
-    );
+    return <PageNote icon={EMPTY_ICON} line={empty} foot={lastLine} />;
   }
   return (
     <View style={styles.loading}>
@@ -224,23 +218,12 @@ function ProblemNote({ why, name, onAgain }: { why: Problem; name: string; onAga
   const words = problemWords(name)[why];
   const { title, line } = words;
   useEffect(() => announce(t`${title}. ${line}`, { shownIn: "live-region" }), [words]);
-  return (
-    <View style={styles.block} accessibilityLiveRegion="polite">
-      <Text variant="headline" accessibilityRole="header">
-        {words.title}
-      </Text>
-      <Text variant="subheadline" color="secondary">
-        {words.line}
-      </Text>
-      {words.again ? <Button variant="secondary" block={false} label={t`Try again`} onPress={onAgain} /> : null}
-    </View>
-  );
+  return <PageNote icon={PROBLEM_ICON} title={title} line={line} action={words.again ? { label: t`Try again`, onPress: onAgain } : undefined} />;
 }
 
 const styles = StyleSheet.create({
-  note: { marginHorizontal: 16, marginBottom: 20 },
-  block: NOTE_BLOCK,
+  note: NOTE,
   loading: LOADING_BLOCK,
   bones: { gap: 18, alignSelf: "stretch" },
-  error: { marginHorizontal: 16, marginBottom: 12 },
+  error: { marginHorizontal: 16, marginTop: 12 },
 });

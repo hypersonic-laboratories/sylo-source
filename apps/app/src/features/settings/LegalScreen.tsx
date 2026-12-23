@@ -23,6 +23,7 @@ import { lastWordsTogether, Text } from "@/ui";
 import { AI_CONSENT_WORDS } from "./AiConsentScreen";
 import { ABOUT, AI_DATA, PRIVACY, TERMS } from "./glyphs";
 import { openSite, SITE } from "./links";
+import { LEDE } from "./page-air";
 import { Group, GroupTitle, Row, SettingsPage } from "./parts";
 import { VERSION } from "./words";
 
@@ -56,5 +57,5 @@ export function LegalScreen() {
 }
 
 const styles = StyleSheet.create({
-  lede: { marginTop: 8 },
+  lede: LEDE,
 });

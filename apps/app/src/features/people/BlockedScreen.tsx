@@ -18,19 +18,23 @@
  * browser logged in through a phone can't sign a block, so there the page says the list is kept on the phone, with no Try again.
  * The same in lab and in the default mode.
  */
-import { Trans } from "@lingui/react/macro";
+import { t } from "@lingui/core/macro";
 import { useEffect, useMemo } from "react";
 import { StyleSheet, View } from "react-native";
 import { useStore } from "zustand";
 import { announce } from "@/design";
-import { LOADING_BLOCK, NOTE_BLOCK } from "@/features/settings/activity/layout";
-import { ErrorLine, Group, Row, SettingsPage } from "@/features/settings/parts";
+import { LOADING_BLOCK } from "@/features/settings/activity/layout";
+import { PageNote, PROBLEM_ICON } from "@/features/settings/PageNote";
+import { NOTE } from "@/features/settings/page-air";
+import { Group, Row, SettingsPage } from "@/features/settings/parts";
 import { i18n } from "@/i18n";
 import { useLanguageUpdates } from "@/i18n/Provider";
 import { useSession } from "@/session/session";
-import { Button, Skeleton, SkeletonText, Text } from "@/ui";
+import { Skeleton, SkeletonText, Text } from "@/ui";
 import { BLOCKED_WORDS, type BlocksProblem, blocksView, createBlocks } from "./blocks";
 import { PersonDisc } from "./PersonDisc";
+
+const BLOCKED_ICON = { ios: "nosign", android: "block", web: "block" };
 
 export function BlockedScreen() {
   useLanguageUpdates();
@@ -86,14 +90,7 @@ export function BlockedScreen() {
         </Group>
       ) : null}
       {view.kind === "empty" ? (
-        <View style={styles.block} accessibilityLiveRegion="polite" testID="blocked-empty">
-          <Text variant="headline" accessibilityRole="header">
-            <Trans>You haven’t blocked anyone.</Trans>
-          </Text>
-          <Text variant="subheadline" color="secondary">
-            <Trans>When you block someone, they’re listed here.</Trans>
-          </Text>
-        </View>
+        <PageNote icon={BLOCKED_ICON} title={t`You haven’t blocked anyone.`} line={t`When you block someone, they’re listed here.`} testID="blocked-empty" />
       ) : null}
       {view.kind === "problem" ? <Problem problem={view.problem} onAgain={() => void store.getState().load()} /> : null}
       {view.kind === "loading" ? (
@@ -121,25 +118,13 @@ function Problem({ problem, onAgain }: { problem: BlocksProblem; onAgain: () => 
   useEffect(() => announce(line, { shownIn: "live-region" }), [line]);
   if (problem === "on-phone") {
     // not a failure, and nothing to try again: where the list is
-    return (
-      <View style={styles.block} accessibilityLiveRegion="polite" testID="blocked-on-phone">
-        <Text variant="subheadline" color="secondary">
-          {line}
-        </Text>
-      </View>
-    );
+    return <PageNote icon={BLOCKED_ICON} line={line} testID="blocked-on-phone" />;
   }
-  return (
-    <View style={styles.block} accessibilityLiveRegion="polite">
-      <ErrorLine text={line} />
-      <Button variant="secondary" block={false} label={BLOCKED_WORDS.again()} onPress={onAgain} />
-    </View>
-  );
+  return <PageNote icon={PROBLEM_ICON} line={line} alert action={{ label: BLOCKED_WORDS.again(), onPress: onAgain }} />;
 }
 
 const styles = StyleSheet.create({
-  note: { marginHorizontal: 16, marginBottom: 20 },
-  block: NOTE_BLOCK,
+  note: NOTE,
   loading: LOADING_BLOCK,
   bones: { gap: 18, alignSelf: "stretch" },
 });

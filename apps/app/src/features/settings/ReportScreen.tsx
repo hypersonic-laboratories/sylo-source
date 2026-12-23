@@ -43,6 +43,7 @@ import { RELEASE } from "@/release";
 import { Button, Field, lastWordsTogether, PressableScale, Text } from "@/ui";
 import { CheckRow, Chips } from "./controls";
 import { ProtoNote } from "./ProtoNote";
+import { BLOCK_AIR } from "./page-air";
 import { SettingsPage } from "./parts";
 import { CAN_CAPTURE } from "./report-capture";
 import { findRoute, type NavState, useSettingsShell } from "./shell/context";
@@ -420,7 +421,7 @@ const styles = StyleSheet.create({
   },
   dialogBody: { paddingHorizontal: DIALOG_PAD, paddingTop: 8, paddingBottom: 8, gap: 20 },
   dialogFoot: { paddingHorizontal: DIALOG_PAD, paddingTop: 12, paddingBottom: DIALOG_PAD },
-  pageBody: { marginTop: 8, gap: 20 },
+  pageBody: { marginTop: BLOCK_AIR, gap: 20 },
   long: { minHeight: 140 },
   attach: { gap: 12 },
   addTile: {

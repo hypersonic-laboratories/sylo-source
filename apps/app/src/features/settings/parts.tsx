@@ -43,6 +43,7 @@ import type { ScrollViewInstance } from "@/ui/rn-refs";
 import { slopToReach } from "../../ui/hit-area";
 import { useFontScale } from "../../ui/useFontScale";
 import { GlyphPlate } from "./Plate";
+import { BLOCK_AIR, NOTE } from "./page-air";
 import { hasNoPlate } from "./plate-group";
 import { contentTop, type HeaderAction, headerButton, SettingsBar, SettingsHeader, useHeaderSwitch, useLargeTitleFade } from "./SettingsHeader";
 import { closeSettings as closeSheet, useSettingsShell } from "./shell/context";
@@ -392,10 +393,10 @@ export function ErrorLine({ text, style }: { text: string; style?: ViewStyleProp
   );
 }
 
-/** A state that isn't a failure ("Calls aren't available here yet"): the group note's quiet words, no glyph, no colour. */
-export function QuietLine({ text }: { text: string }) {
+/** A state that isn't a failure ("Calls aren't available here yet"): the group note's quiet words, no glyph, no colour. `first`: the page opens with it, so it has the page's own air above. */
+export function QuietLine({ text, first = false }: { text: string; first?: boolean }) {
   return (
-    <Text variant="footnote" color="tertiary" accessibilityLiveRegion="polite" lineBreakStrategyIOS="push-out" style={styles.groupNote}>
+    <Text variant="footnote" color="tertiary" accessibilityLiveRegion="polite" lineBreakStrategyIOS="push-out" style={first ? NOTE : styles.groupNote}>
       {text}
     </Text>
   );
@@ -856,12 +857,12 @@ const styles = StyleSheet.create({
   roundReach: { padding: ROUND_REACH, margin: -ROUND_REACH },
   column: { width: "100%", alignSelf: "center" },
   // on the same 16 pt inset as the group headings and notes: one left edge for every line of small print
-  footer: { marginTop: 24, marginHorizontal: 16 },
-  group: { marginTop: 24 },
+  footer: NOTE,
+  group: { marginTop: BLOCK_AIR },
   groupFlush: { marginTop: 4 },
   groupTitle: { marginHorizontal: 16, marginBottom: 6, textTransform: "none" },
   // a heading over a card that isn't a Group: the Group's gap above it
-  groupTitleAlone: { marginTop: 24 },
+  groupTitleAlone: { marginTop: BLOCK_AIR },
   error: { flexDirection: "row", alignItems: "flex-start", gap: 6, marginHorizontal: 16, marginTop: 8 },
   errorText: { flex: 1 },
   groupNote: { marginHorizontal: 16, marginTop: 8 },

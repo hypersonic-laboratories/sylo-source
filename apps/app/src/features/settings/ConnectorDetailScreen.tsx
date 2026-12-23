@@ -41,6 +41,7 @@ import { connectorDetail } from "@/features/onboarding/connect/view";
 import { useLanguageUpdates } from "@/i18n/Provider";
 import { Button, Text } from "@/ui";
 import { ObsidianPage } from "./ObsidianVaults";
+import { BLOCK_AIR } from "./page-air";
 import { SettingsPage } from "./parts";
 
 export function ConnectorDetailScreen() {
@@ -176,7 +177,7 @@ export function ConnectorDetailScreen() {
 }
 
 const styles = StyleSheet.create({
-  head: { flexDirection: "row", alignItems: "center", gap: 16, marginHorizontal: 16, marginTop: 8 },
+  head: { flexDirection: "row", alignItems: "center", gap: 16, marginHorizontal: 16, marginTop: BLOCK_AIR },
   headText: { flex: 1, minWidth: 0, gap: 2 },
   group: { marginTop: 24 },
   groupTitle: { marginHorizontal: 16, marginBottom: 6 },

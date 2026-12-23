@@ -5,12 +5,14 @@
 import { t } from "@lingui/core/macro";
 import { router, useLocalSearchParams } from "expo-router";
 import { useMemo } from "react";
+import { View } from "react-native";
 
 import { MOCK } from "@/api/config";
 import { RecoveryWordsPanel } from "@/core/recovery/recovery-words-screen";
 import { sampleRecovery } from "@/core/recovery/sample";
 import { ThemeProvider as CoreTheme } from "@/core/theme/theme";
 import { useTheme } from "@/design";
+import { BLOCK_AIR } from "@/features/settings/page-air";
 import { SettingsPage } from "@/features/settings/parts";
 import { useLanguageUpdates } from "@/i18n/updates";
 import { useSession } from "@/session/session";
@@ -24,9 +26,11 @@ export default function RecoveryWordsRoute() {
   const recovery = useMemo(() => (MOCK && __DEV__ ? sampleRecovery(sample) : real), [real, sample]);
   return (
     <SettingsPage title={t`Recovery words`}>
-      <CoreTheme scheme={scheme}>
-        <RecoveryWordsPanel recovery={recovery} onDone={() => router.back()} />
-      </CoreTheme>
+      <View style={{ marginTop: BLOCK_AIR }}>
+        <CoreTheme scheme={scheme}>
+          <RecoveryWordsPanel recovery={recovery} onDone={() => router.back()} />
+        </CoreTheme>
+      </View>
     </SettingsPage>
   );
 }

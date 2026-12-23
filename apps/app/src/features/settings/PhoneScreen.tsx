@@ -31,6 +31,7 @@ import { useAgentName } from "@/state/onboarding";
 import { Button, Field, lastWordsTogether, Text } from "@/ui";
 import { AllowedNumbers } from "./AllowedNumbers";
 import { ChoicesRow, StepperRow } from "./controls";
+import { LEDE } from "./page-air";
 import { ErrorLine, Group, Row, SettingsPage, ToggleRow } from "./parts";
 import {
   AUTO_DELETE_CHOICES,
@@ -266,7 +267,7 @@ function CallBack({ editable }: { editable: boolean }) {
 }
 
 const styles = StyleSheet.create({
-  lede: { marginTop: 8 },
+  lede: LEDE,
   status: { marginTop: 8 },
   write: { paddingHorizontal: 16, paddingVertical: 12, gap: 10 },
   writeButtons: { flexDirection: "row", gap: 8 },

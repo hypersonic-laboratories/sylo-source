@@ -39,6 +39,7 @@ import { ActivityIndicator, StyleSheet, type TextInput, View } from "react-nativ
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { announce, concentric, haptic, radius, useTheme } from "@/design";
 import { takesPress } from "@/features/chat/cards/rest";
+import { BLOCK_AIR } from "@/features/settings/page-air";
 import { Group, GroupTitle, Row, SettingsPage, ToggleRow } from "@/features/settings/parts";
 import { openSettingsPage } from "@/features/settings/shell/open-page";
 import { i18n } from "@/i18n";
@@ -494,7 +495,7 @@ const CHIP_SLOP = { top: 5, bottom: 5, left: 4, right: 4 };
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  notice: { marginTop: 16, padding: PAD, gap: 12, borderRadius: radius.card, borderCurve: "continuous" },
+  notice: { marginTop: BLOCK_AIR, padding: PAD, gap: 12, borderRadius: radius.card, borderCurve: "continuous" },
   // right under the setting's name, which keeps the gap of its own
   under: { marginTop: 0 },
   again: { alignSelf: "flex-start" },

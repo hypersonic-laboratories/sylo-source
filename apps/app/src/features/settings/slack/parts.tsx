@@ -3,6 +3,7 @@ import { t } from "@lingui/core/macro";
 import { StyleSheet, View } from "react-native";
 
 import { LetterPlate } from "../Plate";
+import { LEDE } from "../page-air";
 import { Row, ToggleRow } from "../parts";
 import type { Machine, SlackState, Thread } from "./model";
 
@@ -49,7 +50,7 @@ export function ThreadRow({ thread }: { thread: Thread }) {
 
 export const styles = StyleSheet.create({
   fill: { flex: 1 },
-  lede: { marginTop: 8 },
+  lede: LEDE,
   spacer: { height: 8 },
 });
 

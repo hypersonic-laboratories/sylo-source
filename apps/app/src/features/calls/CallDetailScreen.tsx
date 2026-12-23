@@ -34,6 +34,7 @@ import { callCard, clock } from "@/features/call/model";
 import { TranscriptLines } from "@/features/call/TranscriptLines";
 import { saveTranscript } from "@/features/call/transcript";
 import { transcriptRows } from "@/features/call/transcript-rows";
+import { BLOCK_AIR } from "@/features/settings/page-air";
 import { ErrorLine, Group, SettingsPage } from "@/features/settings/parts";
 import { makePlayer } from "@/features/voice/clip-player";
 import { playback as voicePlayback } from "@/features/voice/live";
@@ -406,7 +407,7 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   flex: { flex: 1 },
   quiet: { marginTop: 64, alignItems: "center", paddingHorizontal: 24 },
-  head: { flexDirection: "row", gap: 12, alignItems: "flex-start", marginTop: 8, marginHorizontal: 4 },
+  head: { flexDirection: "row", gap: 12, alignItems: "flex-start", marginTop: BLOCK_AIR, marginHorizontal: 4 },
   disc: { width: DISC, height: DISC, borderRadius: DISC / 2, alignItems: "center", justifyContent: "center" },
   headWords: { flex: 1, gap: 2 },
   player: {

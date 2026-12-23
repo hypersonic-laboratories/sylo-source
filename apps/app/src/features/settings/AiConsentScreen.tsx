@@ -25,7 +25,7 @@ import { useSession } from "@/session/session";
 import { deviceAiConsent } from "@/state/ai-consent";
 import { useAiConsented } from "@/state/onboarding";
 import { Text } from "@/ui";
-
+import { LEDE } from "./page-air";
 import { Group, GroupTitle, Row, SettingsPage } from "./parts";
 
 export const AI_CONSENT_WORDS = {
@@ -108,7 +108,7 @@ export function AiConsentScreen() {
 }
 
 const styles = StyleSheet.create({
-  lede: { marginTop: 8, marginBottom: 8 },
+  lede: LEDE,
   card: { borderRadius: 16, borderCurve: "continuous", padding: 16, gap: 8 },
   bullet: { flexDirection: "row", gap: 8 },
   bulletText: { flex: 1 },

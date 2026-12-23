@@ -29,6 +29,7 @@ import { MOCK } from "@/api";
 import { announce, haptic } from "@/design";
 import { failureWords, problemWords } from "@/features/settings/details/model";
 import { useDetails } from "@/features/settings/details/store";
+import { BLOCK_AIR } from "@/features/settings/page-air";
 import { SettingsPage } from "@/features/settings/parts";
 import { useLanguageUpdates } from "@/i18n/Provider";
 import { sentenceCase, useAgentName } from "@/state/onboarding";
@@ -269,7 +270,7 @@ export function PersonalDetailsScreen() {
 }
 
 const styles = StyleSheet.create({
-  form: { marginTop: 16, gap: 16 },
+  form: { marginTop: BLOCK_AIR, gap: 16 },
   note: { marginHorizontal: 16 },
   save: { marginTop: 4 },
   pinned: { flexDirection: "row", alignItems: "center", gap: 8 },

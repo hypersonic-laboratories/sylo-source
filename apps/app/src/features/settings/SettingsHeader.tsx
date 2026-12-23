@@ -41,7 +41,7 @@ export type HeaderAction = { icon: { ios: string; android: string; web: string }
 
 /** The air between the top of a phone's page (the sheet's edge, or under the status bar) and its header's row. */
 export const ROW_AIR = 8;
-/** On a page opened from another, the air between the row and the page's first words. */
+/** On a page opened from another, a sliver under the row: each block brings the air above it (./page-air `BLOCK_AIR`), the first one too. */
 export const PAGE_AIR = 4;
 
 /** Where a phone's header row starts from the top of the page: under the safe area, with a breath above it. */
