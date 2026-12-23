@@ -230,6 +230,8 @@ export const OPERATIONS: Readonly<Record<string, readonly string[]>> = {
     "clean_photo",
     "seal_contact_photo",
     "open_contact_photo",
+    "write_item_body",
+    "read_item_body",
     "safety_code",
   ],
 };

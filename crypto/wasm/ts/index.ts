@@ -2870,6 +2870,27 @@ export class SyloCrypto {
     }));
   }
 
+  /** A text as the writer of an item with words first makes it (people spec, rule 64): each carriage return and line feed together, carriage
+   * return alone, U+2028 and U+2029 one line feed, a tab a space, and the whole in Normalization Form C. Nothing else changes, and nothing is
+   * refused here: `writeItemBody` refuses what still breaks the rule. */
+  itemText(typed: string): string {
+    return text(this.#must("peer_item.text", { text: typed }).text);
+  }
+
+  /** The body of an item with words (people spec, rule 64, `write_item_body`), for `sealPeerItem`. A text goes in as it will be sent, so give
+   * it through `itemText` first. The first that applies: `unknown_item_kind`; `too_large` for a body over 60000 bytes; `malformed_item_body`
+   * for members not as the rule says, a text it refuses among them. */
+  writeItemBody(item: ItemBody): Result<{ readonly body: Uint8Array }> {
+    return result(this.#call("peer_item.write_body", { kind: item.kind, members: { ...item.members } }), (results) => ({ body: bytes(results.body) }));
+  }
+
+  /** What an opened item's `body` says (people spec, rule 64, `read_item_body`), by the item's `kind`: `unknown_item_kind`, then
+   * `malformed_item_body` for a body that isn't exactly what `writeItemBody` makes. */
+  readItemBody(input: { readonly kind: string; readonly body: Uint8Array }): Result<ItemBody> {
+    // The core answers only for the four kinds, each with its own members.
+    return result(this.#call("peer_item.read_body", input), (results) => ({ kind: input.kind, members: map(results.members) }) as unknown as ItemBody);
+  }
+
   /** The members of an account's first line statement (crypto objects spec, rule 357), but `v`, `type` and `key`: the chain as it stands
    * after its last head. A trusted signer signs them: a `biometric` key through `PlatformDevice.prepare` and `finish` with the type
    * `"peer-line"`, or `signLineStatement`. `replaces` is statement 0 of the line this one starts over, when the account has one, taken
@@ -4039,6 +4060,17 @@ export interface ContactPhoto {
   readonly jpeg?: Uint8Array;
   readonly at: number;
 }
+
+/** The members of each item with words (people spec, rule 64). `re` is the 16-byte id of the item meant. */
+export interface ItemMembers {
+  readonly request: { readonly text: string };
+  readonly ask: { readonly text: string };
+  readonly answer: { readonly re: Uint8Array; readonly did: "on_it" | "seen" } | { readonly re: Uint8Array; readonly text: string };
+  readonly withdraw: { readonly re: Uint8Array };
+}
+
+/** An item's kind and what its body says, as `writeItemBody` takes and `readItemBody` gives them. */
+export type ItemBody = { readonly [K in keyof ItemMembers]: { readonly kind: K; readonly members: ItemMembers[K] } }[keyof ItemMembers];
 
 /** What `SyloCrypto.verifyPerson` gives. `moved` true: the contact handed on to a new identity and the caller follows no handoff, so it
  * gets the statement before the handoff and nothing to pin or seal to. `moved` false: where the walk ended, and the card when one was

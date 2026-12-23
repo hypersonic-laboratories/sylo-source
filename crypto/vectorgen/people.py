@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Any
 
 SPEC = "people"
-VERSION = "1.7"
+VERSION = "1.8"
 ROOT = Path(__file__).resolve().parents[2]
 VECTOR_FILE = ROOT / "docs" / "specs" / SPEC / "v1.vectors.json"
 
@@ -670,6 +670,57 @@ def open_contact_photo(key: bytes, sealed_box: bytes, writer: bytes, reader: byt
     return {"photo": photo}
 
 
+# The items with words (rule 64): the body of a request, a question, an answer and a withdrawal.
+
+BODY_LIMIT = 60000
+ITEM_MEMBERS = {
+    "request": ({"text"},),
+    "ask": ({"text"},),
+    "answer": ({"re", "did"}, {"re", "text"}),
+    "withdraw": ({"re"},),
+}
+REFUSED_IN_ITEMS = ({*range(0x00, 0x20), *range(0x7F, 0xA0), *range(0x202A, 0x202F), *range(0x2066, 0x206A), 0x2028, 0x2029}) - {0x0A}
+
+
+def is_item_text(text: Value) -> bool:
+    return (
+        isinstance(text, str)
+        and not any(ord(point) in REFUSED_IN_ITEMS for point in text)
+        and any(ord(point) not in WHITE_SPACE and unicodedata.category(point) != "Cf" for point in text)
+        and unicodedata.normalize("NFC", text) == text
+    )
+
+
+def check_item_members(kind: str, members: Value) -> None:
+    code = "malformed_item_body"
+    require(isinstance(members, dict) and set(members) in ITEM_MEMBERS[kind], code, f"exactly the members of {kind}")
+    if "text" in members:
+        require(is_item_text(members["text"]), code, "text of rule 64")
+    if "re" in members:
+        require(isinstance(members["re"], bytes) and len(members["re"]) == ID_BYTES, code, "re is an item's id")
+    if "did" in members:
+        require(members["did"] in ("on_it", "seen"), code, "did is on_it or seen")
+
+
+def write_item_body(kind: str, members: dict[str, Value]) -> bytes:
+    require(kind in ITEM_MEMBERS, "unknown_item_kind", "one of the four kinds")
+    body = cbor(members)
+    require(len(body) <= BODY_LIMIT, "too_large", "a body of at most 60000 bytes")
+    check_item_members(kind, members)
+    return body
+
+
+def read_item_body(kind: str, body: bytes) -> dict[str, Value]:
+    require(kind in ITEM_MEMBERS, "unknown_item_kind", "one of the four kinds")
+    require(len(body) <= BODY_LIMIT, "malformed_item_body", "a body of at most 60000 bytes")
+    try:
+        members = decode_cbor(body)
+    except NotCbor as error:
+        raise Refused("malformed_item_body", str(error)) from error
+    check_item_members(kind, members)
+    return members
+
+
 def safety_code(account: bytes, identity: bytes) -> dict[str, Value]:
     """Rule 33: H(T("sylo/v1/safety-code", account, identity)), and six groups of five digits."""
     require(len(account) == ACCOUNT_BYTES and len(identity) == 32, "malformed_input", "an account id and an identity key are 32 bytes")
@@ -1282,6 +1333,8 @@ OPERATIONS = {
     "seal_contact_photo": lambda i: {"box": seal_contact_photo(i["key"], i["invite"], i["n"], i["photo"])},
     "open_contact_photo": lambda i: open_contact_photo(i["key"], i["box"], i["from"], i["to"], i["invite"], i["rev"]),
     "safety_code": lambda i: safety_code(i["account"], i["identity"]),
+    "write_item_body": lambda i: {"body": write_item_body(i["kind"], i["members"])},
+    "read_item_body": lambda i: {"members": read_item_body(i["kind"], i["body"])},
 }
 
 
@@ -2022,10 +2075,91 @@ def safety_cases() -> list[dict[str, Value]]:
     ]
 
 
+# Each end of each range rule 64 refuses in a text, the line feed's neighbours, the tab and the carriage return.
+ITEM_EDGES = [0x00, 0x09, 0x0B, 0x0D, 0x1F, 0x7F, 0x85, 0x9F, 0x2028, 0x2029, 0x202A, 0x202E, 0x2066, 0x2069]
+
+
+def item_cases() -> list[dict[str, Value]]:
+    """Rule 64: the bodies of the items with words, each refusal with nothing else wrong with it."""
+    about = fixed("item answered", ID_BYTES)
+    bad = "malformed_item_body"
+
+    def write(case_id: str, description: str, kind: str, members: dict[str, Value], error: str | None = None) -> dict[str, Value]:
+        return case(f"write-item-{case_id}", description, "write_item_body", {"kind": kind, "members": members}, error)
+
+    def read(case_id: str, description: str, kind: str, body: bytes, error: str | None = None) -> dict[str, Value]:
+        return case(f"read-item-{case_id}", description, "read_item_body", {"kind": kind, "body": body}, error)
+
+    def both(case_id: str, description: str, kind: str, members: dict[str, Value], error: str | None = None) -> list[dict[str, Value]]:
+        return [write(case_id, description, kind, members, error), read(case_id, description, kind, cbor(members), error)]
+
+    whole = [
+        ("request", "A request", "request", {"text": "Please bring the tent on Saturday."}),
+        ("ask", "A question", "ask", {"text": "Are you free on Saturday?"}),
+        ("answer-on-it", "An answer: on it", "answer", {"re": about, "did": "on_it"}),
+        ("answer-seen", "An answer: seen", "answer", {"re": about, "did": "seen"}),
+        ("answer-text", "An answer in words", "answer", {"re": about, "text": "Yes, after 10."}),
+        ("withdraw", "A withdrawal", "withdraw", {"re": about}),
+        ("one-character", "A text of one character", "ask", {"text": "?"}),
+        ("line-feeds", "A text of three lines, with a line feed at each end", "request", {"text": "\nTent\nStove\n"}),
+        ("joiner", "An emoji family held together by zero-width joiners", "request", {"text": "\U0001f468\u200d\U0001f469\u200d\U0001f467"}),
+        ("right-to-left", "Right-to-left letters, with a right-to-left mark", "ask", {"text": "\u05de\u05d4 \u05e9\u05dc\u05d5\u05de\u05da?\u200f"}),
+        ("hangul", "Hangul syllables", "ask", {"text": "\ud1a0\uc694\uc77c \uad1c\ucc2e\uc544?"}),
+    ]
+    edges = [
+        ("no-text", "A text of no characters", ""),
+        ("blank", "Spaces and line feeds alone", " \n\u00a0\u3000\n"),
+        ("format-only", "A zero-width space alone", "\u200b"),
+        ("not-nfc", "A text not in Normalization Form C", "Zoe\u0308"),
+        ("not-nfc-hangul", "Hangul in jamo", "\u1112\u1161\u11ab"),
+        *((f"u{point:04x}", f"A text with U+{point:04X}", f"a{chr(point)}b") for point in ITEM_EDGES),
+    ]
+    shapes = [
+        ("re-15", "A re of 15 bytes", "withdraw", {"re": about[:15]}),
+        ("re-17", "A re of 17 bytes", "withdraw", {"re": about + b"\x00"}),
+        ("re-text", "A re that is text", "withdraw", {"re": "0123456789abcdef"}),
+        ("text-bytes", "A text that is bytes", "request", {"text": b"Hello"}),
+        ("answer-neither", "An answer with neither did nor text", "answer", {"re": about}),
+        ("answer-both", "An answer with both did and text", "answer", {"re": about, "did": "seen", "text": "Yes"}),
+        ("answer-did", "An answer whose did is another word", "answer", {"re": about, "did": "no"}),
+        ("answer-windows", "An answer with windows, a member of a later version", "answer", {"re": about, "windows": []}),
+        ("answer-no-re", "An answer with no re", "answer", {"did": "seen"}),
+        ("withdraw-text", "A withdrawal with a text", "withdraw", {"re": about, "text": "Never mind"}),
+        ("member-more", "A request with a member more", "request", {"text": "Hello", "urgent": True}),
+        ("member-missing", "A request with no member", "request", {}),
+    ]
+    request, answer = {"text": "Hello"}, {"re": about, "did": "seen"}
+    encoded = cbor(request)
+    # The same map with `did` before `re`, whose key is shorter.
+    unordered = b"\xa2" + cbor("did") + cbor("seen") + cbor("re") + cbor(about)
+    if sorted(unordered) != sorted(cbor(answer)):
+        raise SystemExit("the unordered map isn't the same members")
+    return [
+        *(made for one in whole for made in both(*one)),
+        *(made for case_id, description, text in edges for made in both(case_id, description, "request", {"text": text}, bad)),
+        *(made for one in shapes for made in both(*one, bad)),
+        *(made for kind in ("hello", "ask_times", "hold") for made in both(f"kind-{kind.replace('_', '-')}", f"The kind {kind}", kind, {}, "unknown_item_kind")),
+        write("request-59991", "A request whose text is 59991 bytes: a body of 60000", "request", {"text": "a" * 59991}),
+        write("request-59992", "A request whose text is 59992 bytes", "request", {"text": "a" * 59992}, "too_large"),
+        write("answer-59971", "An answer whose text is 59971 bytes: a body of 60000", "answer", {"re": about, "text": "a" * 59971}),
+        write("answer-59972", "An answer whose text is 59972 bytes", "answer", {"re": about, "text": "a" * 59972}, "too_large"),
+        write("order-kind", "An unknown kind is refused before a body too long", "hold", {"text": "a" * 59992}, "unknown_item_kind"),
+        write("order-size", "A body too long is refused before its text is read", "request", {"text": "a" * 59991 + "\0"}, "too_large"),
+        read("60001", "A body of 60001 bytes, else of its shape", "request", cbor({"text": "a" * 59992}), bad),
+        read("order-kind", "An unknown kind is refused before a body that isn't CBOR", "hold", b"\xff", "unknown_item_kind"),
+        read("map-order", "A map in another order", "answer", unordered, bad),
+        read("long-length", "A length not in its shortest form", "request", encoded[:6] + b"\x78\x05" + b"Hello", bad),
+        read("trailing", "A byte after the map", "request", encoded + b"\x00", bad),
+        read("not-a-map", "Text alone, not a map", "request", cbor("Hello"), bad),
+        read("empty", "A body of no bytes", "request", b"", bad),
+        read("not-utf-8", "A text that isn't UTF-8", "request", encoded[:-1] + b"\xff", bad),
+    ]
+
+
 def build() -> dict[str, Value]:
     check_hkdf()
     check_aead()
-    cases = [*link_cases(), *key_and_proof_cases(), *card_cases(), *safety_cases(), *photo_cases()]
+    cases = [*link_cases(), *key_and_proof_cases(), *card_cases(), *safety_cases(), *photo_cases(), *item_cases()]
     return {"$schema": "../vectors.schema.json", "spec": SPEC, "version": VERSION, "cases": [*cases, *store_cases()]}
 
 

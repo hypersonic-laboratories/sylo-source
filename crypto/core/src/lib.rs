@@ -33,6 +33,7 @@ pub mod host;
 pub mod hub;
 pub mod import;
 pub mod invite;
+pub mod item_body;
 pub mod json;
 pub mod kem;
 pub mod keyrelease;
@@ -122,6 +123,8 @@ mod hub_tests;
 mod import_tests;
 #[cfg(test)]
 mod invite_tests;
+#[cfg(test)]
+mod item_body_tests;
 #[cfg(test)]
 mod keyring_tests;
 #[cfg(test)]

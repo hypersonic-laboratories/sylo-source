@@ -5,6 +5,13 @@ terminal client and the key-release Worker all call it, and none of them runs a 
 
 **Surface changes since it was first published.** A change to anything below is noted here first, with what callers must change.
 
+- **The items with words** (people spec 1.8, rule 64). New on `SyloCrypto`, none taking a key: `writeItemBody({ kind, members })` gives the
+  `body` of a `request`, an `ask`, an `answer` or a `withdraw` for `sealPeerItem`, and `readItemBody({ kind, body })` gives back `kind` and
+  `members` of one `openPeerItem` opened (`unknown_item_kind`, `too_large` on writing, `malformed_item_body`). `itemText(text)` makes a
+  typed text ready first, its line endings, tabs and Normalization Form C; it refuses nothing. The types are `ItemBody` and `ItemMembers`.
+  Every text a call returns now keeps a leading U+FEFF, which the package used to drop as a byte order mark; no caller has to change.
+  The module grew by 41.5 KiB raw (19.1 KiB compressed) to 1596.0 KiB and 572.3 KiB, most of it the NFC tables;
+  its budgets are 1600 and 575 KiB.
 - **The test build makes a line statement** (crypto objects spec, change `line-statement-test-build`, rule 357). `firstLineMembers` and
   `signLineStatement` now answer on the test build too, so a dev account, whose chain has no trusted signer, signs its first statement with
   its identity key where a tool stands in for a phone (the terminal client's People harness on staging). The release module is unchanged
@@ -617,6 +624,10 @@ class SyloCrypto {
   createServiceKey(): { secret: Uint8Array; publicKey: Uint8Array };
   // The edge's service key, imported once from the Worker's secret (the caller wipes `secret` after).
   importServiceKey(secret: Uint8Array): ServiceKey;
+  // An item's words (people spec, rule 64): a typed text made ready, and the body of each kind written and read.
+  itemText(text: string): string;
+  writeItemBody(item: ItemBody): Result<{ body }>;
+  readItemBody(input: { kind: string; body: Uint8Array }): Result<ItemBody>;
   // Rule 14's check of an Ed25519 public key, for keys loaded from configuration (the backend's session-token keys): `invalid_key` or ok.
   checkEd25519PublicKey(key: Uint8Array): Result<{}>;
   // A person's own server (crypto objects rules 363 to 369). The instance's server, from its options (undefined for none).

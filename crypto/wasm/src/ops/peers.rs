@@ -3,13 +3,15 @@
 //! sub-intent released, and the check of a signed item against a card that needs no key. What only a full device makes (a card, a line statement the words or the identity key sign, a head held back for
 //! its statement) is a native instance's alone, but for the test build's two line statement calls: no Worker or page holds an ARK or the recovery words.
 
+use sylo_crypto_core::cbor::Value;
 use sylo_crypto_core::chain::Chain;
 use sylo_crypto_core::contact;
+use sylo_crypto_core::item_body;
 use sylo_crypto_core::line;
 use sylo_crypto_core::peers::{self, Handoffs, Item, Opening, Pinned, SenderCards, Served};
 use sylo_crypto_core::random::Random;
 
-use super::{Args, Fault, State, Sylo, int, misuse, results, unknown};
+use super::{Args, Fault, State, Sylo, from_value, int, misuse, results, unknown};
 use crate::tape::Tape;
 
 fn u32_of(args: Args<'_>, name: &str) -> Result<u32, Fault> {
@@ -131,6 +133,13 @@ pub(super) fn dispatch(operation: &str, args: Args<'_>, state: &State) -> Result
                 ("exp", int(item.exp)?),
                 ("epoch", number(item.epoch)),
             ]))
+        }
+        // The words inside an item (the people spec, rule 64): the Sylo that sends or opens one runs in the module, so these can't leave it.
+        "peer_item.text" => Ok(results([("text", Tape::text(&item_body::item_text(args.text("text")?)))])),
+        "peer_item.write_body" => Ok(results([("body", Tape::bytes(&item_body::write(args.text("kind")?, args.cbor_map("members")?)?))])),
+        "peer_item.read_body" => {
+            let members = item_body::read(args.text("kind")?, args.bytes("body")?)?;
+            Ok(results([("members", from_value(&Value::Map(members)))]))
         }
         _ => Err(unknown(operation)),
     }

@@ -69,7 +69,7 @@ impl core::fmt::Debug for ContactCard {
 }
 
 /// Whether `c` is a `White_Space` character (Unicode's `PropList.txt`).
-const fn is_white_space(c: char) -> bool {
+pub(crate) const fn is_white_space(c: char) -> bool {
     matches!(c, '\u{9}'..='\u{d}' | ' ' | '\u{85}' | '\u{a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}')
 }
 

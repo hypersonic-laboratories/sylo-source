@@ -115,7 +115,8 @@ export function defineTapeTests(runtime: string): void {
     });
 
     test("the decoder for runtimes without TextDecoder (Hermes) reads and refuses what a fatal TextDecoder does", () => {
-      const fatal = new TextDecoder("utf-8", { fatal: true });
+      // biome-ignore lint/style/useNamingConvention: TextDecoder's own option name.
+      const fatal = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
       const either = (decode: (bytes: Uint8Array) => string) => (bytes: Uint8Array) => {
         try {
           return decode(bytes);

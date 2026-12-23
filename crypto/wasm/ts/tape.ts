@@ -100,14 +100,17 @@ const encoder = new TextEncoder();
 // Hermes, which runs the phones' JavaScript, has TextEncoder but no TextDecoder: there this package's own decoder reads text.
 // biome-ignore lint/style/useNamingConvention: the global's own name.
 const platformDecoder = (globalThis as { readonly TextDecoder?: typeof TextDecoder }).TextDecoder;
-const decoder: { decode(bytes: Uint8Array): string } = platformDecoder === undefined ? { decode: decodeUtf8 } : new platformDecoder("utf-8", { fatal: true });
+// A leading U+FEFF is part of the text (people spec rule 64: nothing is taken out silently), which `TextDecoder` keeps only when told to.
+const decoder: { decode(bytes: Uint8Array): string } =
+  // biome-ignore lint/style/useNamingConvention: TextDecoder's own option name.
+  platformDecoder === undefined ? { decode: decodeUtf8 } : new platformDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
-/** Reads UTF-8 as a fatal `TextDecoder` does: a leading byte order mark is dropped, and anything that isn't well-formed UTF-8 (a stray or
+/** Reads UTF-8 as a fatal `TextDecoder` with `ignoreBOM` does: a leading U+FEFF is kept, and anything that isn't well-formed UTF-8 (a stray or
  * missing continuation byte, an overlong form, a surrogate, a code point past U+10FFFF) throws a `TypeError`. */
 export function decodeUtf8(bytes: Uint8Array): string {
   const points: number[] = [];
   let text = "";
-  let at = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 3 : 0;
+  let at = 0;
   while (at < bytes.length) {
     const [point, length] = codePointAt(bytes, at);
     points.push(point);

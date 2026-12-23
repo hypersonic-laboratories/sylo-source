@@ -4,9 +4,8 @@
 //! a proof is made and checked in the core, so no call hands it out.
 //!
 //! A contact card's box is sealed and opened by a phone alone (rule 51: only a phone makes an invite, joins or completes a link, and a web
-//! device changes nothing of a person's contacts), so its calls are native instances' only, which leaves the card's name tables (NFC) out
-//! of the module every Worker loads. So are a contact photo's (people spec 1.7, rules 61 and 62). A box's `n` is drawn here for every box,
-//! never taken from the caller.
+//! device changes nothing of a person's contacts), so its calls are native instances' only, out of the module every Worker loads. So
+//! are a contact photo's (people spec 1.7, rules 61 and 62). A box's `n` is drawn here for every box, never taken from the caller.
 
 #[cfg(not(target_arch = "wasm32"))]
 use sylo_crypto_core::Code;

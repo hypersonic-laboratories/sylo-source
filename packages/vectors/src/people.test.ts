@@ -1,7 +1,7 @@
-// Checks the people spec's vectors (docs/specs/people/v1.md, rules 21 to 29, 33, 54 to 56, 61 and 62) against a reference written here from the spec's
+// Checks the people spec's vectors (docs/specs/people/v1.md, rules 21 to 29, 33, 54 to 56, 61, 62 and 64) against a reference written here from the spec's
 // text, with Node's own HKDF, HMAC, SHA-256 and ChaCha20-Poly1305: crypto/vectorgen/people.py writes the file (CI runs its `--check`), and this
 // holds the bytes right apart from it. It is no runner of the spec and claims nothing: the crypto core runs the derivations, the join proofs,
-// the contact card's and photo's boxes and the safety code (crypto/vectors/coverage.json), and the link form's cases run against the shared link reader
+// the contact card's and photo's boxes, the bodies of the items with words and the safety code (crypto/vectors/coverage.json), and the link form's cases run against the shared link reader
 // (invite-link.test.ts).
 // From 1.4 the file also holds `peer_store`, the store-time checks of the route between two Sylos (rules 39 to 41): no keyed derivation, and an envelope's
 // header only the crypto core reads, so those cases are checked where they run, against the code a person's Sylo runs (apps/edge/src/peer-store.test.ts).
@@ -699,6 +699,62 @@ function openPhoto(key: Uint8Array, box: Uint8Array, from: Uint8Array, to: Uint8
   return photo;
 }
 
+const BODY_LIMIT = 60000;
+/** Rule 64: the members of each item with words, sorted; an answer has one of two sets. */
+const ITEM_MEMBERS: ReadonlyMap<string, readonly string[]> = new Map([
+  ["request", ["text"]],
+  ["ask", ["text"]],
+  ["answer", ["did,re", "re,text"]],
+  ["withdraw", ["re"]],
+]);
+const REFUSED_IN_ITEMS: readonly (readonly [number, number])[] = [
+  [0x00, 0x09],
+  [0x0b, 0x1f],
+  [0x7f, 0x9f],
+  [0x202a, 0x202e],
+  [0x2066, 0x2069],
+  [0x2028, 0x2029],
+];
+
+function isItemText(text: Cbor | undefined): boolean {
+  if (typeof text !== "string") {
+    return false;
+  }
+  const points = [...text];
+  return (
+    !points.some((point) => within(REFUSED_IN_ITEMS, point)) &&
+    points.some((point) => !(within(WHITE_SPACE, point) || /^\p{Cf}$/u.test(point))) &&
+    text.normalize("NFC") === text
+  );
+}
+
+function checkItemMembers(kind: string, members: Cbor): void {
+  const given = typeof members === "object" && !(members instanceof Uint8Array) && !Array.isArray(members) ? (members as { readonly [key: string]: Cbor }) : {};
+  const { text, re, did } = given;
+  const shaped =
+    (ITEM_MEMBERS.get(kind) ?? []).includes(Object.keys(given).sort().join()) &&
+    (text === undefined || isItemText(text)) &&
+    (re === undefined || (re instanceof Uint8Array && re.length === ID_BYTES)) &&
+    (did === undefined || did === "on_it" || did === "seen");
+  require(shaped, "malformed_item_body");
+}
+
+function writeItemBody(kind: string, members: Cbor): Uint8Array {
+  require(ITEM_MEMBERS.has(kind), "unknown_item_kind");
+  const body = cbor(members);
+  require(body.length <= BODY_LIMIT, "too_large");
+  checkItemMembers(kind, members);
+  return body;
+}
+
+function readItemBody(kind: string, body: Uint8Array): Cbor {
+  require(ITEM_MEMBERS.has(kind), "unknown_item_kind");
+  require(body.length <= BODY_LIMIT, "malformed_item_body");
+  const members = orRefused("malformed_item_body", () => decodeCbor(body));
+  checkItemMembers(kind, members);
+  return members;
+}
+
 /** Rule 33: the safety code and its six groups of five digits. */
 function safetyCode(account: Uint8Array, identity: Uint8Array): Record<string, string | Uint8Array> {
   require(account.length === ACCOUNT_BYTES && identity.length === 32, "malformed_input");
@@ -766,6 +822,10 @@ function run(vector: VectorCase): Record<string, Cbor> {
       return {
         photo: openPhoto(inputs.bytes("key"), inputs.bytes("box"), inputs.bytes("from"), inputs.bytes("to"), inputs.bytes("invite"), inputs.integer("rev")),
       };
+    case "write_item_body":
+      return { body: writeItemBody(inputs.text("kind"), plain(inputs.object("members"))) };
+    case "read_item_body":
+      return { members: readItemBody(inputs.text("kind"), inputs.bytes("body")) };
     case "safety_code":
       return safetyCode(inputs.bytes("account"), inputs.bytes("identity"));
     default:

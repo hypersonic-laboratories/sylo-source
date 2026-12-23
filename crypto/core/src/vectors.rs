@@ -26,6 +26,7 @@ use crate::host;
 use crate::hub::{self, Floor, HubKey};
 use crate::import;
 use crate::invite;
+use crate::item_body;
 use crate::json::Json;
 use crate::kem::{self, Recipient};
 use crate::keyrelease::KeyRelease;
@@ -300,8 +301,8 @@ pub const KEY_RELEASE: [&str; 1] = ["derive_keyrelease"];
 pub const HUB: [&str; 3] = ["verify_head", "check_index", "check_entry"];
 
 /// The people spec's operations the core implements: an invite's keys, the join proofs, the contact key, a contact card's box, a contact
-/// photo's and its picture made clean, and the safety code. The link form is the shared link reader's.
-pub const PEOPLE: [&str; 12] = [
+/// photo's and its picture made clean, the bodies of the items with words, and the safety code. The link form is the shared link reader's.
+pub const PEOPLE: [&str; 14] = [
     "invite_keys",
     "join_proof",
     "check_join_proof",
@@ -313,6 +314,8 @@ pub const PEOPLE: [&str; 12] = [
     "clean_photo",
     "seal_contact_photo",
     "open_contact_photo",
+    "write_item_body",
+    "read_item_body",
     "safety_code",
 ];
 
@@ -2101,6 +2104,16 @@ fn people(operation: &str, inputs: In<'_>) -> Outcome {
             // A `rev` below 0 is no `rev` of rule 61, refused as 0 is.
             let rev = u64::try_from(inputs.int("rev")?).map_err(|_| Failure::Refused(Code::MalformedPhoto))?;
             Out::new().tree("photo", contact_photo_tree(&photo::open(key, sealed, from, to, invite, rev)?)).done()
+        }
+        "write_item_body" => {
+            // `members` is passed whole, so a member of another name or type reaches rule 64's own check.
+            let mut members = passed(inputs, "members")?;
+            let Value::Map(members) = &mut members else { return Err(misuse("`members` isn't a map")) };
+            Out::new().bytes("body", &item_body::write(inputs.text("kind")?, core::mem::take(members))?).done()
+        }
+        "read_item_body" => {
+            let members = item_body::read(inputs.text("kind")?, inputs.bytes("body")?)?;
+            Out::new().value("members", &Value::Map(members)).done()
         }
         "safety_code" => {
             let (code, text) = contact::safety_code(inputs.bytes("account")?, inputs.bytes("identity")?)?;
