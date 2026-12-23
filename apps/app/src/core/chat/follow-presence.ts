@@ -8,6 +8,8 @@ export interface PresenceChat {
   retryNow(quick?: boolean): void;
   /** Tells the server whether the app is out of sight (client protocol, rule 1018). */
   setHidden(hidden: boolean): void;
+  /** The app came to the front or left it, whatever becomes of the connection: what the device's releases to open rest on (people spec, rule 67). */
+  setInFront(inFront: boolean): void;
   /** Whether the connection is open and the server can be told so. */
   readonly takesVisibility: boolean;
   /** Whether the connection is open. */
@@ -88,8 +90,10 @@ export function followPresence(
       chat.retryNow(backgroundMs >= QUICK_CHECK_AFTER_MS);
     }
   });
+  const unfronted = presence.subscribe((event) => chat.setInFront(event === "back" || event === "front"));
   return () => {
     unsubscribe();
+    unfronted();
     unneed();
     unhold();
     unwatch();

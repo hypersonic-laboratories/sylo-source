@@ -87,7 +87,8 @@ describe("the scope peers in what a device signs", () => {
     const p = await withPeers();
     const { sylo, activation } = syloOn(p.device.devices().heads());
     const key = encodeBase64url(activation.keyObject);
-    expect(await p.device.signer().subIntent?.(key, "peers")).toBeUndefined();
+    expect(await p.device.signer().subIntent?.(key, "peers", undefined, "open")).toBeUndefined();
+    expect(await p.device.signer().subIntent?.(key, "peers", undefined, "send")).toBeUndefined();
     const session = await p.device.signer(undefined, undefined, { peers: true }).session(key);
     const decoded = sylo.decodeObject("intent", bytes(session?.intent));
     expect(decoded.ok && JSON.stringify(decoded.object.scopes)).not.toContain("peers");
@@ -98,7 +99,7 @@ describe("the scope peers in what a device signs", () => {
     const p = await withPeers();
     const { sylo, chain, activation } = syloOn(p.device.devices().heads());
     const key = encodeBase64url(activation.keyObject);
-    const frame = await p.device.signer(undefined, undefined, { peers: true }).subIntent?.(key, "peers");
+    const frame = await p.device.signer(undefined, undefined, { peers: true }).subIntent?.(key, "peers", undefined, "open");
     const decoded = sylo.decodeObject("intent", bytes(frame?.intent));
     expect(decoded.ok && decoded.object).toMatchObject({ kind: "sub", scopes: [{ scope: "peers", epoch: 1 }], nbf: p.clock.now, exp: p.clock.now + 60_000 });
     expect(activation.openIntentKeys({ chain, intent: bytes(frame?.intent), now: p.clock.now, sealed: bytes(frame?.sealedKeys) })).toMatchObject({
@@ -116,25 +117,25 @@ describe("the scope peers in what a device signs", () => {
     const { activation } = syloOn(p.device.devices().heads());
     const key = encodeBase64url(activation.keyObject);
     const signer = p.device.signer(undefined, undefined, { peers: true });
-    expect(await signer.subIntent?.(key, "peers")).toBeDefined();
+    expect(await signer.subIntent?.(key, "peers", undefined, "open")).toBeDefined();
     p.clock.now += 599_999;
-    expect(await signer.subIntent?.(key, "peers")).toBeUndefined();
+    expect(await signer.subIntent?.(key, "peers", undefined, "open")).toBeUndefined();
     // another signer of the same device shares the limit: it is the device's
-    expect(await p.device.signer(undefined, undefined, { peers: true }).subIntent?.(key, "peers")).toBeUndefined();
+    expect(await p.device.signer(undefined, undefined, { peers: true }).subIntent?.(key, "peers", undefined, "open")).toBeUndefined();
     p.clock.now += 1;
-    expect(await signer.subIntent?.(key, "peers")).toBeDefined();
+    expect(await signer.subIntent?.(key, "peers", undefined, "open")).toBeDefined();
   });
 
   it("the ten minutes outlast the app: started again, the phone still waits them out", async () => {
     const p = await withPeers();
     const { activation } = syloOn(p.device.devices().heads());
     const key = encodeBase64url(activation.keyObject);
-    expect(await p.device.signer(undefined, undefined, { peers: true }).subIntent?.(key, "peers")).toBeDefined();
+    expect(await p.device.signer(undefined, undefined, { peers: true }).subIntent?.(key, "peers", undefined, "open")).toBeDefined();
     p.clock.now += 60_000;
     const again = await p.reopen();
-    expect(await again.signer(undefined, undefined, { peers: true }).subIntent?.(key, "peers")).toBeUndefined();
+    expect(await again.signer(undefined, undefined, { peers: true }).subIntent?.(key, "peers", undefined, "open")).toBeUndefined();
     p.clock.now += 540_000;
-    expect(await again.signer(undefined, undefined, { peers: true }).subIntent?.(key, "peers")).toBeDefined();
+    expect(await again.signer(undefined, undefined, { peers: true }).subIntent?.(key, "peers", undefined, "open")).toBeDefined();
   });
 
   it("a clock set back buys nothing: the wait counts from the new now", async () => {
@@ -142,14 +143,14 @@ describe("the scope peers in what a device signs", () => {
     const { activation } = syloOn(p.device.devices().heads());
     const key = encodeBase64url(activation.keyObject);
     const signer = p.device.signer(undefined, undefined, { peers: true });
-    expect(await signer.subIntent?.(key, "peers")).toBeDefined();
+    expect(await signer.subIntent?.(key, "peers", undefined, "open")).toBeDefined();
     // a minute back: the `peers` epoch is still current then, so only the wait says no
     p.clock.now -= 60_000;
-    expect(await signer.subIntent?.(key, "peers")).toBeUndefined();
+    expect(await signer.subIntent?.(key, "peers", undefined, "open")).toBeUndefined();
     p.clock.now += 599_999;
-    expect(await signer.subIntent?.(key, "peers")).toBeUndefined();
+    expect(await signer.subIntent?.(key, "peers", undefined, "open")).toBeUndefined();
     p.clock.now += 1;
-    expect(await signer.subIntent?.(key, "peers")).toBeDefined();
+    expect(await signer.subIntent?.(key, "peers", undefined, "open")).toBeDefined();
   });
 
   it("two asks at once sign one", async () => {
@@ -157,8 +158,53 @@ describe("the scope peers in what a device signs", () => {
     const { activation } = syloOn(p.device.devices().heads());
     const key = encodeBase64url(activation.keyObject);
     const signer = p.device.signer(undefined, undefined, { peers: true });
-    const both = await Promise.all([signer.subIntent?.(key, "peers"), signer.subIntent?.(key, "peers")]);
+    const both = await Promise.all([signer.subIntent?.(key, "peers", undefined, "open"), signer.subIntent?.(key, "peers", undefined, "open")]);
     expect(both.filter((each) => each !== undefined)).toHaveLength(1);
+  });
+
+  it("a request with no reason, or one it doesn't know, is signed for by nobody, and takes no one's turn", async () => {
+    const p = await withPeers();
+    const { activation } = syloOn(p.device.devices().heads());
+    const key = encodeBase64url(activation.keyObject);
+    const signer = p.device.signer(undefined, undefined, { peers: true });
+    signer.peers?.front(true);
+    signer.peers?.acted();
+    expect(await signer.subIntent?.(key, "peers")).toBeUndefined();
+    expect(await signer.subIntent?.(key, "peers", undefined, "use" as "send")).toBeUndefined();
+    expect(p.keys.prompts).toEqual([]);
+    expect(await signer.subIntent?.(key, "peers", undefined, "send")).toBeDefined();
+    expect(await signer.subIntent?.(key, "peers", undefined, "open")).toBeDefined();
+  });
+
+  it("neither reason spends the other's time, and the person's own message is answered at once, before and after a restart", async () => {
+    const p = await withPeers();
+    const { activation } = syloOn(p.device.devices().heads());
+    const key = encodeBase64url(activation.keyObject);
+    const signer = p.device.signer(undefined, undefined, { peers: true });
+    expect(await signer.subIntent?.(key, "peers", undefined, "send")).toBeDefined();
+    expect(await signer.subIntent?.(key, "peers", undefined, "open")).toBeDefined();
+    p.clock.now += 1000;
+    expect(await signer.subIntent?.(key, "peers", undefined, "send")).toBeUndefined();
+    signer.peers?.acted();
+    expect(await signer.subIntent?.(key, "peers", undefined, "open")).toBeUndefined();
+    expect(await signer.subIntent?.(key, "peers", undefined, "send")).toBeDefined();
+    p.clock.now += 1000;
+    const again = (await p.reopen()).signer(undefined, undefined, { peers: true });
+    expect(await again.subIntent?.(key, "peers", undefined, "send")).toBeUndefined();
+    again.peers?.acted();
+    expect(await again.subIntent?.(key, "peers", undefined, "send")).toBeDefined();
+  });
+
+  it("the one time an earlier build kept counts for both", async () => {
+    const p = await withPeers();
+    const { activation } = syloOn(p.device.devices().heads());
+    const key = encodeBase64url(activation.keyObject);
+    await p.store.set(`sylo.peers.sub.${encodeBase64url(p.device.account())}`, String(p.clock.now - 60_000));
+    const signer = p.device.signer(undefined, undefined, { peers: true });
+    expect(await signer.subIntent?.(key, "peers", undefined, "send")).toBeUndefined();
+    expect(await signer.subIntent?.(key, "peers", undefined, "open")).toBeUndefined();
+    p.clock.now += 540_000;
+    expect(await signer.subIntent?.(key, "peers", undefined, "send")).toBeDefined();
   });
 
   it("none while the chain lists no peers epoch, and the other scopes are signed as they were", async () => {
@@ -166,12 +212,12 @@ describe("the scope peers in what a device signs", () => {
     const { activation } = syloOn([p.device.genesis]);
     const key = encodeBase64url(activation.keyObject);
     const signer = p.device.signer(undefined, undefined, { peers: true });
-    expect(await signer.subIntent?.(key, "peers")).toBeUndefined();
+    expect(await signer.subIntent?.(key, "peers", undefined, "open")).toBeUndefined();
     expect(await signer.subIntent?.(key, "profile")).toBeDefined();
     // one that was not signed starts no ten minutes
     const added = p.device.headAddingEpoch("peers");
     await added?.keep();
-    expect(await signer.subIntent?.(key, "peers")).toBeDefined();
+    expect(await signer.subIntent?.(key, "peers", undefined, "open")).toBeDefined();
   });
 });
 

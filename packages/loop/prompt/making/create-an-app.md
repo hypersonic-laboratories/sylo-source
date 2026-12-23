@@ -4,11 +4,11 @@ Make an app for them that lives in their apps: a small screen with its own saved
 
 ## 1. Design the actions first, then the screen on top
 
-1. Nothing said of what it should do ("make me an app")? Start nothing and invent no app: ask one short question, "What should it do?", with up to three quick ideas (a habit tracker, a spending log), and make it once they answer.
+1. Nothing said of what it should do ("make me an app")? Start nothing and invent no app: ask one short question, "What should it do?", with up to three quick ideas (a habit tracker, a spending log), and make it once they answer. A web page as the design: read its markup first, `sylo chat file --attachment <id> --source`.
 2. Work out its data as tables in `sylo.json` (`app.tables`: each a name and typed fields). Every table gets list, get, add, update, remove and search for you: `sylo <app-id> --help` lists them and `sylo <app-id> <action> --args...` runs one, so you can "log my run" in chat with nothing to write.
 3. Add a custom action only for logic beyond plain table edits ("refresh usage", "summarise the week"): name, one line of what it says, its arguments, its result, and whether it only reads or writes.
 4. The parity rule: the screen never writes the app's data in some private way. It may read tables directly. A write it makes with `db.add`, `db.update` or `db.remove` on a declared table is the same operation your action makes; a write through `sylo.app.call(action, args)` is the same action you call. `kv` is only for view-only choices (a sort order, a collapsed section).
-5. `sylo bundle check` fails an `app.call` to an undeclared action, a screen write of an undeclared field, and a screen that shows data (it names a capability, or reads `kv` or `db`) in an app with no table and no action: you could not see what it shows.
+5. `sylo bundle check` fails an `app.call` to an undeclared action, a screen write of an undeclared field, and a screen that shows data (it names a capability, or reads `kv` or `db`) in an app with no table and no action.
 6. **Every app has a read action.** An app with tables already has them (list, get, search). A display app declares one custom action of kind `read` that returns what the screen shows, so "how's my usage?" works in chat. In `sylo.json`: `"actions": { "read": { "says": "...", "kind": "read" } }` and `"server": { "entry": "server/index.js", "functions": ["read"] }`; `server/index.js` is an ES module that exports `export async function read(_args, sylo)` (never `module.exports` or `require`), which gets the same data with the same capability the screen uses (`host.fetch`, `net.fetch`, `sylo.kv.get`) and returns plain JSON. A read action answers chat, so it returns a summary under 3,000 characters (latest values, window totals, changes, first and last day), never raw rows. Take a `days` arg when the screen has a window.
 
 ## 2. Steps: draft, put, check, install
@@ -62,7 +62,7 @@ A read-only display app (no tables, one capability) declares a `read` action ans
 
 An app that thinks with `ai.*` over the person's life (a journal, a coach) calls `memory.search` first, puts what it returns in the prompt, and needs `memory.read` (with a `why`) and `ai`.
 
-Checklist: an app that calls `ai.*` about the person calls `memory.search` first; the fewest capabilities, each with a `why`.
+Checklist: an app that calls `ai.*` about the person calls `memory.search` first.
 
 ## Code that runs on the pod: when to add `server/`
 

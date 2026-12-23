@@ -72,9 +72,9 @@ describe("what a message adds", () => {
 
   it("names a shown picture and returns its id for the request; an older one is a line that says so", async () => {
     const shown = await messageExtra([photo("p1", "Lisbon.jpg")], { pictures: new Set(["p1"]), words: new Set() }, none);
-    expect(shown).toEqual({ lines: ["[photo: Lisbon.jpg, 1568x1176]"], pictures: ["p1"] });
+    expect(shown).toEqual({ lines: ["[photo: Lisbon.jpg, 1568x1176, id p1]"], pictures: ["p1"] });
     const old = await messageExtra([photo("p1", "Lisbon.jpg")], { pictures: new Set(), words: new Set() }, none);
-    expect(old).toEqual({ lines: ["[earlier photo: Lisbon.jpg, 1568x1176, not shown again]"], pictures: [] });
+    expect(old).toEqual({ lines: ["[earlier photo: Lisbon.jpg, 1568x1176, id p1, not shown again]"], pictures: [] });
   });
 
   it("carries a file's first 12000 characters under a note that they are content, and the way to read on", async () => {
@@ -159,6 +159,19 @@ describe("where a message came from", () => {
       "[from: desktop app on Bison] Look\n\n[photo: a.png, 4x3]",
     );
     expect(withExtra("Do it here", { lines: [], pictures: [] })).toBe("Do it here");
+  });
+});
+
+describe("an attached web page", () => {
+  it("says how its markup and CSS are read, with its words and without them; no other file does", async () => {
+    const page = { ...file("w1"), name: "v5/index.html" };
+    const how = "its markup and CSS with: sylo chat file --attachment w1 --source";
+    const shown = await messageExtra([page], { pictures: new Set(), words: new Set(["w1"]) }, async () => "Sylo Dash");
+    expect(shown.lines[0]).toMatch(new RegExp(`\\n\\[A web page, and these are its words alone; ${how}\\]$`, "u"));
+    const line = await messageExtra([page], { pictures: new Set(), words: new Set() }, async () => undefined);
+    expect(line.lines[0]).toContain(`read it with: sylo chat file --attachment w1; ${how}]`);
+    const other = await messageExtra([file("f1")], { pictures: new Set(), words: new Set(["f1"]) }, async () => "Words.");
+    expect(other.lines[0]).not.toContain("--source");
   });
 });
 

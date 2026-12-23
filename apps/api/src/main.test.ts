@@ -82,7 +82,7 @@ describe("the open edition's process", () => {
   });
 
   /** A local deployment's variables, on a fresh database of its own. */
-  async function deployment(): Promise<Record<string, string>> {
+  async function deployment(): Promise<Record<string, string> & { readonly DATABASE_URL: string }> {
     const db = await createTestDatabase();
     databases.push(db);
     const { user, password, host, port, database } = db.config;
@@ -103,6 +103,33 @@ describe("the open edition's process", () => {
     await expect.poll(listening, { timeout: 10_000 }).toMatchObject({ port });
     expect(listening()).toMatchObject({ event: "server.listening", deployment: "local", edition: "open", billing: "off", counts_pull: "off" });
     expect(lines.filter((line) => line.event === "config.invalid")).toEqual([]);
+  });
+
+  it("migrates as the login DATABASE_MIGRATOR_URL names, and serves as one that holds the backend's role alone", async () => {
+    const owner = await deployment();
+    const url = new URL(owner.DATABASE_URL);
+    const db = databases.at(-1);
+    const login = `serves_${url.pathname.slice(1)}`;
+    const admin = await db?.connect();
+    try {
+      await admin?.query(`CREATE ROLE ${login} LOGIN PASSWORD '${PASSWORD}'`);
+      const env = { ...owner, DATABASE_URL: `postgres://${login}:${PASSWORD}@${url.host}${url.pathname}` };
+      // Without the migrator's login, the serving one is what migrates, as before, and it may not.
+      expect((await run(["migrate"], env)).lines.at(-1)).toMatchObject({ event: "migrate.failed", err_code: "42501" });
+      const migrated = await run(["migrate"], { ...env, DATABASE_MIGRATOR_URL: owner.DATABASE_URL });
+      expect([migrated.code, migrated.lines.at(-1)]).toEqual([0, expect.objectContaining({ event: "migrate.done" })]);
+      await admin?.query(`GRANT api_app TO ${login}`);
+      const port = await freePort();
+      const { child, lines } = launch([], { ...env, PORT: String(port), HOST: "127.0.0.1" });
+      await expect.poll(() => lines.find((line) => line.event === "server.listening"), { timeout: 10_000 }).toMatchObject({ port });
+      expect(await (await fetch(`http://127.0.0.1:${port}/health`)).text()).toBe("ok");
+      child.kill("SIGTERM");
+      await once(child, "exit");
+    } finally {
+      await admin?.query(`DROP OWNED BY ${login}`).catch(() => undefined);
+      await admin?.query(`DROP ROLE IF EXISTS ${login}`);
+      await admin?.end();
+    }
   });
 
   it("refuses to serve or migrate where SYLO_EDITION names the commercial edition, before it reaches the database", async () => {

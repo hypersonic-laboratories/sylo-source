@@ -378,6 +378,20 @@ describe("the package", () => {
       sql.exec("INSERT INTO peer_senders (account, calls, day, items, charged, heard) VALUES (?, '[]', ?, ?, 0, 1)", filled(mark), day, mark);
       sql.exec("INSERT INTO peer_opened (sender, id, exp) VALUES (?, ?, 2)", filled(mark), id);
       sql.exec("INSERT INTO peer_hellos (sender, id, at, opened) VALUES (?, ?, 1, 2)", filled(mark), id);
+      sql.exec(
+        "INSERT INTO peer_cards (record, version, way, account, item, kept, state, size, noted) VALUES (?, 1, 'out', ?, ?, 1, 'sent', 1, 1)",
+        `record-${mark}`,
+        filled(mark),
+        id,
+      );
+      sql.exec(
+        "INSERT INTO peer_outbox (id, record, account, kept, envelope, put, counted, waited, clock, after) VALUES (?, ?, ?, 1, ?, 0, 0, 0, 0, 0)",
+        id,
+        `record-${mark}`,
+        filled(mark),
+        id,
+      );
+      sql.exec("INSERT INTO peer_waits (account, step, until, shortest) VALUES (?, 1, 2, 3)", filled(mark));
       storage.kv.put("peers.self", { at: mark, restricted: false, termsOk: true, testPeers: [`pair-${mark}`] });
       storage.kv.put("peers.totals", { day, items: mark });
       storage.kv.put("peers.reach", { day, items: mark, calls: mark });

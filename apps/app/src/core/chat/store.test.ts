@@ -29,6 +29,8 @@ import { SESSION_MINOR, type SessionSigner } from "@sylo/protocol/client/session
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "../../../app.json";
 import { ConnectCore } from "../connect/connect-core.ts";
+import type { DeviceSigner } from "../device/app-device.ts";
+import { PeersReleases } from "../device/peers-release.ts";
 import { appLog } from "../diagnostics/app-log.ts";
 import type { ApprovalSigned } from "./approval.ts";
 import { NoCredentials, type SocketLike } from "./connection.ts";
@@ -1078,6 +1080,99 @@ describe("a sealed Sylo", () => {
     t.store.holdLoginsLease(false);
     socket.receiveWith(["vault_pod"], { type: "intent_request", requestId: "r-2", state: "open", scope: "logins", reason: "use" } as ServerFrame);
     expect(subs).toEqual(["logins"]);
+  });
+
+  it("offers the device a request for the `peers` secret again when the person acts, comes to the front, or a wait is over, and never on a timer that repeats", async () => {
+    const asked: (string | undefined)[] = [];
+    const told: string[] = [];
+    let due: number | undefined;
+    let signs: boolean = false;
+    const signer: DeviceSigner = {
+      session: (activationKey) => ({ type: "session", intent: `intent-${activationKey}`, sealedKeys: `keys-${activationKey}` }),
+      subIntent: async (_key, _scope, _confirmed, reason) => {
+        asked.push(reason);
+        return signs ? { type: "session", intent: "sub-peers", sealedKeys: "keys" } : undefined;
+      },
+      peers: { acted: () => void told.push("acted"), front: (inFront) => void told.push(`front ${inFront}`), dueAt: () => due },
+    };
+    const t = setup(undefined, { signer: () => Promise.resolve(signer), now: () => Date.now() });
+    t.store.setInFront(true);
+    t.store.start();
+    const socket = await accepted(t);
+    socket.receive({ type: "welcome", minor: 0, latestSeq: 0, activationKey: "act-1" }, { type: "presence", state: "idle", since: AT });
+    expect(told).toEqual(["front true"]);
+    const ask = async (requestId: string, reason: string, state = "open"): Promise<void> => {
+      socket.receiveWith([], { type: "intent_request", requestId, state, scope: "peers", reason } as ServerFrame);
+      await vi.advanceTimersByTimeAsync(0);
+    };
+    due = Date.now() + 5000;
+    await ask("r-1", "send");
+    expect(asked).toEqual(["send"]);
+    // the wait's end tries it once more, and a refusal with no wait left sets no other timer
+    due = undefined;
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(asked).toEqual(["send", "send"]);
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(asked).toEqual(["send", "send"]);
+    t.store.send("tell Jack");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(told).toEqual(["front true", "acted"]);
+    expect(asked).toEqual(["send", "send", "send"]);
+    signs = true;
+    t.store.setInFront(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(socket.sent.at(-1)).toEqual({ type: "session", intent: "sub-peers", sealedKeys: "keys", reason: "send" });
+    t.store.setInFront(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(asked).toHaveLength(4);
+  });
+
+  it("opens once for one coming to the front, however often the server drops the connection, the screen says it again or a store is made anew", async () => {
+    const releases = new PeersReleases();
+    const signed: number[] = [];
+    const signer: DeviceSigner = {
+      session: (activationKey) => ({ type: "session", intent: `intent-${activationKey}`, sealedKeys: `keys-${activationKey}` }),
+      subIntent: async (_key, _scope, _confirmed, reason) => {
+        if (releases.take(reason, Date.now()) === undefined) {
+          return undefined;
+        }
+        signed.push(Date.now());
+        return { type: "session", intent: "sub-peers", sealedKeys: "keys" };
+      },
+      peers: {
+        acted: () => releases.acted(Date.now()),
+        front: (inFront) => releases.front(inFront),
+        dueAt: (reason) => releases.dueAt(reason, Date.now()),
+      },
+    };
+    const visit = async (chat: ReturnType<typeof setup>, nth: string): Promise<void> => {
+      const socket = await accepted(chat);
+      socket.receive({ type: "welcome", minor: 0, latestSeq: 0, activationKey: `act-${nth}` }, { type: "presence", state: "idle", since: AT });
+      socket.receiveWith([], { type: "intent_request", requestId: `r-${nth}`, state: "open", scope: "peers", reason: "open" } as ServerFrame);
+      await vi.advanceTimersByTimeAsync(1);
+      socket.drop(1006);
+      await vi.advanceTimersByTimeAsync(100);
+    };
+    const t = setup(undefined, { signer: () => Promise.resolve(signer), now: () => Date.now() });
+    t.store.setInFront(true);
+    t.store.start();
+    await visit(t, "1");
+    await visit(t, "2");
+    t.store.setInFront(true);
+    await visit(t, "3");
+    t.store.stop();
+    // the screen mounted again: its store connects before it is told where the app is, and is then told
+    const again = setup(undefined, { signer: () => Promise.resolve(signer), now: () => Date.now() });
+    again.store.start();
+    await visit(again, "4");
+    again.store.setInFront(true);
+    await visit(again, "5");
+    expect(signed).toHaveLength(1);
+    again.store.setInFront(false);
+    again.store.setInFront(true);
+    await visit(again, "6");
+    expect(signed).toHaveLength(2);
+    again.store.stop();
   });
 
   it("does not carry a signer call that never answered from one attempt to the next: the second attempt asks again and connects", async () => {

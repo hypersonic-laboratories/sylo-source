@@ -169,7 +169,7 @@ pub(super) fn run(operation: &str, inputs: In<'_>) -> Outcome {
             let item = item_of(inputs, &from, &to, &id)?;
             let (secret, card) = (inputs.bytes("secret")?, inputs.bytes("card")?);
             let sealed = peers::seal_item_with(secret, u32_of(inputs, "epoch")?, &item, card, inputs.bytes("file_key")?, inputs.bytes("ikm_e")?, &mut Steady)?;
-            Out::new().bytes("envelope", &sealed).done()
+            Out::new().bytes("envelope", &sealed.envelope).bytes("item", &sealed.item).done()
         }
         "open_peer_item" => open_peer_item(inputs),
         "check_peer_item" => {

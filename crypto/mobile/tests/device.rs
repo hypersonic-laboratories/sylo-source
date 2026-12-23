@@ -1158,7 +1158,12 @@ fn two_people_exchange_an_item_and_one_rotates_on_her_line_with_no_head_before_i
         ("body", Tape::bytes(b"see you at eight")),
         ("now", Tape::Int(T0 + 5)),
     ];
-    let envelope = member(&ok(&ana_sylo, "activation.seal_peer_item", sealing.clone()), "envelope");
+    let sealed = ok(&ana_sylo, "activation.seal_peer_item", sealing.clone());
+    let envelope = member(&sealed, "envelope");
+    // The signed item her Sylo keeps checks under her card, and is the same bytes when the item is sealed again.
+    let kept = ok(&ana_sylo, "peer_item.check", vec![("item", member(&sealed, "item")), ("card", ana.card.clone())]);
+    assert_eq!((member(&kept, "from"), member(&kept, "to"), member(&kept, "kind")), (ana.account.clone(), ben.account.clone(), Tape::text("note")));
+    assert_eq!(member(&ok(&ana_sylo, "activation.seal_peer_item", sealing.clone()), "item"), member(&sealed, "item"));
     let opening = |newest: &Tape, floor: i64| {
         vec![
             ("handle", ben_activation.clone()),

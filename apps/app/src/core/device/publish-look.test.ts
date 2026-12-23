@@ -255,7 +255,7 @@ describe("the scope peers in what the app's signer signs", () => {
     const sylo = SyloCrypto.instantiate(cachedModule, { environment: "staging" });
     const key = encodeBase64url(sylo.createActivation().keyObject);
     const signer = await h.current.signer(TARGET, undefined);
-    return { frame: await signer?.subIntent?.(key, "peers"), other: await signer?.subIntent?.(key, "profile") };
+    return { frame: await signer?.subIntent?.(key, "peers", undefined, "open"), other: await signer?.subIntent?.(key, "profile") };
   }
 
   it("is named only in a build with the switch on", async () => {

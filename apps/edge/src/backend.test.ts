@@ -48,6 +48,7 @@ describe("BackendClient", () => {
       "sylo-time": String(NOW),
       "sylo-nonce": fields?.nonce,
       "sylo-signature": encodeBase64url(new Uint8Array(64).fill(1)),
+      "sylo-body-digest": encodeBase64url(fields?.bodyDigest ?? new Uint8Array()),
     });
     expect(new Uint8Array(await (request?.arrayBuffer() ?? new ArrayBuffer(0)))).toEqual(body);
   });

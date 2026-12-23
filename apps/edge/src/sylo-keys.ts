@@ -14,6 +14,7 @@ import {
   type Empty,
   type Environment,
   type HomeChannel,
+  type ItemBody,
   type PackageFile,
   type PackageFileList,
   type PersonChecked,
@@ -39,6 +40,7 @@ import {
   type VerifiedUnlock,
 } from "@sylo/crypto";
 import { encodeBase64url } from "@sylo/protocol/base64url";
+import type { PeersReason } from "@sylo/protocol/client/requests";
 import { receiptKey } from "@sylo/protocol/keyrelease/key-set";
 import { type CostCounter, costKind } from "./cost-meter.ts";
 import { HOME_RECEIPTS, type ReceiptKeys } from "./keyrelease.ts";
@@ -88,6 +90,8 @@ export interface LiveIntent {
   readonly parent?: Uint8Array;
   /** A one-turn intent of a home (crypto objects spec, rule 277): its keys serve the one turn a held message asks for. */
   readonly oneTurn?: boolean;
+  /** A sub-intent that names `peers`, released to send alone (client protocol, rule 1170): its secret seals, and nothing is opened by it. */
+  readonly sendsOnly?: true;
 }
 
 /**
@@ -917,6 +921,7 @@ export class SyloKeys implements Sealer {
     sealed: Uint8Array,
     source: HeadSource,
     used: readonly Uint8Array[] = [],
+    peersFor?: PeersReason,
   ): Promise<{ readonly ok: true; readonly intent: LiveIntent } | SessionRefusal> {
     if (!(await this.loadChain(source))) {
       return { ok: false, code: this.accountUnknown ? "unknown_account" : "no_chain" };
@@ -941,6 +946,7 @@ export class SyloKeys implements Sealer {
       device: opened.device,
       ...signedBy(this.#crypto, intent),
       ...(isOneTurn(this.#crypto, intent) ? { oneTurn: true } : {}),
+      ...(peersFor === "send" && this.asksForPeers(intent) ? { sendsOnly: true } : {}),
     };
     this.#intents.delete(live.idText);
     this.#intents.set(live.idText, live);
@@ -1052,7 +1058,8 @@ export class SyloKeys implements Sealer {
 
   /**
    * Whether an opening pass can have, now, the secret of the `peers` epoch whose key id is `kid`: held under a live sub-intent, or reached through the pinned
-   * chain's links from one that is, as the core reaches it when it opens an item (`reachable`, ./peer-store.ts). What a pass frees an id by, stored or not.
+   * chain's links from one that is, as the core reaches it when it opens an item (`reachable`, ./peer-store.ts). What a pass frees an id by, stored or not. A
+   * release to send alone counts for none of it.
    */
   peersReach(kid: Uint8Array): boolean {
     const chain = this.#chain;
@@ -1060,7 +1067,20 @@ export class SyloKeys implements Sealer {
       return false;
     }
     const links = chain.links().filter((link) => link.scope === "peers");
-    return reachable(this.peersEpochs(), links, (epoch) => this.peersHeld(epoch) !== undefined, kid);
+    return reachable(this.peersEpochs(), links, (epoch) => this.peersHeld(epoch, "open") !== undefined, kid);
+  }
+
+  /** Whether an intent is a sub-intent that names `peers`, read with no signature checked: what a `session` may give a reason with (client protocol, rule 1170). */
+  asksForPeers(intent: Uint8Array): boolean {
+    const decoded = this.intentMembers(intent);
+    const scopes: unknown = decoded.ok ? decoded.object.scopes : undefined;
+    return (
+      decoded.ok &&
+      decoded.object.kind === "sub" &&
+      Array.isArray(scopes) &&
+      scopes.length === 1 &&
+      (scopes[0] as { readonly scope?: unknown } | undefined)?.scope === "peers"
+    );
   }
 
   /** An envelope's header as rule 48 decodes it, with no key and no signature checked: undefined for bytes that are no envelope's. */
@@ -1108,11 +1128,15 @@ export class SyloKeys implements Sealer {
     return this.#crypto.verifyPerson({ ...input, firstId: null });
   }
 
-  /** The live sub-intent whose keys hold the `peers` secret of `epoch`, if any: the one a full device signed for a send or an opening pass (rule 344). */
-  peersHeld(epoch?: number): LiveIntent | undefined {
+  /**
+   * The live sub-intent whose keys hold the `peers` secret of `epoch`, if any: the one a full device signed for a send or an opening pass (rule 344). With
+   * `open`, one a pass may use: a release to send alone is not (the people spec, rule 67).
+   */
+  peersHeld(epoch?: number, use?: "open"): LiveIntent | undefined {
     const now = this.#now();
     return [...this.#intents.values()]
       .filter((intent) => namesPeersAlone(intent) && intent.exp > now && (epoch === undefined || intent.scopes[0]?.epoch === epoch))
+      .filter((intent) => use === undefined || intent.sendsOnly !== true)
       .at(-1);
   }
 
@@ -1135,12 +1159,30 @@ export class SyloKeys implements Sealer {
     readonly at: number;
     readonly exp: number;
     readonly body: Uint8Array;
-  }): Result<{ readonly envelope: Uint8Array }> {
+  }): Result<{ readonly envelope: Uint8Array; readonly item: Uint8Array }> {
     const chain = this.#chain;
     if (chain === undefined || this.#made === undefined) {
       return { ok: false, code: "scope_not_granted" };
     }
     return this.#made.sealPeerItem({ chain, ...input, now: this.#now() });
+  }
+
+  /** The body in a signed item this Sylo kept in its own sealed record (rule 351). It checks no signature: never for an item that came from elsewhere. */
+  keptItemBody(signed: Uint8Array): Uint8Array | undefined {
+    const decoded = this.#crypto.decodeObject("peer-item", signed);
+    return decoded.ok && decoded.object.body instanceof Uint8Array ? decoded.object.body : undefined;
+  }
+
+  /** The body of an item with words (the people spec, rule 64), a text made ready first as a writer makes it: refused whole, never cut. */
+  writePeerBody(item: ItemBody): Result<{ readonly body: Uint8Array }> {
+    if (!("text" in item.members)) {
+      return this.#crypto.writeItemBody(item);
+    }
+    // Half a character would reach the core as another one: refused here, since nothing of a text is changed silently.
+    if (!item.members.text.isWellFormed()) {
+      return { ok: false, code: "malformed_item_body" };
+    }
+    return this.#crypto.writeItemBody({ kind: item.kind, members: { ...item.members, text: this.#crypto.itemText(item.members.text) } } as ItemBody);
   }
 
   /** Opens and checks an item sealed to this account (rule 353), with the `peers` secret its header names, under the sender's cards as the pin verified them. */
@@ -1155,6 +1197,10 @@ export class SyloKeys implements Sealer {
     const chain = this.#chain;
     if (chain === undefined || this.#made === undefined) {
       return { ok: false, code: "wrong_recipient" };
+    }
+    // The core knows no reason: with nothing released to open, a secret held to send opens nothing (the people spec, rule 67).
+    if (this.peersHeld(undefined, "open") === undefined && this.peersHeld() !== undefined) {
+      return { ok: false, code: "scope_not_granted" };
     }
     return this.#made.openPeerItem({ chain, ...input, now: this.#now() });
   }

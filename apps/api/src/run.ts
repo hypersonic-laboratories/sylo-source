@@ -6,7 +6,15 @@ import { firebaseVerifier } from "./auth/firebase.ts";
 import { codeDelivery } from "./auth/printed-codes.ts";
 import { createBackend, startSweeps } from "./backend.ts";
 import { type BlobStore, bucketStore, diskStore } from "./blob-store.ts";
-import { type Config, ConfigError, checkEdition, loadProcessConfig, refusedKeyVariables } from "./config.ts";
+import {
+  type Config,
+  ConfigError,
+  checkEdition,
+  type DatabaseConfig,
+  loadProcessConfig,
+  loadProcessMigratorDatabaseConfig,
+  refusedKeyVariables,
+} from "./config.ts";
 import { loadCore } from "./core-wasm.ts";
 import { API_SCHEMA, MigrateError, migrate, readMigrations } from "./db/migrate.ts";
 import { clientConfig, createPool } from "./db/pool.ts";
@@ -34,11 +42,10 @@ const SHUTDOWN_GRACE_MS = 10_000;
 // A fatal error's event gets the flush's 2 s to leave, and no more.
 const FATAL_EXIT_MS = 3_000;
 
-function readConfig<Settings extends object>(edition: Edition<Settings>, log: Logger): (Config & Settings) | undefined {
+/** What `load` reads of the environment, or undefined once a refusal of it is logged. */
+function readable<T>(load: () => T, log: Logger): T | undefined {
   try {
-    const config = loadProcessConfig(edition.variables);
-    checkEdition(config, edition);
-    return config;
+    return load();
   } catch (error) {
     if (error instanceof ConfigError) {
       log.event("config.invalid", { variables: error.variables.join(","), details: error.message });
@@ -48,8 +55,16 @@ function readConfig<Settings extends object>(edition: Edition<Settings>, log: Lo
   }
 }
 
-async function runMigrations(config: Config, log: Logger, reports: ErrorReports): Promise<number> {
-  const client = new pg.Client(clientConfig(config.database));
+function readConfig<Settings extends object>(edition: Edition<Settings>, log: Logger): (Config & Settings) | undefined {
+  return readable(() => {
+    const config = loadProcessConfig(edition.variables);
+    checkEdition(config, edition);
+    return config;
+  }, log);
+}
+
+async function runMigrations(database: DatabaseConfig, log: Logger, reports: ErrorReports): Promise<number> {
+  const client = new pg.Client(clientConfig(database));
   client.on("error", (error) => log.event("db.pool_error", errFields(error)));
   try {
     await client.connect();
@@ -233,7 +248,8 @@ export async function run<Settings extends object>(processEdition: Edition<Setti
       environment: processConfig.deployment,
     });
     if (process.argv[2] === "migrate") {
-      process.exitCode = await runMigrations(processConfig, processLog, processReports);
+      const database = readable(loadProcessMigratorDatabaseConfig, processLog);
+      process.exitCode = database === undefined ? 1 : await runMigrations(database, processLog, processReports);
     } else {
       await serve(processEdition, processConfig, processLog, processReports, release);
     }

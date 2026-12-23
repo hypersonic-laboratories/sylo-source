@@ -1,7 +1,7 @@
 // Requests your Sylo makes of the backend: service requests, each signed with the edge's service key (docs/specs/backend-api/v1.md, rules 11
 // to 13 and 16). The key is the Worker secret EDGE_SERVICE_KEY; the crypto core holds it and signs, and TypeScript only passes the fields in.
 import { matchRoute } from "@sylo/protocol/api/routes";
-import { serviceHeaders } from "@sylo/protocol/api/service";
+import { BODY_DIGEST_HEADER, serviceHeaders } from "@sylo/protocol/api/service";
 import { encodeBase64url } from "@sylo/protocol/base64url";
 
 /** A request the backend doesn't answer in time is given up as unreachable; a retry sends the same write again (rule 16), so giving up is safe. */
@@ -104,6 +104,7 @@ export class BackendClient {
       [serviceHeaders.time]: fields.time,
       [serviceHeaders.nonce]: fields.nonce,
       [serviceHeaders.signature]: encodeBase64url(signature),
+      [BODY_DIGEST_HEADER]: encodeBase64url(bodyDigest),
       ...(fields.intent === undefined ? {} : { [serviceHeaders.intent]: fields.intent }),
     };
     const signal = AbortSignal.timeout(this.#options.timeoutMs ?? REQUEST_TIMEOUT_MS);

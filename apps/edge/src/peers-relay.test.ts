@@ -114,6 +114,8 @@ async function relay<T>(account: Uint8Array, heads: readonly Uint8Array[], run: 
       now: () => clock.now,
       log: () => undefined,
       rekey: () => undefined,
+      waiting: () => undefined,
+      wake: () => undefined,
       changed: () => undefined,
       came: () => undefined,
       tunnel: {

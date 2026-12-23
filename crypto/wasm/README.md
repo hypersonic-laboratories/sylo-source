@@ -5,6 +5,10 @@ terminal client and the key-release Worker all call it, and none of them runs a 
 
 **Surface changes since it was first published.** A change to anything below is noted here first, with what callers must change.
 
+- **A sealed peer item comes with the signed item inside it** (crypto objects spec, change `peer-item-kept`, rule 352). `sealPeerItem` gives
+  `item` beside `envelope`: the signed item's bytes, which hold the words, for the sender's own sealed record. The same item sealed again under the
+  same epoch of the sender's gives the same `item`; under another epoch it is signed anew. No caller has to change, and there is no call that
+  seals bytes signed before.
 - **The items with words** (people spec 1.8, rule 64). New on `SyloCrypto`, none taking a key: `writeItemBody({ kind, members })` gives the
   `body` of a `request`, an `ask`, an `answer` or a `withdraw` for `sealPeerItem`, and `readItemBody({ kind, body })` gives back `kind` and
   `members` of one `openPeerItem` opened (`unknown_item_kind`, `too_large` on writing, `malformed_item_body`). `itemText(text)` makes a

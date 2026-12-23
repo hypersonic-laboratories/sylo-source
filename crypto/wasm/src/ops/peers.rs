@@ -160,7 +160,7 @@ pub(super) fn item(operation: &str, args: Args<'_>, sylo: &Sylo, chain: &Chain, 
             body: args.bytes("body")?,
         };
         let sealed = sylo.keyring.seal_peer_item(chain, args.bytes("own")?, &item, args.bytes("card")?, args.uint("now")?, random)?;
-        return Ok(results([("envelope", Tape::Bytes(sealed))]));
+        return Ok(results([("envelope", Tape::Bytes(sealed.envelope)), ("item", Tape::bytes(&sealed.item))]));
     }
     let earlier = match (args.optional_bytes("earlier")?, args.present("learned")) {
         (Some(card), true) => Some((card, args.uint("learned")?)),

@@ -11,6 +11,7 @@ import {
   loadBlobPlace,
   loadConfig,
   loadDatabaseConfig,
+  loadMigratorDatabaseConfig,
   PRODUCTION_REVIEW_DOMAIN,
   takesReviewLogin,
 } from "./config.ts";
@@ -1110,6 +1111,22 @@ describe("the database alone", () => {
     // A standalone server's image asks before its identity key, and so before SERVER_KEY_ID, exists.
     expect(loadDatabaseConfig({ DATABASE_URL: VALID.DATABASE_URL, DATABASE_TLS: "verify" })).toMatchObject({ host: "postgres.example.invalid", tls: "verify" });
     expect(Object.isFrozen(loadDatabaseConfig(VALID))).toBe(true);
+  });
+
+  it("is the migrator's own login for a migration where DATABASE_MIGRATOR_URL names one, and the backend's where it is unset or empty", () => {
+    const migrator = `postgres://owner:${PASSWORD}@db.example.invalid/railway`;
+    expect(loadMigratorDatabaseConfig(VALID)).toEqual(loadDatabaseConfig(VALID));
+    expect(loadMigratorDatabaseConfig({ ...VALID, DATABASE_MIGRATOR_URL: "" })).toEqual(loadDatabaseConfig(VALID));
+    const env = { ...VALID, DATABASE_MIGRATOR_URL: migrator };
+    expect(loadMigratorDatabaseConfig(env)).toEqual(loadDatabaseConfig({ ...VALID, DATABASE_URL: migrator }));
+    expect(loadConfig(env).database.user).toBe("sylo");
+    try {
+      loadMigratorDatabaseConfig({ ...VALID, DATABASE_MIGRATOR_URL: `https://u:${PASSWORD}@example.invalid/db` });
+      expect.unreachable();
+    } catch (error) {
+      expect(error).toMatchObject({ variables: ["DATABASE_MIGRATOR_URL"] });
+      expect(String(error)).not.toContain(PASSWORD);
+    }
   });
 
   it("refuses what a start refuses, naming the variables and never a value", () => {

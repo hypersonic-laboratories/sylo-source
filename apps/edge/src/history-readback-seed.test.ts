@@ -5,11 +5,15 @@
 // one that comes back the same at every try ends the owing, under its code, which a later build may no longer count final.
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import cryptoModule from "@sylo/crypto/sylo_crypto.wasm";
 import type { StreamFn } from "@sylo/loop/agent-run";
 import { scriptedModel } from "@sylo/loop/testing";
+import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import { GREETING_MINOR, type ServerFrame } from "@sylo/protocol/client/frames";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { peerItemContext } from "./peers-outbox.ts";
 import { syloStub } from "./sylo.ts";
+import { SyloKeys } from "./sylo-keys.ts";
 import { TEST_BACKEND_URL, TestBackend, TestPerson } from "./test-backend.ts";
 import { connect as connectDevice, type Device } from "./test-device.ts";
 
@@ -36,31 +40,51 @@ async function connect(name: string): Promise<Device> {
   return connectDevice(name);
 }
 
+/** How often the records of what the person sent another person were listed, and what answers in place of the backend while it is set, given the backend's `own` answer. */
+interface PeerListing {
+  asked: number;
+  answer?: ((own: () => Promise<Response>) => Promise<Response>) | undefined;
+}
+
 /**
  * The backend of `person`, which can't be reached for the next `unreachable.count` listings of the conversation's messages (a read-back that fails
  * part way, after the session was taken), and refuses every such listing with `refusing.code` while it is set. Every log line is kept in `lines`.
  */
-function world(): { person: TestPerson; backend: TestBackend; unreachable: { count: number }; refusing: { code?: string | undefined }; lines: string[] } {
+function world(): {
+  person: TestPerson;
+  backend: TestBackend;
+  unreachable: { count: number };
+  refusing: { code?: string | undefined };
+  listing: PeerListing;
+  lines: string[];
+} {
   const person = new TestPerson();
   const backend = new TestBackend(person);
   const unreachable = { count: 0 };
   const refusing: { code?: string | undefined } = {};
+  const listing: PeerListing = { asked: 0 };
   const real = globalThis.fetch;
   vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
     const request = new Request(input, init);
-    const listing = request.url.startsWith(`${TEST_BACKEND_URL}/v1/records/conversation/message`);
-    if (listing && unreachable.count > 0) {
+    const messages = request.url.startsWith(`${TEST_BACKEND_URL}/v1/records/conversation/message`);
+    if (request.url.startsWith(`${TEST_BACKEND_URL}/v1/records/core/peer-item`)) {
+      listing.asked += 1;
+      if (listing.answer !== undefined) {
+        return listing.answer(async () => backend.handle(request));
+      }
+    }
+    if (messages && unreachable.count > 0) {
       unreachable.count--;
       return Promise.reject(new TypeError("offline"));
     }
-    if (listing && refusing.code !== undefined) {
+    if (messages && refusing.code !== undefined) {
       return Promise.resolve(Response.json({ error: refusing.code }, { status: 400 }));
     }
     return request.url.startsWith(`${TEST_BACKEND_URL}/`) ? backend.handle(request) : real(input, init);
   });
   const lines: string[] = [];
   vi.spyOn(console, "log").mockImplementation((...args: unknown[]) => void lines.push(args.map(String).join(" ")));
-  return { person, backend, unreachable, refusing, lines };
+  return { person, backend, unreachable, refusing, listing, lines };
 }
 
 function activationKeyOf(frames: readonly ServerFrame[]): string {
@@ -282,5 +306,113 @@ describe("the first-run seed while a lost storage's history is owed", () => {
     await vi.waitFor(async () => expect(await kept(person.name, "mepedia.seeded")).toBe(1), { timeout: 20_000 });
     expect(events(lines, "history.restored")).toHaveLength(1);
     expect(events(lines, "history.unrestored")).toEqual([]);
+  });
+});
+
+describe("what the person sent another person, after a lost storage", () => {
+  const item = "I".repeat(22);
+
+  /** A person with a conversation and one record of what they sent, whose storage is then lost. */
+  async function lostWithItem() {
+    const made = world();
+    const { person, backend } = made;
+    model.streamFn = scriptedModel([{ text: ["Kept for you."] }, { text: ["Still here."] }]).streamFn;
+    const device = await connect(person.name);
+    device.send(sessionFor(person, activationKeyOf(await device.open(0))));
+    device.send({ type: "send", clientMessageId: "one", text: "Keep this" });
+    await vi.waitFor(() => expect(textsOf(device)).toEqual(["Kept for you."]));
+    await sent(backend, person);
+    const stub = syloStub(env, person.name);
+    const envelope = await runInDurableObject(syloStub(env, anySylo()), async (_instance, state) => {
+      const keys = new SyloKeys(cryptoModule, "local", person.account, state.storage);
+      const session = person.session(keys.activationKey);
+      await keys.openSession(
+        decodeBase64url(session.intent) ?? new Uint8Array(),
+        decodeBase64url(session.sealedKeys) ?? new Uint8Array(),
+        async () => person.heads,
+      );
+      const id = "A".repeat(22);
+      const record = { v: 1, way: "out", made: Date.now(), account: "A".repeat(43), item: { id, kind: "ask", body: "oA" }, state: "sending", after: 1 };
+      return keys.seal(peerItemContext(item, 1), new TextEncoder().encode(JSON.stringify(record)));
+    });
+    backend.putRecord(person, { scope: "core", kind: "peer-item", id: item, version: 1, envelope });
+    await runInDurableObject(stub, (_instance, state) => state.storage.deleteAll());
+    await runInDurableObject(stub, (_instance, state) => state.abort("deploy")).catch(() => undefined);
+    // The first life's own first session listed them too.
+    made.listing.asked = 0;
+    return made;
+  }
+
+  const textsOf = (device: Device): string[] => device.arrivals.flatMap(({ frame }) => (frame.type === "message" && frame.from === "sylo" ? [frame.text] : []));
+  const anySylo = (): string => `${encodeBase64url(crypto.getRandomValues(new Uint8Array(32)))}.main`;
+  const items = (name: string): Promise<unknown[]> =>
+    runInDurableObject(syloStub(env, name), (_instance, state) =>
+      state.storage.sql
+        .exec("SELECT id FROM people_items")
+        .toArray()
+        .map((row) => row.id),
+    );
+
+  it.each(["service_unavailable", "read_budget_exhausted"])(
+    "holds up nothing when it can't be read (%s): the conversation is back at once, and it comes at a later session, after the person wrote again",
+    { timeout: 60_000 },
+    async (code) => {
+      const { person, lines, listing } = await lostWithItem();
+      listing.answer = () => Promise.resolve(Response.json({ error: code }, { status: 503 }));
+      const again = await connect(person.name);
+      const key = activationKeyOf(await again.open(0));
+      again.send(sessionFor(person, key));
+      await vi.waitFor(() => expect(textsOf(again)).toEqual(["Kept for you."]));
+      await vi.waitFor(() => expect(listing.asked).toBe(1));
+      expect(events(lines, "history.unrestored")).toEqual([]);
+      expect(await kept(person.name, "freshStart")).toBe(true);
+      again.send({ type: "send", clientMessageId: "two", text: "Another" });
+      await vi.waitFor(() => expect(textsOf(again)).toEqual(["Kept for you.", "Still here."]));
+      expect(await items(person.name)).toEqual([]);
+      listing.answer = undefined;
+      again.send(sessionFor(person, key));
+      await vi.waitFor(async () => expect(await items(person.name)).toEqual([item]));
+      expect(events(lines, "history.unrestored")).toEqual([]);
+      // Read once, it is owed no more.
+      again.send(sessionFor(person, key));
+      await again.drain();
+      expect(listing.asked).toBe(2);
+    },
+  );
+
+  it("is still owed by an object that stopped while it was being read", { timeout: 60_000 }, async () => {
+    const { person, listing } = await lostWithItem();
+    listing.answer = () => new Promise(() => undefined);
+    const again = await connect(person.name);
+    again.send(sessionFor(person, activationKeyOf(await again.open(0))));
+    await vi.waitFor(() => expect(listing.asked).toBe(1));
+    await vi.waitFor(() => expect(textsOf(again)).toEqual(["Kept for you."]));
+    await runInDurableObject(syloStub(env, person.name), (_instance, state) => state.abort("deploy")).catch(() => undefined);
+    listing.answer = undefined;
+    const after = await connect(person.name);
+    after.send(sessionFor(person, activationKeyOf(await after.open(0))));
+    await vi.waitFor(async () => expect(await items(person.name)).toEqual([item]));
+    expect(textsOf(after)).toEqual(["Kept for you."]);
+  });
+
+  it("is still owed when the keys went while it was being read, though the backend answered with all of it", { timeout: 60_000 }, async () => {
+    const { person, lines, listing } = await lostWithItem();
+    const opened = vi.spyOn(SyloKeys.prototype, "openSession");
+    const { promise, resolve } = Promise.withResolvers<void>();
+    listing.answer = (own) => promise.then(own);
+    const again = await connect(person.name);
+    const key = activationKeyOf(await again.open(0));
+    again.send(sessionFor(person, key));
+    await vi.waitFor(() => expect(textsOf(again)).toEqual(["Kept for you."]));
+    await vi.waitFor(() => expect(listing.asked).toBe(1));
+    (opened.mock.contexts.at(-1) as SyloKeys).dropKeys();
+    resolve();
+    await vi.waitFor(() => expect(events(lines, "peers.outbox")).toContainEqual(expect.objectContaining({ step: "read_back", ok: false })));
+    expect(await items(person.name)).toEqual([]);
+    expect(await kept(person.name, "peopleItemsOwed")).toBe(true);
+    listing.answer = undefined;
+    again.send(sessionFor(person, key));
+    await vi.waitFor(async () => expect(await items(person.name)).toEqual([item]));
+    await vi.waitFor(async () => expect(await kept(person.name, "peopleItemsOwed")).toBe(false));
   });
 });

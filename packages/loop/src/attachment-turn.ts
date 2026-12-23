@@ -2,7 +2,9 @@
 // the last few messages that carry one, then as a line that says it was there; a file goes in as a block of the words it was read as, the first
 // 12,000 characters of them in the last few messages that carry one, and as a line that names `sylo chat file` after that. Pure over what
 // the store keeps: the words of a file are fetched by the caller and handed in.
+import type { Message } from "@earendil-works/pi-ai";
 import type { AttachmentRef } from "@sylo/protocol/client/attachments";
+import { isPageName } from "./attachment-extract.ts";
 
 /** How many of the newest messages with pictures show them again; older ones are a line. */
 export const PICTURE_MESSAGES = 3;
@@ -78,7 +80,8 @@ function sizeOf(ref: AttachmentRef): string {
 
 function describe(ref: AttachmentRef): string {
   const pages = ref.pages === undefined ? "" : `, ${ref.pages} ${ref.pages === 1 ? "page" : "pages"}`;
-  return ref.kind === "image" ? `${ref.name}, ${sizeOf(ref)}` : `${ref.name}${pages}`;
+  // The id is what `sylo task start --picture` and `sylo image make --from` name a photo by.
+  return ref.kind === "image" ? `${ref.name}, ${sizeOf(ref)}, id ${ref.id}` : `${ref.name}${pages}`;
 }
 
 /** The characters of `text` from `from` on, `length` of them, counted in code points so a character is never cut. */
@@ -115,15 +118,18 @@ export async function messageExtra(
       continue;
     }
     const text = plan.words.has(ref.id) ? await words(ref.id) : undefined;
+    const source = isPageName(ref.name) ? `its markup and CSS with: sylo chat file --attachment ${ref.id} --source` : undefined;
     if (text === undefined) {
-      lines.push(`[file: ${describe(ref)}; read it with: sylo chat file --attachment ${ref.id}]`);
+      lines.push(`[file: ${describe(ref)}; read it with: sylo chat file --attachment ${ref.id}${source === undefined ? "" : `; ${source}`}]`);
       continue;
     }
     const first = wordsFrom(text, 0, FILE_PREVIEW_CHARS);
     const more =
       first.end < first.total ? `\n[${first.total - first.end} more characters; read on with: sylo chat file --attachment ${ref.id} --from ${first.end}]` : "";
     const body = first.slice.split("\n").map((each) => `${WORDS_INDENT}${each}`);
-    lines.push(`[file: ${describe(ref)}]\n${FILE_WORDS_NOTE}\n${body.join("\n")}\n${FILE_WORDS_END}${more}`);
+    lines.push(
+      `[file: ${describe(ref)}]\n${FILE_WORDS_NOTE}\n${body.join("\n")}\n${FILE_WORDS_END}${more}${source === undefined ? "" : `\n[A web page, and these are its words alone; ${source}]`}`,
+    );
   }
   return { lines, pictures };
 }
@@ -140,6 +146,31 @@ export async function pictureExtras(messages: readonly (Attached & { readonly fr
     extras.set(message.seq, await messageExtra(message.attachments ?? [], { pictures: plan.pictures, words: new Set() }, async () => undefined));
   }
   return extras;
+}
+
+/** Photos named by id alone, as a task given them reads which they are. */
+export function photoIds(ids: readonly string[]): string {
+  return ids.map((id) => `[photo: id ${id}]`).join(", ");
+}
+
+/**
+ * The message that shows a task the pictures it was started with (`sylo task start --picture`), after the chat it reads: every id is named, and those `history`
+ * already shows are not sent a second time. None for a task started with no picture.
+ */
+export function handedPictures(ids: readonly string[] | undefined, history: readonly Message[], at: number): Message[] {
+  if (ids === undefined) {
+    return [];
+  }
+  const shown = new Set(
+    history.flatMap((message) =>
+      message.role === "user" && typeof message.content !== "string"
+        ? message.content.flatMap((part) => (part.type === "image" && part.data.startsWith(PICTURE_PREFIX) ? [part.data.slice(PICTURE_PREFIX.length)] : []))
+        : [],
+    ),
+  );
+  const text = `(Photos the person attached in the chat, given to this task with its brief: ${photoIds(ids)}.)`;
+  const pictures = ids.filter((id) => !shown.has(id)).map((id) => ({ type: "image" as const, data: `${PICTURE_PREFIX}${id}`, mimeType: PICTURE_MIME }));
+  return [{ role: "user", content: pictures.length === 0 ? text : [{ type: "text", text }, ...pictures], timestamp: at }];
 }
 
 /** The person's words and the lines of their attachments, as one text. */

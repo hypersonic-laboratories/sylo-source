@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { CommandError } from "../command.ts";
 import {
+  type Attachments,
   type BackgroundRuns,
   type Browser,
   type ChromeWindows,
@@ -11,7 +12,7 @@ import {
   type TaskAskChoices,
   type TaskEndFields,
 } from "../context.ts";
-import type { ActionDefinition } from "../definition.ts";
+import { type ActionDefinition, MAX_FLAG_ITEMS } from "../definition.ts";
 import { flagJsonSchema } from "../flag-schema.ts";
 import { actionHelp, usageLine } from "../help.ts";
 import { ManualsRead } from "../run.ts";
@@ -126,6 +127,46 @@ describe("no dash in a task's title", () => {
     const labRun = session({ runs });
     await labRun.run('sylo task step --label "Reading" --title "Fares 12\u201318 Nov"');
     expect(titles).toEqual(["Fares 12 to 18 Nov"]);
+  });
+});
+
+describe("sylo task start --picture", () => {
+  const attachments: Attachments = {
+    read: async (id) => {
+      if (id === "f-1") {
+        return { entry: { id, name: "plan.txt", kind: "file" }, text: "Words." };
+      }
+      return id === "p-1" || id === "p-2" ? { entry: { id, name: `${id}.jpg`, kind: "image" }, text: undefined } : undefined;
+    },
+    source: async () => undefined,
+  };
+
+  test("gives the task the photos it names, each once, in the order named", async () => {
+    const runs = fakeRuns();
+    const run = session({ runs, attachments });
+    await run.run('sylo task start --title "Paint it" --brief "Like the old photo." --picture p-2 --picture p-1 --picture p-2');
+    expect(runs.started[0]?.pictures).toEqual(["p-2", "p-1"]);
+    await run.run('sylo task start --title "Paint it" --brief "Like the old photo."');
+    expect(runs.started[1]).not.toHaveProperty("pictures");
+  });
+
+  test("takes as many as any repeated flag, and says when the task its message already has was given them", async () => {
+    const many = Array.from({ length: MAX_FLAG_ITEMS }, () => "--picture p-1").join(" ");
+    const runs = fakeRuns();
+    await session({ runs, attachments }).run(`sylo task start --title "Paint it" --brief "x" ${many}`);
+    expect(runs.started[0]?.pictures).toEqual(["p-1"]);
+    const going = session({ runs: { ...fakeRuns(), start: async () => ({ ...GOING, already: true, given: true }) }, attachments });
+    expect(await going.run('sylo task start --title "Paint it" --brief "x" --picture p-1')).toContain(
+      "nothing new was started. It has the photos you named too. Tell them",
+    );
+  });
+
+  test("starts nothing for an id that is no photo of theirs, and says how a file is read", async () => {
+    const runs = fakeRuns();
+    const run = session({ runs, attachments });
+    expect(await run.run('sylo task start --title "Paint it" --brief "x" --picture nope')).toContain("error not_found:");
+    expect(await run.run('sylo task start --title "Paint it" --brief "x" --picture f-1')).toContain("sylo chat file --attachment f-1");
+    expect(runs.started).toEqual([]);
   });
 });
 
@@ -596,7 +637,7 @@ describe("sylo task", () => {
     expect(await run.run('sylo task start --title "Lume"')).toBe(`error missing_flag: sylo task start needs --brief.\n${hint}`);
     expect(await run.run('sylo task start --brief "Book"')).toBe("error missing_flag: sylo task start needs --title.");
     expect(await run.run("sylo task start --browser")).toBe(
-      "error missing_flag: sylo task start needs --title.\nhint: Usage: sylo task start --title <text> [--brief <text>] [--emoji <text>] [--browser] [--open] [--url <text>] [--in <text>] [--long] [--accounts] [--alongside]",
+      "error missing_flag: sylo task start needs --title.\nhint: Usage: sylo task start --title <text> [--brief <text>] [--emoji <text>] [--browser] [--open] [--url <text>] [--in <text>] [--long] [--accounts] [--alongside] [--picture <text>...]",
     );
     expect(runs.started).toEqual([]);
   });

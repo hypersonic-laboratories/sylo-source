@@ -31,6 +31,7 @@ import type {
 import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import type { ListedRoutine, Schedule, SessionFrame } from "@sylo/protocol/client/frames";
 import { MAX_MAILBOX_ITEM_BYTES, type MailboxPutFrame } from "@sylo/protocol/client/home";
+import type { PeersReason } from "@sylo/protocol/client/requests";
 import { type RoutineAllowance, routineAllowanceSchema } from "@sylo/protocol/client/routine-allow";
 import type { SessionSigner } from "@sylo/protocol/client/session";
 import { drawId } from "@sylo/protocol/ids";
@@ -83,6 +84,7 @@ import type { DevicePlatform, EnrollingDevice } from "./enroll.ts";
 import { type KeyLevel, LOCKED_ANSWER, type PlatformKeys } from "./key-store.ts";
 import { devKeyholder, type Keyholder, keyAlias, type Naming, type PresenceCheck, platformKeyholder } from "./keyholder.ts";
 import type { OpenCrypto } from "./open-crypto.ts";
+import { APP_FRONT, PeersReleases, readPeersTimes } from "./peers-release.ts";
 // biome-ignore lint/correctness/useImportExtensions: without an extension, Metro takes platform-keys.native.ts on phones and platform-keys.ts on the web.
 import { platformKeys } from "./platform-keys";
 import type { RemoteGrantDevice } from "./remote-grant.ts";
@@ -131,8 +133,6 @@ const SESSION_MS = 3_600_000;
 const PEERS_SCOPE = "peers";
 /** How long a sub-intent that names `peers` lasts: your Sylo keeps that secret a minute at most (the people spec, rule 43). */
 const PEERS_SUB_MS = 60_000;
-/** A device signs a sub-intent that names `peers` at most once in ten minutes (the people spec, rule 43). */
-const PEERS_SUB_EVERY_MS = 600_000;
 /** The reads a session's root may spend at the backend (backend API spec, rule 28). */
 const SESSION_READS = 10_000;
 /** A one-turn intent's window, its longest (crypto objects spec, rule 277): a message left at 23:00 is answered when the computer wakes at 07:00. */
@@ -266,6 +266,18 @@ export interface DeviceSigner extends SessionSigner {
   readonly home?: HomeDevice;
   /** The proofs of a connection a pinned install opens to its server (client protocol, rules 1168 and 1169), on this device's core. */
   readonly connection?: DeviceConnection;
+  /** What this device's releases of the `peers` secret rest on (the people spec, rule 67). */
+  readonly peers?: PeersMoments;
+}
+
+/** What the person did on this very device, which its releases of the `peers` secret rest on, and when a wait for one is over (the people spec, rule 67). */
+export interface PeersMoments {
+  /** The person wrote a message or tapped a card's button here. */
+  acted(): void;
+  /** The app came to the front, or left it. */
+  front(inFront: boolean): void;
+  /** When a release for `reason` may next be made with nothing more from the person, or undefined with no wait running. */
+  dueAt(reason: PeersReason): number | undefined;
 }
 
 /**
@@ -461,10 +473,15 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
   #connection: ConnectionProofs | "unopened" | undefined;
   /** This run's sealing of the kept record again once the core marked this device (crypto objects spec, rule 369), while it runs or once it ran. */
   #markKept: Promise<void> | undefined;
-  /** When this device last signed a sub-intent that names `peers`: at most one in ten minutes (the people spec, rule 43). */
-  #peersSubAt: number | undefined;
-  /** The read of that time as the device kept it, once asked. */
-  #peersSubRead: Promise<void> | undefined;
+  /** When this device may sign a sub-intent that names `peers`, for each reason (the people spec, rule 67). */
+  readonly #peersReleases = new PeersReleases(APP_FRONT);
+  readonly peersMoments: PeersMoments = {
+    acted: () => this.#peersReleases.acted(this.#now()),
+    front: (inFront) => this.#peersReleases.front(inFront),
+    dueAt: (reason) => this.#peersReleases.dueAt(reason, this.#now()),
+  };
+  /** The read of its times as the device kept them, once asked. */
+  #peersRead: Promise<void> | undefined;
   readonly id: Uint8Array;
   readonly identity: Uint8Array;
   /** The account's genesis: this device's own when it started the account, kept so a retry posts the same bytes. */
@@ -1464,47 +1481,32 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
   }
 
   /**
-   * A sub-intent that names `peers` alone (crypto objects spec, rule 344; the people spec, rule 43): for a minute, at most once in ten
-   * minutes, and never from a web entry, which holds no `peers` key. Undefined when it is too soon, the chain lists no `peers` epoch, or
-   * the core refuses. The time is taken before anything is signed, so two asks at once sign one; it is given back when nothing was
-   * signed, so a signature that failed is tried again at the next ask. It is kept on the device, by account, so starting the app again
-   * doesn't start the ten minutes again; and a kept time that is ahead of the clock (the clock was set back) counts from now.
+   * A sub-intent that names `peers` alone, for a minute (crypto objects spec, rule 344), signed for `reason` when this device may release the secret for it
+   * now (the people spec, rule 67), and never from a web entry, which holds no `peers` key. Undefined for any other reason or none, when it is too soon, when
+   * the chain lists no `peers` epoch, or when the core refuses. The release is taken before anything is signed, so two asks at once sign one, and given back
+   * when nothing was signed. The times are kept on the device, by account, so starting the app again starts no wait again.
    */
-  async signPeersSubIntentAsync(activationKey: string): Promise<SignedSession | undefined> {
+  async signPeersSubIntentAsync(activationKey: string, reason: PeersReason | undefined): Promise<SignedSession | undefined> {
     if (this.#webEntries().has(encodeBase64url(this.id))) {
       return undefined;
     }
     const key = `sylo.peers.sub.${encodeBase64url(this.account())}`;
-    this.#peersSubRead ??= this.#store.get(key).then(
-      (text) => {
-        const at = Number(text);
-        this.#peersSubAt ??= text !== undefined && Number.isFinite(at) ? at : undefined;
-      },
+    this.#peersRead ??= this.#store.get(key).then(
+      (text) => this.#peersReleases.restore(readPeersTimes(text, this.#now())),
       () => undefined,
     );
-    await this.#peersSubRead;
-    const now = this.#now();
-    const before = this.#peersSubAt;
-    if (before !== undefined && before > now) {
-      // the clock went back: the wait counts from now, never from a time that hasn't come
-      this.#peersSubAt = now;
-      await this.#store.set(key, String(now)).catch(() => undefined);
+    await this.#peersRead;
+    const taken = this.#peersReleases.take(reason, this.#now());
+    if (taken === undefined) {
       return undefined;
     }
-    if (before !== undefined && now - before < PEERS_SUB_EVERY_MS) {
-      return undefined;
-    }
-    // taken before the signature, with nothing awaited since the check: a second ask meanwhile finds it taken
-    this.#peersSubAt = now;
     const prepared = this.#subIntentMembers(activationKey, PEERS_SCOPE, PEERS_SUB_MS);
     const signed = prepared === undefined ? undefined : await this.#signIntentAsync(prepared.members, prepared.keyObject).catch(() => undefined);
     if (signed === undefined) {
-      if (this.#peersSubAt === now) {
-        this.#peersSubAt = before;
-      }
+      taken.giveBack();
       return undefined;
     }
-    await this.#store.set(key, String(now)).catch(() => undefined);
+    await this.#store.set(key, JSON.stringify(taken.times)).catch(() => undefined);
     return signed;
   }
 
@@ -1565,14 +1567,15 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
     return {
       home: this.home(undefined, signed),
       session: (activationKey) => this.signSessionAsync(activationKey).then(logged),
-      subIntent: (activationKey, scope) => {
+      subIntent: (activationKey, scope, _confirmed, reason) => {
         if (scope === PEERS_SCOPE) {
           // only a build that publishes a card names `peers` (`RELEASE.peers`): any other signs none, as before
-          return options.peers === true ? this.signPeersSubIntentAsync(activationKey).then(logged) : undefined;
+          return options.peers === true ? this.signPeersSubIntentAsync(activationKey, reason).then(logged) : undefined;
         }
         return SILENT_SCOPES.includes(scope) ? this.signSubIntentAsync(activationKey, scope).then(logged) : undefined;
       },
       approvals: labels === undefined ? approvals : { ...approvals, subscribe: labels.subscribe },
+      peers: this.peersMoments,
       connection: {
         opened: (origin) => this.openServerConnection(origin),
         check: (activationKey, proof) => this.checkServerProof(activationKey, proof),

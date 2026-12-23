@@ -15,6 +15,7 @@ import { isJournalDay } from "@sylo/protocol/client/journal";
 import { isPeriodKey, type PeriodKind, periodKinds } from "@sylo/protocol/client/journal-items";
 import { keysCovering } from "./journal-span.ts";
 import { type Log, logEvent } from "./log.ts";
+import { PEER_ITEM_KIND, peerItemContext } from "./peers-outbox.ts";
 import {
   journalItemContext,
   journalPeriodContext,
@@ -128,6 +129,13 @@ interface Opened {
   readonly version: number;
   readonly envelope: Uint8Array;
   readonly payload: Record<string, unknown>;
+}
+
+/** A record of what the person sent another person, as the backend held it: still sealed. */
+export interface PeerItemRow {
+  readonly record: string;
+  readonly version: number;
+  readonly envelope: Uint8Array;
 }
 
 export class History {
@@ -307,6 +315,25 @@ export class History {
     };
   }
 
+  /**
+   * The records of what the person sent another person (the people spec, rule 68), of any store: none names one, and each stands alone, so what was read before a
+   * refusal is given too, with its `code`. They are read apart from the rest: a conversation never waits for them.
+   */
+  async peerItems(session: LiveIntent): Promise<{ readonly records: readonly PeerItemRow[]; readonly code?: string }> {
+    const { opened, code } = await this.#pages(session, "core", PEER_ITEM_KIND, (record) => peerItemContext(record.id, record.version));
+    return code === undefined ? { records: opened } : { records: opened, code };
+  }
+
+  /**
+   * Whose the person's own `contact` records are (the people spec, rules 59 and 66): the account ids alone, for the outbox to tell a contact whose pin is only
+   * missing from no contact. Nothing else of a record is taken. Undefined when they can't be read whole.
+   */
+  async contactAccounts(session: LiveIntent): Promise<readonly string[] | undefined> {
+    const context = (record: RecordAnswer): RecordContext => ({ use: "record", scope: "core", kind: "contact", id: record.id, version: record.version });
+    const listed = await this.#read(session, "core", "contact", context);
+    return listed.ok ? listed.opened.flatMap(({ payload }) => (typeof payload.account === "string" ? [payload.account] : [])) : undefined;
+  }
+
   // The notes, the pages of Mepedia and the sources the notes cite, read together: the person's words of what they know.
   async #readNotesPagesSources(
     session: LiveIntent,
@@ -415,6 +442,17 @@ export class History {
     kind: string,
     address: (record: RecordAnswer) => RecordContext | undefined,
   ): Promise<Listing | { readonly ok: false; readonly code: string }> {
+    const { code, ...listing } = await this.#pages(session, scope, kind, address);
+    return code === undefined ? { ok: true, ...listing } : { ok: false, code };
+  }
+
+  /** The pages of a listing, up to its end or, with its `code`, the refusal that cut it short. */
+  async #pages(
+    session: LiveIntent,
+    scope: "conversation" | "core",
+    kind: string,
+    address: (record: RecordAnswer) => RecordContext | undefined,
+  ): Promise<Omit<Listing, "ok"> & { readonly code?: string }> {
     const opened: Opened[] = [];
     const listed: string[] = [];
     const closed: Closed[] = [];
@@ -422,7 +460,7 @@ export class History {
     for (let page = 0; page < MAX_PAGES; page++) {
       const answer = await this.#backend.listRecords(session, scope, kind, after);
       if (!answer.ok) {
-        return { ok: false, code: answer.code };
+        return { opened, listed, closed, code: answer.code };
       }
       for (const record of answer.body.records) {
         listed.push(record.id);
@@ -437,10 +475,10 @@ export class History {
       }
       after = answer.body.next;
       if (after === undefined) {
-        return { ok: true, opened, listed, closed };
+        return { opened, listed, closed };
       }
     }
-    return { ok: false, code: "too_many_pages" };
+    return { opened, listed, closed, code: "too_many_pages" };
   }
 
   /** Puts the journal back, in the same step as the rest: the store's entries and days, without a thread an erasure took. */

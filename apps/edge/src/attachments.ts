@@ -6,7 +6,7 @@
 
 import { CommandError } from "@sylo/cli/command";
 import type { Attachments } from "@sylo/cli/context";
-import { EXTRACT_TEXT_MAX, type Extracted, extractText, type FileFormat } from "@sylo/loop/attachment-extract";
+import { EXTRACT_TEXT_MAX, type Extracted, extractText, type FileFormat, isPageName, pageSource } from "@sylo/loop/attachment-extract";
 import { checkAttachmentImage, makeAttachmentImage, transformCostOf } from "@sylo/loop/attachment-image";
 import { type AttachmentRef, AttachmentRefused, type AttachmentStore, attachmentBytes } from "@sylo/loop/attachment-store";
 import { BUNDLE_MIME } from "@sylo/loop/attachment-turn";
@@ -483,22 +483,41 @@ export class AttachmentDesk {
 
   /** The files as a turn's commands reach them (`sylo chat file`): the person's own turn alone. */
   readerFor(owners: () => boolean): Attachments {
+    const refOf = async (id: string): Promise<AttachmentRef | undefined> => {
+      if (!owners()) {
+        throw new CommandError({ code: "not_allowed", message: "Attachments are read in a turn that answers the person." });
+      }
+      const [ref] = await this.#host.store.refs([id]).catch((error: unknown) => {
+        this.#unread(error);
+        return [];
+      });
+      return ref;
+    };
     return {
       read: async (id) => {
-        if (!owners()) {
-          throw new CommandError({ code: "not_allowed", message: "Attachments are read in a turn that answers the person." });
-        }
-        const [ref] = await this.#host.store.refs([id]).catch((error: unknown) => {
-          this.#unread(error);
-          return [];
-        });
+        const ref = await refOf(id);
         if (ref === undefined) {
           return undefined;
         }
         const text = ref.kind === "file" ? await this.words(id) : undefined;
         return { entry: { id, name: ref.name, kind: ref.kind, ...(ref.pages === undefined ? {} : { pages: ref.pages }) }, text };
       },
+      source: async (id) => {
+        const ref = await refOf(id);
+        return ref?.kind === "file" && isPageName(ref.name) ? this.#source(id) : undefined;
+      },
     };
+  }
+
+  /** A kept page as it was written, from the bytes kept beside its words; none when it is gone or the store is locked. */
+  async #source(id: string): Promise<string | undefined> {
+    try {
+      const bytes = await this.#host.store.part(id, "main");
+      return bytes instanceof Uint8Array ? pageSource(bytes) : undefined;
+    } catch (error) {
+      this.#unread(error);
+      return undefined;
+    }
   }
 
   /** The parts a kept attachment holds, for the Library to keep it as a file (rule 1010): its bytes as kept, a picture's small preview and a file's words. None when it is gone; it throws when the store cannot be read now (locked), for the caller to try again. */

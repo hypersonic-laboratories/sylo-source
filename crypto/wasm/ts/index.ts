@@ -5649,7 +5649,9 @@ export class Activation extends Held {
    * the secret, whose peer signing key must be its `spk`; `card` is the receiver's, which the caller checked against its pin for them
    * (`verifyPerson`). `id` is 16 random bytes, new for each item and the same when an item is sealed again. It never signs under an older
    * epoch: `scope_not_granted` when no live source holds that card's epoch's secret. Then `invalid_object` for the item's members,
-   * `unknown_kem`, `invalid_key`, and `too_large` for a body past 60000 bytes. */
+   * `unknown_kem`, `invalid_key`, and `too_large` for a body past 60000 bytes. `item` is the signed item inside the envelope (rule 351),
+   * for the sender's own sealed record: it holds the words. The same item sealed again under the same `own` epoch gives the same `item`
+   * byte for byte, to whichever card; under another epoch it is signed anew. `decodeObject("peer-item", item)` reads it. */
   sealPeerItem(input: {
     readonly chain: BundleChain;
     readonly own: Uint8Array;
@@ -5661,7 +5663,7 @@ export class Activation extends Held {
     readonly exp: number;
     readonly body: Uint8Array;
     readonly now: number;
-  }): Result<{ readonly envelope: Uint8Array }> {
+  }): Result<{ readonly envelope: Uint8Array; readonly item: Uint8Array }> {
     const args = {
       chain: chainOf(this, input.chain),
       own: input.own,
@@ -5674,7 +5676,7 @@ export class Activation extends Held {
       body: input.body,
       now: input.now,
     };
-    return result(sealOn(this, "activation.seal_peer_item", args), (results) => ({ envelope: bytes(results.envelope) }));
+    return result(sealOn(this, "activation.seal_peer_item", args), (results) => ({ envelope: bytes(results.envelope), item: bytes(results.item) }));
   }
 
   /** Opens and checks a peer item sealed to this account (rule 353), with the `peers` secret of the epoch its header names, held under a

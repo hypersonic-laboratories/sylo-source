@@ -739,4 +739,20 @@ describe("naming and letting go", () => {
       await expect(world.desk.readerFor(() => false).read("doc")).rejects.toMatchObject({ error: { code: "not_allowed" } });
     });
   });
+
+  it("gives an attached web page's markup and CSS as written beside its words, only in the person's own turn, and none for another file", async () => {
+    await inWorld(async (world) => {
+      const page = "<!doctype html>\r\n<style>h1 { color: #123 }</style>\r\n\r\n\r\n<h1>Sylo Dash</h1>\r\n";
+      await upload(world, "page", words(page), "index.HTML", "text/html");
+      await upload(world, "doc", words("<b>Some words.</b>"), "a.txt", "text/plain");
+      await upload(world, "pic", png(800, 600), "a.html", "text/html");
+      const reader = world.desk.readerFor(() => true);
+      expect(await reader.source("page")).toBe(page.replaceAll("\r\n", "\n"));
+      expect((await reader.read("page"))?.text).toBe("Sylo Dash");
+      for (const id of ["doc", "pic", "nope"]) {
+        expect(await reader.source(id)).toBeUndefined();
+      }
+      await expect(world.desk.readerFor(() => false).source("page")).rejects.toMatchObject({ error: { code: "not_allowed" } });
+    });
+  });
 });

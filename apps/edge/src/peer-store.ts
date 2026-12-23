@@ -27,6 +27,9 @@ export const PEER_TABLES = [
   "peer_handed",
   "peer_told_blocks",
   "peer_staged",
+  "peer_cards",
+  "peer_outbox",
+  "peer_waits",
 ] as const;
 /** The prefix of the desk's keys: the object's own too (`OWN_KEY_PREFIXES`, package.ts). */
 export const PEER_KEY_PREFIX = "peers.";

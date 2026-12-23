@@ -2,7 +2,7 @@ Prompt prefix of the conversation, estimated tokens (system prompt, tools and ch
 part            new person   largest
 template               300       300
 core                  1739      1739
-commands              2605      2605
+commands              2622      2622
 SOUL.md                190       320
 IDENTITY.md             58       160
 USER.md                  -      1201
@@ -19,7 +19,7 @@ wrap-up note             -        54
 wrap-up again            -        14
 greeting note            -       163
 tool sylo               93        93
-total                 5169      8543
+total                 5186      8560
 Limit: 9000.
 Prompt prefix of a background task, estimated tokens (system prompt, tools and chat template)
 part            new person   largest

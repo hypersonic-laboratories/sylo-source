@@ -21191,7 +21191,8 @@ def peer_item_context(sender: bytes, to: bytes, item_id: Value, at: Value, exp: 
 
 
 def seal_peer_item(inputs: dict[str, Value]) -> dict[str, Value]:
-    """Rule 352: signed with the peer signing key, then sealed unauthenticated to the receiver's card. A body past its limit is told last."""
+    """Rule 352: signed with the peer signing key, then sealed unauthenticated to the receiver's card. A body past its limit is told last.
+    Gives the signed item too, which its sender keeps."""
     card, _, _ = body_of(inputs["card"], "peer-card")
     oversize = len(inputs["body"]) > PEER_BODY_LIMIT
     item = {"v": 1, "type": "peer-item", **{name: inputs[name] for name in ("from", "to", "id", "kind", "at", "exp", "epoch")}}
@@ -21207,7 +21208,7 @@ def seal_peer_item(inputs: dict[str, Value]) -> dict[str, Value]:
     signed_item = sign_object("ed25519", peer_signing_seed(inputs["secret"]), encode({**item, "body": inputs["body"]}))
     decode_object("peer-item", signed_item)
     ctx = peer_item_context(inputs["from"], inputs["to"], inputs["id"], inputs["at"], inputs["exp"])
-    return {"envelope": seal(card["kem"], card["pk"], ctx, signed_item, inputs["file_key"], inputs["ikm_e"], None)}
+    return {"envelope": seal(card["kem"], card["pk"], ctx, signed_item, inputs["file_key"], inputs["ikm_e"], None), "item": signed_item}
 
 
 def open_peer_item(inputs: dict[str, Value]) -> dict[str, Value]:

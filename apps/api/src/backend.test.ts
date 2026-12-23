@@ -57,7 +57,7 @@ it("forgets ended intents, sessions and deposits on the first minute's sweep and
   }
   const logged: { readonly event: LogEvent; readonly fields: LogFields }[] = [];
   // Each sweep's first statement goes out within the tick, so which tables a tick sweeps shows at once.
-  const query = vi.spyOn(backend.pool, "query");
+  const query = vi.spyOn(backend.served, "query");
   const swept = (): string[] =>
     query.mock.calls
       .map(([text]) => String(text))
@@ -65,7 +65,7 @@ it("forgets ended intents, sessions and deposits on the first minute's sweep and
       .map((text) => text.split(" ", 3)[2] ?? "");
 
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
-  const stop = startSweeps(backend.pool, () => backend.clock.now, { event: (event, fields = {}) => logged.push({ event, fields }) });
+  const stop = startSweeps(backend.served, () => backend.clock.now, { event: (event, fields = {}) => logged.push({ event, fields }) });
   vi.advanceTimersByTime(SWEEP_MS);
   expect(swept()).toEqual([
     "api.nonces",

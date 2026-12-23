@@ -368,6 +368,7 @@ import { type HeldFrame, PREAPPROVAL_MINOR, type PreapprovalItem, type Preapprov
 import { mergePrefs, type PrefsChange, prefsShown, TASKS_AT_ONCE_MINOR } from "./prefs.ts";
 import type { RebuildWhy } from "./rebuild.ts";
 import { REMINDER_ID, REMINDERS_MINOR, type RemindersFrame } from "./reminders.ts";
+import { isPeersReason, type PeersReason } from "./requests.ts";
 import { HeldSources, type SourceRead, type SourcesView } from "./sources.ts";
 import { MAX_STICKER_ID, STICKER_ID } from "./stickers.ts";
 import { STILL_MINOR, type StillFrame, type StillNoneFrame, THUMB_MINOR, type ThumbFrame } from "./thumbs.ts";
@@ -439,8 +440,9 @@ export interface SessionSigner {
    * A sub-intent naming `scope` for the activation `activationKey` names, with its keys sealed to it (rules 102 and 103), or undefined when the
    * device won't sign one now: by its own policy, it signs for some scopes without asking the person. `confirmed` says the person has just passed the device's own check
    * for this very sub-intent (`ChatSession.grantVaultMake`): a bare `intent_request` never says it, so a scope the device signs only on that check is refused to one.
+   * `reason` is why the scope `peers` is asked for (rule 1170), and comes with that scope alone: the session says it with what the device signed.
    */
-  subIntent?(activationKey: string, scope: string, confirmed?: true): SessionFrame | Promise<SessionFrame | undefined> | undefined;
+  subIntent?(activationKey: string, scope: string, confirmed?: true, reason?: PeersReason): SessionFrame | Promise<SessionFrame | undefined> | undefined;
 }
 
 /**
@@ -2043,6 +2045,8 @@ export class ChatSession {
   #heldConnections: ConnectionsHeldFrame | undefined;
   /** The intent requests this connection answered with a sub-intent (rule 103). */
   readonly #answeredRequests = new Set<string>();
+  /** The open requests for the `peers` secret this connection heard, by reason: one the device didn't sign for yet is tried again (`answerPeers`). */
+  readonly #peersRequests = new Map<PeersReason, IntentRequestFrame>();
   /** This device's changes to side threads your Sylo hasn't shown back yet, by thread, the latest last (rule 93). */
   readonly #threadChanges = new Map<string, ThreadChange>();
   /** A sealed Sylo's `welcome` came and the `hosts` that every sync but one without keys holds hasn't (rules 48 and 79). */
@@ -7283,6 +7287,7 @@ export class ChatSession {
       this.#newGeneration();
       this.#challenge = undefined;
       this.#isSyncing = false;
+      this.#peersRequests.clear();
       this.#pingsInFlight = 0;
       this.#streams.clear();
       // No answer to an op given up can come any more: its id goes too.
@@ -8794,9 +8799,34 @@ export class ChatSession {
 
   /** Answers an open request it hasn't answered on this connection with a sub-intent, when the device signs one for its scope (rule 103). */
   #intentRequest(frame: IntentRequestFrame): void {
+    if (isPeersReason(frame.reason)) {
+      if (frame.state === "open") {
+        this.#peersRequests.set(frame.reason, frame);
+      } else if (this.#peersRequests.get(frame.reason)?.requestId === frame.requestId) {
+        this.#peersRequests.delete(frame.reason);
+      }
+    }
+    this.#answerRequest(frame);
+    this.#events.push({ kind: "intent_request", request: frame });
+  }
+
+  /**
+   * Offers the device again the open requests for the `peers` secret it hasn't signed for on this connection (rule 1170): the person acted, the app came to
+   * the front, or a wait of the device's own is over. Whether it signs is still its own to decide.
+   */
+  answerPeers(): Step {
+    for (const request of this.#peersRequests.values()) {
+      this.#answerRequest(request);
+    }
+    return this.#step();
+  }
+
+  #answerRequest(frame: IntentRequestFrame): void {
     const activationKey = this.#activationKey;
+    const reason = isPeersReason(frame.reason) ? frame.reason : undefined;
     if (frame.state === "open" && activationKey !== undefined && !this.#isCompanion && !this.#answeredRequests.has(frame.requestId)) {
-      const asked = this.#signer?.subIntent?.(activationKey, frame.scope);
+      const asked =
+        reason === undefined ? this.#signer?.subIntent?.(activationKey, frame.scope) : this.#signer?.subIntent?.(activationKey, frame.scope, undefined, reason);
       if (asked !== undefined) {
         // Marked at once, so a request told again while the signature is on its way isn't signed twice; unmarked when no sub-intent comes of it.
         this.#answeredRequests.add(frame.requestId);
@@ -8807,14 +8837,13 @@ export class ChatSession {
             if (subIntent === undefined) {
               unmark();
             } else {
-              this.#frames.push(encodeClientFrame(subIntent));
+              this.#frames.push(encodeClientFrame(reason === undefined ? subIntent : { ...subIntent, reason }));
             }
           },
           unmark,
         );
       }
     }
-    this.#events.push({ kind: "intent_request", request: frame });
   }
 
   #welcome(frame: WelcomeFrame): void {
@@ -8854,6 +8883,7 @@ export class ChatSession {
     this.#helloRefused = false;
     this.#isSyncHeld = frame.activationKey !== undefined && frame.minor >= 1;
     this.#answeredRequests.clear();
+    this.#peersRequests.clear();
     this.#events.push({ kind: "welcome", latestSeq: frame.latestSeq, isReset });
     // A Sylo of minor 0 lists no hosts; one that takes them lists them in the sync, so a list already on screen stays until then.
     if (frame.minor < 1) {

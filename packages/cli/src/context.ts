@@ -2214,6 +2214,8 @@ export interface RunView {
   readonly on?: string;
   /** A start that found the task already started for the same message and answered with it, so no second one was made (the commands spec, change `one-ask-one-task`). */
   readonly already?: true;
+  /** With `already`: the pictures that start named (`NewRun.pictures`) were given to the task. */
+  readonly given?: true;
   /** A start with `--long` (rule 227): whether a device was asked for the task's own key (`asked`), or none could be (`alone`). */
   readonly away?: "asked" | "alone";
   /** A task that ended, or whose end is being said: the first line of what it said in its chat (its reply), cut. Only for a task of the asking turn's chat (rule 82). */
@@ -2256,6 +2258,8 @@ export interface NewRun {
   readonly watchCard?: true;
   /** Set by `sylo task start` from `SyloContext.linksWanted`: the person wants the link to each thing, so the task's words keep the links it writes and its brief says so. */
   readonly links?: true;
+  /** Pictures the person attached in the chat, by id, which the task is shown beside its brief (`sylo task start --picture`, which checked each is one). */
+  readonly pictures?: readonly string[];
   /** The skill the run that starts it follows: the task follows it too, restricted the same way (the commands spec, rule 184). */
   readonly skill?: { readonly id: string; readonly hash: string };
   /**
@@ -3047,6 +3051,8 @@ export interface AttachmentEntry {
 export interface Attachments {
   /** One attachment and, for a file, the words it was read as; undefined when none has the id. */
   read(id: string): Promise<{ readonly entry: AttachmentEntry; readonly text: string | undefined } | undefined>;
+  /** A web page they attached as it was written, its markup and CSS among it; undefined for any other attachment, and when none has the id. */
+  source(id: string): Promise<string | undefined>;
 }
 
 /** Where a kept file came from: a browser task's download (with the page's origin), a task computer's output, an attachment, a document, a device. */
@@ -3236,6 +3242,7 @@ async function refuseFiles(): Promise<never> {
 /** For any work but a turn of the conversation: `sylo attachment` is refused. */
 export const NO_ATTACHMENTS: Attachments = Object.freeze({
   read: refuseAttachments,
+  source: refuseAttachments,
 });
 
 async function refuseAttachments(): Promise<never> {

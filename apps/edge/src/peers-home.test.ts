@@ -63,6 +63,8 @@ async function home<T>(who: PeerPerson, run: (rig: Rig) => Promise<T>): Promise<
       refusesRoute: () => false,
       now: () => Date.now(),
       log: () => undefined,
+      waiting: () => undefined,
+      wake: () => undefined,
       rekey: () => {
         rig.rekeys += 1;
       },

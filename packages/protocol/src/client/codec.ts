@@ -808,6 +808,10 @@ export function undeclaredCap(
   speech: Speech,
   checks: readonly (readonly [Cap, (frame: ClientFrame | HostFrame) => "invalid_frame" | "unknown_frame" | undefined])[] = CAP_CLIENT_CHECKS,
 ): "invalid_frame" | "unknown_frame" | undefined {
+  // `requests` joins `CAPS` with the last of its frames; until then its one member here is refused by name (rule 1170).
+  if (frame.type === "session" && frame.reason !== undefined && !speech.caps.has("requests")) {
+    return "invalid_frame";
+  }
   for (const [cap, uses] of checks) {
     const code = speaks(speech, cap) ? undefined : uses(frame);
     if (code !== undefined) {

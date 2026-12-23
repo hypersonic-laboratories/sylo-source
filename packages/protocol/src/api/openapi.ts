@@ -16,6 +16,11 @@ const READS_USED_HEADER = {
 // The service headers rule 11 names, apart from Sylo-Signature, which the security scheme carries. A host request carries all but Sylo-Key
 // (rule 157).
 const KEY_HEADER = header("Sylo-Key", "The name of the service key that signed it", { type: "string", pattern: "^[A-Za-z0-9_-]{1,64}$" });
+const BODY_DIGEST = header(
+  "Sylo-Body-Digest",
+  "Base64url of the SHA-256 of the body, as the signature covers it, so the signature is checked before the body is read",
+  { type: "string", minLength: 43, maxLength: 43, pattern: BASE64URL },
+);
 const SIGNED_HEADERS: readonly ((only: string) => JsonObject)[] = [
   (only) =>
     header("Sylo-Account", "Base64url of the account id the request acts for", { type: "string", minLength: 43, maxLength: 43, pattern: BASE64URL }, only),
@@ -193,7 +198,7 @@ function signedHeaders(route: Route): JsonObject[] {
     return [];
   }
   const only = callersNote(service, host);
-  return [...(service ? [KEY_HEADER] : []), ...SIGNED_HEADERS.map((made) => made(only)), ...(host && MOVED.has(route.name) ? [MOVE_HEADER] : [])];
+  return [...(service ? [KEY_HEADER, BODY_DIGEST] : []), ...SIGNED_HEADERS.map((made) => made(only)), ...(host && MOVED.has(route.name) ? [MOVE_HEADER] : [])];
 }
 
 function encodedBytes(limit: number): JsonObject {

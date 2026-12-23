@@ -35,6 +35,7 @@ function setup(
   });
   presence.keep(() => options.holding ?? true);
   const log: string[] = [];
+  const fronts: boolean[] = [];
   const closed = new Set<() => void>();
   const changed = new Set<() => void>();
   // a connection that can be told the app is hidden is an open one; one that can't may be open (an older server) or not
@@ -45,6 +46,7 @@ function setup(
     stop: () => void log.push("chat.stop"),
     retryNow: (quick) => void log.push(`chat.retryNow ${quick === true}`),
     setHidden: (hidden) => void log.push(`chat.setHidden ${hidden}`),
+    setInFront: (inFront) => void fronts.push(inFront),
     takesVisibility: options.ready ?? true,
     subscribe: (listener) => {
       changed.add(listener);
@@ -72,6 +74,7 @@ function setup(
     presence,
     keeperWords,
     log,
+    fronts,
     state: appState,
     close: () => {
       for (const listener of closed) {
@@ -107,6 +110,17 @@ afterEach(() => {
 });
 
 describe("the chat following the app's presence", () => {
+  it("is told each time the app leaves the front and comes back to it, whether or not its connection was kept", () => {
+    const t = setup();
+    t.setState("background");
+    t.setState("active");
+    expect(t.fronts).toEqual([false, true]);
+    t.setState("background");
+    vi.advanceTimersByTime(BACKGROUND_GRACE_MS);
+    t.setState("active");
+    expect(t.fronts).toEqual([false, true, false, false, true]);
+  });
+
   it("closes the views before it lets go of the chat when the grace ends", () => {
     const t = setup();
     t.setState("background");

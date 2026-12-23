@@ -537,6 +537,7 @@ export function fixtureRows(): Record<string, Record<string, FixtureValue>> {
       sealed: bytes("canary page_pictures.sealed"),
     },
     page_pictures_looked: { page: "canary page_pictures_looked.page", outcome: "canary page_pictures_looked.outcome", at: 1 },
+    people_items: { id: "canary people_items.id", version: 1, sealed: bytes("canary people_items.sealed") },
     pages: { id: "canary pages.id", at: 1, record: "canary pages.record", sealed: bytes("canary pages.sealed"), version: 1, rev: 1 },
     pi_log_anchor: { id: 1, seq: 1 },
     pi_log_meta: { slot: "head", seq: 1, sealed: bytes("canary pi_log_meta.sealed") },

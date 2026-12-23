@@ -561,16 +561,33 @@ fn signed_item(secret: &[u8], epoch: u32, item: &Item<'_>, card: &[u8], random: 
     Ok((signed, ctx, card))
 }
 
+/// An item signed and sealed (rule 352): what goes to the receiver, and what its sender keeps. `Debug` shows neither's bytes, since the
+/// signed item holds the words.
+pub struct SealedItem {
+    /// The envelope, sealed to the receiver's card.
+    pub envelope: Vec<u8>,
+    /// The signed item inside it, byte for byte (rule 351), wiped when dropped. Ed25519 signs deterministically, so the same item sealed
+    /// again under the same epoch is these same bytes; under another epoch it is another signed item.
+    pub item: Zeroizing<Vec<u8>>,
+}
+
+impl fmt::Debug for SealedItem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SealedItem").finish_non_exhaustive()
+    }
+}
+
 /// Signs and seals a peer item (rule 352, operation `seal_peer_item`): the item signed with the peer signing key of `secret`, the scope
 /// secret of the sender's own newest card's epoch `epoch`, then sealed as an unauthenticated envelope to the receiver's `card`, which the
-/// caller has checked against its pin for the receiver.
+/// caller has checked against its pin for the receiver. Gives the envelope and the signed item inside it.
 ///
 /// # Errors
 /// Rule 48's codes for the card and the item; then [`Code::WrongAccount`] for a card that isn't the account's the item is `to`,
 /// [`Code::UnknownKem`], [`Code::InvalidKey`] and [`Code::TooLarge`].
-pub fn seal_item(secret: &[u8], epoch: u32, item: &Item<'_>, card: &[u8], random: &mut dyn Random) -> Result<Vec<u8>> {
+pub fn seal_item(secret: &[u8], epoch: u32, item: &Item<'_>, card: &[u8], random: &mut dyn Random) -> Result<SealedItem> {
     let (signed, ctx, card) = signed_item(secret, epoch, item, card, random)?;
-    envelope::seal(card.kem.into(), &card.pk, &ctx, &signed, None, random)
+    let envelope = envelope::seal(card.kem.into(), &card.pk, &ctx, &signed, None, random)?;
+    Ok(SealedItem { envelope, item: signed })
 }
 
 /// [`seal_item`] with the envelope's file key and HPKE's ephemeral seed given, as the vectors give them. Tests only (rule 17).
@@ -578,9 +595,10 @@ pub fn seal_item(secret: &[u8], epoch: u32, item: &Item<'_>, card: &[u8], random
 /// # Errors
 /// As [`seal_item`].
 #[cfg(any(test, feature = "test-inputs"))]
-pub fn seal_item_with(secret: &[u8], epoch: u32, item: &Item<'_>, card: &[u8], file_key: &[u8], ikm_e: &[u8], random: &mut dyn Random) -> Result<Vec<u8>> {
+pub fn seal_item_with(secret: &[u8], epoch: u32, item: &Item<'_>, card: &[u8], file_key: &[u8], ikm_e: &[u8], random: &mut dyn Random) -> Result<SealedItem> {
     let (signed, ctx, card) = signed_item(secret, epoch, item, card, random)?;
-    envelope::seal_with(card.kem.into(), &card.pk, &ctx, &signed, None, file_key, ikm_e)
+    let envelope = envelope::seal_with(card.kem.into(), &card.pk, &ctx, &signed, None, file_key, ikm_e)?;
+    Ok(SealedItem { envelope, item: signed })
 }
 
 /// The sender's cards a receiver opens an item with (rule 353): the newest as the receiver's pin for the sender verifies it and, when it

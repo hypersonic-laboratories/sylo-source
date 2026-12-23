@@ -2,9 +2,10 @@
 // connection that did not say `requests`, and what a row made of either tells its reader.
 import { describe, expect, it } from "vitest";
 import { ADVERTISED_CAPS, CAPS_MINOR } from "./caps.ts";
-import { decodeServerFrame, encodeServerFrame, OWN_SPEECH } from "./codec.ts";
-import { PROTOCOL_MINOR, type ServerFrame } from "./frames.ts";
-import { REQUEST_ID, REQUEST_TITLE } from "./requests.ts";
+import { decodeServerFrame, encodeClientFrame, encodeServerFrame, OWN_SPEECH, receiveClientFrame } from "./codec.ts";
+import { type ClientFrame, PROTOCOL_MINOR, type ServerFrame } from "./frames.ts";
+import { peerItemRecordSchema, REQUEST_ID, REQUEST_TITLE } from "./requests.ts";
+import { ChatSession, type SessionSigner } from "./session.ts";
 import { type ToDoItem, toDoOf } from "./to-do.ts";
 
 const CARD = "AAAAAAAAAAAAAAAAAAAAAA";
@@ -55,6 +56,39 @@ describe("a to-do and a reminder made from a contact's card, on the wire", () =>
   });
 });
 
+describe("the record of an item the person sent", () => {
+  const sent = { id: CARD, kind: "request", at: AT, exp: AT + 1 };
+  const record = (part: object, withdraw?: object) =>
+    peerItemRecordSchema.safeParse({
+      v: 1,
+      way: "out",
+      made: AT,
+      account: "A".repeat(43),
+      item: { ...sent, ...part },
+      state: "sent",
+      after: 0,
+      ...(withdraw === undefined ? {} : { withdraw: { id: OTHER, made: AT, ...withdraw } }),
+    }).success;
+
+  it("holds the signed item or the body, one of the two, for the item and for a `withdraw`", () => {
+    expect(record({ body: "AAAA" })).toBe(true);
+    expect(record({ signed: "AAAA" })).toBe(true);
+    expect(record({ signed: "AAAA" }, { body: "AAAA" })).toBe(true);
+    expect(record({ signed: "AAAA" }, { signed: "AAAA" })).toBe(true);
+    for (const part of [{}, { body: "AAAA", signed: "AAAA" }]) {
+      expect(record(part)).toBe(false);
+      expect(record({ body: "AAAA" }, part)).toBe(false);
+    }
+  });
+
+  it("takes a signed item of 61424 bytes in base64url, and no longer one, no empty one and no other text", () => {
+    expect(record({ signed: "A".repeat(81_899) })).toBe(true);
+    for (const signed of ["A".repeat(81_900), "", "AA==", "A+/A", 7]) {
+      expect(record({ signed })).toBe(false);
+    }
+  });
+});
+
 describe("the rows of To Do made from a contact's card", () => {
   const rowsOf = (items: readonly ToDoItem[]) => toDoOf({ reminders: [reminder], list: { items, order: [], offered: [] } });
 
@@ -76,5 +110,81 @@ describe("the rows of To Do made from a contact's card", () => {
       [REQUEST_TITLE, undefined],
       ["Call back", undefined],
     ]);
+  });
+});
+
+describe("why the `peers` secret is asked for (rule 1170)", () => {
+  const ask = (scope: string, reason: string, state = "open", requestId = "r-1"): ServerFrame =>
+    ({ type: "intent_request", requestId, state, scope, reason }) as unknown as ServerFrame;
+  const session = (extra: object = {}): ClientFrame => ({ type: "session", intent: "aW50ZW50", sealedKeys: "a2V5cw", ...extra }) as ClientFrame;
+
+  it("names `send` or `open` for the scope `peers` and for no other, and `peers` takes no other reason", () => {
+    for (const reason of ["send", "open"]) {
+      expect(read(ask("peers", reason), speaking)).toEqual(ask("peers", reason));
+      expect(() => read(ask("connectors", reason), speaking)).toThrow();
+    }
+    for (const reason of ["connect", "use", "disconnect"]) {
+      expect(() => read(ask("peers", reason), speaking)).toThrow();
+      expect(read(ask("connectors", reason), speaking)).toEqual(ask("connectors", reason));
+    }
+  });
+
+  it("is taken back in a `session` from a connection that speaks `requests`, and refused from any other", () => {
+    const from = (frame: ClientFrame, caps: ReadonlySet<string>) =>
+      receiveClientFrame("open", encodeClientFrame(frame), { role: "client", minor: PROTOCOL_MINOR, caps } as Parameters<typeof receiveClientFrame>[2]);
+    for (const reason of ["send", "open"]) {
+      expect(from(session({ reason }), speaking.caps)).toMatchObject({ ok: true, frame: { type: "session", reason } });
+      expect(from(session({ reason }), new Set(ADVERTISED_CAPS))).toMatchObject({ ok: false, code: "invalid_frame" });
+    }
+    expect(from(session(), new Set(ADVERTISED_CAPS))).toMatchObject({ ok: true });
+  });
+
+  /** A phone in sync whose signer answers what `answers` says, with every ask it was given. */
+  function phone(answers: (reason: string | undefined) => boolean) {
+    const asked: (string | undefined)[] = [];
+    const signer: SessionSigner = {
+      session: () => undefined,
+      subIntent: (_key, scope, _confirmed, reason) => {
+        if (scope !== "peers") {
+          return undefined;
+        }
+        asked.push(reason);
+        return answers(reason) ? { type: "session", intent: "aW50ZW50", sealedKeys: "a2V5cw" } : undefined;
+      },
+    };
+    const chat = new ChatSession({ afterSeq: 0, signer, newId: () => "id", now: () => AT });
+    const hear = (...frames: ServerFrame[]) =>
+      frames.flatMap((frame) => chat.received(encodeServerFrame(frame, speaking)).frames.map((text) => JSON.parse(String(text)) as { type: string }));
+    chat.connected();
+    hear({ type: "welcome", minor: CAPS_MINOR, latestSeq: 0, serverMinor: CAPS_MINOR, caps: [], activationKey: "key-1" } as ServerFrame);
+    return { chat, asked, hear };
+  }
+
+  it("is told to the signer, and said with the sub-intent it signed", () => {
+    const { asked, hear } = phone(() => true);
+    expect(hear(ask("peers", "send"))).toEqual([{ v: 1, type: "session", intent: "aW50ZW50", sealedKeys: "a2V5cw", reason: "send" }]);
+    expect(hear(ask("peers", "open", "open", "r-2"))).toEqual([{ v: 1, type: "session", intent: "aW50ZW50", sealedKeys: "a2V5cw", reason: "open" }]);
+    expect(asked).toEqual(["send", "open"]);
+  });
+
+  it("stays open where the device doesn't sign yet, with no decline, and is answered once when it is tried again", () => {
+    let signs = false;
+    const { chat, asked, hear } = phone(() => signs);
+    expect(hear(ask("peers", "send"))).toEqual([]);
+    signs = true;
+    const again = () => chat.answerPeers().frames.map((text) => JSON.parse(String(text)));
+    expect(again()).toEqual([{ v: 1, type: "session", intent: "aW50ZW50", sealedKeys: "a2V5cw", reason: "send" }]);
+    expect(again()).toEqual([]);
+    expect(asked).toEqual(["send", "send"]);
+  });
+
+  it("is tried no more once the request closed, or the connection ended", () => {
+    const { chat, asked, hear } = phone(() => false);
+    hear(ask("peers", "send"), ask("peers", "open", "open", "r-2"), ask("peers", "send", "closed"));
+    chat.answerPeers();
+    expect(asked).toEqual(["send", "open", "open"]);
+    chat.disconnected();
+    chat.answerPeers();
+    expect(asked).toHaveLength(3);
   });
 });

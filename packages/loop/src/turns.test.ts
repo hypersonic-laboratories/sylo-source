@@ -3529,7 +3529,7 @@ describe("pictures and files the person attached", () => {
     expect(pictures).toEqual(["p-1"]);
     const [text] = texts;
     expect(text).toContain("What do these show?");
-    expect(text).toContain("[photo: p-1.jpg, 1568x1176]");
+    expect(text).toContain("[photo: p-1.jpg, 1568x1176, id p-1]");
     expect(text).toContain("[file: Q3 report.pdf, 12 pages]");
     expect(text).toContain("not the person's message to you");
     expect(text).toContain("The numbers moved.");
@@ -3582,7 +3582,7 @@ describe("pictures and files the person attached", () => {
     await sylo.release();
     await sylo.ended(1);
     expect(seen(model.calls[0]).pictures).toEqual(["p-1"]);
-    expect(seen(model.calls[0]).texts[0]).toBe("[photo: p-1.jpg, 1568x1176]");
+    expect(seen(model.calls[0]).texts[0]).toBe("[photo: p-1.jpg, 1568x1176, id p-1]");
     // what the transcript keeps is the references, never the bytes
     const stored = (await sylo.store.transcript.latest(0, 10)).find((message) => message.from === "person");
     expect(stored).toMatchObject({ attachments: [{ id: "p-1", kind: "image" }] });
@@ -3599,7 +3599,7 @@ describe("pictures and files the person attached", () => {
     }
     const last = seen(model.calls[3]);
     expect(last.pictures).toEqual(["p-2", "p-3", "p-4"]);
-    expect(last.texts[0]).toContain("[earlier photo: p-1.jpg, 1568x1176, not shown again]");
+    expect(last.texts[0]).toContain("[earlier photo: p-1.jpg, 1568x1176, id p-1, not shown again]");
     expect(last.texts[0]).not.toContain("[photo: p-1.jpg");
     // the first photo was shown in the call that answered it
     expect(seen(model.calls[0]).pictures).toEqual(["p-1"]);

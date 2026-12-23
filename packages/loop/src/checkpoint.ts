@@ -275,6 +275,8 @@ export interface RunCheckpoint {
    * live turn did not start, one that follows a skill: it reads only the message of the person's in `startedBy`), and for one saved before this mark.
    */
   readonly historyTo?: number;
+  /** The ids of the person's pictures the task was given (`NewRun.pictures`, and those of a second start of its message), shown to it at every launch. Absent when it was given none. */
+  readonly pictures?: readonly string[];
   /** A browser task asked the person to take over (the client protocol, rule 342), until they answer it. */
   readonly handover?: true;
   /** Lab: the turn that started it had its own watch act's routine card open and unsigned (`NewRun.watchCard`): a met target it finds takes that card back. Content-free. */
@@ -568,10 +570,16 @@ export function decodeRunCheckpoint(bytes: Uint8Array): RunCheckpoint | undefine
     ...(open === undefined ? {} : { open }),
     ...followedOf(value),
     ...barredOf(value.barred),
+    ...picturesOf(value),
     ...finishOf(value),
     ...(run === undefined ? {} : { run }),
     ...(end === undefined ? {} : { end }),
   };
+}
+
+/** The pictures a task was started with, as a member to spread; a malformed list is dropped, never the checkpoint. */
+function picturesOf({ pictures }: Record<string, unknown>): Pick<RunCheckpoint, "pictures"> {
+  return isStringArray(pictures) && pictures.length > 0 ? { pictures } : {};
 }
 
 /** What a checkpoint kept for the person at its end, as a member to spread: only well-formed lists, through the one function that makes them. */

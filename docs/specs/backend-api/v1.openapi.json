@@ -57,6 +57,18 @@
             }
           },
           {
+            "name": "Sylo-Body-Digest",
+            "in": "header",
+            "required": false,
+            "description": "Base64url of the SHA-256 of the body, as the signature covers it, so the signature is checked before the body is read. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "minLength": 43,
+              "maxLength": 43,
+              "pattern": "^[A-Za-z0-9_-]*$"
+            }
+          },
+          {
             "name": "Sylo-Account",
             "in": "header",
             "required": false,
@@ -1471,6 +1483,18 @@
             }
           },
           {
+            "name": "Sylo-Body-Digest",
+            "in": "header",
+            "required": false,
+            "description": "Base64url of the SHA-256 of the body, as the signature covers it, so the signature is checked before the body is read. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "minLength": 43,
+              "maxLength": 43,
+              "pattern": "^[A-Za-z0-9_-]*$"
+            }
+          },
+          {
             "name": "Sylo-Account",
             "in": "header",
             "required": false,
@@ -1818,6 +1842,18 @@
             "schema": {
               "type": "string",
               "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            }
+          },
+          {
+            "name": "Sylo-Body-Digest",
+            "in": "header",
+            "required": false,
+            "description": "Base64url of the SHA-256 of the body, as the signature covers it, so the signature is checked before the body is read. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "minLength": 43,
+              "maxLength": 43,
+              "pattern": "^[A-Za-z0-9_-]*$"
             }
           },
           {
@@ -2316,6 +2352,18 @@
             "schema": {
               "type": "string",
               "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            }
+          },
+          {
+            "name": "Sylo-Body-Digest",
+            "in": "header",
+            "required": false,
+            "description": "Base64url of the SHA-256 of the body, as the signature covers it, so the signature is checked before the body is read. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "minLength": 43,
+              "maxLength": 43,
+              "pattern": "^[A-Za-z0-9_-]*$"
             }
           },
           {
@@ -2819,6 +2867,18 @@
             }
           },
           {
+            "name": "Sylo-Body-Digest",
+            "in": "header",
+            "required": false,
+            "description": "Base64url of the SHA-256 of the body, as the signature covers it, so the signature is checked before the body is read. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "minLength": 43,
+              "maxLength": 43,
+              "pattern": "^[A-Za-z0-9_-]*$"
+            }
+          },
+          {
             "name": "Sylo-Account",
             "in": "header",
             "required": false,
@@ -3305,6 +3365,18 @@
             "schema": {
               "type": "string",
               "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            }
+          },
+          {
+            "name": "Sylo-Body-Digest",
+            "in": "header",
+            "required": false,
+            "description": "Base64url of the SHA-256 of the body, as the signature covers it, so the signature is checked before the body is read. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "minLength": 43,
+              "maxLength": 43,
+              "pattern": "^[A-Za-z0-9_-]*$"
             }
           },
           {
@@ -3951,6 +4023,18 @@
             }
           },
           {
+            "name": "Sylo-Body-Digest",
+            "in": "header",
+            "required": false,
+            "description": "Base64url of the SHA-256 of the body, as the signature covers it, so the signature is checked before the body is read. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "minLength": 43,
+              "maxLength": 43,
+              "pattern": "^[A-Za-z0-9_-]*$"
+            }
+          },
+          {
             "name": "Sylo-Account",
             "in": "header",
             "required": false,
@@ -4298,6 +4382,18 @@
             }
           },
           {
+            "name": "Sylo-Body-Digest",
+            "in": "header",
+            "required": false,
+            "description": "Base64url of the SHA-256 of the body, as the signature covers it, so the signature is checked before the body is read. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "minLength": 43,
+              "maxLength": 43,
+              "pattern": "^[A-Za-z0-9_-]*$"
+            }
+          },
+          {
             "name": "Sylo-Account",
             "in": "header",
             "required": false,
@@ -4565,6 +4661,18 @@
             "schema": {
               "type": "string",
               "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            }
+          },
+          {
+            "name": "Sylo-Body-Digest",
+            "in": "header",
+            "required": false,
+            "description": "Base64url of the SHA-256 of the body, as the signature covers it, so the signature is checked before the body is read. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "minLength": 43,
+              "maxLength": 43,
+              "pattern": "^[A-Za-z0-9_-]*$"
             }
           },
           {
@@ -5496,6 +5604,18 @@
             }
           },
           {
+            "name": "Sylo-Body-Digest",
+            "in": "header",
+            "required": false,
+            "description": "Base64url of the SHA-256 of the body, as the signature covers it, so the signature is checked before the body is read. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "minLength": 43,
+              "maxLength": 43,
+              "pattern": "^[A-Za-z0-9_-]*$"
+            }
+          },
+          {
             "name": "Sylo-Account",
             "in": "header",
             "required": false,
@@ -5850,6 +5970,18 @@
             "schema": {
               "type": "string",
               "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            }
+          },
+          {
+            "name": "Sylo-Body-Digest",
+            "in": "header",
+            "required": false,
+            "description": "Base64url of the SHA-256 of the body, as the signature covers it, so the signature is checked before the body is read. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "minLength": 43,
+              "maxLength": 43,
+              "pattern": "^[A-Za-z0-9_-]*$"
             }
           },
           {
@@ -6221,6 +6353,18 @@
             }
           },
           {
+            "name": "Sylo-Body-Digest",
+            "in": "header",
+            "required": false,
+            "description": "Base64url of the SHA-256 of the body, as the signature covers it, so the signature is checked before the body is read. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "minLength": 43,
+              "maxLength": 43,
+              "pattern": "^[A-Za-z0-9_-]*$"
+            }
+          },
+          {
             "name": "Sylo-Account",
             "in": "header",
             "required": false,
@@ -6574,6 +6718,18 @@
             }
           },
           {
+            "name": "Sylo-Body-Digest",
+            "in": "header",
+            "required": false,
+            "description": "Base64url of the SHA-256 of the body, as the signature covers it, so the signature is checked before the body is read. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "minLength": 43,
+              "maxLength": 43,
+              "pattern": "^[A-Za-z0-9_-]*$"
+            }
+          },
+          {
             "name": "Sylo-Account",
             "in": "header",
             "required": false,
@@ -6895,6 +7051,18 @@
             "schema": {
               "type": "string",
               "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            }
+          },
+          {
+            "name": "Sylo-Body-Digest",
+            "in": "header",
+            "required": false,
+            "description": "Base64url of the SHA-256 of the body, as the signature covers it, so the signature is checked before the body is read. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "minLength": 43,
+              "maxLength": 43,
+              "pattern": "^[A-Za-z0-9_-]*$"
             }
           },
           {
@@ -7295,6 +7463,18 @@
             }
           },
           {
+            "name": "Sylo-Body-Digest",
+            "in": "header",
+            "required": false,
+            "description": "Base64url of the SHA-256 of the body, as the signature covers it, so the signature is checked before the body is read. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "minLength": 43,
+              "maxLength": 43,
+              "pattern": "^[A-Za-z0-9_-]*$"
+            }
+          },
+          {
             "name": "Sylo-Account",
             "in": "header",
             "required": false,
@@ -7647,6 +7827,18 @@
             "schema": {
               "type": "string",
               "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            }
+          },
+          {
+            "name": "Sylo-Body-Digest",
+            "in": "header",
+            "required": false,
+            "description": "Base64url of the SHA-256 of the body, as the signature covers it, so the signature is checked before the body is read. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "minLength": 43,
+              "maxLength": 43,
+              "pattern": "^[A-Za-z0-9_-]*$"
             }
           },
           {
@@ -8023,6 +8215,18 @@
             "schema": {
               "type": "string",
               "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            }
+          },
+          {
+            "name": "Sylo-Body-Digest",
+            "in": "header",
+            "required": false,
+            "description": "Base64url of the SHA-256 of the body, as the signature covers it, so the signature is checked before the body is read. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "minLength": 43,
+              "maxLength": 43,
+              "pattern": "^[A-Za-z0-9_-]*$"
             }
           },
           {
@@ -8696,6 +8900,18 @@
             "schema": {
               "type": "string",
               "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            }
+          },
+          {
+            "name": "Sylo-Body-Digest",
+            "in": "header",
+            "required": false,
+            "description": "Base64url of the SHA-256 of the body, as the signature covers it, so the signature is checked before the body is read. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "minLength": 43,
+              "maxLength": 43,
+              "pattern": "^[A-Za-z0-9_-]*$"
             }
           },
           {
@@ -10449,6 +10665,18 @@
             }
           },
           {
+            "name": "Sylo-Body-Digest",
+            "in": "header",
+            "required": false,
+            "description": "Base64url of the SHA-256 of the body, as the signature covers it, so the signature is checked before the body is read. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "minLength": 43,
+              "maxLength": 43,
+              "pattern": "^[A-Za-z0-9_-]*$"
+            }
+          },
+          {
             "name": "Sylo-Account",
             "in": "header",
             "required": false,
@@ -11000,6 +11228,18 @@
             "schema": {
               "type": "string",
               "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            }
+          },
+          {
+            "name": "Sylo-Body-Digest",
+            "in": "header",
+            "required": false,
+            "description": "Base64url of the SHA-256 of the body, as the signature covers it, so the signature is checked before the body is read. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "minLength": 43,
+              "maxLength": 43,
+              "pattern": "^[A-Za-z0-9_-]*$"
             }
           },
           {
@@ -11867,6 +12107,18 @@
             "schema": {
               "type": "string",
               "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            }
+          },
+          {
+            "name": "Sylo-Body-Digest",
+            "in": "header",
+            "required": false,
+            "description": "Base64url of the SHA-256 of the body, as the signature covers it, so the signature is checked before the body is read. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "minLength": 43,
+              "maxLength": 43,
+              "pattern": "^[A-Za-z0-9_-]*$"
             }
           },
           {
@@ -16774,6 +17026,18 @@
             }
           },
           {
+            "name": "Sylo-Body-Digest",
+            "in": "header",
+            "required": false,
+            "description": "Base64url of the SHA-256 of the body, as the signature covers it, so the signature is checked before the body is read. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "minLength": 43,
+              "maxLength": 43,
+              "pattern": "^[A-Za-z0-9_-]*$"
+            }
+          },
+          {
             "name": "Sylo-Account",
             "in": "header",
             "required": false,
@@ -17151,6 +17415,18 @@
             }
           },
           {
+            "name": "Sylo-Body-Digest",
+            "in": "header",
+            "required": false,
+            "description": "Base64url of the SHA-256 of the body, as the signature covers it, so the signature is checked before the body is read. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "minLength": 43,
+              "maxLength": 43,
+              "pattern": "^[A-Za-z0-9_-]*$"
+            }
+          },
+          {
             "name": "Sylo-Account",
             "in": "header",
             "required": false,
@@ -17467,6 +17743,18 @@
             "schema": {
               "type": "string",
               "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            }
+          },
+          {
+            "name": "Sylo-Body-Digest",
+            "in": "header",
+            "required": false,
+            "description": "Base64url of the SHA-256 of the body, as the signature covers it, so the signature is checked before the body is read. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "minLength": 43,
+              "maxLength": 43,
+              "pattern": "^[A-Za-z0-9_-]*$"
             }
           },
           {
@@ -23017,6 +23305,18 @@
             }
           },
           {
+            "name": "Sylo-Body-Digest",
+            "in": "header",
+            "required": false,
+            "description": "Base64url of the SHA-256 of the body, as the signature covers it, so the signature is checked before the body is read. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "minLength": 43,
+              "maxLength": 43,
+              "pattern": "^[A-Za-z0-9_-]*$"
+            }
+          },
+          {
             "name": "Sylo-Account",
             "in": "header",
             "required": false,
@@ -23335,6 +23635,18 @@
             "schema": {
               "type": "string",
               "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            }
+          },
+          {
+            "name": "Sylo-Body-Digest",
+            "in": "header",
+            "required": false,
+            "description": "Base64url of the SHA-256 of the body, as the signature covers it, so the signature is checked before the body is read. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "minLength": 43,
+              "maxLength": 43,
+              "pattern": "^[A-Za-z0-9_-]*$"
             }
           },
           {
@@ -23679,6 +23991,18 @@
             }
           },
           {
+            "name": "Sylo-Body-Digest",
+            "in": "header",
+            "required": false,
+            "description": "Base64url of the SHA-256 of the body, as the signature covers it, so the signature is checked before the body is read. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "minLength": 43,
+              "maxLength": 43,
+              "pattern": "^[A-Za-z0-9_-]*$"
+            }
+          },
+          {
             "name": "Sylo-Account",
             "in": "header",
             "required": false,
@@ -24005,6 +24329,18 @@
             }
           },
           {
+            "name": "Sylo-Body-Digest",
+            "in": "header",
+            "required": false,
+            "description": "Base64url of the SHA-256 of the body, as the signature covers it, so the signature is checked before the body is read. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "minLength": 43,
+              "maxLength": 43,
+              "pattern": "^[A-Za-z0-9_-]*$"
+            }
+          },
+          {
             "name": "Sylo-Account",
             "in": "header",
             "required": false,
@@ -24316,6 +24652,18 @@
             }
           },
           {
+            "name": "Sylo-Body-Digest",
+            "in": "header",
+            "required": false,
+            "description": "Base64url of the SHA-256 of the body, as the signature covers it, so the signature is checked before the body is read. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "minLength": 43,
+              "maxLength": 43,
+              "pattern": "^[A-Za-z0-9_-]*$"
+            }
+          },
+          {
             "name": "Sylo-Account",
             "in": "header",
             "required": false,
@@ -24618,6 +24966,18 @@
             }
           },
           {
+            "name": "Sylo-Body-Digest",
+            "in": "header",
+            "required": false,
+            "description": "Base64url of the SHA-256 of the body, as the signature covers it, so the signature is checked before the body is read. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "minLength": 43,
+              "maxLength": 43,
+              "pattern": "^[A-Za-z0-9_-]*$"
+            }
+          },
+          {
             "name": "Sylo-Account",
             "in": "header",
             "required": false,
@@ -24895,6 +25255,18 @@
             "schema": {
               "type": "string",
               "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            }
+          },
+          {
+            "name": "Sylo-Body-Digest",
+            "in": "header",
+            "required": false,
+            "description": "Base64url of the SHA-256 of the body, as the signature covers it, so the signature is checked before the body is read. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "minLength": 43,
+              "maxLength": 43,
+              "pattern": "^[A-Za-z0-9_-]*$"
             }
           },
           {
@@ -25192,6 +25564,18 @@
             }
           },
           {
+            "name": "Sylo-Body-Digest",
+            "in": "header",
+            "required": false,
+            "description": "Base64url of the SHA-256 of the body, as the signature covers it, so the signature is checked before the body is read. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "minLength": 43,
+              "maxLength": 43,
+              "pattern": "^[A-Za-z0-9_-]*$"
+            }
+          },
+          {
             "name": "Sylo-Account",
             "in": "header",
             "required": false,
@@ -25472,6 +25856,18 @@
             }
           },
           {
+            "name": "Sylo-Body-Digest",
+            "in": "header",
+            "required": false,
+            "description": "Base64url of the SHA-256 of the body, as the signature covers it, so the signature is checked before the body is read. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "minLength": 43,
+              "maxLength": 43,
+              "pattern": "^[A-Za-z0-9_-]*$"
+            }
+          },
+          {
             "name": "Sylo-Account",
             "in": "header",
             "required": false,
@@ -25748,6 +26144,18 @@
             "schema": {
               "type": "string",
               "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            }
+          },
+          {
+            "name": "Sylo-Body-Digest",
+            "in": "header",
+            "required": false,
+            "description": "Base64url of the SHA-256 of the body, as the signature covers it, so the signature is checked before the body is read. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "minLength": 43,
+              "maxLength": 43,
+              "pattern": "^[A-Za-z0-9_-]*$"
             }
           },
           {
@@ -26049,6 +26457,18 @@
             "schema": {
               "type": "string",
               "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            }
+          },
+          {
+            "name": "Sylo-Body-Digest",
+            "in": "header",
+            "required": false,
+            "description": "Base64url of the SHA-256 of the body, as the signature covers it, so the signature is checked before the body is read. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "minLength": 43,
+              "maxLength": 43,
+              "pattern": "^[A-Za-z0-9_-]*$"
             }
           },
           {
@@ -26361,6 +26781,18 @@
             }
           },
           {
+            "name": "Sylo-Body-Digest",
+            "in": "header",
+            "required": false,
+            "description": "Base64url of the SHA-256 of the body, as the signature covers it, so the signature is checked before the body is read. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "minLength": 43,
+              "maxLength": 43,
+              "pattern": "^[A-Za-z0-9_-]*$"
+            }
+          },
+          {
             "name": "Sylo-Account",
             "in": "header",
             "required": false,
@@ -26648,6 +27080,18 @@
             "schema": {
               "type": "string",
               "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            }
+          },
+          {
+            "name": "Sylo-Body-Digest",
+            "in": "header",
+            "required": false,
+            "description": "Base64url of the SHA-256 of the body, as the signature covers it, so the signature is checked before the body is read. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "minLength": 43,
+              "maxLength": 43,
+              "pattern": "^[A-Za-z0-9_-]*$"
             }
           },
           {
@@ -28170,6 +28614,18 @@
             "schema": {
               "type": "string",
               "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            }
+          },
+          {
+            "name": "Sylo-Body-Digest",
+            "in": "header",
+            "required": false,
+            "description": "Base64url of the SHA-256 of the body, as the signature covers it, so the signature is checked before the body is read. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "minLength": 43,
+              "maxLength": 43,
+              "pattern": "^[A-Za-z0-9_-]*$"
             }
           },
           {

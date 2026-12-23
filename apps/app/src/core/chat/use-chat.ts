@@ -99,6 +99,10 @@ export function chatStore(h: Hooks, input: ChatInput | undefined): ChatStore | u
     // The desktop app is the exception (a full device that answers sign-ins by itself): it stays connected while its window is hidden or closed to the
     // menu bar, and the browser's host waking it connects it at once (./follow-presence.ts).
     const foreground = followPresence(store, appPresence, { staysConnected: inDesktopApp(), keepsOpenWhileHidden: Platform.OS === "web" });
+    // started on screen, the app came to the front; one the system started in the background did not
+    if (AppState.currentState === "active") {
+      store.setInFront(true);
+    }
     const woken = followWake(store, onWake);
     // a phone has no network event without a native module: the connection asks the edge's health check while its socket isn't open
     const healthUrl = Platform.OS === "web" ? undefined : healthUrlOf(store.url);

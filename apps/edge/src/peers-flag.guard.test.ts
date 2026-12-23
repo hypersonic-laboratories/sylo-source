@@ -181,7 +181,12 @@ describe("the flag of rule 40", () => {
       expect(method(DESK, name), name).not.toMatch(/peer_items/u);
     }
     // A pass due: the count a device releases the secret by is of the ids no pass has reached, from `peer_seen`.
-    expect(method(DESK, "frame")).toMatch(/FROM peer_seen JOIN peer_contacts ON peer_contacts\.account = peer_seen\.sender WHERE [^"]*peer_seen\.kept = 1/u);
+    expect(method(DESK, "frame")).toMatch(/openable: this\.#openableCount\(now\)/u);
+    expect(method(DESK, "waits")).toMatch(/this\.#openableCount\(now\)/u);
+    expect(method(DESK, "#openableCount")).not.toMatch(/peer_items/u);
+    expect(method(DESK, "#openableCount")).toMatch(
+      /FROM peer_seen JOIN peer_contacts ON peer_contacts\.account = peer_seen\.sender WHERE [^"]*peer_seen\.kept = 1/u,
+    );
     // Reached: by the key state alone, the core's reach through the chain's links (`peersReach`), and both counts go at once, stored or not.
     expect(method(DESK, "#reachIds")).toMatch(
       /if \(id !== undefined && keys\.peersReach\(id\.kid\)\) \{\s*this\.#sql\.exec\("UPDATE peer_seen SET kept = 0 WHERE seq = \?", entry\);/u,

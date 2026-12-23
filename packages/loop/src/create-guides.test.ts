@@ -37,6 +37,10 @@ describe("the making guides", () => {
     expect(app).toContain("never a blank screen or a spinner");
   });
 
+  it("send an app made from an attached design to the design's markup, not its words", () => {
+    expect(LAB_MAKING_TEXT["create-an-app"]).toContain("`sylo chat file --attachment <id> --source`");
+  });
+
   it("say the install answer is for your Sylo, to tell in its own words, never to be quoted", () => {
     const app = LAB_MAKING_TEXT["create-an-app"];
     expect(app).toContain("The install answer is for you: tell them in your own words (step 6).");

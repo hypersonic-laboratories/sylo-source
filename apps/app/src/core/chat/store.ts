@@ -65,6 +65,7 @@ import type {
   RemoteStartFrame,
   RoutineCardFrame,
   RoutinesFrame,
+  SessionFrame,
   SigninFrame,
   SigninHold,
   SigninHoldWord,
@@ -87,6 +88,7 @@ import type { PayAnswer, PayStopView } from "@sylo/protocol/client/pay-held";
 import { MAX_PICTURE_GET } from "@sylo/protocol/client/pictures";
 import type { PrefsChange } from "@sylo/protocol/client/prefs";
 import type { RemindersFrame } from "@sylo/protocol/client/reminders";
+import type { PeersReason } from "@sylo/protocol/client/requests";
 import {
   type AccountReturn,
   type AutonomyView,
@@ -1180,6 +1182,11 @@ export class ChatStore {
   readonly #now: () => number;
   /** Wakes the session when the next op kept is to be given up (client protocol, rule 174): the session has no clock of its own. */
   #giveUpTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The one more try of each request for the `peers` secret this device put off, once its wait is over (people spec, rule 67). */
+  readonly #peersTimers = new Map<PeersReason, ReturnType<typeof setTimeout>>();
+  /** What the person did before the device behind this chat opened: told to it then. */
+  #inFront: boolean | undefined;
+  #hasActed: boolean = false;
 
   constructor(options: ChatStoreOptions) {
     this.#now = options.now ?? Date.now;
@@ -1190,8 +1197,13 @@ export class ChatStore {
       session: (activationKey) => this.#device?.session(activationKey),
       // `logins` is signed in two cases only: the device holds its lease (`holdLoginsLease`, the person has an "On its own" login), or the person just passed the device's own
       // check for the making of a login (`grantLogins`, which says `confirmed`). No request of a Sylo makes this device sign it.
-      subIntent: (activationKey, scope, confirmed) =>
-        scope === "logins" && !this.#loginsLease && confirmed !== true ? undefined : this.#device?.subIntent?.(activationKey, scope),
+      subIntent: (activationKey, scope, confirmed, reason) => {
+        if (scope === "logins" && !this.#loginsLease && confirmed !== true) {
+          return undefined;
+        }
+        const asked = this.#device?.subIntent?.(activationKey, scope, confirmed, reason);
+        return reason === undefined ? asked : this.#peersAsked(reason, asked);
+      },
     };
     this.#companion = options.companion;
     this.#viewUrl = viewUrlOf(options.url);
@@ -1339,6 +1351,13 @@ export class ChatStore {
           this.#opening = asked;
         }
         this.#device = await this.#opening;
+        if (this.#inFront !== undefined) {
+          this.#device?.peers?.front(this.#inFront);
+        }
+        if (this.#hasActed) {
+          this.#hasActed = false;
+          this.#device?.peers?.acted();
+        }
         this.#watchApprovals();
         return value;
       };
@@ -1475,6 +1494,10 @@ export class ChatStore {
     this.#warming = undefined;
     clearTimeout(this.#catchUpTimer);
     this.#catchUpTimer = undefined;
+    for (const timer of this.#peersTimers.values()) {
+      clearTimeout(timer);
+    }
+    this.#peersTimers.clear();
     for (const cardId of [...this.#resigning.keys()]) {
       this.#letYesGo(cardId);
     }
@@ -1498,6 +1521,7 @@ export class ChatStore {
   /** Sends `text` in a side thread, or the main thread without one (client protocol, rule 54). */
   send(text: string, where: Where = {}): void {
     this.#run(() => this.#session.send(text, where));
+    this.#acted();
     this.#reachForMessage();
   }
 
@@ -1682,6 +1706,7 @@ export class ChatStore {
     // settled before the answer is built, so the snapshot never shows the answer on its way beside the card still open
     this.#settled.add(cardId);
     this.#run(() => this.#session.answerCard(cardId, chosen));
+    this.#acted();
     if (!this.#session.pending.some((pending) => pending.frame.type === "card_answer" && pending.frame.cardId === cardId)) {
       this.#settled.delete(cardId);
       this.#changed();
@@ -1716,6 +1741,7 @@ export class ChatStore {
       this.#tell({ kind: "not_sent", problem: "no_card" });
       return;
     }
+    this.#acted();
     const read = this.#readings.get(cardId);
     const device = this.#device?.approvals;
     const isShown =
@@ -3748,6 +3774,42 @@ export class ChatStore {
     this.#run(() => this.#session.setHidden(hidden));
   }
 
+  /** The app came to the front, or left it: this device may then release the `peers` secret once to open what waits (people spec, rule 67). */
+  setInFront(inFront: boolean): void {
+    this.#inFront = inFront;
+    this.#device?.peers?.front(inFront);
+    if (inFront) {
+      this.#run(() => this.#session.answerPeers());
+    }
+  }
+
+  /** The person wrote a message or tapped a card's button on this device: the newest is good for one release that sends (people spec, rule 67). */
+  #acted(): void {
+    if (this.#device === undefined) {
+      this.#hasActed = true;
+      return;
+    }
+    this.#device.peers?.acted();
+    this.#run(() => this.#session.answerPeers());
+  }
+
+  /** A request for the `peers` secret the device puts off is tried once more when its wait is over: one timer for each reason, and none that repeats. */
+  #peersAsked(reason: PeersReason, asked: ReturnType<NonNullable<SessionSigner["subIntent"]>>): typeof asked {
+    const settled = (frame: SessionFrame | undefined): SessionFrame | undefined => {
+      clearTimeout(this.#peersTimers.get(reason));
+      this.#peersTimers.delete(reason);
+      const at = frame === undefined ? this.#device?.peers?.dueAt(reason) : undefined;
+      if (at !== undefined) {
+        this.#peersTimers.set(
+          reason,
+          setTimeout(() => this.#run(() => this.#session.answerPeers()), Math.max(0, at - this.#now())),
+        );
+      }
+      return frame;
+    };
+    return asked instanceof Promise ? asked.then(settled) : settled(asked);
+  }
+
   /** Hears each still of a browser task as it comes, sealed (rule 869), until the returned function is called. */
   readonly onThumb = (listener: (event: ThumbEvent) => void): (() => void) => {
     this.#thumbListeners.add(listener);
@@ -3989,6 +4051,7 @@ export class ChatStore {
   /** Sends `text`, which may be empty, with the attachments `ids` name, each already kept by your Sylo (rule 548), in a side thread or the main one. */
   sendAttached(text: string, ids: readonly string[], where: Where = {}): void {
     this.#run(() => this.#session.sendAttached(text, ids, where));
+    this.#acted();
   }
 
   /** Hears what your Sylo says of the person's attachments, before the snapshot that follows, until the returned function is called. */
@@ -4044,6 +4107,7 @@ export class ChatStore {
     const sent = this.#session.sendVoice(take, where);
     this.#pendingBefore = this.#session.pending;
     this.#connection.apply(sent.step);
+    this.#acted();
     return sent.clientMessageId;
   }
 

@@ -110,6 +110,8 @@ async function computer(ben: World["ben"], storage: DurableObjectStorage, run: (
     now: () => Date.now(),
     log: () => undefined,
     rekey: () => undefined,
+    waiting: () => undefined,
+    wake: () => undefined,
     changed: () => undefined,
     came: (item) => {
       came.push(item.id);

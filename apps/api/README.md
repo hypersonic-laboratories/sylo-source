@@ -366,6 +366,7 @@ open edition, which the image's default command starts, refuses to start, servin
 | `SERVER_KEY_ID` | with `standalone` | The key id of the server's identity key, base64url of 32 bytes, as the server made it (`server-key`): its crypto core is made for that server, so it takes only accounts made for it. Public; the key itself is the edge's alone. Required there and refused under any other `SYLO_ENV`, whose core would then refuse every account of Sylo's own; empty counts as unset |
 | `SYLO_EDITION` | no | The edition the deployment runs, `commercial` or `open`: it must be the one the process's entry starts ("Running it"), or the process refuses to serve or migrate (`config.invalid` naming `SYLO_EDITION`), so a start command naming the wrong entry fails its deploy. A value that is neither, an empty one included, is refused too. Unset, the open edition starts and the commercial entry refuses, so a commercial deployment always sets it |
 | `DATABASE_URL` | yes | `postgres://user:password@host:port/database`, with no TLS parameters. A host percent-encoded from a `/` is the folder of Postgres's unix socket, as libpq writes it (`postgres://user:password@%2Frun%2Fpostgresql/database`), which takes `DATABASE_TLS=off` |
+| `DATABASE_MIGRATOR_URL` | no | The login `migrate` connects as, in the same form: the one that owns the schema, where `DATABASE_URL` names a login that holds only the backend's role `api_app` ("Migrations"). The other `DATABASE_*` variables hold for both. Unset or empty, `migrate` connects as `DATABASE_URL`. Serving never reads it |
 | `DATABASE_TLS` | yes | `verify` (the server's certificate must check out) or `off` (only on a network that already encrypts, such as Railway's private network) |
 | `DATABASE_CA_CERT` | no | The PEM certificate to verify the server against, with `DATABASE_TLS=verify` |
 | `DATABASE_POOL_MAX` | no | Connections per instance, 1 to 100; 10 by default |
@@ -475,6 +476,12 @@ Files in `migrations/` named `NNNN_snake_case.sql`, numbered from `0001` with no
 - **Timeouts first:** every file starts with `SET lock_timeout` and `SET statement_timeout` (a test checks).
 - **One runner at a time:** a session advisory lock makes runners that start together wait for each other, so each file runs once.
 - **Expand, then contract:** the code running during a deploy is older than the schema, so a migration only adds what that code can ignore.
+- **Two logins, where a deployment wants them.** Migration 0052 makes `api_app`, the role serving needs: it reads and writes rows in `api` and
+  changes nothing of the schema, nor `api.schema_migrations`; it bypasses no row security; and its sessions end a statement after 30 s,
+  but never an idle transaction, as an upload holds one open. It has no login until an operator gives it a password. `DATABASE_URL` then names `api_app`, and
+  `DATABASE_MIGRATOR_URL` the login that has run the migrations so far: it owns the tables, and what a later migration makes reaches `api_app` only when
+  that same login makes it. With `DATABASE_MIGRATOR_URL` unset, one login does both, as before. The tests' backends always run as `api_app`, so code
+  that needs more than rows fails there.
 
 ## Tests
 

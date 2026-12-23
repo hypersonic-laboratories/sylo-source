@@ -77,7 +77,10 @@ export interface RawAnswer {
 
 export interface TestBackend {
   readonly url: string;
+  /** The test's own connections, as the database's owner. */
   readonly pool: pg.Pool;
+  /** The backend's connections, which hold its role `api_app`: what a test spies on. */
+  readonly served: pg.Pool;
   readonly core: Core;
   readonly deployment: Deployment;
   /** The environment the backend checks under, which every signature and digest a test makes for it names. */
@@ -292,6 +295,9 @@ export async function startBackend(options: BackendOptions = {}): Promise<TestBa
   const pool = new pg.Pool({ ...clientConfig(db.config), max: 8 });
   // Dropping the database at close ends any connection still closing; without a listener that error would fail the run.
   pool.on("error", () => undefined);
+  // The backend's own connections hold its role alone, as a deployment that migrates as another login serves: what it does must need no more.
+  const served = new pg.Pool({ ...clientConfig(db.config), max: 8, options: "-c role=api_app" });
+  served.on("error", () => undefined);
   const keyreleaseKey = newKeyPair();
   const reviewKey = newKeyPair();
   const slackKey = newKeyPair();
@@ -348,7 +354,7 @@ export async function startBackend(options: BackendOptions = {}): Promise<TestBa
       config: placedConfig,
       // An edition that reads settings has them bound into its parts (`TestEdition`).
       settings: {},
-      pool,
+      pool: served,
       core,
       email: options.email === false ? undefined : sender,
       codes: codeDelivery(placedConfig, options.email === false ? undefined : sender, (line) => printed.push(line)),
@@ -372,7 +378,7 @@ export async function startBackend(options: BackendOptions = {}): Promise<TestBa
   };
   let backend = make(standalone);
   // As the process's start does (`run.ts`), before it listens.
-  await endUnlistedAtStart(pool, standalone, clock.now, log);
+  await endUnlistedAtStart(served, standalone, clock.now, log);
   let server: Server = await listen(backend.listener, { port: 0, host: "127.0.0.1", log });
   let port = boundPort(server);
   const stop = async () => {
@@ -384,6 +390,7 @@ export async function startBackend(options: BackendOptions = {}): Promise<TestBa
       return `http://127.0.0.1:${port}`;
     },
     pool,
+    served,
     core,
     deployment,
     environment,
@@ -410,13 +417,13 @@ export async function startBackend(options: BackendOptions = {}): Promise<TestBa
       const listed = restarted.allowedEmails === undefined ? options : { ...options, allowedEmails: restarted.allowedEmails };
       const placed = placementOf(deployment, listed, keys).standalone;
       backend = make(placed);
-      await endUnlistedAtStart(pool, placed, clock.now, log);
+      await endUnlistedAtStart(served, placed, clock.now, log);
       server = await listen(backend.listener, { port: 0, host: "127.0.0.1", log });
       port = boundPort(server);
     },
     async close() {
       await stop();
-      await pool.end();
+      await Promise.all([pool.end(), served.end()]);
       await db.drop();
     },
   };

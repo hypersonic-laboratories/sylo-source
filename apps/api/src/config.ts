@@ -461,6 +461,8 @@ const databaseFields = {
   DATABASE_POOL_MAX: numberFrom(3, 1, 100).default(10),
 };
 const databaseSchema = z.object(databaseFields);
+// The login migrations run as, read by `migrate` alone: whether a serving process has it is none of its start's business.
+const migratorSchema = z.object({ ...databaseFields, DATABASE_MIGRATOR_URL: databaseUrlSchema.optional() });
 
 // The core's variables, in two parts around an edition's own (`envSchemaWith`).
 const envHead = {
@@ -1136,6 +1138,20 @@ export function loadDatabaseConfig(env: Readonly<Record<string, string | undefin
   return databaseOf(parsed.data);
 }
 
+/**
+ * Where `migrate` connects: `DATABASE_MIGRATOR_URL`, the login that owns the schema, where the backend serves as another that can't change it;
+ * otherwise `DATABASE_URL`, as the backend does. The other `DATABASE_*` variables hold for both.
+ */
+export function loadMigratorDatabaseConfig(env: Readonly<Record<string, string | undefined>>): DatabaseConfig {
+  const named = env.DATABASE_MIGRATOR_URL === "" ? undefined : env.DATABASE_MIGRATOR_URL;
+  const parsed = migratorSchema.safeParse({ ...env, DATABASE_MIGRATOR_URL: named });
+  if (!parsed.success) {
+    throw refused(parsed.error);
+  }
+  const { DATABASE_MIGRATOR_URL: migrator, ...data } = parsed.data;
+  return databaseOf(migrator === undefined ? data : { ...data, DATABASE_URL: migrator });
+}
+
 /** What the core alone reads: no variable of an edition's, so any it has is unknown here, and ignored. */
 const NO_VARIABLES: EditionVariables<object> = Object.freeze({ fields: {}, trailingFields: {}, foreign: [], read: () => ({}) });
 
@@ -1256,6 +1272,12 @@ export function loadProcessConfig<Settings extends object>(edition: EditionVaria
 export function loadProcessBlobPlace(): BlobPlace | undefined {
   // biome-ignore lint/style/noProcessEnv: the blob check's one read of the environment, beside the backend's.
   return loadBlobPlace(process.env);
+}
+
+/** Where Postgres is for `migrate`, whose login may be another than the one that serves. */
+export function loadProcessMigratorDatabaseConfig(): DatabaseConfig {
+  // biome-ignore lint/style/noProcessEnv: the migration's one read of the environment, beside the backend's.
+  return loadMigratorDatabaseConfig(process.env);
 }
 
 /** Where Postgres is, for `server-database`, which a standalone server's image runs before the backend's other variables exist. */

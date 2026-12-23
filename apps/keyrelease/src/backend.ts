@@ -2,7 +2,7 @@
 // receipt of each release it makes (rule 175), each a service request signed with the Worker's service key in its crypto core, with no intent. It calls nothing
 // else there.
 import type { ServiceKey } from "@sylo/crypto";
-import { serviceHeaders } from "@sylo/protocol/api/service";
+import { BODY_DIGEST_HEADER, serviceHeaders } from "@sylo/protocol/api/service";
 import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 
 /** A request the backend doesn't answer in time is given up as unreachable; the Durable Object asks again (key release spec, rule 50). */
@@ -141,6 +141,7 @@ export class KeyReleaseBackend {
       [serviceHeaders.time]: time,
       [serviceHeaders.nonce]: nonce,
       [serviceHeaders.signature]: encodeBase64url(signature),
+      [BODY_DIGEST_HEADER]: encodeBase64url(bodyDigest),
     };
     try {
       return await (this.#options.fetch ?? fetch)(new URL(target, url), {

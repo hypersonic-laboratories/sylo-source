@@ -31,6 +31,8 @@ export interface ServiceInit {
   readonly intent?: Uint8Array;
   /** The key that signs it: the edge's `edge-1` unless given, such as the key-release Worker's `keyrelease-1`. */
   readonly key?: string;
+  /** Leaves `Sylo-Body-Digest` out, as a caller deployed before the header does. */
+  readonly namesNoDigest?: boolean;
   /** Headers after the signed ones, such as a second copy of one. */
   readonly extra?: readonly (readonly [string, string])[];
   /** Change the signed headers before they're sent, as a forger would. */
@@ -88,6 +90,7 @@ export function serviceRequest(backend: TestBackend, init: ServiceInit, sign: Si
     ["sylo-time", fields.time],
     ["sylo-nonce", fields.nonce],
     ["sylo-signature", signature],
+    ...(init.namesNoDigest === true ? [] : [["sylo-body-digest", encodeBase64url(fields.bodyDigest)] as [string, string]]),
     ...(fields.intent === undefined ? [] : [["sylo-intent", fields.intent] as [string, string]]),
   ];
   headers = init.tamper?.(headers) ?? headers;

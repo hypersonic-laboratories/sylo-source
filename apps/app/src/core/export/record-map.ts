@@ -382,6 +382,8 @@ export const NOT_YET_KINDS = [
     what: "The Locked folder's public record: its id, key id and public key, and the password wrap when it has one",
     disposition: { how: "not-yet" },
   },
+  { scope: "core", kind: "contact", what: "A contact of yours: whose it is, your label for them and their card", disposition: { how: "not-yet" } },
+  { scope: "core", kind: "peer-item", what: "What you asked or sent another person, and how it ended", disposition: { how: "not-yet" } },
   { scope: "files", kind: "track", what: "A song in your Music: its title, artist and the file it plays", disposition: { how: "not-yet" } },
   { scope: "files", kind: "playlist", what: "A playlist in your Music: its name and its songs in order", disposition: { how: "not-yet" } },
   {

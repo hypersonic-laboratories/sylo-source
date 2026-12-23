@@ -1,7 +1,3 @@
 {
-  "known": [
-    "tools/src/ci/deploy-workflows.test.ts::what runs a deploy, a native build or a release has no job on a Mac or Windows runner that can start without a hand: they are native-labelled and never on a schedule or a push",
-    "apps/edge/src/own-words-one-list.test.ts::one list of words P1-i (headsup SPEC-R7): no question mark test and no regex over Sylo's own words stands in own-words.ts, the offer is a record",
-    "tools/src/apps-folders.test.ts::the apps folders' line holds in every file of the app today"
-  ]
+  "known": []
 }

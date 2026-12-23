@@ -253,7 +253,11 @@ export class TestBackend {
     if (this.#failing()) {
       throw new TypeError("Network connection lost.");
     }
-    const answer = this.#route(request, url, target, new Uint8Array(await request.arrayBuffer()));
+    const body = new Uint8Array(await request.arrayBuffer());
+    // The Worker names the digest it signed, which the backend checks its signature over before it reads the body (backend API spec, rule 11).
+    const digest = encodeBase64url(new Uint8Array(await crypto.subtle.digest("SHA-256", body)));
+    const named = request.headers.get("sylo-body-digest") === digest;
+    const answer = named ? this.#route(request, url, target, body) : Response.json({ error: "bad_signature" }, { status: 401 });
     this.answered.push({ target, status: answer.status });
     return answer;
   }

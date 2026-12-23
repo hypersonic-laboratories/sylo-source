@@ -165,9 +165,48 @@ describe("the body, only once the headers' credentials pass", () => {
     expect(decoded.uses).toEqual(["bytes"]);
   });
 
-  it("reads a service-signed body to its route's limit before checking the signature that covers it, and refuses a forged one", async () => {
+  it("checks a service request's whole signature, its time, nonce and account before a byte of the body its digest names", async () => {
     const body = new Uint8Array(6_291_456).fill(1);
     const post = { method: "POST", target: "/v1/changesets", account, intent: new Uint8Array(32).fill(5), body };
+    const named = (value: string) => (headers: [string, string][]) =>
+      headers.map(([name, old]): [string, string] => [name, name === "sylo-body-digest" ? value : old]);
+    const forged = (headers: [string, string][]) =>
+      headers.map(([name, old]): [string, string] => [name, name === "sylo-signature" ? encodeBase64url(new Uint8Array(64)) : old]);
+    const once = serviceRequest(backend, post);
+    const first = watched(once);
+    expect((await backend.check(first.raw)).answer.body).toEqual({ error: "malformed" });
+    expect(first.seen.kept).toBe(true);
+    const refused: [string, RawRequest][] = [
+      ["bad_signature", serviceRequest(backend, { ...post, tamper: forged })],
+      ["bad_signature", serviceRequest(backend, { ...post, tamper: named(encodeBase64url(new Uint8Array(32))) })],
+      ["service_auth_malformed", serviceRequest(backend, { ...post, tamper: named("AAAA") })],
+      ["service_auth_malformed", serviceRequest(backend, { ...post, extra: [["sylo-body-digest", encodeBase64url(new Uint8Array(32))]] })],
+      ["stale_request", serviceRequest(backend, { ...post, time: backend.clock.now - 60_001 })],
+      ["replayed_request", once],
+      ["unknown_account", serviceRequest(backend, { ...post, account: new Uint8Array(32).fill(9) })],
+    ];
+    for (const [code, request] of refused) {
+      const { raw, seen } = watched(request);
+      expect((await backend.check(raw)).answer.body, code).toEqual({ error: code });
+      expect(seen, code).toEqual({ kept: false, counted: false });
+    }
+  });
+
+  it("refuses a body that isn't the one the signed digest names, once it is read, also over HTTP and from the review page", async () => {
+    const swapped = (request: RawRequest): RawRequest => ({ ...request, body: "{}" });
+    const signed = () => serviceRequest(backend, { method: "POST", target: "/v1/changesets", account, intent: new Uint8Array(32).fill(5), body: "{ }" });
+    const { raw, seen } = watched(swapped(signed()));
+    expect((await backend.check(raw)).answer.body).toEqual({ error: "bad_signature" });
+    expect(seen.kept).toBe(true);
+    expect(await refusedWith(swapped(signed()))).toBe("bad_signature");
+    const lift = `/v1/ops/restrictions/${encodeBase64url(account)}/lift`;
+    const review = serviceRequest(backend, { method: "POST", target: lift, account: new Uint8Array(32), key: "review", body: "{ }" });
+    expect(await refusedWith(swapped(review))).toBe("bad_signature");
+  });
+
+  it("reads the body of a service request that names no digest to its route's limit before checking the signature, and refuses a forged one", async () => {
+    const body = new Uint8Array(6_291_456).fill(1);
+    const post = { method: "POST", target: "/v1/changesets", account, intent: new Uint8Array(32).fill(5), body, namesNoDigest: true };
     const forge = (request: RawRequest): RawRequest => ({
       ...request,
       headers: (request.headers ?? []).map(([name, value]): [string, string] => [

@@ -218,10 +218,21 @@ export async function fileFormat(bytes: Uint8Array, name: string, mime: string):
 
 // --- entry point -----------------------------------------------------------------------------------------------------------------------
 
+/** Whether a file is a web page by its name: what is kept of one as words drops its markup and CSS, which `pageSource` gives. */
+export function isPageName(name: string): boolean {
+  const extension = extensionOf(name);
+  return extension === "html" || extension === "htm";
+}
+
+/** A kept page as it was written, its markup and CSS among it, under the same output rules as words but whole and with its blank lines; undefined when it is no text. */
+export function pageSource(bytes: Uint8Array): string | undefined {
+  const decoded = decodeText(bytes);
+  return decoded === undefined ? undefined : stripControls(decoded.replace(/\r\n?/g, "\n")).toWellFormed();
+}
+
 function extractPlain(bytes: Uint8Array, name: string, mime: string): Gathered {
   const decoded = decodeText(bytes) ?? "";
-  const extension = extensionOf(name);
-  const isHtml = extension === "html" || extension === "htm" || (extension === "" && mime.toLowerCase().startsWith("text/html"));
+  const isHtml = isPageName(name) || (extensionOf(name) === "" && mime.toLowerCase().startsWith("text/html"));
   if (!isHtml) {
     return { text: decoded, overflowed: false };
   }

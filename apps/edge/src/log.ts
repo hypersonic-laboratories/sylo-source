@@ -800,7 +800,9 @@ export type LogEvent =
   | "peers.open"
   | "peers.hand"
   | "peers.ack"
-  | "peers.item";
+  | "peers.item"
+  | "peers.ask"
+  | "peers.outbox";
 
 /** An event's fields. None is named `event`: a line's `event` member is the event's name, which every log query and reader looks for. */
 export type LogFields = Readonly<Record<string, string | number | boolean | undefined>> & { readonly event?: never };

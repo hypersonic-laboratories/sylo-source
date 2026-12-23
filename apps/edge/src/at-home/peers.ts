@@ -34,9 +34,10 @@ export class HomePeerLine {
     return answer?.type === "peer_card" ? answer : undefined;
   }
 
-  /** `peer_put` (rule 78): the sealed item to the relay, which makes the route's call as this account; undefined with no tunnel or no answer. */
-  async hand(to: Uint8Array, envelope: Uint8Array): Promise<PeerPutResultFrame | undefined> {
-    const answer = await this.#ask((id) => ({ type: "peer_put", id, to: encodeBase64url(to), item: encodeBase64url(envelope) }));
+  /** `peer_put` (rule 78): the sealed item to the relay, which makes the route's call as this account; undefined with no tunnel or no answer. `unsent` is
+   * told when no tunnel took it, so that it never left this computer. */
+  async hand(to: Uint8Array, envelope: Uint8Array, unsent?: () => void): Promise<PeerPutResultFrame | undefined> {
+    const answer = await this.#ask((id) => ({ type: "peer_put", id, to: encodeBase64url(to), item: encodeBase64url(envelope) }), unsent);
     return answer?.type === "peer_put_result" ? answer : undefined;
   }
 
@@ -64,7 +65,7 @@ export class HomePeerLine {
     }
   }
 
-  #ask(frame: (id: number) => PeerToRelayFrame): Promise<PeerToHomeFrame | undefined> {
+  #ask(frame: (id: number) => PeerToRelayFrame, unsent?: () => void): Promise<PeerToHomeFrame | undefined> {
     const id = this.#next;
     this.#next = this.#next >= MAX_NUMBER ? 1 : this.#next + 1;
     return new Promise((resolve) => {
@@ -76,6 +77,7 @@ export class HomePeerLine {
       if (!this.#sides.send(frame(id))) {
         this.#waiting.delete(id);
         clearTimeout(timer);
+        unsent?.();
         resolve(undefined);
       }
     });

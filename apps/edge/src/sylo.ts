@@ -370,6 +370,7 @@ import {
 } from "@sylo/protocol/client/preapproval";
 import { REMINDERS_MINOR } from "@sylo/protocol/client/reminders";
 import { REMOTE_CALL_MS } from "@sylo/protocol/client/remote-budget";
+import type { PeersReason } from "@sylo/protocol/client/requests";
 import { personNameProblem } from "@sylo/protocol/client/session";
 import { soonest, type ToDo } from "@sylo/protocol/client/to-do";
 import { codeOf } from "@sylo/protocol/client/typed-code";
@@ -798,6 +799,8 @@ import { PagesDesk } from "./pages.ts";
 import { ALARM_LIMITS, PASS_LIMITS, PassBudget } from "./pass-budget.ts";
 import type { PeerAnswer } from "./peer-store.ts";
 import { PeersDesk } from "./peers.ts";
+import { PeersAsks } from "./peers-asks.ts";
+import { makeItemRecords } from "./peers-outbox.ts";
 import { phoneCallFromSylo } from "./phone/call-stub.ts";
 import type { PhoneTurn } from "./phone/desk.ts";
 import { phoneLineFor, telnyxClient } from "./phone/line.ts";
@@ -1144,6 +1147,12 @@ const CARD_TURNS_KEPT = 8;
  * the refusal that ended a read-back's owing (`historyIsOwn`).
  */
 const FRESH_START_KEY = "freshStart";
+/**
+ * Whether what the person sent another person is still to be read back from the backend (`#restorePeerItems`): `true` from the first look at an empty storage,
+ * before anything is read, and `false` once it was read. It holds no history up, and nothing the history comes to ends it. A package carries it, as it carries
+ * `freshStart` and the records themselves: a Sylo that moves while it is owed reads them back where it moved to.
+ */
+const PEER_ITEMS_OWED_KEY = "peopleItemsOwed";
 /** Set while a sticker award may be owed: a fact was seen and its award not yet written (stickers.ts, `owing`). It holds no id. */
 const STICKERS_OWED_KEY = "stickers.owed";
 /**
@@ -1974,6 +1983,8 @@ export class Sylo extends DurableObject<SyloEnv> {
   #alarmDrive: Driving | undefined;
   /** The keys' arrivals, one after another (`#unlocked`). */
   #unlocking: Promise<void> = Promise.resolve();
+  /** Whether what the person sent another person is being read back now (`#restorePeerItems`). */
+  #readingPeerItems: boolean = false;
   /** The history being restored, while it is. */
   #restoring: Promise<void> | undefined;
   /** How often each recent message failed to be kept before its ack, by its client's id (`#notKept`). */
@@ -2268,6 +2279,12 @@ export class Sylo extends DurableObject<SyloEnv> {
   #podLoginsStore: PodLogins | undefined;
   /** The route between two people's Sylos (./peers.ts), made at first use: its lists, what other Sylos put here, and what this one sends. None for a relay or a dev user. */
   #peersDesk: PeersDesk | undefined;
+  /** What the devices are asked for the `peers` secret with, by reason (./peers-asks.ts). */
+  readonly #peersAsks = new PeersAsks({
+    newId: () => crypto.randomUUID(),
+    tell: (frame) => this.#sendToClients(frame, (socket) => this.#hearsPeersAsks(socket)),
+    log: (event, fields) => this.#log(event, fields),
+  });
   /** The Hub's skills as this build carries them, read once per activation (commands spec, rules 180 to 189). */
   readonly #skills: SkillsDesk;
   /** The Hub tool apps the person added, each in an isolate of its own (apps spec, rules 15 to 22). */
@@ -2603,6 +2620,8 @@ export class Sylo extends DurableObject<SyloEnv> {
       log: this.#log,
     });
     this.#music = this.#newMusic();
+    // The records of what the person sent another person, which a package carries: made with the object, as its other packaged tables are.
+    makeItemRecords(ctx.storage.sql);
     this.#noteSearches = new NoteSearches(ctx.storage.kv);
     this.#recallRing = recallRingFor(env, ctx.storage);
     this.#devClock = devClockOf(env, ctx.storage);
@@ -4011,6 +4030,9 @@ export class Sylo extends DurableObject<SyloEnv> {
     });
     await step("music", ALARM_STEP_MS, async () => {
       await this.#music?.wake();
+    });
+    await step("peers", ALARM_STEP_MS, async () => {
+      await this.#peers()?.outbox.run();
     });
     await step("storage", ALARM_STEP_MS, async () => {
       const overage = this.#storageOverage;
@@ -10788,10 +10810,10 @@ export class Sylo extends DurableObject<SyloEnv> {
    */
   async #session(socket: WebSocket, frame: SessionFrame): Promise<void> {
     const sealed = this.#sealed;
-    if (sealed === undefined) {
+    if (sealed === undefined || this.#refusesReason(socket, sealed, frame)) {
       return;
     }
-    const opened = await sealed.keys.openSession(bytesOf(frame.intent), bytesOf(frame.sealedKeys), this.#headSource());
+    const opened = await sealed.keys.openSession(bytesOf(frame.intent), bytesOf(frame.sealedKeys), this.#headSource(), [], frame.reason);
     if (!opened.ok) {
       this.#log("session.refused", { code: opened.code });
       this.#proofWatch.refused(socket, opened.code);
@@ -10803,7 +10825,7 @@ export class Sylo extends DurableObject<SyloEnv> {
       return;
     }
     this.#log("session.opened", { kind: opened.intent.kind, scopes: opened.intent.scopes.length });
-    this.#peersKeysCame(sealed, opened.intent);
+    this.#peersKeysCame(sealed, opened.intent, frame.reason);
     this.#plan?.opened();
     void this.#register(opened.intent);
     const back = this.#back;
@@ -10831,6 +10853,9 @@ export class Sylo extends DurableObject<SyloEnv> {
       // The device that signed it is in use (rule 256).
       this.#noticeSessions.saw(encodeBase64url(device), speaks(speechOf(socket), "notice_session"));
       this.#companions?.sessionTaken(device);
+      this.#tellPeersAsks(socket);
+      // With the session's keys what the outbox noted without them goes into its records, and what waits for the `peers` secret is asked for.
+      void this.#peers()?.outbox.run();
     }
     if (opened.intent.kind === "session") {
       // A session intent is the device's word that it is in use: the per-person object keeps it as a last-seen stamp (key release spec, rule 20),
@@ -10939,6 +10964,8 @@ export class Sylo extends DurableObject<SyloEnv> {
     } finally {
       this.#restoring = undefined;
     }
+    // Not awaited: the person's messages and their syncs wait for nothing of it.
+    this.ctx.waitUntil(this.#restorePeerItems(sealed).catch((error: unknown) => this.#errors.report(error, "peers")));
     this.#leftAway();
     // Notes written before sources are given theirs once, before any is listed or counted in a sync (rule 370).
     await this.#sources.backfilled();
@@ -11019,6 +11046,7 @@ export class Sylo extends DurableObject<SyloEnv> {
     if (sealed.backend === undefined || session === undefined || historyIsOwn(this.ctx.storage.kv.get(FRESH_START_KEY))) {
       return;
     }
+    this.#owePeerItems();
     const latest = await this.#store.transcript.latestSeq();
     if (latest > 0) {
       // The person wrote before a read-back could complete: nothing is read into a conversation that holds messages, at this session or any later one.
@@ -11091,6 +11119,46 @@ export class Sylo extends DurableObject<SyloEnv> {
     // The first-run seed waits while a read-back is owed (`#readBackOwed`), and keys held since an earlier session wake no housekeeping to sweep it:
     // whatever this one came to, it looks again.
     this.#mepediaSeed.sweep();
+  }
+
+  #owePeerItems(): void {
+    if (this.ctx.storage.kv.get(PEER_ITEMS_OWED_KEY) === undefined) {
+      this.ctx.storage.kv.put(PEER_ITEMS_OWED_KEY, true);
+    }
+  }
+
+  /**
+   * Reads back what the person sent another person, where that is owed, at every session until it was read: after the history's own read-back and apart from it, so
+   * a refusal here holds no message up, and one for a session's spent budget is tried under a session that reads no history. What this storage made or changed
+   * since stays as it is.
+   */
+  async #restorePeerItems(sealed: Sealed): Promise<void> {
+    const session = sealed.keys.conversation();
+    const desk = this.#peers();
+    const owed = this.ctx.storage.kv.get(PEER_ITEMS_OWED_KEY) === true;
+    if (!owed || this.#readingPeerItems || sealed.backend === undefined || session === undefined || desk === undefined) {
+      return;
+    }
+    this.#readingPeerItems = true;
+    try {
+      if (!(await this.#register(session))) {
+        return;
+      }
+      this.#history ??= new History(sealed.store, sealed.keys, sealed.backend, this.#log);
+      const { records, code } = await this.#history.peerItems(session);
+      // Keys that went meanwhile leave out what they would have opened, as if it weren't there, so nothing is taken and it stays owed.
+      if (!sealed.keys.released().includes(session) || session.exp <= Date.now()) {
+        this.#log("peers.outbox", { step: "read_back", ok: false, code: "keys_dropped" });
+        return;
+      }
+      desk.outbox.restore(records);
+      if (code === undefined || finalRestore(code)) {
+        this.ctx.storage.kv.put(PEER_ITEMS_OWED_KEY, false);
+      }
+      this.#log("peers.outbox", { step: "read_back", ok: code === undefined, code, items: records.length });
+    } finally {
+      this.#readingPeerItems = false;
+    }
   }
 
   /**
@@ -12577,9 +12645,28 @@ export class Sylo extends DurableObject<SyloEnv> {
       refusesRoute: () => refusesPeerRoute(this.env),
       now: () => Date.now(),
       log: this.#log,
-      rekey: () => this.#rekey(),
+      rekey: () => {
+        this.#settlePeersAsks();
+        this.#rekeyForPeers();
+      },
+      waiting: () => this.#settlePeersAsks(),
+      wake: (at) => this.#setAlarm(at),
+      copies: sealed.store.copies,
+      contacts: async () => {
+        const session = sealed.keys.conversation();
+        if (sealed.backend === undefined || session === undefined) {
+          return undefined;
+        }
+        this.#history ??= new History(sealed.store, sealed.keys, sealed.backend, this.#log);
+        return this.#history.contactAccounts(session);
+      },
       // A relay's devices speak no `contacts` to it: they are told through their channels, by the computer's Sylo.
-      changed: () => (this.#relayMode ? undefined : this.#tellContacts()),
+      changed: () => {
+        if (!this.#relayMode) {
+          this.#tellContacts();
+          this.#settlePeersAsks();
+        }
+      },
       came: (item) => this.#sendToClients(item, (socket) => isSynced(socket) && speaks(speechOf(socket), "contacts") && this.#isFullDevice(socket)),
       ...(this.#relayMode
         ? {
@@ -12629,6 +12716,45 @@ export class Sylo extends DurableObject<SyloEnv> {
     });
   }
 
+  /** Whether a connection is told what the `peers` secret is asked for (client protocol, rule 1170): in sync, a full device's, and speaking `requests`. */
+  #hearsPeersAsks(socket: WebSocket): boolean {
+    return isSynced(socket) && speechOf(socket).caps.has("requests") && this.#isFullDevice(socket);
+  }
+
+  /** A `session` whose reason goes with no sub-intent that names `peers` is refused before any key of it is opened (client protocol, rule 1170). */
+  #refusesReason(socket: WebSocket, sealed: Sealed, frame: SessionFrame): boolean {
+    if (frame.reason === undefined || sealed.keys.asksForPeers(bytesOf(frame.intent))) {
+      return false;
+    }
+    trySend(socket, encodeServerFrame(errorFrame({ ok: false, code: "invalid_frame" }, SERVER_MINOR), speechOf(socket)));
+    return true;
+  }
+
+  /** The open requests to a connection its session just showed to be a full device's: one that was in sync before then hasn't heard of them. */
+  #tellPeersAsks(socket: WebSocket): void {
+    if (this.#hearsPeersAsks(socket)) {
+      for (const ask of this.#peersAsks.frames()) {
+        trySend(socket, encodeServerFrame(ask, speechOf(socket)));
+      }
+    }
+  }
+
+  #settlePeersAsks(): void {
+    const desk = this.#peersDesk;
+    // A relay's devices are asked by the computer's Sylo, through their channels.
+    if (desk !== undefined && !this.#relayMode) {
+      this.#peersAsks.settle(desk.waits());
+    }
+  }
+
+  /** A send waits for the secret: the devices are asked for a session as rule 1114 says, unless every connection there was told why it is asked for. */
+  #rekeyForPeers(): void {
+    const open = this.ctx.getWebSockets(CLIENT_TAG).filter((socket) => phaseOf(socket) === "open");
+    if (open.length === 0 || open.some((socket) => !this.#hearsPeersAsks(socket))) {
+      this.#rekey();
+    }
+  }
+
   /** The `contacts` frame again to every device in sync that speaks the capability (rule 1112): never to a companion's connection. */
   #tellContacts(): void {
     const desk = this.#peersDesk;
@@ -12648,7 +12774,7 @@ export class Sylo extends DurableObject<SyloEnv> {
       return [];
     }
     this.ctx.waitUntil(desk.activate().catch((error: unknown) => this.#errors.report(error, "peers")));
-    return [desk.frame()];
+    return [desk.frame(), ...(this.#isFullDevice(socket) && speechOf(socket).caps.has("requests") ? this.#peersAsks.frames() : [])];
   }
 
   /** A frame of the capability `contacts` from a device (rules 1112 to 1115): the codec refused it from a connection that doesn't speak it, and from a companion's. */
@@ -12683,7 +12809,7 @@ export class Sylo extends DurableObject<SyloEnv> {
    * A sub-intent that names `peers` came, which only a full device's key signs (crypto objects spec, rule 344): the one moment this Sylo opens what other
    * Sylos put here, and the secret a send waits for. Nothing is read at the backend under it, so it is registered nowhere (`#register`).
    */
-  #peersKeysCame(sealed: Sealed, intent: LiveIntent): void {
+  #peersKeysCame(sealed: Sealed, intent: LiveIntent, reason: PeersReason = "open"): void {
     // A sub-intent names exactly one pair (crypto objects spec, rule 68), so one that names `peers` names nothing else: the core refuses any other where it is decoded.
     if (!namesPeersAlone(intent)) {
       return;
@@ -12692,7 +12818,8 @@ export class Sylo extends DurableObject<SyloEnv> {
     if (desk === undefined) {
       sealed.keys.dropPeers();
     } else {
-      this.ctx.waitUntil(desk.keysCame().catch((error: unknown) => this.#errors.report(error, "peers")));
+      this.#peersAsks.released(reason);
+      this.ctx.waitUntil(desk.keysCame(reason).catch((error: unknown) => this.#errors.report(error, "peers")));
     }
   }
 

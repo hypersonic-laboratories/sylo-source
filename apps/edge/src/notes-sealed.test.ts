@@ -580,8 +580,9 @@ describe("an account's Sylo, sealed, and the person's notes", () => {
     trouble.listings = false;
     const reads = backend.reads.length;
     const { woke, device: next } = await sleepAndWake(person, again);
-    // Nothing is read, so no device is told of another store (the session's own sync names the one it holds), and the note it added is the one note it lists.
-    expect(backend.reads).toHaveLength(reads);
+    // No history is read, so no device is told of another store (the session's own sync names the one it holds), and the note it added is the one note it lists.
+    // What the person sent another person is apart from it and still owed: its one listing, of nothing, is the only read.
+    await vi.waitFor(() => expect(backend.reads.slice(reads).map((read) => read.items)).toEqual([[]]));
     expect(woke.filter((frame) => frame.type === "notes")).toEqual([{ type: "notes", store: empty, count: 1, changed: expect.any(Number) }]);
     const page = pageOf(await ask(next, { type: "notes_list", requestId: "list-1" }));
     expect(page.store).toBe(empty);

@@ -5,7 +5,7 @@
 // What this leaves untested: a card and a line statement made by a real phone (the native core's own tests hold those), a rotation of the account's own chain
 // with its link (the rotation vectors' chains hold no key a test can sign with: ./peers.test.ts checks what the desk does at one), and a Sylo on the person's
 // computer (rule 48: ./two-people-home.test.ts).
-import { runInDurableObject } from "cloudflare:test";
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import cryptoModule from "@sylo/crypto/sylo_crypto.wasm";
 import type { StreamFn } from "@sylo/loop/agent-run";
@@ -15,6 +15,7 @@ import { CAPS_MINOR } from "@sylo/protocol/client/caps";
 import type { ContactsFrame, PeerItemFrame, PeerResultFrame, ServerFrame } from "@sylo/protocol/client/frames";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PeerAnswer } from "./peer-store.ts";
+import { PeersDesk } from "./peers.ts";
 import { servicesFor } from "./services/choose.ts";
 import { peerRoute } from "./services/peers.ts";
 import { type Sylo, syloStub } from "./sylo.ts";
@@ -276,6 +277,67 @@ describe.skipIf(testBuild() === undefined)("a hello between two people's Sylos",
     expect(listed.frame).toMatchObject({ type: "peer_items", items: [{ kind: "hello", from: ana.id, id: sent.id }] });
     sender.device.close();
     receiver.device.close();
+  });
+
+  it("takes a reason only from a connection that says `requests`: another's is an invalid frame, and nothing of the session is used", async () => {
+    const made = await world(2);
+    const ana = person(made, 0);
+    const sender = await online(ana);
+    sender.device.send({ ...ana.peersIntent(sender.activationKey), reason: "send" });
+    const answer = await sender.device.until((frame) => frame.type === "error");
+    expect(answer.frame).toMatchObject({ code: "invalid_frame" });
+    expect((await held(ana)).some((each) => each.scope === "peers")).toBe(false);
+    sender.device.close();
+  });
+
+  it("the object's alarm puts a kept item again with no key and no turn, and it waits sealed at the other person's Sylo", async () => {
+    holdClock(Date.now());
+    const made = await world(2);
+    const [ana, ben] = [person(made, 0), person(made, 1)];
+    const sender = await online(ana);
+    await pin(sender, ana, ben);
+    sender.device.close();
+    // The outbox of the object itself, filled by a desk beside it on the same storage, whose route is down: no command keeps an item yet.
+    await runInDurableObject(stubOf(ana.name), async (_instance, state) => {
+      const keys = new SyloKeys(cryptoModule, "local", ana.account, state.storage);
+      const heads = async (): Promise<readonly Uint8Array[]> => ana.person.heads;
+      const desk = new PeersDesk({
+        storage: state.storage,
+        keys,
+        backend: {
+          peopleSelf: async () => ({ ok: true, body: { blocks: [], restricted: false, terms_ok: true, card: b64(ana.card()) } }),
+          person: async () => ({
+            ok: true,
+            body: { account: ben.id, first: b64(ben.line[0] ?? new Uint8Array()), line: ben.line.map(b64), card: b64(ben.card()), at: 1 },
+          }),
+        },
+        route: { put: async () => ({ answer: "busy" }) },
+        heads: () => heads,
+        refusesRoute: () => false,
+        now: () => Date.now(),
+        log: () => undefined,
+        rekey: () => undefined,
+        waiting: () => undefined,
+        wake: (at) => void state.storage.setAlarm(at),
+        changed: () => undefined,
+        came: () => undefined,
+      });
+      const take = async (frame: { readonly intent: string; readonly sealedKeys: string }): Promise<void> => {
+        const [intent, sealed] = [decodeBase64url(frame.intent), decodeBase64url(frame.sealedKeys)];
+        expect(await keys.openSession(intent ?? new Uint8Array(), sealed ?? new Uint8Array(), heads)).toMatchObject({ ok: true });
+      };
+      await take(ana.person.session(keys.activationKey));
+      expect(await desk.outbox.keep({ kind: "ask", to: ben.account, text: "Are the plants alive", after: 0 })).toMatchObject({ ok: true });
+      await take(ana.peersIntent(keys.activationKey));
+      await desk.keysCame("send");
+      expect(state.storage.sql.exec("SELECT put FROM peer_outbox WHERE envelope IS NOT NULL").toArray()).toEqual([{ put: 1 }]);
+    });
+    expect(await rows(ben, "SELECT * FROM peer_items").catch(() => [])).toEqual([]);
+    holdClock(Date.now() + MINUTE);
+    await runDurableObjectAlarm(stubOf(ana.name));
+    await vi.waitFor(async () => expect(await rows(ben, "SELECT sender FROM peer_items")).toHaveLength(1));
+    expect(await stored(ben)).not.toContain("plants");
+    expect(await stored(ana)).not.toContain("plants");
   });
 
   it("answers a blocked sender, and one that isn't admitted, exactly as any other, byte for byte, and counts nothing of theirs", async () => {

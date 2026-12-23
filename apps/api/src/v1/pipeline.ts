@@ -19,7 +19,7 @@ import {
   SLACK_ACCOUNT,
   slackCaller,
 } from "@sylo/protocol/api/routes";
-import { activationHeaders, hostHeaders, PROOF_HEADER, serviceHeaders } from "@sylo/protocol/api/service";
+import { activationHeaders, BODY_DIGEST_HEADER, hostHeaders, PROOF_HEADER, serviceHeaders } from "@sylo/protocol/api/service";
 import { decodeBase64url } from "@sylo/protocol/base64url";
 import type pg from "pg";
 import { type Session, sessionById, toHour } from "../auth/sessions.ts";
@@ -58,7 +58,8 @@ import { webDeviceRefusal } from "./web-device.ts";
 const PROOF_SKEW_MS = 60_000;
 const BEARER = /^Bearer ([\x21-\x7e]{1,1024})$/;
 const RULE_11_HEADERS = Object.values(serviceHeaders);
-// The SHA-256 of no bytes: the body rule 15's steps 1 and 2 are judged with, as they need none.
+const DIGEST_BYTES = 32;
+// The SHA-256 of no bytes: what rule 15's steps 1 and 2 are judged with for a request that names no digest, as they need none.
 const EMPTY_BODY_DIGEST = heldBody(new Uint8Array(), "digest").digest;
 
 /** What a route's own checks get, once rule 10's steps 1 to 11 passed. */
@@ -255,8 +256,8 @@ export async function handleV1(incoming: IncomingMessage, outgoing: ServerRespon
  * Rule 10, to the route's answer. Steps 1 to 7 here: the request as it came, then whose it is. Every credential the headers carry is checked
  * before a byte of the body is read, and no byte is kept until they pass: a declared length past the limit is step 3 at once, and a chunked
  * body under a refused credential is read to nowhere, capped, to tell step 3 from the refusal. A service request's signature covers its body's
- * SHA-256, which no header carries, so only its steps 1 and 2 come from the headers alone: the body is read, up to its route's limit, before
- * the signature is checked, and a route no handler serves is answered 503 with its body read to nowhere.
+ * SHA-256, which its `Sylo-Body-Digest` names (rule 11), so all of rule 15 and step 7 come first too, and the body is then checked against it.
+ * From a caller deployed before that header, only rule 15's steps 1 and 2 do: its body is read, up to the route's limit, before the signature.
  */
 export async function checkRequest(raw: RawRequest, deps: PipelineDeps): Promise<Outcome> {
   const { method, target, headers } = raw;
@@ -348,8 +349,7 @@ async function accountlessRequest(raw: RawRequest, matched: MatchedRoute, deps: 
   const { route } = matched;
   const at = { route: route.name, caller: kind };
   const now = deps.now();
-  const signed = { method: raw.method, target: raw.target, headers: raw.headers, now };
-  const early = serviceHeadersRefusal(deps, { ...signed, bodyDigest: EMPTY_BODY_DIGEST });
+  const early = await earlyService(deps, { method: raw.method, target: raw.target, headers: raw.headers, now }, (service) => Promise.resolve(service));
   if ("code" in early) {
     return { answer: await refusedUnread(raw, route.bodyLimit, refusal(early.code)), ...at };
   }
@@ -361,7 +361,7 @@ async function accountlessRequest(raw: RawRequest, matched: MatchedRoute, deps: 
   if (body === "too_large") {
     return { answer: refusal("too_large"), ...at };
   }
-  const verified = await verifyService(deps, { ...signed, bodyDigest: body.digest });
+  const verified = await early.over(body.digest);
   if ("code" in verified) {
     return { answer: refusal(verified.code), ...at };
   }
@@ -704,8 +704,8 @@ export async function verifyService(
 }
 
 /**
- * Rule 10's step 6 as far as it needs no body: an app request's token and session, a service request's rule 15 steps 1 and 2, and a host
- * request's rule 158 steps 1 to 5. Every one of them is checked before a byte of the body is read.
+ * Rule 10's step 6 as far as it needs no body: an app request's token and session, a service request's rule 15 and account, and a host request's
+ * rule 158 steps 1 to 5. Every one of them is checked before a byte of the body is read.
  */
 async function earlyActor(
   deps: PipelineDeps,
@@ -717,7 +717,7 @@ async function earlyActor(
     readonly now: number;
     readonly route: RouteName;
   },
-): Promise<Actor | { readonly ok: true } | { readonly host: PendingHost }> {
+): Promise<Actor | { readonly service: PendingService<Acting> } | { readonly host: PendingHost }> {
   const { headers, now } = request;
   if (caller === "app") {
     return appUser(deps, headers, { now, route: request.route });
@@ -726,35 +726,58 @@ async function earlyActor(
     const pending = await hostUser(deps, headers, now);
     return "code" in pending ? pending : { host: pending };
   }
-  return serviceHeadersRefusal(deps, { method: request.method, target: request.target, headers, bodyDigest: EMPTY_BODY_DIGEST, now });
+  const service = await earlyService(deps, { method: request.method, target: request.target, headers, now }, (verified) => serviceUser(deps, verified));
+  return "code" in service ? service : { service };
 }
 
 // Rule 10's step 6 once the body is read: a service request's signature over it, or a host request's proof (rule 158's steps 6 and 7).
 async function bodyActor(
   deps: PipelineDeps,
-  early: Acting | { readonly ok: true } | { readonly host: PendingHost },
+  early: Acting | { readonly service: PendingService<Acting> } | { readonly host: PendingHost },
   matched: MatchedRoute,
   signed: Signed,
 ): Promise<Actor> {
   if ("user" in early) {
     return early;
   }
-  return "host" in early ? hostActor(deps, early.host, matched, signed) : serviceUser(deps, signed);
+  return "host" in early ? hostActor(deps, early.host, matched, signed) : early.service.over(signed.bodyDigest);
 }
 
-// Rule 15's steps 1 and 2, which need no body: the core judges the headers with an empty body, and only a refusal from those steps counts
-// here (any later step needs the real body).
-function serviceHeadersRefusal(deps: PipelineDeps, request: Signed): { readonly code: ServiceRefusal } | { readonly ok: true } {
-  const verified = verifyHeaders(deps, request);
-  return !verified.ok && HEADER_REFUSALS.includes(verified.code) ? { code: verified.code as ServiceRefusal } : { ok: true };
+/** A service request whose headers passed what can be checked without its body: who it acts for once the body's own SHA-256 is known. */
+interface PendingService<T> {
+  over(bodyDigest: Uint8Array): Promise<T | ActorRefusal>;
 }
 
-// Rule 15, then rule 10's step 7: the user whose account the request names.
-async function serviceUser(deps: PipelineDeps, request: Signed): Promise<Actor> {
-  const verified = await verifyService(deps, request);
-  if ("code" in verified) {
-    return verified;
+/**
+ * Rule 15 before the body is read, then `next`, what follows it. A request that names its body's SHA-256 is checked whole, the nonce included, and
+ * its body has only to match; one that names none is judged on steps 1 and 2 with an empty body, and on the rest once the body is read.
+ */
+async function earlyService<T extends object>(
+  deps: PipelineDeps,
+  request: Omit<Signed, "bodyDigest">,
+  next: (verified: VerifiedService) => Promise<T | ActorRefusal>,
+): Promise<ActorRefusal | PendingService<T>> {
+  const over = async (bodyDigest: Uint8Array): Promise<T | ActorRefusal> => {
+    const verified = await verifyService(deps, { ...request, bodyDigest });
+    return "code" in verified ? verified : next(verified);
+  };
+  if (!request.headers.has(BODY_DIGEST_HEADER)) {
+    const verified = verifyHeaders(deps, { ...request, bodyDigest: EMPTY_BODY_DIGEST });
+    return !verified.ok && HEADER_REFUSALS.includes(verified.code) ? { code: verified.code as ServiceRefusal } : { over };
   }
+  const named = decodeBase64url(single(request.headers, BODY_DIGEST_HEADER) ?? "");
+  if (named?.length !== DIGEST_BYTES) {
+    return { code: "service_auth_malformed" };
+  }
+  const actor = await over(named);
+  if ("code" in actor) {
+    return actor;
+  }
+  return { over: async (bodyDigest) => (Buffer.compare(named, bodyDigest) === 0 ? actor : { code: "bad_signature" }) };
+}
+
+// Rule 10's step 7: the user whose account a verified service request names.
+async function serviceUser(deps: PipelineDeps, verified: VerifiedService): Promise<Actor> {
   const user = await userByAccount(deps.pool, verified.account);
   return user === undefined ? { code: "unknown_account" } : { user, identity: null, intent: verified.intent };
 }

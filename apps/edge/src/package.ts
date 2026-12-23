@@ -53,7 +53,7 @@ import { PEER_KEY_PREFIX } from "./peer-store.ts";
  * raises it by one, saves the new layout beside the old in `package-fixtures/`, and gives the old version its step in `MIGRATIONS` if the
  * desks' own setup can't bring it forward alone (package-layout.test.ts fails until it is done).
  */
-export const STORAGE_VERSION = 40;
+export const STORAGE_VERSION = 41;
 
 /** The format of the frames inside the parts, which the header says; this code reads only its own. */
 const FORMAT = 1;
@@ -106,7 +106,8 @@ const MAX_PARTS = 1024;
  * a package must never give an object; and the copies of "On its own" logins (src/pod-logins.ts, client protocol rule 1092), which a device made from its Vault and
  * puts again at its next session, so a restored or moved object holds none until it does, and the day's count of logins made (`pod_makes`), which a restore starts again;
  * and what the route between two people's Sylos keeps (src/peers.ts, the people spec's rules 39 to 45): the blocked, muted and contacts lists, the sealed items other
- * Sylos put here, the ids taken from each sender, the senders' counts, the ids it opened and the `hello`s that came. Whoever made a package could write any list or
+ * Sylos put here, the ids taken from each sender, the senders' counts, the ids it opened and the `hello`s that came; and what waits to be sent (src/peers-outbox.ts, rules 66
+ * and 68), made again from the records of `people_items`, which a package does carry. Whoever made a package could write any list or
  * count, so none is carried and none is taken: the importer's own stay, the blocks come back from the backend at the next activation, and a device signs each pin
  * again. Neither exported nor replaced on import.
  */
@@ -139,6 +140,9 @@ const OWN_TABLES: readonly string[] = Object.freeze([
   "peer_handed",
   "peer_told_blocks",
   "peer_staged",
+  "peer_cards",
+  "peer_outbox",
+  "peer_waits",
 ]);
 /** The table an import holds what a package's parts opened to in, until it replaces the storage from it (`importPackage`). */
 export const IMPORT_TABLE = "package_import";

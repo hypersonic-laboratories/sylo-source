@@ -404,9 +404,14 @@ export class CurrentDevice {
         }
         return device === undefined ? undefined : signerOf(device).session(activationKey);
       },
-      subIntent: (activationKey, scope) => {
+      subIntent: (activationKey, scope, confirmed, reason) => {
         const device = this.#current;
-        return device === undefined ? undefined : signerOf(device).subIntent?.(activationKey, scope);
+        return device === undefined ? undefined : signerOf(device).subIntent?.(activationKey, scope, confirmed, reason);
+      },
+      peers: {
+        acted: () => this.#current?.peersMoments.acted(),
+        front: (inFront) => this.#current?.peersMoments.front(inFront),
+        dueAt: (reason) => this.#current?.peersMoments.dueAt(reason),
       },
       // a proven connection's nonce and checks are the current device's, on its own instance, and go with it
       connection: {

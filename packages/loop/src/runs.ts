@@ -75,7 +75,7 @@ import {
 } from "./agent-run.ts";
 import { TAPPABLE_ASK_HINT, TAPPABLE_ASK_MESSAGE } from "./ask-answers.ts";
 import { mayCommit } from "./ask-ledger.ts";
-import { pictureExtras } from "./attachment-turn.ts";
+import { handedPictures, photoIds, pictureExtras } from "./attachment-turn.ts";
 import { foldedSteps } from "./browser-context.ts";
 import { BrowserWatch, type Stuck, WATCH_TIMES, type WatchTimes } from "./browser-watch.ts";
 import {
@@ -1184,6 +1184,8 @@ interface Live {
   appAsk?: true | undefined;
   /** The mail your Sylo passed on from a turn that was the person's own and had read no outside content, by id. Memory only. */
   ownRelays?: ReadonlySet<number>;
+  /** The photos a piece of mail brings a task that is working, by the mail's id. Memory only, until its next launch, which shows them from its checkpoint. */
+  givenPhotos?: ReadonlyMap<number, readonly string[]> | undefined;
   /** The question it last asked the person, until their answer is taken. Memory only. */
   question?: string | undefined;
   /**
@@ -2433,7 +2435,7 @@ export class Runs<C> {
     // One ask, one task: a start the plan already made for this message answers here, before the device is asked anything.
     const made = this.#alreadyStarted(request, startedBy, intake);
     if (made?.same === true) {
-      return this.#alreadyView(made.live);
+      return this.#exclusively("already", () => this.#alreadyView(made.live, request.pictures));
     }
     // A task one job of a split message starts is handed that job's words: the message's other jobs are other tasks', not its own.
     const planned = intake?.executing === true && intake.words !== "" ? intake.words : undefined;
@@ -2448,7 +2450,7 @@ export class Runs<C> {
       // Asked again under the lock: the plan's task may have gone, or acted, while the device was asked.
       const first = this.#alreadyStarted(request, startedBy, intake);
       if (first !== undefined && (first.same || first.live.acted === true)) {
-        return this.#alreadyView(first.live);
+        return await this.#alreadyView(first.live, request.pictures);
       }
       // The plan started it in another place and it has done nothing yet: it gives way to the place the turn asked for, ended with no line of its own, so the
       // message has one task, not two.
@@ -2600,9 +2602,42 @@ export class Runs<C> {
     return [...ours, ...others].some((word) => (!ours.has(word) || !others.has(word)) && /[\d.]/u.test(word));
   }
 
-  /** The view of a task already started for the message, which the start answers in place of a second one. */
-  async #alreadyView(live: Live): Promise<RunView> {
-    return { ...(await this.#view(live)), already: true };
+  /** The view of a task already started for the message, which the start answers in place of a second one; the photos that start named are given to the task. */
+  async #alreadyView(live: Live, pictures: readonly string[] | undefined): Promise<RunView> {
+    if (pictures === undefined) {
+      return { ...(await this.#view(live)), already: true };
+    }
+    await this.#givePictures(live, pictures);
+    return { ...(await this.#view(live)), already: true, given: true };
+  }
+
+  /**
+   * Gives a going task photos of the person's: its checkpoint keeps them for every launch from here on, and one working now is handed them as a steer hands words. One
+   * that is stopping to wait is not steered, since mail would answer what it waits on: it sees them as it goes on. Called under the runs' lock, which a launch holds too.
+   */
+  async #givePictures(live: Live, pictures: readonly string[]): Promise<void> {
+    const { runId } = live.run;
+    const stored = this.#running.has(runId) ? undefined : await this.#checkpoint(runId);
+    const running = this.#running.get(runId);
+    const saved = running?.checkpoint ?? stored;
+    if (saved === undefined || saved.end !== undefined || this.#live.get(runId) !== live || this.#settling.has(runId)) {
+      throw await this.#notGoing(runId);
+    }
+    const has = saved.pictures ?? [];
+    const fresh = pictures.filter((id) => !has.includes(id));
+    if (fresh.length === 0) {
+      return;
+    }
+    const checkpoint = { ...saved, pictures: [...has, ...fresh] };
+    if (running === undefined) {
+      await this.#putCheckpoint(runId, checkpoint);
+      return;
+    }
+    running.checkpoint = checkpoint;
+    await this.#write(running);
+    if (saved.asked === undefined && saved.hostWait === undefined && live.control !== true) {
+      await this.#relay(runId, PHOTOS_GIVEN, undefined, false, fresh);
+    }
   }
 
   /**
@@ -2653,6 +2688,7 @@ export class Runs<C> {
         ...(wait ? { roomWait: true as const } : {}),
         ...watchMark(request),
         ...linksMark(request),
+        ...picturesMark(request),
       }),
     );
     const queued = this.#queuedAtStart(request, browser, wait);
@@ -2925,7 +2961,7 @@ export class Runs<C> {
    * unread, and the conversation is told so (`#returnMail`), so "passed on" never turns into words that vanished. A run whose browser the person
    * holds takes them when that is handed back, which needs the lock, so that part is done in its turn and not waited on.
    */
-  async #relay(runId: string, text: string, answering?: number, own = false): Promise<RunView> {
+  async #relay(runId: string, text: string, answering?: number, own = false, pictures?: readonly string[]): Promise<RunView> {
     const live = this.#live.get(runId);
     if (live === undefined) {
       throw await this.#notGoing(runId);
@@ -2957,6 +2993,9 @@ export class Runs<C> {
     }
     if (own) {
       live.ownRelays = new Set(live.ownRelays).add(mail.id);
+    }
+    if (pictures !== undefined) {
+      live.givenPhotos = new Map(live.givenPhotos).set(mail.id, pictures);
     }
     await this.#handOn(runId);
     return this.#view(live);
@@ -2998,7 +3037,7 @@ export class Runs<C> {
       return;
     }
     // Refused once the run is answering or ending: the mail stays, for its next launch or, once it has ended, for the turns.
-    agent.steer(await this.#inputs(await this.#host.mail.pending(runId)));
+    agent.steer(await this.#inputs(await this.#host.mail.pending(runId), this.#live.get(runId)?.givenPhotos));
     if (this.#running.get(runId)?.agent !== agent && this.#live.has(runId)) {
       // It closed meanwhile, between two slices or to wait: the next launch takes the mail.
       this.#host.driveAt(this.#host.now());
@@ -5176,10 +5215,12 @@ export class Runs<C> {
     const slots = prepared?.slots;
     const hub = browser || resume !== undefined ? undefined : this.#hubLine(runId);
     phase("history");
-    const [known, history] = await Promise.all([
+    const [known, chat] = await Promise.all([
       resume === undefined ? this.#knownFor(live, saved.brief, browser) : undefined,
       this.#chatHistory(live, saved.historyTo, saved.open === undefined),
     ]);
+    const history = [...chat, ...givenPictures(saved, chat)];
+    live.givenPhotos = undefined;
     let steps = resume?.steps ?? 0;
     phase("prompt");
     const prompt = this.#promptFor(saved, browser, tool, slots);
@@ -5457,11 +5498,11 @@ export class Runs<C> {
   }
 
   /** A run's mail as the model reads it, each of the person's own messages with their reaction on it, if they set one. */
-  async #inputs(mail: readonly RunMail[]): Promise<RunInput[]> {
+  async #inputs(mail: readonly RunMail[], photos?: Live["givenPhotos"]): Promise<RunInput[]> {
     const seqs = mail.flatMap((letter) => (letter.from === "person" && letter.seq !== undefined ? [letter.seq] : []));
     const reader = this.#host.reactions;
     const set = seqs.length === 0 || reader === undefined ? [] : await reader.between(Math.min(...seqs), Math.max(...seqs));
-    return mail.map((letter) => asInput(letter, set));
+    return mail.map((letter) => withPhotos(asInput(letter, set), photos?.get(letter.id)));
   }
 
   /** Writes the run's newest checkpoint, one write at a time, so the last one written is the newest. */
@@ -6745,6 +6786,11 @@ function linksMark(source: { readonly links?: true }): Pick<RunCheckpoint, "link
   return source.links === true ? { links: true as const } : {};
 }
 
+/** The checkpoint member of a task started with pictures of the person's (`NewRun.pictures`). */
+function picturesMark(source: { readonly pictures?: readonly string[] }): Pick<RunCheckpoint, "pictures"> {
+  return source.pictures === undefined ? {} : { pictures: source.pictures };
+}
+
 /** The checkpoint member of a task whose starting turn had the watch's card open (`NewRun.watchCard`). */
 function watchMark(request: { readonly watchCard?: true }): Pick<RunCheckpoint, "watchCard"> {
   return request.watchCard === true ? { watchCard: true as const } : {};
@@ -7024,6 +7070,7 @@ function launchedCheckpoint(saved: RunCheckpoint, mail: readonly RunMail[]): Run
     ...barredMark(saved),
     ...watchMark(saved),
     ...linksMark(saved),
+    ...picturesMark(saved),
     ...keptPlace(saved),
     ...(saved.startedBy === undefined ? {} : { startedBy: saved.startedBy }),
     ...(asked !== undefined && saved.handover === true ? { handover: true } : {}),
@@ -7223,6 +7270,19 @@ function asInput(mail: RunMail, reactions: readonly SetReaction[] = []): RunInpu
   const text = mail.from === "relay" ? `From your conversation with them: ${mail.text}` : mail.text;
   const theirs = mail.from === "person" ? reactions.find((reaction) => reaction.from === "person" && reaction.seq === mail.seq) : undefined;
   return { seq: mail.id, text: theirs === undefined ? text : `${text}\n\n${ownReactionNote(theirs.emoji)}`, at: mail.at };
+}
+
+/** What a working task reads, and its steps show, when a second start of its message brings photos. */
+const PHOTOS_GIVEN = "Photos for this task.";
+
+/** The message that shows a task the photos it was given, after its `chat`; one a steer brought is in the run's own saved messages already. */
+function givenPictures(saved: RunCheckpoint, chat: readonly Message[]): Message[] {
+  return handedPictures(saved.pictures, [...chat, ...(saved.run?.messages ?? [])], saved.startedAt);
+}
+
+/** `input` with the photos its mail brings, each named by its id for the commands that take one. */
+function withPhotos(input: RunInput, photos: readonly string[] | undefined): RunInput {
+  return photos === undefined ? input : { ...input, text: `${input.text}\n\n${photoIds(photos)}`, pictures: photos };
 }
 
 /**

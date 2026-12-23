@@ -118,7 +118,7 @@ describe("the pictures and files a person attaches", () => {
       { type: "image", data: `${PICTURE_PREFIX}photo-1`, mimeType: "image/webp" },
     ]);
     const text = JSON.stringify(last?.content);
-    expect(text).toContain(`[photo: ${CANARY}-beach.png, 1568x1176]`);
+    expect(text).toContain(`[photo: ${CANARY}-beach.png, 1568x1176, id photo-1]`);
     expect(text).toContain(`[file: ${CANARY}-report.txt]`);
     expect(text).toContain("not the person's message to you");
     expect(text).toContain("sylo chat file --attachment file-1 --from 12000");

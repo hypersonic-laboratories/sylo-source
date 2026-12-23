@@ -23,7 +23,6 @@ import {
   changedPaths,
   checksProblems,
   everything,
-  FIRST_SHARD_SECONDS,
   frontendPerformanceIn,
   type NeedResult,
   narrowLockfile,
@@ -427,7 +426,7 @@ export function balancedFiles(root: string, run: PartRun, listed: readonly strin
   if (listed.length === 0 || run.shard === undefined) {
     throw new Error(`${run.name}: Vitest lists no test file for ${run.projects.join(", ")}`);
   }
-  return shardFiles(listed, readTimings(root)[partOf(run)] ?? {}, run.shard, run.affected === true ? FIRST_SHARD_SECONDS : 0);
+  return shardFiles(listed, readTimings(root)[partOf(run)] ?? {}, run.shard, run.firstHolds ?? 0);
 }
 
 /** What a part's run reads and starts, injected so a test runs one over a small repository without writing to this job's log. */
@@ -461,7 +460,7 @@ export function runPart(root: string, run: PartRun, { git, retry }: PartIo = par
   }
   const files = run.balanced === true ? balancedFiles(root, run, affected?.files) : affected?.files;
   if (files?.length === 0) {
-    say(`${run.name}: the balance gave this shard no file, which happens only when the part has fewer files than shards.`);
+    say(`${run.name}: the balance gave this shard no file: the part has fewer files than shards, or the first shard has its static steps instead.`);
     return 0;
   }
   const args = partArgs(root, run, files);

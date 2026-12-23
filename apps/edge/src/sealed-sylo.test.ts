@@ -488,6 +488,7 @@ describe("an account's Sylo, sealed", () => {
     // The storage lost, as no path in production does: the object starts with nothing, and no fresh start was asked for.
     await runInDurableObject(stub, (_instance, state) => state.storage.deleteAll());
     await restart(person.name);
+    const before = backend.reads.length;
     const again = await connect(person.name);
     const reopened = await again.open(0);
     expect(reopened[0]).toMatchObject({ type: "welcome", latestSeq: 0 });
@@ -496,8 +497,10 @@ describe("an account's Sylo, sealed", () => {
     expect(synced.flatMap((frame) => (frame.type === "message" ? [frame.text] : []))).toEqual(["Keep this", "Kept for you."]);
     // The messages, then the erasures, the notes, the pages, the sources, the pasted words of imports, the profile, the setting for what Sylo
     // keeps, the brief and the autonomy level, of which there are none, the sticker book, which nothing has earned, the to-do list the first
-    // wake seeded, and the journal's entries and days and the Journal's items and period summaries, of which there are none.
-    expect(backend.reads.slice(-16).map((read) => read.items.length)).toEqual([2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0]);
+    // wake seeded, and the journal's entries and days, the Journal's items and period summaries and what the person sent another person, of which
+    // there are none.
+    await vi.waitFor(() => expect(backend.reads.length).toBeGreaterThanOrEqual(before + 17));
+    expect(backend.reads.slice(before).map((read) => read.items.length)).toEqual([2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0]);
   });
 
   it("answers a side thread's message in that thread, and restores both with it from the backend", async () => {

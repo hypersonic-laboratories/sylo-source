@@ -6,6 +6,7 @@ import { MAX_END_ITEMS, MAX_END_LINE } from "@sylo/protocol/client/journal";
 import { MAX_TASK_EMOJI } from "@sylo/protocol/client/task-emoji";
 import { type Call, CommandError, defineCommand, defineNamespace, defineRouted, type Namespace, type Route } from "../command.ts";
 import {
+  type Attachments,
   type Browser,
   type ChromeWindow,
   httpsOriginIn,
@@ -19,6 +20,7 @@ import {
   type SyloContext,
   siteName,
 } from "../context.ts";
+import { MAX_FLAG_ITEMS } from "../definition.ts";
 import type { ModelError } from "../output.ts";
 import { type PartAsked, type PartRefusal, readPart } from "../result-shape.ts";
 import { codePointLength } from "../text.ts";
@@ -37,7 +39,7 @@ export const taskStart = defineCommand(
     action: "start",
     summary: "Start a task that works in the background and reports back to you.",
     description:
-      "Returns with the task's id, at once but for --open, which waits up to 30 s for the browser to open; the conversation carries on while it works. Several tasks go at once; one started past that waits and starts by itself: start it anyway and tell them it waits. With --browser it works in your browser on the sites themselves, such as to fill a form or reach a checkout. With --open it opens a browser for them to use themselves.",
+      "Returns with the task's id, at once but for --open, which waits up to 30 s for the browser to open; the conversation carries on while it works. Several tasks go at once; one started past that waits and starts by itself: start it anyway and tell them it waits. With --browser it works on the sites themselves, such as to fill a form or reach a checkout.",
     gate: "write",
     flags: [
       { name: "title", type: "string", description: "A few words for the person about what it does.", required: true, maxLength: 80 },
@@ -50,7 +52,7 @@ export const taskStart = defineCommand(
       {
         name: "emoji",
         type: "string",
-        description: "One emoji for the task, such as 🔎 for research or ✈️ for flights: it shows beside the title everywhere. Give one for every task.",
+        description: "One emoji for the task, such as ✈️ for flights: it shows beside the title everywhere. Give one for every task.",
         maxLength: MAX_TASK_EMOJI * 2,
       },
       { name: "browser", type: "boolean", description: "Work in your browser, on the sites themselves: for what a page read or a search can't do." },
@@ -87,14 +89,20 @@ export const taskStart = defineCommand(
         type: "boolean",
         description: "Beside one on the same site, when they asked for two.",
       },
+      {
+        name: "picture",
+        type: "string",
+        description: "A photo of theirs it needs to see, by the id its line gives.",
+        maxLength: 64,
+        maxItems: MAX_FLAG_ITEMS,
+      },
       { name: "page", type: "boolean", description: "One page, made at the start.", hidden: true },
     ],
     output: { maxChars: 420 },
     examples: [
       {
-        command:
-          'sylo task start --emoji ✈️ --title "Finding flights to Lisbon" --brief "Direct flights from London to Lisbon on 14 November, mornings, under 200 euros."',
-        description: "Look for flights while the conversation goes on.",
+        command: 'sylo task start --emoji ✈️ --title "Finding flights to Lisbon" --brief "Direct, London to Lisbon, 14 November, mornings, under 200 euros."',
+        description: "In the background.",
       },
       {
         command: 'sylo task start --browser --emoji 🍽️ --title "Booking a table at Lume" --brief "Book a table for 2 at Lume on Friday at 8pm, on their site."',
@@ -111,7 +119,8 @@ export const taskStart = defineCommand(
     const { promotedFor, given } = oneTaskPerSite(flags);
     // A run that follows a skill starts a task that follows it too, so a task is no way out of the restriction (the commands spec, rule 184).
     const followed = call.ctx.skills?.following();
-    const request = linksOf(newRun(given, call.ctx.watchCardOpen?.()), call.ctx.linksWanted?.() === true);
+    const pictures = await picturesOf(flags.picture, call.ctx.attachments);
+    const request = { ...linksOf(newRun(given, call.ctx.watchCardOpen?.()), call.ctx.linksWanted?.() === true), ...pictures };
     const run = await call.ctx.runs.start(
       followed === undefined ? request : { ...request, skill: { id: followed.id, hash: followed.hash } },
       call.signal,
@@ -145,6 +154,29 @@ export const taskStart = defineCommand(
   },
 );
 
+/** The pictures a start gives its task, each once and each a photo the person attached; none when it names none. */
+async function picturesOf(given: readonly string[] | undefined, attachments: Attachments): Promise<Pick<NewRun, "pictures">> {
+  const ids = [...new Set((given ?? []).map((id) => id.trim().replace(/^#/u, "")))];
+  for (const id of ids) {
+    const found = await attachments.read(id);
+    if (found === undefined) {
+      throw new CommandError({
+        code: "not_found",
+        message: `No photo of theirs has the id ${JSON.stringify(id)}.`,
+        hint: "A photo's line in the chat gives its id.",
+      });
+    }
+    if (found.entry.kind !== "image") {
+      throw new CommandError({
+        code: "invalid_flag_value",
+        message: "That attachment is a file, not a photo.",
+        hint: `Leave --picture out and say in the brief: read it with sylo chat file --attachment ${id}.`,
+      });
+    }
+  }
+  return ids.length === 0 ? {} : { pictures: ids };
+}
+
 /**
  * What one task per site makes of a start: the site it works on, the site's words when that made it a browser task, the task it goes beside when they asked for
  * two, and the task of this chat already on that site, which the start is given to instead.
@@ -165,7 +197,7 @@ const BROWSER_WORDS: Readonly<Record<NonNullable<RunView["browser"]>, string>> =
 /** What a start says when the message's task was already started: where that one works, not where this start asked, and that nothing new was started. */
 function alreadyWords(run: RunView): string {
   const where = run.browser === undefined ? "" : BROWSER_WORDS[run.browser];
-  return `Already on it for this message: it is working${where}, and nothing new was started. Tell them you're on it, in your own words. Its id is for your commands, never for them: ${run.id}`;
+  return `Already on it for this message: it is working${where}, and nothing new was started.${run.given === true ? " It has the photos you named too." : ""} Tell them you're on it, in your own words. Its id is for your commands, never for them: ${run.id}`;
 }
 
 /** What a start with `--long` adds (the commands spec, rule 227): that it goes on with the phone away, or that it does not, so nothing is promised that will not happen. */

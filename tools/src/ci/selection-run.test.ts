@@ -97,7 +97,17 @@ describe("the tests a change relates to, by Vitest's own listing", () => {
     // Each shard of a wider affected run takes its own files of the same selection: the broken one fails its shard and no other.
     const shards = ["1/2", "2/2"].map((shard) => runPart(root, { ...lane, name: `tests ${shard}`, shard, balanced: true }, { git, retry: quiet().io }));
     expect(shards.sort()).toEqual([0, 1]);
-    // Eight starts of Vitest, two seconds on a free machine.
+    // With more static steps than tests the first shard gets no file: it passes, and the other runs them all.
+    const [first, second] = ["1/2", "2/2"].map((shard) => {
+      const log = quiet();
+      return {
+        status: runPart(root, { ...lane, name: `tests ${shard}`, shard, balanced: true, firstHolds: 1_000_000 }, { git, retry: log.io }),
+        said: log.said.join(""),
+      };
+    });
+    expect(first).toMatchObject({ status: 0, said: expect.stringContaining("the first shard has its static steps instead") });
+    expect(second).toMatchObject({ status: 1, said: expect.stringContaining("and 3 files") });
+    // Eleven starts of Vitest, two seconds on a free machine.
   }, 120_000);
 
   it("fail a shard that can't be told them, where one whole job falls back to every test of the projects", () => {

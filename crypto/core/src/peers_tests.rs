@@ -13,14 +13,15 @@ use p256::ecdsa::signature::hazmat::PrehashSigner as _;
 use crate::cbor::{Map, Value};
 use crate::chain::{Chain, Verifier};
 use crate::check::{PEERS_SCOPE, ScopeEpoch};
+use crate::envelope::{self, Authentication, Header};
 use crate::error::Code;
 use crate::hash::{self, sha256};
-use crate::kem::KEM_X25519;
+use crate::kem::{KEM_X25519, Recipient};
 use crate::keyring::{Keyring, Source};
 use crate::keys::{Activation, recovery_signing};
 use crate::line::{self, Signer, Statement, Step};
 use crate::object::{ObjectType, Role};
-use crate::peers::{self, Handoffs, Item, Opening, Pinned, SenderCards, Served};
+use crate::peers::{self, Handoffs, Item, Opening, Pinned, SealedItem, SenderCards, Served};
 use crate::platform::{PlatformDevice, PlatformKey, Prepared};
 use crate::random::Random;
 use crate::root::EpochPlan;
@@ -405,7 +406,7 @@ fn a_chain_says_the_same_for_its_line_until_its_set_changes_or_it_rotates() {
     let turned = crate::object::EpochEntry {
         epoch: 2,
         from: T0 + 100,
-        pk: crate::kem::Recipient::derive(KEM_X25519.into(), account.phone.device.root().data_key().unwrap().scope_secret(PEERS_SCOPE, 2).unwrap().expose())
+        pk: Recipient::derive(KEM_X25519.into(), account.phone.device.root().data_key().unwrap().scope_secret(PEERS_SCOPE, 2).unwrap().expose())
             .unwrap()
             .public()
             .to_vec(),
@@ -509,8 +510,25 @@ fn a_sylo_signs_and_seals_an_item_only_with_the_secret_of_its_own_newest_card() 
     let (ana_keys, ben_keys) = (peers_keys(&ana.phone, &ana_chain, 1, random), peers_keys(&ben.phone, &ben_chain, 1, random));
     let id = [0x1d; 16];
     let item = Item { from: ana_chain.account(), to: ben_chain.account(), id: &id, kind: "note", at: T0 + 100, exp: T0 + 100_000, body: b"see you at eight" };
-    let envelope = ana_keys.seal_peer_item(&ana_chain, &ana_card, &item, &ben_card, T0 + 100, random).unwrap();
+    let sealed = ana_keys.seal_peer_item(&ana_chain, &ana_card, &item, &ben_card, T0 + 100, random).unwrap();
+    let shown = format!("{sealed:?}");
+    assert_eq!(shown, "SealedItem { .. }", "a sealed item shows nothing of the words it keeps");
+    let SealedItem { envelope, item: signed } = sealed;
     assert!(envelope.len() < 65_536);
+    // What the sender keeps is the signed item itself: it checks under her card, and it is what the envelope holds.
+    let kept = peers::check_peer_item(&signed, &ana_card).unwrap();
+    assert_eq!((kept.from, kept.to, kept.id, kept.at, kept.exp, kept.epoch), (*item.from, *item.to, id, item.at, item.exp, 1));
+    let plain = |envelope: &[u8]| {
+        let recipient =
+            Recipient::derive(KEM_X25519.into(), ben.phone.device.root().data_key().unwrap().scope_secret(PEERS_SCOPE, 1).unwrap().expose()).unwrap();
+        let ctx = Header::decode(envelope).unwrap().ctx;
+        envelope::open_with(&recipient, KEM_X25519.into(), &ctx, Authentication::Optional, envelope).unwrap().plaintext
+    };
+    assert_eq!(plain(&envelope).as_slice(), signed.as_slice());
+    // The same item sealed again under the same epoch, as after a `stale_key`, is another envelope around the very same signed item.
+    let again = ana_keys.seal_peer_item(&ana_chain, &ana_card, &item, &ben_card, T0 + 200, random).unwrap();
+    assert_ne!(again.envelope, envelope);
+    assert_eq!(again.item, signed);
     let shown = format!("{item:?}");
     assert!(!shown.contains("note") && !shown.contains("body"), "an item to seal shows neither its kind nor its body: {shown}");
     let opening = Opening {
@@ -541,7 +559,7 @@ fn a_sylo_signs_and_seals_an_item_only_with_the_secret_of_its_own_newest_card() 
     assert_eq!(ben_keys.rewrap(&ben_chain, PEERS_SCOPE, &ctx, &envelope, T0 + 300, random).err(), Some(Code::Internal));
     assert_eq!(ben_keys.seal_waiting(&ben_chain, PEERS_SCOPE, &ctx, &envelope, T0 + 300, random).err(), Some(Code::Internal));
     let root = ben.phone.device.root();
-    assert_eq!(root.open(&ben_chain, PEERS_SCOPE, &ctx, &envelope, crate::envelope::Authentication::Required).err(), Some(Code::Internal));
+    assert_eq!(root.open(&ben_chain, PEERS_SCOPE, &ctx, &envelope, Authentication::Required).err(), Some(Code::Internal));
     assert_eq!(root.seal(&ben_chain, PEERS_SCOPE, &ctx, b"x", T0 + 300, random).err(), Some(Code::Internal));
     assert_eq!(root.open_part(&ben_chain, PEERS_SCOPE, "c_1", &envelope).err(), Some(Code::Internal));
     assert_eq!(root.open_part(&ben_chain, crate::pod::SCOPE, "c_1", &envelope).err(), Some(Code::Internal));
@@ -650,9 +668,9 @@ fn after_a_rotation_an_item_sealed_before_opens_through_the_link_and_the_old_key
     let old_keys = peers_keys(&ana.phone, &before, 1, random);
     let id = [0x2e; 16];
     let to_ana = Item { from: ben_chain.account(), to: before.account(), id: &id, kind: "note", at: T0 + 100, exp: T0 + 900_000, body: b"before" };
-    let waiting = ben_keys.seal_peer_item(&ben_chain, &ben_card, &to_ana, &old_card, T0 + 100, random).unwrap();
+    let waiting = ben_keys.seal_peer_item(&ben_chain, &ben_card, &to_ana, &old_card, T0 + 100, random).unwrap().envelope;
     let from_ana = Item { from: before.account(), to: ben_chain.account(), id: &id, kind: "note", at: T0 + 100, exp: T0 + 900_000, body: b"old keys" };
-    let stale = old_keys.seal_peer_item(&before, &old_card, &from_ana, &ben_card, T0 + 100, random).unwrap();
+    let SealedItem { envelope: stale, item: original } = old_keys.seal_peer_item(&before, &old_card, &from_ana, &ben_card, T0 + 100, random).unwrap();
 
     // Ana rotates with the words: the handoff and the new card come with the head.
     let typed = Words::Typed { entropy: &ENTROPY, wrap: None };
@@ -677,7 +695,13 @@ fn after_a_rotation_an_item_sealed_before_opens_through_the_link_and_the_old_key
     assert_eq!(new_keys.open_peer_item(&after, &waiting, &opening).unwrap().body.as_slice(), b"before");
     // It signs under the new card alone: the old card is the replaced identity's, and the old epoch's secret is refused when released.
     assert_eq!(new_keys.seal_peer_item(&after, &old_card, &from_ana, &ben_card, T0 + 300, random).err(), Some(Code::OldIdentity));
-    assert!(new_keys.seal_peer_item(&after, &new_card, &from_ana, &ben_card, T0 + 300, random).is_ok());
+    // The same item sealed again is signed anew under the new card's epoch (rule 354): the original can't be made again, and each checks
+    // under the card of its own epoch alone.
+    let anew = new_keys.seal_peer_item(&after, &new_card, &from_ana, &ben_card, T0 + 300, random).unwrap().item;
+    assert_ne!(anew, original);
+    assert_eq!(peers::check_peer_item(&anew, &new_card).unwrap().epoch, 2);
+    assert_eq!(peers::check_peer_item(&original, &old_card).unwrap().epoch, 1);
+    assert_eq!(peers::check_peer_item(&original, &new_card).err(), Some(Code::StaleSenderKey));
 
     // Ben, once his phone walked the handoff, refuses what the old peer signing key signed: below the floor, whatever the grace would say.
     let line: Vec<&[u8]> = ana.line.iter().skip(1).map(Vec::as_slice).collect();

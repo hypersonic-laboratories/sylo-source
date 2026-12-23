@@ -467,13 +467,14 @@ impl Keyring {
     /// Signs and seals a peer item as the person's own Sylo sends one (crypto objects spec, rules 352 and 354): with the secret of the
     /// `peers` epoch of its account's own newest card, held under a live sub-intent. `own` is that card, checked here against the chain
     /// (rule 347) and against the secret itself, whose peer signing key must be the card's `spk`; `to` is the receiver's card, which the
-    /// caller has checked against its pin for the receiver. It never falls back to an older epoch it still holds.
+    /// caller has checked against its pin for the receiver. It never falls back to an older epoch it still holds. Gives the envelope, and the
+    /// signed item inside it for the sender to keep.
     ///
     /// # Errors
     /// Rule 347's codes for `own`; [`Code::WrongAccount`] for an item that isn't from the chain's account; [`Code::ScopeNotGranted`] when
     /// no live source holds the secret of the card's epoch; [`Code::KeyMismatch`] for a card whose `spk` that secret doesn't give; then as
     /// [`peers::seal_item`].
-    pub fn seal_peer_item(&self, chain: &Chain, own: &[u8], item: &peers::Item<'_>, to: &[u8], now: u64, random: &mut dyn Random) -> Result<Vec<u8>> {
+    pub fn seal_peer_item(&self, chain: &Chain, own: &[u8], item: &peers::Item<'_>, to: &[u8], now: u64, random: &mut dyn Random) -> Result<peers::SealedItem> {
         let held = self.peer_signer(chain, own, item, now)?;
         peers::seal_item(held.secret.expose(), held.scope.epoch, item, to, random)
     }
@@ -483,7 +484,15 @@ impl Keyring {
     /// # Errors
     /// As [`Keyring::seal_peer_item`].
     #[cfg(feature = "test-inputs")]
-    pub fn seal_peer_item_with(&self, chain: &Chain, own: &[u8], item: &peers::Item<'_>, to: &[u8], now: u64, seeds: (&[u8], &[u8])) -> Result<Vec<u8>> {
+    pub fn seal_peer_item_with(
+        &self,
+        chain: &Chain,
+        own: &[u8],
+        item: &peers::Item<'_>,
+        to: &[u8],
+        now: u64,
+        seeds: (&[u8], &[u8]),
+    ) -> Result<peers::SealedItem> {
         struct Unused;
         impl Random for Unused {
             fn fill(&mut self, _: &mut [u8]) -> Result<()> {

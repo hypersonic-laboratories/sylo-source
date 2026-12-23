@@ -461,7 +461,7 @@ import {
   remoteSetupFixOf,
   remoteSetupStates,
 } from "./remote-setup.ts";
-import { REQUEST_ID } from "./requests.ts";
+import { isPeersReason, peersReasons, REQUEST_ID } from "./requests.ts";
 import { MAX_ALLOW_TEXT, ROUTINE_ALLOW_MINOR } from "./routine-allow.ts";
 import { ROUTINE_TITLE_MINOR } from "./routine-title.ts";
 import { BY_ITSELF_WHYS, type ByItselfWhy } from "./signin-by-itself.ts";
@@ -2705,7 +2705,13 @@ export const stopFrameSchema = z
 export const runRetryFrameSchema = z.strictObject({ type: z.literal("run_retry"), runId: id });
 export const typingFrameSchema = z.strictObject({ type: z.literal("typing") });
 export const cardAnswerFrameSchema = z.strictObject({ type: z.literal("card_answer"), clientMessageId: id, cardId: id, chosen: distinctIds });
-export const sessionFrameSchema = z.strictObject({ type: z.literal("session"), intent: opaque(MAX_OPAQUE), sealedKeys: opaque(MAX_OPAQUE) });
+export const sessionFrameSchema = z.strictObject({
+  type: z.literal("session"),
+  intent: opaque(MAX_OPAQUE),
+  sealedKeys: opaque(MAX_OPAQUE),
+  // Capability `requests`: what a sub-intent that names `peers` was signed for (rule 1170). Whether the intent names it is the server's to check.
+  reason: z.enum(peersReasons).exactOptional(),
+});
 export const pingFrameSchema = z.strictObject({ type: z.literal("ping") });
 // From `PERSON_NAME_MINOR` on, what the person would like to be called as well (rule 234): a name sets it, `null` takes it away, and absent
 // leaves it as your Sylo holds it. Whether a connection's minor takes it is `receiveClientFrame`'s to say.
@@ -3894,13 +3900,15 @@ export const reviseCodes = ["not_open", "not_revisable", "invalid_message", "unc
 export const reviseResultFrameSchema = z
   .strictObject({ type: z.literal("revise_result"), cardId: id, revised: id.exactOptional(), code: z.enum(reviseCodes).exactOptional() })
   .refine((result) => (result.revised === undefined) !== (result.code === undefined), { message: "a revise_result has a new card or a code, never both" });
-export const intentRequestFrameSchema = z.strictObject({
-  type: z.literal("intent_request"),
-  requestId: id,
-  state: z.enum(intentRequestStates),
-  scope: z.string().regex(SUB_INTENT_SCOPE),
-  reason: z.enum(intentReasons),
-});
+export const intentRequestFrameSchema = z
+  .strictObject({
+    type: z.literal("intent_request"),
+    requestId: id,
+    state: z.enum(intentRequestStates),
+    scope: z.string().regex(SUB_INTENT_SCOPE),
+    reason: z.enum([...intentReasons, ...peersReasons]),
+  })
+  .refine((request) => isPeersReason(request.reason) === (request.scope === "peers"), { message: "`send` and `open` go with the scope `peers`" });
 export const taskKeyStates = ["open", "held", "ended", "closed"] as const;
 export const taskKeyClosedCodes = ["declined", "refused", "taken", "ended", "expired"] as const;
 /**

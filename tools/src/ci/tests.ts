@@ -237,21 +237,22 @@ export interface ShardChoice {
   readonly always?: boolean;
   /** A lane's pull request into dev: unless it selects every project, its jobs run only the tests the change relates to (affected.ts). */
   readonly affected?: boolean;
-  /** About how many seconds of tests those are, by the timings table (affectedSeconds): the run is one job per AFFECTED_JOB_SECONDS of them. */
+  /** About how many seconds of tests those are, by the timings table (affectedSeconds): with the first job's static steps, the run is one job per AFFECTED_JOB_SECONDS. */
   readonly affectedSeconds?: number;
 }
 
 /**
- * The most seconds of tests, by the timings table, one job of an affected run takes. A second of the table took up to 0.6 s of a job on a busy `sylo-pr` host
- * (a third of the suite, 2,900 s of the table, ran 15 to 31 minutes), so this is at most about 35 of the job's 60 minutes, beside up to 18 of static steps.
+ * The most one job of an affected run takes, in the timings table's seconds, the first job's static steps (FIRST_SHARD_SECONDS) counted in. A second of the
+ * table takes up to 0.6 s of a job on a busy `sylo-pr` host, so this is at most about 40 of the job's 60 minutes, beside about 5 of setting up.
  */
-export const AFFECTED_JOB_SECONDS = 3600;
+export const AFFECTED_JOB_SECONDS = 4000;
 
 /**
- * What an affected run's first shard does besides tests, in the table's seconds: the static steps, and the desktop app's lint when the change asks for it
- * (8 to 10 minutes cold), about 9 minutes more than the other shards at the busy host's pace.
+ * What the first (or only) job of a lane's pull request into dev does besides tests, in the table's seconds: the static steps, and the desktop app's lint when
+ * the change asks for it. It holds for a selection of every project too; the batch and the nightly run no such lint there, and split evenly.
+ * Measured on 23 December 2026 on two wide changes: 23 minutes (the desktop's rustfmt and Clippy 14 of them, the typecheck 6), which left the tests cut off.
  */
-export const FIRST_SHARD_SECONDS = 900;
+export const FIRST_SHARD_SECONDS = 2400;
 
 /** The files of `timedFiles` these projects hold: a file belongs to the project whose folder is the longest prefix of its path. */
 export function testFilesOf(projects: readonly string[], timedFiles: readonly string[]): string[] {
@@ -278,6 +279,8 @@ export interface PartRun {
   readonly shard?: string;
   /** The shard's files come from the timings table (the part's `balanced`), not from Vitest's `--shard`. */
   readonly balanced?: true;
+  /** What the first shard's job does besides tests, in the timings table's seconds (FIRST_SHARD_SECONDS): every shard carries it, so all split the files alike. */
+  readonly firstHolds?: number;
   readonly exitCode: boolean;
   /** Runs the test files the change relates to, or its shard of them, not the whole projects (affected.ts). */
   readonly affected?: true;
@@ -426,7 +429,10 @@ function shardsOf(part: Part, chosen: readonly string[], choice: ShardChoice): {
   // size: three shards of whole projects ran a two-file change for 30 minutes each. It shards by the seconds of those tests; a selection of every project
   // (a global input) shards whole.
   if (choice.affected === true && chosen.length < part.projects.length) {
-    return { shards: Math.min(part.shards, Math.max(1, Math.ceil((choice.affectedSeconds ?? 0) / AFFECTED_JOB_SECONDS))), affected: true };
+    return {
+      shards: Math.min(part.shards, Math.max(1, Math.ceil(((choice.affectedSeconds ?? 0) + FIRST_SHARD_SECONDS) / AFFECTED_JOB_SECONDS))),
+      affected: true,
+    };
   }
   return { shards: countTestFiles(chosen, choice.timedFiles) <= part.shardOverFiles ? 1 : part.shards, affected: false };
 }
@@ -446,6 +452,7 @@ export function partRuns(projects: readonly string[], choice: ShardChoice = {}):
         { name: part.name, projects: chosen, exitCode, lint: true, ...(choice.affected === true && choice.always !== true ? { affected: true as const } : {}) },
       ];
     }
+    const lane = choice.affected === true && choice.always !== true;
     // The guard and the static checks run once, in the part's first job.
     return Array.from({ length: shards }, (_, at) => {
       const shard = `${at + 1}/${shards}`;
@@ -453,7 +460,7 @@ export function partRuns(projects: readonly string[], choice: ShardChoice = {}):
         name: `${part.name} ${shard}`,
         projects: chosen,
         shard,
-        ...(part.balanced === true ? { balanced: true as const } : {}),
+        ...(part.balanced === true ? { balanced: true as const, ...(lane ? { firstHolds: FIRST_SHARD_SECONDS } : {}) } : {}),
         exitCode: exitCode && at === 0,
         ...(affected ? { affected: true as const } : {}),
         lint: at === 0,
@@ -492,11 +499,15 @@ export function parsePartRun(json: string): PartRun {
   if (run.balanced !== undefined && (run.balanced !== true || run.shard === undefined)) {
     throw new Error("a part's balanced run needs a shard");
   }
+  if (run.firstHolds !== undefined && (run.balanced !== true || !Number.isFinite(run.firstHolds) || run.firstHolds < 0)) {
+    throw new Error("what a part's first shard holds is a number of seconds, of a balanced run");
+  }
   return {
     name: run.name,
     projects: run.projects,
     ...(run.shard === undefined ? {} : { shard: run.shard }),
     ...(run.balanced === true ? { balanced: true as const } : {}),
+    ...(run.firstHolds === undefined ? {} : { firstHolds: run.firstHolds }),
     exitCode: run.exitCode === true,
     ...(run.affected === true ? { affected: true as const } : {}),
     lint: run.lint === true,

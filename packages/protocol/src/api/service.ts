@@ -13,6 +13,12 @@ export const serviceHeaders = {
   intent: "sylo-intent",
 } as const;
 
+/**
+ * The SHA-256 of a service request's body in base64url, as the signed string holds it (rules 11 and 12), as a lowercase name: with it the backend
+ * checks the signature before it reads the body, then the body against it.
+ */
+export const BODY_DIGEST_HEADER = "sylo-body-digest";
+
 /** The headers a request under an intent carries for its activation (rule 82), and an app's request proof (rule 85), as lowercase names. */
 export const activationHeaders = {
   activation: "sylo-activation",

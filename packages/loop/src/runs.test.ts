@@ -14,6 +14,7 @@ import type { AgentRunResult } from "./agent-run.ts";
 import { BACKGROUND_RUN_LIMITS } from "./agent-run.ts";
 import { isAppAsk } from "./app-ask.ts";
 import { ASKS_KEY } from "./ask-ledger.ts";
+import { PICTURE_PREFIX } from "./attachment-turn.ts";
 import { decodeRunCheckpoint, encodeRunCheckpoint, type RunEnd } from "./checkpoint.ts";
 import { CODE_JOB_HEAD } from "./code-job.ts";
 import { endedTasksLine } from "./ended-tasks.ts";
@@ -5246,7 +5247,39 @@ describe("a task reads the chat it started in", () => {
         await sylo.drive();
         return chatOf(model).join("\n");
       };
-      expect(await startedWith()).toContain("[photo: screenshot.png, 100x80]");
+      expect(await startedWith()).toContain("[photo: screenshot.png, 100x80, id a-1]");
+    });
+
+    test("a task started with pictures is shown them beside its brief, one its chat shows already only once, and again after a restart", async () => {
+      const photo = { id: "a-1", kind: "image", name: "now.png", mime: "image/webp", size: 900, w: 100, h: 80 } as const;
+      const photosShown = (given: ScriptedModel, call: number): string[] =>
+        (given.calls[call]?.messages ?? []).flatMap((message) =>
+          message.role !== "user" || typeof message.content === "string"
+            ? []
+            : message.content.flatMap((part) => (part.type === "image" ? [part.data.slice(PICTURE_PREFIX.length)] : [])),
+        );
+      for (const browser of [{}, { browser: true as const }]) {
+        const model = scriptedModel([{ text: ["Done."] }]);
+        const sylo = host(model, {}, memoryStore(), memoryNotes());
+        const message = asRecord({ from: "person", text: "paint it like the old one", clientMessageId: "pic-1", attachments: [photo] });
+        const ask = await sylo.store.transcript.admit(message, NOW, await sylo.runs.target(message));
+        await sylo.runs
+          .conversation({ source: () => LEGACY_SOURCE, ownersTurn: () => true, answering: () => ask.message.seq })
+          .start({ ...FLIGHTS, ...browser, pictures: ["old-1", "a-1"] }, SIGNAL, undefined);
+        await sylo.drive();
+        expect(photosShown(model, 0)).toEqual(["a-1", "old-1"]);
+        expect(chatOf(model).at(-1)).toContain("[photo: id old-1], [photo: id a-1]");
+      }
+      const store = memoryStore();
+      const first = host(scriptedModel([]), {}, store);
+      const started = await first.runs.conversation(OWNERS).start({ ...FLIGHTS, pictures: ["old-1"] }, SIGNAL, undefined);
+      const saved = decodeRunCheckpoint((await store.checkpoints.get(runCheckpointKey(started.id))) ?? new Uint8Array());
+      expect(saved?.pictures).toEqual(["old-1"]);
+      const model = scriptedModel([{ text: ["Done."] }]);
+      const second = host(model, {}, store);
+      await second.runs.load();
+      await second.drive();
+      expect(photosShown(model, 0)).toEqual(["old-1"]);
     });
 
     test("a task that follows a skill reads the message that started it only", async () => {
@@ -5767,6 +5800,66 @@ describe("lab: one ask is one task whatever its title", () => {
     // Another message is another ask.
     await expect(turnOf(sylo, 8, "turn-3").start(Other, SIGNAL, undefined)).resolves.not.toHaveProperty("already");
     expect(sylo.runs.live()).toHaveLength(2);
+  });
+
+  const photosOf = (model: ScriptedModel, call: number): string[] =>
+    (model.calls[call]?.messages ?? []).flatMap((message) =>
+      message.role !== "user" || typeof message.content === "string"
+        ? []
+        : message.content.flatMap((part) => (part.type === "image" ? [part.data.slice(PICTURE_PREFIX.length)] : [])),
+    );
+
+  test("a second start's photos go to the task at work, at its next step, and are kept for its launches", async () => {
+    const working = Promise.withResolvers<void>();
+    const model = scriptedModel([{ commands: ["sylo time now"], hold: working.promise }, { text: ["Done."] }]);
+    const sylo = host(model, { maxRuns: 20 });
+    const first = await turnOf(sylo, 7).start({ ...FLIGHTS, pictures: ["p-1"] }, SIGNAL, undefined);
+    const driving = sylo.drive();
+    await expect.poll(() => model.calls.length).toBe(1);
+    const again = await turnOf(sylo, 7, "turn-2").start({ ...Other, pictures: ["p-1", "p-2"] }, SIGNAL, undefined);
+    expect(again).toMatchObject({ id: first.id, already: true, given: true });
+    const saved = decodeRunCheckpoint((await sylo.store.checkpoints.get(runCheckpointKey(first.id))) as Uint8Array);
+    expect(saved?.pictures).toEqual(["p-1", "p-2"]);
+    working.resolve();
+    await driving;
+    expect(photosOf(model, 0)).toEqual(["p-1"]);
+    expect(photosOf(model, 1)).toEqual(["p-1", "p-2"]);
+    expect(userTexts(model, 1).join("\n")).toContain("Photos for this task.\n\n[photo: id p-2]");
+    // What the person sees among the task's steps names no id.
+    expect(JSON.stringify((await sylo.store.runs.get(first.id))?.steps)).not.toContain("p-2");
+  });
+
+  test("a photo handed to a task at work is shown once after a restart", async () => {
+    const working = Promise.withResolvers<void>();
+    const never = Promise.withResolvers<void>();
+    const model = scriptedModel([
+      { commands: ["sylo time now"], hold: working.promise },
+      { commands: ["sylo time now"] },
+      { text: ["Never."], hold: never.promise },
+    ]);
+    const sylo = host(model, { maxRuns: 20 });
+    const first = await turnOf(sylo, 7).start({ ...FLIGHTS, pictures: ["p-1"] }, SIGNAL, undefined);
+    void sylo.drive();
+    await expect.poll(() => model.calls.length).toBe(1);
+    await turnOf(sylo, 7, "turn-2").start({ ...Other, pictures: ["p-2"] }, SIGNAL, undefined);
+    working.resolve();
+    await expect.poll(() => model.calls.length).toBe(3);
+    const later = scriptedModel([{ text: ["Done."] }]);
+    const second = host(later, { maxRuns: 20 }, sylo.store);
+    await second.runs.load();
+    await second.drive();
+    expect((await sylo.store.runs.get(first.id))?.status).toBe("done");
+    expect(photosOf(later, 0)).toEqual(["p-1", "p-2"]);
+  });
+
+  test("a second start's photos wait for a task that is not at work, with no mail that would answer what it waits on", async () => {
+    const model = scriptedModel([{ text: ["Done."] }]);
+    const sylo = host(model, { maxRuns: 20 });
+    const first = await turnOf(sylo, 7).start(FLIGHTS, SIGNAL, undefined);
+    await expect(turnOf(sylo, 7, "turn-2").start({ ...Other, pictures: ["p-2"] }, SIGNAL, undefined)).resolves.toMatchObject({ id: first.id, given: true });
+    expect(await sylo.store.mail.pending(first.id)).toEqual([]);
+    await sylo.drive();
+    expect(photosOf(model, 0)).toEqual(["p-2"]);
   });
 
   test("two sites named by one message are two browser tasks; a second start for the same site is refused", async () => {

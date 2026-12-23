@@ -8,6 +8,7 @@ import { SyloCrypto } from "@sylo/crypto";
 import cryptoModule from "@sylo/crypto/sylo_crypto.wasm";
 import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import type { PeerResultFrame } from "@sylo/protocol/client/frames";
+import type { PeersReason } from "@sylo/protocol/client/requests";
 import { parseVectorFile } from "@sylo/vectors/vectors";
 import { describe, expect, it, vi } from "vitest";
 import rotate from "../../../docs/specs/crypto-objects-rotate/v1.vectors.json?raw";
@@ -130,6 +131,8 @@ async function rigged<T>(account: Uint8Array, heads: readonly Uint8Array[], run:
       refusesRoute: () => false,
       now: () => clock.now,
       log: () => undefined,
+      waiting: () => undefined,
+      wake: () => undefined,
       rekey: () => {
         rig.rekeys += 1;
       },
@@ -146,13 +149,15 @@ async function rigged<T>(account: Uint8Array, heads: readonly Uint8Array[], run:
   });
 }
 
-/** A `peers` secret released to the rig's keys, as a full device's sub-intent releases one. */
-async function release(rig: Rig, who: PeerPerson, epoch?: number): Promise<void> {
+/** A `peers` secret released to the rig's keys, as a full device's sub-intent releases one: to open unless it says why, as an older device's is. */
+async function release(rig: Rig, who: PeerPerson, epoch?: number, reason?: PeersReason): Promise<void> {
   const frame = who.peersIntent(rig.keys.activationKey, epoch, rig.clock.now);
   const opened = await rig.keys.openSession(
     decodeBase64url(frame.intent) ?? new Uint8Array(),
     decodeBase64url(frame.sealedKeys) ?? new Uint8Array(),
     async () => who.person.heads,
+    [],
+    reason,
   );
   if (!opened.ok) {
     throw new Error(`the sub-intent was refused: ${opened.code}`);
@@ -1937,3 +1942,102 @@ describe.skipIf(testBuild() === undefined)(
     });
   },
 );
+
+describe.skipIf(testBuild() === undefined)("why the secret was released (the people spec, rule 67)", { timeout: 120_000 }, () => {
+  /** What is kept of every sender, whole: a release to send changes none of it. */
+  const senders = (rig: Rig): unknown =>
+    ["peer_seen", "peer_items", "peer_opened", "peer_senders", "peer_hellos"].map((table) => rig.storage.sql.exec(`SELECT * FROM ${table}`).toArray());
+
+  it("a send release opens nothing, reaches no id and changes nothing kept of a sender; an open one then opens it", async () => {
+    const [ana, ben] = [await PeerPerson.make(), await PeerPerson.make()];
+    await rigged(ana.account, ana.person.heads, async (rig) => {
+      rig.self.card = ana.card();
+      await pinned(rig, ana, ben);
+      expect(await rig.desk.put(ben.account, ben.seal({ to: ana.account, card: ana.card() }))).toEqual({ answer: "held" });
+      expect(rig.desk.waits()).toEqual({ send: false, open: true });
+      const before = senders(rig);
+      const asked = rig.record.asked;
+      await release(rig, ana, undefined, "send");
+      await rig.desk.keysCame("send");
+      expect(rig.told).toEqual([]);
+      expect(senders(rig)).toEqual(before);
+      expect(rig.record.asked).toBe(asked);
+      // Nothing waited to be sent, so the secret went at once, and what waits to be opened still does.
+      expect(rig.keys.peersHeld()).toBeUndefined();
+      expect(rig.desk.waits()).toEqual({ send: false, open: true });
+      await release(rig, ana, undefined, "open");
+      await rig.desk.keysCame("open");
+      expect(rig.told).toHaveLength(1);
+      expect(rig.desk.waits()).toEqual({ send: false, open: false });
+    });
+  });
+
+  it("a pass whose own release ended opens nothing more under a send release that came meanwhile", async () => {
+    const [ana, ben] = [await PeerPerson.make(), await PeerPerson.make()];
+    await rigged(ana.account, ana.person.heads, async (rig) => {
+      rig.self.card = ana.card();
+      await pinned(rig, ana, ben);
+      const envelope = ben.seal({ to: ana.account, card: ana.card() });
+      expect(await rig.desk.put(ben.account, envelope)).toEqual({ answer: "held" });
+      // The pass waits for the sender's record while its minute runs out, and a send release comes in it.
+      rig.clock.now += 11 * MINUTE;
+      let answered = (): void => undefined;
+      rig.record.wait = new Promise((resolve) => {
+        answered = resolve;
+      });
+      await release(rig, ana, undefined, "open");
+      const pass = rig.desk.keysCame("open");
+      await vi.waitFor(() => expect(rig.record.asked).toBeGreaterThan(0));
+      rig.clock.now += 50_000;
+      await release(rig, ana, undefined, "send");
+      const sending = rig.desk.keysCame("send");
+      rig.clock.now += 10_000;
+      expect(rig.keys.peersHeld()).toBeDefined();
+      expect(rig.keys.peersHeld(undefined, "open")).toBeUndefined();
+      answered();
+      await Promise.all([pass, sending]);
+      expect(rig.told).toEqual([]);
+      expect(rig.desk.waits().open).toBe(true);
+    });
+  });
+
+  it("the keys open no item under a send release, whoever asks them", async () => {
+    const [ana, ben] = [await PeerPerson.make(), await PeerPerson.make()];
+    await rigged(ana.account, ana.person.heads, async (rig) => {
+      const envelope = ben.seal({ to: ana.account, card: ana.card() });
+      const opening = { envelope, from: ben.account, newest: ben.card(), floor: 0, stored: rig.clock.now };
+      await release(rig, ana, undefined, "send");
+      expect(rig.keys.openPeerItem(opening)).toEqual({ ok: false, code: "scope_not_granted" });
+      await release(rig, ana, undefined, "open");
+      expect(rig.keys.openPeerItem(opening)).toMatchObject({ ok: true, kind: "hello" });
+    });
+  });
+
+  it("a reason goes only with a sub-intent that names `peers`: a session, another scope's sub-intent and bytes that are no intent are none", async () => {
+    const ana = await PeerPerson.make();
+    await rigged(ana.account, ana.person.heads, async (rig) => {
+      const bytes = (frame: { readonly intent: string }): Uint8Array => decodeBase64url(frame.intent) ?? new Uint8Array();
+      const key = rig.keys.activationKey;
+      expect(rig.keys.asksForPeers(bytes(ana.peersIntent(key)))).toBe(true);
+      expect(rig.keys.asksForPeers(bytes(ana.person.session(key)))).toBe(false);
+      expect(rig.keys.asksForPeers(bytes(ana.person.session(key, { kind: "sub", scopes: [ana.person.current("connectors")] })))).toBe(false);
+      expect(rig.keys.asksForPeers(Uint8Array.of(1, 2, 3))).toBe(false);
+    });
+  });
+
+  it("a send that waits for the secret says so until one comes, and a send release keeps it for that send", async () => {
+    const [ana, ben] = [await PeerPerson.make(), await PeerPerson.make()];
+    await rigged(ana.account, ana.person.heads, async (rig) => {
+      rig.self.card = ana.card();
+      await pinned(rig, ana, ben);
+      expect(await send(rig, ben)).toMatchObject({ result: "no_keys" });
+      expect(rig.desk.waits()).toEqual({ send: true, open: false });
+      await release(rig, ana, undefined, "send");
+      await rig.desk.keysCame("send");
+      expect(rig.desk.waits()).toEqual({ send: false, open: false });
+      expect(rig.keys.peersHeld()).toBeDefined();
+      expect(await send(rig, ben)).toMatchObject({ result: "sent" });
+      expect(rig.keys.peersHeld()).toBeUndefined();
+    });
+  });
+});
