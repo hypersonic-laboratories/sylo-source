@@ -316,6 +316,11 @@
       "types": "./dist/client/call.d.ts",
       "default": "./dist/client/call.js"
     },
+    "./client/requests": {
+      "@sylo/source": "./src/client/requests.ts",
+      "types": "./dist/client/requests.d.ts",
+      "default": "./dist/client/requests.js"
+    },
     "./client/routine-allow": {
       "@sylo/source": "./src/client/routine-allow.ts",
       "types": "./dist/client/routine-allow.d.ts",

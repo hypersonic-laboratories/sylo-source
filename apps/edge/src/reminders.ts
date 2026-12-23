@@ -4,7 +4,8 @@
 // notice sealed ahead, while keys were held, and the chat message is owed to the next time keys come.
 //
 // Storage holds in the clear only what the alarm needs without keys, as a routine's schedule is kept (its id, next time, zone, repeat and
-// schedule, the times a notice was sealed for, the time a one-time reminder fired), and the words sealed to `core`. A notice is an envelope the
+// schedule, the times a notice was sealed for, the time a one-time reminder fired), and the words sealed to `core`. One made from a contact's card (rule 1173)
+// holds the fixed words, and beside them the id of the card's record, sealed too: what is in the clear of it is that there is one. A notice is an envelope the
 // backend and the push service carry and cannot open (backend API spec, rules 108 and 109). A one-time reminder that fired stays, sealed as it was,
 // for `FIRED_KEPT_MS`, so the model reads it as fired and not as never set (rule 878); the alarm deletes it after that.
 
@@ -15,6 +16,7 @@ import type {
   ReminderBook,
   ReminderChanged,
   ReminderDraft,
+  ReminderEdit,
   ReminderLine,
   ReminderSchedule,
 } from "@sylo/cli/context";
@@ -30,6 +32,7 @@ import {
   type RemindersFrame,
   reminderRepeats,
 } from "@sylo/protocol/client/reminders";
+import { REQUEST_ID, REQUEST_TITLE } from "@sylo/protocol/client/requests";
 import type { Schedule } from "@sylo/protocol/keyrelease/schedule";
 import { checkSchedule, DATES_GAP_DAYS, occurrences } from "@sylo/protocol/keyrelease/schedule";
 import { errorName, type Log, logEvent } from "./log.ts";
@@ -143,6 +146,8 @@ export function firesText(each: ReminderDraft): string {
 /** How many times of a repeating reminder a notice is sealed ahead for (rule 880): a fortnight of days, a quarter of weeks. */
 export const NOTICES_AHEAD = 14;
 const RECORD_KIND = "reminder";
+/** The kind the id of a contact's record is sealed under, beside the words. */
+const REQUEST_KIND = "reminder-request";
 // biome-ignore lint/security/noSecrets: the alphabet of an id, not a secret.
 const ID_CHARS = "abcdefghijklmnopqrstuvwxyz234567";
 /** The most a reminder's text is cut to in a notice: its prefix leaves the rest of a line. */
@@ -172,7 +177,8 @@ const SCHEMA = `
     owed_at INTEGER,
     sealed BLOB NOT NULL,
     created_at INTEGER NOT NULL,
-    fired_at INTEGER
+    fired_at INTEGER,
+    request BLOB
   );
   CREATE TABLE IF NOT EXISTS reminder_notices (
     id TEXT NOT NULL,
@@ -246,6 +252,8 @@ interface Row {
   /** When a one-time reminder fired; none while it is active, or for one that fired before this was kept. */
   readonly firedAt: number | undefined;
   readonly sealed: Uint8Array;
+  /** For one made from a contact's card: the id of the card's record, sealed. */
+  readonly request: Uint8Array | undefined;
 }
 
 /**
@@ -289,10 +297,20 @@ export class ReminderDesk {
     this.#log = host.log ?? logEvent;
     this.#sql = host.storage.sql;
     this.#sql.exec(SCHEMA);
-    // A table made before a fired one-time reminder was kept has no column for when it fired.
-    const columns = this.#sql.exec("PRAGMA table_info(reminders)").toArray();
-    if (!columns.some((column) => column.name === "fired_at")) {
-      this.#sql.exec("ALTER TABLE reminders ADD COLUMN fired_at INTEGER");
+    // A table made before a fired one-time reminder was kept, or before a contact's card could make one, lacks its column.
+    const columns = new Set(
+      this.#sql
+        .exec("PRAGMA table_info(reminders)")
+        .toArray()
+        .map((column) => column.name),
+    );
+    for (const [name, type] of [
+      ["fired_at", "INTEGER"],
+      ["request", "BLOB"],
+    ] as const) {
+      if (!columns.has(name)) {
+        this.#sql.exec(`ALTER TABLE reminders ADD COLUMN ${name} ${type}`);
+      }
     }
   }
 
@@ -366,6 +384,38 @@ export class ReminderDesk {
 
   /** Sets a reminder; the caller has checked the turn is the person's own. */
   async add(draft: ReminderDraft): Promise<ReminderAdded> {
+    return this.#set(draft);
+  }
+
+  /**
+   * Sets a reminder made from a contact's card (rule 1173), once at `at`: the fixed words with the record's id `request` sealed beside them, and nothing of what
+   * the contact wrote, which is not taken here at all. `already` for the same card at the same time. The caller has checked how far ahead `at` may be.
+   */
+  addFromRequest(request: string, when: { readonly at: number; readonly zone: string }): ReminderAdded {
+    return REQUEST_ID.test(request) ? this.#set({ text: REQUEST_TITLE, at: when.at, zone: when.zone }, request) : { ok: false, reason: "unavailable" };
+  }
+
+  /**
+   * Lets go of the id of each record `gone` says is no longer kept, in every reminder: coming, fired or still owed its message. The words stay. Whether it
+   * could be done: without keys no id can be read, so a false is asked again when they come. Doing it twice changes nothing.
+   */
+  dropRequests(gone: (request: string) => boolean): boolean {
+    if (!this.#host.keys.unlocked) {
+      return false;
+    }
+    for (const row of this.#sql.exec("SELECT * FROM reminders WHERE request IS NOT NULL").toArray().map(rowOf)) {
+      const words = this.#open(row);
+      const request = this.#requestOf(row);
+      // An id beside other words stands for no card (code from before layout 40 may have reworded the row), so it goes too.
+      if ((words !== undefined && words !== REQUEST_TITLE) || (request !== undefined && gone(request))) {
+        this.#sql.exec("UPDATE reminders SET request = NULL WHERE id = ?", row.id);
+      }
+    }
+    this.#tell();
+    return true;
+  }
+
+  #set(draft: ReminderDraft, request?: string): ReminderAdded {
     if (!this.#host.keys.unlocked) {
       return { ok: false, reason: "unavailable" };
     }
@@ -382,7 +432,7 @@ export class ReminderDesk {
       const { schedule, repeat } = settled;
       first = settled.first;
       // The person's own reminder, set already: the same words at the same times is one, not two.
-      const twin = this.#twin(draft.text, draft.zone, schedule, first);
+      const twin = this.#twin({ text: draft.text, request }, draft.zone, schedule, first);
       if (twin !== undefined) {
         return { ok: true, id: twin.id, at: twin.next ?? first, already: true };
       }
@@ -391,7 +441,7 @@ export class ReminderDesk {
       // The row and the notices sealed ahead for it are kept together or not at all.
       this.#host.storage.transactionSync(() => {
         this.#sql.exec(
-          "INSERT INTO reminders (id, state, zone, repeat, schedule, next, owed_at, sealed, created_at) VALUES (?, 'active', ?, ?, ?, ?, NULL, ?, ?)",
+          "INSERT INTO reminders (id, state, zone, repeat, schedule, next, owed_at, sealed, created_at, request) VALUES (?, 'active', ?, ?, ?, ?, NULL, ?, ?, ?)",
           id,
           draft.zone,
           repeat ?? null,
@@ -399,6 +449,7 @@ export class ReminderDesk {
           next,
           sealed,
           this.#host.now(),
+          request === undefined ? null : this.#host.keys.seal(requestContextOf(id), new TextEncoder().encode(request)),
         );
         this.#refill(this.#row(id), draft.text);
       });
@@ -442,8 +493,11 @@ export class ReminderDesk {
     }
   }
 
-  /** Makes the active reminder `id` what `draft` says, in place: one row, its id kept, its notices sealed again. The caller has checked the work may change it. */
-  change(id: string, draft: ReminderDraft): ReminderChanged {
+  /**
+   * Makes the active reminder `id` what `draft` says, in place: one row, its id kept, its notices sealed again. The caller has checked the work may change it.
+   * The record of the contact's card it was made from stays only where the draft names it with the fixed words, so new words are the person's own.
+   */
+  change(id: string, draft: ReminderEdit): ReminderChanged {
     if (!this.#host.keys.unlocked) {
       return { ok: false, reason: "unavailable" };
     }
@@ -455,7 +509,7 @@ export class ReminderDesk {
     }
   }
 
-  #changed(id: string, draft: ReminderDraft): ReminderChanged {
+  #changed(id: string, draft: ReminderEdit): ReminderChanged {
     const row = REMINDER_ID.test(id) ? this.#row(id) : undefined;
     if (row === undefined || row.state !== "active") {
       return { ok: false, reason: "unknown" };
@@ -465,10 +519,12 @@ export class ReminderDesk {
       return { ok: false, reason: "unavailable" };
     }
     const { first, schedule, repeat } = settled;
-    if (this.#twin(draft.text, draft.zone, schedule, first, id) !== undefined) {
+    const held = this.#requestOf(row);
+    const request = draft.text === REQUEST_TITLE && draft.request === held ? held : undefined;
+    if (this.#twin({ text: draft.text, request }, draft.zone, schedule, first, id) !== undefined) {
       return { ok: false, reason: "present" };
     }
-    if (this.#open(row) === draft.text && row.next === first && sameTimes(row, draft.zone, schedule, first)) {
+    if (this.#open(row) === draft.text && request === held && row.next === first && sameTimes(row, draft.zone, schedule, first)) {
       return { ok: true, at: first, already: true };
     }
     const sealed = this.#host.keys.seal(contextOf(id), new TextEncoder().encode(draft.text));
@@ -476,12 +532,13 @@ export class ReminderDesk {
     this.#host.storage.transactionSync(() => {
       this.#sql.exec("DELETE FROM reminder_notices WHERE id = ?", id);
       this.#sql.exec(
-        "UPDATE reminders SET zone = ?, repeat = ?, schedule = ?, next = ?, sealed = ? WHERE id = ?",
+        "UPDATE reminders SET zone = ?, repeat = ?, schedule = ?, next = ?, sealed = ?, request = ? WHERE id = ?",
         draft.zone,
         repeat ?? null,
         schedule === undefined ? null : JSON.stringify(schedule),
         first,
         sealed,
+        request === undefined ? null : (row.request ?? null),
         id,
       );
       this.#refill(this.#row(id), draft.text);
@@ -518,6 +575,7 @@ export class ReminderDesk {
     try {
       return this.#active().flatMap((row): ReminderLine[] => {
         const text = this.#open(row);
+        const request = this.#requestOf(row);
         return text === undefined || row.next === undefined
           ? []
           : [
@@ -528,6 +586,7 @@ export class ReminderDesk {
                 ...(row.repeat === undefined ? {} : { repeat: row.repeat }),
                 ...(row.schedule === undefined ? {} : { schedule: wireSchedule(row.schedule) }),
                 text,
+                ...(request === undefined ? {} : { request }),
               },
             ];
       });
@@ -553,7 +612,8 @@ export class ReminderDesk {
           // A row fired before the time it fired was kept has only the time it owes.
           const at = row.firedAt ?? row.owedAt;
           const text = this.#open(row);
-          return text === undefined || at === undefined ? [] : [{ id: row.id, at, zone: row.zone, text }];
+          const request = this.#requestOf(row);
+          return text === undefined || at === undefined ? [] : [{ id: row.id, at, zone: row.zone, text, ...(request === undefined ? {} : { request }) }];
         });
     } catch {
       return "unavailable";
@@ -570,6 +630,7 @@ export class ReminderDesk {
           return [];
         }
         const text = words ? this.#open(row) : undefined;
+        const request = this.#requestOf(row);
         const listed = listedReminderSchema.safeParse({
           id: row.id,
           at: row.next,
@@ -577,6 +638,7 @@ export class ReminderDesk {
           ...(row.repeat === undefined ? {} : { repeat: row.repeat }),
           ...(row.schedule === undefined ? {} : { schedule: wireSchedule(row.schedule) }),
           ...(text === undefined ? {} : { text }),
+          ...(request === undefined ? {} : { request }),
         });
         // A row the wire cannot carry is left out rather than stopping every connection's sync; it still fires.
         return listed.success ? [listed.data] : [];
@@ -934,9 +996,20 @@ export class ReminderDesk {
     }
   }
 
-  /** The active reminder that already says `text` at these times, if any: the same words (as a person reads them) in the same zone, at the same schedule, or once at the same instant. */
-  #twin(text: string, zone: string, schedule: Schedule | undefined, first: number, but?: string): Row | undefined {
-    return this.#active().find((row) => row.id !== but && sameTimes(row, zone, schedule, first) && sameWords(this.#open(row), text));
+  /**
+   * The active reminder that already says `what` at these times, if any: the same words (as a person reads them) in the same zone, at the same schedule, or once at
+   * the same instant. One made from a contact's card stands for that card: it is the same only as another of the card's, and never as the person's own words.
+   */
+  #twin(
+    what: { readonly text: string; readonly request: string | undefined },
+    zone: string,
+    schedule: Schedule | undefined,
+    first: number,
+    but?: string,
+  ): Row | undefined {
+    return this.#active().find(
+      (row) => row.id !== but && sameTimes(row, zone, schedule, first) && this.#requestOf(row) === what.request && sameWords(this.#open(row), what.text),
+    );
   }
 
   /** Deletes the fired one-time reminders whose `FIRED_KEPT_MS` has run out; one whose message is still owed stays until it is written. */
@@ -970,6 +1043,19 @@ export class ReminderDesk {
     }
   }
 
+  /** The record of the contact's card the reminder was made from; none where it can't be opened, or where the words beside it are not the fixed ones. */
+  #requestOf(row: Row): string | undefined {
+    if (row.request === undefined || this.#open(row) !== REQUEST_TITLE) {
+      return undefined;
+    }
+    try {
+      const request = new TextDecoder().decode(this.#host.keys.open(requestContextOf(row.id), row.request));
+      return REQUEST_ID.test(request) ? request : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
   // Tells every connection the list as it is now, unless it is what they were told.
   #tell(): void {
     const frame = this.frame();
@@ -983,6 +1069,10 @@ export class ReminderDesk {
 
 function contextOf(id: string): RecordContext {
   return { use: "record", scope: "core", kind: RECORD_KIND, id, version: 1 };
+}
+
+function requestContextOf(id: string): RecordContext {
+  return { use: "record", scope: "core", kind: REQUEST_KIND, id, version: 1 };
 }
 
 /** `Fri, Oct 23, 6:00 PM`: when a reminder was due, on the clock of its own zone. */
@@ -1011,6 +1101,7 @@ function rowOf(row: Record<string, SqlStorageValue>): Row {
     owedAt: typeof row.owed_at === "number" ? row.owed_at : undefined,
     firedAt: typeof row.fired_at === "number" ? row.fired_at : undefined,
     sealed: new Uint8Array(row.sealed as ArrayBuffer),
+    request: row.request instanceof ArrayBuffer ? new Uint8Array(row.request) : undefined,
   };
 }
 

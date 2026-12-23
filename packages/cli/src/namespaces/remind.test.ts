@@ -547,6 +547,41 @@ describe("sylo remind change", () => {
     expect(out).toContain(`id ${once.id}`);
   });
 
+  describe("a reminder made from a contact's card", () => {
+    const Card = "AAAAAAAAAAAAAAAAAAAAAA";
+    const card: ReminderLine = { id: "m-opqrstu234", at: Date.UTC(2026, 9, 7, 7, 0), zone: "UTC", text: "A contact's request", request: Card };
+
+    test("keeps the card's id through a change of its time", async () => {
+      const { changed, run } = changing(undefined, [card]);
+      const out = await run(`sylo remind change --id ${card.id} --at 9:15`);
+      expect(changed.map((each) => each.draft)).toEqual([{ text: card.text, at: Date.UTC(2026, 9, 7, 9, 15), zone: "UTC", request: Card }]);
+      expect(out).not.toContain(Card);
+    });
+
+    test("takes the person's new words and lets the card go, with a new time or without one", async () => {
+      const { changed, run } = changing(undefined, [card]);
+      await run(`sylo remind change --id ${card.id} --text "Call back"`);
+      await run(`sylo remind change --id ${card.id} --text "Call back" --at 9:15`);
+      expect(changed.map((each) => each.draft)).toEqual([
+        { text: "Call back", at: card.at, zone: "UTC" },
+        { text: "Call back", at: Date.UTC(2026, 9, 7, 9, 15), zone: "UTC" },
+      ]);
+    });
+
+    test("is listed as the fixed words from a contact's card, coming or fired, and never with the card's id", async () => {
+      const { request: _request, ...own } = { ...card, id: "m-vwxyzab234" };
+      const book: ReminderBook = {
+        ...reminders("set", [card, own]),
+        fired: async () => [{ id: "m-cdefghi234", at: Date.UTC(2026, 9, 6, 8, 0), zone: "UTC", text: card.text, request: Card }],
+      };
+      const out = await session({ reminders: book }).run("sylo remind list");
+      expect(out).toContain("m-opqrstu234: Wednesday 7 October 2026 at 7 am (UTC): \"A contact's request\", from a contact's card\n");
+      expect(out).toContain('m-vwxyzab234: Wednesday 7 October 2026 at 7 am (UTC): "A contact\'s request"\n');
+      expect(out).toMatch(/m-cdefghi234: fired .*: "A contact's request", from a contact's card/);
+      expect(out).not.toContain(Card);
+    });
+  });
+
   test("one moved against something they said is moved, and the answer holds that line", async () => {
     const { run } = changing({ ok: true, at: Date.UTC(2026, 9, 7, 6, 0), against: "Never before 9am." });
     const out = await run(`sylo remind change --id ${once.id} --at 07:00`);

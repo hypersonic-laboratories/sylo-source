@@ -14,7 +14,7 @@ import {
 } from "@sylo/protocol/client/reminders";
 import { checkSchedule, occurrences } from "@sylo/protocol/keyrelease/schedule";
 import { type Call, CommandError, defineCommand, defineNamespace, type Namespace } from "../command.ts";
-import type { FiredReminderLine, ReminderBook, ReminderChanged, ReminderDraft, ReminderLine, ReminderSchedule, SyloContext } from "../context.ts";
+import type { FiredReminderLine, ReminderBook, ReminderChanged, ReminderEdit, ReminderLine, ReminderSchedule, SyloContext } from "../context.ts";
 import { plainTitleDashes } from "../title.ts";
 import { clockWords, DATES_FLAG, DAYS_FLAG, datesOf, dateWords, everyDayWords, MAX_TIMES, minutesOf, weekdaysOf } from "./schedule.ts";
 import { addDays, clockSpoken, dayOf, dayWords, instantOf, type WallTime, wallOf, wallTime, zoneReader } from "./zoned.ts";
@@ -852,7 +852,7 @@ function changedTo(
   flags: EveryFlags & WhenFlags & { readonly text?: string | undefined; readonly zone?: string | undefined },
   was: ReminderLine,
   call: Call<SyloContext>,
-): { readonly draft: ReminderDraft; readonly said: string } {
+): { readonly draft: ReminderEdit; readonly said: string } {
   const timed = flags.at.length > 0 || flags.days.length > 0 || flags.dates.length > 0 || flags.repeat !== undefined || flags.every !== undefined;
   if (!timed && (flags.text === undefined || flags.zone !== undefined)) {
     throw new CommandError({
@@ -873,7 +873,9 @@ function changedTo(
   const now = call.ctx.clock.now();
   const { first, schedule, defaulted, bare, windowSaid } = changedWhen(flags, was, zone, reader, now);
   checkedFirst(first, now);
-  return { draft: { text, at: first, zone, ...(schedule === undefined ? {} : { schedule }) }, said: `${sayings(defaulted, bare)}${windowSaid}` };
+  // New words are the person's own, so the contact's card they replace is let go; a new time alone keeps it.
+  const card = flags.text === undefined && was.request !== undefined ? { request: was.request } : {};
+  return { draft: { text, at: first, zone, ...(schedule === undefined ? {} : { schedule }), ...card }, said: `${sayings(defaulted, bare)}${windowSaid}` };
 }
 
 export const remindChange = defineCommand(
@@ -974,14 +976,22 @@ export function firing(each: ReminderLine): string {
   return `${whenText(each.at, each.zone)}${repeat}`;
 }
 
+/** What a row made from a contact's card says after its fixed words (commands spec, rules 193 and 195). */
+export const FROM_CARD = "from a contact's card";
+
 /** `<id>: <when>[, every day]: "<text>"`; the words as JSON, so a line break or a quote in them cannot pass for a line of the list. */
 export function describe(each: ReminderLine): string {
-  return `${each.id}: ${firing(each)}: ${JSON.stringify(each.text)}`;
+  return `${each.id}: ${firing(each)}: ${quotedText(each)}`;
 }
 
 /** `<id>: fired <when>: "<text>"`, a one-time reminder that has fired, its words as JSON as `describe` gives them. */
 function describeFired(each: FiredReminderLine): string {
-  return `${each.id}: fired ${whenText(each.at, each.zone)}: ${JSON.stringify(each.text)}`;
+  return `${each.id}: fired ${whenText(each.at, each.zone)}: ${quotedText(each)}`;
+}
+
+/** A reminder's words as JSON, and where they are from when it was made from a contact's card. */
+function quotedText(each: { readonly text: string; readonly request?: string }): string {
+  return each.request === undefined ? JSON.stringify(each.text) : `${JSON.stringify(each.text)}, ${FROM_CARD}`;
 }
 
 export const REMIND: Namespace<SyloContext> = defineNamespace({ name: "remind", summary: "At a time, when asked." }, [

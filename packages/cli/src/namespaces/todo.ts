@@ -9,7 +9,7 @@ import { cleanTodoName, MAX_TODO_TITLE, TODO_ID } from "@sylo/protocol/client/to
 import { type Call, CommandError, defineCommand, defineNamespace, type Namespace } from "../command.ts";
 import type { ReminderLine, SyloContext, TodoBook } from "../context.ts";
 import { plainTitleDashes } from "../title.ts";
-import { firing } from "./remind.ts";
+import { FROM_CARD, firing } from "./remind.ts";
 import { dayWords, wallTime, zoneReader } from "./zoned.ts";
 
 // Voice: what the model may say back (the count line, the list's heading, an item's outcome) is written so it reads right when said back to the person:
@@ -83,11 +83,14 @@ async function ending(call: Call<SyloContext>): Promise<string> {
 
 /**
  * A row of To Do, as one line: its title quoted (the words are the person's, or a name they gave a first step, and a break in them cannot pass for a row). The
- * title of an item a Hub app added is the app's words, and the line says so.
+ * title of an item a Hub app added is the app's words, and the line says so, as it does of the fixed words of one made from a contact's card.
  */
 function rowLine(row: ToDoRow | DoneRow): string {
   if (row.kind === "first-step") {
     return `${JSON.stringify(row.title)}, a first step from the app`;
+  }
+  if (row.fromRequest === true) {
+    return `${JSON.stringify(row.title)}, ${FROM_CARD}`;
   }
   return row.addedBy === undefined ? JSON.stringify(row.title) : `${JSON.stringify(row.title)}, added by the app ${JSON.stringify(row.addedBy.slice(2))}`;
 }
@@ -290,6 +293,10 @@ function named(words: string, rows: readonly Findable[]): { readonly found: Find
     return undefined;
   }
   const exact = rows.filter((row) => plain(row.title) === wanted);
+  // Every item made from a contact's card has the same fixed words, so those alone never say which one is meant.
+  if (exact.length > 1 && exact.some((row) => row.fromRequest === true)) {
+    return { several: exact };
+  }
   if (exact.length > 0) {
     return { found: exact[0] as Findable };
   }
@@ -329,6 +336,7 @@ async function idOf(title: string, mode: "done" | "undo" | "remove", call: Call<
           id: row.id,
           title: row.title,
           ...(row.addedBy === undefined ? null : { addedBy: row.addedBy }),
+          ...(row.fromRequest === undefined ? null : { fromRequest: row.fromRequest }),
         }))
       : [];
   for (const rows of mode === "undo" ? [finished, open, off] : [open, finished]) {

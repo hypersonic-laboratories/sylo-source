@@ -1,7 +1,7 @@
 # Requests and questions from a contact: cards, their buttons, and why the `peers` secret is asked for
 
 - **PR:** #6305
-- **Rules:** 1170 to 1175 (new); rules 102, 103, 253, 348, 877, 1113 and 1115 and the tables of `session`, `intent_request`, `todos`, `reminders` and the error `device_required` amended in place; a paragraph in the Security considerations; new capability `requests`, no new minor. Text only
+- **Rules:** 1170 to 1175 (new); rules 102, 103, 253, 348, 877, 878, 1113 and 1115 and the tables of `session`, `intent_request`, `todos`, `reminders` and the error `device_required` amended in place; a paragraph in the Security considerations; new capability `requests`, no new minor. Text only
 - **Deep-gated:** yes (a device releases the `peers` secret for two reasons, and a peer's words reach a client)
 
 Multiplayer phase 2, step 2a (the people spec, [`../../people/v1.md`](../../people/v1.md), version 1.8, rules 64 to 73). One person's Sylo

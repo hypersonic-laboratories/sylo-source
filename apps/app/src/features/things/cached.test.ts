@@ -80,6 +80,24 @@ describe("the to-do list kept for the next launch", () => {
     stop2();
   });
 
+  test("brings back the record a to-do made from a contact's card stands for", () => {
+    const where = shelf();
+    const first = store(null);
+    const made: TodoList = { ...todos("a"), items: [{ id: "a", addedAt: AT, state: "todo", title: "A contact's request", request: "A".repeat(22) }] };
+    const stop1 = keepTodos(first, () => {});
+    lastLaunch(where, (settle) => {
+      first.set(made);
+      settle();
+    });
+    stop1();
+    const seen: TodoList[] = [];
+    const stop2 = keepTodos(store(null), (list) => seen.push(list));
+    openCache(sealer, where);
+    expect(seen).toEqual([made]);
+    stop2();
+    expect(isKeptTodos({ v: 1, list: { ...made, items: [{ ...made.items[0], request: 7 }] } })).toBe(false);
+  });
+
   test("is not restored when the live list is here first", () => {
     const where = shelf();
     const first = store(null);

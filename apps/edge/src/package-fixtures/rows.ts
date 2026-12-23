@@ -599,6 +599,7 @@ export function fixtureRows(): Record<string, Record<string, FixtureValue>> {
       owed_at: 1,
       sealed: bytes("canary reminders.sealed"),
       created_at: 1,
+      request: bytes("canary reminders.request"),
     },
     routine_allow_uses: {
       action_id: "canary routine_allow_uses.action_id",

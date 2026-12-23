@@ -359,6 +359,7 @@ describe("to-dos", () => {
         todo("t-aaaaaaaaaa", { title: "Call Dana" }),
         todo("t-bbbbbbbbbb", { starter: "import" }),
         todo("t-cccccccccc", { starter: "connect" }),
+        todo("t-gggggggggg", { title: "Buy milk", name: "Buy oat milk" }),
       ]);
       const after = list([
         todo("t-aaaaaaaaaa", { title: "Call Dana", state: "done", doneAt: 2, by: "hand" }),
@@ -367,6 +368,7 @@ describe("to-dos", () => {
         todo("t-dddddddddd", { starter: "routine" }),
         todo("t-eeeeeeeeee", { title: "Book the dentist" }),
         todo("t-ffffffffff", { starter: "name", state: "done", doneAt: 2, by: "chat" }),
+        todo("t-gggggggggg", { title: "Buy milk", name: "Buy oat milk", state: "done", doneAt: 2, by: "hand" }),
       ]);
       world.desk.todosEdited(before, after);
       await world.settle();
@@ -374,6 +376,7 @@ describe("to-dos", () => {
         ["task.completed", { todo: "t-aaaaaaaaaa" }, { title: "Call Dana" }],
         ["task.created", { todo: "t-eeeeeeeeee" }, { title: "Book the dentist" }],
         ["task.completed", { todo: "t-ffffffffff" }, undefined],
+        ["task.completed", { todo: "t-gggggggggg" }, { title: "Buy oat milk" }],
       ]);
     });
   });

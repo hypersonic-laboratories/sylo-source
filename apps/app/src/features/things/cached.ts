@@ -37,6 +37,7 @@ function isTodoItem(value: unknown): boolean {
     isOptional(value.starter, isString) &&
     isOptional(value.title, isString) &&
     isOptional(value.name, isString) &&
+    isOptional(value.request, isString) &&
     isOptional(value.parent, isString) &&
     isOptional(value.doneAt, isNumber) &&
     isOptional(value.by, (by) => by === "hand" || by === "chat" || by === "fact" || by === "already" || by === "derived")

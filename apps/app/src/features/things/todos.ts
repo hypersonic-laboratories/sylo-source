@@ -25,6 +25,8 @@ export type TodoItem = {
   by?: TodoBy;
   /** Where the item came from (client protocol, rule 1030); none on a starter. */
   source?: WorkSource;
+  /** The record of the contact's card it was made from (client protocol, rule 1173): its title is then the fixed words. */
+  request?: string;
 };
 
 /** The `todos` frame: the items in the order they were added, the To Do section's order, and the starters this Sylo offers. */

@@ -79,6 +79,14 @@ describe("the reminders a connection says", () => {
     expect(live.read()?.map((each) => each.id)).toEqual([B]);
   });
 
+  it("holds the record a reminder made from a contact's card stands for", () => {
+    const { live, chat } = setup();
+    const made = { ...at(A, 1), text: "A contact's request", request: "A".repeat(22) };
+    chat.welcome(89);
+    chat.say(frame(made));
+    expect(live.read()).toEqual([made]);
+  });
+
   it("shows an empty list as none, which is not the same as not read", () => {
     const { live, chat } = setup();
     chat.welcome(89);

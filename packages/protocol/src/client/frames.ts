@@ -461,6 +461,7 @@ import {
   remoteSetupFixOf,
   remoteSetupStates,
 } from "./remote-setup.ts";
+import { REQUEST_ID } from "./requests.ts";
 import { MAX_ALLOW_TEXT, ROUTINE_ALLOW_MINOR } from "./routine-allow.ts";
 import { ROUTINE_TITLE_MINOR } from "./routine-title.ts";
 import { BY_ITSELF_WHYS, type ByItselfWhy } from "./signin-by-itself.ts";
@@ -4675,6 +4676,8 @@ const todoItemSchema = z
     by: z.enum(todoBys).exactOptional(),
     // From `WORK_SOURCE_MINOR` on (rule 1030): where the item came from; none on a starter, and absent reads as the conversation, by the person.
     source: workSourceSchema.exactOptional(),
+    // Capability `requests` (rule 1173): the record of the contact's card it was made from; its `title` is then the fixed words.
+    request: z.string().regex(REQUEST_ID).exactOptional(),
   })
   .refine((item) => (item.starter === undefined) !== (item.title === undefined), { message: "a starter or a title" })
   .refine(
@@ -8253,7 +8256,21 @@ export type Lowerings = readonly (readonly [Cap, (frame: ServerFrame) => ServerF
 
 /** `frame` as a connection that speaks `caps` reads it: each lowering whose capability it lacks applied, in the order of the list. */
 export function forCaps(frame: ServerFrame, caps: ReadonlySet<string>, lowerings: Lowerings = CAP_LOWERINGS): ServerFrame {
-  return lowerings.reduce((lowered, [cap, lower]) => (caps.has(cap) ? lowered : lower(lowered)), frame);
+  const told = caps.has("requests") ? frame : withoutRequests(frame);
+  return lowerings.reduce((lowered, [cap, lower]) => (caps.has(cap) ? lowered : lower(lowered)), told);
+}
+
+// The to-dos and reminders made from a contact's card, as a connection that did not say `requests` reads them (rule 1173): without the record's id, so they show
+// the fixed words. `requests` is not in `CAPS` until all its frames have code (change `requests`), so no `welcome` names it and every connection is lowered here;
+// the change that adds the name moves this to `CAP_LOWERINGS`.
+function withoutRequests(frame: ServerFrame): ServerFrame {
+  if (frame.type === "todos" && frame.items.some((item) => item.request !== undefined)) {
+    return { ...frame, items: frame.items.map(({ request: _, ...item }) => item) };
+  }
+  if (frame.type === "reminders" && frame.reminders.some((reminder) => reminder.request !== undefined)) {
+    return { ...frame, reminders: frame.reminders.map(({ request: _, ...reminder }) => reminder) };
+  }
+  return frame;
 }
 
 // The newest minors' members, apart so `forMinor` stays within the complexity the linter allows: a profile without its personality (47), a run's

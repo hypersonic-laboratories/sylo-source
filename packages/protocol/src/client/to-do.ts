@@ -22,6 +22,8 @@ export interface ToDoReminder {
   readonly repeat?: ReminderRepeat;
   readonly schedule?: { readonly at: readonly number[]; readonly days?: readonly number[]; readonly dates?: readonly number[] };
   readonly text?: string;
+  /** The record of the contact's card it was made from (rule 1173): its text is then the fixed words. */
+  readonly request?: string;
 }
 
 /** An item of the to-do list as the function reads it: the protocol's `TodoItem`, and the app's copy of it. */
@@ -37,6 +39,8 @@ export interface ToDoItem {
   readonly doneAt?: number;
   /** Where the item came from, where the reader keeps it (the edge does; a device's copy has none): a Hub app's item says the app, whose words they are. */
   readonly source?: { readonly app: string };
+  /** The record of the contact's card it was made from (rule 1173): its title is then the fixed words. */
+  readonly request?: string;
 }
 
 /** The to-do list as a `todos` frame sends it: the items in the order added, the To Do section's order, and the starters the server offers. */
@@ -62,6 +66,8 @@ export interface ToDoRow {
   readonly reminder?: Pick<ToDoReminder, "at" | "zone" | "repeat" | "schedule">;
   /** For an item a Hub app added (`a-` and its id): its title is the app's words, not the person's, and a reader says so wherever it reads them back. */
   readonly addedBy?: `a-${string}`;
+  /** For one made from a contact's card that reads the fixed words: a reader says where they are from. The record's id is not a row's to hold. */
+  readonly fromRequest?: true;
 }
 
 /** One row of Done: an item or a first step that is finished, newest first. */
@@ -72,6 +78,8 @@ export interface DoneRow {
   readonly doneAt?: number;
   /** For an item a Hub app added: as `ToDoRow.addedBy`. */
   readonly addedBy?: `a-${string}`;
+  /** As `ToDoRow.fromRequest`. */
+  readonly fromRequest?: true;
 }
 
 /** The To Do the Tasks screen shows: its rows in screen order, what is done, and the count the screen shows, which is the rows. */
@@ -137,6 +145,11 @@ export function addedByOf(item: Pick<ToDoItem, "source" | "name">): `a-${string}
   return app !== undefined && item.name === undefined && isHubApp(app) ? app : undefined;
 }
 
+/** The mark of an item made from a contact's card, on a row that reads the fixed words: none once the person gave it a name of their own. */
+export function fromRequestOf(item: Pick<ToDoItem, "request" | "name">): { readonly fromRequest?: true } {
+  return item.request !== undefined && item.name === undefined ? { fromRequest: true } : {};
+}
+
 /** The title a row of `item` says: the person's own name for it, else what it was added as, else the app's words for a first step. */
 function titleOf(item: ToDoItem): string {
   return item.name ?? item.title ?? (item.starter === undefined ? undefined : STARTER_TITLES[item.starter]) ?? "";
@@ -168,6 +181,7 @@ export function toDoOf(input: { readonly reminders: readonly ToDoReminder[]; rea
       ...(each.repeat === undefined ? null : { repeat: each.repeat }),
       ...(each.schedule === undefined ? null : { schedule: each.schedule }),
     },
+    ...(each.request === undefined ? null : { fromRequest: true as const }),
   }));
   const list = input.list;
   if (list === null) {
@@ -181,7 +195,13 @@ export function toDoOf(input: { readonly reminders: readonly ToDoReminder[]; rea
     .map(({ item }) => item);
   const rowOf = (item: ToDoItem): ToDoRow => {
     const addedBy = addedByOf(item);
-    return { kind: item.starter === undefined ? "item" : "first-step", id: item.id, title: titleOf(item), ...(addedBy === undefined ? null : { addedBy }) };
+    return {
+      kind: item.starter === undefined ? "item" : "first-step",
+      id: item.id,
+      title: titleOf(item),
+      ...(addedBy === undefined ? null : { addedBy }),
+      ...fromRequestOf(item),
+    };
   };
   const open = drawnItems.filter((item) => item.state !== "done");
   const rest = placeByKeys(open, list.order, (item) => (item.starter === undefined ? todoOrderKey(item) : null));
@@ -198,6 +218,7 @@ export function toDoOf(input: { readonly reminders: readonly ToDoReminder[]; rea
         title: titleOf(item),
         ...(item.doneAt === undefined ? null : { doneAt: item.doneAt }),
         ...(addedBy === undefined ? null : { addedBy }),
+        ...fromRequestOf(item),
       };
     });
   return { rows, done, count: rows.length };

@@ -316,6 +316,7 @@ export const SYLO_ONLY_KINDS = [
   { scope: "core", kind: "remote-runs", what: "Your coding sessions' folders and first lines, kept so they can be listed", disposition: { how: "sylo-only" } },
   { scope: "core", kind: "routine", what: "A routine's title and instructions", disposition: { how: "sylo-only", shown: "data/routines.jsonl" } },
   { scope: "core", kind: "reminder", what: "A reminder's words", disposition: { how: "sylo-only" } },
+  { scope: "core", kind: "reminder-request", what: "Which contact's card a reminder was made from", disposition: { how: "sylo-only" } },
   { scope: "core", kind: "routine-run", what: "A routine's run while your devices slept", disposition: { how: "sylo-only" } },
   { scope: "core", kind: "checkpoint", what: "Where a routine's run had got to", disposition: { how: "sylo-only" } },
   {

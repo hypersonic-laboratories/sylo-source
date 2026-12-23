@@ -6,6 +6,7 @@ import { env } from "cloudflare:workers";
 import type { ServerFrame } from "@sylo/protocol/client/frames";
 import { describe, expect, it } from "vitest";
 import type { SealedNotice } from "./notifier.ts";
+import { moveReminder } from "./own-acts-host.ts";
 import { ownWords } from "./own-words.ts";
 import { NOTICES_AHEAD, RETRY_MS, ReminderDesk, type ReminderHost, type ReminderTurn } from "./reminders.ts";
 import type { Sealer } from "./sealed-store.ts";
@@ -51,6 +52,20 @@ interface Fake {
 type Over = Partial<Pick<ReminderHost, "askTimeoutMs" | "place">>;
 
 let counter = 0;
+
+/** The table as releases before a contact's card could make a reminder made it. */
+const BEFORE_REQUESTS = `CREATE TABLE reminders (
+    id TEXT PRIMARY KEY,
+    state TEXT NOT NULL CHECK (state IN ('active', 'fired')),
+    zone TEXT NOT NULL,
+    repeat TEXT CHECK (repeat IN ('daily', 'weekdays', 'weekly')),
+    schedule TEXT,
+    next INTEGER,
+    owed_at INTEGER,
+    sealed BLOB NOT NULL,
+    created_at INTEGER NOT NULL,
+    fired_at INTEGER
+  )`;
 
 /** A host over `storage` whose keys seal nothing (the words are kept as they are; the desk's own storage is what is under test). */
 function fake(storage: DurableObjectStorage, over: Over = {}): Fake {
@@ -1007,5 +1022,182 @@ describe("the person's own words", () => {
     expect(ownWords("Call Sam's dad", ["Remind me to call Sam"])).toBe(false);
     expect(ownWords("Call at 9am", ["remind me to call at 9 am"])).toBe(true);
     expect(ownWords("Call at 9 am", ["remind me to call at 9am"])).toBe(true);
+  });
+});
+
+describe("a reminder made from a contact's card", () => {
+  const Card = "AAAAAAAAAAAAAAAAAAAAAA";
+  const Other = "BBBBBBBBBBBBBBBBBBBBBB";
+  const Words = "A contact's request";
+  const mine: ReminderTurn = { changes: () => Promise.resolve(true) };
+
+  async function fromCard(desk: ReminderDesk, host: Fake, request = Card, ahead = HOUR): Promise<string> {
+    const added = desk.addFromRequest(request, { at: host.clock + ahead, zone: "UTC" });
+    if (!added.ok) {
+      throw new Error(`not set: ${added.reason}`);
+    }
+    return added.id;
+  }
+
+  it(
+    "is kept, listed and told as the fixed words with the record's id beside them, and never logs the id",
+    withDesk(async (desk, host) => {
+      const id = await fromCard(desk, host);
+      expect(desk.lines()).toEqual([{ id, at: host.clock + HOUR, zone: "UTC", text: Words, request: Card }]);
+      expect(host.broadcasts.at(-1)).toMatchObject({ type: "reminders", reminders: [{ id, text: Words, request: Card }] });
+      expect(host.noticeLines).toEqual([`Reminder: ${Words}`]);
+      expect(host.logged).toEqual(["reminder.set"]);
+      // Without keys neither the words nor the id is told.
+      host.held = false;
+      expect(desk.frame().reminders).toEqual([{ id, at: host.clock + HOUR, zone: "UTC" }]);
+    }),
+  );
+
+  it(
+    "fires and is listed as fired in the fixed words, with keys and without them",
+    withDesk(async (desk, host) => {
+      await fromCard(desk, host);
+      await fromCard(desk, host, Other, 2 * HOUR);
+      await desk.due(pastDue(host, HOUR));
+      expect(host.said).toEqual([`Reminder: ${Words}`]);
+      host.held = false;
+      for (const send of await desk.due(pastDue(host, HOUR))) {
+        await send();
+      }
+      expect(host.asked).toHaveLength(1);
+      expect(host.asked[0]).toBeDefined();
+      host.held = true;
+      await desk.recover();
+      expect(host.said).toEqual([`Reminder: ${Words}`, `Reminder: ${Words}`]);
+      const fired = desk.fired();
+      expect(fired === "unavailable" ? fired : fired.map((line) => [line.text, line.request])).toEqual([
+        [Words, Other],
+        [Words, Card],
+      ]);
+      expect(new Set(host.noticeLines)).toEqual(new Set([`Reminder: ${Words}`]));
+      expect(host.ids.join()).not.toContain(Card);
+    }),
+  );
+
+  it(
+    "is never the match of an add of the same words and time, and two cards make two, one card one",
+    withDesk(async (desk, host) => {
+      const first = await fromCard(desk, host);
+      const own = await desk.add({ text: Words, at: host.clock + HOUR, zone: "UTC" });
+      expect(own).toMatchObject({ ok: true });
+      expect(own).not.toHaveProperty("already");
+      expect(await desk.add({ text: Words, at: host.clock + HOUR, zone: "UTC" })).toMatchObject({ already: true });
+      await fromCard(desk, host, Other);
+      expect(desk.addFromRequest(Card, { at: host.clock + HOUR, zone: "UTC" })).toMatchObject({ id: first, already: true });
+      const lines = desk.lines();
+      expect(lines === "unavailable" ? lines : lines.map((line) => line.request).sort()).toEqual([Card, Other, undefined]);
+    }),
+  );
+
+  it(
+    "takes no id that is not a record's, no time that has passed, and no id from a draft a command gives an add",
+    withDesk(async (desk, host) => {
+      expect(desk.addFromRequest("Bring the folder", { at: host.clock + HOUR, zone: "UTC" })).toEqual({ ok: false, reason: "unavailable" });
+      expect(desk.addFromRequest(Card, { at: host.clock - HOUR, zone: "UTC" })).toEqual({ ok: false, reason: "unavailable" });
+      const draft = { text: Words, at: host.clock + HOUR, zone: "UTC", request: Card };
+      expect(await desk.bookFor(mine, "turn-r0").add(draft)).toMatchObject({ ok: true });
+      expect((desk.lines() as object[])[0]).not.toHaveProperty("request");
+    }),
+  );
+
+  it(
+    "keeps both words and id when its time changes, and new words, the same ones too, let the id go",
+    withDesk(async (desk, host) => {
+      const id = await fromCard(desk, host);
+      const book = desk.bookFor(mine, "turn-r1");
+      const at = host.clock + 3 * HOUR;
+      expect(await book.change?.(id, { text: Words, at, zone: "UTC", request: Card })).toEqual({ ok: true, at });
+      expect(desk.lines()).toEqual([{ id, at, zone: "UTC", text: Words, request: Card }]);
+      // Neither another record's id nor words of someone's beside the id is taken.
+      expect(await book.change?.(id, { text: "Bring the blue folder", at, zone: "UTC", request: Card })).toEqual({ ok: true, at });
+      expect(desk.lines()).toEqual([{ id, at, zone: "UTC", text: "Bring the blue folder" }]);
+      const second = await fromCard(desk, host);
+      expect(await book.change?.(second, { text: Words, at: host.clock + HOUR, zone: "UTC" })).toEqual({ ok: true, at: host.clock + HOUR });
+      expect((desk.lines() as object[])[0]).not.toHaveProperty("request");
+      expect(await book.change?.(second, { text: Words, at, zone: "UTC", request: Other })).toMatchObject({ ok: true });
+      expect(JSON.stringify(desk.lines())).not.toContain('request":');
+    }),
+  );
+
+  it(
+    "keeps its words and lets the id go when the record does, whether it is coming, fired or owed, and another card keeps its own",
+    withDesk(async (desk, host, sql) => {
+      await fromCard(desk, host);
+      await fromCard(desk, host, Card, 2 * HOUR);
+      await desk.due(pastDue(host, HOUR));
+      host.held = false;
+      await desk.due(pastDue(host, HOUR));
+      // Without keys nothing can be read, so nothing is dropped and it is asked for again when they come.
+      expect(desk.dropRequests(() => true)).toBe(false);
+      host.held = true;
+      await fromCard(desk, host, Card, HOUR);
+      const kept = await fromCard(desk, host, Other, 2 * HOUR);
+      expect(desk.dropRequests((request) => request === Card)).toBe(true);
+      expect(sql.exec("SELECT id FROM reminders WHERE request IS NOT NULL").toArray()).toEqual([{ id: kept }]);
+      expect(host.broadcasts.at(-1)).toMatchObject({ reminders: [{ text: Words }, { text: Words, request: Other }] });
+      await desk.recover();
+      await desk.due(pastDue(host, HOUR));
+      expect(host.said).toEqual([`Reminder: ${Words}`, `Reminder: ${Words}`, `Reminder: ${Words}`]);
+    }),
+  );
+
+  it(
+    "loses an id left beside other words, as code that knew no cards would leave it, whichever records are gone",
+    withDesk(async (desk, host, sql) => {
+      const id = await fromCard(desk, host);
+      const kept = await fromCard(desk, host, Other, 2 * HOUR);
+      sql.exec("UPDATE reminders SET sealed = ? WHERE id = ?", new TextEncoder().encode("Bring the blue folder"), id);
+      expect(desk.dropRequests(() => false)).toBe(true);
+      expect(sql.exec("SELECT id FROM reminders WHERE request IS NOT NULL").toArray()).toEqual([{ id: kept }]);
+    }),
+  );
+
+  it(
+    "is moved in place when the person's own words move it, and an ordinary one as it always was",
+    withDesk(async (desk, host) => {
+      const id = await fromCard(desk, host);
+      const own = await set(desk, host, "Call mom", HOUR);
+      const told: unknown[] = [];
+      const deps = {
+        turns: { current: () => "turn-r2" },
+        reminders: desk,
+        cardsFor: () => ({ todo: async () => {}, reminder: async (change: unknown) => void told.push(change) }),
+        log: () => {},
+      } as unknown as Parameters<typeof moveReminder>[0];
+      const at = host.clock + 5 * HOUR;
+      expect(await moveReminder(deps, id, { at, zone: "UTC" })).toBe("edited");
+      expect(told).toEqual([{ change: "set", line: { id, at, zone: "UTC", text: Words, request: Card } }]);
+      expect(await moveReminder(deps, own, { at, zone: "UTC" })).toBe("edited");
+      const lines = desk.lines();
+      expect(lines === "unavailable" ? lines : lines.map((line) => [line.text, line.at, line.request]).sort()).toEqual([
+        [Words, at, Card],
+        ["Call mom", at, undefined],
+      ]);
+      expect(await moveReminder(deps, "m-aaaaaaaaaa", { at, zone: "UTC" })).toBe("gone");
+    }),
+  );
+
+  it("reads a storage made before a card could make one: its reminders are listed and fire, and it takes one from a card", async () => {
+    await runInDurableObject(syloStub(env, `reminder desk old ${crypto.randomUUID()}`), async (_instance, state) => {
+      const { sql } = state.storage;
+      sql.exec("DROP TABLE IF EXISTS reminders");
+      sql.exec(BEFORE_REQUESTS);
+      const host = fake(state.storage);
+      const insert = "INSERT INTO reminders (id, state, zone, next, sealed, created_at) VALUES (?, 'active', 'UTC', ?, ?, ?)";
+      sql.exec(insert, "m-aaaaaaaaaa", host.clock + HOUR, new TextEncoder().encode("Call mom"), host.clock);
+      const desk = new ReminderDesk(host.host);
+      expect(desk.lines()).toEqual([{ id: "m-aaaaaaaaaa", at: host.clock + HOUR, zone: "UTC", text: "Call mom" }]);
+      await fromCard(desk, host, Card, 2 * HOUR);
+      await desk.due(pastDue(host, 2 * HOUR));
+      expect(host.said).toEqual(["Reminder: Call mom (due Sat, Oct 24, 7:00 PM)", `Reminder: ${Words}`]);
+      // Made again on the same storage, it adds no second column and loses nothing.
+      const again = new ReminderDesk(fake(state.storage).host);
+      expect(again.activeCount()).toBe(0);
+    });
   });
 });

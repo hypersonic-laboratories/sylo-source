@@ -317,6 +317,11 @@ export interface ReminderDraft {
   readonly schedule?: ReminderSchedule;
 }
 
+/** What a reminder is changed to. `request` keeps the record of the contact's card it was made from (client protocol, rule 1173); without it the reminder is the person's own words. */
+export interface ReminderEdit extends ReminderDraft {
+  readonly request?: string;
+}
+
 /**
  * How setting a reminder ended: set, with its id and the instant it first fires, or why not. `already` when the person had this very reminder
  * (the same words and times), which is then not set a second time.
@@ -348,6 +353,8 @@ export interface ReminderLine {
   readonly repeat?: ReminderRepeat;
   readonly schedule?: ReminderSchedule;
   readonly text: string;
+  /** The record of the contact's card it was made from (client protocol, rule 1173): `text` is then the fixed words. It is never printed. */
+  readonly request?: string;
 }
 
 /** A one-time reminder that has fired, as `sylo remind list` reads it: when it fired, and its words. It is done, and stays readable for the client protocol's `FIRED_KEPT_MS`. */
@@ -356,6 +363,8 @@ export interface FiredReminderLine {
   readonly at: number;
   readonly zone: string;
   readonly text: string;
+  /** As `ReminderLine.request`. */
+  readonly request?: string;
 }
 
 /**
@@ -376,7 +385,7 @@ export interface ReminderBook {
   fired?(): Promise<readonly FiredReminderLine[] | "unavailable">;
   cancel(id: string): Promise<"cancelled" | "unknown" | "not_allowed" | "not_asked" | "unchecked" | "unavailable">;
   /** The active reminder `id` made what `draft` says, in place, under its own id. Absent where the host changes none. */
-  change?(id: string, draft: ReminderDraft): Promise<ReminderChanged>;
+  change?(id: string, draft: ReminderEdit): Promise<ReminderChanged>;
 }
 
 /**
@@ -475,7 +484,7 @@ export interface TodoBook {
    */
   remove(id: string): Promise<TodoTicked>;
   /** The items taken off the list by the chat, newest first, for `undo` to find by their words. */
-  removed?(): Promise<readonly { readonly id: string; readonly title: string; readonly addedBy?: `a-${string}` }[]>;
+  removed?(): Promise<readonly { readonly id: string; readonly title: string; readonly addedBy?: `a-${string}`; readonly fromRequest?: true }[]>;
   /** `sylo todo list` read the whole of To Do for the person: the host draws it as a card under the reply (client protocol, rule 1011), from the same `read`. Answers whether a card is drawn: a run that is not the person's own turn draws none, so its reply must state the rows itself. */
   listed?(read: ToDo): Promise<boolean>;
 }

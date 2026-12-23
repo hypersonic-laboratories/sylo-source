@@ -16,6 +16,18 @@ const seed = (facts = FRESH_FACTS, wallet = false, all = false) => seedTodos(fac
 const idOf = (list: TodoList, starter: string) => list.items.find((item) => item.starter === starter)?.id ?? "";
 const stateOf = (list: TodoList, starter: string) => list.items.find((item) => item.starter === starter)?.state;
 
+describe("a to-do made from a contact's card", () => {
+  test("keeps the record it stands for through a tick, a tick back, a rename and the name taken back", () => {
+    const card = "A".repeat(22);
+    const made: TodoList = { items: [{ id: "t-a", title: "A contact's request", addedAt: NOW, state: "todo", request: card }], order: ["t:t-a"], offered: [] };
+    const done = setTodo(made, "t-a", true, "hand", NOW + 1)?.list as TodoList;
+    expect(done.items).toMatchObject([{ state: "done", request: card }]);
+    const named = renameTodo(setTodo(done, "t-a", false, "hand", NOW + 2)?.list as TodoList, "t-a", "Call back")?.list as TodoList;
+    expect(named.items).toMatchObject([{ state: "todo", name: "Call back", request: card }]);
+    expect(renameTodo(named, "t-a", undefined)?.list).toEqual(made);
+  });
+});
+
 describe("the seeded list", () => {
   test("nothing is written done unless its fact is true", () => {
     const list = seed();

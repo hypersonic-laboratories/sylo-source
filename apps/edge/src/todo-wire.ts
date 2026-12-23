@@ -8,8 +8,9 @@
 //
 // The ops run in the object's one order of changes, as the frame that carried them does: each reads the list and writes it in one step.
 
-import { encodeServerFrame } from "@sylo/protocol/client/codec";
-import type { ServerFrame, TodoCode, TodoItem, TodoOpFrame, TodosFrame } from "@sylo/protocol/client/frames";
+import type { Speech } from "@sylo/protocol/client/caps";
+import { encodeServerFrame, OWN_SPEECH } from "@sylo/protocol/client/codec";
+import { PROTOCOL_MINOR, type ServerFrame, type TodoCode, type TodoItem, type TodoOpFrame, type TodosFrame } from "@sylo/protocol/client/frames";
 import { deriveParents, MAX_TODO_ORDER, setTodoName, setTodoState } from "@sylo/protocol/client/todos";
 import { type Log, logEvent } from "./log.ts";
 import type { Allowance } from "./notes.ts";
@@ -39,8 +40,10 @@ function frameOf(whole: TodoList, offered: readonly string[], named: boolean): T
 }
 
 function fits(frame: TodosFrame): boolean {
+  // Measured as the speech with the most to carry reads it: the ids of contacts' records are left out for every other, so a frame that fits this one fits all.
+  const fullest: Speech = { minor: PROTOCOL_MINOR, caps: new Set([...OWN_SPEECH.caps, "requests"]) };
   try {
-    encodeServerFrame(frame);
+    encodeServerFrame(frame, fullest);
     return true;
   } catch {
     return false;

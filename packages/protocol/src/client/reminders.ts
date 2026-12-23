@@ -5,6 +5,7 @@
 // A reminder's text is content: it says what the person means to do. It travels only in frames to their own connections, sealed in the object and
 // in the notice of one notification, and never in a log line, an error report, diagnostics or analytics.
 import * as z from "zod";
+import { REQUEST_ID } from "./requests.ts";
 import { cleanTodoName } from "./todos.ts";
 
 /**
@@ -87,6 +88,8 @@ export const listedReminderSchema = z.strictObject({
   // From `SCHEDULE_DATES_MINOR` on, when it repeats, whole (rule 878): `repeat` stays beside it for the nearest of the three, where one fits.
   schedule: reminderScheduleSchema.exactOptional(),
   text: text.exactOptional(),
+  // Capability `requests` (rule 1173): the record of the contact's card it was made from; its `text` is then the fixed words.
+  request: z.string().regex(REQUEST_ID).exactOptional(),
 });
 
 /** The person's active reminders, soonest first, to every connection of minor 89 or more (rule 878); `text` is absent while no keys can open it. */

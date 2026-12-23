@@ -53,7 +53,7 @@ import { PEER_KEY_PREFIX } from "./peer-store.ts";
  * raises it by one, saves the new layout beside the old in `package-fixtures/`, and gives the old version its step in `MIGRATIONS` if the
  * desks' own setup can't bring it forward alone (package-layout.test.ts fails until it is done).
  */
-export const STORAGE_VERSION = 39;
+export const STORAGE_VERSION = 40;
 
 /** The format of the frames inside the parts, which the header says; this code reads only its own. */
 const FORMAT = 1;

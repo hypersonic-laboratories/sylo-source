@@ -309,7 +309,7 @@ export class JournalDesk {
       if (prior === undefined && item.title !== undefined) {
         this.todo("task.created", { id: item.id, title: item.title });
       } else if (item.state === "done" && prior?.state !== "done" && (item.by === "hand" || item.by === "chat")) {
-        this.todo("task.completed", { id: item.id, title: item.title });
+        this.todo("task.completed", { id: item.id, title: item.title === undefined ? undefined : (item.name ?? item.title) });
       }
     }
   }

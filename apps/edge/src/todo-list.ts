@@ -8,6 +8,7 @@
 // holds. What is left in the clear is how often the record changed, which is accepted. Starters a newer catalog wrote, and members a newer
 // version of this file wrote, are kept as they are: a list read by an older edge after a rollback loses nothing.
 import type { TodoItem } from "@sylo/protocol/client/frames";
+import { REQUEST_ID, REQUEST_TITLE } from "@sylo/protocol/client/requests";
 import { MAX_STARTER_ID, STARTER_ID } from "@sylo/protocol/client/starters";
 import {
   MAX_TODO_ITEMS,
@@ -101,7 +102,7 @@ export function emptyList(): TodoList {
 
 /**
  * Whether `after` keeps every item of `before` as it was made: each id still there with the same starter, title, parent and time added
- * (what it is never changes; its state and the way it was done may), the seed's time once set, the catalog version never lower. Says why
+ * (what it is never changes; its state and the way it was done may, and the record of a contact's card it was made from may go), the seed's time once set, the catalog version never lower. Says why
  * not, or undefined when it does. A wipe, which clears the list, is no change of it.
  */
 export function grown(before: TodoList, after: TodoList): TodosRefused["code"] | undefined {
@@ -131,6 +132,10 @@ function droppedOrRewritten(before: TodoList, after: TodoList): TodosRefused["co
       return "revoked";
     }
     if (item.starter !== was.starter || item.title !== was.title || item.parent !== was.parent || item.addedAt !== was.addedAt) {
+      return "rewritten";
+    }
+    // The record of the contact's card it was made from may go, its words kept; an item is never given one, nor another's.
+    if (item.request !== undefined && item.request !== was.request) {
       return "rewritten";
     }
   }
@@ -346,7 +351,7 @@ export function readList(payload: Record<string, unknown>, rev: number): TodoLis
   return { version: rev, ...(seededAt === undefined ? {} : { seededAt }), catalog, items: read, order: [...order], rest };
 }
 
-const ITEM_MEMBERS = ["id", "starter", "title", "name", "parent", "addedAt", "state", "doneAt", "by", "reopenedAt", "removedAt", "source"] as const;
+const ITEM_MEMBERS = ["id", "starter", "title", "name", "parent", "addedAt", "state", "doneAt", "by", "reopenedAt", "removedAt", "source", "request"] as const;
 
 function itemPayload(item: KeptTodo): Record<string, unknown> {
   return {
@@ -362,6 +367,7 @@ function itemPayload(item: KeptTodo): Record<string, unknown> {
     ...(item.reopenedAt === undefined ? {} : { reopenedAt: item.reopenedAt }),
     ...(item.removedAt === undefined ? {} : { removedAt: item.removedAt }),
     ...(item.source === undefined ? {} : { source: item.source }),
+    ...(item.request === undefined ? {} : { request: item.request }),
   };
 }
 
@@ -370,7 +376,7 @@ function itemOf(value: unknown): KeptTodo | undefined {
     return undefined;
   }
   const entry = value as Record<string, unknown>;
-  const { id, starter, title, name: given, parent, addedAt, state, doneAt, by, reopenedAt, removedAt, source } = entry;
+  const { id, starter, title, name: given, parent, addedAt, state, doneAt, by, reopenedAt, removedAt, source, request } = entry;
   // An item kept before sources has none (the conversation, by the person); one this version can't read is the conversation's by your Sylo (`readStoredSource`).
   const where = readStoredSource(source);
   const rest = Object.fromEntries(Object.entries(entry).filter(([member]) => !(ITEM_MEMBERS as readonly string[]).includes(member)));
@@ -387,6 +393,7 @@ function itemOf(value: unknown): KeptTodo | undefined {
     ...(reopenedAt === undefined ? {} : { reopenedAt: reopenedAt as number }),
     ...(removedAt === undefined ? {} : { removedAt: removedAt as number }),
     ...(where === undefined ? {} : { source: where }),
+    ...(request === undefined ? {} : { request: request as string }),
     ...(Object.keys(rest).length > 0 ? { rest } : {}),
   };
   return isItem(item) ? item : undefined;
@@ -411,11 +418,17 @@ function isItem(item: KeptTodo): boolean {
     isName &&
     isParent &&
     isReopened &&
+    isRequest(item) &&
     (item.starter === undefined) !== (item.title === undefined) &&
     isCount(item.addedAt) &&
     isState &&
     isDone
   );
+}
+
+// Beside a record's id stand the fixed words and no others, so no word of a contact's can be kept in the list (client protocol, rule 1173).
+function isRequest(item: KeptTodo): boolean {
+  return item.request === undefined || (typeof item.request === "string" && REQUEST_ID.test(item.request) && item.title === REQUEST_TITLE);
 }
 
 // Words the person wrote, as the wire takes them (client protocol, rules 348 and 611): a title or a name.
@@ -442,8 +455,8 @@ export function isRemoved(item: KeptTodo): boolean {
 }
 
 /**
- * The titles of what is open on the list that the person's own words made: what the feed's planner and Lately read as "the person's own to-dos". A starter's words
- * are the app's own, a Hub app's to-do (its source names the app) carries the app's words even though the person's check let it in, and a done item, a sub-item or
+ * The words, a name the person gave before the title, of what is open on the list that the person's own words made: what the feed's planner and Lately read as "the person's own to-dos". A starter's words
+ * are the app's own, the fixed words of one made from a contact's card are nobody's, a Hub app's to-do (its source names the app) carries the app's words even though the person's check let it in, and a done item, a sub-item or
  * one the chat took off is not what is going on. The words an app wrote reach the models only where they are marked as outside.
  */
 export function ownOpenTitles(items: readonly KeptTodo[]): string[] {
@@ -452,8 +465,9 @@ export function ownOpenTitles(items: readonly KeptTodo[]): string[] {
     item.parent === undefined &&
     item.title !== undefined &&
     item.removedAt === undefined &&
+    item.request === undefined &&
     !(item.source !== undefined && isHubApp(item.source.app))
-      ? [item.title]
+      ? [item.name ?? item.title]
       : [],
   );
 }

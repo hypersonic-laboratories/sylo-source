@@ -4,8 +4,9 @@
 // never sent and refuses the op; and what your Sylo sees done completes its starter with no device asking.
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { encodeServerFrame } from "@sylo/protocol/client/codec";
-import { type ServerFrame, TODO_NAME_MINOR, TODOS_MINOR, type TodoOpFrame, type TodosFrame } from "@sylo/protocol/client/frames";
+import { encodeServerFrame, OWN_SPEECH } from "@sylo/protocol/client/codec";
+import { PROTOCOL_MINOR, type ServerFrame, TODO_NAME_MINOR, TODOS_MINOR, type TodoOpFrame, type TodosFrame } from "@sylo/protocol/client/frames";
+import { MAX_TODO_ORDER, MAX_TODO_TITLE } from "@sylo/protocol/client/todos";
 import { describe, expect, it, vi } from "vitest";
 import { Allowance, NOTE_OPS_A_MINUTE } from "./notes.ts";
 import { PlainStore } from "./plain-store.ts";
@@ -36,6 +37,38 @@ function itemOf(frame: TodosFrame | undefined, starter: string) {
 }
 
 describe("the frame and the op's logic", () => {
+  it("carries the record's id of an item made from a contact's card, which no connection is told yet, and a rename keeps it", async () => {
+    const card = "AAAAAAAAAAAAAAAAAAAAAA";
+    const store = memory();
+    store.held = { ...listOf(), items: [{ id: "t-dddddddddd", title: "A contact's request", addedAt: AT, state: "todo", request: card }], order: [] };
+    expect(todosFrame(store.held, offered).items).toEqual([{ id: "t-dddddddddd", title: "A contact's request", addedAt: AT, state: "todo", request: card }]);
+    const wire = new TodoWire(hostOf(store));
+    await wire.op({} as WebSocket, { type: "todo_op", opId: "op-1", op: "rename", id: "t-dddddddddd", name: "Call back" } as unknown as TodoOpFrame);
+    expect(store.held?.items).toMatchObject([{ title: "A contact's request", name: "Call back", request: card }]);
+    expect(encodeServerFrame(todosFrame(store.held as TodoList, offered), OWN_SPEECH)).not.toContain(card);
+  });
+
+  it("goes without the names when the records' ids beside them pass the frame's size, so a connection that reads both still syncs", () => {
+    const long = "\u3042".repeat(MAX_TODO_TITLE);
+    const id = (n: number) => `t-${[...n.toString(8).padStart(10, "0")].map((digit) => "abcdefgh"[Number(digit)]).join("")}`;
+    const order = Array.from({ length: MAX_TODO_ORDER }, (_, n) => `r:${"r".repeat(60)}${String(n).padStart(4, "0")}`);
+    const list = (named: number): TodoList => ({
+      ...emptyList(),
+      items: Array.from({ length: 200 }, (_, n) => ({
+        id: id(n),
+        ...(n % 2 === 0 ? { title: long } : { title: "A contact's request", request: "A".repeat(22) }),
+        addedAt: AT,
+        state: "todo" as const,
+        ...(n < named ? { name: long } : {}),
+      })),
+      order,
+    });
+    const speech = { minor: PROTOCOL_MINOR, caps: new Set([...OWN_SPEECH.caps, "requests"]) };
+    for (let named = 0; named <= 200; named += 1) {
+      expect(() => encodeServerFrame(todosFrame(list(named), offered), speech), `${named} named`).not.toThrow();
+    }
+  });
+
   it("says every item in the order added without anything a newer version wrote, the order, and what is offered", () => {
     const list: TodoList = {
       version: 3,

@@ -11,6 +11,9 @@ interface Line {
   readonly done: boolean;
   /** The Hub app that added it, as `a-` and its id. */
   readonly app?: `a-${string}`;
+  /** The record of the contact's card it was made from, and the person's own name for it. */
+  readonly request?: string;
+  readonly name?: string;
 }
 
 const OFFERED = STARTERS.map((each) => each.id);
@@ -33,10 +36,10 @@ function list(
   readonly ticks: [string, boolean][];
   readonly shown: ToDo[];
   readonly removes: string[];
-  readonly off: { id: string; title: string; addedBy?: `a-${string}` }[];
+  readonly off: { id: string; title: string; addedBy?: `a-${string}`; fromRequest?: true }[];
 } {
   const removes: string[] = [];
-  const off: { id: string; title: string; addedBy?: `a-${string}` }[] = [];
+  const off: { id: string; title: string; addedBy?: `a-${string}`; fromRequest?: true }[] = [];
   const shown: ToDo[] = [];
   const added: string[] = [];
   const ticks: [string, boolean][] = [];
@@ -55,6 +58,8 @@ function list(
       state: line.done ? ("done" as const) : ("todo" as const),
       ...(line.done ? { doneAt: AT + 200 + at, by: "hand" as const } : null),
       ...(line.app === undefined ? null : { source: { app: line.app } }),
+      ...(line.request === undefined ? null : { request: line.request }),
+      ...(line.name === undefined ? null : { name: line.name }),
     })),
   ];
   return {
@@ -171,6 +176,39 @@ describe("sylo todo, and the words a Hub app added", () => {
     const out = await session({ todos: list("added", fit), outsideRead: outside.read }).run('sylo todo done --title "the bill"');
     expect(out).toContain('added by the app "meeting-notes"');
     expect(outside.count()).toBe(1);
+  });
+});
+
+describe("sylo todo, and an item made from a contact's card", () => {
+  const Card = "AAAAAAAAAAAAAAAAAAAAAA";
+  const rows: Line[] = [
+    { id: "t-aaaaaaaaaa", title: "A contact's request", done: false, request: Card },
+    { id: "t-bbbbbbbbbb", title: "A contact's request", done: false },
+    { id: "t-cccccccccc", title: "A contact's request", done: false, request: Card, name: "Call back" },
+    { id: "t-dddddddddd", title: "A contact's request", done: true, request: Card },
+  ];
+  const reminder: ReminderLine = { id: "m-abcdefg234", at: Date.UTC(2026, 9, 6, 20, 0), zone: "UTC", text: "A contact's request", request: Card };
+
+  test("is listed as the fixed words from a contact's card, or as the person's own name for it, and never with the card's id", async () => {
+    const outside = marks();
+    const out = await session({ todos: list("added", rows), reminders: bookOf(reminder), outsideRead: outside.read }).run("sylo todo list");
+    expect(out).toContain("\"A contact's request\", from a contact's card (id t-aaaaaaaaaa)");
+    expect(out).toContain('"A contact\'s request" (id t-bbbbbbbbbb)');
+    expect(out).toContain('"Call back" (id t-cccccccccc)');
+    expect(out).toContain("\"A contact's request\", from a contact's card (id t-dddddddddd)");
+    expect(out).toContain("\"A contact's request\", from a contact's card, a reminder: Tuesday 6 October 2026 at 8 pm (UTC) (id m-abcdefg234)");
+    expect(out).not.toContain(Card);
+    expect(outside.count(), "the words are fixed, so nothing outside was read").toBe(0);
+  });
+
+  test("is told from others of the same words where a title fits several, one taken off the list included", async () => {
+    const out = await session({ todos: list("added", rows) }).run(`sylo todo done --title "A contact's request"`);
+    expect(out).toContain("\"A contact's request\", from a contact's card (id t-aaaaaaaaaa)");
+    expect(out).toContain('"A contact\'s request" (id t-bbbbbbbbbb)');
+    const todos = list();
+    todos.off.push({ id: "t-eeeeeeeeee", title: "A contact's request", fromRequest: true }, { id: "t-ffffffffff", title: "A contact's request" });
+    const undo = await session({ todos }).run(`sylo todo undo --title "A contact's request"`);
+    expect(undo).toContain('"A contact\'s request", from a contact\'s card (id t-eeeeeeeeee), "A contact\'s request" (id t-ffffffffff)');
   });
 });
 

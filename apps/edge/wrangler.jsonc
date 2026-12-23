@@ -320,6 +320,7 @@
     "@sylo/protocol/client/watch": "../../packages/protocol/src/client/watch.ts",
     "@sylo/protocol/client/home": "../../packages/protocol/src/client/home.ts",
     "@sylo/protocol/client/reminders": "../../packages/protocol/src/client/reminders.ts",
+    "@sylo/protocol/client/requests": "../../packages/protocol/src/client/requests.ts",
     "@sylo/protocol/client/routine-title": "../../packages/protocol/src/client/routine-title.ts",
     "@sylo/protocol/client/feed": "../../packages/protocol/src/client/feed.ts",
     "@sylo/protocol/client/files": "../../packages/protocol/src/client/files.ts",

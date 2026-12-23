@@ -2,6 +2,7 @@
 // each starter stands for, and how the desk behaves around keys and an unreadable list. Nothing is ever seeded done: a starter is done only
 // by what is true of it, so the list stays right as onboarding changes with no change here.
 import { PROVIDERS } from "@sylo/connectors/providers";
+import { REQUEST_TITLE } from "@sylo/protocol/client/requests";
 import { FLAT_STARTERS, STARTERS, STARTERS_CATALOG_VERSION } from "@sylo/protocol/client/starters";
 import { toDoOf } from "@sylo/protocol/client/to-do";
 import { MAX_TODO_ITEMS, setTodoState, TODO_UNDO_DAYS } from "@sylo/protocol/client/todos";
@@ -551,6 +552,105 @@ describe("the desk", () => {
     await todos.settled();
     expect((store.held as TodoList).order).toContain("r:keep");
     expect((store.held as TodoList).order).not.toContain("r:gone");
+  });
+});
+
+describe("an item made from a contact's card", () => {
+  const Card = "AAAAAAAAAAAAAAAAAAAAAA";
+  const Other = "BBBBBBBBBBBBBBBBBBBBBB";
+  const cards = (store: MemoryTodos) => (store.held?.items ?? []).filter((item) => item.title === REQUEST_TITLE);
+
+  it("is written with the fixed words and the record's id, once for a card while it is to do, and no log line holds the id", async () => {
+    const { todos, store, events } = desk();
+    const committed: unknown[] = [];
+    expect(await todos.addRequest(Card, LEGACY_SOURCE, (item) => committed.push(item))).toBe("added");
+    expect(await todos.addRequest(Card, LEGACY_SOURCE)).toBe("present");
+    expect(await todos.addRequest(Other, LEGACY_SOURCE)).toBe("added");
+    expect(cards(store)).toMatchObject([
+      { title: REQUEST_TITLE, state: "todo", addedAt: AT, request: Card },
+      { title: REQUEST_TITLE, state: "todo", request: Other },
+    ]);
+    expect(committed).toEqual([{ id: cards(store)[0]?.id, title: REQUEST_TITLE }]);
+    expect(events.logs.join()).not.toContain(Card);
+    expect(events.failed).toEqual([]);
+  });
+
+  it("is never the match of a title given to an add, under the fixed words or the person's own name for it", async () => {
+    const { todos, store } = desk();
+    await todos.addRequest(Card, LEGACY_SOURCE);
+    const held = store.held as TodoList;
+    store.held = { ...held, items: held.items.map((item) => (item.request === Card ? { ...item, name: "Call back" } : item)) };
+    for (const title of [REQUEST_TITLE, "Call back"]) {
+      expect(await todos.standing(title)).toBe("open");
+      expect(await todos.addTitled(title, LEGACY_SOURCE)).toBe("added");
+      expect(await todos.addTitled(title, LEGACY_SOURCE)).toBe("present");
+    }
+    // An ordinary item of the same words is not the card's either.
+    expect(await todos.addRequest(Other, LEGACY_SOURCE)).toBe("added");
+    expect(cards(store).map((item) => item.request)).toEqual([Card, undefined, Other]);
+  });
+
+  it("gives an ordinary item new words as the person's name for it, which the store takes, and its own title back takes the name off", async () => {
+    const { todos, store } = desk();
+    await todos.addTitled("Call the plumber", LEGACY_SOURCE);
+    const item = () => (store.held as TodoList).items.find((each) => each.title === "Call the plumber");
+    const id = item()?.id as string;
+    expect(await todos.retitle(id, "Ring the plumber first thing")).toBe("done");
+    expect(item()).toMatchObject({ id, name: "Ring the plumber first thing" });
+    // It is those words from now on: what the feed reads, and what an add finds there already. The old ones are free to be added.
+    expect(ownOpenTitles((store.held as TodoList).items)).toEqual(["Ring the plumber first thing"]);
+    expect(await todos.standing("Ring the plumber first thing")).toBe("present");
+    expect(await todos.standing("Call the plumber")).toBe("open");
+    expect(await todos.retitle(id, "Ring the plumber first thing")).toBe("already");
+    expect(await todos.retitle(id, "Call the plumber")).toBe("done");
+    expect(item()).not.toHaveProperty("name");
+    expect(await todos.retitle(id, "Call the plumber")).toBe("already");
+    expect(await todos.retitle("none", "Call back")).toBe("unknown");
+  });
+
+  it("keeps the id when the chat names it anew, which gives it the person's own name", async () => {
+    const { todos, store } = desk();
+    await todos.addRequest(Card, LEGACY_SOURCE);
+    const id = cards(store)[0]?.id as string;
+    expect(await todos.retitle(id, "Call back")).toBe("done");
+    expect(await todos.retitle(id, "Call back")).toBe("already");
+    expect(cards(store)).toMatchObject([{ id, name: "Call back", request: Card }]);
+  });
+
+  it("lets the id go when its record does, one taken off the list too, and keeps its words and the other cards", async () => {
+    const { todos, store } = desk();
+    await todos.addRequest(Card, LEGACY_SOURCE);
+    await todos.addRequest(Other, LEGACY_SOURCE);
+    expect(await todos.remove(cards(store)[0]?.id as string, { checked: () => Promise.resolve(true) })).toBe("done");
+    expect(await todos.removed()).toMatchObject([{ title: REQUEST_TITLE, fromRequest: true }]);
+    expect(JSON.stringify(await todos.removed())).not.toContain(Card);
+    expect(await todos.dropRequests((request) => request === Card)).toBe(true);
+    expect(cards(store).map((item) => item.request)).toEqual([undefined, Other]);
+    expect((await todos.removed())[0]).not.toHaveProperty("fromRequest");
+    const writes = store.writes;
+    expect(await todos.dropRequests((request) => request === Card)).toBe(true);
+    expect(store.writes).toBe(writes);
+  });
+
+  it("says the drop was not made without keys or for a list it can't read, so it is made again later", async () => {
+    const { todos, store, state } = desk();
+    await todos.addRequest(Card, LEGACY_SOURCE);
+    state.ready = false;
+    expect(await todos.dropRequests(() => true)).toBe(false);
+    expect(await todos.addRequest(Other, LEGACY_SOURCE)).toBe("unavailable");
+    state.ready = true;
+    store.unreadable = true;
+    expect(await todos.dropRequests(() => true)).toBe(false);
+    store.unreadable = false;
+    expect(cards(store)[0]?.request).toBe(Card);
+  });
+
+  it("stops at a full list", async () => {
+    const { todos } = desk();
+    for (let index = 0; index < MAX_TODO_ITEMS; index += 1) {
+      await todos.addTitled(`Item ${index}`, LEGACY_SOURCE);
+    }
+    expect(await todos.addRequest(Card, LEGACY_SOURCE)).toBe("full");
   });
 });
 

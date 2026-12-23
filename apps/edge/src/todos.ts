@@ -15,8 +15,9 @@
 import type { AskedAnswer, TodoTicked } from "@sylo/cli/context";
 import { PROVIDERS, providersServing } from "@sylo/connectors/providers";
 import type { TodoItem } from "@sylo/protocol/client/frames";
+import { REQUEST_TITLE } from "@sylo/protocol/client/requests";
 import { STARTERS, STARTERS_CATALOG_VERSION, type Starter, type StarterFact, starterFor } from "@sylo/protocol/client/starters";
-import { addedByOf, type ToDo, type ToDoReminder, toDoOf } from "@sylo/protocol/client/to-do";
+import { addedByOf, fromRequestOf, type ToDo, type ToDoReminder, toDoOf } from "@sylo/protocol/client/to-do";
 import { deriveParents, MAX_TODO_ITEMS, setTodoState } from "@sylo/protocol/client/todos";
 import type { WorkSource } from "@sylo/protocol/client/work-source";
 import { type Log, logEvent } from "./log.ts";
@@ -376,6 +377,11 @@ function tickRefusal(found: KeptTodo | undefined, done: boolean): TodoTicked | u
   return !removed && (found.state === "done") === done ? "already" : undefined;
 }
 
+/** Whether `item` is still to do and shown as `title`: the person's name for it, or its own where it has none. One made from a contact's card never is: it stands for its card. */
+function isOpenAs(item: KeptTodo, title: string): boolean {
+  return item.request === undefined && (item.name ?? item.title) === title && item.state === "todo" && !isRemoved(item);
+}
+
 /** The desk that seeds and completes: told what each commit point saw, and once each time keys come what is true now. */
 export class Todos {
   readonly #host: TodosHost;
@@ -513,7 +519,56 @@ export class Todos {
    * as a device's op is. It joins on top, as an item with no key in the order does (rule 351). `present` when an item still to do has that title:
    * nothing is written then. Throws nothing: a list that can't be read or written is `unavailable`, and nothing is lost to a retry.
    */
-  async addTitled(title: string, source: WorkSource, committed?: (item: TodoCommitted) => void): Promise<"added" | "present" | "full" | "unavailable"> {
+  addTitled(title: string, source: WorkSource, committed?: (item: TodoCommitted) => void): Promise<"added" | "present" | "full" | "unavailable"> {
+    return this.#add({ title, source }, (item) => isOpenAs(item, title), committed);
+  }
+
+  /**
+   * Puts an item made from a contact's card on the list (client protocol, rule 1173): the fixed words with the record's id `request` beside them, and nothing of
+   * what the contact wrote, which is not taken here at all. `present` when an item still to do was made from that card; otherwise it ends as `addTitled` does.
+   */
+  addRequest(request: string, source: WorkSource, committed?: (item: TodoCommitted) => void): Promise<"added" | "present" | "full" | "unavailable"> {
+    const already = (item: KeptTodo): boolean => item.request === request && item.state === "todo" && !isRemoved(item);
+    return this.#add({ title: REQUEST_TITLE, source, request }, already, committed);
+  }
+
+  /**
+   * Lets go of the id of each record `gone` says is no longer kept, in every item, one taken off the list included; the words stay. Whether the list could be
+   * read: a false is asked again when keys come. Doing it twice changes nothing.
+   */
+  async dropRequests(gone: (request: string) => boolean): Promise<boolean> {
+    if (!this.#host.ready()) {
+      return false;
+    }
+    try {
+      const update = await this.#host.serialize(() =>
+        this.change((list) => {
+          const drops = (item: KeptTodo): boolean => item.request !== undefined && gone(item.request);
+          if (!list.items.some(drops)) {
+            return undefined;
+          }
+          return {
+            ...list,
+            items: list.items.map((item): KeptTodo => {
+              const { request: _request, ...rest } = item;
+              return drops(item) ? rest : item;
+            }),
+          };
+        }),
+      );
+      return update.outcome !== "unavailable";
+    } catch (error) {
+      this.#failed(error);
+      return false;
+    }
+  }
+
+  /** Adds `item` still to do, unless one on the list is `already` it. */
+  async #add(
+    item: Pick<KeptTodo, "source" | "request"> & { readonly title: string },
+    already: (held: KeptTodo) => boolean,
+    committed?: (item: TodoCommitted) => void,
+  ): Promise<"added" | "present" | "full" | "unavailable"> {
     if (!this.#host.ready()) {
       return "unavailable";
     }
@@ -521,7 +576,7 @@ export class Todos {
     try {
       const update = await this.#host.serialize(() =>
         this.change((list) => {
-          if (list.items.some((item) => (item.title === title || item.name === title) && item.state === "todo" && !isRemoved(item))) {
+          if (list.items.some(already)) {
             done.outcome = "present";
             return undefined;
           }
@@ -530,11 +585,11 @@ export class Todos {
             return undefined;
           }
           done.outcome = "added";
-          const made = { id: this.#host.newId(), title };
-          done.added = made;
+          const id = this.#host.newId();
+          done.added = { id, title: item.title };
           return {
             ...list,
-            items: [...list.items, { id: made.id, title, addedAt: this.#host.now(), state: "todo", source }],
+            items: [...list.items, { id, ...item, addedAt: this.#host.now(), state: "todo" }],
           };
         }),
       );
@@ -566,7 +621,7 @@ export class Todos {
       if (list === undefined) {
         return "open";
       }
-      if (list.items.some((item) => (item.title === title || item.name === title) && item.state === "todo" && !isRemoved(item))) {
+      if (list.items.some((item) => isOpenAs(item, title))) {
         return "present";
       }
       return activeCount(list) >= MAX_TODO_ITEMS ? "full" : "open";
@@ -667,7 +722,7 @@ export class Todos {
   }
 
   /** The items the chat took off the list, newest first: what `sylo todo undo` finds to put back. Empty when the list can't be read. */
-  async removed(): Promise<readonly (TodoCommitted & { readonly addedBy?: `a-${string}` })[]> {
+  async removed(): Promise<readonly (TodoCommitted & { readonly addedBy?: `a-${string}`; readonly fromRequest?: true })[]> {
     if (!this.#host.ready()) {
       return [];
     }
@@ -680,7 +735,12 @@ export class Todos {
             .slice(0, 20)
             .map((item) => {
               const addedBy = addedByOf(item);
-              return { id: item.id, title: item.name ?? item.title ?? "", ...(addedBy === undefined ? null : { addedBy }) };
+              return {
+                id: item.id,
+                title: item.name ?? item.title ?? "",
+                ...(addedBy === undefined ? null : { addedBy }),
+                ...fromRequestOf(item),
+              };
             })
         : [];
     } catch (error) {
@@ -723,8 +783,9 @@ export class Todos {
   }
 
   /**
-   * Sets the title of item `id` (code changes an item the person's own words named), in the object's order, dropping a name they gave it on a device so the new title is the one shown: `done`
-   * when it was written, `already` when it stood so, `unknown` when no titled item that is not taken off has the id.
+   * Gives item `id` the words `title` (code changes an item the person's own words named), in the object's order, as the person's name for it: a rename (client
+   * protocol, rule 612), since an item's own title never changes (`grown`). Its own title given back takes the name off. `done` when it was written, `already`
+   * when it is shown so, `unknown` when no titled item that is not taken off has the id.
    */
   async retitle(id: string, title: string): Promise<"done" | "already" | "unknown" | "unavailable"> {
     const result: { outcome: "done" | "already" | "unknown" } = { outcome: "unknown" };
@@ -734,7 +795,7 @@ export class Todos {
         if (target === undefined) {
           return undefined;
         }
-        if (target.title === title && target.name === undefined) {
+        if ((target.name ?? target.title) === title) {
           result.outcome = "already";
           return undefined;
         }
@@ -746,7 +807,7 @@ export class Todos {
               return item;
             }
             const { name: _name, ...rest } = item;
-            return { ...rest, title };
+            return title === item.title ? rest : { ...rest, name: title };
           }),
         };
       }),

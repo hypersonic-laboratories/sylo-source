@@ -371,8 +371,15 @@ function retitled(ended: "done" | "already" | "unknown" | "unavailable"): "edite
   return ended === "done" || ended === "already" ? "edited" : "refused";
 }
 
-/** One reminder moved: the new one is set first, then the old one cancelled, through the turn's own book and card. */
-async function moveReminder(d: OwnActsDeps, id: string, change: EditChange): Promise<"edited" | "gone" | "refused"> {
+/**
+ * One reminder moved: the new one is set first, then the old one cancelled, through the turn's own book and card. One made from a contact's card is changed in
+ * place, since an add would make it the person's own words and lose the card (client protocol, rule 1173).
+ */
+export async function moveReminder(
+  d: Pick<OwnActsDeps, "turns" | "reminders" | "cardsFor" | "log">,
+  id: string,
+  change: EditChange,
+): Promise<"edited" | "gone" | "refused"> {
   const turnId = d.turns.current();
   if (turnId === undefined || d.reminders === undefined) {
     return "refused";
@@ -386,6 +393,11 @@ async function moveReminder(d: OwnActsDeps, id: string, change: EditChange): Pro
     return "refused";
   }
   const cards = d.cardsFor(turnId);
+  if (old.request !== undefined) {
+    const own = withReminderCards(d.reminders.bookFor({ changes: async () => true }, turnId), { changed: cards.reminder, log: d.log });
+    const changed = await own.change?.(id, { text: old.text, at: change.at, zone: change.zone, request: old.request });
+    return changed?.ok === true ? "edited" : "refused";
+  }
   const book = withReminderCards(d.reminders.bookFor({}, turnId), { changed: cards.reminder, log: d.log });
   const added = await book.add({ text: old.text, at: change.at, zone: change.zone });
   if (!added.ok) {

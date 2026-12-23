@@ -1,8 +1,20 @@
 // How lists a history holds are brought together (`withLists`): what a list already holds is kept, a tick found in another copy is not lost,
 // and nothing is added that would break the list's shape.
+import { REQUEST_TITLE } from "@sylo/protocol/client/requests";
 import { UNREADABLE_SOURCE } from "@sylo/protocol/client/work-source";
 import { describe, expect, it } from "vitest";
-import { emptyList, type KeptTodo, readList, type TodoList, todosPayload, withLists, withoutRemoved, withReopenMarks } from "./todo-list.ts";
+import {
+  emptyList,
+  grown,
+  type KeptTodo,
+  ownOpenTitles,
+  readList,
+  type TodoList,
+  todosPayload,
+  withLists,
+  withoutRemoved,
+  withReopenMarks,
+} from "./todo-list.ts";
 
 const titled = (id: string, more: Partial<KeptTodo> = {}): KeptTodo => ({ id, title: "Buy milk", addedAt: 1, state: "todo", ...more });
 const listOf = (items: KeptTodo[]): TodoList => ({
@@ -126,5 +138,35 @@ describe("readList", () => {
     items[2] = { ...items[2], source: { app: "chat", by: "person", future: 1 } };
     const list = readList(payload, 0);
     expect(list?.items.map((item) => item.source)).toEqual([undefined, kept, UNREADABLE_SOURCE]);
+  });
+});
+
+describe("an item made from a contact's card", () => {
+  const Card = "AAAAAAAAAAAAAAAAAAAAAA";
+  const made = (more: Partial<KeptTodo> = {}): KeptTodo => titled("t-aaaaaaaaaa", { title: REQUEST_TITLE, request: Card, ...more });
+
+  it("is kept with the record's id and read back, and a list kept before the member existed reads as it did", () => {
+    const list = { ...listOf([made({ name: "Call back" }), titled("t-bbbbbbbbbb")]), version: 4 };
+    const payload = JSON.parse(JSON.stringify(todosPayload(list)));
+    expect(readList(payload, 4)?.items).toEqual(list.items);
+    expect(payload.items[1]).not.toHaveProperty("request");
+  });
+
+  it("holds the fixed words alone: other words beside a record's id, or an id that is none, are never written", () => {
+    for (const wrong of [made({ title: "Bring the blue folder" }), made({ request: "short" })]) {
+      expect(grown(emptyList(), listOf([wrong]))).toBe("unreadable");
+      expect(readList(todosPayload({ ...listOf([wrong]), version: 4 }), 4)).toBeUndefined();
+    }
+  });
+
+  it("may lose the id, its words kept, and is never given one or another's", () => {
+    const { request: _request, ...plain } = made();
+    expect(grown(listOf([made()]), listOf([plain]))).toBeUndefined();
+    expect(grown(listOf([plain]), listOf([made()]))).toBe("rewritten");
+    expect(grown(listOf([made()]), listOf([made({ request: "BBBBBBBBBBBBBBBBBBBBBB" })]))).toBe("rewritten");
+  });
+
+  it("is not read as the person's own words", () => {
+    expect(ownOpenTitles([made(), titled("t-bbbbbbbbbb")])).toEqual(["Buy milk"]);
   });
 });

@@ -615,6 +615,27 @@ describe("a reminder's place in the chat", () => {
     })();
   });
 
+  it("made from a contact's card keeps the record's id sealed: no column in the clear holds it or the words, and the chat reads the fixed words", async () => {
+    await inWorld(true, async (world) => {
+      const card = "AAAAAAAAAAAAAAAAAAAAAA";
+      const dueAt = world.clock + 30 * Minute;
+      expect(world.desk.addFromRequest(card, { at: dueAt, zone: "UTC" })).toMatchObject({ ok: true });
+      world.sealer.lock();
+      await ring(world, dueAt + 1000);
+      const [row = {}] = world.sql.exec("SELECT * FROM reminders").toArray();
+      const clear = Object.values(row).filter((value) => !(value instanceof ArrayBuffer));
+      expect(clear.join("\n")).not.toMatch(new RegExp(`${card}|A contact's request`));
+      expect(row.sealed).toBeInstanceOf(ArrayBuffer);
+      expect(row.request).toBeInstanceOf(ArrayBuffer);
+      expect(JSON.stringify(world.fired)).not.toContain(card);
+      world.sealer.unlock();
+      await world.desk.recover();
+      expect((await said(world)).map((message) => message.text)).toEqual(["Reminder: A contact's request"]);
+      expect(world.desk.fired()).toMatchObject([{ text: "A contact's request", request: card }]);
+      expect(world.failures).toEqual([]);
+    })();
+  });
+
   it("is not kept in the default mode: the message is written when keys come, at that time, with the 'due' suffix", async () => {
     await inWorld(false, async (world) => {
       const dueAt = await set(world, Label, 30 * Minute);
