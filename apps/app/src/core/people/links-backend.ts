@@ -63,6 +63,21 @@ export interface CardPut {
 /** What a card put answered for one entry, in the order sent: the `rev` kept, or `not_a_contact`. */
 export type CardPutAnswer = { readonly to: string; readonly rev: number } | { readonly to: string; readonly code: string };
 
+/** A photo box put to the person (rule 235), with the reader's counter, which cards take theirs from too. */
+export interface ListedPhoto {
+  readonly from: string;
+  readonly rev: number;
+  readonly photo: Uint8Array;
+  readonly seq: number;
+}
+
+/** One entry of a photo put: the reader, the photo's `rev` and its box. */
+export interface PhotoPut {
+  readonly to: string;
+  readonly rev: number;
+  readonly photo: Uint8Array;
+}
+
 export interface LinkRoutes {
   postInvite(input: {
     readonly id: Uint8Array;
@@ -90,6 +105,10 @@ export interface LinkRoutes {
   putCards(cards: readonly CardPut[]): Promise<PeopleAnswer<readonly CardPutAnswer[]>>;
   /** The boxes written to the person after the counter `after`, one page; `next` when more follow. */
   listCards(after: number): Promise<PeopleAnswer<{ readonly cards: readonly ListedCard[]; readonly next?: number }>>;
+  /** At most 25 photo boxes in one request (rule 235). */
+  putPhotos(photos: readonly PhotoPut[]): Promise<PeopleAnswer<readonly CardPutAnswer[]>>;
+  /** The photo boxes put to the person after the counter `after`, one page; `next` when more follow. */
+  listPhotos(after: number): Promise<PeopleAnswer<{ readonly photos: readonly ListedPhoto[]; readonly next?: number }>>;
 }
 
 /** No list the backend keeps for one account is longer than this many pages of 100: a backend that keeps answering `next` can't hold the app. */
@@ -262,6 +281,31 @@ export function linkRoutesOver(call: (request: Call) => Promise<Called>): LinkRo
         return NETWORK;
       }
       return { ok: true, value: defined<{ readonly cards: readonly ListedCard[]; readonly next?: number }>({ cards, next: answer.value.next }) };
+    },
+    putPhotos: async (photos) => {
+      if (photos.length === 0 || photos.length > CONTACT_LIMITS.photosPerPut) {
+        return { ok: false, reason: "refused", code: "invalid_request" };
+      }
+      const body = json({ photos: photos.map((each) => ({ to: each.to, rev: each.rev, photo: encodeBase64url(each.photo) })) });
+      const answer = await read({ method: "PUT", path: "/v1/contact-photos", body, proof: true }, responseSchemas.put_contact_photos);
+      if (!answer.ok) {
+        return answer;
+      }
+      return {
+        ok: true,
+        value: answer.value.photos.map((each) => (each.rev === undefined ? { to: each.to, code: each.code ?? "unexpected" } : { to: each.to, rev: each.rev })),
+      };
+    },
+    listPhotos: async (after) => {
+      const answer = await read({ method: "GET", path: `/v1/contact-photos?after=${after}` }, responseSchemas.list_contact_photos);
+      if (!answer.ok) {
+        return answer;
+      }
+      const photos = answer.value.photos.map((each) => ({ from: each.from, rev: each.rev, photo: decodeBase64url(each.photo), seq: each.seq }));
+      if (photos.some((each) => each.photo === undefined)) {
+        return NETWORK;
+      }
+      return { ok: true, value: defined<{ readonly photos: readonly ListedPhoto[]; readonly next?: number }>({ photos, next: answer.value.next }) };
     },
   };
 }

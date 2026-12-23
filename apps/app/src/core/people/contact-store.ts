@@ -38,6 +38,10 @@ export interface PeopleContact {
    * removing them and linking again mends it), `ahead` while this device signs the pin again, `ok` otherwise. None until the list was read.
    */
   readonly keys?: ContactKeys;
+  /** Their photo as a data address, where they put one, the person said yes to them, and this device opens it (./photos.ts). */
+  readonly photo?: string;
+  /** Whether there is a photo the person hid. */
+  readonly photoHidden?: true;
 }
 
 export type ContactKeys = "ok" | "moved" | "changed" | "ahead";

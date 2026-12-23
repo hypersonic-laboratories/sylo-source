@@ -26,6 +26,7 @@ function peopleOf(side: Side, more: Partial<PeopleInput> = {}): People {
     firstId: side.ctx.firstId,
     store: side.store,
     linkHost: side.ctx.linkHost,
+    photos: side.place,
     client: () => side.client,
     chat: side.sylo,
     now: side.ctx.now,
@@ -232,6 +233,32 @@ describe("a contact's page", () => {
   });
 });
 
+describe("a contact's photo", () => {
+  it("shows once the person said OK, and can be hidden and shown again", async () => {
+    const { sam, hamed } = await linked();
+    await peopleOf(hamed).setMyPhoto(async () => Uint8Array.of(1, 2, 3));
+    const people = peopleOf(sam);
+    people.start();
+    await flush(400);
+    const id = await contactId(people);
+    const shown = async () => {
+      const view = await people.load();
+      const found = view.state === "ready" ? view.contacts[0] : undefined;
+      return { photo: found?.photo, hidden: found?.photoHidden };
+    };
+    expect(await shown()).toEqual({ photo: undefined, hidden: undefined });
+    await people.markAsked(id, "accepted");
+    expect(await shown()).toEqual({ photo: "data:image/jpeg;base64,AQID", hidden: undefined });
+    const page = createContactPage(people, id);
+    const stop = page.getState().start();
+    await page.getState().hidePhoto(true);
+    expect(await shown()).toEqual({ photo: undefined, hidden: true });
+    await page.getState().hidePhoto(false);
+    expect((await shown()).photo).toBe("data:image/jpeg;base64,AQID");
+    stop();
+  });
+});
+
 describe("My card", () => {
   it("fills the name from the profile until the person types, keeps their typing when the card read ends, and saves with the birthday", async () => {
     const world = new LinkWorld();
@@ -292,6 +319,46 @@ describe("My card", () => {
     expect(shownBirthday(page.getState())).toBeUndefined();
     await page.getState().save();
     expect((await people.myCard())?.birthday).toBeUndefined();
+    stop();
+  });
+
+  it("saves a photo as it is chosen, shows it, and takes it away; says why one couldn't be used", async () => {
+    const { sam, hamed } = await linked();
+    const people = peopleOf(hamed);
+    const said: string[] = [];
+    const page = createCardPage(people, { say: (text) => void said.push(text) });
+    const stop = page.getState().start();
+    await flush(200);
+    expect(page.getState().photo).toEqual({ canChange: true });
+    // the chooser closed with nothing chosen
+    await page.getState().changePhoto(async () => undefined);
+    expect(page.getState()).toMatchObject({ photoBusy: false, photoError: undefined });
+    await page.getState().changePhoto(async () => async () => Uint8Array.of(1, 2, 3));
+    expect(page.getState().photo).toEqual({ canChange: true, photo: "data:image/jpeg;base64,AQID" });
+    expect(await people.myCard()).toMatchObject({ name: "Hamed", creature: "bear" });
+    await page.getState().changePhoto(async () => async () => new Uint8Array());
+    expect(page.getState().photoError).toBe("That picture can’t be used. Choose another.");
+    await page.getState().changePhoto(() => Promise.reject(new Error("no picker")));
+    expect(page.getState()).toMatchObject({ photoBusy: false, photoError: "That picture can’t be used. Choose another." });
+    await page.getState().removePhoto();
+    expect(page.getState().photo).toEqual({ canChange: true });
+    expect(said).toEqual([
+      "Photo saved. Your contacts get it.",
+      "That picture can’t be used. Choose another.",
+      "That picture can’t be used. Choose another.",
+      "Photo removed. Your contacts see your initials.",
+    ]);
+    stop();
+    expect(sam.account).not.toBe(hamed.account);
+  });
+
+  it("offers no photo on a phone whose core has none, and still has a disc when the account can't be read", async () => {
+    const hamed = sideOf(new LinkWorld(), crypto, 2);
+    hamed.device.photosKnown = false;
+    const page = createCardPage(peopleOf(hamed, { reader: async () => undefined }));
+    const stop = page.getState().start();
+    await flush(200);
+    expect(page.getState()).toMatchObject({ account: "", photo: { canChange: false } });
     stop();
   });
 });

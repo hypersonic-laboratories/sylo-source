@@ -1,55 +1,88 @@
 import { deleteItemAsync, getItemAsync, setItemAsync } from "expo-secure-store";
 import { Platform } from "react-native";
+import { inDesktopWindow } from "../companion/web-login.ts";
 import { buildSettings } from "../config/build-settings.ts";
 import { type Environment, environmentFor } from "../config/endpoints.ts";
-import { type PinState, pinState } from "../server/install-pin.ts";
-import type { Pin } from "../server/pin.ts";
+import { windowNative } from "../desktop/native-window.ts";
+import { serverTeller } from "../desktop/shown-server.ts";
+import { installPinState, type PinState, pinState } from "../server/install-pin.ts";
+import { PIN_KEY, type Pin } from "../server/pin.ts";
 import { setPinned } from "../server/pinned.ts";
 import { ownServerOn } from "../server/switch.ts";
 import type { DeviceStore } from "./device-store.ts";
-import { type EnvironmentStore, environmentStore, namespaceName, StoreClosed } from "./environment-store.ts";
+import { type EnvironmentStore, environmentStore, isServerNamespace, namespaceName, StoreClosed } from "./environment-store.ts";
+
+/**
+ * Where this install can keep a server of the person's own: a phone, in its secure store, or the desktop app's window, in its page storage. A
+ * browser tab never: what a page keeps is any script's on its origin, and a tab's origin is Sylo's own web app.
+ */
+const PIN_PLACE = pinPlace();
+
+function pinPlace(): "phone" | "window" | undefined {
+  if (Platform.OS === "ios" || Platform.OS === "android") {
+    return "phone";
+  }
+  return Platform.OS === "web" && inDesktopWindow() ? "window" : undefined;
+}
 
 /**
  * The platform's store. The web has nothing like the Keychain: what's kept there is readable by any script on the page's origin. A phone's is
  * its build's environment's alone (./environment-store.ts); a page's origin is already one environment's, and so is the desktop app's own id.
+ * The desktop window pinned to a server keeps that server's names apart in its page storage; with no pin it keeps the page's storage as it is.
  */
 export function deviceStore(): DeviceStore {
-  return Platform.OS === "web" ? webStore() : phoneStore().store;
-}
-
-/** Whether this launch leaves alone what the phone keeps outside the store, as another environment's (./environment-store.ts `leavesKept`); never on the web. */
-export function leavesKept(): Promise<boolean> {
-  return Platform.OS === "web" ? Promise.resolve(false) : phoneStore().leavesKept();
-}
-
-/** Someone signed in to this build's environment on this phone (./environment-store.ts `signedIn`). Never rejects. */
-export async function signedInHere(): Promise<void> {
-  if (Platform.OS !== "web") {
-    await phoneStore()
-      .signedIn()
-      .catch(() => undefined);
-  }
-}
-
-/** Whether another environment's state is on this phone, or may be (./environment-store.ts `sharesPhone`); never on the web. */
-export function sharesPhone(): Promise<boolean> {
-  return Platform.OS === "web" ? Promise.resolve(false) : phoneStore().sharesPhone();
+  return Platform.OS === "web" ? (pinnedWindow()?.store ?? webStore()) : phoneStore().store;
 }
 
 /**
- * The app's one pin state (core/server/install-pin.ts): read only on a phone, in a build whose environment the switch lists, from the phone's
- * store as it is, outside every namespace.
+ * Whether this launch leaves alone what the phone keeps outside the store, as another environment's (./environment-store.ts `leavesKept`); on the
+ * web only in the desktop window pinned to a server, whose cache and bar's snapshot may be the window's own from before the pin.
  */
-export const installPins: PinState = pinState({
-  offered: (Platform.OS === "ios" || Platform.OS === "android") && ownServerOn(buildSettings().env),
-  environment: buildSettings().env || "local",
-  raw: () => nativeStore(),
-  onPin: (pin) => setPinned(pin === undefined ? "no" : "yes", pin === undefined ? undefined : edgeOriginOf(pin.connect), pin),
-});
+export function leavesKept(): Promise<boolean> {
+  return Platform.OS === "web" ? (pinnedWindow()?.leavesKept() ?? Promise.resolve(false)) : phoneStore().leavesKept();
+}
+
+/** Someone signed in to this build's environment on this phone, or to its server in the pinned window (./environment-store.ts `signedIn`). Never rejects. */
+export async function signedInHere(): Promise<void> {
+  await (Platform.OS === "web" ? pinnedWindow() : phoneStore())?.signedIn().catch(() => undefined);
+}
+
+/** Whether another environment's state is on this phone, or may be (./environment-store.ts `sharesPhone`); on the web only in the pinned window. */
+export function sharesPhone(): Promise<boolean> {
+  return Platform.OS === "web" ? (pinnedWindow()?.sharesPhone() ?? Promise.resolve(false)) : phoneStore().sharesPhone();
+}
+
+/** Whether this install can keep a server of the person's own, whatever the build: a phone or the desktop window, never a browser tab. */
+export function keepsPin(): boolean {
+  return PIN_PLACE !== undefined;
+}
+
+/** Whether this build offers a server of the person's own on this install: a phone or the desktop window, in a build the switch lists. */
+const OFFERED = PIN_PLACE !== undefined && ownServerOn(buildSettings().env);
 // what a pinned install hides is hidden from the first moment a build that offers a server runs, until its pin is read (core/server/pinned.ts)
-if (installPins.offered) {
+if (OFFERED) {
   setPinned("unknown");
 }
+
+// the desktop window's native side shows the server the window is on where the page doesn't paint (core/desktop/shown-server.ts); nothing else is told
+const tellServer = PIN_PLACE === "window" ? serverTeller(() => windowNative()?.invoke) : undefined;
+
+/**
+ * The app's one pin state (core/server/install-pin.ts): read only on a phone or in the desktop window, in a build whose environment the switch
+ * lists, from the install's store as it is, outside every namespace. The window's page storage answers at once, so its pin is known before
+ * anything starts, and a window with no pin starts in the same turn as it always did.
+ */
+export const installPins: PinState = pinState({
+  offered: OFFERED,
+  environment: buildSettings().env || "local",
+  raw: () => rawStore(),
+  ...(PIN_PLACE === "window" ? { readNow: () => pageStorage()?.getItem(PIN_KEY) ?? undefined } : {}),
+  onPin: (pin) => {
+    setPinned(pin === undefined ? "no" : "yes", pin === undefined ? undefined : edgeOriginOf(pin.connect), pin);
+    tellServer?.(pin);
+  },
+});
+installPinState(installPins);
 
 /** The edge's https origin from its WebSocket address. */
 function edgeOriginOf(connect: string): string | undefined {
@@ -62,14 +95,16 @@ export function installPin(): Promise<Pin | undefined> {
   return installPins.read();
 }
 
-/** The phone's secure store as it is, with no namespace: where the pin lives. */
-export function phoneRawStore(): DeviceStore {
-  return nativeStore();
+/** The install's store as it is, with no namespace: where the pin lives. A phone's secure store, or the desktop window's page storage. */
+export function rawStore(): DeviceStore {
+  return Platform.OS === "web" ? webStore() : nativeStore();
 }
 
 // One for the install: the marker is read once, whichever of the app's stores asks first, and again only when the install is rebuilt for
 // another server (`replaceStore`).
 let phone: LeavableStore | undefined;
+// The desktop window's, for as long as it is pinned to one server: none with no pin, whose store is the page's storage as it always was.
+let page: LeavableStore | undefined;
 
 type LeavableStore = EnvironmentStore & { readonly leave?: () => void };
 
@@ -79,17 +114,42 @@ function phoneStore(): LeavableStore {
 }
 
 /**
+ * The desktop window's store while it is pinned to a server, or may be (a page storage that refused the pin's read): that server's namespace,
+ * kept apart under its own names. Undefined in a browser tab, in a build that offers no server, and in a window whose pin is read and is none.
+ */
+function pinnedWindow(): LeavableStore | undefined {
+  if (PIN_PLACE !== "window" || !installPins.offered) {
+    return undefined;
+  }
+  const now = installPins.now();
+  if (now.known && now.pin === undefined) {
+    return undefined;
+  }
+  page ??= windowStoreOf(webStore());
+  return page;
+}
+
+function windowStoreOf(raw: DeviceStore): LeavableStore {
+  return pinnedStoreOf(raw, builtFor(), installPins, (namespace) =>
+    isServerNamespace(namespace) ? environmentStore(raw, namespace, { apart: true }) : plainStoreOf(raw),
+  );
+}
+
+/**
  * The person chose, changed or left their server (session/owner.ts): the next `deviceStore()` is a new store, judged for the namespace the
  * install's pin names now. A holder of the old one must take the new one; the shelf and the device key their queues by the store object.
  */
 export function replaceStore(): void {
   phone = undefined;
+  page = undefined;
 }
 
 /** As `replaceStore`, for a server that was left: whatever still holds its store writes nothing more under a name that may be set up again. */
 export function leaveStore(): void {
   phone?.leave?.();
+  page?.leave?.();
   phone = undefined;
+  page = undefined;
 }
 
 /** The store of the server of `keyId`, before the install is pinned to it (session/owner.ts `chooseServer`). */
@@ -99,12 +159,13 @@ export function serverStore(keyId: string): DeviceStore {
     throw new Error("a build that names no environment keeps no server's namespace");
   }
   const space = namespaceName(environment, keyId);
-  return { ...environmentStore(nativeStore(), space).store, space };
+  const kept = Platform.OS === "web" ? environmentStore(webStore(), space, { apart: true }) : environmentStore(nativeStore(), space);
+  return { ...kept.store, space };
 }
 
 /** Deletes every name the server's namespace wrote (./environment-store.ts `erase`); refused for an environment's own namespace. */
 export async function eraseServerNamespace(): Promise<void> {
-  const erase = phoneStore().erase;
+  const erase = Platform.OS === "web" ? pinnedWindow()?.erase : phoneStore().erase;
   if (erase === undefined) {
     throw new Error("this install keeps no server's namespace");
   }
@@ -113,9 +174,15 @@ export async function eraseServerNamespace(): Promise<void> {
 
 /**
  * A build that offers a server of the person's own reads the pin before the marker: the namespace is the environment's, or the environment
- * and the pinned server's key id. Until the pin is read nothing is read or kept, as while the store won't say whose it is.
+ * and the pinned server's key id. Until the pin is read nothing is read or kept, as while the store won't say whose it is. `storeOf` makes
+ * the namespace's store: the phone's judges the marker; the window's keeps a server's names apart and its own plain.
  */
-function pinnedStoreOf(raw: DeviceStore, environment: Environment | undefined, pins: PinState): LeavableStore {
+function pinnedStoreOf(
+  raw: DeviceStore,
+  environment: Environment | undefined,
+  pins: PinState,
+  storeOf: (namespace: string) => EnvironmentStore = (namespace) => environmentStore(raw, namespace),
+): LeavableStore {
   if (environment === undefined) {
     return environmentStoreOf(raw, undefined);
   }
@@ -124,7 +191,7 @@ function pinnedStoreOf(raw: DeviceStore, environment: Environment | undefined, p
     if (inner === undefined) {
       const mine = pins.read().then((pin) => {
         space = namespaceName(environment, pin?.keyId);
-        return environmentStore(raw, space);
+        return storeOf(space);
       });
       inner = mine;
       mine.catch(() => {
@@ -188,9 +255,11 @@ function pinnedStoreOf(raw: DeviceStore, environment: Environment | undefined, p
 
 /** A build whose settings name no environment starts nothing (the app says so): its store is the phone's as it is. */
 function environmentStoreOf(raw: DeviceStore, environment: Environment | undefined): EnvironmentStore {
-  if (environment !== undefined) {
-    return environmentStore(raw, environment);
-  }
+  return environment === undefined ? plainStoreOf(raw) : environmentStore(raw, environment);
+}
+
+/** A store as it is, every name its own: a phone's in a build that names no environment, and the desktop window's page storage with no pin. */
+function plainStoreOf(raw: DeviceStore): EnvironmentStore {
   return {
     store: raw,
     keeping: async () => ({ names: "own" }),
@@ -217,17 +286,18 @@ function nativeStore(): DeviceStore {
 }
 
 function webStore(): DeviceStore {
-  // Storage can be switched off (private modes, blocked site data): the app then keeps nothing between visits.
-  const storage = (): Storage | undefined => {
-    try {
-      return globalThis.localStorage;
-    } catch {
-      return undefined;
-    }
-  };
   return {
-    get: async (key) => storage()?.getItem(key) ?? undefined,
-    set: async (key, value) => storage()?.setItem(key, value),
-    delete: async (key) => storage()?.removeItem(key),
+    get: async (key) => pageStorage()?.getItem(key) ?? undefined,
+    set: async (key, value) => pageStorage()?.setItem(key, value),
+    delete: async (key) => pageStorage()?.removeItem(key),
   };
+}
+
+// Storage can be switched off (private modes, blocked site data): the app then keeps nothing between visits.
+function pageStorage(): Storage | undefined {
+  try {
+    return globalThis.localStorage;
+  } catch {
+    return undefined;
+  }
 }

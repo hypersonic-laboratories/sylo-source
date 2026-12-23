@@ -23,6 +23,7 @@ import type { Core } from "../core.ts";
 import { deleteInBatches } from "../db/sweep.ts";
 import { type Answer, ok, refusal } from "./answers.ts";
 import { blockedEitherWay } from "./blocks.ts";
+import { deleteBoxesBetween } from "./contact-boxes.ts";
 import { wasDeleted } from "./deletion.ts";
 import { HourCounts, hasLine, limited, personRecordOf } from "./person-record.ts";
 import type { RouteHandler } from "./pipeline.ts";
@@ -384,7 +385,7 @@ async function link(
     sent.proof,
     sent.first,
   ]);
-  await client.query("DELETE FROM api.contact_cards WHERE (user_id = $1 AND reader = $2) OR (user_id = $2 AND reader = $1)", [redeemer.id, invite.user_id]);
+  await deleteBoxesBetween(client, redeemer.id, invite.user_id);
   await client.query(
     "WITH seq AS (UPDATE api.users SET contact_seq = contact_seq + 1 WHERE id = $2 RETURNING contact_seq) " +
       "INSERT INTO api.contact_cards (user_id, reader, rev, card, stored, seq) SELECT $1::text, $2::text, 1, $3::bytea, $4::bigint, contact_seq FROM seq",
@@ -542,7 +543,7 @@ async function unlinkBoth(
     inviter.account,
   ]);
   if (redeemer.id !== undefined) {
-    await client.query("DELETE FROM api.contact_cards WHERE (user_id = $1 AND reader = $2) OR (user_id = $2 AND reader = $1)", [inviter.id, redeemer.id]);
+    await deleteBoxesBetween(client, inviter.id, redeemer.id);
   }
 }
 

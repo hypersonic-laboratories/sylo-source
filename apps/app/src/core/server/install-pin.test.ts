@@ -1,4 +1,5 @@
-// The install's pin (./install-pin.ts): never read where the feature isn't offered, read once where it is, a refusal never taken for "no pin".
+// The install's pin (./install-pin.ts): never read where the feature isn't offered, read once where it is, a refusal never taken for "no pin", and
+// known from the start where the store answers at once (the desktop window's page storage).
 import { describe, expect, it } from "vitest";
 import type { DeviceStore } from "../platform/device-store.ts";
 import { PIN_READS, pinState } from "./install-pin.ts";
@@ -72,5 +73,60 @@ describe("the install's pin", () => {
     pins.adopt(undefined);
     expect(pins.now()).toEqual({ known: true, pin: undefined });
     expect(phone.asked).toEqual([`get ${PIN_KEY}`]);
+  });
+});
+
+describe("the pin of a store that answers at once", () => {
+  it("is known from the start, told once, and never read again", async () => {
+    const told: unknown[] = [];
+    const page = watched();
+    const pins = pinState({
+      offered: true,
+      environment: "staging",
+      raw: () => page.store,
+      readNow: () => pinText({ ...SAMPLE_PIN, env: "staging" }),
+      onPin: (pin) => told.push(pin),
+    });
+    expect(pins.now()).toEqual({ known: true, pin: { ...SAMPLE_PIN, env: "staging" } });
+    expect(await pins.read()).toEqual({ ...SAMPLE_PIN, env: "staging" });
+    expect(told).toEqual([{ ...SAMPLE_PIN, env: "staging" }]);
+    expect(page.asked).toEqual([]);
+  });
+
+  it("is none for nothing kept, for a pin of another environment and for text that is no pin, known at once all the same", () => {
+    for (const text of [undefined, pinText({ ...SAMPLE_PIN, env: "production" }), "not a pin"]) {
+      const pins = pinState({ offered: true, environment: "staging", raw: () => watched().store, readNow: () => text });
+      expect(pins.now()).toEqual({ known: true, pin: undefined });
+    }
+  });
+
+  it("is never asked where the feature isn't offered", () => {
+    let asked = 0;
+    const pins = pinState({
+      offered: false,
+      environment: "staging",
+      raw: () => watched().store,
+      readNow: () => {
+        asked += 1;
+        return pinText(SAMPLE_PIN);
+      },
+    });
+    expect(pins.now()).toEqual({ known: true, pin: undefined });
+    expect(asked).toBe(0);
+  });
+
+  it("takes a read that throws for a refusal, and reads the store as any other install does", async () => {
+    const page = watched({ [PIN_KEY]: pinText(SAMPLE_PIN) });
+    const pins = pinState({
+      offered: true,
+      environment: "production",
+      raw: () => page.store,
+      pause: noPause,
+      readNow: () => {
+        throw new Error("refused");
+      },
+    });
+    expect(pins.now().known).toBe(false);
+    expect(await pins.read()).toEqual(SAMPLE_PIN);
   });
 });

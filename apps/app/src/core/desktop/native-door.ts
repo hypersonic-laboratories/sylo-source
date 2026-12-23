@@ -9,7 +9,10 @@ import type { NativeInstance } from "@sylo/crypto";
 import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import type { Biometrics, CheckedSignature, HeldLockOpen, KeyLevel, KeyPurpose, PlatformKeys, PresenceHold } from "../device/key-store.ts";
 
-/** The window's commands for this computer as a device: exactly what capabilities/device.json grants. `link_open` is sent by core/links, not by this door. */
+/**
+ * The window's commands for this computer as a device: exactly what capabilities/device.json grants. `link_open` is sent by core/links, and
+ * `window_server` by ./shown-server.ts, not by this door.
+ */
 export const DEVICE_COMMANDS = [
   "keys_generate",
   "keys_sign",
@@ -22,6 +25,7 @@ export const DEVICE_COMMANDS = [
   "crypto_import_pick",
   "crypto_import_erase",
   "link_open",
+  "window_server",
 ] as const;
 export type DeviceCommand = (typeof DEVICE_COMMANDS)[number];
 

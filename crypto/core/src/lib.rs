@@ -50,6 +50,7 @@ pub mod otp;
 pub mod pair;
 pub mod passkey;
 pub mod peers;
+pub mod photo;
 pub mod place;
 pub mod platform;
 pub mod pod;
@@ -135,6 +136,8 @@ mod otp_tests;
 mod pair_tests;
 #[cfg(test)]
 mod peers_tests;
+#[cfg(test)]
+mod photo_tests;
 #[cfg(test)]
 mod platform_tests;
 #[cfg(test)]

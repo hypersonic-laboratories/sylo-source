@@ -30,6 +30,8 @@ const KEPT: Readonly<Record<string, string>> = {
   "features/settings/AboutScreen.tsx": "the app's own about page",
   "features/people/terms.ts": "the Terms: the app's own",
   "release.ts": "the extension's store item, which Add a device's Chrome way, left out on a pinned install, offers",
+  "features/chrome/model.ts":
+    "Sylo in Chrome's setup, the extension's store item: the desktop window still offers it pinned, from Your Sylo's Computer card and Computer use (Add a device leaves its way out)",
   "locales/en/chat.ts": "translated words",
   "locales/en/core.ts": "translated words",
   "locales/en/people.ts": "translated words",
@@ -47,14 +49,13 @@ const KEPT: Readonly<Record<string, string>> = {
 /** Never reached on a pinned install. */
 const UNREACHED: Readonly<Record<string, string>> = {
   "core/errors/options.ts": "our error tracker: a pinned install starts no reporting (core/errors/reporting.ts, core/boot.ts)",
-  "app/web-login.tsx": "a browser's login through a phone: the web build only, which reads no pin",
-  "features/web-device/origins.ts": "the key page of a browser's device: the web build only",
-  "core/devices/test-web.ts": "the key page's test device: the web build only",
+  "app/web-login.tsx": "a browser tab's login through a phone: never the desktop window (core/companion/web-login.ts), the one page that keeps a pin",
+  "features/web-device/origins.ts": "the key page of a browser's device: a browser tab only, which keeps no pin; the desktop window has no key page",
+  "core/devices/test-web.ts": "the key page's test device: a browser tab only, which keeps no pin",
   "core/people/test-links.ts": "the stand-ins of linking two people, which the tests alone import",
   "core/billing/web-link/words.ts": "the web billing link, which a pinned install's Plan screen never shows (core/billing/plan-surface.ts)",
   "features/chat/browser/live/waiting.ts": "the browser box's live view: a person's server has no box",
   "core/web-where/ask-extension.ts": "the where step's ask of our extension: a pinned install is never asked where its Sylo lives (state/onboarding.ts)",
-  "features/chrome/model.ts": "Sylo in Chrome's setup: the desktop window, which reads no pin; Add a device leaves its way out",
 };
 
 /** Reads the pin itself, and names no host of ours on a pinned install. */

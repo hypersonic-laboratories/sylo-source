@@ -5,7 +5,7 @@ import type { FetchFn } from "@/core/device/enroll";
 import type { ProofVerdict, ProvenPin } from "@/core/server/core";
 import { askProof, type ProofOutcome } from "@/core/server/proof";
 import { fakeCore, fakeServer, passing, SAMPLE_PIN, SAMPLE_SERVER } from "@/core/server/test-rig";
-import { asTyped, leaveStopOf, ServerFlow, type ServerFlowDeps } from "./flow";
+import { asTyped, leaveStopOf, openingView, ServerFlow, type ServerFlowDeps } from "./flow";
 
 function flowOf(verdict?: Parameters<typeof fakeCore>[0], deps: Partial<ServerFlowDeps> = {}) {
   const core = fakeCore(verdict);
@@ -366,5 +366,114 @@ describe("leaving anyway", () => {
     onIt.cancelLeaveAnyway();
     expect(opened.close).toHaveBeenCalledTimes(1);
     expect(opened.leaveAnyway).not.toHaveBeenCalled();
+  });
+});
+
+describe("leaving from the sign-in screen's label in the desktop window", () => {
+  const rotation = Object.assign(new Error("a device keeps a rotation"), { code: "rotation_kept" });
+  const ORIGIN = "https://sylo.example.com";
+
+  /** The server screen opened on its leave step, as the window's label opens it. */
+  function onLeave(deps: Partial<ServerFlowDeps> = {}) {
+    const made = flowOf(undefined, { pin: { ...SAMPLE_PIN, env: "production" }, ...deps });
+    const flow = new ServerFlow(
+      {
+        environment: "production",
+        core: async () => undefined,
+        choose: made.choose,
+        change: made.change,
+        leave: deps.leave ?? made.leave,
+        leaveAnyway: made.leaveAnyway,
+        close: made.close,
+        ...(deps.stopped === undefined ? {} : { stopped: deps.stopped }),
+      },
+      { step: "leave", origin: ORIGIN, busy: false },
+    );
+    return { ...made, flow };
+  }
+
+  // Breaks if the window's Leave leaves nothing, or leaves twice
+  it("leaves on its Leave, once, whatever else is pressed while it runs", async () => {
+    const { flow, leave, close } = onLeave();
+    void flow.confirmLeave();
+    expect(flow.view).toEqual({ step: "leave", origin: ORIGIN, busy: true });
+    flow.cancelLeave();
+    await flow.confirmLeave();
+    expect(leave).toHaveBeenCalledTimes(1);
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it("leaves nothing on Cancel: back where the person came from", () => {
+    const { flow, leave, close } = onLeave();
+    flow.cancelLeave();
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(leave).not.toHaveBeenCalled();
+  });
+
+  // Breaks if a stopped leave says nothing in the window, as the system's alert after it said on a phone
+  it("says why a leave stopped, offers Leave anyway only where the owner does, and comes back to it from that confirmation's Cancel", async () => {
+    const { flow, leaveAnyway } = onLeave({ leave: () => Promise.reject(rotation), stopped: () => ({ anyway: true, stake: "new_words" }) });
+    await flow.confirmLeave();
+    const stopped = { step: "leave", origin: ORIGIN, busy: false, stopped: "rotation", anyway: true, stake: "new_words" };
+    expect(flow.view).toEqual(stopped);
+    flow.askLeaveAnyway();
+    expect(flow.view).toEqual({ step: "leave-anyway", origin: ORIGIN, why: "rotation", stake: "new_words", busy: false });
+    expect(leaveAnyway).not.toHaveBeenCalled();
+    flow.cancelLeaveAnyway();
+    expect(flow.view).toEqual(stopped);
+    flow.askLeaveAnyway();
+    await flow.leaveAnyway();
+    expect(leaveAnyway).toHaveBeenCalledTimes(1);
+
+    const once = onLeave({ leave: () => Promise.reject(new Error("the store refused")), stopped: () => ({ anyway: false, stake: "none" }) });
+    await once.flow.confirmLeave();
+    expect(once.flow.view).toEqual({ step: "leave", origin: ORIGIN, busy: false, stopped: "failed", stake: "none" });
+    once.flow.askLeaveAnyway();
+    expect(once.flow.view.step).toBe("leave");
+  });
+
+  it("tries the leave again from its own Leave, showing no stale reason while it runs", async () => {
+    let refuse = true;
+    const leave = vi.fn(() => (refuse ? Promise.reject(new Error("the store refused")) : Promise.resolve()));
+    const { flow } = onLeave({ leave, stopped: () => ({ anyway: false, stake: "none" }) });
+    await flow.confirmLeave();
+    refuse = false;
+    void flow.confirmLeave();
+    expect(flow.view).toEqual({ step: "leave", origin: ORIGIN, busy: true });
+    expect(leave).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("the view the server screen opens on", () => {
+  const pin = { ...SAMPLE_PIN, env: "production" as const };
+  const SHOWN = "ABCDE-FGHJK-MNPQR-STUVW";
+
+  // Breaks if the desktop window's Leave opens the address field: the label's press would ask for a server to choose, not whether to leave this one
+  it("is the leave step for the desktop window's Leave on a pinned install, and nothing else is", () => {
+    expect(openingView("leave", pin)).toEqual({ step: "leave", origin: pin.origin, busy: false });
+    for (const opening of ["entry", "change", "stop", "leave-anyway"] as const) {
+      expect(openingView(opening, pin)?.step).not.toBe("leave");
+    }
+  });
+
+  it("is the stop screen and Leave anyway's confirmation as they were opened, and the address field for the entry and Change", () => {
+    expect(openingView("stop", pin, { shown: SHOWN })).toEqual({ step: "changed", origin: pin.origin, pinned: pin.fingerprint, busy: false, shown: SHOWN });
+    expect(openingView("stop", pin)).toEqual({ step: "changed", origin: pin.origin, pinned: pin.fingerprint, busy: false });
+    expect(openingView("leave-anyway", pin, { stopped: { code: "rotation_kept", stake: "new_words" } })).toEqual({
+      step: "leave-anyway",
+      origin: pin.origin,
+      why: "rotation",
+      stake: "new_words",
+      busy: false,
+    });
+    expect(openingView("leave-anyway", pin)).toEqual({ step: "leave-anyway", origin: pin.origin, why: "failed", stake: "unknown", busy: false });
+    expect(openingView("entry", pin)).toBeUndefined();
+    expect(openingView("change", pin)).toBeUndefined();
+  });
+
+  it("is the address field for every opening on an install with no pin", () => {
+    for (const opening of ["entry", "change", "stop", "leave-anyway", "leave"] as const) {
+      expect(openingView(opening, undefined)).toBeUndefined();
+    }
   });
 });

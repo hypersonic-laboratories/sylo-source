@@ -308,7 +308,8 @@ export const INVITE_LIMITS = {
 /**
  * Contact rows and their cards (rules 229 to 234; the people spec, rules 50 to 60): the rows an account holds, the looks a user makes in an
  * hour, the 30 days from `used` an inviter may answer "Not them" and a redeemer may look or retry, a box's bytes, a card put's entries and
- * the card puts a user makes in a UTC day, and the highest `rev`. The same in lab.
+ * the card puts a user makes in a UTC day, and the highest `rev`. From 1.77 (rule 235) a photo box's bytes, a photo put's entries, the photo puts
+ * a user makes in a UTC day and a photo page. The same in lab.
  */
 export const CONTACT_LIMITS = {
   rows: 5000,
@@ -320,6 +321,10 @@ export const CONTACT_LIMITS = {
   maxRev: 4_294_967_295,
   listPage: 1000,
   cardsPage: 100,
+  photoBytes: 16_896,
+  photosPerPut: 25,
+  photoPutsPerDay: 400,
+  photosPage: 25,
 } as const;
 /**
  * The person record's limits (rules 203 to 207 and 209; the people spec, rules 34 to 36): the line statements one `get_person` answers, the
@@ -692,6 +697,16 @@ export const putContactCardsBodySchema = z.strictObject({
     .min(1)
     .max(CONTACT_LIMITS.cardsPerPut)
     .refine((cards) => new Set(cards.map((card) => encodeBase64url(card.to))).size === cards.length, "a to that comes twice"),
+});
+/** One entry of `put_contact_photos` (rule 235): the reader's account, the photo's own `rev` and its box. */
+const contactPhotoEntry = z.strictObject({ to: bytes(32, 32), rev: integer(1, CONTACT_LIMITS.maxRev), photo: bytes(1, CONTACT_LIMITS.photoBytes) });
+/** `put_contact_photos` (rule 235, from 1.77): 1 to 25 entries, no `to` twice. */
+export const putContactPhotosBodySchema = z.strictObject({
+  photos: z
+    .array(contactPhotoEntry)
+    .min(1)
+    .max(CONTACT_LIMITS.photosPerPut)
+    .refine((photos) => new Set(photos.map((photo) => encodeBase64url(photo.to))).size === photos.length, "a to that comes twice"),
 });
 /** A pairing's kind, and which side made it (rule 128). */
 export const pairingKinds = ["device", "browser"] as const;
@@ -1134,6 +1149,13 @@ export const responseSchemas = {
   }),
   list_contact_cards: z.looseObject({
     cards: z.array(z.looseObject({ from: encoded(32), rev: integer(1, MAX_U32), card: encoded(), stored: time, seq: integer(1, MAX_INT) })),
+    next: integer(1, MAX_INT).exactOptional(),
+  }),
+  put_contact_photos: z.looseObject({
+    photos: z.array(z.looseObject({ to: encoded(32), rev: integer(1, MAX_U32).exactOptional(), code: z.string().regex(CODE).exactOptional() })),
+  }),
+  list_contact_photos: z.looseObject({
+    photos: z.array(z.looseObject({ from: encoded(32), rev: integer(1, MAX_U32), photo: encoded(), stored: time, seq: integer(1, MAX_INT) })),
     next: integer(1, MAX_INT).exactOptional(),
   }),
   put_card: z.looseObject({ epoch: integer(1, MAX_U32), at: time }),
@@ -1580,6 +1602,16 @@ export const routes: readonly Route[] = [
   route("list_contact_cards", "GET", "/v1/contact-cards", "The card boxes written to the user by accounts its rows name, by seq", {
     ...appOnly,
     query: { after: decimal(0, MAX_INT), limit: decimal(1, CONTACT_LIMITS.cardsPage) },
+  }),
+  route("put_contact_photos", "PUT", "/v1/contact-photos", "Store the user's photo boxes to contacts its rows name, the highest rev kept", {
+    ...appOnly,
+    proof: true,
+    bodyLimit: 589_824,
+    body: putContactPhotosBodySchema,
+  }),
+  route("list_contact_photos", "GET", "/v1/contact-photos", "The photo boxes written to the user by accounts its rows name, by seq", {
+    ...appOnly,
+    query: { after: decimal(0, MAX_INT), limit: decimal(1, CONTACT_LIMITS.photosPage) },
   }),
   // From 1.54 (rules 203 to 207 and 209; rule 208's route, `get_evidence`, is at the end, from 1.74): the person record. `get_people_self` comes
   // before `get_person`, whose path would take `self` as an account.

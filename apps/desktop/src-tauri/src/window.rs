@@ -573,6 +573,8 @@ mod tests {
         // The window opens with that title: main.rs builds it from what this returns, for whatever the build is named.
         let main = include_str!("main.rs");
         assert!(main.contains("window::titled(described, &app.package_info().name)"));
+        // The shown server titles the window again with the same name, which main.rs hands it (shown_server.rs reads none itself).
+        assert!(main.contains("app.manage(sylo_desktop::shown_server::Shown::new(app.package_info().name.clone()));"));
         assert_eq!(main.matches("WebviewWindowBuilder::from_config").count(), 1, "one window, built from the titled description");
     }
 

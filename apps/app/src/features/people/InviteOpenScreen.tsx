@@ -44,10 +44,11 @@ import { useOnboarding } from "@/state/onboarding";
 import { Button, DeclineButton, Field, Text } from "@/ui";
 import { leaveSheet } from "@/ui/leave-sheet";
 import { INVITE_ROUTES, type OpenedInvite, onOpenedInvite, readInviteHere, takeOpenedInvite } from "./invite-link";
-import { createInviteOpen, type InvitePhase } from "./invite-stores";
+import { createInviteOpen, createNoPeopleOpen, type InvitePhase } from "./invite-stores";
 import { INVITE_WORDS, linkErrorWords, lookWords, triesAgain } from "./invite-words";
 import { PageOffer } from "./PageLinkParts";
 import { CreatureDisc } from "./PeopleParts";
+import { PersonDisc } from "./PersonDisc";
 import { joinOffer } from "./page-link";
 import { labelChipName, labelWord } from "./people-words";
 import { agreeToTerms, TermsSheet } from "./TermsSheet";
@@ -91,7 +92,7 @@ export function InviteOpenScreen() {
 function InviteOpenLive({ people }: { people: People | undefined }) {
   const species = useOnboarding((s) => s.species);
   const store = useMemo(() => (people === undefined ? undefined : createInviteOpen(people, { acceptTerms: agreeToTerms, say: speak })), [people]);
-  const fallback = useMemo(() => createNoPeople(), []);
+  const fallback = useMemo(() => createNoPeopleOpen(Platform.OS === "web" ? "use_phone" : "signed_out"), []);
   const flow = store ?? fallback;
   const phase = useStore(flow, (s) => s.phase);
   const answering = useStore(flow, (s) => s.answering);
@@ -198,16 +199,6 @@ function InviteOpenLive({ people }: { people: People | undefined }) {
         ) : undefined
       }
     />
-  );
-}
-
-/** The flow where this device has no People object: every link reads as why it can't be opened here. */
-function createNoPeople() {
-  return createInviteOpen(
-    {
-      openLink: async () => ({ state: Platform.OS === "web" ? "use_phone" : "signed_out" }),
-    } as unknown as People,
-    { acceptTerms: async () => false },
   );
 }
 
@@ -332,7 +323,7 @@ function Invited({
   return (
     <>
       <View style={styles.hero}>
-        <CreatureDisc creature={drawnCreature(inviter.creature)} size={88} />
+        <PersonDisc name={inviter.name} account={inviter.account} size={88} />
       </View>
       {inviter.already ? (
         <>
@@ -376,7 +367,7 @@ function Joined({ phase, sylo, answering, next, onFamily, onLeave }: InviteOpenP
   return (
     <>
       <View style={styles.hero}>
-        <CreatureDisc creature={drawnCreature(inviter.creature)} size={88} />
+        <PersonDisc name={inviter.name} account={inviter.account} size={88} />
       </View>
       <Heading title={INVITE_WORDS.joined(inviter.name)} line={INVITE_WORDS.joinedLine(inviter.name)} />
       {phase.asking ? (

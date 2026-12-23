@@ -69,6 +69,6 @@ describe("the MMKV stores", () => {
       sources.flatMap((file) => [...file.text.matchAll(/const ([A-Z_]+) = "(sylo-[a-z-]+)"/g)].map(([, name = "", id = ""]) => [name, id] as const)),
     );
     const shelves = [...new Set(sources.flatMap((file) => shelfIds(file.text, constants)))].sort();
-    expect(shelves).toEqual(["sylo-cache", "sylo-cache-sample", "sylo-cache-stress", "sylo-remote", "sylo-vault-copy"]);
+    expect(shelves).toEqual(["sylo-cache", "sylo-cache-sample", "sylo-cache-stress", "sylo-people-photos", "sylo-remote", "sylo-vault-copy"]);
   });
 });

@@ -284,7 +284,7 @@ function worse(a: RotationStake, b: RotationStake): RotationStake {
 }
 
 /** What linking two people works with (core/people/people.ts): everything of `LinksContext` this device's backend gives. */
-export type LinksSource = Pick<LinksContext, "device" | "reader" | "routes" | "blocks" | "records" | "person" | "firstId">;
+export type LinksSource = Pick<LinksContext, "device" | "reader" | "routes" | "blocks" | "records" | "person" | "firstId" | "setUp">;
 
 export function thisDevice(
   store: DeviceStore,
@@ -918,6 +918,7 @@ export function thisDevice(
           return read.ok ? { ok: true, line: read.line, card: read.card } : { ok: false, code: read.code };
         },
         firstId: async (account) => (await readFirstKept(store, account))?.id,
+        setUp: () => current.publishNow(target),
       };
     },
     deletion: (backendToken, onDeleted) =>

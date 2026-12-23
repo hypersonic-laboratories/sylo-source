@@ -5,6 +5,12 @@ terminal client and the key-release Worker all call it, and none of them runs a 
 
 **Surface changes since it was first published.** A change to anything below is noted here first, with what callers must change.
 
+- **The test build makes a line statement** (crypto objects spec, change `line-statement-test-build`, rule 357). `firstLineMembers` and
+  `signLineStatement` now answer on the test build too, so a dev account, whose chain has no trusted signer, signs its first statement with
+  its identity key where a tool stands in for a phone (the terminal client's People harness on staging). The release module is unchanged
+  and still leaves both out, with every other call that makes a line, a card or a rotation; the package refuses the test build for
+  `production`, and a production verifier refuses a chain listing a dev device. No caller changes. Both calls now have a TypeScript test
+  on the test build (`test/shared/boundary.ts`).
 - **A person's own server** (crypto objects spec, change `server`, rules 363 to 369). The core's version is 4. `InstanceOptions` gained
   `server`, the 32-byte key id of the server an install pinned (or a person's server's own, on its edge and backend), fixed for the instance's
   life, and `activations: "proven"`, which says the bundle has the connection proofs' wiring; `instance.server` reads the first back. An
@@ -578,9 +584,10 @@ passes in or gets back (a secret it imports, a plaintext, a dev device's file) a
 
 `pnpm build:wasm` builds both `.wasm` files into `dist/wasm/` (they aren't committed), once the crate gates have passed in the same checkout
 (the root [`README.md`](../../README.md#set-up)); the Rust job in CI builds them after the crate gates.
-`sylo_crypto_vectors.wasm` is the test build, with the core's vector dispatcher and the test-only inputs. It isn't among the package's
+`sylo_crypto_vectors.wasm` is the test build, with the core's vector dispatcher and the test-only inputs, and the two calls that make a
+line statement (`firstLineMembers` and `signLineStatement`), which the release module leaves out. It isn't among the package's
 exports: the vector tests load it from `dist/wasm/` by path. `instantiate` refuses it unless the caller passes `allowTestInputs: true`, which
-only those tests do, and always for `production`; `testInputs` says which build an instance is.
+only tests and the tools that stand in for a phone do, and always for `production`; `testInputs` says which build an instance is.
 
 ## Results and errors
 

@@ -13,6 +13,7 @@ import {
   type CardFace,
   CONTACT_KIND,
   type ContactBody,
+  changeEach,
   changeRecords,
   type Kept,
   type LinkChange,
@@ -324,7 +325,7 @@ export async function syncCards(ctx: LinksContext): Promise<{ readonly ok: true;
     version: reading.byAccount.get(body.account)?.version ?? 0,
     body,
   }));
-  const written = await changeRecords(device, ctx.records, changes);
+  const written = await changeEach(device, ctx.records, changes);
   if (!written.ok) {
     // read again next time, from where the records stand
     return written;

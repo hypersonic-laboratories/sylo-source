@@ -28,7 +28,7 @@ export const REMOVE_GLYPH: Glyph = { ios: "person.crop.circle.badge.minus", andr
 export const BLOCK_GLYPH: Glyph = { ios: "nosign", android: "block", web: "block" };
 export const REPORT_GLYPH: Glyph = { ios: "flag", android: "flag", web: "flag" };
 
-/** A person's creature, still, in its round window: the size of a row's plate (40) unless asked. Decoration: the row's words name the person. */
+/** A Sylo's creature, still, in its round window, where the person's own Sylo asks something. A person is drawn by PersonDisc, never as a creature. */
 export function CreatureDisc({ creature, size = 40 }: { creature: CardCreature; size?: number }) {
   const { colors } = useTheme();
   return (

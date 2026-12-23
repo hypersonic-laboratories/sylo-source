@@ -13,6 +13,7 @@ import { cardOf, readMyCard } from "./cards.ts";
 import { isStopping, type LinksContext, type LinksDevice, phoneDevice, refused } from "./link-context.ts";
 import { changeRecords, INVITE_KIND, type InviteBody } from "./link-records.ts";
 import type { ListedInvite } from "./links-backend.ts";
+import { finishSetUp, firstIdOrSetUp, type SetUpProblem } from "./set-up.ts";
 
 /** An invite made: its link, to hand to the share sheet and nowhere else, its id and when it runs out. */
 export interface MadeInvite {
@@ -29,8 +30,8 @@ export interface OpenInvite {
 }
 
 /**
- * Why an invite wasn't made: `use_phone` off a phone; `no_card` before the person made their card; `line_required` before this device
- * remembers the account's line; the backend's refusal (`too_many_invites`, `rate_limited`, `restricted`, `terms_required`,
+ * Why an invite wasn't made: `use_phone` off a phone; `no_card` before the person made their card; `line_required` or
+ * another `SetUpProblem` while the account's line can't be made (./set-up.ts); the backend's refusal (`too_many_invites`, `rate_limited`, `restricted`, `terms_required`,
  * `too_many_contacts`, `line_required`); `network`; `signed_out`; `no_device`; the core's code.
  */
 export type InviteRefused = { readonly ok: false; readonly code: string };
@@ -92,11 +93,12 @@ async function drawInvite(
     return mine.ok ? { ok: false, code: "no_card" } : mine;
   }
   const inviter = device.account();
-  const first = await ctx.firstId(inviter).catch(() => undefined);
-  if (first === undefined) {
-    return { ok: false, code: "line_required" };
+  const ready = await firstIdOrSetUp(ctx, inviter);
+  if ("problem" in ready) {
+    return { ok: false, code: refusalOf(ready.problem) };
   }
-  const published = await publishedRecord(ctx, inviter);
+  const { first } = ready;
+  const published = await publishedOrSetUp(ctx, inviter, ready);
   if (published !== undefined) {
     return published;
   }
@@ -115,6 +117,11 @@ async function drawInvite(
   return { ok: true, id: encodeBase64url(invite), invite, lookup: keys.lookup, box: sealed.box, url: link.url, body };
 }
 
+/** A set-up's problem as an invite's refusal: an invite says `network` where a join says `offline`. */
+function refusalOf(problem: SetUpProblem): string {
+  return problem === "offline" ? "network" : problem;
+}
+
 /**
  * Rule 17: an invite is made only once the backend holds the person's line and card, which the redeemer checks before any name is
  * shown: `line_required` or `card_required` until then (the start-up look publishes them), or why the record couldn't be read.
@@ -128,6 +135,23 @@ async function publishedRecord(ctx: LinksContext, account: Uint8Array): Promise<
     return { ok: false, code: "line_required" };
   }
   return own.card === undefined ? { ok: false, code: "card_required" } : undefined;
+}
+
+/** The same, with the set-up run where the backend lacks the line or the card, unless it just ran (`ready`): what stopped it, if anything did. */
+async function publishedOrSetUp(
+  ctx: LinksContext,
+  account: Uint8Array,
+  ready: { readonly ran: boolean; readonly left?: SetUpProblem },
+): Promise<InviteRefused | undefined> {
+  const missing = await publishedRecord(ctx, account);
+  if (missing?.code !== "line_required" && missing?.code !== "card_required") {
+    return missing;
+  }
+  const left = ready.ran ? ready.left : await finishSetUp(ctx);
+  if (left === undefined) {
+    return publishedRecord(ctx, account);
+  }
+  return left === "line_required" ? missing : { ok: false, code: refusalOf(left) };
 }
 
 /** Whether `invite` is open (rule 16): neither used, cancelled nor past `expires`. */

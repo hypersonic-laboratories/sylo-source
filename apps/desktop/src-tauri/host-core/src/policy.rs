@@ -690,15 +690,23 @@ fn folder_setting(policy: &Policy, op: &Op, args: &Map<String, Value>, facts: &F
     // With Remote on, a session strictly inside `/private/tmp` (`paths::in_temp`) is read and steered there, though rule 23 protects the place.
     let temp = (policy.remote && names_sessions(op) && !matches!(origin, Origin::Outside | Origin::Channel)).then(|| FolderSetting::home_reach(TEMP));
     let folders: Vec<&FolderSetting> = policy.folders.iter().chain(&home_folder).chain(&temp).collect();
+    // The person's own act on a session of theirs reaches it wherever it works (`reaches_session`): a folder no setting holds is as the home folder is.
+    let own = policy.remote && origin == Origin::Turn && op.on_own_session(args);
+    let anywhere = FolderSetting::home_reach("/");
     let mut holders: Vec<Vec<&FolderSetting>> = Vec::new();
     for path in &facts.paths {
         // A program is never started in a folder as broad as the home folder or a disk: inside its folder it reads freely, hidden files
         // and keys included, and the hidden-folder rule (rule 23) does not stop what it reads there.
-        if op.runs_program() && paths::broad(path, home).is_some() {
+        // A session the person has open in the home folder is already there: their words to it start nothing.
+        if op.runs_program() && paths::broad(path, home).is_some_and(|kind| !(own && kind == paths::Broad::Home)) {
             return Err(Code::NotAllowed);
         }
         let innermost = folders.iter().filter(|folder| paths::within(path, &folder.root)).map(|folder| folder.root.len()).max();
-        let reached = !paths::is_protected(path, home) || (temp.is_some() && paths::in_temp(path));
+        let reached = !paths::is_protected(path, home) || (temp.is_some() && paths::in_temp(path)) || (own && own_session_place(path, home));
+        if own && reached && innermost.is_none() {
+            holders.push(vec![&anywhere]);
+            continue;
+        }
         let Some(length) = innermost.filter(|_| reached) else { return Err(Code::OutsideFolders) };
         holders.push(folders.iter().copied().filter(|folder| folder.root.len() == length && paths::within(path, &folder.root)).collect());
     }
@@ -880,6 +888,26 @@ pub fn reaches_sessions(policy: &Policy, home: &str, folder: &str, class: OpClas
     policy.folders.iter().filter(|chosen| chosen.root.len() == length && paths::within(folder, &chosen.root)).all(|chosen| allowed(chosen.verdict(class)))
 }
 
+/// `reaches_sessions` for a call the person makes on a session of their own (`own`, `Op::on_own_session`; change `host-every-session`): it reaches the
+/// session wherever its program works, a hidden folder and one outside the home folder among them, so what the person's device lists it can also be
+/// typed to. Remote still has to be on, a folder the person chose still decides for what is in it, and the places never read stay out
+/// (`paths::unread_by_person`), as does a folder broader than the home folder. For any other call it is `reaches_sessions`.
+pub fn reaches_session(own: bool, policy: &Policy, home: &str, folder: &str, class: OpClass, allowed: impl Fn(Verdict) -> bool) -> bool {
+    if !own {
+        return reaches_sessions(policy, home, folder, class, allowed);
+    }
+    if !policy.remote || !own_session_place(folder, home) {
+        return false;
+    }
+    let length = policy.folders.iter().filter(|chosen| paths::within(folder, &chosen.root)).map(|chosen| chosen.root.len()).max();
+    policy.folders.iter().filter(|chosen| Some(chosen.root.len()) == length && paths::within(folder, &chosen.root)).all(|chosen| allowed(chosen.verdict(class)))
+}
+
+// Whether a session of the person's own may work in `folder` and be reached there by the person. Full Disk Access is asked apart (`guarded_by_macos`).
+fn own_session_place(folder: &str, home: &str) -> bool {
+    paths::is_canonical(folder) && !paths::unread_by_person(folder, home, true) && paths::broad(folder, home).is_none_or(|kind| kind == paths::Broad::Home)
+}
+
 /// The folders the transcripts of the person's own coding sessions are looked for under, for the search and the poll (rule 113): the home folder
 /// and `/private/tmp` while Remote is on, none while it is off. Where a session is within reach is `reaches_sessions`'s to say; these only bound the look.
 pub fn session_roots(policy: &Policy, home: &str) -> Vec<String> {
@@ -909,8 +937,8 @@ mod tests {
 
     use super::{
         Call, Change, ChangeRefused, Decision, Facts, FolderSetting, Grant, GrantRefused, Offer, Policy, RemoteGrant, TASK_GRANT_MS, TaskGrant, TaskGrants,
-        Verdict, apply, decide, folder_setting, is_loosening, loosens, program_reads, reaches_facts, reaches_sessions, remote_effective, sees_path,
-        session_roots,
+        Verdict, apply, decide, folder_setting, is_loosening, loosens, program_reads, reaches_facts, reaches_session, reaches_sessions, remote_effective,
+        sees_path, session_roots,
     };
     use crate::ops::{Code, Names, OPS, Op, OpClass, Origin, Target};
     use crate::sensitive::{Element, PROTECTED_APPS, Raised};
@@ -1513,7 +1541,19 @@ mod tests {
             assert_eq!(files_call(&on, "code_session_follow", &read, true, &[folder]), Err(Code::OutsideFolders), "{folder}: follow");
             let picture = json!({"session": "00000000-0000-4000-8000-000000000001", "line": 3, "n": 1, "part": 1});
             assert_eq!(files_call(&on, "code_session_picture", &picture, true, &[folder]), Err(Code::OutsideFolders), "{folder}: picture");
-            assert_eq!(files_call(&on, "code_session_type", &send(folder), true, &[folder]), Err(Code::OutsideFolders), "{folder}: typed");
+            assert_eq!(files_call(&on, "code_session_send", &send(folder), true, &[folder]), Err(Code::OutsideFolders), "{folder}: the model's words");
+        }
+        // The person's own typed words reach their session wherever its program works (change `host-every-session`), with Remote on and nowhere broader than the
+        // home folder; the Library is never read.
+        let own = |folder: &str| json!({"session": "00000000-0000-4000-8000-000000000001", "folder": folder, "text": "hi", "person": true});
+        for folder in ["/Users/ana/.ssh", "/Users/ana/.sylo3-development/bridge/Auto", "/Users/ana", "/private/tmp/.hidden/x", "/opt/x", "/Volumes/Disk/x"] {
+            assert_eq!(files_call(&on, "code_session_type", &own(folder), true, &[folder]), Ok(Decision::Allow(Grant::Policy)), "{folder}: typed");
+            // Words your Sylo writes go by the same op, without `person`: they reach what a send reaches.
+            assert!(files_call(&on, "code_session_type", &send(folder), true, &[folder]).is_err(), "{folder}: words not marked the person's");
+            assert!(files_call(&Policy::default(), "code_session_type", &own(folder), true, &[folder]).is_err(), "{folder}: typed, Remote off");
+        }
+        for folder in ["/Users/ana/Library/x", "/Users", "/Volumes", "/Volumes/Disk"] {
+            assert!(files_call(&on, "code_session_type", &own(folder), true, &[folder]).is_err(), "{folder}: typed");
         }
         // Nothing is started in `/private/tmp`, and a folder the person set to Deny keeps its sessions out.
         let start = json!({"folder": "/private/tmp/x", "text": "hi"});
@@ -1914,6 +1954,22 @@ mod tests {
         assert!(reach(&on, "/Users/ana"));
         assert!(!reach(&Policy::default(), "/Users/ana"));
         assert!(!reaches_sessions(&on, HOME, "/Users/ana", OpClass::Change, |verdict| verdict != Verdict::Deny));
+    }
+
+    #[test]
+    fn the_persons_own_session_is_reached_wherever_it_works_and_the_models_ops_are_not() {
+        let on = Policy { remote: true, ..Policy::default() };
+        let reach = |own: bool, policy: &Policy, folder: &str| reaches_session(own, policy, HOME, folder, OpClass::Change, |verdict| verdict != Verdict::Deny);
+        for folder in ["/Users/ana/.sylo3-development/bridge/Auto", "/Users/ana/x/.worktrees/y", "/opt/x", "/Volumes/Disk/x"] {
+            assert!(reach(true, &on, folder), "{folder}");
+            assert!(!reach(false, &on, folder), "{folder}: not the person's own act");
+            assert!(!reach(true, &Policy::default(), folder), "{folder}: Remote off");
+        }
+        for folder in ["/Users/ana/Library/x", "/", "/Users", "/Volumes", "/Users/ana/x/../y"] {
+            assert!(!reach(true, &on, folder), "{folder}");
+        }
+        let denied = Policy { remote: true, folders: vec![folder("/Users/ana/.private", Verdict::Deny)], ..Policy::default() };
+        assert!(!reach(true, &denied, "/Users/ana/.private/x"), "a folder the person set to Deny stays out");
     }
 
     #[test]

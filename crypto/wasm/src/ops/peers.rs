@@ -1,7 +1,7 @@
 //! Peers (crypto objects spec, rules 344 to 359): the checks every holder of a chain makes of a card and a line, the check of a contact's
 //! line and card against a pin, a contact pin's own check, the item a person's Sylo signs, seals and opens with the `peers` secret a
 //! sub-intent released, and the check of a signed item against a card that needs no key. What only a full device makes (a card, a line statement the words or the identity key sign, a head held back for
-//! its statement) is a native instance's alone: no Worker or page holds an ARK or the recovery words.
+//! its statement) is a native instance's alone, but for the test build's two line statement calls: no Worker or page holds an ARK or the recovery words.
 
 use sylo_crypto_core::chain::Chain;
 use sylo_crypto_core::contact;
@@ -177,13 +177,53 @@ pub(super) fn item(operation: &str, args: Args<'_>, sylo: &Sylo, chain: &Chain, 
     ]))
 }
 
+/// A line statement's making (rule 357): the first statement's members from its chain, and a statement the recovery words sign, or the
+/// identity key on a chain with no trusted signer. Native instances, and the module's test build alone besides: there a dev account, whose
+/// chain has no trusted signer, signs its first statement for the tools that stand in for a phone (crypto/wasm/README.md). The release module
+/// leaves both calls out, as it does the rest of a line's making below.
+#[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
+pub(super) mod statement {
+    use sylo_crypto_core::bip39;
+    use sylo_crypto_core::keys::recovery_signing;
+    use sylo_crypto_core::line;
+    use sylo_crypto_core::random::Random;
+    use sylo_crypto_core::sign::SigningKey;
+
+    use super::super::{Args, Fault, State, from_value, misuse, results, unknown};
+    use crate::tape::Tape;
+
+    /// `line.first_members` and `line.sign`.
+    pub(in super::super) fn dispatch(operation: &str, args: Args<'_>, state: &State, random: &mut dyn Random) -> Result<Tape, Fault> {
+        match operation {
+            "line.first_members" => {
+                // `replaces` is statement 0 of the line this one starts over: the new one is timed after it.
+                let members = line::first_members(state.chain(args.handle("chain")?)?, args.uint("at")?, args.optional_bytes("replaces")?)?;
+                Ok(results([("members", from_value(&sylo_crypto_core::cbor::Value::Map(members)))]))
+            }
+            "line.sign" => {
+                let members = args.cbor_map("members")?;
+                let statement = match (args.optional_text("words")?, args.optional_handle("identity")?) {
+                    (Some(words), None) => {
+                        let seed = recovery_signing(bip39::entropy(words)?.expose())?;
+                        line::sign(&members, SigningKey::Ed25519(&seed), random)?
+                    }
+                    (None, Some(handle)) => line::sign(&members, SigningKey::Ed25519(&state.any_root(handle)?.identity()?), random)?,
+                    _ => return Err(misuse("a statement is signed by the recovery words, or by the identity key of a device's handle, never both")),
+                };
+                Ok(results([("statement", Tape::Bytes(statement))]))
+            }
+            _ => Err(unknown(operation)),
+        }
+    }
+}
+
 /// What only a full device makes (rules 346 and 357): native instances only.
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) mod device {
     use sylo_crypto_core::bip39;
     use sylo_crypto_core::kem::KEM_X25519;
     use sylo_crypto_core::keys::recovery_signing;
-    use sylo_crypto_core::line::{self, Made};
+    use sylo_crypto_core::line::Made;
     use sylo_crypto_core::object::{Device, Role};
     use sylo_crypto_core::pair;
     use sylo_crypto_core::peers;
@@ -206,27 +246,10 @@ pub(super) mod device {
         Ok(results([("card", Tape::Bytes(card))]))
     }
 
-    /// A line's statements as a device makes them (rule 357): the first statement's members from its chain; a statement the recovery
-    /// words sign, or the identity key on a chain with no trusted signer; and the head an act holds back, given with its statement.
+    /// The head an act holds back (rule 357), signed on a line and given with its statement: `line.act_finish`, `line.act_words`,
+    /// `device.sign_head_on_line` and `device.sign_change_head_on_line`. A line's statements themselves are [`super::statement`]'s.
     pub(in super::super) fn dispatch(operation: &str, args: Args<'_>, state: &mut State, random: &mut dyn Random) -> Result<Tape, Fault> {
         match operation {
-            "line.first_members" => {
-                // `replaces` is statement 0 of the line this one starts over: the new one is timed after it.
-                let members = line::first_members(state.chain(args.handle("chain")?)?, args.uint("at")?, args.optional_bytes("replaces")?)?;
-                Ok(results([("members", from_value(&sylo_crypto_core::cbor::Value::Map(members)))]))
-            }
-            "line.sign" => {
-                let members = args.cbor_map("members")?;
-                let statement = match (args.optional_text("words")?, args.optional_handle("identity")?) {
-                    (Some(words), None) => {
-                        let seed = recovery_signing(bip39::entropy(words)?.expose())?;
-                        line::sign(&members, SigningKey::Ed25519(&seed), random)?
-                    }
-                    (None, Some(handle)) => line::sign(&members, SigningKey::Ed25519(&state.any_root(handle)?.identity()?), random)?,
-                    _ => return Err(misuse("a statement is signed by the recovery words, or by the identity key of a device's handle, never both")),
-                };
-                Ok(results([("statement", Tape::Bytes(statement))]))
-            }
             "line.act_finish" => {
                 let act = state.take_line_act(args.handle("act")?)?;
                 Ok(made(act.finish(args.bytes("statement")?)?))

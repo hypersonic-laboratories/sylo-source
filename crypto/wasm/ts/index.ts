@@ -2081,7 +2081,9 @@ export class SyloCrypto {
       throw new SyloCryptoError(`the module speaks ABI ${String(version.abi)}, not ${ABI}`);
     }
     if (version.testInputs === true && (!settings.allowTestInputs || settings.environment === "production")) {
-      throw new SyloCryptoError("this is the test build, with its test-only inputs; only the vector tests take it, and never for production");
+      throw new SyloCryptoError(
+        "this is the test build, with its test-only inputs; only tests and the tools that stand in for a phone take it, and never for production",
+      );
     }
     const init: TapeMap = {
       environment: settings.environment,
@@ -2872,8 +2874,9 @@ export class SyloCrypto {
    * after its last head. A trusted signer signs them: a `biometric` key through `PlatformDevice.prepare` and `finish` with the type
    * `"peer-line"`, or `signLineStatement`. `replaces` is statement 0 of the line this one starts over, when the account has one, taken
    * from a line this device has just checked with `BundleChain.verifyOwnLine`: the statement is then timed after it, whatever this
-   * device's clock says, so the backend takes it (`wrong_account` and `line_broken` for one that is no statement 0 of this account). A native instance alone, with the
-   * other calls that make a line: the WebAssembly module leaves them out, since only a full device makes a statement. */
+   * device's clock says, so the backend takes it (`wrong_account` and `line_broken` for one that is no statement 0 of this account). A native instance, or the module's test
+   * build (where a dev account, with no trusted signer, signs its first statement for the tools that stand in for a phone); the release module
+   * leaves it out with the other calls that make a line, since only a full device makes a statement. */
   firstLineMembers(input: { readonly chain: BundleChain; readonly at: number; readonly replaces?: Uint8Array }): Result<{ readonly members: TapeMap }> {
     const args = { chain: handleOf(input.chain, this.#link), at: input.at, replaces: input.replaces ?? null };
     return result(this.#call("line.first_members", args), (results) => ({ members: map(results.members) }));
@@ -2881,7 +2884,7 @@ export class SyloCrypto {
 
   /** A line statement of the members given, signed in the core (rule 357): by the recovery signing key of `words`, or, on a chain with no
    * trusted signer, by the identity key of `identity`, a device of this instance. Exactly one of the two. `key_mismatch` for members that
-   * name another key. A native instance alone. */
+   * name another key. A native instance, or the module's test build; the release module leaves it out. */
   signLineStatement(input: { readonly members: TapeMap; readonly words?: string; readonly identity?: DevDevice | PlatformDevice }): Result<{
     readonly statement: Uint8Array;
   }> {
@@ -3391,6 +3394,43 @@ export class SyloCrypto {
           at: number(card.at),
         },
       };
+    });
+  }
+
+  /** Makes a picture of at most 1048576 bytes clean (people spec, rule 61, `clean_photo`): the same baseline JPEG with its tables, frame and one
+   * scan alone, no application or comment segment and nothing after its end. Nothing is decoded. The clean bytes may be more than the 16384
+   * a photo holds: the caller lowers the quality and asks again. `malformed_photo` for a picture rule 61 doesn't take. A phone's native
+   * instance alone, as every photo call: the WebAssembly module has none. */
+  cleanPhoto(input: { readonly picture: Uint8Array }): Result<{ readonly jpeg: Uint8Array }> {
+    return result(this.#call("contact_photo.clean", { picture: input.picture }), (results) => ({ jpeg: bytes(results.jpeg) }));
+  }
+
+  /** Seals a contact photo (people spec, rules 61 and 62, `seal_contact_photo`) under the pair's contact `key` for the `invite` whose key it
+   * is, as `sealContactCard` seals a card and with tags of its own: a box of at most 16896 bytes. `malformed_photo` for a `jpeg` that isn't
+   * clean or is over 16384 bytes, a `rev` outside 1 to 2^32 - 1, a `to` of 32 zero bytes, or a key or id of the wrong size. */
+  sealContactPhoto(input: { readonly key: Uint8Array; readonly invite: Uint8Array; readonly photo: ContactPhoto }): Result<{ readonly box: Uint8Array }> {
+    const { photo } = input;
+    const given = { ...photo, jpeg: photo.jpeg ?? null };
+    return result(this.#call("contact_photo.seal", { key: input.key, invite: input.invite, photo: given }), (results) => ({ box: bytes(results.box) }));
+  }
+
+  /** Opens a photo box (people spec, rule 62, `open_contact_photo`) under the contact `key`, as the photo `from` wrote for `to` under
+   * `invite` at `rev`. `malformed_photo` for a key, an id or a `rev` of the wrong size, a box over 16896 bytes or not of its shape, or what
+   * it opens to not a photo of rule 61, its picture made clean included; `bad_contact_photo` for a box that doesn't open with what it was
+   * given, or whose photo names another `from`, `to` or `rev`. The caller keeps the highest `rev` it opened (rule 63). */
+  openContactPhoto(input: {
+    readonly key: Uint8Array;
+    readonly box: Uint8Array;
+    readonly from: Uint8Array;
+    readonly to: Uint8Array;
+    readonly invite: Uint8Array;
+    readonly rev: number;
+  }): Result<{ readonly photo: ContactPhoto }> {
+    const { key, box, from, to, invite, rev } = input;
+    return result(this.#call("contact_photo.open", { key, box, from, to, invite, rev }), (results) => {
+      const photo = map(results.photo);
+      const jpeg = orNull(photo.jpeg, bytes);
+      return { photo: { from: bytes(photo.from), to: bytes(photo.to), rev: number(photo.rev), ...(jpeg === null ? {} : { jpeg }), at: number(photo.at) } };
     });
   }
 
@@ -3987,6 +4027,16 @@ export interface ContactCard {
   readonly creature: string;
   /** `MM-DD` or `YYYY-MM-DD`, when the writer shares it. */
   readonly birthday?: string;
+  readonly at: number;
+}
+
+/** A contact photo (people spec, rule 61): what a person may show a contact beside their card. `jpeg` is absent once they took it away. */
+export interface ContactPhoto {
+  readonly from: Uint8Array;
+  readonly to: Uint8Array;
+  readonly rev: number;
+  /** A clean JPEG of at most 16384 bytes, as `cleanPhoto` gives one. */
+  readonly jpeg?: Uint8Array;
   readonly at: number;
 }
 

@@ -160,9 +160,13 @@ today only `spend_day_unreadable`, which the image's start must print so the per
 The edge and the backend share one public name, routed by path, and the paths pass untouched: request proofs sign the target, so neither service may sit
 under a prefix the front door strips. The front door sends the edge `/connect`, `/view`, `/home/`, `/oauth/callback`, `/oauth/client.json`,
 `/v1/map/`, `/v1/place`, `/v1/purge/`, `/v1/cancel/`, `/v1/heads/` and exactly `/.well-known/sylo-server`, and the backend the rest. The edge's site
-icons (`/v1/favicon`) are among the rest, so the backend answers them 404: only the web build asks them, and only a phone can be pinned to a server of a
-person's own yet, and each ask would make the server fetch from its own address, with nothing cached. They return, with a limit per source, when a window
-that shows a web page can be pinned. Caddy answers an ACME
+icons (`/v1/favicon`) are among the rest, so the backend answers them 404: only the web build asks them, and the one web build that can be pinned to a
+server of a person's own, the desktop app's window, takes pictures from Sylo's own edges alone (`img-src` in `apps/desktop/src-tauri/tauri.conf.json`), so
+its asks never leave it; and each ask would make the server fetch from its own address, with nothing cached. They return, with a limit per source, when
+that window takes pictures from the server it is pinned to. The window's own health check is the proof's route: its page is another origin, and a
+browser refuses it any read of `/health`, which is the backend's and same-origin (`Cross-Origin-Resource-Policy`), while the edge answers a GET of
+`/.well-known/sylo-server` with a 404 any page may read, makes no proof for it and counts none against the source's limit; until the edge itself
+answers, the window takes its server for away (`apps/app/src/core/chat/health.ts`). Caddy answers an ACME
 challenge under `/.well-known/acme-challenge/` itself while an order waits for one; no route here matches that path. The one path both have is `/health`, which the front door
 gives to the backend; the edge's own health check is asked on its own port.
 

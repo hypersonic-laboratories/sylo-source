@@ -17,6 +17,8 @@ import { WORD_PROPS } from "./i18n-codemod.mjs";
 const SRC = join(dirname(fileURLToPath(import.meta.url)), "..", "src");
 const MACRO = /from\s+["']@lingui\/(?:core|react)\/macro["']/;
 const HAS_LETTER = /\p{L}/u;
+/** Files that draw something with no words of their own, so they have no macro to import. Bare words are still looked for in them. */
+const WORDLESS = new Set(["features/people/PersonDisc.tsx"]);
 
 const isSource = (name: string) => /\.tsx?$/.test(name) && !/\.test\./.test(name);
 
@@ -91,7 +93,7 @@ export function bareWords(name: string, text: string): string[] {
     ts.forEachChild(node, (child) => visit(child, inTrans || isTrans(node)));
   };
   visit(source, false);
-  if (draws && !MACRO.test(text)) {
+  if (draws && !MACRO.test(text) && !WORDLESS.has(name)) {
     found.unshift(`${name} draws JSX with no Lingui macro import`);
   }
   return found;
@@ -102,6 +104,14 @@ describe("the people area's words all go through Lingui", () => {
     expect(people.length).toBeGreaterThan(0);
     for (const folder of people) {
       expect(existsSync(join(SRC, folder)), folder).toBe(true);
+    }
+  });
+
+  it("lets a file with no words go without a macro, and still finds a bare word in it", () => {
+    for (const name of WORDLESS) {
+      expect(existsSync(join(SRC, name)), name).toBe(true);
+      expect(bareWords(name, "export const A = () => <Text>{initials}</Text>;")).toEqual([]);
+      expect(bareWords(name, "export const A = () => <Text>Sam</Text>;")).toEqual([`${name}:1 bare text "Sam"`]);
     }
   });
 

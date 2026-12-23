@@ -5,7 +5,7 @@
  *
  *   (person)
  *   Make your card first
- *   The person you invite sees your name and creature before they join, so they know it's you.
+ *   The person you invite sees your name before they join, so they know it's you.
  *   [ Make your card ]
  *     Not now
  */

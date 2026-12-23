@@ -1,7 +1,7 @@
-// Checks the people spec's vectors (docs/specs/people/v1.md, rules 21 to 29, 33 and 54 to 56) against a reference written here from the spec's
+// Checks the people spec's vectors (docs/specs/people/v1.md, rules 21 to 29, 33, 54 to 56, 61 and 62) against a reference written here from the spec's
 // text, with Node's own HKDF, HMAC, SHA-256 and ChaCha20-Poly1305: crypto/vectorgen/people.py writes the file (CI runs its `--check`), and this
 // holds the bytes right apart from it. It is no runner of the spec and claims nothing: the crypto core runs the derivations, the join proofs,
-// the contact card's box and the safety code (crypto/vectors/coverage.json), and the link form's cases run against the shared link reader
+// the contact card's and photo's boxes and the safety code (crypto/vectors/coverage.json), and the link form's cases run against the shared link reader
 // (invite-link.test.ts).
 // From 1.4 the file also holds `peer_store`, the store-time checks of the route between two Sylos (rules 39 to 41): no keyed derivation, and an envelope's
 // header only the crypto core reads, so those cases are checked where they run, against the code a person's Sylo runs (apps/edge/src/peer-store.test.ts).
@@ -451,6 +451,254 @@ function openCard(key: Uint8Array, box: Uint8Array, from: Uint8Array, to: Uint8A
   return card;
 }
 
+const JPEG_LIMIT = 16384;
+const PICTURE_LIMIT = 1048576;
+const PHOTO_BOX_LIMIT = 16896;
+
+/** Rule 61's reading of a picture, segment by segment; anything that breaks the form is `malformed_photo`. */
+class Picture {
+  readonly #bytes: Uint8Array;
+  at = 0;
+
+  constructor(bytes: Uint8Array) {
+    this.#bytes = bytes;
+  }
+
+  take(count: number): Uint8Array {
+    require(this.at + count <= this.#bytes.length, "malformed_photo");
+    this.at += count;
+    return this.#bytes.slice(this.at - count, this.at);
+  }
+
+  byte(): number {
+    return this.take(1)[0] ?? 0;
+  }
+
+  get done(): boolean {
+    return this.at === this.#bytes.length;
+  }
+
+  marker(): number {
+    require(this.byte() === 0xff, "malformed_photo");
+    let code = this.byte();
+    while (code === 0xff) {
+      code = this.byte();
+    }
+    return code;
+  }
+
+  payload(): Uint8Array {
+    const length = this.byte() * 256 + this.byte();
+    require(length >= 2, "malformed_photo");
+    return this.take(length - 2);
+  }
+
+  /** The scan's data: stuffed bytes and, under an interval, restart markers in turn, up to any other marker. */
+  scan(interval: number): Uint8Array {
+    const start = this.at;
+    let turn = 0;
+    for (;;) {
+      if (this.byte() !== 0xff) {
+        continue;
+      }
+      const next = this.byte();
+      if (next === 0) {
+        continue;
+      }
+      if (interval !== 0 && next === 0xd0 + (turn % 8)) {
+        turn += 1;
+        continue;
+      }
+      this.at -= 2;
+      require(this.at > start, "malformed_photo");
+      return this.#bytes.slice(start, this.at);
+    }
+  }
+}
+
+function quantizationTables(payload: Uint8Array): number[] {
+  const tables = Array.from({ length: Math.ceil(payload.length / 65) }, (_, index) => payload.slice(65 * index, 65 * index + 65));
+  const whole = tables.length > 0 && tables.every((table) => table.length === 65 && (table[0] ?? 4) <= 3 && !table.slice(1).includes(0));
+  require(whole, "malformed_photo");
+  return tables.map((table) => table[0] ?? 0);
+}
+
+function huffmanTables(payload: Uint8Array): number[] {
+  const reader = new Picture(payload);
+  const given: number[] = [];
+  do {
+    const named = reader.byte();
+    const counts = [...reader.take(16)];
+    // Kraft's sum in units of 2^-16: at most the whole code
+    const used = counts.reduce((sum, count, index) => sum + count * 2 ** (15 - index), 0);
+    const symbols = counts.reduce((sum, count) => sum + count, 0);
+    require([0x00, 0x01, 0x10, 0x11].includes(named) && used <= 65536 && symbols >= 1 && symbols <= 256, "malformed_photo");
+    reader.take(symbols);
+    given.push(named);
+  } while (!reader.done);
+  return given;
+}
+
+interface FrameComponent {
+  readonly id: number;
+  readonly blocks: number;
+  readonly table: number;
+}
+
+function frameComponents(payload: Uint8Array): FrameComponent[] {
+  const reader = new Picture(payload);
+  const [precision, height, width, count] = [reader.byte(), reader.byte() * 256 + reader.byte(), reader.byte() * 256 + reader.byte(), reader.byte()];
+  require(precision === 8 && [height, width].every((side) => side >= 1 && side <= 512) && (count === 1 || count === 3), "malformed_photo");
+  const components = Array.from({ length: count }, () => {
+    const [id, factors, table] = [reader.byte(), reader.byte(), reader.byte()];
+    const [across, down] = [Math.floor(factors / 16), factors % 16];
+    require(across >= 1 && across <= 4 && down >= 1 && down <= 4 && table <= 3, "malformed_photo");
+    return { id, blocks: across * down, table };
+  });
+  const blocks = components.reduce((sum, component) => sum + component.blocks, 0);
+  require(reader.done && new Set(components.map((component) => component.id)).size === count && (count === 1 || blocks <= 10), "malformed_photo");
+  return components;
+}
+
+/** The frame and the tables given so far, as a scan header names them. */
+class Given {
+  readonly #quantization = new Set<number>();
+  readonly #huffman = new Set<number>();
+  #frame: readonly FrameComponent[] | undefined;
+  interval = 0;
+
+  /** Takes a segment that stands before the scan. */
+  take(code: number, payload: Uint8Array): void {
+    if (code === 0xdb) {
+      for (const table of quantizationTables(payload)) {
+        this.#quantization.add(table);
+      }
+    } else if (code === 0xc4) {
+      for (const table of huffmanTables(payload)) {
+        this.#huffman.add(table);
+      }
+    } else if (code === 0xdd) {
+      require(payload.length === 2, "malformed_photo");
+      this.interval = (payload[0] ?? 0) * 256 + (payload[1] ?? 0);
+    } else {
+      require(code === 0xc0 && this.#frame === undefined, "malformed_photo");
+      this.#frame = frameComponents(payload);
+    }
+  }
+
+  /** Checks the scan header against the whole frame and the tables it names. */
+  checkScan(header: Uint8Array): void {
+    const components = this.#frame ?? [];
+    const wanted = [components.length, ...components.flatMap(({ id }, index) => [id, header[2 + 2 * index] ?? -1]), 0, 63, 0];
+    require(components.length > 0 && wanted.length === header.length && wanted.every((byte, index) => byte === header[index]), "malformed_photo");
+    const named = components.every(({ table }, index) => {
+      const tables = header[2 + 2 * index] ?? 0;
+      const isGiven = this.#huffman.has(Math.floor(tables / 16)) && this.#huffman.has(0x10 + (tables % 16));
+      return [0x00, 0x01, 0x10, 0x11].includes(tables) && this.#quantization.has(table) && isGiven;
+    });
+    require(named, "malformed_photo");
+  }
+}
+
+/** Rule 61, `clean_photo`. */
+function cleanPhoto(picture: Uint8Array): Uint8Array {
+  require(picture.length <= PICTURE_LIMIT, "malformed_photo");
+  const reader = new Picture(picture);
+  const start = reader.take(2);
+  require(start[0] === 0xff && start[1] === 0xd8, "malformed_photo");
+  const out: Uint8Array[] = [start];
+  const given = new Given();
+  for (;;) {
+    const code = reader.marker();
+    const isDropped = (code >= 0xe0 && code <= 0xef) || code === 0xfe;
+    require(isDropped || [0xc0, 0xc4, 0xda, 0xdb, 0xdd].includes(code), "malformed_photo");
+    const payload = reader.payload();
+    if (isDropped) {
+      continue;
+    }
+    out.push(Uint8Array.of(0xff, code, Math.floor((payload.length + 2) / 256), (payload.length + 2) % 256), payload);
+    if (code !== 0xda) {
+      given.take(code, payload);
+      continue;
+    }
+    given.checkScan(payload);
+    out.push(reader.scan(given.interval));
+    require(reader.marker() === 0xd9, "malformed_photo");
+    out.push(Uint8Array.of(0xff, 0xd9));
+    return new Uint8Array(Buffer.concat(out));
+  }
+}
+
+function checkPhoto(photo: Cbor): asserts photo is { readonly [name: string]: Cbor } {
+  const isMap = typeof photo === "object" && !(photo instanceof Uint8Array) && !Array.isArray(photo);
+  require(isMap, "malformed_photo");
+  const members = photo as { readonly [name: string]: Cbor };
+  const names = Object.keys(members).filter((name) => name !== "jpeg");
+  const shaped =
+    names.sort().join() === "at,from,rev,to,v" &&
+    isInt(members.v, 1, 1) &&
+    isAccount(members.from) &&
+    isAccount(members.to) &&
+    Buffer.compare(members.to, NO_READER) !== 0 &&
+    isInt(members.rev, 1, MAX_REV) &&
+    isInt(members.at, 0, Number.MAX_SAFE_INTEGER);
+  require(shaped, "malformed_photo");
+  if (Object.hasOwn(members, "jpeg")) {
+    const jpeg = members.jpeg;
+    require(jpeg instanceof Uint8Array && jpeg.length <= JPEG_LIMIT && Buffer.compare(cleanPhoto(jpeg), jpeg) === 0, "malformed_photo");
+  }
+}
+
+/** Rule 62: the photo box's key from its n, and its associated data. */
+function photoKeyAndAd(key: Uint8Array, n: Uint8Array, from: Uint8Array, to: Uint8Array, invite: Uint8Array, rev: number): [Uint8Array, Uint8Array] {
+  return [hkdf(key, tagged("sylo/v1/contact-photo", n)), tagged("sylo/v1/contact-photo-ad", from, to, invite, rev)];
+}
+
+function sealPhoto(key: Uint8Array, invite: Uint8Array, n: Uint8Array, photo: Cbor): Uint8Array {
+  require(key.length === KEY_BYTES && invite.length === ID_BYTES && n.length === N_BYTES, "malformed_photo");
+  checkPhoto(photo);
+  const [photoKey, ad] = photoKeyAndAd(key, n, photo.from as Uint8Array, photo.to as Uint8Array, invite, photo.rev as number);
+  const plaintext = cbor(photo);
+  const cipher = createCipheriv("chacha20-poly1305", photoKey, ZERO_NONCE, { authTagLength: 16 });
+  cipher.setAAD(ad, { plaintextLength: plaintext.length });
+  const sealed = Buffer.concat([cipher.update(plaintext), cipher.final(), cipher.getAuthTag()]);
+  const box = cbor({ v: 1, n, sealed: new Uint8Array(sealed) });
+  require(box.length <= PHOTO_BOX_LIMIT, "malformed_photo");
+  return box;
+}
+
+/** What `read` gives, or the refusal `code` where it throws. */
+function orRefused<T>(code: string, read: () => T): T {
+  try {
+    return read();
+  } catch (error) {
+    throw new Refused(code, { cause: error });
+  }
+}
+
+function openPhoto(key: Uint8Array, box: Uint8Array, from: Uint8Array, to: Uint8Array, invite: Uint8Array, rev: number): Cbor {
+  const sized = key.length === KEY_BYTES && isAccount(from) && isAccount(to) && invite.length === ID_BYTES && isInt(rev, 1, MAX_REV);
+  require(sized && box.length <= PHOTO_BOX_LIMIT, "malformed_photo");
+  const members = orRefused("malformed_photo", () => decodeCbor(box)) as { readonly v?: Cbor; readonly n?: Cbor; readonly sealed?: Cbor };
+  const { v, n, sealed } = members;
+  const shaped = Object.keys(members).sort().join() === "n,sealed,v" && isInt(v, 1, 1);
+  require(shaped && n instanceof Uint8Array && n.length === N_BYTES && sealed instanceof Uint8Array, "malformed_photo");
+  const [photoKey, ad] = photoKeyAndAd(key, n as Uint8Array, from, to, invite, rev);
+  const bytes = sealed as Uint8Array;
+  require(bytes.length >= 16, "bad_contact_photo");
+  const plaintext = orRefused("bad_contact_photo", () => {
+    const decipher = createDecipheriv("chacha20-poly1305", photoKey, ZERO_NONCE, { authTagLength: 16 });
+    decipher.setAAD(ad, { plaintextLength: bytes.length - 16 });
+    decipher.setAuthTag(bytes.slice(bytes.length - 16));
+    return new Uint8Array(Buffer.concat([decipher.update(bytes.slice(0, bytes.length - 16)), decipher.final()]));
+  });
+  const photo = orRefused("malformed_photo", () => decodeCbor(plaintext));
+  checkPhoto(photo);
+  const same = (a: Cbor | undefined, b: Uint8Array) => a instanceof Uint8Array && Buffer.compare(a, b) === 0;
+  require(same(photo.from, from) && same(photo.to, to) && photo.rev === rev, "bad_contact_photo");
+  return photo;
+}
+
 /** Rule 33: the safety code and its six groups of five digits. */
 function safetyCode(account: Uint8Array, identity: Uint8Array): Record<string, string | Uint8Array> {
   require(account.length === ACCOUNT_BYTES && identity.length === 32, "malformed_input");
@@ -509,6 +757,14 @@ function run(vector: VectorCase): Record<string, Cbor> {
     case "open_contact_card":
       return {
         card: openCard(inputs.bytes("key"), inputs.bytes("box"), inputs.bytes("from"), inputs.bytes("to"), inputs.bytes("invite"), inputs.integer("rev")),
+      };
+    case "clean_photo":
+      return { jpeg: cleanPhoto(inputs.bytes("picture")) };
+    case "seal_contact_photo":
+      return { box: sealPhoto(inputs.bytes("key"), inputs.bytes("invite"), inputs.bytes("n"), plain(inputs.object("photo"))) };
+    case "open_contact_photo":
+      return {
+        photo: openPhoto(inputs.bytes("key"), inputs.bytes("box"), inputs.bytes("from"), inputs.bytes("to"), inputs.bytes("invite"), inputs.integer("rev")),
       };
     case "safety_code":
       return safetyCode(inputs.bytes("account"), inputs.bytes("identity"));

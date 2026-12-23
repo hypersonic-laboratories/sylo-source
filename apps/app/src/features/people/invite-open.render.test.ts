@@ -22,6 +22,7 @@ import { chrome, measure, node, REQUIRE, shoot } from "../../ui/headlessChrome.t
 const scaling = vi.hoisted(() => ({ scale: 1, dark: false, width: 390 }));
 
 vi.mock("@/session/session", () => ({ useSession: () => undefined }));
+vi.mock("expo-image", () => ({ Image: () => null }));
 vi.mock("expo-clipboard", () => ({ getStringAsync: async () => "" }));
 vi.mock("@/features/pairing/PairShell", async () => {
   const web = await import("react-native-web");
@@ -76,7 +77,15 @@ vi.mock("react-native-reanimated", async () => {
   };
 });
 vi.mock("react-native-svg", () => ({}));
-vi.mock("expo-linear-gradient", async () => ({ LinearGradient: (await import("react-native-web")).View }));
+vi.mock("expo-linear-gradient", async () => {
+  const { createElement: h } = await import("react");
+  const { View } = await import("react-native-web");
+  // painted, so a sheet shows the discs as a phone does
+  return {
+    LinearGradient: ({ colors, start: _start, end: _end, style, ...rest }: { colors: readonly string[]; start?: unknown; end?: unknown; style?: unknown }) =>
+      h(View, { ...rest, style: [style, { backgroundImage: `linear-gradient(145deg, ${colors.join(", ")})` }] }),
+  };
+});
 vi.mock("expo-symbols", async () => {
   const web = await import("react-native-web");
   const { createElement: h } = await import("react");
@@ -170,7 +179,7 @@ import type { InvitePhase, Inviter } from "./invite-stores.ts";
 import { PageOfferView } from "./PageLinkParts.tsx";
 
 const noop = () => {};
-const SAM: Inviter = { name: "Sam", creature: "fox", already: false, look: {} as Inviter["look"] };
+const SAM: Inviter = { account: "acct-sam", name: "Sam", creature: "fox", already: false, look: {} as Inviter["look"] };
 const CONTACT = {
   id: "sam",
   account: "acct-sam",

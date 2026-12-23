@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { hostManifestOf, openBundle } from "@/features/apps-host/bundle";
 import { decodeBase64 } from "./base64";
 
@@ -7,7 +7,7 @@ import { sha256Hex } from "./hash";
 import { PINNED_KEYS } from "./pinned-keys";
 import { seedFile as readSeedFile } from "./seed.testing";
 
-import { at } from "./sign.testing";
+import { at, holdClock, releaseClock } from "./sign.testing";
 
 const productionFile = readSeedFile("production");
 const seedFile = readSeedFile("staging");
@@ -151,6 +151,10 @@ describe("the clock and the encodings", () => {
 });
 
 describe("the manifest sealed with a Hub app's code is the signed one, read by what the host allows and nothing more", () => {
+  // `openBundle` reads the clock too, and refuses a bundle whose head has run out
+  beforeEach(() => holdClock(NOW));
+  afterEach(releaseClock);
+
   const meeting = async () => {
     const app = ok(await at(NOW, () => readSeed(seed, "staging"))).apps.find((entry) => entry.app === "meeting-notes");
     if (app?.isolate === undefined) throw new Error("meeting-notes is not in the staging seed");

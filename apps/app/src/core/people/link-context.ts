@@ -2,13 +2,15 @@
 // the crypto core's (core/device/app-device.ts, `linksDevice`); the backend's routes; the person's own records; the person's Sylo's lists;
 // where this device is; and its clock. The steps (./invites.ts, ./redeem.ts, ./complete.ts, ./cards.ts, ./removal.ts, ./stop-sharing.ts) take it, so the tests
 // give each part a stand-in.
-import type { ContactCard } from "@sylo/crypto";
+import type { ContactCard, ContactPhoto } from "@sylo/crypto";
 import { encodeBase64url } from "@sylo/protocol/base64url";
 import type { DeviceStore } from "../platform/device-store.ts";
 import type { PeopleAnswer } from "./backend.ts";
 import type { RecordRoutes } from "./link-records.ts";
 import type { LinkRoutes, ServedPerson } from "./links-backend.ts";
 import type { Outbox } from "./outbox.ts";
+import type { Published } from "./own-line.ts";
+import type { PhotoPlace } from "./photo-boxes.ts";
 import type { PinsDevice } from "./pin-keeper.ts";
 
 /** A step of the core that ended in its result, or its refusal's code. */
@@ -46,6 +48,21 @@ export interface LinksDevice extends PinsDevice {
     readonly invite: Uint8Array;
     readonly rev: number;
   }): Done<{ readonly card: ContactCard }>;
+  /** Whether this device's core has the photo operations (rules 61 and 62): a phone's native core of a build that knows them. */
+  takesPhotos(): boolean;
+  /** `clean_photo` (rule 61). */
+  cleanPhoto(input: { readonly picture: Uint8Array }): Done<{ readonly jpeg: Uint8Array }>;
+  /** `seal_contact_photo` (rule 62). */
+  sealPhoto(input: { readonly key: Uint8Array; readonly invite: Uint8Array; readonly photo: ContactPhoto }): Done<{ readonly box: Uint8Array }>;
+  /** `open_contact_photo` (rule 62). */
+  openPhoto(input: {
+    readonly key: Uint8Array;
+    readonly box: Uint8Array;
+    readonly from: Uint8Array;
+    readonly to: Uint8Array;
+    readonly invite: Uint8Array;
+    readonly rev: number;
+  }): Done<{ readonly photo: ContactPhoto }>;
   /**
    * `verify_person` at first sight with `firstId` (rule 32; crypto objects rule 350): a served line whose statement 0 isn't `firstId` is
    * `contact_mismatch`. Gives the identity the walk ended at. Signs nothing.
@@ -91,10 +108,14 @@ export interface LinksContext {
   readonly outbox: Outbox;
   /** What this device keeps for itself: where the card reads got to, the redemption reads' time, a stop under way. */
   readonly store: DeviceStore;
+  /** Where this device keeps its contacts' photo boxes (./photo-boxes.ts); undefined where the build shows no photos. */
+  readonly photos?: PhotoPlace;
   /** This build's link host; undefined where the build makes no invite link. */
   readonly linkHost: string | undefined;
   /** The id of this account's own line statement 0, as this device remembers it (./own-line.ts); undefined with no line yet. */
   firstId(account: Uint8Array): Promise<Uint8Array | undefined>;
+  /** Runs the look that publishes this account's first line statement and card now, on a phone, and says what it came to (./set-up.ts). */
+  setUp?(): Promise<Published | undefined>;
   now(): number;
   random(bytes: number): Uint8Array;
 }

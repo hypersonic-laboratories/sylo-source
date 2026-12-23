@@ -5,7 +5,7 @@
  *   their label badge and open invites; a stop still finishing; the notices; a web device's read-only list and the desktop app's. A contact:
  *   moved keys, keys that don't match, gone, reading. My card: a phone's form, a computer's read-only one, a name to fix.
  * - **VoiceOver and TalkBack:** react-native-web writes the names and roles a phone's screen reader reads, so the markup shows what each control
- *   is called: the label chips ("Family, only you see this", checked), the creature radios, Not them / OK with the person's name, Cancel with
+ *   is called: the label chips ("Family, only you see this", checked), Not them / OK with the person's name, Cancel with
  *   the invite's day, and the safety code read one digit at a time. In Korean and Spanish too, with no English left.
  * - **Largest text, phone and desktop:** drawn in a real browser (headless Chrome, Inter from the app's own files) at a phone's 390 pt and the
  *   desktop's settings column (560), light and dark, at 1x and 2x text: no text is cut and nothing runs past the column. Set SHEET=<folder> to
@@ -70,7 +70,23 @@ vi.mock("react-native-reanimated", async () => {
   };
 });
 vi.mock("react-native-svg", () => ({}));
-vi.mock("expo-linear-gradient", async () => ({ LinearGradient: (await import("react-native-web")).View }));
+vi.mock("expo-linear-gradient", async () => {
+  const { createElement: h } = await import("react");
+  const { View } = await import("react-native-web");
+  // painted, so a sheet shows the discs as a phone does
+  return {
+    LinearGradient: ({ colors, start: _start, end: _end, style, ...rest }: { colors: readonly string[]; start?: unknown; end?: unknown; style?: unknown }) =>
+      h(View, { ...rest, style: [style, { backgroundImage: `linear-gradient(145deg, ${colors.join(", ")})` }] }),
+  };
+});
+vi.mock("expo-image", async () => {
+  const { createElement: h } = await import("react");
+  const { StyleSheet } = await import("react-native-web");
+  return {
+    Image: ({ source, style }: { source: { uri: string }; style: never }) =>
+      h("img", { src: source.uri, alt: "", style: { ...(StyleSheet.flatten(style) as object), width: "100%", height: "100%", objectFit: "cover" } }),
+  };
+});
 vi.mock("expo-symbols", async () => {
   const web = await import("react-native-web");
   const { createElement: h } = await import("react");
@@ -180,6 +196,9 @@ function contact(fields: Partial<PeopleContact> & { id: string }): PeopleContact
   };
 }
 
+/** A picture that stands for a photo: a small drawing, as the test makes no JPEG. */
+const PHOTO = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8" fill="#6a8f7b"/><circle cx="4" cy="3" r="1.6" fill="#f3d9c4"/><circle cx="4" cy="8" r="3" fill="#33475b"/></svg>')}`;
+
 const SAM = contact({ id: "sam", name: "Sam", creature: "fox", notThemUntil: NOW + 29 * DAY });
 const JACK = contact({ id: "jack", name: "Jack", creature: "bear", label: "family", birthday: "03-14" });
 const KIM = contact({
@@ -192,7 +211,7 @@ const KIM = contact({
 });
 const NAMELESS = contact({ id: "nameless", creature: "penguin" });
 const INVITE = { id: "inv", made: NOW - 2 * DAY, expires: NOW + 5 * DAY };
-const CARD = { name: "Hamed", creature: "hedgehog", rev: 2 };
+const CARD = { account: "acct-me", name: "Hamed", creature: "hedgehog", rev: 2 };
 
 function read(fields: Partial<PeopleRead & { state: "ready" }> = {}): PeopleRead {
   return {
@@ -256,6 +275,9 @@ const CONTACT_CASES: readonly ContactCase[] = [
   { name: "contact-own-stale", state: { ...CONTACT_BASE, contact: { ...JACK, keys: "ok" }, code: { ok: false, code: "no_pin" } } },
   { name: "contact-confirm-block", state: { ...CONTACT_BASE, confirming: "block", error: "That didn’t go through. Try again in a moment." } },
   { name: "contact-web", state: { ...CONTACT_BASE, place: "web", code: { ok: false, code: "use_phone" } } },
+  { name: "contact-photo", state: { ...CONTACT_BASE, contact: { ...JACK, photo: PHOTO } } },
+  { name: "contact-photo-hidden", state: { ...CONTACT_BASE, contact: { ...JACK, photoHidden: true } } },
+  { name: "contact-photo-web", state: { ...CONTACT_BASE, place: "web", contact: { ...JACK, photo: PHOTO } } },
   { name: "contact-gone", state: { ...CONTACT_BASE, contact: "gone" } },
   { name: "contact-loading", state: { ...CONTACT_BASE, contact: "loading" } },
   { name: "contact-problem", state: { ...CONTACT_BASE, contact: { problem: "offline" } } },
@@ -267,6 +289,7 @@ function contactOf(c: ContactCase) {
 
 type CardCase = { name: string; state: CardState };
 const CARD_BASE: CardState = {
+  account: "acct-me",
   place: "phone",
   form: { name: "Hamed", creature: "fox", shareBirthday: true },
   birthday: "1990-03-14",
@@ -281,6 +304,10 @@ const CARD_CASES: readonly CardCase[] = [
     name: "card-no-birthday",
     state: { ...CARD_BASE, birthday: undefined, form: { ...CARD_BASE.form, name: "", shareBirthday: false }, nameError: "Add your name." },
   },
+  { name: "card-add-photo", state: { ...CARD_BASE, photo: { canChange: true } } },
+  { name: "card-photo", state: { ...CARD_BASE, photo: { canChange: true, photo: PHOTO } } },
+  { name: "card-photo-error", state: { ...CARD_BASE, photo: { canChange: true }, photoError: "That picture can’t be used. Choose another." } },
+  { name: "card-photo-desktop", state: { ...CARD_BASE, place: "desktop", photo: { canChange: false, photo: PHOTO } } },
   { name: "card-desktop", state: { ...CARD_BASE, place: "desktop", code: { ok: false, code: "use_phone" } } },
 ];
 
@@ -361,7 +388,7 @@ describe("Settings › People, every state", () => {
   it("asks for the card first with a sheet that leads to My card, and puts the Terms sheet up for an invite that needs them", () => {
     const card = people("invite-card");
     expect(named(card, "Make your card first")).toBe(true);
-    expect(words(card)).toContain("The person you invite sees your name and creature before they join");
+    expect(words(card)).toContain("The person you invite sees your name before they join");
     expect(named(card, "Make your card")).toBe(true);
     expect(named(people("invite-terms"), "We’ve updated our terms")).toBe(true);
     expect(named(people("list"), "Make your card first")).toBe(false);
@@ -401,8 +428,43 @@ describe("Settings › People, every state", () => {
   });
 });
 
+describe("photos", () => {
+  it("draws a contact's photo over their initials with Hide photo, and Show photo once hidden", () => {
+    const shown = contactPage("contact-photo");
+    expect(shown).toContain("<img");
+    expect(words(shown)).toContain("Hide photo");
+    const hidden = contactPage("contact-photo-hidden");
+    expect(hidden).not.toContain("<img");
+    expect(words(hidden)).toContain("Show photo");
+    expect(words(contactPage("contact"))).not.toMatch(/(?:Hide|Show) photo/);
+    expect(words(contactPage("contact-photo-web"))).not.toContain("Hide photo");
+  });
+
+  it("adds, changes and removes the person's own on a phone that can, and says who sees it", () => {
+    const add = words(cardPage("card-add-photo"));
+    expect(add).toContain("Add a photo");
+    expect(add).toContain("Someone you remove keeps the last one they saw.");
+    expect(add).not.toContain("Remove photo");
+    const has = cardPage("card-photo");
+    expect(has).toContain("<img");
+    expect(words(has)).toContain("Change photo");
+    expect(words(has)).toContain("Remove photo");
+    expect(cardPage("card-photo-error")).toMatch(/role="alert"[^>]*>That picture can’t be used/);
+    expect(words(cardPage("card"))).not.toContain("photo");
+    expect(cardPage("card-photo-desktop")).toContain("<img");
+    expect(words(cardPage("card-photo-desktop"))).not.toMatch(/(?:Add|Change|Remove) (?:a )?photo/);
+  });
+
+  it("says all of it in Korean and Spanish", () => {
+    for (const locale of ["ko", "es"] as const) {
+      const page = words(cardPage("card-photo", locale)) + words(cardPage("card-add-photo", locale)) + words(contactPage("contact-photo", locale));
+      expect(page, locale).not.toMatch(/photo/);
+    }
+  });
+});
+
 describe("a contact's page, every state", () => {
-  it("shows their creature, birthday, the label chips only the person sees, the safety code row, and Remove, Block, Report", () => {
+  it("shows their initials, birthday, the label chips only the person sees, the safety code row, and Remove, Block, Report", () => {
     const html = contactPage("contact");
     const page = words(html);
     expect(html).toMatch(/role="heading"[^>]*>Jack</);
@@ -458,14 +520,14 @@ describe("a contact's page, every state", () => {
 });
 
 describe("My card, every state", () => {
-  it("has the name field, the six creatures as radios, the birthday from personal info, Save and the safety code row", () => {
+  it("has their initials, the name field, the birthday from personal info, Save and the safety code row", () => {
     const html = cardPage("card");
     const page = words(html);
     expect(page).toContain("Your contacts see this.");
     expect(html).toMatch(/aria-label="Name"/);
-    expect(html).toMatch(/role="radiogroup"[^>]*aria-label="Creature"|aria-label="Creature"[^>]*role="radiogroup"/);
-    for (const creature of ["Hedgehog", "Fox", "Bunny", "Bear", "Penguin", "Owl"]) expect(named(html, creature), creature).toBe(true);
-    expect(html).toMatch(/aria-checked="true"[^>]*aria-label="Fox"|aria-label="Fox"[^>]*aria-checked="true"/);
+    // people are initials here, never a creature to pick
+    expect(page).toMatch(/\bH\b/);
+    expect(html).not.toMatch(/Creature|role="radiogroup"/);
     expect(page).toContain("Share my birthday");
     expect(page).toContain("March 14, 1990, from your personal info");
     expect(page).toContain("Save");
@@ -505,8 +567,11 @@ const COMBOS = [390, 1280].flatMap((width) =>
 type Probe = { case: string; past: string[]; cut: string[] };
 const SHOWN: readonly { name: string; element: () => ReturnType<typeof createElement> }[] = [
   ...["list", "empty", "web"].map((name) => ({ name, element: () => peopleOf(PEOPLE_CASES.find((c) => c.name === name) as PeopleCase) })),
-  ...["contact", "contact-confirm-block"].map((name) => ({ name, element: () => contactOf(CONTACT_CASES.find((c) => c.name === name) as ContactCase) })),
-  { name: "card", element: () => cardOf(CARD_CASES[0] as CardCase) },
+  ...["contact", "contact-confirm-block", "contact-photo"].map((name) => ({
+    name,
+    element: () => contactOf(CONTACT_CASES.find((c) => c.name === name) as ContactCase),
+  })),
+  ...["card", "card-photo", "card-photo-error"].map((name) => ({ name, element: () => cardOf(CARD_CASES.find((c) => c.name === name) as CardCase) })),
 ];
 
 function sheet(combo: (typeof COMBOS)[number]): string {

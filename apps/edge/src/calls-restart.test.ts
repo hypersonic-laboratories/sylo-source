@@ -28,19 +28,34 @@ import {
   turnRequest,
 } from "./call-testing.ts";
 import { FakeTelnyx, fakeTokenKey } from "./phone/fake-telnyx.ts";
+import { syloStub } from "./sylo.ts";
 import { TestBackend, TestPerson } from "./test-backend.ts";
+import { restart } from "./test-package.ts";
 import type { CallModel } from "./turn-host.ts";
 
 const model = vi.hoisted(() => ({ streamFn: undefined as StreamFn | undefined, callFn: undefined as CallModel | undefined }));
 vi.mock("./turn-host.ts", () => ({ turnModel: () => model.streamFn, labelModel: () => undefined, callModel: () => model.callFn }));
 
-afterEach(() => {
+/** The people of the running test. The scripted model is shared, so a Sylo still at work after its test would take the next test's replies. */
+const people = new Set<string>();
+
+function someone(): TestPerson {
+  const person = new TestPerson();
+  people.add(person.name);
+  return person;
+}
+
+afterEach(async () => {
+  for (const name of people) {
+    await restart(syloStub(calling, name));
+  }
+  people.clear();
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
 /** A person whose Sylo places calls, the fake line, and the tests' backend, both answering their Sylo's fetch. */
-async function setUp(person = new TestPerson()): Promise<Caller> {
+async function setUp(person = someone()): Promise<Caller> {
   const fake = await FakeTelnyx.create();
   const backend = new TestBackend(person);
   // The call's own object reaches the person's Sylo through the namespace the calls' Sylos are bound under (vitest.main.ts, `TestCall`).
@@ -104,8 +119,8 @@ describe("two people's calls", { timeout: FLOW_MS }, () => {
   it("never meet: each person's events, turns, frames and storage are their own, and a token reaches only its own call", async () => {
     atCallingHours();
     const fake = await FakeTelnyx.create();
-    const ana = new TestPerson();
-    const ben = new TestPerson();
+    const ana = someone();
+    const ben = someone();
     const backend = new TestBackend(ana, ben);
     vi.spyOn(globalThis, "fetch").mockImplementation(fetchVia(backend, fake, globalThis.fetch));
     (globalThis as { phoneCallEnv?: unknown }).phoneCallEnv = { ...fake.env(), SYLO: calling.SYLO, SYLO_ENV: "local" };

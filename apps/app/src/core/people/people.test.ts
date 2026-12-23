@@ -51,6 +51,7 @@ function peopleOf(side: Side, more: Partial<PeopleInput> = {}): People {
     firstId: side.ctx.firstId,
     store: side.store,
     linkHost: side.ctx.linkHost,
+    photos: side.place,
     client: () => side.client,
     chat: side.sylo,
     now: side.ctx.now,

@@ -1,4 +1,4 @@
-// Linking two people at the backend (rules 229 to 234, and rules 121, 178, 186 to 188 and 204 as 1.76 amends them), against the real backend
+// Linking two people at the backend (rules 229 to 235, and rules 121, 178, 186 to 188 and 204 as 1.76 amends them), against the real backend
 // and its real Postgres, with the fake core's heads and proofs: a look that changes nothing, a redemption that makes both rows and the
 // redeemer's card, "Not them", the redeemer's list, each account's own rows, the cards between contacts paged by each reader's `seq`, the purge
 // in both directions, and the one order of locks, with true concurrency where two requests race (the database's own locks decide, and a
@@ -12,6 +12,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { type RawAnswer, START, startBackend, type TestBackend } from "../test/backend.ts";
 import { type MadeInvite, makeInvite, opaque } from "../test/invites.ts";
 import { giveLine, type Person, person, read, renewed, write } from "../test/people.ts";
+import { deleteBoxesTo } from "./contact-boxes.ts";
+import { USER_TABLES } from "./deletion.ts";
 import { Locks } from "./transaction.ts";
 
 const backends: TestBackend[] = [];
@@ -83,6 +85,9 @@ const undo = (backend: TestBackend, who: Person, made: MadeInvite) => write(back
 const putCards = (backend: TestBackend, who: Person, cards: readonly { readonly to: Person | string; readonly rev: number; readonly card: string }[]) =>
   write(backend, who, "PUT", "/v1/contact-cards", { cards: cards.map((each) => ({ ...each, to: typeof each.to === "string" ? each.to : each.to.id })) });
 
+const putPhotos = (backend: TestBackend, who: Person, photos: readonly { readonly to: Person | string; readonly rev: number; readonly photo: string }[]) =>
+  write(backend, who, "PUT", "/v1/contact-photos", { photos: photos.map((each) => ({ ...each, to: typeof each.to === "string" ? each.to : each.to.id })) });
+
 const pair = (answer: RawAnswer) => [answer.status, answer.json];
 /** The boxes a `list_contact_cards` answer holds. */
 const boxesIn = (answer: RawAnswer) => (answer.json?.cards ?? []) as { readonly seq: number; readonly from: string }[];
@@ -109,6 +114,16 @@ async function allBoxes(backend: TestBackend): Promise<string[]> {
   const { rows } = await backend.pool.query(
     "SELECT w.account AS writer, r.account AS reader, c.rev FROM api.contact_cards c JOIN api.users w ON w.id = c.user_id JOIN api.users r ON r.id = c.reader " +
       "ORDER BY w.account, r.account",
+  );
+  return rows
+    .map((row: { writer: Uint8Array; reader: Uint8Array; rev: number }) => `${encodeBase64url(row.writer)}>${encodeBase64url(row.reader)}#${row.rev}`)
+    .sort();
+}
+
+/** Every photo box, as (writer's account, reader's account, rev). */
+async function allPhotos(backend: TestBackend): Promise<string[]> {
+  const { rows } = await backend.pool.query(
+    "SELECT w.account AS writer, r.account AS reader, c.rev FROM api.contact_photos c JOIN api.users w ON w.id = c.user_id JOIN api.users r ON r.id = c.reader",
   );
   return rows
     .map((row: { writer: Uint8Array; reader: Uint8Array; rev: number }) => `${encodeBase64url(row.writer)}>${encodeBase64url(row.reader)}#${row.rev}`)
@@ -671,6 +686,173 @@ describe("contact cards (rule 233)", () => {
     expect(Number(refused.headers["retry-after"])).toBe(Math.ceil((DAY_MS - (now % DAY_MS)) / 1000));
     [ana] = (await until(backend, now - (now % DAY_MS) + DAY_MS, ana)) as [Person];
     expect(pair(await putCards(backend, ana, [{ to: ben, rev: 200, card: opaque(8) }]))).toEqual([200, { cards: [{ to: ben.id, rev: 200 }] }]);
+  });
+});
+
+describe("contact photos (rule 235)", () => {
+  /** Two linked people, each of whom put the other a photo of `rev` 1. */
+  async function shown(): Promise<{ backend: TestBackend; ana: Person; ben: Person; made: MadeInvite }> {
+    const backend = await started();
+    const [ana, ben] = (await people(backend, "dev-a", "dev-b")) as [Person, Person];
+    const made = await link(backend, ana, ben);
+    expect(pair(await putPhotos(backend, ana, [{ to: ben, rev: 1, photo: opaque(64) }]))).toEqual([200, { photos: [{ to: ben.id, rev: 1 }] }]);
+    expect((await putPhotos(backend, ben, [{ to: ana, rev: 1, photo: opaque(64) }])).status).toBe(200);
+    return { backend, ana, ben, made };
+  }
+
+  it("stores a box only to an account a row names; a box of the same rev replaces the one kept with a new seq, and a lower one changes nothing", async () => {
+    const backend = await started();
+    const [ana, ben, cy] = (await people(backend, "dev-a", "dev-b", "dev-c")) as [Person, Person, Person];
+    await link(backend, ana, ben);
+    const largest = opaque(16_896);
+    const stranger = encodeBase64url(randomBytes(32));
+    expect(
+      pair(
+        await putPhotos(backend, ana, [
+          { to: cy, rev: 3, photo: opaque(64) },
+          { to: ben, rev: 3, photo: largest },
+          { to: stranger, rev: 1, photo: opaque(64) },
+        ]),
+      ),
+    ).toEqual([
+      200,
+      {
+        photos: [
+          { to: cy.id, code: "not_a_contact" },
+          { to: ben.id, rev: 3 },
+          { to: stranger, code: "not_a_contact" },
+        ],
+      },
+    ]);
+    const stored = backend.clock.now;
+    expect((await read(backend, ben, "/v1/contact-photos")).json).toEqual({ photos: [{ from: ana.id, rev: 3, photo: largest, stored, seq: 1 }] });
+    expect(pair(await putPhotos(backend, ana, [{ to: ben, rev: 2, photo: opaque(64) }]))).toEqual([200, { photos: [{ to: ben.id, rev: 3 }] }]);
+    expect((await read(backend, ben, "/v1/contact-photos?after=1")).json).toEqual({ photos: [] });
+    const again = opaque(80);
+    expect(pair(await putPhotos(backend, ana, [{ to: ben, rev: 3, photo: again }]))).toEqual([200, { photos: [{ to: ben.id, rev: 3 }] }]);
+    expect((await read(backend, ben, "/v1/contact-photos?after=1")).json).toEqual({ photos: [{ from: ana.id, rev: 3, photo: again, stored, seq: 2 }] });
+    expect((await read(backend, cy, "/v1/contact-photos")).json).toEqual({ photos: [] });
+    expect((await read(backend, ana, "/v1/contact-photos")).json).toEqual({ photos: [] });
+  });
+
+  it("takes its seq from the counter cards take theirs from, so no number is given to both, and pages by it", async () => {
+    const backend = await started();
+    const [ana, ben, cy] = (await people(backend, "dev-a", "dev-b", "dev-c")) as [Person, Person, Person];
+    // Each redemption stores a card to Ana: 1 and 2. Then a photo, a card, a photo.
+    await link(backend, ana, ben);
+    await link(backend, ana, cy);
+    expect((await putPhotos(backend, ben, [{ to: ana, rev: 1, photo: opaque(8) }])).status).toBe(200);
+    expect((await putCards(backend, cy, [{ to: ana, rev: 2, card: opaque(8) }])).status).toBe(200);
+    expect((await putPhotos(backend, cy, [{ to: ana, rev: 1, photo: opaque(8) }])).status).toBe(200);
+    expect(boxesIn(await read(backend, ana, "/v1/contact-cards")).map((card) => card.seq)).toEqual([1, 4]);
+    const first = await read(backend, ana, "/v1/contact-photos?limit=1");
+    expect(first.json).toMatchObject({ photos: [{ from: ben.id, seq: 3 }], next: 3 });
+    const rest = await read(backend, ana, `/v1/contact-photos?after=${3}&limit=${1}`);
+    expect(rest.json).toMatchObject({ photos: [{ from: cy.id, seq: 5 }] });
+    expect(rest.json).not.toHaveProperty("next");
+  });
+
+  it("a removal and a block leave the other side's photo reads as they were, and the writer can put no newer one, its removal included", async () => {
+    for (const how of ["remove", "block"] as const) {
+      const { backend, ana, ben } = await shown();
+      const before = pair(await read(backend, ben, "/v1/contact-photos?after=0"));
+      const kept = await allPhotos(backend);
+      const path = how === "remove" ? `/v1/contacts/${ben.id}` : `/v1/blocks/${ben.id}`;
+      expect((await write(backend, ana, how === "remove" ? "DELETE" : "PUT", path)).status, how).toBe(200);
+      expect(await allPhotos(backend), how).toEqual(kept);
+      expect(pair(await read(backend, ben, "/v1/contact-photos?after=0")), how).toEqual(before);
+      expect((await read(backend, ana, "/v1/contact-photos")).json, how).toEqual({ photos: [] });
+      expect(pair(await putPhotos(backend, ana, [{ to: ben, rev: 2, photo: opaque(8) }])), how).toEqual([
+        200,
+        { photos: [{ to: ben.id, code: "not_a_contact" }] },
+      ]);
+      // Ben, who isn't told, still puts his: the answer says nothing of Ana's row.
+      expect(pair(await putPhotos(backend, ben, [{ to: ana, rev: 2, photo: opaque(8) }])), how).toEqual([200, { photos: [{ to: ana.id, rev: 2 }] }]);
+    }
+  });
+
+  it("is deleted both ways by Not them and by a new link between the two, and by no one else's", async () => {
+    const undone = await shown();
+    expect(await allPhotos(undone.backend)).toHaveLength(2);
+    expect((await undo(undone.backend, undone.ana, undone.made)).status).toBe(200);
+    expect(await allPhotos(undone.backend)).toEqual([]);
+
+    const { backend, ana, ben } = await shown();
+    const cy = await renewed(backend, await agreed(backend, "dev-c"));
+    await link(backend, ana, cy);
+    expect((await putPhotos(backend, cy, [{ to: ana, rev: 1, photo: opaque(8) }])).status).toBe(200);
+    await link(backend, ben, ana);
+    expect(await allPhotos(backend)).toEqual([boxOf(cy, ana, 1)]);
+  });
+
+  it("is deleted both ways by a purge, with the account's count of puts, and nothing between the others", async () => {
+    const { backend, ana, ben } = await shown();
+    const cy = await renewed(backend, await agreed(backend, "dev-c"));
+    await link(backend, ben, cy);
+    expect((await putPhotos(backend, cy, [{ to: ben, rev: 1, photo: opaque(8) }])).status).toBe(200);
+    await deletionOf(backend, ana);
+    expect((await backend.purge()).purged).toBe(1);
+    expect(await allPhotos(backend)).toEqual([boxOf(cy, ben, 1)]);
+    const counts = await backend.pool.query("SELECT user_id FROM api.contact_photo_puts");
+    expect(counts.rows.map((row: { user_id: string }) => row.user_id).sort()).toEqual([ben.user, cy.user].sort());
+    // Deleted by name, not left to the user row's cascade: the purge counts what it deletes, and these are in its lists.
+    expect(USER_TABLES).toEqual(expect.arrayContaining(["contact_photos", "contact_photo_puts"]));
+    const reader = await backend.pool.connect();
+    try {
+      expect(await deleteBoxesTo(reader, ben.user)).toBe(2);
+    } finally {
+      reader.release();
+    }
+    expect([await allPhotos(backend), await allBoxes(backend)]).toEqual([[], []]);
+  });
+
+  it("logs no box, size or rev of a put or a read", async () => {
+    const { backend, ana, ben } = await shown();
+    const photo = opaque(777);
+    backend.logged.splice(0);
+    expect((await putPhotos(backend, ana, [{ to: ben, rev: 4_194_301, photo }])).status).toBe(200);
+    expect((await read(backend, ben, "/v1/contact-photos")).status).toBe(200);
+    expect(backend.logged.length).toBeGreaterThanOrEqual(2);
+    const lines = JSON.stringify(backend.logged);
+    for (const kept of [photo, "777", "4194301", ben.id, ana.id]) {
+      expect(lines).not.toContain(kept);
+    }
+  });
+
+  it("takes 400 puts a UTC day, apart from the cards' 100, refuses the 401st with Retry-After until the next day", async () => {
+    const { backend, ana, ben } = await shown();
+    const day = backend.clock.now - (backend.clock.now % DAY_MS);
+    await backend.pool.query("UPDATE api.contact_photo_puts SET n = 399 WHERE user_id = $1", [ana.user]);
+    expect((await putPhotos(backend, ana, [{ to: ben, rev: 2, photo: opaque(8) }])).status).toBe(200);
+    const refused = await putPhotos(backend, ana, [{ to: ben, rev: 3, photo: opaque(8) }]);
+    expect(pair(refused)).toEqual([429, { error: "rate_limited" }]);
+    expect(Number(refused.headers["retry-after"])).toBe(Math.ceil((day + DAY_MS - backend.clock.now) / 1000));
+    expect((await putCards(backend, ana, [{ to: ben, rev: 2, card: opaque(8) }])).status).toBe(200);
+    const [next] = (await until(backend, day + DAY_MS, ana)) as [Person];
+    expect(pair(await putPhotos(backend, next, [{ to: ben, rev: 3, photo: opaque(8) }]))).toEqual([200, { photos: [{ to: ben.id, rev: 3 }] }]);
+  });
+
+  it("a photo put and a card put from different writers to the same two readers, in opposite orders and queued together, both end", async () => {
+    const backend = await started();
+    const [ana, ben, cy, dee] = (await people(backend, "dev-a", "dev-b", "dev-c", "dev-d")) as [Person, Person, Person, Person];
+    for (const writer of [ana, ben]) {
+      await link(backend, writer, cy);
+      await link(backend, writer, dee);
+    }
+    const answers = await queuedBehind(backend, await holdingUsers(backend, [cy, dee]), [
+      () =>
+        putPhotos(backend, ana, [
+          { to: cy, rev: 1, photo: opaque(8) },
+          { to: dee, rev: 1, photo: opaque(8) },
+        ]),
+      () =>
+        putCards(backend, ben, [
+          { to: dee, rev: 2, card: opaque(8) },
+          { to: cy, rev: 2, card: opaque(8) },
+        ]),
+    ]);
+    expect(answers.map((answer) => answer.status)).toEqual([200, 200]);
+    expect(await allPhotos(backend)).toEqual([boxOf(ana, cy, 1), boxOf(ana, dee, 1)].sort());
   });
 });
 

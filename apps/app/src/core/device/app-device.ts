@@ -3296,6 +3296,14 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
       checkAcceptProof: (parts) => done(() => this.#crypto.checkAcceptProof(parts)),
       sealCard: (input) => done(() => this.#crypto.sealContactCard(input)),
       openCard: (input) => done(() => this.#crypto.openContactCard(input)),
+      // no picture at all: a core that knows photos refuses it as one, and one that doesn't has no such call
+      takesPhotos: () => {
+        const asked = done(() => this.#crypto.cleanPhoto({ picture: new Uint8Array() }));
+        return !asked.ok && asked.code === "malformed_photo";
+      },
+      cleanPhoto: (input) => done(() => this.#crypto.cleanPhoto(input)),
+      sealPhoto: (input) => done(() => this.#crypto.sealContactPhoto(input)),
+      openPhoto: (input) => done(() => this.#crypto.openContactPhoto(input)),
       checkPerson: (input) =>
         done(() => {
           const [first, ...rest] = input.line;

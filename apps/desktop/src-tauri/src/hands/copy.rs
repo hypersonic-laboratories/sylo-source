@@ -70,6 +70,7 @@ mod tests {
         used.extend(crate::updates::copy_keys());
         used.extend(crate::keys::copy_keys());
         used.extend(crate::notify::copy_keys());
+        used.extend(crate::shown_server::copy_keys());
         let listed: Vec<&String> = strings().keys().collect();
         assert_eq!(listed, used.keys().collect::<Vec<_>>(), "en.json holds exactly the keys the host uses");
         for (key, allowed) in &used {

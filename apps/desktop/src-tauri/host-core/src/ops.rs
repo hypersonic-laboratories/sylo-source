@@ -407,6 +407,19 @@ impl Op {
         )
     }
 
+    /// Whether the call is the person's own act on a session they name: the words they typed on a device (`person`, which your Sylo's own words never carry), the
+    /// files that go with them, a rename, a move. It reaches the session in whatever folder it works (rule 62, change `host-every-session`): the person started
+    /// it there. Every other call, the model's reads and sends among them, keeps to the folders rule 23 leaves open. The one definition: the facts, the policy
+    /// and the executors all ask it.
+    pub fn on_own_session(&self, args: &Map<String, Value>) -> bool {
+        args.contains_key("session")
+            && match self.name {
+                "code_session_type" => args.get("person") == Some(&Value::Bool(true)),
+                "code_session_attach" | "code_session_name" | "code_session_title" | "code_session_release" => true,
+                _ => false,
+            }
+    }
+
     /// The names of the op's path arguments, in table order (rule 7): what a host resolves to canonical paths.
     pub fn path_args(&self) -> impl Iterator<Item = &'static str> {
         self.args.iter().filter(|arg| matches!(arg.ty, Type::Path)).map(|arg| arg.name)

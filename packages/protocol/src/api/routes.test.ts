@@ -223,6 +223,21 @@ describe("decodeRequest", () => {
     }
     expect(decodeRequest({ credentials: "bearer", method: "GET", target: `/v1/contact-cards?after=${Number.MAX_SAFE_INTEGER}` })).toMatchObject({ ok: true });
     expect(decodeRequest({ credentials: "bearer", method: "GET", target: "/v1/contact-cards?since=0" })).toEqual({ ok: false, code: "invalid_request" });
+    const picture = (fill: number, rev = 1, size = 8) => ({
+      to: encodeBase64url(new Uint8Array(32).fill(fill)),
+      rev,
+      photo: encodeBase64url(new Uint8Array(size)),
+    });
+    const putPhotos = (photos: unknown) =>
+      decodeRequest({ credentials: "bearer", method: "PUT", target: "/v1/contact-photos", proof: "AAAA", body: JSON.stringify({ photos }) });
+    // the largest put there is fits the route's body limit
+    expect(putPhotos(Array.from({ length: 25 }, (_, index) => picture(index, 4_294_967_295, 16_896)))).toMatchObject({ ok: true });
+    const past = Array.from({ length: 26 }, (_, index) => picture(index));
+    for (const photos of [[], past, [picture(1), picture(1, 2)], [picture(1, 0)], [picture(1, 4_294_967_296)], [picture(1, 1, 16_897)]]) {
+      expect(putPhotos(photos)).toEqual({ ok: false, code: "invalid_request" });
+    }
+    expect(decodeRequest({ credentials: "bearer", method: "GET", target: `/v1/contact-photos?after=${0}&limit=${25}` })).toMatchObject({ ok: true });
+    expect(decodeRequest({ credentials: "bearer", method: "GET", target: "/v1/contact-photos?limit=26" })).toEqual({ ok: false, code: "invalid_request" });
   });
 
   test("reads a Terms version as a day of the Gregorian calendar (rule 185)", () => {
@@ -311,6 +326,7 @@ describe("the route table", () => {
       "post_invite_undo",
       "delete_contact",
       "put_contact_cards",
+      "put_contact_photos",
       "put_card",
       "put_line",
       "post_slack_link_confirm",

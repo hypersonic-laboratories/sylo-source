@@ -128,7 +128,7 @@ function front(
   path: string,
   headers: Readonly<Record<string, string>> = {},
   port = HTTPS,
-): Promise<{ readonly status: number; readonly body: string } | undefined> {
+): Promise<{ readonly status: number; readonly body: string; readonly headers: Readonly<Record<string, string | string[] | undefined>> } | undefined> {
   return new Promise((resolve) => {
     // A connection of its own each time: a kept-alive one can outlive the container behind Docker's port proxy and hang.
     const asked = request({ host: "127.0.0.1", port, path, headers, agent: false, rejectUnauthorized: false, timeout: 5_000 }, (answer) => {
@@ -137,12 +137,45 @@ function front(
       answer.on("data", (chunk: string) => {
         body += chunk;
       });
-      answer.on("end", () => resolve({ status: answer.statusCode ?? 0, body }));
+      answer.on("end", () => resolve({ status: answer.statusCode ?? 0, body, headers: answer.headers }));
     });
     asked.once("error", () => resolve(undefined));
     asked.once("timeout", () => asked.destroy(new Error("timed out")));
     asked.end();
   });
+}
+
+/** The desktop window's page origins: WebView2's on Windows, and WebKit's on a Mac and on Linux. */
+const WINDOW_ORIGINS = ["https://tauri.localhost", "tauri://localhost"] as const;
+
+/** More GETs of the proof's route than one source may ask it a minute (120, the edge's limit for the route). */
+const PAST_PROOF_LIMIT = 125;
+
+/**
+ * The desktop window's health check (apps/app/src/core/chat/health.ts `chatProbe`) as a browser judges it: a GET of the proof's route from each of the
+ * window's origins is answered by the edge, 404 with Access-Control-Allow-Origin `*` (or the origin), which is what lets the window's page read it; and
+ * so it stays for one source past the route's limit, as a GET takes none of it. Without that header the browser refuses the page the answer, and the
+ * window takes a server that answered for no network.
+ */
+async function windowHealthCheck(): Promise<string> {
+  const allowedFor = async (origin: string): Promise<string> => {
+    const answer = await front("/.well-known/sylo-server", { origin });
+    const allowed = answer?.headers["access-control-allow-origin"];
+    if (answer?.status !== 404 || (allowed !== "*" && allowed !== origin) || answer.body.trim() !== '{"error":"not_found"}') {
+      throw new Error(
+        `the window's health check from ${origin} answered ${answer?.status ?? "nothing"}, Access-Control-Allow-Origin ${String(allowed ?? "none")}`,
+      );
+    }
+    return String(allowed);
+  };
+  const said: string[] = [];
+  for (const origin of WINDOW_ORIGINS) {
+    said.push(`${origin} 404 allowed ${await allowedFor(origin)}`);
+  }
+  for (let ask = 0; ask < PAST_PROOF_LIMIT; ask += 1) {
+    await allowedFor(WINDOW_ORIGINS[0]);
+  }
+  return `the desktop window's health check (GET /.well-known/sylo-server): ${said.join(", ")}, and still so after ${PAST_PROOF_LIMIT} asks from one source`;
 }
 
 /** A JSON post through the front door, as an app makes one. */
@@ -480,6 +513,7 @@ const TRIALS: Readonly<Record<string, (context: Context) => Promise<string>>> = 
       throw new Error(`/v1/place with forged address headers answered ${place?.status ?? "nothing"}: ${(place?.body ?? "").slice(0, 80)}`);
     }
     answers.push(`/v1/place with every address header forged: 200, a place token for country ${country}, from the edge's place route`);
+    answers.push(await windowHealthCheck());
     return answers.join("; ");
   },
 

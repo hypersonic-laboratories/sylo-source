@@ -32,6 +32,7 @@ vi.mock("@/presence/rig/Avatar", async () => {
 });
 vi.mock("@/i18n/updates", () => ({ useLanguageUpdates: () => undefined }));
 vi.mock("@/i18n/Provider", () => ({ useLanguageUpdates: () => undefined }));
+vi.mock("expo-image", () => ({ Image: () => null }));
 vi.mock("expo-router", () => ({ router: { push: () => undefined, back: () => undefined, canGoBack: () => false, replace: () => undefined } }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 vi.mock("react-native", async () => {
@@ -68,7 +69,15 @@ vi.mock("react-native-reanimated", async () => {
   };
 });
 vi.mock("react-native-svg", () => ({}));
-vi.mock("expo-linear-gradient", async () => ({ LinearGradient: (await import("react-native-web")).View }));
+vi.mock("expo-linear-gradient", async () => {
+  const { createElement: h } = await import("react");
+  const { View } = await import("react-native-web");
+  // painted, so a sheet shows the discs as a phone does
+  return {
+    LinearGradient: ({ colors, start: _start, end: _end, style, ...rest }: { colors: readonly string[]; start?: unknown; end?: unknown; style?: unknown }) =>
+      h(View, { ...rest, style: [style, { backgroundImage: `linear-gradient(145deg, ${colors.join(", ")})` }] }),
+  };
+});
 vi.mock("expo-symbols", async () => {
   const web = await import("react-native-web");
   const { createElement: h } = await import("react");
@@ -225,7 +234,7 @@ const peopleWithOffer = () =>
         place: "phone",
         canLink: true,
         canChange: true,
-        myCard: { name: "Hamed", creature: "hedgehog", rev: 1 },
+        myCard: { account: "acct-me", name: "Hamed", creature: "hedgehog", rev: 1 },
         contacts: [JACK],
         invites: [],
         stopping: false,

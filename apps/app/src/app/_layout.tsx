@@ -31,6 +31,7 @@ import { startJsStress } from "@/dev/js-stress";
 import { getLaunchRoute, watchLinkState } from "@/dev/launch-route";
 import { PaySheetHost } from "@/features/chat/cards/requests/PaySheet";
 import { BriefChangedNotice } from "@/features/feed/BriefChangedNotice";
+import { OwnerOnly } from "@/features/guest/OwnerOnly";
 import { startJoinWatch } from "@/features/hands/join";
 import { startHands } from "@/features/hands/store";
 import { useHomePlace } from "@/features/hands/usePlace";
@@ -196,7 +197,9 @@ export default function RootLayout() {
                 {/* a device "Remove and lock out" on another one signed out says so over the app until the person goes on to pair it again
                 (features/signed-out/SignedOut.tsx) */}
                 <SignedOutGate>
-                  <BriefChangedNotice />
+                  <OwnerOnly>
+                    <BriefChangedNotice />
+                  </OwnerOnly>
                   {/* a build that updates itself (Sylo Dev) says so in a strip over the app, and the desktop app's window in a line of its own; any
             other build renders its children as they are */}
                   <View style={FILL}>
@@ -399,23 +402,28 @@ function RootStack() {
               </Stack.Protected>
             </Stack>
           ) : null}
-          {/* the call while you use the app: the call nav in the bar's place, or a card you drag anywhere (it hides itself otherwise) */}
-          <CallDock />
-          {/* the one player for every sound that is not a voice message: Music, a chat card, Drive (src/audio); on Chat it is part of the composer */}
-          {started ? <GlobalPlayerSlot /> : null}
-          {/* a deletion that waits, on every screen of every device of the account, with the way to keep the account (src/core/deletion) */}
-          {started ? <DeletionNotice /> : null}
-          {/* the desktop app: a device asking to join, a sheet over the conversation (features/pairing/JoinAskSheet.tsx); a phone's notice opens Add a device */}
-          {started && open && DESKTOP ? <JoinAskHost /> : null}
-          {/* a purchase waiting on you: the card, its security code and Pay, one sheet over whatever you are looking at, the live view of the task too (features/chat/cards/requests/PaySheet.tsx) */}
-          {started && open ? <PaySheetHost name={agent} /> : null}
-          {/* the updated Terms, once, over whatever the person is looking at, where this device can record the agreement (features/people/TermsSheet.tsx) */}
-          {started && open && !MOCK ? <TermsSheetHost /> : null}
+          {/* the owner's own, over every page: a guest's page has none of it (features/guest/OwnerOnly.tsx) */}
+          <OwnerOnly>
+            {/* the call while you use the app: the call nav in the bar's place, or a card you drag anywhere (it hides itself otherwise) */}
+            <CallDock />
+            {/* the one player for every sound that is not a voice message: Music, a chat card, Drive (src/audio); on Chat it is part of the composer */}
+            {started ? <GlobalPlayerSlot /> : null}
+            {/* a deletion that waits, on every screen of every device of the account, with the way to keep the account (src/core/deletion) */}
+            {started ? <DeletionNotice /> : null}
+            {/* the desktop app: a device asking to join, a sheet over the conversation (features/pairing/JoinAskSheet.tsx); a phone's notice opens Add a device */}
+            {started && open && DESKTOP ? <JoinAskHost /> : null}
+            {/* a purchase waiting on you: the card, its security code and Pay, one sheet over whatever you are looking at, the live view of the task too (features/chat/cards/requests/PaySheet.tsx) */}
+            {started && open ? <PaySheetHost name={agent} /> : null}
+            {/* the updated Terms, once, over whatever the person is looking at, where this device can record the agreement (features/people/TermsSheet.tsx) */}
+            {started && open && !MOCK ? <TermsSheetHost /> : null}
+          </OwnerOnly>
         </CelebrationCover>
-        {/* a sticker earned, celebrated over everything, when nothing is in the way (features/stickers/celebrate) */}
-        {started ? <CelebrationHost /> : null}
-        {/* a task finished while the app is open: a banner from the top, ahead of any sticker's card (features/notify) */}
-        {started ? <BannerHost /> : null}
+        <OwnerOnly>
+          {/* a sticker earned, celebrated over everything, when nothing is in the way (features/stickers/celebrate) */}
+          {started ? <CelebrationHost /> : null}
+          {/* a task finished while the app is open: a banner from the top, ahead of any sticker's card (features/notify) */}
+          {started ? <BannerHost /> : null}
+        </OwnerOnly>
         {/* the launch screen again, over the chat, until its kept messages are drawn (core/chat/first-frame.ts) */}
         <LaunchCover />
       </View>

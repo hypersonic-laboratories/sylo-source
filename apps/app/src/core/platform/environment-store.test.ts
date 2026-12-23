@@ -359,3 +359,32 @@ describe("a server's namespace beside the cloud's", () => {
     expect(phone.kept()).toEqual({ [MARKER_KEY]: "production", "sylo.credential": "c" });
   });
 });
+
+describe("a server's namespace kept apart (the desktop window's page storage)", () => {
+  // Breaks if a pinned window takes the page's plain names when nothing is kept, as a new phone does: they are the window's with no pin, which
+  // reads no marker, so leaving the server would hand the window the server's sign-in and device as its own
+  it("reads and writes no marker and takes none of the plain names, even where nothing is kept", async () => {
+    for (const seed of [{}, UNMARKED]) {
+      const page = watched(seed);
+      const pinned = environmentStore(page.store, PINNED, { apart: true });
+      expect(await pinned.store.get("sylo.credential")).toBeUndefined();
+      await pinned.store.set("sylo.credential", "server's");
+      expect(page.values.has(MARKER_KEY)).toBe(false);
+      expect(page.asked.filter((line) => line.endsWith(` ${MARKER_KEY}`))).toEqual([]);
+      expect(page.values.get(`${PINNED_PREFIX}sylo.credential`)).toBe("server's");
+      expect(Object.fromEntries([...page.values].filter(([key]) => !key.startsWith(PINNED_PREFIX)))).toEqual(seed);
+    }
+  });
+
+  it("is new until someone signs in there, and erasing it leaves the page as it found it", async () => {
+    const page = watched(UNMARKED);
+    const pinned = environmentStore(page.store, PINNED, { apart: true });
+    expect(await pinned.keeping()).toEqual({ names: "apart", prefix: PINNED_PREFIX, isNew: true });
+    expect(await pinned.leavesKept()).toBe(true);
+    await pinned.store.set("sylo.device", "d");
+    await pinned.signedIn();
+    expect(await pinned.leavesKept()).toBe(false);
+    await pinned.erase?.();
+    expect(page.kept()).toEqual(UNMARKED);
+  });
+});

@@ -64,3 +64,45 @@ describe("error reporting held for the pin", () => {
     expect(sdk.captured).toHaveLength(20);
   });
 });
+
+describe("error reporting started for the install's pin", () => {
+  const pinOf = { keyId: "k" } as never;
+  const known = (pin: unknown) => ({ offered: true, now: () => ({ known: true as const, pin: pin as never }) });
+
+  it("starts at once, as it always did, in a build that offers no server", async () => {
+    const reporting = await fresh();
+    reporting.startForPin({ offered: false, now: () => ({ known: true, pin: undefined }) }, DSN, "staging", "abc1234");
+    expect(reporting.reportingNow()).toBe("on");
+    expect(sdk.inits).toBe(1);
+  });
+
+  // Breaks if a pin known at once is waited for: the window with no pin would start its reporting a turn late, and miss what that turn throws
+  it("starts in the same turn where the pin is known already, on for none and off for a pin", async () => {
+    let reporting = await fresh();
+    reporting.startForPin(known(undefined), DSN, "staging", "abc1234");
+    expect(reporting.reportingNow()).toBe("on");
+    reporting = await fresh();
+    reporting.startForPin(known(pinOf), DSN, "staging", "abc1234");
+    reporting.reportError(new Error("later"), "app.unhandled");
+    expect(reporting.reportingNow()).toBe("off");
+    expect(sdk.inits).toBe(0);
+    expect(sdk.captured).toHaveLength(0);
+  });
+
+  it("holds what is caught until a pin being read is known, and sends none for a pin or for one that can't be read", async () => {
+    for (const [reading, sent] of [
+      [Promise.resolve(undefined), 1],
+      [Promise.resolve(pinOf), 0],
+      [Promise.reject(new Error("refused")), 0],
+    ] as const) {
+      const reporting = await fresh();
+      reading.catch(() => undefined);
+      reporting.startForPin({ offered: true, now: () => ({ known: false, reading }) }, DSN, "staging", "abc1234");
+      reporting.reportError(new Error("early"), "app.unhandled");
+      expect(sdk.captured).toHaveLength(0);
+      await reading.catch(() => undefined);
+      await Promise.resolve();
+      expect(sdk.captured).toHaveLength(sent);
+    }
+  });
+});

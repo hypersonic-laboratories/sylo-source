@@ -5,7 +5,8 @@
 //! sheet or dialog is the system's, over the window, and the page keeps drawing while it waits.
 //!
 //! They pass aliases, messages, prompts, public points and a call's tape; they give back public keys, DER signatures, x-coordinates and a
-//! call's output tape. No command gives a private key, and none exports one.
+//! call's output tape. No command gives a private key, and none exports one. One more takes the server of the person's own the window is on,
+//! which the window's title and the tray show (`shown_server`).
 
 use std::sync::Arc;
 
@@ -22,7 +23,7 @@ pub(crate) mod chooser;
 
 /// The page's commands here. `generate_handler!` below, build.rs's app manifest and capabilities/device.json name exactly these, which a test
 /// checks.
-pub const COMMANDS: [&str; 11] = [
+pub const COMMANDS: [&str; 12] = [
     "keys_generate",
     "keys_sign",
     "keys_hold_sign",
@@ -34,6 +35,7 @@ pub const COMMANDS: [&str; 11] = [
     "crypto_import_pick",
     "crypto_import_erase",
     "link_open",
+    "window_server",
 ];
 
 /// What a command answers when this computer has no keys (no folder for them) or the app isn't set up yet.
@@ -180,6 +182,19 @@ async fn link_open(url: String) -> Value {
     }
 }
 
+// The server of the person's own the window is on, as its page says once its pin is known and at each change: shown in the window's title and the
+// tray, in memory alone (`shown_server`). Only the window `main`'s page; a word this side won't paint shows as a server with no name, never as none.
+#[tauri::command]
+async fn window_server(handle: AppHandle, webview: tauri::Webview, server: Option<Value>) -> Value {
+    if !crate::shown_server::may_tell(webview.label()) {
+        return json!({"ok": false, "code": "ERR_FORBIDDEN"});
+    }
+    let shown = crate::shown_server::read(server.as_ref());
+    let named = shown != crate::shown_server::Server::Unnamed;
+    crate::shown_server::show(&handle, shown);
+    if named { json!({"ok": true}) } else { json!({"ok": false, "code": "ERR_INVALID"}) }
+}
+
 /// The commands' handler: exactly `COMMANDS`, which the capability grants to the window `main` and to no other address.
 pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
@@ -193,7 +208,8 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         crypto_card_pay,
         crypto_import_pick,
         crypto_import_erase,
-        link_open
+        link_open,
+        window_server
     ]
 }
 
@@ -229,10 +245,13 @@ mod tests {
                     || permission.starts_with("allow-lock-")
                     || permission.starts_with("allow-crypto-")
                     || permission.starts_with("allow-link-")
+                    || permission.starts_with("allow-window-")
             })
             .collect();
-        assert_eq!(ours, allowed, "the capability grants each command, and no other keys', lock's, crypto core's or link command");
+        assert_eq!(ours, allowed, "the capability grants each command, and no other keys', lock's, crypto core's, link or window command");
         assert_eq!(capability["windows"], serde_json::json!(["main"]));
+        // The app's own address alone: a capability with no remote URLs is the local origin's, so a page of the web (a tab's, a frame's) reaches none.
+        assert!(capability.get("remote").is_none() && capability.get("webviews").is_none(), "{capability}");
         // No command, and no route of the scheme, exports a key.
         for name in COMMANDS.iter().chain(crate::native::ROUTES.iter()) {
             assert!(!name.contains("export") && !name.contains("private"), "{name}");

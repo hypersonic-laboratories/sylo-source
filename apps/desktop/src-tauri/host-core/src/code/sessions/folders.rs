@@ -643,7 +643,14 @@ mod mac {
         if !(name == b"claude" || installed(&program) || matches!(name, b"node" | b"bun" | b"nodejs")) {
             return Seen::Other;
         }
-        if arguments_of(pid, block) { Seen::Block(block.clone()) } else { unreadable() }
+        // A runtime that runs something else (a tool server, of which a busy machine has hundreds) writes no session: it is no program of the look, and none of its reads.
+        if !arguments_of(pid, block) {
+            unreadable()
+        } else if claude_arguments(block).is_some() {
+            Seen::Block(block.clone())
+        } else {
+            Seen::Other
+        }
     }
 
     pub(super) fn sightings(person: u32) -> Vec<(u32, PathBuf)> {
@@ -756,6 +763,16 @@ mod tests {
         assert!(nobody.iter().all(|(pid, _)| *pid != claude.id()), "a process of another user is not read");
     }
 
+    // A program of our own that only sleeps (a copy of a system program may be killed by the system).
+    #[cfg(target_os = "macos")]
+    fn sleeper(dir: &std::path::Path) -> std::path::PathBuf {
+        let source = dir.join("sleeper.c");
+        std::fs::write(&source, "#include <stdio.h>\n#include <stdlib.h>\n#include <unistd.h>\nint main(void) { const char *ready = getenv(\"SLEEPER_READY\"); FILE *f = ready ? fopen(ready, \"w\") : NULL; if (f) fclose(f); sleep(60); return 0; }\n").expect("a source");
+        let built = dir.join("sleeper");
+        assert!(std::process::Command::new("cc").arg(&source).arg("-o").arg(&built).status().expect("a compiler").success());
+        built
+    }
+
     // A program of the person's whose file was deleted while it runs has no path the system can give: it is told by its arguments, and is a writer only when it is
     // Claude Code and names the session. One that is not Claude Code is no writer and no look that cannot be made whole.
     #[cfg(target_os = "macos")]
@@ -764,12 +781,9 @@ mod tests {
         use std::os::unix::fs::MetadataExt;
         let dir = crate::testing::TempDir::new("deleted");
         let person = std::fs::metadata(dir.path()).expect("a folder").uid();
-        // A program of our own that only sleeps (a copy of a system program may be killed by the system); its argument stands for the session id here.
+        // Its argument stands for the session id here.
         let session = "a-session";
-        let source = dir.path().join("sleeper.c");
-        std::fs::write(&source, "#include <stdio.h>\n#include <stdlib.h>\n#include <unistd.h>\nint main(void) { const char *ready = getenv(\"SLEEPER_READY\"); FILE *f = ready ? fopen(ready, \"w\") : NULL; if (f) fclose(f); sleep(60); return 0; }\n").expect("a source");
-        let built = dir.path().join("sleeper");
-        assert!(std::process::Command::new("cc").arg(&source).arg("-o").arg(&built).status().expect("a compiler").success());
+        let built = sleeper(dir.path());
         let spawn = |path: &str| {
             let program = dir.path().join(path);
             std::fs::create_dir_all(program.parent().expect("a parent")).expect("a folder");
@@ -803,6 +817,27 @@ mod tests {
         assert!(names_session(&found, session), "and it is a writer of the session it names");
         assert!(!names_session(&found, "another-session"));
         assert!(matches!(b, Seen::Other), "a deleted program that is not Claude Code is no writer and no look that cannot be made whole: {}", kind(&b));
+    }
+
+    // A busy machine runs hundreds of tool servers under `node`: one that is not Claude Code is told by its arguments and is none of the programs a look may read, or their
+    // number alone would end every look and no ended session could be carried on.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_runtime_that_runs_something_else_is_none_of_a_looks_reads() {
+        use std::os::unix::fs::MetadataExt;
+        let dir = crate::testing::TempDir::new("runtime");
+        let person = std::fs::metadata(dir.path()).expect("a folder").uid();
+        let node = dir.path().join("node");
+        std::fs::copy(sleeper(dir.path()), &node).expect("a copy");
+        let start = |arguments: &[&str]| std::process::Command::new(&node).args(arguments).stdin(std::process::Stdio::null()).spawn().expect("a process");
+        let mut server = start(&["/x/mcp/server.js", "--resume", "a-session"]);
+        let mut claude = start(&["/x/node_modules/@anthropic-ai/claude-code/cli.js", "--resume", "a-session"]);
+        let mut block = Vec::new();
+        let mut look = |child: &std::process::Child| super::mac::look(i32::try_from(child.id()).expect("a pid"), person, &mut block);
+        let (other, own) = (look(&server), look(&claude));
+        let _ = (server.kill(), claude.kill(), server.wait(), claude.wait());
+        assert!(matches!(other, Seen::Other), "a tool server is no program that may write a session");
+        assert!(matches!(own, Seen::Block(found) if names_session(&found, "a-session")), "Claude Code under the same runtime still is");
     }
 
     #[test]

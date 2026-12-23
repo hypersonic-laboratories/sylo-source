@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 SPEC = "backend-api"
-VERSION = "1.76"
+VERSION = "1.77"
 VECTOR_FILE = Path(__file__).resolve().parents[2] / "docs" / "specs" / SPEC / "v1.vectors.json"
 
 MAX_INT = 2**53 - 1
@@ -812,6 +812,24 @@ def contact_cards_body(body: Value) -> dict[str, Value]:
     return {"cards": out}
 
 
+PHOTO_BYTES = 16896
+PHOTOS_PER_PUT = 25
+
+
+def contact_photos_body(body: Value) -> dict[str, Value]:
+    """Rule 235, from 1.77: 1 to 25 entries, each `to`, an account id, `rev`, 1 to 4294967295, and `photo`, a box of 1 to 16896 bytes; no `to` twice."""
+    decoded = exactly(body, {"photos": lambda value: value if isinstance(value, list) else None})
+    entries = decoded["photos"]
+    require(1 <= len(entries) <= PHOTOS_PER_PUT, "invalid_request", "1 to 25 entries")
+    out = []
+    for entry in entries:
+        require(isinstance(entry, dict), "invalid_request", "an entry is an object")
+        out.append(exactly(entry, {"to": bytes_member(32, 32), "rev": lambda value: value if is_int(value, 1, MAX_U32) else None,
+                                   "photo": bytes_member(1, PHOTO_BYTES)}))
+    require(len({item["to"] for item in out}) == len(out), "invalid_request", "a to that comes twice")
+    return {"photos": out}
+
+
 def body_changeset(body: dict[str, Value]) -> dict[str, Value]:
     decoded = exactly(body, {"id": bytes_member(16, 16), "changes": lambda value: value if isinstance(value, list) else None})
     changes = decoded["changes"]
@@ -966,6 +984,8 @@ ROUTES = [
     Route("delete_contact", "DELETE", "/v1/contacts/{account}", (APP,), "app-only", 0, {}, None, True),
     Route("put_contact_cards", "PUT", "/v1/contact-cards", (APP,), "app-only", 262144, {}, contact_cards_body, True),
     Route("list_contact_cards", "GET", "/v1/contact-cards", (APP,), "app-only", 0, {"after": query_int(0, MAX_INT), "limit": query_int(1, 100)}, None),
+    Route("put_contact_photos", "PUT", "/v1/contact-photos", (APP,), "app-only", 589824, {}, contact_photos_body, True),
+    Route("list_contact_photos", "GET", "/v1/contact-photos", (APP,), "app-only", 0, {"after": query_int(0, MAX_INT), "limit": query_int(1, 25)}, None),
     # The person record (rules 203 to 207 and 209; rule 208's routes come with its code), added in 1.54. `get_people_self` comes before
     # `get_person`, whose path would take `self` as an account.
     Route("put_card", "PUT", "/v1/people/card", (APP,), "app-only", 8192, {}, lambda body: exactly(body, {"card": bytes_member(1, 4096)}), True),
@@ -3143,6 +3163,37 @@ def contacts_cases(cases: Cases) -> None:
     for name, query in [("after-past", f"after={MAX_INT + 1}"), ("limit-0", "limit=0"), ("limit-101", "limit=101"), ("since", "since=0")]:
         add(f"decode-list-contact-cards-{name}", f"A card list with {query.split('=')[0]} out of its rules (rules 3 and 233)", "invalid_request", "query",
             credentials=app, method="GET", target=f"/v1/contact-cards?{query}")
+
+    # `put_contact_photos` (rule 235), added in 1.77: 1 to 25 entries, each `to`, `rev` and `photo`; no `to` twice.
+    def photo(index: int, **more: Value) -> dict[str, Value]:
+        return {"to": b64u(label(f"photo reader {index}", 32)), "rev": 1, "photo": b64u(label(f"photo box {index}", 64)), **more}
+
+    def put_photos(case_id: str, description: str, photos_value: Value, error: str | None = None, because: str | None = None) -> None:
+        add(case_id, description, error, because, credentials=app, method="PUT", target="/v1/contact-photos", proof=proof,
+            body=json_text({"photos": photos_value}))
+
+    put_photos("decode-put-contact-photos", "PUT /v1/contact-photos with one entry, with a proof (rule 235)", [photo(0)])
+    put_photos("decode-put-contact-photos-25", "A photo put with 25 entries (rule 235)", [photo(index) for index in range(25)])
+    put_photos("decode-put-contact-photos-rev-max", "A photo put with a rev of 4294967295 and a box of 16896 bytes (rule 235)",
+               [photo(0, rev=MAX_U32, photo=b64u(label("photo box", 16896)))])
+    put_photos("decode-put-contact-photos-0", "A photo put with no entries (rule 235)", [], "invalid_request", "1 to 25 entries")
+    put_photos("decode-put-contact-photos-26", "A photo put with 26 entries (rule 235)", [photo(index) for index in range(26)], "invalid_request",
+               "1 to 25 entries")
+    put_photos("decode-put-contact-photos-to-twice", "A photo put naming one reader twice (rule 235)", [photo(0), photo(0, rev=2)], "invalid_request",
+               "a to that comes twice")
+    for name, more in [("rev-0", {"rev": 0}), ("rev-past", {"rev": MAX_U32 + 1}), ("photo-16897", {"photo": b64u(label("photo box", 16897))})]:
+        put_photos(f"decode-put-contact-photos-{name}", f"A photo put breaking its rules: {name.replace('-', ' ')} (rules 5 and 235)",
+                   [photo(0, **more)], "invalid_request", "breaks its rules")
+    add("decode-put-contact-photos-no-proof", "A photo put with no request proof (rules 85 and 86)", "proof_required", credentials=app, method="PUT",
+        target="/v1/contact-photos", body=json_text({"photos": [photo(0)]}))
+
+    # `list_contact_photos` (rule 235): `after`, a seq, and `limit`; no other query member.
+    for name, query in [("after-0", "after=0&limit=1"), ("after-max", f"after={MAX_INT}&limit=25")]:
+        add(f"decode-list-contact-photos-{name}", f"GET /v1/contact-photos with {query.replace('&', ' and ')} (rule 235)", credentials=app,
+            method="GET", target=f"/v1/contact-photos?{query}")
+    for name, query in [("after-past", f"after={MAX_INT + 1}"), ("limit-0", "limit=0"), ("limit-26", "limit=26"), ("since", "since=0")]:
+        add(f"decode-list-contact-photos-{name}", f"A photo list with {query.split('=')[0]} out of its rules (rules 3 and 235)", "invalid_request",
+            "query", credentials=app, method="GET", target=f"/v1/contact-photos?{query}")
 
 
 def deletion_cases(cases: Cases) -> None:

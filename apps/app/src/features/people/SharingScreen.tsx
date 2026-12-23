@@ -28,7 +28,6 @@ import { SymbolView } from "expo-symbols";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { useStore } from "zustand";
-import { drawnCreature } from "@/core/people/contact-store";
 import type { MyCard, OpenInvite, People, PeopleContact, PeoplePlace, PeopleView } from "@/core/people/people";
 import { announce, duration, useTheme } from "@/design";
 import { LOADING_BLOCK, NOTE_BLOCK } from "@/features/settings/activity/layout";
@@ -37,8 +36,9 @@ import { useLanguageUpdates } from "@/i18n/Provider";
 import { useSession } from "@/session/session";
 import { Button, DeclineButton, DetailSheet, Skeleton, SkeletonText, Text } from "@/ui";
 import { useEscape } from "@/ui/escape";
-import { BLOCK_GLYPH, CreatureDisc, LabelBadge } from "./PeopleParts";
+import { BLOCK_GLYPH, LabelBadge } from "./PeopleParts";
 import { PEOPLE_GLYPH } from "./PeopleRow";
+import { PersonDisc } from "./PersonDisc";
 import { type PeopleProblem, problemOf } from "./people-model";
 import { cancelInviteName, inviteLine, labelChipName, PEOPLE_WORDS } from "./people-words";
 import { createSharingPage, type StopPhase } from "./sharing-stores";
@@ -189,14 +189,19 @@ function Ready({ page, acts, on }: { page: SharingPage & { kind: "ready" }; acts
           <Row icon={PEOPLE_GLYPH} title={SHARING_WORDS.noCard()} line={PEOPLE_WORDS.makeCardLine()} href={CARD_HREF} />
         ) : page.place === "phone" ? (
           <Row
-            leading={<CreatureDisc creature={drawnCreature(card.creature)} />}
+            leading={<PersonDisc name={card.name} account={card.account} photo={card.photo} />}
             title={card.name}
             line={SHARING_WORDS.cardLine()}
             action={{ label: SHARING_WORDS.edit(), name: SHARING_WORDS.editName(), onPress: on.onEditCard }}
           />
         ) : (
           // a computer or a browser reads the card and changes it on the phone: the row opens it, with no Edit
-          <Row leading={<CreatureDisc creature={drawnCreature(card.creature)} />} title={card.name} line={SHARING_WORDS.cardLine()} href={CARD_HREF} />
+          <Row
+            leading={<PersonDisc name={card.name} account={card.account} photo={card.photo} />}
+            title={card.name}
+            line={SHARING_WORDS.cardLine()}
+            href={CARD_HREF}
+          />
         )}
       </Group>
       {page.contacts.length > 0 ? (
@@ -206,7 +211,7 @@ function Ready({ page, acts, on }: { page: SharingPage & { kind: "ready" }; acts
             return (
               <Row
                 key={contact.id}
-                leading={<CreatureDisc creature={contact.creature} />}
+                leading={<PersonDisc name={contact.name} account={contact.account} photo={contact.photo} />}
                 title={name}
                 trailing={<LabelBadge label={contact.label} />}
                 href={contactHref(contact.id)}

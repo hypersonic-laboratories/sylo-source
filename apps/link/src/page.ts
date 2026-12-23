@@ -1,6 +1,7 @@
 // The link pages, for a browser that has no Sylo to open the link in: the pairing link's (pairing code spec, rule 13), the downloads and that a
 // code lasts under a minute; and an invite link's (`/i` and `/g`, the people spec's rules 21 and 22), the downloads and "open this link again",
-// since nothing carries a link through a store. Plain HTML with no script, which the response's Content-Security-Policy refuses anyway, and
+// since nothing carries a link through a store, and for a phone that has Sylo and showed this page all the same (a link typed into a browser's
+// address bar opens no app) where to paste the link in the app. Plain HTML with no script, which the response's Content-Security-Policy refuses anyway, and
 // neither reads the fragment, which no browser sends; their look is the product's to settle.
 import type { LinkConfig } from "./config.ts";
 import { escapeHtml } from "./html.ts";
@@ -34,12 +35,15 @@ const INVITE_LINES: Readonly<Record<InviteKind, string>> = {
   group: "Someone invited you to a group on Sylo. Get Sylo, then open this link again: the invite opens in the app.",
 };
 
+/** For someone who has Sylo already. The page can't open the app with the invite: that would take a script that reads the link's secret. */
+const PASTE_LINE = "Already have Sylo? Copy this link, then in the app go to Settings, People, Open an invite link, and paste it.";
+
 /** The page an invite link opens where no Sylo answers it, a phone included: an app installed from a store can't get the link back by itself. */
 export function invitePage(config: LinkConfig, kind: InviteKind): string {
-  return page("You're invited to Sylo", INVITE_LINES[kind], config);
+  return page("You're invited to Sylo", INVITE_LINES[kind], config, kind === "person" ? PASTE_LINE : undefined);
 }
 
-function page(title: string, line: string, config: LinkConfig): string {
+function page(title: string, line: string, config: LinkConfig, after?: string): string {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -61,7 +65,7 @@ a { display: block; padding: 14px 16px; border: 1px solid currentColor; border-r
 <main>
 <h1>${escapeHtml(title)}</h1>
 <p>${escapeHtml(line)}</p>
-${downloads(config)}
+${downloads(config)}${after === undefined ? "" : `\n<p>${escapeHtml(after)}</p>`}
 </main>
 </body>
 </html>

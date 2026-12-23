@@ -16,6 +16,7 @@ import type { LinksContext } from "./link-context.ts";
 import { BLOCKED_NAME_KIND, CONTACT_KIND, type ContactBody, type Kept } from "./link-records.ts";
 import type { ListedInvite, ListedRedemption } from "./links-backend.ts";
 import type { OutboxEntry } from "./outbox.ts";
+import { forgetPhoto } from "./photo-boxes.ts";
 import { PIN_KIND } from "./pin-keeper.ts";
 
 /**
@@ -66,6 +67,7 @@ export async function removeHere(ctx: LinksContext, contacts: readonly Kept<Cont
   const records = all?.ok === true ? all.value.filter((each) => accounts.has(each.body.account)) : contacts;
   for (const account of accounts) {
     await forgetUnclaimed(ctx, account);
+    await forgetPhoto(ctx, account);
   }
   await ctx.outbox.send([...endingsOf(records.length > 0 ? records : contacts), ...more]);
 }

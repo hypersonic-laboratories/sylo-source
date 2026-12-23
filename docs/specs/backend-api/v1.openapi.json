@@ -21884,6 +21884,589 @@
         "x-sylo-body-limit": 0
       }
     },
+    "/v1/contact-photos": {
+      "put": {
+        "operationId": "put_contact_photos",
+        "summary": "Store the user's photo boxes to contacts its rows name, the highest rev kept",
+        "security": [
+          {
+            "app": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Sylo-Proof",
+            "in": "header",
+            "required": false,
+            "description": "Base64url of a request proof by a device the bundle lists, needed here (rules 85 and 86). App requests only.",
+            "schema": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 2731,
+              "pattern": "^[A-Za-z0-9_-]*$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "photos": {
+                    "minItems": 1,
+                    "maxItems": 25,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "to": {
+                          "type": "string",
+                          "minLength": 43,
+                          "maxLength": 43,
+                          "pattern": "^[A-Za-z0-9_-]*$"
+                        },
+                        "rev": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 4294967295
+                        },
+                        "photo": {
+                          "type": "string",
+                          "minLength": 2,
+                          "maxLength": 22528,
+                          "pattern": "^[A-Za-z0-9_-]*$"
+                        }
+                      },
+                      "required": ["to", "rev", "photo"],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": ["photos"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "photos": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "to": {
+                            "type": "string",
+                            "minLength": 43,
+                            "maxLength": 43,
+                            "pattern": "^[A-Za-z0-9_-]*$"
+                          },
+                          "rev": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 4294967295
+                          },
+                          "code": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$"
+                          }
+                        },
+                        "required": ["to"],
+                        "additionalProperties": {}
+                      }
+                    }
+                  },
+                  "required": ["photos"],
+                  "additionalProperties": {}
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "x-sylo-callers": ["app"],
+        "x-sylo-intent": "app-only",
+        "x-sylo-needs-account": true,
+        "x-sylo-proof": true,
+        "x-sylo-body-limit": 589824
+      },
+      "get": {
+        "operationId": "list_contact_photos",
+        "summary": "The photo boxes written to the user by accounts its rows name, by seq",
+        "security": [
+          {
+            "app": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 25
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "photos": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "from": {
+                            "type": "string",
+                            "minLength": 43,
+                            "maxLength": 43,
+                            "pattern": "^[A-Za-z0-9_-]*$"
+                          },
+                          "rev": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 4294967295
+                          },
+                          "photo": {
+                            "type": "string",
+                            "minLength": 1,
+                            "pattern": "^[A-Za-z0-9_-]*$"
+                          },
+                          "stored": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "seq": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": ["from", "rev", "photo", "stored", "seq"],
+                        "additionalProperties": {}
+                      }
+                    },
+                    "next": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": ["photos"],
+                  "additionalProperties": {}
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "x-sylo-callers": ["app"],
+        "x-sylo-intent": "app-only",
+        "x-sylo-needs-account": true,
+        "x-sylo-proof": false,
+        "x-sylo-body-limit": 0
+      }
+    },
     "/v1/people/card": {
       "put": {
         "operationId": "put_card",

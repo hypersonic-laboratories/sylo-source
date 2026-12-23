@@ -22,7 +22,6 @@ import { Trans } from "@lingui/react/macro";
 import { useEffect, useMemo } from "react";
 import { StyleSheet, View } from "react-native";
 import { useStore } from "zustand";
-import { drawnCreature } from "@/core/people/contact-store";
 import { announce } from "@/design";
 import { LOADING_BLOCK, NOTE_BLOCK } from "@/features/settings/activity/layout";
 import { ErrorLine, Group, Row, SettingsPage } from "@/features/settings/parts";
@@ -31,7 +30,7 @@ import { useLanguageUpdates } from "@/i18n/Provider";
 import { useSession } from "@/session/session";
 import { Button, Skeleton, SkeletonText, Text } from "@/ui";
 import { BLOCKED_WORDS, type BlocksProblem, blocksView, createBlocks } from "./blocks";
-import { CreatureDisc } from "./PeopleParts";
+import { PersonDisc } from "./PersonDisc";
 
 export function BlockedScreen() {
   useLanguageUpdates();
@@ -72,7 +71,7 @@ export function BlockedScreen() {
           {view.rows.map((row) => (
             <Row
               key={row.account}
-              {...(row.creature === undefined ? {} : { leading: <CreatureDisc creature={drawnCreature(row.creature)} /> })}
+              {...(row.creature === undefined ? {} : { leading: <PersonDisc name={row.title} account={row.account} /> })}
               title={row.title}
               line={unblockFailed === row.account ? BLOCKED_WORDS.unblockFailed() : row.line}
               action={{

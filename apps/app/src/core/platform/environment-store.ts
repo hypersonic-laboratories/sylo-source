@@ -14,6 +14,9 @@
 // that server's key id (`production@<key id>`). So every build and bundle that knows nothing of such a server reads a pinned install's state
 // as another environment's and never touches it, and a pinned install reads none of the cloud's.
 //
+// The desktop window's page storage has no marker: its plain names are the window's with no pin, as they always were, and a pinned window
+// keeps its server's names apart from the first (`JudgeOptions.apart`), so nothing an install with no pin reads or writes moves.
+//
 // Loaded at the app's entry, before the kept device opens: it imports nothing of the device, the sign-in or the cache.
 import type { Environment } from "../config/endpoints.ts";
 import type { DeviceStore } from "./device-store.ts";
@@ -94,6 +97,8 @@ export class StoreClosed extends Error {
 export interface JudgeOptions {
   readonly reads?: number;
   readonly pause?: (ms: number) => Promise<void>;
+  /** The plain names are never this namespace's, and no marker is read or written: a server's namespace in the desktop window's page storage. */
+  readonly apart?: true;
 }
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -104,6 +109,9 @@ const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, 
  */
 export async function judge(raw: DeviceStore, namespace: string, options: JudgeOptions = {}): Promise<Keeping> {
   try {
+    if (options.apart === true) {
+      return await apartFrom(raw, namespace);
+    }
     const marker = await readMarker(raw, MARKER_KEY, options);
     if (marker === namespace) {
       return { names: "own" };
@@ -120,11 +128,15 @@ export async function judge(raw: DeviceStore, namespace: string, options: JudgeO
         return { names: "own" };
       }
     }
-    const prefix = namespacePrefix(namespace);
-    return { names: "apart", prefix, isNew: (await raw.get(prefix + MARKER_KEY)) !== namespace };
+    return await apartFrom(raw, namespace);
   } catch {
     return { names: "closed" };
   }
+}
+
+async function apartFrom(raw: DeviceStore, namespace: string): Promise<Keeping> {
+  const prefix = namespacePrefix(namespace);
+  return { names: "apart", prefix, isNew: (await raw.get(prefix + MARKER_KEY)) !== namespace };
 }
 
 async function readMarker(raw: DeviceStore, key: string, options: JudgeOptions): Promise<string | undefined> {

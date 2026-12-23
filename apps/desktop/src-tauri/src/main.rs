@@ -164,6 +164,8 @@ fn main() {
             if let Some(diagnostics) = diagnostics {
                 app.manage(diagnostics);
             }
+            // No server of the person's own is shown until the page says one: held before the menu bar item and the window are made.
+            app.manage(sylo_desktop::shown_server::Shown::new(app.package_info().name.clone()));
             // The host starts before the page loads, so its first command finds it, and before the menu bar item, which shows its state.
             hands::commands::start(app.handle());
             // This computer's keys and the crypto core's instances, before the page can ask for them.
@@ -200,14 +202,16 @@ fn main() {
                     let handle = app.handle().clone();
                     move |_, event| saved_download::on_download(&handle, event)
                 })
-                // A page that loads again starts with no instance of the core: every key and handle the last one held goes with it.
+                // A page that loads again starts with no instance of the core: every key and handle the last one held goes with it. Nor has it
+                // said its server yet, so the title and the tray show none until it does.
                 .on_page_load(|shown, payload| {
                     // The web view may drop its zoom as a page loads: the kept level goes on at the start of each load and again once it has.
                     zoom::reapply(shown.app_handle());
-                    if payload.event() == PageLoadEvent::Started
-                        && let Some(native) = shown.app_handle().try_state::<Arc<Native>>()
-                    {
-                        native.end_all();
+                    if payload.event() == PageLoadEvent::Started {
+                        if let Some(native) = shown.app_handle().try_state::<Arc<Native>>() {
+                            native.end_all();
+                        }
+                        sylo_desktop::shown_server::page_started(shown.app_handle());
                     }
                 })
                 // The page opens its links through `link_open` (device.rs). A window it opens anyway never leaves the app: its address, when it is a

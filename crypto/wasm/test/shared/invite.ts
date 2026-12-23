@@ -114,6 +114,11 @@ export function defineInviteTests(runtime: string, load: () => Promise<CompiledM
       expect(() => crypto.openContactCard({ ...opening, rev: inputs.integer("rev") })).toThrow(/no operation `contact_card.open`/u);
       const card = { from: inputs.bytes("from"), to: inputs.bytes("to"), rev: 1, name: "Sam", creature: "fox", at: 0 };
       expect(() => crypto.sealContactCard({ key: inputs.bytes("key"), invite: inputs.bytes("invite"), card })).toThrow(/no operation `contact_card.seal`/u);
+      // nor for its photo (people spec 1.7, rules 61 and 62)
+      expect(() => crypto.cleanPhoto({ picture: inputs.bytes("box") })).toThrow(/no operation `contact_photo.clean`/u);
+      expect(() => crypto.openContactPhoto({ ...opening, rev: 1 })).toThrow(/no operation `contact_photo.open`/u);
+      const photo = { from: inputs.bytes("from"), to: inputs.bytes("to"), rev: 1, at: 0 };
+      expect(() => crypto.sealContactPhoto({ key: inputs.bytes("key"), invite: inputs.bytes("invite"), photo })).toThrow(/no operation `contact_photo.seal`/u);
     });
 
     test.for(cases("safety_code"))("safety_code $id", async (vector) => {

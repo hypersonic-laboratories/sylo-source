@@ -6,9 +6,10 @@ import { env } from "cloudflare:workers";
 import type { StreamFn } from "@sylo/loop/agent-run";
 import { isIntakeCall, readingModel, type ScriptedModel, scriptedModel } from "@sylo/loop/testing";
 import { LOOK_MINOR } from "@sylo/protocol/client/watch";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import source from "./sylo.ts?raw";
 import { TEST_BACKEND_URL, TestBackend, TestPerson } from "./test-backend.ts";
+import { holdClock, releaseClock } from "./test-clock.ts";
 import { connect, type Device } from "./test-device.ts";
 
 const model = vi.hoisted(() => ({ streamFn: undefined as StreamFn | undefined }));
@@ -18,7 +19,10 @@ const keyRelease = (env as unknown as { readonly KEYRELEASE: Fetcher }).KEYRELEA
 const modes = { ...env, SYLO: (env as unknown as { SYLO_MODES: typeof env.SYLO }).SYLO_MODES };
 const WAIT_MS = 30_000;
 
+// The Hub's skills are read from the seed, whose head lives 30 days: the clock is held at its signing, not at the day the tests run.
+beforeEach(() => holdClock());
 afterEach(() => {
+  releaseClock();
   vi.restoreAllMocks();
   model.streamFn = undefined;
 });

@@ -227,6 +227,9 @@ export const OPERATIONS: Readonly<Record<string, readonly string[]>> = {
     "check_accept_proof",
     "seal_contact_card",
     "open_contact_card",
+    "clean_photo",
+    "seal_contact_photo",
+    "open_contact_photo",
     "safety_code",
   ],
 };

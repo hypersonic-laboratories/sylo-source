@@ -718,7 +718,8 @@ function CodeStep({
 
 /**
  * The welcome heading. Where the hidden entry is offered it also takes ten quick taps (core/diagnostics/taps.ts) and an accessibility action
- * of its own, so a screen reader reaches it from the actions list; anywhere else it is the plain heading it always was.
+ * of its own, so a screen reader reaches it from the actions list; in the desktop window ten clicks, or ten presses of Enter once it has the
+ * keyboard's focus (the web has no actions list). Anywhere else it is the plain heading it always was.
  */
 function EntryHeading({ title, onEntry }: { title: string; onEntry: (() => void) | undefined }) {
   const taps = useRef<Taps>(NO_TAPS);
@@ -733,6 +734,7 @@ function EntryHeading({ title, onEntry }: { title: string; onEntry: (() => void)
   return (
     <Pressable
       onPress={tap}
+      style={styles.entry}
       accessibilityRole="header"
       accessibilityActions={[{ name: ENTRY_ACTION, label: SERVER_WORDS.entry }]}
       onAccessibilityAction={(event) => {
@@ -770,6 +772,8 @@ function ServerLabel({ pinned }: { pinned: NonNullable<SignInServer["pinned"]> }
 }
 
 const styles = StyleSheet.create({
+  // the plain heading's cursor: the web gives a pressable a pointer, which would show where a mouse hovers that the heading hides a way in
+  entry: { cursor: "auto" },
   server: { alignItems: "center", gap: 2, marginTop: 6 },
   serverActions: { flexDirection: "row", gap: 16 },
   fill: { flex: 1 },

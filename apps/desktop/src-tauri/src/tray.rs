@@ -6,9 +6,12 @@
 //! indicator library at run time. The glyph has no words, so VoiceOver reads the item's label instead, its name and state ("Sylo, Working in Mail"),
 //! kept to the state as the glyph is; on Windows the same words are its tooltip, which Narrator reads. A click on Windows' icon opens the window, as
 //! that system's tray icons do, and the menu comes on a right click. Windows draws a tray icon as it is, so its glyph is black on a light taskbar and
-//! white on a dark one, the taskbar's colour read again whenever the item is (within `REFRESH` of a change).
+//! white on a dark one, the taskbar's colour read again whenever the item is (within `REFRESH` of a change). A window on a server of the person's own
+//! adds that server's line under the status lines, or first with a separator under it where the host couldn't start, and the same line after the
+//! label (`shown_server`); with none, the item is exactly as above.
 
 use std::sync::Arc;
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 use std::time::Duration;
 
@@ -29,10 +32,12 @@ use tauri::{AppHandle, Manager, Wry};
 use crate::hands::commands::Hands;
 use crate::hands::log;
 use crate::hands::menu_bar::{self, GLYPH_PX, Glyph, Item, PLACE_AT, Shown, Tray};
+use crate::shown_server::{self, Server};
 use crate::window::{self, Event};
 
 const STATUS: &str = "status";
 const PLACE: &str = "place";
+const SERVER: &str = "server";
 const OPEN: &str = "open";
 const SETTINGS: &str = "settings";
 const UPDATES: &str = "updates";
@@ -97,11 +102,50 @@ pub fn make(handle: &AppHandle) -> bool {
     }
 }
 
-// The status line, the place line under it, and the menu that holds them: the place line comes and goes with what is known.
+// The status line, the place line under it, the server's line, and the menu that holds them: the place and server lines come and go with what is
+// known, and where the host couldn't start, the server's line has a separator of its own under it.
 struct Parts {
     menu: Menu<Wry>,
     status: MenuItem<Wry>,
     place: MenuItem<Wry>,
+    server: MenuItem<Wry>,
+    server_end: PredefinedMenuItem<Wry>,
+}
+
+/// What the item shows: the host's state (none where it couldn't start), the taskbar's colour, the server's line, and the label read for the glyph.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Drawn {
+    host: Option<Shown>,
+    light: bool,
+    server: Option<String>,
+    label: String,
+}
+
+impl Drawn {
+    // The label is the host's ("Sylo, Ready"), or the bare name where it couldn't start, with the server's line after it when there is one.
+    fn of(host: Option<Shown>, light: bool, server: Option<String>) -> Self {
+        let label = host.as_ref().map_or_else(|| menu_bar::fixed("tooltip"), |host| host.label.clone());
+        Self { label: shown_server::labelled(&label, server.as_deref()), host, light, server }
+    }
+
+    fn glyph(&self) -> Glyph {
+        self.host.as_ref().map_or(Glyph::Idle, |host| host.glyph)
+    }
+}
+
+/// Where the server's line goes: right under the status line and the place line where the host started, else first.
+fn server_at(host: Option<&Shown>) -> usize {
+    host.map_or(0, |host| PLACE_AT + usize::from(host.place.is_some()))
+}
+
+/// The word that wakes the item's writer: the host's state or the shown server moved, and it reads both afresh.
+struct Wake(Sender<()>);
+
+/// Tells the item the shown server moved (`shown_server::show`), from any thread: its writer draws it.
+pub fn server_moved<R: tauri::Runtime>(handle: &AppHandle<R>) {
+    if let Some(wake) = handle.try_state::<Wake>() {
+        let _ = wake.0.send(());
+    }
 }
 
 fn build(handle: &AppHandle, hands: Option<Arc<Hands>>) -> tauri::Result<()> {
@@ -110,6 +154,8 @@ fn build(handle: &AppHandle, hands: Option<Arc<Hands>>) -> tauri::Result<()> {
     let menu = Menu::new(handle)?;
     let status = MenuItem::with_id(handle, STATUS, shown.as_ref().map_or("", |shown| shown.status.as_str()), false, None::<&str>)?;
     let place = MenuItem::with_id(handle, PLACE, shown.as_ref().and_then(|shown| shown.place.as_deref()).unwrap_or_default(), false, None::<&str>)?;
+    let server = MenuItem::with_id(handle, SERVER, "", false, None::<&str>)?;
+    let server_end = PredefinedMenuItem::separator(handle)?;
     for item in menu_bar::items(HERE, shown.is_some()) {
         match item {
             Item::Status => menu.append(&status)?,
@@ -123,8 +169,9 @@ fn build(handle: &AppHandle, hands: Option<Arc<Hands>>) -> tauri::Result<()> {
     if shown.as_ref().is_some_and(|shown| shown.place.is_some()) {
         menu.insert(&place, PLACE_AT)?;
     }
-    let label = shown.as_ref().map_or_else(|| menu_bar::fixed("tooltip"), |shown| shown.label.clone());
     let light = light_taskbar();
+    let drawn = Drawn::of(shown.clone(), light, None);
+    let label = drawn.label.clone();
     let builder = TrayIconBuilder::with_id("sylo")
         .icon(glyph(shown.as_ref().map_or(Glyph::Idle, |shown| shown.glyph), light))
         .icon_as_template(HERE == Tray::MenuBar)
@@ -141,46 +188,90 @@ fn build(handle: &AppHandle, hands: Option<Arc<Hands>>) -> tauri::Result<()> {
     });
     let tray = builder.build(handle)?;
     say(&tray, label);
-    if let (Some(hands), Some((version, _)), Some(shown)) = (hands, first, shown) {
-        let parts = Parts { menu, status, place };
-        thread::spawn(move || follow(&hands, version, (shown, light), &tray, &parts));
+    let parts = Parts { menu, status, place, server, server_end };
+    let (wake, woken) = mpsc::channel();
+    if let (Some(hands), Some((version, _))) = (hands.clone(), first) {
+        let moved = wake.clone();
+        thread::spawn(move || watch(&hands, version, &moved));
+    }
+    handle.manage(Wake(wake));
+    let kept = handle.clone();
+    thread::spawn(move || keep(&kept, hands.as_deref(), drawn, &tray, &parts, &woken));
+    // The window is made after the item, so its page has said nothing yet; were it otherwise, its server is drawn at once.
+    if shown_server::now(handle) != Server::None {
+        server_moved(handle);
     }
     Ok(())
 }
 
-// Keeps the item to the host's state, and Windows' to the taskbar's colour, for as long as the app runs. Tauri carries each change to the main thread
-// itself.
-fn follow(hands: &Hands, mut after: u64, (mut shown, mut light): (Shown, bool), tray: &TrayIcon<Wry>, parts: &Parts) {
+// Wakes the item's writer whenever the host's state moves, and at least every `REFRESH`.
+fn watch(hands: &Hands, mut after: u64, moved: &Sender<()>) {
     loop {
-        hands.wait_moved(after, REFRESH);
-        let (version, glance) = hands.glance();
-        after = version;
-        let now = menu_bar::shown(&glance);
-        let light_now = light_taskbar();
-        if now == shown && light_now == light {
-            continue;
+        after = hands.wait_moved(after, REFRESH);
+        if moved.send(()).is_err() {
+            return;
         }
-        if now.glyph != shown.glyph || light_now != light {
-            let _ = tray.set_icon_with_as_template(Some(glyph(now.glyph, light_now)), HERE == Tray::MenuBar);
-            light = light_now;
+    }
+}
+
+// The item's one writer, for as long as the app runs: at each wake it reads the host's state, the taskbar's colour and the shown server, and changes
+// what moved. Tauri carries each change to the main thread itself.
+fn keep(handle: &AppHandle, hands: Option<&Hands>, mut drawn: Drawn, tray: &TrayIcon<Wry>, parts: &Parts, woken: &Receiver<()>) {
+    while woken.recv().is_ok() {
+        while woken.try_recv().is_ok() {}
+        let host = hands.map(|hands| menu_bar::shown(&hands.glance().1));
+        let now = Drawn::of(host, light_taskbar(), shown_server::line(&shown_server::now(handle)));
+        if now != drawn {
+            draw(tray, parts, &drawn, &now);
+            drawn = now;
         }
-        let _ = parts.status.set_text(&now.status);
-        match (&shown.place, &now.place) {
-            (_, Some(words)) => {
+    }
+}
+
+// Changes what moved from `was` to `now`. With no server, exactly what the item always changed: the glyph, the status line, the place line, the label.
+fn draw(tray: &TrayIcon<Wry>, parts: &Parts, was: &Drawn, now: &Drawn) {
+    if now.glyph() != was.glyph() || now.light != was.light {
+        let _ = tray.set_icon_with_as_template(Some(glyph(now.glyph(), now.light)), HERE == Tray::MenuBar);
+    }
+    if let Some(host) = &now.host {
+        let _ = parts.status.set_text(&host.status);
+        let had = was.host.as_ref().is_some_and(|was| was.place.is_some());
+        match &host.place {
+            Some(words) => {
                 let _ = parts.place.set_text(words);
-                if shown.place.is_none() {
+                if !had {
                     let _ = parts.menu.insert(&parts.place, PLACE_AT);
                 }
             }
-            (Some(_), None) => {
+            None if had => {
                 let _ = parts.menu.remove(&parts.place);
             }
-            (None, None) => {}
+            None => {}
         }
-        if now.label != shown.label {
-            say(tray, now.label.clone());
+    }
+    // After the place line has moved, so the server's goes under it.
+    let at = server_at(now.host.as_ref());
+    match (&was.server, &now.server) {
+        (None, Some(words)) => {
+            let _ = parts.server.set_text(words);
+            let _ = parts.menu.insert(&parts.server, at);
+            if now.host.is_none() {
+                let _ = parts.menu.insert(&parts.server_end, at + 1);
+            }
         }
-        shown = now;
+        (Some(old), Some(words)) if old != words => {
+            let _ = parts.server.set_text(words);
+        }
+        (Some(_), None) => {
+            let _ = parts.menu.remove(&parts.server);
+            if now.host.is_none() {
+                let _ = parts.menu.remove(&parts.server_end);
+            }
+        }
+        _ => {}
+    }
+    if now.label != was.label {
+        say(tray, now.label.clone());
     }
 }
 
@@ -227,5 +318,81 @@ fn chosen(handle: &AppHandle, event: &MenuEvent) {
         UPDATES => tell(crate::updates::CHECK_EVENT),
         QUIT => handle.exit(0),
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Drawn, HERE, server_at};
+    use crate::hands::menu_bar::{self, Glance, Item, PLACE_AT, Place, Shown};
+    use crate::shown_server::{self, Server};
+
+    fn host(place: Place) -> Shown {
+        menu_bar::shown(&Glance { linked: true, online: true, place, ..Glance::default() })
+    }
+
+    fn named() -> Option<String> {
+        shown_server::line(&Server::Named { address: String::from("sylo.example.com"), group: String::from("K7MPQ") })
+    }
+
+    #[test]
+    fn with_no_server_the_item_is_drawn_as_it_always_was() {
+        for shown in [Some(host(Place::Cloud)), Some(host(Place::Unknown)), Some(menu_bar::shown(&Glance::default())), None] {
+            let drawn = Drawn::of(shown.clone(), true, shown_server::line(&Server::None));
+            let label = shown.as_ref().map_or_else(|| menu_bar::fixed("tooltip"), |shown| shown.label.clone());
+            assert_eq!(drawn, Drawn { host: shown, light: true, server: None, label });
+        }
+        assert_eq!(Drawn::of(None, false, None).label, "Sylo", "the bare name, where the host couldn't start");
+        assert_eq!(Drawn::of(Some(host(Place::Cloud)), false, None).label, "Sylo, Ready");
+        // The item is built from that drawing, and a later one with no server changes only what it always changed.
+        let source = include_str!("tray.rs").split("#[cfg(test)]").next().unwrap_or_default();
+        assert!(source.contains("let drawn = Drawn::of(shown.clone(), light, None);\n    let label = drawn.label.clone();"));
+        assert_eq!(source.matches("Drawn::of(").count(), 2, "the build's and the writer's");
+    }
+
+    #[test]
+    fn a_server_follows_the_label() {
+        assert_eq!(Drawn::of(Some(host(Place::Cloud)), true, named()).label, "Sylo, Ready · Your server: sylo.example.com · K7MPQ");
+        assert_eq!(Drawn::of(None, true, named()).label, "Sylo · Your server: sylo.example.com · K7MPQ");
+        assert_eq!(Drawn::of(None, true, shown_server::line(&Server::Unnamed)).label, "Sylo · Your server: its address can't be shown");
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Line {
+        Item(Item),
+        Place,
+        Server,
+        ServerEnd,
+    }
+
+    /// The menu as `build` makes it and `draw` changes it: the items, the place line at `PLACE_AT` while it is known, then the server's line.
+    fn menu(host: Option<&Shown>) -> Vec<Line> {
+        let mut lines: Vec<Line> = menu_bar::items(HERE, host.is_some()).into_iter().map(Line::Item).collect();
+        if host.is_some_and(|host| host.place.is_some()) {
+            lines.insert(PLACE_AT, Line::Place);
+        }
+        let at = server_at(host);
+        lines.insert(at, Line::Server);
+        if host.is_none() {
+            lines.insert(at + 1, Line::ServerEnd);
+        }
+        lines
+    }
+
+    #[test]
+    fn the_servers_line_goes_under_the_status_lines_or_first_with_a_separator_of_its_own() {
+        use Item::{Line as Rule, Open, Status};
+        let placed = host(Place::Cloud);
+        let unplaced = host(Place::Unknown);
+        assert_eq!(menu(Some(&placed))[..4], [Line::Item(Status), Line::Place, Line::Server, Line::Item(Rule)]);
+        assert_eq!(menu(Some(&unplaced))[..3], [Line::Item(Status), Line::Server, Line::Item(Rule)]);
+        assert_eq!(menu(None)[..3], [Line::Server, Line::ServerEnd, Line::Item(Open)], "where the host couldn't start");
+        // The place line coming or going under a server's line leaves it where `server_at` says, as `draw` moves the place line first.
+        let mut lines = menu(Some(&unplaced));
+        lines.insert(PLACE_AT, Line::Place);
+        assert_eq!(lines, menu(Some(&placed)));
+        assert_eq!(lines.iter().position(|line| *line == Line::Server), Some(server_at(Some(&placed))));
+        lines.retain(|line| *line != Line::Place);
+        assert_eq!(lines, menu(Some(&unplaced)));
     }
 }

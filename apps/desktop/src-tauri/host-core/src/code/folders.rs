@@ -135,7 +135,10 @@ fn reached(root: &str, scope: Scope<'_>) -> Option<String> {
 
 /// Every folder an answer holds: the folders with a session, then the projects not among them, [`MOST`] in all.
 pub fn list(watcher: &Watcher, roots: &[String], scope: Scope<'_>, exclude: &Exclude, now_ms: u64, budget: Duration) -> Listing {
-    let sessions = session_folders(&watcher.list_in(scope, exclude, now_ms, SESSIONS));
+    // A session goes on when its folder has been removed, but nothing new starts there.
+    let mut listed = watcher.list_in(scope, exclude, now_ms, SESSIONS);
+    listed.retain(|info| fs::metadata(&info.folder).is_ok_and(|meta| meta.is_dir()));
+    let sessions = session_folders(&listed);
     merge(sessions, project_folders(roots, scope, budget), |folder| watcher.last_written_in(folder, scope.others))
 }
 

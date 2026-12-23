@@ -76,6 +76,14 @@ describe("on a phone", () => {
 });
 
 describe("on the web", () => {
+  // Breaks if a browser tab's instance is made with anything but its environment: only the desktop window keeps a pin (core/platform/storage.ts)
+  it("makes a browser tab's instance with its environment alone, as before", async () => {
+    const instantiate = vi.spyOn(SyloCrypto, "instantiate");
+    const crypto = await webCrypto("local");
+    expect(instantiate.mock.calls.map(([, options]) => options)).toEqual([{ environment: "local" }]);
+    expect(crypto.server).toBeUndefined();
+  });
+
   it("opens the module the build serves, and never the native binding", async () => {
     const crypto = await webCrypto("local");
     expect(fetched).toEqual(["/sylo_crypto.wasm"]);

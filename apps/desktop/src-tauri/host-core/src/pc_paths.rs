@@ -107,7 +107,19 @@ pub fn is_protected(path: &str, home: &str) -> bool {
         return false;
     }
     let Some(rest) = path.strip_prefix(home).and_then(|rest| rest.strip_prefix('/')) else { return true };
-    rest.split('/').any(|segment| segment.starts_with('.')) || rest.split('/').next().is_some_and(|first| same_name(first, APP_DATA))
+    rest.split('/').any(|segment| segment.starts_with('.')) || is_closed(path, home)
+}
+
+/// As [`is_protected`], but a hidden segment is no reason: the places the person's own sessions are not reached in (`paths::unread_by_person`).
+pub fn is_closed(path: &str, home: &str) -> bool {
+    if !is_canonical(path) || !is_canonical(home) {
+        return true;
+    }
+    if path == home {
+        return false;
+    }
+    let Some(rest) = path.strip_prefix(home).and_then(|rest| rest.strip_prefix('/')) else { return true };
+    rest.split('/').next().is_some_and(|first| same_name(first, APP_DATA))
 }
 
 /// The canonical text `text` with the home's own text in place of its first segments, when those name the home ignoring letter case as the disk

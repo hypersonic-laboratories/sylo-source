@@ -178,6 +178,9 @@ describe("an invite link's page", () => {
     }
     expect(await (await get("/g", IPHONE)).text()).toContain("a group");
     expect(await (await get("/i", IPHONE)).text()).not.toContain("a group");
+    // a phone that has Sylo and showed this page is told where to paste the link; a group's link opens nothing yet
+    expect(await (await get("/i", IPHONE)).text()).toContain("Settings, People, Open an invite link");
+    expect(await (await get("/g", IPHONE)).text()).not.toContain("Open an invite link");
   });
 
   it("answers HEAD as GET, without a body", async () => {

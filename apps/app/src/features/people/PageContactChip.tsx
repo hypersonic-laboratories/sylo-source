@@ -22,7 +22,7 @@ import { RELEASE } from "@/release";
 import { useSession } from "@/session/session";
 import { PressableScale, Text } from "@/ui";
 import { speak } from "./PageLinkParts";
-import { CreatureDisc } from "./PeopleParts";
+import { PersonDisc } from "./PersonDisc";
 import { contactOfPage, pageRef } from "./page-link";
 import { createPageChip } from "./page-link-stores";
 import { PAGE_WORDS } from "./page-link-words";
@@ -87,7 +87,7 @@ export function PageChipView({
           accessibilityHint={t`Opens their contact page`}
           style={[styles.chip, { backgroundColor: colors.accent.subtle }]}
         >
-          <CreatureDisc creature={contact.creature} size={22} />
+          <PersonDisc name={contact.name} account={contact.account} photo={contact.photo} size={22} />
           <Text variant="subheadline.strong" style={[styles.chipText, { color: colors.accent.text }]}>
             {PAGE_WORDS.chip(name)}
           </Text>

@@ -3539,7 +3539,9 @@ fn written_ms(path: &Path) -> Option<u64> {
 }
 
 fn parse_record(text: &str, modified_ms: u64) -> Option<Record> {
-    let record: Value = serde_json::from_str(text).ok()?;
+    // The first value of the file: the program writes a shorter record over a longer one, so the end of the old one can be left after it, and a session
+    // that runs would else read as one with no record, which is an ended one.
+    let record: Value = serde_json::Deserializer::from_str(text).into_iter().next()?.ok()?;
     let word = |name: &str| record.get(name).and_then(Value::as_str).map(str::to_owned);
     let number = |name: &str| record.get(name).and_then(Value::as_u64);
     let session = word("sessionId").filter(|session| ops::is_session(session))?;
@@ -3617,8 +3619,9 @@ fn state_of(status: &str) -> RunState {
     }
 }
 
-// Where a session's working folder is and whether it is within reach: the canonical folder when it can be told, else the folder as written (one
-// that is gone, or in a place that is never looked at), and whether `scope` reaches it. A folder that isn't a canonical path is no place.
+// Where a session's working folder is and whether it is within reach: the canonical folder, or where it was when it has been removed (the session goes on
+// without it, and is judged by the place it had), else the folder as written (in a place that is never looked at), and whether `scope` reaches it. A
+// folder that isn't a canonical path is no place.
 fn place(cwd: &str, scope: Scope<'_>) -> Option<(String, bool)> {
     if !paths::is_canonical(cwd) {
         return None;
@@ -3626,7 +3629,7 @@ fn place(cwd: &str, scope: Scope<'_>) -> Option<(String, bool)> {
     if (scope.unread)(cwd) {
         return Some((cwd.to_owned(), false));
     }
-    let Some(real) = fs::canonicalize(cwd).ok().and_then(|real| real.to_str().map(str::to_owned)) else { return Some((cwd.to_owned(), false)) };
+    let Some(real) = paths::real_or_removed(cwd) else { return Some((cwd.to_owned(), false)) };
     if (scope.unread)(&real) {
         return Some((real, false));
     }
@@ -3639,12 +3642,12 @@ fn slug(folder: &str) -> String {
     folder.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect()
 }
 
-// The canonical folder of `cwd` when it is inside one of `folders`.
+// The canonical folder of `cwd` (or where it was, when it has been removed) when `scope` reaches it.
 fn inside(cwd: &str, scope: Scope<'_>) -> Option<String> {
     if !paths::is_canonical(cwd) || (scope.unread)(cwd) {
         return None;
     }
-    let real = fs::canonicalize(cwd).ok()?.to_str()?.to_owned();
+    let real = paths::real_or_removed(cwd)?;
     (!(scope.unread)(&real) && (scope.holds)(&real)).then_some(real)
 }
 
@@ -6158,11 +6161,14 @@ mod tests {
         written(&rig, 5, &chosen, "Too old", ENDED_MS + 3_600_000);
         let gone = format!("{}/gone", rig.folder("chosen"));
         written(&rig, 6, &gone, "A folder that was removed", 180_000);
+        let gone_outside = format!("{other}/gone");
+        written(&rig, 7, &gone_outside, "A folder that was removed outside", 180_000);
         let listed = all(&rig, std::slice::from_ref(&chosen), &Exclude::default(), 50);
         let row = |number: u64| listed.iter().find(|each| each.info.session == id(number));
-        assert_eq!(listed.len(), 5, "{listed:?}");
+        assert_eq!(listed.len(), 6, "{listed:?}");
         assert!(row(5).is_none(), "past the week");
-        for (number, readable) in [(1, true), (2, false), (3, false), (4, true), (6, false)] {
+        // A folder that was removed is judged by the place it had (change `host-every-session`).
+        for (number, readable) in [(1, true), (2, false), (3, false), (4, true), (6, true), (7, false)] {
             assert_eq!(row(number).map(|each| each.readable), Some(readable), "session {number}");
         }
         assert_eq!(row(3).map(|each| each.title.as_str()), Some("Plan the secret thing"), "the person's own words, on their own computer");
@@ -6173,7 +6179,7 @@ mod tests {
         // Reading, sending and carrying on are the chosen folders' alone: a session outside them is one that is not there.
         let folders = std::slice::from_ref(&chosen);
         let exclude = Exclude::default();
-        for number in [2, 3, 6] {
+        for number in [2, 3, 7] {
             assert_eq!(rig.watcher.read(&id(number), folders, &exclude, None, now_ms()), Err(SessionError::NotFound), "read {number}");
             assert_eq!(rig.watcher.send(&id(number), "hi", &other, folders, &exclude, now_ms()), Err(SessionError::NotFound), "send {number}");
             let scope = |f: &mut dyn FnMut(Scope<'_>) -> Result<super::Resumable, ResumeError>| Scope::of(folders).with(f);
@@ -6196,6 +6202,31 @@ mod tests {
         assert_eq!(rig.watcher.folder_of(&id(5), &unread, true, &exclude, now_ms()), Some(chosen.clone()), "its folder is known for the gate");
         // With nothing turned on, all are listed and none is readable.
         assert!(all(&rig, &[], &exclude, 50).iter().all(|each| !each.readable));
+    }
+
+    // Change `host-every-session`: a session goes on when its folder is removed under it (a task's folder cleaned up), and is still live, read and typed to; a
+    // link that now leads nowhere is not followed, and a record with the end of a longer one left after it is the record it starts with.
+    #[test]
+    fn a_live_session_whose_folder_was_removed_is_read_and_one_with_a_torn_record_is_live() {
+        let mut rig = Rig::new();
+        let chosen = rig.folder("chosen");
+        let task = rig.folder("chosen/task");
+        rig.asking(1, &task, json!({"status": "busy"}));
+        let linked = format!("{chosen}/linked");
+        std::os::unix::fs::symlink(rig.home.path().join("nowhere"), &linked).expect("a link");
+        written(&rig, 2, &linked, "Through a link to nothing", 60_000);
+        let pid = rig.asking(3, &chosen, json!({}));
+        fs::remove_dir_all(&task).expect("removed");
+        let record = rig.claude.join("sessions").join(format!("{pid}.json"));
+        let whole = fs::read_to_string(&record).expect("a record");
+        fs::write(&record, format!("{whole}}}")).expect("torn");
+        let folders = std::slice::from_ref(&chosen);
+        let listed = all(&rig, folders, &Exclude::default(), 50);
+        let row = |number: u64| listed.iter().find(|each| each.info.session == id(number)).expect("listed");
+        assert_eq!((row(1).readable, row(1).info.state, row(1).info.folder.as_str()), (true, RunState::Running, task.as_str()));
+        assert!(!row(2).readable, "a link that leads nowhere is no place");
+        assert_eq!((row(3).readable, row(3).info.state != RunState::Ended), (true, true), "a torn record");
+        assert!(rig.watcher.read(&id(1), folders, &Exclude::default(), None, now_ms()).is_ok());
     }
 
     #[test]

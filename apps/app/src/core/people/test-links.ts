@@ -3,7 +3,7 @@
 // join proof and safety code are the real crypto core's (WebAssembly), while its card seal, its line check and its pins are stand-ins: the
 // card operations are a phone's native core's alone, and a person record needs a whole chain. The stand-in box binds its key, invite,
 // writer, reader and `rev` as the real one does, so a box opened for anything else fails as it would.
-import type { ContactCard, SyloCrypto } from "@sylo/crypto";
+import type { ContactCard, ContactPhoto, SyloCrypto } from "@sylo/crypto";
 import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import { STAGING_LINK_HOST } from "@sylo/protocol/deployments";
 import type { Answered, Applied, RecordChange, StoredRecord } from "../devices/backend.ts";
@@ -11,8 +11,10 @@ import { type DeviceStore, memoryStore } from "../platform/device-store.ts";
 import type { PeopleFailure } from "./backend.ts";
 import { ContactsClient } from "./contacts-client.ts";
 import type { Done, InviteParts, LinksContext, LinksDevice, PeoplePlace } from "./link-context.ts";
-import type { CardPutAnswer, LinkRoutes, ListedCard, ListedInvite, ServedPerson } from "./links-backend.ts";
+import type { CardPutAnswer, LinkRoutes, ListedCard, ListedInvite, ListedPhoto, ServedPerson } from "./links-backend.ts";
 import { Outbox } from "./outbox.ts";
+import type { PhotoPlace, PhotoShelf } from "./photo-boxes.ts";
+import { SealedPhotoShelf } from "./photo-shelf.ts";
 import type { PinChecked, PinSigned, SignPinInput } from "./pin-keeper.ts";
 import { FakeSylo } from "./test-contacts.ts";
 
@@ -60,6 +62,8 @@ export class LinkWorld {
   readonly rows = new Set<string>();
   /** `writer>reader` → the box kept. */
   readonly cards = new Map<string, { rev: number; card: Uint8Array; seq: number }>();
+  /** `writer>reader` → the photo box kept, numbered from the reader's one counter as cards are. */
+  readonly photos = new Map<string, { rev: number; photo: Uint8Array; seq: number }>();
   readonly seqs = new Map<string, number>();
   /** `blocker>blocked`. */
   readonly blocks = new Set<string>();
@@ -102,9 +106,14 @@ export class LinkWorld {
     return this.blocks.has(`${a}>${b}`) || this.blocks.has(`${b}>${a}`);
   }
 
-  #store(writer: string, reader: string, rev: number, card: Uint8Array): void {
+  #next(reader: string): number {
     const seq = (this.seqs.get(reader) ?? 0) + 1;
     this.seqs.set(reader, seq);
+    return seq;
+  }
+
+  #store(writer: string, reader: string, rev: number, card: Uint8Array): void {
+    const seq = this.#next(reader);
     this.cards.set(`${writer}>${reader}`, { rev, card, seq });
   }
 
@@ -269,8 +278,10 @@ export class LinkWorld {
         invite.usedBy = me;
         invite.proof = b64(proof);
         invite.first = b64(first);
-        this.cards.delete(`${me}>${invite.inviter}`);
-        this.cards.delete(`${invite.inviter}>${me}`);
+        for (const kept of [this.cards, this.photos]) {
+          kept.delete(`${me}>${invite.inviter}`);
+          kept.delete(`${invite.inviter}>${me}`);
+        }
         this.#store(me, invite.inviter, 1, card);
         this.rows.add(`${me}>${invite.inviter}`);
         this.rows.add(`${invite.inviter}>${me}`);
@@ -292,8 +303,10 @@ export class LinkWorld {
         invite.undone = this.now;
         this.rows.delete(`${me}>${other}`);
         this.rows.delete(`${other}>${me}`);
-        this.cards.delete(`${me}>${other}`);
-        this.cards.delete(`${other}>${me}`);
+        for (const kept of [this.cards, this.photos]) {
+          kept.delete(`${me}>${other}`);
+          kept.delete(`${other}>${me}`);
+        }
         return { ok: true, value: { undone: this.now } };
       },
       listRedemptions: async () => {
@@ -352,6 +365,37 @@ export class LinkWorld {
         const page = all.slice(0, 100);
         return { ok: true, value: { cards: page, ...(all.length > 100 ? { next: page.at(-1)?.seq ?? after } : {}) } };
       },
+      putPhotos: async (photos) => {
+        const failed = call("put_contact_photos");
+        if (failed !== undefined) {
+          return failed;
+        }
+        const value: CardPutAnswer[] = photos.map((each) => {
+          if (!this.#row(me, each.to)) {
+            return { to: each.to, code: "not_a_contact" };
+          }
+          const kept = this.photos.get(`${me}>${each.to}`);
+          // one of the same `rev` replaces the one kept, under a new number (rule 235)
+          if (kept !== undefined && kept.rev > each.rev) {
+            return { to: each.to, rev: kept.rev };
+          }
+          this.photos.set(`${me}>${each.to}`, { rev: each.rev, photo: each.photo, seq: this.#next(each.to) });
+          return { to: each.to, rev: each.rev };
+        });
+        return { ok: true, value };
+      },
+      listPhotos: async (after) => {
+        const failed = call("list_contact_photos");
+        if (failed !== undefined) {
+          return failed;
+        }
+        const all: ListedPhoto[] = [...this.photos]
+          .filter(([pair, box]) => pair.endsWith(`>${me}`) && box.seq > after && this.#row(me, pair.split(">")[0] ?? ""))
+          .map(([pair, box]) => ({ from: pair.split(">")[0] ?? "", rev: box.rev, photo: box.photo, seq: box.seq }))
+          .sort((a, b) => a.seq - b.seq);
+        const page = all.slice(0, 25);
+        return { ok: true, value: { photos: page, ...(all.length > 25 ? { next: page.at(-1)?.seq ?? after } : {}) } };
+      },
     };
   }
 }
@@ -385,6 +429,9 @@ export class FakeRecords {
   changeset = async (changes: readonly RecordChange[]): Promise<Applied> => {
     if (this.asleep) {
       return { ok: false, code: "offline" };
+    }
+    if (changes.length > 100) {
+      return { ok: false, code: "invalid_request" };
     }
     for (const [index, change] of changes.entries()) {
       const was = this.of(change.kind).get(change.id)?.version ?? 0;
@@ -427,6 +474,8 @@ export class FakeLinksDevice implements LinksDevice {
   readonly personRefusals = new Map<string, string>();
   /** What signing a pin refuses with, by contact account. */
   readonly pinRefusals = new Map<string, string>();
+  /** Whether this phone's core knows photos. */
+  photosKnown: boolean = true;
   readonly #crypto: SyloCrypto;
   readonly #world: LinkWorld;
 
@@ -539,6 +588,42 @@ export class FakeLinksDevice implements LinksDevice {
     return { ok: true, card };
   }
 
+  takesPhotos(): boolean {
+    return this.photosKnown;
+  }
+
+  /** A picture is its own clean JPEG here, but for an empty one. */
+  cleanPhoto(input: { readonly picture: Uint8Array }): Done<{ readonly jpeg: Uint8Array }> {
+    return input.picture.length === 0 ? { ok: false, code: "malformed_photo" } : { ok: true, jpeg: input.picture };
+  }
+
+  sealPhoto(input: { readonly key: Uint8Array; readonly invite: Uint8Array; readonly photo: ContactPhoto }): Done<{ readonly box: Uint8Array }> {
+    const { from, to, rev, jpeg, at } = input.photo;
+    const value = { key: b64(input.key), invite: b64(input.invite), from: b64(from), to: b64(to), rev, at, ...(jpeg === undefined ? {} : { jpeg: b64(jpeg) }) };
+    return { ok: true, box: new TextEncoder().encode(JSON.stringify(value)) };
+  }
+
+  openPhoto(input: {
+    readonly key: Uint8Array;
+    readonly box: Uint8Array;
+    readonly from: Uint8Array;
+    readonly to: Uint8Array;
+    readonly invite: Uint8Array;
+    readonly rev: number;
+  }): Done<{ readonly photo: ContactPhoto }> {
+    const value = JSON.parse(new TextDecoder().decode(input.box)) as Record<"key" | "invite" | "from" | "to", string> & {
+      rev: number;
+      at: number;
+      jpeg?: string;
+    };
+    const wrong = (["key", "invite", "from", "to"] as const).filter((name) => value[name] !== b64(input[name]));
+    if (wrong.length > 0 || value.rev !== input.rev) {
+      return { ok: false, code: "bad_contact_photo" };
+    }
+    const jpeg = value.jpeg === undefined ? {} : { jpeg: bytesOf(value.jpeg) };
+    return { ok: true, photo: { from: input.from, to: input.to, rev: value.rev, at: value.at, ...jpeg } };
+  }
+
   checkPerson(input: {
     readonly contact: Uint8Array;
     readonly line: readonly Uint8Array[];
@@ -564,6 +649,55 @@ export class FakeLinksDevice implements LinksDevice {
   }
 }
 
+/** A phone's photo shelf over a disk in memory: the real one, with no cache open (`isOpen`), a full disk (`full`), or some of it gone. */
+export class FakePlace implements PhotoPlace {
+  readonly disk = new Map<string, Uint8Array | string>();
+  isOpen: boolean = true;
+  full: boolean = false;
+  shelf: SealedPhotoShelf;
+
+  constructor() {
+    this.shelf = this.#made();
+  }
+
+  #made(): SealedPhotoShelf {
+    const { disk } = this;
+    const put = (key: string, value: Uint8Array | string): void => {
+      if (this.full) {
+        throw new Error("disk full");
+      }
+      disk.set(key, value);
+    };
+    return new SealedPhotoShelf(
+      {
+        getBytes: (key) => disk.get(key) as Uint8Array | undefined,
+        setBytes: put,
+        getText: (key) => disk.get(key) as string | undefined,
+        setText: put,
+        remove: (key) => void disk.delete(key),
+        clear: () => disk.clear(),
+      },
+      { owner: "me", seal: (_slot, plaintext) => plaintext.slice(), open: (_slot, envelope) => envelope.slice() },
+    );
+  }
+
+  /** The app started again: the same disk, nothing in memory. */
+  restart(): void {
+    this.shelf = this.#made();
+  }
+
+  /** The cache was wiped, and opened again. */
+  wipe(): void {
+    this.shelf.close();
+    this.disk.clear();
+    this.restart();
+  }
+
+  open(_account: Uint8Array): PhotoShelf | undefined {
+    return this.isOpen ? this.shelf : undefined;
+  }
+}
+
 /** One person on one device: what each step takes, and the stand-ins behind it. */
 export interface Side {
   readonly account: string;
@@ -572,6 +706,7 @@ export interface Side {
   readonly sylo: FakeSylo;
   readonly client: ContactsClient;
   readonly store: DeviceStore;
+  readonly place: FakePlace;
   readonly ctx: LinksContext;
 }
 
@@ -591,6 +726,7 @@ export function sideOf(
   const sylo = new FakeSylo();
   const client = new ContactsClient(sylo);
   const store = memoryStore();
+  const kept = new FakePlace();
   const place = options.place ?? "phone";
   const routes = world.routesFor(account);
   const outbox = new Outbox({ store, key: async () => `sylo.people.outbox.${account}`, client: () => client, device: async () => device, records });
@@ -605,10 +741,11 @@ export function sideOf(
     person: async (other) => world.person(account, b64(other)),
     outbox,
     store,
+    photos: kept,
     linkHost: LINK_HOST,
     firstId: async () => first,
     now: () => world.now,
     random: (bytes) => globalThis.crypto.getRandomValues(new Uint8Array(bytes)),
   };
-  return { account, device, records, sylo, client, store, ctx };
+  return { account, device, records, sylo, client, store, place: kept, ctx };
 }

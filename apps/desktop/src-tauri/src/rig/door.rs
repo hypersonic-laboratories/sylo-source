@@ -46,7 +46,8 @@ pub const ROUTED: &[&str] = &[
 ];
 
 /// The window's commands a headless rig answers `{"supported": false}`: a permission, a System Settings pane, the app's own relaunch, its login item and
-/// updates, notifications and error reports, and what needs a window (a card's send, an export's chooser, a link opened in the system's browser).
+/// updates, notifications and error reports, and what needs a window (a card's send, an export's chooser, a link opened in the system's browser, the
+/// server shown in its title).
 pub const REFUSED: &[&str] = &[
     "hands_request_permission",
     "hands_open_settings",
@@ -70,6 +71,7 @@ pub const REFUSED: &[&str] = &[
     "crypto_import_pick",
     "crypto_import_erase",
     "link_open",
+    "window_server",
 ];
 
 pub struct Door {

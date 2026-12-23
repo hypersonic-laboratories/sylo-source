@@ -21,11 +21,11 @@ const digest = (path: string): string =>
     .digest("hex");
 
 const FIRST_SCREEN: Readonly<Record<string, string>> = {
-  "./SignIn.tsx": "a2f1f0e1efea6c4c81af8f24dd6a51cae590bdfbb5d58cd946f86183a0351323",
+  "./SignIn.tsx": "980721cdfd03b26676998197c35110e809d400438a96160ae5a2f16caa7121a1",
   "./EmailPlate.tsx": "c013260a501078cc10603cf6cdee89176332d26e1135a6e59e08572e20d6898d",
   "./flow.ts": "c859177158cc674eeae5aadcd6967a9685bb6d871d10e7412f38b3cda9abef96",
   "./focus.ts": "b692236628a27db7d6992619305eb6b0a2e87ee986e5b8521b0da3285fbe4a0a",
-  "../../../screens/(onboarding)/sign-in.tsx": "90c941b03e9f079edfb3d9f9d16c3527f325a594bfb7a8b2ce6cd7cf11e179ad",
+  "../../../screens/(onboarding)/sign-in.tsx": "f4bfe9d8099dbd5795c51914d18517085c1b19eee351cf2525b28b15b33e1ba8",
   "../../../ui/BrandHeading.tsx": "e5a2aed4b3c1dc7fbf2ae035b942644cfab52904e37a83925fde182ce5b932b1",
   "../../../core/diagnostics/taps.ts": "8d88fdc7964b849a20689953828e9384735917da189a671bf24483776b8d90c0",
 };

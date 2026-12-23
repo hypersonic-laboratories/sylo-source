@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Any
 
 SPEC = "people"
-VERSION = "1.6"
+VERSION = "1.7"
 ROOT = Path(__file__).resolve().parents[2]
 VECTOR_FILE = ROOT / "docs" / "specs" / SPEC / "v1.vectors.json"
 
@@ -499,6 +499,175 @@ def open_contact_card(key: bytes, sealed_box: bytes, writer: bytes, reader: byte
     check_card(card)
     require(card["from"] == writer and card["to"] == reader and card["rev"] == rev, "bad_contact_card", "another from, to or rev")
     return {"card": card}
+
+
+# The contact photo (rule 61) and its box (rule 62).
+
+JPEG_LIMIT = 16384
+PICTURE_LIMIT = 1048576
+PHOTO_BOX_LIMIT = 16896
+PHOTO_MEMBERS = {"v", "from", "to", "rev", "at"}
+
+
+def take(data: bytes, at: int, count: int) -> tuple[bytes, int]:
+    """`count` bytes of `data` from `at`, all of them there, and where they end."""
+    require(at + count <= len(data), "malformed_photo", "cut short")
+    return data[at : at + count], at + count
+
+
+def check_quantization(payload: bytes) -> set[int]:
+    require(len(payload) > 0 and len(payload) % 65 == 0, "malformed_photo", "a DQT not of whole 8-bit tables")
+    tables = [payload[at : at + 65] for at in range(0, len(payload), 65)]
+    require(all(table[0] <= 3 and 0 not in table[1:] for table in tables), "malformed_photo", "a DQT's id, precision or entry")
+    return {table[0] for table in tables}
+
+
+def check_huffman(payload: bytes) -> set[int]:
+    given, at = set(), 0
+    while True:
+        named, at = take(payload, at, 1)
+        counts, at = take(payload, at, 16)
+        left = 1
+        for count in counts:
+            left = left * 2 - count
+            require(left >= 0, "malformed_photo", "an over-full DHT")
+        require(named[0] in {0x00, 0x01, 0x10, 0x11} and 1 <= sum(counts) <= 256, "malformed_photo", "a DHT's class, id or symbols")
+        _, at = take(payload, at, sum(counts))
+        given.add(named[0])
+        if at == len(payload):
+            return given
+
+
+def check_frame(payload: bytes) -> list[tuple[int, int]]:
+    """The frame's components, each its id and its quantization table."""
+    require(len(payload) in {9, 15} and payload[0] == 8 and len(payload) == 6 + 3 * payload[5], "malformed_photo", "a SOF0's precision, components or length")
+    sides = [int.from_bytes(payload[1:3], "big"), int.from_bytes(payload[3:5], "big")]
+    require(all(1 <= side <= 512 for side in sides), "malformed_photo", "a side outside 1 to 512")
+    parts = [payload[at : at + 3] for at in range(6, len(payload), 3)]
+    require(len({part[0] for part in parts}) == len(parts), "malformed_photo", "two components of one id")
+    require(all(1 <= part[1] >> 4 <= 4 and 1 <= part[1] & 15 <= 4 and part[2] <= 3 for part in parts), "malformed_photo", "a component's factors or table")
+    units = sum((part[1] >> 4) * (part[1] & 15) for part in parts)
+    require(len(parts) == 1 or units <= 10, "malformed_photo", "more than 10 blocks to a unit")
+    return [(part[0], part[2]) for part in parts]
+
+
+def clean_photo(picture: bytes) -> bytes:
+    """Rule 61: the picture's tables, frame and one scan alone."""
+    require(len(picture) <= PICTURE_LIMIT, "malformed_photo", "over 1048576 bytes")
+    require(picture[:2] == b"\xff\xd8", "malformed_photo", "no SOI at offset 0")
+    out, at, frame, quantization, huffman, interval = picture[:2], 2, None, set(), set(), 0
+
+    def marker(at: int) -> tuple[int, int]:
+        lead, at = take(picture, at, 1)
+        require(lead == b"\xff", "malformed_photo", "no marker where one stands")
+        code = lead
+        while code == b"\xff":
+            code, at = take(picture, at, 1)
+        return code[0], at
+
+    while True:
+        code, at = marker(at)
+        require(code in {0xC0, 0xC4, 0xDA, 0xDB, 0xDD, 0xFE, *range(0xE0, 0xF0)}, "malformed_photo", f"a marker FF {code:02X}")
+        size, at = take(picture, at, 2)
+        length = int.from_bytes(size, "big")
+        require(length >= 2, "malformed_photo", "a length that doesn't count itself")
+        payload, at = take(picture, at, length - 2)
+        if code == 0xFE or code >= 0xE0:
+            continue
+        if code == 0xDB:
+            quantization |= check_quantization(payload)
+        elif code == 0xC4:
+            huffman |= check_huffman(payload)
+        elif code == 0xDD:
+            require(len(payload) == 2, "malformed_photo", "a DRI not of one interval")
+            interval = int.from_bytes(payload, "big")
+        elif code == 0xC0:
+            require(frame is None, "malformed_photo", "two frames")
+            frame = check_frame(payload)
+        out += bytes([0xFF, code]) + size + payload
+        if code == 0xDA:
+            break
+    require(frame is not None and len(payload) == 4 + 2 * len(frame) and payload[0] == len(frame), "malformed_photo", "an SOS not of the whole frame")
+    require(payload[-3:] == b"\x00\x3f\x00", "malformed_photo", "an SOS not over the baseline range")
+    for index, (component, table) in enumerate(frame):
+        named = payload[2 + 2 * index]
+        require(payload[1 + 2 * index] == component, "malformed_photo", "an SOS out of the frame's order")
+        require(named >> 4 <= 1 and named & 15 <= 1 and table in quantization, "malformed_photo", "a table id, or a table never given")
+        require({named >> 4, 0x10 | named & 15} <= huffman, "malformed_photo", "a Huffman table never given")
+    start, turn = at, 0
+    while True:
+        at = picture.find(b"\xff", at)
+        require(0 <= at < len(picture) - 1, "malformed_photo", "a scan with no end")
+        following = picture[at + 1]
+        if following != 0 and not (interval and following == 0xD0 + turn % 8):
+            break
+        turn += following != 0
+        at += 2
+    require(at > start, "malformed_photo", "a scan with no data")
+    code, _ = marker(at)
+    require(code == 0xD9, "malformed_photo", "something but EOI after the scan")
+    return out + picture[start:at] + b"\xff\xd9"
+
+
+def check_photo(photo: Value) -> None:
+    shaped = (
+        isinstance(photo, dict)
+        and PHOTO_MEMBERS <= set(photo) <= PHOTO_MEMBERS | {"jpeg"}
+        and is_int(photo.get("v"), 1, 1)
+        and isinstance(photo.get("from"), bytes)
+        and len(photo["from"]) == ACCOUNT_BYTES
+        and isinstance(photo.get("to"), bytes)
+        and len(photo["to"]) == ACCOUNT_BYTES
+        and photo["to"] != NO_READER
+        and is_int(photo.get("rev"), 1, MAX_REV)
+        and is_int(photo.get("at"), 0, MAX_INT)
+    )
+    require(shaped, "malformed_photo", "not a photo of rule 61")
+    if "jpeg" in photo:
+        jpeg = photo["jpeg"]
+        require(isinstance(jpeg, bytes) and len(jpeg) <= JPEG_LIMIT and clean_photo(jpeg) == jpeg, "malformed_photo", "a jpeg that isn't clean, or over 16384 bytes")
+
+
+def photo_box_of(key: bytes, invite: bytes, n: bytes, plaintext: bytes, writer: bytes, reader: bytes, rev: int) -> bytes:
+    photo_key, ad = hkdf(key, tagged("sylo/v1/contact-photo", n)), tagged("sylo/v1/contact-photo-ad", writer, reader, invite, rev)
+    return cbor({"v": 1, "n": n, "sealed": aead_seal(photo_key, bytes(12), plaintext, ad)})
+
+
+def seal_contact_photo(key: bytes, invite: bytes, n: bytes, photo: dict[str, Value]) -> bytes:
+    require(len(key) == KEY_BYTES and len(invite) == ID_BYTES and len(n) == N_BYTES, "malformed_photo", "a key, an id or an n of the wrong size")
+    check_photo(photo)
+    sealed = photo_box_of(key, invite, n, cbor(photo), photo["from"], photo["to"], photo["rev"])
+    require(len(sealed) <= PHOTO_BOX_LIMIT, "malformed_photo", "a box over 16896 bytes")
+    return sealed
+
+
+def open_contact_photo(key: bytes, sealed_box: bytes, writer: bytes, reader: bytes, invite: bytes, rev: int) -> dict[str, Value]:
+    sized = len(key) == KEY_BYTES and len(writer) == ACCOUNT_BYTES and len(reader) == ACCOUNT_BYTES and len(invite) == ID_BYTES
+    require(sized and is_int(rev, 1, MAX_REV), "malformed_photo", "a key, an account, an id or a rev of the wrong size")
+    require(len(sealed_box) <= PHOTO_BOX_LIMIT, "malformed_photo", "a box over 16896 bytes")
+    try:
+        members = decode_cbor(sealed_box)
+    except NotCbor as error:
+        raise Refused("malformed_photo", "a box that isn't canonical CBOR") from error
+    shaped = (
+        isinstance(members, dict)
+        and set(members) == {"v", "n", "sealed"}
+        and is_int(members["v"], 1, 1)
+        and isinstance(members["n"], bytes)
+        and len(members["n"]) == N_BYTES
+        and isinstance(members["sealed"], bytes)
+    )
+    require(shaped, "malformed_photo", "not exactly v 1, n of 32 bytes and sealed")
+    photo_key = hkdf(key, tagged("sylo/v1/contact-photo", members["n"]))
+    plaintext = aead_open(photo_key, bytes(12), members["sealed"], tagged("sylo/v1/contact-photo-ad", writer, reader, invite, rev))
+    require(plaintext is not None, "bad_contact_photo", "sealed doesn't open")
+    try:
+        photo = decode_cbor(plaintext)
+    except NotCbor as error:
+        raise Refused("malformed_photo", "a photo that isn't canonical CBOR") from error
+    check_photo(photo)
+    require(photo["from"] == writer and photo["to"] == reader and photo["rev"] == rev, "bad_contact_photo", "another from, to or rev")
+    return {"photo": photo}
 
 
 def safety_code(account: bytes, identity: bytes) -> dict[str, Value]:
@@ -1109,6 +1278,9 @@ OPERATIONS = {
     "contact_key": lambda i: {"key": contact_key(i["secret"], i["inviter"], i["invite"])},
     "seal_contact_card": lambda i: {"box": seal_contact_card(i["key"], i["invite"], i["n"], i["card"])},
     "open_contact_card": lambda i: open_contact_card(i["key"], i["box"], i["from"], i["to"], i["invite"], i["rev"]),
+    "clean_photo": lambda i: {"jpeg": clean_photo(i["picture"])},
+    "seal_contact_photo": lambda i: {"box": seal_contact_photo(i["key"], i["invite"], i["n"], i["photo"])},
+    "open_contact_photo": lambda i: open_contact_photo(i["key"], i["box"], i["from"], i["to"], i["invite"], i["rev"]),
     "safety_code": lambda i: safety_code(i["account"], i["identity"]),
 }
 
@@ -1610,6 +1782,214 @@ def card_cases() -> list[dict[str, Value]]:
     ]
 
 
+# Two pictures of a real encoder (libjpeg-turbo), each with its JFIF segment: 16 by 16 in colour, and 8 by 8 in grey.
+COLOUR_PICTURE = bytes.fromhex(
+    "ffd8ffe000104a46494600010100000100010000ffdb004300140e0f120f0d14121012171514181e32211e1c1c1e3d2c2e243249404c4b4740464550"
+    "5a736250556d5645466488656d777b8182814e608d978c7d96737e817cffdb0043011517171e1a1e3b21213b7c5346537c7c7c7c7c7c7c7c7c7c7c7c"
+    "7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7cffc00011080010001003012200021101031101ffc400"
+    "1f0000010501010101010100000000000000000102030405060708090a0bffc400b5100002010303020403050504040000017d010203000411051221"
+    "31410613516107227114328191a1082342b1c11552d1f02433627282090a161718191a25262728292a3435363738393a434445464748494a53545556"
+    "5758595a636465666768696a737475767778797a838485868788898a92939495969798999aa2a3a4a5a6a7a8a9aab2b3b4b5b6b7b8b9bac2c3c4c5c6"
+    "c7c8c9cad2d3d4d5d6d7d8d9dae1e2e3e4e5e6e7e8e9eaf1f2f3f4f5f6f7f8f9faffc4001f0100030101010101010101010000000000000102030405"
+    "060708090a0bffc400b51100020102040403040705040400010277000102031104052131061241510761711322328108144291a1b1c109233352f015"
+    "6272d10a162434e125f11718191a262728292a35363738393a434445464748494a535455565758595a636465666768696a737475767778797a828384"
+    "85868788898a92939495969798999aa2a3a4a5a6a7a8a9aab2b3b4b5b6b7b8b9bac2c3c4c5c6c7c8c9cad2d3d4d5d6d7d8d9dae2e3e4e5e6e7e8e9ea"
+    "f2f3f4f5f6f7f8f9faffda000c03010002110311003f00c486d3daaf4369ed57a1b4f6abd0da7b53a9880c1e28ffd9"
+)
+GREY_PICTURE = bytes.fromhex(
+    "ffd8ffe000104a46494600010100000100010000ffdb004300140e0f120f0d14121012171514181e32211e1c1c1e3d2c2e243249404c4b4740464550"
+    "5a736250556d5645466488656d777b8182814e608d978c7d96737e817cffc0000b080008000801011100ffc400140001000000000000000000000000"
+    "00000003ffc4001810000203000000000000000000000000000004052231ffda0008010100003f0014e2b2a7ffd9"
+)
+PHOTO_N = fixed("photo n", N_BYTES)
+
+
+def segment(code: int, payload: bytes) -> bytes:
+    return bytes([0xFF, code]) + (len(payload) + 2).to_bytes(2, "big") + payload
+
+
+def dqt(named: int = 0, entry: int = 16) -> bytes:
+    return segment(0xDB, bytes([named]) + bytes([entry]) * 64)
+
+
+def dht(named: int, counts: bytes = b"\x00\x01", symbols: int | None = None) -> bytes:
+    return segment(0xC4, bytes([named]) + counts.ljust(16, b"\x00") + bytes(sum(counts) if symbols is None else symbols))
+
+
+def sof(high: int = 8, wide: int = 8, components: tuple[bytes, ...] = (b"\x01\x11\x00",), precision: int = 8, code: int = 0xC0) -> bytes:
+    return segment(code, bytes([precision]) + high.to_bytes(2, "big") + wide.to_bytes(2, "big") + bytes([len(components)]) + b"".join(components))
+
+
+def sos(header: bytes = b"\x01\x01\x00\x00\x3f\x00", data: bytes = b"\x12\xff\x00\x34") -> bytes:
+    return segment(0xDA, header) + data
+
+
+def photo_cases() -> list[dict[str, Value]]:
+    """Rules 61 and 62: a picture made clean or refused, a photo sealed in its box and opened again, and every refusal."""
+    soi, eoi = b"\xff\xd8", b"\xff\xd9"
+    plain = {"soi": soi, "dqt": dqt(), "dc": dht(0x00), "ac": dht(0x10), "sof": sof(), "sos": sos(), "eoi": eoi}
+
+    def picture(before: dict[str, bytes] | None = None, **changed: bytes) -> bytes:
+        """A clean picture made by hand, with parts changed, or with bytes put before one."""
+        parts = {**plain, **changed}
+        return b"".join((before or {}).get(name, b"") + part for name, part in parts.items())
+
+    def cleaned(case_id: str, description: str, given: bytes) -> dict[str, Value]:
+        return case(f"clean-{case_id}", description, "clean_photo", {"picture": given})
+
+    def unclean(case_id: str, description: str, given: bytes) -> dict[str, Value]:
+        return case(f"clean-{case_id}", description, "clean_photo", {"picture": given}, "malformed_photo")
+
+    turns = b"".join(bytes([0x55, 0xFF, 0xD0 + turn % 8]) for turn in range(10)) + b"\x55"
+    interval = segment(0xDD, b"\x00\x01")
+    thumbnail = segment(0xE0, b"JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x01\x01" + b"\x7f" * 3)
+    whole = picture()
+    three = (b"\x01\x22\x00", b"\x02\x11\x00", b"\x03\x11\x00")
+    made = [
+        cleaned("colour", "A real encoder's picture of three components loses its JFIF segment and nothing else", COLOUR_PICTURE),
+        cleaned("grey", "A real encoder's picture of one component", GREY_PICTURE),
+        cleaned("already", "A clean picture is given back byte for byte", whole),
+        cleaned("restarts", "Restart markers in turn, D0 again after D7, under an interval", picture({"dqt": interval}, sos=sos(data=turns))),
+        cleaned("jfif-thumbnail", "An APP0 holding a thumbnail is dropped", picture({"dqt": thumbnail})),
+        cleaned("jfxx", "A JFXX segment holding a second picture is dropped", picture({"dqt": segment(0xE0, b"JFXX\x00\x10" + GREY_PICTURE)})),
+        cleaned("app1", "An APP1, where a place and a camera are kept, is dropped", picture({"dqt": segment(0xE1, b"Exif\x00\x00words")})),
+        cleaned("app2", "An APP2 is dropped", picture({"sof": segment(0xE2, b"ICC_PROFILE\x00")})),
+        cleaned("app15", "An APP15 is dropped", picture({"sos": segment(0xEF, b"")})),
+        cleaned("comment", "A comment is dropped", picture({"dc": segment(0xFE, b"words")})),
+        cleaned("fill", "Fill bytes before a marker are dropped, before the end too", picture({"ac": b"\xff\xff", "eoi": b"\xff"})),
+        cleaned("after-end", "What follows the end is dropped", whole + b"MPF" + GREY_PICTURE),
+        cleaned("full-code", "A Huffman code used up whole is not over-full", picture(dc=dht(0x00, b"\x02"))),
+        cleaned("sides-512", "A picture of 512 by 512", picture(sof=sof(512, 512))),
+        cleaned("two-tables", "Two quantization tables in one segment", picture(dqt=segment(0xDB, b"\x00" + b"\x01" * 64 + b"\x01" + b"\x02" * 64))),
+        cleaned("one-component-factors", "One component alone, with factors of 4 and 4", picture(sof=sof(components=(b"\x01\x44\x00",)))),
+        cleaned("over-16384", "Clean bytes over 16384 are given, for the device to lower the quality", picture(sos=sos(data=b"\x55" * 16384))),
+        unclean("empty", "No bytes", b""),
+        unclean("png", "A PNG", b"\x89PNG\r\n\x1a\n"),
+        unclean("before-soi", "A byte before SOI", b"\x00" + whole),
+        unclean("cut-segment", "A picture cut short in a segment", whole[:20]),
+        unclean("cut-scan", "A picture cut short in its scan", whole[:-2]),
+        unclean("no-sos", "No scan", picture(sos=b"")),
+        unclean("no-data", "A scan with no data", picture(sos=sos(data=b""))),
+        unclean("two-frames", "Two frames", picture({"sos": sof()})),
+        unclean("two-scans", "Two scans", picture({"eoi": sos()})),
+        unclean("table-after-scan", "A table after the scan", picture({"eoi": dqt()})),
+        unclean("app-after-scan", "An application segment after the scan", picture({"eoi": segment(0xE1, b"words")})),
+        unclean("dnl", "A DNL, which would give the height again", picture({"eoi": segment(0xDC, b"\xff\xff")})),
+        unclean("jpg7", "A JPGn segment", picture({"sof": segment(0xF7, b"words")})),
+        unclean("reserved", "A reserved segment", picture({"sof": segment(0x02, b"words")})),
+        unclean("sof1", "An extended frame", picture(sof=sof(code=0xC1))),
+        unclean("sof2", "A progressive frame", picture(sof=sof(code=0xC2))),
+        unclean("sof9", "An arithmetic-coded frame", picture(sof=sof(code=0xC9))),
+        unclean("precision-12", "12 bits a sample", picture(sof=sof(precision=12))),
+        unclean("two-components", "Two components", picture(sof=sof(components=three[:2]), sos=sos(b"\x02\x01\x00\x02\x00\x00\x3f\x00"))),
+        unclean(
+            "four-components",
+            "Four components, each scanned",
+            picture(sof=sof(components=(b"\x01\x11\x00", *three[1:], b"\x04\x11\x00")), sos=sos(b"\x04\x01\x00\x02\x00\x03\x00\x04\x00\x00\x3f\x00")),
+        ),
+        unclean(
+            "one-id-twice",
+            "Two components of one id, each scanned",
+            picture(sof=sof(components=(three[0], three[1], three[1])), sos=sos(b"\x03\x01\x00\x02\x00\x02\x00\x00\x3f\x00")),
+        ),
+        unclean("factor-0", "A sampling factor of 0", picture(sof=sof(components=(b"\x01\x10\x00",)))),
+        unclean("factor-5", "A sampling factor of 5", picture(sof=sof(components=(b"\x01\x51\x00",)))),
+        unclean(
+            "factors-11",
+            "Three components whose factors come to 11",
+            picture(sof=sof(components=(b"\x01\x42\x00", b"\x02\x11\x00", b"\x03\x12\x00")), sos=sos(b"\x03\x01\x00\x02\x00\x03\x00\x00\x3f\x00")),
+        ),
+        unclean("fill-in-scan", "FF FF 00 in the scan: fill bytes with no marker after them", picture(sos=sos(data=b"\x55\xff\xff\x00\x55"))),
+        unclean("height-0", "A height of 0", picture(sof=sof(high=0))),
+        unclean("width-513", "A width of 513", picture(sof=sof(wide=513))),
+        unclean("dqt-16-bit", "A quantization table of 16-bit entries", picture(dqt=dqt(0x10))),
+        unclean("dqt-entry-0", "A quantization entry of 0", picture(dqt=dqt(entry=0))),
+        unclean("dqt-missing", "A quantization table the frame names, never given", picture(dqt=dqt(1))),
+        unclean("dht-over-full", "A Huffman code over-full at two bits", picture(dc=dht(0x00, b"\x01\x03"))),
+        unclean("dht-empty", "A Huffman table of no symbols", picture(dc=dht(0x00, b""))),
+        unclean("dht-id-2", "A Huffman table of id 2, beside the ones the scan names", picture({"dc": dht(0x02)})),
+        unclean("dht-missing", "A Huffman table the scan names, never given", picture(ac=dht(0x11))),
+        unclean("dht-long", "A segment longer than its contents need", picture(dc=dht(0x00, b"\x01", 2))),
+        unclean(
+            "sos-order",
+            "A scan out of the frame's order",
+            picture(sof=sof(components=three), sos=sos(b"\x03\x02\x00\x01\x00\x03\x00\x00\x3f\x00")),
+        ),
+        unclean("sos-se", "A scan that ends at 62", picture(sos=sos(b"\x01\x01\x00\x00\x3e\x00"))),
+        unclean("restart-no-interval", "A restart marker with no interval", picture(sos=sos(data=turns))),
+        unclean("restart-turn", "A restart marker out of turn", picture({"dqt": interval}, sos=sos(data=b"\x55\xff\xd1\x55"))),
+        unclean("restart-fill", "A fill byte before a restart marker in the scan", picture({"dqt": interval}, sos=sos(data=b"\x55\xff\xff\xd0\x55"))),
+        unclean("restart-undone", "An interval of 1 and then of 0: the last one counts", picture({"dqt": interval + segment(0xDD, b"\x00\x00")}, sos=sos(data=turns))),
+        unclean("dri-long", "An interval of three bytes", picture({"dqt": segment(0xDD, b"\x00\x01\x00")})),
+        unclean("length-1", "A length that doesn't count itself", picture({"dqt": b"\xff\xe1\x00\x01"})),
+        unclean("length-past", "A segment whose length passes the end", picture({"dqt": b"\xff\xe1\xff\xff"})),
+    ]
+    key, other_key = contact_key(SECRET, INVITER, INVITE), contact_key(SECRET, INVITER, OTHER_INVITE)
+    jpeg = clean_photo(GREY_PICTURE)
+    photo = {"v": 1, "from": REDEEMER, "to": INVITER, "rev": 3, "jpeg": jpeg, "at": AT}
+    removed = {name: value for name, value in photo.items() if name != "jpeg"}
+
+    def of_size(size: int) -> bytes:
+        return picture(sos=sos(data=b"\x55" * (size - len(picture(sos=sos(data=b""))))))
+
+    seal = {"key": key, "invite": INVITE, "n": PHOTO_N}
+    box = seal_contact_photo(key, INVITE, PHOTO_N, photo)
+    opening = {"key": key, "box": box, "from": REDEEMER, "to": INVITER, "invite": INVITE, "rev": 3}
+    sealed = decode_cbor(box)["sealed"]
+
+    def sealed_of(plaintext: bytes) -> bytes:
+        return photo_box_of(key, INVITE, PHOTO_N, plaintext, REDEEMER, INVITER, 3)
+
+    def refused(case_id: str, description: str, **changed: Value) -> dict[str, Value]:
+        return case(f"seal-photo-{case_id}", description, "seal_contact_photo", {**seal, "photo": {**photo, **changed}}, "malformed_photo")
+
+    def opened(case_id: str, description: str, error: str | None = None, **changed: Value) -> dict[str, Value]:
+        return case(f"open-photo-{case_id}", description, "open_contact_photo", {**opening, **changed}, error)
+
+    padded = cbor({"v": 1, "n": PHOTO_N, "sealed": bytes(16897 - len(cbor({"v": 1, "n": PHOTO_N, "sealed": b""})) - 2)})
+    if len(padded) != 16897:
+        raise SystemExit(f"the photo box of 16897 bytes is {len(padded)}")
+    card = {"v": 1, "from": REDEEMER, "to": INVITER, "rev": 3, "name": "Hamed", "creature": "hedgehog", "at": AT}
+    boxes = [
+        case("seal-photo", "A photo sealed under the contact key", "seal_contact_photo", {**seal, "photo": photo}),
+        case("seal-photo-removed", "A photo taken away: no jpeg", "seal_contact_photo", {**seal, "photo": removed}),
+        case("seal-photo-16384", "A clean JPEG of 16384 bytes", "seal_contact_photo", {**seal, "photo": {**photo, "jpeg": of_size(16384)}}),
+        refused("16385", "A clean JPEG of 16385 bytes", jpeg=of_size(16385)),
+        refused("unclean", "A picture with its application segment still in it", jpeg=GREY_PICTURE),
+        refused("empty", "A jpeg of no bytes", jpeg=b""),
+        refused("rev-0", "A photo of rev 0", rev=0),
+        refused("rev-past", "A photo of rev 2^32", rev=MAX_REV + 1),
+        refused("no-reader", "A photo always names its reader", to=NO_READER),
+        case("seal-photo-short-n", "An n of 31 bytes", "seal_contact_photo", {**seal, "n": PHOTO_N[:31], "photo": photo}, "malformed_photo"),
+        case("seal-photo-short-key", "A contact key of 31 bytes", "seal_contact_photo", {**seal, "key": key[:31], "photo": photo}, "malformed_photo"),
+        opened("whole", "A photo opens for its reader with its writer, invite and rev"),
+        opened("removed", "A photo taken away opens with no jpeg", box=seal_contact_photo(key, INVITE, PHOTO_N, removed)),
+        opened("other-to", "Opened for another reader", "bad_contact_photo", to=OTHER_REDEEMER),
+        opened("other-from", "Opened as another writer's", "bad_contact_photo", **{"from": OTHER_REDEEMER}),
+        opened("other-invite", "Opened under another invite's id", "bad_contact_photo", invite=OTHER_INVITE),
+        opened("other-rev", "Opened at another rev", "bad_contact_photo", rev=2),
+        opened("other-key", "Opened under another contact key", "bad_contact_photo", key=other_key),
+        opened("rev-0", "Opened at rev 0", "malformed_photo", rev=0),
+        opened("rev-past", "Opened at rev 2^32", "malformed_photo", rev=MAX_REV + 1),
+        opened("changed-sealed", "One byte of sealed changed", "bad_contact_photo", box=cbor({"v": 1, "n": PHOTO_N, "sealed": flip(sealed, len(sealed) - 1)})),
+        opened("short-sealed", "A sealed shorter than its tag", "bad_contact_photo", box=cbor({"v": 1, "n": PHOTO_N, "sealed": sealed[:15]})),
+        opened("card-box", "A card's box is no photo box", "bad_contact_photo", box=seal_contact_card(key, INVITE, PHOTO_N, card)),
+        opened("16897", "A box of 16897 bytes", "malformed_photo", box=padded),
+        opened("box-member", "A box with a member more", "malformed_photo", box=cbor({"v": 1, "n": PHOTO_N, "sealed": sealed, "words": 1})),
+        opened("photo-member", "A photo with a member more", "malformed_photo", box=sealed_of(cbor({**photo, "words": "hi"}))),
+        opened("photo-unclean", "A photo whose picture isn't clean", "malformed_photo", box=sealed_of(cbor({**photo, "jpeg": GREY_PICTURE}))),
+        opened("photo-other-rev", "A photo that says another rev than its box was sealed for", "bad_contact_photo", box=sealed_of(cbor({**photo, "rev": 4}))),
+        case(
+            "open-card-photo-box",
+            "A photo box is no card's box",
+            "open_contact_card",
+            {**opening, "box": seal_contact_photo(key, INVITE, PHOTO_N, removed)},
+            "bad_contact_card",
+        ),
+    ]
+    return [*made, *boxes]
+
+
 def safety_cases() -> list[dict[str, Value]]:
     """Rule 33: the safety code, six groups of five digits."""
     account, identity = fixed("safety account", ACCOUNT_BYTES), fixed("safety identity", 32)
@@ -1645,7 +2025,7 @@ def safety_cases() -> list[dict[str, Value]]:
 def build() -> dict[str, Value]:
     check_hkdf()
     check_aead()
-    cases = [*link_cases(), *key_and_proof_cases(), *card_cases(), *safety_cases()]
+    cases = [*link_cases(), *key_and_proof_cases(), *card_cases(), *safety_cases(), *photo_cases()]
     return {"$schema": "../vectors.schema.json", "spec": SPEC, "version": VERSION, "cases": [*cases, *store_cases()]}
 
 

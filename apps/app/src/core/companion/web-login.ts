@@ -49,6 +49,11 @@ export function thisPageLogin(platform: string): PageLogin {
   return pageLoginOf({ setting: webCompanionSetting(), environment: buildSettings().env, platform, address: pageAddress() });
 }
 
+/** Whether this page is the desktop app's window, by its own address (`isDesktopWindow`); false where there is no page. */
+export function inDesktopWindow(): boolean {
+  return isDesktopWindow(pageAddress());
+}
+
 function pageAddress(): PageAddress | undefined {
   const address: unknown = Reflect.get(globalThis, "location");
   if (typeof address !== "object" || address === null) {

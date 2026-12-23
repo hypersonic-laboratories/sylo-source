@@ -467,13 +467,26 @@ pure function with its tests). Elsewhere (the .deb, macOS, Windows) the opener's
     window, so none of Tauri's own commands, and none of the plugin's, reaches the page.
   - A test holds the handler, the manifest and the two capabilities to one list, another that no other capability file exists, and another
     that no capability names an `updater:` permission.
-- **Eleven more for this computer as a device** (`src-tauri/src/device.rs`, granted by `src-tauri/capabilities/device.json` beside the
+- **Twelve more for this computer as a device** (`src-tauri/src/device.rs`, granted by `src-tauri/capabilities/device.json` beside the
   update commands): `keys_generate`, `keys_sign`, `keys_hold_sign`, `keys_agree`, `lock_keep`, `lock_open`, `lock_forget` (the Locked folder's copy, kept and opened only after the presence key's check), `crypto_card_pay`, `crypto_import_pick` and
   `crypto_import_erase`, the calls of [Keys](#keys) and the crypto core that wait on the person or the system, and `link_open`, which hands one
   of the page's links to the system (a web, mail or phone address, nothing else) and waits for the system's opener, so the page learns whether
   the browser opened. The window itself loads only the app's own pages, and WebKit refuses a link's new window by that same check, so every
   link the page opens goes through this command (the app's `core/links`); `on_new_window` stays as the fallback for a window opened anyway. What the page's device code calls synchronously goes through the app's scheme
   instead ([The crypto core](#the-crypto-core)).
+  - `window_server` is the server of the person's own the window is on, which the page sends once its pin is known and at each change
+    (`{origin, group}`, or `null` for none; the app's `core/desktop/shown-server.ts`, told by the one pin state in `core/platform/storage.ts`).
+    The native side shows it where the page can't paint (`src-tauri/src/shown_server.rs`): the window's title becomes
+    `Sylo · sylo.example.com · K7MPQ` (the build's name, the address, the first group of the server's code), and the tray's menu gains
+    `Your server: sylo.example.com · K7MPQ` under its status lines, which the tooltip and the label VoiceOver reads carry after their own words.
+    The page's word is untrusted text: only an `https` origin's host and port are taken, in ASCII (an internationalised name as its
+    punycode), 80 characters at most, with no path, query, user, percent sign, control, space, bidirectional or invisible character, and the
+    group only as five of the code's characters. Anything else shows `Sylo · your server` and `Your server: its address can't be shown`,
+    never the title and tray of a window with no server. It is held in memory only, set back to none whenever the page loads again, and
+    answered for the window `main`'s own page alone. A window that was never pinned sends nothing, and its title and tray stay as they were.
+    The page is what names the server, so a script running in the page can report a false address, or none, and these show it. They show the
+    server; they stop nothing: a pin written by someone else still opens the window on their server, where only the person's noticing helps.
+    A word the native side doesn't answer (no native side yet, or a refusal) counts as not told, and goes again with the page's next pin.
 - **The first click counts.** `acceptFirstMouse` lets the click that brings the window forward reach the page as well, so a press on the egg or a
   button isn't spent on activating the window. `titleBarStyle` is Transparent, so the title bar shows the window's colour (`window_tint`); a
   PC's title bar is Windows' own, drawn in the app's light or dark.
@@ -545,10 +558,11 @@ Windows setup and uninstaller keep the app's icon: they are `tauri.conf.json`'s 
 - **The menu bar item** (`src-tauri/src/tray.rs`) is the brand's logo, drawn in code as raw RGBA (`hands/menu_bar.rs`, its numbers written by `tools/make-logo.py`, no image
   crate) and shown as a template image, so macOS draws it light or dark to suit the menu bar: its outline when idle, the filled mark while your Sylo
   acts, with a dot while an Ask waits for the person, slashed while paused. Its menu holds the status line (Ready, Working in Mail…,
-  Waiting for your OK, Paused, Offline, Not linked), a line for where the person's Sylo lives (On Cloud, On This Computer, or On and the computer's name; none while unknown), Open Sylo, Computer use settings… and Quit Sylo. Pause and Resume are on the window only. It
+  Waiting for your OK, Paused, Offline, Not linked), a line for where the person's Sylo lives (On Cloud, On This Computer, or On and the computer's name; none while unknown), the server the window is on when it is a server of the person's own (Your server: and its address, [The window](#the-window)), Open Sylo, Computer use settings… and Quit Sylo. Pause and Resume are on the window only. It
   follows the host's state as it moves. Pausing applies at once; resuming shows the window, where the host asks the person first. Computer
   use settings… shows the window and tells the page so with a fixed `sylo:menu` event, the one thing the native side ever tells it. Where
-  the host couldn't start, the menu holds Open Sylo and Quit Sylo alone. The glyph has no words, so VoiceOver reads the item's label, its
+  the host couldn't start, the menu holds Open Sylo and Quit Sylo alone, after the server's line and a separator when the window is on a server
+  of the person's own. The glyph has no words, so VoiceOver reads the item's label, its
   name and state in one line ("Sylo, Working in Mail"), kept to the state as the glyph is.
 - **Closing the window hides it** (`src-tauri/src/window.rs`, with its tests): the app leaves the Dock (the Accessory activation policy)
   while the window is hidden, and comes back to it (Regular) when the window shows, from the menu bar item, a click on the Dock icon, or
@@ -577,7 +591,9 @@ Windows setup and uninstaller keep the app's icon: they are `tauri.conf.json`'s 
   colour for Windows (`SystemUsesLightTheme`), read again whenever the icon is, at least every 30 seconds. Its menu, on a right click, holds
   the Mac's items and Check for Updates… before Quit Sylo, as a Windows app has no menu of its own to hold it: it shows the window and sends the page
   the same `sylo:menu` event (`updates`) the Mac's app menu item does. A left click opens the window. Its tooltip is the item's label ("Sylo, Ready"),
-  which Narrator reads. Where the host couldn't start, it holds Open Sylo, Check for Updates… and Quit Sylo.
+  which Narrator reads, with the server's line after it when the window is on a server of the person's own, the label cut short where both
+  would pass what Windows shows of a tooltip (127 UTF-16 units), never the address. Where the host couldn't start, it holds Open Sylo, Check for Updates… and Quit
+  Sylo, and that server's line first, with a separator under it.
 - **Closing the window hides it while the PC's host is linked** (`window::on`), as nothing else needs the app in the background there: only
   Quit Sylo then ends it. On a PC that isn't linked, closing the window quits the app as before. A second launch shows the window ([One instance](#one-instance)).
 - **Open at login** (`hands/windows/login.rs`) is a value named after the identifier under the person's own

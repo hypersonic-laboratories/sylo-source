@@ -114,7 +114,7 @@ vi.mock("@/core/platform/storage", () => ({
       world.pin = pin;
     },
   },
-  phoneRawStore: () => ({}),
+  rawStore: () => ({}),
   replaceStore: () => world.log.push("store.replace"),
   leaveStore: () => world.log.push("store.leave"),
   serverStore: () => ({ server: true }),

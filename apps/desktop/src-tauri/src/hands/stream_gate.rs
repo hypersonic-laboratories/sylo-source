@@ -45,7 +45,7 @@ impl ReadGate {
 
     fn with_scope<T>(&self, settings: &Policy, then: impl FnOnce(Scope<'_>) -> T) -> T {
         let full_disk = (self.full_disk)();
-        let unread = |path: &str| paths::unread(path, &self.home, full_disk);
+        let unread = |path: &str| paths::unread_by_person(path, &self.home, full_disk);
         let holds = |folder: &str| self.holds(settings, folder);
         then(Scope { unread: &unread, holds: &holds, others: settings.remote })
     }
@@ -74,7 +74,7 @@ impl ReadGate {
             return "not_found";
         }
         let full_disk = (self.full_disk)();
-        let unread = |path: &str| paths::unread(path, &self.home, full_disk);
+        let unread = |path: &str| paths::unread_by_person(path, &self.home, full_disk);
         if let Some(folder) = self.watcher.folder_of(session, &unread, settings.remote, exclude, now) {
             // A folder whose transcript the program has not written yet (a session just started: its registry record comes first) is a read to make again.
             let _ = folder;
@@ -214,7 +214,7 @@ impl Gate for ReadGate {
     fn attach_check(&self, session: &str, folder: &str) -> Result<String, &'static str> {
         let settings = self.settings()?;
         let (now, full_disk) = ((self.now)(), (self.full_disk)());
-        let unread = |path: &str| paths::unread(path, &self.home, full_disk);
+        let unread = |path: &str| paths::unread_by_person(path, &self.home, full_disk);
         let approved = paths::resolve(folder, std::path::Path::new(&self.home)).map_err(|_| "outside_folders")?;
         // A session a run of this host writes is the person's to attach to, as it is to type to.
         let own = self.harness.own_run_of(session).map(|own| own.folder);
@@ -494,6 +494,31 @@ mod tests {
         assert_eq!(rig.gate.state_of(&id(1)).as_deref(), Some("idle"));
         let listed = rig.gate.listing().expect("the gate lists");
         assert!(listed.iter().any(|entry| entry.session == id(1) && entry.cwd == rig.work), "{listed:?}");
+    }
+
+    // Rule 120 and change `host-every-session`: what the person's device lists and opens is every session of theirs, one in a hidden folder (where Sylo RS starts its
+    // own) and one whose folder has been removed under it among them.
+    #[test]
+    fn a_session_in_a_hidden_folder_or_a_removed_one_is_listed_and_admitted() {
+        let rig = rig();
+        let hidden = format!("{}/.sylo3-development/claude-bridge/Auto", rig.home);
+        let removed = format!("{}/work/task", rig.home);
+        for (number, folder) in [(1, &hidden), (2, &removed)] {
+            fs::create_dir_all(folder).expect("a folder");
+            transcript(&rig.claude, number, folder);
+        }
+        record(&rig, &rig.claude, 2, &removed);
+        fs::remove_dir_all(&removed).expect("removed");
+        let listed = rig.gate.listing().expect("lists");
+        for (number, folder, state) in [(1, &hidden, "ended"), (2, &removed, "idle")] {
+            assert!(listed.iter().any(|entry| entry.session == id(number) && entry.cwd == *folder && entry.status == state), "{number}: {listed:?}");
+            assert_eq!(rig.gate.admit(&id(number), None).expect("admitted").state, state);
+        }
+        // The Library is still never looked at.
+        let library = format!("{}/Library/x", rig.home);
+        fs::create_dir_all(&library).expect("a folder");
+        transcript(&rig.claude, 3, &library);
+        assert_eq!(rig.gate.admit(&id(3), None).err(), Some("denied"));
     }
 
     // The plane asks for the list each second; a clock the test moves stands for the minutes.

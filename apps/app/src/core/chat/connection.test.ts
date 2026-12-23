@@ -201,7 +201,15 @@ describe("a token the edge may have refused", () => {
     readonly sockets: HangingSocket[];
   }
 
-  function phone(options: { readonly refuses?: (token: string) => boolean; readonly viaHome?: boolean; readonly probeHangs?: () => boolean } = {}) {
+  function phone(
+    options: {
+      readonly refuses?: (token: string) => boolean;
+      readonly viaHome?: boolean;
+      readonly probeHangs?: () => boolean;
+      /** The desktop window's: the browser's network events, which say nothing while only the server is away; and a probe or none. */
+      readonly window?: { readonly probes: boolean };
+    } = {},
+  ) {
     const w: PhoneWorld = { online: true, held: Held, renewals: 0, offered: [], sockets: [] };
     const connection = new Connection({
       url: "wss://edge.example.com/connect",
@@ -222,7 +230,10 @@ describe("a token the edge may have refused", () => {
           w.held = undefined;
         }
       },
-      probe: () => (options.probeHangs?.() === true ? new Promise<never>(() => undefined) : Promise.resolve(w.online ? "reached" : "failed")),
+      ...(options.window?.probes === false
+        ? {}
+        : { probe: () => (options.probeHangs?.() === true ? new Promise<never>(() => undefined) : Promise.resolve(w.online ? "reached" : "failed")) }),
+      ...(options.window === undefined ? {} : { network: { subscribe: () => () => undefined } }),
       session: new ChatSession({ afterSeq: 0, newId: () => "id" }),
       onStep: () => undefined,
       onStatus: () => undefined,
@@ -331,6 +342,37 @@ describe("a token the edge may have refused", () => {
     expect(w.offered.at(-1)).toBe("fresh-1");
     expect(w.sockets.at(-1)?.readyState).toBe(0);
     connection.stop();
+  });
+
+  /** A server's restart with the window open: the server away for twenty seconds, back taking no token from before; the computer's network up all along. */
+  async function restartWith(probes: boolean) {
+    const refused = new Set<string>();
+    const { w, connection } = phone({ refuses: (token) => refused.has(token), window: { probes } });
+    connection.start();
+    await vi.advanceTimersByTimeAsync(3_500);
+    w.sockets[0]?.accept();
+    await vi.advanceTimersByTimeAsync(10_000);
+    w.online = false;
+    refused.add(Held);
+    w.sockets[0]?.drop(1006);
+    await vi.advanceTimersByTimeAsync(20_000);
+    w.online = true;
+    await vi.advanceTimersByTimeAsync(3_000);
+    connection.stop();
+    return w;
+  }
+
+  // Breaks if the desktop window pinned to a server asks no health check: it would offer the refused token until its last minute, out of its Sylo
+  it("in the desktop window pinned to a server, renews once and opens with the new token within seconds of the server's return", async () => {
+    const w = await restartWith(true);
+    expect(w.renewals).toBe(1);
+    expect(w.offered.at(-1)).toBe("fresh-1");
+  });
+
+  it("in a window that asks no health check, as a page on Sylo's own servers, the token is offered again and nothing is renewed", async () => {
+    const w = await restartWith(false);
+    expect(w.renewals).toBe(0);
+    expect(w.offered.at(-1)).toBe(Held);
   });
 });
 

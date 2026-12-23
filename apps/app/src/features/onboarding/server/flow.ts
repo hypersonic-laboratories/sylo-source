@@ -5,6 +5,7 @@
 import type { Environment } from "@/core/config/endpoints";
 import type { RotationStake } from "@/core/device/this-device";
 import { type ProvenPin, type ProvenServer, pinOf, type ServerCore } from "@/core/server/core";
+import type { ServerOpening } from "@/core/server/entry";
 import type { LeftServer, Pin } from "@/core/server/pin";
 import { askProof, type ProofOutcome } from "@/core/server/proof";
 import { problemOf, type ServerProblem } from "@/core/server/speaks";
@@ -46,6 +47,18 @@ export type ServerView =
       readonly tried?: "busy" | "unreachable";
     }
   /**
+   * Leave this server, asked from the sign-in screen's label in the desktop window, whose web build has no system alert: what leaving does, then
+   * Leave or Cancel. `stopped`, `anyway` and `stake` as on the stop screen, once a leave asked here stopped.
+   */
+  | {
+      readonly step: "leave";
+      readonly origin: string;
+      readonly busy: boolean;
+      readonly stopped?: LeaveStop;
+      readonly anyway?: true;
+      readonly stake?: RotationStake;
+    }
+  /**
    * Leave anyway, asked after a leave stopped (`why`): what it does, said before it is done, and the person's confirmation or Cancel.
    * `failed`: it was confirmed and couldn't finish.
    */
@@ -60,6 +73,18 @@ export type ServerView =
 
 /** The stop screen's view. */
 type StopView = Extract<ServerView, { readonly step: "changed" }>;
+
+/** The leave step's view. */
+type LeaveView = Extract<ServerView, { readonly step: "leave" }>;
+
+/** What a leave that stopped says: why, and the owner's word on leaving anyway and what a kept rotation puts at stake. */
+type Stopped = { readonly stopped: LeaveStop; readonly anyway?: true; readonly stake?: RotationStake };
+
+/** The stop screen as it stands, without the line the last Try again left. */
+function untried(view: StopView): StopView {
+  const { tried: _before, ...stop } = view;
+  return stop;
+}
 
 export interface ServerFlowDeps {
   readonly environment: Environment;
@@ -80,6 +105,40 @@ export interface ServerFlowDeps {
   readonly leaveAnyway: () => Promise<void>;
   /** Cancel on a confirmation the screen was opened on: back where the person came from. */
   readonly close: () => void;
+}
+
+/** What the screen knows, as it opens, of the install's last proof and of a leave that stopped on this run. */
+export interface OpeningFacts {
+  /** The other key's fingerprint, only as the core reported it with a refusal (`server_changed`), which the gate hands on whole. */
+  readonly shown?: string | undefined;
+  /** The owner's last stopped leave on this run (session/owner.ts `leaveStopped`): its code and what a kept rotation puts at stake. */
+  readonly stopped?: { readonly code: string; readonly stake: RotationStake } | undefined;
+}
+
+/**
+ * The view the server screen opens on, from how it was opened (core/server/entry.ts) on an install pinned to `pin`: the stop screen, Leave anyway's
+ * confirmation, or the desktop window's leave step. The address field otherwise, and always with no pin.
+ */
+export function openingView(opening: ServerOpening, pin: Pin | undefined, facts: OpeningFacts = {}): ServerView | undefined {
+  if (pin === undefined) {
+    return undefined;
+  }
+  switch (opening) {
+    case "stop":
+      return { step: "changed", origin: pin.origin, pinned: pin.fingerprint, busy: false, ...(facts.shown === undefined ? {} : { shown: facts.shown }) };
+    case "leave-anyway":
+      return {
+        step: "leave-anyway",
+        origin: pin.origin,
+        why: leaveStopOf({ code: facts.stopped?.code }),
+        stake: facts.stopped?.stake ?? "unknown",
+        busy: false,
+      };
+    case "leave":
+      return { step: "leave", origin: pin.origin, busy: false };
+    default:
+      return undefined;
+  }
 }
 
 /**
@@ -205,26 +264,43 @@ export class ServerFlow {
     const view = this.#view;
     if (view.step !== "changed" || view.busy) return;
     // what the last Try again met is no longer the news: the leave says its own
-    const { tried: _before, ...stop } = view;
+    const stop = untried(view);
     this.#set({ ...stop, busy: true });
-    await this.#deps.leave().catch((error: unknown) => {
-      const said = this.#deps.stopped?.();
-      this.#set({
-        ...stop,
-        busy: false,
-        stopped: leaveStopOf(error),
-        ...(said?.anyway === true ? { anyway: true as const } : {}),
-        ...(said === undefined ? {} : { stake: said.stake }),
-      });
-    });
+    await this.#deps.leave().catch((error: unknown) => this.#set({ ...stop, busy: false, ...this.#stoppedBy(error) }));
+  }
+
+  /** The leave step's Leave: the same leave as the stop screen's. One that stops says why here, and offers Leave anyway where the owner does. */
+  async confirmLeave(): Promise<void> {
+    const view = this.#view;
+    if (view.step !== "leave" || view.busy) return;
+    // a reason from a leave before is not this one's: none shows while it runs
+    const asked: LeaveView = { step: "leave", origin: view.origin, busy: false };
+    this.#set({ ...asked, busy: true });
+    await this.#deps.leave().catch((error: unknown) => this.#set({ ...asked, ...this.#stoppedBy(error) }));
+  }
+
+  /** The leave step's Cancel: nothing is left, and the screen goes back where the person came from. */
+  cancelLeave(): void {
+    const view = this.#view;
+    if (view.step !== "leave" || view.busy) return;
+    this.#deps.close();
+  }
+
+  /** What a leave that stopped with `error` says, by the device's code and the owner's word on it. */
+  #stoppedBy(error: unknown): Stopped {
+    const said = this.#deps.stopped?.();
+    return {
+      stopped: leaveStopOf(error),
+      ...(said?.anyway === true ? { anyway: true as const } : {}),
+      ...(said === undefined ? {} : { stake: said.stake }),
+    };
   }
 
   /** "Leave anyway" under a leave that stopped: the confirmation, which says what it does. Nothing is done until it is confirmed. */
   askLeaveAnyway(): void {
     const view = this.#view;
-    if (view.step !== "changed" || view.busy || view.stopped === undefined || view.anyway !== true) return;
-    const { tried: _before, ...stop } = view;
-    this.#asked = stop;
+    if ((view.step !== "changed" && view.step !== "leave") || view.busy || view.stopped === undefined || view.anyway !== true) return;
+    this.#asked = view.step === "changed" ? untried(view) : view;
     this.#set({ step: "leave-anyway", origin: view.origin, why: view.stopped, stake: view.stake ?? "unknown", busy: false });
   }
 

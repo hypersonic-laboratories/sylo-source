@@ -11,7 +11,12 @@ vi.mock("react-native", () => ({ AppState: { addEventListener: () => ({ remove: 
 // biome-ignore-end lint/style/useNamingConvention: the modules' own names
 vi.mock("../../core/diagnostics/start.ts", () => ({ chatObserver: undefined }));
 // a phone asks the edge's health check while its socket isn't open: no network here
-vi.mock("../../core/chat/health.ts", () => ({ healthUrlOf: () => undefined, healthCheck: () => undefined, healthProbe: () => undefined }));
+vi.mock("../../core/chat/health.ts", () => ({
+  healthUrlOf: () => undefined,
+  healthCheck: () => undefined,
+  healthProbe: () => undefined,
+  chatProbe: () => undefined,
+}));
 vi.mock("../../core/app-presence-platform.ts", async () => {
   const { createAppPresence } = await import("../../core/app-presence.ts");
   return {

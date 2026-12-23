@@ -93,6 +93,7 @@ import { placeForCode } from "@/core/pairing/open-approvers";
 import type { PairingSources } from "@/core/pairing/use-pairing";
 import { ContactsClient } from "@/core/people/contacts-client";
 import { createPeople } from "@/core/people/people";
+import { photoShelf } from "@/core/people/photo-shelf";
 import { startPinKeeper } from "@/core/people/pin-keeper";
 import { blocksTellSylo } from "@/core/people/told-blocks";
 import {
@@ -101,7 +102,7 @@ import {
   installPins,
   leaveStore,
   leavesKept,
-  phoneRawStore,
+  rawStore,
   replaceStore,
   serverStore,
   sharesPhone,
@@ -423,7 +424,7 @@ class SessionOwner {
     // only the pinned server's own newer word: a proof under another key never reaches here, and is never written over the pin if it did
     if (this.#install?.pin !== pin || server.keyId !== pin.keyId || server.identity !== pin.identity) return;
     const next = pinOf(pin.env, server).pin;
-    await savePin(phoneRawStore(), next).catch(() => undefined);
+    await savePin(rawStore(), next).catch(() => undefined);
     installPins.adopt(next);
     this.server.set(next);
   }
@@ -473,7 +474,7 @@ class SessionOwner {
     const server = serverStore(pin.keyId);
     await forgetCredential(server);
     await forgetPendingSignIn(server);
-    await savePin(phoneRawStore(), pin);
+    await savePin(rawStore(), pin);
     this.#rebuild(pin);
   };
 
@@ -487,7 +488,7 @@ class SessionOwner {
     if (was === undefined || was.keyId !== pin.keyId || was.identity !== pin.identity) {
       throw new Error("an address change keeps the server's key");
     }
-    await savePin(phoneRawStore(), pin);
+    await savePin(rawStore(), pin);
     this.#rebuild(pin);
   };
 
@@ -527,7 +528,7 @@ class SessionOwner {
   };
 
   /**
-   * Leaves the server anyway: only after a leave stopped at its devices on this run, and only as the person confirmed on this phone (the
+   * Leaves the server anyway: only after a leave stopped at its devices on this run, and only as the person confirmed on this device (the
    * stop screen's or the sign-in screen's confirmation, opened by nothing else). Every device goes with its keys, a key rotation it hadn't seen
    * through included, and one that doesn't open by its record's tag (this-device.ts `forgetHereAnyway`); then the rest as a leave, the pin last.
    */
@@ -554,7 +555,7 @@ class SessionOwner {
     await eraseServerNamespace();
     wipeNoticeKeys();
     await releaseHostSession().catch(() => undefined);
-    const raw = phoneRawStore();
+    const raw = rawStore();
     await saveLeft(raw, { origin: pin.origin, fingerprint: pin.fingerprint });
     await forgetPin(raw);
     this.#rebuild(undefined, leaveStore);
@@ -1259,6 +1260,7 @@ function accountBody(h: Hooks, o: SessionOwner, install: Install) {
       ...source,
       store,
       linkHost: linkHostFor(endpoints.value.env),
+      photos: photoShelf,
       client: () => contactsRef.current,
       ...(chat === undefined ? {} : { chat }),
     });

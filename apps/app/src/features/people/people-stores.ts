@@ -13,11 +13,12 @@
 import { createStore, type StoreApi } from "zustand/vanilla";
 import { CARD_CREATURES, type CardCreature, drawnCreature } from "@/core/people/contact-store";
 import type { Label } from "@/core/people/link-records";
-import { cardNameProblem, type MyCard, type People, type PeopleView, type SafetyCode } from "@/core/people/people";
+import { cardNameProblem, type MyCard, type MyPhoto, type People, type PeopleView, type SafetyCode } from "@/core/people/people";
 import { INVITE_WORDS } from "./invite-words";
 import { PAGE_WORDS } from "./page-link-words";
 import { cardBirthday } from "./people-model";
-import { cardProblem, changeProblem, inviteProblem, PEOPLE_WORDS } from "./people-words";
+import { cardProblem, changeProblem, inviteProblem, PEOPLE_WORDS, photoProblem } from "./people-words";
+import type { EncodePhoto } from "./photo-choose";
 
 export type Say = (text: string, options?: { readonly assertive?: boolean }) => void;
 const quiet: Say = () => undefined;
@@ -182,7 +183,7 @@ export interface ContactPageState {
   /** The label the person just chose, shown until the read has it; put back when the change fails. */
   readonly label: Label | undefined;
   readonly confirming: ContactAct | undefined;
-  readonly busy: ContactAct | "label" | "page" | undefined;
+  readonly busy: ContactAct | "label" | "page" | "disc" | undefined;
   readonly error: string | undefined;
   /** Removed or blocked from here: the page goes back. */
   readonly left: boolean;
@@ -191,6 +192,8 @@ export interface ContactPageState {
   start(): () => void;
   again(): void;
   setLabel(label: Label): Promise<void>;
+  /** Hides their photo on the person's own devices, or shows it again. */
+  hidePhoto(hide: boolean): Promise<void>;
   pick(open: boolean): void;
   /** Links the Mepedia page of `ref` (./page-link.ts `pageRef`), or unlinks it with `undefined`: the page itself never changes. */
   linkPage(ref: string | undefined, page?: string): Promise<void>;
@@ -277,6 +280,14 @@ export function createContactPage(people: People, id: string, { say = quiet }: {
           failed(answer.code);
         }
       },
+      hidePhoto: async (hide) => {
+        if (get().busy !== undefined) return;
+        put({ busy: "disc", error: undefined });
+        const answer = await people.hidePhoto(id, hide).catch(thrown);
+        put({ busy: undefined });
+        if (!answer.ok) failed(answer.code);
+        else if (live) say(hide ? PEOPLE_WORDS.photoHidden() : PEOPLE_WORDS.photoShown());
+      },
       ask: (act) => put({ confirming: act, error: undefined }),
       confirm: async (act, name) => {
         if (get().busy !== undefined) return;
@@ -317,12 +328,21 @@ export interface CardPageState {
   readonly saving: boolean;
   readonly saved: boolean;
   readonly code: SafetyCode | undefined;
+  /** The person's own account, once read: what their disc's gradient is picked by; empty when it couldn't be, so there is a disc all the same. */
+  readonly account: string | undefined;
+  /** Their photo and whether this device changes it, once read; a change under way; and what went wrong with one. */
+  readonly photo: MyPhoto | undefined;
+  readonly photoBusy: boolean;
+  readonly photoError: string | undefined;
   start(): () => void;
   /** The profile's name and creature, as they're known: they fill the form until the card is read or the person typed. */
   profile(name: string | undefined, creature: string): void;
   heard(details: DetailsBirthday): void;
   change(form: CardForm): void;
   save(): Promise<void>;
+  /** Asks for a picture with `choose` and saves it as their photo, at once: Save is for the rest of the card. */
+  changePhoto(choose: () => Promise<EncodePhoto | undefined>): Promise<void>;
+  removePhoto(): Promise<void>;
 }
 
 /** The birthday a share sends: Personal info's once it's read (none there, none sent); before that, the one the card already shares. */
@@ -339,6 +359,33 @@ export function createCardPage(people: People, { say = quiet }: { readonly say?:
     const put = (next: Partial<CardPageState>) => {
       if (live) set(next);
     };
+    const readPhoto = async () => {
+      const photo = await people.myPhoto().catch(() => undefined);
+      if (photo !== undefined) put({ photo });
+    };
+    /** One change of the photo at a time; `encode` undefined takes it away. */
+    const keepPhoto = async (ask: () => Promise<{ readonly encode: EncodePhoto | undefined } | undefined>) => {
+      if (get().photoBusy) return;
+      put({ photoBusy: true, photoError: undefined });
+      let answer: Answer | undefined;
+      let removed = false;
+      try {
+        const asked = await ask();
+        // the chooser was closed with nothing chosen
+        if (asked !== undefined) {
+          removed = asked.encode === undefined;
+          answer = await people.setMyPhoto(asked.encode).catch(thrown);
+        }
+      } catch {
+        answer = { ok: false, code: "unreadable_photo" };
+      }
+      if (answer?.ok === true) await readPhoto();
+      const text = answer?.ok === false ? photoProblem(answer.code) : undefined;
+      put({ photoBusy: false, photoError: text });
+      if (!live || answer === undefined) return;
+      if (text !== undefined) say(text, { assertive: true });
+      else say(removed ? PEOPLE_WORDS.photoRemoved() : PEOPLE_WORDS.photoSaved());
+    };
     return {
       kept: "reading",
       form: { name: "", creature: CARD_CREATURES[0], shareBirthday: false },
@@ -349,8 +396,13 @@ export function createCardPage(people: People, { say = quiet }: { readonly say?:
       saving: false,
       saved: false,
       code: undefined,
+      account: undefined,
+      photo: undefined,
+      photoBusy: false,
+      photoError: undefined,
       start: () => {
         live = true;
+        void readPhoto();
         void people.myCard().then(
           (card) => {
             const { form, typed } = get();
@@ -362,6 +414,10 @@ export function createCardPage(people: People, { say = quiet }: { readonly say?:
             });
           },
           () => put({ kept: undefined }),
+        );
+        void people.account().then(
+          (account) => put({ account: account ?? "" }),
+          () => put({ account: "" }),
         );
         void people.ownSafetyCode().then(
           (code) => put({ code }),
@@ -384,6 +440,12 @@ export function createCardPage(people: People, { say = quiet }: { readonly say?:
         const typed = get().typed || form.name !== get().form.name;
         put({ form, typed, ...(get().nameError !== undefined && cardNameProblem(form.name) === undefined ? { nameError: undefined } : {}) });
       },
+      changePhoto: (choose) =>
+        keepPhoto(async () => {
+          const encode = await choose();
+          return encode === undefined ? undefined : { encode };
+        }),
+      removePhoto: () => keepPhoto(async () => ({ encode: undefined })),
       save: async () => {
         const state = get();
         if (state.saving) return;

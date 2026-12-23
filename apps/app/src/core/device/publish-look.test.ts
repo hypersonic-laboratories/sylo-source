@@ -24,15 +24,23 @@ const TARGET: BackendTarget = {
 };
 
 /** A phone held as the app holds it, with the look stood in for by `answers` in turn (published once they run out). */
-function held(answers: (Published | Error)[] | undefined, options: { peers?: boolean } = {}) {
+function held(answers: (Published | Error)[] | undefined, options: { peers?: boolean; slow?: boolean; stuck?: boolean } = {}) {
   const clock = { now: NOW };
   const looks: AppDevice[] = [];
   const told: string[] = [];
+  let answer = (): void => undefined;
+  const answered = options.slow === true ? new Promise<void>((resolve) => (answer = resolve)) : Promise.resolve();
   const store = memoryStore();
   const keys = fakeKeys();
   const current = new CurrentDevice({
-    open: () => AppDevice.open(store, "staging", { now: () => clock.now, crypto, keys }),
-    move: async (device) => ({ ok: true, device }),
+    open: async () => {
+      const device = await AppDevice.open(store, "staging", { now: () => clock.now, crypto, keys });
+      if (options.stuck === true && device !== undefined) {
+        Object.defineProperty(device, "movable", { value: true });
+      }
+      return device;
+    },
+    move: async (device) => (options.stuck === true ? { ok: false, failure: "network" } : { ok: true, device }),
     now: () => clock.now,
     ...(options.peers === true ? { peers: true } : {}),
     ...(answers === undefined
@@ -40,6 +48,7 @@ function held(answers: (Published | Error)[] | undefined, options: { peers?: boo
       : {
           publish: async (device: AppDevice) => {
             looks.push(device);
+            await answered;
             const next = answers.shift() ?? { state: "published" as const };
             if (next instanceof Error) {
               throw next;
@@ -56,7 +65,7 @@ function held(answers: (Published | Error)[] | undefined, options: { peers?: boo
     await new Promise((resolve) => setTimeout(resolve, 5));
     return device;
   };
-  return { current, clock, looks, told, ready };
+  return { current, clock, looks, told, ready, answer: () => answer() };
 }
 
 describe("the look at the account's line and card", () => {
@@ -159,6 +168,78 @@ describe("the look at the account's line and card", () => {
     const h = held([new TypeError("boom")]);
     expect(await h.ready()).toBeDefined();
     expect(h.told).toEqual(["record:threw:TypeError"]);
+  });
+
+  it("looks now for a person who asks, whatever wait is on, and gives what it came to", async () => {
+    const h = held([
+      { state: "waiting", why: "cancelled", again: 86_400_000 },
+      { state: "waiting", why: "cores" },
+    ]);
+    await h.ready();
+    expect(await h.current.publishNow(TARGET)).toEqual({ state: "waiting", why: "cores" });
+    expect(h.looks).toHaveLength(2);
+    expect(await h.current.publishNow(TARGET)).toEqual({ state: "published" });
+    expect(h.looks).toHaveLength(3);
+  });
+
+  it("asked before any look ran, or while one runs, gives that look's outcome and starts no second one", async () => {
+    const h = held([{ state: "waiting", why: "cancelled", again: 86_400_000 }]);
+    expect(await h.current.publishNow(TARGET)).toMatchObject({ why: "cancelled" });
+    expect(h.looks).toHaveLength(1);
+    // one under way: the check is on screen when the person taps
+    const again = held([{ state: "waiting", why: "cancelled", again: 86_400_000 }], { slow: true });
+    await again.ready();
+    expect(again.looks).toHaveLength(1);
+    const asked = again.current.publishNow(TARGET);
+    again.answer();
+    expect(await asked).toMatchObject({ why: "cancelled" });
+    expect(again.looks).toHaveLength(1);
+  });
+
+  it("two asks at once share one look", async () => {
+    const h = held([{ state: "waiting", why: "network" }]);
+    const both = await Promise.all([h.current.publishNow(TARGET), h.current.publishNow(TARGET)]);
+    expect(both).toEqual([
+      { state: "waiting", why: "network" },
+      { state: "waiting", why: "network" },
+    ]);
+    expect(h.looks).toHaveLength(1);
+  });
+
+  it("two asks at once share one look and its answer while a wait holds the background's back", async () => {
+    const h = held([
+      { state: "waiting", why: "cancelled", again: 86_400_000 },
+      { state: "waiting", why: "cores" },
+    ]);
+    await h.ready();
+    const both = await Promise.all([h.current.publishNow(TARGET), h.current.publishNow(TARGET)]);
+    expect(both).toEqual([
+      { state: "waiting", why: "cores" },
+      { state: "waiting", why: "cores" },
+    ]);
+    expect(h.looks).toHaveLength(2);
+  });
+
+  it("a call of the app's meanwhile starts no look beside the one asked for", async () => {
+    const h = held([{ state: "waiting", why: "cores" }], { slow: true });
+    const asked = h.current.publishNow(TARGET);
+    await h.ready();
+    h.clock.now += 86_400_000;
+    await h.ready();
+    expect(h.looks).toHaveLength(1);
+    h.answer();
+    expect(await asked).toEqual({ state: "waiting", why: "cores" });
+  });
+
+  it("signs nothing with keys that are still to move", async () => {
+    const h = held([], { stuck: true });
+    expect(await h.current.publishNow(TARGET)).toEqual({ state: "waiting", why: "moving" });
+    expect(h.looks).toEqual([]);
+  });
+
+  it("asked in a build that publishes nothing, does nothing; one that throws gives nothing", async () => {
+    expect(await held(undefined).current.publishNow(TARGET)).toBeUndefined();
+    expect(await held([new Error("gone")]).current.publishNow(TARGET)).toBeUndefined();
   });
 });
 

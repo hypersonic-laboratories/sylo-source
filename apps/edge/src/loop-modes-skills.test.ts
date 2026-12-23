@@ -8,9 +8,10 @@ import type { InstalledSkill } from "@sylo/loop/mode-skills";
 import { type ScriptedModel, scriptedModel, textOf } from "@sylo/loop/testing";
 import { PROTOCOL_MINOR } from "@sylo/protocol/client/frames";
 import { DEV_APP_ORIGIN } from "@sylo/protocol/deployments-dev";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { skillHintFor } from "./loop-wiring.ts";
 import type { Sylo } from "./sylo.ts";
+import { holdClock, releaseClock } from "./test-clock.ts";
 import { connect } from "./test-device.ts";
 
 const model = vi.hoisted(() => ({ streamFn: undefined as StreamFn | undefined }));
@@ -20,7 +21,10 @@ const modes = { ...env, SYLO: (env as unknown as { SYLO_MODES: typeof env.SYLO }
 const stubOf = (name: string): DurableObjectStub<Sylo> => modes.SYLO.get(modes.SYLO.idFromName(name));
 const REFUSED = "follows the skill";
 
+// The Hub's skills are read from the seed, whose head lives 30 days: the clock is held at its signing, not at the day the tests run.
+beforeEach(() => holdClock());
 afterEach(() => {
+  releaseClock();
   vi.restoreAllMocks();
   model.streamFn = undefined;
 });

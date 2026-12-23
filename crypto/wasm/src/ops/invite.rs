@@ -5,13 +5,16 @@
 //!
 //! A contact card's box is sealed and opened by a phone alone (rule 51: only a phone makes an invite, joins or completes a link, and a web
 //! device changes nothing of a person's contacts), so its calls are native instances' only, which leaves the card's name tables (NFC) out
-//! of the module every Worker loads. A box's `n` is drawn here for every box, never taken from the caller.
+//! of the module every Worker loads. So are a contact photo's (people spec 1.7, rules 61 and 62). A box's `n` is drawn here for every box,
+//! never taken from the caller.
 
 #[cfg(not(target_arch = "wasm32"))]
 use sylo_crypto_core::Code;
 #[cfg(not(target_arch = "wasm32"))]
 use sylo_crypto_core::contact::{self, ContactCard};
 use sylo_crypto_core::invite;
+#[cfg(not(target_arch = "wasm32"))]
+use sylo_crypto_core::photo::{self, ContactPhoto};
 #[cfg(not(target_arch = "wasm32"))]
 use sylo_crypto_core::random::Random;
 
@@ -102,6 +105,44 @@ pub(super) fn card(operation: &str, args: Args<'_>, random: &mut dyn Random) -> 
             let (from, to, invite) = (args.bytes("from")?, args.bytes("to")?, args.bytes("invite")?);
             let card = contact::open(args.bytes("key")?, args.bytes("box")?, from, to, invite, args.uint("rev")?)?;
             Ok(results([("card", card_tape(&card)?)]))
+        }
+        _ => Err(unknown(operation)),
+    }
+}
+
+/// A photo as the caller gives it (rule 61): `from`, `to`, `rev`, `at` and `jpeg`, null for none.
+#[cfg(not(target_arch = "wasm32"))]
+fn photo_of(given: Args<'_>) -> Result<ContactPhoto, Fault> {
+    let account = |name: &str| given.bytes(name).and_then(|bytes| <[u8; 32]>::try_from(bytes).map_err(|_| Fault::from(Code::MalformedPhoto)));
+    Ok(ContactPhoto {
+        from: account("from")?,
+        to: account("to")?,
+        rev: given.uint("rev")?,
+        jpeg: given.optional_bytes("jpeg")?.map(<[u8]>::to_vec),
+        at: given.uint("at")?,
+    })
+}
+
+/// A contact photo's calls (rules 61 and 62): native instances only.
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn photo(operation: &str, args: Args<'_>, random: &mut dyn Random) -> Result<Tape, Fault> {
+    match operation {
+        "contact_photo.clean" => Ok(results([("jpeg", Tape::bytes(&photo::clean(args.bytes("picture")?)?))])),
+        "contact_photo.seal" => {
+            let given = photo_of(args.map("photo")?)?;
+            Ok(results([("box", Tape::bytes(&photo::seal(args.bytes("key")?, args.bytes("invite")?, &given, random)?))]))
+        }
+        "contact_photo.open" => {
+            let (from, to, invite) = (args.bytes("from")?, args.bytes("to")?, args.bytes("invite")?);
+            let opened = photo::open(args.bytes("key")?, args.bytes("box")?, from, to, invite, args.uint("rev")?)?;
+            let photo = results([
+                ("from", Tape::bytes(&opened.from)),
+                ("to", Tape::bytes(&opened.to)),
+                ("rev", int(opened.rev)?),
+                ("jpeg", opened.jpeg.as_deref().map_or(Tape::Null, Tape::bytes)),
+                ("at", int(opened.at)?),
+            ]);
+            Ok(results([("photo", photo)]))
         }
         _ => Err(unknown(operation)),
     }

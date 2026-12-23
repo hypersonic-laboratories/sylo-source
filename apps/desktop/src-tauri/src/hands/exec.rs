@@ -1406,6 +1406,11 @@ mod executors {
         InPlace,
     }
 
+    // Whether this call is the person's own act on a session they name, which reaches it in whatever folder it works (`Op::on_own_session`).
+    fn on_own_session(run: &Run<'_>) -> bool {
+        crate::hands::ops::find(&run.call.op).is_some_and(|op| op.on_own_session(run.args()))
+    }
+
     // The session a fork carries on: among the sessions the settings reach, in the very folder the run starts in, with its transcript there, and, if its program runs,
     // with every folder it added one the person lets this host change (rule 109).
     // `copy` is the mode of a copy of a session, which a running session may have; none is the check of a session carried on as itself, which only an ended one passes (the
@@ -1413,8 +1418,9 @@ mod executors {
     fn carried(run: &Run<'_>, session: &str, folder: &str, copy: Option<Mode>, typed: bool) -> Result<Resumable, Ran> {
         let (watcher, exclude, home, full_disk) = sessions_taking(run)?;
         let settings = run.settings();
-        let unread = |path: &str| paths::unread(path, home, full_disk);
-        let holds = |place: &str| policy::reaches_sessions(settings, home, place, OpClass::Change, |v| v != Verdict::Deny);
+        let own = on_own_session(run);
+        let unread = |path: &str| paths::unread_session(own, path, home, full_disk);
+        let holds = |place: &str| policy::reaches_session(own, settings, home, place, OpClass::Change, |v| v != Verdict::Deny);
         let added = |place: &str| policy::reaches_sessions(settings, home, place, OpClass::Change, |v| v == Verdict::Allow);
         let live = copy.map(|_| &added as &dyn Fn(&str) -> bool);
         let resumable = watcher
@@ -2633,8 +2639,9 @@ mod executors {
             return Ran::Refused { code: Code::Held, detail: None };
         }
         let settings = run.settings();
-        let unread = |path: &str| paths::unread(path, home, full_disk);
-        let holds = |folder: &str| policy::reaches_sessions(settings, home, folder, OpClass::Change, |v| v != Verdict::Deny);
+        let own = on_own_session(run);
+        let unread = |path: &str| paths::unread_session(own, path, home, full_disk);
+        let holds = |folder: &str| policy::reaches_session(own, settings, home, folder, OpClass::Change, |v| v != Verdict::Deny);
         if let Err(stop) = run.may_commit() {
             return stopped(stop);
         }
@@ -2688,8 +2695,9 @@ mod executors {
             return Ran::Refused { code: Code::Held, detail: None };
         }
         let settings = run.settings();
-        let unread = |path: &str| paths::unread(path, home, full_disk);
-        let holds = |folder: &str| policy::reaches_sessions(settings, home, folder, OpClass::Change, |v| v != Verdict::Deny);
+        let own = on_own_session(run);
+        let unread = |path: &str| paths::unread_session(own, path, home, full_disk);
+        let holds = |folder: &str| policy::reaches_session(own, settings, home, folder, OpClass::Change, |v| v != Verdict::Deny);
         if let Err(stop) = run.may_commit() {
             return stopped(stop);
         }
@@ -2735,8 +2743,9 @@ mod executors {
             return Ran::Refused { code: Code::Held, detail: None };
         }
         let settings = run.settings();
-        let unread = |path: &str| paths::unread(path, home, full_disk);
-        let holds = |folder: &str| policy::reaches_sessions(settings, home, folder, OpClass::Change, |v| v != Verdict::Deny);
+        let own = on_own_session(run);
+        let unread = |path: &str| paths::unread_session(own, path, home, full_disk);
+        let holds = |folder: &str| policy::reaches_session(own, settings, home, folder, OpClass::Change, |v| v != Verdict::Deny);
         if let Err(stop) = run.may_commit() {
             return stopped(stop);
         }
@@ -3008,10 +3017,11 @@ mod executors {
             return Ran::Refused { code: Code::NotAllowed, detail: Some("moved") };
         };
         let settings = run.settings();
-        let unread = |path: &str| paths::unread(path, home, full_disk);
+        let own = on_own_session(run);
+        let unread = |path: &str| paths::unread_session(own, path, home, full_disk);
         // The session's own folder may be one the settings ask about (the Ask has been answered by now); the folders added to it may not: nobody
         // was asked about them, so each must be one the person lets this host change.
-        let holds = |folder: &str| policy::reaches_sessions(settings, home, folder, OpClass::Change, |v| v != Verdict::Deny);
+        let holds = |folder: &str| policy::reaches_session(own, settings, home, folder, OpClass::Change, |v| v != Verdict::Deny);
         let added = |folder: &str| policy::reaches_sessions(settings, home, folder, OpClass::Change, |v| v == Verdict::Allow);
         if let Err(stop) = run.may_commit() {
             return stopped(stop);
@@ -3199,7 +3209,8 @@ mod executors {
                     return Ran::Refused { code: Code::NotAllowed, detail: Some("moved") };
                 };
                 // The session must be one of theirs in the folder they approved, as a send to it would find it.
-                let unread = |path: &str| paths::unread(path, home, full_disk);
+                let own = on_own_session(run);
+                let unread = |path: &str| paths::unread_session(own, path, home, full_disk);
                 let own = harness(run).ok().and_then(|(harness, _)| harness.own_run_of(session)).map(|own| own.folder);
                 let found = match own.or_else(|| watcher.folder_of(session, &unread, run.settings().remote, &exclude, now)) {
                     Some(folder) if paths::is_canonical(&approved) && paths::within(&folder, &approved) => folder,
@@ -5557,7 +5568,11 @@ fn decide_for(settings: &Policy, op: &Op, members: &Map<String, Value>, call: &C
     };
     let beyond = class.is_some_and(|class| {
         let allowed = |verdict: Verdict| if class == OpClass::See { verdict == Verdict::Allow } else { verdict != Verdict::Deny };
-        facts.home.as_deref().zip(facts.paths.first()).is_some_and(|(home, folder)| !policy::reaches_sessions(settings, home, folder, class, allowed))
+        facts
+            .home
+            .as_deref()
+            .zip(facts.paths.first())
+            .is_some_and(|(home, folder)| !policy::reaches_session(op.on_own_session(members), settings, home, folder, class, allowed))
     });
     let decided = if beyond { policy::decide(settings, call, &Facts { paths: Vec::new(), ..facts.clone() }) } else { policy::decide(settings, call, facts) };
     match decided {
@@ -13979,7 +13994,8 @@ done
         let busy = rig.session(1, &json!({"status": "busy"}));
         rig.transcript(1, &[json!({"type": "user", "permissionMode": "default", "message": {"role": "user", "content": "\n  Fix the flaky test\nthen more"}})]);
         let waiting = rig.session(2, &json!({"status": "waiting for approval"}));
-        let other = format!("{}/Projects/other", rig.coding.home);
+        // A hidden folder, which rule 23 keeps the model's ops out of.
+        let other = format!("{}/.other", rig.coding.home);
         rig.session_in(3, &other, &json!({}));
         rig.transcript_in(3, &other, &[json!({"type": "user", "permissionMode": "default", "message": {"role": "user", "content": "Plan the other thing"}})]);
         let listed = rig.call("l1", "code_sessions", &json!({"limit": 10}));
@@ -13990,7 +14006,7 @@ done
         assert!(!text.contains("then more"), "one line of it only: {text}");
         assert!(line(&waiting).contains("needs_computer") && !line(&waiting).contains("not readable"), "{text}");
         let outside = line(&session_id(3));
-        assert!(outside.contains("not readable, in ~/Projects/other") && outside.contains("Plan the other thing"), "listed, and said not to be read: {text}");
+        assert!(outside.contains("not readable, in ~/.other") && outside.contains("Plan the other thing"), "listed, and said not to be read: {text}");
         // The folder named in the call narrows the list further, and the limit holds.
         let narrowed = rig.call("l2", "code_sessions", &json!({"limit": 1, "folder": rig.coding.work}));
         assert_eq!(narrowed.text.expect("a list").matches("last active").count(), 1);
@@ -14019,7 +14035,8 @@ done
         rig.transcript(1, &[json!({"type": "user", "permissionMode": "bypassPermissions", "message": {"role": "user", "content": "Skip the questions"}})]);
         let asks = rig.session(2, &json!({}));
         rig.transcript(2, &[json!({"type": "user", "permissionMode": "default", "message": {"role": "user", "content": "Ask the questions"}})]);
-        let other = format!("{}/Projects/other", rig.coding.home);
+        // A hidden folder, which rule 23 keeps the model's ops out of.
+        let other = format!("{}/.other", rig.coding.home);
         rig.session_in(3, &other, &json!({}));
         rig.transcript_in(3, &other, &[json!({"type": "user", "permissionMode": "bypassPermissions", "message": {"role": "user", "content": "Elsewhere"}})]);
         let line = |text: &str, id: &str| text.lines().find(|line| line.contains(id)).unwrap_or_default().to_owned();
@@ -14517,9 +14534,9 @@ done
         let other = format!("{}/Projects/other", rig.coding.home);
         rig.not_allowed_attach("t1", &part(&id, &other), "moved");
         nothing_held("t2");
-        // A session that works in a folder the person did not choose is not theirs to this host, and nor is one that is not there.
+        // Nor is it the one another session of theirs works in; and one that is not there is not theirs.
         let elsewhere = rig.session_in(2, &other, &json!({"additionalDirectories": []}));
-        assert_eq!(rig.coding.bench.code("t3", "code_session_attach", &part(&elsewhere, &work)), "not_found");
+        rig.not_allowed_attach("t3", &part(&elsewhere, &work), "moved");
         assert_eq!(rig.coding.bench.code("t4", "code_session_attach", &part(&session_id(99), &work)), "not_found");
         nothing_held("t5");
         // Remote off: the session is out of reach, nothing is read or held.
@@ -15609,6 +15626,48 @@ done
         held(&rig.coding.bench.host.settings).remote = false;
         assert_eq!(rig.coding.bench.code("t9", "code_session_type", &args(&bypass)), "not_found");
         assert_eq!(rig.coding.bench.code("t10", "code_session_type", &args(&session_id(99))), "not_found");
+    }
+
+    // Rule 62, change `host-every-session`: the person's typed words reach their session wherever it works, in a hidden folder (where Sylo RS starts its own) and in one
+    // that was removed under it, through the whole pipeline; the model's send still finds none in a hidden folder.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_persons_typed_words_reach_a_session_in_a_hidden_folder_and_in_one_that_was_removed() {
+        let rig = sessioned(Verdict::Allow);
+        let hidden = format!("{}/.sylo3-development/claude-bridge/Auto", rig.coding.home);
+        let removed = format!("{}/task", rig.coding.work);
+        for (number, folder) in [(1, &hidden), (2, &removed)] {
+            fs::create_dir_all(folder).expect("a folder");
+            let (_, heard) = rig.steerable(number, "hi", None);
+            // The same session, working in `folder`: its record and its transcript say so.
+            let sessions = rig.claude.join("sessions");
+            for entry in fs::read_dir(&sessions).expect("a registry").flatten() {
+                let mut record: Value = serde_json::from_str(&fs::read_to_string(entry.path()).expect("a record")).expect("json");
+                if record["sessionId"] == json!(session_id(number)) {
+                    record["cwd"] = json!(folder);
+                    fs::write(entry.path(), record.to_string()).expect("a record");
+                }
+            }
+            rig.transcript_in(
+                number,
+                folder,
+                &[json!({"type": "user", "cwd": folder, "permissionMode": "default", "message": {"role": "user", "content": "hi"}})],
+            );
+            if folder == &removed {
+                fs::remove_dir_all(folder).expect("removed");
+            }
+            let mut args = json!({"session": session_id(number), "folder": folder, "text": "also run the linter"});
+            if folder == &hidden {
+                // Your Sylo's own words, by either op.
+                assert_eq!(rig.coding.bench.code("m1", "code_session_send", &args), "not_found");
+                assert_eq!(rig.coding.bench.code("m2", "code_session_type", &args), "not_found");
+            }
+            args["person"] = json!(true);
+            let sent = rig.call(&format!("t{number}"), "code_session_type", &args);
+            assert_eq!(sent.outcome, Outcome::Done, "{folder}: {sent:?}");
+            let frame: Value = serde_json::from_str(&heard.recv_timeout(WAIT).expect("the inbox heard")).expect("json");
+            assert!(frame["message"]["content"].as_str().is_some_and(|words| words.contains("also run the linter")), "{frame}");
+        }
     }
 
     // Rule 64, change `host-send-asked`: `code_session_send` with `asked` reaches a session that does not ask before it acts, which a send without it still

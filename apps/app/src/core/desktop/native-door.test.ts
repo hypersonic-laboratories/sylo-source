@@ -24,6 +24,23 @@ import {
 } from "./native-door.ts";
 import { windowNative } from "./native-window.ts";
 
+// The install's pin as the app's pin state gives it to the web's opener (core/server/install-pin.ts): none, unless a test pins the window.
+const install = vi.hoisted(() => ({ keyId: undefined as string | undefined }));
+vi.mock("../server/install-pin.ts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../server/install-pin.ts")>()),
+  installedPin: async () => (install.keyId === undefined ? undefined : { keyId: install.keyId }),
+}));
+
+/** Whether `bytes` holds `part` anywhere. */
+function contains(bytes: Uint8Array, part: Uint8Array): boolean {
+  for (let start = 0; start + part.length <= bytes.length; start += 1) {
+    if (part.every((byte, index) => bytes[start + index] === byte)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 interface RawExports {
   readonly memory: { readonly buffer: ArrayBuffer };
   input(length: number): number;
@@ -204,6 +221,7 @@ function native(keys: PlatformKeys = fakeKeys(), options: { softwareFallback?: b
       case "lock_forget":
       case "crypto_import_erase":
       case "link_open":
+      case "window_server":
         return { ok: true };
     }
   };
@@ -229,6 +247,7 @@ describe("the window's way to its native side", () => {
       "crypto_import_pick",
       "crypto_import_erase",
       "link_open",
+      "window_server",
     ]);
     expect(schemeBase("https:")).toBe("https://sylo.localhost/");
     expect(schemeBase("tauri:")).toBe("sylo://localhost/");
@@ -440,6 +459,62 @@ describe("the window's way to its native side", () => {
       const urls = inTheWindow(side, "https:");
       windowNative()?.door("crypto/make", "");
       expect(urls).toEqual(["https://sylo.localhost/crypto/make"]);
+    });
+
+    /** The window over `side`, keeping a copy of each call's tape the page sends the app's instances. */
+    function watchedCalls(side: Native): Uint8Array[] {
+      const calls: Uint8Array[] = [];
+      const door: Door = (path, body) => {
+        if (path.startsWith("crypto/call/") && typeof body !== "string") {
+          calls.push(body.slice());
+        }
+        return side.door(path, body);
+      };
+      inTheWindow({ ...side, door }, "https:");
+      return calls;
+    }
+
+    // Breaks if the window's opener makes its instances as a browser tab's, naming no server: a pinned window's core would take a cloud account's chain
+    // or kept device, and the proof gate and the connection's proofs would hold nothing (crypto objects spec, rules 367 and 369).
+    it("names a pinned window's server to the app's instance, with the connection proofs' wiring, as a phone's opener does", async () => {
+      const keyId = "Kq3vX9-fT2_mZ8yLpW4nR7sB1cD5eH0jA6gU-oVxYiQ";
+      install.keyId = keyId;
+      try {
+        const calls = watchedCalls(native());
+        const crypto = await openCrypto("staging");
+        expect(crypto.server).toEqual(decodeBase64url(keyId));
+        // its calls are `version`, then `instance.init` with the key id's 32 bytes and `activations: "proven"`
+        const init = calls[1] ?? new Uint8Array();
+        expect(contains(init, new TextEncoder().encode("instance.init"))).toBe(true);
+        expect(contains(init, decodeBase64url(keyId) ?? new Uint8Array([0]))).toBe(true);
+        expect(contains(init, new TextEncoder().encode("proven"))).toBe(true);
+      } finally {
+        install.keyId = undefined;
+      }
+    });
+
+    it("makes a window's instance with no pin exactly as before: its environment alone", async () => {
+      const calls = watchedCalls(native());
+      const crypto = await openCrypto("staging");
+      expect(crypto.server).toBeUndefined();
+      const init = calls[1] ?? new Uint8Array();
+      expect(contains(init, new TextEncoder().encode("instance.init"))).toBe(true);
+      expect(contains(init, new TextEncoder().encode("server"))).toBe(false);
+      expect(contains(init, new TextEncoder().encode("activations"))).toBe(false);
+    });
+
+    it("refuses and drops an instance that doesn't name the pinned server back", async () => {
+      install.keyId = "Kq3vX9-fT2_mZ8yLpW4nR7sB1cD5eH0jA6gU-oVxYiQ";
+      try {
+        inTheWindow(native(), "https:");
+        const dropAll = vi.fn();
+        vi.spyOn(SyloCrypto, "fromNative").mockReturnValue({ server: undefined, dropAll } as unknown as SyloCrypto);
+        await expect(openCrypto("staging")).rejects.toMatchObject({ name: "CryptoUnavailable", reason: "no_build" });
+        expect(dropAll).toHaveBeenCalled();
+      } finally {
+        install.keyId = undefined;
+        vi.restoreAllMocks();
+      }
     });
 
     it("says the core didn't start when the app refuses to make an instance", async () => {

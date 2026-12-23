@@ -8888,6 +8888,10 @@ msgid "Signs in with the dev token"
 msgstr "Inicia sesión con el token de desarrollo"
 
 #: src/features/onboarding/server/words.ts
+msgid "Signs this computer in to Sylo again, as it was before you chose a server"
+msgstr "Vuelve a iniciar sesión en Sylo en esta computadora, como antes de elegir un servidor"
+
+#: src/features/onboarding/server/words.ts
 msgid "Signs this phone in to Sylo again, as it was before you chose a server"
 msgstr "Vuelve a iniciar sesión en Sylo en este teléfono, como antes de elegir un servidor"
 
@@ -10344,17 +10348,61 @@ msgstr "Esta computadora no puede guardar tus inicios de sesión. Sylo sigue fun
 msgid "This computer couldn’t check that. Try again."
 msgstr "Esta computadora no pudo verificarlo. Inténtalo de nuevo."
 
+#: src/features/onboarding/server/words.ts
+msgid "This computer couldn’t finish leaving your server. Try again."
+msgstr "Esta computadora no pudo terminar de salir de tu servidor. Inténtalo de nuevo."
+
+#: src/features/onboarding/server/words.ts
+msgid "This computer couldn’t leave your server. Nothing was erased. Try again."
+msgstr "Esta computadora no pudo salir de tu servidor. No se borró nada. Inténtalo de nuevo."
+
 #: src/features/settings/model-local.ts
 msgid "This computer couldn’t save that choice. Try again."
 msgstr "Esta computadora no pudo guardar esa elección. Inténtalo de nuevo."
+
+#: src/features/onboarding/server/words.ts
+msgid "This computer forgets your server and its sign-in here. Your Sylo stays on the server, and you can set it up on this computer again."
+msgstr "Esta computadora olvida tu servidor y la sesión iniciada aquí. Tu Sylo se queda en el servidor, y puedes volver a configurarlo en esta computadora."
 
 #: src/features/onboarding/join/new-device.ts
 msgid "This computer is new here."
 msgstr "Esta computadora es nueva aquí."
 
+#: src/features/onboarding/server/words.ts
+msgid "This computer set up"
+msgstr "Esta computadora configuró"
+
 #: src/features/onboarding/keys/receipt.ts
 msgid "This computer signs approvals without asking."
 msgstr "Esta computadora firma las aprobaciones sin preguntar."
+
+#: src/features/onboarding/server/words.ts
+msgid "This computer started locking out your other devices and hasn’t finished, so it keeps its keys and stays with this server. Sign in to your server to finish, then leave."
+msgstr "Esta computadora empezó a bloquear tus otros dispositivos y no ha terminado, así que conserva sus claves y sigue con este servidor. Inicia sesión en tu servidor para terminar y luego sal."
+
+#: src/features/onboarding/server/words.ts
+msgid "This computer started locking out your other devices and hasn’t finished, so it keeps its keys and stays with this server. That can’t finish while this address answers as another server: leaving anyway removes this computer’s keys."
+msgstr "Esta computadora empezó a bloquear tus otros dispositivos y no ha terminado, así que conserva sus claves y sigue con este servidor. Eso no puede terminar mientras esta dirección responda como otro servidor: salir de todos modos quita las claves de esta computadora."
+
+#: src/features/onboarding/server/words.ts
+msgid "This computer was partway through locking out your other devices, and the new recovery words it made were never shown to you. If that had already reached your server, your account can’t be opened again, from any device."
+msgstr "Esta computadora estaba bloqueando tus otros dispositivos y no terminó, y nunca te mostró las nuevas palabras de recuperación que creó. Si eso ya había llegado a tu servidor, tu cuenta no se podrá volver a abrir desde ningún dispositivo."
+
+#: src/features/onboarding/server/words.ts
+msgid "This computer was partway through locking out your other devices, on an account with no recovery words. If that had already reached your server, your account can’t be opened again, from any device."
+msgstr "Esta computadora estaba bloqueando tus otros dispositivos y no terminó, en una cuenta sin palabras de recuperación. Si eso ya había llegado a tu servidor, tu cuenta no se podrá volver a abrir desde ningún dispositivo."
+
+#: src/features/onboarding/server/words.ts
+msgid "This computer was partway through locking out your other devices. If that had already reached your server and its recovery words weren’t saved, your account can’t be opened again, from any device."
+msgstr "Esta computadora estaba bloqueando tus otros dispositivos y no terminó. Si eso ya había llegado a tu servidor y no se guardaron sus palabras de recuperación, tu cuenta no se podrá volver a abrir desde ningún dispositivo."
+
+#: src/features/onboarding/server/words.ts
+msgid "This computer was partway through locking out your other devices. If that had already reached your server, your account opens again only with the recovery words you typed for it."
+msgstr "Esta computadora estaba bloqueando tus otros dispositivos y no terminó. Si eso ya había llegado a tu servidor, tu cuenta solo se vuelve a abrir con las palabras de recuperación que escribiste para ello."
+
+#: src/features/onboarding/server/words.ts
+msgid "This computer’s keys for your server are removed from this computer. They can’t be brought back here."
+msgstr "Las claves de esta computadora para tu servidor se quitan de esta computadora. No se pueden recuperar aquí."
 
 #: src/features/settings/ConnectorDetailScreen.tsx
 #: src/features/settings/custom/CustomConnectorScreen.tsx
@@ -12064,6 +12112,10 @@ msgid "Your account has no recovery words yet. On a device that's on your accoun
 msgstr "Tu cuenta todavía no tiene palabras de recuperación. En un dispositivo que esté en tu cuenta, abre Ajustes y luego Palabras de recuperación para crearlas."
 
 #: src/features/onboarding/server/words.ts
+msgid "Your account stays on your server. To use it from this computer again, you’ll need your recovery words, or another of your devices signed in to it."
+msgstr "Tu cuenta se queda en tu servidor. Para usarla de nuevo desde esta computadora, necesitarás tus palabras de recuperación u otro de tus dispositivos con la sesión iniciada en ella."
+
+#: src/features/onboarding/server/words.ts
 msgid "Your account stays on your server. To use it from this phone again, you’ll need your recovery words, or another of your devices signed in to it."
 msgstr "Tu cuenta se queda en tu servidor. Para usarla de nuevo desde este teléfono, necesitarás tus palabras de recuperación u otro de tus dispositivos con la sesión iniciada en ella."
 
@@ -12423,6 +12475,10 @@ msgstr "Tus repositorios y problemas"
 #: src/features/onboarding/server/words.ts
 msgid "Your server"
 msgstr "Tu servidor"
+
+#: src/features/onboarding/server/words.ts
+msgid "Your server can’t notify this computer yet. Open the app to see what’s new."
+msgstr "Tu servidor todavía no puede enviar notificaciones a esta computadora. Abre la app para ver las novedades."
 
 #: src/features/onboarding/server/words.ts
 msgid "Your server can’t notify this phone yet. Open the app to see what’s new."

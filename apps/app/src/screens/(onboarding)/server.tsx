@@ -1,8 +1,8 @@
 /**
  * The route of "Use your own server" (features/onboarding/server): opened only by the sign-in heading's hidden entry, by the pinned server's
- * label under it (Change), or when the install's server answered with another key (the stop screen), each setting how it opened in this process
- * (core/server/entry.ts). A link, a scheme or the web build's address reaches it with none, and it goes to sign-in: nothing opens it or fills
- * the address but the person.
+ * label under it (Change, and Leave in the desktop window), or when the install's server answered with another key (the stop screen), each
+ * setting how it opened in this process (core/server/entry.ts). A link, a scheme or the web build's address reaches it with none, and it goes to
+ * sign-in: nothing opens it or fills the address but the person.
  */
 
 import { type Href, Redirect, router, useLocalSearchParams } from "expo-router";
@@ -10,12 +10,12 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { MOCK } from "@/api/config";
 import type { Environment } from "@/core/config/endpoints";
 import { openCrypto } from "@/core/device/crypto";
-import { phoneRawStore } from "@/core/platform/storage";
+import { rawStore } from "@/core/platform/storage";
 import { openServerCore, type ProvenPin } from "@/core/server/core";
 import { type ServerOpening, takeServerOpening } from "@/core/server/entry";
 import { type LeftServer, loadLeft, type Pin } from "@/core/server/pin";
-import { leaveStopOf, ServerFlow, type ServerView } from "@/features/onboarding/server/flow";
-import { AddressStep, ChangedStep, CheckStep, LeaveAnywayStep, useServerView } from "@/features/onboarding/server/ServerScreens";
+import { openingView, ServerFlow, type ServerView } from "@/features/onboarding/server/flow";
+import { AddressStep, ChangedStep, CheckStep, LeaveAnywayStep, LeaveStep, useServerView } from "@/features/onboarding/server/ServerScreens";
 import { RELEASE } from "@/release";
 import { sessionOwner } from "@/session/owner";
 import { useSession } from "@/session/session";
@@ -35,6 +35,7 @@ function Steps({ flow, changing }: { flow: ServerFlow; changing: boolean }) {
   if (view.step === "check") return <CheckStep flow={flow} view={view} />;
   if (view.step === "changed") return <ChangedStep flow={flow} view={view} />;
   if (view.step === "leave-anyway") return <LeaveAnywayStep flow={flow} view={view} />;
+  if (view.step === "leave") return <LeaveStep flow={flow} view={view} />;
   return <AddressStep flow={flow} view={view} changing={changing} onBack={back} />;
 }
 
@@ -51,7 +52,7 @@ function OpenedServer({ opening }: { opening: ServerOpening }) {
   const [left, setLeft] = useState<LeftServer | undefined>(undefined);
   useEffect(() => {
     let live = true;
-    void loadLeft(phoneRawStore()).then((kept) => live && setLeft(kept));
+    void loadLeft(rawStore()).then((kept) => live && setLeft(kept));
     return () => {
       live = false;
     };
@@ -64,18 +65,7 @@ function OpenedServer({ opening }: { opening: ServerOpening }) {
     // the other key's fingerprint only as the core reported it with its refusal, which the gate hands on whole
     const check = sessionOwner.serverCheck.get();
     const shown = check !== undefined && !check.ok && check.code === "server_changed" ? check.fingerprint : undefined;
-    // opened on Leave anyway: its confirmation, for the reason the leave stopped on this run and what a kept rotation puts at stake
-    const stopped = sessionOwner.leaveStopped();
-    const why = leaveStopOf({ code: stopped?.code });
-    const stake = stopped?.stake ?? "unknown";
-    const start: ServerView | undefined =
-      pin === undefined
-        ? undefined
-        : opening === "stop"
-          ? { step: "changed", origin: pin.origin, pinned: pin.fingerprint, busy: false, ...(shown === undefined ? {} : { shown }) }
-          : opening === "leave-anyway"
-            ? { step: "leave-anyway", origin: pin.origin, why, stake, busy: false }
-            : undefined;
+    const start = openingView(opening, pin, { shown, stopped: sessionOwner.leaveStopped() });
     return new ServerFlow(
       {
         environment,
@@ -148,6 +138,9 @@ const SAMPLE_VIEWS: Readonly<Record<string, ServerView>> = {
   "leave-anyway-other": { step: "leave-anyway", origin: SAMPLE_PIN.origin, why: "failed", stake: "none", busy: false },
   "leave-anyway-failed": { step: "leave-anyway", origin: SAMPLE_PIN.origin, why: "rotation", stake: "new_words", busy: false, failed: true },
   "changed-shown": { step: "changed", origin: SAMPLE_PIN.origin, pinned: SAMPLE_PIN.fingerprint, shown: "ABCDE-FGHJK-MNPQR-STUVW", busy: false },
+  leave: { step: "leave", origin: SAMPLE_PIN.origin, busy: false },
+  "leave-stopped": { step: "leave", origin: SAMPLE_PIN.origin, busy: false, stopped: "rotation", anyway: true, stake: "new_words" },
+  "leave-stopped-once": { step: "leave", origin: SAMPLE_PIN.origin, busy: false, stopped: "failed" },
 };
 
 function SampleServer() {

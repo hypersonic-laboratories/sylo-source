@@ -1,8 +1,10 @@
 import { t } from "@lingui/core/macro";
+import { inDesktopWindow } from "@/core/companion/web-login";
 import type { ServerProblem } from "@/core/server/speaks";
 
 // The words of "Use your own server", the check and the stop screen, in one place. "Server" is the plain word here: the people who reach these
-// screens read the self-hosting docs first. Elsewhere in the app it is not said. The being is "your Sylo" throughout.
+// screens read the self-hosting docs first. Elsewhere in the app it is not said. The being is "your Sylo" throughout. A sentence that names the
+// device says "this phone" on a phone and "this computer" in the desktop window, each a whole sentence of its own; a browser tab shows none.
 export const SERVER_WORDS = {
   get eyebrow() {
     return t`Your server`;
@@ -69,7 +71,7 @@ export const SERVER_WORDS = {
     return t`This server isn’t the one you set up`;
   },
   get setUp() {
-    return t`This phone set up`;
+    return inDesktopWindow() ? t`This computer set up` : t`This phone set up`;
   },
   get nowShows() {
     return t`The server at this address now shows`;
@@ -93,7 +95,9 @@ export const SERVER_WORDS = {
     return t`Type the address your server is at now. It must be the same server: its code doesn’t change.`;
   },
   get leaveHint() {
-    return t`Signs this phone in to Sylo again, as it was before you chose a server`;
+    return inDesktopWindow()
+      ? t`Signs this computer in to Sylo again, as it was before you chose a server`
+      : t`Signs this phone in to Sylo again, as it was before you chose a server`;
   },
   get printedCode() {
     return t`Your server wrote a code in its log`;
@@ -126,19 +130,29 @@ export const SERVER_WORDS = {
     return t`Release`;
   },
   get noPush() {
-    return t`Your server can’t notify this phone yet. Open the app to see what’s new.`;
+    return inDesktopWindow()
+      ? t`Your server can’t notify this computer yet. Open the app to see what’s new.`
+      : t`Your server can’t notify this phone yet. Open the app to see what’s new.`;
   },
-  /** Why a leave stopped: nothing more was erased and the phone stays with the server. */
+  /** Why a leave stopped: nothing more was erased and the device stays with the server. */
   /**
    * `where`: the sign-in screen, where the server can be signed in to and the lock-out finished; the stop screen, where another key answers
    * at the address and nothing there can be finished.
    */
   leaveStopped(why: "rotation" | "failed", where: "sign-in" | "stop") {
+    const computer = inDesktopWindow();
     if (why !== "rotation") {
-      return t`This phone couldn’t leave your server. Nothing was erased. Try again.`;
+      return computer
+        ? t`This computer couldn’t leave your server. Nothing was erased. Try again.`
+        : t`This phone couldn’t leave your server. Nothing was erased. Try again.`;
     }
-    return where === "sign-in"
-      ? t`This phone started locking out your other devices and hasn’t finished, so it keeps its keys and stays with this server. Sign in to your server to finish, then leave.`
+    if (where === "sign-in") {
+      return computer
+        ? t`This computer started locking out your other devices and hasn’t finished, so it keeps its keys and stays with this server. Sign in to your server to finish, then leave.`
+        : t`This phone started locking out your other devices and hasn’t finished, so it keeps its keys and stays with this server. Sign in to your server to finish, then leave.`;
+    }
+    return computer
+      ? t`This computer started locking out your other devices and hasn’t finished, so it keeps its keys and stays with this server. That can’t finish while this address answers as another server: leaving anyway removes this computer’s keys.`
       : t`This phone started locking out your other devices and hasn’t finished, so it keeps its keys and stays with this server. That can’t finish while this address answers as another server: leaving anyway removes this phone’s keys.`;
   },
   get leaveStoppedTitle() {
@@ -152,25 +166,37 @@ export const SERVER_WORDS = {
     return t`Leave your server anyway?`;
   },
   get anywayKeys() {
-    return t`This phone’s keys for your server are removed from this phone. They can’t be brought back here.`;
+    return inDesktopWindow()
+      ? t`This computer’s keys for your server are removed from this computer. They can’t be brought back here.`
+      : t`This phone’s keys for your server are removed from this phone. They can’t be brought back here.`;
   },
   get anywayAccount() {
-    return t`Your account stays on your server. To use it from this phone again, you’ll need your recovery words, or another of your devices signed in to it.`;
+    return inDesktopWindow()
+      ? t`Your account stays on your server. To use it from this computer again, you’ll need your recovery words, or another of your devices signed in to it.`
+      : t`Your account stays on your server. To use it from this phone again, you’ll need your recovery words, or another of your devices signed in to it.`;
   },
   /**
-   * Only where the leave stopped on a key rotation this phone hadn't seen through, by what its kept key says of itself (this-device.ts
-   * `RotationStake`). The danger is only if its head had reached the server, which the phone can't tell until it has seen it there.
+   * Only where the leave stopped on a key rotation this device hadn't seen through, by what its kept key says of itself (this-device.ts
+   * `RotationStake`). The danger is only if its head had reached the server, which the device can't tell until it has seen it there.
    */
   anywayRotation(stake: "typed" | "new_words" | "no_wrap" | "unknown") {
     switch (stake) {
       case "typed":
-        return t`This phone was partway through locking out your other devices. If that had already reached your server, your account opens again only with the recovery words you typed for it.`;
+        return inDesktopWindow()
+          ? t`This computer was partway through locking out your other devices. If that had already reached your server, your account opens again only with the recovery words you typed for it.`
+          : t`This phone was partway through locking out your other devices. If that had already reached your server, your account opens again only with the recovery words you typed for it.`;
       case "new_words":
-        return t`This phone was partway through locking out your other devices, and the new recovery words it made were never shown to you. If that had already reached your server, your account can’t be opened again, from any device.`;
+        return inDesktopWindow()
+          ? t`This computer was partway through locking out your other devices, and the new recovery words it made were never shown to you. If that had already reached your server, your account can’t be opened again, from any device.`
+          : t`This phone was partway through locking out your other devices, and the new recovery words it made were never shown to you. If that had already reached your server, your account can’t be opened again, from any device.`;
       case "no_wrap":
-        return t`This phone was partway through locking out your other devices, on an account with no recovery words. If that had already reached your server, your account can’t be opened again, from any device.`;
+        return inDesktopWindow()
+          ? t`This computer was partway through locking out your other devices, on an account with no recovery words. If that had already reached your server, your account can’t be opened again, from any device.`
+          : t`This phone was partway through locking out your other devices, on an account with no recovery words. If that had already reached your server, your account can’t be opened again, from any device.`;
       default:
-        return t`This phone was partway through locking out your other devices. If that had already reached your server and its recovery words weren’t saved, your account can’t be opened again, from any device.`;
+        return inDesktopWindow()
+          ? t`This computer was partway through locking out your other devices. If that had already reached your server and its recovery words weren’t saved, your account can’t be opened again, from any device.`
+          : t`This phone was partway through locking out your other devices. If that had already reached your server and its recovery words weren’t saved, your account can’t be opened again, from any device.`;
     }
   },
   /**
@@ -184,13 +210,15 @@ export const SERVER_WORDS = {
     return t`Leave anyway`;
   },
   get anywayFailed() {
-    return t`This phone couldn’t finish leaving your server. Try again.`;
+    return inDesktopWindow() ? t`This computer couldn’t finish leaving your server. Try again.` : t`This phone couldn’t finish leaving your server. Try again.`;
   },
   get leaveTitle() {
     return t`Leave this server?`;
   },
   get leaveWarning() {
-    return t`This phone forgets your server and its sign-in here. Your Sylo stays on the server, and you can set it up on this phone again.`;
+    return inDesktopWindow()
+      ? t`This computer forgets your server and its sign-in here. Your Sylo stays on the server, and you can set it up on this computer again.`
+      : t`This phone forgets your server and its sign-in here. Your Sylo stays on the server, and you can set it up on this phone again.`;
   },
   get cancel() {
     return t`Cancel`;

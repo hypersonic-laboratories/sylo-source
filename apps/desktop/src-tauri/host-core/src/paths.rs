@@ -151,6 +151,27 @@ pub fn unread(path: &str, home: &str, full_disk: bool) -> bool {
         || (!full_disk && guarded_by_macos(path, home))
 }
 
+/// As `unread`, for the working folder of a session the person themselves lists, opens or types to (rule 62, change `host-every-session`): a hidden
+/// segment is no reason to leave it out, since the program that runs there is the person's own and already works in it. The `Library`, a disk by
+/// another name and, without Full Disk Access, what macOS guards stay unread, so no prompt of the system's is raised.
+pub fn unread_by_person(path: &str, home: &str, full_disk: bool) -> bool {
+    if of_a_pc(home) {
+        return pc_paths::is_closed(path, home);
+    }
+    (in_library(path, home) && !in_obsidian_icloud(path, home)) || aliased_disk(&fold(path)) || (!full_disk && guarded_by_macos(path, home))
+}
+
+/// `unread_by_person` for a call the person makes on a session of their own (`own`, `Op::on_own_session`), `unread` for every other.
+pub fn unread_session(own: bool, path: &str, home: &str, full_disk: bool) -> bool {
+    if own { unread_by_person(path, home, full_disk) } else { unread(path, home, full_disk) }
+}
+
+/// The canonical path of a folder, or of where it was when it has been removed: the links of the part that is still there are followed and the rest is
+/// as written. `None` when a link on the way leads nowhere, or the disk will not say.
+pub fn real_or_removed(path: &str) -> Option<String> {
+    canonical(Path::new(path)).ok()?.to_str().filter(|real| is_canonical(real)).map(str::to_owned)
+}
+
 /// As `unread`, for the parts of a path being resolved (rule 16): the places on the way to Obsidian's iCloud vaults are looked at, to reach a
 /// vault, unless macOS guards them and Full Disk Access is not held. So a vault is reached with Full Disk Access, and without it the
 /// resolution stops at `Mobile Documents` before anything there is asked.

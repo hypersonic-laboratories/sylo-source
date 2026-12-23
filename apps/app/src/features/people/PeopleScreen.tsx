@@ -34,7 +34,6 @@ import { type Href, router, useIsFocused } from "expo-router";
 import { type ReactNode, useEffect, useMemo } from "react";
 import { Platform, Share, StyleSheet, View } from "react-native";
 import { useStore } from "zustand";
-import { drawnCreature } from "@/core/people/contact-store";
 import type { People } from "@/core/people/people";
 import { announce } from "@/design";
 import { LOADING_BLOCK, NOTE_BLOCK } from "@/features/settings/activity/layout";
@@ -47,8 +46,9 @@ import { Button, Skeleton, SkeletonText, Text } from "@/ui";
 import { CardFirstSheet } from "./CardFirstSheet";
 import { INVITE_WORDS } from "./invite-words";
 import { PageOffer } from "./PageLinkParts";
-import { CreatureDisc, INVITE_GLYPH, LabelBadge, LINK_GLYPH } from "./PeopleParts";
+import { INVITE_GLYPH, LabelBadge, LINK_GLYPH } from "./PeopleParts";
 import { PEOPLE_GLYPH } from "./PeopleRow";
+import { PersonDisc } from "./PersonDisc";
 import { nextOffer } from "./page-link";
 import { type PeoplePage, peoplePage } from "./people-model";
 import { createPeoplePage, type PeopleActs } from "./people-stores";
@@ -166,7 +166,7 @@ function Ready({ page, acts, on }: { page: PeoplePage & { kind: "ready" }; acts:
       ))}
       <Group>
         <Row
-          leading={page.myCard === undefined ? undefined : <CreatureDisc creature={drawnCreature(page.myCard.creature)} />}
+          leading={page.myCard === undefined ? undefined : <PersonDisc name={page.myCard.name} account={page.myCard.account} photo={page.myCard.photo} />}
           {...(page.myCard === undefined ? { icon: PEOPLE_GLYPH } : {})}
           title={page.myCard?.name ?? PEOPLE_WORDS.makeCard()}
           line={page.myCard === undefined ? PEOPLE_WORDS.makeCardLine() : PEOPLE_WORDS.yourCard()}
@@ -198,7 +198,7 @@ function Ready({ page, acts, on }: { page: PeoplePage & { kind: "ready" }; acts:
               <View key={contact.id} style={styles.review}>
                 {/* the person opens their page (Remove, Block, Report, the safety code); the answers sit under it, never inside it */}
                 <Row
-                  leading={<CreatureDisc creature={contact.creature} />}
+                  leading={<PersonDisc name={contact.name} account={contact.account} photo={contact.photo} />}
                   title={PEOPLE_WORDS.accepted(name)}
                   line={PEOPLE_WORDS.reviewLine()}
                   href={contactHref(contact.id)}
@@ -237,7 +237,7 @@ function Ready({ page, acts, on }: { page: PeoplePage & { kind: "ready" }; acts:
             return (
               <Row
                 key={contact.id}
-                leading={<CreatureDisc creature={contact.creature} />}
+                leading={<PersonDisc name={contact.name} account={contact.account} photo={contact.photo} />}
                 title={name}
                 trailing={<LabelBadge label={contact.label} />}
                 href={contactHref(contact.id)}
@@ -327,7 +327,7 @@ const styles = StyleSheet.create({
   empty: { ...NOTE_BLOCK, marginTop: 24 },
   loading: LOADING_BLOCK,
   bones: { gap: 18, alignSelf: "stretch" },
-  error: { marginHorizontal: 16, marginTop: -8, marginBottom: 12 },
+  error: { marginHorizontal: 16, marginTop: 8, marginBottom: 12 },
   review: { paddingBottom: 12 },
   offer: { marginHorizontal: 16, marginBottom: 20 },
   reviewActs: { flexDirection: "row", flexWrap: "wrap", gap: 10, paddingStart: 68, paddingEnd: 16 },

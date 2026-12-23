@@ -50,6 +50,7 @@ const COMMANDS: &[&str] = &[
     "crypto_import_pick",
     "crypto_import_erase",
     "link_open",
+    "window_server",
     "home_status",
     "home_take_in",
     "home_cancel",

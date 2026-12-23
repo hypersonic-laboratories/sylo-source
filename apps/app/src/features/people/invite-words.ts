@@ -5,13 +5,13 @@ import { t } from "@lingui/core/macro";
  * couldn't be checked never name anyone.
  */
 import type { InviteLinkError } from "@sylo/protocol/invite-link";
-import { PEOPLE_WORDS } from "./people-words";
+import { PEOPLE_WORDS, setUpWords } from "./people-words";
 
 export const INVITE_WORDS = {
   /** The line the share sheet carries with the link. */
   shareLine: (): string => t`Join me on Sylo`,
   cardFirstTitle: (): string => t`Make your card first`,
-  cardFirstLine: (): string => t`The person you invite sees your name and creature before they join, so they know it’s you.`,
+  cardFirstLine: (): string => t`The person you invite sees your name before they join, so they know it’s you.`,
   makeCard: (): string => t`Make your card`,
   notNow: (): string => t`Not now`,
   reading: (): string => t`Checking the invite`,
@@ -92,6 +92,12 @@ export function lookWords(state: string, name?: string): string {
       return t`You’ve opened a lot of invites today. Try again tomorrow.`;
     case "line_required":
       return t`Sylo is still setting up your account. Try again in a minute.`;
+    case "old_devices":
+    case "old_app":
+    case "other_phone":
+    case "not_confirmed":
+    case "set_up_broken":
+      return setUpWords(state);
     case "stopping":
       return t`Stop all sharing is still finishing. Try again once it’s done.`;
     case "no_card":
@@ -101,13 +107,15 @@ export function lookWords(state: string, name?: string): string {
   }
 }
 
-/** Whether a state can pass if tried again soon (Try again), rather than needing something else first. */
+/** Whether a state can pass if tried again soon (Try again), rather than needing something else first: an update, another device, or nothing at all. */
 export function triesAgain(state: string): boolean {
   return (
     state === "try_later" ||
     state === "offline" ||
     state === "no_device" ||
     state === "line_required" ||
+    state === "old_devices" ||
+    state === "not_confirmed" ||
     state === "stopping" ||
     state === "terms_failed" ||
     state === "terms_required"

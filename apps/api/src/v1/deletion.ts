@@ -13,6 +13,7 @@ import type { Logger } from "../log.ts";
 import { emailLanguage, storedLanguage } from "../mail/language.ts";
 import { deletedEmail, deletionCancelledEmail, deletionRequestedEmail } from "../mail/templates.ts";
 import { ok, refusal } from "./answers.ts";
+import { deleteBoxesTo } from "./contact-boxes.ts";
 import type { RouteHandler } from "./pipeline.ts";
 import { asUser, Locks } from "./transaction.ts";
 
@@ -94,8 +95,10 @@ export const USER_TABLES = [
   "terms",
   "ai_consent",
   "contact_cards",
+  "contact_photos",
   "contacts",
   "contact_card_puts",
+  "contact_photo_puts",
   "invites",
   "slack_link_states",
   "slack_links",
@@ -457,8 +460,9 @@ async function deleteRows(
       rows += (await client.query(`DELETE FROM api.${table} WHERE user_id = $1`, [userId])).rowCount ?? 0;
     }
     rows += (await client.query("DELETE FROM api.nonces WHERE kind = 'proof' AND owner = $1", [userId])).rowCount ?? 0;
-    // From 1.76 the rows naming the account and the boxes written to it, and the invites it used (rules 188, 232 and 233), in both directions.
-    rows += (await client.query("DELETE FROM api.contact_cards WHERE reader = $1", [userId])).rowCount ?? 0;
+    // From 1.76 the rows naming the account and the boxes written to it, from 1.77 its photos too, and the invites it used (rules 188, 232, 233
+    // and 235), in both directions.
+    rows += await deleteBoxesTo(client, userId);
     if (account !== null) {
       rows += (await client.query("DELETE FROM api.contacts WHERE contact = $1", [account])).rowCount ?? 0;
       rows += (await client.query("DELETE FROM api.invites WHERE used_by = $1", [account])).rowCount ?? 0;

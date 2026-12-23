@@ -14,6 +14,7 @@ import { fullDevice, type LinksContext, type LinksDevice, refused, stopKey } fro
 import { CONTACT_KIND, INVITE_KIND, type InviteBody, type Kept, parseInvite, readKind } from "./link-records.ts";
 import type { ListedInvite } from "./links-backend.ts";
 import type { OutboxEntry } from "./outbox.ts";
+import { forgetPhoto } from "./photo-boxes.ts";
 import { PIN_KIND } from "./pin-keeper.ts";
 import { endingsOf } from "./removal.ts";
 
@@ -102,6 +103,7 @@ async function owedAfter(
   const accounts = new Set([...rows, ...(contacts.ok ? contacts.value.map((each) => each.body.account) : [])]);
   for (const each of accounts) {
     await forgetUnclaimed(ctx, each);
+    await forgetPhoto(ctx, each);
   }
   const entries: OutboxEntry[] = [
     ...[...accounts].map((each): OutboxEntry => ({ to: "sylo", list: "contacts", op: "remove", account: each })),

@@ -8888,6 +8888,10 @@ msgid "Signs in with the dev token"
 msgstr "개발 토큰으로 로그인해요"
 
 #: src/features/onboarding/server/words.ts
+msgid "Signs this computer in to Sylo again, as it was before you chose a server"
+msgstr "서버를 고르기 전처럼 이 컴퓨터를 다시 사일로에 로그인해요"
+
+#: src/features/onboarding/server/words.ts
 msgid "Signs this phone in to Sylo again, as it was before you chose a server"
 msgstr "서버를 고르기 전처럼 이 휴대폰을 다시 사일로에 로그인해요"
 
@@ -10344,17 +10348,61 @@ msgstr "이 컴퓨터는 로그인 정보를 보관할 수 없어요. 사일로�
 msgid "This computer couldn’t check that. Try again."
 msgstr "이 컴퓨터에서 확인할 수 없었어요. 다시 시도해 주세요."
 
+#: src/features/onboarding/server/words.ts
+msgid "This computer couldn’t finish leaving your server. Try again."
+msgstr "이 컴퓨터가 내 서버에서 나가는 걸 끝내지 못했어요. 다시 시도해 주세요."
+
+#: src/features/onboarding/server/words.ts
+msgid "This computer couldn’t leave your server. Nothing was erased. Try again."
+msgstr "이 컴퓨터가 내 서버에서 나가지 못했어요. 지워진 것은 없어요. 다시 시도해 주세요."
+
 #: src/features/settings/model-local.ts
 msgid "This computer couldn’t save that choice. Try again."
 msgstr "이 컴퓨터에서 선택을 저장할 수 없었어요. 다시 시도해 주세요."
+
+#: src/features/onboarding/server/words.ts
+msgid "This computer forgets your server and its sign-in here. Your Sylo stays on the server, and you can set it up on this computer again."
+msgstr "이 컴퓨터에서 내 서버와 로그인 정보를 지워요. 내 사일로는 서버에 그대로 있고, 이 컴퓨터에 다시 설정할 수 있어요."
 
 #: src/features/onboarding/join/new-device.ts
 msgid "This computer is new here."
 msgstr "이 컴퓨터는 여기서 처음이에요."
 
+#: src/features/onboarding/server/words.ts
+msgid "This computer set up"
+msgstr "이 컴퓨터가 설정한 코드"
+
 #: src/features/onboarding/keys/receipt.ts
 msgid "This computer signs approvals without asking."
 msgstr "이 컴퓨터는 묻지 않고 승인에 서명해요."
+
+#: src/features/onboarding/server/words.ts
+msgid "This computer started locking out your other devices and hasn’t finished, so it keeps its keys and stays with this server. Sign in to your server to finish, then leave."
+msgstr "이 컴퓨터가 다른 기기를 차단하기 시작했지만 아직 끝나지 않아서, 키를 그대로 두고 이 서버에 남아 있어요. 내 서버에 로그인해 끝낸 다음 나가 주세요."
+
+#: src/features/onboarding/server/words.ts
+msgid "This computer started locking out your other devices and hasn’t finished, so it keeps its keys and stays with this server. That can’t finish while this address answers as another server: leaving anyway removes this computer’s keys."
+msgstr "이 컴퓨터가 다른 기기를 차단하기 시작했지만 아직 끝나지 않아서, 키를 그대로 두고 이 서버에 남아 있어요. 이 주소가 다른 서버로 응답하는 동안에는 끝낼 수 없어요. 그래도 나가면 이 컴퓨터의 키가 지워져요."
+
+#: src/features/onboarding/server/words.ts
+msgid "This computer was partway through locking out your other devices, and the new recovery words it made were never shown to you. If that had already reached your server, your account can’t be opened again, from any device."
+msgstr "이 컴퓨터가 다른 기기를 차단하던 중이었고, 그때 만든 새 복구 단어는 아직 보여드리지 못했어요. 차단이 이미 내 서버에 반영됐다면, 어떤 기기에서도 계정을 다시 열 수 없어요."
+
+#: src/features/onboarding/server/words.ts
+msgid "This computer was partway through locking out your other devices, on an account with no recovery words. If that had already reached your server, your account can’t be opened again, from any device."
+msgstr "이 컴퓨터가 복구 단어가 없는 계정에서 다른 기기를 차단하던 중이었어요. 차단이 이미 내 서버에 반영됐다면, 어떤 기기에서도 계정을 다시 열 수 없어요."
+
+#: src/features/onboarding/server/words.ts
+msgid "This computer was partway through locking out your other devices. If that had already reached your server and its recovery words weren’t saved, your account can’t be opened again, from any device."
+msgstr "이 컴퓨터가 다른 기기를 차단하던 중이었어요. 차단이 이미 내 서버에 반영됐고 그 복구 단어를 저장해 두지 않았다면, 어떤 기기에서도 계정을 다시 열 수 없어요."
+
+#: src/features/onboarding/server/words.ts
+msgid "This computer was partway through locking out your other devices. If that had already reached your server, your account opens again only with the recovery words you typed for it."
+msgstr "이 컴퓨터가 다른 기기를 차단하던 중이었어요. 차단이 이미 내 서버에 반영됐다면, 그때 입력한 복구 단어로만 계정을 다시 열 수 있어요."
+
+#: src/features/onboarding/server/words.ts
+msgid "This computer’s keys for your server are removed from this computer. They can’t be brought back here."
+msgstr "이 컴퓨터에 있는 내 서버용 키가 이 컴퓨터에서 지워져요. 이 컴퓨터에서는 다시 되살릴 수 없어요."
 
 #: src/features/settings/ConnectorDetailScreen.tsx
 #: src/features/settings/custom/CustomConnectorScreen.tsx
@@ -12064,6 +12112,10 @@ msgid "Your account has no recovery words yet. On a device that's on your accoun
 msgstr "계정에 아직 복구 단어가 없어요. 계정에 연결된 기기에서 설정, 복구 단어 순서로 열어 만드세요."
 
 #: src/features/onboarding/server/words.ts
+msgid "Your account stays on your server. To use it from this computer again, you’ll need your recovery words, or another of your devices signed in to it."
+msgstr "계정은 내 서버에 그대로 있어요. 이 컴퓨터에서 다시 쓰려면 복구 단어나, 이 계정에 로그인된 다른 기기가 필요해요."
+
+#: src/features/onboarding/server/words.ts
 msgid "Your account stays on your server. To use it from this phone again, you’ll need your recovery words, or another of your devices signed in to it."
 msgstr "계정은 내 서버에 그대로 있어요. 이 휴대폰에서 다시 쓰려면 복구 단어나, 이 계정에 로그인된 다른 기기가 필요해요."
 
@@ -12423,6 +12475,10 @@ msgstr "저장소와 이슈"
 #: src/features/onboarding/server/words.ts
 msgid "Your server"
 msgstr "내 서버"
+
+#: src/features/onboarding/server/words.ts
+msgid "Your server can’t notify this computer yet. Open the app to see what’s new."
+msgstr "내 서버는 아직 이 컴퓨터에 알림을 보낼 수 없어요. 새 소식은 앱을 열어 확인해 주세요."
 
 #: src/features/onboarding/server/words.ts
 msgid "Your server can’t notify this phone yet. Open the app to see what’s new."

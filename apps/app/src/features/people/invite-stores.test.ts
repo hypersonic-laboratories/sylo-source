@@ -8,7 +8,7 @@ import { makeInvite } from "@/core/people/invites";
 import { createPeople, type People, type PeopleInput } from "@/core/people/people";
 import { flush } from "@/core/people/test-contacts";
 import { FakeRecords, LinkWorld, type Side, sideOf } from "@/core/people/test-links";
-import { createInviteOpen } from "./invite-stores";
+import { createInviteOpen, createNoPeopleOpen } from "./invite-stores";
 
 const crypto = await SyloCrypto.instantiate(await loadModule(), { environment: "staging" });
 
@@ -278,5 +278,35 @@ describe("an invite opened", () => {
     stop();
     await opening;
     expect(flow.getState().phase.kind).not.toBe("ready");
+  });
+});
+
+describe("a link opened on a device with no People", () => {
+  it("starts and reads the link as signed out, where the phone isn't signed in yet", async () => {
+    const flow = createNoPeopleOpen("signed_out");
+    const stop = flow.getState().start();
+    await flow.getState().open("https://link.staging.sylo.im/i#secret");
+    expect(flow.getState().phase).toEqual({ kind: "refused", state: "signed_out" });
+    stop();
+  });
+
+  it("starts, and stays refused through every button, as the screen drives it with no People", async () => {
+    const flow = createNoPeopleOpen("signed_out");
+    const stop = flow.getState().start();
+    flow.getState().refuse("signed_out");
+    await flow.getState().join();
+    await flow.getState().termsContinue();
+    flow.getState().termsLater();
+    await flow.getState().answerFamily("family");
+    expect(flow.getState().phase).toEqual({ kind: "refused", state: "signed_out" });
+    stop();
+  });
+
+  it("reads it as use your phone, in a browser", async () => {
+    const flow = createNoPeopleOpen("use_phone");
+    const stop = flow.getState().start();
+    await flow.getState().open("https://link.staging.sylo.im/i#secret");
+    expect(flow.getState().phase).toEqual({ kind: "refused", state: "use_phone" });
+    stop();
   });
 });

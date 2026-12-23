@@ -1052,7 +1052,11 @@ fn dispatch(operation: &str, args: Args<'_>, state: &mut State, random: &mut dyn
         }
         // a card, a line, a contact's record and a signed item checked with no key (crypto objects rules 347, 349, 350, 358 and 359)
         "peer_card" | "peer_line" | "contact_pin" | "person" | "peer_item" => peers::dispatch(operation, args, state),
-        // What only a full device makes of a line (crypto objects spec, rule 357): native instances only.
+        // A line statement's members and its signature (crypto objects spec, rule 357): native instances, and the test build, where a dev
+        // account signs its first statement with its identity key for the tools that stand in for a phone; never the release module.
+        #[cfg(any(not(target_arch = "wasm32"), feature = "vectors"))]
+        "line" if matches!(operation, "line.first_members" | "line.sign") => peers::statement::dispatch(operation, args, state, random),
+        // What else only a full device makes of a line (rule 357), a head held back for its statement: native instances only.
         #[cfg(not(target_arch = "wasm32"))]
         "line" => peers::device::dispatch(operation, args, state, random),
         #[cfg(not(target_arch = "wasm32"))]
@@ -1104,6 +1108,9 @@ fn dispatch(operation: &str, args: Args<'_>, state: &mut State, random: &mut dyn
         // A contact card's box (the people spec, rules 55 and 56) is a phone's alone: native instances only.
         #[cfg(not(target_arch = "wasm32"))]
         "contact_card" => invite::card(operation, args, random),
+        // Its photo's box (rules 61 and 62), likewise.
+        #[cfg(not(target_arch = "wasm32"))]
+        "contact_photo" => invite::photo(operation, args, random),
         "trace" => trace::dispatch(operation, args, state, random),
         "web_unlock" if operation == "web_unlock.verify" => chain::dispatch(operation, args, state),
         "web_rest" | "web_unlock" => web::dispatch(operation, args, state, random),
@@ -2151,6 +2158,13 @@ mod tests {
         assert_eq!(run(&mut state, &mut random, "invite.mac_key", link([0x1a; 32])).0, Status::Misuse);
     }
 
+    /// A real encoder's picture of 8 by 8 grey pixels, with a JFIF segment.
+    const GREY: &str = concat!(
+        "ffd8ffe000104a46494600010100000100010000ffdb004300140e0f120f0d14121012171514181e32211e1c1c1e3d2c2e243249404c4b4740464550",
+        "5a736250556d5645466488656d777b8182814e608d978c7d96737e817cffc0000b080008000801011100ffc400140001000000000000000000000000",
+        "00000003ffc4001810000203000000000000000000000000000004052231ffda0008010100003f0014e2b2a7ffd9",
+    );
+
     #[test]
     fn a_link_gives_its_contact_key_and_a_1_6_proof_and_cards_seal_with_an_n_the_core_draws() {
         let (mut state, mut random) = (State::default(), Counter(0));
@@ -2201,6 +2215,31 @@ mod tests {
         let named = map(vec![("from", Tape::bytes(&[0x2b; 32])), ("to", Tape::bytes(&[0x1a; 32])), ("rev", Tape::Int(1)), ("name", Tape::text(" Sam"))]);
         let unnamed = vec![("key", member(&key, "key")), ("invite", Tape::bytes(&[0x1d; 16])), ("card", named)];
         assert_eq!(run(&mut state, &mut random, "contact_card.seal", unnamed).0, Status::Misuse, "a card without its creature is the caller's mistake");
+
+        // Its photo likewise: made clean first, sealed with an n of its own, and never opened as a card.
+        let picture: Vec<u8> = GREY.as_bytes().chunks(2).map(|pair| u8::from_str_radix(core::str::from_utf8(pair).unwrap(), 16).unwrap()).collect();
+        let cleaned = run(&mut state, &mut random, "contact_photo.clean", vec![("picture", Tape::bytes(&picture))]);
+        assert_eq!(cleaned.0, Status::Done);
+        let photo = |jpeg: Tape| {
+            map(vec![
+                ("from", Tape::bytes(&[0x2b; 32])),
+                ("to", Tape::bytes(&[0x1a; 32])),
+                ("rev", Tape::Int(1)),
+                ("jpeg", jpeg),
+                ("at", Tape::Int(1_800_000_000_000)),
+            ])
+        };
+        let sealing = |jpeg: Tape| vec![("key", member(&key, "key")), ("invite", Tape::bytes(&[0x1d; 16])), ("photo", photo(jpeg))];
+        for jpeg in [member(&cleaned.1, "jpeg"), Tape::Null] {
+            let sealed = member(&run(&mut state, &mut random, "contact_photo.seal", sealing(jpeg.clone())).1, "box");
+            let again = member(&run(&mut state, &mut random, "contact_photo.seal", sealing(jpeg.clone())).1, "box");
+            assert_ne!(sealed, again);
+            assert_eq!(run(&mut state, &mut random, "contact_photo.open", opening(sealed.clone(), 0x1a)), (Status::Done, map(vec![("photo", photo(jpeg))])));
+            assert_eq!(run(&mut state, &mut random, "contact_photo.open", opening(sealed.clone(), 0x1b)), (Status::Refused, Tape::text("bad_contact_photo")));
+            assert_eq!(run(&mut state, &mut random, "contact_card.open", opening(sealed, 0x1a)), (Status::Refused, Tape::text("bad_contact_card")));
+        }
+        let unclean = run(&mut state, &mut random, "contact_photo.seal", sealing(Tape::bytes(&picture)));
+        assert_eq!(unclean, (Status::Refused, Tape::text("malformed_photo")), "a picture with its application segment still in it");
 
         let safety = run(&mut state, &mut random, "person.safety_code", vec![("account", Tape::bytes(&[1; 32])), ("identity", Tape::bytes(&[2; 32]))]);
         let (want, text) = sylo_crypto_core::contact::safety_code(&[1; 32], &[2; 32]).unwrap();

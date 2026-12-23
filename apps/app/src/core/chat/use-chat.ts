@@ -17,7 +17,7 @@ import { inDesktopApp } from "../platform/web-passkey.ts";
 import { keepWhere } from "./companion-where.ts";
 import { firstFrame } from "./first-frame.ts";
 import { followPresence, followWake } from "./follow-presence.ts";
-import { healthCheck, healthProbe, healthUrlOf } from "./health.ts";
+import { chatProbe, healthProbe, healthUrlOf } from "./health.ts";
 import { CHAT_SLOT, KEEP_BYTES, KEEP_SIDE, KEPT_VERSION, type KeptChat, readableKept } from "./kept-chat.ts";
 import { keepOutbox } from "./kept-outbox.ts";
 import { webNetworkEvents } from "./network-events.ts";
@@ -41,8 +41,9 @@ export function chatStore(h: Hooks, input: ChatInput | undefined): ChatStore | u
     // what this device kept of the chat at its last launch (a web login's cache opens under its own login's key: core/companion/companion-cache.ts)
     const kept = readKeptChat();
     // The connection is the one place that knows whether the phone reaches its Sylo: it asks the edge's health check while its socket isn't
-    // open and hears the web's network events (./connection.ts, ./health.ts); a phone has no network event without a native module.
-    const healthUrl = Platform.OS === "web" ? undefined : healthUrlOf(input.url);
+    // open and hears the web's network events (./connection.ts, ./health.ts); a phone has no network event without a native module, and a
+    // desktop window pinned to a server asks its server one too, for the token that server's restart refuses (`chatProbe`).
+    const probe = chatProbe(Platform.OS, input.url, input.server?.origin);
     const network = Platform.OS === "web" ? webNetworkEvents() : undefined;
     return new ChatStore({
       ...input,
@@ -52,7 +53,7 @@ export function chatStore(h: Hooks, input: ChatInput | undefined): ChatStore | u
       observer: chatObserver,
       reportError: (error) => reportError(error, "chat.listener"),
       trace: liveTrace,
-      ...(healthUrl === undefined ? {} : { probe: healthCheck(healthUrl) }),
+      ...(probe === undefined ? {} : { probe }),
       ...(network === undefined ? {} : { network }),
     });
   }, [input]);

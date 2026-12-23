@@ -185,7 +185,8 @@ pub fn call_paths(op: &Op, args: &Map<String, Value>, home: &str, full_disk: boo
     {
         let session = args.get("session").and_then(Value::as_str);
         // Asked only while Remote is on (the pipeline reads a session call's facts for no other case), so the program's other folders are looked in.
-        let unread = |path: &str| paths::unread(path, home, full_disk);
+        let own = op.on_own_session(args);
+        let unread = |path: &str| paths::unread_session(own, path, home, full_disk);
         let exclude = Exclude::of(harness);
         let listed = session.and_then(|session| watcher.folder_of(session, &unread, true, &exclude, now));
         // A session the registry no longer lists, read around a line of its transcript (rule 113): the folder the transcript says it

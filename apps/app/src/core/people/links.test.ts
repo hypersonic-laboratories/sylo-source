@@ -3,6 +3,7 @@
 // line checks and pins are stand-ins (./test-links.ts): the card operations are a phone's native core's alone.
 import { SyloCrypto } from "@sylo/crypto";
 import { loadModule } from "@sylo/crypto/node";
+import { encodeBase64url } from "@sylo/protocol/base64url";
 import { readInviteLink } from "@sylo/protocol/invite-link";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { publishCard, saveMyCard, syncCards } from "./cards.ts";
@@ -898,6 +899,39 @@ describe("cards and the safety code", () => {
     expect(await publishCard(sam.ctx)).toEqual({ ok: true, left: 0 });
     expect(await saveMyCard(sam.ctx, { name: " Sam", creature: "fox" })).toEqual({ ok: false, code: "invalid_card" });
     expect(await saveMyCard(sam.ctx, { name: "Sam", creature: "fox", birthday: "02-30" })).toEqual({ ok: false, code: "invalid_card" });
+  });
+
+  it("reads new cards from more than a hundred contacts at once", async () => {
+    const { sam, hamed } = people();
+    await withCard(sam, "Sam");
+    await withCard(hamed, "Hamed");
+    await invitedAndJoined(sam, hamed);
+    await completeLinks(sam.ctx);
+    await syncCards(hamed.ctx);
+    const [mine] = await contacts(hamed);
+    const box = world.cards.get(`${sam.account}>${hamed.account}`);
+    if (mine === undefined || box === undefined) {
+      throw new Error("no contact");
+    }
+    const others = Array.from({ length: 120 }, (_none, n) => encodeBase64url(new Uint8Array(32).fill(100 + n)));
+    for (const [n, other] of others.entries()) {
+      world.rows.add(`${hamed.account}>${other}`);
+      const { card: _card, ...body } = { ...mine.body, account: other, rev: 0 };
+      hamed.records.of("contact").set(`extra-${n}`, { version: 1, envelope: new TextEncoder().encode(JSON.stringify(body)) });
+      const card = new TextEncoder().encode(new TextDecoder().decode(box.card).replace(sam.account, other));
+      world.cards.set(`${other}>${hamed.account}`, { ...box, card, seq: 1000 + n });
+    }
+    // the second request isn't answered: what the first wrote stays, and the rest is read again
+    const { changeset } = hamed.records;
+    const sent: number[] = [];
+    hamed.records.changeset = (changes) => {
+      sent.push(changes.length);
+      return sent.length === 2 ? Promise.resolve({ ok: false, code: "offline" }) : changeset(changes);
+    };
+    expect(await syncCards(hamed.ctx)).toEqual({ ok: false, code: "offline" });
+    expect(await syncCards(hamed.ctx)).toEqual({ ok: true, changed: 20 });
+    expect(sent).toEqual([100, 20, 20]);
+    expect((await contacts(hamed)).every((each) => each.body.card?.name === "Sam")).toBe(true);
   });
 
   it("gives the person's own safety code and a contact's from the pin this device keeps", async () => {

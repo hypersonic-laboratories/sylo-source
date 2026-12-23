@@ -6,7 +6,8 @@
 //
 // Behind `RELEASE.people`: off, `createPeople` gives nothing, so a production build does nothing here. Every step is serial: two taps,
 // or a tap and the completion pass, never race over the same records.
-import { encodeBase64url } from "@sylo/protocol/base64url";
+import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
+import { appLog } from "../diagnostics/app-log.ts";
 import type { DeviceStore } from "../platform/device-store.ts";
 import { randomBytes } from "../platform/random.ts";
 import { cardNameProblem, isCardBirthday, publishCard, readMyCard, saveMyCard, syncCards } from "./cards.ts";
@@ -19,7 +20,9 @@ import {
   BLOCKED_NAME_KIND,
   type CardFace,
   CONTACT_KIND,
+  type ContactBody,
   changeRecords,
+  type Kept,
   type Label,
   type MyCardBody,
   parseBlockedName,
@@ -28,6 +31,8 @@ import {
 } from "./link-records.ts";
 import type { LinkRoutes } from "./links-backend.ts";
 import { Outbox } from "./outbox.ts";
+import { type PhotoPlace, setPhotoHidden, syncPhotos } from "./photo-boxes.ts";
+import { PhotoViews, photoAddress, publishPhoto, readMyPhoto, saveMyPhoto } from "./photos.ts";
 import { checkRedemptions, type Joined, join, type LinkLook, type Look, openLink } from "./redeem.ts";
 import { blockContact, type Ended, type Notice, notThem, removeContact, rowsGone } from "./removal.ts";
 import { contactSafetyCode, ownSafetyCode, type SafetyCode } from "./safety.ts";
@@ -37,7 +42,18 @@ export type { ContactKeys, Joined, LinkLook, Look, Notice, OpenInvite, PeopleCon
 
 /** The person's own card as My card shows it. */
 export interface MyCard extends CardFace {
+  /** The person's own account, base64url: what their disc's gradient is picked by, never shown. */
+  readonly account: string;
   readonly rev: number;
+  /** Their own photo as a data address, while they have one. */
+  readonly photo?: string;
+}
+
+/** The person's own photo as My card shows it. */
+export interface MyPhoto {
+  /** Whether this device adds, changes and takes it away: a phone whose core has the photo operations (./photos.ts). */
+  readonly canChange: boolean;
+  readonly photo?: string;
 }
 
 /** What the People page shows (design §7.1): the person's card, contacts, open invites, a stop under way, and what to tell them. */
@@ -82,7 +98,17 @@ export interface People {
    * block, Not them, a stop): a screen that shows only contacts reads again when it moved, not on every change.
    */
   contactsStamp(): number;
+  /** The person's own account, base64url, before they have a card too; undefined before this device is on it. Never shown. */
+  account(): Promise<string | undefined>;
   myCard(): Promise<MyCard | undefined>;
+  myPhoto(): Promise<MyPhoto>;
+  /**
+   * Saves the person's photo and sends it to their contacts. `encode` gives the picture as a JPEG at a quality from 0 to 1, asked again at a
+   * lower one until it fits; without it the photo is taken away.
+   */
+  setMyPhoto(encode: ((quality: number) => Promise<Uint8Array | undefined>) | undefined): Promise<Changed>;
+  /** Hides a contact's photo on the person's own devices, or shows it again. */
+  hidePhoto(id: string, hide: boolean): Promise<Changed>;
   saveMyCard(face: CardFace): Promise<{ readonly ok: true; readonly rev: number } | { readonly ok: false; readonly code: string }>;
   makeInvite(): Promise<({ readonly ok: true } & MadeInvite) | { readonly ok: false; readonly code: string }>;
   cancelInvite(id: string): Promise<Changed>;
@@ -130,8 +156,11 @@ export interface PeopleInput {
   readonly records: LinksContext["records"];
   readonly person: LinksContext["person"];
   readonly firstId: LinksContext["firstId"];
+  readonly setUp?: LinksContext["setUp"];
   readonly store: DeviceStore;
   readonly linkHost: string | undefined;
+  /** Where this device keeps its contacts' photo boxes; left out, photos are neither read nor sent. */
+  readonly photos?: PhotoPlace;
   /** The chat's contacts client, while there is one. */
   readonly client: () => Pick<ContactsClient, "set" | "list"> | undefined;
   /** The chat, to send what waits when a connection that speaks `contacts` opens. */
@@ -141,15 +170,25 @@ export interface PeopleInput {
   readonly later?: Later;
 }
 
-function myCardOf(card: MyCardBody | undefined): MyCard | undefined {
+function myCardOf(card: MyCardBody | undefined, account: Uint8Array, photo?: string): MyCard | undefined {
   return card === undefined
     ? undefined
-    : { name: card.name, creature: card.creature, ...(card.birthday === undefined ? {} : { birthday: card.birthday }), rev: card.rev };
+    : {
+        account: encodeBase64url(account),
+        name: card.name,
+        creature: card.creature,
+        ...(card.birthday === undefined ? {} : { birthday: card.birthday }),
+        rev: card.rev,
+        ...(photo === undefined ? {} : { photo }),
+      };
 }
 
 export function createPeople(input: PeopleInput): People | undefined {
   return input.enabled ? new PeopleCore(input) : undefined;
 }
+
+/** The most steps one asking for photos goes on for: enough for every contact Sylo allows, and an end whatever the backend answers. */
+const PHOTO_STEPS = 60;
 
 class PeopleCore implements People {
   readonly place: PeoplePlace;
@@ -157,6 +196,10 @@ class PeopleCore implements People {
   readonly #input: PeopleInput;
   readonly #later: Later;
   readonly #listeners = new Set<() => void>();
+  readonly #views = new PhotoViews();
+  /** Whether a step for the photos waits its turn already. */
+  #photosAsked = false;
+  #stopped = false;
   #run: Promise<unknown> = Promise.resolve();
   /** Each contact's keys as the Sylo's contacts list last said them, by account; and the read of that list under way. */
   #keys = new Map<string, ContactKeys>();
@@ -189,7 +232,9 @@ class PeopleCore implements People {
       outbox,
       store: input.store,
       linkHost: input.linkHost,
+      ...(input.photos === undefined ? {} : { photos: input.photos }),
       firstId: input.firstId,
+      ...(input.setUp === undefined ? {} : { setUp: input.setUp }),
       now: input.now ?? (() => Date.now()),
       random: input.random ?? randomBytes,
     };
@@ -234,7 +279,7 @@ class PeopleCore implements People {
         return { state: "problem", code: read.code };
       }
       const shown = going === "all" ? [] : read.value.filter((each) => !going.has(each.id));
-      return { state: "ready", canChange: this.place !== "web", contacts: shown.map(contactView).sort((a, b) => b.made - a.made) };
+      return { state: "ready", canChange: this.place !== "web", contacts: await this.#viewsOf(shown) };
     }, false);
   }
 
@@ -251,6 +296,7 @@ class PeopleCore implements People {
 
   start(): () => void {
     let stopped = false;
+    this.#stopped = false;
     void this.#contactsStep(() => this.#startup());
     const chat = this.#input.chat;
     let speaks = chat?.takesContacts ?? false;
@@ -270,6 +316,7 @@ class PeopleCore implements People {
     });
     return () => {
       stopped = true;
+      this.#stopped = true;
       unsubscribe?.();
     };
   }
@@ -289,6 +336,7 @@ class PeopleCore implements People {
     if (this.place === "phone") {
       await syncCards(ctx);
       await publishCard(ctx);
+      this.#photosDue();
     }
   }
 
@@ -302,6 +350,7 @@ class PeopleCore implements People {
           await this.#keep(done.notices);
           if (this.place === "phone") {
             await syncCards(this.#ctx);
+            this.#photosDue();
           }
         }).finally(() => {
           if (!ended) {
@@ -327,8 +376,9 @@ class PeopleCore implements People {
       if (device === undefined) {
         return { state: "problem", code: "no_device" };
       }
-      const [mine, contacts, going, notices, stopping] = await Promise.all([
+      const [mine, myPhoto, contacts, going, notices, stopping] = await Promise.all([
         readMyCard(device, ctx),
+        this.#myPhoto(device),
         readContacts(device, ctx),
         ctx.outbox.going(CONTACT_KIND),
         this.#notices(),
@@ -339,7 +389,8 @@ class PeopleCore implements People {
       }
       const invites = this.place === "phone" ? await openInvites(ctx) : undefined;
       const shown = going === "all" ? [] : contacts.value.filter((each) => !going.has(each.id));
-      const myCard = myCardOf(mine.ok ? mine.kept?.body : undefined);
+      const myCard = myCardOf(mine.ok ? mine.kept?.body : undefined, device.account(), myPhoto.photo);
+      const views = await this.#viewsOf(shown);
       this.#readKeys();
       return {
         state: "ready",
@@ -347,18 +398,63 @@ class PeopleCore implements People {
         canLink: this.place === "phone",
         canChange: this.place !== "web",
         ...(myCard === undefined ? {} : { myCard }),
-        contacts: shown
-          .map(contactView)
-          .map((contact) => {
-            const keys = this.#keys.get(contact.account);
-            return keys === undefined ? contact : { ...contact, keys };
-          })
-          .sort((a, b) => b.made - a.made),
+        contacts: views.map((contact) => this.#withKeys(contact)),
         invites: invites?.ok === true ? invites.invites : [],
         stopping,
         notices,
       };
     }, false);
+  }
+
+  #withKeys(contact: PeopleContact): PeopleContact {
+    const keys = this.#keys.get(contact.account);
+    return keys === undefined ? contact : { ...contact, keys };
+  }
+
+  /** The contacts as the pages show them, the one linked last first, each with their photo where this device draws one. */
+  async #viewsOf(contacts: readonly Kept<ContactBody>[]): Promise<PeopleContact[]> {
+    const photos = await this.#views.read(this.#ctx, contacts);
+    return contacts
+      .map((kept) => {
+        const shown = photos.get(kept.id);
+        const photo = shown?.photo === undefined ? {} : { photo: shown.photo };
+        return { ...contactView(kept), ...photo, ...(shown?.hidden === true ? { photoHidden: true as const } : {}) };
+      })
+      .sort((a, b) => b.made - a.made);
+  }
+
+  /** The person's own photo as a data address, read from their record on any device of theirs; `ok` false where it couldn't be read. */
+  async #myPhoto(device: Pick<LinksDevice, "openRecord">): Promise<{ readonly ok: boolean; readonly photo?: string }> {
+    const mine = this.#ctx.photos === undefined ? undefined : await readMyPhoto(device, this.#ctx);
+    const jpeg = mine?.ok === true && mine.kept?.body.jpeg !== undefined ? decodeBase64url(mine.kept.body.jpeg) : undefined;
+    return { ok: mine?.ok === true, ...(jpeg === undefined ? {} : { photo: photoAddress(jpeg) }) };
+  }
+
+  /**
+   * Reads the contacts' new photos and sends the person's own to those owed it: a phone's. A step of its own, after the one that asked, so a tap
+   * is answered first and nothing it did depends on this; a long list goes on in further steps, with a page's reads between them.
+   */
+  #photosDue(step = 1): void {
+    if (this.place !== "phone" || this.#ctx.photos === undefined || this.#photosAsked) {
+      return;
+    }
+    this.#photosAsked = true;
+    void this.#serial(async () => {
+      this.#photosAsked = false;
+      const read = await syncPhotos(this.#ctx);
+      if (read.changed) {
+        this.#stamp += 1;
+        this.#tell();
+      }
+      return (await publishPhoto(this.#ctx)) || read.more;
+    }, false).then(
+      (more) => {
+        if (more && step < PHOTO_STEPS && !this.#stopped) {
+          this.#photosDue(step + 1);
+        }
+      },
+      () => appLog.record("people.links", { outcome: "failed", step: "photos", code: "failed" }),
+    );
   }
 
   /**
@@ -394,12 +490,46 @@ class PeopleCore implements People {
       });
   }
 
+  async account(): Promise<string | undefined> {
+    const device = await this.#ctx.reader();
+    return device === undefined ? undefined : encodeBase64url(device.account());
+  }
+
   myCard(): Promise<MyCard | undefined> {
     return this.#serial(async () => {
       const device = await this.#ctx.reader();
-      const mine = device === undefined ? undefined : await readMyCard(device, this.#ctx);
-      return myCardOf(mine?.ok === true ? mine.kept?.body : undefined);
+      if (device === undefined) {
+        return undefined;
+      }
+      const mine = await readMyCard(device, this.#ctx);
+      return myCardOf(mine.ok ? mine.kept?.body : undefined, device.account());
     }, false);
+  }
+
+  myPhoto(): Promise<MyPhoto> {
+    return this.#serial(async () => {
+      const reader = await this.#ctx.reader();
+      const mine = reader === undefined ? { ok: false } : await this.#myPhoto(reader);
+      const device = this.place === "phone" && this.#ctx.photos !== undefined ? await this.#ctx.device() : undefined;
+      return { canChange: mine.ok && device?.takesPhotos() === true, ...(mine.photo === undefined ? {} : { photo: mine.photo }) };
+    }, false);
+  }
+
+  setMyPhoto(encode: ((quality: number) => Promise<Uint8Array | undefined>) | undefined) {
+    return this.#serial(async () => {
+      if (this.#ctx.photos === undefined) {
+        return { ok: false, code: "old_app" } as const;
+      }
+      const saved = await saveMyPhoto(this.#ctx, encode);
+      if (saved.ok) {
+        this.#photosDue();
+      }
+      return saved;
+    });
+  }
+
+  hidePhoto(id: string, hide: boolean) {
+    return this.#contactsStep(() => setPhotoHidden(this.#ctx, id, hide));
   }
 
   saveMyCard(face: CardFace) {
@@ -422,7 +552,13 @@ class PeopleCore implements People {
   }
 
   join(look: Look) {
-    return this.#contactsStep(() => join(this.#ctx, look));
+    return this.#contactsStep(async () => {
+      const joined = await join(this.#ctx, look);
+      if (joined.state === "joined") {
+        this.#photosDue();
+      }
+      return joined;
+    });
   }
 
   setLabel(id: string, label: Label) {
@@ -434,7 +570,14 @@ class PeopleCore implements People {
   }
 
   markAsked(id: string, question: Question) {
-    return this.#contactsStep(() => markAsked(this.#ctx, id, question));
+    return this.#contactsStep(async () => {
+      const marked = await markAsked(this.#ctx, id, question);
+      if (marked.ok && question === "accepted") {
+        // the yes both photos waited for (rule 63)
+        this.#photosDue();
+      }
+      return marked;
+    });
   }
 
   notThem(id: string) {

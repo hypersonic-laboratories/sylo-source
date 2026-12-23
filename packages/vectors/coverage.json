@@ -1067,7 +1067,23 @@
         "decode-list-contact-cards-after-past",
         "decode-list-contact-cards-limit-0",
         "decode-list-contact-cards-limit-101",
-        "decode-list-contact-cards-since"
+        "decode-list-contact-cards-since",
+        "decode-put-contact-photos",
+        "decode-put-contact-photos-25",
+        "decode-put-contact-photos-rev-max",
+        "decode-put-contact-photos-0",
+        "decode-put-contact-photos-26",
+        "decode-put-contact-photos-to-twice",
+        "decode-put-contact-photos-rev-0",
+        "decode-put-contact-photos-rev-past",
+        "decode-put-contact-photos-photo-16897",
+        "decode-put-contact-photos-no-proof",
+        "decode-list-contact-photos-after-0",
+        "decode-list-contact-photos-after-max",
+        "decode-list-contact-photos-after-past",
+        "decode-list-contact-photos-limit-0",
+        "decode-list-contact-photos-limit-26",
+        "decode-list-contact-photos-since"
       ]
     },
     {

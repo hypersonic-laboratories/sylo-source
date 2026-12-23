@@ -63,7 +63,13 @@ const EMPTY = new Uint8Array();
 /** A call that didn't end in an answer: every failure a people route reports. */
 export type PeopleFailure =
   | { readonly ok: false; readonly reason: "signed_out" | "no_device" | "network" }
-  | { readonly ok: false; readonly reason: "refused"; readonly code: string };
+  | {
+      readonly ok: false;
+      readonly reason: "refused";
+      readonly code: string;
+      /** How many seconds the backend asks to wait before another try, where it says (`Retry-After`). */
+      readonly retryAfter?: number;
+    };
 
 /** What a people route answered: its JSON on a 200, or why not. */
 export type Called = { readonly ok: true; readonly json: unknown } | PeopleFailure;
@@ -109,7 +115,11 @@ async function answerOf(response: Response): Promise<Called> {
   if (response.status === 401 && code === "unauthenticated") {
     return { ok: false, reason: "signed_out" };
   }
-  return response.status >= 400 && response.status < 500 && code !== undefined ? { ok: false, reason: "refused", code } : { ok: false, reason: "network" };
+  if (response.status < 400 || response.status >= 500 || code === undefined) {
+    return { ok: false, reason: "network" };
+  }
+  const seconds = Number(response.headers.get("retry-after") ?? Number.NaN);
+  return { ok: false, reason: "refused", code, ...(Number.isInteger(seconds) && seconds > 0 ? { retryAfter: seconds } : {}) };
 }
 
 /** A call to the people routes at `target`, with the session's token and, where asked, this device's request proof. */

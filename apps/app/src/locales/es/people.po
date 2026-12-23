@@ -64,6 +64,10 @@ msgid "Add a note (optional)"
 msgstr "Agregar una nota (opcional)"
 
 #: src/features/people/people-words.ts
+msgid "Add a photo"
+msgstr "Añadir una foto"
+
+#: src/features/people/people-words.ts
 msgid "Add your birthday in Personal info first."
 msgstr "Primero agrega tu cumpleaños en Información personal."
 
@@ -161,6 +165,10 @@ msgid "Cancel your open invites?"
 msgstr "¿Cancelar tus invitaciones abiertas?"
 
 #: src/features/people/people-words.ts
+msgid "Change photo"
+msgstr "Cambiar foto"
+
+#: src/features/people/people-words.ts
 msgid "Change this on your phone or computer."
 msgstr "Cámbialo en tu teléfono o computadora."
 
@@ -188,6 +196,10 @@ msgstr "Elige el motivo del reporte."
 msgid "Compare this code with {name} in person or on a call. If it matches, you’re connected to the right person."
 msgstr "Compara este código con {name} en persona o en una llamada. Si coincide, estás conectado con la persona correcta."
 
+#: src/features/people/people-words.ts
+msgid "Confirm it’s you to finish setting up, then try again."
+msgstr "Confirma que eres tú para terminar la configuración y vuelve a intentarlo."
+
 #: src/features/people/invite-words.ts
 msgid "Connects you and {name} on Sylo"
 msgstr "Te conecta con {name} en Sylo"
@@ -199,10 +211,6 @@ msgstr "Contactos"
 #: src/features/people/terms.ts
 msgid "Continue"
 msgstr "Continuar"
-
-#: src/features/people/people-words.ts
-msgid "Creature"
-msgstr "Criatura"
 
 #: src/features/people/invite-words.ts
 #: src/features/people/report.ts
@@ -236,6 +244,10 @@ msgstr "Acoso u hostigamiento"
 #: src/features/people/report.ts
 msgid "Hate"
 msgstr "Odio"
+
+#: src/features/people/people-words.ts
+msgid "Hide photo"
+msgstr "Ocultar foto"
 
 #: src/features/people/invite-words.ts
 msgid "How you know {name}"
@@ -450,6 +462,10 @@ msgstr "OK"
 msgid "OK: {name} is who you invited"
 msgstr "OK: {name} es a quien invitaste"
 
+#: src/features/people/people-words.ts
+msgid "One of your devices has an older Sylo. Update it, or remove it in Settings, Devices."
+msgstr "Uno de tus dispositivos tiene una versión anterior de Sylo. Actualízalo o quítalo en Ajustes, Dispositivos."
+
 #: src/features/people/invite-words.ts
 msgid "Only join if you know {name}."
 msgstr "Únete solo si conoces a {name}."
@@ -482,6 +498,10 @@ msgstr "Abrir un enlace de invitación"
 #: src/features/people/people-words.ts
 msgid "Open invites"
 msgstr "Invitaciones abiertas"
+
+#: src/features/people/people-words.ts
+msgid "Open Sylo on your other device to finish setting up."
+msgstr "Abre Sylo en tu otro dispositivo para terminar la configuración."
 
 #: src/features/people/invite-words.ts
 msgid "Open their page"
@@ -531,6 +551,22 @@ msgstr "Personas"
 msgid "People isn’t available on this device yet."
 msgstr "Personas todavía no está disponible en este dispositivo."
 
+#: src/features/people/people-words.ts
+msgid "Photo hidden"
+msgstr "Foto oculta"
+
+#: src/features/people/people-words.ts
+msgid "Photo removed. Your contacts see your initials."
+msgstr "Foto eliminada. Tus contactos ven tus iniciales."
+
+#: src/features/people/people-words.ts
+msgid "Photo saved. Your contacts get it."
+msgstr "Foto guardada. Tus contactos la recibirán."
+
+#: src/features/people/people-words.ts
+msgid "Photo shown"
+msgstr "Foto visible"
+
 #: src/features/people/report.ts
 msgid "Posing as you, someone you know or someone well known"
 msgstr "Se hace pasar por ti, por alguien que conoces o por alguien conocido"
@@ -562,6 +598,10 @@ msgstr "¿Quitar a {who} y cancelar tus invitaciones abiertas?"
 #: src/features/people/sharing-words.ts
 msgid "Remove {who}?"
 msgstr "¿Quitar a {who}?"
+
+#: src/features/people/people-words.ts
+msgid "Remove photo"
+msgstr "Eliminar foto"
 
 #: src/features/people/sharing-words.ts
 msgid "Remove your contact and cancel {what}?"
@@ -644,6 +684,14 @@ msgstr "Compartir"
 msgid "Sharing stopped. Nobody was told."
 msgstr "Dejaste de compartir. No se avisó a nadie."
 
+#: src/features/people/people-words.ts
+msgid "Show photo"
+msgstr "Mostrar foto"
+
+#: src/features/people/people-words.ts
+msgid "Shows {name}’s initials instead. They aren’t told."
+msgstr "Muestra las iniciales de {name} en su lugar. No se le avisa."
+
 #: src/features/people/invite-words.ts
 msgid "Sign in to Sylo first, then open the link again."
 msgstr "Primero inicia sesión en Sylo y luego abre el enlace de nuevo."
@@ -722,6 +770,10 @@ msgstr "Suicidio, autolesiones o trastornos alimentarios"
 msgid "Sylo couldn’t finish checking this invite. Try again in a few minutes."
 msgstr "Sylo no pudo terminar de revisar esta invitación. Inténtalo de nuevo en unos minutos."
 
+#: src/features/people/people-words.ts
+msgid "Sylo couldn’t finish setting up People on this account."
+msgstr "Sylo no pudo terminar de configurar Personas en esta cuenta."
+
 #: src/features/people/terms.ts
 msgid "Sylo has zero tolerance for abusive or objectionable content and for people who post it."
 msgstr "Sylo tiene tolerancia cero con el contenido abusivo u ofensivo y con las personas que lo publican."
@@ -767,6 +819,10 @@ msgstr "Ese no es un enlace de invitación de esta app."
 msgid "That name is too long."
 msgstr "Ese nombre es demasiado largo."
 
+#: src/features/people/people-words.ts
+msgid "That picture can’t be used. Choose another."
+msgstr "Esa imagen no se puede usar. Elige otra."
+
 #: src/features/people/InviteLinkScreen.tsx
 msgid "That's a group invite. Groups are coming."
 msgstr "Es una invitación a un grupo. Los grupos llegan pronto."
@@ -792,8 +848,8 @@ msgid "The people you blocked, and Unblock"
 msgstr "Las personas que bloqueaste y Desbloquear"
 
 #: src/features/people/invite-words.ts
-msgid "The person you invite sees your name and creature before they join, so they know it’s you."
-msgstr "La persona que invitas ve tu nombre y criatura antes de unirse, así sabe que eres tú."
+msgid "The person you invite sees your name before they join, so they know it’s you."
+msgstr "La persona que invitas ve tu nombre antes de unirse, así sabe que eres tú."
 
 #: src/features/people/page-link-words.ts
 msgid "There are no person pages in your Mepedia yet."
@@ -909,6 +965,10 @@ msgstr "Desvinculado. La página se queda como está."
 #: src/features/people/report.ts
 msgid "Unwanted ads, links or the same message again and again"
 msgstr "Anuncios o enlaces no deseados, o el mismo mensaje una y otra vez"
+
+#: src/features/people/people-words.ts
+msgid "Update Sylo on this phone first."
+msgstr "Primero actualiza Sylo en este teléfono."
 
 #: src/features/people/people-words.ts
 msgid "Use a name people can read."
@@ -1047,8 +1107,12 @@ msgid "Your contacts see this."
 msgstr "Tus contactos ven esto."
 
 #: src/features/people/people-words.ts
-msgid "Your name and creature, for the people you invite"
-msgstr "Tu nombre y criatura, para las personas que invites"
+msgid "Your contacts see your photo. Someone you remove keeps the last one they saw."
+msgstr "Tus contactos ven tu foto. Quien elimines conserva la última que vio."
+
+#: src/features/people/people-words.ts
+msgid "Your name, for the people you invite"
+msgstr "Tu nombre, para las personas que invites"
 
 #: src/features/people/people-words.ts
 msgid "Your people can’t be shown right now. Try again in a moment."

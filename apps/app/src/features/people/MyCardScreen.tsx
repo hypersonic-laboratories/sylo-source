@@ -1,13 +1,14 @@
 /**
- * My card (multiplayer phase 1, design §7.2), from Settings › People: what the person's contacts see of them. A name (needed), one of the
- * six creatures (the profile's to start with), and their birthday from Personal info if they choose to share it. Save keeps the card and
+ * My card (multiplayer phase 1, design §7.2), from Settings › People: what the person's contacts see of them. A name (needed), drawn as
+ * its initials above the field or as their own photo, which is saved as it is chosen and only on a phone whose core makes one; and their birthday from Personal info if they choose to share it. The card still carries the creature the
+ * spec's rule 55 asks for, the profile's own; no page draws it. Save keeps the card and
  * sends it to every contact (core/people/cards.ts); only a phone saves one. Under it, the person's own safety code, tucked away.
  *
  *   My card
  *   Your contacts see this.
+ *              (HR)
+ *      [Change photo] [Remove photo]      or [Add a photo]
  *   Name  ┌──────────────┐
- *   Creature   (🦔) (🦊) (🐰)
- *              (🐻) (🐧) (🦉)
  *   ┌ Share my birthday                         (  ) ┐
  *   │ March 14, from your personal info              │
  *   └────────────────────────────────────────────────┘
@@ -18,28 +19,32 @@
 import { Trans } from "@lingui/react/macro";
 import { router } from "expo-router";
 import { useEffect, useMemo } from "react";
-import { Platform, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { useStore } from "zustand";
-import { characterLabel } from "@/core/onboarding/profile";
-import { CARD_CREATURES, type CardCreature } from "@/core/people/contact-store";
-import type { People, PeoplePlace, SafetyCode } from "@/core/people/people";
-import { announce, useTheme } from "@/design";
+import type { MyPhoto, People, PeoplePlace, SafetyCode } from "@/core/people/people";
+import { announce } from "@/design";
 import { birthdayWords } from "@/features/settings/details/model";
 import { useDetails } from "@/features/settings/details/store";
 import { ErrorLine, Group, QuietLine, SettingsPage, ToggleRow } from "@/features/settings/parts";
 import { useLanguageUpdates } from "@/i18n/Provider";
 import { useSession } from "@/session/session";
 import { useOnboarding, usePersonName } from "@/state/onboarding";
-import { Button, Field, PressableScale, Text } from "@/ui";
-import { useFontScale } from "@/ui/useFontScale";
-import { CreatureDisc, SafetyCodeRow } from "./PeopleParts";
+import { Button, Field, Text } from "@/ui";
+import { SafetyCodeRow } from "./PeopleParts";
+import { PersonDisc } from "./PersonDisc";
 import { detailBirthday } from "./people-model";
 import { type CardForm, createCardPage, shownBirthday } from "./people-stores";
 import { PEOPLE_WORDS } from "./people-words";
+import { choosePhoto } from "./photo-choose";
 
 export type { CardForm };
 
 export interface CardState {
+  /** The person's own account, for their disc: its place is kept empty until it's read, so the disc never changes colour. */
+  readonly account: string | undefined;
+  readonly photo?: MyPhoto | undefined;
+  readonly photoBusy?: boolean;
+  readonly photoError?: string | undefined;
   readonly place: PeoplePlace;
   readonly form: CardForm;
   /** The birthday a share would send (`MM-DD` or `YYYY-MM-DD`), or none to share. */
@@ -53,6 +58,8 @@ export interface CardState {
 export interface CardHandlers {
   readonly onChange: (form: CardForm) => void;
   readonly onSave: () => void;
+  readonly onPhoto?: () => void;
+  readonly onRemovePhoto?: () => void;
 }
 
 export function MyCardScreen() {
@@ -88,12 +95,24 @@ function MyCardLive({ people }: { people: People }) {
   const saving = useStore(store, (s) => s.saving);
   const saved = useStore(store, (s) => s.saved);
   const code = useStore(store, (s) => s.code);
+  const account = useStore(store, (s) => s.account);
   const birthday = useStore(store, shownBirthday);
+  const photo = useStore(store, (s) => s.photo);
+  const photoBusy = useStore(store, (s) => s.photoBusy);
+  const photoError = useStore(store, (s) => s.photoError);
   useEffect(() => {
     if (saved && router.canGoBack()) router.back();
   }, [saved]);
   const page = store.getState();
-  return <MyCardView state={{ place: people.place, form, birthday, nameError, error, saving, code }} onChange={page.change} onSave={() => void page.save()} />;
+  return (
+    <MyCardView
+      state={{ account, photo, photoBusy, photoError, place: people.place, form, birthday, nameError, error, saving, code }}
+      onChange={page.change}
+      onSave={() => void page.save()}
+      onPhoto={() => void page.changePhoto(choosePhoto)}
+      onRemovePhoto={() => void page.removePhoto()}
+    />
+  );
 }
 
 function speak(text: string, options?: { readonly assertive?: boolean }) {
@@ -101,7 +120,7 @@ function speak(text: string, options?: { readonly assertive?: boolean }) {
 }
 
 /** The page as drawn, from its state alone (the render tests draw every state through it). */
-export function MyCardView({ state, onChange, onSave }: { state: CardState } & CardHandlers) {
+export function MyCardView({ state, onChange, onSave, onPhoto, onRemovePhoto }: { state: CardState } & CardHandlers) {
   useLanguageUpdates();
   const { form } = state;
   const phone = state.place === "phone";
@@ -112,6 +131,29 @@ export function MyCardView({ state, onChange, onSave }: { state: CardState } & C
         <Trans>Your contacts see this.</Trans>
       </Text>
       {phone ? null : <QuietLine text={PEOPLE_WORDS.cardOnPhone()} />}
+      <View style={styles.hero}>
+        {state.account === undefined ? null : <PersonDisc name={form.name} account={state.account} photo={state.photo?.photo} size={CARD_DISC} />}
+      </View>
+      {state.photo?.canChange === true ? (
+        <View style={styles.photo}>
+          <View style={styles.photoActs}>
+            <Button
+              variant="secondary"
+              block={false}
+              label={state.photo.photo === undefined ? PEOPLE_WORDS.addPhoto() : PEOPLE_WORDS.changePhoto()}
+              onPress={() => onPhoto?.()}
+              loading={state.photoBusy === true}
+            />
+            {state.photo.photo === undefined ? null : (
+              <Button variant="ghost" block={false} label={PEOPLE_WORDS.removePhoto()} onPress={() => onRemovePhoto?.()} disabled={state.photoBusy === true} />
+            )}
+          </View>
+          <Text variant="footnote" color="secondary" align="center">
+            {PEOPLE_WORDS.photoNote()}
+          </Text>
+          {state.photoError === undefined ? null : <ErrorLine text={state.photoError} />}
+        </View>
+      ) : null}
       <View style={styles.fields}>
         <Field
           label={PEOPLE_WORDS.name()}
@@ -125,7 +167,6 @@ export function MyCardView({ state, onChange, onSave }: { state: CardState } & C
           returnKeyType="done"
           accessibilityLabel={PEOPLE_WORDS.name()}
         />
-        <CreaturePicker value={form.creature} onChange={(creature) => onChange({ ...form, creature })} disabled={!phone} />
       </View>
       <Group>
         <ToggleRow
@@ -149,69 +190,13 @@ export function MyCardView({ state, onChange, onSave }: { state: CardState } & C
   );
 }
 
-/** The six creatures, three to a row (an even grid at every width), the chosen one ringed. One Tab stop on the web; the arrows move the choice. */
-function CreaturePicker({ value, onChange, disabled }: { value: CardCreature; onChange: (creature: CardCreature) => void; disabled: boolean }) {
-  const { colors } = useTheme();
-  // a cell grows with the text, so a name is never cut; three to a row at most, and fewer (2, then 1) where three don't fit: 6 always fills its rows
-  const cell = CELL * Math.min(useFontScale(), 1.6);
-  const at = CARD_CREATURES.indexOf(value);
-  const choose = (i: number) => {
-    const next = CARD_CREATURES[(i + CARD_CREATURES.length) % CARD_CREATURES.length] ?? value;
-    if (next !== value) onChange(next);
-    if (Platform.OS === "web") document.getElementById(`card-creature-${next}`)?.focus();
-  };
-  const onKeyDown = (e: { key: string; preventDefault: () => void }) => {
-    const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
-    if (!step || disabled) return;
-    e.preventDefault();
-    choose(at + step);
-  };
-  return (
-    <View style={styles.picker}>
-      <Text variant="footnote" color="secondary" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-        {PEOPLE_WORDS.creature()}
-      </Text>
-      <View style={[styles.grid, { maxWidth: cell * 3 }]} accessibilityRole="radiogroup" aria-label={PEOPLE_WORDS.creature()} {...({ onKeyDown } as object)}>
-        {CARD_CREATURES.map((creature, i) => {
-          const on = creature === value;
-          return (
-            <PressableScale
-              key={creature}
-              nativeID={`card-creature-${creature}`}
-              onPress={() => choose(i)}
-              disabled={disabled}
-              haptic="select"
-              pressScale="pressSmall"
-              accessibilityRole="radio"
-              accessibilityState={{ checked: on, disabled }}
-              accessibilityLabel={characterLabel(creature)}
-              {...(Platform.OS === "web" ? ({ focusable: on, tabIndex: on ? 0 : -1 } as object) : null)}
-              style={[styles.cell, { width: cell }]}
-              testID={`card-creature-${creature}`}
-            >
-              <View style={[styles.ring, { boxShadow: on ? `0 0 0 2.5px ${colors.accent.solid}` : `inset 0 0 0 1px ${colors.border.subtle}` }]}>
-                <CreatureDisc creature={creature} size={56} />
-              </View>
-              <Text variant="footnote" style={{ color: on ? colors.accent.text : colors.text.primary }} wholeWords numberOfLines={1}>
-                {characterLabel(creature)}
-              </Text>
-            </PressableScale>
-          );
-        })}
-      </View>
-    </View>
-  );
-}
-
-/** A creature's cell at 1x text. */
-const CELL = 96;
+const CARD_DISC = 72;
 
 const styles = StyleSheet.create({
   note: { marginHorizontal: 16, marginBottom: 16 },
   fields: { marginHorizontal: 16, gap: 20 },
-  picker: { gap: 8 },
-  grid: { flexDirection: "row", flexWrap: "wrap", rowGap: 12 },
-  cell: { alignItems: "center", gap: 6 },
-  ring: { borderRadius: 999 },
+  hero: { alignItems: "center", height: CARD_DISC, marginBottom: 20 },
+  photo: { marginHorizontal: 16, marginBottom: 24, gap: 10 },
+  photoActs: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 10 },
   save: { marginHorizontal: 16, marginTop: 24, gap: 10 },
 });

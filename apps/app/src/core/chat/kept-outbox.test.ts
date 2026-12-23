@@ -21,7 +21,7 @@ vi.mock("react-native", () => ({
 // biome-ignore-end lint/style/useNamingConvention: the modules' own names
 vi.mock("../diagnostics/start.ts", () => ({ chatObserver: undefined }));
 // a phone asks the edge's health check while its socket isn't open: no network here
-vi.mock("./health.ts", () => ({ healthUrlOf: () => undefined, healthCheck: () => undefined, healthProbe: () => undefined }));
+vi.mock("./health.ts", () => ({ healthUrlOf: () => undefined, healthCheck: () => undefined, healthProbe: () => undefined, chatProbe: () => undefined }));
 // the app's presence, driven by the test as the platform's app state would
 vi.mock("../app-presence-platform.ts", async () => {
   const { createAppPresence } = await import("../app-presence.ts");

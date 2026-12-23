@@ -4,6 +4,8 @@
 import { SyloCrypto } from "@sylo/crypto";
 import { nativeInstances } from "../desktop/native-door.ts";
 import { windowNative } from "../desktop/native-window.ts";
+import { instanceOptions, namingServer } from "../server/core.ts";
+import { installedPin } from "../server/install-pin.ts";
 import { CryptoUnavailable, type OpenCrypto } from "./open-crypto.ts";
 
 /** The crypto core module's plain name, which the dev server and every export serve (scripts/copy-crypto.mjs copies it there). */
@@ -16,20 +18,27 @@ function modulePath(): string {
 }
 
 export const openCrypto: OpenCrypto = async (environment) => {
+  // every instance names the server the install is pinned to, as a phone's does: only the desktop window keeps a pin, and a browser tab none
+  const server = (await installedPin())?.keyId;
+  const options = instanceOptions(environment, server);
   const native = windowNative();
   if (native !== undefined) {
+    let crypto: SyloCrypto;
     try {
-      return SyloCrypto.fromNative(nativeInstances(native.door, native.invoke), { environment });
+      crypto = SyloCrypto.fromNative(nativeInstances(native.door, native.invoke), options);
     } catch (error) {
       throw new CryptoUnavailable("the app's crypto core didn't start", { reason: "load", cause: error });
     }
+    return namingServer(crypto, server);
   }
   const module = await loadModule();
+  let crypto: SyloCrypto;
   try {
-    return await SyloCrypto.instantiate(module, { environment });
+    crypto = await SyloCrypto.instantiate(module, options);
   } catch (error) {
     throw new CryptoUnavailable("the crypto core didn't start", { reason: "load", cause: error });
   }
+  return namingServer(crypto, server);
 };
 
 async function loadModule(): Promise<object> {

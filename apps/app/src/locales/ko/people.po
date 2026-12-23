@@ -64,6 +64,10 @@ msgid "Add a note (optional)"
 msgstr "메모 추가 (선택)"
 
 #: src/features/people/people-words.ts
+msgid "Add a photo"
+msgstr "사진 추가"
+
+#: src/features/people/people-words.ts
 msgid "Add your birthday in Personal info first."
 msgstr "먼저 개인 정보에 생일을 추가하세요."
 
@@ -161,6 +165,10 @@ msgid "Cancel your open invites?"
 msgstr "열린 초대를 취소할까요?"
 
 #: src/features/people/people-words.ts
+msgid "Change photo"
+msgstr "사진 변경"
+
+#: src/features/people/people-words.ts
 msgid "Change this on your phone or computer."
 msgstr "휴대폰이나 컴퓨터에서 바꾸세요."
 
@@ -188,6 +196,10 @@ msgstr "신고하는 이유를 선택해 주세요."
 msgid "Compare this code with {name} in person or on a call. If it matches, you’re connected to the right person."
 msgstr "이 코드를 {name}님과 직접 만나거나 통화하며 비교하세요. 같다면 맞는 사람과 연결된 거예요."
 
+#: src/features/people/people-words.ts
+msgid "Confirm it’s you to finish setting up, then try again."
+msgstr "설정을 마치려면 본인 확인을 한 뒤 다시 시도해 주세요."
+
 #: src/features/people/invite-words.ts
 msgid "Connects you and {name} on Sylo"
 msgstr "사일로에서 나와 {name}님을 연결해요"
@@ -199,10 +211,6 @@ msgstr "연락처"
 #: src/features/people/terms.ts
 msgid "Continue"
 msgstr "계속"
-
-#: src/features/people/people-words.ts
-msgid "Creature"
-msgstr "캐릭터"
 
 #: src/features/people/invite-words.ts
 #: src/features/people/report.ts
@@ -236,6 +244,10 @@ msgstr "괴롭힘 또는 따돌림"
 #: src/features/people/report.ts
 msgid "Hate"
 msgstr "혐오"
+
+#: src/features/people/people-words.ts
+msgid "Hide photo"
+msgstr "사진 숨기기"
 
 #: src/features/people/invite-words.ts
 msgid "How you know {name}"
@@ -450,6 +462,10 @@ msgstr "확인"
 msgid "OK: {name} is who you invited"
 msgstr "확인: {name}님은 내가 초대한 사람이 맞아요"
 
+#: src/features/people/people-words.ts
+msgid "One of your devices has an older Sylo. Update it, or remove it in Settings, Devices."
+msgstr "이전 버전의 Sylo를 쓰는 기기가 있어요. 업데이트하거나 설정의 기기에서 삭제해 주세요."
+
 #: src/features/people/invite-words.ts
 msgid "Only join if you know {name}."
 msgstr "{name}님을 아는 경우에만 참여하세요."
@@ -482,6 +498,10 @@ msgstr "초대 링크 열기"
 #: src/features/people/people-words.ts
 msgid "Open invites"
 msgstr "열린 초대"
+
+#: src/features/people/people-words.ts
+msgid "Open Sylo on your other device to finish setting up."
+msgstr "다른 기기에서 Sylo를 열어 설정을 마쳐 주세요."
 
 #: src/features/people/invite-words.ts
 msgid "Open their page"
@@ -531,6 +551,22 @@ msgstr "사람"
 msgid "People isn’t available on this device yet."
 msgstr "이 기기에서는 아직 사람 기능을 쓸 수 없어요."
 
+#: src/features/people/people-words.ts
+msgid "Photo hidden"
+msgstr "사진을 숨겼어요"
+
+#: src/features/people/people-words.ts
+msgid "Photo removed. Your contacts see your initials."
+msgstr "사진을 삭제했어요. 연락처에는 내 이니셜이 보여요."
+
+#: src/features/people/people-words.ts
+msgid "Photo saved. Your contacts get it."
+msgstr "사진을 저장했어요. 내 연락처에 전달돼요."
+
+#: src/features/people/people-words.ts
+msgid "Photo shown"
+msgstr "사진을 다시 표시했어요"
+
 #: src/features/people/report.ts
 msgid "Posing as you, someone you know or someone well known"
 msgstr "나, 아는 사람 또는 유명인을 사칭해요"
@@ -562,6 +598,10 @@ msgstr "{who} 삭제하고 열린 초대를 취소할까요?"
 #: src/features/people/sharing-words.ts
 msgid "Remove {who}?"
 msgstr "{who} 삭제할까요?"
+
+#: src/features/people/people-words.ts
+msgid "Remove photo"
+msgstr "사진 삭제"
 
 #: src/features/people/sharing-words.ts
 msgid "Remove your contact and cancel {what}?"
@@ -644,6 +684,14 @@ msgstr "공유"
 msgid "Sharing stopped. Nobody was told."
 msgstr "공유를 중단했어요. 아무에게도 알리지 않았어요."
 
+#: src/features/people/people-words.ts
+msgid "Show photo"
+msgstr "사진 보기"
+
+#: src/features/people/people-words.ts
+msgid "Shows {name}’s initials instead. They aren’t told."
+msgstr "대신 {name}님의 이니셜이 보여요. 상대에게는 알리지 않아요."
+
 #: src/features/people/invite-words.ts
 msgid "Sign in to Sylo first, then open the link again."
 msgstr "먼저 사일로에 로그인한 다음 링크를 다시 여세요."
@@ -722,6 +770,10 @@ msgstr "자살, 자해 또는 섭식 장애"
 msgid "Sylo couldn’t finish checking this invite. Try again in a few minutes."
 msgstr "사일로가 이 초대를 끝까지 확인하지 못했어요. 몇 분 뒤 다시 시도하세요."
 
+#: src/features/people/people-words.ts
+msgid "Sylo couldn’t finish setting up People on this account."
+msgstr "이 계정에서 사람 기능 설정을 마치지 못했어요."
+
 #: src/features/people/terms.ts
 msgid "Sylo has zero tolerance for abusive or objectionable content and for people who post it."
 msgstr "사일로는 악의적이거나 불쾌한 콘텐츠와 이를 올리는 사람을 절대 용납하지 않아요."
@@ -767,6 +819,10 @@ msgstr "이 앱의 초대 링크가 아니에요."
 msgid "That name is too long."
 msgstr "이름이 너무 길어요."
 
+#: src/features/people/people-words.ts
+msgid "That picture can’t be used. Choose another."
+msgstr "이 사진은 쓸 수 없어요. 다른 사진을 골라 주세요."
+
 #: src/features/people/InviteLinkScreen.tsx
 msgid "That's a group invite. Groups are coming."
 msgstr "그룹 초대예요. 그룹 기능이 곧 나와요."
@@ -792,8 +848,8 @@ msgid "The people you blocked, and Unblock"
 msgstr "차단한 사람과 차단 해제"
 
 #: src/features/people/invite-words.ts
-msgid "The person you invite sees your name and creature before they join, so they know it’s you."
-msgstr "초대받은 사람은 참여하기 전에 내 이름과 캐릭터를 봐요. 그래서 나인 걸 알 수 있어요."
+msgid "The person you invite sees your name before they join, so they know it’s you."
+msgstr "초대받은 사람은 참여하기 전에 내 이름을 봐요. 그래서 나인 걸 알 수 있어요."
 
 #: src/features/people/page-link-words.ts
 msgid "There are no person pages in your Mepedia yet."
@@ -909,6 +965,10 @@ msgstr "연결을 해제했어요. 페이지는 그대로 남아요."
 #: src/features/people/report.ts
 msgid "Unwanted ads, links or the same message again and again"
 msgstr "원하지 않는 광고, 링크 또는 같은 메시지의 반복"
+
+#: src/features/people/people-words.ts
+msgid "Update Sylo on this phone first."
+msgstr "먼저 이 휴대폰의 Sylo를 업데이트해 주세요."
 
 #: src/features/people/people-words.ts
 msgid "Use a name people can read."
@@ -1047,8 +1107,12 @@ msgid "Your contacts see this."
 msgstr "연락처에 있는 사람들이 이걸 봐요."
 
 #: src/features/people/people-words.ts
-msgid "Your name and creature, for the people you invite"
-msgstr "초대한 사람에게 보이는 내 이름과 캐릭터"
+msgid "Your contacts see your photo. Someone you remove keeps the last one they saw."
+msgstr "내 연락처에 있는 사람들이 이 사진을 봐요. 연락처에서 삭제한 사람에게는 마지막으로 본 사진이 남아요."
+
+#: src/features/people/people-words.ts
+msgid "Your name, for the people you invite"
+msgstr "초대한 사람에게 보이는 내 이름"
 
 #: src/features/people/people-words.ts
 msgid "Your people can’t be shown right now. Try again in a moment."

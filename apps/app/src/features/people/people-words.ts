@@ -1,10 +1,11 @@
 import { t } from "@lingui/core/macro";
+import type { Label } from "@/core/people/link-records";
+import type { Notice } from "@/core/people/people";
 /**
  * The words of the People pages (Settings › People, a contact's page, My card): what each state says and what each refusal of the People object
  * (core/people/people.ts) reads as. Plain and short; never an account id, and never a word that says the other person left Sylo (rule 60).
  */
-import type { Label } from "@/core/people/link-records";
-import type { Notice } from "@/core/people/people";
+import type { SetUpProblem } from "@/core/people/set-up";
 import { i18n } from "@/i18n";
 
 export const PEOPLE_WORDS = {
@@ -12,7 +13,7 @@ export const PEOPLE_WORDS = {
   loading: (): string => t`Loading your people`,
   myCard: (): string => t`My card`,
   makeCard: (): string => t`Make your card`,
-  makeCardLine: (): string => t`Your name and creature, for the people you invite`,
+  makeCardLine: (): string => t`Your name, for the people you invite`,
   yourCard: (): string => t`Your card`,
   invite: (): string => t`Invite someone`,
   inviteHint: (): string => t`Makes an invite link and opens the share sheet`,
@@ -63,7 +64,17 @@ export const PEOPLE_WORDS = {
   // My card
   cardNote: (): string => t`Your contacts see this.`,
   name: (): string => t`Name`,
-  creature: (): string => t`Creature`,
+  addPhoto: (): string => t`Add a photo`,
+  changePhoto: (): string => t`Change photo`,
+  removePhoto: (): string => t`Remove photo`,
+  photoNote: (): string => t`Your contacts see your photo. Someone you remove keeps the last one they saw.`,
+  photoSaved: (): string => t`Photo saved. Your contacts get it.`,
+  photoRemoved: (): string => t`Photo removed. Your contacts see your initials.`,
+  hidePhoto: (): string => t`Hide photo`,
+  showPhoto: (): string => t`Show photo`,
+  hidePhotoHint: (name: string): string => t`Shows ${name}’s initials instead. They aren’t told.`,
+  photoHidden: (): string => t`Photo hidden`,
+  photoShown: (): string => t`Photo shown`,
   shareBirthday: (): string => t`Share my birthday`,
   birthdayFrom: (day: string): string => t`${day}, from your personal info`,
   noBirthday: (): string => t`Add your birthday in Personal info first.`,
@@ -95,6 +106,22 @@ export function labelChipName(label: Label): string {
 
 const NO_DEVICE = (): string => t`This device isn’t ready for People yet. Try again in a moment.`;
 
+/** What the person can do about a set-up that couldn't finish (core/people/set-up.ts). */
+export function setUpWords(problem: Exclude<SetUpProblem, "offline" | "line_required">): string {
+  switch (problem) {
+    case "old_devices":
+      return t`One of your devices has an older Sylo. Update it, or remove it in Settings, Devices.`;
+    case "old_app":
+      return t`Update Sylo on this phone first.`;
+    case "other_phone":
+      return t`Open Sylo on your other device to finish setting up.`;
+    case "set_up_broken":
+      return t`Sylo couldn’t finish setting up People on this account.`;
+    default:
+      return t`Confirm it’s you to finish setting up, then try again.`;
+  }
+}
+
 /** Why an invite wasn't made, in words (core/people/invites.ts `InviteRefused`). */
 export function inviteProblem(code: string): string {
   switch (code) {
@@ -103,6 +130,12 @@ export function inviteProblem(code: string): string {
     case "card_required":
     case "line_required":
       return t`Sylo is still setting up your card. Try again in a minute.`;
+    case "old_devices":
+    case "old_app":
+    case "other_phone":
+    case "not_confirmed":
+    case "set_up_broken":
+      return setUpWords(code);
     case "stopping":
       return t`Stop all sharing is still finishing. Try again once it’s done.`;
     case "too_many_invites":
@@ -146,6 +179,18 @@ export function changeProblem(code: string): string {
       return t`Another of your devices changed this just now. Try again.`;
     default:
       return PEOPLE_WORDS.failed();
+  }
+}
+
+/** Why the person's photo couldn't be saved or taken away. */
+export function photoProblem(code: string): string {
+  switch (code) {
+    case "unreadable_photo":
+      return t`That picture can’t be used. Choose another.`;
+    case "old_app":
+      return setUpWords(code);
+    default:
+      return changeProblem(code);
   }
 }
 

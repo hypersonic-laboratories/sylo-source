@@ -90,7 +90,7 @@ export function pinText(pin: Pin): string {
   return JSON.stringify({ env, identity, keyId, fingerprint, origin, connect, api, release, apiVersion, code });
 }
 
-/** The pin kept in `raw`, the phone's store as it is (no namespace). A store that refuses throws, so a refusal is never read as "no pin". */
+/** The pin kept in `raw`, the install's store as it is (no namespace). A store that refuses throws, so a refusal is never read as "no pin". */
 export async function loadPin(raw: DeviceStore): Promise<Pin | undefined> {
   return readPinText(await raw.get(PIN_KEY));
 }

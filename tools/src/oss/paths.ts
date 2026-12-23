@@ -223,6 +223,7 @@ export const OSS_DENIED: readonly DeniedRule[] = [
   // The rest of tools/ci/ goes, as the copy runs, copies or reads it: the Rust gate and what it calls, the secret scan, the toolchain, the module's
   // reproducible build, the desktop release its test runs, CI's timings (pruned) and the data the CI tools it keeps read.
   { prefix: "tools/ci/android-ndk.sh", reason: "the NDK set-up of the company's CI runners" },
+  { prefix: "tools/ci/android-sdk.sh", reason: "the JDK and Android SDK set-up of the company's CI runners" },
   { prefix: "tools/ci/attribute.sh", reason: "the attribution of each test failing on dev to the merge that broke it, in the company's pipeline" },
   { prefix: "tools/ci/bisect.sh", reason: "the bisect of a red batch on dev, in the company's pipeline" },
   { prefix: "tools/ci/failing-ids.mjs", reason: "the failing tests' ids the company's pipeline bisects and attributes by" },

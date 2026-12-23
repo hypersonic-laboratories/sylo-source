@@ -1,7 +1,8 @@
 /**
  * "Use your own server", "Is this your server?" and the stop screen: the three faces of ./flow.ts, each on the page every simple onboarding step
- * stands on (StepFrame). Reached only from the sign-in heading's hidden entry, or from the pinned server's label under it (Change), never by a
- * link, a scheme, a code or a notification: the person opens it and types the address.
+ * stands on (StepFrame), with the confirmations of leaving (the desktop window's Leave, and Leave anyway). Reached only from the sign-in heading's
+ * hidden entry, or from the pinned server's label under it (Change, and Leave in the desktop window), never by a link, a scheme, a code or a
+ * notification: the person opens it and types the address.
  *
  *   Your server                      Your server                         Your server
  *   Use your own server              Is this your server?                This server isn't the one you set up
@@ -180,6 +181,45 @@ export function ChangedStep({ flow, view }: { flow: ServerFlow; view: Extract<Se
           <>
             <Text variant="footnote" color="danger" accessibilityRole="alert" style={styles.gap}>
               {W.leaveStopped(view.stopped, "stop")}
+            </Text>
+            {view.anyway === true ? (
+              <View style={styles.gap}>
+                <Button variant="ghost" label={W.anywayOffer} onPress={() => flow.askLeaveAnyway()} disabled={view.busy} />
+              </View>
+            ) : null}
+          </>
+        )}
+      </View>
+    </StepFrame>
+  );
+}
+
+/**
+ * Leave this server, from the sign-in screen's label in the desktop window, whose web build has no system alert: the alert's own words, then Leave or
+ * Cancel. A leave that stopped says why here, as the alert after it does on a phone, with Leave anyway where the owner offers it.
+ */
+export function LeaveStep({ flow, view }: { flow: ServerFlow; view: Extract<ServerView, { step: "leave" }> }) {
+  return (
+    <StepFrame
+      eyebrow={W.eyebrow}
+      title={W.leaveTitle}
+      lede={shownOrigin(view.origin)}
+      footer={
+        <View style={styles.footer}>
+          <Button variant="danger" label={W.leaveConfirm} onPress={() => void flow.confirmLeave()} loading={view.busy} />
+          <Button variant="secondary" label={W.cancel} onPress={() => flow.cancelLeave()} disabled={view.busy} />
+        </View>
+      }
+    >
+      <View style={styles.facts}>
+        <Text variant="body">{W.leaveWarning}</Text>
+        {view.stopped === undefined ? null : (
+          <>
+            <Text variant="subheadline.strong" style={styles.gap}>
+              {W.leaveStoppedTitle}
+            </Text>
+            <Text variant="footnote" color="danger" accessibilityRole="alert">
+              {W.leaveStopped(view.stopped, "sign-in")}
             </Text>
             {view.anyway === true ? (
               <View style={styles.gap}>

@@ -16,11 +16,13 @@ import { MOCK } from "@/api/config";
 import { type Credential, saveCredential } from "@/core/auth/credentials";
 import { forgetPendingSignIn, loadPendingSignIn, type PendingSignIn, savePendingSignIn } from "@/core/auth/pending-sign-in";
 import { signInAgainLine } from "@/core/auth/setup-words";
+import { inDesktopWindow } from "@/core/companion/web-login";
 import { openCrypto } from "@/core/device/crypto";
-import { deviceStore } from "@/core/platform/storage";
+import { deviceStore, keepsPin } from "@/core/platform/storage";
 import { openServerScreen, type ServerOpening, useEntryOffered } from "@/core/server/entry";
 import type { Pin } from "@/core/server/pin";
 import { takeHeldPending } from "@/features/onboarding/resume";
+import { askLeave } from "@/features/onboarding/server/ask-leave";
 import { leaveStopOf } from "@/features/onboarding/server/flow";
 import { SERVER_WORDS } from "@/features/onboarding/server/words";
 import { type SignInDeps, SignInFlow } from "@/features/onboarding/signin/flow";
@@ -156,7 +158,8 @@ function ServerSignIn({ madeFor }: { madeFor: string }) {
 
 /**
  * What the sign-in screen knows of a server of the person's own: the server this install is pinned to, with its two ways on, or the hidden
- * entry where this build, this phone and its crypto core offer it. Neither on any other install, which sees the screen as it always was.
+ * entry where this build, this phone or desktop window and its crypto core offer it. Neither on any other install, which sees the screen as it
+ * always was.
  */
 function useSignInServer(env: string | undefined): SignInServer | undefined {
   const pin = useSyncExternalStore(sessionOwner.server.subscribe, sessionOwner.server.get, sessionOwner.server.get);
@@ -166,7 +169,7 @@ function useSignInServer(env: string | undefined): SignInServer | undefined {
         ? undefined
         : {
             switchOn: RELEASE.ownServer,
-            phone: Platform.OS === "ios" || Platform.OS === "android",
+            keepsPin: keepsPin(),
             pinned: pin !== undefined,
             environment: env as Parameters<typeof openCrypto>[0],
             open: openCrypto,
@@ -181,8 +184,9 @@ function useSignInServer(env: string | undefined): SignInServer | undefined {
 }
 
 /**
- * Leave this server, confirmed: a leave that stops (nothing more erased, the pin kept) says why, and offers Leave anyway where the owner does
- * (a cause that won't change, or a second stop in a row), which opens its own confirmation on the server screen.
+ * Leave this server, confirmed in a phone's alert: a leave that stops (nothing more erased, the pin kept) says why, and offers Leave anyway where the
+ * owner does (a cause that won't change, or a second stop in a row), which opens its own confirmation on the server screen. The desktop window
+ * leaves, and says why it stopped, on the server screen's leave step (features/onboarding/server/ask-leave.ts).
  */
 function leaveOrSayWhy(): void {
   sessionOwner.leaveServer().catch((error: unknown) =>
@@ -215,10 +219,12 @@ function pinnedServer(pin: Pin, leave: () => void = leaveOrSayWhy): SignInServer
       code: pin.code,
       onChange: () => toServer("change"),
       onLeave: () =>
-        Alert.alert(SERVER_WORDS.leaveTitle, SERVER_WORDS.leaveWarning, [
-          { text: SERVER_WORDS.cancel, style: "cancel" },
-          { text: SERVER_WORDS.leaveConfirm, style: "destructive", onPress: leave },
-        ]),
+        askLeave({
+          inWindow: inDesktopWindow(),
+          alert: (title, message, buttons) => Alert.alert(title, message, buttons),
+          openStep: () => toServer("leave"),
+          leave,
+        }),
     },
   };
 }

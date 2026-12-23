@@ -2,6 +2,7 @@ import { contentFreeError, errorCode } from "@sylo/diagnostics/error-event";
 import { Platform } from "react-native";
 import { appLog } from "../diagnostics/app-log.ts";
 import { messageOf } from "../diagnostics/detail.ts";
+import type { PinState } from "../server/install-pin.ts";
 import * as Client from "./client.ts";
 import { componentFrames, componentStackError, topComponents } from "./component-stack.ts";
 import { type ErrorSite, type ReportingState, reportingConfig, reportingState } from "./options.ts";
@@ -38,6 +39,28 @@ export function startErrorReporting(
     }
   }
   return state;
+}
+
+/**
+ * Starts error reporting for the install's pin (core/boot.ts): at once where the build offers no server, or where the pin is known already (the
+ * desktop window reads it at once), so an install with no pin starts in the same turn as ever; otherwise held until the pin is read. An install
+ * pinned to a person's server sends no event, and neither does one whose pin can't be read.
+ */
+export function startForPin(pins: Pick<PinState, "offered" | "now">, dsn: string | undefined, env: string | undefined, release: string | undefined): void {
+  if (!pins.offered) {
+    startErrorReporting(dsn, env, release);
+    return;
+  }
+  const now = pins.now();
+  if (now.known) {
+    startErrorReporting(dsn, env, release, { pinned: now.pin !== undefined });
+    return;
+  }
+  holdErrorReporting();
+  now.reading.then(
+    (pin) => startErrorReporting(dsn, env, release, { pinned: pin !== undefined }),
+    () => startErrorReporting(dsn, env, release, { pinned: true }),
+  );
 }
 
 /**

@@ -5,6 +5,7 @@
  *            (🦊)
  *   Sam
  *   Birthday · March 14
+ *   [ Hide photo ]      while they have one the device draws; Show photo once hidden
  *   ┌ Label                                          ┐
  *   │ Only you see this                              │
  *   │ ( Friends ) ( Family ) ( Trusted )             │
@@ -41,7 +42,8 @@ import { useLanguageUpdates } from "@/i18n/Provider";
 import { useSession } from "@/session/session";
 import { Button, Skeleton, SkeletonText, Text } from "@/ui";
 import { MepediaRows, PagePicker } from "./PageLinkParts";
-import { BLOCK_GLYPH, CreatureDisc, REMOVE_GLYPH, REPORT_GLYPH, SafetyCodeRow } from "./PeopleParts";
+import { BLOCK_GLYPH, REMOVE_GLYPH, REPORT_GLYPH, SafetyCodeRow } from "./PeopleParts";
+import { PersonDisc } from "./PersonDisc";
 import { linkedPage, type PersonPage } from "./page-link";
 import { type CodeShown, codeShown, contactOf, detailBirthday, keysNotice, type PeopleProblem } from "./people-model";
 import { type ContactAct, createContactPage } from "./people-stores";
@@ -57,7 +59,7 @@ export interface ContactState {
   readonly code: SafetyCode | undefined;
   /** The act asked for and waiting for its yes, the change on its way, and what didn't go through. */
   readonly confirming: ContactAct | undefined;
-  readonly busy: ContactAct | "label" | "page" | undefined;
+  readonly busy: ContactAct | "label" | "page" | "disc" | undefined;
   readonly error: string | undefined;
   /** The person's Mepedia person pages, the contacts (for the pages another has), and whether the picker is up. */
   readonly pages?: readonly PersonPage[];
@@ -76,6 +78,7 @@ export interface ContactHandlers {
   readonly onAgain: () => void;
   readonly onOpenPage?: (page: PersonPage) => void;
   readonly onPick?: (open: boolean) => void;
+  readonly onHidePhoto?: (hide: boolean) => void;
   readonly onLinkPage?: (page: PersonPage | undefined) => void;
 }
 
@@ -123,6 +126,7 @@ function ContactLive({ people, id }: { people: People; id: string }) {
   const page = store.getState();
   const handlers: ContactHandlers = {
     onLabel: (next) => void page.setLabel(next),
+    onHidePhoto: (hide) => void page.hidePhoto(hide),
     onAsk: page.ask,
     onConfirm: (act) => void page.confirm(act, name),
     // the sheet is handed the contact's record id (random, never the account's), and finds the account itself: no account id in an address
@@ -192,12 +196,22 @@ export function ContactView({ state, ...on }: { state: ContactState } & ContactH
   return (
     <SettingsPage title={name}>
       <View style={styles.hero}>
-        <CreatureDisc creature={contact.creature} size={72} />
+        <PersonDisc name={contact.name} account={contact.account} photo={contact.photo} size={72} />
         {contact.birthday === undefined ? null : (
           <Text variant="subheadline" color="secondary">
             {`${PEOPLE_WORDS.birthday()} · ${birthdayWords(detailBirthday(contact.birthday))}`}
           </Text>
         )}
+        {canChange && (contact.photo !== undefined || contact.photoHidden === true) ? (
+          <Button
+            variant="ghost"
+            block={false}
+            label={contact.photoHidden === true ? PEOPLE_WORDS.showPhoto() : PEOPLE_WORDS.hidePhoto()}
+            onPress={() => on.onHidePhoto?.(contact.photoHidden !== true)}
+            loading={state.busy === "disc"}
+            {...(contact.photoHidden === true ? {} : { accessibilityHint: PEOPLE_WORDS.hidePhotoHint(name) })}
+          />
+        ) : null}
       </View>
       {notice === "moved" ? <QuietLine text={PEOPLE_WORDS.moved(name)} /> : null}
       {notice === "changed" ? <ErrorLine text={PEOPLE_WORDS.changed(name)} style={styles.error} /> : null}

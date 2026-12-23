@@ -12,6 +12,9 @@ import { type AppDevice, type Custody, type DeviceSigner, DeviceUnavailable, typ
 import type { CustodyState, LastMove } from "./custody-state.ts";
 import type { LoggingDevice } from "./unlock-log.ts";
 
+/** The look at an account's line and card (core/people/own-line.ts), for one device. */
+type Publish = (device: AppDevice, target: BackendTarget) => Promise<Published>;
+
 export interface CurrentDeviceInput {
   /** Opens the device the store names, or a new one; undefined, or a failure, where the crypto core can't run. */
   readonly open: () => Promise<AppDevice | undefined>;
@@ -40,7 +43,7 @@ export interface CurrentDeviceInput {
    * The look that publishes the account's first line statement and its card where they are missing (core/people/own-line.ts), in a build
    * that does: run after the scopes are complete, one device at a time, never waited for. Left out, nothing is read or published.
    */
-  readonly publish?: (device: AppDevice, target: BackendTarget) => Promise<Published>;
+  readonly publish?: Publish;
   /** Told the code of a served line this device refused, or of a look that threw, once each. */
   readonly reportRecord?: (failure: string) => void;
   readonly now?: () => number;
@@ -77,6 +80,11 @@ export class CurrentDevice {
   #publishedEpoch: number | undefined;
   /** When the look at the line and card may run again, after one that didn't finish. */
   #publishAfter = 0;
+  /** How many looks ended, and what the last one came to: undefined while one runs, and when it threw. */
+  #looks = 0;
+  /** The look a person asked for, while it runs: every ask made meanwhile is given its answer. */
+  #asked: Promise<Published | undefined> | undefined;
+  #lastLook: Published | undefined;
 
   /** Takes the early open at the first `open()`, and is gone after it: later opens (after a failure, a forget) never see it. */
   #early: (() => Promise<AppDevice | undefined> | undefined) | undefined;
@@ -244,9 +252,17 @@ export class CurrentDevice {
     if (publish === undefined || isDone || now < this.#publishAfter) {
       return;
     }
+    await this.#look(publish, device, target);
+  }
+
+  /** One look, whenever it is asked for: what it came to is kept for `publishNow`, and decides when the next may run by itself. */
+  async #look(publish: Publish, device: AppDevice, target: BackendTarget): Promise<void> {
+    const now = (this.#input.now ?? Date.now)();
     this.#publishAfter = now + PUBLISH_AGAIN_MS;
+    this.#lastLook = undefined;
     try {
       const outcome = await publish(device, target);
+      this.#lastLook = outcome;
       if (outcome.state === "published") {
         this.#publishedFor = device;
         this.#publishedEpoch = device.peersEpochOf();
@@ -263,7 +279,57 @@ export class CurrentDevice {
       }
     } catch (error) {
       this.#tell(`record:threw:${error instanceof Error ? error.name : "NonError"}`, this.#input.reportRecord);
+    } finally {
+      this.#looks += 1;
     }
+  }
+
+  /**
+   * The look, now, for a person who asked for something that needs the account's line: no wait holds it back, a dismissed check's
+   * included, since they asked again. Asks made together share one, and a look already under way answers for this one, so nobody is shown
+   * the check twice. What it came to, or undefined where this build publishes nothing, there is no device, or it threw.
+   */
+  publishNow(target: BackendTarget): Promise<Published | undefined> {
+    const publish = this.#input.publish;
+    if (publish === undefined) {
+      return Promise.resolve(undefined);
+    }
+    if (this.#asked === undefined) {
+      const asked = this.#ask(publish, target).finally(() => {
+        this.#asked = undefined;
+      });
+      this.#asked = asked;
+    }
+    return this.#asked;
+  }
+
+  async #ask(publish: Publish, target: BackendTarget): Promise<Published | undefined> {
+    // any look that ends from here on answers this ask: one begun later, or the one on now
+    const before = this.#looks;
+    const isAnswered = (): boolean => this.#looks > before;
+    await this.ready(target);
+    // `ready` may have set one going, and another call may set the next: `#completing` is the one lock, so this device never races its own head
+    while (this.#completing !== undefined) {
+      await this.#completing;
+    }
+    if (isAnswered()) {
+      return this.#lastLook;
+    }
+    // read after the waits: a device that moved, was replaced or was forgotten meanwhile is not the one held before them
+    const device = this.#current;
+    if (device === undefined) {
+      return undefined;
+    }
+    if (device.movable) {
+      // the move didn't land, or is still on: its keys are still to move, and the move adds a head of its own: nothing is signed with the old ones
+      return { state: "waiting", why: "moving" };
+    }
+    // nothing is awaited since `#completing` was seen free, so it is still this one's to take
+    this.#completing = this.#look(publish, device, target).finally(() => {
+      this.#completing = undefined;
+    });
+    await this.#completing;
+    return this.#lastLook;
   }
 
   /**

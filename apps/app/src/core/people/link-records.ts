@@ -3,8 +3,10 @@
 // (core/home/records.ts); elsewhere they are the backend's. The kinds:
 // - `contact`: one per contact, its id 16 random bytes (never the account id), its body the account, the invite and contact key of the
 //   link, when it was made and from which side, the person's own label, the newest card opened under that key and its `rev`, the `rev` of
-//   the person's own card the contact holds, the Mepedia page linked to it and which one-time questions were asked;
+//   the person's own card the contact holds, the Mepedia page linked to it and which one-time questions were asked; and, for photos (rule
+//   63), the `rev` the contact was last put, the highest one of theirs opened, and whether the person hid it;
 // - `my-card`: the person's own card and the `rev` it last put, its id `self`;
+// - `my-photo`: the person's own photo for their contacts, if any, and its `rev`, its id `self` (rule 63);
 // - `invite`: an invite the person made, its id the invite id, its body the secret, when it was made and runs out, and once handled, how;
 // - `blocked-name`: its id 16 random bytes, its body the account, and the name and creature last seen.
 // A body is JSON text, sealed by the crypto core at the record's own address and version. A record that doesn't open, or whose body isn't
@@ -17,12 +19,15 @@ import type { PIN_KIND, PinsDevice } from "./pin-keeper.ts";
 export const LINK_SCOPE = "core";
 export const CONTACT_KIND = "contact";
 export const MY_CARD_KIND = "my-card";
+export const MY_PHOTO_KIND = "my-photo";
 export const INVITE_KIND = "invite";
 export const BLOCKED_NAME_KIND = "blocked-name";
 /** The one `my-card` record's id. */
 export const MY_CARD_ID = "self";
+/** The one `my-photo` record's id. */
+export const MY_PHOTO_ID = "self";
 
-export type LinkKind = typeof CONTACT_KIND | typeof MY_CARD_KIND | typeof INVITE_KIND | typeof BLOCKED_NAME_KIND;
+export type LinkKind = typeof CONTACT_KIND | typeof MY_CARD_KIND | typeof MY_PHOTO_KIND | typeof INVITE_KIND | typeof BLOCKED_NAME_KIND;
 
 /** The person's own label for a contact (rule 59): a new contact starts as `friends`. Only the person sees it. */
 export const LABELS = ["friends", "family", "trusted"] as const;
@@ -59,6 +64,18 @@ export interface ContactBody {
   /** The Mepedia page linked to the contact (data only), its id. */
   readonly page?: string;
   readonly asked: Readonly<Record<Question, boolean>>;
+  /** The photo `rev` this contact was last put (0 or absent: none under this key), and the highest one of theirs opened under it (rule 63). */
+  readonly photoPut?: number;
+  readonly photoRev?: number;
+  /** Whether the person hid this contact's photo: absent until they chose, and only they see it. */
+  readonly hidePhoto?: boolean;
+}
+
+/** The `my-photo` record's body (rule 63): the clean JPEG, b64u, absent once taken away, and the `rev` of this change. */
+export interface MyPhotoBody {
+  readonly rev: number;
+  readonly at: number;
+  readonly jpeg?: string;
 }
 
 /** The `my-card` record's body: the person's card and the `rev` it last put (rule 55). */
@@ -102,8 +119,9 @@ export type LinkChange =
   | { readonly op: "put"; readonly kind: typeof PIN_KIND; readonly id: string; readonly version: number; readonly body: Uint8Array }
   | { readonly op: "delete"; readonly kind: string; readonly id: string; readonly version: number };
 
-/** The largest body read: a contact's card and keys take well under this. */
+/** The largest body read: a contact's card and keys take well under this, and a photo's 16384 bytes are 21846 characters. */
 const BODY_LIMIT = 8192;
+const PHOTO_BODY_LIMIT = 24_576;
 
 function context(kind: string, id: string, version: number): RecordContext {
   return { use: "record", scope: LINK_SCOPE, kind, id, version };
@@ -123,7 +141,7 @@ export async function readKind<T>(
   const kept: Kept<T>[] = [];
   for (const record of listed.value) {
     const opened = device.openRecord(LINK_SCOPE, context(kind, record.id, record.version), record.envelope);
-    if (opened === undefined || opened.length > BODY_LIMIT) {
+    if (opened === undefined || opened.length > (kind === MY_PHOTO_KIND ? PHOTO_BODY_LIMIT : BODY_LIMIT)) {
       continue;
     }
     let value: unknown;
@@ -161,6 +179,23 @@ export async function changeRecords(device: RecordsDevice, routes: RecordRoutes,
   }
   const applied = await routes.changeset(sent, (request) => device.requestProof(request));
   return applied.ok ? { ok: true, value: null } : { ok: false, code: applied.code };
+}
+
+/** The most records one request changes (the protocol's `postChangesetBodySchema`). */
+const CHANGES_PER_REQUEST = 100;
+
+/**
+ * `changeRecords` for any number of changes that don't depend on each other, a request's worth at a time. It stops at the first request
+ * refused: what went before it is made, so the caller works out what is still owed from the records.
+ */
+export async function changeEach(device: RecordsDevice, routes: RecordRoutes, changes: readonly LinkChange[]): Promise<Answered<null>> {
+  for (let start = 0; start < changes.length; start += CHANGES_PER_REQUEST) {
+    const changed = await changeRecords(device, routes, changes.slice(start, start + CHANGES_PER_REQUEST));
+    if (!changed.ok) {
+      return changed;
+    }
+  }
+  return { ok: true, value: null };
 }
 
 // The bodies' shapes. Each parser takes what a record says and gives it typed, or undefined: a record of a later build's shape that this
@@ -215,6 +250,9 @@ export function parseContact(value: unknown): ContactBody | undefined {
   ) {
     return undefined;
   }
+  const photoPut = count(member(value, "photoPut"));
+  const photoRev = count(member(value, "photoRev"));
+  const hidePhoto = member(value, "hidePhoto");
   const flags = Object.fromEntries(QUESTIONS.map((question) => [question, member(asked, question) === true])) as Record<Question, boolean>;
   return {
     account,
@@ -228,6 +266,9 @@ export function parseContact(value: unknown): ContactBody | undefined {
     shown,
     ...(typeof page === "string" ? { page } : {}),
     asked: flags,
+    ...(photoPut === undefined ? {} : { photoPut }),
+    ...(photoRev === undefined ? {} : { photoRev }),
+    ...(typeof hidePhoto === "boolean" ? { hidePhoto } : {}),
   };
 }
 
@@ -236,6 +277,16 @@ export function parseMyCard(value: unknown): MyCardBody | undefined {
   const rev = count(member(value, "rev"));
   const at = count(member(value, "at"));
   return card === undefined || rev === undefined || rev < 1 || at === undefined ? undefined : { ...card, rev, at };
+}
+
+export function parseMyPhoto(value: unknown): MyPhotoBody | undefined {
+  const rev = count(member(value, "rev"));
+  const at = count(member(value, "at"));
+  const jpeg = member(value, "jpeg");
+  if (rev === undefined || rev < 1 || at === undefined || (jpeg !== undefined && typeof jpeg !== "string")) {
+    return undefined;
+  }
+  return { rev, at, ...(jpeg === undefined ? {} : { jpeg }) };
 }
 
 export function parseInvite(value: unknown): InviteBody | undefined {

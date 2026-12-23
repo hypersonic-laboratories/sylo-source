@@ -87,5 +87,9 @@ function bodyOf(link: LinkToKeep, was: ContactBody | undefined): ContactBody {
     shown: link.shown,
     ...(was?.page === undefined ? {} : { page: was.page }),
     asked: was?.asked ?? { accepted: false, family: false, page: false },
+    // the photos start again too, but for the same link kept once more; whether the person hid theirs is about the person (rule 63)
+    ...(was?.key === encodeBase64url(link.key) && was.photoPut !== undefined ? { photoPut: was.photoPut } : {}),
+    ...(was?.key === encodeBase64url(link.key) && was.photoRev !== undefined ? { photoRev: was.photoRev } : {}),
+    ...(was?.hidePhoto === undefined ? {} : { hidePhoto: was.hidePhoto }),
   };
 }

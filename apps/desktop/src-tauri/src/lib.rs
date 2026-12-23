@@ -4,7 +4,8 @@
 //! (`window`), what the app keeps on the computer and an uninstaller removes (`local_data`), its own updates (`updates`), one instance for each
 //! person (`instance`), the system's notifications (`notify`), its own error reports (`diagnostics`), the menu bar item on macOS and the tray icon on
 //! Windows (`tray`), and your Sylo's runtime on this computer, which the same executable runs in the background as `--home` (`home`), and the
-//! computer's own model apps (`local_model`) that runtime can use as its main model.
+//! computer's own model apps (`local_model`) that runtime can use as its main model. A window on a server of the person's own shows that server in its
+//! title and the tray (`shown_server`).
 //! No page of the app's web views captures the screen (`capture`).
 //! A library, so its doc tests run with the rest.
 
@@ -27,6 +28,7 @@ pub mod opener;
 #[cfg(all(feature = "code-rig", target_os = "macos"))]
 pub mod rig;
 pub mod saved_download;
+pub mod shown_server;
 pub mod terminal;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub mod tray;

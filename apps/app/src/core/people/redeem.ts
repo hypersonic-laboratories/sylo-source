@@ -19,6 +19,7 @@ import { isCheckRefusal, isStopping, type LinksContext, type LinksDevice, phoneD
 import type { CardFace, MyCardBody } from "./link-records.ts";
 import type { ServedPerson } from "./links-backend.ts";
 import { type Notice, removeHere } from "./removal.ts";
+import { firstIdOrSetUp, type SetUpProblem } from "./set-up.ts";
 
 /** How old a look may be when the redemption is answered before the inviter's record is read and checked again (rule 51.1): 10 minutes. */
 export const LOOK_FRESH_MS = 600_000;
@@ -74,6 +75,7 @@ export type Joined =
         | "offline"
         | "signed_out"
         | "no_device"
+        | SetUpProblem
         | "own_invite"
         | OwnState;
     };
@@ -251,10 +253,11 @@ async function readyToJoin(ctx: LinksContext, device: LinksDevice, look: Look): 
   if (mine.kept === undefined) {
     return { state: "no_card" };
   }
-  const first = await ctx.firstId(device.account()).catch(() => undefined);
-  if (first === undefined) {
-    return { state: "line_required" };
+  const ready = await firstIdOrSetUp(ctx, device.account());
+  if ("problem" in ready) {
+    return { state: ready.problem };
   }
+  const { first } = ready;
   const blocks = await ctx.blocks.listBlocks();
   if (!blocks.ok) {
     return { state: refusalState(blocks) };

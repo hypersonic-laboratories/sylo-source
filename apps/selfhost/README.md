@@ -186,8 +186,9 @@ Known limits of this version:
   The third is the proof's route (`/.well-known/sylo-server`), which anyone may ask, as an app must before it signs in, each ask costing one crypto
   instance's start and one signature: it is counted the same way, apart from the other two, under a number of its own, 120 asks a minute from one
   source, then answered 429 with no signature made and a `Retry-After` of the seconds left of the minute; the `limits` trial does not ask it. The edge's
-  site icons (`/v1/favicon`) are not routed to it here, and the backend answers them 404: only the web build asks them, and only a phone can be
-  pinned to a server yet, while each ask would make the server fetch from its own address.
+  site icons (`/v1/favicon`) are not routed to it here, and the backend answers them 404: only the web build asks them, and the desktop app's
+  window, the one web build that can be pinned to a server, takes pictures from Sylo's own edges alone, while each ask would make the server fetch
+  from its own address.
 - No Slack and no phone line. The front door sends the edge's Slack and phone webhooks (`/slack/`, `/phone/`) and its developer-only paths
   (`/dev/`, `/debug/traces/`) to the backend, which answers 404; the edge refuses its developer-only paths on a standalone server anyway.
 - No server reachable only on a home network (above).
@@ -213,9 +214,9 @@ What to know before a server holds anything you would miss. Each point says what
   person's devices are refused at once, by the backend and at every connection, and adding a device ("Add a device") does not get around it: a
   device approved before the restart gets no session when it finishes joining. Nothing but a restart ends that person's sessions. Nothing of their
   account is deleted. Putting the address back is another restart, and brings none of their sessions back: each of their devices signs in again,
-  with a new code. Everyone else signs nothing in again: after every restart, an update or a crash among them, a phone still holding a token from
-  before it is refused once as it connects again, and the app gets a new token from its session and connects by itself, within seconds of the
-  server's return.
+  with a new code. Everyone else signs nothing in again: after every restart, an update or a crash among them, a phone or a desktop app still
+  holding a token from before it is refused once as it connects again, and the app gets a new token from its session and connects by itself,
+  within seconds of the server's return.
 - **What this version does not do:**
   - No notification reaches a phone: the image gives the backend no push settings, so nothing is sent through Apple's or Google's push services.
     A reminder that falls due while no session's keys are held stays owed, and is written in the chat only once they are; no notification is sent
@@ -225,7 +226,7 @@ What to know before a server holds anything you would miss. Each point says what
     service, key release, hands a routine its keys when it comes due; a server has none, so each scheduled run is left out and the routine records
     why. A longer task gets no key of its own either, so it works only while a session's keys are held.
   - Your Sylo has no browser of its own, makes no phone calls and has no Slack ("Known limits of this version", above).
-  - No desktop app, web app or Chrome extension connects to it: only the phone app does ("Connecting the app", below).
+  - No web app in a browser and no Chrome extension connects to it: the phone app and the desktop app do ("Connecting the app", below).
   - No account moves between our cloud and a server, in either direction: an account is made for one server's key, and no other server opens it
     ("Inside", below).
   - The Hub is the catalogue the image was built with; the live one is not read.
@@ -252,11 +253,17 @@ What to know before a server holds anything you would miss. Each point says what
   refuse a version they don't know. The accounts' objects (`objects/`, below) have no such check: the edge refuses nothing a newer image wrote
   there. No trial puts a whole copy of a volume back either: `own-database` puts back the two key files alone. So take the copy before the update,
   and don't go back without it.
-- **Connecting the app.** Only the phone app connects to a server of your own. In a build that offers it, ten quick taps on the sign-in screen's
-  heading, or the heading's own accessibility action, open **Use your own server**; no link and no notification does. You enter the address, and
-  the app shows the server's code in four groups: compare all four with the fingerprint in the server's own output ("Run", above). The App Store
-  and Google Play builds do not offer it yet. Staging's builds do, and a server for them is started with `STANDALONE_ENVIRONMENT=staging`, which is
-  for testing only, as it also accepts development devices ("Try it", below).
+- **Connecting the app.** The phone app and the desktop app connect to a server of your own; the web app in a browser does not. In a build that
+  offers it, ten quick taps on the sign-in screen's heading, or the heading's own accessibility action, open **Use your own server**; in the
+  desktop app, ten quick clicks on the heading, or ten presses of Enter once it has the keyboard's focus. No link and no notification does. You
+  enter the address, and the app shows the server's code in four groups: compare all four with the fingerprint in the server's own output ("Run",
+  above). The desktop app then names your server where its page can't draw: the window's title is the app's name, the address and the code's
+  first group (`Sylo Staging · sylo.example.com · K7MPQ`), and its tray or menu bar menu says `Your server: sylo.example.com · K7MPQ`, until you
+  leave it. The App Store and Google Play builds and the desktop app's production release do not offer it yet. Staging's builds do, and a server for
+  them is started with `STANDALONE_ENVIRONMENT=staging`, which is for testing only, as it also accepts development devices ("Try it", below).
+  In the desktop app, three things do not follow the server you chose. Computer use and Code run through the app's own link to its Sylo, whose
+  address is fixed when the app is built (our cloud's, in the apps we release), and an app pointed at your server never hands that link its
+  sign-in, so neither reaches your server; and the app's updates still come from its release channel's feed, on our link host.
 - **What the image bundles,** and under which licence, is in `NOTICE` beside this file, and in the image at `/opt/sylo/selfhost/NOTICE`.
 
 ## Inside
@@ -346,7 +353,9 @@ node --conditions=@sylo/source apps/selfhost/src/trials.ts --image sylo-server -
 container for the trial), and reports what each upstream received: the path split's cases (`..` and `%2e%2e` segments, an encoded slash, a doubled
 slash, capitals, a trailing slash), the address headers when a client forges `CF-Connecting-IP`, `X-Real-IP`, `X-Forwarded-For` and `Forwarded`, and
 one request from outside the container through a published port, with the address it arrived as. `paths` asks the same paths of the whole server and
-checks each answer and which layer gave it. `forged` sends 40 pairing lookups that find nothing, each forging another `X-Real-IP`, and expects the
+checks each answer and which layer gave it, and asks the desktop window's health check (a GET of `/.well-known/sylo-server`) from each of the window's
+origins, `https://tauri.localhost` and `tauri://localhost`: the edge's 404 must carry `Access-Control-Allow-Origin: *`, the one thing that lets the
+window's page read it, and still does after 125 asks from one source. `forged` sends 40 pairing lookups that find nothing, each forging another `X-Real-IP`, and expects the
 31st to wait: the backend counts each by the address it really came from, so a forged header buys no new allowance. `signin` tries the printed code.
 `restart` stops and starts the server, which keeps its keys and database; a wrong code tried after it on the challenges a listed and an unlisted address
 were given before it answers alike; and a start on the volume with `unlisted.env` taken off, as an earlier image left it, makes that file again and

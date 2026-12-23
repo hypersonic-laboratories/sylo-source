@@ -530,7 +530,8 @@ impl Harness {
         // The folder is the one that was checked: a part of its path turned into a link to somewhere else while the Ask stood open is
         // not followed, and a folder that is broad is none a program starts in.
         if fs::canonicalize(start.folder).ok().and_then(|real| real.to_str().map(str::to_owned)).as_deref() != Some(start.folder)
-            || super::paths::broad(start.folder, &home.to_string_lossy()).is_some()
+            // A session carried on in place in the home folder is one the person ran there: it goes on where it was.
+            || super::paths::broad(start.folder, &home.to_string_lossy()).is_some_and(|kind| !(in_place && kind == super::paths::Broad::Home))
         {
             return Err(StartError::NotFound);
         }

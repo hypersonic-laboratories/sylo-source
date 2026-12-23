@@ -261,6 +261,12 @@ pub enum Code {
     /// A box that doesn't open under the contact key with what it was given, or whose card names another `from`, `to` or `rev` (the
     /// people spec, rule 56).
     BadContactCard,
+    /// A picture, a contact photo or a photo box not of its shape, or a key, an id or an `n` of the wrong size (the people spec, rules 61
+    /// and 62).
+    MalformedPhoto,
+    /// A photo box that doesn't open under the contact key with what it was given, or whose photo names another `from`, `to` or `rev` (the
+    /// people spec, rule 62).
+    BadContactPhoto,
     /// A server proof of the other `use` (crypto objects spec, rule 364).
     WrongUse,
     /// A server proof signed by another key than the one the instance's server names (crypto objects spec, rule 364).
@@ -403,6 +409,8 @@ impl Code {
             Self::MalformedInput => "malformed_input",
             Self::MalformedCard => "malformed_card",
             Self::BadContactCard => "bad_contact_card",
+            Self::MalformedPhoto => "malformed_photo",
+            Self::BadContactPhoto => "bad_contact_photo",
             Self::WrongUse => "wrong_use",
             Self::ServerChanged => "server_changed",
             Self::ServerMoved => "server_moved",
@@ -415,7 +423,7 @@ impl Code {
     }
 
     /// Every code, in the order of the enum: the specs' tables, then [`Code::Internal`].
-    pub const ALL: [Self; 123] = [
+    pub const ALL: [Self; 125] = [
         Self::TooLarge,
         Self::Malformed,
         Self::NonCanonical,
@@ -531,6 +539,8 @@ impl Code {
         Self::MalformedInput,
         Self::MalformedCard,
         Self::BadContactCard,
+        Self::MalformedPhoto,
+        Self::BadContactPhoto,
         Self::WrongUse,
         Self::ServerChanged,
         Self::ServerMoved,

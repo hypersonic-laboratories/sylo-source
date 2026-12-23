@@ -20,6 +20,8 @@ const quiet: Say = () => undefined;
 
 /** Who the invite is from, once every check passed: what the page shows, and the look Join needs (never shown). */
 export interface Inviter {
+  /** Their account, base64url: what their disc's gradient is picked by, never shown. */
+  readonly account: string;
   readonly name: string;
   readonly creature: string;
   /** Already linked with them: the page offers their contact page (its record id), when it's found. */
@@ -60,6 +62,19 @@ export interface InviteOpenState {
   answerFamily(label: Label | undefined): Promise<void>;
 }
 
+/**
+ * The flow on a device with no People object, a browser logged in through a phone (`use_phone`) or a phone not signed in yet (`signed_out`):
+ * every link reads as why it can't be opened here. The screen subscribes on start and then refuses the link itself; `openLink` answers the
+ * same refusal should anything open one. No refused phase reaches any other call of People.
+ */
+export function createNoPeopleOpen(state: "use_phone" | "signed_out"): StoreApi<InviteOpenState> {
+  const none: Pick<People, "subscribe" | "openLink"> = {
+    subscribe: () => () => undefined,
+    openLink: async () => ({ state }),
+  };
+  return createInviteOpen(none as People, { acceptTerms: async () => false });
+}
+
 export function createInviteOpen(
   people: People,
   { acceptTerms, say = quiet }: { readonly acceptTerms: () => Promise<boolean>; readonly say?: Say },
@@ -75,12 +90,12 @@ export function createInviteOpen(
     };
     const inviterOf = async (look: LinkLook & { state: "ready" }): Promise<Inviter> => {
       let contactId: string | undefined;
+      const account = encodeBase64url(look.look.inviter);
       if (look.already) {
-        const account = encodeBase64url(look.look.inviter);
         const view = await people.load().catch(() => undefined);
         contactId = view?.state === "ready" ? view.contacts.find((each) => each.account === account)?.id : undefined;
       }
-      return { name: look.name, creature: look.creature, already: look.already, ...(contactId === undefined ? {} : { contactId }), look: look.look };
+      return { account, name: look.name, creature: look.creature, already: look.already, ...(contactId === undefined ? {} : { contactId }), look: look.look };
     };
     return {
       phase: { kind: "empty" },

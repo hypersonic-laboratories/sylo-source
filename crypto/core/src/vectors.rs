@@ -36,6 +36,7 @@ use crate::object::{self, BundleHead, CancelTarget, Device, IntentKind, KeyEntry
 use crate::otp::{self, SavedSeed};
 use crate::pair::{self, Handshake, Kind, Offer, PairingKey, Party, Side, Step, Terms, Transferred};
 use crate::passkey::{self, Environment};
+use crate::photo::{self, ContactPhoto};
 use crate::place::{self, Caller, NamedKey, Place};
 use crate::platform::BackgroundKey;
 use crate::pod;
@@ -298,9 +299,9 @@ pub const KEY_RELEASE: [&str; 1] = ["derive_keyrelease"];
 /// The Hub spec's operations the core implements: all of them.
 pub const HUB: [&str; 3] = ["verify_head", "check_index", "check_entry"];
 
-/// The people spec's operations the core implements: an invite's keys, the join proofs, the contact key, a contact card's box and the
-/// safety code. The link form is the shared link reader's.
-pub const PEOPLE: [&str; 9] = [
+/// The people spec's operations the core implements: an invite's keys, the join proofs, the contact key, a contact card's box, a contact
+/// photo's and its picture made clean, and the safety code. The link form is the shared link reader's.
+pub const PEOPLE: [&str; 12] = [
     "invite_keys",
     "join_proof",
     "check_join_proof",
@@ -309,6 +310,9 @@ pub const PEOPLE: [&str; 9] = [
     "check_accept_proof",
     "seal_contact_card",
     "open_contact_card",
+    "clean_photo",
+    "seal_contact_photo",
+    "open_contact_photo",
     "safety_code",
 ];
 
@@ -2086,6 +2090,18 @@ fn people(operation: &str, inputs: In<'_>) -> Outcome {
             let rev = u64::try_from(inputs.int("rev")?).map_err(|_| Failure::Refused(Code::MalformedCard))?;
             Out::new().tree("card", contact_card_tree(&contact::open(key, sealed, from, to, invite, rev)?)).done()
         }
+        "clean_photo" => Out::new().bytes("jpeg", &photo::clean(inputs.bytes("picture")?)?).done(),
+        "seal_contact_photo" => {
+            let photo = contact_photo_of(inputs.object("photo")?)?;
+            Out::new().bytes("box", &photo::seal_with(inputs.bytes("key")?, inputs.bytes("invite")?, inputs.bytes("n")?, &photo)?).done()
+        }
+        "open_contact_photo" => {
+            let (key, sealed) = (inputs.bytes("key")?, inputs.bytes("box")?);
+            let (from, to, invite) = (inputs.bytes("from")?, inputs.bytes("to")?, inputs.bytes("invite")?);
+            // A `rev` below 0 is no `rev` of rule 61, refused as 0 is.
+            let rev = u64::try_from(inputs.int("rev")?).map_err(|_| Failure::Refused(Code::MalformedPhoto))?;
+            Out::new().tree("photo", contact_photo_tree(&photo::open(key, sealed, from, to, invite, rev)?)).done()
+        }
         "safety_code" => {
             let (code, text) = contact::safety_code(inputs.bytes("account")?, inputs.bytes("identity")?)?;
             Out::new().bytes("code", &code).text("text", &text).done()
@@ -2150,6 +2166,33 @@ fn contact_card_tree(card: &ContactCard) -> Tree {
         members.insert(String::from("birthday"), Tree::Text(birthday.clone()));
     }
     members.insert(String::from("at"), int(card.at));
+    Tree::Map(members)
+}
+
+/// A contact photo as a case gives it: rule 61's members, `v` among them. A member of the wrong type or size is a photo not of its shape.
+fn contact_photo_of(given: In<'_>) -> Result<ContactPhoto, Failure> {
+    let refused = || Failure::Refused(Code::MalformedPhoto);
+    let account = |name: &str| given.bytes(name).and_then(|bytes| <[u8; 32]>::try_from(bytes).map_err(|_| refused()));
+    let count = |name: &str| given.int(name).and_then(|int| u64::try_from(int).map_err(|_| refused()));
+    if given.int("v")? != 1 {
+        return Err(refused());
+    }
+    let jpeg = if given.has("jpeg") { Some(given.bytes("jpeg")?.to_vec()) } else { None };
+    Ok(ContactPhoto { from: account("from")?, to: account("to")?, rev: count("rev")?, jpeg, at: count("at")? })
+}
+
+/// A contact photo's members as a case's `expected` gives them.
+fn contact_photo_tree(photo: &ContactPhoto) -> Tree {
+    let int = |value: u64| Tree::Int(i64::try_from(value).unwrap_or(i64::MAX));
+    let mut members = Members::new();
+    members.insert(String::from("v"), Tree::Int(1));
+    members.insert(String::from("from"), Tree::Bytes(photo.from.to_vec()));
+    members.insert(String::from("to"), Tree::Bytes(photo.to.to_vec()));
+    members.insert(String::from("rev"), int(photo.rev));
+    if let Some(jpeg) = &photo.jpeg {
+        members.insert(String::from("jpeg"), Tree::Bytes(jpeg.clone()));
+    }
+    members.insert(String::from("at"), int(photo.at));
     Tree::Map(members)
 }
 

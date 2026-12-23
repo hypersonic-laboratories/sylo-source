@@ -138,6 +138,10 @@ pub enum Tag {
     ContactCard,
     /// The associated data of a contact card box: its writer, reader, invite and `rev` (people spec, rule 56).
     ContactCardAd,
+    /// HKDF `info` of a contact photo box's key, from its `n` (people spec, rule 62).
+    ContactPhoto,
+    /// The associated data of a contact photo box: its writer, reader, invite and `rev` (people spec, rule 62).
+    ContactPhotoAd,
     /// An account's safety code (people spec, rule 33).
     SafetyCode,
     /// The recovery signing key from the recovery entropy (rule 330).
@@ -209,6 +213,8 @@ impl Tag {
             Self::ContactKey => "sylo/v1/contact-key",
             Self::ContactCard => "sylo/v1/contact-card",
             Self::ContactCardAd => "sylo/v1/contact-card-ad",
+            Self::ContactPhoto => "sylo/v1/contact-photo",
+            Self::ContactPhotoAd => "sylo/v1/contact-photo-ad",
             Self::SafetyCode => "sylo/v1/safety-code",
             Self::RecoverySign => "sylo/v1/recovery-sign",
             Self::HeadDigest => "sylo/v1/head-digest",
