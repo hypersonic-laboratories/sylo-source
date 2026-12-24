@@ -1,13 +1,14 @@
 /**
  * What your Sylo learned about working with the person (client protocol, rules 815 to 818), as the screen reads it. Twice a day your Sylo looks back
  * over the person's own chat and keeps a few short lines: how to work with them (`way`) and what is particular to their apps and commands (`tool`).
+ * Beside them come the standing instructions the person gave in chat (`told`), read only here: a word to their Sylo changes or drops one.
  * This file is the pure part: lines gather by kind, newest first, each with the day it was learned and a name for its Forget button; a refusal
  * becomes the state the screen draws; and the words are made with the Sylo's name in them. No module here knows the app, so each is testable alone.
  *
  * A line is the person's own content: it is shown and read aloud as plain text and never put in a log.
  */
 import { plural, t } from "@lingui/core/macro";
-import type { KnowHowLine } from "@sylo/protocol/client/know-how";
+import type { KnowHowLine, KnowTold } from "@sylo/protocol/client/know-how";
 
 import { dayOnly, timeOfDay } from "@/i18n/format";
 import { dayDiff, dayWords, stamp } from "../../things/time";
@@ -15,7 +16,7 @@ import { dayDiff, dayWords, stamp } from "../../things/time";
 const dayOf = (at: number, now: number): string => dayOnly(at, () => dayWords(at, now));
 const timeOf12 = (at: number): string => timeOfDay(at, () => stamp(at));
 
-export type { KnowHowLine };
+export type { KnowHowLine, KnowTold };
 
 /** The two groups, in the order they are drawn. A kind a later minor adds is shown as `way`. */
 export type Group = "way" | "tool";
@@ -43,6 +44,24 @@ export function learnedLabel(at: number, now: number): string {
   if (days < 7) return plural(days, { one: "Learned # day ago", other: "Learned # days ago" });
   const day = dayOf(at, now);
   return t`Learned ${day}`;
+}
+
+/** A standing instruction, ready to draw: its words and the day the person gave it. */
+export type ToldRow = { readonly id: number; readonly text: string; readonly said: string };
+
+/** The day an instruction was given, or last changed, in the words under it. One dated in the future reads as today. */
+export function saidLabel(at: number, now: number): string {
+  const days = Math.max(0, dayDiff(at, now));
+  if (days === 0) return t`You said this today`;
+  if (days === 1) return t`You said this yesterday`;
+  if (days < 7) return plural(days, { one: "You said this # day ago", other: "You said this # days ago" });
+  const day = dayOf(at, now);
+  return t`You said this ${day}`;
+}
+
+/** The standing instructions in the order the server gave them, newest first. */
+export function toldRows(told: readonly KnowTold[], now: number): ToldRow[] {
+  return told.map(({ id, text, at }) => ({ id, text, said: saidLabel(timeOf(at) ?? now, now) }));
 }
 
 /** "Last looked back today at 9:41 AM", "yesterday at 9:41 AM", "Oct 15". */
@@ -117,6 +136,8 @@ export function learnedWords(name: string) {
     note: t`${name} looks back over your chats twice a day and keeps a few short notes on how to work with you. These notes shape how ${name} acts. It leaves out anything about your health, money or private life.`,
     empty: t`${name} hasn’t learned anything yet. It looks back about twice a day, once you’ve been chatting.`,
     loading: t`Loading what ${name} learned`,
+    toldTitle: t`What you told ${name}`,
+    toldNote: t`${name} goes by these. To change or drop one, say so in the chat.`,
     forget: t`Forget`,
     forgotten: t`Note forgotten.`,
     undo: t`Undo`,

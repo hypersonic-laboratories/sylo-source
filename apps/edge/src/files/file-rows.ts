@@ -28,7 +28,8 @@ export const FILE_SCHEMA = `
     app TEXT,
     held INTEGER CHECK (held >= 0),
     from_app TEXT,
-    trashed INTEGER
+    trashed INTEGER,
+    beside BLOB
   );
   CREATE INDEX IF NOT EXISTS files_by_time ON files (at, id);
   CREATE INDEX IF NOT EXISTS files_by_work ON files (work) WHERE work IS NOT NULL;
@@ -104,6 +105,21 @@ export function addTrashColumns(sql: SqlStorage): void {
   }
   if (!has("folder_ops", "expand")) {
     sql.exec("ALTER TABLE folder_ops ADD COLUMN expand INTEGER NOT NULL DEFAULT 0");
+  }
+}
+
+/**
+ * What another desk keeps of a file in Locked (a song's track), sealed under the item's own key: in the file's row and not in its record, so an edge that does not know it reads
+ * the record as it always did, and whatever deletes the row deletes this with it.
+ */
+export function addBeside(sql: SqlStorage): void {
+  if (
+    !sql
+      .exec("PRAGMA table_info(files)")
+      .toArray()
+      .some((column) => column.name === "beside")
+  ) {
+    sql.exec("ALTER TABLE files ADD COLUMN beside BLOB");
   }
 }
 
@@ -692,6 +708,16 @@ export class FileRows {
       columns.class,
       id,
     );
+  }
+
+  /** Keeps what goes beside a file in Locked, sealed under the item's key, or none (`addBeside`). */
+  setBeside(id: string, sealed: Uint8Array | undefined): void {
+    this.#sql.exec("UPDATE files SET beside = ? WHERE id = ?", sealed === undefined ? null : buffer(sealed), id);
+  }
+
+  beside(id: string): Uint8Array | undefined {
+    const held = this.#sql.exec("SELECT beside FROM files WHERE id = ?", id).toArray()[0]?.beside;
+    return held instanceof ArrayBuffer ? new Uint8Array(held) : undefined;
   }
 
   /** The backend took `version` of the record. */

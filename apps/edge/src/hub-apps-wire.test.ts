@@ -6,9 +6,12 @@ import type { StreamFn } from "@sylo/loop/agent-run";
 import { type ScriptedModel, scriptedModel, splitModel, textOf } from "@sylo/loop/testing";
 import { DEFAULT_APPS } from "@sylo/protocol/client/apps";
 import type { SparksFrame } from "@sylo/protocol/client/frames";
+import type { SlackDelivered, SlackEnvelope } from "@sylo/slack/contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import seeds from "./hub-apps/seeds.fixture.json" with { type: "json" };
 import { PlainStore } from "./plain-store.ts";
+import { type HubSeed, materialOfSeed } from "./skills/hub.ts";
+import { HubLive } from "./skills/hub-live.ts";
 import { sparksOf } from "./sparks.ts";
 import { SERVER_MINOR, syloStub } from "./sylo.ts";
 import { connect, type Device } from "./test-device.ts";
@@ -176,6 +179,40 @@ describe("a Hub tool app a person added", () => {
     current.send({ type: "send", clientMessageId: "one", text: "Sum up the notes from today" });
     await said(current, "Done.");
     expect(lastRead(scripted, 1)).toContain("Ship on Friday");
+  });
+
+  it("is read from a Slack DM while it asks for no write, and no more once an accepted update of the same code asks for one", {
+    timeout: TEST_MS,
+  }, async () => {
+    // The Hub as the object reads it now, so the newer version arrives in a Sylo that already built its command line from the older one.
+    vi.spyOn(HubLive.prototype, "material").mockImplementation(async () => materialOfSeed(seeds[model.hub as keyof typeof seeds] as unknown as HubSeed));
+    const command = 'sylo meeting-notes summarize --notes "we said friday"';
+    const scripted = scriptedModel([{ commands: [command] }, { text: ["Read."] }, { commands: [command] }, { text: ["Refused."] }]);
+    model.streamFn = scripted.streamFn;
+    const userId = `hub-app-slack-${crypto.randomUUID()}`;
+    const current = await device(userId);
+    current.send({ type: "apps_set", apps: WITH_APP, shown: SHOWN });
+    await current.until((frame) => frame.type === "apps" && frame.hub?.["meeting-notes"]?.state === "running", WAIT_MS);
+    const dm = async (eventId: string, ts: string): Promise<SlackDelivered> => {
+      const binding = { teamId: "T1", channel: "D1", threadRoot: "100.1", slackUser: "U1" };
+      const sent: SlackEnvelope = { eventId, binding, kind: "dm", ts, text: "Sum up the notes from today", context: [] };
+      return (syloStub(env, userId) as unknown as { slackDeliver(name: string, envelope: SlackEnvelope): Promise<SlackDelivered> }).slackDeliver(userId, sent);
+    };
+    expect(await dm("Ev1", "100.1")).toBe("taken");
+    await said(current, "Read.");
+    expect(lastRead(scripted, 1)).toContain("Ship on Friday");
+    // The same code, with a manifest that also asks for tasks: the person takes it from its page.
+    model.hub = "widened";
+    current.send({ type: "apps_set", apps: WITH_APP, shown: { "meeting-notes": manifestOf("widened") } });
+    await current.until(
+      (frame) => frame.type === "apps" && frame.hub?.["meeting-notes"]?.state === "running" && frame.hub["meeting-notes"].manifest === manifestOf("widened"),
+      WAIT_MS,
+    );
+    const asked = model.asked.length;
+    expect(await dm("Ev2", "100.2")).toBe("taken");
+    await said(current, "Refused.");
+    expect(lastRead(scripted, 3)).toContain("not_allowed");
+    expect(model.asked.slice(asked).filter((each) => each.startsWith("<notes>"))).toEqual([]);
   });
 
   it("tells the devices what the app's AI calls cost after a run, as the Sparks of the dollars the account booked", { timeout: TEST_MS }, async () => {

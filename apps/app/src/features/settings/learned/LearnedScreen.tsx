@@ -1,8 +1,14 @@
 /**
  * Settings → What your Sylo learned: the short notes it keeps on how to work with the person, written by itself twice a day from a look back
- * over their chat. A plain list in two groups, newest first, each note with the day it was learned and a Forget; Forget all asks first.
+ * over their chat. A plain list in two groups, newest first, each note with the day it was learned and a Forget; Forget all asks first. Above them,
+ * and above the line that says what the notes are, the standing instructions the person gave in chat, to read: a word to their Sylo changes one,
+ * so they have no button.
  *
  *   What Sylo learned
+ *   What you told Sylo
+ *   ┌ Never book a flight that leaves before 9am.                          ┐
+ *   │ You said this yesterday                                              │
+ *   └──────────────────────────────────────────────────────────────────────┘
  *   Sylo looks back over your chats twice a day and keeps a few short notes on how to work with you. …
  *   How to work with you
  *   ┌ Keeps messages short and plain, with the answer first.        Forget ┐
@@ -18,7 +24,7 @@
  * app on your phone), busy or unavailable with Try again, an older Sylo that needs an update. A list already read stays through a refresh that fails.
  * Forget on one note hides it at once and says so with an Undo for a few seconds; only then is it forgotten for good. Forget all asks first.
  *
- * Dev, in the sample-data build only: ?state=list|empty|loading|sealed|busy|unavailable|offline|unsupported (./store DevState).
+ * Dev, in the sample-data build only: ?state=list|told|empty|loading|sealed|busy|unavailable|offline|unsupported (./store DevState).
  */
 
 import { t } from "@lingui/core/macro";
@@ -35,7 +41,7 @@ import { LOADING_BLOCK } from "../activity/layout";
 import { PageNote, PROBLEM_ICON } from "../PageNote";
 import { NOTE } from "../page-air";
 import { ErrorLine, Group, Row, SettingsPage } from "../parts";
-import { type LearnedGroup, learnedGroups, learnedWords, type Problem, problemWords, reflectedLabel, timeOf } from "./model";
+import { type LearnedGroup, learnedGroups, learnedWords, type Problem, problemWords, reflectedLabel, timeOf, toldRows } from "./model";
 import { useLearned } from "./store";
 
 /** The empty page's mark: the one on Settings' own row to it. */
@@ -51,6 +57,7 @@ export function LearnedScreen() {
   const locale = i18n.locale;
   const words = useMemo(() => learnedWords(name), [name, locale]);
   const all = useLearned((s) => s.lines);
+  const told = useLearned((s) => s.told);
   const reflected = useLearned((s) => s.reflected);
   const status = useLearned((s) => s.status);
   const problem = useLearned((s) => s.problem);
@@ -70,6 +77,7 @@ export function LearnedScreen() {
   }, [load]);
   const now = clockNow();
   const groups = useMemo(() => learnedGroups(lines, clockNow()), [lines, locale]);
+  const rules = useMemo(() => toldRows(told, clockNow()), [told, locale]);
   const last = timeOf(reflected);
   const lastLine = last === undefined ? undefined : reflectedLabel(last, now);
   // the question goes when there is nothing left to ask about
@@ -83,6 +91,13 @@ export function LearnedScreen() {
 
   return (
     <SettingsPage title={words.title} scrollEndKey={asking ? "ask" : undefined}>
+      {rules.length > 0 ? (
+        <Group title={words.toldTitle} note={words.toldNote} plain>
+          {rules.map((rule) => (
+            <Row key={rule.id} title={rule.text} line={rule.said} />
+          ))}
+        </Group>
+      ) : null}
       <Text variant="footnote" color="secondary" style={styles.note}>
         {words.note}
       </Text>

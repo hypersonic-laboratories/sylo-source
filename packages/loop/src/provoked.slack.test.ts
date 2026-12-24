@@ -5,8 +5,12 @@
 import { ADDABLE, ALL_COMMAND_CAPS, browserCommandLine, ownedNamespaces, syloCommandLine } from "@sylo/cli/catalog";
 import { defineCommand, defineNamespace } from "@sylo/cli/command";
 import { CommandLine } from "@sylo/cli/command-line";
+import { hubAppNamespace } from "@sylo/cli/hub-app";
 import { formatError } from "@sylo/cli/output";
+import { podAppNamespace } from "@sylo/cli/pod-app";
+import type { PodAppAction } from "@sylo/cli/pod-bundles";
 import { ManualsRead } from "@sylo/cli/run";
+import { readAppManifest } from "@sylo/protocol/client/hub-app";
 import { describe, expect, test } from "vitest";
 import { Turns } from "./chats.ts";
 import { SLACK_CLASSES, SLACK_REFUSAL, type SlackClass, type SlackTurn, slackClassOf } from "./slack-tier.ts";
@@ -319,6 +323,119 @@ describe("a command added without a class", () => {
     const { line, ran } = spied();
     await gated(line, undefined, {}).run("sylo newthing go");
     expect(ran).toEqual(["newthing go"]);
+  });
+});
+
+/** What an app may use that writes nothing of the person's, and still keeps, deletes or sends something. */
+const KEEPING = ["kv", "files", "notify"] as const;
+
+/** The person's own apps, each of whose actions is a command no table can name: Hub apps by what they may ask for, and an app installed from a bundle. */
+function withApps() {
+  const ran: string[] = [];
+  const hub = (id: string, uses: readonly string[]) => {
+    const read = readAppManifest(
+      JSON.stringify({
+        manifest: 1,
+        tools: [{ name: "look", says: "Look it up", about: "Looks it up", takes: [], output: 200 }],
+        uses: uses.map((api) => ({ api, why: "To do its work" })),
+      }),
+    );
+    if (!read.ok) {
+      throw new Error(read.problem);
+    }
+    return hubAppNamespace({ id, title: id, manifest: read.manifest });
+  };
+  const action = (name: string, kind: "read" | "write", from?: "table" | "custom"): PodAppAction => ({
+    name,
+    says: "Does it.",
+    kind,
+    ...(from === undefined ? {} : { from }),
+    flags: [],
+  });
+  const pod = podAppNamespace({
+    id: "habits",
+    title: "Habits",
+    actions: [
+      action("list", "read", "table"),
+      action("add", "write", "table"),
+      action("totals", "read", "custom"),
+      action("recount", "write", "custom"),
+      action("unsaid", "read"),
+    ],
+  });
+  const line = CommandLine.build([
+    hub("quiet-notes", ["ai"]),
+    hub("plain-notes", []),
+    ...KEEPING.map((use) => hub(`${use}-notes`, ["ai", use])),
+    hub("busy-notes", ["ai", "todo.write"]),
+    hub("task-notes", ["task"]),
+    pod,
+  ]);
+  const ctx = {
+    hubApps: {
+      run: async (call: { app: string; tool: string }) => {
+        ran.push(`${call.app} ${call.tool}`);
+        return "ran";
+      },
+    },
+    podApps: {
+      apps: () => [],
+      call: async (app: string, name: string) => {
+        ran.push(`${app} ${name}`);
+        return "ran";
+      },
+    },
+  };
+  return { line: line as unknown as CommandLine<object>, ctx, ran };
+}
+
+describe("the commands of the person's own apps", () => {
+  const Reads = ["quiet-notes look", "plain-notes look", "habits list"];
+  const Others: [string, string][] = [
+    ["busy-notes look", "a tool of a Hub app that may write a to-do"],
+    ["task-notes look", "a tool of a Hub app that may start a task"],
+    ...KEEPING.map((use): [string, string] => [`${use}-notes look`, `a tool of a Hub app that may use ${use}`]),
+    ["habits add", "a table's generated write"],
+    ["habits recount", "an action its manifest calls a write"],
+    ["habits totals", "an action only its manifest calls a read"],
+    ["habits unsaid", "an action that does not say where it comes from"],
+  ];
+
+  test.each(Reads)("on a DM turn, %s, which only reads, runs", async (name) => {
+    const { line, ctx, ran } = withApps();
+    expect(await gated(line, "dm", ctx).run(`sylo ${name}`)).toContain("ran");
+    expect(ran).toEqual([name]);
+  });
+
+  test.each(Others)("on a DM turn, %s, %s, is refused and its handler never runs", async (name) => {
+    const { line, ctx, ran } = withApps();
+    expect(await gated(line, "dm", ctx).run(`sylo ${name}`)).toBe(REFUSAL);
+    expect(ran).toEqual([]);
+  });
+
+  test.each(["channel", "unplaced"] as const)("on a turn that is %s, none of them runs, a read included", async (tier) => {
+    const { line, ctx, ran } = withApps();
+    const { run } = gated(line, tier, ctx);
+    for (const name of [...Reads, ...Others.map(([each]) => each)]) {
+      expect(await run(`sylo ${name}`), name).toBe(REFUSAL);
+    }
+    expect(ran).toEqual([]);
+  });
+
+  test("on a turn that is not Slack's, every one of them runs as ever", async () => {
+    const { line, ctx, ran } = withApps();
+    const { run } = gated(line, undefined, ctx);
+    const names = [...Reads, ...Others.map(([each]) => each)];
+    for (const name of names) {
+      await run(`sylo ${name}`);
+    }
+    expect(ran).toEqual(names);
+  });
+
+  test("no command of the catalogue's own is one of them, so the table alone classes it", () => {
+    for (const line of everyLine()) {
+      expect(line.catalog.actions.filter((each) => line.appReads(each.namespace, each.action))).toEqual([]);
+    }
   });
 });
 

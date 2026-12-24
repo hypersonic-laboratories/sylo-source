@@ -153,7 +153,7 @@ export const scheduleCreate = defineCommand(
     action: "create",
     summary: "Propose a routine: work done at set times, even while they sleep; they sign it.",
     description:
-      "Their device asks them to sign it; nothing runs until they do, and the outcome comes later. Ask what you still need (a price, a place) first, never beside the card. --allow takes mail send, calendar add, calendar change or app act, then to=<address> for each one it may reach, account=<label>, tool=<tool> and arg=<name>=<value> for app act, per-run=<n> (1 without it) and per-day=<n>; no value holds a space.",
+      "Nothing runs until they sign, and the outcome comes later. Work done once: sylo ledger hold --in (waits for a device). Ask what you still need (a price, a place) first, never beside the card. --allow takes mail send, calendar add, calendar change or app act, then to=<address> for each one it may reach, account=<label>, tool=<tool> and arg=<name>=<value> for app act, per-run=<n> (1 without it) and per-day=<n>; no value holds a space.",
     gate: "write",
     flags: [
       { ...TITLE_FLAG, required: true },
@@ -403,7 +403,8 @@ export const scheduleRun = defineCommand(
     namespace: "schedule",
     action: "run",
     summary: "Run a routine now, outside its times, when the person asks for it.",
-    description: "It runs in the background and texts them what it finds. Its times stay as they were.",
+    description:
+      "It runs in the background and texts them what it finds. Its times stay as they were. To run it once later (in 5 minutes, at 3): sylo ledger hold --in or --at, with --then naming the routine; run it when the hold wakes you. With their devices away, that waits for one to come back.",
     gate: "write",
     flags: [ID_FLAG],
     output: { maxChars: 300 },

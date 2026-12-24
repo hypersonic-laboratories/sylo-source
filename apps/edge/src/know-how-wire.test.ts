@@ -3,10 +3,11 @@
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import type { KnowHowStore } from "@sylo/loop/know-how";
+import { CAPS_MINOR } from "@sylo/protocol/client/caps";
 import type { ServerFrame } from "@sylo/protocol/client/frames";
 import { KNOW_HOW_MINOR, type KnowHowFrame, type KnowHowRecord, newKnowHow } from "@sylo/protocol/client/know-how";
 import { describe, expect, it } from "vitest";
-import { KnowHowWire, type KnowHowWireHost } from "./know-how-wire.ts";
+import { KnowHowWire, type KnowHowWireHost, type ToldLine } from "./know-how-wire.ts";
 import { Allowance } from "./notes.ts";
 import { PlainStore } from "./plain-store.ts";
 import { SealedStoreLocked } from "./sealed-store.ts";
@@ -40,6 +41,7 @@ describe("the wire alone", () => {
       changed: 0,
       failed: [] as unknown[],
       record: recordOf() as KnowHowRecord | undefined,
+      told: (() => Promise.resolve(undefined)) as KnowHowWireHost["told"],
     };
     const store: KnowHowStore = {
       get: () => (live.locked ? Promise.reject(new SealedStoreLocked()) : Promise.resolve(live.record)),
@@ -56,6 +58,7 @@ describe("the wire alone", () => {
     };
     const host: KnowHowWireHost = {
       knowHow: store,
+      told: () => live.told(),
       ready: () => live.ready,
       allowance: new Allowance(limit),
       now: () => 1000,
@@ -149,6 +152,37 @@ describe("the wire alone", () => {
     live.failed = [];
   });
 
+  it("answers with the standing instructions newest first, on a read and on a forget, which touches none of them", async () => {
+    const { wire, sent, live } = world();
+    const told: readonly ToldLine[] = [
+      { id: 2, text: "Never book before 9am.", at: Date.parse(T1) },
+      { id: 5, text: "Send receipts to https://example.com/r.", at: Date.parse(T2) },
+    ];
+    live.told = async () => told;
+    await wire.get({} as WebSocket, { type: "know_how_get", opId: "k-1" });
+    await wire.forget({} as WebSocket, { type: "know_how_forget", opId: "f-1", all: true });
+    const shown = [
+      { id: 5, text: "Send receipts to https://example.com/r.", at: T2 },
+      { id: 2, text: "Never book before 9am.", at: T1 },
+    ];
+    expect(sent).toMatchObject([
+      { opId: "k-1", lines: [{ id: 3 }, { id: 2 }, { id: 1 }], told: shown },
+      { opId: "f-1", lines: [], told: shown },
+    ]);
+  });
+
+  it("answers the notes with no word of the instructions when those can't be read, and says none when there are none", async () => {
+    const { wire, sent, live } = world();
+    await wire.get({} as WebSocket, { type: "know_how_get", opId: "k-1" });
+    live.told = () => Promise.reject(new Error("the store failed"));
+    await wire.get({} as WebSocket, { type: "know_how_get", opId: "k-2" });
+    live.told = async () => [];
+    await wire.get({} as WebSocket, { type: "know_how_get", opId: "k-3" });
+    expect(sent.map((frame) => (frame as KnowHowFrame).lines.length)).toEqual([3, 3, 3]);
+    expect(sent.map((frame) => (frame as KnowHowFrame).told)).toEqual([undefined, undefined, []]);
+    expect(live.failed).toHaveLength(1);
+  });
+
   it("answers busy past the minute's allowance", async () => {
     const { wire, sent } = world(2);
     for (const n of [1, 2, 3]) {
@@ -186,6 +220,26 @@ describe("on the wire", () => {
     expect(await device.take(1)).toMatchObject([{ type: "know_how", opId: "f-2", lines: [] }]);
     device.send({ type: "know_how_get", opId: "k-2" });
     expect(await device.take(1)).toEqual([{ type: "know_how", opId: "k-2", lines: [], reflected: T2 }]);
+  });
+
+  it("carries the person's standing instructions to a connection that speaks them, and to no other", async () => {
+    const userId = `know-how-told-${crypto.randomUUID()}`;
+    await joined(userId);
+    await runInDurableObject(syloStub(env, userId), async (_instance, state) => {
+      const { brief } = new PlainStore(state.storage, "local");
+      await brief.add("instruction", "Never book before 9am.", "you", Date.parse(T1));
+      await brief.add("instruction", "A line your Sylo wrote.", "sylo", Date.parse(T1));
+      await brief.add("identity", "Lives in Porto.", "you", Date.parse(T1));
+    });
+    const speaking = await connect(userId);
+    speaking.send({ type: "hello", minor: CAPS_MINOR, afterSeq: 0, client: "test/1.0", caps: ["know_how_told"] });
+    await speaking.drain();
+    speaking.send({ type: "know_how_get", opId: "k-1" });
+    const answered = await speaking.until((frame) => frame.type === "know_how");
+    expect(answered.frame).toEqual({ type: "know_how", opId: "k-1", lines: [], told: [{ id: expect.any(Number), text: "Never book before 9am.", at: T1 }] });
+    const { device } = await joined(userId);
+    device.send({ type: "know_how_get", opId: "k-2" });
+    expect((await device.until((frame) => frame.type === "know_how")).frame).toEqual({ type: "know_how", opId: "k-2", lines: [] });
   });
 
   it("is not for a device of an earlier minor: its know-how frames are refused", async () => {

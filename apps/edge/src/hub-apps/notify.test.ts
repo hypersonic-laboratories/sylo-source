@@ -3,7 +3,7 @@
 import { env } from "cloudflare:test";
 import { SyloCrypto } from "@sylo/crypto";
 import cryptoModule from "@sylo/crypto/sylo_crypto.wasm";
-import type { AppManifest, AppUse } from "@sylo/protocol/client/hub-app";
+import { type AppManifest, type AppUse, appUses } from "@sylo/protocol/client/hub-app";
 import { describe, expect, it } from "vitest";
 import type { AppNote, AppNoteResult } from "../notifier.ts";
 import { type HubSeed, type HubSkills, readHubSkills } from "../skills/hub.ts";
@@ -140,6 +140,7 @@ async function world(options: { uses?: readonly AppUse[]; title?: string; answer
 const callOf = (args: Record<string, string>) => ({
   app: ID,
   tool: "run",
+  uses: appUses,
   args: { body: "", title: "", ...args },
   startTask: async () => "Started a task.",
   signal: new AbortController().signal,

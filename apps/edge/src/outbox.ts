@@ -29,6 +29,7 @@ const MAX_BATCHES = 20;
  * Refusals that say nothing about the changeset itself: the intent or the request's signature, the network, the backend or a home's drive. It waits,
  * as it was, for the next try under a live session. Any other refusal is for good: it drops the changeset's changes, since retrying would be
  * refused the same way, all but a note's, the setting's, the brief's and an erasure's, which are made again and sent apart (`Outbox.refuse`).
+ * `wrong_epoch` drops nothing: what waited past a turn is sealed again, or waits while the turn isn't known here.
  * `quota_exceeded` is not retried in place, which would hold every later change behind one, and is not for good either: nothing is dropped for storage. What
  * fills the Drive is parked and offered again when room may have returned; what is living goes again at once (`Outbox.refuse`).
  */
@@ -60,15 +61,21 @@ export type OutboxOutcome = "drained" | "held" | "more";
 
 /**
  * Sends what waits in one lane of the outbox, the changeset made earlier first, with `post` under an intent that names the lane's scopes. Returns once it's empty, a refusal says try later, or it has sent enough.
- * `log` takes its events: Workers Logs and your Sylo's record (client protocol, rule 166).
+ * What waits for a time of its own (`Outbox.due`) is no part of that: it goes when `now` has reached it. `log` takes its events: Workers Logs and your Sylo's record (client protocol, rule 166).
  */
-export async function sendOutbox(outbox: Outbox, post: PostChangeset, log: Log = logEvent, lane: OutboxLane = "session"): Promise<OutboxOutcome> {
+export async function sendOutbox(
+  outbox: Outbox,
+  post: PostChangeset,
+  log: Log = logEvent,
+  lane: OutboxLane = "session",
+  now: number = Date.now(),
+): Promise<OutboxOutcome> {
   for (let sent = 0; sent < MAX_BATCHES; sent++) {
-    const batch = outbox.batch(lane) ?? makeBatch(outbox, lane);
+    const batch = outbox.batch(lane) ?? makeBatch(outbox, lane, now);
     if (batch === undefined) {
       return "drained";
     }
-    if (!taken(outbox, batch, await post(batch.body), log)) {
+    if (!taken(outbox, batch, await post(batch.body), log, now)) {
       return "held";
     }
   }
@@ -76,7 +83,7 @@ export async function sendOutbox(outbox: Outbox, post: PostChangeset, log: Log =
 }
 
 /** Takes the backend's answer to a changeset. False when the changeset, or a change of it, waits for a later try. */
-function taken(outbox: Outbox, batch: OutboxBatch, answer: BackendAnswer<unknown>, log: Log): boolean {
+function taken(outbox: Outbox, batch: OutboxBatch, answer: BackendAnswer<unknown>, log: Log, now: number): boolean {
   // A note this changeset carries was corrected, removed or put back while this body was out, or a message it carried was erased: the body
   // kept now holds the note as it is, and no such message, under the same key, and the answer is to the body before.
   const remade = outbox.remade(batch);
@@ -102,7 +109,7 @@ function taken(outbox: Outbox, batch: OutboxBatch, answer: BackendAnswer<unknown
   if (remade) {
     return true;
   }
-  const refused = refuse(outbox, batch, answer, log);
+  const refused = refuse(outbox, batch, answer, log, now);
   // No key to seal a note, the setting or an erasure again, or a change sent apart refused again: nothing was dropped, and trying on now would
   // only repeat the refusal.
   if (refused === undefined || refused.again) {
@@ -142,9 +149,10 @@ function refuse(
   batch: OutboxBatch,
   answer: { readonly code: string; readonly conflicts?: readonly Conflict[] },
   log: Log,
+  now: number,
 ): Refused | undefined {
   try {
-    const conflicted = answer.code === "version_conflict" ? dropConflicts(outbox, batch, answer.conflicts ?? [], log) : undefined;
+    const conflicted = answer.code === "version_conflict" ? dropConflicts(outbox, batch, answer.conflicts ?? [], log, now) : undefined;
     if (conflicted !== undefined) {
       return conflicted;
     }
@@ -171,10 +179,10 @@ function refuse(
  * delete conflicts when its record holds no envelope, never written (the put it follows was dropped) or deleted already, so nothing is left
  * for it to delete; a put, when the record has moved on without it (rule 38). A note's conflicting change is sealed again under the version
  * the backend's follows and sent again (`resent`), so the backend ends holding what the note is now; the setting's and an erasure's record
- * are too, and an erased message's delete whose version didn't follow is made again under the version that does. Undefined when the answer
- * names no change of the changeset.
+ * are too, and so is a desk's put where the desk makes it again; any delete whose version didn't follow is made again under the version that
+ * does. Undefined when the answer names no change of the changeset.
  */
-function dropConflicts(outbox: Outbox, batch: OutboxBatch, conflicts: readonly Conflict[], log: Log): Refused | undefined {
+function dropConflicts(outbox: Outbox, batch: OutboxBatch, conflicts: readonly Conflict[], log: Log, now: number): Refused | undefined {
   const conflicted: { readonly change: number; readonly version: number }[] = [];
   for (const { index, version } of conflicts) {
     const change = batch.changes[index];
@@ -186,15 +194,15 @@ function dropConflicts(outbox: Outbox, batch: OutboxBatch, conflicts: readonly C
   if (conflicted.length === 0) {
     return undefined;
   }
-  const refused = outbox.conflicted(batch.id, conflicted);
+  const refused = outbox.conflicted(batch.id, conflicted, now);
   log("outbox.conflicted", { changes: conflicted.length, kept: batch.changes.length - conflicted.length, resent: refused.kept });
   return refused;
 }
 
 /** A new changeset of the lane's oldest changes, kept with its key before it is first sent; undefined when nothing waits. */
-function makeBatch(outbox: Outbox, lane: OutboxLane): OutboxBatch | undefined {
+function makeBatch(outbox: Outbox, lane: OutboxLane, now: number): OutboxBatch | undefined {
   // Base64url makes each envelope a third larger, and the route's body limit is 6 MiB: 4 MiB of envelopes fits with room for the rest.
-  const changes = outbox.next(MAX_CHANGES, MAX_CHANGESET_BYTES, lane);
+  const changes = outbox.next(MAX_CHANGES, MAX_CHANGESET_BYTES, lane, now);
   if (changes.length === 0) {
     return undefined;
   }

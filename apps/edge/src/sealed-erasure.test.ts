@@ -351,8 +351,8 @@ describe("an erased thread at the backend: no refusal leaves its words there", (
       await world.store.transcript.admit({ from: "person", text: "Sealed to an epoch that turned", clientMessageId: "c-5" }, 3000);
       world.script.push({ ok: false, status: 400, code: "wrong_epoch" });
       expect((await world.drain()).at(-1)).toBe("drained");
-      expect(atBackend(backend)).toMatchObject(ERASED);
-      expectGoneAtBackend(backend);
+      // The message waited for the turn and went: only the erased words are gone.
+      expect(atBackend(backend)).toEqual({ ...ERASED, m5: "v1 Sealed to an epoch that turned" });
     });
   });
 
@@ -840,7 +840,7 @@ describe("the outbox and an erasure's changes: each is made right against what t
     await inWorld(backend, async (world) => {
       const { store } = world;
       await store.transcript.admit({ from: "person", text: `Keep ${WORDS}`, clientMessageId: "c-1", thread: "side-1" }, 1000);
-      world.script.push({ ok: false, status: 400, code: "wrong_epoch" });
+      world.script.push({ ok: false, status: 400, code: "invalid_request" });
       expect(await world.drain()).toEqual(["drained"]);
       expect(atBackend(backend)).toEqual({});
       await store.transcript.erase("side-1", 2000);

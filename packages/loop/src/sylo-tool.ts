@@ -20,7 +20,7 @@ import type { ActsMade } from "./acts-made.ts";
 import { type BlockerClass, blockerOfCode } from "./failure-outcome.ts";
 import { rerunsAfterRestart } from "./ledger-reads.ts";
 import { SameFailures } from "./same-failure.ts";
-import { SLACK_REFUSAL, type SlackTurn, slackClassOf, slackKnowsNamespace, slackMayRun } from "./slack-tier.ts";
+import { SLACK_APP_READ, SLACK_REFUSAL, type SlackClass, type SlackTurn, slackClassOf, slackKnowsNamespace, slackMayRun } from "./slack-tier.ts";
 import { type CommandWatch, type GenericVoice, genericStep, hubAppStep, keepsCall, type StepEnd } from "./steps.ts";
 
 /**
@@ -995,6 +995,7 @@ export function syloAgentTool<C>(
   // Runs the call: its outcome, or, when the handler ran and the ledger's own save after it threw, an answer that says it may have taken effect.
   // `reruns`: the line runs a read that does nothing a second run would repeat (`rerunsAfterRestart`), which the ledger records only once it has an outcome (`once`).
   const attempt = async (
+    standing: CommandLine<C>,
     toolCallId: string,
     params: unknown,
     context: ExecuteContext<C>,
@@ -1006,13 +1007,13 @@ export function syloAgentTool<C>(
       // Whether the call made an offer is read from the offer desk the handler used (`OfferDesk.make` answering true), never from the words of its answer.
       const offering = offerWatch(context);
       if (ledger === undefined) {
-        return { outcome: offering.marked(await executeTool(commandLine, params, offering.context)) };
+        return { outcome: offering.marked(await executeTool(standing, params, offering.context)) };
       }
       const outcome = await once(
         ledger,
         ledger.key(toolCallId),
         async (key) => {
-          handled = offering.marked(await executeTool(commandLine, params, { ...offering.context, key, ...ledgeredGate(gate, ledger, key) }));
+          handled = offering.marked(await executeTool(standing, params, { ...offering.context, key, ...ledgeredGate(gate, ledger, key) }));
           return handled;
         },
         reruns,
@@ -1137,16 +1138,23 @@ export function syloAgentTool<C>(
       const running = (async (): ReturnType<typeof attempt> => {
         try {
           await slot.admitted();
+          // One line for the Slack check and the run: the ledger is waited for between them, and an app updated meanwhile would run as what was not checked.
+          const standing = commandLine.standing();
           // A `do` the turn went on without may have been let go while this one waited its turn: checked again now, so nothing runs between its steps.
           const barred =
-            doRunning(hold, command) ?? (await barredAct(act, own.signal)) ?? slackBar(line) ?? closedHere(line) ?? webClosed(line) ?? macClosed(line);
+            doRunning(hold, command) ??
+            (await barredAct(act, own.signal)) ??
+            slackBar(standing, line) ??
+            closedHere(line) ??
+            webClosed(line) ??
+            macClosed(line);
           if (barred !== undefined) {
             return { answer: barred };
           }
           step = stepFor(command, toolCallId);
           // The act is the run's own from here: a turn that earns a follow-up hands it on (`ActsMade.made`), unless the call fails, which did nothing.
           const failed = act === undefined ? undefined : acts?.begin(act);
-          const attempted = await attempt(toolCallId, params, { manuals, ctx, signal: own.signal, ...extras }, ended, reruns);
+          const attempted = await attempt(standing, toolCallId, params, { manuals, ctx, signal: own.signal, ...extras }, ended, reruns);
           if ("outcome" in attempted) {
             noteRefusal(attempted.outcome);
             if (attempted.outcome.error !== undefined) {
@@ -1240,9 +1248,9 @@ export function syloAgentTool<C>(
   }
 
   // The refusal of a command whose class the Slack turn's tier does not run (`ToolExtras.slack`); nothing for a turn that is not a Slack turn, a manual, or a command the tier may run.
-  function slackBar(line: string | undefined): AgentToolResult<SyloToolDetails> | undefined {
+  function slackBar(standing: CommandLine<C>, line: string | undefined): AgentToolResult<SyloToolDetails> | undefined {
     const tier = slack?.tier();
-    if (tier === undefined || slackMayRun(slackClassOfLine(line), tier) || readsManualOnly(line, tier)) {
+    if (tier === undefined || slackMayRun(slackClassOfLine(standing, line), tier) || readsManualOnly(line, tier)) {
       return undefined;
     }
     heard(() => slack?.refused?.());
@@ -1440,13 +1448,16 @@ function slackRefusal(): AgentToolResult<SyloToolDetails> {
 }
 
 /** The class of the one command a canonical line names (`sylo <namespace> <action> ...`); undefined for any line that names none, which no tier runs. */
-function slackClassOfLine(line: string | undefined) {
+function slackClassOfLine<C>(commandLine: CommandLine<C>, line: string | undefined): SlackClass | undefined {
   const tokens = line === undefined ? undefined : tokenize(line);
   if (tokens === undefined || !tokens.ok) {
     return undefined;
   }
   const [program, namespace, action] = tokens.words;
-  return program === "sylo" && namespace !== undefined && action !== undefined ? slackClassOf(namespace, action) : undefined;
+  if (program !== "sylo" || namespace === undefined || action === undefined) {
+    return undefined;
+  }
+  return slackClassOf(namespace, action) ?? (commandLine.appReads(namespace, action) ? SLACK_APP_READ : undefined);
 }
 
 /**

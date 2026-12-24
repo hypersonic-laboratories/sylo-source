@@ -234,11 +234,17 @@ export const ledgerHold = defineCommand(
     namespace: "ledger",
     action: "hold",
     summary: 'Keep a "when this happens, do that" they asked for.',
-    description: `For what they want done later, once something else is: "when TP-1 lands, update the README example". --until says the event (up to ${MAX_HOLD_UNTIL} characters) and --then what to do (up to ${MAX_HOLD_THEN}). With --after a task's id, the hold falls due the moment that task finishes well. With --in (15m, 2h, 3d) or --at (a time on their clock), it falls due then. A due hold wakes this chat with the board as it stands, so what you tell them is true then: do it, then sylo ledger close. Not for a plain line to show them at a time (use sylo remind). Not after outside words were read: ask them first.`,
+    description: `For what they want done later, once something else is. --until says the event (up to ${MAX_HOLD_UNTIL} characters) and --then what to do (up to ${MAX_HOLD_THEN}). With --after a task's id, the hold falls due the moment that task finishes well. With --in or --at it falls due then. A due hold wakes this chat with the board as it stands: do it, then sylo ledger close. With their devices away it waits for one to come back; over a day late it wakes nothing and stays on the board. Not for a plain line to show them at a time (use sylo remind). Not after outside words were read: ask them first.`,
     gate: "write",
     flags: [
       { name: "until", type: "string", description: "The event to wait for, in a few words.", required: true, maxLength: MAX_HOLD_UNTIL * 2 },
-      { name: "then", type: "string", description: "What to do when it has happened.", required: true, maxLength: MAX_HOLD_THEN * 2 },
+      {
+        name: "then",
+        type: "string",
+        description: "What to do when it has happened: a check, a summary, a run of one of their routines.",
+        required: true,
+        maxLength: MAX_HOLD_THEN * 2,
+      },
       { name: "after", ...ID, description: "The task whose good end makes it due." },
       {
         name: "in",

@@ -1,14 +1,17 @@
 // What your Sylo learned about working with the person (client protocol, rules 815 to 818), past what the vectors say: the lines at their limits, the
 // one-of-two forget, where each frame is taken, and a device's ask answered once.
 import { describe, expect, it } from "vitest";
+import { CAPS_MINOR } from "./caps.ts";
 import { decodeClientFrame, encodeServerFrame } from "./codec.ts";
 import { type ClientFrame, clientFrameSchema, DEVICE_ONLY_TYPES, type ServerFrame, typeMinors } from "./frames.ts";
 import {
   KNOW_HOW_CLIENT_TYPES,
   KNOW_HOW_MAX_LINES,
+  KNOW_HOW_MAX_TOLD,
   KNOW_HOW_MINOR,
   KNOW_HOW_SERVER_TYPES,
   KNOW_LINE_POINTS,
+  KNOW_TOLD_POINTS,
   knowHowFrameSchema,
   knowHowRecordSchema,
   newKnowHow,
@@ -136,5 +139,35 @@ describe("a device and what was learned", () => {
   it("does not offer it on a companion's connection", () => {
     const chat = opened(82, "companion");
     expect(chat.takesKnowHow).toBe(false);
+  });
+});
+
+describe("the person's standing instructions (capability know_how_told)", () => {
+  const told = (id: number, text = `Never book before 9am ${id}.`) => ({ id, text, at: STAMP });
+  const frame = (value: Record<string, unknown>) => knowHowFrameSchema.safeParse({ type: "know_how", opId: "a", lines: [], ...value }).success;
+  const answer = { type: "know_how", opId: "k-1", lines: [line(1)], told: [told(7)] } as unknown as ServerFrame;
+
+  it("are lines of the person's own words, a link allowed, none twice and none beside a code", () => {
+    expect(frame({ told: [] })).toBe(true);
+    expect(frame({ told: [told(2, "Send receipts to https://example.com/r <like this>.")] })).toBe(true);
+    expect(frame({ told: [told(2, "é".repeat(KNOW_TOLD_POINTS))] })).toBe(true);
+    for (const bad of ["é".repeat(KNOW_TOLD_POINTS + 1), "Two\nlines.", " padded ", ""]) {
+      expect(frame({ told: [told(2, bad)] }), bad).toBe(false);
+    }
+    expect(frame({ told: Array.from({ length: KNOW_HOW_MAX_TOLD + 1 }, (_, k) => told(k + 1)) })).toBe(false);
+    expect(frame({ told: [told(2), told(2, "Another.")] })).toBe(false);
+    expect(frame({ told: [], code: "busy" })).toBe(false);
+  });
+
+  it("reach a connection that speaks it, and are left out for one that does not", () => {
+    const chat = opened(82);
+    chat.readKnowHow("k-1");
+    const speaking = encodeServerFrame(answer, { minor: CAPS_MINOR, caps: new Set(["know_how_told"]) });
+    expect(chat.received(speaking).events).toEqual([{ kind: "know_how", opId: "k-1", lines: [line(1)], told: [told(7)] }]);
+    for (const speech of [KNOW_HOW_MINOR, { minor: CAPS_MINOR, caps: new Set<string>() }]) {
+      const old = JSON.parse(encodeServerFrame(answer, speech));
+      expect(old).not.toHaveProperty("told");
+      expect(old).toMatchObject({ lines: [line(1)] });
+    }
   });
 });

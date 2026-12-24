@@ -7,7 +7,7 @@ import type { FileEntry, FileSave, HubAppCall } from "@sylo/cli/context";
 import { SyloCrypto } from "@sylo/crypto";
 import cryptoModule from "@sylo/crypto/sylo_crypto.wasm";
 import { MAX_FILE_BYTES } from "@sylo/protocol/client/files";
-import type { AppManifest, AppUse } from "@sylo/protocol/client/hub-app";
+import { type AppManifest, type AppUse, appUses } from "@sylo/protocol/client/hub-app";
 import { describe, expect, it, vi } from "vitest";
 import { fileBlobContext } from "../files/file-record.ts";
 import { newFileId } from "../files/files-desk.ts";
@@ -215,6 +215,7 @@ async function worldIn(
 const callOf = (app: string, args: Record<string, string>, extra: { given?: NonNullable<HubAppCall["given"]>; signal?: AbortSignal } = {}) => ({
   app,
   tool: "run",
+  uses: appUses,
   args,
   startTask: async () => "Started a task.",
   ...(extra.given === undefined ? {} : { given: extra.given }),

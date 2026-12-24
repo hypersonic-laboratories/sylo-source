@@ -13,7 +13,7 @@ use alloc::vec::Vec;
 
 use sha2::{Digest as _, Sha256};
 
-use crate::backup::{BackupOpener, BackupSealer, More, OwnHeader};
+use crate::backup::{BackupOpener, BackupSealer, More, OwnHeader, read_stored_header};
 use crate::cbor::{MAX_INT, Map, Value, Window};
 use crate::chain::Chain;
 use crate::check::{MAX_U32, array_of, bytes_of, check_ext, invalid, is_bytes, is_int, is_time, members, text_of, u64_of};
@@ -58,6 +58,11 @@ pub const FILE_MAX: i64 = 67_108_864;
 /// # Errors
 /// [`Code::InvalidObject`] for an index past 2^53 - 1.
 pub fn part_context(account: &[u8; HASH_LEN], package: &[u8; PACKAGE_ID_LEN], part: u64) -> Result<Map> {
+    context_naming(account, package, part)
+}
+
+/// [`part_context`] for an account id of any length: one that isn't 32 bytes is no part's.
+fn context_naming(account: &[u8], package: &[u8; PACKAGE_ID_LEN], part: u64) -> Result<Map> {
     let part = i64::try_from(part).ok().filter(|part| *part <= MAX_INT).ok_or(Code::InvalidObject)?;
     Map::new()
         .with("use", Value::text(USE))?
@@ -72,6 +77,44 @@ pub(crate) fn check_part_context(ctx: &Map) -> Result<()> {
     members(ctx, &["use", "scope", "account", "package", "part"], &[])?;
     invalid(ctx.get("use").and_then(Value::as_text) == Some(USE) && ctx.get("scope").and_then(Value::as_text) == Some(SCOPE))?;
     invalid(is_bytes(ctx.get("account"), HASH_LEN) && is_bytes(ctx.get("package"), PACKAGE_ID_LEN) && is_int(ctx.get("part"), 0, MAX_INT))
+}
+
+/// The part a store takes bytes for: the account they are stored under, and the package and index their name there gives.
+#[derive(Debug, Clone, Copy)]
+pub struct PartName<'a> {
+    /// The account id, or no bytes for an account that has none yet, which no part a sealer made names.
+    pub account: &'a [u8],
+    /// The package's id.
+    pub package: &'a [u8; PACKAGE_ID_LEN],
+    /// The part's index.
+    pub part: u64,
+}
+
+/// What a store keeps of a part's header.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PartHeader {
+    /// The key id its content key is wrapped to.
+    pub kid: [u8; HASH_LEN],
+    /// How long the header is: where the part's sealed segments begin.
+    pub header_len: usize,
+}
+
+/// A part's header as a store of packages checks it with no key (rule 282; backend API spec, rule 162), from the part's first 4096 bytes (all
+/// of a shorter one) and its whole length. It says whose the part says it is and nothing of who made it: a part is unauthenticated, and its
+/// reader checks it against the signed manifest.
+///
+/// # Errors
+/// In this order: [`Code::TooLarge`] or [`Code::Malformed`] for a header that doesn't end in those bytes; [`Code::Malformed`] and
+/// [`Code::NonCanonical`] for one that isn't a canonical map; rule 48's steps 4 to 8 for the type `backup`; [`Code::WrongContext`] for a
+/// context that isn't exactly the named part's. [`Code::Internal`] when `prefix` isn't exactly the part's first bytes, and
+/// [`Code::InvalidObject`] for a named index past 2^53 - 1.
+pub fn read_part_header(prefix: &[u8], length: usize, name: &PartName<'_>) -> Result<PartHeader> {
+    let expected = context_naming(name.account, name.package, name.part)?;
+    let (header, header_len) = read_stored_header(prefix, length)?;
+    if header.get("ctx").and_then(Value::as_map) != Some(&expected) {
+        return Err(Code::WrongContext);
+    }
+    Ok(PartHeader { kid: array_of(&header, "kid")?, header_len })
 }
 
 /// Starts part `part` of a package (rule 282): a backup of the part's context, its content key made for it alone and wrapped with no secret

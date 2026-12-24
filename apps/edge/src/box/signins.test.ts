@@ -4,10 +4,10 @@
 import type { BrowserAnswer, HostArg } from "@sylo/cli/context";
 import { LINK_APEX_MINOR } from "@sylo/protocol/box/ops";
 import type { AuditEvent } from "@sylo/protocol/client/audit";
-import { SIGNIN_LINK_MINOR, type SigninFrame, type SigninMailServerFrame } from "@sylo/protocol/client/frames";
+import { SIGNIN_LINK_MINOR, type SigninFrame, type SigninHoldFrame, type SigninMailServerFrame } from "@sylo/protocol/client/frames";
 import { describe, expect, it } from "vitest";
 import type { LinkJudgement, LookedMessage } from "../mail-code.ts";
-import type { PodFill } from "./pod-fill.ts";
+import { PodFill, type PodFillParts } from "./pod-fill.ts";
 import type { KeptRequest } from "./signin-keeper.ts";
 import { signinRunTag } from "./signin-record.ts";
 import {
@@ -2671,6 +2671,112 @@ describe("a sign-in request the pod answers (client protocol, rule 1093)", () =>
       ).toBe(false);
       expect(states(h)).not.toContain("AQ:filling");
     }
+  });
+
+  describe("while a device asks the person for a login (`level`), another of theirs kept on its own for the site is not filled in its place", () => {
+    const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+    /** The pod itself with a copy filed for the site: a device is connected, so it first waits, and `waited` ends that wait as its 20 seconds would. */
+    function ownLogin(over: Partial<PodFillParts> = {}): { readonly part: PodFill; readonly waited: () => Promise<void>; readonly why: string[] } {
+      const waits: (() => void)[] = [];
+      const why: string[] = [];
+      const copy = { item: "login-b", version: 1, sealed: new Uint8Array(8) };
+      const part = new PodFill({
+        on: () => true,
+        logins: { candidates: () => [copy], stored: () => copy },
+        seal: () => ({ ok: true, sealed: new Uint8Array([7, 7, 7]) }),
+        registrableDomain: () => "example.com",
+        sameSite: () => true,
+        holder: () => ({ release: null }),
+        deviceOnline: () => true,
+        holds: () => true,
+        spend: async () => "ok",
+        now: () => START,
+        wait: (_ms: number, open: () => boolean) => new Promise<boolean>((resolve) => waits.push(() => resolve(open()))),
+        log: (_event: string, fields: { readonly why?: unknown }) => void why.push(String(fields.why ?? "filled")),
+        ...over,
+      } as unknown as PodFillParts);
+      const waited = async (): Promise<void> => {
+        for (const end of waits.splice(0)) {
+          end();
+        }
+        await tick();
+      };
+      return { part, waited, why };
+    }
+    const opened = async (part: PodFill): Promise<{ readonly h: Harness; readonly says: (word: Omit<SigninHoldFrame, "type" | "requestId">) => void }> => {
+      const h = harness({}, undefined, { pod: part });
+      await h.signins.offer("run-1", PASSWORD, "https://www.example.com/login");
+      await tick();
+      const requestId = h.told[0]?.frame.requestId ?? "";
+      return { h, says: (word) => h.signins.hold({ type: "signin_hold", requestId, ...word }) };
+    };
+    const fills = (h: Harness): number => h.calls.filter((call) => call.op === "fill").length;
+    const level = { state: "needs_you", why: "level" } as const;
+
+    it("stands down when the device asked during the pod's wait, and their yes then fills the login they were asked for", async () => {
+      const own = ownLogin();
+      const { h, says } = await opened(own.part);
+      says(level);
+      await own.waited();
+      expect(own.why).toEqual(["device_answered"]);
+      expect(fills(h)).toBe(0);
+      expect(states(h)).toEqual(["AQ:open"]);
+      await h.signins.answer(phone, { type: "signin_answer", requestId: h.told[0]?.frame.requestId ?? "", sealed: "AAAA" });
+      expect(h.calls.find((call) => call.op === "fill")?.args).toMatchObject({ sealed: "AAAA" });
+    });
+
+    it("stands down when the device asked after the pod began, at its count and right before the fill", async () => {
+      const asked: { now?: () => void } = {};
+      const counting = ownLogin({
+        spend: async () => {
+          asked.now?.();
+          return "ok";
+        },
+      });
+      const first = await opened(counting.part);
+      asked.now = () => first.says(level);
+      await counting.waited();
+      expect(counting.why).toEqual(["device_answered"]);
+      expect(fills(first.h)).toBe(0);
+      // (the seal is made, and the word lands before the fill goes to the box)
+      let release: (sealed: string) => void = () => undefined;
+      const sealed = { on: () => true, answer: () => new Promise<string>((resolve) => (release = resolve)), forget: () => undefined } as unknown as PodFill;
+      const second = await opened(sealed);
+      second.says(level);
+      release("c2VhbA");
+      await tick();
+      expect(fills(second.h)).toBe(0);
+      expect(states(second.h)).toEqual(["AQ:open"]);
+    });
+
+    it("whatever another device says before or after the one that asked", async () => {
+      for (const words of [
+        [level, { state: "answering" }],
+        [{ state: "answering" }, level],
+        [level, { state: "needs_you", why: "no_password" }],
+      ] as const) {
+        const own = ownLogin();
+        const { h, says } = await opened(own.part);
+        for (const word of words) {
+          says(word);
+        }
+        await own.waited();
+        expect(fills(h), JSON.stringify(words)).toBe(0);
+      }
+    });
+
+    it("fills as it did where no device asked: none said a word, one is answering, or one has no login for it", async () => {
+      for (const word of [undefined, { state: "answering" }, { state: "needs_you", why: "no_password" }] as const) {
+        const own = ownLogin();
+        const { h, says } = await opened(own.part);
+        if (word !== undefined) {
+          says(word);
+        }
+        await own.waited();
+        expect(own.why, JSON.stringify(word)).toEqual(["filled"]);
+        expect(states(h), JSON.stringify(word)).toEqual(["AQ:open", "AQ:filling", "AQ:filled"]);
+      }
+    });
   });
 
   it("is never asked for a request that is not a password's, and a request with no pod is as it always was", async () => {

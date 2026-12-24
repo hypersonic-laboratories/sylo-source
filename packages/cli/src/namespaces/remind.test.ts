@@ -48,7 +48,7 @@ describe("sylo remind", () => {
     const book = reminders();
     const out = await session({ reminders: book }).run('sylo remind add --text "  Call mom  " --at 2026-10-06T18:00 --zone Europe/Lisbon');
     expect(out).toBe(
-      'Reminder set for Tuesday 6 October 2026 at 6 pm (Europe/Lisbon): "Call mom". A notification and a message with these words come then; nothing needs a tap. It reads and writes nothing; work at a time (a summary, a check) is a routine: sylo schedule. Name the day as written here. id m-abcdefg234.',
+      'Reminder set for Tuesday 6 October 2026 at 6 pm (Europe/Lisbon): "Call mom". A notification and a message with these words come then; nothing needs a tap. It reads and writes nothing; work done once then (a summary, a check) is sylo ledger hold --in or --at, which waits while every device is away, and work that repeats is a routine: sylo schedule. Name the day as written here. id m-abcdefg234.',
     );
     expect(book.added).toEqual([{ text: "Call mom", at: Date.UTC(2026, 9, 6, 17, 0), zone: "Europe/Lisbon" }]);
   });

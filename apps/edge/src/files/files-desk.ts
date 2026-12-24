@@ -142,9 +142,14 @@ export interface FileBackend {
   usage?(intent: LiveIntent): Promise<BackendAnswer<BackendUsage>>;
 }
 
+/** What happened to a file: it went to Trash or came back, was deleted for good, or went into Locked or came out. */
+export type FileGone = "trashed" | "restored" | "deleted" | "locked" | "unlocked";
+
 export interface FilesDeskHost {
   /** Told in the write path that sends `file_gone` (or the trash that stands for it): a file went to Trash, came back, or was deleted for good. Music keeps its tracks in step. */
-  readonly fileGone?: (id: string, why: "trashed" | "restored" | "deleted" | "locked" | "unlocked") => void;
+  readonly fileGone?: (id: string, why: FileGone, beside?: Uint8Array) => void;
+  /** What Music keeps of a song's file, to go into Locked with it (`fileGone` then says `locked`) and to be given back when it comes out (`unlocked`, with these bytes). */
+  readonly besideFile?: (id: string) => Uint8Array | undefined;
   readonly rows: FileRows;
   readonly keys: FileKeys;
   /**
@@ -2044,6 +2049,11 @@ export class FilesDesk implements ThumbHolder {
       : this.#lock.ask(work, said, this.#host.askDevices, waitMs);
   }
 
+  /** Whether the file `id` is in Locked. */
+  isLocked(id: string): boolean {
+    return this.#lock?.isLocked(id) === true;
+  }
+
   /** The lock, for the commands of your Sylo's side (opening and listing under one work). */
   get lock(): LockDesk | undefined {
     return this.#lock;
@@ -2082,19 +2092,20 @@ export class FilesDesk implements ThumbHolder {
         return plan.ok ? plan : { ok: false, code: plan.code === "limit_reached" ? "limit_reached" : "not_found" };
       },
       gone: (id) => host.rows.goneItems().includes(id),
-      // Called in the same step as the swap of the records, so what others hold of a file goes with its move into Locked.
+      // Called in the same step as the swap of the records, so what others hold of a file goes with its move into Locked; or as a locked item is deleted, when its row is gone.
       tellGone: (id) => {
         if (isFolderId(id)) {
           host.broadcastFolder?.({ type: "folder_gone", id });
           return;
         }
-        host.fileGone?.(id, "locked");
+        host.fileGone?.(id, host.rows.get(id) === undefined ? "deleted" : "locked");
         host.broadcast({ type: "file_gone", id });
       },
-      tellFile: (id, record) => {
+      tellFile: (id, record, beside) => {
         host.broadcast({ type: "file", file: this.#refOf(id, record, false) });
-        host.fileGone?.(id, "unlocked");
+        host.fileGone?.(id, "unlocked", beside);
       },
+      beside: (id) => host.besideFile?.(id),
       tellFolder: (id) => this.#tellFolder(id),
       plainFolder: (id) => this.#folders.records().find((each) => each.id === id)?.record,
       folderOf: (id) => this.#tree().folderOfFile(id),

@@ -57,8 +57,8 @@ fn check_backup_context(ctx: Option<&Value>) -> Result<()> {
     invalid(map.get("use").and_then(Value::as_text) == Some(USE) && map.get("scope").and_then(Value::as_text) == Some(SCOPE))
 }
 
-/// Rule 48's steps 4 to 8 on a backup's header, read as an object of the type `backup`.
-fn check_header(header: &Map) -> Result<()> {
+/// Rule 48's steps 4 to 6 on a backup's header, read as an object of the type `backup`, and of its step 7 every member but `ctx` and `ext`.
+fn check_members(header: &Map) -> Result<()> {
     if !is_int(header.get("v"), 1, 1) {
         return Err(Code::UnsupportedVersion);
     }
@@ -71,9 +71,19 @@ fn check_header(header: &Map) -> Result<()> {
     members(header, &["v", "type", "backup", "kem", "kid", "enc", "wrap", "ctx"], &["ext"])?;
     invalid(is_int(header.get("kem"), 1, 65_535))?;
     invalid(is_bytes(header.get("backup"), BACKUP_ID_LEN))?;
-    invalid(is_bytes(header.get("kid"), HASH_LEN) && is_bytes(header.get("enc"), kem::PUBLIC_LEN) && is_bytes(header.get("wrap"), WRAP_LEN))?;
+    invalid(is_bytes(header.get("kid"), HASH_LEN) && is_bytes(header.get("enc"), kem::PUBLIC_LEN) && is_bytes(header.get("wrap"), WRAP_LEN))
+}
+
+/// Rule 48's steps 4 to 8 on a backup's header, read as an object of the type `backup`.
+fn check_header(header: &Map) -> Result<()> {
+    check_members(header)?;
     check_backup_context(header.get("ctx"))?;
     check_ext(header)?;
+    check_critical(header)
+}
+
+/// Rule 48's step 8: this version knows no critical extension of a backup's header.
+fn check_critical(header: &Map) -> Result<()> {
     if has_critical_extension(header, &[]) {
         return Err(Code::UnknownCriticalExtension);
     }
@@ -317,6 +327,28 @@ fn read_own_header(data: &[u8], more: More) -> Result<Option<(Map, usize)>> {
     };
     check_header(&header)?;
     Ok(Some((header, used)))
+}
+
+/// A backup's header as a store reads it with no key, from the backup's first 4096 bytes (all of a shorter one) and its whole length, and how
+/// long the header is. A store judges less than a reader that opens the backup ([`read_own_header`]): the first value's end is found before
+/// what it holds is judged, so a header past 4096 bytes is `too_large` whatever else is wrong with it; and `ctx` and `ext` are only held to
+/// being maps, `ctx` for the caller to compare whole and `ext` for its critical members.
+///
+/// # Errors
+/// [`Code::TooLarge`] or, for a backup of 4096 bytes or fewer, [`Code::Malformed`] when the bytes end within the header; then the codes of
+/// [`cbor::decode`], [`Code::Malformed`] for a value that isn't a map, and rule 48's steps 4 to 8. [`Code::Internal`] when `prefix` isn't
+/// exactly those first bytes.
+pub(crate) fn read_stored_header(prefix: &[u8], length: usize) -> Result<(Map, usize)> {
+    if prefix.len() != length.min(HEADER_LIMIT) {
+        return Err(Code::Internal);
+    }
+    let used = cbor::first_value_end(prefix).map_err(|code| if code == Code::TooLarge && length <= HEADER_LIMIT { Code::Malformed } else { code })?;
+    let value = cbor::decode(prefix.get(..used).ok_or(Code::Internal)?, HEADER_LIMIT)?;
+    let (header, used) = as_map((value, used, true))?;
+    check_members(&header)?;
+    invalid(header.get("ctx").and_then(Value::as_map).is_some() && header.get("ext").is_none_or(|ext| ext.as_map().is_some()))?;
+    check_critical(&header)?;
+    Ok((header, used))
 }
 
 /// A header given apart, exactly one value of at most 4096 bytes (rule 235's step 1).

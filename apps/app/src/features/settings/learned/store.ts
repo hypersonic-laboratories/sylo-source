@@ -1,6 +1,6 @@
 /**
  * What your Sylo learned about working with the person, read back from it and forgotten line by line (client protocol, rules 815 to 818). One ask,
- * one answer: a `know_how` (the lines, and when it last looked back; a `code` when it was refused) or a `journal_result` that says why not.
+ * one answer: a `know_how` (the lines, when it last looked back, and the standing instructions the person gave in chat; a `code` when it was refused) or a `journal_result` that says why not.
  *
  *   useLearned.getState().load();         // the lines: when the screen opens, and on Try again
  *   useLearned.getState().forgetSoon(3);  // one line hidden at once and forgotten after a few seconds, unless undo() comes first
@@ -22,8 +22,8 @@ import { newId } from "@/core/platform/random";
 import { liveChat } from "../../chat/live-chat";
 import { clockNow } from "../../things/time";
 
-import { type KnowHowLine, type Problem, problemOf } from "./model";
-import { sampleLines, sampleReflected } from "./sample";
+import { type KnowHowLine, type KnowTold, type Problem, problemOf } from "./model";
+import { sampleLines, sampleReflected, sampleTold } from "./sample";
 
 /** How long to wait for one answer, and how soon to look again while the connection is still opening. */
 export const ANSWER_WAIT_MS = 8_000;
@@ -63,11 +63,13 @@ function ask(send: (chat: Chat, opId: string) => boolean): Promise<Answer | unde
 }
 
 /** The sample build's states for a headless look (`?state=`), each held until another is asked for. */
-export type DevState = "list" | "empty" | "loading" | "sealed" | "busy" | "unavailable" | "offline" | "unsupported";
-export const DEV_STATES: readonly DevState[] = ["list", "empty", "loading", "sealed", "busy", "unavailable", "offline", "unsupported"];
+export type DevState = "list" | "told" | "empty" | "loading" | "sealed" | "busy" | "unavailable" | "offline" | "unsupported";
+export const DEV_STATES: readonly DevState[] = ["list", "told", "empty", "loading", "sealed", "busy", "unavailable", "offline", "unsupported"];
 
 type LearnedState = {
   lines: readonly KnowHowLine[];
+  /** The standing instructions the person gave, newest first: empty for none, and for a Sylo that sends none. Only a chat changes them. */
+  told: readonly KnowTold[];
   /** When your Sylo last looked back (an ISO time), once it has. */
   reflected: string | undefined;
   /** `idle` before the first ask, `loading` while the first is out, `ready` once one was answered, `problem` when none could be. */
@@ -104,6 +106,7 @@ let epoch = 0;
 
 const BLANK = {
   lines: [],
+  told: [],
   reflected: undefined,
   status: "idle",
   problem: undefined,
@@ -121,7 +124,8 @@ export const useLearned = create<LearnedState>((set, get) => {
       const answer = await ask((chat, opId) => chat.readKnowHow(opId));
       if (mine !== epoch) return;
       if (answer?.kind === "know_how" && answer.code === undefined) {
-        set({ lines: answer.lines, reflected: answer.reflected, status: "ready", problem: undefined });
+        // an answer that couldn't read the instructions leaves the ones held
+        set({ lines: answer.lines, told: answer.told ?? get().told, reflected: answer.reflected, status: "ready", problem: undefined });
         return;
       }
       problem = answer === undefined ? "offline" : problemOf(answer);
@@ -180,7 +184,7 @@ export const useLearned = create<LearnedState>((set, get) => {
     const answer = await ask((chat, opId) => chat.forgetKnowHow(opId, target));
     if (mine !== epoch) return;
     if (answer?.kind === "know_how" && answer.code === undefined) {
-      set({ lines: answer.lines, reflected: answer.reflected, forgetting: undefined });
+      set({ lines: answer.lines, told: answer.told ?? get().told, reflected: answer.reflected, forgetting: undefined });
     } else if (answer?.kind === "know_how" && answer.code === "not_found") {
       // it was gone already (forgotten from another device) and the answer holds no lines: read them again
       set({ forgetting: undefined });
@@ -193,12 +197,14 @@ export const useLearned = create<LearnedState>((set, get) => {
   function sampleRead(): void {
     const { dev } = get();
     if (dev === "loading") set({ ...BLANK, status: "loading" });
-    else if (dev === "empty") set({ lines: [], reflected: sampleReflected(clockNow()), status: "ready", problem: undefined });
+    else if (dev === "empty" || dev === "told")
+      set({ lines: [], told: dev === "told" ? sampleTold(clockNow()) : [], reflected: sampleReflected(clockNow()), status: "ready", problem: undefined });
     else if (dev === "list") {
       const held = get();
       // what was forgotten stays forgotten, as the sample is walked through
       set({
         lines: held.status === "ready" ? held.lines : sampleLines(clockNow()),
+        told: sampleTold(clockNow()),
         reflected: sampleReflected(clockNow()),
         status: "ready",
         problem: undefined,

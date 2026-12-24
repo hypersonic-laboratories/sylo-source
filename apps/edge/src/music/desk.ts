@@ -3,7 +3,7 @@
 // A song's bytes are a file of the person's Drive; the desk keeps only the records beside them. A prompt, a lyric and a title are the person's content: what is logged of them is
 // a count, a code, a size and the dollars, never a word.
 import { CommandError } from "@sylo/cli/command";
-import type { Files, Music, MusicEntry } from "@sylo/cli/context";
+import type { FileEntry, Files, Music, MusicEntry } from "@sylo/cli/context";
 import { foldForSearch } from "@sylo/cli/note-search";
 import { bytesSource, readTags } from "@sylo/domain/music/tags";
 import { makeCoverImage, transformCostOf } from "@sylo/loop/attachment-image";
@@ -12,6 +12,7 @@ import { artifactTitle } from "@sylo/protocol/client/artifacts";
 import type { ServerFrame } from "@sylo/protocol/client/frames";
 import type { ThumbRef } from "@sylo/protocol/client/library-thumbs";
 import {
+  type LockedSong,
   MAX_ADD_TRACKS,
   MAX_PLAYLIST_TRACKS,
   MAX_PLAYLISTS,
@@ -36,7 +37,7 @@ import {
 } from "@sylo/protocol/client/music";
 import type { Booker, PersonBooker, SpendLimit } from "../account-spend.ts";
 import type { ArtifactWork } from "../artifacts.ts";
-import type { FilesDesk, FilesWork } from "../files/files-desk.ts";
+import type { FileGone, FilesDesk, FilesWork } from "../files/files-desk.ts";
 import { type Log, logEvent } from "../log.ts";
 import { DayCap, type DayCapStore } from "../model/day-cap.ts";
 import {
@@ -54,6 +55,7 @@ import type { SpendGuard } from "../model/spend.ts";
 import type { RecordContext } from "../sealed-store.ts";
 import { sparksOf } from "../sparks.ts";
 import { filtered, inOrder, isNarrow, pageOf } from "./library.ts";
+import { decodeLockedSong, encodeLockedSong, placesIn, putBack } from "./locked-song.ts";
 import { newPlaylistId } from "./playlist-record.ts";
 import { MusicStore, type MusicStoreHost, type TrackEntry, wirePlaylist, wireTrack } from "./store.ts";
 
@@ -61,7 +63,7 @@ import { MusicStore, type MusicStoreHost, type TrackEntry, wirePlaylist, wireTra
 export type MusicWork = Omit<ArtifactWork, "app"> & FilesWork & { readonly books: Booker | PersonBooker };
 
 /** The part of the person's Files the desk reaches: a work's own place in them, a song's cover beside its file, Trash, and ending a work's account of files kept. */
-export interface MusicFiles extends Pick<FilesDesk, "coverRoom" | "holdsNow" | "keepCover"> {
+export interface MusicFiles extends Pick<FilesDesk, "coverRoom" | "holdsNow" | "isLocked" | "keepCover"> {
   filesFor(work: FilesWork): Files;
   trashFiles(ids: readonly string[]): Promise<boolean>;
   workEnded(key: string): void;
@@ -233,6 +235,12 @@ function claim(held: Map<string, string>, sha256: Uint8Array, id: string): strin
   }
   return twin;
 }
+
+const factsOf = ({ size, media, sha256 }: FileEntry) => ({ size, media, sha256 });
+
+const notInFiles = (): CommandError =>
+  new CommandError({ code: "not_found", message: "One of those files isn't in their Files.", hint: "Use ids from sylo files list; nothing was added." });
+
 const LIBRARY_WORK: FilesWork = Object.freeze({ key: "music:library", owners: () => true });
 
 export class MusicDesk {
@@ -248,6 +256,8 @@ export class MusicDesk {
   /** The screen's `ask` for each request (its job once admitted), so a repeated ask makes nothing; the oldest is forgotten past the cap. */
   readonly #asks = new Map<string, { job: string | undefined; readonly controller: AbortController }>();
   #covering = false as boolean;
+  /** The songs were looked at once, since this object woke, for files that are in Locked. */
+  #lookedForLocked = false as boolean;
 
   constructor(host: MusicDeskHost) {
     this.#host = host;
@@ -372,8 +382,24 @@ export class MusicDesk {
       this.#answer(socket, ref, { code: "no_keys" });
       return false;
     }
-    this.#store.load();
+    this.#load();
     return true;
+  }
+
+  // The library as it is kept. A track that stayed when its file went into Locked (one that did not open then, or before songs went in with their files) is taken out of
+  // what is shown, as Trash's are, until the file comes out: it can't be sealed later into an item only a device opens.
+  #load(): void {
+    this.#store.load();
+    const files = this.#host.files();
+    if (files === undefined || !this.#store.holds() || this.#lookedForLocked) {
+      return;
+    }
+    for (const { id } of this.#store.tracks()) {
+      if (files.isLocked(id)) {
+        this.#store.setHidden(id, true);
+      }
+    }
+    this.#lookedForLocked = true;
   }
 
   list(socket: WebSocket, frame: MusicListFrame): void {
@@ -426,13 +452,13 @@ export class MusicDesk {
       this.#answer(socket, frame.opId, { code: "limit_reached", limit: "library_full" });
       return;
     }
-    const built: { id: string; record: TrackRecord; size: number; media: string }[] = [];
+    const built: { id: string; record: TrackRecord; size: number; media: string; sha256: Uint8Array }[] = [];
     const held = await this.#heldDigests(files, fresh.length);
     const again = new Set<string>();
     for (const id of fresh) {
       const opened = await this.#openFile(files, id);
-      if (opened === "not_found" || opened === "invalid") {
-        this.#answer(socket, frame.opId, { code: opened === "invalid" ? "invalid" : "not_found" });
+      if (typeof opened === "string") {
+        this.#answer(socket, frame.opId, { code: opened });
         return;
       }
       const twin = claim(held, opened.entry.sha256, id);
@@ -445,13 +471,23 @@ export class MusicDesk {
         this.#answer(socket, frame.opId, { code: "invalid" });
         return;
       }
-      built.push({ id, record, size: opened.entry.size, media: opened.entry.media });
+      built.push({ id, record, ...factsOf(opened.entry) });
+    }
+    if (!this.#areAsRead(built)) {
+      this.#answer(socket, frame.opId, { code: "not_found" });
+      return;
     }
     const entries = built.map((each) => this.#store.putTrack(each.id, each.record, each));
     this.#log("music.library", { op: "add", count: entries.length });
     this.#tell(entries, again);
     this.#answer(socket, frame.opId);
     this.#findCovers(entries.map((entry) => entry.id));
+  }
+
+  // Whether each file is still what was read of it: one that went into Locked or was deleted while the others were read has had its word (`fileGone`), so a track of it would stay.
+  #areAsRead(files: readonly { readonly id: string; readonly sha256: Uint8Array }[]): boolean {
+    const desk = this.#host.files();
+    return desk !== undefined && files.every(({ id, sha256 }) => desk.holdsNow(id, sha256));
   }
 
   // The file digests of the songs already kept, by one read of the person's Files: a fresh file with one of them is the same song under another file id.
@@ -612,7 +648,7 @@ export class MusicDesk {
     if (!this.#store.holds()) {
       return;
     }
-    this.#store.load();
+    this.#load();
     const now = this.#host.now();
     const counts = new Map<string, number>();
     for (const id of frame.tracks) {
@@ -632,31 +668,67 @@ export class MusicDesk {
     }
   }
 
+  /** What is kept of the song `id`, to go into Locked with its file: its track and its places in the playlists. Undefined for a file that is no song. */
+  songOf(id: string): Uint8Array | undefined {
+    this.#load();
+    const entry = this.#store.track(id);
+    if (entry === undefined) {
+      return undefined;
+    }
+    const { record, version, size, media } = entry;
+    const places = this.#store.playlists().flatMap((list) => placesIn(list.id, list.record.tracks, id));
+    return encodeLockedSong({ v: 1, track: record, version, size, media, places });
+  }
+
+  // A song whose file came out of Locked: its track and its places in the playlists that are still there.
+  #songBack(id: string, song: LockedSong): void {
+    // The delete of the record was a version of it at the backend, so this one follows that.
+    const kept = this.#store.putTrack(id, song.track, song, song.version + 1);
+    this.#host.broadcast({ type: "music_track", track: wireTrack(kept) });
+    const lists = new Map<string, string[]>();
+    for (const place of song.places) {
+      const tracks = lists.get(place.list) ?? this.#store.playlist(place.list)?.record.tracks;
+      if (tracks !== undefined && tracks.length < MAX_PLAYLIST_TRACKS) {
+        lists.set(place.list, putBack(tracks, id, place));
+      }
+    }
+    for (const [listId, tracks] of lists) {
+      const list = this.#store.playlist(listId);
+      if (list !== undefined) {
+        this.#host.broadcast({ type: "playlist", playlist: wirePlaylist(this.#store.putPlaylist(listId, { ...list.record, tracks })) });
+      }
+    }
+  }
+
   /**
    * The Files desk's word that a file went to Trash, came back or was deleted: a track with no file is never listed, and a restore brings it back from the kept record. And that it
-   * moved into Locked or out: a cover still waiting for it goes at once, so a locked file's picture is not left under a key your Sylo holds.
+   * moved into Locked or out. Into: the song leaves the library, its playlists and the backend, and a cover still waiting for it goes, all in the step that swaps the file's record,
+   * so nothing of a locked song is left under a key your Sylo holds; what was kept of it went in with the file (`songOf`). Out: that is `beside`, and the song is back.
    */
-  fileGone(id: string, why: "trashed" | "restored" | "deleted" | "locked" | "unlocked"): void {
+  fileGone(id: string, why: FileGone, beside?: Uint8Array): void {
     this.#kv.delete(coverKey(id));
-    if (!this.#store.has(id) || why === "locked") {
+    this.#load();
+    const song = beside === undefined ? undefined : decodeLockedSong(beside);
+    if (why === "unlocked" && song !== undefined) {
+      this.#songBack(id, song);
+      this.#findCovers([id]);
       return;
     }
-    if (why === "unlocked") {
-      if (this.#store.track(id) !== undefined) {
-        this.#findCovers([id]);
-      }
+    if (!this.#store.has(id)) {
       return;
     }
-    if (why === "deleted") {
+    // A track that did not open went nowhere with its file: its row is kept, unseen, for a wake that opens it.
+    if (why === "deleted" || (why === "locked" && this.#store.track(id) !== undefined)) {
       this.#dropTracks([id]);
       return;
     }
-    const entry = this.#store.setHidden(id, why === "trashed");
+    const isHidden = why === "trashed" || why === "locked";
+    const entry = this.#store.setHidden(id, isHidden);
     if (entry === undefined) {
       return;
     }
-    this.#host.broadcast(why === "trashed" ? { type: "music_gone", tracks: [id] } : { type: "music_track", track: wireTrack(entry) });
-    if (why === "restored") {
+    this.#host.broadcast(isHidden ? { type: "music_gone", tracks: [id] } : { type: "music_track", track: wireTrack(entry) });
+    if (!isHidden) {
       this.#findCovers([id]);
     }
   }
@@ -867,7 +939,7 @@ export class MusicDesk {
         hint: "Tell the person to open Sylo on a device, and try again then.",
       });
     }
-    this.#store.load();
+    this.#load();
   }
 
   async #commandAdd(ids: readonly string[]): Promise<{ readonly added: number; readonly notAudio: number }> {
@@ -880,18 +952,14 @@ export class MusicDesk {
     if (this.#store.count() + fresh.length > MAX_TRACKS) {
       throw libraryFull();
     }
-    const built: { id: string; record: TrackRecord; size: number; media: string }[] = [];
+    const built: { id: string; record: TrackRecord; size: number; media: string; sha256: Uint8Array }[] = [];
     let notAudio = 0;
     const held = await this.#heldDigests(files, fresh.length);
     const again = new Set<string>();
     for (const id of fresh) {
       const opened = await this.#openFile(files, id);
       if (opened === "not_found") {
-        throw new CommandError({
-          code: "not_found",
-          message: "One of those files isn't in their Files.",
-          hint: "Use ids from sylo files list; nothing was added.",
-        });
+        throw notInFiles();
       }
       const record = opened === "invalid" ? undefined : this.#trackOf(id, "upload", opened);
       if (record === undefined || opened === "invalid") {
@@ -903,7 +971,10 @@ export class MusicDesk {
         again.add(twin);
         continue;
       }
-      built.push({ id, record, size: opened.entry.size, media: opened.entry.media });
+      built.push({ id, record, ...factsOf(opened.entry) });
+    }
+    if (!this.#areAsRead(built)) {
+      throw notInFiles();
     }
     const entries = built.map((each) => this.#store.putTrack(each.id, each.record, each));
     this.#log("music.library", { op: "add", count: entries.length });
@@ -1073,7 +1144,7 @@ export class MusicDesk {
       throw new CommandError(NO_FILES);
     }
     if (this.#store.holds()) {
-      this.#store.load();
+      this.#load();
     }
     if (this.#store.count() + input.takes > MAX_TRACKS) {
       throw libraryFull();
@@ -1249,6 +1320,10 @@ export class MusicDesk {
     const saved = await this.#keep(files, made, name);
     if (saved === undefined || !saved.ok) {
       this.#log("music.unkept", { why: saved === undefined ? "error" : saved.why, usd: made.costUsd });
+      return { take: { take, state: "failed", code: "unkept" }, ...kept };
+    }
+    if (this.#host.files()?.isLocked(saved.entry.id) === true) {
+      this.#log("music.unkept", { why: "locked", usd: made.costUsd });
       return { take: { take, state: "failed", code: "unkept" }, ...kept };
     }
     const record = madeRecord(saved.entry.id, shape, made.seconds, this.#host.now(), job);

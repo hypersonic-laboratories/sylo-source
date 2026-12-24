@@ -96,6 +96,12 @@ export function expoBackend(): AudioBackend {
         .seekTo(ms / 1000)
         .catch(() => {});
     },
+    unload: () => {
+      player?.pause();
+      player?.clearLockScreenControls();
+      // Android keeps a paused song loaded until the next one replaces it, with nothing left that could play it
+      player?.replace(null);
+    },
     onStatus: (listener) => {
       const subscription = one().addListener("playbackStatusUpdate", (status) =>
         listener({

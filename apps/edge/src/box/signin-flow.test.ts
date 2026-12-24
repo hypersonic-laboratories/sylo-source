@@ -9,6 +9,7 @@ import type { SigninFrame, SigninHoldFrame } from "@sylo/protocol/client/frames"
 import { describe, expect, it, vi } from "vitest";
 import { namesSignInAccount, type SignInWords, signInAccountFor } from "../egress.ts";
 import type { LookedMessage } from "../mail-code.ts";
+import { WAITING_TAIL_MS } from "./life.ts";
 import type { Where } from "./mac-route.ts";
 import type { PodFill } from "./pod-fill.ts";
 import { type ErrandStart, namesProvider, namesWayIn, type Provider, type SiteBound } from "./signin-errand.ts";
@@ -18,6 +19,7 @@ import {
   absenceGrounded,
   alreadyLine,
   askWayLine,
+  browserClosedWords,
   cappedLine,
   chooserLine,
   countsAsStep,
@@ -33,7 +35,9 @@ import {
   SignInFlows,
   type StopReason,
   saysTexted,
+  stoppedLine,
   stopWords,
+  unansweredWords,
   verifiedLine,
   WORDS,
   wayInSeenAtStart,
@@ -1753,7 +1757,237 @@ describe("one sign-in attempt", () => {
     });
   });
 
-  describe("nothing waits on the person for a sign-in: every wait is a plain stop", () => {
+  describe("a login the device asks the person for first (`level`: set Ask me first, or kept for another page of the site) waits for their answer", () => {
+    const asks: Say = { hold: { state: "needs_you", why: "level" } };
+    const openRequest = (w: ReturnType<typeof world>): SigninFrame => {
+      const [open] = w.signins.syncFrames().filter((frame) => frame.state === "open");
+      if (open === undefined) {
+        throw new Error("no request is open");
+      }
+      return open;
+    };
+    const waits = (w: ReturnType<typeof world>): boolean => w.flows.wordOf("run-1") === WORDS.waiting || w.flows.wordOf("run-1") === WORDS.waitingCode;
+    /** The person's yes on the card: the device seals the login for the open request. */
+    const taps = (w: ReturnType<typeof world>): Promise<void> =>
+      w.signins.answer(phone, { type: "signin_answer", requestId: openRequest(w).requestId, sealed: PASSWORD_SEAL });
+    const waitsPastTheClock = async (w: ReturnType<typeof world>): Promise<void> => {
+      await w.until(() => w.outcomes.length > 0, (2 * AUTO_CAP_MS) / 1000);
+      expect(w.outcomes).toEqual([]);
+      expect(w.flows.owns("run-1")).toBe(true);
+      expect(openRequest(w).state).toBe("open");
+      expect(w.flows.selfWorking("run-1")).toBeUndefined();
+    };
+
+    it("stays open past the attempt's own clock, fills nothing unasked, and signs in on their yes to each step", async () => {
+      const w = world({ cloud: lone(signedInHome), policy: () => asks });
+      w.start(SIGN_IN);
+      await w.until(() => waits(w), 60);
+      expect(w.handOvers()).toBe(1);
+      expect(w.needs.at(-1)?.wanted).toBe(true);
+      await waitsPastTheClock(w);
+      expect(w.calls.filter((call) => call.op === "fill")).toEqual([]);
+      await taps(w);
+      // (the password page is a request of its own, which the device asks for too)
+      await w.until(() => w.requests() === 2 && waits(w), 60);
+      expect(w.calls.filter((call) => call.op === "fill")).toHaveLength(1);
+      await waitsPastTheClock(w);
+      await taps(w);
+      await w.until(() => w.outcomes.length > 0, 60);
+      expect(w.outcomes).toEqual([expect.stringMatching(/^Signed in to example\.com, checked on the site just now/u)]);
+      expect(w.needs.at(-1)?.wanted).toBe(false);
+      leaks(w);
+    });
+
+    it("goes on waiting when a device that was away connects on the push and asks them", async () => {
+      const w = world({ cloud: lone(signedInHome), holders: false, policy: (_frame, n) => (n === 0 ? {} : answering) });
+      w.start(SIGN_IN);
+      await w.until(() => w.flows.deviceAskOf("run-1"), 60);
+      w.signins.hold({ type: "signin_hold", requestId: openRequest(w).requestId, state: "needs_you", why: "level" });
+      await waitsPastTheClock(w);
+      await taps(w);
+      await w.until(() => w.outcomes.length > 0, 60);
+      expect(w.outcomes).toEqual([expect.stringMatching(/^Signed in to example\.com/u)]);
+    });
+
+    it("ends declined on their no, and with nothing filled", async () => {
+      const w = world({ cloud: lone(), policy: () => asks });
+      w.start(SIGN_IN);
+      await w.until(() => waits(w), 60);
+      w.signins.decline(phone, { type: "signin_decline", requestId: openRequest(w).requestId });
+      await w.until(() => w.outcomes.length > 0, 60);
+      expect(w.outcomes).toEqual([stoppedLine("declined", "example.com")]);
+      expect(w.calls.filter((call) => call.op === "fill")).toEqual([]);
+    });
+
+    it("ends with the request's own day when they never come, in words that say so and don't blame the site", async () => {
+      const w = world({ cloud: lone(), policy: () => asks });
+      w.start(SIGN_IN);
+      await w.until(() => waits(w), 60);
+      for (let hour = 0; hour < 26 && w.outcomes.length === 0; hour++) {
+        w.pass(3_600_000);
+        await w.until(() => false, 2);
+      }
+      expect(w.outcomes).toEqual([expect.stringContaining("Sign-in stopped (timed_out)")]);
+      expect(w.outcomes[0]).toContain(unansweredWords("example.com"));
+      expect(w.outcomes[0]).not.toContain(stopWords("timed_out", "example.com"));
+      // (a step before may have been filled, so nothing is claimed of that)
+      expect(w.outcomes[0]).not.toContain("nothing was filled");
+    });
+
+    it.each([
+      ["the device asked them", { policy: () => asks }],
+      ["no device was connected", { policy: () => ({}), holders: false }],
+    ] as const)("still waits with no clock after a restart, where %s", async (_, parts) => {
+      const w = world({ cloud: lone(signedInHome), ...parts });
+      w.start(SIGN_IN);
+      await w.until(() => waits(w), 60);
+      w.restart();
+      await waitsPastTheClock(w);
+      await taps(w);
+      await w.until(() => w.requests() === 2, 60);
+      expect(w.calls.filter((call) => call.op === "fill")).toHaveLength(1);
+    });
+
+    it("ends when Sylo's own browser closes before they answer, in words that say so, with no second card, and a late yes fills nothing", async () => {
+      const w = world({ cloud: lone(signedInHome), policy: () => asks });
+      w.start(SIGN_IN);
+      await w.until(() => waits(w), 60);
+      const { requestId } = openRequest(w);
+      // (the box parks: its requests end first, while the page can still be read, `BrowserTasks.hooks`)
+      w.pass(WAITING_TAIL_MS);
+      w.signins.boxGone(() => true);
+      await w.until(() => false, 30);
+      expect(w.outcomes).toEqual([expect.stringContaining(`Sign-in stopped (timed_out). ${browserClosedWords("example.com")}`)]);
+      expect(w.told.map((frame) => frame.state)).toEqual(["open", "ended"]);
+      await w.signins.answer(phone, { type: "signin_answer", requestId, sealed: PASSWORD_SEAL });
+      await w.until(() => false, 30);
+      expect(w.outcomes).toHaveLength(1);
+      expect(w.calls.filter((call) => call.op === "fill")).toEqual([]);
+    });
+
+    it.each(["changed", "not_found", "box gone"])(
+      "works by itself again, on its own clock, from the first look after a yes that could not be typed (%s)",
+      async (why) => {
+        const atLook: (boolean | undefined)[] = [];
+        const moved: PageDef = {
+          url: SIGN_IN,
+          title: "One moment",
+          nodes: () => {
+            atLook.push(w.needs.at(-1)?.wanted);
+            return ['e1 text "One moment"'];
+          },
+        };
+        const site = new FakeSite({ email: { url: SIGN_IN, title: "Sign in", nodes: emailPage }, moved }, "email");
+        const w = world({
+          cloud: site,
+          policy: () => asks,
+          fill: () => {
+            site.current = "moved";
+            if (why === "box gone") {
+              w.signins.boxGone(() => true);
+            }
+            return { outcome: "refused", code: why === "box gone" ? "changed" : why };
+          },
+        });
+        w.start(SIGN_IN);
+        await w.until(() => waits(w), 60);
+        await taps(w);
+        await w.until(() => atLook.length > 0, 60);
+        expect(atLook[0]).toBe(false);
+        await w.until(() => w.outcomes.length > 0, (2 * AUTO_CAP_MS) / 1000);
+        expect(w.outcomes).toHaveLength(1);
+      },
+    );
+
+    it("and asks them again when the device asks for the request after it too", async () => {
+      const w = world({
+        cloud: lone(signedInHome),
+        policy: () => asks,
+        fill: (_kind, n) => (n === 1 ? { outcome: "refused", code: "changed" } : { outcome: "done", text: "" }),
+      });
+      w.start(SIGN_IN);
+      await w.until(() => waits(w), 60);
+      await taps(w);
+      await w.until(() => w.requests() === 2 && waits(w), 60);
+      expect(w.needs.map((each) => each.wanted)).toEqual([true, false, true]);
+      await waitsPastTheClock(w);
+    });
+
+    it("is not ended by another device that has no login for it", async () => {
+      const w = world({ cloud: lone(signedInHome), policy: () => asks });
+      w.start(SIGN_IN);
+      await w.until(() => waits(w), 60);
+      for (const why of ["no_password", "no_username", "not_exact_site", "no_lease"] as const) {
+        w.signins.hold({ type: "signin_hold", requestId: openRequest(w).requestId, state: "needs_you", why });
+      }
+      await waitsPastTheClock(w);
+      // (a device's own never-fill list still ends it at once)
+      w.signins.hold({ type: "signin_hold", requestId: openRequest(w).requestId, state: "needs_you", why: "never_fill" });
+      await w.until(() => w.outcomes.length > 0, 10);
+      expect(w.outcomes).toEqual([stoppedLine("your_never_fill", "example.com")]);
+    });
+
+    const codeStep = (): FakeSite =>
+      new FakeSite(
+        {
+          email: { url: "https://www.example.com/join", title: "Sign in", nodes: emailPage, needs: ["identifier"], submit: "code" },
+          code: { url: "https://www.example.com/join/code", title: "Check your email", nodes: codePage, needs: ["code"], submit: "inside" },
+          inside: signedInHome,
+        },
+        "email",
+      );
+    const seedAsks: Policy = (_frame, n) => (n === 0 ? answering : { ...asks, clear: true });
+
+    it("a seed they are asked for still waits on them when the look in their mail finds no code", async () => {
+      const w = world({ cloud: codeStep(), policy: seedAsks });
+      w.start("https://www.example.com/join");
+      await w.until(() => w.logged.some(({ fields }) => fields.step === "mail_none"), 20 * 60);
+      expect(w.logged.some(({ fields }) => fields.step === "mail_none")).toBe(true);
+      await waitsPastTheClock(w);
+      expect(w.flows.wordOf("run-1")).toBe(WORDS.waitingCode);
+      await taps(w);
+      await w.until(() => w.outcomes.length > 0, 60);
+      expect(w.outcomes).toEqual([expect.stringMatching(/^Signed in to example\.com/u)]);
+    });
+
+    it.each([1, 2])("and still does after %d restarts cut that look short, before a device speaks again", async (restarts) => {
+      const w = world({ cloud: codeStep(), policy: seedAsks });
+      w.start("https://www.example.com/join");
+      await w.until(() => w.logged.some(({ fields }) => fields.step === "look_start") && waits(w), 60);
+      for (let at = 0; at < restarts; at++) {
+        w.restart();
+        await w.until(() => false, 5);
+      }
+      expect(w.signins.holdOf("run-1")).toEqual({ state: "needs_you", why: "level" });
+      await w.until(() => w.outcomes.length > 0, (2 * MAIL_LOOK_MS) / 1000);
+      await waitsPastTheClock(w);
+      await taps(w);
+      await w.until(() => w.outcomes.length > 0, 60);
+      expect(w.outcomes).toEqual([expect.stringMatching(/^Signed in to example\.com/u)]);
+    });
+
+    it("and is no longer waited for once their mail gave the code", async () => {
+      // (what the run shows at each submit: the last one is the code's, made while the attempt still works)
+      const shown: (boolean | undefined)[] = [];
+      const w: ReturnType<typeof world> = world({
+        cloud: codeStep(),
+        policy: seedAsks,
+        judge: () => {
+          shown.push(w.needs.at(-1)?.wanted);
+          return "none";
+        },
+      });
+      w.messages.push(dribbbleMail);
+      w.start("https://www.example.com/join");
+      await w.until(() => w.outcomes.length > 0, 600);
+      expect(w.needs.map((each) => each.wanted)).toEqual([true, false]);
+      expect(shown.at(-1)).toBe(false);
+      expect(w.outcomes).toEqual([expect.stringMatching(/^Signed in to example\.com/u)]);
+      leaks(w);
+    });
+  });
+
+  describe("a word that no answer of the person's can settle is a plain stop, never a wait", () => {
     const passwordSite = (): FakeSite =>
       new FakeSite({ password: { url: SIGN_IN, title: "Sign in", nodes: passwordPage, needs: ["password"], submit: "inside" }, inside }, "password");
     const codeSite = (): FakeSite =>
@@ -1779,7 +2013,6 @@ describe("one sign-in attempt", () => {
 
     it.each([
       ["a hold on a password with no seed (run 9's no_seed)", { hold: { state: "needs_you", why: "no_seed" } }],
-      ["a hold the level moved under", { hold: { state: "needs_you", why: "level" } }],
       ["a hold word this build has never heard", { hold: { state: "needs_you", why: "from_the_future" as never } }],
     ] as const)("%s ends in the stop held, with no hand-over, no card and no waiting step", async (_, say) => {
       const w = world({ cloud: passwordSite(), policy: () => say });
@@ -1906,7 +2139,7 @@ describe("one sign-in attempt", () => {
       "email",
     );
   const otherMail = { id: "m9", from: "no-reply@other.net", subject: "Your code", text: `Your verification code is ${CODE}.`, received: START + 2_000 };
-  // (the level alone decides the first page, so its fill is answered with no card; the code of the second site has no seed. A `level` hold would end the attempt held, before the move)
+  // (the level alone decides the first page, so its fill is answered with no card; the code of the second site has no seed. A `level` hold would wait on the person, before the move)
   const answeredFirst: Policy = (_frame, n) => (n === 0 ? answering : { hold: { state: "needs_you", why: "no_seed" } });
 
   it("rule 1: a submit that lands on another site ends the attempt: the tap, the mail look and the held code do not follow it there", async () => {
@@ -2353,7 +2586,6 @@ describe("a sign-in Sylo does by itself in lab at Transcendence", () => {
     const scenarios: [string, () => ReturnType<typeof world>, string][] = [
       ["own_again", () => lab(again()), Join],
       ["held", () => world({ cloud: pw(), policy: () => ({ hold: { state: "needs_you", why: "no_seed" } }) }), SIGN_IN],
-      ["level", () => world({ cloud: pw(), policy: () => ({ hold: { state: "needs_you", why: "level" } }) }), SIGN_IN],
       [
         "never_fill",
         () =>

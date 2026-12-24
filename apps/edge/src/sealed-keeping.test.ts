@@ -326,7 +326,7 @@ describe("what Sylo keeps, sealed: a refusal never drops the setting", () => {
     await settled(backend, async (world) => {
       await world.store.keeping.set(OFF, 1, 2000);
       await world.store.transcript.commit({ from: "sylo", text: "Hello", messageId: "m-1" }, 2001);
-      const refusal = { ok: false, status: 400, code: "wrong_epoch" } as const;
+      const refusal = { ok: false, status: 400, code: "invalid_request" } as const;
       // The changeset of both is refused; the message's change is dropped as it always was, the setting's is set apart.
       world.script.push(refusal, refusal, refusal);
       expect(await world.send()).toBe("held");
@@ -334,7 +334,7 @@ describe("what Sylo keeps, sealed: a refusal never drops the setting", () => {
       expect(await world.send()).toBe("held");
       expect(outboxRows(world.storage)).toEqual(["put keeping v2 apart"]);
       // Once a try, and alone: nothing else is sent with it, and it is sent no more often than the tries.
-      expect(sent(world)).toEqual(["put keeping v2, put message v1: wrong_epoch", "put keeping v2: wrong_epoch", "put keeping v2: wrong_epoch"]);
+      expect(sent(world)).toEqual(["put keeping v2, put message v1: invalid_request", "put keeping v2: invalid_request", "put keeping v2: invalid_request"]);
       // A record written meanwhile isn't held up by it: it goes first, in a changeset of its own.
       await world.store.transcript.commit({ from: "sylo", text: "Again", messageId: "m-2" }, 2002);
       expect(await world.drain()).toEqual(["drained"]);
@@ -420,7 +420,7 @@ describe("what Sylo keeps, sealed: a refusal never drops the setting", () => {
   it("drops a changeset that carries neither a note nor the setting when the backend can't log it or refuses it, as it always did", async () => {
     const backend = new TestBackend(person);
     await settled(backend, async (world) => {
-      for (const code of ["log_unavailable", "wrong_epoch"]) {
+      for (const code of ["log_unavailable", "invalid_request"]) {
         await world.store.profile.set({ name: "Pip", character: "hedgehog", at: 1 });
         world.script.push({ ok: false, status: 400, code });
         expect(await world.send()).toBe("drained");

@@ -115,4 +115,36 @@ describe("the play queue", () => {
     queue.setRepeat("all");
     expect(ids(queue.following(5))).toEqual(["t3", "t1", "t2"]);
   });
+
+  it("takes songs out wherever they are: the one that plays stays, or the next follows it, or nothing does", () => {
+    const queue = new PlayQueue();
+    const without = (...gone: string[]) => queue.remove((track) => gone.includes(track.id));
+    queue.playNow(tracks, 2);
+    expect(without("t1", "t4")).toBe("kept");
+    expect(ids(queue.list())).toEqual(["t2", "t3", "t5"]);
+    expect(queue.current()?.id).toBe("t3");
+    expect(without("t3")).toBe("next");
+    expect(queue.current()?.id).toBe("t5");
+    expect(without("t5")).toBe("end");
+    expect(queue.current()?.id).toBe("t2");
+    expect(without("t2")).toBe("end");
+    expect(queue.current()).toBeUndefined();
+    expect(queue.size).toBe(0);
+    queue.playNext([song(7)]);
+    expect(queue.current()?.id).toBe("t7");
+  });
+
+  it("takes a song out of a shuffled queue without playing one twice or none, and out of one that repeats by going round", () => {
+    const queue = new PlayQueue(seeded());
+    queue.setShuffle(true);
+    queue.playNow([...tracks, song(3)], 0);
+    queue.remove((track) => track.id === "t3");
+    expect(ids(queue.list()).sort()).toEqual(["t1", "t2", "t4", "t5"]);
+    queue.setShuffle(false);
+    expect(ids(queue.list())).toEqual(["t1", "t2", "t4", "t5"]);
+    queue.playNow(tracks, 4);
+    queue.setRepeat("all");
+    expect(queue.remove((track) => track.id === "t5")).toBe("next");
+    expect(queue.current()?.id).toBe("t1");
+  });
 });

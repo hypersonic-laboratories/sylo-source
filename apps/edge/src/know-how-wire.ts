@@ -1,19 +1,38 @@
 // What your Sylo learned about working with the person, on the wire (client protocol, rules 815 to 818): the lines a device asks for, and the one op it
-// sends, a line forgotten or all of them, each answered `know_how` on its own connection with the lines left. What is written is the desk's in
+// sends, a line forgotten or all of them, each answered `know_how` on its own connection with the lines left and the person's standing instructions. What is written is the desk's in
 // know-how-desk.ts; where it is kept is the store's.
 //
 // The lines are the person's content: what is logged here is the kind of read or op, its outcome and code, and counts, never an id or a word.
 import { forgetAll, forgetLine, type KnowHowStore } from "@sylo/loop/know-how";
 import type { ServerFrame } from "@sylo/protocol/client/frames";
-import { type KnowHowForgetFrame, type KnowHowFrame, type KnowHowGetFrame, knowHowFrameSchema, newKnowHow, wireKnowHow } from "@sylo/protocol/client/know-how";
+import {
+  KNOW_HOW_MAX_TOLD,
+  type KnowHowForgetFrame,
+  type KnowHowFrame,
+  type KnowHowGetFrame,
+  type KnowTold,
+  knowHowFrameSchema,
+  knowToldSchema,
+  newKnowHow,
+  wireKnowHow,
+} from "@sylo/protocol/client/know-how";
 import { type Log, logEvent } from "./log.ts";
 import type { Allowance } from "./notes.ts";
 import { wantsKey } from "./sealed-store.ts";
 
 type Code = NonNullable<KnowHowFrame["code"]>;
 
+/** A standing instruction as the brief keeps it: `at` is when its words were last set. */
+export interface ToldLine {
+  readonly id: number;
+  readonly text: string;
+  readonly at: number;
+}
+
 export interface KnowHowWireHost {
   readonly knowHow: KnowHowStore;
+  /** The person's standing instructions; undefined when they can't be read. */
+  readonly told: () => Promise<readonly ToldLine[] | undefined>;
   /** Whether the record can be read now: always for a plaintext Sylo, and for a sealed one while it holds a session's keys. */
   readonly ready: () => boolean;
   /** The minute's reads and forgets for the person (rule 817). */
@@ -70,7 +89,9 @@ export class KnowHowWire {
     const answer = await this.#made(opId, op, run);
     this.#log(op === "get" ? "know_how.list" : "know_how.forget", {
       outcome: answer.code === undefined ? "done" : "refused",
-      ...(answer.code === undefined ? { lines: answer.lines.length } : { code: answer.code }),
+      ...(answer.code === undefined
+        ? { lines: answer.lines.length, ...(answer.told === undefined ? {} : { told: answer.told.length }) }
+        : { code: answer.code }),
     });
     this.#host.sendTo(socket, answer);
     // After the answer, so the device reads why before it is asked for a session.
@@ -92,10 +113,28 @@ export class KnowHowWire {
       if (op === "forget") {
         this.#host.changed();
       }
-      const made = knowHowFrameSchema.safeParse({ type: "know_how", opId, ...wireKnowHow(record) });
+      const told = await this.#told();
+      const made = knowHowFrameSchema.safeParse({ type: "know_how", opId, ...wireKnowHow(record), ...(told === undefined ? {} : { told }) });
       return made.success ? made.data : refused("unavailable");
     } catch (error) {
       return refused(this.#codeOf(error));
+    }
+  }
+
+  /** The standing instructions, newest first; undefined when they can't be read, which never keeps the notes from being answered. */
+  async #told(): Promise<KnowTold[] | undefined> {
+    try {
+      const lines = await this.#host.told();
+      return lines
+        ?.map(({ id, text, at }) => ({ id, text, at: new Date(at).toISOString() }))
+        .filter((line) => knowToldSchema.safeParse(line).success)
+        .sort((a, b) => b.id - a.id)
+        .slice(0, KNOW_HOW_MAX_TOLD);
+    } catch (error) {
+      if (!wantsKey(error)) {
+        this.#host.failed(error);
+      }
+      return undefined;
     }
   }
 

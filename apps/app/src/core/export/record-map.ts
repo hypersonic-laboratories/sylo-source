@@ -390,7 +390,12 @@ export const NOT_YET_KINDS = [
   },
   { scope: "core", kind: "contact", what: "A contact of yours: whose it is, your label for them and their card", disposition: { how: "not-yet" } },
   { scope: "core", kind: "peer-item", what: "What you asked or sent another person, and how it ended", disposition: { how: "not-yet" } },
-  { scope: "files", kind: "track", what: "A song in your Music: its title, artist and the file it plays", disposition: { how: "not-yet" } },
+  {
+    scope: "files",
+    kind: "track",
+    what: "A song in your Music: its title, artist and the file it plays (sealed beside the file while that is in Locked)",
+    disposition: { how: "not-yet" },
+  },
   { scope: "files", kind: "playlist", what: "A playlist in your Music: its name and its songs in order", disposition: { how: "not-yet" } },
   {
     scope: "connectors",

@@ -102,6 +102,8 @@ interface Kept {
 interface Running {
   readonly app: InstalledHubApp;
   readonly hash: string;
+  /** The hash of the manifest it runs with. An update can change only this: the same code, asking for another use. */
+  readonly manifest: string;
   readonly code: string;
   /** Whether the Hub entry carries the day a person at Sylo read every line of it: only such an app is given a write to the person's account (the apps spec, rule 18). */
   readonly reviewed: boolean;
@@ -166,6 +168,12 @@ const refused = (message: string, code: "unavailable" | "limit_reached" | "not_f
 
 function usesOf(manifest: AppManifest): AppUse[] {
   return manifest.uses.map((use) => use.api);
+}
+
+/** `running` for one call: its manifest lists only the uses the command that makes the call was made with, so an update since gives that call nothing its checks did not see. */
+function heldTo(running: Running, uses: readonly AppUse[]): Running {
+  const { app } = running;
+  return { ...running, app: { ...app, manifest: { ...app.manifest, uses: app.manifest.uses.filter((use) => uses.includes(use.api)) } } };
 }
 
 /** The tool apps the Hub lists that are not running for the person, and why: held for asking for more, removed by them, or never added. */
@@ -562,15 +570,16 @@ export class HubAppsDesk implements HubApps {
     const running: Running = {
       app: { id, title: entry.title, manifest: entry.isolate.manifest.read },
       hash: now.bundle,
+      manifest: now.manifest,
       code: entry.isolate.bundle.text,
       reviewed: isReviewedDay(entry.reviewed),
     };
     return { kind: "runs", uses, running, pin: now, ...(spent ? { spent: true as const } : {}) };
   }
 
-  /** What the set that can run is, as one line to compare. */
+  /** What the set that can run is, as one line to compare: all a command line is built from (the id, the manifest and the Hub's title), and the code. */
   key(): string {
-    return [...this.#running.values()].map((each) => `${each.app.id}:${each.hash}`).join(",");
+    return JSON.stringify([...this.#running.values()].map((each) => [each.app.id, each.hash, each.manifest, each.app.title]));
   }
 
   // The devices are told again when a run moved how the app stands.
@@ -820,11 +829,12 @@ export class HubAppsDesk implements HubApps {
 
   /** One call of a tool of an installed app, in its sandbox. */
   async run(call: HubAppCall): Promise<string> {
-    const running = this.#running.get(call.app);
-    const tool = running?.app.manifest.tools.find((each) => each.name === call.tool);
-    if (running === undefined || tool === undefined) {
+    const live = this.#running.get(call.app);
+    const tool = live?.app.manifest.tools.find((each) => each.name === call.tool);
+    if (live === undefined || tool === undefined) {
       throw refused("That app is not added.", "not_found");
     }
+    const running = heldTo(live, call.uses);
     const sandbox = this.#host.sandbox();
     if (sandbox === undefined) {
       throw refused("Hub apps do not run on this server yet.");

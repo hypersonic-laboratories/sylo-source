@@ -384,10 +384,13 @@ describe("the to-do list, sealed: a refusal never drops it", () => {
         await world.store.transcript.commit({ from: "sylo", text: "Hello", messageId: "m-1" }, 2001);
         world.script.push({ ok: false, status: 400, code }, { ok: false, status: 400, code });
         expect(await world.send()).toBe("held");
-        // The message's change is dropped as it always was, but for storage, where it is parked, out of the send queue; the list's is set apart, never dropped.
-        expect(outboxRows(world.storage)).toEqual(code === "quota_exceeded" ? ["put message v1", "put todos v2 apart"] : ["put todos v2 apart"]);
-        expect(await world.drain()).toEqual(["drained"]);
-        expect(sent(world)).toEqual([`put todos v2, put message v1: ${code}`, `put todos v2: ${code}`, "put todos v2: ok"]);
+        // The message's change is dropped, but for storage, where it is parked, out of the send queue, and for an epoch's turn, where it waits and is asked first; the list's is
+        // set apart, never dropped.
+        const isTurn = code === "wrong_epoch";
+        expect(outboxRows(world.storage)).toEqual(code === "quota_exceeded" || isTurn ? ["put message v1", "put todos v2 apart"] : ["put todos v2 apart"]);
+        expect(await world.drain()).toEqual(isTurn ? ["held", "drained"] : ["drained"]);
+        const again = isTurn ? [`put message v1: ${code}`, "put message v1: ok"] : [`put todos v2: ${code}`];
+        expect(sent(world)).toEqual([`put todos v2, put message v1: ${code}`, ...again, "put todos v2: ok"]);
         expect(atBackend(backend)).toMatchObject({ version: 2, payload: { rev: 2 } });
       });
     },

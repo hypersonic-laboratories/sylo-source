@@ -277,6 +277,12 @@ export const NEEDS_STEP =
 export const stoppedLine = (reason: StopReason, site: string, window?: MailWindow): string => stoppedWithWords(reason, stopWords(reason, site, window));
 /** The stop line with words of its own, for a stop whose reason's words would say the wrong thing (`#stop`'s `said`). */
 const stoppedWithWords = (reason: StopReason, words: string): string => `Sign-in stopped (${reason}). ${words} Tell them so in one line, then end your reply.`;
+/** What the person reads when a request that waited on them reached its day with no answer. An earlier step of the sign-in may have been filled, so it says nothing of that. */
+export const unansweredWords = (site: string): string =>
+  `The sign-in to ${site} waited a day for your answer and none came, so it stopped. Ask again to start it over.`;
+/** What they read when Sylo's own browser closed first: it parks after about 35 minutes of waiting on them (`WAITING_TAIL_MS`), and the page to fill goes with it. */
+export const browserClosedWords = (site: string): string =>
+  `Sylo's browser closed while the sign-in to ${site} waited for your answer, so it stopped. Ask again to start it over.`;
 /** What the person reads when the box refused the press on the account row the flow chose in a provider's chooser: nothing was signed in, and there is nothing for them to choose. */
 export const pickRefusedWords = (site: string): string =>
   `The account on the sign-in page for ${site} couldn't be pressed, so nothing was signed in. Ask again, or sign in there yourself.`;
@@ -295,8 +301,8 @@ export const WORDS = Object.freeze({
 /** The words of `WORDS` that say the attempt waits on the person: never the label of a run that works by itself. */
 const WAITING_WORDS: readonly string[] = Object.freeze([WORDS.waiting, WORDS.waitingCode, WORDS.waitingTexted]);
 /**
- * What a device's `needs_you` word comes to where nothing waits on the person for a sign-in (no card or tap at all): the plain stop for each word that is not already
- * one. `level` is not here: it ends the attempt as `held`. The words that already end an attempt plainly (`never_fill`, `vault_unreadable`, `no_password`, `no_username`,
+ * The plain stop a device's `needs_you` word comes to, for each word that is not already one. `level` is not here: the device asks the person, and the attempt waits
+ * for their answer (`#askPerson`). The words that already end an attempt plainly (`never_fill`, `vault_unreadable`, `no_password`, `no_username`,
  * `no_seed` for a code) are `#await`'s own.
  */
 function stopAtTranscendence(why: string | undefined): StopReason | undefined {
@@ -1225,7 +1231,6 @@ export class SignInFlows implements SignInFlowHooks {
         (word.why === "no_seed" && this.#parts.signins.describe(requestId)?.field === "code")
       )
     ) {
-      // Only a code texted to the person's phone waits on them; every other word ends the attempt in a plain stop (`#askPerson`).
       this.#askPerson(attempt, word).catch((error: unknown) => this.#parts.failed(error));
     }
     attempt.wake?.();
@@ -1237,8 +1242,9 @@ export class SignInFlows implements SignInFlowHooks {
   }
 
   /**
-   * A device's `needs_you` the person has to answer. A word that is not the level's ends the attempt in a plain stop (`#await`, by `stopAtTranscendence`)
-   * and no card is drawn; every other word waits on the person.
+   * A device's `needs_you` that is no plain stop of `#await`'s. Two are the person's to answer, and the attempt waits for it with no clock of its own, for as long as the
+   * request lasts: a day at most, or until the browser it is for closes (Sylo's own parks after about 35 minutes of waiting on them, `WAITING_TAIL_MS`):
+   * `level` (a login set "Ask me first", or one kept for another page of the site, whose card the device shows) and a code texted to their phone. Any other word ends it `held`.
    */
   async #askPerson(attempt: Attempt, word: SigninHold): Promise<void> {
     if (stopAtTranscendence(word.why) !== undefined) {
@@ -1248,13 +1254,15 @@ export class SignInFlows implements SignInFlowHooks {
       // (it ended, or a later word of the device replaced this one)
       return;
     }
-    // (a code texted to the phone is the one ask that is the person's: it is waited for, never stopped at)
-    if (attempt.codeAsk !== "texted") {
+    const texted = attempt.codeAsk === "texted";
+    if (!texted && word.why !== "level") {
       await this.#stop(attempt, "held", word.why ?? "none");
       return;
     }
     const before = attempt.word;
-    this.#waitingOnPerson(attempt, WORDS.waitingTexted);
+    const code = this.#parts.signins.describe(attempt.hold.requestId)?.field === "code";
+    const asked = code ? WORDS.waitingCode : WORDS.waiting;
+    this.#waitingOnPerson(attempt, texted ? WORDS.waitingTexted : asked);
     if (attempt.word !== before) {
       this.#told(attempt);
     }
@@ -1332,8 +1340,7 @@ export class SignInFlows implements SignInFlowHooks {
       attempt.codeAsk !== undefined ||
       attempt.step === "needs_step" ||
       attempt.step === "waiting" ||
-      attempt.step === "stopped" ||
-      (attempt.hold?.word.state === "needs_you" && attempt.hold.word.why === "level")
+      attempt.step === "stopped"
     ) {
       return undefined;
     }
@@ -1407,13 +1414,7 @@ export class SignInFlows implements SignInFlowHooks {
    * Everything else is Sylo's own work. The one judge for a task that holds its wait quiet (`Runs.awaitSignIn`).
    */
   #needsPerson(attempt: Attempt): boolean {
-    return (
-      attempt.handedOver ||
-      attempt.personWaiting ||
-      attempt.codeAsk !== undefined ||
-      attempt.step === "waiting" ||
-      (attempt.hold?.word.state === "needs_you" && attempt.hold.word.why === "level")
-    );
+    return attempt.handedOver || attempt.personWaiting || attempt.codeAsk !== undefined || attempt.step === "waiting";
   }
 
   /** Tells the task, once for each change, whether the attempt needs the person now: the only way a quiet hold turns its run to waiting and back. */
@@ -1437,6 +1438,8 @@ export class SignInFlows implements SignInFlowHooks {
         attempt.autoMs += this.#now() - attempt.clockAt;
         attempt.clockAt = undefined;
       }
+      // (kept at once, so a restart resumes the wait on the person and its card, with no clock)
+      this.#keep();
       this.#handOver(attempt);
       this.#told(attempt);
     }
@@ -2546,8 +2549,6 @@ export class SignInFlows implements SignInFlowHooks {
       // waits on them with no clock. A device holding a seed for the site still answers first; the code they type is taken before any run reads it (`judgeCode`).
       attempt.codeAsk = "texted";
       this.#waitingOnPerson(attempt, WORDS.waitingTexted);
-      // (kept at once, so a restart resumes the wait on the person and its card, not the fill's word)
-      this.#keep();
       this.#told(attempt);
     }
     // (a texted code needs no device: your Sylo seals the code the person types itself, so no want of a device stops it)
@@ -2582,7 +2583,7 @@ export class SignInFlows implements SignInFlowHooks {
     return kind !== "code" && this.#noSpeaker() && (await this.#parts.signins.podTry?.(requestId)) === true;
   }
 
-  // A request with no device that says what it does with it (none connected, or none that speaks `signin_hold`). Nothing waits on the person for a sign-in: with no device
+  // A request with no device that says what it does with it (none connected, or none that speaks `signin_hold`). With no device
   // that holds the Vault the attempt waits on the person, with one connected that says nothing (an older key page, which signs in by itself all the same) nothing is handed
   // over and no card is drawn, and the attempt's own clock stops it `no_device` if the device never answers (`#await`). True: it stopped.
   async #withoutSpeaker(attempt: Attempt, kind: Kind): Promise<boolean> {
@@ -2602,7 +2603,7 @@ export class SignInFlows implements SignInFlowHooks {
       return false;
     }
     // No device can answer now, and none may yet (a phone that syncs later, a computer that wakes), so the request stays a card with a push and the attempt waits
-    // on the person; the request's own day (`SIGNIN_MAX_MS`) is its only clock, and nothing blocks the thread.
+    // on the person for as long as the request lasts (`#askPerson`), and nothing blocks the thread.
     attempt.deviceAsk = true;
     this.#waitingOnPerson(attempt, kind === "code" ? WORDS.waitingCode : WORDS.waiting);
     this.#parts.deviceAsked?.(attempt.runId);
@@ -2797,7 +2798,12 @@ export class SignInFlows implements SignInFlowHooks {
             await this.#stop(attempt, "focus_taken", "focus_taken");
             return "done";
           }
-          return this.#movedUnder(attempt) ? "done" : "again";
+          if (this.#movedUnder(attempt)) {
+            return "done";
+          }
+          // (an answer came, and the page is read again: the attempt works by itself until a request asks the person anew)
+          this.#backToWork(attempt);
+          return "again";
         }
         await this.#stop(attempt, "no_way_in", "not_typed");
         return "done";
@@ -2821,20 +2827,37 @@ export class SignInFlows implements SignInFlowHooks {
         await this.#stop(attempt, "declined", "declined");
         return "done";
       case "expired":
-        await this.#stop(attempt, "timed_out", "expired");
-        return "done";
+        // (the request's own day went by on the person, never on the site: `timed_out`'s own words would blame it)
+        return await this.#stopUnanswered(attempt, "expired", unansweredWords(attempt.site));
       case "lost":
       case "closed":
-        attempt.lost += 1;
-        if (attempt.lost > 2) {
-          await this.#stop(attempt, "timed_out", "lost");
-          return "done";
-        }
-        return "again";
+        return await this.#browserWent(attempt, result.kind);
       case "mail":
         // handled while the request is waited on
         return "again";
     }
+  }
+
+  // The box went with the request (`closed`), or while an answer was going into it (`lost`).
+  async #browserWent(attempt: Attempt, how: "closed" | "lost"): Promise<"again" | "done"> {
+    if (attempt.personWaiting && how === "closed") {
+      // (the box still shows its page while its logins are saved: a request opened now would be a card for a browser that is gone)
+      return await this.#stopUnanswered(attempt, "browser_closed", browserClosedWords(attempt.site));
+    }
+    // (`lost`: their answer was going in, so the wait on them is over)
+    this.#backToWork(attempt);
+    attempt.lost += 1;
+    if (attempt.lost > 2) {
+      await this.#stop(attempt, "timed_out", "lost");
+      return "done";
+    }
+    return "again";
+  }
+
+  // The wait on the person is over with no answer of theirs: `timed_out`, in words that say what ended it.
+  async #stopUnanswered(attempt: Attempt, why: string, words: string): Promise<"done"> {
+    await this.#stop(attempt, "timed_out", why, { words, line: stoppedWithWords("timed_out", words) });
+    return "done";
   }
 
   // The fill went in. The person asked for a code or a link: with the email in, the site's own way in is pressed, not the form's submit, which would ask for the password.
@@ -2893,8 +2916,8 @@ export class SignInFlows implements SignInFlowHooks {
         if ((why === "no_password" || why === "no_username") && kind !== "code") {
           return { kind: "no_login" };
         }
-        // A code the device holds no seed for, on a step that does not offer the emailed code: nothing in the mail will answer it. That is a plain stop at once (the seed
-        // is the person's, and nothing waits on them for it).
+        // A code the device holds no seed for, on a step that does not offer the emailed code: nothing in the mail will answer it, and no
+        // device can. That is a plain stop at once.
         // (a texted code is no such step: its request has no mail look either, but it is the person's to type, and waited for)
         // (or whose look in the mail is over, or will not be: the site, a rival, another look or the counts said no, and `unlooked` says so when it is after the word)
         const asked = why === "no_seed" && kind === "code" && !attempt.texted ? this.#parts.signins.describe(requestId) : undefined;
@@ -2903,7 +2926,7 @@ export class SignInFlows implements SignInFlowHooks {
         if (asked !== undefined && (asked.mail === false || (asked.mailOver && !answered))) {
           return { kind: "stop", reason: "held", why: "no_seed" };
         }
-        // The rest of the device's words end the attempt in a plain stop as well: no card, no wait on the person.
+        // The words `stopAtTranscendence` names end the attempt in a plain stop as well. `level` is none of them: the person is asked, and waited for (`#askPerson`).
         const plain = stopAtTranscendence(why);
         if (plain !== undefined) {
           return { kind: "stop", reason: plain, why: "holder" };
@@ -2915,19 +2938,23 @@ export class SignInFlows implements SignInFlowHooks {
         if (result.kind !== "mail") {
           return { kind: "result", result };
         }
+        if (this.#parts.signins.describe(requestId)?.asked === true) {
+          // (a device holds a seed for the code and asked the person: their answer still comes when no mail holds one, after a restart as before it)
+          continue;
+        }
         return { kind: "stop", ...this.#mailStop(kind, result.outcome) };
       }
       if ((await this.#sleep(attempt)) === "cap") {
         if (this.#parts.holders?.() === false) {
           return { kind: "stop", reason: this.#noHolderReason(), why: "cap" };
         }
-        // A device that is connected and has said nothing: the attempt stops (nothing waits on the person for a sign-in).
+        // A device that is connected and has said nothing: the attempt stops, as no one was asked anything.
         return { kind: "stop", reason: "no_device", why: "cap" };
       }
     }
   }
 
-  // What the look in the mail came to, as the stop that ends the attempt: nothing waits on the person for a code that no inbox held.
+  // What the look in the mail came to, as the stop that ends the attempt, where no device asked the person for the code.
   #mailStop(kind: Kind, outcome: "none" | "unreadable" | "ambiguous"): { readonly reason: StopReason; readonly why: string } {
     if (kind !== "code") {
       return { reason: outcome === "ambiguous" ? "no_way_in" : "no_code", why: `link_${outcome}` };

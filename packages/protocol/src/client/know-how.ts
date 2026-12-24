@@ -16,6 +16,10 @@ export const KNOW_LINE_POINTS = 140;
 /** The most forgotten lines whose fingerprint is kept so the same words are not written again (rule 815). */
 export const KNOW_HOW_MAX_FORGOTTEN = 40;
 
+/** The most standing instructions of the person's a frame carries, and the most code points of one (rule 817): past what the brief that keeps them holds. */
+export const KNOW_HOW_MAX_TOLD = 16;
+export const KNOW_TOLD_POINTS = 320;
+
 /** What a line is for (rule 815): `way` fills AGENTS.md, `tool` fills TOOLS.md. A later minor may add kinds; a client shows one it doesn't know as `way`. */
 export const knowHowKinds = ["way", "tool"] as const;
 export type KnowHowKind = (typeof knowHowKinds)[number];
@@ -42,6 +46,18 @@ export const knowLineText = z
  */
 export const knowHowLineSchema = z.strictObject({ id: z.int().min(1), kind: z.enum(knowHowKinds).catch("way"), text: knowLineText, at: time });
 export type KnowHowLine = z.infer<typeof knowHowLineSchema>;
+
+/** A standing instruction the person gave in chat (rule 817), in the words kept, which may hold a link; `at` is when those words were last set. Shown as plain text. */
+export const knowToldSchema = z.strictObject({
+  id: z.int().min(1),
+  text: z
+    .string()
+    .min(1)
+    .refine((text) => [...text].length <= KNOW_TOLD_POINTS, "at most 320 code points")
+    .refine((text) => text.isWellFormed() && text === text.trim() && !/[\p{Cc}\u2028\u2029]/u.test(text), "one trimmed, well-formed line"),
+  at: time,
+});
+export type KnowTold = z.infer<typeof knowToldSchema>;
 
 /**
  * The one record (rule 815), sealed in your Sylo's own storage: the lines, the number the next line takes (never given twice), the fingerprints of the
@@ -88,11 +104,16 @@ export const knowHowFrameSchema = z
     opId,
     lines: z.array(knowHowLineSchema).max(KNOW_HOW_MAX_LINES),
     reflected: time.exactOptional(),
+    // The person's standing instructions, newest first (capability `know_how_told`); absent when they can't be read, so a client never shows "none" for that.
+    told: z.array(knowToldSchema).max(KNOW_HOW_MAX_TOLD).exactOptional(),
     // A code a later minor adds is read as `unavailable` (rule 817).
     code: z.enum(knowHowCodes).catch("unavailable").exactOptional(),
   })
   .refine((frame) => new Set(frame.lines.map((line) => line.id)).size === frame.lines.length, { message: "no line twice" })
-  .refine((frame) => frame.code === undefined || (frame.lines.length === 0 && frame.reflected === undefined), { message: "a code and nothing else" });
+  .refine((frame) => new Set(frame.told?.map((each) => each.id)).size === (frame.told?.length ?? 0), { message: "no instruction twice" })
+  .refine((frame) => frame.code === undefined || (frame.lines.length === 0 && frame.reflected === undefined && frame.told === undefined), {
+    message: "a code and nothing else",
+  });
 
 export type KnowHowGetFrame = z.infer<typeof knowHowGetFrameSchema>;
 export type KnowHowForgetFrame = z.infer<typeof knowHowForgetFrameSchema>;

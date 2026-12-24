@@ -178,8 +178,12 @@ const KIB = 1024;
 // A device's signed log pin (backend API rule 75: the message a key signs and the signature's check) and the cut of a recording part too long for one
 // call (crypto objects change `recording-parts-cut`, rule 173, which the Durable Object runs) take the same local build to 1640020 bytes raw (1601.6
 // KiB, 5.6 KiB more) and 582092 gzipped. The raw line is raised by 6 KiB, to keep the margin a CI build has landed over a local one.
-const RELEASE_RAW = 1606 * KIB;
-const RELEASE_GZIP = 575 * KIB;
+// A package part's header checked with no key for the backend (the walk to its first value's end, a store's member checks and the call) takes the
+// same local build to 1642699 bytes raw (1604.2 KiB, 2.6 KiB more) and 583048 gzipped (569.4 KiB, 0.9 KiB more). The raw line is raised by 2 KiB,
+// to keep the margin a CI build has landed over a local one. CI's build gzips to 588889 bytes by this test, 89 over the old line, so the gzip line
+// is raised by 2 KiB.
+const RELEASE_RAW = 1608 * KIB;
+const RELEASE_GZIP = 577 * KIB;
 // Every instance starts with its stack (128 KiB, tools/ci/rust.sh) and the module's data, the public suffix list's 150 KB of rules among it;
 // one per person's object, so this counts per person. The module's data, the Hub reader's included, crossed a 64 KiB page: 384 to 448 KiB.
 const INSTANCE_START = 448 * KIB;

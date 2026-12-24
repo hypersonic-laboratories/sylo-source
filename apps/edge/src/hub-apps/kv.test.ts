@@ -4,7 +4,7 @@
 import { env } from "cloudflare:test";
 import { SyloCrypto } from "@sylo/crypto";
 import cryptoModule from "@sylo/crypto/sylo_crypto.wasm";
-import type { AppManifest, AppUse } from "@sylo/protocol/client/hub-app";
+import { type AppManifest, type AppUse, appUses } from "@sylo/protocol/client/hub-app";
 import { describe, expect, it } from "vitest";
 import { refusalOf } from "../files/storage-refusal.ts";
 import { type HubSeed, type HubSkills, readHubSkills } from "../skills/hub.ts";
@@ -182,6 +182,7 @@ async function worldIn(
 const callOf = (app: string, args: Record<string, string>, sig: AbortSignal = new AbortController().signal) => ({
   app,
   tool: "run",
+  uses: appUses,
   args,
   startTask: async () => "Started a task.",
   signal: sig,

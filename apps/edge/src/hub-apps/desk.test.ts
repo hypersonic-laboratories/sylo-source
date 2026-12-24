@@ -6,7 +6,7 @@ import { CommandError } from "@sylo/cli/command";
 import type { AppWriteResult, HubAppCall } from "@sylo/cli/context";
 import { SyloCrypto } from "@sylo/crypto";
 import cryptoModule from "@sylo/crypto/sylo_crypto.wasm";
-import type { AppUse } from "@sylo/protocol/client/hub-app";
+import { type AppUse, appUses } from "@sylo/protocol/client/hub-app";
 import { describe, expect, it, vi } from "vitest";
 import { type HubSeed, type HubSkills, readHubSkills } from "../skills/hub.ts";
 import { labelModel } from "../turn-host.ts";
@@ -141,6 +141,7 @@ const aiCall = (instruction: string, input: string): AppAiCall => ({ instruction
 const call = (tool = "summarize", args: Record<string, string> = { notes: "we said friday" }) => ({
   app: "meeting-notes",
   tool,
+  uses: appUses as readonly AppUse[],
   args,
   startTask: async () => "Started a task.",
   signal,
@@ -338,6 +339,60 @@ describe("an app the person added", () => {
     expect(w.desk.key()).not.toBe(before);
     expect(w.removed).toEqual([]);
     expect(await w.desk.run(call())).toContain("Ship on Friday");
+  });
+
+  it("is another set to run when only its manifest changed, the code the same, so a command line built from the old one is not used again", async () => {
+    const [published, widened] = [await indexOf("published"), await indexOf("widened")];
+    const isolateOf = (index: HubSkills) => index.others.find((each) => each.id === "meeting-notes")?.isolate;
+    expect(isolateOf(widened)?.bundle.hash).toBe(isolateOf(published)?.bundle.hash);
+    const w = world(published);
+    await w.desk.refresh();
+    const before = w.desk.key();
+    w.index = widened;
+    w.shown = undefined;
+    expect(await w.desk.refresh()).toBe(true);
+    expect(w.grants).toEqual({ "meeting-notes": ["task", "ai"] });
+    expect(w.desk.key()).not.toBe(before);
+  });
+
+  it("is another set to run when only the title the Hub gives it changed, as the command line says it", async () => {
+    const index = await indexOf("published");
+    const w = world(index);
+    await w.desk.refresh();
+    const before = w.desk.key();
+    w.index = { ...index, others: index.others.map((each) => ({ ...each, title: "Minutes" })) };
+    expect(await w.desk.refresh()).toBe(true);
+    expect(w.desk.key()).not.toBe(before);
+  });
+
+  it("gives a call only the uses the command that makes it was built with, though the app that runs now has more", async () => {
+    // Every write an app can ask for, so what reaches the sandbox is what the desk gave this call.
+    const index = await indexOf("writer");
+    const uses = appUses.map((api) => ({ api, why: "To do its work" }));
+    const given: string[][] = [];
+    const w = world(
+      {
+        ...index,
+        others: index.others.map((each) =>
+          each.isolate === undefined
+            ? each
+            : { ...each, isolate: { ...each.isolate, manifest: { ...each.isolate.manifest, read: { ...each.isolate.manifest.read, uses } } } },
+        ),
+      },
+      {
+        sandbox: {
+          run: async (_app, _tool, _args, api) => {
+            given.push(Object.keys(api).sort());
+            return { text: "ok", report: NO_CALLS };
+          },
+        },
+      },
+    );
+    await w.desk.refresh();
+    await w.desk.run({ ...call(), uses: ["ai"] });
+    await w.desk.run(call());
+    expect(given[0]).toEqual(["ai", "say"]);
+    expect(given[1]).toEqual(expect.arrayContaining(["ai", "journal", "notify", "propose", "say", "task", "todo"]));
   });
 
   it("never takes the name of a namespace the catalogue has", async () => {

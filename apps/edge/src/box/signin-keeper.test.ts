@@ -76,6 +76,26 @@ describe("the sign-in keeper", () => {
     expect(make().load()).toEqual([]);
   });
 
+  it("brings back that a device asked the person for a request, reads one kept before that was kept, and drops one whose word is no yes or no", () => {
+    const { make } = host({ value: true });
+    make().save(
+      [
+        { ...REQUEST, asked: true },
+        { ...REQUEST, requestId: "older" },
+        { ...REQUEST, asked: "level" as never },
+      ],
+      NOW,
+    );
+    expect(
+      make()
+        .load()
+        .map((each) => [each.requestId, each.asked]),
+    ).toEqual([
+      [REQUEST.requestId, true],
+      ["older", undefined],
+    ]);
+  });
+
   it("holds a write for keys it does not have yet, and writes it when they come: never plaintext", () => {
     const keys = { value: false };
     const { kv, make } = host(keys);

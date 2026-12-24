@@ -136,6 +136,21 @@ describe("what a commit does to the state it finds", () => {
       expect(outbox().map((change) => change.op)).toEqual(["delete"]);
     });
   });
+
+  it("deletes the version the backend holds when a later one still waits unsent, and that later one is never sent", async () => {
+    await inKvWorld(async ({ kv, outbox, storage }) => {
+      for (const erase of [async () => kv.apply("alpha", await gone("a"), ROOM), async () => kv.wipe("alpha")]) {
+        storage.sql.exec("DELETE FROM outbox");
+        kv.apply("alpha", await set({ a: "1" }), ROOM);
+        // The backend took the first version.
+        storage.sql.exec("DELETE FROM outbox");
+        kv.apply("alpha", await set({ a: "2" }), ROOM);
+        expect(outbox()).toEqual([expect.objectContaining({ op: "put", version: 2 })]);
+        await erase();
+        expect(outbox()).toEqual([expect.objectContaining({ op: "delete", version: 2 })]);
+      }
+    });
+  });
 });
 
 describe("what a wipe takes", () => {

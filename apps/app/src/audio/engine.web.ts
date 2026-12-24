@@ -76,6 +76,14 @@ export function webBackend(): AudioBackend {
     seek: (ms) => {
       void player.seekTo(ms / 1000).catch(() => {});
     },
+    unload: () => {
+      player.pause();
+      player.replace(null);
+      const media = session();
+      if (media) {
+        media.metadata = null;
+      }
+    },
     onStatus: (listener) => {
       const subscription = player.addListener("playbackStatusUpdate", (status) =>
         listener({

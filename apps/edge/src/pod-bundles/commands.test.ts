@@ -1,5 +1,7 @@
 // What the command line sees of the installed pod apps: the actions Sylo can run in each, from the manifest alone, and the one way it runs one, through the same desk the screen calls.
 import { appManifest } from "@sylo/bundle/manifest";
+import { CommandLine } from "@sylo/cli/command-line";
+import { podAppNamespace } from "@sylo/cli/pod-app";
 import { describe, expect, it, vi } from "vitest";
 import type { AppCalls, AppReply } from "./calls.ts";
 import { installedPodApps, isCommonJs, podAppHint, podAppsLine, podAppsOf, selfTestOf } from "./commands.ts";
@@ -55,6 +57,19 @@ describe("the installed apps", () => {
     ]);
     expect(app?.actions.find((action) => action.name === "add")?.flags.map((flag) => flag.name)).toEqual(["table", "row"]);
     expect(app?.actions.find((action) => action.name === "recount")?.flags).toEqual([{ name: "since", about: "The since." }]);
+  });
+});
+
+describe("which of an app's actions are known to only read", () => {
+  it("is its tables' generated reads, and never one its manifest declares, whatever kind it says", () => {
+    const manifest = appManifest.parse({
+      ...MANIFEST,
+      app: { ...MANIFEST.app, actions: { ...MANIFEST.app.actions, totals: { says: "The totals.", kind: "read", args: {} } } },
+    });
+    const declares = { ...desk, installedApp: (id: string) => (id === "habits" ? { version: 1, title: "Habits", manifest } : undefined) } as unknown as PodDesk;
+    const line = CommandLine.build(installedPodApps(declares).map(podAppNamespace));
+    expect(line.catalog.actions.find((each) => each.action === "totals")?.gate).toBe("read");
+    expect(line.catalog.actions.filter((each) => line.appReads(each.namespace, each.action)).map((each) => each.action)).toEqual(["list", "get", "search"]);
   });
 });
 

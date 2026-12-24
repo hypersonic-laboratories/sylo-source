@@ -279,6 +279,10 @@ msgstr "{days, plural, one {내일} other {#일 후}}"
 msgid "{days, plural, one {yesterday} other {# days ago}}"
 msgstr "{days, plural, one {어제} other {#일 전}}"
 
+#: src/features/settings/learned/model.ts
+msgid "{days, plural, one {You said this # day ago} other {You said this # days ago}}"
+msgstr "{days, plural, one {#일 전에 말함} other {#일 전에 말함}}"
+
 #: src/features/settings/phone-settings.ts
 msgid "{days} days"
 msgstr "{days}일"
@@ -606,6 +610,10 @@ msgstr "{Name}에게 전달되지 않았어요. 다시 시도해 주세요."
 #: src/features/onboarding/connect/view.ts
 msgid "{name} disconnected."
 msgstr "{name} 연결이 해제됐어요."
+
+#: src/features/settings/learned/model.ts
+msgid "{name} goes by these. To change or drop one, say so in the chat."
+msgstr "{name}의 행동 기준이에요. 바꾸거나 없애려면 채팅에서 말해 주세요."
 
 #: src/features/settings/learned/model.ts
 msgid "{name} hasn’t learned anything yet. It looks back about twice a day, once you’ve been chatting."
@@ -11656,6 +11664,10 @@ msgstr "사일로에 묻는 내용과 답변에 필요한 내용은 내 계정�
 msgid "What you haven’t used doesn’t carry over."
 msgstr "쓰지 않은 스파크는 이월되지 않아요."
 
+#: src/features/settings/learned/model.ts
+msgid "What you told {name}"
+msgstr "내가 {name}에게 한 말"
+
 #: src/features/settings/ReportScreen.tsx
 msgid "What you were doing, and what you expected."
 msgstr "무엇을 하고 있었는지, 무엇을 기대했는지 알려 주세요."
@@ -12021,6 +12033,18 @@ msgstr "사이트의 “Continue with…” 버튼을 직접 눌러요."
 #: src/features/settings/model-chatgpt.ts
 msgid "You said no on OpenAI’s page"
 msgstr "OpenAI 페이지에서 거부했어요"
+
+#: src/features/settings/learned/model.ts
+msgid "You said this {day}"
+msgstr "{day} 말함"
+
+#: src/features/settings/learned/model.ts
+msgid "You said this today"
+msgstr "오늘 말함"
+
+#: src/features/settings/learned/model.ts
+msgid "You said this yesterday"
+msgstr "어제 말함"
 
 #: src/features/onboarding/join/Join.tsx
 msgid "You saved it earlier. Using it adds this device without typing your 24 words."

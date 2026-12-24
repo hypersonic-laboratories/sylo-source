@@ -390,6 +390,11 @@ export class WorkLedgerDesk {
    * the start, after a task ends well, after a time falls due), and the earliest time a hold waits for. Both only ever cost one more read when wrong.
    */
   #dueMaybe: boolean = true;
+  /**
+   * The holds a turn took and gave back because it failed before it said anything. Offered again at once they would start turn after turn while the model is away or
+   * the day's limit is reached, each with its notice, so they wait as the person's own messages do: for a turn of theirs that is answered, or the keys coming anew.
+   */
+  readonly #givenBack = new Set<string>();
   #nextWake: number | undefined;
   /** Due holds, as outcomes that start a turn in the hold's chat (see `work-ledger-wake.ts`). */
   readonly wakes: HoldWakes;
@@ -757,7 +762,7 @@ export class WorkLedgerDesk {
     const waiting = rows.filter((row): row is HoldRow => row.kind === "hold" && row.status === "open" && row.wake !== undefined);
     const next = waiting.length === 0 ? undefined : Math.min(...waiting.map((row) => row.wake ?? Number.POSITIVE_INFINITY));
     this.#nextWake = next;
-    const dueNow = rows.some((row) => offerable(row, now));
+    const dueNow = rows.some((row) => this.#isOffered(row, now));
     this.#dueMaybe = dueNow;
     if (dueNow) {
       this.#host.wakeAt?.(now);
@@ -782,7 +787,7 @@ export class WorkLedgerDesk {
       .serialize(async () => {
         await this.#flipDue(now);
         const rows = await this.#host.store.open();
-        const due = rows.filter((row): row is HoldRow => offerable(row, now)).sort((a, b) => (a.wake ?? a.updated) - (b.wake ?? b.updated));
+        const due = rows.filter((row): row is HoldRow => this.#isOffered(row, now)).sort((a, b) => (a.wake ?? a.updated) - (b.wake ?? b.updated));
         const waiting = rows.filter((row): row is HoldRow => row.kind === "hold" && row.status === "open" && row.wake !== undefined);
         this.#nextWake = waiting.length === 0 ? undefined : Math.min(...waiting.map((row) => row.wake ?? Number.POSITIVE_INFINITY));
         this.#dueMaybe = due.length > 0;
@@ -794,6 +799,19 @@ export class WorkLedgerDesk {
         }
         return [];
       });
+  }
+
+  /** Whether a turn may take `row` now: a hold it may be handed (`offerable`) that no failed turn gave back since (`#givenBack`). */
+  #isOffered(row: LedgerRow, now: number): row is HoldRow {
+    return offerable(row, now) && !this.#givenBack.has(row.id);
+  }
+
+  /** The holds failed turns gave back may be taken again, and the object is asked to wake for them. */
+  #offerAgain(): void {
+    if (this.#givenBack.size > 0) {
+      this.#givenBack.clear();
+      this.wake();
+    }
   }
 
   /** Stamps holds as woken (or not): each is read again first, so a hold erased since is not brought back. The ids that were still there. */
@@ -810,6 +828,9 @@ export class WorkLedgerDesk {
           }
           const { woke: _gone, ...rest } = row;
           await store.put(at === undefined ? rest : { ...row, woke: at }, now);
+          if (at === undefined) {
+            this.#givenBack.add(id);
+          }
           done.push(id);
         }
         this.#dueMaybe = true;
@@ -845,7 +866,12 @@ export class WorkLedgerDesk {
     readonly loneSession?: true | undefined;
     /** Lab: question asks the plan filed open; closed answered once the turn has spoken, if still open. */
     readonly answeredAsks?: readonly string[] | undefined;
+    /** Its reply was spoken: turns go through again, so a hold a failed one gave back is offered once more. */
+    readonly spoken?: boolean;
   }): Promise<void> {
+    if (turn.spoken === true) {
+      this.#offerAgain();
+    }
     if (turn.answeredAsks !== undefined && turn.answeredAsks.length > 0) {
       this.#closeAnswered(turn.answeredAsks, turn.thread);
     }
@@ -1495,7 +1521,8 @@ export class WorkLedgerDesk {
 
   /** Tries the writes a missing key held up. */
   keysCame(): void {
-    // Holds that wait for a time are counted again, and the alarm set, now that they can be read.
+    // Holds that wait for a time are counted again, and the alarm set, now that they can be read; one a failed turn gave back is tried again, as a device came.
+    this.#givenBack.clear();
     this.wake();
     if (this.#pending.size > 0) {
       void this.#host.serialize(() => this.#flush()).catch((error: unknown) => this.#host.failed(error));
@@ -1920,12 +1947,18 @@ export class WorkLedgerDesk {
       this.#dueMaybe = true;
       this.#host.wakeAt?.(now);
     }
-    if (wake !== undefined) {
-      return `Kept ${id}. This chat wakes for it when its time comes, with the board as it stands then: nothing needs to be said now beyond that it is set. Do not set it again or put today's status in it.`;
+    if (due) {
+      return `Kept ${id}, and it is due now: its task already finished. Do it, then close it.`;
     }
-    return due
-      ? `Kept ${id}, and it is due now: its task already finished. Do it, then close it.`
-      : `Kept ${id}. This chat wakes for it once it is due, with the board as it stands then.`;
+    if (wake === undefined && after === undefined) {
+      return `Kept ${id}. Nothing wakes this chat for it: it stays on the board, to do once it has happened.`;
+    }
+    // Session keys go an hour after the last device does, and a hold over a day late is never offered to a turn (`offerable`).
+    const away =
+      "With their devices away it waits for one to come back, and over a day late it only stays on the board: say so if they may be away, else only that it is set.";
+    return wake === undefined
+      ? `Kept ${id}. This chat wakes for it once its task finishes well, with the board as it stands then. ${away}`
+      : `Kept ${id}. This chat wakes for it when its time comes, with the board as it stands then. ${away} Do not set it again or put today's status in it.`;
   }
 
   /** The task a hold waits for and the ask it belongs to, each found in the reader's chat or refused. */

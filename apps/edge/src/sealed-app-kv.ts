@@ -340,19 +340,11 @@ export class SealedAppKv {
     return sealed.length;
   }
 
-  // Lets go of a record whose row is going, in the caller's transaction. A first version still waiting unsent was never seen by the backend and simply goes. Any other
-  // is followed by its delete: an earlier version may be there, and a changeset already made may still carry a put of it, which the delete after it answers.
+  // Lets go of a record whose row is going, and of its copy at the backend, in the caller's transaction.
   #release(row: Record<string, SqlStorageValue>): void {
     const record = text(row.record);
-    const version = integer(row.version);
     this.#sql.exec("DELETE FROM app_kv WHERE record = ?", record);
-    const unsent = this.#sql
-      .exec("DELETE FROM outbox WHERE op = 'put' AND scope = 'core' AND kind = ? AND record = ? AND batch IS NULL RETURNING id", APP_KV_KIND, record)
-      .toArray().length;
-    if (version === 1 && unsent > 0) {
-      return;
-    }
-    this.#host.copies?.drop(context(record, version));
+    this.#host.copies?.drop(context(record, integer(row.version)));
   }
 
   /**

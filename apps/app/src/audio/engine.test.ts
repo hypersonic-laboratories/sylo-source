@@ -47,6 +47,7 @@ function rig(count = 4, over: { background?: boolean; noArt?: boolean } = {}) {
     play: () => calls.push("play"),
     pause: () => calls.push("pause"),
     seek: (ms) => calls.push(`seek:${ms}`),
+    unload: () => calls.push("unload"),
     onStatus: (listener) => {
       status = listener;
       return () => {};
@@ -168,6 +169,66 @@ describe("the engine", () => {
     r.engine.clear();
     expect(r.pictures.at(-1)).toBeUndefined();
     expect(asked.at(-1)).toEqual([]);
+  });
+
+  it("stops a song that is gone at once and goes on with the next from its held copy, its own copy deleted", async () => {
+    const r = rig();
+    r.engine.playNow(r.songs);
+    await r.drain();
+    r.calls.length = 0;
+    r.engine.leave((track) => track.id === "t1" || track.id === "t3");
+    // in the same call: nothing of the song is left playing, loaded or on the lock screen
+    expect(r.calls).toEqual(["replace", "meta", "play"]);
+    expect(titles(r).at(-1)).toBe("Song 2");
+    expect(r.engine.getState()).toMatchObject({ status: "playing", current: { id: "t2" } });
+    expect(r.engine.queued().map((track) => track.id)).toEqual(["t2", "t4"]);
+    expect([...r.store.files.values()].sort()).toEqual(["t2", "t4"]);
+  });
+
+  it("leaves nothing loaded of a song that is gone while the next is fetched, while it is paused, or when it was the last", async () => {
+    const r = rig(3);
+    r.engine.playNow([r.songs[0] as MusicTrack]);
+    await r.drain();
+    r.engine.addToQueue(r.songs.slice(1));
+    r.calls.length = 0;
+    r.engine.leave((track) => track.id === "t1");
+    expect(r.calls.slice(0, 2)).toEqual(["pause", "unload"]);
+    expect(r.engine.getState().status).toBe("loading");
+    await r.drain();
+    expect(r.calls.slice(-4)).toEqual(["replace", "activate", "meta", "play"]);
+    expect(r.engine.getState()).toMatchObject({ status: "playing", current: { id: "t2" } });
+
+    r.engine.pause();
+    r.calls.length = 0;
+    r.engine.leave((track) => track.id === "t2");
+    expect(r.calls).toEqual(["pause", "unload"]);
+    expect(r.engine.getState()).toMatchObject({ status: "ended", positionMs: 0, current: { id: "t3" } });
+    r.engine.resume();
+    await r.drain();
+    expect(r.engine.getState()).toMatchObject({ status: "playing", current: { id: "t3" } });
+
+    r.calls.length = 0;
+    r.engine.leave(() => true);
+    expect(r.calls).toContain("unload");
+    expect(r.calls).not.toContain("play");
+    expect(r.engine.getState()).toMatchObject({ status: "idle", current: undefined });
+    expect(r.engine.queued()).toEqual([]);
+    expect(r.store.files.size).toBe(0);
+  });
+
+  it("does not start a song that is gone again when a voice message is done, and plays on as it was when another one is", async () => {
+    const r = rig();
+    r.engine.playNow(r.songs);
+    await r.drain();
+    r.calls.length = 0;
+    r.engine.leave((track) => track.id === "t4");
+    expect(r.calls).toEqual([]);
+    expect(r.engine.getState().status).toBe("playing");
+    r.engine.voiceBegan();
+    r.engine.leave((track) => track.id === "t1");
+    r.engine.voiceEnded();
+    expect(r.calls).not.toContain("play");
+    expect(r.engine.getState()).toMatchObject({ status: "ended", current: { id: "t2" } });
   });
 
   it("never replaces a real cover with the generated one", async () => {

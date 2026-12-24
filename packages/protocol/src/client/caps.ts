@@ -117,6 +117,7 @@ export const CAPS = {
   journal_today: { what: "today's conversations are lines of Today, the finished ones marked over, and only the one working says it is going" },
   keeping: { minor: 9 },
   know_how: { minor: 82 },
+  know_how_told: { what: "know_how carries the standing instructions the person gave in chat (told), so a screen can show them" },
   labels: { minor: 14 },
   library_thumb: { minor: 162 },
   look: { minor: 143 },

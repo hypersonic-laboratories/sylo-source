@@ -25,6 +25,7 @@ import {
   type KeyCaller,
   type KeyNeed,
   type LogEntryFields,
+  type PartName,
   type PeerItemNames,
   type Pin,
   type ProofForm,
@@ -39,7 +40,6 @@ import {
   type VerifiedServiceRequest,
   type WebEntry,
 } from "./core.ts";
-import { readPartHeader } from "./part-header.ts";
 
 /** The tag of an invite's lookup, the hash of its lookup key (the people spec, rule 25). */
 const INVITE_LOOKUP_HASH = "sylo/v1/invite-lookup-hash";
@@ -350,9 +350,15 @@ class WasmCore implements Core {
     return { ok: true, account, package: id, by };
   }
 
-  decodePart(prefix: Uint8Array, length: number): CoreResult<DecodedPart> {
-    const read = readPartHeader(prefix, length, (bytes, limit) => this.#use((crypto) => crypto.decodeCbor(bytes, limit)));
-    return read.ok ? { ok: true, ctx: read.ctx, kid: read.kid, headerLength: read.headerLength } : read;
+  decodePart(prefix: Uint8Array, length: number, name: PartName): CoreResult<DecodedPart> {
+    const first = Math.min(HEADER_MAX, length);
+    // Fewer bytes than the core reads a header from would be a broken contract, which ends the instance.
+    if (prefix.length < first) {
+      throw new Error("a part's prefix shorter than the bytes its header is read from");
+    }
+    const { account, package: id, part } = name;
+    const read = this.#use((crypto) => crypto.decodePackagePartHeader({ prefix: prefix.subarray(0, first), length, account, package: id, part }));
+    return read.ok ? { ok: true, kid: read.kid, headerLength: read.headerLength } : read;
   }
 
   readPackageFileList(list: Uint8Array): CoreResult<{ readonly files: number }> {

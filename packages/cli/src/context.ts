@@ -8,6 +8,7 @@ import type { Observation } from "@sylo/protocol/box/observation";
 import { callVoices } from "@sylo/protocol/client/call";
 import type { BookFor, Detail, DetailChange, DetailOutcome, Gone, Held, Near, PersonChange, PersonOutcome, Unnamed } from "@sylo/protocol/client/details";
 import { MAX_NOTE_SUBJECTS, MAX_SUBJECT_NAME, type NoteSubjectKind, noteSubjectKinds } from "@sylo/protocol/client/frames";
+import type { AppUse } from "@sylo/protocol/client/hub-app";
 import type { ReminderRepeat } from "@sylo/protocol/client/reminders";
 import type { RoutineAllowance } from "@sylo/protocol/client/routine-allow";
 import type { ToDo } from "@sylo/protocol/client/to-do";
@@ -230,6 +231,11 @@ export type Forgotten =
 export interface HubAppCall {
   readonly app: string;
   readonly tool: string;
+  /**
+   * What the manifest the command was made from lists. The desk gives the call no other use, so an app updated since the command line was built never does more than
+   * the checks on that line were told.
+   */
+  readonly uses: readonly AppUse[];
   /** The flags the model gave, by name; the tool's manifest says which and how long. */
   readonly args: Readonly<Record<string, string>>;
   /** What the app's `task` capability does: starts a task as `sylo task start` would, under the same gates, and says so in a line. Only a tool of an app that asks for tasks has it. */

@@ -79,6 +79,47 @@ describe("a hold that wakes the chat", () => {
     expect(scripted.calls.length).toBe(4);
   });
 
+  // Breaks if a hold whose turn failed is taken again at once: with the model away or the day's limit reached that is a turn, and a notice, without end.
+  it("waits, when the model fails its turn, for a message of theirs that is answered", { timeout: 60_000 }, async () => {
+    const [name, said] = ["wake-fails", "Hold h1 is due now"];
+    const device = await opened(name);
+    const line: { state: "up" | "away" } = { state: "up" };
+    const scripted = readingModel((_results, call) => {
+      if (line.state === "away") {
+        return { fail: true, problem: "down" };
+      }
+      return call === 1
+        ? { commands: ["sylo ledger hold --until 'two minutes pass' --then 'say where the table stands' --in 2m"] }
+        : { text: [`Reply ${call}.`] };
+    });
+    model.streamFn = scripted.streamFn;
+    device.send({ type: "send", clientMessageId: "m-1", text: "In 2 minutes say where the table stands" });
+    await replied(device, "Reply 2.");
+    line.state = "away";
+    vi.setSystemTime(Date.now() + 2 * MIN + 5000);
+    await ring(name);
+    await vi.waitFor(() => expect(scripted.calls.length).toBeGreaterThan(2), { timeout: 10_000 });
+    const failed = scripted.calls.length;
+    expect(sentOf(scripted, 2)).toContain(said);
+    for (let again = 0; again < 5; again += 1) {
+      await ring(name);
+    }
+    expect(scripted.calls.length).toBe(failed);
+    // The model is back: their message is answered, and then the hold, once.
+    line.state = "up";
+    device.send({ type: "send", clientMessageId: "m-2", text: "Hi" });
+    // The clock is ahead of the alarms' own, so each is rung here.
+    await device.until((frame) => frame.type === "ack" && frame.clientMessageId === "m-2");
+    vi.setSystemTime(Date.now() + 5000);
+    await ring(name);
+    await replied(device, `Reply ${failed + 1}.`);
+    await ring(name);
+    await replied(device, `Reply ${failed + 2}.`);
+    expect(sentOf(scripted, failed + 1)).toContain(said);
+    await ring(name);
+    expect(scripted.calls.length).toBe(failed + 2);
+  });
+
   it("starts a turn when the task it waits for ends well, and not before", { timeout: 90_000 }, async () => {
     const name = "wake-task";
     const device = await opened(name);

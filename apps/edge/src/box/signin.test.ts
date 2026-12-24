@@ -312,6 +312,30 @@ describe("signing in from a device", () => {
   );
 
   it(
+    "keeps the request of a task's sign-in open and asks a phone when a device says it asks first, and signs in on the person's yes",
+    async () => {
+      const world = await setUp(LOGIN, { minor: CAPS_MINOR, caps: ["signin_answers", "signin_hold"] });
+      for (const device of [world.phone, world.laptop]) {
+        device.send({ type: "visibility", hidden: true });
+      }
+      world.older.close();
+      await world.phone.drain();
+      world.phone.send({ type: "send", clientMessageId: "m-1", text: "Sign me in at Example with my saved login" });
+      const request = await signin(world.phone, "open");
+      world.phone.send({ type: "signin_hold", requestId: request.requestId, state: "needs_you", why: "level" });
+      await vi.waitFor(() => expect(cardsPushed(world)).toBe(1), { timeout: WAIT_MS });
+      expect(signins(world.phone).at(-1)?.state).toBe("open");
+      expect(world.box.brokers[0]?.ops()).not.toContain("fill");
+      world.phone.send({ type: "signin_answer", requestId: request.requestId, sealed: SEAL });
+      expect(await signin(world.phone, "filled")).toMatchObject({ requestId: request.requestId, state: "filled" });
+      await world.phone.until((frame) => frame.type === "run_end", WAIT_MS);
+      expect(readByTask(world.task).at(-1)).toBe(notShownLine("example.com"));
+      expect(world.logged.join("\n")).not.toContain(SEAL.slice(0, 40));
+    },
+    WAIT_MS * 4,
+  );
+
+  it(
     "closes nothing for a steer sent again after a lost acknowledgement, even when the task has asked for a newer request since",
     async () => {
       const typing = { commands: ['sylo browser type --ref e2 --text "hunter2"'] };

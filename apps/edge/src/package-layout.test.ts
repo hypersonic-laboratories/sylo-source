@@ -47,6 +47,7 @@ import layout38 from "./package-fixtures/layout-38.json" with { type: "json" };
 import layout39 from "./package-fixtures/layout-39.json" with { type: "json" };
 import layout40 from "./package-fixtures/layout-40.json" with { type: "json" };
 import layout41 from "./package-fixtures/layout-41.json" with { type: "json" };
+import layout42 from "./package-fixtures/layout-42.json" with { type: "json" };
 import { fixtureRows } from "./package-fixtures/rows.ts";
 import { type Sylo, syloStub } from "./sylo.ts";
 import {
@@ -113,6 +114,7 @@ const LAYOUTS: Readonly<Record<number, SavedLayout>> = {
   39: layout39,
   40: layout40,
   41: layout41,
+  42: layout42,
 };
 
 const used: DurableObjectStub<Sylo>[] = [];

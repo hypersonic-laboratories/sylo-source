@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { JournalEvent } from "@/core/chat/store";
 
-import type { KnowHowLine } from "./model";
+import type { KnowHowLine, KnowTold } from "./model";
 
 const chat = vi.hoisted(() => {
   const listeners = new Set<(event: JournalEvent) => void>();
@@ -73,6 +73,25 @@ describe("what your Sylo learned, in the store", () => {
     expect(useLearned.getState().lines.map((l) => l.id)).toEqual([3, 2, 1]);
     // nothing is left listening
     expect(chat.listeners.size).toBe(0);
+  });
+
+  it("keeps the standing instructions of the last answer that had them, through a forget of every note, and drops them with the chat", async () => {
+    const told: KnowTold[] = [{ id: 4, text: "Never book before 9am.", at: AT }];
+    chat.answer = ({ opId }) => ({ ...answer(opId, lines(1)), told }) as JournalEvent;
+    await useLearned.getState().load();
+    expect(useLearned.getState().told).toEqual(told);
+    // an answer that couldn't read them says nothing of them
+    chat.answer = ({ opId }) => answer(opId, []);
+    await useLearned.getState().forget("all");
+    expect(useLearned.getState()).toMatchObject({ lines: [], told });
+    // and one that says none leaves none: they were dropped in the chat
+    chat.answer = ({ opId }) => ({ ...answer(opId, []), told: [] }) as JournalEvent;
+    await useLearned.getState().load();
+    expect(useLearned.getState().told).toEqual([]);
+    chat.answer = ({ opId }) => ({ ...answer(opId, []), told }) as JournalEvent;
+    await useLearned.getState().load();
+    useLearned.getState().reset();
+    expect(useLearned.getState().told).toEqual([]);
   });
 
   it("makes each refusal a state", async () => {

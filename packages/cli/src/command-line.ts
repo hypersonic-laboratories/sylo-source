@@ -559,6 +559,16 @@ export class CommandLine<C> {
     return this.#hub.titles.get(namespace);
   }
 
+  /** Whether `<namespace> <action>` is an action of one of the person's apps that our own code knows only reads (`Command.onlyReads`); false for every command of the catalogue's own. */
+  appReads(namespace: string, action: string): boolean {
+    return this.#actions.get(`${namespace} ${action}`)?.command.onlyReads === true;
+  }
+
+  /** This command line itself. One that follows the person's apps (the edge's `followingRegistry`) answers the line as it stands now, for a check and a run that must be of the same one. */
+  standing(): CommandLine<C> {
+    return this;
+  }
+
   /**
    * This command line told which Hub tool apps the Hub lists that the person does not have running (removed, never added, or asking for more than they added
    * it with): a line naming one answers that it is not added, in the Hub app's own words, instead of that no namespace has the name. Whatever the history

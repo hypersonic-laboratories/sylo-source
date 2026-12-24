@@ -194,6 +194,27 @@ export function defineHomeTests(runtime: string, load: () => Promise<CompiledMod
       expect(chain.checkHomeManifest({ manifest: manifestByPresence })).toEqual({ ok: false, code: "wrong_key_role" });
     });
 
+    test("a store checks a part's header with no key, on a person's own server too", async () => {
+      const { crypto, chain, account } = await home(load);
+      const pkg = new Uint8Array(16).fill(5);
+      const begun = ok(chain.beginPackagePart({ package: pkg, part: 2, now: NOW }));
+      const part = new Uint8Array([...begun.header, ...ok(begun.backupSealer.finish(new Uint8Array(9000))).segment]);
+      const input = { prefix: part.subarray(0, 4096), length: part.length, account, package: pkg, part: 2 };
+      const read = { ok: true, kid: ok(chain.currentEpoch("core", NOW)).kid, headerLength: begun.header.length };
+      expect(crypto.decodePackagePartHeader(input)).toEqual(read);
+      expect(crypto.decodePackagePartHeader({ ...input, prefix: begun.header, length: begun.header.length })).toEqual(read);
+      for (const other of [{ part: 3 }, { package: new Uint8Array(16) }, { account: new Uint8Array(32) }, { account: new Uint8Array() }]) {
+        expect(crypto.decodePackagePartHeader({ ...input, ...other })).toEqual({ ok: false, code: "wrong_context" });
+      }
+      expect(crypto.decodePackagePartHeader({ ...input, prefix: new Uint8Array(4096).fill(0x81) })).toEqual({ ok: false, code: "too_large" });
+      expect(crypto.decodePackagePartHeader({ ...input, prefix: part.subarray(0, 40), length: 40 })).toEqual({ ok: false, code: "malformed" });
+      // An instance with a server makes no home operation, but its backend stores packages as any other does.
+      const own = SyloCrypto.instantiate(await load(), { environment: "local", server: new Uint8Array(32).fill(0x5e) });
+      expect(own.decodePackagePartHeader(input)).toEqual(read);
+      expect(() => crypto.decodePackagePartHeader({ ...input, prefix: part.subarray(0, 4095) })).toThrow(SyloCryptoError);
+      expect(() => own.decodePackagePartHeader({ ...input, prefix: part })).toThrow(SyloCryptoError);
+    });
+
     test("a package of 60,000 files: its list made, read and checked in pieces, more than one call carries whole", async () => {
       const { crypto, device, chain, account, head } = await home(load);
       const files = Array.from({ length: 60_000 }, (_, index) => ({ hash: fileHash(index), size: 1 + ((index * 7919) % 67_108_864) }));

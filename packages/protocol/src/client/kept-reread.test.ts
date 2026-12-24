@@ -278,6 +278,7 @@ const VECTORS: Readonly<Record<string, ServerFrame>> = {
   },
   custom_connectors: { type: "custom_consent", connectId: "c1", url: "https://auth.example.com/a", expires: 1 },
   ghost: { type: "ghost_reply", ghost: "ghost-aB3dE5gH", id: "msg-aB3dE5gH", text: "Hello.", final: true },
+  know_how_told: { type: "know_how", opId: "op-1", lines: [], told: [{ id: 3, text: "Never book flights before 9am.", at: "2026-10-22T09:00:00.000Z" }] },
   look_recipe: { type: "look_recipe_result", ask: "a1B2c3", ok: true, recipe: { v: 1, dark: 640, note: "A little dimmer." } },
   music: { type: "playlist_gone", id: "pAAAAAAAAAAAAAAAAAAAAA" },
   music_limit: { type: "music_result", ref: "op-1", outcome: "refused", code: "limit_reached", limit: "sparks_week" },

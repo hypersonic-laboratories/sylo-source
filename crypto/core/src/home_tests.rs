@@ -7,18 +7,19 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::backup::BackupSealer;
-use crate::cbor::{Map, Value};
+use crate::cbor::{self, Map, Value};
 use crate::chain::{Chain, Verifier};
 use crate::check::ScopeEpoch;
 use crate::dev::DevDevice;
 use crate::error::Code;
 use crate::home::channel::{self, PLAINTEXT_MAX};
-use crate::home::package::{self, Expected, ManifestFields, ManifestSigner, PACKAGE_ID_LEN, PartSum};
+use crate::home::package::{self, Expected, ManifestFields, ManifestSigner, PACKAGE_ID_LEN, PartHeader, PartName, PartSum};
 use crate::home::{self, HomeReceiptFields, Homing, MoveTo};
 use crate::kem::KEM_X25519;
 use crate::keyring::{Keyring, Source};
 use crate::keys::Activation;
-use crate::object::{self, Intent, ObjectType, Role};
+use crate::object::{self, HEADER_LIMIT, Intent, ObjectType, Role};
+use crate::random::Random as _;
 use crate::test_support::{Counter, T0, plans};
 use crate::verify::{self, IntentRole, Taken, VerifiedReceipt};
 
@@ -408,6 +409,191 @@ fn a_manifest_is_checked_with_no_key_and_no_part() {
     assert_eq!(package::manifest_members(chain.account(), &ManifestFields { parts: &empty, ..fields }).err(), Some(Code::InvalidObject));
     let huge = [PartSum { size: u64::MAX, hash: [1; 32] }];
     assert_eq!(package::manifest_members(chain.account(), &ManifestFields { parts: &huge, ..fields }).err(), Some(Code::InvalidObject));
+}
+
+/// The part every header below is held to.
+const NAME: PartName<'static> = PartName { account: &[1; 32], package: &[2; PACKAGE_ID_LEN], part: 7 };
+
+/// [`NAME`]'s header, as a store reads it: any 48 bytes pass for its wrap, which no store can open.
+fn part_header() -> Map {
+    let ctx = package::part_context(&[1; 32], &[2; PACKAGE_ID_LEN], 7).unwrap();
+    let members = [
+        ("v", Value::Int(1)),
+        ("type", Value::text("backup")),
+        ("backup", Value::bytes(&[3; 16])),
+        ("kem", Value::Int(32)),
+        ("kid", Value::bytes(&[4; 32])),
+        ("enc", Value::bytes(&[5; 32])),
+        ("wrap", Value::bytes(&[6; 48])),
+        ("ctx", Value::Map(ctx)),
+    ];
+    members.into_iter().fold(Map::new(), |map, (key, value)| map.with(key, value).unwrap())
+}
+
+/// [`part_header`] with `changes` in place of its members or beside them, encoded.
+fn header_with(changes: &[(&str, Value)]) -> Vec<u8> {
+    let names: Vec<&str> = changes.iter().map(|(name, _)| *name).collect();
+    let map = changes.iter().fold(part_header().without(&names), |map, (name, value)| map.with(name, value.clone()).unwrap());
+    cbor::encode(&Value::Map(map)).unwrap()
+}
+
+/// A whole part's bytes read as a store reads them: by its first 4096 and its length.
+fn read_part(bytes: &[u8]) -> Result<PartHeader, Code> {
+    package::read_part_header(&bytes[..bytes.len().min(HEADER_LIMIT)], bytes.len(), &NAME)
+}
+
+fn one(key: &str, value: Value) -> Value {
+    Value::Map(Map::new().with(key, value).unwrap())
+}
+
+#[test]
+fn a_store_reads_a_sealed_parts_header_with_no_key_and_takes_it_only_as_the_part_it_is_named() {
+    let (_, _, chain) = taken_in(80);
+    let id = [9; PACKAGE_ID_LEN];
+    let (mut sealer, header) = package::begin_part(&chain, &id, 3, T0 + DAY, &mut Counter(81)).unwrap();
+    let mut part = header.clone();
+    part.extend(sealer.finish(&vec![0; 10_000]).unwrap());
+    let read = |name: &PartName<'_>| package::read_part_header(&part[..HEADER_LIMIT], part.len(), name);
+    let own = PartName { account: chain.account(), package: &id, part: 3 };
+    let core = chain.last().scopes.iter().find(|entry| entry.scope == "core").unwrap();
+    let kid = crate::hash::key_id(crate::hash::KeyAlg::Kem(KEM_X25519), &core.pk).unwrap();
+    assert_eq!(read(&own), Ok(PartHeader { kid, header_len: header.len() }));
+    for other in [
+        PartName { account: &[8; 32], ..own },
+        PartName { account: &[], ..own },
+        PartName { account: &chain.account()[..31], ..own },
+        PartName { package: &[8; PACKAGE_ID_LEN], ..own },
+        PartName { part: 4, ..own },
+    ] {
+        assert_eq!(read(&other), Err(Code::WrongContext), "{other:?}");
+    }
+    // Only the part's exact first bytes give a verdict: anything else is the caller's mistake.
+    for (prefix, length) in [(&part[..4095], part.len()), (&part[..4097], part.len()), (&header[..], header.len() + 1), (&header[..], header.len() - 1)] {
+        assert_eq!(package::read_part_header(prefix, length, &own), Err(Code::Internal), "{} of {length}", prefix.len());
+    }
+}
+
+#[test]
+fn a_stored_parts_header_is_refused_with_the_first_code_that_applies() {
+    let ctx = |change: (&str, Value)| {
+        let ctx = package::part_context(&[1; 32], &[2; PACKAGE_ID_LEN], 7).unwrap().without(&[change.0]);
+        header_with(&[("ctx", Value::Map(ctx.with(change.0, change.1).unwrap()))])
+    };
+    let (malformed, invalid, wrong) = (Some(Code::Malformed), Some(Code::InvalidObject), Some(Code::WrongContext));
+    let version = ("v", Value::Int(2));
+    let kind = ("type", Value::text("envelope"));
+    let kem = ("kem", Value::Int(33));
+    let extra = ("extra", Value::Int(1));
+    let critical = ("ext", one("!later", Value::Bool(true)));
+    let elsewhere = ("ctx", one("use", Value::text("backup")));
+    // Each code before the ones after it, all of their faults present at once.
+    let faults = [version, kind, kem, extra, critical, elsewhere];
+    let codes = [Code::UnsupportedVersion, Code::WrongType, Code::UnknownKem, Code::InvalidObject, Code::UnknownCriticalExtension, Code::WrongContext];
+    for (from, code) in codes.into_iter().enumerate() {
+        assert_eq!(read_part(&header_with(&faults[from..])).err(), Some(code), "from fault {from}");
+    }
+    for (bytes, code) in [
+        (header_with(&[]), None),
+        (header_with(&[("kem", Value::Int(0))]), invalid),
+        (header_with(&[("kem", Value::Int(65_536))]), invalid),
+        (header_with(&[("kem", Value::text("32"))]), invalid),
+        (header_with(&[("backup", Value::bytes(&[3; 15]))]), invalid),
+        (header_with(&[("kid", Value::bytes(&[4; 33]))]), invalid),
+        (header_with(&[("enc", Value::bytes(&[5; 31]))]), invalid),
+        (header_with(&[("wrap", Value::bytes(&[6; 47]))]), invalid),
+        (header_with(&[("ctx", Value::text("core"))]), invalid),
+        (header_with(&[("ext", Value::Array(vec![]))]), invalid),
+        (cbor::encode(&Value::Map(part_header().without(&["ctx"]))).unwrap(), invalid),
+        (cbor::encode(&Value::Map(part_header().without(&["kem"]))).unwrap(), invalid),
+        (ctx(("scope", Value::text("files"))), wrong),
+        (ctx(("part", Value::text("7"))), wrong),
+        (ctx(("more", Value::Int(0))), wrong),
+        (header_with(&[("ctx", Value::Map(Map::new()))]), wrong),
+        // A store judges an extension only by its mark; the reader that opens the part refuses an empty map and a key that is no name.
+        (header_with(&[("ext", Value::Map(Map::new()))]), None),
+        (header_with(&[("ext", one("Not A Name", Value::Int(1)))]), None),
+        (vec![], malformed),
+        (vec![0x83, 1, 2, 3], malformed),
+        // Not canonical, and only then not a map: a head longer than it needs to be.
+        (vec![0x98, 0x01, 0x01], Some(Code::NonCanonical)),
+        (vec![0xb8, 0x00], Some(Code::NonCanonical)),
+        // A key repeated, and keys out of order.
+        (vec![0xa2, 0x61, b'v', 1, 0x61, b'v', 1], Some(Code::NonCanonical)),
+        (vec![0xa2, 0x61, b'v', 1, 0x61, b'a', 1], Some(Code::NonCanonical)),
+        (vec![0xa1, 0x01, 0x01], malformed),
+        (vec![0xa1, 0x61, 0xff, 0x01], malformed),
+    ] {
+        assert_eq!(read_part(&bytes).err(), code, "{bytes:02x?}");
+    }
+}
+
+#[test]
+fn a_hostile_part_is_refused_before_anything_it_announces_is_read() {
+    let after = |start: &[u8], len: usize| [start, &vec![0; len]].concat();
+    // Arrays and tags nested past the profile's depth, and past any stack a reader that recursed would have.
+    let nested = |head: u8, deep: usize| [vec![head; deep], vec![0x01]].concat();
+    for (bytes, short, long) in [
+        // Counts and lengths up to 2^64 - 1, in every head that takes one.
+        (vec![0x9b, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff], Code::Malformed, Code::TooLarge),
+        (vec![0xbb, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff], Code::Malformed, Code::TooLarge),
+        (vec![0xbb, 0x80, 0, 0, 0, 0, 0, 0, 0], Code::Malformed, Code::TooLarge),
+        (vec![0x5b, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff], Code::Malformed, Code::TooLarge),
+        (vec![0x7b, 0x7f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff], Code::Malformed, Code::TooLarge),
+        (vec![0x82, 0x9b, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff], Code::Malformed, Code::TooLarge),
+        // A malformed item, then a length past the bytes there: the header's end is looked for first.
+        (vec![0x82, 0xc1, 0x01, 0x5a, 0xff, 0xff, 0xff, 0xff], Code::Malformed, Code::TooLarge),
+        // Indefinite lengths, a reserved head and a lone break.
+        (vec![0x9f, 0x01, 0xff], Code::Malformed, Code::Malformed),
+        (vec![0xbf, 0xff], Code::Malformed, Code::Malformed),
+        (vec![0x1c], Code::Malformed, Code::Malformed),
+        (vec![0xff], Code::Malformed, Code::Malformed),
+        (nested(0x81, 17), Code::Malformed, Code::Malformed),
+        (nested(0x81, 4000), Code::Malformed, Code::Malformed),
+        (nested(0xc1, 4000), Code::Malformed, Code::Malformed),
+        (nested(0x81, 5000), Code::TooLarge, Code::TooLarge),
+    ] {
+        assert_eq!(read_part(&bytes).err(), Some(short), "{:02x?}", &bytes[..bytes.len().min(12)]);
+        assert_eq!(read_part(&after(&bytes, 6000)).err(), Some(long), "{:02x?} in a longer part", &bytes[..bytes.len().min(12)]);
+    }
+    // The header's last byte is the 4096th at most.
+    let padded = |len: usize| header_with(&[("ext", one("pad", Value::bytes(&vec![0; len])))]);
+    let room = HEADER_LIMIT - (padded(1000).len() - 1000);
+    assert_eq!(read_part(&after(&padded(room), 100)).map(|read| read.header_len), Ok(HEADER_LIMIT));
+    assert_eq!(read_part(&padded(room)).map(|read| read.header_len), Ok(HEADER_LIMIT));
+    assert_eq!(read_part(&after(&padded(room + 1), 100)).err(), Some(Code::TooLarge));
+    assert_eq!(read_part(&padded(room + 1)).err(), Some(Code::TooLarge));
+}
+
+#[test]
+fn no_cut_or_change_of_a_parts_header_ends_the_core_or_passes_for_another_part() {
+    let whole = header_with(&[("ext", one("later", Value::Array(vec![one("a", Value::Int(-1)), Value::text("é"), Value::Bool(true)])))]);
+    for cut in 0..whole.len() {
+        assert_eq!(read_part(&whole[..cut]).err(), Some(Code::Malformed), "cut at {cut}");
+    }
+    let mut random = Counter(82);
+    let mut accepted = 0;
+    for _ in 0..20_000 {
+        let mut draw = [0u8; 16];
+        random.fill(&mut draw).unwrap();
+        let mut bytes = whole.clone();
+        for change in draw[1..].as_chunks::<5>().0.iter().take(1 + usize::from(draw[0] % 3)) {
+            let at = usize::from(u16::from_le_bytes([change[0], change[1]])) % bytes.len();
+            match change[2] % 4 {
+                0 => bytes[at] = change[3],
+                1 => bytes[at] ^= 1 << (change[3] % 8),
+                2 => bytes.insert(at, change[3]),
+                _ => drop(bytes.remove(at)),
+            }
+        }
+        bytes.resize(bytes.len() + usize::from(draw[0] >> 7) * 5000, draw[15]);
+        if let Ok(read) = read_part(&bytes) {
+            accepted += 1;
+            let header = cbor::decode(&bytes[..read.header_len], HEADER_LIMIT).unwrap();
+            let ctx = package::part_context(&[1; 32], &[2; PACKAGE_ID_LEN], 7).unwrap();
+            assert_eq!(header.as_map().and_then(|map| map.get("ctx")), Some(&Value::Map(ctx)));
+        }
+    }
+    assert!((100..19_900).contains(&accepted), "the changes reach both answers: {accepted} accepted");
 }
 
 #[test]

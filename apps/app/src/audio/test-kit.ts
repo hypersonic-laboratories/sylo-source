@@ -98,6 +98,7 @@ export function fakeBackend(): import("./engine-core").AudioBackend & {
     play: () => calls.push("play"),
     pause: () => calls.push("pause"),
     seek: (ms) => calls.push(`seek:${ms}`),
+    unload: () => calls.push("unload"),
     onStatus: (next) => {
       listener = next;
       return () => {};

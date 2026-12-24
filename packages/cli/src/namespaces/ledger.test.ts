@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { asksFirst } from "../autonomy.ts";
 import type { WorkLedger } from "../context.ts";
+import { help } from "../help.ts";
 import { COMMAND_LINE, LEDGER_COMMAND_LINE, session } from "./session.fixture.ts";
 
 function recording(shows: { readonly text: string; readonly outside: boolean } = { text: "show ok", outside: false }): {
@@ -42,6 +43,20 @@ describe("sylo ledger", () => {
       "lane",
       "clear",
     ]);
+  });
+
+  // Breaks if a manual sends work asked for once, at a time, to a routine, which repeats every day and waits for a signature.
+  test("is where the reminder and routine manuals send work done once at a time", () => {
+    const page = (namespace: string, action: string): string => {
+      const read = help(LEDGER_COMMAND_LINE.catalog, [namespace, action]);
+      return read.ok ? read.text : read.code;
+    };
+    expect(page("remind", "add")).toContain("Work done once then (a check): sylo ledger hold --in or --at (waits for a device).");
+    expect(page("schedule", "create")).toContain("Work done once: sylo ledger hold --in (waits for a device).");
+    expect(page("schedule", "run")).toContain("To run it once later (in 5 minutes, at 3): sylo ledger hold --in or --at");
+    expect(page("schedule", "run")).toContain("With their devices away, that waits for one to come back.");
+    expect(page("ledger", "hold")).toContain("a run of one of their routines");
+    expect(page("ledger", "hold")).toContain("With their devices away it waits for one to come back; over a day late it wakes nothing and stays on the board.");
   });
 
   test("files several asks in one call, with the task that carries them", async () => {

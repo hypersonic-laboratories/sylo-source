@@ -900,6 +900,7 @@ import {
   type Outbox,
   type OutboxLane,
   outboxLanes,
+  outboxRetryMs,
   type RecordContext,
   SealedStore,
   SealedStoreLocked,
@@ -1441,8 +1442,6 @@ const SWITCH_STEPS_MS = 30_000;
 const AWAKE_TICK_MS = 15_000;
 /** A step or tick that read this many rows names the statements that read them. */
 const SQL_ROWS_LOGGED_AT = 2000;
-/** How long the awake timer waits to try the backend again after each try in a row it didn't take, the last repeated: all within the idle tail. */
-export const OUTBOX_RETRY_MS: readonly number[] = Object.freeze([15_000, 30_000, 60_000, 120_000]);
 /** How long a change the outbox parked for want of room waits before a count that shows room offers it again; a delete offers it at once. */
 const PARKED_RETRY_MS = 60_000;
 /** How often the alarm offers parked changes again, whatever the plan's room says. */
@@ -1500,10 +1499,11 @@ interface Sealed {
   readonly backend: SyloBackend | undefined;
 }
 
-/** When the outbox may try the backend again after a try it held, and how many tries in a row it held. */
+/** When a lane of the outbox may try the backend again after a try it held, how many tries in a row it held, and when a change that waits on its own may go (`Outbox.due`). */
 interface OutboxBackoff {
   retryAt: number | undefined;
   tries: number;
+  dueAt: number | undefined;
 }
 
 /** The most events of the activity log held in memory for keys that haven't come. */
@@ -12122,7 +12122,7 @@ export class Sylo extends DurableObject<SyloEnv> {
       this.#renewalsAsked.add(session.idText);
       this.#rekey();
     }
-    if ([...this.#outboxBackoff.values()].some(({ retryAt }) => retryAt !== undefined && now >= retryAt)) {
+    if ([...this.#outboxBackoff.values()].some(({ retryAt, dueAt }) => now >= (retryAt ?? dueAt ?? Number.POSITIVE_INFINITY))) {
       this.#trySend(now);
     }
     sealed.keys.forgetExpired();
@@ -12618,14 +12618,34 @@ export class Sylo extends DurableObject<SyloEnv> {
       this.#outboxBackoff.delete(lane);
       return;
     }
-    const backoff = kept ?? { retryAt: undefined, tries: 0 };
+    const backoff = kept ?? { retryAt: undefined, tries: 0, dueAt: undefined };
     this.#outboxBackoff.set(lane, backoff);
     const { outbox } = sealed.store;
+    // What no key held opened may open under one that came since.
+    outbox.reach(lane);
     let outcome: OutboxOutcome = "drained";
     if (outbox.pending(lane) > 0) {
-      outcome = (await this.#register(intent)) ? await sendOutbox(outbox, (body) => backend.changeset(intent, body), this.#log, lane) : "held";
+      const post = (body: Uint8Array) => this.#postChangeset(sealed.keys, backend, intent, body);
+      outcome = (await this.#register(intent)) ? await sendOutbox(outbox, post, this.#log, lane, now) : "held";
+    }
+    backoff.dueAt = outbox.due(lane);
+    // What was parked for want of room is offered again by the alarm, which nothing else may have set.
+    if (outbox.parked() > 0) {
+      this.#setAlarm(Date.now() + PARKED_ALARM_MS);
     }
     await this.#outboxSettled(lane, backoff, outcome, now);
+  }
+
+  /**
+   * Posts a changeset. One refused `wrong_epoch` may be the first this object hears of its scope's epoch turning: the chain is read again before the refusal is, so its puts
+   * are sealed again and nothing more is sealed to the old one. While the chain can't be read or doesn't verify, they wait (`Outbox.refuse`).
+   */
+  async #postChangeset(keys: SyloKeys, backend: SyloBackend, intent: LiveIntent, body: Uint8Array): ReturnType<SyloBackend["changeset"]> {
+    const answer = await backend.changeset(intent, body);
+    if (!answer.ok && answer.code === "wrong_epoch") {
+      await keys.loadChain((from) => backend.heads(from), true);
+    }
+    return answer;
   }
 
   /** What a try of a lane at `now` left: its next try's time, backing off while the backend can't take what waits, and whether the history lags. */
@@ -12636,14 +12656,14 @@ export class Sylo extends DurableObject<SyloEnv> {
     }
     if (outcome === "held") {
       backoff.tries += 1;
-      backoff.retryAt = now + (OUTBOX_RETRY_MS[Math.min(backoff.tries, OUTBOX_RETRY_MS.length) - 1] ?? AWAKE_TICK_MS);
+      backoff.retryAt = now + outboxRetryMs(backoff.tries);
     } else {
       backoff.tries = 0;
       backoff.retryAt = undefined;
     }
     // The history is the conversation and `core` (client protocol, rules 66 to 68): a song's copy that waits is told to no one.
     if (lane === "session") {
-      await this.#historyLags(outcome === "held");
+      await this.#historyLags(outcome === "held" || backoff.dueAt !== undefined);
     }
   }
 
@@ -15050,14 +15070,16 @@ export class Sylo extends DurableObject<SyloEnv> {
     return note?.text;
   }
 
-  /** The person's own standing instruction lines (the brief's `instruction` section, theirs), oldest first; undefined when the brief cannot be read. Only on the person's own turn in lab. */
-  async #instructionRows(): Promise<readonly { readonly id: number; readonly text: string }[] | undefined> {
+  /** The person's own standing instruction lines (the brief's `instruction` section, theirs), oldest first; undefined when the brief cannot be read. For the person's own turn and their own screens. */
+  async #instructionRows(): Promise<readonly { readonly id: number; readonly text: string; readonly at: number }[] | undefined> {
     const read = await this.#brief.read().catch((): undefined => undefined);
     if (read === undefined || read.state === "unavailable") {
       return undefined;
     }
     return read.state === "set"
-      ? read.brief.entries.filter((entry) => entry.section === "instruction" && entry.by === "you").map((entry) => ({ id: entry.id, text: entry.text }))
+      ? read.brief.entries
+          .filter((entry) => entry.section === "instruction" && entry.by === "you")
+          .map((entry) => ({ id: entry.id, text: entry.text, at: entry.changed ?? entry.at }))
       : [];
   }
 
@@ -18273,6 +18295,7 @@ export class Sylo extends DurableObject<SyloEnv> {
     return new KnowHowWire({
       log: this.#log,
       knowHow: this.#store.knowHow,
+      told: () => this.#instructionRows(),
       ready: () => this.#sealed === undefined || this.#isReady,
       allowance: new Allowance(KNOW_HOW_PER_MINUTE),
       now: () => Date.now(),
@@ -21308,7 +21331,8 @@ export class Sylo extends DurableObject<SyloEnv> {
         })
       : undefined;
     return new FilesDesk({
-      fileGone: (id, why) => this.#music?.fileGone(id, why),
+      fileGone: (id, why, beside) => this.#music?.fileGone(id, why, beside),
+      besideFile: (id) => this.#music?.songOf(id),
       rows: sealed.store.files,
       keys: sealed.keys,
       ...(this.#appSeal === undefined ? {} : { appSeal: this.#appSeal }),
@@ -21857,7 +21881,8 @@ export class Sylo extends DurableObject<SyloEnv> {
     const callsSoon = callsComingFor(this.env, this.#traceAccount());
     // `sylo hq` only for an account the edge lists for HQ: everyone else's line is as it was.
     const hq = hqFor(this.env, this.#traceAccount()) !== undefined;
-    const key = `${inBrowser ? "browser|" : ""}${hands ? "hands" : "-"}|${apps.join(",")}${callsSoon ? "|calls-soon" : ""}${hq ? "|hq" : ""}${this.#ledgerKey()}|bundles:${podApps.map((app) => `${app.id}.${app.actions.map((action) => `${action.name}${action.flags.length}`).join("+")}`).join(",")}|${this.#hubApps.key()}|${this.#hubApps.awayKey()}`;
+    // The person's apps are in the key whole: all a line reads of one (an action's kind, its flags, what an app may use) can change under the same names.
+    const key = `${inBrowser ? "browser|" : ""}${hands ? "hands" : "-"}|${apps.join(",")}${callsSoon ? "|calls-soon" : ""}${hq ? "|hq" : ""}${this.#ledgerKey()}|bundles:${JSON.stringify(podApps)}|${this.#hubApps.key()}|${this.#hubApps.awayKey()}`;
     const kept = this.#commandLines.get(key);
     if (kept !== undefined) {
       return kept;

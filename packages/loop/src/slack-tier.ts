@@ -6,6 +6,10 @@
 //   channel  The open web, the thread's own structure (reply, react, skip), and sums and the clock that read no stored data. DM and channel.
 //   (none)   A command with no entry here is refused in both: the table fails closed, so a command added next month is shut until someone classifies it.
 //
+// The commands of the person's own apps (a Hub app, an app installed from a bundle) are made from what they installed, so no table can name them. One that our own code
+// knows only reads (`CommandLine.appReads`) is the person's stored data, `dm`; any other has no class: a `read` only the app's manifest vouches for, and a Hub app's tool that
+// has saved items, files or a notice to use, are among them.
+//
 // The class is a fact of the catalogue's structure, `<namespace> <action>`, never of the words of a message or of a command's arguments (AGENTS.md, "No gates on
 // wording"). The tool boundary (`syloAgentTool`, `ToolExtras.slack`) asks `slackBarred`; `provoked.slack.test.ts` walks every command line the product builds and
 // fails on an unclassified one. Where a command could go either way it is put in the stricter class, and the comment says why.
@@ -337,6 +341,9 @@ export const SLACK_CLASSES: ReadonlyMap<string, SlackClass> = (() => {
 export function slackClassOf(namespace: string, action: string): SlackClass | undefined {
   return SLACK_CLASSES.get(`${namespace} ${action}`);
 }
+
+/** The class of an action of one of the person's apps that only reads (`CommandLine.appReads`): it answers their stored data, which a channel's members may not see. */
+export const SLACK_APP_READ: SlackClass = "dm";
 
 /** Whether a command of class `kind` may run in a turn of tier `tier`. No class never may. */
 export function slackMayRun(kind: SlackClass | undefined, tier: SlackTurn): boolean {

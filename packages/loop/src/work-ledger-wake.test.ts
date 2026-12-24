@@ -101,6 +101,18 @@ const hold = (s: ReturnType<typeof setup>, id = "h1"): HoldRow => {
 };
 
 describe("holds that wake the chat", () => {
+  // Breaks if the answer promises a wake that needs a device, or one that never comes, without saying so.
+  it("answers with what wakes the chat, that it waits while their devices are away, and that a day late it only stays on the board", async () => {
+    const s = setup();
+    const away = /With their devices away it waits for one to come back, and over a day late it only stays on the board/u;
+    expect(await s.turn().hold({ until: "7am", todo: "check the site", wake: s.clock.now + 5 * MIN })).toMatch(away);
+    s.startTask("r1");
+    expect(await s.turn().hold({ until: "r1 lands", todo: "update the README", after: "r1" })).toMatch(away);
+    const event = await s.turn().hold({ until: "the invoice is paid", todo: "tell Sam" });
+    expect(event).toMatch(/Nothing wakes this chat for it/u);
+    expect(event).not.toMatch(/wakes for it|devices/u);
+  });
+
   it("offers a timed hold at its time and not a second before, in its own words and the board as it stands then", async () => {
     const s = setup();
     s.startTask("r1");
@@ -129,7 +141,7 @@ describe("holds that wake the chat", () => {
     expect(s.failures).toEqual([]);
   });
 
-  it("offers a hold once: taken, never again; given back, offered again; closed, never", async () => {
+  it("offers a hold once: taken, never again; given back, offered once a device comes; closed, never", async () => {
     const s = setup();
     await s.turn().hold({ until: "soon", todo: "say hi", wake: s.clock.now + 2 * MIN });
     s.clock.now += 2 * MIN;
@@ -139,6 +151,7 @@ describe("holds that wake the chat", () => {
     expect(await s.w.desk.wakes.pending()).toEqual([]);
     expect(await s.w.desk.wakes.restore([1])).toEqual([1]);
     expect(hold(s).woke).toBeUndefined();
+    s.w.desk.keysCame();
     expect((await s.w.desk.wakes.pending()).map((each) => each.id)).toEqual([1]);
     await s.turn().close({ id: "h1" });
     expect(await s.w.desk.wakes.pending()).toEqual([]);
@@ -231,6 +244,26 @@ describe("holds that wake the chat", () => {
     s.w.desk.wake();
     await s.w.desk.digest(undefined);
     expect(s.alarms).toEqual([s.clock.now]);
+  });
+
+  it("offers a hold a failed turn gave back only after a turn was answered or the keys came anew, and asks for no alarm until then", async () => {
+    const s = setup();
+    await s.turn().hold({ until: "7am", todo: "check the site", wake: s.clock.now + 2 * MIN });
+    s.clock.now += 3 * MIN;
+    const settled = (spoken: boolean) => s.w.desk.settled({ turnId: "t9", seqs: [9], said: "hi", spoken });
+    for (const free of [() => settled(true), async () => s.w.desk.keysCame()]) {
+      expect((await s.w.desk.wakes.pending()).map((each) => each.id)).toEqual([1]);
+      await s.w.desk.wakes.consume([1]);
+      expect(await s.w.desk.wakes.restore([1])).toEqual([1]);
+      s.alarms.length = 0;
+      await settled(false);
+      await s.w.desk.wakeDue(s.clock.now);
+      expect([await s.w.desk.wakes.pending(), s.alarms]).toEqual([[], []]);
+      await free();
+      await s.w.desk.digest(undefined);
+      expect(s.alarms).toEqual([s.clock.now]);
+    }
+    expect((await s.w.desk.wakes.pending()).map((each) => each.id)).toEqual([1]);
   });
 
   it("reads nothing without the key, and offers the hold once the keys come", async () => {

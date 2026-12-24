@@ -21,6 +21,8 @@ export interface Script {
   noRoom?: boolean;
   /** The engine covers are made small with; none unless a test gives one, and then no cover is looked for. */
   images?: ImageEngine;
+  /** Runs before Files opens a file the desk asked for. */
+  opening?: (id: string) => Promise<void>;
   /** This song's file still waits for a key. */
   waiting?: (id: string) => boolean;
   /** Keeping this song's cover throws. */
@@ -88,7 +90,11 @@ export async function inMusic(use: (world: MusicWorld) => Promise<void>, options
       const holder: { music?: MusicDesk } = {};
       const left: Promise<void>[] = [];
       const failures: unknown[] = [];
-      const files = new FilesDesk({ ...world.host, fileGone: (id, why) => holder.music?.fileGone(id, why) });
+      const files = new FilesDesk({
+        ...world.host,
+        fileGone: (id, why, beside) => holder.music?.fileGone(id, why, beside),
+        besideFile: (id) => holder.music?.songOf(id),
+      });
       const saved = files.filesFor.bind(files);
       const state = { clock: Date.UTC(2026, 10, 27, 12), sentCount: 0 };
       const maker: MusicMaker = {
@@ -122,6 +128,7 @@ export async function inMusic(use: (world: MusicWorld) => Promise<void>, options
               room: async (bytes, pending) => (script.noRoom === true ? "full" : own.room(bytes, pending)),
               open: async (id) => {
                 opened.push(id);
+                await script.opening?.(id);
                 return own.open(id);
               },
               save: async (file) => {
@@ -136,6 +143,7 @@ export async function inMusic(use: (world: MusicWorld) => Promise<void>, options
           trashFiles: (ids) => files.trashFiles(ids),
           coverRoom: async (id) => (script.waiting?.(id) === true ? "waiting" : files.coverRoom(id)),
           holdsNow: (id, digest) => files.holdsNow(id, digest),
+          isLocked: (id) => files.isLocked(id),
           keepCover: (id, digest, cover) => {
             if (script.keepThrows?.(id) === true) {
               throw new Error("storage down");

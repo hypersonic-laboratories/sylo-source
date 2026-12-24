@@ -1,17 +1,15 @@
 // A song's embedded cover, in workerd over a real Files desk and sealed store: made small once, kept as its file's thumbnail and named by its track, after the add has been
 // answered; what is still due outlives a restart; and what stands in the way (a full Drive, a day with no room, a picture that is none) costs no more than one song's try.
-import { SyloCrypto } from "@sylo/crypto";
-import cryptoModule from "@sylo/crypto/sylo_crypto.wasm";
-import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import type { FileRef } from "@sylo/protocol/client/files";
 import type { MusicTrack } from "@sylo/protocol/client/music";
 import { describe, expect, it } from "vitest";
 import { decodeFileRecord, encodeFileRecord, fileContext } from "../files/file-record.ts";
-import { openingStatement, putStatement } from "../files/test-files-world.ts";
 import { fakeImages } from "../images.ts";
 import { inMusic, keepSong, keepWithCover, type MusicWorld, pngOf } from "./desk-world.ts";
+import { LockingDevice } from "./locked-world.ts";
 
 const socket = {} as WebSocket;
+const device = new LockingDevice();
 let counter = 0;
 const id = (): string => `req${++counter}`;
 const add = (world: MusicWorld, files: string[]) => world.music.add(socket, { type: "music_add", opId: id(), files });
@@ -22,43 +20,6 @@ const list = (world: MusicWorld): readonly MusicTrack[] => {
 };
 const artOf = (world: MusicWorld, song: string) => list(world).find((track) => track.id === song)?.art;
 const waiting = (world: MusicWorld, song: string): unknown => world.world.storage.kv.get(`music-cover:${song}`);
-
-/** The person's device: it made the lock and holds its secret. The statements are the test world's words. */
-const device = SyloCrypto.instantiate(cryptoModule, { environment: "local" });
-const said = (words: string): string => encodeBase64url(new TextEncoder().encode(words));
-function must<T>(result: ({ readonly ok: true } & T) | { readonly ok: false; readonly code: string }): { readonly ok: true } & T {
-  if (!result.ok) {
-    throw new Error(`core refused: ${result.code}`);
-  }
-  return result;
-}
-const lock = must(device.lockMake());
-
-async function intoLocked(world: MusicWorld, song: string): Promise<void> {
-  const to = world.world.socket;
-  await world.files.lockSetup(to, {
-    type: "lock_setup",
-    opId: id(),
-    lock: encodeBase64url(lock.lock),
-    kid: encodeBase64url(lock.kid),
-    lp: encodeBase64url(lock.lp),
-  });
-  await world.files.itemsMove(to, { type: "items_move", opId: id(), items: [song], locked: true, lockPut: said(putStatement([song])) });
-  expect(world.world.sent.at(-1)).toMatchObject({ type: "files_result", outcome: "done" });
-}
-
-async function outOfLocked(world: MusicWorld, song: string): Promise<void> {
-  const to = world.world.socket;
-  await world.files.lockedList(to, { type: "locked_list", requestId: id() });
-  const page = world.world.sent.at(-1);
-  const item = page?.type === "locked_page" ? page.items.find((each) => each.id === song) : undefined;
-  const wrap = decodeBase64url(item?.wrap ?? "") as Uint8Array;
-  const { ik } = must(device.lockItemUnwrap({ ls: lock.ls, account: world.world.person.account, lock: lock.lock, kid: lock.kid, item: song, wrap }));
-  const opId = id();
-  const opens = { statement: said(openingStatement(opId)), releases: [{ item: song, sealed: encodeBase64url(ik) }] };
-  await world.files.itemsMove(to, { type: "items_move", opId, items: [song], opens });
-  expect(world.world.sent.at(-1)).toMatchObject({ type: "files_result", outcome: "done" });
-}
 
 /** An engine that stops in its transform until it is let go on. */
 function gated() {
@@ -319,14 +280,14 @@ describe("a song's own cover", () => {
         await add(world, [song]);
         await world.settled();
         expect(waiting(world, song)).toBeDefined();
-        await intoLocked(world, song);
+        await device.putIn(world, song);
         expect(waiting(world, song)).toBeUndefined();
         list(world);
         await world.settled();
         expect(waiting(world, song)).toBeUndefined();
         expect(images.transforms).toHaveLength(1);
         world.script.keepThrows = () => false;
-        await outOfLocked(world, song);
+        await device.takeOut(world, song);
         await world.settled();
         expect(artOf(world, song)).toBeDefined();
 
@@ -336,7 +297,7 @@ describe("a song's own cover", () => {
         await add(world, [later]);
         await engine.at;
         world.script.keepThrows = () => true;
-        await intoLocked(world, later);
+        await device.putIn(world, later);
         engine.release();
         await world.settled();
         expect(waiting(world, later)).toBeUndefined();

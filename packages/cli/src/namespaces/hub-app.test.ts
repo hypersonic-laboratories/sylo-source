@@ -117,7 +117,7 @@ describe("the commands of a Hub tool app", () => {
     expect(answer.error).toBeUndefined();
     expect(answer.text).toContain("Decided");
     expect(world.calls).toHaveLength(1);
-    expect(world.calls[0]).toMatchObject({ app: "meeting-notes", tool: "summarize", args: { notes: "we said friday" } });
+    expect(world.calls[0]).toMatchObject({ app: "meeting-notes", tool: "summarize", uses: ["ai"], args: { notes: "we said friday" } });
     expect(world.outside.count).toBe(1);
   });
 

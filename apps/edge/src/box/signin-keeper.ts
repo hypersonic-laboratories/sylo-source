@@ -42,6 +42,8 @@ export interface KeptRequest {
   /** Whether that look is over (a restart after it begins none), and whether a look a restart cut short was begun again, once (`SignIns.#afterRestart`). */
   readonly mailOver?: boolean | undefined;
   readonly lookResumed?: boolean | undefined;
+  /** Whether a device asked the person for it (`signin_hold` `level`): after a restart it is still theirs to answer. */
+  readonly asked?: boolean | undefined;
   /** For a code's request: the address the page said the code was emailed to (rule 739); only that inbox is read. Content: kept sealed, never logged. */
   readonly sentTo?: string | undefined;
 }
@@ -239,6 +241,7 @@ function kept(value: unknown): value is KeptRequest {
     (each.autoTried === undefined || typeof each.autoTried === "boolean") &&
     (each.mailOver === undefined || typeof each.mailOver === "boolean") &&
     (each.lookResumed === undefined || typeof each.lookResumed === "boolean") &&
+    (each.asked === undefined || typeof each.asked === "boolean") &&
     (each.sentTo === undefined || typeof each.sentTo === "string") &&
     typeof offer === "object" &&
     offer !== null &&

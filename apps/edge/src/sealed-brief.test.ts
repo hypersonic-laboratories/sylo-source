@@ -439,12 +439,12 @@ describe("the brief, sealed: a refusal never drops it", () => {
     await settled(backend, async (world) => {
       await world.store.brief.add("communication", "Short replies.", "you", 2000);
       await world.store.transcript.commit({ from: "sylo", text: "Hello", messageId: "m-1" }, 2001);
-      const refusal = { ok: false, status: 400, code: "wrong_epoch" } as const;
+      const refusal = { ok: false, status: 400, code: "invalid_request" } as const;
       world.script.push(refusal, refusal, refusal);
       expect(await world.send()).toBe("held");
       expect(outboxRows(world.storage)).toEqual(["put brief v2 apart"]);
       expect(await world.send()).toBe("held");
-      expect(sentChanges(world)).toEqual(["put brief v2, put message v1: wrong_epoch", "put brief v2: wrong_epoch", "put brief v2: wrong_epoch"]);
+      expect(sentChanges(world)).toEqual(["put brief v2, put message v1: invalid_request", "put brief v2: invalid_request", "put brief v2: invalid_request"]);
       await world.store.transcript.commit({ from: "sylo", text: "Again", messageId: "m-2" }, 2002);
       expect(await world.drain()).toEqual(["drained"]);
       expect(sentChanges(world, 3)).toEqual(["put message v1: ok", "put brief v2: ok"]);

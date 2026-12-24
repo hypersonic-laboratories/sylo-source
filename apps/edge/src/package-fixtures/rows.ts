@@ -351,6 +351,7 @@ export function fixtureRows(): Record<string, Record<string, FixtureValue>> {
       run: "canary files.run",
       app: "canary files.app",
       held: 1,
+      beside: bytes("canary files.beside"),
     },
     folder_ops: { seq: 1, item: "canary folder_ops.item" },
     folders: { id: "canary folders.id", at: 1, version: 1, synced: 0, sealed: bytes("canary folders.sealed") },

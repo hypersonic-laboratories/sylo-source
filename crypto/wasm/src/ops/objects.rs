@@ -3,6 +3,7 @@
 use sylo_crypto_core::cbor::{self, Value};
 use sylo_crypto_core::envelope;
 use sylo_crypto_core::hash;
+use sylo_crypto_core::home::package::{self, PartName};
 use sylo_crypto_core::make;
 use sylo_crypto_core::object::{self, ObjectType};
 
@@ -46,6 +47,23 @@ pub(super) fn dispatch(operation: &str, args: Args<'_>) -> Result<Tape, Fault> {
                 ("object", from_value(&Value::Map(header))),
                 ("headerLength", int(u64::try_from(header_len).map_err(|_| misuse("a header past 2^64"))?)?),
             ]))
+        }
+        // A package part's header, for a store with no key. It is no `package` operation: a store on a person's server takes parts too, and an
+        // instance with a server refuses that family (crypto objects rule 365).
+        "object.decode_package_part_header" => {
+            let prefix = args.bytes("prefix")?;
+            let length = usize::try_from(args.uint("length")?).map_err(|_| misuse("a length past the address space"))?;
+            if prefix.len() != length.min(object::HEADER_LIMIT) {
+                return Err(misuse("prefix is exactly the part's first 4096 bytes, or all of a shorter one"));
+            }
+            let part = args.uint("part")?;
+            if part > cbor::MAX_INT.unsigned_abs() {
+                return Err(misuse("a part's index is at most 2^53 - 1"));
+            }
+            let name = PartName { account: args.bytes("account")?, package: args.array_of("package")?, part };
+            let header = package::read_part_header(prefix, length, &name)?;
+            let header_len = u64::try_from(header.header_len).map_err(|_| misuse("a header past 2^64"))?;
+            Ok(results([("kid", Tape::bytes(&header.kid)), ("headerLength", int(header_len)?)]))
         }
         "object.key_id" => {
             let alg = match args.get("alg")? {

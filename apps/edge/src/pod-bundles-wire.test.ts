@@ -179,6 +179,35 @@ describe("in lab", { timeout: 60_000 }, () => {
     ]);
   });
 
+  it("reads an app's commands from the version installed now, also when their names and flags stayed the same", async () => {
+    const { device } = await speaking("pod-lab-app-again");
+    const manifest = (version: number, title: string): string =>
+      JSON.stringify({
+        sylo: 1,
+        kind: "app",
+        id: "habits",
+        version,
+        title,
+        subtitle: "Tick off each day",
+        description: "A small tracker for the habits you want to keep.",
+        by: "Your Sylo",
+        can: ["Keep your habits on this screen"],
+        cannot: ["Reach anything outside it"],
+        app: { view: "view/index.html", glyph: "check-circle", place: "sidebar", capabilities: [], tables: { ticks: { fields: { day: { type: "text" } } } } },
+      });
+    const view = "<!doctype html><html><head><title>Habits</title></head><body><p>Habits</p></body></html>";
+    const install = (version: number, title: string): string[] => [
+      "sylo bundle draft --kind app --id habits",
+      `sylo bundle put --id habits --path sylo.json --text '${manifest(version, title)}'`,
+      `sylo bundle put --id habits --path view/index.html --text '${view}'`,
+      `sylo bundle install --draft habits${version === 1 ? "" : " --replace"}`,
+    ];
+    expect((await turn(device, "Make me a tracker", install(1, "Habits"))).at(-1)).toContain('Installed app "Habits"');
+    expect((await turn(device, "How do I list them?", ["sylo habits list --help"])).at(-1)).toContain("An action of the app Habits,");
+    expect((await turn(device, "Call it Streaks", install(2, "Streaks"))).at(-1)).toContain("Streaks");
+    expect((await turn(device, "And now?", ["sylo habits list --help"])).at(-1)).toContain("An action of the app Streaks,");
+  });
+
   it("applies a soul to the profile at once, tells every device, and goes back to the voice before when told", async () => {
     const name = "pod-lab-soul";
     const { device } = await speaking(name);

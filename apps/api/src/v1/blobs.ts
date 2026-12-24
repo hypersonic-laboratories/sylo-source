@@ -14,7 +14,7 @@ import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import type pg from "pg";
 import * as z from "zod";
 import { type BlobStore, putNewObject, volumeOf } from "../blob-store.ts";
-import { HEADER_MAX, type HeldChain } from "../core.ts";
+import { HEADER_MAX, type HeldChain, type PartName } from "../core.ts";
 import { ApiError, errFields } from "../errors.ts";
 import type { Logger } from "../log.ts";
 import { type Answer, ok, refusal, type Spool } from "./answers.ts";
@@ -249,17 +249,16 @@ function checkPackageBlob(deps: BlobDeps, client: pg.PoolClient, context: RouteC
   if (pkg.part === "manifest") {
     return checkManifest(deps, client, context, { pkg, upload });
   }
-  return pkg.part === "list" ? checkFileList(deps, upload) : checkPart(deps, context.user.account ?? new Uint8Array(), pkg, upload);
+  if (pkg.part === "list") {
+    return checkFileList(deps, upload);
+  }
+  return checkPart(deps, { account: context.user.account ?? new Uint8Array(), package: pkg.package, part: pkg.part }, upload);
 }
 
-function checkPart(deps: BlobDeps, account: Uint8Array, pkg: PackageBlob, upload: Spool): Checked {
-  const decoded = deps.core.decodePart(upload.head, upload.length);
+function checkPart(deps: BlobDeps, name: PartName, upload: Spool): Checked {
+  const decoded = deps.core.decodePart(upload.head, upload.length, name);
   if (!decoded.ok) {
-    return { answer: refusal("invalid_envelope", decoded.code) };
-  }
-  const expected = { use: "package", scope: PACKAGE_SCOPE, account, package: pkg.package, part: pkg.part };
-  if (!sameValue(decoded.ctx as Parameters<typeof sameValue>[0], expected)) {
-    return { answer: refusal("wrong_context") };
+    return { answer: decoded.code === "wrong_context" ? refusal("wrong_context") : refusal("invalid_envelope", decoded.code) };
   }
   if (upload.length > PART_MAX) {
     return { answer: refusal("too_large") };

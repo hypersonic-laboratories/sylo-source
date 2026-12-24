@@ -6836,14 +6836,14 @@
     },
     {
       "id": "describe-schedule-run",
-      "description": "sylo schedule run, a write action that starts a routine now, only where the person is (rule 77)",
+      "description": "sylo schedule run, a write action that starts a routine now (rule 77)",
       "operation": "describe_action",
       "inputs": {
         "definition": {
           "namespace": "schedule",
           "action": "run",
           "summary": "Run a routine now, outside its times, when the person asks for it.",
-          "description": "It runs in the background and texts them what it finds. Its times stay as they were.",
+          "description": "It runs in the background and texts them what it finds. Its times stay as they were. To run it once later (in 5 minutes, at 3): sylo ledger hold --in or --at, with --then naming the routine; run it when the hold wakes you. With their devices away, that waits for one to come back.",
           "gate": "write",
           "flags": [
             {
@@ -6866,7 +6866,7 @@
         }
       },
       "expected": {
-        "help": "sylo schedule run: Run a routine now, outside its times, when the person asks for it.\nIt runs in the background and texts them what it finds. Its times stay as they were.\n\nGate: write. Changes only what you keep for the person; runs without an approval.\nUsage: sylo schedule run --id <text>\n\nFlags:\n  --id <text> (required, at most 22 chars): The routine's id, from sylo schedule list.\n\nOutput: up to 300 characters; longer output is cut.\n\nExamples:\n  sylo schedule run --id morningBriefOnWeekdays\n    Run that routine now.",
+        "help": "sylo schedule run: Run a routine now, outside its times, when the person asks for it.\nIt runs in the background and texts them what it finds. Its times stay as they were. To run it once later (in 5 minutes, at 3): sylo ledger hold --in or --at, with --then naming the routine; run it when the hold wakes you. With their devices away, that waits for one to come back.\n\nGate: write. Changes only what you keep for the person; runs without an approval.\nUsage: sylo schedule run --id <text>\n\nFlags:\n  --id <text> (required, at most 22 chars): The routine's id, from sylo schedule list.\n\nOutput: up to 300 characters; longer output is cut.\n\nExamples:\n  sylo schedule run --id morningBriefOnWeekdays\n    Run that routine now.",
         "schema": {
           "type": "object",
           "properties": {

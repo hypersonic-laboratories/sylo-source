@@ -7433,6 +7433,7 @@ export const CAP_LOWERINGS: Lowerings = [
   ["import_known", withoutImportKnown],
   ["import_status", withoutImportStatus],
   ["journal_today", withoutJournalToday],
+  ["know_how_told", withoutKnowHowTold],
   ["look_recipe", withoutLookRecipe],
   ["music", withoutMusic],
   ["music_limit", withoutMusicLimit],
@@ -8903,6 +8904,15 @@ function withoutSparksApps(frame: ServerFrame): ServerFrame {
   const other = apps + (breakdown.find((row) => row.category === "other")?.sparks ?? 0);
   const rows = other > 0 ? [...kept, { category: "other" as const, sparks: other }] : kept;
   return { ...rest, breakdown: rows.sort((a, b) => b.sparks - a.sparks) };
+}
+
+// What your Sylo learned as a connection that does not speak `know_how_told` reads it (rule 817): its notes, with nothing of the person's standing instructions.
+function withoutKnowHowTold(frame: ServerFrame): ServerFrame {
+  if (frame.type !== "know_how" || frame.told === undefined) {
+    return frame;
+  }
+  const { told: _, ...rest } = frame;
+  return rest;
 }
 
 // A refused music frame as a connection that does not speak `music_limit` reads it: `limit_reached` with no word of which limit.

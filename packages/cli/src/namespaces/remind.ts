@@ -354,7 +354,7 @@ export const remindAdd = defineCommand(
     namespace: "remind",
     action: "add",
     summary: "Remind the person at a time, once or repeating: a notification and a message, nothing to sign.",
-    description: `It runs nothing and sends nothing to anyone: say it is set at once. More is a routine (sylo schedule). To tell them how something stands then: sylo ledger hold --in. Text: one line, up to ${MAX_REMINDER_TEXT} characters, in their words. At most ${MAX_REMINDERS}. One command is the whole pattern. "Every 2 hours" is --every 2h alone. An hour they said with no am or pm goes bare (--at 8, or --at 2026-10-24T8 for a day): read in waking hours, 8 am to 10 pm. Say the time the answer gives. A repeat with no time of day (the 5th of every month): leave --at out, it is ${DEFAULT_WORDS}; never ask for a time.`,
+    description: `It runs nothing and sends nothing to anyone: say it is set at once. Work done once then (a check): sylo ledger hold --in or --at (waits for a device). Work that repeats: a routine (sylo schedule). Text: one line, up to ${MAX_REMINDER_TEXT} characters, in their words. At most ${MAX_REMINDERS}. One command is the whole pattern. "Every 2 hours" is --every 2h alone. An hour they said with no am or pm goes bare (--at 8, or --at 2026-10-24T8 for a day): read in waking hours, 8 am to 10 pm. Say the time the answer gives. A repeat with no time of day (the 5th of every month): leave --at out, it is ${DEFAULT_WORDS}; never ask for a time.`,
     gate: "write",
     flags: ADD_FLAGS,
     output: { maxChars: 1400 },
@@ -381,7 +381,7 @@ export const remindAdd = defineCommand(
       const said = `${sayings(defaulted, bare)}${windowSaid}`;
       return added.already === true
         ? `Already set, so nothing was added: ${set}. id ${added.id}.`
-        : `Reminder set for ${set}. A notification and a message with these words come then; nothing needs a tap. It reads and writes nothing; work at a time (a summary, a check) is a routine: sylo schedule. Name the day as written here.${said}${againstSaid(added.against)} id ${added.id}.`;
+        : `Reminder set for ${set}. A notification and a message with these words come then; nothing needs a tap. It reads and writes nothing; work done once then (a summary, a check) is sylo ledger hold --in or --at, which waits while every device is away, and work that repeats is a routine: sylo schedule. Name the day as written here.${said}${againstSaid(added.against)} id ${added.id}.`;
     }
     switch (added.reason) {
       case "full":

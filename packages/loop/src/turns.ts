@@ -377,6 +377,8 @@ export interface WorkLedgerHost {
     readonly loneSession?: true;
     /** Lab: the question asks the plan filed open, closed answered now that the reply was spoken. */
     readonly answeredAsks?: readonly string[];
+    /** Its reply was spoken. */
+    readonly spoken?: boolean;
   }): Promise<void>;
 }
 
@@ -6380,6 +6382,7 @@ export class ChatTurns<C> {
         thread: this.#thread,
         ...(asked.length > 0 ? { asked } : {}),
         ...(answered.length > 0 ? { answeredAsks: answered } : {}),
+        spoken,
         loneSession: true as const,
       });
     } catch (error) {

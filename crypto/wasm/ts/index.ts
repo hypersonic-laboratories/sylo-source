@@ -2499,6 +2499,24 @@ export class SyloCrypto {
     }));
   }
 
+  /** A package part's header as a store of packages checks it with no key (crypto objects spec, rule 282; backend API spec, rule 162):
+   * `prefix` is the part's first 4096 bytes, or all of a shorter one, and `length` the whole part's. Refused as rule 48 refuses a header of
+   * the type `backup`, then `wrong_context` unless its context is exactly that of `account`'s part `part` of `package`. A prefix of any other
+   * length throws. It says nothing of who made the part, which only the signed manifest does. */
+  decodePackagePartHeader(input: {
+    readonly prefix: Uint8Array;
+    readonly length: number;
+    readonly account: Uint8Array;
+    readonly package: Uint8Array;
+    readonly part: number;
+  }): Result<{ readonly kid: Uint8Array; readonly headerLength: number }> {
+    const { prefix, length, account, part } = input;
+    return result(this.#call("object.decode_package_part_header", { prefix, length, account, package: input.package, part }), (results) => ({
+      kid: bytes(results.kid),
+      headerLength: number(results.headerLength),
+    }));
+  }
+
   /** Rule 79's idempotency key of use `n` (1 to 100) of an approval whose action's `idem` is `idem` (16 bytes): `H(T("sylo/v1/use", idem,
    * n))`, so the command handler never hashes it itself. */
   useKey(idem: Uint8Array, n: number): Uint8Array {

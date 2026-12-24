@@ -35,6 +35,8 @@ export interface AudioBackend {
   play(): void;
   pause(): void;
   seek(ms: number): void;
+  /** Lets go of what is loaded and takes it off the lock screen; the next `replace` and `activateLockScreen` start again. */
+  unload(): void;
   onStatus(listener: (status: BackendStatus) => void): () => void;
   /** The lock screen's, the notification's or a headset's next (true) and previous (false). */
   onRemote(listener: (next: boolean) => void): () => void;
@@ -258,6 +260,47 @@ export class MusicEngine {
     this.position = 0;
     this.needsApp = false;
     this.emit();
+  }
+
+  /**
+   * Songs that are not to be played any more (one moved into Locked, trashed, taken out of the library) leave the queue, and their held copies go. One that plays stops at once, and
+   * the next in the queue follows it as after a Next; one that was paused leaves nothing loaded, and Play starts the next.
+   */
+  leave(isGone: (track: MusicTrack) => boolean): void {
+    if (!this.queue.list().some(isGone)) {
+      return;
+    }
+    const wasGoing = this.status === "playing" || this.status === "loading";
+    const outcome = this.queue.remove(isGone);
+    if (outcome === "kept") {
+      this.refill();
+      this.emit();
+      return;
+    }
+    this.generation += 1;
+    this.own = undefined;
+    this.resumeAfterVoice = false;
+    const next = this.queue.current();
+    if (outcome === "next" && wasGoing && next !== undefined && this.deps.window.addressOf(next) !== undefined) {
+      this.startCurrent();
+      return;
+    }
+    this.tell("pause");
+    this.deps.backend.unload();
+    this.lockScreenOn = false;
+    if (next === undefined) {
+      this.clear();
+      return;
+    }
+    if (outcome === "next" && wasGoing) {
+      this.startCurrent();
+      return;
+    }
+    this.deps.backend.picture(undefined);
+    this.needsApp = false;
+    this.position = 0;
+    this.refill();
+    this.set({ status: "ended" });
   }
 
   /** Pauses the session until the returned release is called; the last release resumes it only if it was playing when the first began. */

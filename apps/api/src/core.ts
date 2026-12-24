@@ -248,10 +248,16 @@ export interface DecodedManifest {
   readonly by: Uint8Array;
 }
 
-/** A package part's header (crypto objects spec, rules 231 and 282), read with no key: its context, the key id its content key is wrapped to,
- * and where its sealed segments begin. */
+/** The part of a package an upload's blob id names, of the account it is stored under (backend API spec, rule 162). */
+export interface PartName {
+  readonly account: Uint8Array;
+  readonly package: Uint8Array;
+  readonly part: number;
+}
+
+/** A package part's header (crypto objects spec, rules 231 and 282), read with no key: the key id its content key is wrapped to, and where its
+ * sealed segments begin. */
 export interface DecodedPart {
-  readonly ctx: Readonly<Record<string, unknown>>;
   readonly kid: Uint8Array;
   readonly headerLength: number;
 }
@@ -332,9 +338,10 @@ export interface Core {
   decodeManifest(manifest: Uint8Array): CoreResult<DecodedManifest>;
   /**
    * A package part's header, read from its first bytes (`prefix`, its first 4096 or all of a shorter one) as the crypto objects spec's rule
-   * 236 reads a backup's own header, with rule 48's codes for an object of the type `backup`; `length` is the whole part's.
+   * 236 reads a backup's own header, with rule 48's codes for an object of the type `backup`, then `wrong_context` unless its context is
+   * exactly the part's `name` gives; `length` is the whole part's.
    */
-  decodePart(prefix: Uint8Array, length: number): CoreResult<DecodedPart>;
+  decodePart(prefix: Uint8Array, length: number, name: PartName): CoreResult<DecodedPart>;
   /** A package's file list (crypto objects spec, rule 286), read with no key as a store of packages checks one: how many files it names. */
   readPackageFileList(list: Uint8Array): CoreResult<{ readonly files: number }>;
   /** The key id of the signing key (`sign`) of an activation key object (crypto objects spec, rule 102); null when it doesn't decode. */

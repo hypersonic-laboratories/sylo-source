@@ -1,10 +1,10 @@
 // The library's rows in the object's own SQL: each track and playlist is one sealed record (scope `files`) beside content-free columns (version, size, media type, time,
 // whether the file is in Trash). What is decrypted lives in this instance's fields only, loaded once while the keys are held, and is never in module scope.
 import type { MusicTrack, Playlist, PlaylistRecord, TrackRecord } from "@sylo/protocol/client/music";
-import type { RecordCopies } from "../sealed-store.ts";
+import { type PutAgain, type RecordCopies, SealedStoreLocked } from "../sealed-store.ts";
 import type { SyloKeys } from "../sylo-keys.ts";
-import { decodePlaylist, encodePlaylist, playlistContext } from "./playlist-record.ts";
-import { decodeTrack, encodeTrack, trackContext } from "./track-record.ts";
+import { decodePlaylist, encodePlaylist, PLAYLIST_KIND, playlistContext } from "./playlist-record.ts";
+import { decodeTrack, encodeTrack, TRACK_KIND, trackContext } from "./track-record.ts";
 
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS music_tracks (
@@ -74,6 +74,45 @@ export class MusicStore {
     this.#host = host;
     this.#sql = host.storage.sql;
     this.#sql.exec(SCHEMA);
+    // A record's versions at the backend can be other than the row says: one that came out of Locked, or that was removed and added again, follows a delete that may have found nothing.
+    host.copies?.remakes?.("files", TRACK_KIND, (id, held) => this.#trackAgain(id, held));
+    // A playlist's follows one that never went, set aside because no key held opened it.
+    host.copies?.remakes?.("files", PLAYLIST_KIND, (id, held) => this.#playlistAgain(id, held));
+  }
+
+  #needLoaded(): void {
+    if (!this.holds()) {
+      throw new SealedStoreLocked();
+    }
+    this.load();
+  }
+
+  #trackAgain(id: string, held: number): ReturnType<PutAgain> {
+    this.#needLoaded();
+    const entry = this.#tracks.get(id);
+    if (entry === undefined) {
+      return undefined;
+    }
+    const version = held + 1;
+    const ctx = trackContext(id, version);
+    const envelope = this.#host.keys.seal(ctx, encodeTrack(entry.record));
+    this.#sql.exec("UPDATE music_tracks SET version = ?, sealed = ? WHERE id = ?", version, envelope.slice().buffer, id);
+    this.#tracks.set(id, { ...entry, version });
+    return { ctx, envelope };
+  }
+
+  #playlistAgain(id: string, held: number): ReturnType<PutAgain> {
+    this.#needLoaded();
+    const entry = this.#lists.get(id);
+    if (entry === undefined) {
+      return undefined;
+    }
+    const version = held + 1;
+    const ctx = playlistContext(id, version);
+    const envelope = this.#host.keys.seal(ctx, encodePlaylist(entry.record));
+    this.#sql.exec("UPDATE music_playlists SET version = ?, sealed = ? WHERE id = ?", version, envelope.slice().buffer, id);
+    this.#lists.set(id, { ...entry, version });
+    return { ctx, envelope };
   }
 
   holds(): boolean {
@@ -145,10 +184,10 @@ export class MusicStore {
     return this.#lists.get(id);
   }
 
-  /** Keeps a track at its next version: sealed, with its copy queued for the backend in the same transaction. */
-  putTrack(id: string, record: TrackRecord, file: { readonly size: number; readonly media: string }): TrackEntry {
+  /** Keeps a track at its next version (the one after `last`, for a record that was deleted): sealed, with its copy queued for the backend in the same transaction. */
+  putTrack(id: string, record: TrackRecord, file: { readonly size: number; readonly media: string }, last = 0): TrackEntry {
     const before = this.#tracks.get(id);
-    const version = (before?.version ?? 0) + 1;
+    const version = (before?.version ?? last) + 1;
     const context = trackContext(id, version);
     const sealed = this.#host.keys.seal(context, encodeTrack(record));
     this.#host.storage.transactionSync(() => {
@@ -196,7 +235,7 @@ export class MusicStore {
     return done;
   }
 
-  /** Whether the file is in Trash. Needs no key: the clear column is all it writes. */
+  /** Whether the file is in Trash, or in Locked with a track that could not go in with it. Needs no key: the clear column is all it writes. */
   setHidden(id: string, hidden: boolean): TrackEntry | undefined {
     const before = this.#tracks.get(id);
     this.#sql.exec("UPDATE music_tracks SET hidden = ? WHERE id = ?", hidden ? 1 : 0, id);

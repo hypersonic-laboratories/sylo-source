@@ -1,5 +1,6 @@
 // A routine ask reaches the routine, in workerd: the intake call is given the titles of the person's routines (`RoutineDesk.titles`), so "Run my
-// Heads-up now" is an "answer" and not a task, and the turn's own model runs it with `sylo schedule run` (`ownersTurn` holds on this path).
+// Heads-up now" is an "answer" and not a task, and the turn's own model runs it with `sylo schedule run` (`ownersTurn` holds on this path),
+// and a hold set for a time (`sylo ledger hold --in`) runs it once then.
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import type { StreamFn } from "@sylo/loop/agent-run";
@@ -23,6 +24,7 @@ const ANSWER = "Your heads-up: nothing needs you today.";
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.useRealTimers();
   model.streamFn = undefined;
 });
 
@@ -121,6 +123,13 @@ function nowRuns(name: string): Promise<Record<string, SqlStorageValue>[]> {
   return runInDurableObject(stubOf(name), (_instance, state) => state.storage.sql.exec("SELECT * FROM routine_runs WHERE kind = 'now'").toArray());
 }
 
+/** The alarm, run now: a hold that fell due starts its turn from it. */
+function ring(name: string): Promise<void> {
+  return runInDurableObject(stubOf(name), async (instance) => {
+    await instance.alarm();
+  });
+}
+
 describe("the routines the intake call is given, in your Sylo's object", { timeout: FLOW_MS }, () => {
   it("names a kept routine in the lab intake input, and the turn's model then runs it now: a run of kind now is queued", async () => {
     const world = await setUp();
@@ -180,5 +189,43 @@ describe("the routines the intake call is given, in your Sylo's object", { timeo
     world.device.send({ type: "send", clientMessageId: "after", text: "and now?" });
     await vi.waitFor(() => expect(intake.calls.length).toBeGreaterThan(stopped), { timeout: WAIT_MS });
     expect(userTexts(intake.calls.slice(stopped)).join("\n")).toContain(routinesBlock(["Morning plan"]));
+  });
+
+  it("runs a kept routine once, two minutes from now: the hold set for then wakes the chat, and the woken turn starts the run", async () => {
+    const world = await setUp();
+    const replies: Scripted[] = [...drafting("Heads-up", later())];
+    const conversation = scriptedModel(replies);
+    const held = Promise.withResolvers<void>();
+    const task = scriptedModel([{ text: [ANSWER], hold: held.promise }]);
+    model.streamFn = wired(intakeModel(), conversation, task);
+    const routine = await signed(world, conversation, "Set up a routine");
+
+    replies.push(
+      { commands: ["sylo ledger hold --until 'two minutes pass' --then 'run their Heads-up once' --in 2m"] },
+      { text: ["I'll run it in two minutes."] },
+      { commands: [`sylo schedule run --id ${routine.routine}`, "sylo ledger close --id h1"] },
+      { text: ["Started it."] },
+    );
+    const before = conversation.calls.length;
+    world.device.send({ type: "send", clientMessageId: "once", text: "Run my Heads-up once in 2 minutes" });
+    await vi.waitFor(() => expect(messagesOf(world.device)).toContain("I'll run it in two minutes."), { timeout: WAIT_MS });
+    // Nothing runs before its time.
+    await ring(world.person.name);
+    expect(await nowRuns(world.person.name)).toHaveLength(0);
+    expect(conversation.calls.length).toBe(before + 2);
+
+    vi.setSystemTime(Date.now() + 2 * MINUTE + 5000);
+    await ring(world.person.name);
+    await vi.waitFor(async () => expect(await nowRuns(world.person.name)).toHaveLength(1), { timeout: WAIT_MS });
+    await vi.waitFor(() => expect(messagesOf(world.device)).toContain("Started it."), { timeout: WAIT_MS });
+    held.resolve();
+    await ring(world.person.name);
+    await vi.waitFor(() => expect(messagesOf(world.device)).toContain(ANSWER), { timeout: WAIT_MS });
+    // Once: the run's row is gone with its answer, the hold is closed, and the next alarm starts no second one.
+    await vi.waitFor(async () => expect(await nowRuns(world.person.name)).toHaveLength(0), { timeout: WAIT_MS });
+    const ran = task.calls.length;
+    await ring(world.person.name);
+    expect(await nowRuns(world.person.name)).toHaveLength(0);
+    expect(task.calls.length).toBe(ran);
   });
 });

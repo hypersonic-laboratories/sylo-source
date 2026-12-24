@@ -152,12 +152,9 @@ describe("a song's copy and the conversation in one outbox", () => {
     });
   });
 
-  it.each([
-    { isKept: true, isApplied: true, isAccompanied: true },
-    { isKept: false, isApplied: true, isAccompanied: true },
-    { isKept: false, isApplied: false, isAccompanied: true },
-    { isKept: false, isApplied: false, isAccompanied: false },
-  ])(
+  it.each(
+    [true, false].flatMap((isKept) => [true, false].flatMap((isApplied) => [true, false].map((isAccompanied) => ({ isKept, isApplied, isAccompanied })))),
+  )(
     "a song removed while its changeset is unanswered leaves nothing at the backend (kept before $isKept, applied $isApplied, beside another $isAccompanied)",
     async (each) => {
       await inWorld(async (world) => {
@@ -186,6 +183,55 @@ describe("a song's copy and the conversation in one outbox", () => {
       });
     },
   );
+
+  it("a song's delete the backend refuses with another version at every try waits on its own, is never dropped, and holds up no other song", async () => {
+    await inWorld(async (world) => {
+      const { outbox, copies } = world.store;
+      const post = await reaching(world, "files");
+      const posts: Posted[][] = [];
+      let version = 5;
+      // Another hand moves the first song's record on between one try and the next.
+      const moving: PostChangeset = async (body) => {
+        const changes = changesOf(body);
+        posts.push(changes);
+        const index = changes.findIndex((change) => change.id === FILE(1));
+        version += 1;
+        return index < 0 ? post(body) : { ok: false, status: 409, code: "version_conflict", conflicts: [{ index, version }] };
+      };
+      const songs = (): string[] => held(world, "files").filter((record) => record.startsWith("fA"));
+      song(world, FILE(1), 1);
+      expect(await sendOutbox(outbox, post, undefined, "files")).toBe("drained");
+      copies.drop(trackContext(FILE(1), 1));
+      song(world, FILE(2), 1);
+      // Added again since: its put is not sent ahead of the delete it follows.
+      song(world, FILE(1), 3);
+      expect(await sendOutbox(outbox, moving, undefined, "files", 0)).toBe("drained");
+      expect(posts.map((changes) => changes.map((change) => `${change.op} ${change.id === FILE(1) ? 1 : 2}`))).toEqual([
+        ["delete 1", "put 2"],
+        ["delete 1", "put 2"],
+        ["put 2"],
+        ["delete 1"],
+      ]);
+      expect(songs()).toEqual([`${FILE(1)} 1`, `${FILE(2)} 1`]);
+
+      // Before its wait is over what came meanwhile goes without it, and then it is asked once, after that.
+      const due = () => outbox.due("files") ?? 0;
+      for (const [n, now] of [[3, () => due() - 1] as const, [4, due] as const, [5, due] as const]) {
+        posts.length = 0;
+        song(world, FILE(n), 1);
+        const isDue = now() >= due();
+        expect(await sendOutbox(outbox, moving, undefined, "files", now())).toBe("drained");
+        expect(posts.map((changes) => changes.map((change) => change.id))).toEqual([[FILE(n)], ...(isDue ? [[FILE(1)]] : [])]);
+      }
+      expect(outbox.pending("files")).toBe(2);
+
+      // The record rests: told the version it is at, the delete goes at the try after, and the put behind it.
+      expect(await sendOutbox(outbox, post, undefined, "files", due())).toBe("drained");
+      expect(await sendOutbox(outbox, post, undefined, "files", due())).toBe("drained");
+      expect(songs()).toEqual([`${FILE(1)} 3`, ...[2, 3, 4, 5].map((n) => `${FILE(n)} 1`)]);
+      expect(outbox.size()).toBe(0);
+    });
+  });
 
   it("a song the plan's room refuses is parked, its later version behind it, and both go in order once there is room", async () => {
     await inWorld(async (world) => {
@@ -363,6 +409,42 @@ describe("a change that waited past the turn of its scope's epoch", () => {
       expect(outbox.setAside()).toBe(1);
       expect(outbox.size()).toBe(1);
       expect(outbox.emptyFor(() => true)).toBe(true);
+    });
+  });
+
+  it("is offered again, once for each time keys come, and goes when one of them opens it", async () => {
+    await inWorld(async (world) => {
+      await say(world, 1);
+      const intent = await turned(world, false);
+      const post = strict(world, (body) => world.reach.changeset(intent, body));
+      const { outbox } = world.store;
+      expect(await sendOutbox(outbox, post)).toBe("drained");
+      expect(outbox.setAside()).toBe(1);
+
+      // Another session of the new epoch alone opens nothing older.
+      const open = async (scopes: { scope: string; epoch: number }[]): Promise<void> => {
+        const frame = world.person.session(world.keys.activationKey, { scopes });
+        const opened = await world.keys.openSession(
+          decodeBase64url(frame.intent) ?? new Uint8Array(),
+          decodeBase64url(frame.sealedKeys) ?? new Uint8Array(),
+          async () => world.person.heads,
+        );
+        expect(opened).toMatchObject({ ok: true });
+      };
+      const [core, now] = [world.person.current("core"), world.person.current("conversation")];
+      await open([now, core]);
+      outbox.reach("session");
+      expect(outbox.pending("session")).toBe(0);
+      expect(outbox.setAside()).toBe(0);
+
+      await open([{ scope: "conversation", epoch: 1 }, now, core]);
+      outbox.reach("files");
+      expect(outbox.pending("session")).toBe(0);
+      outbox.reach("session");
+      expect(outbox.pending("session")).toBe(1);
+      expect(await sendOutbox(outbox, post)).toBe("drained");
+      expect(held(world, "conversation")).toHaveLength(1);
+      expect(outbox.size()).toBe(0);
     });
   });
 });

@@ -31,6 +31,7 @@ import {
   encodeLockInfo,
   LOCK_INFO_ID,
   type LockedRecord,
+  lockedBesideContext,
   lockedInnerContext,
   lockInfoContext,
   textOf,
@@ -93,7 +94,10 @@ export interface LockSeams {
   readonly gone: (id: string) => boolean;
   /** Tells every connection of the person a file or folder is gone from the plain list (it is in Locked now) or is there (it came out). */
   readonly tellGone: (id: string) => void;
-  readonly tellFile: (id: string, record: FileRecord) => void;
+  /** `beside`: what `beside` gave for the file when it went in. */
+  readonly tellFile: (id: string, record: FileRecord, beside: Uint8Array | undefined) => void;
+  /** What another desk keeps of a plain file (a song's track), as bytes that go into Locked with it and come out with it; that desk lets go of its own at `tellGone`. */
+  readonly beside: (id: string) => Uint8Array | undefined;
   readonly tellFolder: (id: string) => void;
   /** Counts one request to open Locked against the account's day; false at the limit. */
   readonly opening: () => boolean;
@@ -145,6 +149,10 @@ interface Prepared {
   readonly plaintext: Uint8Array;
   readonly columns: { readonly bytes: number; readonly class: "files" | "photos" } | undefined;
   readonly old: readonly string[];
+  /** Whether what was sealed of the file from another desk is still what that desk keeps. */
+  readonly isAsKept?: () => boolean;
+  /** What another desk kept of the file, sealed under its item key: written to the row with the record, or taken out of it by a move out. */
+  readonly beside?: Uint8Array;
   readonly after: () => void;
 }
 
@@ -190,6 +198,12 @@ const zeros = (bytes: Uint8Array, length: number): Uint8Array => {
   padded.set(bytes);
   return padded;
 };
+
+const sameBytes = (one: Uint8Array | undefined, other: Uint8Array | undefined): boolean =>
+  one === undefined || other === undefined ? one === other : one.length === other.length && one.every((byte, index) => byte === other[index]);
+
+/** Every blob a locked item's record names. */
+const blobsOf = ({ pieces, words, thumb }: LockedRecord): string[] => [...pieces, ...[words, thumb].filter((blob) => blob !== undefined)];
 
 export class LockDesk {
   readonly #seams: LockSeams;
@@ -412,14 +426,14 @@ export class LockDesk {
     return back.length === plaintext.length && read.every((byte, index) => byte === digest[index]) ? { blob, digest, length: plaintext.length } : "unavailable";
   }
 
-  /** Swaps every prepared record in one transaction. A row that changed since it was read refuses the whole move, so none is half done. */
+  /** Swaps every prepared record in one transaction. A row, or a song, that changed since it was read refuses the whole move, so none is half done and no change is lost. */
   async #commit(intent: LiveIntent, prepared: readonly Prepared[], stored: readonly string[]): Promise<LockResult> {
     try {
       // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: the swap of every record is one transaction, so its checks and writes stay in one callback.
       this.#seams.rows.atomic(() => {
         for (const item of prepared) {
           const now = this.#stored(item.id);
-          if (now === undefined || now.version !== item.base) {
+          if (now === undefined || now.version !== item.base || item.isAsKept?.() === false) {
             throw new Changed();
           }
           const version = now.synced ? now.version + 1 : now.version;
@@ -430,6 +444,7 @@ export class LockDesk {
             this.#seams.rows.revised(item.id, version, sealed);
           } else {
             this.#seams.rows.revisedAs(item.id, version, sealed, item.columns);
+            this.#seams.rows.setBeside(item.id, item.beside);
           }
           this.#seams.rows.markGone(item.old.map((blob) => `${LOCK_OLD}${item.id}:${blob}`));
         }
@@ -627,6 +642,15 @@ export class LockDesk {
     }
   }
 
+  /** What another desk keeps of the file, padded and sealed under its item key. */
+  #besideSealed(id: string, to: Target, ik: Uint8Array, kept: Uint8Array): Uint8Array {
+    const sealed = this.#ports.core.seal({ ik, lock: to.lock, item: id, kid: to.kid, ctx: { ...lockedBesideContext(id) }, plaintext: padForBlob(kept) });
+    if (!sealed.ok) {
+      throw new Error("seal refused");
+    }
+    return sealed.sealed;
+  }
+
   // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: one in-place re-seal holds the item key and the blobs it stored across its steps, so a refusal at any step deletes exactly those and no more.
   async #prepareFileIn(
     intent: LiveIntent,
@@ -674,16 +698,17 @@ export class LockDesk {
         digests.push(put.digest);
         size += put.length;
       }
-      const extra = async (blob: string | undefined): Promise<string | LockCode | undefined> => {
-        if (blob === undefined) {
+      const extra = async (plaintext: Uint8Array | undefined): Promise<string | LockCode | undefined> => {
+        if (plaintext === undefined) {
           return undefined;
         }
-        const bytes = padForBlob(await this.#seams.readBlob(intent, blob));
+        const bytes = padForBlob(plaintext);
         const put = await this.#store(intent, stored, (next) => seal(next, bytes));
         return typeof put === "string" ? put : put.blob;
       };
-      const words = await extra(plain.words?.blob);
-      const thumb = await extra(plain.thumb?.blob);
+      const words = await extra(plain.words && (await this.#seams.readBlob(intent, plain.words.blob)));
+      const thumb = await extra(plain.thumb && (await this.#seams.readBlob(intent, plain.thumb.blob)));
+      const kept = this.#seams.beside(id);
       for (const each of [words, thumb]) {
         if (each !== undefined && !stored.includes(each)) {
           return { code: each as LockCode };
@@ -712,6 +737,7 @@ export class LockDesk {
       if (!innerSealed.ok) {
         throw new Error("seal refused");
       }
+      const beside = kept === undefined ? undefined : this.#besideSealed(id, to, ik, kept);
       // the sealed bytes the backend holds: each piece's padded, inner-sealed length (read back above), and the digest of the digests
       const joined = new Uint8Array(digests.length * 32);
       for (const [index, digest] of digests.entries()) {
@@ -735,6 +761,8 @@ export class LockDesk {
         plaintext: encodeLocked(record),
         columns: { bytes: record.size, class: "files" },
         old,
+        isAsKept: () => sameBytes(this.#seams.beside(id), kept),
+        ...(beside === undefined ? {} : { beside }),
         after: () => this.#seams.tellGone(id),
       };
     } finally {
@@ -924,7 +952,6 @@ export class LockDesk {
   }
 
   /** Deletes locked items by id: the object needs no key, since the outer form names the blobs. Ids that are not locked are left to the desk's own delete. */
-  // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: one move holds its checks, the blobs it stored and its journal marks across steps, so a refusal at any step undoes exactly those.
   async remove(items: readonly string[]): Promise<LockResult> {
     const intent = await this.#seams.intent();
     if (intent === undefined) {
@@ -936,7 +963,7 @@ export class LockDesk {
         return refuse("not_found");
       }
       const record = found.record;
-      const blobs = [...record.pieces, ...(record.words === undefined ? [] : [record.words]), ...(record.thumb === undefined ? [] : [record.thumb])];
+      const blobs = blobsOf(record);
       const folder = found.stored.kind === "folder";
       if (!(await this.#seams.deleteRecord(intent, id, found.stored, folder ? "folder" : "file"))) {
         return refuse("unavailable");
@@ -1452,6 +1479,11 @@ export class LockDesk {
     if (typeof words === "string" || typeof thumb === "string") {
       return { code: (typeof words === "string" ? words : thumb) as LockCode };
     }
+    const kept = this.#seams.rows.beside(id);
+    const opened =
+      kept === undefined ? undefined : core.open({ ik, lock: target.lock, item: id, kid: target.kid, ctx: { ...lockedBesideContext(id) }, sealed: kept });
+    // One that does not open was left by an earlier stay in Locked, under a key that is gone: nothing of it can come back.
+    const beside = opened?.ok === true ? unpadFromBlob(opened.plaintext) : undefined;
     const { plainSize: _size, plainSha256: _digest, parent: _parent, pieceIds: _ids, pieceBytes: _bytes, ...rest } = inner as Record<string, unknown>;
     const out = {
       ...rest,
@@ -1477,8 +1509,8 @@ export class LockDesk {
       base: found.stored.version,
       plaintext: encoder.encode(JSON.stringify(record)),
       columns: { bytes: record.size, class: classOfMedia(record.media) },
-      old: [...outer.pieces, ...(outer.words === undefined ? [] : [outer.words]), ...(outer.thumb === undefined ? [] : [outer.thumb])],
-      after: () => this.#seams.tellFile(id, record),
+      old: blobsOf(outer),
+      after: () => this.#seams.tellFile(id, record, beside),
     };
   }
 }

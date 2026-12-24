@@ -461,6 +461,11 @@ interface Request {
   look?: AbortController | undefined;
   /** What a full device last said of it (capability `signin_hold`): content-free, never kept past this instance. `answering` is not taken back by a `needs_you`. */
   hold?: SigninHold;
+  /**
+   * A device asked the person for it (`needs_you` with `level`): it is theirs to answer until it ends, whatever another device says after, so the pod fills nothing in its place
+   * and no look in the mail that found nothing ends it. Kept with the request.
+   */
+  asked?: boolean;
   /** Your Sylo's own way to answer it, the look in the mail, has been tried or will not be: a device's word that it has no seed is then the person's to hear. Kept with the request. */
   mailOver?: boolean;
   /** A look by itself that a restart cut short was begun again, once (`SignIns.#afterRestart`): the next restart ends the request's look instead. Kept with the request. */
@@ -542,9 +547,10 @@ function madeLines(site: string): readonly [string, string] {
   return [`${said} The page as it is now:`, `${said} Observe the page to see it as it is now.`];
 }
 
-/** What a kept request brings back besides its offer: whether its look by itself was begun, ended and begun again after a restart. */
-function keptMail(kept: KeptRequest): Pick<Request, "autoTried" | "mailOver" | "lookResumed"> {
+/** What a kept request brings back besides its offer: whether its look by itself was begun, ended and begun again after a restart, and whether a device asked the person for it. */
+function keptState(kept: KeptRequest): Pick<Request, "autoTried" | "mailOver" | "lookResumed" | "asked"> {
   return {
+    ...(kept.asked === true ? { asked: true } : {}),
     ...(kept.autoTried === true ? { autoTried: true } : {}),
     ...(kept.mailOver === true ? { mailOver: true } : {}),
     ...(kept.lookResumed === true ? { lookResumed: true } : {}),
@@ -688,6 +694,8 @@ export class SignIns {
         readonly mail: boolean;
         /** Whether the look in the mail is over, or will not be (the level, the site, a rival, another look or the counts said no): nothing in the mail will answer the request. */
         readonly mailOver: boolean;
+        /** Whether a device asked the person for it (`signin_hold` `level`): their answer is waited for, whatever else comes to nothing. */
+        readonly asked: boolean;
         readonly state: SigninState;
         readonly origin: string;
         /** The origin of the page the request's field is on (its top), beside the field's frame's `origin`. */
@@ -709,6 +717,7 @@ export class SignIns {
           link: isLink(request.offer),
           mail: request.mail,
           mailOver: request.mailOver === true,
+          asked: request.asked === true,
           state: request.state,
           origin: request.offer.origin,
           top: request.offer.top,
@@ -904,11 +913,12 @@ export class SignIns {
           this.#end(request, how);
         }
       },
-      open: () => request.state === "open",
+      // (a device that asks the person has answered for the request: another login of theirs is not filled while they are asked for one)
+      open: () => request.state === "open" && request.asked !== true,
       vetoed: () => this.#vetoed(request),
     });
-    // A device's veto (`never_fill` or `vault_unreadable`) is final: a seal the pod made before it arrived is not used.
-    if (sealed === undefined || request.state !== "open" || this.#vetoed(request)) {
+    // A device's veto (`never_fill` or `vault_unreadable`) is final, and so is its ask of the person (`level`): a seal the pod made before either arrived is not used.
+    if (sealed === undefined || request.state !== "open" || request.asked === true || this.#vetoed(request)) {
       return false;
     }
     request.pod = true;
@@ -1257,7 +1267,7 @@ export class SignIns {
         submit: kept.submit,
         mail: kept.mail,
         after: kept.after,
-        ...keptMail(kept),
+        ...keptState(kept),
         state: "open",
       };
       if (kept.after !== undefined) {
@@ -1295,7 +1305,7 @@ export class SignIns {
   /**
    * A request whose look by itself was begun before a restart has no look now (the look is in memory) and no end coming. The look that was cut short is begun again, once and
    * with no second count (it reads the mail since the request's submit, so a code or link that came meanwhile is found). Otherwise the look is over and the attempt ends in the
-   * plain stop, as for a code no device holds a seed for (`#unlooked`).
+   * plain stop, as for a code no device holds a seed for (`#unlooked`), unless a device asked the person for it: their answer still comes.
    */
   async #afterRestart(request: Request): Promise<void> {
     if (request.state !== "open" || !request.mail || request.autoTried !== true || request.mailOver === true || request.look !== undefined) {
@@ -1307,7 +1317,9 @@ export class SignIns {
     request.mailOver = true;
     this.#persist();
     this.#parts.over?.(request.runId);
-    this.#owned(request, { kind: "unlooked" });
+    if (request.asked !== true) {
+      this.#owned(request, { kind: "unlooked" });
+    }
   }
 
   // The look that a restart cut short begins again, with the checks every look keeps (one at a time, not a rival's code); false when it cannot.
@@ -1349,6 +1361,7 @@ export class SignIns {
         ...(each.autoTried === true ? { autoTried: true } : {}),
         ...(each.mailOver === true ? { mailOver: true } : {}),
         ...(each.lookResumed === true ? { lookResumed: true } : {}),
+        ...(each.asked === true ? { asked: true } : {}),
       })),
       this.#time.now(),
     );
@@ -1445,6 +1458,8 @@ export class SignIns {
    * A veto is a `needs_you` of `never_fill` or `vault_unreadable`: the word of a device that will not look in the mail for the site, as its decline once was. It is
    * never let go for another device's word (`answering` included), it ends the request's look in the mail before any read or fill, no look begins after it, and no
    * later word takes it back.
+   * `level` puts the request to the person: another device's word that it cannot answer does not take that back (only a veto or the person's answer ends it), and it is noted under
+   * an `answering` too, for the pod.
    */
   hold(frame: SigninHoldFrame): void {
     const request = this.#requests.get(frame.requestId);
@@ -1452,7 +1467,7 @@ export class SignIns {
       return;
     }
     const veto = frame.state === "needs_you" && (frame.why === "never_fill" || frame.why === "vault_unreadable");
-    if (frame.state === "needs_you" && request.hold?.state === "answering" && !veto) {
+    if (frame.state === "needs_you" && !veto && this.#standsOver(request, frame.why === "level")) {
       return;
     }
     const said: SigninHold =
@@ -1472,6 +1487,16 @@ export class SignIns {
     this.#parts.over?.(request.runId);
   }
 
+  // Whether what a device said before stands over a `needs_you` that is no veto: one answers by itself, or asked the person (`asks`: this word does). The ask is kept at once, as a
+  // restart must not forget that the person is being asked.
+  #standsOver(request: Request, asks: boolean): boolean {
+    if (asks && request.asked !== true) {
+      request.asked = true;
+      this.#persist();
+    }
+    return request.hold?.state === "answering" || (request.asked === true && !asks);
+  }
+
   // Whether a device vetoed the request (see `hold`): kept on the request's hold, which no later word replaces.
   #vetoed(request: Request): boolean {
     return request.hold?.state === "needs_you" && (request.hold.why === "never_fill" || request.hold.why === "vault_unreadable");
@@ -1479,11 +1504,12 @@ export class SignIns {
 
   /**
    * What the full devices said of the task's open request, for its update: `undefined` before any word. A device without a seed for a code does not decide
-   * a request that offers the emailed code while your Sylo's own look in the mail is still to come or running: the look is another way to answer it.
+   * a request that offers the emailed code while your Sylo's own look in the mail is still to come or running: the look is another way to answer it. After a restart, before
+   * a device speaks again, a request the person was asked for still says so.
    */
   holdOf(runId: string): SigninHold | undefined {
     const request = this.#of(runId, "open").at(-1);
-    const said = request?.hold;
+    const said = request?.hold ?? (request?.asked === true ? ({ state: "needs_you", why: "level" } as const) : undefined);
     if (request === undefined || said === undefined || (said.why === "no_seed" && request.mail && request.mailOver !== true)) {
       return undefined;
     }

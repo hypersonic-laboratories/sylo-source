@@ -63,6 +63,7 @@ function rig() {
     play: () => calls.push("play"),
     pause: () => calls.push("pause"),
     seek: () => {},
+    unload: () => undefined,
     onStatus: (listener) => {
       status = listener;
       return () => {};

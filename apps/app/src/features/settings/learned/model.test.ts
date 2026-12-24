@@ -1,10 +1,11 @@
 // What your Sylo learned: lines gathered by kind newest first, the day each was learned, Forget's name, and a refusal a state.
+import { knowToldSchema } from "@sylo/protocol/client/know-how";
 import { describe, expect, it } from "vitest";
 
 import { DAY } from "../../things/time";
 
-import { type KnowHowLine, learnedGroups, learnedLabel, learnedWords, problemOf, problemWords, reflectedLabel, timeOf } from "./model";
-import { sampleLines, sampleReflected } from "./sample";
+import { type KnowHowLine, learnedGroups, learnedLabel, learnedWords, problemOf, problemWords, reflectedLabel, timeOf, toldRows } from "./model";
+import { sampleLines, sampleReflected, sampleTold } from "./sample";
 
 /** Times and dates use no-break spaces between their parts. */
 const plain = (text: string): string => text.replace(/\s/g, " ");
@@ -39,6 +40,31 @@ describe("the day a note was learned", () => {
     expect(timeOf("2026-10-22T09:41:00.000Z")).toBe(Date.parse("2026-10-22T09:41:00.000Z"));
     expect(timeOf(undefined)).toBeUndefined();
     expect(timeOf("not a time")).toBeUndefined();
+  });
+});
+
+describe("the standing instructions", () => {
+  it("are drawn in the order given, each with its words and the day it was said", () => {
+    const told = (id: number, daysAgo: number) => ({ id, text: `Rule ${id}.`, at: new Date(NOW - daysAgo * DAY).toISOString() });
+    const rows = toldRows([told(9, 0), told(7, 1), told(4, 3), told(2, 12)], NOW).map((row) => ({ ...row, said: plain(row.said) }));
+    expect(rows).toEqual([
+      { id: 9, text: "Rule 9.", said: "You said this today" },
+      { id: 7, text: "Rule 7.", said: "You said this yesterday" },
+      { id: 4, text: "Rule 4.", said: "You said this 3 days ago" },
+      { id: 2, text: "Rule 2.", said: "You said this Oct 10" },
+    ]);
+    expect(toldRows([], NOW)).toEqual([]);
+  });
+
+  it("have a sample the wire would take, newest first", () => {
+    const told = sampleTold(NOW);
+    expect(told.every((each) => knowToldSchema.safeParse(each).success)).toBe(true);
+    expect(told.map((each) => each.at)).toEqual(
+      told
+        .map((each) => each.at)
+        .sort()
+        .reverse(),
+    );
   });
 });
 

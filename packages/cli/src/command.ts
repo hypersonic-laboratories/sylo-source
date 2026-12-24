@@ -125,6 +125,11 @@ export interface Command<C> {
    * content-free, for the command line's outcome (`Outcome.shownFirst`) and the logs. Undefined: no call of this action asks so.
    */
   shownFirst?(flags: FlagValues): boolean;
+  /**
+   * An action of one of the person's apps that only reads as a fact of our own code, never on the app's word: what it runs is ours, or the host gives the app nothing to
+   * keep, change or send anything with (`CommandLine.appReads`). Absent for an app's action whose `read` is only what its manifest says, whatever its `gate`.
+   */
+  readonly onlyReads?: true;
 }
 
 /** A call of one action carried out as another's (`Command.route`): the target as `<namespace> <action>`, the words its flags are read from, and the text mended after. */

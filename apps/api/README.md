@@ -244,7 +244,8 @@ The service signature (rule 15), bundle heads (rules 21 and 22), request proofs 
 cancel statements (rule 87) and envelope headers (rule 35) are checked by the Rust crypto core, as WebAssembly, through `@sylo/crypto`
 (`crypto/wasm`), which also hashes Unlock Log entries and seals the backend's own: `src/core.ts` is the interface, `src/core-wasm.ts` the adapter
 and the only file that calls `@sylo/crypto`, one instance of the release build for the process, since these checks hold no person's keys. TypeScript
-runs no Sylo protocol crypto. A blob too large for one call is decoded from its first 4096 bytes and its whole length (`decodeEnvelopeHeader`); the
+runs no Sylo protocol crypto. A blob too large for one call is decoded from its first 4096 bytes and its whole length (`decodeEnvelopeHeader`),
+and a package part's header is read and held to the part its id names the same way (`decodePackagePartHeader`); the
 backend reads a stored blob's first payload bytes from the bucket to check a re-wrap's header the same way. The process won't start without the
 module, nor with the test build, nor with a core made for another environment than the one it checks under, nor with an Ed25519 public key in
 `SERVICE_KEYS`, `SESSION_TOKEN_KEYS` or `DEV_SIGN_IN_KEYS` that the core's own check refuses: the instance is that environment's verifier, so in

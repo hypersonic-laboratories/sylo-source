@@ -23,6 +23,11 @@ export function lockedInnerContext(id: string): RecordContext {
   return { use: "record", scope: "files", kind: id.startsWith("d") ? "folder" : "file", id, version: 1 };
 }
 
+/** The context of what another desk keeps of a file in Locked (Music, a song's track), sealed under the item's key as its inner record is, and never taken for it. */
+export function lockedBesideContext(id: string): RecordContext {
+  return { use: "record", scope: "files", kind: "track", id, version: 1 };
+}
+
 export function encodeLockInfo(record: LockInfoRecord): Uint8Array {
   return encoder.encode(JSON.stringify(lockInfoRecordSchema.parse(record)));
 }

@@ -50,6 +50,8 @@ function commandOf(app: InstalledPodApp, action: PodAppAction): Command<SyloCont
   };
   return {
     definition,
+    // A table's generated read is our own code. A `read` the manifest declares is the author's word: its server function may write, or reach a linked computer.
+    ...(action.from === "table" && action.kind === "read" ? { onlyReads: true as const } : {}),
     async run(flags, call) {
       const apps = call.ctx.podApps;
       if (apps === undefined) {

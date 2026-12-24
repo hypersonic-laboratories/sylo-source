@@ -104,6 +104,24 @@ export const playlistRecordSchema = z.strictObject({
 });
 export type PlaylistRecord = z.infer<typeof playlistRecordSchema>;
 
+/** How many songs on each side a locked song's place in a playlist is found again by: enough for an album that goes in and comes out one song at a time. */
+export const LOCKED_SONG_NEAR = 40;
+const near = z.array(fileId).max(LOCKED_SONG_NEAR);
+
+/**
+ * What is kept of a song while its file is in Locked, sealed under the item's own key beside the file (no frame carries it): its track, with the version its record had, and each
+ * place it had in a playlist, as how many songs came before it and the nearest on each side, nearest first.
+ */
+export const lockedSongSchema = z.strictObject({
+  v: z.literal(1),
+  track: trackRecordSchema,
+  version: z.int().min(1),
+  size: z.int().min(0),
+  media: text(255),
+  places: z.array(z.strictObject({ list: playlistId, at: z.int().min(0), before: near, after: near })),
+});
+export type LockedSong = z.infer<typeof lockedSongSchema>;
+
 export const playlistSchema = z.strictObject({ id: playlistId, name: text(400), tracks: z.array(fileId).max(MAX_PLAYLIST_TRACKS), at: z.int().min(0) });
 export type Playlist = z.infer<typeof playlistSchema>;
 

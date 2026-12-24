@@ -1434,6 +1434,8 @@ export type ChatEvent =
       readonly opId: string;
       readonly lines: KnowHowFrame["lines"];
       readonly reflected?: string;
+      /** The person's standing instructions, newest first; absent from a server that doesn't send them, or couldn't read them. */
+      readonly told?: NonNullable<KnowHowFrame["told"]>;
       readonly code?: NonNullable<KnowHowFrame["code"]>;
     }
   /**
@@ -5411,13 +5413,8 @@ export class ChatSession {
     } else if (frame.type === "client_log_page") {
       this.#events.push({ kind: "client_log_page", opId: frame.opId, entries: frame.entries, more: frame.more });
     } else if (frame.type === "know_how") {
-      this.#events.push({
-        kind: "know_how",
-        opId: frame.opId,
-        lines: frame.lines,
-        ...(frame.reflected === undefined ? {} : { reflected: frame.reflected }),
-        ...(frame.code === undefined ? {} : { code: frame.code }),
-      });
+      const { type: kind, ...answer } = frame;
+      this.#events.push({ kind, ...answer });
     } else {
       this.#events.push({ kind: "journal_result", opId: frame.opId, outcome: "refused", code: frame.code });
     }

@@ -1357,18 +1357,18 @@ describe("the outbox and a note's changes: none is dropped, and none is sent for
       backend,
       async (world) => {
         await change(world);
-        // A message in the same changeset is dropped by that refusal, as it always was.
+        // A message in the same changeset waits for the turn to be known here, and goes at the next try.
         await world.store.transcript.admit({ from: "person", text: "Sealed to the old epoch too", clientMessageId: "c-2" }, 3500);
       },
       (world) => world.script.push({ ok: false, status: 400, code: "wrong_epoch" }),
       async (world, outcomes) => {
-        expect(outcomes).toEqual(["drained"]);
-        expect(sent(world)).toEqual([[first, "put message v1"], [first]]);
+        expect(outcomes).toEqual(["held", "drained"]);
+        expect(sent(world)).toEqual([[first, "put message v1"], ["put message v1"], [first]]);
         if (first.startsWith("put")) {
-          expect(world.posted[1]?.changes[0]?.envelope).not.toBe(world.posted[0]?.changes[0]?.envelope);
+          expect(world.posted[2]?.changes[0]?.envelope).not.toBe(world.posted[0]?.changes[0]?.envelope);
         }
         expect(atBackend(backend)).toEqual(held);
-        expect(backend.recordsOf(person).filter((record) => record.kind === "message")).toHaveLength(1);
+        expect(backend.recordsOf(person).filter((record) => record.kind === "message")).toHaveLength(2);
       },
     );
   });
@@ -1488,8 +1488,8 @@ describe("the outbox and a note's changes: none is dropped, and none is sent for
   it("drops a changeset that carries no note's change when the backend can't log it or refuses it for good, as it always did", async () => {
     const backend = new TestBackend(person);
     await inStartedWorld(backend, async (world) => {
-      // `quota_exceeded` is not here: nothing is dropped for storage (`outbox.test.ts`).
-      for (const code of ["log_unavailable", "wrong_epoch"]) {
+      // `quota_exceeded` and `wrong_epoch` are not here: nothing is dropped for storage or for an epoch's turn (`outbox.test.ts`, `outbox-scopes-wire.test.ts`).
+      for (const code of ["log_unavailable", "invalid_request"]) {
         await world.store.transcript.admit({ from: "person", text: `After ${code}`, clientMessageId: `c-${code}` }, 1000);
         world.script.push({ ok: false, status: 400, code });
         expect(await world.send()).toBe("drained");

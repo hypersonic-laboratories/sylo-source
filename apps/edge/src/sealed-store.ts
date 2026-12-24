@@ -280,7 +280,7 @@ import { browsedRuns, type EdgeRunStore, type EndedRun, endedRuns, endedRunsBetw
 import { DocTotals, settleCatalog } from "./files/doc-totals.ts";
 import { type DocsState, type DocsStoreAccess, paddedLength } from "./files/docs-pad.ts";
 import { addDriveColumns } from "./files/drive-rows.ts";
-import { addAttachedMessage, addTrashColumns, FILE_SCHEMA, FILE_TABLES, FileRows } from "./files/file-rows.ts";
+import { addAttachedMessage, addBeside, addTrashColumns, FILE_SCHEMA, FILE_TABLES, FileRows } from "./files/file-rows.ts";
 import { drawId } from "./ids.ts";
 import { keptNoteIds } from "./kept-note-ids.ts";
 import { keptSylo } from "./literal-lines.ts";
@@ -495,9 +495,9 @@ function inLane(lane: OutboxLane): string {
 }
 
 /**
- * A change set aside: out of the queue for good, kept in the outbox and never dropped. The two marks stand in `parked_at`, past any time `unpark` offers a parked change
+ * A change set aside: out of the queue, kept in the outbox and never dropped. The two marks stand in `parked_at`, past any time `unpark` offers a parked change
  * at. `UNREADABLE` is a row this version can't read as a change, looked at again when the store is next opened, so a version that can read it sends it. `OUT_OF_REACH` is a
- * put sealed to an epoch that takes no more writes, which no key held here opens to seal it again.
+ * put sealed to an epoch that takes no more writes, which no key held here opens to seal it again: tried again with the keys that come (`Outbox.reach`).
  */
 const UNREADABLE = Number.MAX_SAFE_INTEGER;
 const OUT_OF_REACH = Number.MAX_SAFE_INTEGER - 1;
@@ -506,6 +506,14 @@ const OUT_OF_REACH = Number.MAX_SAFE_INTEGER - 1;
 function sendable(lane: OutboxLane): string {
   const parked = `SELECT scope, kind, record FROM outbox WHERE parked_at < ${OUT_OF_REACH}`;
   return `parked_at IS NULL AND ${inLane(lane)} AND (scope, kind, record) NOT IN (${parked})`;
+}
+
+/** How long what the backend didn't take waits after each try in a row, the last repeated: a lane, or one desk's change refused on its own. All within the idle tail. */
+export const OUTBOX_RETRY_MS: readonly number[] = Object.freeze([15_000, 30_000, 60_000, 120_000]);
+
+/** The wait after the `tries`th try in a row, from 1. */
+export function outboxRetryMs(tries: number): number {
+  return OUTBOX_RETRY_MS[Math.min(tries, OUTBOX_RETRY_MS.length) - 1] ?? 0;
 }
 
 /** A record change the backend hasn't taken yet: an envelope the outbox sends as a put, or the delete of one an erasure or a removal took back. */
@@ -551,7 +559,14 @@ function changeOf(change: OutboxChange): Record<string, unknown> {
 export interface RecordCopies {
   put(ctx: RecordContext, envelope: Uint8Array): void;
   drop(ctx: RecordContext): void;
+  /**
+   * Has `again` make a put of this kind again when the backend refused it for its version: it seals the record `id` as the desk keeps it now under the version after `held`, the
+   * one the backend holds, and answers that version's envelope; undefined when the desk keeps no such record. Without one, such a put is dropped.
+   */
+  remakes?(scope: string, kind: string, again: PutAgain): void;
 }
+
+export type PutAgain = (id: string, held: number) => { readonly ctx: RecordContext; readonly envelope: Uint8Array } | undefined;
 
 /** The kinds of the records this store writes. Fixed words, never content (backend API spec, rule 30). */
 export const recordKinds = {
@@ -1123,6 +1138,7 @@ export class SealedStore implements Store {
       addAttachedMessage,
       addDriveColumns,
       addTrashColumns,
+      addBeside,
       addArtifactTrash,
       addOutboxOp,
       addOutboxApart,
@@ -1232,12 +1248,16 @@ export class SealedStore implements Store {
       this.#todos,
       this.#journal.summaries,
       this.#journalItems,
+      records,
     );
     this.copies = {
       put: (ctx, envelope) => {
         records.send(ctx, envelope);
       },
       drop: (ctx) => records.dropCopy(ctx),
+      remakes: (scope, kind, again) => {
+        records.remakers.set(`${scope}/${kind}`, again);
+      },
     };
     this.outbox.opened(sealer);
   }
@@ -1660,6 +1680,8 @@ class Records {
   readonly sql: SqlStorage;
   readonly sealer: Sealer;
   readonly log: Log;
+  /** What makes a refused put of a desk's own kind again (`RecordCopies.remakes`), by scope and kind. */
+  readonly remakers = new Map<string, PutAgain>();
   #storeId: string;
 
   constructor(storage: DurableObjectStorage, sealer: Sealer, log: Log) {
@@ -1735,17 +1757,20 @@ class Records {
 
   /**
    * Takes back from the backend a record `ctx` sent, in the transaction that erased it. A put still waiting unsent goes: the backend never
-   * saw it. A put in a changeset already made and not yet answered goes too, so its words leave this storage at once; that changeset's body
-   * is then made again without it (`remake`), and since the body before may have been applied, the record's delete is queued after it.
+   * saw it, and the delete is of the version before it, when there was one. A put in a changeset already made and not yet answered goes too, so
+   * its words leave this storage at once; that changeset's body is then made again without it (`remake`), and since the body before may have
+   * been applied, the record's delete is queued after it, and made again after the version before when it was not (`Outbox.conflicted`).
    * Otherwise the backend may hold the record, and its delete is queued (backend API spec, rule 38). Answers the changeset a put was taken
    * out of, if one was.
    */
   forget(ctx: RecordContext): string | undefined {
     const put = "op = 'put' AND scope = ? AND kind = ? AND record = ?";
     const carried = this.sql.exec(`DELETE FROM outbox WHERE ${put} AND batch IS NOT NULL RETURNING batch`, ctx.scope, ctx.kind, ctx.id).toArray();
-    const unsent = this.sql.exec(`DELETE FROM outbox WHERE ${put} AND batch IS NULL RETURNING id`, ctx.scope, ctx.kind, ctx.id).toArray().length;
-    if (carried.length > 0 || unsent === 0) {
-      this.takeBack(ctx);
+    const unsent = this.sql.exec(`DELETE FROM outbox WHERE ${put} AND batch IS NULL RETURNING version`, ctx.scope, ctx.kind, ctx.id).toArray();
+    // The backend holds the version before the oldest put that never went; none, where that was the record's first.
+    const held = unsent.length === 0 ? ctx.version : Math.min(...unsent.map((row) => integer(row.version))) - 1;
+    if (held > 0) {
+      this.takeBack({ ...ctx, version: held });
     }
     return carried[0] === undefined ? undefined : string(carried[0].batch);
   }
@@ -7787,10 +7812,6 @@ function eraseDocument(records: Records, id: string, unloaded?: Set<string>): bo
   noteDocsOrphans(sql, [blobOf(body), blobOf(thumb)], Date.now());
   if (words !== undefined && words.copied !== null) {
     const ctx = artifactContext(string(words.record), integer(words.copied));
-    // A version is queued at each change of the words (`#copyWords`), so fewer puts waiting than versions queued means an earlier one was sent and the backend holds it.
-    const waiting = integer(
-      sql.exec("SELECT count(*) AS n FROM outbox WHERE op = 'put' AND scope = ? AND kind = ? AND record = ?", ctx.scope, ctx.kind, ctx.id).one().n,
-    );
     if (unloaded === undefined) {
       records.dropCopy(ctx);
     } else {
@@ -7798,14 +7819,6 @@ function eraseDocument(records: Records, id: string, unloaded?: Set<string>): bo
       if (batch !== undefined) {
         unloaded.add(batch);
       }
-    }
-    // `forget` takes an unsent put back as never seen by the backend, which is true of the first version alone: a record whose earlier version went and whose later one
-    // waits is held there still, at the version before the ones that wait, so its delete is queued here (once) after that version and the catalog never outlives the document.
-    const queued = sql
-      .exec("SELECT 1 FROM outbox WHERE op = 'delete' AND scope = ? AND kind = ? AND record = ? LIMIT 1", ctx.scope, ctx.kind, ctx.id)
-      .toArray();
-    if (queued.length === 0 && ctx.version > waiting) {
-      records.takeBack({ ...ctx, version: ctx.version - waiting });
     }
   }
   return new DocTotals(records.storage).around(id, () => {
@@ -9061,6 +9074,16 @@ export class Outbox {
   #sealer: Sealer | undefined;
   /** How many changes were set aside since `setAside` last said. */
   #aside = 0;
+  /** How often keys came or went since the store was opened, and that count when each lane's `OUT_OF_REACH` puts were last tried. */
+  #keysMoved = 0;
+  readonly #reached = new Map<OutboxLane, number>();
+  /**
+   * The changes of desks' records refused for their version and made again since the store was opened, by id (never reused), the one refused last at the end. Refused once, a
+   * change goes again where it stood. Refused again it is late: it goes alone, after everything else its lane holds, and from its third refusal not before `until`, which holds
+   * up nothing but its own record. A late change is its record's oldest, so nothing of the record is to go ahead of it: a changeset takes the oldest, and a delete takes out
+   * every put before it, sent or not (`Records.forget`).
+   */
+  readonly #madeAgain = new Map<number, { readonly refusals: number; readonly until: number }>();
   readonly #notes: Resettler;
   readonly #pages: Resettler;
   readonly #sources: Resettler;
@@ -9073,6 +9096,7 @@ export class Outbox {
   readonly #todos: Resettler;
   readonly #journalDays: Resettler;
   readonly #journalItems: Resettler;
+  readonly #records: Pick<Records, "remakers" | "send">;
 
   constructor(
     storage: DurableObjectStorage,
@@ -9084,6 +9108,7 @@ export class Outbox {
     todos: Resettler,
     journalDays: Resettler,
     journalItems: Resettler,
+    records: Pick<Records, "remakers" | "send">,
   ) {
     this.#storage = storage;
     this.#notes = kept.notes;
@@ -9098,6 +9123,7 @@ export class Outbox {
     this.#todos = todos;
     this.#journalDays = journalDays;
     this.#journalItems = journalItems;
+    this.#records = records;
   }
 
   /**
@@ -9106,6 +9132,9 @@ export class Outbox {
    */
   opened(sealer: Sealer): void {
     this.#sealer = sealer;
+    sealer.onKeysChanged?.(() => {
+      this.#keysMoved += 1;
+    });
     const { sql } = this.#storage;
     for (const row of sql.exec(`SELECT ${OUTBOX_COLUMNS} FROM outbox WHERE parked_at = ?`, UNREADABLE).toArray()) {
       if (readChange(row) !== undefined) {
@@ -9114,6 +9143,41 @@ export class Outbox {
     }
     const known = outboxLanes().map(inLane).join(" OR ");
     this.#aside += sql.exec(`UPDATE outbox SET parked_at = ? WHERE parked_at IS NULL AND NOT (${known}) RETURNING id`, UNREADABLE).toArray().length;
+  }
+
+  /**
+   * Seals again a lane's puts no key held opened (`OUT_OF_REACH`), as they are and at their versions, once for each time keys came: those that open now wait again where they
+   * stood, and the others stay aside, not reported again.
+   */
+  reach(lane: OutboxLane): void {
+    if (this.#reached.get(lane) === this.#keysMoved) {
+      return;
+    }
+    this.#reached.set(lane, this.#keysMoved);
+    const { sql } = this.#storage;
+    for (const { id } of sql.exec(`SELECT id FROM outbox WHERE parked_at = ? AND ${inLane(lane)} ORDER BY id`, OUT_OF_REACH).toArray()) {
+      const change = outboxChange(sql.exec(`SELECT ${OUTBOX_COLUMNS} FROM outbox WHERE id = ?`, id).one());
+      const sealed = this.#resealedOrLocked(change);
+      if (sealed.ok || sealed.code === "current") {
+        sql.exec("UPDATE outbox SET envelope = ?, parked_at = NULL WHERE id = ?", buffer(sealed.ok ? sealed.envelope : change.envelope), id);
+      }
+    }
+  }
+
+  #resealedOrLocked(change: OutboxChange): Resealed {
+    try {
+      return this.#resealed(change);
+    } catch (error) {
+      if (error instanceof SealedStoreLocked) {
+        return { ok: false, code: "no_keys" };
+      }
+      throw error;
+    }
+  }
+
+  /** A put sealed again to its scope's current epoch, or why not: `current` for one that is. Throws without a key that seals to that epoch. */
+  #resealed({ scope, kind, record, version, envelope }: OutboxChange): Resealed {
+    return this.#sealer?.reseal?.({ use: "record", scope, kind, id: record, version }, envelope) ?? { ok: false, code: "current" };
   }
 
   /**
@@ -9183,6 +9247,13 @@ export class Outbox {
     const waiting = (lane: OutboxLane) =>
       this.#storage.sql.exec(`SELECT 1 FROM outbox WHERE (parked_at IS NULL OR parked_at < ?) AND ${inLane(lane)} LIMIT 1`, OUT_OF_REACH).toArray().length > 0;
     return outboxLanes().every((lane) => !sends(lane) || !waiting(lane));
+  }
+
+  /** When the first of a lane's late changes (`#madeAgain`) may go again; undefined when none can be sent, one parked or set aside included. */
+  due(lane: OutboxLane): number | undefined {
+    const waits = (id: number) => this.#storage.sql.exec(`SELECT 1 FROM outbox WHERE id = ? AND ${sendable(lane)}`, id).toArray().length > 0;
+    const times = [...this.#madeAgain].flatMap(([id, { refusals, until }]) => (refusals > 1 && waits(id) ? [until] : []));
+    return times.length === 0 ? undefined : Math.min(...times);
   }
 
   /** How many changes are parked, out of the send queue until room is offered again (`unpark`). */
@@ -9280,7 +9351,8 @@ export class Outbox {
       const { sql } = this.#storage;
       const stale = sql.exec("SELECT id, op, scope, kind, record, version FROM outbox WHERE batch = ? AND retaken = 1 ORDER BY id", id).toArray();
       const kept = stale.filter((row) => {
-        if (isErasure(row)) {
+        // A desk's record's delete that took the place of its put (`Records.dropCopy`): the body before wrote that record, so its delete waits again too.
+        if (isErasure(row) || (row.op === "delete" && this.#keeper(row) === undefined)) {
           sql.exec("UPDATE outbox SET batch = NULL, retaken = 0 WHERE id = ?", integer(row.id));
           return true;
         }
@@ -9295,17 +9367,15 @@ export class Outbox {
   /**
    * The oldest changes of a lane not in a batch, at most `limit` of them and `maxBytes` of envelopes, and at least one when any wait. Once only changes
    * set apart wait, the oldest of them alone, unless it is an erased message's delete that may go with others (`together`): then the
-   * oldest such deletes, and nothing else.
+   * oldest such deletes, and nothing else. After all of those, the changes refused for their version again and again whose time has come at
+   * `now` (`#madeAgain`), one alone and each in its turn; a later change of such a record waits behind it.
    */
-  next(limit: number, maxBytes: number, lane: OutboxLane = "session"): OutboxChange[] {
+  next(limit: number, maxBytes: number, lane: OutboxLane = "session", now: number = Date.now()): OutboxChange[] {
     const changes: OutboxChange[] = [];
     let bytes = 0;
     const seen = new Set<string>();
-    const waiting = `SELECT ${OUTBOX_COLUMNS}, together FROM outbox WHERE batch IS NULL AND ${sendable(lane)}`;
-    // As many rows as a changeset may carry, not all that wait: what weeks without a send left is more than memory should hold at each changeset.
-    const ordinary = this.#storage.sql.exec(`${waiting} AND apart = 0 ORDER BY id LIMIT ?`, limit).toArray();
     let unread = 0;
-    for (const row of ordinary.length > 0 ? ordinary : this.#apart(waiting, limit)) {
+    for (const row of this.#turn(limit, lane, now)) {
       const change = readChange(row);
       if (change === undefined) {
         // Set aside where it stands: what is behind it doesn't wait for a version that can read it.
@@ -9325,7 +9395,23 @@ export class Outbox {
       bytes += size;
       changes.push(change);
     }
-    return changes.length === 0 && unread > 0 ? this.next(limit, maxBytes, lane) : changes;
+    return changes.length === 0 && unread > 0 ? this.next(limit, maxBytes, lane, now) : changes;
+  }
+
+  /** The rows whose turn it is in a lane, as `next` orders them: at most `limit`. */
+  #turn(limit: number, lane: OutboxLane, now: number): Row[] {
+    const every = `SELECT ${OUTBOX_COLUMNS}, together FROM outbox WHERE batch IS NULL AND ${sendable(lane)}`;
+    const late = [...this.#madeAgain].filter(([, { refusals }]) => refusals > 1);
+    const behind = `SELECT scope, kind, record FROM outbox WHERE id IN (${late.map(([id]) => id).join(", ")})`;
+    const waiting = late.length === 0 ? every : `${every} AND (scope, kind, record) NOT IN (${behind})`;
+    // As many rows as a changeset may carry, not all that wait: what weeks without a send left is more than memory should hold at each changeset.
+    const ordinary = this.#storage.sql.exec(`${waiting} AND apart = 0 ORDER BY id LIMIT ?`, limit).toArray();
+    if (ordinary.length > 0) {
+      return ordinary;
+    }
+    const apart = this.#apart(waiting, limit);
+    const ready = late.flatMap(([id, { until }]) => (until <= now ? [id] : []));
+    return apart.length > 0 ? apart : this.#late(every, ready);
   }
 
   /** Of the changes set apart, when no other waits: the oldest, alone, or with it the other deletes of erased messages that may go together. */
@@ -9335,6 +9421,17 @@ export class Outbox {
     // Only a delete is ever marked: it is asked of the row here all the same, so no put is sent beside another record's change by a mark.
     const shared = oldest[0]?.together === 1 && oldest[0].op === "delete";
     return shared ? sql.exec(`${waiting} AND together = 1 AND op = 'delete' ORDER BY id LIMIT ?`, limit).toArray() : oldest;
+  }
+
+  /** Of the late changes that may go, by their ids: the one refused longest ago that waits. */
+  #late(waiting: string, ids: readonly number[]): Row[] {
+    for (const id of ids) {
+      const row = this.#storage.sql.exec(`${waiting} AND id = ?`, id).toArray();
+      if (row.length > 0) {
+        return row;
+      }
+    }
+    return [];
   }
 
   /** Keeps a changeset's key and body with the changes it carries, before it is first sent. */
@@ -9353,12 +9450,13 @@ export class Outbox {
    * delete whose version did follow: then nothing is left there to delete, and it ends. The setting's is queued again the same way, and so
    * are an erasure's record and the delete of a message it took out, which ends too when the backend never held the message; those two
    * are set apart as they are queued again, each alone, so one the backend names at every try holds up nothing else and is asked once a
-   * try. Any other kind's leaves the outbox, and the changeset's other changes wait for one of their own. Throws without a key to seal a
+   * try. Any other kind's delete is made again after the version the backend holds, and its put by the desk that keeps it (`RecordCopies.remakes`)
+   * or, where none does, leaves the outbox; the changeset's other changes wait for one of their own. Throws without a key to seal a
    * note, the setting or an erasure again, changing nothing.
    */
-  conflicted(id: string, conflicts: readonly { readonly change: number; readonly version: number }[]): Refused {
+  conflicted(id: string, conflicts: readonly { readonly change: number; readonly version: number }[], now: number = Date.now()): Refused {
     return this.#storage.transactionSync(() => {
-      const became = conflicts.map((conflict) => this.#conflict(id, conflict.change, conflict.version));
+      const became = conflicts.map((conflict) => this.#conflict(id, conflict.change, conflict.version, now));
       this.#release(id);
       const kept = became.filter((one) => one === "kept" || one === "again").length;
       return { dropped: became.filter((one) => one === "dropped").length, kept, again: became.includes("again") };
@@ -9366,18 +9464,17 @@ export class Outbox {
   }
 
   /** One conflicting change of a changeset: `dropped`, `kept` (one never dropped, queued again), `again` (and it was sent apart before), or no change of it. */
-  #conflict(id: string, change: number, held: number): "dropped" | "kept" | "again" | undefined {
+  #conflict(id: string, change: number, held: number, now: number): "dropped" | "kept" | "again" | undefined {
     const { sql } = this.#storage;
     const row = sql.exec("SELECT op, scope, kind, record, version, apart, together FROM outbox WHERE id = ? AND batch = ?", change, id).toArray()[0];
     if (row === undefined) {
       return undefined;
     }
     const keeper = this.#keeper(row);
-    if (keeper === undefined) {
-      sql.exec("DELETE FROM outbox WHERE id = ?", change);
-      return "dropped";
-    }
     const follows = integer(row.version) === held + 1;
+    if (keeper === undefined) {
+      return this.#conflictOfDesk(change, row, follows ? undefined : held, now);
+    }
     // A put whose version followed can't conflict (rule 38): a backend that says so is asked again apart, and later, not at once. An
     // erasure's change is asked again apart whatever the answer: made again beside the others, one the backend names at every try (the
     // record moving on each time, or an answer that isn't true) would have each changeset it rides in refused, and the erasure's other
@@ -9393,13 +9490,48 @@ export class Outbox {
     return (apart || asItWas) && alone ? "again" : "kept";
   }
 
+  /** One conflicting change of a kind no part of this store keeps: made again (`#remade`), it goes at once, then after the rest, then when its own wait is over (`#madeAgain`). */
+  #conflictOfDesk(change: number, row: Row, held: number | undefined, now: number): "dropped" | "kept" {
+    const refusals = (this.#madeAgain.get(change)?.refusals ?? 0) + 1;
+    this.#madeAgain.delete(change);
+    const made = this.#remade(change, row, held);
+    if (made === undefined) {
+      return "dropped";
+    }
+    this.#madeAgain.set(made, { refusals, until: refusals > 2 ? now + outboxRetryMs(refusals - 2) : 0 });
+    return "kept";
+  }
+
+  /**
+   * A change of a kind no part of this store keeps, whose version didn't follow `held`, the one the backend has; undefined for one that did and was refused all the same, which
+   * ends. A delete is made again after it, where it stands: the put it was to follow never arrived, and the version before that is still there. A put is made again by the desk
+   * that keeps the record, if one does. Answers the id it waits under, or undefined when it is dropped.
+   */
+  #remade(change: number, row: Row, held: number | undefined): number | undefined {
+    const { sql } = this.#storage;
+    if (row.op === "delete" && held !== undefined && held > 0) {
+      sql.exec("UPDATE outbox SET version = ?, batch = NULL, retaken = 0 WHERE id = ?", held + 1, change);
+      return change;
+    }
+    const made =
+      row.op === "put" && held !== undefined ? this.#records.remakers.get(`${string(row.scope)}/${string(row.kind)}`)?.(string(row.record), held) : undefined;
+    sql.exec("DELETE FROM outbox WHERE id = ?", change);
+    if (made === undefined) {
+      return undefined;
+    }
+    // The record as it is now: what waited of it is in this one.
+    sql.exec("DELETE FROM outbox WHERE op = 'put' AND scope = ? AND kind = ? AND record = ? AND batch IS NULL", row.scope, row.kind, row.record);
+    return this.#records.send(made.ctx, made.envelope);
+  }
+
   /**
    * The backend refused the changeset for good, applying none of it. A note's change is never dropped for that, nor the setting's, nor an
    * erasure's: the note, the setting or the erasure's record as it is now is sealed again, under the version the change had and the epoch
    * that is current, and set apart, and so is the delete of a message an erasure took out, as it was. Those deletes go on together, in
    * changesets of their own kind; refused again there, each goes alone, unless `code`, the refusal's, is one that is about no delete of
    * the changeset (`WHOLE`): then the changeset's deletes stay together and wait for the next try. Every other kind's change leaves the
-   * outbox, as the whole changeset does when it carries none of those. Throws without a key to seal one again, changing nothing.
+   * outbox, as the whole changeset does when it carries none of those, but for `wrong_epoch`: an epoch's turn drops nothing, and it waits
+   * where it stands. Throws without a key to seal one again, changing nothing.
    */
   refuse(id: string, code?: string): Refused {
     return this.#storage.transactionSync(() => {
@@ -9429,6 +9561,7 @@ export class Outbox {
       // An erased message's delete may go with the others set apart once: one that was apart already, alone or among others, goes alone.
       const how = (row: Row) => ({ apart: true, ended: false, together: row.apart === 0 });
       let parked = 0;
+      let unturned = 0;
       const kept = rows.filter((row) => {
         // One of the deletes that went together goes alone where it stands, ahead of the changesets of such deletes still to be tried:
         // while the refusal lasts, each try asks one delete of this changeset, and the others stay whole. Queued again behind them, it
@@ -9445,14 +9578,20 @@ export class Outbox {
           parked += 1;
           return false;
         }
+        // Its scope's epoch turned and the chain held here doesn't say so: it waits where it stands, for a chain that does.
+        if (keeper === undefined && code === "wrong_epoch") {
+          sql.exec("UPDATE outbox SET batch = NULL, retaken = 0 WHERE id = ?", integer(row.id));
+          unturned += 1;
+          return false;
+        }
         return keeper?.resettle(string(row.record), held(row), how(row), string(row.kind)) === true;
       });
       sql.exec("DELETE FROM outbox WHERE batch = ?", id);
       this.#release(id);
       return {
-        dropped: rows.length - kept.length - parked,
-        kept: kept.length,
-        again: kept.length > 0 && rows.every((row) => row.apart === 1),
+        dropped: rows.length - kept.length - parked - unturned,
+        kept: kept.length + unturned,
+        again: unturned > 0 || (kept.length > 0 && rows.every((row) => row.apart === 1)),
         ...(code === "quota_exceeded" ? { parked } : {}),
       };
     });
@@ -9483,7 +9622,8 @@ export class Outbox {
   /**
    * The backend refused the changeset `wrong_epoch`: a put of it was sealed before its scope's epoch turned, having waited past the turn (backend API spec, rule 33). Nothing is
    * dropped: each such put is sealed again as it is, at its version, to the current epoch, and the changeset's changes go again where they stand. One no key held opens is set
-   * aside, or for a kind that is never dropped goes apart, to be made again from what is kept. Undefined when every put is of the current epoch: that refusal is `refuse`'s.
+   * aside, or for a kind that is never dropped goes apart, to be made again from what is kept. Undefined when every put is of the current epoch as far as is known here, which
+   * says that the turn isn't: that refusal is `refuse`'s, which drops nothing for it either.
    */
   #refusedForEpoch(id: string): Refused | undefined {
     const { sql } = this.#storage;
@@ -9491,11 +9631,11 @@ export class Outbox {
     let aside = 0;
     let moved = 0;
     for (const row of rows) {
-      const { op, scope, kind, record, version, envelope } = outboxChange(row);
-      if (op === "delete") {
+      const change = outboxChange(row);
+      if (change.op === "delete") {
         continue;
       }
-      const sealed = this.#sealer?.reseal?.({ use: "record", scope, kind, id: record, version }, envelope) ?? { ok: false, code: "current" };
+      const sealed = this.#resealed(change);
       if (sealed.ok) {
         sql.exec("UPDATE outbox SET envelope = ? WHERE id = ?", buffer(sealed.envelope), integer(row.id));
         moved += 1;
@@ -9525,7 +9665,9 @@ export class Outbox {
     this.#storage.transactionSync(() => {
       // The documents' catalog records the backend now counts are noted before they leave the outbox (`DocsBackend`): the person's total does not show them.
       settleCatalog(this.#storage, id, recordKinds.artifact);
-      this.#storage.sql.exec("DELETE FROM outbox WHERE batch = ?", id);
+      for (const taken of this.#storage.sql.exec("DELETE FROM outbox WHERE batch = ? RETURNING id", id).toArray()) {
+        this.#madeAgain.delete(integer(taken.id));
+      }
       this.#storage.sql.exec("DELETE FROM outbox_batches WHERE id = ?", id);
     });
   }

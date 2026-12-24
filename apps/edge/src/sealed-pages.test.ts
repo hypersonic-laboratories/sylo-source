@@ -719,10 +719,10 @@ describe("the sealed pages: a changeset already made that carries a page", () =>
     await withHeldPage(backend, true, async (world, page) => {
       const { store } = world;
       await store.pages.write({ id: page.id }, "Ana designs chairs.[^n1]", 1, { outside: false, by: "sylo" }, 3000);
-      world.script.push({ ok: false, status: 400, code: "wrong_epoch" });
+      world.script.push({ ok: false, status: 400, code: "invalid_request" });
       expect(await world.drain()).toEqual(["drained"]);
       // The body before was applied (v1 holds the words before), so the page is written after it at once, with no conflict between.
-      expect(world.posted.map(({ code }) => code)).toEqual(["unreachable", "wrong_epoch", "ok"]);
+      expect(world.posted.map(({ code }) => code)).toEqual(["unreachable", "invalid_request", "ok"]);
       expect(sent(world, 2)).toEqual([["put p v2"]]);
       expect(pagesAtBackend(backend)).toEqual(["v2 Ana designs chairs.[^n1]"]);
       expect(wordsAtBackend(backend)).not.toContain("cp-made-4f0a");
@@ -799,9 +799,11 @@ describe("the sealed pages: the outbox never drops a page's change", () => {
       },
       (world) => world.script.push({ ok: false, status: 400, code: "wrong_epoch" }),
       async (world, outcomes) => {
-        expect(outcomes).toEqual(["drained"]);
+        // The message waits for the turn to be known here, and goes at the next try.
+        expect(outcomes).toEqual(["held", "drained"]);
         expect(world.posted.map(({ code }) => code)).toEqual(world.posted.map((_, index) => (index === 0 ? "wrong_epoch" : "ok")));
         expect(sent(world)[0]?.at(-1)).toBe("put message v1");
+        expect(sent(world)[1]).toContain("put message v1");
         expect(pagesAtBackend(backend)).toEqual([...held]);
       },
     );

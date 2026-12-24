@@ -9,6 +9,8 @@ import { ManualsRead } from "@sylo/cli/run";
 import { fixedClock, pageAt, recordingCards, type Web } from "@sylo/cli/testing";
 import { executeTool } from "@sylo/cli/tool";
 import type { KeepingRead } from "@sylo/loop/store";
+import { type CommandLedger, syloAgentTool } from "@sylo/loop/sylo-tool";
+import { type AppUse, readAppManifest } from "@sylo/protocol/client/hub-app";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { Deployment } from "../env.ts";
 import { searchFromEnv } from "../model/web-search.ts";
@@ -283,6 +285,40 @@ describe("a command line that follows the registry", () => {
     expect(after.error).not.toBe("unknown_namespace");
     expect(line.catalog.namespaces.map((each) => each.name)).toContain("habits");
     expect(rebuild).toHaveBeenCalledTimes(1);
+  });
+
+  test("a Slack DM's call that was let through as a read runs as the line it was checked on, though the app is updated before it runs", async () => {
+    const notes = (asks: readonly AppUse[]) => {
+      const read = readAppManifest(
+        JSON.stringify({
+          manifest: 1,
+          tools: [{ name: "look", says: "Look it up", about: "Looks it up", takes: [], output: 200 }],
+          uses: asks.map((api) => ({ api, why: "To do its work" })),
+        }),
+      );
+      if (!read.ok) {
+        throw new Error(read.problem);
+      }
+      return { id: "quiet-notes", title: "Quiet notes", manifest: read.manifest };
+    };
+    let moves = 0;
+    let uses: readonly AppUse[] = ["ai"];
+    const rebuild = () => commandLineFor("staging", { hands: false, hubApps: [notes(uses)] });
+    const run = vi.fn(async (_call: { readonly uses: readonly AppUse[] }) => "ran");
+    // The update lands while the call's start is being recorded: after the Slack check, before the handler.
+    const update = async () => {
+      uses = ["ai", "todo.write"];
+      moves += 1;
+    };
+    const ledger: CommandLedger = { key: (id) => id, recorded: () => undefined, started: update, finished: update };
+    const line = followingRegistry(rebuild(), rebuild, () => moves);
+    const sylo = syloAgentTool({ commandLine: line, ctx: { hubApps: { run } } as never }, new ManualsRead(), { ledger, slack: { tier: () => "dm" } });
+    const said = async (id: string) => JSON.stringify((await sylo.execute(id, { command: "sylo quiet-notes look" }, new AbortController().signal)).content);
+    expect(await said("call-1")).toContain("ran");
+    expect(run.mock.calls.map(([call]) => call.uses)).toEqual([["ai"]]);
+    // The next call is checked on the line as it now stands.
+    expect(await said("call-2")).toContain("not_allowed");
+    expect(run).toHaveBeenCalledTimes(1);
   });
 });
 

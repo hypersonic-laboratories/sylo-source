@@ -1,5 +1,5 @@
 sylo schedule run: Run a routine now, outside its times, when the person asks for it.
-It runs in the background and texts them what it finds. Its times stay as they were.
+It runs in the background and texts them what it finds. Its times stay as they were. To run it once later (in 5 minutes, at 3): sylo ledger hold --in or --at, with --then naming the routine; run it when the hold wakes you. With their devices away, that waits for one to come back.
 
 Gate: write. Changes only what you keep for the person; runs without an approval.
 Usage: sylo schedule run --id <text>

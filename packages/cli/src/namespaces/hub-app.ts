@@ -107,6 +107,7 @@ function givenOf(call: Call<SyloContext>): HubAppCall["given"] {
 }
 
 function commandOf(app: InstalledHubApp, tool: AppTool): Command<SyloContext> {
+  const uses = app.manifest.uses.map((use) => use.api);
   const definition: ActionDefinition = {
     namespace: app.id,
     action: tool.name,
@@ -121,6 +122,9 @@ function commandOf(app: InstalledHubApp, tool: AppTool): Command<SyloContext> {
   };
   return {
     definition,
+    // The host gives this call nothing outside `uses` (sent with it below), so an app that lists the AI at most has nothing to keep, change or send anything with. One with
+    // saved items, files or a notice does, though its `gate` is `read`.
+    ...(uses.every((use) => use === "ai") ? { onlyReads: true as const } : {}),
     async run(flags, call) {
       const hub = call.ctx.hubApps;
       if (hub === undefined) {
@@ -138,14 +142,15 @@ function commandOf(app: InstalledHubApp, tool: AppTool): Command<SyloContext> {
         const run = await call.ctx.runs.start({ title: titleOf(app), brief }, call.signal, { app: `a-${app.id}`, by: "app", action: tool.name });
         return `Started a task: ${run.title}.`;
       };
-      const writing = writesOf(app, tool, call);
+      const writers = writesOf(app, tool, call);
       const given = givenOf(call);
       const answer = await hub.run({
         app: app.id,
         tool: tool.name,
+        uses,
         args,
         startTask,
-        ...writing,
+        ...writers,
         ...(given === undefined ? {} : { given }),
         signal: call.signal,
       });

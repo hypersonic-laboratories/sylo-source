@@ -5,6 +5,12 @@ terminal client and the key-release Worker all call it, and none of them runs a 
 
 **Surface changes since it was first published.** A change to anything below is noted here first, with what callers must change.
 
+- **A package part's header checked with no key** (crypto objects spec, rule 282; backend API spec, rule 162). New on `SyloCrypto`:
+  `decodePackagePartHeader({ prefix, length, account, package, part })`, for a store of packages: from a part's first 4096 bytes (all of a
+  shorter one) and its whole length it gives the key id its content key is wrapped to and its header's length, or refuses with rule 48's
+  codes for the type `backup`, then `wrong_context` unless its context is exactly the named part's. It answers on an instance with a server
+  too. The backend read the header's end and members in TypeScript before; its answers are the same. No other caller has to change. The
+  module grew by 2.6 KiB raw and 0.9 KiB gzipped, to 1604.2 KiB raw by a local build; its raw budget is now 1608 KiB, the gzip one still 575.
 - **An opened peer item comes with the signed item too** (crypto objects spec, change `peer-item-opened`, rule 353). `openPeerItem` gives `item`
   beside `body`: the bytes its sender signed, which hold the words, for the receiver's own sealed record. No caller has to change.
 - **A sealed peer item comes with the signed item inside it** (crypto objects spec, change `peer-item-kept`, rule 352). `sealPeerItem` gives
@@ -666,6 +672,8 @@ class SyloCrypto {
   // Rule 48's decoding, with no signature checked; an envelope's id covers its payload.
   decodeObject(type: ObjectType, bytes: Uint8Array): Result<DecodedObject>;
   decodeEnvelopeHeader(prefix: Uint8Array, length: number): Result<{ object; headerLength }>;  // its first 4096 bytes, and its whole length
+  // Rule 282's header of a package's part, checked with no key as the one the store's id names; `prefix` and `length` as above.
+  decodePackagePartHeader(input: { prefix; length; account; package; part: number }): Result<{ kid; headerLength }>;
   // The canonical encoding and id of an approval's action or an activation key object.
   encodeObject(type: "action" | "activation-key", members: TapeMap): Result<{ bytes; id }>;
   // Rule 79's idempotency key of use n (1 to 100) of an approval's action.

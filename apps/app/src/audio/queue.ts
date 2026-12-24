@@ -166,6 +166,33 @@ export class PlayQueue {
     return out;
   }
 
+  /**
+   * Takes songs out. `kept`: the one that plays now stays. `next`: it was one of them, and the song that follows is current. `end`: it was, and none follows (the last one left, if
+   * any, is current).
+   */
+  remove(isGone: (track: MusicTrack) => boolean): "kept" | "next" | "end" {
+    const now = this.order[this.at];
+    const moved = new Map<number, number>();
+    const entries: Entry[] = [];
+    for (const [index, entry] of this.entries.entries()) {
+      if (!isGone(entry.track)) {
+        moved.set(index, entries.length);
+        entries.push(entry);
+      }
+    }
+    const kept = (order: readonly number[]): number[] => order.flatMap((index) => moved.get(index) ?? []);
+    const before = kept(this.order.slice(0, Math.max(this.at, 0))).length;
+    this.entries = entries;
+    this.order = kept(this.order);
+    if (now === undefined || moved.has(now)) {
+      this.at = now === undefined ? -1 : before;
+      return "kept";
+    }
+    const follows = before < this.order.length || (this.repeatMode === "all" && this.order.length > 0);
+    this.at = follows ? before % this.order.length : this.order.length - 1;
+    return follows ? "next" : "end";
+  }
+
   clear(): void {
     this.entries = [];
     this.order = [];
