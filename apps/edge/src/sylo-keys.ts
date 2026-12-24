@@ -10,11 +10,13 @@ import {
   type ChannelOpener,
   type CompiledModule,
   type Context,
+  type CutPart,
   type DecodedObject,
   type Empty,
   type Environment,
   type HomeChannel,
   type ItemBody,
+  isDropped,
   type PackageFile,
   type PackageFileList,
   type PersonChecked,
@@ -42,6 +44,7 @@ import {
 import { encodeBase64url } from "@sylo/protocol/base64url";
 import type { PeersReason } from "@sylo/protocol/client/requests";
 import { receiptKey } from "@sylo/protocol/keyrelease/key-set";
+import { RENEW_ABOVE_BYTES } from "./core-memory.ts";
 import { type CostCounter, costKind } from "./cost-meter.ts";
 import { HOME_RECEIPTS, type ReceiptKeys } from "./keyrelease.ts";
 import { OpenedMemo } from "./opened-memo.ts";
@@ -168,11 +171,15 @@ export class SyloKeys implements Sealer {
   costs: CostCounter | undefined;
   /** The account this object belongs to, from its own name. */
   readonly account: Uint8Array;
-  readonly #crypto: SyloCrypto;
+  #crypto: SyloCrypto;
   /** The activation, made the first time something needs it (crypto objects spec, rule 102); never in a relay's instance (`holdNoKeys`). */
   #made: Activation | undefined;
   /** Set for a relay: this instance never makes an activation, and so never holds a key of the person's (the home spec, rule 12). */
   #keyless: boolean = false;
+  /** Set once a home's ticket names this activation, whose channels then live in this instance (`giveBackMemory`). */
+  #ticketed: boolean = false;
+  /** What this instance made for a holder of its own, who may still use it: a call's key, a package's part or opening. */
+  readonly #lent = new Set<{ drop(): void }>();
   readonly #storage: DurableObjectStorage;
   readonly #now: () => number;
   #chain: BundleChain | undefined;
@@ -317,6 +324,7 @@ export class SyloKeys implements Sealer {
 
   /** At home, the activation's channel key: the public half the runtime's ticket names, the responder's static key of its channels (rule 268). */
   channelKey(): Uint8Array {
+    this.#ticketed = true;
     return this.#activation.channelKey();
   }
 
@@ -452,13 +460,21 @@ export class SyloKeys implements Sealer {
    * checkpoint; the core seals and opens it (`sealCallCheckpoint`, `openCallCheckpoint`), so no keyed operation runs here.
    */
   createCallKey(): TraceKey {
-    return this.#crypto.createTraceKey();
+    return this.#lend(this.#crypto.createTraceKey());
   }
 
   /** The call key a file `createCallKey`'s `export` wrote holds, or undefined for anything else. */
   importCallKey(file: Uint8Array): TraceKey | undefined {
     const imported = this.#crypto.importTraceKey(file);
-    return imported.ok ? imported.traceKey : undefined;
+    return imported.ok ? this.#lend(imported.traceKey) : undefined;
+  }
+
+  /** Some of a recording part's segments made a part of their own, sealed to the conversation's current key; its audio never leaves the core. */
+  cutRecordingPart(input: Omit<Parameters<Activation["cutRecordingPart"]>[0], "chain" | "now">): Result<CutPart> {
+    if (this.#chain === undefined || !this.holds("conversation")) {
+      return { ok: false, code: "scope_not_granted" };
+    }
+    return this.#activation.cutRecordingPart({ chain: this.#chain, ...input, now: this.#now() });
   }
 
   /** The `conversation` scope's current epoch key, which a call's recording parts are wrapped to: its KEM and public key, or undefined. */
@@ -504,7 +520,11 @@ export class SyloKeys implements Sealer {
     if (chain === undefined) {
       return { ok: false, code: "no_chain" };
     }
-    return chain.beginPackagePart({ package: input.package, part: input.part, now: this.#now() });
+    const begun = chain.beginPackagePart({ package: input.package, part: input.part, now: this.#now() });
+    if (begun.ok) {
+      this.#lend(begun.backupSealer);
+    }
+    return begun;
   }
 
   /** The manifest of a move to a computer's package, signed by this activation (rule 283): the cloud's object exports while no head names a home. */
@@ -558,6 +578,7 @@ export class SyloKeys implements Sealer {
       return begun;
     }
     const { opening, package: pkg, storage, parts, files } = begun;
+    this.#lend(opening);
     return {
       ok: true,
       package: pkg,
@@ -1230,6 +1251,36 @@ export class SyloKeys implements Sealer {
     }
   }
 
+  /** The crypto instance's memory now: it grows with the largest call and never shrinks. */
+  get memoryBytes(): number {
+    return this.#crypto.memoryBytes;
+  }
+
+  /**
+   * After the idle tail dropped the keys, gives back the memory a large call grew the instance to: a new one takes its place, with the pinned
+   * chain opened again and a new activation, as after a restart (client protocol, rules 46 and 49). Not while something it lent is in use, nor
+   * at a home once a ticket named the activation: a home's instance shares its isolate with no other person's. Answers whether it did.
+   */
+  giveBackMemory(): boolean {
+    for (const lent of this.#lent) {
+      if (isDropped(lent)) {
+        this.#lent.delete(lent);
+      }
+    }
+    if (this.#crypto.memoryBytes <= RENEW_ABOVE_BYTES || this.#ticketed || this.#lent.size > 0 || this.#intents.size > 0) {
+      return false;
+    }
+    this.#crypto = this.#crypto.renew();
+    this.#made = undefined;
+    this.#chain = this.#openStored();
+    return true;
+  }
+
+  #lend<T extends { drop(): void }>(held: T): T {
+    this.#lent.add(held);
+    return held;
+  }
+
   /**
    * The devices whose own session and sub intents are held now, base64url (a release names no device). Their keys outlive the
    * connection that brought them, so a device the head no longer lists is found here when nothing else of it is left (`dropSignedBy`).
@@ -1834,12 +1885,11 @@ export class SyloKeys implements Sealer {
 
   /** The core's lock operations a locked item's seal needs here: an item key, its wrap to the lock's public key, the inner seal and its opening. No secret of the lock is in them. */
   lockCore(): LockCore {
-    const core = this.#crypto;
     return {
-      itemKey: () => core.lockItemKey(),
-      itemWrap: (input) => core.lockItemWrap(input),
-      seal: (input) => core.lockSeal(input),
-      open: (input) => core.lockOpen(input),
+      itemKey: () => this.#crypto.lockItemKey(),
+      itemWrap: (input) => this.#crypto.lockItemWrap(input),
+      seal: (input) => this.#crypto.lockSeal(input),
+      open: (input) => this.#crypto.lockOpen(input),
     };
   }
 

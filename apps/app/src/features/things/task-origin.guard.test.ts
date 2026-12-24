@@ -24,7 +24,7 @@ describe("a Tasks row says where its work came from", () => {
   test("it draws the line, on a footnote of its own under Sylo's, and says it to a screen reader", () => {
     expect(row).toMatch(/\{from \? \(\s*<Text variant="footnote"[^>]*>\s*\{from\}\s*<\/Text>\s*\) : null\}/);
     // a to-do's and a task's spoken row both end with where it came from
-    expect(row).toMatch(/\[thingTitle\(thing\), state, where, from\]\.filter\(Boolean\)/);
+    expect(row).toMatch(/\[title, request\?\.words, state, where, from\]\.filter\(Boolean\)/);
     expect(row).toMatch(/\[spokenThing\(thing, state, derived\.metaSpoken\), from\]\.filter\(Boolean\)/);
   });
 });

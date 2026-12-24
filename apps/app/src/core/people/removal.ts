@@ -5,7 +5,8 @@
 //   `remove`; the records go as for a removal, and a `blocked-name` record keeps the name and creature last seen for the blocked list.
 // - **"Not them"**: the inviter, on a phone, for 30 days after the link: the one act that deletes the other side's row too (rule 52).
 // - **A row that went away** (rule 60): read the person's own records, redemptions and invites first, and only then say, in neutral
-//   words, that they aren't connected any more. Never that the person left Sylo.
+//   words, that they aren't connected any more. Never that the person left Sylo. Where nothing says why, the Sylo also forgets every
+//   record from and to that account (rule 73); every other end here keeps them, so a report after it still has its evidence.
 // The backend's part is done first; what the Sylo and the records still owe waits in the outbox when they can't be reached (./outbox.ts),
 // such as a Sylo on a computer that is asleep. A phone and the desktop app may remove and block; a web device changes nothing (rule 51).
 // Your Sylo never does any of this (rule 31).
@@ -38,12 +39,12 @@ function codeOf(answer: { readonly reason: string; readonly code?: string }): st
 /**
  * What this side still owes once the backend's part is done, for each account of `contacts`: the Sylo's contacts list, every `contact`
  * record of that account (two phones may have kept one each) while it still names the link it named, and its pin, which goes only with
- * them: a contact linked again meanwhile keeps both.
+ * them: a contact linked again meanwhile keeps both. `forget`: the records from and to them go too (rule 73).
  */
-export function endingsOf(contacts: readonly Kept<ContactBody>[]): OutboxEntry[] {
+export function endingsOf(contacts: readonly Kept<ContactBody>[], forget = false): OutboxEntry[] {
   const accounts = [...new Set(contacts.map((contact) => contact.body.account))];
   return [
-    ...accounts.map((account): OutboxEntry => ({ to: "sylo", list: "contacts", op: "remove", account })),
+    ...accounts.map((account): OutboxEntry => ({ to: "sylo", list: "contacts", op: "remove", account, ...(forget ? { forget } : {}) })),
     ...contacts.map(
       (contact): OutboxEntry => ({
         to: "records",
@@ -60,7 +61,11 @@ export function endingsOf(contacts: readonly Kept<ContactBody>[]): OutboxEntry[]
 }
 
 /** Ends `contacts` on this side alone, with every record of their accounts: the Sylo told, the records deleted, now or when they can be reached. */
-export async function removeHere(ctx: LinksContext, contacts: readonly Kept<ContactBody>[], more: readonly OutboxEntry[] = []): Promise<void> {
+export async function removeHere(
+  ctx: LinksContext,
+  contacts: readonly Kept<ContactBody>[],
+  { more = [], forget = false }: { readonly more?: readonly OutboxEntry[]; readonly forget?: boolean } = {},
+): Promise<void> {
   const accounts = new Set(contacts.map((contact) => contact.body.account));
   const reader = await ctx.reader();
   const all = reader === undefined ? undefined : await readContactRecords(reader, ctx);
@@ -69,7 +74,7 @@ export async function removeHere(ctx: LinksContext, contacts: readonly Kept<Cont
     await forgetUnclaimed(ctx, account);
     await forgetPhoto(ctx, account);
   }
-  await ctx.outbox.send([...endingsOf(records.length > 0 ? records : contacts), ...more]);
+  await ctx.outbox.send([...endingsOf(records.length > 0 ? records : contacts, forget), ...more]);
 }
 
 async function contactById(ctx: LinksContext, id: string): Promise<Kept<ContactBody> | { readonly code: string }> {
@@ -112,10 +117,8 @@ export async function blockContact(ctx: LinksContext, id: string): Promise<Ended
   if (!blocked.ok) {
     return { ok: false, code: codeOf(blocked) };
   }
-  await removeHere(
-    ctx,
-    [contact],
-    [
+  await removeHere(ctx, [contact], {
+    more: [
       { to: "sylo", list: "blocked", op: "add", account },
       {
         to: "records",
@@ -126,7 +129,7 @@ export async function blockContact(ctx: LinksContext, id: string): Promise<Ended
         body: { account, name: contact.body.card?.name ?? "", creature: contact.body.card?.creature ?? "hedgehog" },
       },
     ],
-  );
+  });
   return { ok: true };
 }
 
@@ -186,11 +189,11 @@ export async function rowsGone(ctx: LinksContext): Promise<readonly Notice[]> {
   }
   // the person's own records brought up to date: one their other device removed or blocked is simply gone, and that is all
   const gone = await missing();
-  const [invites, redemptions] = await Promise.all([ctx.routes.listInvites(), ctx.routes.listRedemptions()]);
-  if (gone === undefined || gone.length === 0 || !invites.ok || !redemptions.ok) {
+  const [invites, redemptions, blocks] = await Promise.all([ctx.routes.listInvites(), ctx.routes.listRedemptions(), ctx.blocks.listBlocks()]);
+  if (gone === undefined || gone.length === 0 || !invites.ok || !redemptions.ok || !blocks.ok) {
     return [];
   }
-  const notices = await endGone(ctx, gone, invites.value, redemptions.value);
+  const notices = await endGone(ctx, gone, invites.value, redemptions.value, new Set(blocks.value.map((each) => each.account)));
   if (notices.length > 0) {
     appLog.record("people.links", { outcome: "rows_gone", count: notices.length });
   }
@@ -203,17 +206,20 @@ async function endGone(
   gone: readonly Kept<ContactBody>[],
   invites: readonly ListedInvite[],
   redemptions: readonly ListedRedemption[],
+  blocked: ReadonlySet<string>,
 ): Promise<Notice[]> {
   const notices: Notice[] = [];
   for (const contact of gone) {
     const { account } = contact.body;
-    await removeHere(ctx, [contact]);
     const own = (each: { readonly id: string; readonly undone?: number }): boolean => each.id === contact.body.invite && each.undone !== undefined;
-    if (invites.some((each) => each.usedBy === account && own(each))) {
+    const undoneHere = invites.some((each) => each.usedBy === account && own(each));
+    const undoneByThem = redemptions.some((each) => each.inviter === account && own(each));
+    // a block from another of their devices says why as well, and keeps the records for a report
+    await removeHere(ctx, [contact], { forget: !undoneHere && !undoneByThem && !blocked.has(account) });
+    if (undoneHere) {
       // this person's own "Not them", from another of their devices
       continue;
     }
-    const undoneByThem = redemptions.some((each) => each.inviter === account && own(each));
     const name = contact.body.card?.name;
     notices.push({ kind: undoneByThem ? "no_longer_valid" : "not_connected", ...(name === undefined ? {} : { name }), at: ctx.now() });
   }

@@ -225,5 +225,31 @@ export function defineCallTests(runtime: string, load: () => Promise<CompiledMod
       expect(device.openRecordingPart({ chain, scope: "conversation", call: CALL, part: mixed })).toEqual({ ok: false, code: "wrong_part" });
       expect(phoneCall.beginRecordingPart({ kem: epoch.kem, pk: epoch.pk, call: "call 7" })).toEqual({ ok: false, code: "invalid_object" });
     });
+
+    test("your Sylo cuts a part under a live intent into parts the device opens to the same audio, and none without one", async () => {
+      const { crypto, device, chain, account: id, head } = await newAccount(load);
+      const epoch = ok(chain.currentEpoch("conversation", NOW));
+      const { recordingPart, header, part } = ok(crypto.beginRecordingPart({ kem: epoch.kem, pk: epoch.pk, call: CALL }));
+      const audio = [new Uint8Array(80_000).fill(1), new Uint8Array(80_000).fill(2), new Uint8Array(1_234).fill(3)];
+      const whole = concat([header, ...audio.map((stretch) => ok(recordingPart.seal(stretch)).segment)]);
+
+      const activation = crypto.createActivation();
+      const cut = (at: number, first: number) =>
+        activation.cutRecordingPart({ chain, call: CALL, part, head: whole.subarray(0, 4096), data: whole.subarray(at), first, most: 2, now: NOW });
+      expect(cut(0, 0)).toEqual({ ok: false, code: "wrong_recipient" });
+      const scopes = ["conversation", "core"].map((scope) => ({ scope, epoch: 1 }));
+      const members = { kind: "session", account: id, bundle: head, scopes, nbf: NOW, exp: NOW + HOUR, reads: 10, aud: activation.id };
+      const intent = ok(device.sign("intent", members, "background")).signed;
+      const { sealed } = ok(device.sealIntentKeys({ activationKey: activation.keyObject, intent }));
+      ok(activation.openIntentKeys({ chain, intent, now: NOW, sealed }));
+
+      const one = ok(cut(0, 0));
+      const two = ok(cut(one.used, one.segments));
+      expect([one.segments, two.segments, one.used + two.used]).toEqual([2, 1, whole.length]);
+      const opened = [one, two].map((made) => ok(device.openRecordingPart({ chain, scope: "conversation", call: CALL, part: made.bytes })));
+      expect(opened.map((each) => each.part)).toEqual([one.part, two.part]);
+      expect(concat(opened.map((each) => each.audio))).toEqual(concat(audio));
+      expect(cut(one.used, one.segments + 1)).toEqual({ ok: false, code: "out_of_order" });
+    });
   });
 }

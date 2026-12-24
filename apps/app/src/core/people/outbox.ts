@@ -30,7 +30,14 @@ import {
 import { PIN_KIND } from "./pin-keeper.ts";
 
 export type OutboxEntry =
-  | { readonly to: "sylo"; readonly list: Exclude<ContactList, "muted">; readonly op: "add" | "remove"; readonly account: string }
+  | {
+      readonly to: "sylo";
+      readonly list: Exclude<ContactList, "muted">;
+      readonly op: "add" | "remove";
+      readonly account: string;
+      /** With a remove from `contacts`: the records from and to the account go too (the people spec, rule 73). */
+      readonly forget?: true;
+    }
   /**
    * A record deleted only while it is still at `version`; a contact's (`link`, its invite id) while it still names the same link,
    * whatever else changed in it since (a label, a card).
@@ -58,6 +65,7 @@ export type OutboxEntry =
     }
   | { readonly to: "records"; readonly op: "put"; readonly kind: typeof INVITE_KIND; readonly id: string; readonly version: number; readonly body: InviteBody };
 
+type SyloEntry = OutboxEntry & { readonly to: "sylo" };
 type RecordEntry = OutboxEntry & { readonly to: "records" };
 
 export interface OutboxInput {
@@ -105,6 +113,12 @@ function replaces(a: OutboxEntry, b: OutboxEntry): boolean {
   return a.to === "records" && b.to === "records" && a.kind === b.kind && (b.op === "clear" || (a.op !== "clear" && a.id === b.id));
 }
 
+/** `entry`, still forgetting where an earlier removal of the same contact that waits does: a removal without it takes back no forgetting. */
+function stillForgetting(entry: OutboxEntry, waiting: readonly OutboxEntry[]): OutboxEntry {
+  const forgets = entry.to === "sylo" && entry.op === "remove" && waiting.some((each) => each.to === "sylo" && each.forget === true && replaces(each, entry));
+  return forgets ? { ...entry, forget: true } : entry;
+}
+
 /** The contact's account an entry is for, where it names one. */
 function accountOf(entry: OutboxEntry): string | undefined {
   if (entry.to === "sylo") {
@@ -142,8 +156,9 @@ export class Outbox {
   /** Keeps `entries` (a later one for the same list entry or record replaces an earlier), then sends what it can; gives how many are left. */
   send(entries: readonly OutboxEntry[]): Promise<number> {
     return this.#serial(async () => {
-      const kept = (await this.pending()).filter((each) => !entries.some((entry) => replaces(each, entry)));
-      await this.#keep([...kept, ...entries].slice(-MOST));
+      const waiting = await this.pending();
+      const kept = waiting.filter((each) => !entries.some((entry) => replaces(each, entry)));
+      await this.#keep([...kept, ...entries.map((entry) => stillForgetting(entry, waiting))].slice(-MOST));
       return this.#flush();
     });
   }
@@ -197,18 +212,11 @@ export class Outbox {
     if (entries.length === 0) {
       return 0;
     }
-    const left: OutboxEntry[] = [];
-    for (const entry of entries) {
-      if (entry.to !== "sylo") {
-        continue;
-      }
-      const told = await this.#input.client()?.set({ list: entry.list, op: entry.op, account: entry.account });
-      // a refusal is the Sylo's last word on it (a full list, its own account): kept, it would be sent forever
-      if (told === undefined || (!told.ok && UNANSWERED.has(told.code))) {
-        left.push(entry);
-      }
-    }
     const records = entries.filter((entry): entry is RecordEntry => entry.to === "records");
+    const left: OutboxEntry[] = await this.#lists(
+      entries.filter((entry): entry is SyloEntry => entry.to === "sylo"),
+      records,
+    );
     if (records.length > 0 && !(await this.#records(records))) {
       left.push(...records);
     }
@@ -217,6 +225,38 @@ export class Outbox {
       appLog.record("people.links", { outcome: "waiting", step: "outbox", count: left.length });
     }
     return left.length;
+  }
+
+  /** Tells the Sylo the list changes; gives those it didn't hear. */
+  async #lists(entries: readonly SyloEntry[], records: readonly RecordEntry[]): Promise<SyloEntry[]> {
+    const linked = entries.some((entry) => entry.forget === true) ? await this.#linkedAgain(records) : new Set<string>();
+    const left: SyloEntry[] = [];
+    for (const entry of entries) {
+      if (entry.forget === true && linked?.has(entry.account) === true) {
+        // the link made since is newer than the removal, and so are the words between the two
+        continue;
+      }
+      const told =
+        entry.forget === true && linked === undefined
+          ? undefined
+          : await this.#input.client()?.set({ list: entry.list, op: entry.op, account: entry.account, ...(entry.forget === true ? { forget: true } : {}) });
+      // a refusal is the Sylo's last word on it (a full list, its own account): kept, it would be sent forever
+      if (told === undefined || (!told.ok && UNANSWERED.has(told.code))) {
+        left.push(entry);
+      }
+    }
+    return left;
+  }
+
+  /** The accounts the records hold a contact for whose link isn't one waiting to go: linked again since. Undefined when they can't be read now. */
+  async #linkedAgain(records: readonly RecordEntry[]): Promise<ReadonlySet<string> | undefined> {
+    const device = await this.#input.device().catch(() => undefined);
+    const contacts = device === undefined ? undefined : await readKind(device, this.#input.records, CONTACT_KIND, parseContact);
+    if (contacts?.ok !== true) {
+      return undefined;
+    }
+    const going = new Set(records.flatMap((entry) => (entry.op === "delete" && entry.link !== undefined ? [entry.link] : [])));
+    return new Set(contacts.value.filter((contact) => !going.has(contact.body.invite)).map((contact) => contact.body.account));
   }
 
   /** The record changes, at the versions the records hold now, in one changeset; false when they couldn't be made now. */

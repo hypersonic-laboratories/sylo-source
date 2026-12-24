@@ -72,6 +72,10 @@ pub(super) fn dispatch(operation: &str, args: Args<'_>, state: &mut State) -> Re
             epoch_entry(current_epoch(chain, args.text("scope")?, args.uint("now")?)?)
         }
         "chain.log_pin_signed" => log_pin_signed(args, state),
+        "chain.log_pin_message" => {
+            let message = unlock_log::log_pin_input(state.chain(args.handle("chain")?)?.account(), args.uint("seq")?, args.array_of::<32>("hash")?)?;
+            Ok(results([("message", Tape::Bytes(message))]))
+        }
         "chain.key_history" => key_history(args, state),
         "chain.change_members" => super::pairing::change_members(args, state.chain(args.handle("chain")?)?),
         "chain.vault_security" => {

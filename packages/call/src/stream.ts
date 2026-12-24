@@ -4,10 +4,11 @@
 // into 5-second segments (`Segmenter`), each sealed at once by the part's sealer, which the crypto core holds; and while someone listens, the
 // same stereo is raised to 48 kHz PCM and cut into the media server's packets (`Upsampler`, `packetize`).
 //
-// One `CallStream` is one recording part. Its timeline starts at the first chunk it hears: the line counts timestamps from the stream's
-// start, so a part opened on a stream already running (after the object woke without its part) counts from where it joined. A timestamp that
-// runs behind that start, or further ahead of the wall clock than the line could send, is taken as missing and the chunk placed right after
-// its track's last one, so one bad timestamp can't make the aligner fill minutes of silence. Past `maxMs` of audio the part takes no more.
+// One `CallStream` is one unbroken stretch of the recording: one part, or, with `partSegments`, one part after another with no audio lost
+// between them. Its timeline starts at the first chunk it hears: the line counts timestamps from the stream's start, so a part opened on a
+// stream already running (after the object woke without its part) counts from where it joined. A timestamp that runs behind that start, or
+// further ahead of the wall clock than the line could send, is taken as missing and the chunk placed right after its track's last one, so one
+// bad timestamp can't make the aligner fill minutes of silence. Past `maxMs` of audio the stretch takes no more.
 
 import { audioMs, Segmenter } from "./recording.ts";
 import { packetize } from "./sfu-packet.ts";
@@ -16,14 +17,17 @@ import { Upsampler } from "./upsample.ts";
 
 /** How far ahead of the wall clock since the part's first chunk a timestamp may run before it is taken as missing. */
 export const MAX_AHEAD_MS = 2000;
-/** The most audio a part takes by default: a call's 15 minutes and one more, as the client protocol's `MAX_CALL_AT` bounds a part's place. */
+/** The most audio a stretch takes by default: a call's 15 minutes and one more, as the client protocol's `MAX_CALL_AT` bounds a part's place. */
 export const DEFAULT_MAX_MS = 16 * 60_000;
 /** How far behind the part's first chunk a timestamp may fall (the other track's first chunk can be a little earlier) and still be placed. */
 export const MAX_BEHIND_MS = 1000;
 
-/** The part's sealer: the crypto core's open recording part, which seals each segment under the part's key with its index bound in. */
+/**
+ * The part's sealer: the crypto core's open recording part, which seals each segment under the part's key with its index bound in. Undefined
+ * for a segment the recording no longer takes, which is let go.
+ */
 export interface SegmentSealer {
-  seal(audio: Uint8Array): { readonly segment: Uint8Array; readonly index: number };
+  seal(audio: Uint8Array): { readonly segment: Uint8Array; readonly index: number } | undefined;
 }
 
 /** One sealed segment to store, with how much audio it seals. */
@@ -56,13 +60,16 @@ function streamOf(message: Record<string, unknown>): string | undefined {
 export interface CallStreamOptions {
   /** The part's sealer; without one (a stream kept for listen-in alone) nothing is sealed or kept. */
   readonly sealer?: SegmentSealer;
-  /** The most audio the part takes, ms: the call's cap and a minute, by default. */
+  /** How many segments the sealer puts in one part before it starts the next, whose indexes count from 0 again; without it, one part takes all. */
+  readonly partSegments?: number;
+  /** The most audio the stretch takes, ms: the call's cap and a minute, by default. */
   readonly maxMs?: number;
 }
 
-/** One recording part's stream: reads each message and gives back what to store and what to send (see the file's comment). */
+/** One stretch's stream: reads each message and gives back what to store and what to send (see the file's comment). */
 export class CallStream {
   readonly #sealer: SegmentSealer | undefined;
+  readonly #partSegments: number;
   readonly #maxSamples: number;
   readonly #aligner = new TrackAligner();
   readonly #segmenter = new Segmenter();
@@ -79,6 +86,7 @@ export class CallStream {
 
   constructor(options: CallStreamOptions = {}) {
     this.#sealer = options.sealer;
+    this.#partSegments = options.partSegments ?? Number.POSITIVE_INFINITY;
     this.#maxSamples = Math.floor(((options.maxMs ?? DEFAULT_MAX_MS) * SAMPLE_RATE) / 1000);
   }
 
@@ -179,13 +187,17 @@ export class CallStream {
     if (sealer === undefined || segments.length === 0) {
       return NONE;
     }
-    return segments.map((segment) => {
+    return segments.flatMap((segment) => {
       const sealed = sealer.seal(segment.audio);
-      if (sealed.index !== segment.index) {
-        throw new Error(`the sealer gave index ${sealed.index} to segment ${segment.index}`);
+      if (sealed === undefined) {
+        return [];
+      }
+      const index = segment.index % this.#partSegments;
+      if (sealed.index !== index) {
+        throw new Error(`the sealer gave index ${sealed.index} to segment ${index}`);
       }
       this.#audioBytes += segment.audio.length;
-      return { index: segment.index, segment: sealed.segment, audioBytes: segment.audio.length };
+      return [{ index, segment: sealed.segment, audioBytes: segment.audio.length }];
     });
   }
 

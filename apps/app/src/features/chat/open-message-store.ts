@@ -5,7 +5,7 @@ import type { AppId } from "@/nav/tabs";
 
 /**
  * Where a message is: its seq in the main thread, or in the side thread `thread`; and the exact words to mark in it, where they are known.
- * `row` is the sample-data build's own: the id of a pretend conversation's row, which has no seq (./search/sample.ts).
+ * `row` is a row by its id, with `seq` 0: one of a pretend conversation, which has no seq (./search/sample.ts), or the one a person's request stands by.
  */
 export type MessageTarget = {
   readonly seq: number;

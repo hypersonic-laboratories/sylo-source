@@ -10,8 +10,9 @@
  */
 import { t } from "@lingui/core/macro";
 import type { ListedReminder, ReminderRepeat } from "@sylo/protocol/client/reminders";
+import { REQUEST_TITLE } from "@sylo/protocol/client/requests";
 import { soonest as soonestOf } from "@sylo/protocol/client/to-do";
-
+import { requestWord } from "@/features/people/requests/request-words";
 import { routineWords } from "../../core/routines/words";
 import { i18n } from "../../i18n";
 import type { Thing } from "./types";
@@ -155,7 +156,7 @@ export function soonest(reminders: readonly ListedReminder[]): ListedReminder[] 
 export function reminderThing(reminder: ListedReminder, now: number, home: string | undefined): Thing {
   return {
     id: reminder.id,
-    title: reminder.text ?? reminderWord(),
+    title: reminder.text === REQUEST_TITLE ? requestWord() : (reminder.text ?? reminderWord()),
     state: "watching",
     emoji: REMINDER_EMOJI,
     line: reminderWhen(reminder, now, home),
@@ -165,6 +166,7 @@ export function reminderThing(reminder: ListedReminder, now: number, home: strin
       zone: reminder.zone,
       ...(reminder.repeat === undefined ? null : { repeat: reminder.repeat }),
     },
+    ...(reminder.request === undefined ? null : { request: reminder.request }),
   };
 }
 

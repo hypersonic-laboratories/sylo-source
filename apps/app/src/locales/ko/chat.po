@@ -3023,10 +3023,6 @@ msgstr "사진을 가져오지 못했어요. 다시 시도해 주세요."
 msgid "Couldn’t install"
 msgstr "설치하지 못했어요"
 
-#: src/features/voice/phrases.ts
-msgid "Couldn’t keep the recording. Your words were sent."
-msgstr "녹음을 보관하지 못했어요. 말한 내용은 전송됐어요."
-
 #: src/features/call/listen.ts
 msgid "Couldn’t listen in right now."
 msgstr "지금은 통화를 들을 수 없어요."
@@ -7672,6 +7668,10 @@ msgstr "질문은 채팅에 있어요."
 #: src/features/calls/player-copy.ts
 msgid "The recording couldn’t be opened."
 msgstr "녹음을 열 수 없었어요."
+
+#: src/features/voice/phrases.ts
+msgid "The recording wasn’t kept. Your words were sent."
+msgstr "녹음은 보관되지 않았어요. 말한 내용은 전송됐어요."
 
 #: src/features/chat/ReportReplySheet.tsx
 msgid "The reply: {preview}"

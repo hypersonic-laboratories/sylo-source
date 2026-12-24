@@ -104,8 +104,8 @@ export function canWriteAgain(code: SentFailure): boolean {
 /** The same sentence chat says when the day's paid work is used up (the edge's `day_limit` notice). */
 export const dayLimitWords = () => t`I’ve reached my limit for today, so I can’t take that on right now. Please send it again tomorrow and I’ll pick it up.`;
 
-/** Under a heard take whose recording your Sylo had no room to keep: the words were sent all the same. */
-export const notKeptWords = () => t`Couldn’t keep the recording. Your words were sent.`;
+/** Under a heard take whose recording your Sylo did not keep (no room, or a password was said in it): the words were sent all the same. */
+export const notKeptWords = () => t`The recording wasn’t kept. Your words were sent.`;
 
 /** Which failures a take in hand may be sent again for. */
 export function canSendAgain(code: SentFailure): boolean {

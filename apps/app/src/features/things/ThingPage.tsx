@@ -20,6 +20,7 @@ import { type LayoutChangeEvent, StyleSheet, View } from "react-native";
 import Animated, { LayoutAnimationConfig } from "react-native-reanimated";
 import { announce, layout, typeScale, useScreenFocused, useTheme } from "@/design";
 import { unbroken, useFirstLine } from "@/features/chat/cards/parts";
+import { RequestOnPage, useRequestDrawn } from "@/features/people/requests/RequestInTasks";
 import { useLanguageUpdates } from "@/i18n/Provider";
 import { useAgentName } from "@/state/onboarding";
 import { Button, DiscStack, PressableScale, Text } from "@/ui";
@@ -92,6 +93,7 @@ export function ThingPage({
   const chat = source.openChat(thing);
   const said = source.said(thing);
   const state = stateWords(thing, now, source.words.on);
+  const request = useRequestDrawn(thing);
   // a to-do's state is one word and its time apart (the card's header: the state at the start, the time at the end)
   const [stateOnly = state, ...stateRest] = state.split(" · ");
   const stateTime = stateRest.join(" · ");
@@ -133,7 +135,7 @@ export function ThingPage({
             id={thing.id}
             checked={thing.state === "done"}
             onToggle={() => source.todo?.tick(thing, thing.state !== "done")}
-            label={thingTitle(thing)}
+            label={request?.title ?? thingTitle(thing)}
             top={stateMarkTop}
           />
           <Animated.View
@@ -185,7 +187,7 @@ export function ThingPage({
           </Text>
         ) : null}
         <Text variant="title.1" accessibilityRole="header" lineBreakStrategyIOS="push-out" wholeWords style={styles.titleText}>
-          {thing.todo ? thing.title : unbroken(thingTitle(thing), true)}
+          {request?.title ?? (thing.todo ? thing.title : unbroken(thingTitle(thing), true))}
         </Text>
       </View>
       {parts.line && thing.line ? (
@@ -201,6 +203,8 @@ export function ThingPage({
           <TodoButton thing={thing} todo={source.todo} />
         </>
       ) : null}
+      {/* made from a contact's card: what they wrote, and the way to it in the chat */}
+      <RequestOnPage thing={thing} leave={leave} />
       {/* how far along, when your Sylo says so; nothing at all otherwise */}
       {thing.progress !== undefined && !closed ? (
         <View style={styles.progress}>

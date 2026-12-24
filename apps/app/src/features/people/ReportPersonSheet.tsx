@@ -15,7 +15,8 @@
  * default mode.
  *
  * Route: /report-person?contact=<the contact's record id>, from a contact's page (ContactScreen). The address carries the record's own random id,
- * never an account id (people spec, rule 32): the sheet finds the account in the person's own contacts as it sends.
+ * never an account id (people spec, rule 32): the sheet finds the account in the person's own contacts as it sends. Or /report-person?card=<the card's record id>, from
+ * a card's menu: the account is the card's, and what was sent goes only while "Include what was sent" is on and as it is listed under it (./ReportItems.tsx).
  */
 
 import { Trans } from "@lingui/react/macro";
@@ -26,13 +27,16 @@ import { Platform, StyleSheet, View } from "react-native";
 import Animated, { FadeIn } from "react-native-reanimated";
 import { MOCK } from "@/api";
 import type { PersonReason } from "@/core/feedback/feedback";
+import type { RequestCard } from "@/core/people/request-cards";
 import { announce, duration, ms, radius, useReducedMotion, useTheme } from "@/design";
 import { ErrorLine } from "@/features/settings/parts";
 import { SettingsDialog } from "@/features/settings/shell/dialog";
 import { useLanguageUpdates } from "@/i18n/Provider";
 import { useSession } from "@/session/session";
 import { Button, Field, lastWordsTogether, PressableScale, Text } from "@/ui";
-import { PERSON_NOTE_MAX, personReasons, personReport, REPORT_PERSON_WORDS, reportPersonProblem } from "./report";
+import { ReportItems } from "./ReportItems";
+import { PERSON_NOTE_MAX, personReasons, personReport, REPORT_PERSON_WORDS, reportedCard, reportedPart, reportPersonProblem } from "./report";
+import { createReportItems, itemsToSend } from "./report-items";
 
 /** The account of the contact whose record id is `contact`, read from the person's own contacts; none when it isn't one of theirs. */
 async function accountOf(contact: string | undefined): Promise<string | undefined> {
@@ -42,9 +46,33 @@ async function accountOf(contact: string | undefined): Promise<string | undefine
   return view.state === "ready" ? view.contacts.find((each) => each.id === contact)?.account : undefined;
 }
 
+/** The card the report is about, and the person's own name for whom it is from or to. */
+function cardNamed(id: string | undefined): { readonly card: RequestCard; readonly name: string | undefined } | undefined {
+  const state = useSession.getState().requests?.state.getState();
+  const card = id === undefined ? undefined : state?.cards.get(id);
+  return card === undefined ? undefined : { card, name: state?.contacts.get(card.account)?.name };
+}
+
 export function ReportPersonSheet() {
   useLanguageUpdates();
-  const params = useLocalSearchParams<{ contact?: string }>();
+  const params = useLocalSearchParams<{ contact?: string; card?: string }>();
+  // the card as the sheet opened: one whose record goes meanwhile is still reported, with what is listed
+  const [opened] = useState(() => cardNamed(params.card));
+  const [items] = useState(() =>
+    createReportItems(async () => {
+      const [deck, on] = [useSession.getState().requests, cardNamed(params.card)];
+      return deck === undefined || on === undefined ? { ok: false } : deck.reportItems(on.card, reportedPart(on.card).part);
+    }),
+  );
+  /** What the report says beside the reason and the note. Undefined where there is nobody to report. */
+  const reported = async () => {
+    if (params.card !== undefined) {
+      const card = (opened ?? cardNamed(params.card))?.card;
+      return card === undefined ? undefined : reportedCard(card, itemsToSend(items.getState()));
+    }
+    const account = await accountOf(params.contact);
+    return account === undefined ? undefined : { account };
+  };
   const { colors } = useTheme();
   const [reason, setReason] = useState<PersonReason | null>(null);
   const [note, setNote] = useState("");
@@ -81,9 +109,8 @@ export function ReportPersonSheet() {
       // the sample build (dev only) sends nothing; a store build always does
       if (!MOCK) {
         const sender = useSession.getState().feedback;
-        const account = await accountOf(params.contact);
-        const report = account === undefined ? undefined : personReport({ account, reason, note });
-        const answer = sender && report ? await sender.reportPerson(report) : undefined;
+        const found = await reported();
+        const answer = sender && found ? await sender.reportPerson(personReport({ ...found, reason, note })) : undefined;
         if (!answer?.ok) {
           const problem = reportPersonProblem(answer?.reason ?? "failed");
           setError(problem);
@@ -111,7 +138,7 @@ export function ReportPersonSheet() {
               <Trans>Report this person</Trans>
             </Text>
             <Text variant="footnote" color="secondary" testID="report-person-sends">
-              {REPORT_PERSON_WORDS.sends()}
+              {params.card === undefined ? REPORT_PERSON_WORDS.sends() : REPORT_PERSON_WORDS.sendsCard()}
             </Text>
           </View>
           <View role="radiogroup" aria-label={REPORT_PERSON_WORDS.reasons()} style={styles.reasons}>
@@ -168,6 +195,7 @@ export function ReportPersonSheet() {
             accessibilityLabel={REPORT_PERSON_WORDS.note()}
             inputStyle={styles.note}
           />
+          {params.card === undefined ? null : <ReportItems store={items} name={opened?.name} disabled={sending} />}
           {error ? <ErrorLine text={error} /> : null}
           <View style={styles.actions}>
             <Button

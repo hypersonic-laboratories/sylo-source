@@ -8,8 +8,8 @@ function device() {
   const calls: string[] = [];
   const logging: LoggingDevice = {
     account: () => new Uint8Array(32),
-    logEntry: () => {
-      calls.push("logEntry");
+    logEntry: async (_intent, _at, pin) => {
+      calls.push(pin === undefined ? "logEntry" : `logEntry:${pin.seq}`);
       return new Uint8Array([1]);
     },
     requestProof: () => {
@@ -45,5 +45,20 @@ describe("the Unlock Log's append", () => {
     const { requestProofAsync: _, ...older } = logging;
     expect(await appendIntent(target(ok), older, new Uint8Array([7]))).toBe(200);
     expect(calls).toEqual(["logEntry", "requestProof"]);
+  });
+
+  it("carries the log pin this device keeps for its account, and logs the intent without one when the store can't be read", async () => {
+    const { logging, calls } = device();
+    const pin = { seq: 4, hash: new Uint8Array(32) };
+    const asked: Uint8Array[] = [];
+    const kept = async (account: Uint8Array) => {
+      asked.push(account);
+      return pin;
+    };
+    expect(await appendIntent({ ...target(ok), pin: kept }, logging, new Uint8Array([7]))).toBe(200);
+    expect(asked).toEqual([logging.account()]);
+    const broken = () => Promise.reject(new Error("the store is broken"));
+    expect(await appendIntent({ ...target(ok), pin: broken }, logging, new Uint8Array([7]))).toBe(200);
+    expect(calls).toEqual(["logEntry:4", "requestProofAsync", "logEntry", "requestProofAsync"]);
   });
 });

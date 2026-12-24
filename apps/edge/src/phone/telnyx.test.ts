@@ -179,6 +179,9 @@ describe("the phone line", () => {
       held.status = "active";
     }
     expect((await line.voiceClone(clone.id, "sylo-clone-1"))?.status).toBe("active");
+    // By its whole name alone: the list's filter answers one whose name holds it, too.
+    expect(await line.voiceClonesNamed("sylo-clone-1")).toEqual([clone.id]);
+    expect(await line.voiceClonesNamed("sylo-clone")).toEqual([]);
     await line.deleteVoiceClone(clone.id);
     expect(await line.voiceClone(clone.id, "sylo-clone-1")).toBeUndefined();
     await expect(line.deleteVoiceClone(clone.id)).resolves.toBeUndefined();

@@ -505,6 +505,20 @@ async function exported(storage: DurableObjectStorage, keys: SyloKeys, person: T
   return done.ok ? { ok: true } : { ok: false, code: done.code };
 }
 
+/** The voice clone a relay names for the account's purge, as its wipe leaves it (./wipe.ts). */
+function namesClone({ sql }: DurableObjectStorage): void {
+  sql.exec("CREATE TABLE IF NOT EXISTS call_voice_gone (clone_id TEXT PRIMARY KEY, at INTEGER NOT NULL)");
+  sql.exec("INSERT INTO call_voice_gone (clone_id, at) VALUES ('clone-1', 1)");
+}
+
+const clonesToDelete = (storage: DurableObjectStorage): unknown[] =>
+  tables(storage).includes("call_voice_gone")
+    ? storage.sql
+        .exec("SELECT clone_id FROM call_voice_gone")
+        .toArray()
+        .map((row) => row.clone_id)
+    : [];
+
 describe("a Sylo back in the cloud", () => {
   it("holds until a session brings core, clears the relay's tables and keys, and keeps its ledger and Sparks", async () => {
     const person = homePerson();
@@ -545,6 +559,7 @@ describe("a Sylo back in the cloud", () => {
     await runInDurableObject(stub(), async (_instance, state) => {
       const keys = await keysFor(state.storage, person);
       relayLeftovers(state.storage);
+      namesClone(state.storage);
       CloudBack.left(state.storage.kv, { whole: false, at: Date.now() });
       const { back, calls } = harness(state.storage, keys, person, backend);
       await back.step();
@@ -553,6 +568,8 @@ describe("a Sylo back in the cloud", () => {
       expect(calls.restarts).toBe(1);
       // The ledger and the Sparks the relay kept are the account's, kept over the import.
       expect(state.storage.kv.get("sparks.week")).toEqual({ left: 12 });
+      // The clone the relay named for a purge is the voice's own again: the package's rows are the only ones that say what to delete at the line's provider.
+      expect(clonesToDelete(state.storage)).not.toContain("clone-1");
       // The session's scopes go back under the session; the fixture's record of a scope no intent names doesn't hold the Sylo.
       await back.step();
       expect(back.holding()).toBe(false);
@@ -801,11 +818,14 @@ describe("a Sylo back in the cloud", () => {
     const backend = new FakeBackend();
     await runInDurableObject(stub(), async (_instance, state) => {
       const keys = await keysFor(state.storage, person);
+      namesClone(state.storage);
       CloudBack.left(state.storage.kv, { whole: false, at: Date.now() });
       const { back, calls } = harness(state.storage, keys, person, backend);
       await back.step();
       await back.step();
       expect(back.holding()).toBe(false);
+      // No voice came back with it, so the clone the relay named goes at the line's provider, at the voice's next alarm.
+      expect(clonesToDelete(state.storage)).toEqual(["clone-1"]);
       expect(calls.deposits).toBe(1);
       const notice = back.notice("counted");
       expect(notice).toEqual({ type: "home_back", at: notice?.at, left: 0, aside: 0 });

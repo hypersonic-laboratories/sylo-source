@@ -1,10 +1,11 @@
 // Voice messages (client protocol, rules 521 to 537): a take comes in as `voice` parts and waits in memory, plain, only until its last part
 // arrives; the speech-to-text provider (zero data retention, the account's guard asked first) writes it down, the person's custom words are put
 // right in what came back, and the words become the person's message, as if typed, which your Sylo answers. The audio is kept only as a sealed
-// clip for playing the message back, when the caps allow. A take sent as a draft (rule 789) is written down the same way, but no message is made and
-// no clip is kept: the words go back to the connection that sent it alone, to read and edit. Nothing of a take, a transcript or a word is logged:
-// the log holds sizes and codes.
+// clip for playing the message back, when the caps allow, and not when a password is cut out of the words, which the clip would still say. A
+// take sent as a draft (rule 789) is written down the same way, but no message is made and no clip is kept: the words go back to the connection
+// that sent it alone, to read and edit. Nothing of a take, a transcript or a word is logged: the log holds sizes and codes.
 import type { PersonRecord } from "@sylo/loop/store";
+import { findTypedSecrets } from "@sylo/loop/typed-secret";
 import type { VoiceStore } from "@sylo/loop/voice-store";
 import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import { MAX_TEXT, type ServerFrame, type VoiceFrame, type VoiceGetFrame } from "@sylo/protocol/client/frames";
@@ -280,10 +281,26 @@ export class VoiceDesk {
     this.#refuse(socket, id, "resend");
   }
 
-  // The message as the person said it, with the clip kept beside it when the caps allow and the keys are held.
+  // The message as the person said it, with the clip kept beside it when the caps allow, the keys are held and no password was said.
   async #message(id: string, text: string, audio: Uint8Array, upload: Upload): Promise<PersonRecord> {
     const clip = this.#host.newId();
-    const kept = await this.#host.voice
+    const kept = await this.#keep(clip, text, audio, upload);
+    return {
+      from: "person",
+      text,
+      clientMessageId: id,
+      ...(upload.thread === undefined ? {} : { thread: upload.thread }),
+      voice: { ms: upload.ms, ...(kept ? { clip } : {}) },
+    };
+  }
+
+  // Words the message will have a password cut out of, one found only by its place included, keep no clip: it would still say what the text leaves out.
+  // Decided before the clip is written, as one written and then deleted stays in the storage's recovery history.
+  #keep(clip: string, text: string, audio: Uint8Array, upload: Upload): Promise<boolean> {
+    if (findTypedSecrets(text).length > 0) {
+      return Promise.resolve(false);
+    }
+    return this.#host.voice
       .put({
         id: clip,
         format: upload.format,
@@ -298,13 +315,6 @@ export class VoiceDesk {
         }
         throw error;
       });
-    return {
-      from: "person",
-      text,
-      clientMessageId: id,
-      ...(upload.thread === undefined ? {} : { thread: upload.thread }),
-      voice: { ms: upload.ms, ...(kept ? { clip } : {}) },
-    };
   }
 
   /** A device asks for a clip to play (rule 532): sent back in parts on that connection alone, or why not. */

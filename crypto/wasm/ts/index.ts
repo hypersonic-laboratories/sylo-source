@@ -32,6 +32,20 @@ export interface HubHead {
   readonly expires: number;
 }
 
+/** A recording part made of some of another's segments (crypto objects spec, rule 173). */
+export interface CutPart {
+  /** The new part's id. */
+  readonly part: Uint8Array;
+  /** The new part's bytes. */
+  readonly bytes: Uint8Array;
+  /** How many bytes of audio it holds. */
+  readonly audio: number;
+  /** How many segments it holds. */
+  readonly segments: number;
+  /** How many bytes of the longer part's data it took. */
+  readonly used: number;
+}
+
 /** A result with nothing to say but that it succeeded. */
 export type Empty = Readonly<Record<never, never>>;
 
@@ -42,6 +56,9 @@ export class SyloCryptoError extends Error {
     this.name = "SyloCryptoError";
   }
 }
+
+/** A call refused before any of it reached the instance, its arguments past what one call takes: the same work in smaller calls goes in. */
+export class CallTooLong extends SyloCryptoError {}
 
 const ABI = 2;
 const DONE = 0;
@@ -2186,7 +2203,7 @@ export class SyloCrypto {
       ran = withTape([operation, args], Math.max(0, limit), (tape) => this.#run(tape));
     } catch (error) {
       if (error instanceof TapeTooLong) {
-        throw new SyloCryptoError(tooLong, { cause: error });
+        throw new CallTooLong(tooLong, { cause: error });
       }
       throw error;
     }
@@ -2222,7 +2239,7 @@ export class SyloCrypto {
       });
     } catch (error) {
       if (error instanceof TapeTooLong) {
-        throw new SyloCryptoError(`a call's arguments take more than maxCallBytes, ${max} bytes`, { cause: error });
+        throw new CallTooLong(`a call's arguments take more than maxCallBytes, ${max} bytes`, { cause: error });
       }
       throw error;
     }
@@ -2250,7 +2267,7 @@ export class SyloCrypto {
       ran = withTape([operation, args], max, (tape) => this.#run(tape, (each) => importFile(path, each)));
     } catch (error) {
       if (error instanceof TapeTooLong) {
-        throw new SyloCryptoError(`a call's arguments take more than maxCallBytes, ${max} bytes`, { cause: error });
+        throw new CallTooLong(`a call's arguments take more than maxCallBytes, ${max} bytes`, { cause: error });
       }
       throw error;
     }
@@ -4127,6 +4144,13 @@ function sealWith(chain: BundleChain, operation: string, args: TapeMap): Outcome
   return linkOf(chain).seal(operation, { ...args, chain: chainOf(chain, chain) });
 }
 
+/** Whether an object an instance gave out is gone: dropped, by itself or with everything the instance held, or used up by the call that named
+ * it. A holder that lent some of an instance's objects asks this before it renews the instance. */
+export function isDropped(held: { drop(): void }): boolean {
+  const { dropped, drops, link } = holding(held as Held);
+  return dropped || drops !== link.drops();
+}
+
 /** Something an instance holds behind a handle. Each subclass seals itself when made, as `SyloCrypto` does, and for the same reason. */
 abstract class Held {
   constructor(link: Link, handle: number, kind: Kind) {
@@ -5293,6 +5317,11 @@ export class BundleChain extends Held {
     return { signed: results.signed === true, current: results.current === true, device: orNull(results.device, bytes) };
   }
 
+  /** What a device's key signs for a log pin of this chain's account (backend API spec, rule 75). */
+  logPinMessage(pin: LogHead): Uint8Array {
+    return bytes(must("chain.log_pin_message", callWith(this, "chain.log_pin_message", { seq: pin.seq, hash: pin.hash })).message);
+  }
+
   /** What became of a known key some head of this chain listed (backend API spec, rule 73); null for a key no head listed. */
   keyHistory(kid: Uint8Array): KeyHistory | null {
     const outcome = callWith(this, "chain.key_history", { kid });
@@ -5749,6 +5778,32 @@ export class Activation extends Held {
   }): Result<{ readonly header: Uint8Array }> {
     const args = { chain: chainOf(this, input.chain), header: input.header, backup: input.backup, toKem: input.to.kem, toPk: input.to.pk, now: input.now };
     return result(callOn(this, "activation.rewrap_backup", args), (results) => ({ header: bytes(results.header) }));
+  }
+
+  /** Cuts a call's recording part that is too long for one call of the core into another part of the same call (crypto objects spec, rule 173):
+   * opens up to `most` of its segments with the `conversation` secret its header names, which only a live intent gives, and seals each at once
+   * in a new part, to the scope's current epoch. The audio never leaves the core. `part` is the id this Sylo's own record names; `head` the
+   * part's first 4096 bytes, or all of a shorter one; `data` its bytes from the cut on, the header included when `first` is 0; `first` the
+   * index of the first segment there. Gives the new part's id and bytes, its audio's length, its segments, and how much of `data` they took. */
+  cutRecordingPart(input: {
+    readonly chain: BundleChain;
+    readonly call: string;
+    readonly part: Uint8Array;
+    readonly head: Uint8Array;
+    readonly data: Uint8Array;
+    readonly first: number;
+    readonly most: number;
+    readonly now: number;
+  }): Result<CutPart> {
+    const { call, part, head, data, first, most, now } = input;
+    const args = { chain: chainOf(this, input.chain), call, part, head, data, first, most, now };
+    return result(callOn(this, "activation.cut_part", args), (results) => ({
+      part: bytes(results.part),
+      bytes: bytes(results.bytes),
+      audio: number(results.audio),
+      segments: number(results.segments),
+      used: number(results.used),
+    }));
   }
 
   /** Seals what waits again, authenticated (backend API spec, rule 34): opens an envelope `BundleChain.sealToCurrent` sealed while no key was
@@ -7110,11 +7165,25 @@ export class PlatformDevice extends Held {
     return result(callOn(this, "device.seal_home_release", args), (results) => ({ release: bytes(results.release) }));
   }
 
-  /** The Unlock Log entry a device writes for an intent it signed (backend API spec, rules 67 and 75), without a log pin. */
-  logEntry(input: { readonly chain: BundleChain; readonly intent: Uint8Array; readonly at: number; readonly now: number }): Result<{
+  /** The Unlock Log entry a device writes for an intent it signed (backend API spec, rules 67 and 75), carrying its log pin when it has one,
+   * with the platform's DER signature of the chain's `logPinMessage`: `bad_signature` for one that isn't its background key's over that pin. */
+  logEntry(input: {
+    readonly chain: BundleChain;
+    readonly intent: Uint8Array;
+    readonly at: number;
+    readonly now: number;
+    readonly pin?: LogHead & { readonly signature: Uint8Array };
+  }): Result<{
     readonly envelope: Uint8Array;
   }> {
-    const args = { chain: chainOf(this, input.chain), intent: input.intent, at: input.at, now: input.now };
+    const pin = own(input, "pin");
+    const args = {
+      chain: chainOf(this, input.chain),
+      intent: input.intent,
+      at: input.at,
+      now: input.now,
+      pin: pin === undefined ? null : { ...logHeadArguments(pin), signature: pin.signature },
+    };
     return result(sealOn(this, "device.log_entry", args), (results) => ({ envelope: bytes(results.envelope) }));
   }
 
@@ -7960,9 +8029,13 @@ export class BackupSealer extends Held {
   }
 
   /** Seals the archive's last stretch, 0 to 1048576 bytes, as the last segment, marked so a backup cut short is told from a whole one, and
-   * wipes the content key: a later `seal` or `finish` throws. */
+   * drops the sealer, its content key wiped: a later `seal` or `finish` throws. A refused stretch leaves it open. */
   finish(data: Uint8Array): Result<{ readonly segment: Uint8Array; readonly index: number }> {
-    return result(sealOn(this, "backup.finish", { data }), (results) => ({ segment: bytes(results.segment), index: number(results.index) }));
+    const last = result(sealOn(this, "backup.finish", { data }), (results) => ({ segment: bytes(results.segment), index: number(results.index) }));
+    if (last.ok) {
+      this.drop();
+    }
+    return last;
   }
 }
 

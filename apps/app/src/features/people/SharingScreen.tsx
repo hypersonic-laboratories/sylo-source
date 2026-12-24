@@ -43,6 +43,7 @@ import { PEOPLE_GLYPH } from "./PeopleRow";
 import { PersonDisc } from "./PersonDisc";
 import { type PeopleProblem, problemOf } from "./people-model";
 import { cancelInviteName, inviteLine, labelChipName, PEOPLE_WORDS } from "./people-words";
+import { NO_DECK } from "./requests/request-deck";
 import { createSharingPage, type StopPhase } from "./sharing-stores";
 import { SHARING_WORDS, stopQuestion } from "./sharing-words";
 
@@ -116,10 +117,12 @@ function SharingLive({ people }: { people: People }) {
   const busy = useStore(store, (s) => s.busy);
   const failed = useStore(store, (s) => s.failed);
   const stop = useStore(store, (s) => s.stop);
+  const keeps = useStore(useSession((s) => s.requests?.state) ?? NO_DECK, (s) => s.told);
   const page = store.getState();
   return (
     <SharingView
       page={sharingPage(view)}
+      keeps={keeps}
       acts={{ busy, failed, stop }}
       onEditCard={() => router.push(CARD_HREF)}
       onCancelInvite={(id) => void page.cancelInvite(id)}
@@ -134,8 +137,8 @@ function speak(text: string, options?: { readonly assertive?: boolean }) {
   announce(text, options?.assertive ? { assertive: true } : { shownIn: "live-region" });
 }
 
-/** The page as drawn, from its state alone (the render tests draw every state through it). */
-export function SharingView({ page, acts, ...on }: { page: SharingPage; acts: SharingActs } & SharingHandlers) {
+/** The page as drawn, from its state alone (the render tests draw every state through it). `keeps`: this Sylo keeps what contacts sent, as on a contact's page. */
+export function SharingView({ page, acts, keeps, ...on }: { page: SharingPage; acts: SharingActs; keeps?: boolean } & SharingHandlers) {
   useLanguageUpdates();
   const open = acts.stop.phase === "asking" || acts.stop.phase === "running";
   // the stop finished: the sheet slides off as it would on Keep sharing, then goes (Keep sharing plays its own slide before the phase is idle)
@@ -156,6 +159,7 @@ export function SharingView({ page, acts, ...on }: { page: SharingPage; acts: Sh
           invites={counts.current.invites}
           running={acts.stop.phase === "running" || closing}
           closing={closing}
+          keeps={keeps === true && counts.current.contacts > 0}
           on={on}
         />
       ) : null}
@@ -292,12 +296,14 @@ function StopSheet({
   invites,
   running,
   closing,
+  keeps,
   on,
 }: {
   contacts: number;
   invites: number | undefined;
   running: boolean;
   closing: boolean;
+  keeps: boolean;
   on: SharingHandlers;
 }) {
   useLanguageUpdates();
@@ -327,6 +333,11 @@ function StopSheet({
         <Text variant="subheadline" color="secondary" align="center">
           {SHARING_WORDS.stopKeeps()}
         </Text>
+        {keeps ? (
+          <Text variant="subheadline" color="secondary" align="center">
+            {SHARING_WORDS.stopReport()}
+          </Text>
+        ) : null}
       </View>
       <View style={styles.actions}>
         <Button variant="danger" label={SHARING_WORDS.stop()} onPress={on.onConfirm} loading={running} testID="sharing-stop-confirm" />

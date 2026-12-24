@@ -175,7 +175,10 @@ const KIB = 1024;
 // KiB more). Most is the NFC tables, which a person's Sylo needs for every text it sends or opens, so they can't stay out any longer. The
 // composites are kept as places in the decompositions: whole, the module was 9.2 KiB larger and its data crossed a 64 KiB page. The raw line is
 // raised by 42 KiB and the gzip line by 19 KiB, to keep the margin a CI build has landed over a local one.
-const RELEASE_RAW = 1600 * KIB;
+// A device's signed log pin (backend API rule 75: the message a key signs and the signature's check) and the cut of a recording part too long for one
+// call (crypto objects change `recording-parts-cut`, rule 173, which the Durable Object runs) take the same local build to 1640020 bytes raw (1601.6
+// KiB, 5.6 KiB more) and 582092 gzipped. The raw line is raised by 6 KiB, to keep the margin a CI build has landed over a local one.
+const RELEASE_RAW = 1606 * KIB;
 const RELEASE_GZIP = 575 * KIB;
 // Every instance starts with its stack (128 KiB, tools/ci/rust.sh) and the module's data, the public suffix list's 150 KB of rules among it;
 // one per person's object, so this counts per person. The module's data, the Hub reader's included, crossed a 64 KiB page: 384 to 448 KiB.

@@ -275,6 +275,7 @@ const CONTACT_CASES: readonly ContactCase[] = [
   { name: "contact-own-stale", state: { ...CONTACT_BASE, contact: { ...JACK, keys: "ok" }, code: { ok: false, code: "no_pin" } } },
   { name: "contact-confirm-block", state: { ...CONTACT_BASE, confirming: "block", error: "That didn’t go through. Try again in a moment." } },
   { name: "contact-web", state: { ...CONTACT_BASE, place: "web", code: { ok: false, code: "use_phone" } } },
+  { name: "contact-confirm-remove", state: { ...CONTACT_BASE, confirming: "remove", keeps: true } },
   { name: "contact-photo", state: { ...CONTACT_BASE, contact: { ...JACK, photo: PHOTO } } },
   { name: "contact-photo-hidden", state: { ...CONTACT_BASE, contact: { ...JACK, photoHidden: true } } },
   { name: "contact-photo-web", state: { ...CONTACT_BASE, place: "web", contact: { ...JACK, photo: PHOTO } } },
@@ -494,6 +495,13 @@ describe("a contact's page, every state", () => {
     expect(page).toContain("Blocks Jack. They can’t reach you, and aren’t told.");
     expect(page).toContain("Cancel");
     expect(page).toContain("That didn’t go through.");
+    expect(page).not.toContain("30 days");
+  });
+
+  it("says under either act how long what they sent can be reported, where contacts can send this person things", () => {
+    const kept = "You can still report what they sent you for up to 30 days.";
+    expect(words(contactPage("contact-confirm-remove"))).toContain(`Removes Jack from your contacts. They aren’t told. ${kept}`);
+    expect(words(contactPage("contact"))).not.toContain(kept);
   });
 
   it("changes nothing on a web device: no Remove or Block, the chips shown but not chosen", () => {

@@ -3023,10 +3023,6 @@ msgstr "Couldn’t get the picture. Try again."
 msgid "Couldn’t install"
 msgstr "Couldn’t install"
 
-#: src/features/voice/phrases.ts
-msgid "Couldn’t keep the recording. Your words were sent."
-msgstr "Couldn’t keep the recording. Your words were sent."
-
 #: src/features/call/listen.ts
 msgid "Couldn’t listen in right now."
 msgstr "Couldn’t listen in right now."
@@ -7672,6 +7668,10 @@ msgstr "The question is in the chat."
 #: src/features/calls/player-copy.ts
 msgid "The recording couldn’t be opened."
 msgstr "The recording couldn’t be opened."
+
+#: src/features/voice/phrases.ts
+msgid "The recording wasn’t kept. Your words were sent."
+msgstr "The recording wasn’t kept. Your words were sent."
 
 #: src/features/chat/ReportReplySheet.tsx
 msgid "The reply: {preview}"

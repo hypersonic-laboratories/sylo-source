@@ -29,6 +29,8 @@ const DAY = 24 * HOUR;
 
 interface Rig {
   readonly desk: PeersDesk;
+  /** What the desk was made with, for another start of the object on the same storage. */
+  readonly host: PeersHost;
   readonly keys: SyloKeys;
   readonly storage: DurableObjectStorage;
   readonly clock: { now: number };
@@ -51,6 +53,7 @@ async function relay<T>(account: Uint8Array, heads: readonly Uint8Array[], run: 
     const keys = new SyloKeys(cryptoModule, "local", account, state.storage, () => clock.now);
     const rig: Rig = {
       desk: undefined as unknown as PeersDesk,
+      host: undefined as unknown as PeersHost,
       keys,
       storage: state.storage,
       clock,
@@ -135,7 +138,7 @@ async function relay<T>(account: Uint8Array, heads: readonly Uint8Array[], run: 
         schedule: () => undefined,
       },
     };
-    (rig as { desk: PeersDesk }).desk = new PeersDesk(host);
+    Object.assign(rig, { desk: new PeersDesk(host), host });
     await keys.loadChain(host.heads());
     return run(rig);
   });
@@ -454,6 +457,81 @@ describe.skipIf(testBuild() === undefined)("a relay's lists as the runtime tells
       // A device pins Hal again: the runtime's add clears what the relay marked, and the state it tells after is its own.
       await rig.desk.fromHome({ type: "peer_list", list: "contacts", op: "add", account: hal.id, pin: b64(pinHal) });
       expect(contacts()).toEqual([{ state: "ok" }]);
+    });
+  });
+
+  it("keeps the contacts and mutes a cloud Sylo held until the runtime names each, and hands on nothing of such a contact before", async () => {
+    const [ben, xia, hal, zoe] = [await PeerPerson.make(), await PeerPerson.make(), await PeerPerson.make(), await PeerPerson.make()];
+    await relay(ben.account, ben.person.heads, async (rig) => {
+      const { tunnel, ...cloudly } = rig.host;
+      expect(tunnel).toBeDefined();
+      const starts = (host: PeersHost): PeersDesk => Object.assign(rig, { desk: new PeersDesk(host) }).desk;
+      const accountOf = (row: Record<string, SqlStorageValue>): string => b64(new Uint8Array(row.account as ArrayBuffer));
+      const accounts = (sql: string): string[] => rig.storage.sql.exec(sql).toArray().map(accountOf).sort();
+      const contacts = (): string[] => accounts("SELECT account FROM peer_contacts");
+      const muted = (): string[] => accounts("SELECT account FROM peer_lists WHERE list = 'muted'");
+      const snapshot = async (pins: readonly { account: string; pin: string; state: "ok" }[], mutes: readonly string[] = []): Promise<void> => {
+        for (const part of snapshotParts(pins, [], mutes)) {
+          await rig.desk.fromHome(part);
+        }
+      };
+      const add = async (who: PeerPerson): Promise<string> => {
+        rig.records.set(who.id, { line: who.line, card: cardOf(who) });
+        const signed = b64(ben.pinFor(who, cardOf(who)));
+        expect(await rig.desk.set({ type: "contacts_set", requestId: "p", list: "contacts", op: "add", account: who.id, pin: signed })).toMatchObject({
+          ok: true,
+        });
+        return signed;
+      };
+      const mute = (who: PeerPerson, op: "add" | "remove" = "add"): Promise<unknown> =>
+        rig.desk.set({ type: "contacts_set", requestId: "m", list: "muted", op, account: who.id });
+      const all = [xia, hal, zoe].map((who) => who.id).sort();
+
+      // In the cloud: three contacts, two of them muted. Then the computer's first word is that it holds nothing at all.
+      starts(cloudly);
+      await rig.desk.activate();
+      const [pinXia, pinHal] = [await add(xia), await add(hal), await add(zoe)];
+      await mute(xia);
+      await mute(hal);
+      starts(rig.host);
+      rig.tunnel.open = true;
+      await rig.desk.homeOpened();
+      await snapshot([]);
+      expect([contacts(), muted()]).toEqual([all, [xia.id, hal.id].sort()]);
+
+      // Xia's item is taken and stored, and waits: the runtime has no pin of hers and would answer it `moved`.
+      expect(await rig.desk.put(xia.account, xia.seal({ to: ben.account, card: cardOf(ben) }))).toEqual({ answer: "held" });
+      expect(await handed(rig)).toEqual([]);
+      expect(rig.storage.sql.exec("SELECT state FROM peer_contacts").toArray()).toEqual([{ state: "ok" }, { state: "ok" }, { state: "ok" }]);
+
+      // The computer names Hal, contact and mute, in its next snapshot, and in the one after neither: gone. Those it never named stay.
+      await snapshot([{ account: hal.id, pin: pinHal, state: "ok" }], [hal.id]);
+      expect([contacts(), muted()]).toEqual([all, [xia.id, hal.id].sort()]);
+      await snapshot([]);
+      expect([contacts(), muted()]).toEqual([[xia.id, zoe.id].sort(), [xia.id]]);
+
+      // A start of the relay marks nothing again, and a device's single change through the runtime is its word as well: Xia's item is handed on.
+      starts(rig.host);
+      await rig.desk.homeOpened();
+      await rig.desk.fromHome({ type: "peer_list", list: "contacts", op: "add", account: xia.id, pin: pinXia });
+      expect((await handed(rig)).map((frame) => frame.from)).toEqual([xia.id]);
+      await rig.desk.fromHome({ type: "peer_list", list: "muted", op: "remove", account: xia.id });
+      expect(muted()).toEqual([]);
+      await rig.desk.fromHome({ type: "peer_list", list: "contacts", op: "remove", account: zoe.id });
+      expect(contacts()).toEqual([xia.id]);
+      starts(rig.host);
+      await rig.desk.homeOpened();
+      await snapshot([]);
+      expect(contacts()).toEqual([]);
+
+      // Back in the cloud the lists are the Sylo's own, and the next move marks what it holds then.
+      await snapshot([{ account: hal.id, pin: pinHal, state: "ok" }]);
+      starts(cloudly);
+      expect([contacts(), accounts("SELECT account FROM peer_from_cloud")]).toEqual([[hal.id], []]);
+      starts(rig.host);
+      await rig.desk.homeOpened();
+      await snapshot([]);
+      expect(contacts()).toEqual([hal.id]);
     });
   });
 

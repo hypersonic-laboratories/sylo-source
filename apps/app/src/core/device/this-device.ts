@@ -547,6 +547,8 @@ export function thisDevice(
     });
   const keepAppended = (account: Uint8Array, entry: { readonly seq: number; readonly hash: Uint8Array }) =>
     void keeper.appended(account, entry).catch(() => undefined);
+  /** What each append keeps and carries: the entries this device appended, and its log pin (backend API spec, rules 71 and 75). */
+  const logged = { kept: keepAppended, pin: async (account: Uint8Array) => (await keeper.read(account)).pin };
   /** The starter, or why there is none: the code of a failed open or of a spare the phone couldn't make. */
   const starterOrProblem = async (sid: string): Promise<AppDevice | EnrollResult | undefined> => {
     try {
@@ -730,7 +732,7 @@ export function thisDevice(
       if ((await forSession(target)) === undefined) {
         return undefined;
       }
-      const signer = await current.signer(target, labels, unlockLog({ ...target, kept: keepAppended }, current.logging()));
+      const signer = await current.signer(target, labels, unlockLog({ ...target, ...logged }, current.logging()));
       if (signer !== undefined) {
         labels.readWith(() => connectDevice({ device: () => forSession(target), target }).list());
       }
@@ -764,7 +766,7 @@ export function thisDevice(
             edgeOrigin,
             recipient: depositRecipient(environment, keyReleaseBuildSetting(), options.pin),
             store,
-            kept: keepAppended,
+            ...logged,
           }),
     unlockLog: (backendToken, chat) => {
       if (apiOrigin === undefined) {
@@ -1037,7 +1039,7 @@ export function thisDevice(
               // A web login's grant is logged as a routine's intent is: a record, never a gate.
               const log = async (intent: Uint8Array) => {
                 if (device !== undefined) {
-                  await appendIntent({ ...target, kept: keepAppended }, device, intent).catch(() => 0);
+                  await appendIntent({ ...target, ...logged }, device, intent).catch(() => 0);
                 }
               };
               return device?.approver({ recipient: depositRecipient(environment, keyReleaseBuildSetting(), options.pin), log });

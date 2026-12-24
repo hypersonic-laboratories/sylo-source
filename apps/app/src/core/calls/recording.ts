@@ -63,7 +63,7 @@ export interface OpenedRecording {
 export type RecordingRefusal = "none" | "invalid";
 
 /**
- * Opens each part the record names, one after the other (a 15-minute part is about 14 MB: one at a time keeps the memory down), and checks
+ * Opens each part the record names, one after the other (each up to about 2 MB, one at a time to keep the memory down), and checks
  * each against the record before any of its audio is kept.
  */
 export async function openRecording(

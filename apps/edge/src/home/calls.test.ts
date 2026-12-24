@@ -3,14 +3,16 @@
 // scripted call model exactly as a Sylo in the cloud does, books it in the account's own ledger, and hands the computer the call's frames and,
 // at its end, its sealed record, holding it while the computer is away. A device stops a call itself with a request proof while the computer
 // is asleep. Nothing of a call's words is kept in the relay's storage in the clear, and none of them at all once the computer took the call.
+// A relay whose computer just took a move's tail runs calls as any other, before it ever starts again.
 
-import { runInDurableObject } from "cloudflare:test";
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import type { TapeMap } from "@sylo/crypto";
 import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import { decodeServerFrame } from "@sylo/protocol/client/codec";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { STORAGE_START_KEY } from "../approvals.ts";
-import { atCallingHours, BELLA, calling, dumpOf, fetchVia, readAnswer, scriptedCall, turnRequest, variablesOf } from "../call-testing.ts";
+import { atCallingHours, BELLA, calling, dumpOf, fetchVia, later, readAnswer, scriptedCall, turnRequest, variablesOf } from "../call-testing.ts";
+import { ErrorReports } from "../errors.ts";
 import type { EdgeEnv } from "../main.ts";
 import worker from "../main.ts";
 import { FakeTelnyx } from "../phone/fake-telnyx.ts";
@@ -19,9 +21,11 @@ import { syloPhoneDesk } from "../phone-desk.ts";
 import { syloStub } from "../sylo.ts";
 import type { SyloEnv } from "../sylo-env.ts";
 import { TestBackend } from "../test-backend.ts";
+import { restart } from "../test-package.ts";
 import type { CallModel } from "../turn-host.ts";
 import { DATA_CALL, type ToHomeFrame } from "./frames.ts";
 import { HomePerson, openTunnel, type Runtime, seedRelay } from "./test-home.ts";
+import { leavesTail } from "./test-move.ts";
 
 const model = vi.hoisted(() => ({ callFn: undefined as CallModel | undefined }));
 // The call's turns call a scripted model instead of the network.
@@ -133,11 +137,17 @@ async function liveCall(
   const action = callAction(call.person, callId);
   runtime.send({ type: "call_place", id: 2, call: callId, origin: "turn", action, approval: call.person.approval(action), askWait: 2 });
   expect(await runtime.next("call_placed")).toMatchObject({ id: 2, outcome: "dialled", run: expect.any(String) });
-  const dial = call.fake.sent.find((sent) => sent.method === "POST" && sent.path === "/calls")?.body as Record<string, unknown>;
-  const controlId = [...call.fake.calls.keys()][0] ?? "";
+  const dial = call.fake.sent.findLast((sent) => sent.method === "POST" && sent.path === "/calls")?.body as Record<string, unknown>;
+  const controlId = [...call.fake.calls.keys()].at(-1) ?? "";
   expect((await call.phone(await call.fake.webhook(FakeTelnyx.event("call.answered", controlId, String(dial.client_state))))).status).toBe(200);
   await vi.waitFor(() => expect(callFramesOf(runtime).some((frame) => frame.state === "live")).toBe(true));
   return { callId, controlId, variables: variablesOf(call.fake, controlId) };
+}
+
+/** The business hangs up on the newest call, as the line tells it. */
+async function hungUp(call: Relayed, controlId: string): Promise<void> {
+  const dial = call.fake.sent.findLast((sent) => sent.method === "POST" && sent.path === "/calls")?.body as Record<string, unknown>;
+  await call.phone(await call.fake.webhook(FakeTelnyx.event("call.hangup", controlId, String(dial.client_state), { hangup_cause: "normal_clearing" })));
 }
 
 /** The relay's booked spend: the day's dollars and calls, and the week's Sparks by category, as a cloud Sylo keeps them. */
@@ -362,5 +372,94 @@ describe("a device's stop", { timeout: FLOW_MS }, () => {
 
     // A device the newest head no longer lists is refused, whatever it signs.
     expect((await stop(call, target, stopProof(call.person, callId, { by: removed }).proof)).status).toBe(401);
+  });
+});
+
+describe("the calls of a relay whose computer just took a move's tail", { timeout: FLOW_MS }, () => {
+  it("run to their end at the object that goes on after the wipe, and again at the one that starts after it", async () => {
+    model.callFn = scriptedCall([]).fn;
+    const reported = vi.spyOn(ErrorReports.prototype, "report");
+    const call = await relayed();
+    const relay = syloStub(calling, call.person.name);
+    const { runtime } = await tunnel(call);
+    const taken = await runInDurableObject(relay, (_instance, state) => leavesTail(state.storage, call.person));
+    runtime.send({ type: "move_ack", package: taken });
+    await vi.waitFor(() => runInDurableObject(relay, (_instance, state) => expect(state.storage.kv.get("relay.tail")).toBeUndefined()));
+
+    // The object that wiped has not started again: its part for calls is the one it held before. An approval counts from two minutes after the wipe,
+    // which is the storage's start (the crypto objects spec, rules 78 and 79).
+    later(3 * 60_000);
+    const first = await liveCall(call, runtime);
+    await runDurableObjectAlarm(relay);
+    await hungUp(call, first.controlId);
+    expect(await runtime.next("call_ended")).toMatchObject({ call: first.callId, outcome: expect.any(String), parts: expect.any(Number) });
+    runtime.send({ type: "call_ack", call: first.callId });
+    runtime.close();
+    await runtime.closed;
+
+    await restart(relay);
+    const second = await tunnel(call);
+    const next = await liveCall(call, second.runtime);
+    expect(next.callId).not.toBe(first.callId);
+    await hungUp(call, next.controlId);
+    expect(await second.runtime.next("call_ended")).toMatchObject({ call: next.callId, outcome: expect.any(String) });
+    expect(reported.mock.calls.map(([error]) => String(error))).toEqual([]);
+    second.runtime.close();
+  });
+
+  it("still names a clone asked for whose answer never came, by our own name for it, and the purge deletes that one and no other", async () => {
+    const call = await relayed();
+    const relay = syloStub(calling, call.person.name);
+    // The provider made it, and someone else's whose name only begins the same.
+    for (const [id, name] of [
+      ["00000000-0000-4000-8000-00000000000c", "sylo-asked"],
+      ["00000000-0000-4000-8000-00000000000d", "sylo-asked-by-another"],
+    ] as const) {
+      call.fake.clones.set(id, { id, name, status: "pending" });
+    }
+    const { runtime } = await tunnel(call);
+    const taken = await runInDurableObject(relay, (_instance, state) => {
+      state.storage.sql.exec("INSERT INTO call_voice (slot, state, asked_at, clone_name) VALUES (1, 'making', ?, 'sylo-asked')", Date.now());
+      return leavesTail(state.storage, call.person);
+    });
+    runtime.send({ type: "move_ack", package: taken });
+    await vi.waitFor(() => runInDurableObject(relay, (_instance, state) => expect(state.storage.kv.get("relay.tail")).toBeUndefined()));
+    call.fake.refuseNext(500, "10000");
+    await expect(runInDurableObject(relay, (instance) => instance.purgeAccount().then(String, () => "failed"))).resolves.toBe("failed");
+    await syloStub(calling, call.person.name).purgeAccount();
+    expect([...call.fake.clones.values()].map((clone) => clone.name)).toEqual(["sylo-asked-by-another"]);
+  });
+
+  it("still names the person's voice clone, which the account's purge deletes at the line's provider, and nothing else of the voice", async () => {
+    const call = await relayed();
+    const relay = syloStub(calling, call.person.name);
+    const [ready, deleted] = ["00000000-0000-4000-8000-00000000000a", "00000000-0000-4000-8000-00000000000b"];
+    for (const id of [ready, deleted]) {
+      call.fake.clones.set(id, { id, name: `sylo-${id}`, status: "active" });
+    }
+    const { runtime } = await tunnel(call);
+    const taken = await runInDurableObject(relay, (_instance, state) => {
+      const { sql } = state.storage;
+      sql.exec("INSERT INTO call_voice (slot, state, made_at, clone_id, clone_name, voice) VALUES (1, 'ready', 1, ?, 'sylo-a', 'Telnyx.Ultra.a')", ready);
+      sql.exec("INSERT INTO call_voice_take (idx, bytes) VALUES (0, ?)", new Uint8Array(8).buffer);
+      sql.exec("INSERT INTO call_voice_gone (clone_id, at) VALUES (?, 1)", deleted);
+      return leavesTail(state.storage, call.person);
+    });
+    runtime.send({ type: "move_ack", package: taken });
+    await vi.waitFor(() => runInDurableObject(relay, (_instance, state) => expect(state.storage.kv.get("relay.tail")).toBeUndefined()));
+    const left = await runInDurableObject(relay, (_instance, state) =>
+      ["call_voice", "call_voice_take", "call_voice_consents", "call_voice_gone"].map(
+        (table) => state.storage.sql.exec(`SELECT * FROM ${table}`).toArray().length,
+      ),
+    );
+    expect(left).toEqual([0, 0, 0, 2]);
+    // The relay's own alarm deletes none: the computer's Sylo holds the voice, and a move back takes it up again.
+    await runDurableObjectAlarm(relay);
+    expect([...call.fake.clones.keys()]).toEqual([ready, deleted]);
+    // The line refuses at first: the purge fails, wipes nothing, and is asked again.
+    call.fake.refuseNext(500, "10000");
+    await expect(runInDurableObject(relay, (instance) => instance.purgeAccount().then(String, () => "failed"))).resolves.toBe("failed");
+    await syloStub(calling, call.person.name).purgeAccount();
+    expect([...call.fake.clones.keys()]).toEqual([]);
   });
 });

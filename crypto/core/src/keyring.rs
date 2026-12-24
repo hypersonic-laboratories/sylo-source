@@ -17,6 +17,7 @@ use crate::object::{self, EpochEntry, Intent, IntentKind, ObjectType, ScopeKey};
 use crate::peers;
 use crate::pod;
 use crate::random::Random;
+use crate::recording::{self, CutPart};
 use crate::secret::Secret;
 use crate::unlock_log::{self, Event};
 
@@ -402,6 +403,18 @@ impl Keyring {
         }
         let held = self.held_for(chain, backup::SCOPE, kem, &kid, now)?;
         backup::rewrap(held.secret().expose(), kem.into(), &backup::context()?, header, backup, to, random)
+    }
+
+    /// Cuts a recording's part that is too long for one call of the core into another of the same call (crypto objects spec, rule 173), with the
+    /// `conversation` secret its header names, held by a live source, and seals that one to the scope's current epoch.
+    ///
+    /// # Errors
+    /// Rule 173's codes, with [`Code::WrongRecipient`] too when no live source holds that epoch's secret; [`current_epoch`]'s.
+    pub fn cut_part(&self, chain: &Chain, call: &str, cut: &recording::Cut<'_>, now: u64, random: &mut dyn Random) -> Result<CutPart> {
+        let (kem, kid) = recording::recipient_of(cut.head)?;
+        let held = self.held_for(chain, recording::SCOPE, kem, &kid, now)?;
+        let to = current_epoch(chain, recording::SCOPE, now)?;
+        recording::cut_part(held.secret().expose(), kem.into(), call, cut, (to.kem.into(), &to.pk), random)
     }
 
     /// The next piece of a package's part opened with the `core` secrets held (crypto objects spec, rule 288), the part with the secret of the

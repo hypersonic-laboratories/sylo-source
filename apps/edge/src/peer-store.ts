@@ -27,11 +27,28 @@ export const PEER_TABLES = [
   "peer_handed",
   "peer_told_blocks",
   "peer_staged",
+  "peer_from_cloud",
   "peer_cards",
   "peer_outbox",
   "peer_waits",
   "peer_withdrawn",
   "peer_forgotten",
+] as const;
+/**
+ * What of them a relay goes on keeping once the computer took the Sylo (the home spec, rule 13). The rest is the Sylo's own and goes at the wipe
+ * (./home/wipe.ts): the ids it opened, its `hello`s and cards, and its outbox, which the computer makes again from the records it took, so that a
+ * row left here can't be sent a second time.
+ */
+export const RELAY_PEER_TABLES: readonly (typeof PEER_TABLES)[number][] = [
+  "peer_lists",
+  "peer_contacts",
+  "peer_items",
+  "peer_seen",
+  "peer_senders",
+  "peer_records",
+  "peer_handed",
+  "peer_staged",
+  "peer_from_cloud",
 ] as const;
 /** The prefix of the desk's keys: the object's own too (`OWN_KEY_PREFIXES`, package.ts). */
 export const PEER_KEY_PREFIX = "peers.";

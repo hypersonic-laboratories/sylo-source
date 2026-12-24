@@ -5,7 +5,7 @@ import { homeRouted } from "../home/records.ts";
 import type { BackendTarget } from "../recovery/backend.ts";
 import type { BlobRead } from "./recording.ts";
 
-/** How long one blob may take: a 15-minute part is about 14 MB. */
+/** How long one blob may take: a part is at most about 2 MB. */
 const BLOB_TIMEOUT_MS = 60_000;
 /** The largest blob the backend stores (rule 47): anything longer is not one of its answers. */
 const MAX_BLOB_BYTES = 67_108_864;

@@ -440,7 +440,7 @@ export class CurrentDevice {
     };
     return {
       account: () => device().account(),
-      logEntry: (intent, at) => device().logEntry(intent, at),
+      logEntry: async (intent, at, pin) => device().logEntry(intent, at, pin),
       requestProof: (request) => device().requestProof(request),
       requestProofAsync: (request) => device().requestProofAsync(request),
     };

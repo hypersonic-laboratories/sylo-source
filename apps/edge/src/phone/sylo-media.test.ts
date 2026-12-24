@@ -36,7 +36,7 @@ describe("what a call's object reports", () => {
     await runInDurableObject(syloStub(env, "call-media-routing"), async (_instance, state) => {
       const media = new SyloCallMedia({
         env: {},
-        sql: state.storage.sql,
+        storage: state.storage,
         keys: undefined,
         backend: undefined,
         intent: () => Promise.resolve(undefined),
@@ -59,6 +59,7 @@ describe("what a call's object reports", () => {
           told.push(event);
           return Promise.resolve();
         },
+        partCut: () => false,
       };
       const started: PhoneCallEvent = { type: "part_started", call: CALL, part: "p", sequence: 1, offsetMs: 9000, gapMs: 4000 };
       await media.phoneCallEvent(started);

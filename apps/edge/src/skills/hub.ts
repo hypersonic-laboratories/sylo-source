@@ -8,6 +8,7 @@ import { checkBundle } from "@sylo/bundle/check";
 import type { AppManifest as PodManifest } from "@sylo/bundle/manifest";
 import { openZip } from "@sylo/bundle/zip";
 import { type AppManifest, abilitiesOfManifest, MAX_BUNDLE_BYTES, reachesOfManifest, readAppManifest, utf8Length } from "@sylo/protocol/client/hub-app";
+import type { KeylessCore } from "../core-memory.ts";
 
 /** The part of the crypto core the checks use; `SyloCrypto` has it. */
 export interface HubCore {
@@ -27,6 +28,16 @@ export interface HubCore {
     readonly withdrawn: readonly string[];
     readonly body?: string;
   }): { readonly ok: true } | { readonly ok: false; readonly code: string };
+}
+
+/** The checks over an instance that is replaced once a call grew it: an index of a few megabytes takes about four times that. */
+export function hubCoreOver(core: KeylessCore): HubCore {
+  return {
+    keyId: (algorithm, publicKey) => core.call((crypto) => crypto.keyId(algorithm, publicKey)),
+    verifyHead: (input) => core.call((crypto) => crypto.verifyHead(input)),
+    checkHubIndex: (text) => core.call((crypto) => crypto.checkHubIndex(text)),
+    checkHubEntry: (input) => core.call((crypto) => crypto.checkHubEntry(input)),
+  };
 }
 
 export type HeadVerdict =

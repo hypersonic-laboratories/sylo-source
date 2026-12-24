@@ -18,6 +18,7 @@ import type {
   Environment,
   KeyRole,
   LineActBegun,
+  LogHead,
   Pairing,
   Pinned,
   PlatformDevice,
@@ -2413,8 +2414,8 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
     return account instanceof Uint8Array && compareBytes(account, this.account()) === 0 ? { object: decoded.object, id: decoded.id } : undefined;
   }
 
-  logEntry(intent: Uint8Array, at: number): Uint8Array | undefined {
-    const entry = this.#holder.held.logEntry({ chain: this.#openedChain(), intent, at, now: this.#now() });
+  async logEntry(intent: Uint8Array, at: number, pin?: LogHead): Promise<Uint8Array | undefined> {
+    const entry = await this.#holder.logEntry({ chain: () => this.#openedChain(), intent, at, now: () => this.#now() }, pin);
     return entry.ok ? entry.envelope : undefined;
   }
 

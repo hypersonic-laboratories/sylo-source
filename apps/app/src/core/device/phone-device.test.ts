@@ -188,7 +188,7 @@ describe("a phone's device, where the engine has no Web Crypto", () => {
   it("appends an intent to the Unlock Log under a random entry id", async () => {
     asOnPhone();
     const bodies: string[] = [];
-    const device = { account: () => new Uint8Array(32), logEntry: () => new Uint8Array([1]), requestProof: () => new Uint8Array([2]) };
+    const device = { account: () => new Uint8Array(32), logEntry: async () => new Uint8Array([1]), requestProof: () => new Uint8Array([2]) };
     const fetch = async (_url: string, init: RequestInit) => {
       bodies.push(String(init.body));
       return Response.json({ error: "unavailable" }, { status: 503 });

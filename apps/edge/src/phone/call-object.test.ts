@@ -16,6 +16,7 @@ import {
   partBytes,
   slotOfSylo,
 } from "@sylo/call/contract";
+import { PART_SEGMENTS, SEGMENT_BYTES, SEGMENT_MS } from "@sylo/call/recording";
 import { decodeSfuPacket, FRAME_BYTES } from "@sylo/call/sfu-packet";
 import { type BundleChain, type DevDevice, type Result, SyloCrypto } from "@sylo/crypto";
 import cryptoModule from "@sylo/crypto/sylo_crypto.wasm";
@@ -272,6 +273,49 @@ describe("the call's recording", { timeout: 30_000 }, () => {
       { type: "part_started", call: ids.call, part: p1.id, sequence: 1, offsetMs: p1.offsetMs, gapMs: gap },
       expect.objectContaining({ type: "part_ended", sequence: 1, lengthMs: 3000 }),
     ]);
+  });
+
+  it("cuts a long call into full parts that follow each other with no audio lost and no gap", async () => {
+    const ids = newCall();
+    await setup(ids);
+    const socket = await line(ids.call);
+    // 100 ms to a message, so two minutes take few of them, each track within the lag the other is waited for.
+    const samples = 800;
+    const messages = (PART_SEGMENTS * SEGMENT_MS) / 100 + 60;
+    const played = new Uint8Array(messages * samples * 2);
+    for (let n = 0; n < messages; n++) {
+      for (const [side, track] of (["inbound", "outbound"] as const).entries()) {
+        const audio = new Uint8Array(samples).map((_, index) => (n * 31 + index * (side + 3)) & 0xff);
+        const payload = btoa(String.fromCharCode(...audio));
+        socket.send(JSON.stringify({ event: "media", stream_id: "s-1", media: { track, chunk: String(n), timestamp: String(n * 100), payload } }));
+        for (const [index, sample] of audio.entries()) {
+          played[(n * samples + index) * 2 + side] = sample;
+        }
+      }
+    }
+    socket.send(JSON.stringify({ event: "stop", stream_id: "s-1" }));
+    const parts = await settled(ids.call, (kept) => kept.length === 2 && kept.every((part) => !part.open));
+    const [full, rest] = parts;
+    if (full === undefined || rest === undefined) {
+      throw new Error("two parts");
+    }
+    expect(full).toMatchObject({ sequence: 0, lengthMs: PART_SEGMENTS * SEGMENT_MS, segments: PART_SEGMENTS });
+    expect(rest).toMatchObject({ sequence: 1, offsetMs: full.offsetMs + full.lengthMs, lengthMs: 6000, segments: 2 });
+    expect(checkParts(parts)).toBeUndefined();
+    const cut = PART_SEGMENTS * SEGMENT_BYTES;
+    // By digest: a matcher that walks two million bytes takes far longer than the call did.
+    const digest = async (audio: Uint8Array) => encodeBase64url(new Uint8Array(await crypto.subtle.digest("SHA-256", audio)));
+    expect(await digest((await open(ids.call, full)).audio)).toBe(await digest(played.slice(0, cut)));
+    expect(await digest((await open(ids.call, rest)).audio)).toBe(await digest(played.slice(cut)));
+    await vi.waitFor(async () => expect((await told(ids.sylo)).length).toBe(4), WAIT);
+    expect((await told(ids.sylo))[2]).toEqual({
+      type: "part_started",
+      call: ids.call,
+      part: rest.id,
+      sequence: 1,
+      offsetMs: rest.offsetMs,
+      gapMs: 0,
+    });
   });
 
   it("takes the line's stopped webhook for the stream it has, and ignores one for a stream already replaced", async () => {

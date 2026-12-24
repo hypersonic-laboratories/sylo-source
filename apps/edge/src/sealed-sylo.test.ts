@@ -3,6 +3,7 @@
 // keys go after the idle tail and with a restart, and the device signs again for the conversation to carry on.
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { SyloCrypto } from "@sylo/crypto";
 import type { StreamFn } from "@sylo/loop/agent-run";
 import { withoutKept } from "@sylo/loop/on-file";
 import { type ScriptedModel, scriptedModel, splitModel, textOf } from "@sylo/loop/testing";
@@ -11,7 +12,9 @@ import { decodeBase64url } from "@sylo/protocol/base64url";
 import { CAPS_MINOR } from "@sylo/protocol/client/caps";
 import { type ClientFrame, GREETING_MINOR, PERSON_NAME_MINOR, type ServerFrame, STICKERS_MINOR } from "@sylo/protocol/client/frames";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { RENEW_ABOVE_BYTES } from "./core-memory.ts";
 import { PlainStore } from "./plain-store.ts";
+import { RemovedNotes } from "./removed-notes.ts";
 import { SEALED_TABLES, SealedStore } from "./sealed-store.ts";
 import { OUTBOX_RETRY_MS, type OwnReaction, syloStub } from "./sylo.ts";
 import { IDLE_TAIL_MS } from "./sylo-timing.ts";
@@ -335,6 +338,67 @@ describe("an account's Sylo, sealed", () => {
     // The person's line is read up to the first blank line: the loop adds its brief after it.
     const read = scripted.calls[1]?.messages.map((message) => withoutKept(textOf(message)).split("\n\n")[0]) ?? [];
     expect(read).toEqual(expect.arrayContaining(["First question", "First answer.", "Second question"]));
+  });
+
+  it("gives a grown core's memory back after the idle tail: a new activation, which a device still on the old one is asked to sign for", {
+    timeout: 40_000,
+  }, async () => {
+    use(scriptedModel([{ text: ["First answer."] }, { text: ["Second answer."] }]));
+    const { person, device, opening } = await setUp();
+    const before = activationKeyOf(opening);
+    device.send(sessionFor(person, before));
+    device.send({ type: "send", clientMessageId: "one", text: "First question" });
+    await waitForReplies(device, 1);
+    await vi.waitFor(() => expect(lastPresence(device)).toBe("idle"));
+    const grown = vi.spyOn(SyloCrypto.prototype, "memoryBytes", "get").mockReturnValue(RENEW_ABOVE_BYTES + 1);
+    try {
+      await sleepAfterTail(person.name, device);
+    } finally {
+      grown.mockRestore();
+    }
+    const back = await wakeUp(person.name);
+    back.send(sessionFor(person, before));
+    back.send({ type: "send", clientMessageId: "two", text: "Second question" });
+    const asked = await back.until((frame) => frame.type === "rekey" && frame.activationKey !== before, 8000);
+    back.send(sessionFor(person, activationKeyOf([asked.frame])));
+    await waitForReplies(back, 2);
+    expect(replies(back)).toEqual(["First answer.", "Second answer."]);
+  });
+
+  it("lets go of all it read before a grown core is replaced, and starts again when no new one can be made", { timeout: 40_000 }, async () => {
+    use(scriptedModel([{ text: ["First answer."] }, { text: ["Second answer."] }]));
+    const { person, device, opening } = await setUp();
+    device.send(sessionFor(person, activationKeyOf(opening)));
+    device.send({ type: "send", clientMessageId: "one", text: "First question" });
+    await waitForReplies(device, 1);
+    await vi.waitFor(() => expect(lastPresence(device)).toBe("idle"));
+    device.close();
+    await device.closed;
+    const order: string[] = [];
+    vi.spyOn(SyloCrypto.prototype, "memoryBytes", "get").mockReturnValue(RENEW_ABOVE_BYTES + 1);
+    vi.spyOn(SyloCrypto.prototype, "renew").mockImplementation(() => {
+      order.push("renew");
+      throw new RangeError("no memory for another instance");
+    });
+    const forget = RemovedNotes.prototype.forget;
+    vi.spyOn(RemovedNotes.prototype, "forget").mockImplementation(function (this: RemovedNotes) {
+      order.push("forgot");
+      forget.call(this);
+    });
+    try {
+      await runInDurableObject(syloStub(env, person.name), (instance) => instance.settleKeys(Date.now() + 4 * IDLE_TAIL_MS)).catch(() => undefined);
+      await vi.waitFor(() => expect(order).toContain("renew"));
+    } finally {
+      vi.restoreAllMocks();
+    }
+    expect(order.lastIndexOf("forgot")).toBeGreaterThanOrEqual(0);
+    expect(order.lastIndexOf("forgot")).toBeLessThan(order.indexOf("renew"));
+    const back = await wakeUp(person.name);
+    back.send({ type: "send", clientMessageId: "two", text: "Second question" });
+    const { frame } = await back.until((each) => each.type === "rekey", 8000);
+    back.send(sessionFor(person, activationKeyOf([frame])));
+    await waitForReplies(back, 2);
+    expect(replies(back)).toEqual(["First answer.", "Second answer."]);
   });
 
   it("stops a task the person stops while it holds no keys, once a session brings them, and asks for one", { timeout: 20_000 }, async () => {

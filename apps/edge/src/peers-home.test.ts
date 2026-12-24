@@ -257,6 +257,18 @@ describe.skipIf(testBuild() === undefined)("a home's opening of what its relay h
     });
   });
 
+  it("tells the relay a device's removal of a contact this computer never held, and answers the device ok", async () => {
+    const [ben, xia] = [await PeerPerson.make(), await PeerPerson.make()];
+    await home(ben, async (rig) => {
+      expect(await rig.desk.set({ type: "contacts_set", requestId: "r", list: "contacts", op: "remove", account: xia.id })).toEqual({
+        type: "contacts_result",
+        requestId: "r",
+        ok: true,
+      });
+      expect(rig.told).toEqual([{ type: "peer_list", list: "contacts", op: "remove", account: xia.id }]);
+    });
+  });
+
   it("opens nothing of a sender blocked only at the backend, whose block reaches it from the relay with the account's own read", async () => {
     const [ben, xia] = [await PeerPerson.make(), await PeerPerson.make()];
     await home(ben, async (rig) => {

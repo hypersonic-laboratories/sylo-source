@@ -370,6 +370,70 @@ fn an_envelope_covers_a_call_within_every_cap_and_names_the_first_it_passes() {
 }
 
 #[test]
+fn your_sylo_cuts_a_part_into_parts_a_device_opens_to_the_same_audio_and_only_with_the_conversations_key() {
+    use crate::check::ScopeEpoch;
+    use crate::keyring::{Keyring, Source};
+    use crate::recording::Cut;
+
+    let (device, chain, _) = account();
+    let random = &mut Counter(11);
+    let epoch = keyring::current_epoch(&chain, "conversation", NOW).unwrap();
+    let (mut sealer, header) = PartSealer::begin(epoch.kem.into(), &epoch.pk, CALL, random).unwrap();
+    let audio: Vec<Vec<u8>> =
+        [80_000usize, 80_000, 80_000, 80_000, 1_234].iter().enumerate().map(|(n, len)| alloc::vec![u8::try_from(n).unwrap() + 1; *len]).collect();
+    let mut whole = header.clone();
+    for stretch in &audio {
+        whole.extend(sealer.seal_next(stretch).unwrap());
+    }
+    let id = *sealer.part();
+    let head = &whole[..4096];
+    let ark = crate::keys::Ark::from_secret(crate::secret::Secret::copy_from(device.root().expose()).unwrap());
+    let keyring_of = |scope: &str| {
+        let secret = ark.data_key().unwrap().scope_secret(scope, 1).unwrap();
+        let mut keyring = Keyring::default();
+        let key = crate::object::ScopeKey { scope: ScopeEpoch { scope: scope.into(), epoch: 1 }, secret };
+        let source = Source {
+            intent: [1; 32],
+            parent: None,
+            receipt: None,
+            account: *chain.account(),
+            exp: NOW + HOUR,
+            signers: alloc::vec![device.kid(Role::Background).unwrap()],
+            routine: None,
+            task: None,
+        };
+        keyring.add(alloc::vec![key], &source).unwrap();
+        keyring
+    };
+    let sylo = keyring_of("conversation");
+
+    let (mut at, mut first, mut joined, mut parts) = (0usize, 0u64, Vec::new(), Vec::new());
+    while at < whole.len() {
+        let cut = Cut { part: &id, head, data: &whole[at..], first, most: 2 };
+        let made = sylo.cut_part(&chain, CALL, &cut, NOW, random).unwrap();
+        let opened = device.root().open_part(&chain, "conversation", CALL, &made.bytes).unwrap();
+        assert_eq!((opened.part, opened.segments, u64::try_from(opened.audio.len()).unwrap()), (made.part, made.segments, made.audio));
+        joined.extend(opened.audio);
+        parts.push(made.part);
+        at += usize::try_from(made.used).unwrap();
+        first += made.segments;
+    }
+    assert_eq!((joined, parts.len()), (audio.concat(), 3));
+    assert!(!parts.contains(&id) && parts[0] != parts[1]);
+
+    let cut = Cut { part: &id, head, data: &whole, first: 0, most: 2 };
+    let mut refused = |keyring: &Keyring, call: &str, cut: Cut<'_>, now: u64| keyring.cut_part(&chain, call, &cut, now, random).err();
+    assert_eq!(refused(&keyring_of("core"), CALL, cut, NOW), Some(Code::WrongRecipient));
+    assert_eq!(refused(&sylo, CALL, cut, NOW + HOUR), Some(Code::WrongRecipient), "the intent ended");
+    assert_eq!(refused(&sylo, "call-other", cut, NOW), Some(Code::WrongContext));
+    assert_eq!(refused(&sylo, CALL, Cut { part: &[9; 16], ..cut }, NOW), Some(Code::WrongPart));
+    let later = &whole[header.len()..];
+    assert_eq!(refused(&sylo, CALL, Cut { data: later, first: 1, ..cut }, NOW), Some(Code::OutOfOrder));
+    assert_eq!(refused(&sylo, CALL, Cut { data: &later[..100], first: 1, ..cut }, NOW), Some(Code::Malformed), "a segment cut short");
+    assert_eq!(refused(&sylo, CALL, Cut { data: &[], first: 5, ..cut }, NOW), Some(Code::InvalidObject), "nothing there to take");
+}
+
+#[test]
 fn a_recording_sealed_part_by_part_opens_on_a_device_and_refuses_segments_out_of_place() {
     let (device, chain, _) = account();
     let random = &mut Counter(10);

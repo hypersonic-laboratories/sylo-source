@@ -341,14 +341,27 @@ export function Facts({ rows, labelWidth }: { rows: readonly { label: string; va
 }
 
 /**
- * Exactly what you're agreeing to, recessed: folded past six lines, all of it one tap away. `unfolded` shows it all, for a command the yes runs.
+ * Exactly what you're agreeing to, recessed: folded past six lines, all of it one tap away. `unfolded` shows it all, for a command the yes runs. `plain` has
+ * no tray: the person's own words, on a card whose tray holds someone else's.
  *
  * Whether six lines hide anything is measured, not counted: an unseen copy of the whole text lays
  * out beside the folded one, and "Show all" appears when it's taller. (onTextLayout would count the
  * lines on iOS and Android, but never fires on web, where a long detail would be cut with no way to
  * read the rest.)
  */
-export function Detail({ text, children, mono = false, unfolded = false }: { text?: string; children?: ReactNode; mono?: boolean; unfolded?: boolean }) {
+export function Detail({
+  text,
+  children,
+  mono = false,
+  unfolded = false,
+  plain = false,
+}: {
+  text?: string;
+  children?: ReactNode;
+  mono?: boolean;
+  unfolded?: boolean;
+  plain?: boolean;
+}) {
   useLanguageUpdates();
   const { colors } = useTheme();
   const [open, setOpen] = useState(false);
@@ -359,7 +372,7 @@ export function Detail({ text, children, mono = false, unfolded = false }: { tex
   // "lands 9:35 PM" never leaves its PM on a line of its own
   const words = text === undefined ? undefined : unbroken(text);
   return (
-    <View style={[styles.detail, { backgroundColor: colors.bg.sunken }]}>
+    <View style={plain ? styles.detailPlain : [styles.detail, { backgroundColor: colors.bg.sunken }]}>
       {words !== undefined ? (
         <View>
           <Text
@@ -442,7 +455,8 @@ const styles = StyleSheet.create({
   // the word's own 20 pt line inside a 44 pt target: 16 pt clear of the pill above, and its last
   // 12 pt sit in the panel's padding, so the word ends a padding's width from the card's edge
   quietHit: { alignSelf: "center", marginTop: -4, marginBottom: -12 },
-  quietRow: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center" },
+  // a wrapped line gives back what quietHit takes above and below, so two lines stand 44 pt apart
+  quietRow: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", rowGap: 16 },
   quiet: { minHeight: 44, paddingHorizontal: 16, justifyContent: "center" },
   quietLabel: { fontWeight: "600" },
   facts: { borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth },
@@ -451,6 +465,7 @@ const styles = StyleSheet.create({
   factStacked: { flexDirection: "column", gap: 2 },
   tabular: { fontVariant: ["tabular-nums"] },
   detail: { borderRadius: concentric(radius.panel, CARD_PAD), borderCurve: "continuous", padding: 14, gap: 8 },
+  detailPlain: { gap: 8 },
   more: { alignSelf: "flex-start", minHeight: 32, justifyContent: "center" },
   // the whole text, laid out at the same width but never seen, touched or read aloud
   unseen: { position: "absolute", top: 0, start: 0, end: 0, opacity: 0, pointerEvents: "none", userSelect: "none" },

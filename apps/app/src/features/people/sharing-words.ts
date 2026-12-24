@@ -18,6 +18,8 @@ export const SHARING_WORDS = {
   stopHint: (): string => t`Asks before anything changes`,
   stopTitle: (): string => t`Stop all sharing?`,
   stopKeeps: (): string => t`Nobody is told. Your Mepedia pages stay. People can invite you again. They keep the card they last saw.`,
+  // a contact's page says the same of one person (people-words.ts `keptLine`)
+  stopReport: (): string => t`You can still report what your contacts sent you for up to 30 days.`,
   stopping: (): string => t`Stopping all sharing`,
   done: (): string => t`Sharing stopped. Nobody was told.`,
   waiting: (): string => t`Some of it will finish when your Sylo is back.`,

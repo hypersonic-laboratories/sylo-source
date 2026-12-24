@@ -3,7 +3,16 @@
 import { encodeBase64url } from "@sylo/protocol/base64url";
 import { parseVectorFile, type VectorCase, VectorFields, type VectorValue } from "@sylo/vectors/vectors";
 import { describe, expect, test } from "vitest";
-import { type CompiledModule, type DepositInput, type Environment, type KeyRelease, type Result, SyloCrypto, SyloCryptoError } from "../../ts/index.ts";
+import {
+  type CompiledModule,
+  type DepositInput,
+  type Environment,
+  isDropped,
+  type KeyRelease,
+  type Result,
+  SyloCrypto,
+  SyloCryptoError,
+} from "../../ts/index.ts";
 import { wasm } from "../../ts/runtime.ts";
 import type { TapeMap, TapeValue } from "../../ts/tape.ts";
 
@@ -744,13 +753,17 @@ export function defineApiTests(runtime: string, fixtures: Fixtures): void {
       const crypto = SyloCrypto.instantiate(await fixtures.release(), { environment: "staging" });
       const key = crypto.importServiceKey(new Uint8Array(32).fill(7));
       key.publicKey();
+      expect(isDropped(key)).toBe(false);
       crypto.dropAll();
+      expect(isDropped(key)).toBe(true);
       expect(() => key.publicKey()).toThrow(SyloCryptoError);
       // dropAll dropped it already: dropping it again does nothing, and every other call still refuses.
       key.drop();
       expect(() => key.publicKey()).toThrow(SyloCryptoError);
       const again = crypto.importServiceKey(new Uint8Array(32).fill(7));
+      expect(isDropped(again)).toBe(false);
       again.drop();
+      expect(isDropped(again)).toBe(true);
       expect(() => again.publicKey()).toThrow(SyloCryptoError);
       again.drop();
     });

@@ -7,7 +7,7 @@ import { env } from "cloudflare:workers";
 import { SyloCrypto } from "@sylo/crypto";
 import cryptoModule from "@sylo/crypto/sylo_crypto.wasm";
 import { recordedWords } from "@sylo/loop/person-record";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { LocalIntents } from "./at-home/intents.ts";
 import {
   activationSigner,
@@ -394,6 +394,7 @@ describe("the package", () => {
       sql.exec("INSERT INTO peer_waits (account, step, until, shortest) VALUES (?, 1, 2, 3)", filled(mark));
       sql.exec("INSERT INTO peer_withdrawn (sender, id, exp) VALUES (?, ?, ?)", filled(mark), id, mark);
       sql.exec("INSERT INTO peer_forgotten (account, how, at) VALUES (?, 'close', ?)", filled(mark), mark);
+      sql.exec("INSERT INTO peer_from_cloud (kind, account) VALUES ('contact', ?)", filled(mark));
       storage.kv.put("peers.self", { at: mark, restricted: false, termsOk: true, testPeers: [`pair-${mark}`] });
       storage.kv.put("peers.totals", { day, items: mark });
       storage.kv.put("peers.reach", { day, items: mark, calls: mark });
@@ -810,6 +811,38 @@ describe("the package's refusals", () => {
       return signed.ok ? signed.manifest : new Uint8Array();
     });
     await refusedWith({ stub: stub(), person }, { manifest, blobs }, "invalid_object");
+  });
+
+  it("holds nothing of the core's once it ends or fails, so the idle tail after it gives the memory back", async () => {
+    const side = { stub: stub(), person: homePerson() };
+    const idleTail = (keys: SyloKeys): boolean => {
+      keys.seal({ use: "record", scope: "core", kind: "memory", id: "m1", version: 1 }, new Uint8Array(2_000_000));
+      keys.dropKeys();
+      return keys.giveBackMemory();
+    };
+    await inStorage(side, async (storage, keys) => {
+      const [signer, sink] = [homeSigner(side.person), new Blobs()];
+      const input = { storage, keys: packageKeys(keys, side.person), signer, sink, purpose: "backup", now: () => Date.now(), limits: LIMITS } as const;
+      const done = await exportPackage(input);
+      expect(done.ok && done.parts).toBeGreaterThan(1);
+      expect(idleTail(keys)).toBe(true);
+    });
+    // One that stops with a part open.
+    await inStorage(side, (storage, keys) => {
+      const failing: Parameters<typeof writePackage>[1] = {
+        beginPackagePart: (input) => {
+          const begun = keys.beginPackagePart(input);
+          if (begun.ok) {
+            const { backupSealer } = begun;
+            vi.spyOn(Object.getPrototypeOf(backupSealer), "seal").mockImplementationOnce(() => ({ ok: false, code: "invalid_object" }));
+          }
+          return begun;
+        },
+      };
+      const header = { package: crypto.getRandomValues(new Uint8Array(16)), storage: STORAGE_VERSION };
+      expect(() => writePackage(storage, failing, header, LIMITS)).toThrow();
+      expect(idleTail(keys)).toBe(true);
+    });
   });
 
   it("a part that can't be fetched: unavailable; an export before any head is pinned: no_chain", async () => {

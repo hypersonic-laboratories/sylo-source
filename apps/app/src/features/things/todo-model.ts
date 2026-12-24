@@ -3,8 +3,10 @@
  * the list your Sylo sent in, the app's words out, so what a person reads is tested without a screen.
  */
 import { t } from "@lingui/core/macro";
+import { REQUEST_TITLE } from "@sylo/protocol/client/requests";
 import { FLAT_STARTERS } from "@sylo/protocol/client/starters";
 import { drawn, toDoOf } from "@sylo/protocol/client/to-do";
+import { requestWord } from "@/features/people/requests/request-words";
 import { addedWords } from "./derive";
 import { wordsOf } from "./starter-words";
 import type { TodoItem, TodoList } from "./todos";
@@ -57,7 +59,7 @@ function activityOf(item: TodoItem, title: string): ThingStep[] {
 
 function oneThing(item: TodoItem): Thing {
   const words = item.starter === undefined ? undefined : wordsOf(item.starter);
-  const original = item.title ?? words?.title ?? "";
+  const original = item.title === REQUEST_TITLE ? requestWord() : (item.title ?? words?.title ?? "");
   const done = item.state === "done";
   return {
     id: item.id,
@@ -67,6 +69,7 @@ function oneThing(item: TodoItem): Thing {
     steps: activityOf(item, original),
     ...(done && item.doneAt !== undefined ? { closedAt: item.doneAt } : null),
     ...(item.source === undefined || item.starter !== undefined ? null : { source: item.source }),
+    ...(item.request === undefined ? null : { request: item.request }),
     todo: {
       ...(item.starter === undefined ? null : { starter: item.starter }),
       ...(item.by === undefined ? null : { by: item.by }),

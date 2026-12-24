@@ -13,7 +13,7 @@ import { AppDevice } from "../device/app-device.ts";
 import { appendIntent } from "../device/unlock-log.ts";
 import { memoryStore } from "../platform/device-store.ts";
 import type { UnlockLogEntry } from "./entries.ts";
-import { LogKeeper } from "./keeper.ts";
+import { type LogHead, LogKeeper } from "./keeper.ts";
 import { NOT_YET_LOGGED_MS } from "./receipts.ts";
 import { UnlockLogCore, type UnlockLogSource } from "./unlock-log-core.ts";
 
@@ -62,10 +62,13 @@ async function world() {
     log.push(entry);
     return entry;
   };
-  const served: { pages: number; onPage?: (() => void) | undefined } = { pages: 0 };
+  const served: { pages: number; onPage?: (() => void) | undefined; bundleDown: boolean } = { pages: 0, bundleDown: false };
   const bundle = [genesis];
   const fetch = async (url: string, init: RequestInit): Promise<Response> => {
     const { pathname, searchParams } = new URL(url);
+    if (pathname === "/v1/bundle" && served.bundleDown) {
+      return Response.json({ error: "unavailable" }, { status: 503 });
+    }
     if (pathname === "/v1/bundle") {
       return Response.json({ heads: bundle.map(encodeBase64url) });
     }
@@ -102,7 +105,11 @@ async function world() {
     if (signed === undefined) {
       throw new Error("no session");
     }
-    await appendIntent({ ...target, now: () => clock, kept: (_account, entry) => void keeper.appended(account, entry) }, device, signed.intent);
+    const logged = {
+      kept: (_account: Uint8Array, entry: LogHead) => void keeper.appended(account, entry),
+      pin: async () => (await keeper.read(account)).pin,
+    };
+    await appendIntent({ ...target, now: () => clock, ...logged }, device, signed.intent);
     return ok(backend.decodeObject("intent", signed.intent)).id;
   };
   /** The backend's `read` entry for envelopes it served under an intent. */
@@ -377,6 +384,81 @@ describe("the Unlock Log on the device", () => {
     const forked = w.core();
     await forked.refresh();
     expect(forked.getSnapshot()).toMatchObject({ entries: [], checks: { chain: { ok: false, code: "log_fork" } } });
+  });
+
+  it("carries its own pin once it verified the log, which fails a device shown another history, whatever writer the entry is labelled with", async () => {
+    const w = await world();
+    await w.session();
+    await w.core().refresh();
+    await w.session();
+    // Another device of the account, whose own store holds nothing of the log yet, reads the same history: the pin counts and agrees.
+    const elsewhere = () => w.coreWith({ keeper: new LogKeeper(memoryStore()) });
+    const agreeing = elsewhere();
+    await agreeing.refresh();
+    expect(agreeing.getSnapshot()).toMatchObject({ entries: [{ suspect: [] }, { suspect: [] }], checks: { chain: { ok: true, seq: 2 } } });
+
+    // The backend shows that device a rewritten first entry, each hash after it made anew.
+    const [first, carrying] = w.log;
+    if (first === undefined || carrying === undefined) {
+      throw new Error("two entries");
+    }
+    const account = w.chain.last().account;
+    const intent = w.device.signSession(encodeBase64url(w.backend.createActivation().keyObject))?.intent ?? new Uint8Array();
+    const pinned = first.hash;
+    first.envelope = ok(w.raw.logEntry({ chain: w.chain, intent, at: w.now(), now: w.now() })).envelope;
+    first.hash = w.backend.logHash({ account, ...first });
+    carrying.prev = first.hash;
+    for (const writer of ["app", "service", "backend"]) {
+      carrying.writer = writer;
+      carrying.hash = w.backend.logHash({ account, ...carrying });
+      const forked = elsewhere();
+      await forked.refresh();
+      expect(forked.getSnapshot(), writer).toMatchObject({
+        entries: [],
+        checks: {
+          chain: {
+            ok: false,
+            code: "log_fork",
+            fork: { seq: 1, held: encodeBase64url(first.hash), served: encodeBase64url(pinned), pin: { entry: 2, device: { kind: "this" } } },
+          },
+        },
+      });
+    }
+  });
+
+  it("judges a pin by a device added since its last read against the newer heads, not as unsigned", async () => {
+    const w = await world();
+    await w.session();
+    const core = w.core();
+    await core.refresh();
+    const { words, wrap } = w.raw.recovery(w.chain);
+    const second = ok(w.backend.recoverDevDevice({ chain: w.chain, words, wrap })).device;
+    w.addHead([w.raw, second], NOW + 1000);
+    const intent = w.device.signSession(encodeBase64url(w.backend.createActivation().keyObject))?.intent ?? new Uint8Array();
+    const good = { seq: 1, hash: w.log[0]?.hash ?? new Uint8Array() };
+    w.append("app", ok(second.logEntry({ chain: w.chain, intent, at: w.now(), now: w.now(), pin: good })).envelope);
+    await core.refresh();
+    expect(core.getSnapshot()).toMatchObject({ entries: [{ seq: 2, suspect: [] }, { seq: 1 }], checks: { chain: { ok: true, seq: 2 } } });
+  });
+
+  it("keeps no judgement of a new device's pin made without the newer heads: the read fails, and the next one counts it", async () => {
+    const w = await world();
+    await w.session();
+    const core = w.core();
+    await core.refresh();
+    const { words, wrap } = w.raw.recovery(w.chain);
+    const second = ok(w.backend.recoverDevDevice({ chain: w.chain, words, wrap })).device;
+    w.addHead([w.raw, second], NOW + 1000);
+    const intent = w.device.signSession(encodeBase64url(w.backend.createActivation().keyObject))?.intent ?? new Uint8Array();
+    const good = { seq: 1, hash: w.log[0]?.hash ?? new Uint8Array() };
+    w.append("app", ok(second.logEntry({ chain: w.chain, intent, at: w.now(), now: w.now(), pin: good })).envelope);
+    w.served.bundleDown = true;
+    await core.refresh();
+    expect(core.getSnapshot()).toMatchObject({ failure: "unreachable", entries: [{ seq: 1 }] });
+    w.served.bundleDown = false;
+    await core.refresh();
+    expect(core.getSnapshot()).toMatchObject({ entries: [{ seq: 2, suspect: [] }, { seq: 1 }], checks: { chain: { ok: true, seq: 2 } } });
+    expect(core.getSnapshot().failure).toBeUndefined();
   });
 
   it("shows a read under an intent no entry logged, and an entry under the wrong writer, as suspect", async () => {

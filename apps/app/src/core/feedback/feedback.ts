@@ -2,7 +2,15 @@
 // app, with what the app is, or from 1.50 a person (rule 179; people spec, rules 5 to 7), with the account, what about them, why, and the
 // person's own note. Sent with the session's backend token alone: a report takes no proof, so a device that can't sign still sends one.
 // Nothing of a report is kept or logged here.
-import { feedbackLimits, type feedbackReasons, isScreenshotImage, type personReasons, type personTargets, responseSchemas } from "@sylo/protocol/api/routes";
+import {
+  EVIDENCE_LIMITS,
+  feedbackLimits,
+  type feedbackReasons,
+  isScreenshotImage,
+  type personReasons,
+  type personTargets,
+  responseSchemas,
+} from "@sylo/protocol/api/routes";
 import { encodeBase64url } from "@sylo/protocol/base64url";
 import type { FetchFn } from "../device/enroll.ts";
 import type { BuildFacts } from "../diagnostics/build-facts.ts";
@@ -29,14 +37,16 @@ export type PersonReason = (typeof personReasons)[number];
 export type PersonTarget = (typeof personTargets)[number];
 
 /**
- * A person the person reports (rule 179): the account's id (b64u of 32 bytes), what the report is about (only `person` from the app in this
- * version), why, and what they add in their own words. No evidence goes: this version has none (`evidence` is reserved, people spec rule 5).
+ * A person the person reports (rule 179): the account's id (b64u of 32 bytes), what the report is about (themselves, or a card of theirs), why, and what they
+ * add in their own words. `evidence` is the card's signed items, b64u, the reported one first: only what the reporter said yes to on the sheet (people spec, rule 6),
+ * so it goes with `okay`, and without it nothing goes that the reporter didn't write.
  */
 export interface PersonReport {
   readonly account: string;
   readonly target: PersonTarget;
   readonly reason: PersonReason;
   readonly note?: string;
+  readonly evidence?: readonly string[];
 }
 
 /** What the app is, as an issue carries it (rule 114): nothing of the person. */
@@ -147,9 +157,36 @@ export function feedbackSender(target: FeedbackTarget): FeedbackSender {
         return Promise.resolve({ ok: false, reason: "failed" });
       }
       const note = report.note === undefined ? undefined : words(report.note.trim(), feedbackLimits.note);
-      return post({ kind: "person", target: report.target, reason: report.reason, account: report.account, ...(note === undefined ? {} : { note }) });
+      const evidence = report.evidence ?? [];
+      if (evidenceThatFits(evidence).length < evidence.length) {
+        // the person was shown what goes: none of it is left out here
+        return Promise.resolve({ ok: false, reason: "failed" });
+      }
+      return post({
+        kind: "person",
+        target: report.target,
+        reason: report.reason,
+        account: report.account,
+        ...(note === undefined ? {} : { note }),
+        ...(evidence.length === 0 ? {} : { evidence, okay: true }),
+      });
     },
   };
+}
+
+/** The reported item and those after it up to the most a report holds (rule 208): it stops at the first that would pass that, so none is left out between two. */
+export function evidenceThatFits(items: readonly string[]): readonly string[] {
+  let bytes = 0;
+  const kept: string[] = [];
+  for (const item of items.slice(0, EVIDENCE_LIMITS.items)) {
+    // unpadded base64url: 4 characters for 3 bytes
+    bytes += Math.floor((item.length * 3) / 4);
+    if (bytes > EVIDENCE_LIMITS.bytes) {
+      break;
+    }
+    kept.push(item);
+  }
+  return kept;
 }
 
 /** Words the backend takes (rule 114): no U+0000, at most `max` code points; undefined when nothing is left. */

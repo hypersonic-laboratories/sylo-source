@@ -421,8 +421,8 @@ describe.skipIf(testBuild() === undefined)("a hello between a Sylo in the cloud 
           cloudState.storage.sql.exec("SELECT sender, id FROM peer_items").toArray(),
         );
         expect(kept.map((row) => [b64(new Uint8Array(row.sender as ArrayBuffer)), b64(new Uint8Array(row.id as ArrayBuffer))])).toEqual([[ben.id, sent.id]]);
-        // A computer that starts with no contacts (as after a move in) tells its relay so at its tunnel's start: the relay drops what it held, and keeps
-        // its blocks. Through the real tunnel and the relay's own frame switch.
+        // A computer that had Ana as a contact and starts without her tells its relay so at its tunnel's start: the relay drops her, and keeps its blocks.
+        // Through the real tunnel and the relay's own frame switch. What a cloud Sylo left it is another matter: ./home/move-people.test.ts.
         state.storage.sql.exec("DELETE FROM peer_contacts");
         home.desk.homeLists();
         await vi.waitFor(async () => expect(await relayRows(ben, "SELECT * FROM peer_contacts")).toEqual([]));

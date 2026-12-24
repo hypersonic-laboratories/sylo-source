@@ -4,9 +4,8 @@
 // over its name. A stream the box did not open, a part out of its order, one past the size, a stream left waiting and a box that stops leave nothing
 // behind. It logs nothing: a file's name and bytes are the person's (rule 61).
 import { createHash, randomBytes } from "node:crypto";
-import { constants } from "node:fs";
-import { type FileHandle, lstat, mkdir, open, opendir, rename, rm, statfs } from "node:fs/promises";
-import { join } from "node:path";
+import { constants, type Stats } from "node:fs";
+import { type FileHandle, lstat, open, opendir, rename, statfs, unlink } from "node:fs/promises";
 import { decodeBase64url } from "@sylo/protocol/base64url";
 import {
   COMPUTER_PART_BYTES,
@@ -20,6 +19,7 @@ import {
   MAX_COMPUTER_STREAMS_BYTES,
 } from "@sylo/protocol/box/ops";
 import { failed, type RunningCall, refused } from "./calls.ts";
+import { type Held, type HeldFolder, holdFolder } from "./computer-folder.ts";
 
 /** What a file being put in is called in ~/Sylo until it is whole (rule 205): a stream's, and rule 164's own of one call. */
 export const STAGED_PREFIX = COMPUTER_STAGED_PREFIX;
@@ -37,9 +37,9 @@ interface Stream {
   readonly size: number;
   readonly parts: number;
   readonly sha256: string;
+  /** The name its file is staged under, in `folder`: `~/Sylo` as the stream opened in it, held until the stream ends. */
   readonly staged: string;
-  /** `~/Sylo` as the stream opened in it: a file is removed by its path only while the folder there is still this one. */
-  readonly folder: { readonly dev: number; readonly ino: number };
+  readonly folder: HeldFolder;
   readonly handle: FileHandle;
   /** The bytes written so far, each one confirmed by the write that wrote it. */
   received: number;
@@ -66,6 +66,8 @@ export interface StreamsOptions {
   readonly write?: PartWrite;
   /** A test's hook, called just after the move, where a run could put something else under the name. */
   readonly moved?: () => Promise<void>;
+  /** A test's hook, called as ~/Sylo is held, where a run could put something else in its place. */
+  readonly held?: Held | undefined;
 }
 
 export class Streams {
@@ -75,6 +77,7 @@ export class Streams {
   readonly #stagedName: () => string;
   readonly #partWrite: PartWrite;
   readonly #moved: (() => Promise<void>) | undefined;
+  readonly #held: Held | undefined;
   readonly #open = new Map<string, Stream>();
 
   constructor(options: StreamsOptions) {
@@ -83,6 +86,7 @@ export class Streams {
     this.#free = options.free ?? freeBytes;
     this.#stagedName = options.stagedName ?? (() => `${STAGED_PREFIX}${randomBytes(16).toString("hex")}`);
     this.#moved = options.moved;
+    this.#held = options.held;
     this.#partWrite = options.write ?? (async (handle, data, offset, length, at) => (await handle.write(data, offset, length, at)).bytesWritten);
   }
 
@@ -119,24 +123,30 @@ export class Streams {
    */
   async sweep(): Promise<void> {
     const held = new Set([...this.#open.values()].map((stream) => stream.staged));
-    const folder = await opendir(this.#folder).catch(() => undefined);
+    const folder = await this.#hold().catch(() => undefined);
     if (folder === undefined) {
       return;
     }
     let looked = 0;
     try {
-      for await (const entry of folder) {
+      for await (const entry of await opendir(folder.here)) {
         if (++looked > MAX_SWEPT_ENTRIES) {
           break;
         }
-        const path = join(this.#folder, entry.name);
-        if (STAGED.test(entry.name) && (entry.isFile() || entry.isSymbolicLink()) && !held.has(path)) {
-          await rm(path, { force: true }).catch(() => undefined);
+        if (STAGED.test(entry.name) && (entry.isFile() || entry.isSymbolicLink()) && !held.has(entry.name)) {
+          await unlink(folder.at(entry.name)).catch(() => undefined);
         }
       }
     } catch {
       // A folder that went while it was read has nothing more to sweep.
+    } finally {
+      await folder.close();
     }
+  }
+
+  /** `~/Sylo` as it is now, held for the caller to close. */
+  #hold(make = false): Promise<HeldFolder> {
+    return holdFolder(this.#folder, [], { make, held: this.#held });
   }
 
   async #begin(call: RunningCall): Promise<string> {
@@ -155,32 +165,14 @@ export class Streams {
       throw refused("busy");
     }
     await this.sweep();
-    const made = await mkdir(this.#folder, { recursive: true }).then(
-      () => true,
-      () => false,
-    );
-    if (!made) {
+    const folder = await this.#hold(true).catch(() => undefined);
+    if (folder === undefined) {
       throw failed("failed");
     }
-    // A disk whose room can't be read is not taken to have room: the stream is refused before a byte is written (rule 206).
-    const free = await this.#free(this.#folder).catch(() => undefined);
-    if (free === undefined) {
-      throw failed("failed", "disk");
-    }
-    if (free < bytes + COMPUTER_STREAM_DISK_ROOM) {
-      throw refused("too_large", "disk");
-    }
-    const home = await lstat(this.#folder).catch(() => undefined);
-    if (home?.isDirectory() !== true) {
-      throw failed("failed");
-    }
-    // A name of its own, never the stream's id: what a run lists of ~/Sylo tells nothing that names a stream. Read and write, so the commit point
-    // reads back what this descriptor wrote.
-    const staged = join(this.#folder, this.#stagedName());
-    const handle = await open(staged, constants.O_RDWR | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600).catch(() => undefined);
-    if (handle === undefined) {
-      throw failed("failed");
-    }
+    const opened = await this.#stage(folder, bytes).catch(async (error: unknown) => {
+      await folder.close();
+      throw error;
+    });
     const stream: Stream = {
       id: randomBytes(16).toString("hex"),
       key: JSON.stringify([name, parts, size]),
@@ -188,9 +180,8 @@ export class Streams {
       size: bytes,
       parts: Number(parts),
       sha256,
-      staged,
-      folder: { dev: home.dev, ino: home.ino },
-      handle,
+      ...opened,
+      folder,
       received: 0,
       part: 0,
       timer: undefined,
@@ -200,6 +191,27 @@ export class Streams {
     };
     this.#open.set(stream.id, stream);
     return this.#write(stream, call);
+  }
+
+  /** The new file a stream of `size` bytes is written to in `folder`, when the disk has room for it. */
+  async #stage(folder: HeldFolder, size: number): Promise<{ readonly staged: string; readonly handle: FileHandle }> {
+    // A disk whose room can't be read is not taken to have room: the stream is refused before a byte is written (rule 206).
+    const free = await this.#free(folder.here).catch(() => undefined);
+    if (free === undefined) {
+      throw failed("failed", "disk");
+    }
+    if (free < size + COMPUTER_STREAM_DISK_ROOM) {
+      throw refused("too_large", "disk");
+    }
+    // A name of its own, never the stream's id: what a run lists of ~/Sylo tells nothing that names a stream. Read and write, so the commit point
+    // reads back what this descriptor wrote.
+    const staged = this.#stagedName();
+    const flags = constants.O_RDWR | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW;
+    const handle = await open(folder.at(staged), flags, 0o600).catch(() => undefined);
+    if (handle === undefined) {
+      throw failed("failed");
+    }
+    return { staged, handle };
   }
 
   async #write(stream: Stream, call: RunningCall): Promise<string> {
@@ -254,45 +266,59 @@ export class Streams {
     this.#open.delete(stream.id);
     clearTimeout(stream.timer);
     stream.dropped = true;
-    const kept = await stream.handle
-      .sync()
-      .then(() => onDisk(stream.handle))
-      .catch(() => undefined);
-    if (kept?.size !== stream.size) {
+    try {
+      const kept = await stream.handle
+        .sync()
+        .then(() => onDisk(stream.handle))
+        .catch(() => undefined);
+      if (kept?.size !== stream.size) {
+        throw failed("failed", "size");
+      }
+      if (kept.sha256 !== stream.sha256) {
+        throw failed("failed", "digest");
+      }
+      const held = await stream.handle
+        .chmod(0o644)
+        .then(() => stream.handle.stat())
+        .catch(() => undefined);
+      const folder = await this.#hold().catch(() => undefined);
+      if (held === undefined || folder === undefined) {
+        await folder?.close();
+        throw failed("failed");
+      }
+      await this.#move(stream, held, folder).finally(() => folder.close());
+      return JSON.stringify({ put: stream.size });
+    } finally {
       await this.#discard(stream);
-      throw failed("failed", "size");
     }
-    if (kept.sha256 !== stream.sha256) {
-      await this.#discard(stream);
-      throw failed("failed", "digest");
-    }
-    const held = await stream.handle
-      .chmod(0o644)
-      .then(() => stream.handle.stat())
-      .catch(() => undefined);
-    await stream.handle.close().catch(() => undefined);
-    const target = join(this.#folder, stream.name);
-    // Only the file checked is placed: the staged name must still be it before the move, and the name must be it after. What a run put under
-    // either meanwhile fails the stream, and what was moved over the name is taken away again.
-    const before = await lstat(stream.staged).catch(() => undefined);
-    const ours = (stat: { ino: number; dev: number; isFile(): boolean } | undefined): boolean =>
-      held !== undefined && stat?.isFile() === true && stat.ino === held.ino && stat.dev === held.dev;
+  }
+
+  // Only the file checked (`held`) is placed: the staged name must still be it before the move, and the name in ~/Sylo must be it after. What a run put
+  // under either meanwhile fails the stream, and what was moved over the name is taken away again.
+  async #move(stream: Stream, held: Stats, folder: HeldFolder): Promise<void> {
+    const isHeld = async (path: Buffer): Promise<boolean> => {
+      const stat = await lstat(path).catch(() => undefined);
+      return stat?.isFile() === true && stat.ino === held.ino && stat.dev === held.dev;
+    };
+    const staged = stream.folder.at(stream.staged);
+    const target = folder.at(stream.name);
     const moved =
-      ours(before) &&
-      (await rename(stream.staged, target).then(
+      (await isHeld(staged)) &&
+      (await rename(staged, target).then(
         () => true,
         () => false,
       ));
     if (!moved) {
-      await this.#remove(stream, stream.staged);
       throw failed("failed");
     }
     await this.#moved?.();
-    if (!ours(await lstat(target).catch(() => undefined))) {
-      await this.#remove(stream, target);
+    const now = await this.#hold().catch(() => undefined);
+    const isThere = now !== undefined && (await isHeld(now.at(stream.name)));
+    await now?.close();
+    if (!isThere) {
+      await unlink(target).catch(() => undefined);
       throw failed("failed");
     }
-    return JSON.stringify({ put: stream.size });
   }
 
   #wait(stream: Stream): void {
@@ -312,21 +338,12 @@ export class Streams {
     await this.#discard(stream);
   }
 
+  /** The file closed and its staged name removed from the folder it was made in, wherever that is by now, which is then let go. */
   async #discard(stream: Stream): Promise<void> {
     await stream.work.catch(() => undefined);
     await stream.handle.close().catch(() => undefined);
-    await this.#remove(stream, stream.staged);
-  }
-
-  /**
-   * Removes `path` in ~/Sylo, only while ~/Sylo is still the folder the stream opened in: a program that put a link or another folder in its place
-   * gets nothing of that other folder removed. It goes by path, so a swap in the instant between the look and the removal is not caught (rule 205).
-   */
-  async #remove(stream: Stream, path: string): Promise<void> {
-    const home = await lstat(this.#folder).catch(() => undefined);
-    if (home?.isDirectory() === true && home.dev === stream.folder.dev && home.ino === stream.folder.ino) {
-      await rm(path, { force: true }).catch(() => undefined);
-    }
+    await unlink(stream.folder.at(stream.staged)).catch(() => undefined);
+    await stream.folder.close();
   }
 }
 

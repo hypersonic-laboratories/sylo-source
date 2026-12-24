@@ -19,7 +19,7 @@ type Why =
 
 /** Each source file that makes a crypto instance, how many it makes, and why each is made as it is. */
 const PLACES: Readonly<Record<string, { readonly count: number; readonly why: Why }>> = {
-  "apps/edge/src/sylo.ts": { count: 3, why: { helper: /instanceOptions\(/ } },
+  "apps/edge/src/sylo.ts": { count: 1, why: { helper: /instanceOptions\(/ } },
   "apps/edge/src/phone/call-object.ts": { count: 1, why: { helper: /instanceOptions\(/ } },
   "apps/edge/src/sylo-keys.ts": { count: 1, why: { passes: "an account's keys: `sealedFor` (sylo.ts) gives them `instanceOptions`" } },
   "apps/edge/src/service-key.ts": { count: 1, why: { passes: "the service signer: its init carries the server `instanceOptions` gave its caller" } },

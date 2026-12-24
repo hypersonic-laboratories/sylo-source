@@ -1,6 +1,6 @@
 // A call's recording, in parts. The recording is cut into sealed 5-second segments as it arrives, each part's segments under one key of its
-// own. A part ends when the stream does: at the hang-up, or when a deploy or restart drops the stream, after which a new part with a new key
-// starts when the stream comes back. So a recording is one or more parts on the call's timeline, with a gap of a few seconds between two
+// own. A part ends when it is full (`PART_SEGMENTS`), and the next follows with no gap, or when the stream does: at the hang-up, or when a deploy
+// or restart drops the stream, after which a new part with a new key starts when the stream comes back. So a recording is one or more parts on the call's timeline, with a gap of a few seconds between two
 // parts wherever the stream was lost.
 //
 // Here: cutting the stereo audio into segments (`Segmenter`), the index of a recording's parts on the call's timeline, and playback, where the
@@ -17,6 +17,11 @@ export const SEGMENT_MS = 5000;
 /** Stereo µ-law at 8 kHz: a byte a sample, two channels. */
 export const BYTES_PER_SECOND = SAMPLE_RATE * 2;
 export const SEGMENT_BYTES = (SEGMENT_MS / 1000) * BYTES_PER_SECOND;
+/**
+ * The most segments one part holds, 2 minutes of audio: so a part, and the blob envelope sealed around it, each fit one call of the crypto core
+ * (2,162,688 bytes), on your Sylo and on the device that plays it. The next part starts where a full one ends.
+ */
+export const PART_SEGMENTS = 24;
 
 /** The ms a run of stereo µ-law bytes lasts. */
 export function audioMs(bytes: number): number {

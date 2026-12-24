@@ -25,6 +25,7 @@ use crate::root::{EpochPlan, Root, es256_kid};
 use crate::rotate;
 use crate::secret::Secret;
 use crate::server::Binding;
+use crate::unlock_log::{self, CarriedPin, Head};
 use crate::vault::{self, Blind};
 
 /// The objects the home keeper signs with the background key while nobody is at the computer, and only those: a view offer is never among
@@ -546,12 +547,22 @@ impl PlatformDevice {
         self.root.deposit(keyrelease_pk, intent, random)
     }
 
-    /// The `intent` entry a device writes to the Unlock Log for an intent it signed (backend API spec, rules 67 and 75 to 76), without a log pin.
+    /// The `intent` entry a device writes to the Unlock Log for an intent it signed (backend API spec, rules 67 and 75 to 76), carrying its
+    /// log pin when it has one: the pin, and the background key's DER signature over its [`unlock_log::log_pin_input`].
     ///
     /// # Errors
-    /// As [`Root::log_entry`].
-    pub fn log_entry(&self, chain: &Chain, intent: &[u8], at: u64, now: u64, random: &mut dyn Random) -> Result<Vec<u8>> {
-        self.root.log_entry(chain, intent, at, now, None, random)
+    /// [`Code::BadSignature`] for a signature that isn't DER or isn't this device's background key's over that pin; then as [`Root::log_entry`].
+    pub fn log_entry(&self, chain: &Chain, intent: &[u8], at: u64, now: u64, pin: Option<(Head, &[u8])>, random: &mut dyn Random) -> Result<Vec<u8>> {
+        let carried = pin
+            .map(|(pin, der)| {
+                let sig = es256::from_der(der)?;
+                if !es256::verify(self.key(Role::Background)?, &unlock_log::log_pin_input(chain.account(), pin.seq, &pin.hash)?, &sig) {
+                    return Err(Code::BadSignature);
+                }
+                Ok(CarriedPin { seq: pin.seq, hash: pin.hash, by: self.kid(Role::Background)?, sig })
+            })
+            .transpose()?;
+        self.root.log_entry(chain, intent, at, now, carried.as_ref(), random)
     }
 
     /// Seals `plaintext` authenticated to the scope's current epoch, as a device writes a record or blob.

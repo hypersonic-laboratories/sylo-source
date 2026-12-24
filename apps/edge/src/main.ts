@@ -44,7 +44,7 @@ import { type DebugRouteEnv, debugTracesRoute, isDebugTracesRoute } from "./debu
 import { stagingTraceKeyInProduction } from "./debug-traces.ts";
 import { readAppFaultAsk } from "./dev-app-faults.ts";
 import { readAppFilesAsk } from "./dev-app-files.ts";
-import { readClockAsk, readUpkeepAsk } from "./dev-bench.ts";
+import { readClockAsk, readLooksAsk, readUpkeepAsk } from "./dev-bench.ts";
 import { readStorageAsk } from "./dev-storage.ts";
 import { parseDevTokens, userForDevToken } from "./dev-tokens.ts";
 import {
@@ -829,6 +829,27 @@ async function recalledForDev(request: Request, env: EdgeEnv): Promise<Response>
   return answer === "refused" ? text(404, "Not found") : Response.json(answer);
 }
 
+/**
+ * Which page each browser look pictured in the caller's own Sylo, for the bench: `POST /dev/looks` with `{"pages": [address, ...]}` starts the record over and
+ * answers `{pages}`, those addresses hashed as the looks' pages will be; `GET` answers `{looks, truncated}`, each look's time and hashed page. No answer gives the
+ * salt or an address. Nothing is kept until it is asked for. Where the dev routes don't exist (production), the route doesn't.
+ */
+async function looksForDev(request: Request, env: EdgeEnv): Promise<Response> {
+  const caller = await devCaller(request, env, request.method === "GET" ? "GET" : "POST");
+  if ("response" in caller) {
+    return caller.response;
+  }
+  const ask = request.method === "GET" ? undefined : readLooksAsk(await request.text());
+  if (ask === "malformed") {
+    return text(400, 'Send {"pages": ["https://..."]}, the addresses to hash, or none');
+  }
+  const answer = await syloStub(env, caller.name).looksForDev(caller.name, ask?.pages);
+  if (answer === "not_begun") {
+    return text(409, "No record of looks was asked for");
+  }
+  return answer === "refused" ? text(404, "Not found") : Response.json(answer);
+}
+
 /** The dev routes a path alone names; each answers as for a path never there where the dev routes don't exist. */
 const DEV_ROUTES: Readonly<Record<string, (request: Request, env: EdgeEnv) => Promise<Response>>> = Object.freeze({
   "/dev/reset": resetForDev,
@@ -842,6 +863,7 @@ const DEV_ROUTES: Readonly<Record<string, (request: Request, env: EdgeEnv) => Pr
   "/dev/memory-index": memoryIndexForDev,
   "/dev/clock": clockForDev,
   "/dev/recalled": recalledForDev,
+  "/dev/looks": looksForDev,
   "/dev/core-memory": coreMemoryForDev,
 });
 

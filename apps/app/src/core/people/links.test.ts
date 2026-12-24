@@ -748,6 +748,108 @@ describe("removal, blocking and rows that went away (rules 58 and 60)", () => {
   });
 });
 
+describe("whose words go with the contact (rules 60 and 73)", () => {
+  /** What the Sylo was told of the contacts list's removals: whether each takes the records too. */
+  const removals = (side: Side): (true | undefined)[] =>
+    side.sylo.sets.filter((each) => each.list === "contacts" && each.op === "remove").map((each) => each.forget);
+
+  async function linked(): Promise<{ sam: Side; hamed: Side }> {
+    const { sam, hamed } = people();
+    await withCard(sam, "Sam");
+    await withCard(hamed, "Hamed");
+    await invitedAndJoined(sam, hamed);
+    await completeLinks(sam.ctx);
+    return { sam, hamed };
+  }
+
+  it("a row that went away with nothing to say why takes every record of the two with it", async () => {
+    const { hamed } = await linked();
+    world.rows.clear();
+    expect(await rowsGone(hamed.ctx)).toMatchObject([{ kind: "not_connected" }]);
+    expect(removals(hamed)).toEqual([true]);
+  });
+
+  it("a removal, a block, a stop of all sharing and Not them on either side keep the records for a report", async () => {
+    for (const end of [removeContact, blockContact]) {
+      const { hamed } = await linked();
+      expect(await end(hamed.ctx, (await contacts(hamed))[0]?.id ?? "")).toEqual({ ok: true });
+      expect(removals(hamed)).toEqual([undefined]);
+    }
+    const stopped = await linked();
+    await stopAllSharing(stopped.hamed.ctx);
+    expect(removals(stopped.hamed)).toEqual([undefined]);
+    const { sam, hamed } = await linked();
+    expect(await notThem(sam.ctx, (await contacts(sam))[0]?.id ?? "")).toEqual({ ok: true });
+    expect(removals(sam)).toEqual([undefined]);
+    expect(await rowsGone(hamed.ctx)).toMatchObject([{ kind: "no_longer_valid" }]);
+    expect(removals(hamed)).toEqual([undefined]);
+  });
+
+  it("a removal or a block made on another device forgets nothing here", async () => {
+    const removed = await linked();
+    const row = `${removed.hamed.account}>${removed.sam.account}`;
+    // the other device's removal: the row, and the person's own records
+    world.rows.delete(row);
+    removed.hamed.records.of(CONTACT_KIND).clear();
+    expect(await rowsGone(removed.hamed.ctx)).toEqual([]);
+    expect(removals(removed.hamed)).toEqual([]);
+    // the other device's block, whose records haven't gone yet: the person's own blocked list says why
+    const blocked = await linked();
+    await blocked.hamed.ctx.blocks.block(blocked.sam.account);
+    world.rows.delete(`${blocked.hamed.account}>${blocked.sam.account}`);
+    await rowsGone(blocked.hamed.ctx);
+    expect(await contacts(blocked.hamed)).toEqual([]);
+    expect(removals(blocked.hamed)).toEqual([undefined]);
+  });
+
+  it("forgets once the Sylo can be told, however long it was away", async () => {
+    const { sam, hamed } = await linked();
+    world.rows.clear();
+    hamed.sylo.disconnect();
+    await rowsGone(hamed.ctx);
+    expect(removals(hamed)).toEqual([]);
+    expect(await contacts(hamed)).toEqual([]);
+    // a plain removal of the same account queued after it doesn't take the forgetting back
+    await hamed.ctx.outbox.send([{ to: "sylo", list: "contacts", op: "remove", account: sam.account }]);
+    hamed.sylo.connect();
+    expect(await hamed.ctx.outbox.flush()).toBe(0);
+    expect(removals(hamed)).toEqual([true]);
+    expect(await hamed.ctx.outbox.flush()).toBe(0);
+    expect(removals(hamed)).toEqual([true]);
+  });
+
+  it("a forget that waited is let go when the two linked again meanwhile, here or on another device", async () => {
+    const { sam, hamed } = await linked();
+    world.rows.clear();
+    hamed.sylo.disconnect();
+    await rowsGone(hamed.ctx);
+    const waited = await hamed.ctx.outbox.pending();
+    expect(waited).toHaveLength(1);
+    await invitedAndJoined(sam, hamed);
+    expect(await hamed.ctx.outbox.pending()).toEqual([]);
+    // the same as another device's queue holds it, which never heard of the new link
+    await hamed.ctx.outbox.send(waited);
+    hamed.sylo.connect();
+    expect(await hamed.ctx.outbox.flush()).toBe(0);
+    expect(removals(hamed)).toEqual([]);
+    expect(await contacts(hamed)).toHaveLength(1);
+  });
+
+  it("a forget waits while the records can't say whether the two linked again", async () => {
+    const { hamed } = await linked();
+    world.rows.clear();
+    hamed.sylo.disconnect();
+    await rowsGone(hamed.ctx);
+    hamed.sylo.connect();
+    hamed.records.asleep = true;
+    expect(await hamed.ctx.outbox.flush()).toBe(1);
+    expect(removals(hamed)).toEqual([]);
+    hamed.records.asleep = false;
+    expect(await hamed.ctx.outbox.flush()).toBe(0);
+    expect(removals(hamed)).toEqual([true]);
+  });
+});
+
 describe("Stop all sharing and a computer asleep", () => {
   it("cancels every open invite, removes every contact, tells nobody, and goes on after a failure", async () => {
     const { sam, hamed, kim } = people();

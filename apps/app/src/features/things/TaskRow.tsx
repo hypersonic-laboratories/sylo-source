@@ -22,6 +22,7 @@ import { StyleSheet, View } from "react-native";
 import { typeScale, useTheme } from "@/design";
 import { unbroken, useFirstLine } from "@/features/chat/cards/parts";
 import { ConnectWatch } from "@/features/onboarding/connect/use-connectors";
+import { useRequestDrawn } from "@/features/people/requests/RequestInTasks";
 import { StillImage, useStill } from "@/features/sylo/StillImage";
 import { useThumbsWatch } from "@/features/sylo/useThumbsWatch";
 import { useLanguageUpdates } from "@/i18n/Provider";
@@ -106,15 +107,18 @@ export function TaskRow({ thing, now, source, onOpen, moves, plain }: TaskRowPro
   const bar = todo
     ? null
     : barOf(thing.state === "on" && thing.queued !== true ? "running" : thing.state === "needs" || thing.queued === true ? "waiting" : "over", thing.progress);
+  // made from a contact's card: whose request it is, and what they wrote under it in quotes, both read from the card
+  const request = useRequestDrawn(thing);
+  const title = request?.title ?? thingTitle(thing);
   const spoken =
-    todo || !derived
-      ? [thingTitle(thing), state, where, from].filter(Boolean).join(". ")
+    todo || !derived || request !== undefined
+      ? [title, request?.words, state, where, from].filter(Boolean).join(". ")
       : [spokenThing(thing, state, derived.metaSpoken), from].filter(Boolean).join(". ");
   return (
     <View style={styles.row}>
       {todo && opensConnect(thing) ? <ConnectWatch /> : null}
       {todo ? (
-        <Checkbox id={thing.id} checked={done} onToggle={() => todo.tick(thing, !done)} label={thingTitle(thing)} top={markTop} />
+        <Checkbox id={thing.id} checked={done} onToggle={() => todo.tick(thing, !done)} label={title} top={markTop} />
       ) : (
         <View style={[styles.mark, { paddingTop: markTop }]}>
           <ThingMark state={thing.state} dial={derived?.dial} quiet />
@@ -166,7 +170,7 @@ export function TaskRow({ thing, now, source, onOpen, moves, plain }: TaskRowPro
               <StrikeTitle done={done} type={STRIKE_TYPE}>
                 {({ color, ...reads }) => (
                   <Text variant="headline" color={color} style={TASK_TITLE} numberOfLines={2} lineBreakStrategyIOS="push-out" wholeWords {...reads}>
-                    {unbroken(thingTitle(thing))}
+                    {unbroken(title)}
                   </Text>
                 )}
               </StrikeTitle>
@@ -179,7 +183,7 @@ export function TaskRow({ thing, now, source, onOpen, moves, plain }: TaskRowPro
                 lineBreakStrategyIOS="push-out"
                 wholeWords
               >
-                {unbroken(thingTitle(thing))}
+                {unbroken(title)}
               </Text>
             )}
             {thing.state === "needs" ? (
@@ -190,6 +194,11 @@ export function TaskRow({ thing, now, source, onOpen, moves, plain }: TaskRowPro
               </View>
             ) : null}
           </View>
+          {request?.words ? (
+            <Text variant="subheadline" color="secondary" style={TASK_LINE} numberOfLines={2} lineBreakStrategyIOS="push-out">
+              {unbroken(request.words, true)}
+            </Text>
+          ) : null}
           {where ? (
             <Text variant="subheadline" color="tertiary" style={TASK_LINE} numberOfLines={2} lineBreakStrategyIOS="push-out">
               {unbroken(where, true)}

@@ -230,7 +230,11 @@ describe.skipIf(testBuild() === undefined)("another person's words", { timeout: 
     await fetch(url, { method: "POST", body });
     await fetch(url, { method: "POST", body: asBytes });
     await fetch(new Request(url, { method: "POST", body: asBytes }));
-    expect((await heard.texts()).map((text) => carries(text, "zanzibarquoll"))).toEqual([true, true, true]);
+    const texts = await heard.texts();
+    const own = texts.filter((text) => text.split("\n")[1] === url);
+    expect(own.map((text) => carries(text, "zanzibarquoll"))).toEqual([true, true, true]);
+    // The Sylos of the tests before may still send an alert here: whatever else goes, wherever it goes, holds none of the words.
+    expect(texts.filter((text) => !own.includes(text) && carries(text, "zanzibarquoll"))).toEqual([]);
   });
 
   it("are in the sealed record and the card alone, through every button and state: in no model input, other record, stored row, log line or request", async () => {

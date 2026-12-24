@@ -43,6 +43,12 @@ export const MOVE_WHOLE_AT_KEY = "move.whole_at";
  * a package made after it (the client protocol, rule 995).
  */
 export const MOVE_KEPT_KEY = "move.kept";
+/**
+ * Set from the head that names a computer until the hand-over ended, whichever way: a tail held, none to make, or one that couldn't be made, each of
+ * which logs itself. An object that starts with it set was cut off in between (the runtime's 30 seconds, a deploy), and says so then (`home.tail`,
+ * `cut`): nothing could at the moment it happened.
+ */
+export const MOVE_HANDING_KEY = "move.handing";
 /** Every key this module keeps starts so: the object's own, never a package's (package.ts). */
 export const MOVE_KEY_PREFIX = "move.";
 

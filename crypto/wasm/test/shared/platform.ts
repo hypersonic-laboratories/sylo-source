@@ -207,6 +207,24 @@ export function definePlatformTests(runtime: string, release: () => Promise<Comp
       expect(device.finish({ type: "intent", role: "passcode", body: prepared.body, signature: fine })).toEqual({ ok: false, code: "unknown_key" });
     });
 
+    test("an Unlock Log entry carries the log pin the background key signed, and a signature by another key or over another pin makes none", async () => {
+      const phone = SyloCrypto.instantiate(await release(), { environment: "staging" });
+      const { platform, device, chain, account: id } = await account(phone);
+      const pin = { seq: 3, hash: new Uint8Array(32).fill(9) };
+      const input = { chain, intent: new Uint8Array([1]), at: T0, now: T0 };
+      const signature = await platform.sign("background", chain.logPinMessage(pin));
+      const { envelope } = ok(device.logEntry({ ...input, pin: { ...pin, signature } }));
+      const opened = ok(device.open({ chain, scope: "core", ctx: { use: "unlock-log", account: id }, envelope, authenticated: true }));
+      const carried = ok(phone.decodeObject("unlock-log-entry", opened.plaintext)).object.pin as unknown as Parameters<BundleChain["logPinSigned"]>[0];
+      expect({ seq: carried.seq, hash: carried.hash }).toEqual(pin);
+      expect(chain.logPinSigned(carried)).toMatchObject({ signed: true, current: true, device: device.info().id });
+
+      const refused = { ok: false, code: "bad_signature" };
+      const byPasscode = await platform.sign("passcode", chain.logPinMessage(pin));
+      expect(device.logEntry({ ...input, pin: { ...pin, signature: byPasscode } })).toEqual(refused);
+      expect(device.logEntry({ ...input, pin: { seq: 4, hash: pin.hash, signature } })).toEqual(refused);
+    });
+
     test("the device comes back from its vault in a new instance, with the vault key's answer to a point blinded afresh", async () => {
       const module = await release();
       const phone = SyloCrypto.instantiate(module, { environment: "staging" });

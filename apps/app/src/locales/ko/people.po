@@ -7,6 +7,18 @@ msgstr ""
 "X-Generator: @lingui/cli\n"
 "Language: ko\n"
 
+#: src/features/people/requests/request-words.ts
+msgid "“{text}”"
+msgstr "“{text}”"
+
+#: src/features/people/report.ts
+msgid "“On it”"
+msgstr "“할게요”"
+
+#: src/features/people/report.ts
+msgid "“Seen”"
+msgstr "“봤어요”"
+
 #: src/features/people/sharing-words.ts
 msgid "{count, plural, one {# invite} other {# invites}}"
 msgstr "{count, plural, other {초대 #개를}}"
@@ -23,9 +35,33 @@ msgstr "{day}, 개인 정보에서 가져옴"
 msgid "{name} accepted"
 msgstr "{name}님이 수락했어요"
 
+#: src/features/people/requests/request-words.ts
+msgid "{name} answered"
+msgstr "{name}님의 답"
+
+#: src/features/people/requests/request-words.ts
+msgid "{name} answered “On it”"
+msgstr "{name}님이 “할게요”라고 답했어요"
+
+#: src/features/people/requests/request-words.ts
+msgid "{name} answered “Seen”"
+msgstr "{name}님이 “봤어요”라고 답했어요"
+
+#: src/features/people/requests/request-words.ts
+msgid "{name} asked you a question"
+msgstr "{name}님이 질문을 보냈어요"
+
 #: src/features/people/invite-words.ts
 msgid "{name} invited you"
 msgstr "{name}님이 초대했어요"
+
+#: src/features/people/requests/request-words.ts
+msgid "{name} sent you a request"
+msgstr "{name}님이 요청을 보냈어요"
+
+#: src/features/people/requests/request-words.ts
+msgid "{name} sent you a request. Update Sylo to read it."
+msgstr "{name}님이 요청을 보냈어요. 읽으려면 사일로를 업데이트하세요."
 
 #: src/features/people/people-words.ts
 msgid "{name} was blocked"
@@ -39,17 +75,45 @@ msgstr "{name}님을 삭제했어요"
 msgid "{name} was removed and can’t reach you"
 msgstr "{name}님을 삭제했어요. 이제 연락할 수 없어요"
 
+#: src/features/people/requests/request-words.ts
+msgid "{name} withdrew it"
+msgstr "{name}님이 철회했어요"
+
 #: src/features/people/people-words.ts
 msgid "{name}’s keys don’t match. Remove them and connect again."
 msgstr "{name}님의 키가 일치하지 않아요. 삭제하고 다시 연결하세요."
+
+#: src/features/people/requests/request-words.ts
+msgid "{name}’s request"
+msgstr "{name}님의 요청"
 
 #: src/features/people/people-words.ts
 msgid "{word}, only you see this"
 msgstr "{word}, 나만 볼 수 있어요"
 
+#: src/features/people/requests/request-words.ts
+msgid "A contact"
+msgstr "연락처에 있는 분"
+
+#: src/features/people/requests/request-words.ts
+msgid "A contact asked you a question"
+msgstr "연락처에 있는 분이 질문을 보냈어요"
+
 #: src/features/people/people-words.ts
 msgid "A contact can check it’s really you by comparing this code with the one they see."
 msgstr "연락처에 있는 사람이 이 코드를 자기 화면의 코드와 비교해 정말 나인지 확인할 수 있어요."
+
+#: src/features/people/requests/request-words.ts
+msgid "A contact sent you a request"
+msgstr "연락처에 있는 분이 요청을 보냈어요"
+
+#: src/features/people/requests/request-words.ts
+msgid "A contact sent you a request. Update Sylo to read it."
+msgstr "연락처에 있는 분이 요청을 보냈어요. 읽으려면 사일로를 업데이트하세요."
+
+#: src/features/people/requests/request-words.ts
+msgid "A contact’s request"
+msgstr "연락처에 있는 분의 요청"
 
 #: src/features/people/people-words.ts
 msgid "Accept invites on your phone. Here you can see who you’re connected to."
@@ -63,6 +127,10 @@ msgstr "메모 추가 (선택)"
 msgid "Add a photo"
 msgstr "사진 추가"
 
+#: src/features/people/requests/request-words.ts
+msgid "Add to To Do"
+msgstr "할 일에 추가"
+
 #: src/features/people/people-words.ts
 msgid "Add your birthday in Personal info first."
 msgstr "먼저 개인 정보에 생일을 추가하세요."
@@ -70,6 +138,14 @@ msgstr "먼저 개인 정보에 생일을 추가하세요."
 #: src/features/people/people-words.ts
 msgid "Add your name."
 msgstr "이름을 입력하세요."
+
+#: src/features/people/requests/request-words.ts
+msgid "Added to To Do"
+msgstr "할 일에 추가함"
+
+#: src/features/people/requests/request-words.ts
+msgid "Agree to the updated Terms first, then send it again."
+msgstr "먼저 바뀐 이용약관에 동의한 다음 다시 보내세요."
 
 #: src/features/people/people-words.ts
 msgid "Agree to the updated Terms first. Open Sylo again to see them."
@@ -91,13 +167,37 @@ msgstr "초대는 한 번만 쓸 수 있고 7일 뒤에 만료돼요. 아는 사
 msgid "An invite you joined is no longer valid."
 msgstr "참여한 초대가 더 이상 유효하지 않아요."
 
+#: src/features/people/requests/request-words.ts
+msgid "Another answer to this is on its way."
+msgstr "다른 답을 이미 보내는 중이에요."
+
 #: src/features/people/people-words.ts
 msgid "Another of your devices changed this just now. Try again."
 msgstr "방금 다른 기기에서 이 내용을 바꿨어요. 다시 시도하세요."
 
+#: src/features/people/requests/request-words.ts
+msgid "Answers “On it”"
+msgstr "“할게요”라고 답해요"
+
+#: src/features/people/requests/request-words.ts
+msgid "Answers “Seen”"
+msgstr "“봤어요”라고 답해요"
+
+#: src/features/people/requests/request-words.ts
+msgid "Answers {name} “On it”"
+msgstr "{name}님에게 “할게요”라고 답해요"
+
+#: src/features/people/requests/request-words.ts
+msgid "Answers {name} “Seen”"
+msgstr "{name}님에게 “봤어요”라고 답해요"
+
 #: src/features/people/report.ts
 msgid "Anything not covered above"
 msgstr "위에 없는 내용"
+
+#: src/features/people/requests/request-words.ts
+msgid "Asked you a question · {time}"
+msgstr "질문을 보냈어요 · {time}"
 
 #: src/features/people/sharing-words.ts
 msgid "Asks before anything changes"
@@ -116,6 +216,7 @@ msgid "Birthday"
 msgstr "생일"
 
 #: src/features/people/people-words.ts
+msgctxt "stop a person from reaching you"
 msgid "Block"
 msgstr "차단"
 
@@ -145,6 +246,7 @@ msgstr "사일로에 연결할 수 없어요. 연결을 확인하고 다시 시�
 #: src/features/people/page-link-words.ts
 #: src/features/people/people-words.ts
 #: src/features/people/report.ts
+#: src/features/people/requests/request-words.ts
 msgid "Cancel"
 msgstr "취소"
 
@@ -180,6 +282,10 @@ msgstr "정말 {name}님인지 확인"
 msgid "Checking the invite"
 msgstr "초대를 확인하는 중"
 
+#: src/features/people/requests/request-words.ts
+msgid "Choose a later time."
+msgstr "더 늦은 시간을 고르세요."
+
 #: src/features/people/page-link-words.ts
 msgid "Choose a person page in your Mepedia"
 msgstr "Mepedia에서 인물 페이지를 골라요"
@@ -208,6 +314,22 @@ msgstr "연락처"
 msgid "Continue"
 msgstr "계속"
 
+#: src/features/people/requests/request-words.ts
+msgid "Couldn’t send"
+msgstr "보내지 못했어요"
+
+#: src/features/people/requests/request-words.ts
+msgid "Couldn’t send “On it”"
+msgstr "“할게요”를 보내지 못했어요"
+
+#: src/features/people/requests/request-words.ts
+msgid "Couldn’t send “Seen”"
+msgstr "“봤어요”를 보내지 못했어요"
+
+#: src/features/people/requests/request-words.ts
+msgid "Couldn’t send your reply"
+msgstr "답장을 보내지 못했어요"
+
 #: src/features/people/invite-words.ts
 #: src/features/people/report.ts
 msgid "Done"
@@ -221,6 +343,14 @@ msgstr "편집"
 msgid "Edit your card"
 msgstr "내 카드 편집"
 
+#: src/features/people/requests/request-words.ts
+msgid "Expired"
+msgstr "기한이 지났어요"
+
+#: src/features/people/requests/request-words.ts
+msgid "Expired with no answer"
+msgstr "답 없이 기한이 지났어요"
+
 #: src/features/people/people-words.ts
 msgid "Family"
 msgstr "가족"
@@ -228,6 +358,10 @@ msgstr "가족"
 #: src/features/people/people-words.ts
 msgid "Friends"
 msgstr "친구"
+
+#: src/features/people/report.ts
+msgid "Getting what was sent. If you send now, it isn’t included."
+msgstr "주고받은 내용을 가져오는 중이에요. 지금 보내면 포함되지 않아요."
 
 #: src/features/people/InviteLinkScreen.tsx
 msgid "Groups are coming"
@@ -252,6 +386,18 @@ msgstr "{name}님과 어떤 사이인가요?"
 #: src/features/people/invite-words.ts
 msgid "How you know {name}"
 msgstr "{name}님과의 관계"
+
+#: src/features/people/requests/request-words.ts
+msgid "In a week"
+msgstr "일주일 뒤"
+
+#: src/features/people/requests/request-words.ts
+msgid "In an hour"
+msgstr "한 시간 뒤"
+
+#: src/features/people/report.ts
+msgid "Include what was sent"
+msgstr "주고받은 내용 포함"
 
 #: src/features/people/report.ts
 msgid "Insults, pressure or contact you don’t want"
@@ -289,6 +435,10 @@ msgstr "초대한 사람이 맞나요? 아니라면 삭제되고 더 이상 연�
 #: src/features/people/people-words.ts
 msgid "It changes when either of you locks a device out."
 msgstr "둘 중 한 명이 기기를 잠가 내보내면 코드가 바뀌어요."
+
+#: src/features/people/requests/request-words.ts
+msgid "It was withdrawn"
+msgstr "철회됐어요"
 
 #: src/features/people/people-words.ts
 msgid "It’s too late for Not them now. Open them to remove or block them."
@@ -392,6 +542,14 @@ msgstr "초대 링크를 만들고 공유 시트를 열어요"
 msgid "Mepedia"
 msgstr "Mepedia"
 
+#: src/features/people/requests/request-words.ts
+msgid "More"
+msgstr "더 보기"
+
+#: src/features/people/requests/request-words.ts
+msgid "Mute"
+msgstr "알림 끄기"
+
 #: src/features/people/people-words.ts
 msgid "My card"
 msgstr "내 카드"
@@ -399,6 +557,14 @@ msgstr "내 카드"
 #: src/features/people/people-words.ts
 msgid "Name"
 msgstr "이름"
+
+#: src/features/people/requests/request-words.ts
+msgid "No alerts from them. They aren’t told."
+msgstr "이 사람의 알림이 오지 않아요. 상대에게는 알리지 않아요."
+
+#: src/features/people/requests/request-words.ts
+msgid "No longer open"
+msgstr "이제 답할 수 없어요"
 
 #: src/features/people/PeopleScreen.tsx
 msgid "No one yet."
@@ -416,8 +582,13 @@ msgstr "차단해도 상대방에게 알리지 않아요."
 msgid "Nobody is told. Your Mepedia pages stay. People can invite you again. They keep the card they last saw."
 msgstr "아무에게도 알리지 않아요. Mepedia 페이지는 그대로 남아요. 다른 사람이 다시 초대할 수 있어요. 상대방에게는 마지막으로 본 카드가 남아요."
 
+#: src/features/people/report.ts
+msgid "Not everything fits. Only what’s listed here goes."
+msgstr "전부 담을 수 없어요. 여기 보이는 내용만 보내요."
+
 #: src/features/people/invite-words.ts
 #: src/features/people/InviteLinkScreen.tsx
+#: src/features/people/requests/request-words.ts
 msgid "Not now"
 msgstr "나중에"
 
@@ -499,6 +670,10 @@ msgstr "열린 초대"
 msgid "Open Sylo on your other device to finish setting up."
 msgstr "다른 기기에서 Sylo를 열어 설정을 마쳐 주세요."
 
+#: src/features/people/requests/request-words.ts
+msgid "Open the request"
+msgstr "요청 열기"
+
 #: src/features/people/invite-words.ts
 msgid "Open their page"
 msgstr "페이지 열기"
@@ -579,6 +754,14 @@ msgstr "개인정보 보호"
 msgid "Read the Terms"
 msgstr "이용약관 읽기"
 
+#: src/features/people/requests/request-words.ts
+msgid "Remind me"
+msgstr "나중에 알림"
+
+#: src/features/people/requests/request-words.ts
+msgid "Reminder set"
+msgstr "미리 알림 설정됨"
+
 #: src/features/people/people-words.ts
 msgid "Remove"
 msgstr "삭제"
@@ -619,7 +802,20 @@ msgstr "{name}님을 연락처에서 삭제해요. 알림은 가지 않아요."
 msgid "Removes every contact and cancels your open invites. Nobody is told."
 msgstr "모든 연락처를 삭제하고 열린 초대를 취소해요. 아무에게도 알리지 않아요."
 
+#: src/features/people/requests/request-words.ts
+msgid "Replies can’t be sent from here yet."
+msgstr "여기서는 아직 답장을 보낼 수 없어요."
+
+#: src/features/people/requests/request-words.ts
+msgid "Reply"
+msgstr "답장"
+
+#: src/features/people/requests/request-words.ts
+msgid "Reply to {name}"
+msgstr "{name}님에게 답장"
+
 #: src/features/people/people-words.ts
+msgctxt "tell the reviewers about a person"
 msgid "Report"
 msgstr "신고"
 
@@ -656,13 +852,49 @@ msgstr "카드를 저장하고 연락처에 보내요"
 msgid "Self-harm"
 msgstr "자해"
 
+#: src/features/people/requests/request-words.ts
+msgid "Send"
+msgstr "보내기"
+
 #: src/features/people/report.ts
 msgid "Send report"
 msgstr "신고 보내기"
 
+#: src/features/people/requests/request-words.ts
+msgid "Sending"
+msgstr "보내는 중"
+
+#: src/features/people/requests/request-words.ts
+msgid "Sending “On it”"
+msgstr "“할게요” 보내는 중"
+
+#: src/features/people/requests/request-words.ts
+msgid "Sending “Seen”"
+msgstr "“봤어요” 보내는 중"
+
 #: src/features/people/report.ts
 msgid "Sends this report to the people who review reports"
 msgstr "신고를 검토하는 담당자에게 이 신고를 보내요"
+
+#: src/features/people/requests/request-words.ts
+msgid "Sent"
+msgstr "보냄"
+
+#: src/features/people/requests/request-words.ts
+msgid "Sent · Open until {day}"
+msgstr "보냄 · {day}까지 열려 있어요"
+
+#: src/features/people/requests/request-words.ts
+msgid "Sent “On it”"
+msgstr "“할게요”를 보냈어요"
+
+#: src/features/people/requests/request-words.ts
+msgid "Sent “Seen”"
+msgstr "“봤어요”를 보냈어요"
+
+#: src/features/people/requests/request-words.ts
+msgid "Sent you a request · {time}"
+msgstr "요청을 보냈어요 · {time}"
 
 #: src/features/people/report.ts
 msgid "Sexual content"
@@ -794,6 +1026,10 @@ msgstr "사일로를 안전하게 지키는 데 도움을 주셔서 감사해요
 msgid "Thanks, we’ll review your report."
 msgstr "감사해요. 신고 내용을 검토할게요."
 
+#: src/features/people/requests/request-words.ts
+msgid "That can’t be done with this one."
+msgstr "여기에는 그렇게 할 수 없어요."
+
 #: src/features/people/blocks.ts
 #: src/features/people/people-words.ts
 msgid "That didn’t go through. Try again in a moment."
@@ -818,6 +1054,14 @@ msgstr "이름이 너무 길어요."
 #: src/features/people/people-words.ts
 msgid "That picture can’t be used. Choose another."
 msgstr "이 사진은 쓸 수 없어요. 다른 사진을 골라 주세요."
+
+#: src/features/people/requests/request-words.ts
+msgid "That reply can’t be sent as it is. Change it and try again."
+msgstr "이 답장은 그대로 보낼 수 없어요. 고친 다음 다시 시도하세요."
+
+#: src/features/people/requests/request-words.ts
+msgid "That reply is too long."
+msgstr "답장이 너무 길어요."
 
 #: src/features/people/InviteLinkScreen.tsx
 msgid "That's a group invite. Groups are coming."
@@ -851,13 +1095,34 @@ msgstr "초대받은 사람은 참여하기 전에 내 이름을 봐요. 그래�
 msgid "There are no person pages in your Mepedia yet."
 msgstr "Mepedia에 아직 인물 페이지가 없어요."
 
+#: src/features/people/requests/request-words.ts
+msgid "They answered"
+msgstr "답이 왔어요"
+
+#: src/features/people/requests/request-words.ts
+msgid "They answered “On it”"
+msgstr "“할게요”라고 답했어요"
+
+#: src/features/people/requests/request-words.ts
+msgid "They answered “Seen”"
+msgstr "“봤어요”라고 답했어요"
+
+#: src/features/people/requests/request-words.ts
+msgid "They may have read it already."
+msgstr "이미 읽었을 수도 있어요."
+
 #: src/features/people/people-words.ts
+#: src/features/people/requests/request-words.ts
 msgid "They’re not in your contacts any more."
 msgstr "이제 연락처에 없는 사람이에요."
 
 #: src/features/people/people-words.ts
 msgid "This device isn’t ready for People yet. Try again in a moment."
 msgstr "이 기기는 아직 사람 기능을 쓸 준비가 안 됐어요. 잠시 후 다시 시도하세요."
+
+#: src/features/people/requests/request-words.ts
+msgid "This evening"
+msgstr "오늘 저녁"
 
 #: src/features/people/invite-words.ts
 msgid "This invite can’t be opened"
@@ -896,9 +1161,17 @@ msgstr "내 초대예요"
 msgid "This is your own invite. Send it to someone you know."
 msgstr "내가 만든 초대예요. 아는 사람에게 보내세요."
 
+#: src/features/people/requests/request-words.ts
+msgid "This isn’t kept any more."
+msgstr "더 이상 보관되어 있지 않아요."
+
 #: src/features/people/invite-words.ts
 msgid "This link is from an older Sylo. Ask for a new link."
 msgstr "이전 버전 사일로의 링크예요. 새 링크를 요청하세요."
+
+#: src/features/people/report.ts
+msgid "This one and up to 20 before it between you two, yours too. The people who review reports read them."
+msgstr "이 내용과 그 전에 두 분이 주고받은 최대 20개가 들어가요. 내가 보낸 것도 포함돼요. 신고를 검토하는 사람들이 읽어요."
 
 #: src/features/people/page-link-words.ts
 msgid "This page isn’t in your Mepedia anymore"
@@ -912,9 +1185,37 @@ msgstr "이 휴대폰은 아직 초대를 받을 준비가 안 됐어요. 잠시
 msgid "This version of Sylo can’t make invites."
 msgstr "이 버전의 사일로에서는 초대를 만들 수 없어요."
 
+#: src/features/people/requests/request-words.ts
+msgid "This was already answered, or its time ran out."
+msgstr "이미 답했거나 기한이 지났어요."
+
+#: src/features/people/requests/request-words.ts
+msgid "This was already answered."
+msgstr "이미 답했어요."
+
+#: src/features/people/requests/request-words.ts
+msgid "This was already answered. What you typed wasn’t sent."
+msgstr "이미 답했어요. 입력한 내용은 보내지 않았어요."
+
 #: src/features/people/report.ts
 msgid "Threatens or encourages harm"
 msgstr "위해를 가하겠다고 위협하거나 부추겨요"
+
+#: src/features/people/requests/request-words.ts
+msgid "To {name}"
+msgstr "{name}님에게"
+
+#: src/features/people/requests/request-words.ts
+msgid "To a contact"
+msgstr "연락처에 있는 분에게"
+
+#: src/features/people/requests/request-words.ts
+msgid "Tomorrow evening"
+msgstr "내일 저녁"
+
+#: src/features/people/requests/request-words.ts
+msgid "Tomorrow morning"
+msgstr "내일 아침"
 
 #: src/features/people/people-words.ts
 msgid "Trusted"
@@ -922,6 +1223,7 @@ msgstr "신뢰함"
 
 #: src/features/people/blocks.ts
 #: src/features/people/people-words.ts
+#: src/features/people/report.ts
 #: src/features/people/sharing-words.ts
 msgid "Try again"
 msgstr "다시 시도"
@@ -958,6 +1260,10 @@ msgstr "{page} 페이지 연결 해제"
 msgid "Unlinked. The page stays as it is."
 msgstr "연결을 해제했어요. 페이지는 그대로 남아요."
 
+#: src/features/people/requests/request-words.ts
+msgid "Unmute"
+msgstr "알림 켜기"
+
 #: src/features/people/report.ts
 msgid "Unwanted ads, links or the same message again and again"
 msgstr "원하지 않는 광고, 링크 또는 같은 메시지의 반복"
@@ -983,17 +1289,37 @@ msgstr "{name}님의 새 키를 기다리는 중이에요."
 msgid "We’ve updated our terms"
 msgstr "이용약관이 업데이트되었어요"
 
+#: src/features/people/report.ts
+msgid "What was sent couldn’t be added. Try again, or send your report without it."
+msgstr "주고받은 내용을 넣지 못했어요. 다시 시도하거나 빼고 신고하세요."
+
+#: src/features/people/requests/request-words.ts
+msgid "What you typed wasn’t sent."
+msgstr "입력한 내용은 보내지 않았어요."
+
 #: src/features/people/sharing-words.ts
 msgid "What your contacts see"
 msgstr "연락처에게 보이는 내용"
+
+#: src/features/people/report.ts
+msgid "What your report includes"
+msgstr "신고에 포함되는 내용"
 
 #: src/features/people/BlockedScreen.tsx
 msgid "When you block someone, they’re listed here."
 msgstr "누군가를 차단하면 여기에 표시돼요."
 
+#: src/features/people/requests/request-words.ts
+msgid "When?"
+msgstr "언제 알릴까요?"
+
 #: src/features/people/report.ts
 msgid "Why are you reporting them?"
 msgstr "신고하는 이유가 무엇인가요?"
+
+#: src/features/people/requests/request-words.ts
+msgid "Withdraw"
+msgstr "철회"
 
 #: src/features/people/page-link-words.ts
 msgid "Yes"
@@ -1003,6 +1329,10 @@ msgstr "네"
 msgid "Yes, link the {page} page"
 msgstr "네, {page} 페이지를 연결해요"
 
+#: src/features/people/report.ts
+msgid "You"
+msgstr "나"
+
 #: src/features/people/invite-words.ts
 msgid "You and {name} are connected"
 msgstr "{name}님과 연결됐어요"
@@ -1010,6 +1340,26 @@ msgstr "{name}님과 연결됐어요"
 #: src/features/people/invite-words.ts
 msgid "You and {name} can now see each other’s cards."
 msgstr "이제 {name}님과 서로의 카드를 볼 수 있어요."
+
+#: src/features/people/requests/request-words.ts
+msgid "You asked {name} a question"
+msgstr "{name}님에게 질문을 보냈어요"
+
+#: src/features/people/requests/request-words.ts
+msgid "You asked a contact a question"
+msgstr "연락처에 있는 분에게 질문을 보냈어요"
+
+#: src/features/people/requests/request-words.ts
+msgid "You asked a question · {time}"
+msgstr "내가 보낸 질문 · {time}"
+
+#: src/features/people/people-words.ts
+msgid "You can still report what they sent you for up to 30 days."
+msgstr "나에게 보낸 내용은 최대 30일 동안 신고할 수 있어요."
+
+#: src/features/people/sharing-words.ts
+msgid "You can still report what your contacts sent you for up to 30 days."
+msgstr "연락처의 사람들이 보낸 내용은 최대 30일 동안 신고할 수 있어요."
 
 #: src/features/people/invite-words.ts
 msgid "You can’t accept invites right now."
@@ -1019,9 +1369,17 @@ msgstr "지금은 초대를 수락할 수 없어요."
 msgid "You can’t make invites right now."
 msgstr "지금은 초대를 만들 수 없어요."
 
+#: src/features/people/requests/request-words.ts
+msgid "You can’t send replies right now."
+msgstr "지금은 답장을 보낼 수 없어요."
+
 #: src/features/people/people-words.ts
 msgid "You have a lot of open invites. Cancel one first."
 msgstr "열린 초대가 너무 많아요. 먼저 하나를 취소하세요."
+
+#: src/features/people/requests/request-words.ts
+msgid "You have as many reminders as Sylo keeps. Remove one first."
+msgstr "사일로가 보관할 수 있는 미리 알림이 가득 찼어요. 먼저 하나를 지우세요."
 
 #: src/features/people/BlockedScreen.tsx
 msgid "You haven’t blocked anyone."
@@ -1030,6 +1388,38 @@ msgstr "아직 차단한 사람이 없어요."
 #: src/features/people/sharing-words.ts
 msgid "You haven’t made a card yet"
 msgstr "아직 카드를 만들지 않았어요"
+
+#: src/features/people/requests/request-words.ts
+msgid "You replied"
+msgstr "답장했어요"
+
+#: src/features/people/requests/request-words.ts
+msgid "You said not now"
+msgstr "나중에 하기로 했어요"
+
+#: src/features/people/requests/request-words.ts
+msgid "You sent {name} a request"
+msgstr "{name}님에게 요청을 보냈어요"
+
+#: src/features/people/requests/request-words.ts
+msgid "You sent {name} something. Update Sylo to read it."
+msgstr "{name}님에게 보낸 것이 있어요. 읽으려면 사일로를 업데이트하세요."
+
+#: src/features/people/requests/request-words.ts
+msgid "You sent a contact a request"
+msgstr "연락처에 있는 분에게 요청을 보냈어요"
+
+#: src/features/people/requests/request-words.ts
+msgid "You sent a contact something. Update Sylo to read it."
+msgstr "연락처에 있는 분에게 보낸 것이 있어요. 읽으려면 사일로를 업데이트하세요."
+
+#: src/features/people/requests/request-words.ts
+msgid "You sent a request · {time}"
+msgstr "내가 보낸 요청 · {time}"
+
+#: src/features/people/requests/request-words.ts
+msgid "You withdrew it"
+msgstr "내가 철회했어요"
 
 #: src/features/people/invite-words.ts
 msgid "You’re already connected to {name}"
@@ -1059,6 +1449,10 @@ msgstr "이제 이 사람과 연결되어 있지 않아요."
 #: src/features/people/SharingScreen.tsx
 msgid "You’re not sharing with anyone."
 msgstr "아무와도 공유하고 있지 않아요."
+
+#: src/features/people/requests/request-words.ts
+msgid "You’re on it"
+msgstr "하기로 했어요"
 
 #: src/features/people/people-words.ts
 msgid "You’ve made a lot of invites today. Try again tomorrow."
@@ -1101,6 +1495,10 @@ msgstr "이대로는 카드를 저장할 수 없어요. 이름을 확인하세�
 msgid "Your card, your contacts and Stop all sharing"
 msgstr "내 카드, 연락처, 모든 공유 중단"
 
+#: src/features/people/requests/request-words.ts
+msgid "Your computer’s clock is wrong. Check its date and time."
+msgstr "컴퓨터 시계가 맞지 않아요. 날짜와 시간을 확인하세요."
+
 #: src/features/people/page-link-words.ts
 msgid "Your contact · {name}"
 msgstr "내 연락처 · {name}"
@@ -1122,10 +1520,22 @@ msgstr "초대한 사람에게 보이는 내 이름"
 msgid "Your people can’t be shown right now. Try again in a moment."
 msgstr "지금은 사람 목록을 보여줄 수 없어요. 잠시 후 다시 시도하세요."
 
+#: src/features/people/requests/request-words.ts
+msgid "Your reply"
+msgstr "내 답장"
+
 #: src/features/people/report.ts
 msgid "Your report includes their account and what you choose here, and nothing from your chats. They’re not told you reported them."
 msgstr "신고에는 상대방의 계정과 여기에서 선택한 내용만 포함되고, 채팅 내용은 포함되지 않아요. 상대방에게는 신고 사실을 알리지 않아요."
 
+#: src/features/people/report.ts
+msgid "Your report includes their account and what you choose here. They’re not told you reported them."
+msgstr "신고에는 상대의 계정과 여기서 고른 내용이 들어가요. 신고했다는 사실은 상대에게 알리지 않아요."
+
 #: src/features/people/people-words.ts
 msgid "Your safety code"
 msgstr "내 안전 코드"
+
+#: src/features/people/requests/request-words.ts
+msgid "Your To Do is full. Clear something first."
+msgstr "할 일이 가득 찼어요. 먼저 하나를 지우세요."

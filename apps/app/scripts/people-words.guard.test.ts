@@ -17,8 +17,16 @@ import { WORD_PROPS } from "./i18n-codemod.mjs";
 const SRC = join(dirname(fileURLToPath(import.meta.url)), "..", "src");
 const MACRO = /from\s+["']@lingui\/(?:core|react)\/macro["']/;
 const HAS_LETTER = /\p{L}/u;
-/** Files that draw something with no words of their own, so they have no macro to import. Bare words are still looked for in them. */
-const WORDLESS = new Set(["features/people/PersonDisc.tsx"]);
+/** Files that draw something with no words of their own (none, or a words file's), so they have no macro to import. Bare words are still looked for in them. */
+const WORDLESS = new Set([
+  "features/people/PersonDisc.tsx",
+  "features/people/ReportItems.tsx",
+  "features/people/requests/RequestCard.tsx",
+  "features/people/requests/RequestInTasks.tsx",
+  "features/people/requests/RequestMenu.tsx",
+  "features/people/requests/RequestSheets.tsx",
+  "features/people/requests/RowRequests.tsx",
+]);
 
 const isSource = (name: string) => /\.tsx?$/.test(name) && !/\.test\./.test(name);
 

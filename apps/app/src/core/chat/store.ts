@@ -88,7 +88,7 @@ import type { PayAnswer, PayStopView } from "@sylo/protocol/client/pay-held";
 import { MAX_PICTURE_GET } from "@sylo/protocol/client/pictures";
 import type { PrefsChange } from "@sylo/protocol/client/prefs";
 import type { RemindersFrame } from "@sylo/protocol/client/reminders";
-import type { PeersReason } from "@sylo/protocol/client/requests";
+import type { PeersReason, RequestActFrame, RequestEvidenceGetFrame, RequestsGetFrame, RequestsServerFrame } from "@sylo/protocol/client/requests";
 import {
   type AccountReturn,
   type AutonomyView,
@@ -1099,6 +1099,7 @@ export class ChatStore {
   readonly #routinesHeard = new Map<string, AppRoutinesFrame>();
   readonly #podLoginsListeners = new Set<(frame: PodLoginsFrame) => void>();
   readonly #contactsListeners = new Set<(event: ContactsEvent) => void>();
+  readonly #requestListeners = new Set<(frame: RequestsServerFrame) => void>();
   readonly #podLoginCopyListeners = new Set<(frame: PodLoginCopyFrame) => void>();
   #loginsLease: boolean = false;
   #loginsEpoch: (() => Promise<boolean>) | undefined;
@@ -2322,6 +2323,32 @@ export class ChatStore {
       return false;
     }
     this.#run(() => this.#session.contactsSet(change));
+    return true;
+  }
+
+  /** Whether request and question cards are told and acted on, on this connection (capability `requests`, client protocol rules 1170 to 1175). */
+  get takesRequests(): boolean {
+    return this.#session.takesRequests;
+  }
+
+  /** Hears each frame of the cards (rules 1171 to 1174), until the returned function is called. The store keeps none of it: the words live with the cards alone. */
+  readonly onRequests = (listener: (frame: RequestsServerFrame) => void): (() => void) => {
+    this.#requestListeners.add(listener);
+    return () => this.#requestListeners.delete(listener);
+  };
+
+  /**
+   * Acts on a card, or asks for older ones or a report's items (rules 1172 and 1174); false when the connection does not speak `requests`. A button pressed is an act
+   * of the person's (people spec, rule 67); the same act sent `again` is not another one.
+   */
+  requestSend(frame: RequestActFrame | RequestsGetFrame | RequestEvidenceGetFrame, again = false): boolean {
+    if (!this.#session.takesRequests) {
+      return false;
+    }
+    this.#run(() => this.#session.requestSend(frame));
+    if (frame.type === "request_act" && !again) {
+      this.#acted();
+    }
     return true;
   }
 
@@ -5078,6 +5105,7 @@ export class ChatStore {
     this.#tellBundles(step.events);
     this.#tellPodLogins(step.events);
     this.#tellContacts(step.events);
+    this.#tellRequests(step.events);
     this.#tellDevices(step.events);
     this.#tellRuns(step.events);
     this.#tellViews(step.events);
@@ -5463,6 +5491,14 @@ export class ChatStore {
     for (const event of events) {
       if (event.kind === "contacts" || event.kind === "contacts_page" || event.kind === "contacts_result") {
         this.#tellEach(this.#contactsListeners, event);
+      }
+    }
+  }
+
+  #tellRequests(events: readonly ChatEvent[]): void {
+    for (const event of events) {
+      if (event.kind === "requests") {
+        this.#tellEach(this.#requestListeners, event.frame);
       }
     }
   }
@@ -6364,6 +6400,8 @@ function showsNothing(event: ChatEvent): boolean {
     event.kind === "contacts" ||
     event.kind === "contacts_page" ||
     event.kind === "contacts_result" ||
+    // another person's cards are no part of the conversation: their own listeners draw them
+    event.kind === "requests" ||
     event.kind === "thumb" ||
     event.kind === "still" ||
     event.kind === "still_none" ||

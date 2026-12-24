@@ -18,13 +18,14 @@ export type ContactsEvent =
   | { readonly kind: "contacts_page"; readonly page: ContactsPageFrame }
   | { readonly kind: "contacts_result"; readonly result: ContactsResultFrame };
 
-/** A change to a list (rule 1113): `pin` with an add to `contacts`, and with nothing else. */
+/** A change to a list (rule 1113): `pin` with an add to `contacts`, `forget` with a remove from it (the records from and to the account go too), and with nothing else. */
 export interface ContactsChange {
   readonly requestId: string;
   readonly list: ContactList;
   readonly op: "add" | "remove";
   readonly account: string;
   readonly pin?: string;
+  readonly forget?: true;
 }
 
 /** What the client needs of the chat: the `ChatStore` has all of it. */

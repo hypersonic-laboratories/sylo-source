@@ -555,6 +555,7 @@ import { inboxMessages, newMailCount } from "./connectors/inbox.ts";
 import type { RefusedWhere } from "./connectors/refused.ts";
 import { ConnectSettings } from "./connectors/settings.ts";
 import { ConnectorStore } from "./connectors/store.ts";
+import { KeylessCore } from "./core-memory.ts";
 import { CoreMemoryDesk, coreWriteAnswer, coreWriteGate } from "./core-memory-desk.ts";
 import { CostMeter } from "./cost-meter.ts";
 import { CrossNotes, CrossTalk, type Sender } from "./crosstalk.ts";
@@ -574,7 +575,18 @@ import { Details, type DetailsAsk } from "./details.ts";
 import { DetailsMoveDesk } from "./details-move-desk.ts";
 import { type AppFaultAsk, type AppFaultState, devAppFaults } from "./dev-app-faults.ts";
 import { type AppFilesAnswer, type AppFilesAsk, devAppFiles } from "./dev-app-files.ts";
-import { clockOffsetMs, DEV_CLOCK_KEY, type DevClock, keptClock, type RecalledNote, type RecalledTurn, RecallRing, recalledNotes } from "./dev-bench.ts";
+import {
+  clockOffsetMs,
+  DEV_CLOCK_KEY,
+  type DevClock,
+  keptClock,
+  LookPages,
+  type PagePictured,
+  type RecalledNote,
+  type RecalledTurn,
+  RecallRing,
+  recalledNotes,
+} from "./dev-bench.ts";
 import { keptAcrossReset, restoreAfterReset } from "./dev-reset-keep.ts";
 import { devStorage, type StorageAsk, type StorageState } from "./dev-storage.ts";
 import { DeviceZones } from "./device-zones.ts";
@@ -630,7 +642,7 @@ import type { ReplayMoney } from "./history-replay.ts";
 import { CloudBack } from "./home/back.ts";
 import { RelayCalls, relayCallsPlug } from "./home/calls.ts";
 import { IssuedTokens } from "./home/issued.ts";
-import { CloudMove, keepWhole, type LastMove, MOVE_KEPT_KEY, MOVE_TICK_MS, MOVE_WHOLE_AT_KEY, MOVE_WHOLE_KEY } from "./home/move.ts";
+import { CloudMove, keepWhole, type LastMove, MOVE_HANDING_KEY, MOVE_KEPT_KEY, MOVE_TICK_MS, MOVE_WHOLE_AT_KEY, MOVE_WHOLE_KEY } from "./home/move.ts";
 import { type HeldTail, HOME_TAG, RELAY_CLIENT_TAG, Relay } from "./home/relay.ts";
 import { bucketBoxStore } from "./home/relay-tail.ts";
 import { wipeAllButRelay } from "./home/wipe.ts";
@@ -906,7 +918,7 @@ import { PendingControls, planOf } from "./session-control-pending.ts";
 import { SignedInRuns } from "./signed-in-runs.ts";
 import { SkillsDesk } from "./skills/desk.ts";
 import { followBlock } from "./skills/follow.ts";
-import { freshness, type HubCore, type HubSeed, withdrawnEntries } from "./skills/hub.ts";
+import { freshness, type HubCore, type HubSeed, hubCoreOver, withdrawnEntries } from "./skills/hub.ts";
 import { type HubFloor, HubLive } from "./skills/hub-live.ts";
 import { FollowedMarks } from "./skills/marks.ts";
 import { hubSeedText } from "./skills/seed.ts";
@@ -2343,7 +2355,7 @@ export class Sylo extends DurableObject<SyloEnv> {
   readonly #appKv: SealedAppKv | undefined;
   /** The Hub apps' folder keys and the inner layer under them (`hub-apps/app-seal.ts`), made only where the lab runs; none where it is not made. */
   readonly #appSeal: AppSeal | undefined;
-  #appSealCrypto: SyloCrypto | undefined;
+  readonly #appSealCore = new KeylessCore(() => this.#newKeylessCrypto());
   /**
    * The skill line each recent message turn was given, by the seqs of its input: a task that turn starts, whose brief (the model's own words) names no
    * skill, is given the same line, since the person's words are what said which job it is (commands spec, rule 200). Keyed by the turn, never by a
@@ -2352,7 +2364,7 @@ export class Sylo extends DurableObject<SyloEnv> {
   readonly #turnSkillLines = new Map<number, string>();
   /** The turns whose own watch act opened (or found) the watch's routine card, newest last, so a task such a turn starts is told (`SyloContext.watchCardOpen`). */
   readonly #watchCardTurns = new Set<string>();
-  #hubCrypto: HubCore | undefined;
+  readonly #hubCore = new KeylessCore(() => this.#newKeylessCrypto());
   /** The live Hub this Sylo reads (public signed data, with this person's floor in storage); undefined where the build carries no seed. */
   #hubLive: HubLive | undefined;
   /** The person's sticker book, awarded here from what each commit point saw and, once per catalog version, from what is already true. */
@@ -2442,7 +2454,7 @@ export class Sylo extends DurableObject<SyloEnv> {
   readonly #auditBudget: AuditBudget;
   readonly #clientLog: ClientLogDesk;
   /** A crypto instance of debug traces' own, where no sealed store has one: a local Sylo of test data only. */
-  #traceCrypto: SyloCrypto | undefined;
+  readonly #traceCore = new KeylessCore(() => this.#newKeylessCrypto());
   /** The confirm cards open now, in memory: each lives as long as the work that waits on it (rule 228). */
   readonly #confirms: ConfirmDesk;
   /** The choice cards turns asked (`sylo chat ask`), in memory alone: their questions are the person's content (commands spec, rule 222). */
@@ -3193,6 +3205,7 @@ export class Sylo extends DurableObject<SyloEnv> {
       // The page the task last showed, sealed like the person's other records, which a window opened again after a restart shows rather than its first page.
       keepPage: (runId, url) => void this.#keepTaskPage(runId, url),
       keptPage: (runId) => this.#keptTaskPage(runId),
+      lookPages: lookPagesFor(env, ctx.storage),
       // A page's download is on the box's disk, where the computer's programs read: the box holds content from outside from then (the commands spec, rule 122).
       downloaded: () => this.#computers.markBox(),
       // Their own words as their turns started and steered the task, which the press judge reads whatever those turns read (rule 85), as the
@@ -3675,6 +3688,11 @@ export class Sylo extends DurableObject<SyloEnv> {
     dropExportHolding(this.ctx.storage);
     // Vault connections that stood through a restart are looked at once: the wake each one's clock needs is asked for again.
     this.#restore("vault", () => this.#vault.check());
+    // A hand-over that was cut off couldn't say so when it happened: it is told here, once. The copy is whole, and no tail is held for the computer.
+    if (this.ctx.storage.kv.get(MOVE_HANDING_KEY) === true) {
+      this.ctx.storage.kv.delete(MOVE_HANDING_KEY);
+      this.#log("home.tail", { step: "cut" });
+    }
     // A relay starts nothing of a Sylo's: no box, no routine, no reminder, no reading, no pass (the home spec, rule 12).
     if (this.#relayMode) {
       this.#relay?.wake();
@@ -6327,20 +6345,64 @@ export class Sylo extends DurableObject<SyloEnv> {
       }
     }
     this.#switching = true;
-    // The tail first, then the restart: nothing this instance took may be lost between them (client protocol, rule 960). An alarm's step begun
-    // before the head may still write: the tail is read once every such step ended, or its wait ran out. The move under way is over at once.
+    // Whole until a tail is held: an instance cut off before then (`#handOver`) leaves a copy a head that drops the home can go back to (rule 961).
+    keepWhole(this.ctx.storage.kv, Date.now());
+    this.ctx.storage.kv.put(MOVE_HANDING_KEY, true);
+    // The move under way is over at once. An alarm's step begun before the head may still write: the tail is read once every such step ended, or
+    // its wait ran out.
     const last = this.#cloudMove?.committed();
     void this.#stepsEnded()
-      .then(() => this.#leaveTail(home, last))
-      .catch((error: unknown) => {
-        // No tail was made whole, so none can be acknowledged: the storage stays as it is, and is marked so (`#leaveTail`).
-        keepWhole(this.ctx.storage.kv, Date.now());
-        this.#errors.report(error, "relay");
-      })
-      .finally(() => {
-        this.#switching = false;
-        this.#restartForMode("relay");
-      });
+      .then(() => this.#handOver(home, last))
+      .catch((error: unknown) => this.#handOverFailed(error).finally(() => this.#startAgain("relay")));
+  }
+
+  /**
+   * The tail read, held, and the object started again as the relay, in one piece (client protocol, rule 960). Until the restart the object hears
+   * nothing but this work's own answers (`blockConcurrencyWhile`): no answer from the network to what was under way, no timer, call, frame or alarm.
+   * So nothing is kept that the tail lacks, and nothing goes that it carries. What was under way is cut off, as a crash at the read would cut
+   * it, and is the computer's to go on with; a call to the object fails, and is asked again of the relay. What may take long, or needs an answer
+   * to something else, comes before: the runtime gives the work in here 30 seconds, and then starts the object again itself, its copy whole.
+   */
+  async #handOver(home: Uint8Array, last: LastMove | undefined): Promise<void> {
+    const move = last?.to === encodeBase64url(home) ? decodeBase64url(last.id) : undefined;
+    // Never let go: the sweep empties no copy again in what is left of this instance.
+    this.#docsMove?.hold();
+    const bodies = move === undefined ? undefined : await this.#docsMove?.hydrate();
+    this.#closeForMode("relay");
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, MODE_RESTART_MS);
+    });
+    await this.ctx.blockConcurrencyWhile(async () => {
+      try {
+        if (bodies?.ok === false) {
+          this.#log("home.tail", { step: "refused", code: bodies.code });
+        } else {
+          await this.#leaveTail(move);
+        }
+        this.ctx.storage.kv.delete(MOVE_HANDING_KEY);
+        await this.ctx.storage.sync();
+      } catch (error) {
+        // No tail was made whole, so none can be acknowledged: the storage stays as it is, marked whole.
+        await this.#handOverFailed(error);
+      }
+      this.#startAgain("relay");
+    });
+  }
+
+  /**
+   * A hand-over that failed is told before the object starts again, which ends whatever is still on its way: in the log, by the error's name alone, and
+   * in a report, waited for 2 seconds at most.
+   */
+  async #handOverFailed(error: unknown): Promise<void> {
+    this.#log("home.tail", { step: "failed", code: errorName(error) });
+    this.#errors.report(error, "relay");
+    await this.#errors.flush();
+    try {
+      this.ctx.storage.kv.delete(MOVE_HANDING_KEY);
+      await this.ctx.storage.sync();
+    } catch {
+      // The storage is what failed: the next start says that it was cut off as well.
+    }
   }
 
   /** Waits for the alarm's steps still running to end, at most `SWITCH_STEPS_MS`; logs a wait that ran out, whose late writes the tail lacks. */
@@ -6357,20 +6419,16 @@ export class Sylo extends DurableObject<SyloEnv> {
    * statement taken for this computer (a new person's computer that found nothing to move, or a take-in that posted its head without one),
    * or a tail that can't be made, there is nothing to acknowledge: the storage stays whole, marked so, and a move back takes it as it stands.
    */
-  async #leaveTail(home: Uint8Array, last: LastMove | undefined): Promise<void> {
+  async #leaveTail(move: Uint8Array | undefined): Promise<void> {
     const sealed = this.#sealed;
     const relay = this.#relay;
     if (sealed === undefined || relay === undefined) {
       return;
     }
-    const kv = this.ctx.storage.kv;
-    if (last === undefined || last.to !== encodeBase64url(home)) {
-      keepWhole(kv, Date.now());
+    if (move === undefined) {
       this.#log("home.tail", { step: "none" });
       return;
     }
-    kv.delete(MOVE_WHOLE_KEY);
-    kv.delete(MOVE_WHOLE_AT_KEY);
     // Each part goes into the relay's table as the export sends it, so the tail is never held whole in memory; the record naming it comes last.
     relay.clearTail();
     const sizes: number[] = [];
@@ -6384,15 +6442,15 @@ export class Sylo extends DurableObject<SyloEnv> {
         return Promise.resolve();
       },
     };
-    const exported = await this.exportPackage({ purpose: "move", move: decodeBase64url(last.id) ?? new Uint8Array(), sink });
+    const exported = await this.exportPackage({ purpose: "move", move, sink });
     if (!exported.ok) {
       // No tail can be made: the cloud's copy stays whole and serves nothing until a head drops the home again (rule 961).
       relay.clearTail();
-      keepWhole(kv, Date.now());
       this.#log("home.tail", { step: "refused", code: exported.code });
       return;
     }
-    const pointer = this.ctx.storage.kv.get<{ readonly object?: unknown; readonly backup?: unknown; readonly size?: unknown }>("box.home");
+    const kv = this.ctx.storage.kv;
+    const pointer = kv.get<{ readonly object?: unknown; readonly backup?: unknown; readonly size?: unknown }>("box.home");
     const box =
       typeof pointer?.object === "string" && typeof pointer.backup === "string" && typeof pointer.size === "number" && pointer.size > 0
         ? { key: `${this.ctx.id.toString()}/${pointer.object}`, backup: pointer.backup, size: pointer.size }
@@ -6406,7 +6464,8 @@ export class Sylo extends DurableObject<SyloEnv> {
       sizes,
       box,
     );
-    await this.ctx.storage.sync();
+    kv.delete(MOVE_WHOLE_KEY);
+    kv.delete(MOVE_WHOLE_AT_KEY);
     this.#log("home.tail", { step: "held", parts: exported.parts, bytes: exported.bytes, box: box === undefined ? 0 : 1 });
   }
 
@@ -6682,6 +6741,17 @@ export class Sylo extends DurableObject<SyloEnv> {
       return;
     }
     this.#switching = true;
+    this.#closeForMode(to);
+    setTimeout(() => {
+      void this.ctx.storage
+        .sync()
+        .catch((error: unknown) => this.#errors.report(error, "relay"))
+        .finally(() => this.#startAgain(to));
+    }, MODE_RESTART_MS);
+  }
+
+  /** Every connection closes with 1001, as the object is about to start again as the other kind. */
+  #closeForMode(to: "relay" | "cloud"): void {
     this.#log("home.mode", { step: "restarting", to });
     for (const socket of this.ctx.getWebSockets()) {
       try {
@@ -6690,16 +6760,12 @@ export class Sylo extends DurableObject<SyloEnv> {
         // Closed already.
       }
     }
-    setTimeout(() => {
-      void this.ctx.storage
-        .sync()
-        .catch((error: unknown) => this.#errors.report(error, "relay"))
-        .finally(() => {
-          // Every key and the activation go with the instance's crypto core, before the instance itself.
-          this.#sealed?.keys.destroy();
-          this.ctx.abort(expectedRestart(`home ${to}`), { retryAlarm: true });
-        });
-    }, MODE_RESTART_MS);
+  }
+
+  /** The object starts again as the other kind, now: every key and the activation go with the instance's crypto core, before the instance itself. */
+  #startAgain(to: "relay" | "cloud"): void {
+    this.#sealed?.keys.destroy();
+    this.ctx.abort(expectedRestart(`home ${to}`), { retryAlarm: true });
   }
 
   /**
@@ -12406,6 +12472,20 @@ export class Sylo extends DurableObject<SyloEnv> {
     this.#settlePresence();
     // Keyed tasks with work are redeemed for again by the alarm (key release spec, rule 71).
     this.#taskKeys?.wake();
+    this.#giveBackMemory(sealed);
+  }
+
+  /**
+   * Last of the seal, once all that was read is let go of: a crypto instance a large call grew is replaced. One that can't be made leaves this object
+   * with a core that opens nothing, so the object starts again, as after a deploy.
+   */
+  #giveBackMemory(sealed: Sealed): void {
+    try {
+      sealed.keys.giveBackMemory();
+    } catch (error) {
+      this.#errors.report(error, "keys");
+      this.ctx.abort(expectedRestart("crypto instance"), { retryAlarm: true });
+    }
   }
 
   /** The end of the slice the alarm's drive works in, for the tools of its turns and runs: also before its drive step, for work started then. */
@@ -16861,6 +16941,25 @@ export class Sylo extends DurableObject<SyloEnv> {
   }
 
   /**
+   * Which page each browser look pictured, for the bench (`/dev/looks`): `pages` starts the record over and answers those addresses hashed; without it, the looks
+   * since. Refused where the dev routes don't exist, for someone else's name and at a home; "not_begun" where no run asked.
+   */
+  async looksForDev(
+    name: string,
+    pages: readonly string[] | undefined,
+  ): Promise<{ readonly pages: readonly string[] } | { readonly looks: readonly PagePictured[]; readonly truncated: boolean } | "refused" | "not_begun"> {
+    if (!this.#offersDevTools(name) || this.#relayMode) {
+      return "refused";
+    }
+    // The recorder the browser tasks hold, so one they weren't handed is no record, never one that says nothing was pictured.
+    const kept = this.#browserTasks.lookPages;
+    if (kept === undefined) {
+      return "refused";
+    }
+    return pages === undefined ? (kept.seen() ?? "not_begun") : { pages: await kept.begin(pages) };
+  }
+
+  /**
    * The developer route's forced upkeep (`/dev/upkeep`): one run now, answering which parts ran, then a core memory review that is due. With `tidy` (a local
    * edge alone, which the route checks), the weekly tidy runs a pass now too and its counts are answered (`CleanupDesk.forced`); not after an upkeep a turn or
    * a run held, which the bench asks again. Refused where dev tokens aren't taken, for someone else's name and at a home.
@@ -17319,17 +17418,13 @@ export class Sylo extends DurableObject<SyloEnv> {
     if (sealed === undefined) {
       return undefined;
     }
-    const core = (): SyloCrypto => {
-      this.#appSealCrypto ??= SyloCrypto.instantiate(
-        cryptoModule,
-        instanceOptions(cryptoEnvironment(readDeployment(this.env.SYLO_ENV), this.env) ?? "local", this.#services),
-      );
-      return this.#appSealCrypto;
-    };
     return appSealFor(this.env, {
       storage: this.ctx.storage,
       keys: sealed.keys,
-      crypto: { appSeal: (input) => core().appSeal(input), appOpen: (input) => core().appOpen(input) },
+      crypto: {
+        appSeal: (input) => this.#appSealCore.call((core) => core.appSeal(input)),
+        appOpen: (input) => this.#appSealCore.call((core) => core.appOpen(input)),
+      },
       copies: sealed.store.copies,
       sent: () => this.#send(),
       log: this.#log,
@@ -17886,11 +17981,9 @@ export class Sylo extends DurableObject<SyloEnv> {
     const deployment = readDeployment(this.env.SYLO_ENV);
     const text = hubSeedText(deployment, this.env);
     const seed = text === undefined ? undefined : (JSON.parse(text) as HubSeed);
-    const core = (): HubCore => {
-      // The Hub's checks use no key, so this instance is apart from the object's keys and drops nothing of theirs.
-      this.#hubCrypto ??= SyloCrypto.instantiate(cryptoModule, instanceOptions(cryptoEnvironment(deployment, this.env) ?? "local", this.#services));
-      return this.#hubCrypto;
-    };
+    // The Hub's checks use no key, so their instance is apart from the object's keys, and gives back what an index of megabytes takes.
+    const checks = hubCoreOver(this.#hubCore);
+    const core = (): HubCore => checks;
     // The desk reads staging's Hub (`env` below): production's seed is not read here yet, so its live head is not looked for either.
     this.#hubLive =
       seed === undefined
@@ -21178,7 +21271,7 @@ export class Sylo extends DurableObject<SyloEnv> {
     const sealed = this.#sealed;
     return new SyloCallMedia({
       env: this.env,
-      sql: this.ctx.storage.sql,
+      storage: this.ctx.storage,
       keys: sealed?.keys,
       backend: sealed?.backend,
       intent: async () => {
@@ -25417,19 +25510,19 @@ export class Sylo extends DurableObject<SyloEnv> {
     return false;
   }
 
-  /** The crypto core's seal to the trace key: the sealed store's instance where there is one, else one of its own, made once. */
+  /** A crypto instance for work with none of the person's keys, in this object's environment. */
+  #newKeylessCrypto(): SyloCrypto {
+    return SyloCrypto.instantiate(cryptoModule, instanceOptions(cryptoEnvironment(readDeployment(this.env.SYLO_ENV), this.env) ?? "local", this.#services));
+  }
+
+  /** The crypto core's seal to the trace key: the sealed store's instance where there is one, else one of its own. */
   #traceSealer(): TraceSealer {
     const keys = this.#sealed?.keys;
     if (keys !== undefined) {
       return (input) => keys.sealTrace(input);
     }
-    this.#traceCrypto ??= SyloCrypto.instantiate(
-      cryptoModule,
-      instanceOptions(cryptoEnvironment(readDeployment(this.env.SYLO_ENV), this.env) ?? "local", this.#services),
-    );
-    const crypto = this.#traceCrypto;
     return (input) => {
-      const sealed = crypto.sealTrace(input);
+      const sealed = this.#traceCore.call((core) => core.sealTrace(input));
       if (!sealed.ok) {
         throw new Error(`the crypto core refused a trace: ${sealed.code}`);
       }
@@ -25550,7 +25643,8 @@ export class Sylo extends DurableObject<SyloEnv> {
   }
 
   #slackKeys(): "ready" | "sealed" | "home" {
-    if (this.#atHome !== undefined) {
+    // At the computer, and at its relay, which would keep the words where the computer never reads them: the door says the Sylo needs its app.
+    if (this.#atHome !== undefined || this.#relayMode) {
       return "home";
     }
     return this.#sealed !== undefined && !this.#isReady ? "sealed" : "ready";
@@ -26142,6 +26236,11 @@ export interface AgentAnswer {
 /** The ring of what memory returned, only where the dev routes are. */
 function recallRingFor(env: SyloEnv, storage: DurableObjectStorage): RecallRing | undefined {
   return offersDevRoutes(readDeployment(env.SYLO_ENV)) ? new RecallRing(storage.kv) : undefined;
+}
+
+/** The record of the pages the browser's looks pictured, only where the dev routes are; it keeps nothing until the bench asks. */
+function lookPagesFor(env: SyloEnv, storage: DurableObjectStorage): LookPages | undefined {
+  return offersDevRoutes(readDeployment(env.SYLO_ENV)) ? new LookPages(storage.kv) : undefined;
 }
 
 /** A local account's dev clock as kept; none anywhere dev tokens aren't taken. */

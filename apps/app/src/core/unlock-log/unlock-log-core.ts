@@ -7,7 +7,7 @@ import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import type { RoutinesFrame } from "@sylo/protocol/client/frames";
 import type { RoutineEvent } from "../chat/store.ts";
 import { type BackendTarget, BackendUnreachable, fetchChain } from "../recovery/backend.ts";
-import { fetchLogPage, fetchPlatforms } from "./backend.ts";
+import { fetchLogPage, fetchPlatforms, type ServedLogEntry } from "./backend.ts";
 import type { LogReader } from "./core-reader.ts";
 import { type DeviceRef, describe, deviceRef, type OpenedEntry, openEntry, pageHashes, type UnlockLogEntry } from "./entries.ts";
 import { type KeptLog, KeptLogUnavailable, type LogKeeper } from "./keeper.ts";
@@ -201,6 +201,7 @@ export class UnlockLogCore {
     const kept = await keeper.read(account);
     // The first read goes from the log's start, holding the kept pin as a kept hash, so every entry shown is one this read verified.
     const read = await this.#readPages(
+      device,
       reader,
       isFirst ? undefined : this.#pin,
       isFirst ? [...kept.appended, ...(kept.pin === undefined ? [] : [kept.pin])] : kept.appended,
@@ -231,6 +232,7 @@ export class UnlockLogCore {
    * opened: the entries and the pin reached, or the code the first page that fails is refused with.
    */
   async #readPages(
+    device: UnlockLogDevice,
     reader: LogReader,
     from: LogHead | undefined,
     held: readonly LogHead[],
@@ -242,9 +244,10 @@ export class UnlockLogCore {
     let pin = from;
     let after = from?.seq ?? 0;
     const opened: OpenedEntry[] = [];
+    const open = this.#pageOpener(device, reader);
     for (let page = 0; page < MAX_PAGES; page += 1) {
       const served = await fetchLogPage(this.#source.target, after);
-      const checked = served.entries.map((entry) => openEntry(reader, entry));
+      const checked = await open(served.entries);
       const named = checked.flatMap(({ checked: entry }) => {
         const hash = entry.pin === undefined ? undefined : this.#hashes.get(entry.pin.seq);
         return entry.pin === undefined || hash === undefined ? [] : [{ seq: entry.pin.seq, hash }];
@@ -270,6 +273,25 @@ export class UnlockLogCore {
       after = served.next;
     }
     return { ok: true, opened, pin };
+  }
+
+  /**
+   * Opens each page of one read. A pin by a key no head held here lists is judged only once the newer heads are in (rule 75): they are fetched
+   * for the first such pin of the read, and its page opened again. Heads that can't be had fail the read, which the next one makes again: judged
+   * without them, the entry would be kept as suspect for as long as the app runs.
+   */
+  #pageOpener(device: UnlockLogDevice, reader: LogReader): (entries: readonly ServedLogEntry[]) => Promise<ReturnType<typeof openEntry>[]> {
+    let isFetched = false;
+    return async (entries) => {
+      const opened = entries.map((entry) => openEntry(reader, entry));
+      const isUnknown = opened.some(({ checked: { pinSigner } }) => pinSigner !== undefined && reader.keyHistory(pinSigner.by) === undefined);
+      if (isFetched || !isUnknown) {
+        return opened;
+      }
+      const heads = await fetchChain(this.#source.target);
+      isFetched = true;
+      return (await device.adoptChain(heads)) ? entries.map((entry) => openEntry(reader, entry)) : opened;
+    };
   }
 
   /** Compares the releases with the head your Sylo lists, keeps the head matched, and shows every entry with its checks. */

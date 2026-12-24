@@ -493,10 +493,11 @@ terminal client and the key-release Worker all call it, and none of them runs a 
   (a spread of a class's instance leaves its getters out). A log item naming both a blob and a record version throws.
 - **An instance opens whatever it seals.** A seal's arguments (`Activation.seal`, `DevDevice.seal`, `DevDevice.logEntry`,
   `BundleChain.sealToCurrent`, `BundleChain.sealLogEntry`) take at most `maxCallBytes` less the room opening its envelope takes: 2 KiB, and
-  16 bytes for each 64 KiB of the cap (2,576 bytes by default). A seal past that throws before any of it reaches the instance.
+  16 bytes for each 64 KiB of the cap (2,576 bytes by default). A seal past that throws before any of it reaches the instance. A call's
+  arguments past the cap throw `CallTooLong`, a `SyloCryptoError`: the same work in smaller calls goes in.
 - **`drop()` names the kind it drops,** and the core refuses a handle of another kind or of none. Dropping an object again, once `drop()` or
   its instance's `dropAll()` dropped it, does nothing, so a cleanup in a `finally` never throws over the error that brought it there; every
-  other call on it throws. A held object has no member that reaches its instance (no `link`, `handle` or `call`).
+  other call on it throws. `isDropped(held)` says whether it is gone. A held object has no member that reaches its instance (no `link`, `handle` or `call`).
 - **What an instance and its objects show is fixed:** `Activation.keyObject` and `id`, and `KeyRelease.signPk` and `recipientPk`, are
   getters that give a copy at each read, and the instance and every object it gives out are sealed, so no caller adds a member that changes
   what the next one reads. Sealed rather than frozen: a bundle that lowers private names to own properties (Expo's web preset does) keeps
@@ -752,6 +753,7 @@ class BundleChain {
   coversCall(input: { envelope; action; now; used }): Result<{ envelope: VerifiedEnvelope; covers: boolean; why: Uncovered | null }>;   // rule 169
   verifyReceipt(input: { keyreleasePk; receipt; previous? }): Result<VerifiedReceipt>;
   logPinSigned(pin: { seq; hash; by; sig }): { signed: boolean; current: boolean; device: Uint8Array | null };
+  logPinMessage(pin: LogHead): Uint8Array;                                      // what a device's key signs for its log pin (backend API rule 75)
   keyHistory(kid: Uint8Array): KeyHistory | null;  // a known key's device, whether the last head lists it, and the head that stopped listing it
   sealLogEntry(input: { entry: LogEvent; at; now }): Result<{ envelope }>;           // unauthenticated, to core's current epoch
   sealToCurrent(input: { scope; ctx; plaintext; now }): Result<{ envelope }>;        // unauthenticated, to the scope's current epoch: what waits
@@ -823,7 +825,7 @@ class PlatformDevice {
   seal(input: { chain; scope; ctx; plaintext; now }): Result<{ envelope }>;
   recovery(chain: BundleChain): { words: string; wrap: Uint8Array };
   deposit(input: { keyreleasePk; intent }): Result<{ deposit }>;
-  logEntry(input: { chain; intent; at; now }): Result<{ envelope }>;
+  logEntry(input: { chain; intent; at; now; pin?: LogHead & { signature } }): Result<{ envelope }>;
   sealVault(vaultPk: Uint8Array): Result<{ vault }>;   // what the phone keeps between launches
   signVaultHead(input: { chain; from; at }): Result<{ head }>;                  // rule 119: the head adding the vault to an older account
   sealVaultItem(input: { chain; id; version; contents: VaultItemContents; now }): Result<{ envelope; id }>;   // id null: a new record

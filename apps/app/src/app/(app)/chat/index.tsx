@@ -94,7 +94,7 @@ import { useTakesGhost } from "@/features/chat/ghost/use-takes-ghost";
 import { useGreetingHold } from "@/features/chat/greeting-hold";
 import { HomeStrip } from "@/features/chat/HomeStrip";
 import { tellMainHeader } from "@/features/chat/header-line";
-import { knownRowSize, useHeldRows } from "@/features/chat/held-rows";
+import { useHeldRows } from "@/features/chat/held-rows";
 import { useChatHistory } from "@/features/chat/history";
 import { useHistoryView } from "@/features/chat/history-view";
 import { homeHeader, homeStrip } from "@/features/chat/home-chat";
@@ -129,6 +129,18 @@ import { useSelectingEnds } from "@/features/chat/use-selecting-ends";
 import { useColumnEdge } from "@/features/chat/useChatColumn";
 import { useVisibleRead, visibleRows } from "@/features/chat/visible-rows";
 import { ledgerDev } from "@/features/chat/WorkLedger";
+import { RequestSheets } from "@/features/people/requests/RequestSheets";
+import { LoneRequests, RowRequests } from "@/features/people/requests/RowRequests";
+import { CardPlacesContext } from "@/features/people/requests/request-places.context";
+import {
+  useCardIds,
+  useCardPlaces,
+  useCardsAtEnd,
+  useKnownSize,
+  useLeavesCards,
+  useOlderCards,
+  useRequestedCard,
+} from "@/features/people/requests/use-card-places";
 import { useCurrentSideChat, useSideChatsUnread } from "@/features/sidechats/store";
 import { ThreadMenu } from "@/features/sidechats/ThreadMenu";
 import { threadTitle } from "@/features/sidechats/title";
@@ -157,6 +169,7 @@ import { useChatBack } from "@/nav/useChatBack";
 import { useWebsiteWide } from "@/nav/website";
 import { moodFor, useCoverEyes, usePresence, usePresenceMood } from "@/presence";
 import { RELEASE } from "@/release";
+import { useSession } from "@/session/session";
 import { useHoldCelebrations } from "@/state/celebration-holds";
 import { useAgentName } from "@/state/onboarding";
 import { kv } from "@/state/storage";
@@ -471,6 +484,18 @@ export default function Chat() {
   if (placed.current === null || placed.current.thread !== thread || (placed.current.rows === 0 && items.length > 0))
     placed.current = { thread, at: placeAt(thread, items), since: Date.now(), rows: items.length };
   useScrollHistory(items, visible, thread, opening.placing || held > 0, Platform.OS === "web" || afterTouch.newerOk, placed.current.at !== undefined, synced);
+  // another person's requests and questions stand among the main chat's rows alone, never in a side chat or a temporary one (features/people/requests)
+  const requests = useSession((s) => s.requests);
+  const onMain = thread === null && !ghostOpen;
+  const cardPlaces = useCardPlaces(requests, items, { on: onMain, windowed });
+  // rows held back while they are measured are drawn with the cards they will have in the list
+  const heldPlaces = useCardPlaces(requests, allItems, { on: onMain && held > 0, windowed });
+  const knownSize = useKnownSize(cardPlaces);
+  const endCards = useCardsAtEnd(requests, cardPlaces, items.at(-1)?.id);
+  const loneCards = useCardIds(onMain && items.length === 0 ? requests : undefined);
+  useOlderCards(requests, items, onMain);
+  useLeavesCards(requests, { on: onMain, focused });
+  useRequestedCard(requests, cardPlaces, { ready: focused && onMain && synced, rows: items.length });
   const keepPlace = useKeepPlace(useHistoryView((s) => s.reading) || held > 0 || windowed);
   const backToLatest = () => {
     liveChat()?.chat.closeHistoryWindow();
@@ -590,7 +615,7 @@ export default function Chat() {
   // a sticker's card never covers a reply on its way: it waits for the turn to end (the queue keeps it)
   useHoldCelebrations("reply", turnLive || items.some((it) => it.kind === "user" && it.delivery === "sending"));
   // anything that waits on you: an approval, a request card, a draft that goes out only with your yes
-  const openAsks = useChat((s) => s.asks);
+  const openAsks = useChat((s) => s.asks) + endCards.count;
   // a card that waits on you arriving at the end is followed as a reply is, so it comes into view and does not sit under the fold
   const [askComing, setAskComing] = useState(false);
   const asksSeen = useRef<number | undefined>(undefined);
@@ -639,7 +664,7 @@ export default function Chat() {
 
   const renderItem = (item: ChatItem, index: number) => renderRow(item, items[index - 1], index);
   // a held row is drawn as the list will draw it, under the row above it (the oldest read has none)
-  const renderHeld = (item: ChatItem, prev: ChatItem | undefined) => renderRow(item, prev, -1);
+  const renderHeld = (item: ChatItem, prev: ChatItem | undefined) => <CardPlacesContext value={heldPlaces}>{renderRow(item, prev, -1)}</CardPlacesContext>;
   const renderRow = (item: ChatItem, prev: ChatItem | undefined, index: number) => {
     const gap = rowGap(prev, item);
     // a temporary chat's rows carry no time and no menu: the chat's bubbles with their one dashed mark (features/chat/ghost/GhostRow.tsx)
@@ -653,6 +678,7 @@ export default function Chat() {
     const stamp = stampOver(prev, item, Date.now());
     return (
       <View style={{ marginTop: topOf(gap, stamp, prev) }}>
+        <RowRequests row={item.id} at="above" />
         {stamp ? <RowStamp label={stamp} /> : null}
         {item.kind === "user" ? (
           item.pasted || item.importing || item.importSource !== undefined ? (
@@ -665,6 +691,7 @@ export default function Chat() {
         )}
         {/* what became of the asks answered while this was the newest row: they stay where they were answered (features/chat/asks/kept.ts) */}
         <KeptReceipts after={item.id} />
+        <RowRequests row={item.id} at="below" />
         {onlyGreeting && index === 0 ? <Starters onStarter={onStarter} style={styles.greetingStarters} /> : null}
       </View>
     );
@@ -765,6 +792,8 @@ export default function Chat() {
   const isSide = side !== null;
   // a person who has just set their Sylo up: its greeting is coming, so the first-run page would only flash before it (features/chat/greeting-hold.ts)
   const greeting = useGreetingHold();
+  // an empty chat's page begins at the status bar, and cards in its place under the header
+  const loneTop = loneCards.length > 0 ? Math.max(0, headerH - insets.top) : 0;
   const emptyKind = emptyBody({ signedOut, side: isSide, read, synced, emptyDrawn: emptyDrawn.current, greeting });
   const empty = useMemo(
     () =>
@@ -772,6 +801,8 @@ export default function Chat() {
         <GhostIntro />
       ) : emptyKind === "signed-out" ? (
         <SignedOutPage onSignIn={signInAgain} />
+      ) : loneCards.length > 0 && (emptyKind === "first-run" || emptyKind === "blank") ? (
+        <LoneRequests ids={loneCards} top={loneTop} />
       ) : emptyKind === "first-run" ? (
         <EmptyState onStarter={onStarter} />
       ) : emptyKind === "blank" ? (
@@ -779,7 +810,7 @@ export default function Chat() {
       ) : (
         <ChatBones />
       ),
-    [emptyKind, signInAgain, onStarter, ghostOpen],
+    [emptyKind, signInAgain, onStarter, ghostOpen, loneCards, loneTop],
   );
   // a root mounted again draws the header, the composer and the bones first, and the rows in a transition after them: typing and Send are not behind the
   // transcript (nav/use-late-on-return.ts). The mark says how long the composer took, from the root's mounting
@@ -818,56 +849,59 @@ export default function Chat() {
     <ReaderFrame>
       <View style={[styles.fill, { backgroundColor: colors.bg.canvas }]}>
         <Owners light={lightOwner} loop={ledgerOnScreen ? activeTurnId : null} keepEnd={keepEnd} pastHero={pastHero}>
-          <Transcript
-            onTouched={afterTouch.touch}
-            items={rowsNow ? items : NO_ROWS}
-            renderItem={renderItem}
-            extraData={onlyGreeting}
-            topCut={firstRun && heroBottom !== null ? heroBottom : undefined}
-            onPastTopCut={setPastHero}
-            // the empty chat hides the header's identity, so its group is centred in the room from the
-            // status bar down (under a header-height inset it sat ~43 pt low). With the keyboard up (a
-            // starter focuses the composer) the room is shorter than the group: this way its top sits under
-            // the island (51 pt, clear of the clock) instead of "More ideas" going under the composer.
-            // A thread that opens with Sylo's first-run hero starts there too: at its top the hero is Sylo and the header's bust is hidden, so
-            // under a header-height inset the hero sat ~100 pt low and the list scrolled it up when the starters came in. Kept for the thread's
-            // life (never switched on a send or a scroll), so nothing moves when the starters arrive or the first message goes
-            topInset={!side && (!items.length || firstRun) ? insets.top : headerH}
-            keepPlace={keepPlace}
-            held={held > 0 ? { rows: measure, render: renderHeld, onSize: onMeasured } : undefined}
-            knownSize={knownRowSize}
-            startAt={placed.current.at}
-            onScrolled={() => {
-              if (placed.current !== null && Date.now() - placed.current.since > SETTLE_MS)
-                notePlace(thread, listRef.current, items, 0, windowed, restingTop(headerH));
-            }}
-            windowed={windowed}
-            onLatest={backToLatest}
-            live={live}
-            // the safe area inside a tab includes the bar, so this is "8 pt above the glass" (and, with the
-            // keyboard up, 8 pt above the keyboard: Transcript subtracts the same gap)
-            bottomInset={bottom + ABOVE_BAR}
-            onVisibleIdsChange={visible.see}
-            onAwayChange={(away) => {
-              awayRef.current = away;
-            }}
-            listRef={listRef}
-            listKey={thread ?? "main"}
-            // the one faint wash chat allows: the empty state only (the transcript shows it while
-            // the chat is empty, and fades it out with the empty state); still, so the hedgehog’s idle life
-            // stays the one loop. Drawn inside the transcript's backdrop, so Android's composer frosts it
-            backdrop={backdrop}
-            // a new side chat is a blank page: only its name above and the composer below
-            // while the history is on its way, its bones: the first-run invitation is for a chat that really is empty
-            empty={rowsNow ? empty : <ChatBones />}
-            // a page of older messages on screen is no place for what waits now: the jump circle's dot says it waits at the end
-            footer={hasItems && !windowed ? asks : undefined}
-            waitsBelow={hasNeed}
-            composer={composer}
-          />
+          <CardPlacesContext value={cardPlaces}>
+            <Transcript
+              onTouched={afterTouch.touch}
+              items={rowsNow ? items : NO_ROWS}
+              renderItem={renderItem}
+              extraData={onlyGreeting}
+              topCut={firstRun && heroBottom !== null ? heroBottom : undefined}
+              onPastTopCut={setPastHero}
+              // the empty chat hides the header's identity, so its group is centred in the room from the
+              // status bar down (under a header-height inset it sat ~43 pt low). With the keyboard up (a
+              // starter focuses the composer) the room is shorter than the group: this way its top sits under
+              // the island (51 pt, clear of the clock) instead of "More ideas" going under the composer.
+              // A thread that opens with Sylo's first-run hero starts there too: at its top the hero is Sylo and the header's bust is hidden, so
+              // under a header-height inset the hero sat ~100 pt low and the list scrolled it up when the starters came in. Kept for the thread's
+              // life (never switched on a send or a scroll), so nothing moves when the starters arrive or the first message goes
+              topInset={!side && (!items.length || firstRun) ? insets.top : headerH}
+              keepPlace={keepPlace}
+              held={held > 0 ? { rows: measure, render: renderHeld, onSize: onMeasured } : undefined}
+              knownSize={knownSize}
+              startAt={placed.current.at}
+              onScrolled={() => {
+                if (placed.current !== null && Date.now() - placed.current.since > SETTLE_MS)
+                  notePlace(thread, listRef.current, items, 0, windowed, restingTop(headerH));
+              }}
+              windowed={windowed}
+              onLatest={backToLatest}
+              live={live}
+              // the safe area inside a tab includes the bar, so this is "8 pt above the glass" (and, with the
+              // keyboard up, 8 pt above the keyboard: Transcript subtracts the same gap)
+              bottomInset={bottom + ABOVE_BAR}
+              onVisibleIdsChange={visible.see}
+              onAwayChange={(away) => {
+                awayRef.current = away;
+              }}
+              listRef={listRef}
+              listKey={thread ?? "main"}
+              // the one faint wash chat allows: the empty state only (the transcript shows it while
+              // the chat is empty, and fades it out with the empty state); still, so the hedgehog’s idle life
+              // stays the one loop. Drawn inside the transcript's backdrop, so Android's composer frosts it
+              backdrop={backdrop}
+              // a new side chat is a blank page: only its name above and the composer below
+              // while the history is on its way, its bones: the first-run invitation is for a chat that really is empty
+              empty={rowsNow ? empty : <ChatBones />}
+              // a page of older messages on screen is no place for what waits now: the jump circle's dot says it waits at the end
+              footer={hasItems && !windowed ? asks : undefined}
+              waitsBelow={hasNeed || endCards.waits}
+              composer={composer}
+            />
+          </CardPlacesContext>
         </Owners>
         {/* Delete in a message's long-press menu asks here, once */}
         {DELETE_DIALOG}
+        {REQUEST_SHEETS}
         <StillHeader
           name={name}
           status={status}
@@ -951,6 +985,7 @@ const StillHeader = memo(ChatHeader);
 const VISIBLE_BEAT_MS = 250;
 // take no props: one element each, so the screen drawing again leaves them be
 const DELETE_DIALOG = <DeleteMessageDialog />;
+const REQUEST_SHEETS = <RequestSheets />;
 const DEAL_LAYER = <DealLayer />;
 
 /** Whether two owners name the same light. */

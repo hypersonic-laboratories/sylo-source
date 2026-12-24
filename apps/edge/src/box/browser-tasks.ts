@@ -38,7 +38,7 @@ import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import type { Press } from "@sylo/protocol/box/checkout";
 import { type DownloadRecord, downloadMedia, readBoxDownloads } from "@sylo/protocol/box/downloads";
 import { atIdentityPage, type ProviderFlow } from "@sylo/protocol/box/identity-pages";
-import { currentTab, type Observation, readObservation, readTabLines, writeTabLine } from "@sylo/protocol/box/observation";
+import { currentTab, type Observation, readObservation, readTabLines, type TabLine, writeTabLine } from "@sylo/protocol/box/observation";
 import {
   ARCHIVE_PART_BYTES,
   type BoxCheckout,
@@ -58,6 +58,8 @@ import {
   observingOps,
   RICH_PAGE_MINOR,
   readBoxCheckout,
+  readBoxLook,
+  readBoxLookKept,
   readBoxPressed,
   UPLOAD_PART_BYTES,
   usesHardWidgets,
@@ -71,6 +73,7 @@ import { VIEW_GRACE_MS } from "@sylo/protocol/box/view";
 import { MAX_FILE_BYTES } from "@sylo/protocol/client/files";
 import { type BoxBridge, ChromeUnreachable, chromeAwayTooLong, chromeNotConnected, chromeRestarted, chromeSubject, chromeUnreachable } from "../box-host.ts";
 import { hostOf, type Reached } from "../chosen-place.ts";
+import type { LookPages } from "../dev-bench.ts";
 import { mentionedSites } from "../job-site.ts";
 import type { Log } from "../log.ts";
 import { agreedVerdict, judgementText, PRESS_JUDGE_MS, type PressJudge, type PressJudgement, type QuestionJudge } from "../model/press-judge.ts";
@@ -414,6 +417,8 @@ export interface BrowserTasksParts {
   readonly keepPage?: (runId: string, url: string) => void;
   /** The address `keepPage` kept for the run, if any (unreadable or none: undefined). */
   readonly keptPage?: (runId: string) => Promise<string | undefined>;
+  /** Notes which page each `look` pictured, while the bench records a run of this account (`/dev/looks`). Absent, or not recording, a look is only a look. */
+  readonly lookPages?: Pick<LookPages, "recording" | "pictured" | "begin" | "seen"> | undefined;
   /**
    * Reads a press before it goes (the commands spec, rule 85), with the person's request in work that is theirs and none otherwise. Absent, every
    * press is held for the person.
@@ -867,6 +872,11 @@ export class BrowserTasks {
   constructor(parts: BrowserTasksParts) {
     this.#parts = parts;
     this.#windows = { cloud: this.#windowsFor("cloud"), chrome: this.#windowsFor("chrome") };
+  }
+
+  /** The recorder these tasks' looks are noted in, for the bench's route: read here, so the route never answers for one no look reaches. */
+  get lookPages(): BrowserTasksParts["lookPages"] {
+    return this.#parts.lookPages;
   }
 
   /**
@@ -2205,7 +2215,8 @@ export class BrowserTasks {
         const leavingChrome = this.#toCloud.has(runId);
         const target = await this.#targetOf(work, request, options.signal);
         try {
-          return await this.#route(work, request, options, target, leavingChrome);
+          const route = (): Promise<BrowserAnswer> => this.#route(work, request, options, target, leavingChrome);
+          return request.op === "look" && this.#parts.lookPages?.recording === true ? await this.#lookNoted(work, target, options, route) : await route();
         } finally {
           // A place taken for a page that did not open in your own browser is given back.
           work.run.browser?.releaseCloud();
@@ -4383,6 +4394,33 @@ export class BrowserTasks {
       return where === "cloud" ? await this.#orInChrome(work, request, answer, options) : answer;
     } finally {
       this.#unlessThere(runId, where);
+    }
+  }
+
+  /**
+   * A `look` of a run the bench records. Its answer names the tab and no address, so the tab's address is read from the browser's own list as the look is asked and
+   * again once it answered: the page noted is the one pictured, never the last one the task read. The look's answer is unchanged, whatever the lists say.
+   */
+  async #lookNoted(work: BrowserTaskWork, where: Where, options: HostCallOptions, look: () => Promise<BrowserAnswer>): Promise<BrowserAnswer> {
+    const before = await this.#tabsNow(work, where, options, "before");
+    const answer = await look();
+    const picture = answer.outcome === "done" ? (readBoxLookKept(answer.text) ?? readBoxLook(answer.text)) : undefined;
+    if (picture !== undefined) {
+      const after = await this.#tabsNow(work, where, options, "after");
+      const addressIn = (tabs: readonly TabLine[]): string | undefined => tabs.find((each) => each.tab === picture.tab)?.url;
+      await this.#parts.lookPages?.pictured(addressIn(before), addressIn(after));
+    }
+    return answer;
+  }
+
+  /** The tabs of the task's window now; none when they can't be listed. */
+  async #tabsNow(work: BrowserTaskWork, where: Where, options: HostCallOptions, when: "before" | "after"): Promise<readonly TabLine[]> {
+    try {
+      const key = options.key === undefined ? undefined : `${options.key}:page-${when}`;
+      const answer = await this.#listIn(work, where, { signal: options.signal, key });
+      return answer.outcome === "done" ? readTabLines(answer.text) : [];
+    } catch {
+      return [];
     }
   }
 

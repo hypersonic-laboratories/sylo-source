@@ -55,6 +55,26 @@ const SCHEMA = `
 /** The tables the desk writes, for checks that read all of a Sylo's storage. */
 export const VOICE_TABLES = ["call_voice", "call_voice_take", "call_voice_consents", "call_voice_takes", "call_voice_gone"] as const;
 
+/**
+ * What a relay keeps of the person's voice once a computer took the Sylo (the home spec, rule 13): the clones, by the line's own ids or our names for
+ * them, which the account's purge deletes there. No computer reaches the line's provider, so without them nothing would.
+ */
+export const RELAY_VOICE_TABLES: readonly (typeof VOICE_TABLES)[number][] = ["call_voice_gone"] as const;
+
+/**
+ * Names the voice's clone among those to delete at the provider: by the provider's id, or, asked for with no answer kept yet, by our own name for it
+ * (`cloneName`). The wipe after a move's tail takes the voice's own row, and an account's purge comes with it still there.
+ */
+export function nameClone(sql: SqlStorage, now: number): void {
+  sql.exec(
+    "INSERT OR IGNORE INTO call_voice_gone (clone_id, at) SELECT coalesce(clone_id, clone_name), ? FROM call_voice WHERE coalesce(clone_id, clone_name) IS NOT NULL",
+    now,
+  );
+}
+
+/** How our name for a clone begins, which no id of the provider's does. */
+const CLONE_NAME_PREFIX = "sylo-";
+
 /** Takes heard a day (rule 716): more is `busy`. */
 const TAKES_A_DAY = 3;
 /** How long a take may take to arrive, from its first part (rule 716). */
@@ -502,7 +522,9 @@ export class VoiceCloneDesk {
     let left = 0;
     for (const id of gone) {
       try {
-        await line.deleteVoiceClone(id);
+        for (const each of id.startsWith(CLONE_NAME_PREFIX) ? await line.voiceClonesNamed(id) : [id]) {
+          await line.deleteVoiceClone(each);
+        }
         this.#sql.exec("DELETE FROM call_voice_gone WHERE clone_id = ?", id);
       } catch (error) {
         left += 1;
@@ -539,8 +561,7 @@ export class VoiceCloneDesk {
 
   /** The account's purge (rule 718): every clone deleted at the provider first, the purge failing until it has, so the backend asks again. */
   async purge(): Promise<void> {
-    const row = this.#row();
-    this.#gone(row?.cloneId);
+    nameClone(this.#sql, this.#host.now());
     const line = this.#host.purgeLine();
     if (!(await this.#sweep(line))) {
       if (line === undefined) {
@@ -667,5 +688,5 @@ export class VoiceCloneDesk {
 
 /** Our name for a clone at the provider: random, never the person's, and how a clone is found again while it is made. */
 function cloneName(): string {
-  return `sylo-${encodeBase64url(crypto.getRandomValues(new Uint8Array(12)))}`;
+  return `${CLONE_NAME_PREFIX}${encodeBase64url(crypto.getRandomValues(new Uint8Array(12)))}`;
 }

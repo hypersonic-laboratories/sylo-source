@@ -1,7 +1,7 @@
 // Who signs for this device: the crypto core's dev device, whose software keys it holds itself (the web build, tests), or a platform device,
 // whose keys the phone holds in hardware. Either way the core makes and checks every object; with platform keys it builds what each key
 // signs, the phone signs it, and the core finishes it from the phone's DER signature (crypto objects spec, rules 15 and 31).
-import type { DevDevice, DeviceSigned, KeyRole, PlatformDevice, ProvenActivation, Result, TapeMap } from "@sylo/crypto";
+import type { BundleChain, DevDevice, DeviceSigned, KeyRole, LogHead, PlatformDevice, ProvenActivation, Result, TapeMap } from "@sylo/crypto";
 import { type HeldLockOpen, type HoldPurpose, LOCKED_ANSWER, type PlatformKeys, type PresenceHold } from "./key-store.ts";
 
 /**
@@ -90,6 +90,19 @@ export interface Keyholder {
    * Only the signature is given back: the core finishes the object.
    */
   biometricSignature(message: Uint8Array, asked: string | PresenceCheck): Promise<BiometricSignature>;
+  /**
+   * The Unlock Log entry for an intent this device signed, carrying `pin`, this device's log pin, signed silently with the background key
+   * (backend API spec, rule 75). An entry whose pin can't be signed is made without one.
+   */
+  logEntry(input: LogEntryInput, pin: LogHead | undefined): Promise<Result<{ readonly envelope: Uint8Array }>>;
+}
+
+/** What an entry is made from: the chain and the clock are read when it is sealed, which is after the pin's signature. */
+export interface LogEntryInput {
+  readonly chain: () => BundleChain;
+  readonly intent: Uint8Array;
+  readonly at: number;
+  readonly now: () => number;
 }
 
 /** The biometric key's DER signature of a message the core prepared, or why there is none. */
@@ -122,6 +135,7 @@ export function devKeyholder(device: DevDevice): Keyholder {
     biometric: async () => ({ ok: false, reason: "unavailable" }),
     credential: async () => ({ ok: false, reason: "unavailable" }),
     biometricSignature: async () => ({ ok: false, reason: "unavailable" }),
+    logEntry: async ({ chain, intent, at, now }, pin) => device.logEntry({ chain: chain(), intent, at, now: now(), ...(pin === undefined ? {} : { pin }) }),
   };
 }
 
@@ -142,6 +156,11 @@ export function platformKeyholder(device: PlatformDevice, keys: PlatformKeys, ta
   const info = device.info();
   const roles = new Set(info.keys.map((key) => key.role));
   const signWith = (type: DeviceSigned, role: KeyRole, body: Uint8Array, signature: Uint8Array) => device.finish({ type, role, body, signature });
+  /** The background key's signature: the binary's own async one where it has it; only a binary built before it signs on this thread. */
+  const signSilently = async (message: Uint8Array): Promise<Uint8Array> => {
+    const alias = keyAlias(tag, "background");
+    return keys.signBackground === undefined ? keys.signNow(alias, message) : keys.signBackground(alias, message);
+  };
   const order = () => PRESENCE.filter((role) => roles.has(role) && (role !== "biometric" || keys.biometrics() === "available"));
   // The platform's hold behind each check this keyholder made: a check from anywhere else holds nothing, and its signatures each ask.
   const holds = new WeakMap<PresenceCheck, PresenceHold>();
@@ -173,9 +192,7 @@ export function platformKeyholder(device: PlatformDevice, keys: PlatformKeys, ta
       }
       let signature: Uint8Array;
       try {
-        // The binary's own async signature where it has one; only a binary built before it signs on this thread.
-        const alias = keyAlias(tag, "background");
-        signature = keys.signBackground === undefined ? keys.signNow(alias, prepared.message) : await keys.signBackground(alias, prepared.message);
+        signature = await signSilently(prepared.message);
       } catch {
         return { ok: false, code: "key_unavailable" };
       }
@@ -282,6 +299,17 @@ export function platformKeyholder(device: PlatformDevice, keys: PlatformKeys, ta
       }
       const finished = signWith(type, "passcode", prepared.body, checked.signature);
       return finished.ok ? { ok: true, signed: finished.signed } : { ok: false, reason: "refused", code: finished.code };
+    },
+    logEntry: async ({ chain, intent, at, now }, pin) => {
+      let signed: (LogHead & { readonly signature: Uint8Array }) | undefined;
+      if (pin !== undefined) {
+        try {
+          signed = { ...pin, signature: await signSilently(chain().logPinMessage(pin)) };
+        } catch {
+          // The key wouldn't sign, or an update over the air runs on a binary whose core has no such call: the entry is logged all the same.
+        }
+      }
+      return device.logEntry({ chain: chain(), intent, at, now: now(), ...(signed === undefined ? {} : { pin: signed }) });
     },
   };
 }

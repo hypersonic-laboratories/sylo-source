@@ -205,7 +205,7 @@ function read(fields: Partial<PeopleRead & { state: "ready" }> = {}): PeopleRead
 
 const RESTING: SharingActs = { busy: undefined, failed: undefined, stop: { phase: "idle" } };
 
-type Case = { name: string; view: PeopleRead | undefined; acts?: SharingActs };
+type Case = { name: string; view: PeopleRead | undefined; acts?: SharingActs; keeps?: boolean };
 const CASES: readonly Case[] = [
   { name: "loading", view: undefined },
   { name: "problem", view: { state: "problem", code: "network" } },
@@ -215,6 +215,8 @@ const CASES: readonly Case[] = [
   { name: "cancel-failed", view: read(), acts: { ...RESTING, failed: { id: "inv1", text: "Can’t reach Sylo. Check your connection and try again." } } },
   { name: "asking", view: read(), acts: { ...RESTING, stop: { phase: "asking" } } },
   { name: "asking-one", view: read({ contacts: [JACK], invites: [INVITES[0] as (typeof INVITES)[number]] }), acts: { ...RESTING, stop: { phase: "asking" } } },
+  { name: "asking-kept", view: read(), acts: { ...RESTING, stop: { phase: "asking" } }, keeps: true },
+  { name: "asking-invites-kept", view: read({ contacts: [] }), acts: { ...RESTING, stop: { phase: "asking" } }, keeps: true },
   { name: "running", view: read(), acts: { ...RESTING, stop: { phase: "running" } } },
   { name: "done", view: read({ contacts: [], invites: [] }), acts: { ...RESTING, stop: { phase: "done", cancelled: 2, removed: 3 } } },
   { name: "waiting", view: read({ contacts: [], invites: [], stopping: true }), acts: { ...RESTING, stop: { phase: "waiting" } } },
@@ -233,6 +235,7 @@ function sharingOf(c: Case) {
   return createElement(SharingView, {
     page: sharingPage(c.view),
     acts: c.acts ?? RESTING,
+    ...(c.keeps === undefined ? {} : { keeps: c.keeps }),
     onEditCard: noop,
     onCancelInvite: noop,
     onAsk: noop,
@@ -319,6 +322,13 @@ describe("Settings › Privacy › Sharing, every state", () => {
     expect(words(sharing("list"))).not.toContain("Keep sharing");
   });
 
+  it("says that what contacts sent can still be reported, where they can send things and there are contacts to remove", () => {
+    const kept = "You can still report what your contacts sent you for up to 30 days.";
+    expect(words(sharing("asking-kept"))).toContain(`They keep the card they last saw. ${kept}`);
+    expect(words(sharing("asking"))).not.toContain(kept);
+    expect(words(sharing("asking-invites-kept"))).not.toContain(kept);
+  });
+
   it("words the question for every count", () => {
     expect(stopQuestion(12, 2)).toBe("Remove all 12 contacts and cancel 2 invites?");
     expect(stopQuestion(1, 0)).toBe("Remove your contact?");
@@ -398,7 +408,7 @@ const COMBOS = [390, 1280].flatMap((width) =>
   ].map((combo) => ({ ...combo, width })),
 );
 type Probe = { case: string; past: string[]; cut: string[] };
-const SHOWN = ["list", "asking", "unfinished", "web"].map((name) => ({ name, element: () => sharingOf(CASES.find((c) => c.name === name) as Case) }));
+const SHOWN = ["list", "asking-kept", "unfinished", "web"].map((name) => ({ name, element: () => sharingOf(CASES.find((c) => c.name === name) as Case) }));
 
 function sheet(combo: (typeof COMBOS)[number]): string {
   const fragments = SHOWN.map((shown) => {

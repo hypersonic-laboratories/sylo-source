@@ -210,6 +210,56 @@ fn objects_signed_outside_the_core_verify_as_the_devices_under_the_role_that_sig
 }
 
 #[test]
+fn a_log_entry_carries_the_pin_the_background_key_signed_and_a_relabelled_fork_fails_another_device() {
+    use crate::envelope::Authentication;
+    use crate::unlock_log::{Entry, Head, Held, Served, SignedPin, log_context, log_hash, log_pin_input, log_pin_signed_with, verify_log};
+
+    let random = &mut Counter(9900);
+    let (hardware, device, _, chain) = account(random);
+    let sign = |role: Role, pin: &Head| {
+        let (r, s) = halves(&hardware.sign(role, &log_pin_input(chain.account(), pin.seq, &pin.hash).unwrap()));
+        der(&r, &s)
+    };
+    // The history the backend showed this device: one entry, which it verified and pinned.
+    let shown = device.log_entry(&chain, b"an intent", T0, T0, None, random).unwrap();
+    let mine = Entry { seq: 1, at: T0, writer: "app", prev: None, envelope: &shown };
+    let pin = Head { seq: 1, hash: log_hash(chain.account(), &mine).unwrap() };
+    let entry = device.log_entry(&chain, b"another intent", T0, T0, Some((pin, &sign(Role::Background, &pin))), random).unwrap();
+
+    let opened = device.open(&chain, "core", &log_context(chain.account()).unwrap(), &entry, Authentication::Required).unwrap();
+    let body = object::decode(ObjectType::UnlockLogEntry, &opened.plaintext).unwrap();
+    let carried = body.map.get("pin").and_then(Value::as_map).unwrap();
+    let by = carried.get("by").and_then(Value::as_bytes).unwrap();
+    assert_eq!(by, device.kid(Role::Background).unwrap());
+    let sig = carried.get("sig").and_then(Value::as_bytes).unwrap();
+    let signature = log_pin_signed_with(chain.account(), &SignedPin { seq: 1, hash: &pin.hash, by, sig }, &chain.ever_known_keys(), chain.known_keys());
+    let signature = signature.unwrap();
+    assert!(signature.signed && signature.current);
+    assert_eq!(signature.device, Some(*device.id()));
+
+    // Another device was shown a different first entry: this device's entry fails its check, whatever writer the backend labels it with.
+    let other = device.log_entry(&chain, b"a rewritten intent", T0, T0, None, random).unwrap();
+    let first = Entry { seq: 1, at: T0, writer: "app", prev: None, envelope: &other };
+    let first_hash = log_hash(chain.account(), &first).unwrap();
+    for writer in ["app", "service", "backend", "someone"] {
+        let second = Entry { seq: 2, at: T0, writer, prev: Some(&first_hash), envelope: &entry };
+        let head = Head { seq: 2, hash: log_hash(chain.account(), &second).unwrap() };
+        let page = [
+            Served { entry: first, pin: None, pin_signed: false, pin_signer: None },
+            Served { entry: second, pin: Some(pin), pin_signed: signature.signed, pin_signer: Some((by, signature.current)) },
+        ];
+        let checked = verify_log(chain.account(), &Held { pin: None, kept: &[], dismissed: &[] }, Some(head), &page);
+        assert_eq!(checked, Err(Code::LogFork), "{writer}");
+    }
+
+    // Another key's signature, another pin's, and bytes that aren't DER make no entry.
+    let elsewhere = Head { seq: 2, ..pin };
+    for bad in [sign(Role::Passcode, &pin), sign(Role::Background, &elsewhere), vec![0; 64]] {
+        assert_eq!(device.log_entry(&chain, b"an intent", T0, T0, Some((pin, &bad)), random).err(), Some(Code::BadSignature));
+    }
+}
+
+#[test]
 fn a_high_s_from_the_platform_is_made_low_before_the_signature_goes_in() {
     let random = &mut Counter(9100);
     let (hardware, device, _, chain) = account(random);

@@ -97,13 +97,15 @@ export type DeskOf = (account: string) => SyloDesk;
 
 /**
  * Hands an addressed message to the principal's own Sylo. The envelope must name the principal's own workspace and Slack user, and the desk is
- * chosen from the principal's account alone: nothing in the event names a destination.
+ * chosen from the principal's account alone: nothing in the event names a destination. A Sylo that starts again meanwhile (a move to a computer, a
+ * deploy) fails the call, and Slack was answered already, so nobody else would ask: it is asked once more, and knows an event it took by its id.
  */
 export function deliver(principal: SlackPrincipal, envelope: SlackEnvelope, deskOf: DeskOf): Promise<SlackDelivered> {
   if (envelope.binding.teamId !== principal.teamId || envelope.binding.slackUser !== principal.slackUser) {
     return Promise.reject(new RangeError("the envelope is not the principal's"));
   }
-  return deskOf(principal.account).slackDeliver(envelope);
+  const ask = () => deskOf(principal.account).slackDeliver(envelope);
+  return ask().catch(ask);
 }
 
 /** Where the notice's throttle is remembered: a key and its time, never the text that earned it. */

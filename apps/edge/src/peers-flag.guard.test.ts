@@ -220,8 +220,10 @@ describe("the flag of rule 40", () => {
     const naming = (pattern: RegExp): string[] => [...all].filter(([, text]) => pattern.test(text)).map(([name]) => name);
     // The blocked and muted lists: taken from the backend's read, counted and paged for the devices, changed by a device, blocked, swept, and read for the
     // flag by `#listed` alone.
-    // At a relay the runtime's snapshot replaces them (`#takeSnapshot`), and at home it is built from them (`homeLists`).
+    // At a relay the runtime's snapshot replaces them (`#takeSnapshot`), but for the mutes a cloud Sylo left it (`#markFromCloud`), and at home it is built
+    // from them (`homeLists`).
     expect(naming(/peer_lists/u)).toEqual([
+      "#markFromCloud",
       "#takeBlocks",
       "#takeEntry",
       "#list",
@@ -293,6 +295,11 @@ describe("the flag of rule 40 at a relay (the home spec, rule 77)", () => {
       /this\.#handTimer = setTimeout\(\(\) => this\.#tick\(\), \(Math\.floor\(now \/ HAND_EVERY_MS\) \+ 1\) \* HAND_EVERY_MS - now \+ jitter\);/u,
     );
     expect(soon).not.toMatch(/this\.#host\.now\(\)|peer_items|envelope/u);
+  });
+
+  it("reads what a cloud Sylo left it only where envelopes are handed on and where the runtime names an account, never for a sender's answer or counts", () => {
+    const naming = [...methods(DESK)].filter(([, text]) => /peer_from_cloud/u.test(text)).map(([name]) => name);
+    expect(naming).toEqual(["#markFromCloud", "#named", "#handOn", "#takeSnapshot"]);
   });
 
   it("reaches an id a put took, and only records that there may be work to hand on, whether or not its envelope was kept", () => {
@@ -381,7 +388,9 @@ describe("the relay's lists at home (the home spec, rules 77 and 78)", () => {
       );
     }
     // The muted list is the one it replaces; blocks it only adds.
-    expect(method(DESK, "#takeSnapshot").match(/DELETE FROM peer_lists[^"]*/gu)).toEqual(["DELETE FROM peer_lists WHERE list = 'muted'"]);
+    expect(method(DESK, "#takeSnapshot").match(/DELETE FROM peer_lists[^"]*/gu)).toEqual([
+      "DELETE FROM peer_lists WHERE list = 'muted' AND account NOT IN (SELECT account FROM peer_from_cloud WHERE kind = 'muted')",
+    ]);
   });
 
   it("hands one envelope a turn, the event loop running between", () => {

@@ -188,3 +188,58 @@ describe("why the `peers` secret is asked for (rule 1170)", () => {
     expect(asked).toHaveLength(3);
   });
 });
+
+describe("the cards on a session", () => {
+  const card = {
+    type: "request_card",
+    id: CARD,
+    way: "in",
+    account: "A".repeat(43),
+    kind: "ask",
+    made: AT,
+    after: 4,
+    at: AT,
+    exp: AT + 1,
+    state: "open",
+    text: "Hi",
+  };
+  const act = { type: "request_act", opId: "op-1", id: CARD, act: "not_now" } as const;
+  function phone(caps: readonly string[]) {
+    const chat = new ChatSession({ afterSeq: 0, newId: () => "id", now: () => AT });
+    chat.connected();
+    chat.received(
+      encodeServerFrame({ type: "welcome", minor: PROTOCOL_MINOR, latestSeq: 0, serverMinor: PROTOCOL_MINOR, caps: [...caps] } as ServerFrame, speaking),
+    );
+    chat.received(encodeServerFrame({ type: "presence", state: "idle", since: AT }, speaking));
+    chat.received(encodeServerFrame({ type: "pong" }, speaking));
+    return chat;
+  }
+
+  it("are told as they came, each as an event of its own and no message", () => {
+    const chat = phone(["contacts", "requests"]);
+    expect(chat.takesRequests).toBe(true);
+    for (const frame of [
+      card,
+      { type: "request_answer", id: CARD, text: "Yes" },
+      { type: "request_gone", ids: [CARD] },
+      { type: "request_result", opId: "op-1", ok: true },
+      { type: "requests_end", more: false },
+      { type: "request_evidence", requestId: "r-1", code: "not_held" },
+    ] as unknown as ServerFrame[]) {
+      const step = chat.received(encodeServerFrame(frame, speaking));
+      expect(step.events).toEqual([{ kind: "requests", frame }]);
+    }
+  });
+
+  it("are acted on only where both `requests` and `contacts` are spoken, and never on a closed connection", () => {
+    const chat = phone(["contacts", "requests"]);
+    expect(chat.requestSend(act).frames.map((text) => JSON.parse(String(text)))).toEqual([{ v: 1, ...act }]);
+    chat.disconnected();
+    expect(chat.takesRequests).toBe(false);
+    expect(chat.requestSend(act).frames).toEqual([]);
+    for (const caps of [["contacts"], ["requests"], []]) {
+      expect(phone(caps).takesRequests).toBe(false);
+      expect(phone(caps).requestSend(act).frames).toEqual([]);
+    }
+  });
+});

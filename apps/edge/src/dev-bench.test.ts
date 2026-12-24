@@ -1,4 +1,4 @@
-// The bench's dev routes (`/dev/memory-index`, `/dev/clock`, `/dev/recalled`): who reaches them and where, what each answers for a dev user's Sylo, that the
+// The bench's dev routes (`/dev/memory-index`, `/dev/clock`, `/dev/recalled`, `/dev/looks`): who reaches them and where, what each answers for a dev user's Sylo, that the
 // clock outlives the object and is refused on staging, and that the ring of what memory returned keeps note ids alone.
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -16,7 +16,19 @@ const model = vi.hoisted(() => ({ streamFn: undefined as StreamFn | undefined })
 // A turn calls a scripted model instead of the network.
 vi.mock("./turn-host.ts", () => ({ turnModel: () => model.streamFn, labelModel: () => undefined }));
 
-const USERS = ["bench-ana", "bench-ben", "bench-cy", "bench-dee", "bench-eli", "bench-fay", "bench-gil", "bench-hal", "bench-ivy", "bench-jo"] as const;
+const USERS = [
+  "bench-ana",
+  "bench-ben",
+  "bench-cy",
+  "bench-dee",
+  "bench-eli",
+  "bench-fay",
+  "bench-gil",
+  "bench-hal",
+  "bench-ivy",
+  "bench-jo",
+  "bench-kit",
+] as const;
 type User = (typeof USERS)[number];
 const tokenOf = (user: User): string => `${user}-bench-route-token`.padEnd(40, "0");
 
@@ -48,6 +60,8 @@ function ask(path: string, bearer: string | undefined, init: { readonly method?:
 const ROUTES = [
   ["/dev/memory-index", { method: "GET" }],
   ["/dev/recalled", { method: "GET" }],
+  ["/dev/looks", { method: "GET" }],
+  ["/dev/looks", { method: "POST", body: '{"pages":[]}' }],
   ["/dev/clock", { method: "POST", body: '{"day":"2023-05-20"}' }],
 ] as const;
 
@@ -72,7 +86,7 @@ describe("who reaches the bench's dev routes", () => {
     expect((await ask("/dev/clock", dev, { method: "POST", body: '{"day":"2023-05-20"}' }, staging)).status).toBe(404);
     // Staging's objects live in a jurisdiction workerd has none of, so a person's own session stands in: it reaches the route's sign-in check, and no further.
     const own = await mintToken(key, { acct: accountOf(62), env: "staging", dev: undefined });
-    for (const path of ["/dev/memory-index", "/dev/recalled"]) {
+    for (const path of ["/dev/memory-index", "/dev/recalled", "/dev/looks"]) {
       const answer = await ask(path, own, {}, staging);
       expect([answer.status, await answer.text()], path).toEqual([403, "The dev routes take only a session from dev sign-in\n"]);
     }
@@ -307,5 +321,22 @@ describe("the memory steps' dev routes", () => {
     const staging = { SYLO_ENV: "staging" } as const;
     const dev = await mintToken(key, { acct: accountOf(64), env: "staging" });
     expect((await ask("/dev/upkeep", dev, { method: "POST", body: '{"tidy":true}' }, staging)).status).toBe(404);
+  });
+});
+
+describe("which page each browser look pictured", () => {
+  // Breaks if the record can be read before a run asked for it, the salt or an address is in an answer, or the record is lost when the object restarts.
+  it("is kept from the moment the bench asks, and answered as hashes alone", async () => {
+    const user = "bench-kit";
+    expect((await ask("/dev/looks", tokenOf(user))).status).toBe(409);
+    expect((await ask("/dev/looks", tokenOf(user), { method: "POST", body: '{"pages":["sign-in"]}' })).status).toBe(400);
+    const begun = await ask("/dev/looks", tokenOf(user), { method: "POST", body: '{"pages":["https://shop.example.com/sign-in"]}' });
+    expect([begun.status, await begun.json()]).toEqual([200, { pages: [expect.stringMatching(/^[0-9a-f]{16}$/u)] }]);
+    await syloStub(env, user)
+      .restartForDev(user)
+      .catch(() => undefined);
+    await vi.waitFor(() => runInDurableObject(syloStub(env, user), () => true), { timeout: 5000 });
+    const seen = await ask("/dev/looks", tokenOf(user));
+    expect([seen.status, await seen.json()]).toEqual([200, { looks: [], truncated: false }]);
   });
 });

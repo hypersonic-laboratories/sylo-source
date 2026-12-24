@@ -368,7 +368,15 @@ import { type HeldFrame, PREAPPROVAL_MINOR, type PreapprovalItem, type Preapprov
 import { mergePrefs, type PrefsChange, prefsShown, TASKS_AT_ONCE_MINOR } from "./prefs.ts";
 import type { RebuildWhy } from "./rebuild.ts";
 import { REMINDER_ID, REMINDERS_MINOR, type RemindersFrame } from "./reminders.ts";
-import { isPeersReason, type PeersReason } from "./requests.ts";
+import {
+  isPeersReason,
+  type PeersReason,
+  type RequestActFrame,
+  type RequestEvidenceGetFrame,
+  type RequestsGetFrame,
+  type RequestsServerFrame,
+  speaksRequests,
+} from "./requests.ts";
 import { HeldSources, type SourceRead, type SourcesView } from "./sources.ts";
 import { MAX_STICKER_ID, STICKER_ID } from "./stickers.ts";
 import { STILL_MINOR, type StillFrame, type StillNoneFrame, THUMB_MINOR, type ThumbFrame } from "./thumbs.ts";
@@ -1616,6 +1624,8 @@ export type ChatEvent =
   | { readonly kind: "contacts_page"; readonly page: ContactsPageFrame }
   /** What a change to a list came to (rule 1113). */
   | { readonly kind: "contacts_result"; readonly result: ContactsResultFrame }
+  /** A frame of the request and question cards (capability `requests`, rules 1171 to 1174). No message: nothing of it is among `messages`, and the session keeps none of it. */
+  | { readonly kind: "requests"; readonly frame: RequestsServerFrame }
   /** What a `peerSend` came to (rule 1114): `sent`, `waiting` or the code that refused it, never what the receiver did with the item. */
   | { readonly kind: "peer_result"; readonly result: PeerResultFrame }
   /** A `hello` that came (rule 1115): no message, shown on a test screen at most; one of a kind this build doesn't know is passed on for the screen to skip. */
@@ -2792,8 +2802,9 @@ export class ChatSession {
   }
 
   /**
-   * Adds `account` to a list or takes it out (rule 1113): `pin` with an add to `contacts`, the pin a full device signed, and with nothing else. The answer is a
-   * `contacts_result` event under `requestId`. Not sent where the connection does not speak `contacts`.
+   * Adds `account` to a list or takes it out (rule 1113): `pin` with an add to `contacts`, the pin a full device signed, and with nothing else. `forget`,
+   * with a remove from `contacts`, also deletes the records from and to the account: left out where the connection does not speak `requests`, whose server keeps none. The
+   * answer is a `contacts_result` event under `requestId`. Not sent where the connection does not speak `contacts`.
    */
   contactsSet(change: {
     readonly requestId: string;
@@ -2801,6 +2812,7 @@ export class ChatSession {
     readonly op: "add" | "remove";
     readonly account: string;
     readonly pin?: string;
+    readonly forget?: true;
   }): Step {
     if (this.takesContacts) {
       this.#frames.push(
@@ -2811,6 +2823,7 @@ export class ChatSession {
           op: change.op,
           account: change.account,
           ...(change.pin === undefined ? {} : { pin: change.pin }),
+          ...(change.forget === true && this.takesRequests ? { forget: true } : {}),
         }),
       );
     }
@@ -2829,6 +2842,19 @@ export class ChatSession {
   peerItemsGet(): Step {
     if (this.takesContacts) {
       this.#frames.push(encodeClientFrame({ type: "peer_items_get" }));
+    }
+    return this.#step();
+  }
+
+  /** Whether request and question cards are told, read and acted on, on this connection (capability `requests`, rules 1170 to 1175): open, and speaking `contacts` too. */
+  get takesRequests(): boolean {
+    return this.#phase === "open" && speaksRequests(this.speech.caps);
+  }
+
+  /** Acts on a card, or asks for older cards or a report's signed items (rules 1172 and 1174); each answer is a `requests` event. Not sent where the connection does not speak `requests`. */
+  requestSend(frame: RequestActFrame | RequestsGetFrame | RequestEvidenceGetFrame): Step {
+    if (this.takesRequests) {
+      this.#frames.push(encodeClientFrame(frame));
     }
     return this.#step();
   }
@@ -7869,6 +7895,14 @@ export class ChatSession {
         break;
       case "contacts_result":
         this.#events.push({ kind: "contacts_result", result: frame });
+        break;
+      case "request_card":
+      case "request_answer":
+      case "request_gone":
+      case "request_result":
+      case "requests_end":
+      case "request_evidence":
+        this.#events.push({ kind: "requests", frame });
         break;
       case "peer_result":
         this.#events.push({ kind: "peer_result", result: frame });

@@ -132,6 +132,11 @@ export type Thing = {
   todo?: TodoPart;
   /** A reminder, which only your Sylo sets and the person cancels (./reminders.ts). Absent from everything else. */
   reminder?: ReminderPart;
+  /**
+   * The id of the contact's card a to-do or a reminder was made from (client protocol, rule 1173). The title stays the fixed words, so what the other person wrote is in
+   * no list, search, notice or prompt made from a thing: a row and a page draw it from the card itself (features/people/requests/RequestInTasks.tsx).
+   */
+  request?: string;
 };
 
 /**

@@ -6,6 +6,7 @@ import { parseVectorFile, type VectorFields } from "@sylo/vectors/vectors";
 import { describe, expect, test } from "vitest";
 import {
   BundleChain,
+  CallTooLong,
   type ChainInput,
   type CompiledModule,
   type DepositInput,
@@ -1085,6 +1086,7 @@ export function defineBoundaryTests(runtime: string, fixtures: BoundaryFixtures)
       const seal = (size: number) => device.seal({ chain, scope: "core", ctx: CTX, plaintext: new Uint8Array(size).fill(0x5a), now: T0 + 1 });
       const [before, inputs] = [w.memory().slice(), w.inputs()];
       expect((thrown(() => seal(LARGEST_SEAL + 1)) as Error).message).toMatch(SEAL_TOO_LONG);
+      expect(thrown(() => seal(LARGEST_SEAL + 1))).toBeInstanceOf(CallTooLong);
       expect(w.inputs()).toBe(inputs);
       expect(w.memory()).toEqual(before);
       const { envelope } = ok(seal(LARGEST_SEAL));

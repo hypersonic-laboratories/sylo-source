@@ -14,6 +14,7 @@ use sylo_crypto_core::random::Random;
 use sylo_crypto_core::root::es256_kid;
 #[cfg(not(target_arch = "wasm32"))]
 use sylo_crypto_core::rotate::{self, Authority, Plan, Words};
+use sylo_crypto_core::unlock_log::Head;
 use sylo_crypto_core::vault;
 
 use super::objects::object_type;
@@ -225,6 +226,20 @@ const fn carries_nonce(kind: ObjectType) -> bool {
     )
 }
 
+/// A device's `intent` entry of the Unlock Log, with its log pin and the platform's DER signature of it when the call gives one.
+fn log_entry(args: Args<'_>, state: &State, random: &mut dyn Random) -> Result<Tape, Fault> {
+    let device = state.platform(args.handle("handle")?)?;
+    let chain = state.chain(args.handle("chain")?)?;
+    let pin = if args.present("pin") {
+        let pin = args.map("pin")?;
+        Some((Head { seq: pin.uint("seq")?, hash: *pin.array_of("hash")? }, pin.bytes("signature")?))
+    } else {
+        None
+    };
+    let envelope = device.log_entry(chain, args.bytes("intent")?, args.uint("at")?, args.uint("now")?, pin, random)?;
+    Ok(results([("envelope", Tape::Bytes(envelope))]))
+}
+
 pub(super) fn dispatch(operation: &str, args: Args<'_>, state: &mut State, random: &mut dyn Random) -> Result<Tape, Fault> {
     match operation {
         "device.create" => keep(state, PlatformDevice::generate(keys(args)?, random)?.marked(marker(args)?)?),
@@ -303,11 +318,7 @@ pub(super) fn dispatch(operation: &str, args: Args<'_>, state: &mut State, rando
         }
         #[cfg(not(target_arch = "wasm32"))]
         "device.rotate_begin" | "device.rotate_finish" | "device.rotate_handoff" => rotation(operation, args, state, random),
-        "device.log_entry" => {
-            let device = state.platform(args.handle("handle")?)?;
-            let chain = state.chain(args.handle("chain")?)?;
-            Ok(results([("envelope", Tape::Bytes(device.log_entry(chain, args.bytes("intent")?, args.uint("at")?, args.uint("now")?, random)?))]))
-        }
+        "device.log_entry" => log_entry(args, state, random),
         "device.seal_vault" => {
             let device = state.platform(args.handle("handle")?)?;
             Ok(results([("vault", Tape::Bytes(device.seal_vault(args.bytes("vaultPk")?, random)?))]))

@@ -171,6 +171,61 @@ describe("what a take may cost", () => {
   });
 });
 
+describe("a take a password is said in", () => {
+  // The clip store stands in with a count of writes: a clip written and then removed would still have been written.
+  function counted(text: string) {
+    const put = vi.fn<VoiceHost["voice"]["put"]>(() => Promise.resolve(true));
+    const voice = { put, get: () => Promise.resolve(undefined), remove: () => Promise.resolve(false), usage: () => Promise.resolve({ count: 0, bytes: 0 }) };
+    return { put, ...setup({ voice }, () => Promise.resolve({ text, seconds: 3, costUsd: 0 })) };
+  }
+
+  it.each([
+    ["by its shape", "Save my login for example.com, user sam@example.com password Hunter2!xyz"],
+    ["only by its place", "My roboform password is correct horse battery staple."],
+  ])("found %s: sent as any other, with its clip never written", async (_how, text) => {
+    const { desk, sent, admitted, settle, put, heard } = counted(text);
+    await desk.receive(socket, frame("v-1"));
+    await settle();
+    expect(put).not.toHaveBeenCalled();
+    // The words go on whole: admission cuts them, and opens the Vault from what it cut.
+    expect(admitted).toEqual([{ from: "person", text, clientMessageId: "v-1", voice: { ms: 3000 } }]);
+    expect(results(sent)).toEqual([]);
+    // Sent again after a reconnect, it is answered from the message and not heard twice.
+    await desk.receive(socket, frame("v-1"));
+    await settle();
+    expect(heard).toHaveLength(1);
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it("is told from talk about passwords, whose clip is kept", async () => {
+    const { desk, admitted, settle, put } = counted("I forgot my password for the password manager");
+    await desk.receive(socket, frame("v-1"));
+    await settle();
+    expect(put).toHaveBeenCalledTimes(1);
+    expect(admitted[0]?.voice).toHaveProperty("clip");
+  });
+
+  it("keeps the take for the device to send again when the provider failed, and no clip once it is heard", async () => {
+    let fails = true;
+    const put = vi.fn<VoiceHost["voice"]["put"]>(() => Promise.resolve(true));
+    const voice = { put, get: () => Promise.resolve(undefined), remove: () => Promise.resolve(false), usage: () => Promise.resolve({ count: 0, bytes: 0 }) };
+    const { desk, sent, admitted, settle } = setup({ voice }, () => {
+      if (fails) {
+        fails = false;
+        return Promise.reject(new TranscribeError("unavailable"));
+      }
+      return Promise.resolve({ text: "my password is Hunter2!xyz", seconds: 3, costUsd: 0 });
+    });
+    await desk.receive(socket, frame("v-1"));
+    await settle();
+    expect(results(sent)).toEqual(["v-1:unavailable"]);
+    await desk.receive(socket, frame("v-1"));
+    await settle();
+    expect(admitted).toHaveLength(1);
+    expect(put).not.toHaveBeenCalled();
+  });
+});
+
 describe("a break after the provider has answered", () => {
   it("takes the clip away, tells the person it did not work and reports the failure", async () => {
     const boom = new Error("store broke");

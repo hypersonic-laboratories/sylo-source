@@ -472,10 +472,18 @@ export class TelnyxLine {
    * none), so this pages its list filtered by the clone's name, which is ours and random.
    */
   async voiceClone(id: string, name: string): Promise<VoiceClone | undefined> {
+    return (await this.#clonesListed(name)).map(readClone).find((clone) => clone?.id === id);
+  }
+
+  /** The ids of the clones that have exactly this name: the list's filter takes a part of a name too, and others' clones are never ours to touch. */
+  async voiceClonesNamed(name: string): Promise<string[]> {
+    return (await this.#clonesListed(name)).flatMap((each) => (isRecord(each) && each.name === name && typeof each.id === "string" ? [each.id] : []));
+  }
+
+  async #clonesListed(name: string): Promise<readonly unknown[]> {
     const query = `filter[name]=${encodeURIComponent(name)}&filter[provider]=telnyx&page[size]=250`;
     const body = await this.#request("GET", `/voice_clones?${query}`);
-    const list = isRecord(body) && Array.isArray(body.data) ? body.data : [];
-    return list.map(readClone).find((clone) => clone?.id === id);
+    return isRecord(body) && Array.isArray(body.data) ? body.data : [];
   }
 
   /** `DELETE /voice_clones/{id}`: permanent. A clone already gone (404) counts as deleted, so a retried purge finishes. */

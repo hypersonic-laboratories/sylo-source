@@ -51,9 +51,13 @@ export const PEOPLE_WORDS = {
   codeNotReady: (): string => t`The code isn’t ready yet. Check again in a little while.`,
   remove: (): string => t`Remove`,
   removeHint: (name: string): string => t`Removes ${name} from your contacts. They aren’t told.`,
-  block: (): string => t`Block`,
+  // each with its context: the same English is a block of text and a written report elsewhere, and one catalog's word would be read for both
+  block: (): string => t({ message: "Block", context: "stop a person from reaching you" }),
   blockHint: (name: string): string => t`Blocks ${name}. They can’t reach you, and aren’t told.`,
-  report: (): string => t`Report`,
+  // as long as the Sylo keeps the records of closed cards (the people spec, rules 68 and 73). It says how long a report can be made, not when anything is
+  // deleted: a card not opened yet goes at once, and the backend's copy goes only when Sylo is next open
+  keptLine: (): string => t`You can still report what they sent you for up to 30 days.`,
+  report: (): string => t({ message: "Report", context: "tell the reviewers about a person" }),
   reportHint: (name: string): string => t`Reports ${name} to the people who review reports`,
   removed: (name: string): string => t`${name} was removed`,
   blocked: (name: string): string => t`${name} was blocked`,

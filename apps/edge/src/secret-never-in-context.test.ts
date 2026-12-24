@@ -56,6 +56,10 @@ function transcript(userId: string): Promise<string> {
   return runInDurableObject(stubOf(userId), async (_instance, state) => JSON.stringify(await new PlainStore(state.storage, "local").transcript.latest(0, 100)));
 }
 
+function clipsKept(userId: string): Promise<number> {
+  return runInDurableObject(stubOf(userId), async (_instance, state) => (await new PlainStore(state.storage, "local").voice.usage()).count);
+}
+
 /** Everything the object keeps in storage, as text: its key-value entries and every row of every table (the inbox of messages included). */
 function storedText(userId: string): Promise<string> {
   return runInDurableObject(stubOf(userId), async (_instance, state) => {
@@ -207,6 +211,11 @@ describe("a password typed into the chat", () => {
     );
     const { frame } = await phone.until((each) => each.type === "vault_request" && each.state === "open", WAIT_MS);
     expect(JSON.stringify(frame)).not.toContain(CANARY);
+    // the message keeps its (cut) words and that it was spoken, on every device, and names no clip; none is in the store
+    const spoken = phone.arrivals.flatMap(({ frame: arrived }) => (arrived.type === "message" && arrived.from === "person" ? [arrived] : []));
+    expect(spoken).toMatchObject([{ clientMessageId: "v-1", text: heard.text.replace(CANARY, KEPT_OUT), voice: { ms: 4200 } }]);
+    expect(spoken[0]?.voice).toEqual({ ms: 4200 });
+    expect(await clipsKept(userId)).toBe(0);
     phone.send({ type: "steer", clientMessageId: "s-1", runId: "no-such-run", text: `my pin is 482913 and password: ${CANARY}` });
     await new Promise((resolve) => setTimeout(resolve, 1_500));
     const everything = JSON.stringify(phone.arrivals) + logs.join("\n") + sentToModel(scripted) + (await transcript(userId));

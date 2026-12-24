@@ -3,7 +3,7 @@
 // the box's instance opens the backup as it streams in, refusing one cut short, out of order or not the one wrapped for it.
 
 import { describe, expect, test } from "vitest";
-import { type Activation, type BundleChain, type CompiledModule, type DevDevice, type Result, SyloCrypto, SyloCryptoError } from "../../ts/index.ts";
+import { type Activation, type BundleChain, type CompiledModule, type DevDevice, isDropped, type Result, SyloCrypto, SyloCryptoError } from "../../ts/index.ts";
 
 const T0 = 1_790_000_000_000;
 const HOUR = 3_600_000;
@@ -79,7 +79,10 @@ export function defineBackupTests(runtime: string, load: () => Promise<CompiledM
       });
       expect(backupSealer.seal(new Uint8Array(0))).toEqual({ ok: false, code: "invalid_object" });
       expect(backupSealer.seal(new Uint8Array(1_048_577))).toEqual({ ok: false, code: "invalid_object" });
+      expect(backupSealer.finish(new Uint8Array(1_048_577))).toEqual({ ok: false, code: "invalid_object" });
+      expect(isDropped(backupSealer)).toBe(false);
       const last = ok(backupSealer.finish(new Uint8Array(0)));
+      expect(isDropped(backupSealer)).toBe(true);
       expect(last.index).toBe(2);
       expect(() => backupSealer.seal(new Uint8Array(1))).toThrow(SyloCryptoError);
       backupSealer.drop();

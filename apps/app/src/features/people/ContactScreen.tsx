@@ -50,6 +50,7 @@ import { linkedPage, type PersonPage } from "./page-link";
 import { type CodeShown, codeShown, contactOf, detailBirthday, keysNotice, type PeopleProblem } from "./people-model";
 import { type ContactAct, createContactPage } from "./people-stores";
 import { labelChipName, labelWord, PEOPLE_WORDS } from "./people-words";
+import { NO_DECK } from "./requests/request-deck";
 import { usePersonPages } from "./use-person-pages";
 
 export type { ContactAct };
@@ -63,6 +64,8 @@ export interface ContactState {
   readonly confirming: ContactAct | undefined;
   readonly busy: ContactAct | "label" | "page" | "disc" | undefined;
   readonly error: string | undefined;
+  /** Contacts can send this person things here, so both acts say how long what came is kept. */
+  readonly keeps?: boolean;
   /** The person's Mepedia person pages, the contacts (for the pages another has), and whether the picker is up. */
   readonly pages?: readonly PersonPage[];
   readonly contacts?: readonly PeopleContact[];
@@ -120,6 +123,7 @@ function ContactLive({ people, id }: { people: People; id: string }) {
   const error = useStore(store, (s) => s.error);
   const left = useStore(store, (s) => s.left);
   const picking = useStore(store, (s) => s.picking);
+  const keeps = useStore(useSession((s) => s.requests?.state) ?? NO_DECK, (s) => s.told);
   const { pages, loading: pagesLoading } = usePersonPages();
   useEffect(() => {
     if (left) leave();
@@ -142,7 +146,7 @@ function ContactLive({ people, id }: { people: People; id: string }) {
     onLinkPage: (linked) => void page.linkPage(linked?.ref, linked?.name),
   };
   const contacts = view?.state === "ready" ? view.contacts : [];
-  return <ContactView state={{ contact, place: people.place, code, confirming, busy, error, pages, contacts, picking, pagesLoading }} {...handlers} />;
+  return <ContactView state={{ contact, place: people.place, code, confirming, busy, error, pages, contacts, picking, pagesLoading, keeps }} {...handlers} />;
 }
 
 function speak(text: string, options?: { readonly assertive?: boolean }) {
@@ -283,6 +287,11 @@ function Confirm({ act, name, state, on }: { act: ContactAct; name: string; stat
       <Text variant="footnote" color="secondary">
         {act === "remove" ? PEOPLE_WORDS.removeHint(name) : PEOPLE_WORDS.blockHint(name)}
       </Text>
+      {state.keeps ? (
+        <Text variant="footnote" color="secondary">
+          {PEOPLE_WORDS.keptLine()}
+        </Text>
+      ) : null}
       <View style={styles.confirmActs}>
         <Button
           variant="danger"

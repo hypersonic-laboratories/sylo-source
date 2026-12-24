@@ -185,6 +185,14 @@ describe("a reminder in the source", () => {
   });
 });
 
+describe("a reminder made from a contact's request", () => {
+  test("is the fixed words with the card's id, and one of the person's own has none", () => {
+    const thing = reminderThing(reminder(1, NOW + hours(1), { text: "A contact's request", request: "A".repeat(22) }), NOW, UTC);
+    expect(thing).toMatchObject({ title: "A contact’s request", request: "A".repeat(22) });
+    expect(reminderThing(reminder(1, NOW + hours(1)), NOW, UTC)).not.toHaveProperty("request");
+  });
+});
+
 describe("a reminder's row and menu", () => {
   const row = () => reminderThing(reminder(1, Date.UTC(2026, 9, 27, 15, 30), { text: "Call mom" }), NOW, UTC);
 

@@ -1,6 +1,6 @@
 // A platform keyholder's background signature: the core prepares and finishes, and the phone's key signs between them, off the JavaScript thread
 // wherever the binary can.
-import type { DevDevice, PlatformDevice, ProvenActivation } from "@sylo/crypto";
+import type { BundleChain, DevDevice, PlatformDevice, ProvenActivation } from "@sylo/crypto";
 import { describe, expect, it } from "vitest";
 import type { PlatformKeys } from "./key-store.ts";
 import { devKeyholder, keyAlias, platformKeyholder } from "./keyholder.ts";
@@ -99,6 +99,41 @@ describe("a platform keyholder's background signature", () => {
     } as unknown as PlatformDevice;
     expect(await platformKeyholder(device, keys, "tag").backgroundAsync("intent", {})).toEqual({ ok: false, code: "invalid_object" });
     expect(log).toEqual([]);
+  });
+});
+
+describe("a platform keyholder's Unlock Log entry", () => {
+  const pin = { seq: 3, hash: new Uint8Array(32) };
+  const inputOn = (logPinMessage: () => Uint8Array) => ({ chain: () => ({ logPinMessage }) as unknown as BundleChain, intent: BODY, at: 1, now: () => 2 });
+  const input = inputOn(() => MESSAGE);
+  const logging = (made: unknown[]) =>
+    ({
+      info: () => ({ id: new Uint8Array(16), identity: new Uint8Array(65), keys: [{ role: "background" }] }),
+      logEntry: (entry: { readonly pin?: unknown }) => {
+        made.push(entry.pin);
+        return { ok: true, envelope: BODY };
+      },
+    }) as unknown as PlatformDevice;
+
+  it("carries the log pin with the background key's signature, off the thread where the binary can", async () => {
+    const made: unknown[] = [];
+    const { keys, aliases } = fakeModule({ async: true }, []);
+    expect(await platformKeyholder(logging(made), keys, "tag").logEntry(input, pin)).toEqual({ ok: true, envelope: BODY });
+    expect(made).toEqual([{ ...pin, signature: SIGNATURE }]);
+    expect(aliases).toEqual([keyAlias("tag", "background")]);
+  });
+
+  it("logs the entry without a pin when it has none, when the key won't sign, and on a binary whose core can't make the message", async () => {
+    const made: unknown[] = [];
+    const { keys } = fakeModule({ async: true }, []);
+    const broken = { ...keys, signBackground: () => Promise.reject(new Error("no key")) } as unknown as PlatformKeys;
+    const older = () => {
+      throw new Error("no operation `chain.log_pin_message`");
+    };
+    await platformKeyholder(logging(made), keys, "tag").logEntry(input, undefined);
+    await platformKeyholder(logging(made), broken, "tag").logEntry(input, pin);
+    await platformKeyholder(logging(made), keys, "tag").logEntry(inputOn(older), pin);
+    expect(made).toEqual([undefined, undefined, undefined]);
   });
 });
 

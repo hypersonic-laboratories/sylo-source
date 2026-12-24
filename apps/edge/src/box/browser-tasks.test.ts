@@ -20,7 +20,7 @@ import type { LogEvent, LogFields } from "../log.ts";
 import type { CarryView } from "../model/carry-judge.ts";
 import type { PressJudgement } from "../model/press-judge.ts";
 import { OutboundCheck } from "../outbound.ts";
-import { BrowserTasks, openedBrowserIn, SAVE_EVERY_MS, tabsShown, windowsOfChat } from "./browser-tasks.ts";
+import { BrowserTasks, type BrowserTasksParts, openedBrowserIn, SAVE_EVERY_MS, tabsShown, windowsOfChat } from "./browser-tasks.ts";
 import type { BoxStatus, Kept } from "./life.ts";
 import type { KeptLogins, LoadedLogins, LoginsVault } from "./logins.ts";
 import type { ChromeRefusal } from "./mac-route.ts";
@@ -217,6 +217,8 @@ interface World {
   chromeOpen: BrowserAnswer | undefined;
   /** What the cloud box answers `tabs_list` with. */
   boxTabs: string;
+  /** The bench's record of which page each look pictured; none kept when unset. */
+  recorder: BrowserTasksParts["lookPages"];
   /** What the person's Chrome answers `tabs_list` with. */
   chromeTabs: string;
   /** How many more calls their Chrome fails to answer (the link not there, or dropped mid-call when `chromeSent`), and the waits between tries. */
@@ -544,6 +546,7 @@ function world(platform: "container" | "docker" = "container", kept: Kept = memo
     openRefusal: undefined,
     loading: false,
     refused: new Set(),
+    recorder: undefined,
     boxTabs: 'Tabs:\n  t1 (this one) "Lume" https://www.lume.example.com/',
     chromeTabs: 'Tabs:\n  t1 (this one) "Orders" https://www.lume.example.com/orders',
     chromeCalled: [],
@@ -567,6 +570,9 @@ function world(platform: "container" | "docker" = "container", kept: Kept = memo
     },
     started: () => w.tasks.hooks().afterStart(w.endpoint),
     tasks: new BrowserTasks({
+      get lookPages() {
+        return w.recorder;
+      },
       box: {
         taskStarted: async () => {
           heard.push("taskStarted");
@@ -1969,6 +1975,77 @@ describe("what a task's commands keep between them lasts as long as its run, not
       expect.objectContaining({ x: 350, y: 225 }),
     ]);
     expect((await run(second, "sylo browser click --x 401 --y 50")).error).toBe("invalid_flag_value");
+  });
+
+  describe("a look while the bench records which page each one pictured", () => {
+    const Tabs = (path: string, current = "t1"): string =>
+      [
+        "Tabs:",
+        ...["t1", "t2"].map((tab) => `  ${tab}${tab === current ? " (this one)" : ""} "Lume" https://www.lume.example.com/${tab === "t1" ? path : "help"}`),
+      ].join("\n");
+
+    /** A world whose box pictures its first tab, and what a look had noted: the tab's address as it was asked and once it answered. */
+    function looking(recording = true) {
+      const w = world();
+      const noted: (readonly [string | undefined, string | undefined])[] = [];
+      w.recorder = { recording, pictured: async (before, after) => void noted.push([before, after]), begin: async () => [], seen: () => undefined };
+      w.observe = { outcome: "done", text: Puzzle() };
+      w.boxTabs = Tabs("sign-in");
+      w.answers = (call) => (call.op === "look" ? { outcome: "done", text: Look } : undefined);
+      w.tasks.runs().launched("run-1", true);
+      return { w, noted, listed: () => w.called.filter((call) => call.startsWith("tabs_list ")).length };
+    }
+
+    // Breaks if the look's page is taken from what the task last read, or from another tab than the one pictured.
+    it("notes the address of the tab the picture is of, read from the browser itself", async () => {
+      const { w, noted } = looking();
+      const run = commands();
+      const browser = browserOf(w);
+      await run(browser, "sylo browser observe");
+      w.boxTabs = Tabs("sign-in", "t2");
+      expect((await run(browser, "sylo browser look")).error).toBeUndefined();
+      expect(noted).toEqual([["https://www.lume.example.com/sign-in", "https://www.lume.example.com/sign-in"]]);
+    });
+
+    it("gives both addresses of a page that moved while it was pictured", async () => {
+      const { w, noted } = looking();
+      w.answers = (call) => {
+        if (call.op !== "look") {
+          return undefined;
+        }
+        w.boxTabs = Tabs("orders");
+        return { outcome: "done", text: Look };
+      };
+      await commands()(browserOf(w), "sylo browser look");
+      expect(noted).toEqual([["https://www.lume.example.com/sign-in", "https://www.lume.example.com/orders"]]);
+    });
+
+    // Breaks if the record can cost a task its look.
+    it("answers the look as it was when the tabs can't be listed, and says its page isn't known", async () => {
+      const { w, noted } = looking();
+      w.answers = (call) => {
+        if (call.op === "tabs_list") {
+          throw new Error("no listing");
+        }
+        return call.op === "look" ? { outcome: "done", text: Look } : undefined;
+      };
+      expect((await commands()(browserOf(w), "sylo browser look")).error).toBeUndefined();
+      expect(noted).toEqual([[undefined, undefined]]);
+    });
+
+    it("notes nothing for a look the browser refused, which gave no picture", async () => {
+      const { w, noted } = looking();
+      w.answers = (call) => (call.op === "look" ? { outcome: "refused", code: "secret_field" } : undefined);
+      await commands()(browserOf(w), "sylo browser look");
+      expect(noted).toEqual([]);
+    });
+
+    // Breaks if a person's look makes a call it didn't make before.
+    it("asks the browser for nothing more where no run is recorded", async () => {
+      const { w, noted, listed } = looking(false);
+      expect((await commands()(browserOf(w), "sylo browser look")).error).toBeUndefined();
+      expect([listed(), noted]).toEqual([0, []]);
+    });
   });
 
   it("an OK to the question a click was answered Cancel for is still that question's after the task was launched again", async () => {

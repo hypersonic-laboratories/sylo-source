@@ -6,7 +6,7 @@ import type { ClientFrame, ServerFrame } from "@sylo/protocol/client/frames";
 import { SESSION_MINOR } from "@sylo/protocol/client/session";
 import { expect, vi } from "vitest";
 import type { SocketLike } from "./connection.ts";
-import { ChatStore } from "./store.ts";
+import { ChatStore, type ChatStoreOptions } from "./store.ts";
 
 export const AT = Date.UTC(2026, 10, 2, 12, 0, 0);
 
@@ -40,13 +40,15 @@ export class FakeSocket implements SocketLike {
 
   receive(...frames: ServerFrame[]): void {
     for (const frame of frames) {
-      this.onmessage?.({ data: encodeServerFrame(frame, { minor: SESSION_MINOR, caps: new Set(CAP_NAMES) }) });
+      this.onmessage?.({ data: encodeServerFrame(frame, { minor: SESSION_MINOR, caps: new Set<string>([...CAP_NAMES, "requests"]) }) });
     }
   }
 }
 
 /** A store whose socket is accepted and has heard nothing yet: the test sends the `welcome` and the sync itself. `sockets` holds the ones a reconnect opens, too. */
-export async function accepted(): Promise<{ store: ChatStore; socket: FakeSocket; sockets: readonly FakeSocket[] }> {
+export async function accepted(
+  options: Pick<ChatStoreOptions, "signer"> = {},
+): Promise<{ store: ChatStore; socket: FakeSocket; sockets: readonly FakeSocket[] }> {
   const sockets: FakeSocket[] = [];
   let next = 0;
   const store = new ChatStore({
@@ -63,6 +65,7 @@ export async function accepted(): Promise<{ store: ChatStore; socket: FakeSocket
     },
     random: () => 0.5,
     now: () => AT,
+    ...options,
   });
   store.start();
   await vi.waitFor(() => expect(sockets.at(-1)).toBeDefined());

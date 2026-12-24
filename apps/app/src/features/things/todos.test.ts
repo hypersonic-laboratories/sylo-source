@@ -28,6 +28,18 @@ describe("a to-do made from a contact's card", () => {
   });
 });
 
+describe("a contact's request as a thing", () => {
+  test("is the fixed words with the card's id, so what they wrote is in no title, search, notice or prompt made from the list", () => {
+    const card = "A".repeat(22);
+    const item = { id: "t-a", title: "A contact's request", addedAt: NOW, state: "todo", request: card } as const;
+    const of = (each: TodoList["items"][number]) =>
+      todoThings({ items: [each], order: [`t:${each.id}`], offered: [] }, { wallet: false, all: false } as never)[0];
+    expect(of(item)).toMatchObject({ title: "A contact’s request", request: card });
+    expect(of({ ...item, name: "Water the plants" })).toMatchObject({ title: "Water the plants", request: card, todo: { renamed: true } });
+    expect(of({ id: "t-b", title: "Milk", addedAt: NOW, state: "todo" })).not.toHaveProperty("request");
+  });
+});
+
 describe("the seeded list", () => {
   test("nothing is written done unless its fact is true", () => {
     const list = seed();

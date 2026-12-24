@@ -18,6 +18,8 @@ use crate::object::{self, HEADER_LIMIT};
 use crate::random::{Drawn, Random};
 use crate::secret::Secret;
 
+/// The scope a call's recording is sealed to (the client protocol, rule 712).
+pub const SCOPE: &str = "conversation";
 /// A recording part header's `type` (rule 170).
 pub const TYPE: &str = "recording-part";
 /// The context's `use` (rule 170).
@@ -251,30 +253,50 @@ pub fn recipient_of(data: &[u8]) -> Result<(u16, [u8; HASH_LEN])> {
 /// [`Code::OpenFailed`] for the wrap; then for each segment [`Code::Malformed`], [`Code::NonCanonical`], [`Code::InvalidObject`],
 /// [`Code::WrongPart`], [`Code::OutOfOrder`] and [`Code::OpenFailed`].
 pub fn open_part(secret: &[u8], kem: i64, ctx: &Map, data: &[u8]) -> Result<OpenedPart> {
-    let (header, mut pos) = read_header(data)?;
-    if header.get("kem").and_then(Value::as_int) != Some(kem) {
-        return Err(Code::WrongRecipient);
-    }
-    let recipient = Recipient::derive(kem, secret)?;
-    if array_of::<HASH_LEN>(&header, "kid")? != *recipient.kid() {
-        return Err(Code::WrongRecipient);
-    }
-    if header.get("ctx").and_then(Value::as_map) != Some(ctx) {
-        return Err(Code::WrongContext);
-    }
-    let unwrapped = kem::open(&recipient, bytes_of(&header, "enc")?, &part_key_info(&header)?, bytes_of(&header, "wrap")?, None)?;
-    let key = Secret::<32>::copy_from(&unwrapped).map_err(|_| Code::OpenFailed)?;
-    let part: [u8; PART_ID_LEN] = array_of(&header, "part")?;
-    let cipher = cipher(&key)?;
+    let (key, mut pos) = PartKey::unwrap(secret, kem, ctx, data)?;
     let mut audio = Vec::new();
     let mut index: u64 = 0;
     while pos < data.len() {
-        let rest = data.get(pos..).ok_or(Code::Internal)?;
+        let (opened, used) = key.open_segment(data.get(pos..).ok_or(Code::Internal)?, index)?;
+        audio.extend_from_slice(&opened);
+        pos = pos.checked_add(used).ok_or(Code::Internal)?;
+        index = index.checked_add(1).ok_or(Code::Internal)?;
+    }
+    Ok(OpenedPart { part: key.part, audio, segments: index })
+}
+
+/// A part's key as its header gives it to a holder of the scope epoch's secret, and the part's id.
+struct PartKey {
+    cipher: ChaCha20Poly1305,
+    part: [u8; PART_ID_LEN],
+}
+
+impl PartKey {
+    /// Rule 173's steps 1 to 5 on `data`, the part or its first bytes: its key, and where its first segment starts.
+    fn unwrap(secret: &[u8], kem: i64, ctx: &Map, data: &[u8]) -> Result<(Self, usize)> {
+        let (header, pos) = read_header(data)?;
+        if header.get("kem").and_then(Value::as_int) != Some(kem) {
+            return Err(Code::WrongRecipient);
+        }
+        let recipient = Recipient::derive(kem, secret)?;
+        if array_of::<HASH_LEN>(&header, "kid")? != *recipient.kid() {
+            return Err(Code::WrongRecipient);
+        }
+        if header.get("ctx").and_then(Value::as_map) != Some(ctx) {
+            return Err(Code::WrongContext);
+        }
+        let unwrapped = kem::open(&recipient, bytes_of(&header, "enc")?, &part_key_info(&header)?, bytes_of(&header, "wrap")?, None)?;
+        let key = Secret::<32>::copy_from(&unwrapped).map_err(|_| Code::OpenFailed)?;
+        Ok((Self { cipher: cipher(&key)?, part: array_of(&header, "part")? }, pos))
+    }
+
+    /// Rule 173's step 6 for one segment, at the start of `rest` and in its place `index`: its audio, and how many bytes it took.
+    fn open_segment(&self, rest: &[u8], index: u64) -> Result<(Zeroizing<Vec<u8>>, usize)> {
         let (segment, used) = as_map(cbor::decode_prefix(rest, rest.len(), Window::Whole)?)?;
         members(&segment, &["part", "i", "box"], &[])?;
         invalid(is_bytes(segment.get("part"), PART_ID_LEN) && is_int(segment.get("i"), 0, MAX_U32))?;
         invalid(is_bytes_in(segment.get("box"), BOX_TAG_LEN + 1, SEGMENT_MAX + BOX_TAG_LEN))?;
-        if array_of::<PART_ID_LEN>(&segment, "part")? != part {
+        if array_of::<PART_ID_LEN>(&segment, "part")? != self.part {
             return Err(Code::WrongPart);
         }
         if u64_of(&segment, "i")? != index {
@@ -283,11 +305,66 @@ pub fn open_part(secret: &[u8], kem: i64, ctx: &Map, data: &[u8]) -> Result<Open
         let boxed = bytes_of(&segment, "box")?;
         let (sealed, tag) = boxed.split_at_checked(boxed.len().saturating_sub(BOX_TAG_LEN)).ok_or(Code::Internal)?;
         let tag = Tag::try_from(tag).map_err(|_| Code::OpenFailed)?;
-        let mut opened = sealed.to_vec();
-        cipher.decrypt_inout_detached(&segment_nonce(index), &segment_aad(&part, index)?, opened.as_mut_slice().into(), &tag).map_err(|_| Code::OpenFailed)?;
-        audio.extend_from_slice(&opened);
-        pos = pos.checked_add(used).ok_or(Code::Internal)?;
-        index = index.checked_add(1).ok_or(Code::Internal)?;
+        let mut opened = Zeroizing::new(sealed.to_vec());
+        self.cipher
+            .decrypt_inout_detached(&segment_nonce(index), &segment_aad(&self.part, index)?, opened.as_mut_slice().into(), &tag)
+            .map_err(|_| Code::OpenFailed)?;
+        Ok((opened, used))
     }
-    Ok(OpenedPart { part, audio, segments: index })
+}
+
+/// Where a cut of a part starts (rule 173): the part's id as the record names it, its first bytes (its header is in the first 4096), its bytes
+/// from the cut on, and the index of the first segment there. The first cut starts at the part's own start, its header included.
+#[derive(Debug, Clone, Copy)]
+pub struct Cut<'a> {
+    /// The part's id.
+    pub part: &'a [u8; PART_ID_LEN],
+    /// The part's first 4096 bytes, or all of it when shorter.
+    pub head: &'a [u8],
+    /// The part's bytes from the cut on, as many as hold `most` segments, or to its end.
+    pub data: &'a [u8],
+    /// The index of the first segment of `data`.
+    pub first: u64,
+    /// The most segments to take.
+    pub most: u64,
+}
+
+/// A part made of some of another's segments (rule 173).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CutPart {
+    /// The new part's id.
+    pub part: [u8; PART_ID_LEN],
+    /// The new part's bytes.
+    pub bytes: Vec<u8>,
+    /// How many bytes of audio it holds.
+    pub audio: u64,
+    /// How many segments it holds.
+    pub segments: u64,
+    /// How many bytes of the cut's `data` it took.
+    pub used: u64,
+}
+
+/// Cuts a part (rule 173, `cut_part`): opens up to `most` of its segments and seals each at once in a new part of the same call, under a key and
+/// an id of its own, to the epoch `to` names by its KEM and public key. The audio never leaves the core.
+///
+/// # Errors
+/// As [`open_part`], with [`Code::WrongPart`] for a part other than the one named, before any segment; [`Code::InvalidObject`] when no
+/// segment is there to take; then as [`PartSealer::begin`].
+pub fn cut_part(secret: &[u8], kem: i64, call: &str, cut: &Cut<'_>, to: (i64, &[u8]), random: &mut dyn Random) -> Result<CutPart> {
+    let (key, start) = PartKey::unwrap(secret, kem, &context(call)?, cut.head)?;
+    if key.part != *cut.part {
+        return Err(Code::WrongPart);
+    }
+    let mut pos = if cut.first == 0 { start } else { 0 };
+    let (mut sealer, mut bytes) = PartSealer::begin(to.0, to.1, call, random)?;
+    let mut audio: u64 = 0;
+    while pos < cut.data.len() && sealer.sealed() < cut.most {
+        let index = cut.first.checked_add(sealer.sealed()).ok_or(Code::Internal)?;
+        let (opened, used) = key.open_segment(cut.data.get(pos..).ok_or(Code::Internal)?, index)?;
+        bytes.extend_from_slice(&sealer.seal_next(&opened)?);
+        audio = audio.checked_add(u64::try_from(opened.len()).map_err(|_| Code::Internal)?).ok_or(Code::Internal)?;
+        pos = pos.checked_add(used).ok_or(Code::Internal)?;
+    }
+    invalid(sealer.sealed() > 0)?;
+    Ok(CutPart { part: *sealer.part(), bytes, audio, segments: sealer.sealed(), used: u64::try_from(pos).map_err(|_| Code::Internal)? })
 }

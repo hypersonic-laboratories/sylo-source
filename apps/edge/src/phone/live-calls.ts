@@ -3,6 +3,7 @@
 // nobody can listen in, and what the call's object reports goes nowhere but the log.
 
 import type { PhoneCallEvent } from "@sylo/call/contract";
+import type { PartPlace } from "./recordings.ts";
 
 /** A call as the calls desk knows it: whether it is up or on its way, and whether it keeps audio. */
 export interface ListenableCall {
@@ -18,4 +19,6 @@ export interface LiveCalls {
   call(callId: string): ListenableCall | undefined;
   /** What the call's object reported: the desk names a gap in the transcript, and a stream lost for good in the call's state. */
   recording(event: RecordingEvent): Promise<void>;
+  /** A kept call's part was cut into shorter ones, which its record now names in its place: false when no record names it, or none can be read. */
+  partCut(callId: string, part: string, into: readonly PartPlace[]): boolean;
 }

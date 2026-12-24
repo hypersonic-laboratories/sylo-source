@@ -6,7 +6,7 @@
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { checkOpenedPart, PART_KEM, type PartRecord, type PhoneCallApi, type SealedSegment } from "@sylo/call/contract";
-import { SEGMENT_BYTES } from "@sylo/call/recording";
+import { PART_SEGMENTS, SEGMENT_BYTES } from "@sylo/call/recording";
 import { type Result, SyloCrypto } from "@sylo/crypto";
 import cryptoModule from "@sylo/crypto/sylo_crypto.wasm";
 import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
@@ -17,7 +17,7 @@ import { syloStub } from "../sylo.ts";
 import { SyloBackend } from "../sylo-backend.ts";
 import { type LiveIntent, SyloKeys } from "../sylo-keys.ts";
 import { TEST_BACKEND_URL, TEST_SERVICE_KEY_NAME, TestBackend, TestPerson } from "../test-backend.ts";
-import { CallRecordings, partBlobContext, type RecordingBackend, type RecordingsHost } from "./recordings.ts";
+import { CallRecordings, type PartPlace, partBlobContext, type RecordingBackend, type RecordingsHost } from "./recordings.ts";
 
 const CALL = "AAAAAAAAAAAAAAAAAAAAAA";
 
@@ -102,6 +102,11 @@ interface World {
   readonly puts: { readonly blob: string; readonly envelope: Uint8Array }[];
   /** Answers the next puts get instead of the backend's. */
   readonly refusals: string[];
+  /** What each cut told the calls desk, and whether the call's record can name it. */
+  readonly cuts: { readonly call: string; readonly part: string; readonly into: readonly PartPlace[] }[];
+  named: boolean;
+  /** One column of the kept parts' rows, in order, or of their chunks. */
+  rows(column: string, table?: string): unknown[];
   intent: LiveIntent | undefined;
   recordings(object: Pick<PhoneCallApi, "end" | "parts" | "segments" | "purge"> | undefined): CallRecordings;
 }
@@ -144,14 +149,27 @@ async function inWorld(use: (world: World) => Promise<void>): Promise<void> {
       logged,
       puts,
       refusals,
+      cuts: [],
+      named: true,
+      rows: (column, table = "call_parts") =>
+        state.storage.sql
+          .exec(`SELECT ${column} AS value FROM ${table} ORDER BY ${table === "call_parts" ? "sequence" : "idx"}`)
+          .toArray()
+          .map((row) => row.value),
       intent: opened.intent,
       recordings: (object) => {
         const host: RecordingsHost = {
-          sql: state.storage.sql,
+          storage: state.storage,
           phoneCall: () => object,
           keys,
           backend: backendOf,
           intent: () => Promise.resolve(world.intent),
+          partCut: (call, part, into) => {
+            if (world.named) {
+              world.cuts.push({ call, part, into });
+            }
+            return world.named;
+          },
           log: (event, fields) => logged.push(`${event} ${JSON.stringify(fields)}`),
         };
         return new CallRecordings(host);
@@ -252,6 +270,133 @@ describe("a call's recording, taken and stored", { timeout: 30_000 }, () => {
       const [kept] = recordings.parts(CALL);
       expect(kept?.lengthMs).toBe(80_000);
       expect(openStored(world, kept?.blob ?? "").audio).toEqual(long.audio);
+    });
+  });
+
+  it("seals and stores a full part in one call of the core, and opens it again", async () => {
+    await inWorld(async (world) => {
+      const full = sealPart(world.pk, 0, 0, new Array(PART_SEGMENTS).fill(SEGMENT_BYTES));
+      const recordings = world.recordings(objectWith([full]));
+      await recordings.collect(CALL);
+      await recordings.flush();
+      const [kept] = recordings.parts(CALL);
+      expect(kept).toMatchObject({ lengthMs: 120_000, stored: true });
+      const { audio } = openStored(world, kept?.blob ?? "");
+      expect([audio.length, audio.every((byte, at) => byte === full.audio[at])]).toEqual([full.audio.length, true]);
+    });
+  });
+
+  /** The audio of the parts kept for the call, in order, each opened from its stored blob on the person's device. */
+  const heard = (world: World, recordings: CallRecordings): Uint8Array[] => recordings.parts(CALL).map((part) => openStored(world, part.blob).audio);
+  const same = (a: readonly Uint8Array[], b: readonly Uint8Array[]): boolean => {
+    const whole = (pieces: readonly Uint8Array[]): Uint8Array => {
+      const out = new Uint8Array(pieces.reduce((sum, piece) => sum + piece.length, 0));
+      pieces.reduce((at, piece) => {
+        out.set(piece, at);
+        return at + piece.length;
+      }, 0);
+      return out;
+    };
+    const [x, y] = [whole(a), whole(b)];
+    return x.length === y.length && x.every((byte, at) => byte === y[at]);
+  };
+
+  it("seals whole a part a little longer than recordings are cut to, while one call of the core takes it", async () => {
+    await inWorld(async (world) => {
+      const longer = sealPart(world.pk, 0, 0, [...new Array(26).fill(SEGMENT_BYTES), 60_000]);
+      const recordings = world.recordings(objectWith([longer]));
+      const { parts } = await recordings.collect(CALL);
+      expect(parts).toEqual([expect.objectContaining({ id: longer.record.id, lengthMs: 133_750, stored: true })]);
+      expect(same(heard(world, recordings), [longer.audio])).toBe(true);
+      expect(world.cuts).toEqual([]);
+    });
+  });
+
+  it("cuts a part no call of the core takes into parts that each fit one, in its place, with every byte of its audio", async () => {
+    await inWorld(async (world) => {
+      const before = sealPart(world.pk, 0, 0, [8000]);
+      const long = sealPart(world.pk, 1, 1000, [...new Array(50).fill(SEGMENT_BYTES), 1600]);
+      const after = sealPart(world.pk, 2, 260_000, [8000]);
+      const recordings = world.recordings(objectWith([before, long, after]));
+      const { parts, refused } = await recordings.collect(CALL);
+      expect(refused).toBe(0);
+      expect(parts.map(({ offsetMs, lengthMs, stored }) => [offsetMs, lengthMs, stored])).toEqual([
+        [0, 500, true],
+        [1000, 120_000, true],
+        [121_000, 120_000, true],
+        [241_000, 10_100, true],
+        [260_000, 500, true],
+      ]);
+      expect(same(heard(world, recordings), [before.audio, long.audio, after.audio])).toBe(true);
+      const into = parts.slice(1, 4).map(({ stored: _, ...place }) => place);
+      expect(world.cuts).toEqual([{ call: CALL, part: long.record.id, into }]);
+      expect(world.rows("part")).not.toContain(long.record.id);
+      expect(world.rows("bytes", "call_part_chunks")).toEqual([]);
+    });
+  });
+
+  it("keeps a long part whole, holding back no other, until its call's record can name what it is cut into", async () => {
+    await inWorld(async (world) => {
+      const long = sealPart(world.pk, 0, 0, new Array(28).fill(SEGMENT_BYTES));
+      const after = sealPart(world.pk, 1, 150_000, [8000]);
+      world.named = false;
+      const recordings = world.recordings(objectWith([long, after]));
+      const { parts } = await recordings.collect(CALL);
+      expect(parts.map(({ id, stored }) => [id, stored])).toEqual([
+        [long.record.id, false],
+        [after.record.id, true],
+      ]);
+      expect(world.rows("code")).toEqual(["no_record", null]);
+      expect(recordings.partBytes(CALL, long.record.id)?.length).toBe(world.rows("size")[0]);
+
+      world.named = true;
+      await recordings.flush();
+      expect(recordings.parts(CALL).map(({ lengthMs, stored }) => [lengthMs, stored])).toEqual([
+        [120_000, true],
+        [20_000, true],
+        [500, true],
+      ]);
+      expect(same(heard(world, recordings), [long.audio, after.audio])).toBe(true);
+    });
+  });
+
+  it("keeps the bytes of a long part that doesn't open, marked with why, and stores the parts after it", async () => {
+    await inWorld(async (world) => {
+      const long = sealPart(world.pk, 0, 0, new Array(28).fill(SEGMENT_BYTES));
+      const after = sealPart(world.pk, 1, 150_000, [8000]);
+      const [first, second, ...rest] = long.segments;
+      const swapped = { ...long, segments: [first, second && { ...second, sealed: first?.sealed ?? "" }, ...rest] as SealedSegment[] };
+      const recordings = world.recordings(objectWith([swapped, after]));
+      const { parts } = await recordings.collect(CALL);
+      expect(parts.map(({ stored }) => stored)).toEqual([false, true]);
+      expect(world.rows("code")).toEqual(["out_of_order", null]);
+      expect(recordings.partBytes(CALL, long.record.id)?.length).toBeGreaterThan(28 * SEGMENT_BYTES);
+      const tried = world.logged.length;
+      await recordings.flush();
+      expect(world.logged.length).toBe(tried);
+    });
+  });
+
+  it("takes a part of any length a relay hands over, so none is lost once the relay lets go of it, and cuts it here", async () => {
+    await inWorld(async (world) => {
+      const long = sealPart(world.pk, 0, 0, new Array(28).fill(SEGMENT_BYTES));
+      const relay = world.recordings(objectWith([long]));
+      world.intent = undefined;
+      const [held] = (await relay.collect(CALL)).parts;
+      const handed = relay.partBytes(CALL, long.record.id);
+      if (held === undefined || handed === undefined) {
+        throw new Error("the relay holds the part");
+      }
+      relay.forget(CALL);
+      const home = world.recordings(undefined);
+      expect(home.adopt(CALL, { ...held, sequence: 0 }, handed)).toBe(true);
+      world.intent = world.keys.session();
+      await home.flush();
+      expect(home.parts(CALL).map(({ lengthMs, stored }) => [lengthMs, stored])).toEqual([
+        [120_000, true],
+        [20_000, true],
+      ]);
+      expect(same(heard(world, home), [long.audio])).toBe(true);
     });
   });
 

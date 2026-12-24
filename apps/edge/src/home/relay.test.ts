@@ -973,6 +973,7 @@ describe("relay mode", { timeout: 30_000 }, () => {
     await runInDurableObject(syloStub(env, person.name), async (_instance, state) => {
       state.storage.kv.put("relay.tail", { manifest: encodeBase64url(person.manifest(pkg, 1, "move")), package: encodeBase64url(pkg) });
       state.storage.sql.exec("CREATE TABLE messages (seq INTEGER PRIMARY KEY, envelope BLOB)");
+      state.storage.sql.exec("INSERT INTO messages (seq, envelope) VALUES (1, x'01')");
       state.storage.kv.put("freshStart", true);
     });
     const { runtime } = await acceptedTunnel(person);
@@ -994,12 +995,8 @@ describe("relay mode", { timeout: 30_000 }, () => {
     runtime.send({ type: "ping", at: 2 });
     await runtime.next("pong");
     await runInDurableObject(syloStub(env, person.name), async (_instance, state) => {
-      const tables = state.storage.sql
-        .exec("SELECT name FROM sqlite_master WHERE type = 'table'")
-        .toArray()
-        .map((row) => row.name);
-      expect(tables).not.toContain("messages");
-      expect(tables).toEqual(expect.arrayContaining(["chain_heads", "relay_mailbox"]));
+      expect(state.storage.sql.exec("SELECT count(*) AS n FROM messages").one().n).toBe(0);
+      expect(state.storage.sql.exec("SELECT count(*) AS n FROM chain_heads").one().n).toBe(person.heads.length);
       expect(state.storage.kv.get("relay.tail")).toBeUndefined();
       expect(state.storage.kv.get("freshStart")).toBeUndefined();
       expect(state.storage.kv.get("relay.state")).toBeDefined();

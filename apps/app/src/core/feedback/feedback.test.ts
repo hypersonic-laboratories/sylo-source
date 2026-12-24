@@ -1,9 +1,9 @@
 // The report sender against a stand-in backend that checks each request as the backend's rule 10 does (`decodeRequest`, the spec's own
 // schemas), so what the app sends is what the spec takes.
 import { decodeRequest } from "@sylo/protocol/api/routes";
-import { decodeBase64url } from "@sylo/protocol/base64url";
+import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import { describe, expect, it } from "vitest";
-import { buildOf, type FeedbackBuild, feedbackSender, issueBuild, screenshotProblem } from "./feedback.ts";
+import { buildOf, evidenceThatFits, type FeedbackBuild, feedbackSender, issueBuild, screenshotProblem } from "./feedback.ts";
 
 const ORIGIN = "https://api.example.com";
 const PNG = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13);
@@ -114,6 +114,27 @@ describe("a person's report", () => {
       },
     ]);
     expect(Object.hasOwn(Object(backend.taken[0]?.body), "evidence")).toBe(false);
+  });
+
+  it("sends a card's items with the reporter's okay, both or neither, up to the most a report holds", async () => {
+    const backend = standIn();
+    const item = encodeBase64url(new Uint8Array(60_000).fill(7));
+    await sender(backend.fetch).reportPerson({ account: Account, target: "request", reason: "spam", evidence: [item] });
+    expect(backend.taken[0]?.body).toMatchObject({ target: "request", okay: true, evidence: [decodeBase64url(item)] });
+    await sender(backend.fetch).reportPerson({ account: Account, target: "request", reason: "spam", evidence: [] });
+    expect(backend.taken[1]?.body).toEqual({ kind: "person", target: "request", reason: "spam", account: decodeBase64url(Account) });
+    // 17 of 60,000 bytes are within 1,048,576 and an eighteenth isn't; and never more than 21
+    expect(evidenceThatFits(Array.from({ length: 21 }, () => item))).toHaveLength(17);
+    expect(evidenceThatFits(Array.from({ length: 30 }, () => "aXRlbQ"))).toHaveLength(21);
+    // more than fits is never cut down here, past what the reporter was shown
+    const over = await sender(backend.fetch).reportPerson({
+      account: Account,
+      target: "request",
+      reason: "spam",
+      evidence: Array.from({ length: 18 }, () => item),
+    });
+    expect(over).toEqual({ ok: false, reason: "failed" });
+    expect(backend.taken).toHaveLength(2);
   });
 
   it("leaves out an empty note", async () => {

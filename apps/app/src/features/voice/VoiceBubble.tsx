@@ -141,7 +141,7 @@ export function VoiceFailure({ id, voice }: { id: string; voice: VoiceInfo }) {
   );
 }
 
-/** Under a sent bubble whose recording could not be kept (the caps were full): the words went through, only the playing is gone. */
+/** Under a sent bubble whose recording was not kept (the caps were full, or a password was said in it): the words went through, only the playing is gone. */
 export function VoiceNotKept({ voice }: { voice: VoiceInfo }) {
   const model = bubbleView(voice, { phase: "idle", progress: 0, rate: 1 }, false);
   if (model.notKept === undefined) return null;

@@ -121,7 +121,7 @@ import { mintClientState } from "./phone/client-state.ts";
 import type { PhoneTurn } from "./phone/desk.ts";
 import type { PhoneLine } from "./phone/line.ts";
 import type { ListenableCall, LiveCalls, RecordingEvent } from "./phone/live-calls.ts";
-import type { CollectedRecording, KeptPart } from "./phone/recordings.ts";
+import type { CollectedRecording, KeptPart, PartPlace } from "./phone/recordings.ts";
 import { TelnyxError, type TelnyxLine } from "./phone/telnyx.ts";
 import type { PhoneEvent } from "./phone/webhooks.ts";
 import type { RecordContext, RecordCopies } from "./sealed-store.ts";
@@ -2577,10 +2577,10 @@ export class CallsDesk implements LiveCalls {
   }
 
   /** A kept call's record changed (an ask's late answer): sealed again at its next version, here and at the backend. Nothing without keys. */
-  #rewriteRecord(callId: string, change: (record: KeptRecord) => KeptRecord): void {
+  #rewriteRecord(callId: string, change: (record: KeptRecord) => KeptRecord): boolean {
     const held = this.#sql.exec("SELECT version, waiting, sealed FROM call_records WHERE call_id = ?", callId).toArray()[0];
     if (held === undefined || held.waiting === 1 || !(held.sealed instanceof ArrayBuffer) || !this.#host.keys.holds("conversation")) {
-      return;
+      return false;
     }
     const version = Number(held.version);
     let record: KeptRecord | undefined;
@@ -2590,7 +2590,7 @@ export class CallsDesk implements LiveCalls {
       this.#host.failed(error);
     }
     if (record === undefined) {
-      return;
+      return false;
     }
     const ctx = recordContext(callId, version + 1);
     const sealed = this.#host.keys.seal(ctx, new TextEncoder().encode(JSON.stringify(change(record))));
@@ -2599,6 +2599,19 @@ export class CallsDesk implements LiveCalls {
       this.#host.copies?.put(ctx, sealed);
     });
     this.#host.sent();
+    return true;
+  }
+
+  partCut(callId: string, part: string, into: readonly PartPlace[]): boolean {
+    let isNamed = false;
+    const rewritten = this.#rewriteRecord(callId, (record) => {
+      isNamed = record.parts.some((each) => each.id === part);
+      const parts = record.parts.flatMap((each) =>
+        each.id === part ? into.map(({ id, blob, scope, offsetMs, lengthMs }) => ({ id, blob, scope, offsetMs, lengthMs })) : [each],
+      );
+      return { ...record, parts };
+    });
+    return rewritten && isNamed;
   }
 
   /** The turn or run that asked hears how the call went, in our words: the call's id and its outcome, and where what it found is. */

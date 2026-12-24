@@ -185,6 +185,11 @@ const SCHEMA = `
     state TEXT,
     PRIMARY KEY (kind, account)
   ) WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS peer_from_cloud (
+    kind TEXT NOT NULL CHECK (kind IN ('contact', 'muted')),
+    account BLOB NOT NULL,
+    PRIMARY KEY (kind, account)
+  ) WITHOUT ROWID;
 `;
 
 /** Makes the desk's tables where they aren't yet: the desk does at its start, and a test of what a package carries does without one. */
@@ -221,6 +226,10 @@ const REACH_KEY = `${PEER_KEY_PREFIX}reach`;
 const ROTATIONS_KEY = `${PEER_KEY_PREFIX}rotations`;
 /** The ids a relay counted toward the day's reach, so an item sent again after `stale_key` is one more call and no new item (the home spec, rule 78). */
 const REACH_IDS_KEY = `${PEER_KEY_PREFIX}reach_ids`;
+/** Set while this object is a relay that marked what the cloud Sylo before it held (`#markFromCloud`). */
+const FROM_CLOUD_KEY = `${PEER_KEY_PREFIX}from_cloud`;
+/** The keys a relay keeps beside `RELAY_PEER_TABLES` once the computer took the Sylo (the home spec, rule 13): the account's own as last read, the counts. */
+export const RELAY_PEER_KEYS: readonly string[] = [SELF_KEY, TOTALS_KEY, NOT_OPENED_KEY, REACH_KEY, REACH_IDS_KEY, ROTATIONS_KEY, FROM_CLOUD_KEY] as const;
 
 /** The most entries of a list (rule 45). */
 const MAX_ENTRIES = 5000;
@@ -611,6 +620,7 @@ export class PeersDesk {
     this.#sql = host.storage.sql;
     this.#kv = host.storage.kv;
     makePeerTables(this.#sql);
+    this.#markFromCloud();
     const records = new PeerRecords({ storage: host.storage, keys: host.keys, copies: host.copies });
     this.outbox = new PeersOutbox({
       storage: host.storage,
@@ -640,6 +650,33 @@ export class PeersDesk {
       lists: host.lists,
       tell: (frames) => host.tellCards(frames),
     });
+  }
+
+  /**
+   * As a cloud Sylo becomes its relay, the contacts and mutes it held are marked (the home spec, rule 77). No package carries them, so the computer begins with
+   * neither: until it names one, its lists leave that one standing here, and nothing of that contact is handed on, which it would answer `moved`. Back in the
+   * cloud the lists are the Sylo's own again, and the marks go.
+   */
+  #markFromCloud(): void {
+    const relay = this.#host.tunnel !== undefined;
+    if ((this.#kv.get(FROM_CLOUD_KEY) === true) === relay) {
+      return;
+    }
+    this.#host.storage.transactionSync(() => {
+      this.#sql.exec("DELETE FROM peer_from_cloud");
+      if (relay) {
+        this.#sql.exec("INSERT INTO peer_from_cloud (kind, account) SELECT 'contact', account FROM peer_contacts");
+        this.#sql.exec("INSERT INTO peer_from_cloud (kind, account) SELECT 'muted', account FROM peer_lists WHERE list = 'muted'");
+        this.#kv.put(FROM_CLOUD_KEY, true);
+      } else {
+        this.#kv.delete(FROM_CLOUD_KEY);
+      }
+    });
+  }
+
+  /** The computer named an account its cloud Sylo had as a contact or muted: from here on its word for it is the only one. */
+  #named(kind: "contact" | "muted", account: Uint8Array): void {
+    this.#sql.exec("DELETE FROM peer_from_cloud WHERE kind = ? AND account = ?", kind, blob(account));
   }
 
   // What is kept of the account's own.
@@ -2689,6 +2726,7 @@ export class PeersDesk {
         `SELECT seq FROM peer_items WHERE NOT EXISTS
           (SELECT 1 FROM peer_seen WHERE peer_seen.sender = peer_items.sender AND peer_seen.id = peer_items.id AND peer_seen.kept = 1)
           AND sender IN (SELECT account FROM peer_contacts WHERE state IN ('ok', 'ahead'))
+          AND sender NOT IN (SELECT account FROM peer_from_cloud WHERE kind = 'contact')
           AND NOT EXISTS (SELECT 1 FROM peer_handed WHERE peer_handed.sender = peer_items.sender AND peer_handed.id = peer_items.id
             AND (peer_handed.tunnel IS NOT NULL OR peer_handed.after > ?))
           ORDER BY seq`,
@@ -2860,6 +2898,9 @@ export class PeersDesk {
     };
     const result = await this.set(set);
     const account = account32(frame.account);
+    if (account !== undefined && frame.list !== "blocked") {
+      this.#named(frame.list === "muted" ? "muted" : "contact", account);
+    }
     // A contact the runtime adds is the runtime's word that it is `ok` until it says otherwise, whatever an answer marked it here before.
     if (result.ok === true && frame.list === "contacts" && frame.op === "add" && account !== undefined) {
       this.#setState(account, "ok");
@@ -2933,8 +2974,9 @@ export class PeersDesk {
   /**
    * The runtime's lists taken whole (the home spec, rule 77): every contact it names is kept with the pin it names, which the relay checks against its own chain
    * before it keeps one it didn't hold, and the state it names; a contact it doesn't name goes, a removed one among them; the muted list becomes its; and each
-   * account its blocked list names is blocked as a device's change. A block is never lifted here: only a device's single change and the relay's own read of
-   * the backend's list do that, so a snapshot can't open a window for a blocked sender. Nothing of it rests on an envelope.
+   * account its blocked list names is blocked as a device's change. What the cloud Sylo held and the computer never named stays (`#markFromCloud`). A block is
+   * never lifted here: only a device's single change and the relay's own read of the backend's list do that, so a snapshot can't open a window for a blocked
+   * sender. Nothing of it rests on an envelope.
    */
   async #takeSnapshot(): Promise<void> {
     // What was kept aside is read before anything is waited for, and the take gives up if it was dropped meanwhile (a tunnel's end, the next tunnel's
@@ -2950,16 +2992,18 @@ export class PeersDesk {
     this.rotated();
     const now = this.#host.now();
     this.#host.storage.transactionSync(() => {
-      for (const row of this.#sql.exec("SELECT account FROM peer_contacts").toArray()) {
+      this.#sql.exec("DELETE FROM peer_from_cloud WHERE (kind, account) IN (SELECT kind, account FROM peer_staged)");
+      const contacts = "SELECT account FROM peer_contacts WHERE account NOT IN (SELECT account FROM peer_from_cloud WHERE kind = 'contact')";
+      for (const row of this.#sql.exec(contacts).toArray()) {
         if (!named.has(encodeBase64url(bytes(row.account)))) {
           this.#sql.exec("DELETE FROM peer_contacts WHERE account = ?", blob(bytes(row.account)));
           this.#sql.exec("DELETE FROM peer_records WHERE account = ?", blob(bytes(row.account)));
         }
       }
-      this.#sql.exec("DELETE FROM peer_lists WHERE list = 'muted'");
+      this.#sql.exec("DELETE FROM peer_lists WHERE list = 'muted' AND account NOT IN (SELECT account FROM peer_from_cloud WHERE kind = 'muted')");
       // Each list to its bound: the muted list the snapshot's first `MAX_ENTRIES`; the blocks the relay holds all stay, and the snapshot's are added while
       // there is room, so a list past the bound lifts nothing.
-      const counts = { muted: 0, blocked: Number(this.#sql.exec("SELECT COUNT(*) AS n FROM peer_lists WHERE list = 'blocked' AND gone = 0").one().n) };
+      const counts = { muted: this.#count("peer_lists", "muted"), blocked: this.#count("peer_lists", "blocked") };
       for (const row of rows) {
         const account = bytes(row.account);
         if (row.kind === "contact") {

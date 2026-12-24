@@ -6,6 +6,7 @@ import { env } from "cloudflare:workers";
 import cryptoModule from "@sylo/crypto/sylo_crypto.wasm";
 import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { RENEW_ABOVE_BYTES } from "./core-memory.ts";
 import { buildKeySet, type KeyReleaseEnv, passStamp, redeem } from "./keyrelease.ts";
 import { syloStub } from "./sylo.ts";
 import { SyloKeys } from "./sylo-keys.ts";
@@ -60,6 +61,55 @@ describe("the keys for a pod copy", () => {
       expect(keys.liveFor("logins", { release: "some-task" })?.kind).toBe("sub");
       expect(keys.liveFor("profile")).toBeUndefined();
     });
+  });
+});
+
+describe("the memory a large call grew the core to", { timeout: 60_000 }, () => {
+  const ctx = { use: "record", scope: "core", kind: "memory", id: "m1", version: 1 } as const;
+  const large = new Uint8Array(2_000_000).fill(7);
+
+  it("is given back at the idle tail: the pinned chain stays, the activation is new, and a session signed for it opens what was sealed before", async () => {
+    await withKeys(async (keys, person) => {
+      const sealed = keys.seal(ctx, large);
+      const before = keys.activationKey;
+      const head = keys.pinnedHead();
+      expect(keys.giveBackMemory()).toBe(false);
+      keys.dropKeys();
+      expect(keys.giveBackMemory()).toBe(true);
+      expect(keys.memoryBytes).toBeLessThan(RENEW_ABOVE_BYTES);
+      expect(keys.pinnedHead()).toEqual(head);
+      expect(keys.activationKey).not.toBe(before);
+      const frame = person.session(keys.activationKey);
+      const bytes = (text: string) => decodeBase64url(text) ?? new Uint8Array();
+      expect(await keys.openSession(bytes(frame.intent), bytes(frame.sealedKeys), async () => person.heads)).toMatchObject({ ok: true });
+      const opened = keys.open(ctx, sealed);
+      expect([opened.length, opened.every((byte) => byte === 7)]).toEqual([large.length, true]);
+    }, false);
+  });
+
+  it("stays while nothing grew it, while a call's key is in use, and at a home whose ticket names the activation", async () => {
+    await withKeys((keys) => {
+      const before = keys.activationKey;
+      keys.dropKeys();
+      expect(keys.giveBackMemory()).toBe(false);
+      expect(keys.activationKey).toBe(before);
+    }, false);
+    await withKeys((keys) => {
+      const callKey = keys.createCallKey();
+      const checkpoint = keys.sealCallCheckpoint(callKey, "c1", new Uint8Array([1, 2]));
+      keys.seal(ctx, large);
+      keys.dropKeys();
+      expect(keys.giveBackMemory()).toBe(false);
+      expect(keys.openCallCheckpoint(callKey, "c1", checkpoint)).toEqual(new Uint8Array([1, 2]));
+      callKey.drop();
+      expect(keys.giveBackMemory()).toBe(true);
+    }, false);
+    await withKeys((keys) => {
+      keys.channelKey();
+      keys.seal(ctx, large);
+      keys.dropKeys();
+      expect(keys.giveBackMemory()).toBe(false);
+    }, false);
   });
 });
 

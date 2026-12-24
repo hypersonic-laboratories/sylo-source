@@ -25,8 +25,8 @@ describe("bubbleView", () => {
     expect(bubbleView({ ms: 3000, clip: "c1" }, idle, true).playable).toBe(false);
   });
 
-  it("says, once, that the recording could not be kept when your Sylo's store was full; the words were sent all the same", () => {
-    expect(bubbleView({ ms: 3000 }, idle, false).notKept).toBe("Couldn’t keep the recording. Your words were sent.");
+  it("says, once, that the recording was not kept, when your Sylo's store was full or a password was said in it; the words were sent all the same", () => {
+    expect(bubbleView({ ms: 3000 }, idle, false).notKept).toBe("The recording wasn’t kept. Your words were sent.");
     expect(bubbleView({ ms: 3000, clip: "c1" }, idle, false).notKept).toBeUndefined();
     expect(bubbleView({ ms: 3000, local: { phase: "sending" } }, idle, false).notKept).toBeUndefined();
     expect(bubbleView({ ms: 3000, local: { phase: "failed", code: "busy", again: true } }, idle, false).notKept).toBeUndefined();

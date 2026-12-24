@@ -38,6 +38,7 @@ import type { CardStore } from "@/core/vault/card-store";
 import type { PayCore } from "@/core/vault/pay-core";
 import type { SigninCore } from "@/core/vault/signin-core";
 import type { VaultCore } from "@/core/vault/vault-core";
+import type { RequestDeck } from "@/features/people/requests/request-deck";
 import type { CustomSource } from "@/features/settings/custom/custom-source";
 
 /**
@@ -135,6 +136,11 @@ export type SessionState = {
    * none in a companion, before this device is on the account, or where the build keeps no contacts.
    */
   links: People | undefined;
+  /**
+   * The requests and questions between the person and their contacts, as their cards (features/people/requests), once the chat is up and where the build keeps
+   * contacts; none in a companion. On a connection that doesn't speak them there are no cards.
+   */
+  requests: RequestDeck | undefined;
   /** This device's side of a sealed view of a task in the person's own Chrome (src/core/browser/sealed-device.ts); none until this device is on the account. */
   sealedView: SealedViewDevice | undefined;
   /** Pairing (src/core/pairing: useJoinPairing, useApprovePairing): joining through another device, and adding one once on the account. */
@@ -196,6 +202,7 @@ export const useSession = create<SessionState>()(() => ({
   feedback: undefined,
   people: undefined,
   links: undefined,
+  requests: undefined,
   sealedView: undefined,
   pairing: undefined,
   devices: undefined,

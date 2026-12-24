@@ -142,6 +142,32 @@ describe("deliver", () => {
     expect(taken).toEqual([`A:${TEAM_A}`, `B:${TEAM_B}`]);
   });
 
+  it("asks once more, of the object as it is then, when the Sylo starts again under the call; a second failure is the door's to log", async () => {
+    const a = await resolvePrincipal(message(), linked());
+    if (a === undefined) {
+      throw new Error("linked");
+    }
+    const asked: string[] = [];
+    const desks = (...answers: readonly (SlackDelivered | "gone")[]): (() => SyloDesk) => {
+      let next = 0;
+      return () => {
+        const answer = answers[next];
+        next += 1;
+        return {
+          slackDeliver: (sent) => {
+            asked.push(sent.eventId);
+            return answer === "gone" || answer === undefined ? Promise.reject(new Error("the object started again")) : Promise.resolve(answer);
+          },
+        };
+      };
+    };
+    expect(await deliver(a, envelope(a), desks("gone", "home"))).toBe("home");
+    expect(new Set(asked).size).toBe(1);
+    expect(asked).toHaveLength(2);
+    await expect(deliver(a, envelope(a), desks("gone", "gone", "taken"))).rejects.toThrow("started again");
+    expect(asked).toHaveLength(4);
+  });
+
   it("refuses an envelope that is not the principal's, and does not type-check without a principal", async () => {
     const principal = await resolvePrincipal(message(), linked());
     if (principal === undefined) {

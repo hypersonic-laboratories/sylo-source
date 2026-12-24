@@ -5,7 +5,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { constants } from "node:fs";
-import { chmod, type FileHandle, lstat, mkdir, mkdtemp, open, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { type FileHandle, lstat, mkdir, mkdtemp, open, readdir, readFile, rename, rm, unlink, writeFile } from "node:fs/promises";
 import { constants as os, tmpdir } from "node:os";
 import { join } from "node:path";
 import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
@@ -27,6 +27,7 @@ import {
   MAX_LISTED_COMPUTER_FILES,
 } from "@sylo/protocol/box/ops";
 import { CallEnded, cancelled, failed, type RunningCall, refused } from "./calls.ts";
+import { type Held, HeldFolder, holdFolder, type Way } from "./computer-folder.ts";
 import {
   BWRAP,
   builtJail,
@@ -161,11 +162,13 @@ export interface ComputerOptions {
   readonly bare?: boolean;
   /** A test's hook, called when a jail's folders are open and before bubblewrap starts, where a link could be put in a folder's place. */
   readonly opened?: () => Promise<void>;
+  /** A test's hook, called as each folder of ~/Sylo is held for a file's call, where a link could be put in its place. */
+  readonly held?: Held;
   readonly now?: () => number;
   /** Six lowercase hexadecimal digits for the ids of this broker's jobs; drawn at random without (rule 195). */
   readonly boot?: string;
   /** A test's own wait for a stream's next part and free bytes of the disk (rule 206). */
-  readonly streams?: Omit<StreamsOptions, "folder">;
+  readonly streams?: Omit<StreamsOptions, "folder" | "held">;
 }
 
 /** What comes in parts until the last: a run's code, or a file put in. The key is what every later part names as the first did. */
@@ -246,6 +249,7 @@ export class Computer {
   readonly #bwrap: string;
   readonly #jailMs: number;
   readonly #opened: (() => Promise<void>) | undefined;
+  readonly #held: Held | undefined;
   /** Whether this box can build jails, found by trying (`capability`) and kept once bubblewrap has said it cannot or can. */
   #capable: Promise<Capability> | undefined;
   #masked: Promise<"yes" | "no" | "unknown"> | undefined;
@@ -279,9 +283,10 @@ export class Computer {
     this.#bwrap = options.bwrap ?? BWRAP;
     this.#jailMs = options.jailMs ?? PROBE_MS;
     this.#opened = options.opened;
+    this.#held = options.held;
     this.#bare = options.bare === true;
     this.#boot = options.boot ?? randomBytes(3).toString("hex");
-    this.#streams = new Streams({ ...options.streams, folder: options.folder });
+    this.#streams = new Streams({ ...options.streams, folder: options.folder, held: options.held });
   }
 
   /** Carries out a call of the computer's line. */
@@ -296,7 +301,7 @@ export class Computer {
       case "computer_output":
         return partOf(this.#output, Number(call.args.part));
       case "computer_files":
-        return this.#files();
+        return this.#files(call);
       case "computer_put":
         return this.#putPart(call);
       case "computer_file":
@@ -728,9 +733,16 @@ export class Computer {
   }
 
   // Every regular file under ~/Sylo, never through a link, the first 100 by path that fit the answer, and how many more (rule 163).
-  async #files(): Promise<string> {
-    const root = Buffer.from(this.#folder);
-    const found = (await isFolder(root)) ? await regularFiles(root) : [];
+  async #files(call: RunningCall): Promise<string> {
+    // A walk goes on for no one once its call is over, and would hold the computer's line until it ended (rule 20).
+    const found = await regularFiles(this.#folder, { held: this.#held }, () => {
+      if (this.#now() >= call.deadline) {
+        throw failed("budget");
+      }
+      if (call.cancelled.aborted) {
+        throw cancelled();
+      }
+    });
     found.sort((a, b) => compareCodePoints(a.path, b.path));
     const files: ListedFile[] = [];
     // The answer's own words, `{"files":[],"more":` and a count, with room for the count's digits.
@@ -771,36 +783,30 @@ export class Computer {
     }
     this.#put = undefined;
     const sent = Buffer.concat(incoming.chunks);
-    const { bytes, kept, mode } = call.minor < COMPUTER_KEPT_PUT_MINOR ? { bytes: sent, kept: 0, mode: 0o644 } : await this.#withKeysOf(String(name), sent);
-    const staged = join(this.#folder, `${STAGED_PREFIX}${process.pid}-${this.#now()}`);
-    const moved = await mkdir(this.#folder, { recursive: true })
-      .then(() => this.#folderOf(String(name)))
-      .then(() => writeFile(staged, bytes, { mode, flag: "wx" }))
-      .then(() => (kept === 0 ? undefined : chmod(staged, mode)))
-      .then(() => rename(staged, join(this.#folder, String(name))))
-      .then(
-        () => true,
-        () => false,
-      );
-    if (!moved) {
-      await rm(staged, { force: true }).catch(() => undefined);
+    const write = async (folder: HeldFolder, file: string): Promise<number> => {
+      const { bytes, kept, mode } =
+        call.minor < COMPUTER_KEPT_PUT_MINOR ? { bytes: sent, kept: 0, mode: 0o644 } : await this.#withKeysOf(() => readRegular(folder, file), sent);
+      await this.#staged(bytes, mode, (staged) => rename(staged, folder.at(file)));
+      return kept;
+    };
+    const kept = await this.#inFolderOf(String(name), write, { make: true }).catch(() => {
       throw failed("failed");
-    }
+    });
     return JSON.stringify(call.minor < COMPUTER_KEPT_PUT_MINOR ? { put: sent.length } : { put: sent.length, kept });
   }
 
   /**
-   * `text` as it is written over the file `path`: where a read of that file showed a kept key's mark and the text has it as it stood, the key's own bytes go
-   * back (`keysBack`), and the file keeps its mode. Any other mark is text. A key goes back only into the file that holds it, and only where a read
-   * of the new one hides it whole: the beginning of one, hidden only at a file's end, would show with text after it.
+   * `text` as it is written over the file that `read` reads: where a read of that file showed a kept key's mark and the text has it as it stood, the
+   * key's own bytes go back (`keysBack`), and the file keeps its mode. Any other mark is text. A key goes back only into the file that holds it, and
+   * only where a read of the new one hides it whole: the beginning of one, hidden only at a file's end, would show with text after it.
    */
-  async #withKeysOf(path: string, text: Buffer): Promise<{ readonly bytes: Buffer; readonly kept: number; readonly mode: number }> {
+  async #withKeysOf(read: () => Promise<ReadFile>, text: Buffer): Promise<{ readonly bytes: Buffer; readonly kept: number; readonly mode: number }> {
     const asSent = { bytes: text, kept: 0, mode: 0o644 };
     if (this.#kept === undefined || !holdsMark(text)) {
       return asSent;
     }
     try {
-      const file = await this.#read(path);
+      const file = await read();
       const back = keysBack(file.bytes, await this.#hiddenIn(file.bytes), text);
       const all = withKeys(text, back);
       const isHidden = covered(await this.#hiddenIn(all.bytes), all.spans);
@@ -815,19 +821,42 @@ export class Computer {
     }
   }
 
-  // The folders on the way to a path of ~/Sylo, made where missing; a link on the way is no folder, so a put never leaves ~/Sylo through one.
-  async #folderOf(path: string): Promise<void> {
-    let place = this.#folder;
-    for (const part of path.split("/").slice(0, -1)) {
-      place = join(place, part);
-      await mkdir(place).catch((error: NodeJS.ErrnoException) => {
-        if (error.code !== "EEXIST") {
-          throw error;
+  /**
+   * `work` in the folder that holds the file `path` of ~/Sylo, given the file's name there. A link on the way is no folder, and the folder is held
+   * (`HeldFolder`), so whatever a program puts in a folder's place meanwhile, `work` stays in the one that was found; none is `not_found`.
+   */
+  async #inFolderOf<T>(path: string, work: (folder: HeldFolder, file: string) => Promise<T>, way: Way = {}): Promise<T> {
+    const names = path.split("/");
+    const file = names.pop() ?? "";
+    const folder = await holdFolder(this.#folder, names, { ...way, held: this.#held }).catch(() => {
+      throw refused("not_found");
+    });
+    try {
+      return await work(folder, file);
+    } finally {
+      await folder.close();
+    }
+  }
+
+  /** `bytes` in a new file of ~/Sylo of the mode `mode`, whole, for `move` to put in its place; it is gone after `move` when it was not moved. */
+  async #staged<T>(bytes: Uint8Array, mode: number, move: (staged: Buffer) => Promise<T>): Promise<T> {
+    const folder = await holdFolder(this.#folder, []);
+    try {
+      const staged = folder.at(`${STAGED_PREFIX}${process.pid}-${this.#now()}`);
+      const handle = await open(staged, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+      try {
+        try {
+          await handle.writeFile(bytes);
+          await handle.chmod(mode);
+        } finally {
+          await handle.close();
         }
-      });
-      if (!(await isFolder(Buffer.from(place)))) {
-        throw new Error("not a folder");
+        return await move(staged);
+      } finally {
+        await unlink(staged).catch(() => undefined);
       }
+    } finally {
+      await folder.close();
     }
   }
 
@@ -869,24 +898,21 @@ export class Computer {
 
   /** `edited` moved over the file it was made from, with that file's mode; false, and nothing changed, when something wrote the file since it was read. */
   async #replaced(path: string, file: ReadFile, edited: Uint8Array, call: RunningCall): Promise<boolean> {
-    const staged = join(this.#folder, `${STAGED_PREFIX}${process.pid}-${this.#now()}`);
-    try {
-      await writeFile(staged, edited, { mode: 0o600, flag: "wx" });
-      await chmod(staged, file.mode);
-      // Looked at last, with the new file whole beside it, so only the move is left between the look and the file's replacement.
-      const isSame = (await this.#read(path)).bytes.equals(file.bytes);
-      if (call.cancelled.aborted) {
-        throw cancelled();
-      }
-      if (isSame) {
-        await rename(staged, join(this.#folder, path));
-      }
-      return isSame;
-    } catch (error) {
+    const move = (staged: Buffer): Promise<boolean> =>
+      this.#inFolderOf(path, async (folder, name) => {
+        // Looked at last, with the new file whole beside it, so only the move is left between the look and the file's replacement.
+        const isSame = (await readRegular(folder, name)).bytes.equals(file.bytes);
+        if (call.cancelled.aborted) {
+          throw cancelled();
+        }
+        if (isSame) {
+          await rename(staged, folder.at(name));
+        }
+        return isSame;
+      });
+    return this.#staged(edited, file.mode, move).catch((error: unknown) => {
       throw error instanceof CallEnded ? error : failed("failed");
-    } finally {
-      await rm(staged, { force: true }).catch(() => undefined);
-    }
+    });
   }
 
   // A file taken (rule 165), kept whole for the parts that follow.
@@ -907,43 +933,37 @@ export class Computer {
   }
 
   // A regular file in ~/Sylo as it is on the disk, opened without following a link, neither its own nor a folder's on the way, read whole.
-  async #read(path: string): Promise<ReadFile> {
-    const parts = path.split("/");
-    let place = this.#folder;
-    if (!(await isFolder(Buffer.from(place)))) {
-      throw refused("not_found");
-    }
-    for (const folder of parts.slice(0, -1)) {
-      place = join(place, folder);
-      if (!(await isFolder(Buffer.from(place)))) {
-        throw refused("not_found");
-      }
-    }
-    const handle = await open(join(place, parts.at(-1) ?? ""), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(() => undefined);
-    if (handle === undefined) {
-      throw refused("not_found");
-    }
-    try {
-      const stat = await handle.stat();
-      if (!stat.isFile()) {
-        throw refused("not_found");
-      }
-      if (stat.size > MAX_COMPUTER_FILE_BYTES) {
-        throw failed("too_large");
-      }
-      const bytes = await handle.readFile();
-      // A file that grew between the size and the read is read no further than the most a file may be.
-      if (bytes.length > MAX_COMPUTER_FILE_BYTES) {
-        throw failed("too_large");
-      }
-      return { bytes, mode: stat.mode & 0o777 };
-    } finally {
-      await handle.close();
-    }
+  #read(path: string): Promise<ReadFile> {
+    return this.#inFolderOf(path, readRegular);
   }
 }
 
-/** A file of ~/Sylo as `#read` found it: its bytes, never sent on as they are, and its mode. */
+/** The regular file `name` of `folder` as it is on the disk, never a link's, read whole; `not_found` where there is none. */
+async function readRegular(folder: HeldFolder, name: string): Promise<ReadFile> {
+  const handle = await open(folder.at(name), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(() => undefined);
+  if (handle === undefined) {
+    throw refused("not_found");
+  }
+  try {
+    const stat = await handle.stat();
+    if (!stat.isFile()) {
+      throw refused("not_found");
+    }
+    if (stat.size > MAX_COMPUTER_FILE_BYTES) {
+      throw failed("too_large");
+    }
+    const bytes = await handle.readFile();
+    // A file that grew between the size and the read is read no further than the most a file may be.
+    if (bytes.length > MAX_COMPUTER_FILE_BYTES) {
+      throw failed("too_large");
+    }
+    return { bytes, mode: stat.mode & 0o777 };
+  } finally {
+    await handle.close();
+  }
+}
+
+/** A file of ~/Sylo as `readRegular` found it: its bytes, never sent on as they are, and its mode. */
 interface ReadFile {
   readonly bytes: Buffer;
   readonly mode: number;
@@ -981,29 +1001,76 @@ interface ListedFile {
   readonly size: number;
 }
 
-/** The regular files under `root`, never through a link, each by its path from there; no more than `MAX_LISTED_ENTRIES` entries looked at. */
-async function regularFiles(root: Buffer): Promise<ListedFile[]> {
+/** The longest path a listing goes down, which is the longest the system opens by name. */
+const MAX_LISTED_PATH = 4096;
+const SLASH = Buffer.from("/");
+
+/** A folder a listing is in: held, with the path that leads into it and the folders in it still to go to, the next one last. */
+interface Level {
+  readonly folder: HeldFolder;
+  readonly inside: Buffer;
+  readonly names: Buffer[];
+}
+
+/**
+ * The regular files under `sylo`, never through a link, each by its path from there; no more than `MAX_LISTED_ENTRIES` entries looked at. Each folder is
+ * opened once, from the one it is in, which is held only while it has more folders to go to: a chain of folders holds two at once, however deep.
+ * `goOn` is asked before each entry and throws where the call is over.
+ */
+async function regularFiles(sylo: string, way: Way, goOn: () => void): Promise<ListedFile[]> {
   const found: ListedFile[] = [];
-  const folders: Buffer[] = [Buffer.alloc(0)];
+  const levels: Level[] = [];
   let entries = 0;
-  for (let at = folders.shift(); at !== undefined && entries < MAX_LISTED_ENTRIES; at = folders.shift()) {
-    const listed = (await readdir(joined(root, at), { withFileTypes: true, encoding: "buffer" }).catch(() => [])).slice(0, MAX_LISTED_ENTRIES - entries);
-    entries += listed.length;
-    for (const entry of listed) {
-      const relative = at.length === 0 ? entry.name : Buffer.concat([at, Buffer.from("/"), entry.name]);
-      await take(entry, relative);
+  try {
+    const top = await holdFolder(sylo, [], way).catch(() => undefined);
+    if (top !== undefined) {
+      await lookIn(top, Buffer.alloc(0));
+    }
+    for (let level = levels.at(-1); level !== undefined && entries < MAX_LISTED_ENTRIES; level = levels.at(-1)) {
+      await next(level);
+    }
+    return found;
+  } finally {
+    await Promise.all(levels.map((level) => level.folder.close()));
+  }
+
+  /** Goes into the next folder of `level`, and lets go of `level` when that was its last. One that is gone, or has a link in its place, is passed over. */
+  async function next(level: Level): Promise<void> {
+    goOn();
+    const name = level.names.pop();
+    const folder = name === undefined ? undefined : await HeldFolder.open(level.folder.at(name)).catch(() => undefined);
+    if (level.names.length === 0) {
+      levels.pop();
+      await level.folder.close();
+    }
+    if (name !== undefined && folder !== undefined) {
+      const inside = Buffer.concat([level.inside, name, SLASH]);
+      await lookIn(folder, inside);
+      await way.held?.(inside.toString().slice(0, -1));
     }
   }
-  return found;
 
-  async function take(entry: { isDirectory(): boolean; isFile(): boolean }, relative: Buffer): Promise<void> {
-    if (entry.isDirectory()) {
-      folders.push(relative);
+  /** Notes the files of `folder`, and the folders in it for later, by name: what is past the entries looked at is then what the answer names last. */
+  async function lookIn(folder: HeldFolder, inside: Buffer): Promise<void> {
+    const names: Buffer[] = [];
+    levels.push({ folder, inside, names });
+    const listed = (await readdir(Buffer.from(folder.here), { withFileTypes: true, encoding: "buffer" }).catch(() => [])).slice(
+      0,
+      MAX_LISTED_ENTRIES - entries,
+    );
+    entries += listed.length;
+    for (const entry of listed) {
+      goOn();
+      const path = Buffer.concat([inside, entry.name]);
+      if (entry.isDirectory() && sylo.length + path.length < MAX_LISTED_PATH) {
+        names.push(entry.name);
+      }
+      const size = entry.isFile() ? await sizeOf(folder.at(entry.name)) : undefined;
+      if (size !== undefined) {
+        found.push({ path: new TextDecoder().decode(path), size });
+      }
     }
-    const size = entry.isFile() ? await sizeOf(joined(root, relative)) : undefined;
-    if (size !== undefined) {
-      found.push({ path: new TextDecoder().decode(relative), size });
-    }
+    names.sort((a, b) => Buffer.compare(b, a));
   }
 }
 
@@ -1044,18 +1111,6 @@ function killGroup(child: ChildProcess | undefined): void {
   } catch {
     // The group is gone already.
   }
-}
-
-/** Whether `path` is a folder itself, not a link to one. */
-function isFolder(path: Buffer): Promise<boolean> {
-  return lstat(path).then(
-    (stat) => stat.isDirectory(),
-    () => false,
-  );
-}
-
-function joined(root: Buffer, relative: Buffer): Buffer {
-  return relative.length === 0 ? root : Buffer.concat([root, Buffer.from("/"), relative]);
 }
 
 function compareCodePoints(a: string, b: string): number {

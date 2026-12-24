@@ -8,7 +8,7 @@ import type { ListedRoutine, RoutineCardFrame, Schedule } from "@sylo/protocol/c
 import type { RoutineAllowance } from "@sylo/protocol/client/routine-allow";
 import type { RoutineAsk, RoutineSigned, TaskAsk } from "../device/app-device.ts";
 import { type FetchFn, proveRequest } from "../device/enroll.ts";
-import { appendIntent, type LoggingDevice } from "../device/unlock-log.ts";
+import { appendIntent, type LoggingDevice, type UnlockLogTarget } from "../device/unlock-log.ts";
 import type { DeviceStore } from "../platform/device-store.ts";
 import { isLookShaped } from "./look.ts";
 
@@ -59,7 +59,9 @@ export interface RoutineTarget {
   /** Where this device keeps the intents it signed and the cancel statements it sent. */
   readonly store: DeviceStore;
   /** Told the `seq` and hash of each Unlock Log entry the backend took (backend API spec, rule 71). */
-  readonly kept?: (account: Uint8Array, entry: { readonly seq: number; readonly hash: Uint8Array }) => void;
+  readonly kept?: UnlockLogTarget["kept"];
+  /** This device's log pin, which each entry it logs carries (backend API spec, rule 75). */
+  readonly pin?: UnlockLogTarget["pin"];
   readonly fetch?: FetchFn;
   readonly now?: () => number;
 }
@@ -199,6 +201,7 @@ export function routineDevice(open: () => Promise<RoutineSigner | undefined>, ta
       fetch: send,
       now,
       ...(target.kept === undefined ? {} : { kept: target.kept }),
+      ...(target.pin === undefined ? {} : { pin: target.pin }),
     };
     // The log entry is a record, never a gate: a failure holds nothing back.
     await appendIntent(logTarget, device, intent).catch(() => 0);

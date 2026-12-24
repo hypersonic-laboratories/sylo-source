@@ -2,6 +2,7 @@
 //! give it, which it reads and writes the person's records and blobs with (backend API spec, rules 32 to 34 and 53).
 
 use sylo_crypto_core::backup::RestoreTarget;
+use sylo_crypto_core::chain::Chain;
 use sylo_crypto_core::envelope::Header;
 use sylo_crypto_core::keyring::{Keyring, Source};
 use sylo_crypto_core::keys::Activation;
@@ -9,10 +10,11 @@ use sylo_crypto_core::make::{self, ActivationRequestFields};
 use sylo_crypto_core::object::{self, Intent, ObjectType, ScopeKey};
 use sylo_crypto_core::pod;
 use sylo_crypto_core::random::Random;
+use sylo_crypto_core::recording::Cut;
 use sylo_crypto_core::verify;
 
 use super::chain::intent_results;
-use super::{Args, Fault, Object, State, Sylo, misuse, results, unknown};
+use super::{Args, Fault, Object, State, Sylo, int, misuse, results, unknown};
 use crate::tape::Tape;
 
 fn scopes(keys: &[ScopeKey]) -> Tape {
@@ -66,6 +68,19 @@ pub(super) fn dispatch(operation: &str, args: Args<'_>, state: &mut State, rando
         }
         _ => with_chain(operation, args, state, random),
     }
+}
+
+/// Some of a recording part's segments made a part of their own (crypto objects spec, rule 173): their audio never leaves the core.
+fn cut_part(sylo: &Sylo, chain: &Chain, args: Args<'_>, random: &mut dyn Random) -> Result<Tape, Fault> {
+    let cut = Cut { part: args.array_of("part")?, head: args.bytes("head")?, data: args.bytes("data")?, first: args.uint("first")?, most: args.uint("most")? };
+    let made = sylo.keyring.cut_part(chain, args.text("call")?, &cut, args.uint("now")?, random)?;
+    Ok(results([
+        ("part", Tape::bytes(&made.part)),
+        ("bytes", Tape::Bytes(made.bytes)),
+        ("audio", int(made.audio)?),
+        ("segments", int(made.segments)?),
+        ("used", int(made.used)?),
+    ]))
 }
 
 /// The operations that need a kept chain as well as the activation.
@@ -164,6 +179,7 @@ fn with_chain(operation: &str, args: Args<'_>, state: &mut State, random: &mut d
             let wrapped = sylo.keyring.rewrap_backup(chain, args.bytes("header")?, args.array_of("backup")?, to, args.uint("now")?, random)?;
             Ok(results([("header", Tape::Bytes(wrapped))]))
         }
+        "activation.cut_part" => cut_part(sylo, chain, args, random),
         "activation.rewrap" => {
             super::root::own_calls_only(args.text("scope")?)?;
             let moved = sylo.keyring.rewrap(chain, args.text("scope")?, &args.cbor_map("ctx")?, args.bytes("envelope")?, args.uint("now")?, random)?;

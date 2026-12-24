@@ -1,5 +1,6 @@
-// What the bench's dev routes need of your Sylo beyond its desks (`/dev/clock`, `/dev/recalled`): the clock a local run sets to a memory set's day, and a ring
-// of what memory returned in the last turns, by note id alone, kept in the object's storage. Both exist only where the dev routes do; neither holds a word of the person's.
+// What the bench's dev routes need of your Sylo beyond its desks (`/dev/clock`, `/dev/recalled`, `/dev/looks`): the clock a local run sets to a memory set's day, a
+// ring of what memory returned in the last turns, by note id alone, and which page each browser look pictured, hashed, once the bench asks; all kept in the
+// object's storage. They exist only where the dev routes do; none holds a word of the person's.
 import { dayInZone } from "@sylo/cli/note-dates";
 import type { Note } from "@sylo/loop/store";
 
@@ -179,4 +180,112 @@ export function recalledNotes(notes: readonly Note[]): RecalledNote[] {
     const quotes = (note.sources ?? []).flatMap((ref) => (ref.quote === undefined || ref.quote === "" ? [] : [ref.quote])).slice(0, RECALL_NOTE_QUOTES);
     return { id: note.id, quotes, ...(note.day === undefined ? {} : { day: note.day }) };
   });
+}
+
+/** Where the pages the browser's looks pictured are kept (local and staging, once the bench asked): an idle object sleeps between a run's steps. */
+export const LOOK_PAGES_KEY = "dev.look_pages";
+/** The most looks kept (the bench's `MAX_LOOKS_SEEN`), and the most addresses one ask names. */
+export const LOOK_PAGES_MAX = 1000;
+const NAMED_PAGES_MAX = 100;
+
+/** `/dev/looks`'s body: the addresses of the task's own pages to hash beside the looks, none among them; anything else is malformed. */
+export function readLooksAsk(body: string): { readonly pages: readonly string[] } | "malformed" {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return "malformed";
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed) || Object.keys(parsed).join() !== "pages") {
+    return "malformed";
+  }
+  const pages: unknown = Reflect.get(parsed, "pages");
+  const addresses = Array.isArray(pages) && pages.length <= NAMED_PAGES_MAX && pages.every((page) => typeof page === "string" && pageAt(page) !== undefined);
+  return addresses ? { pages: pages as string[] } : "malformed";
+}
+
+/** The box writes a mark in brackets over a part of an address it hides and ends one it cuts with an ellipsis: with either in it, the path isn't the page's own. */
+const NOT_WHOLE = /[[\]…]/u;
+
+/** The page an address is of: its origin and path, without the query, the fragment and a trailing slash; undefined where the address doesn't say it whole. */
+export function pageAt(address: string | undefined): string | undefined {
+  const written = address?.split(/[?#]/u, 1)[0];
+  if (written === undefined || NOT_WHOLE.test(written) || !URL.canParse(written)) {
+    return undefined;
+  }
+  const url = new URL(written);
+  return `${url.protocol}//${url.host}${url.pathname.replace(/\/+$/u, "")}`;
+}
+
+/** One picture the browser gave: when, and its page hashed, or null where the page can't be told. */
+export interface PagePictured {
+  readonly at: string;
+  readonly page: string | null;
+}
+
+interface KeptLooks {
+  readonly salt: string;
+  readonly looks: readonly PagePictured[];
+  readonly truncated: boolean;
+}
+
+function keptLooks(held: unknown): KeptLooks | undefined {
+  const kept = typeof held === "object" && held !== null ? (held as Partial<KeptLooks>) : {};
+  return typeof kept.salt === "string" && Array.isArray(kept.looks) && typeof kept.truncated === "boolean" ? (kept as KeptLooks) : undefined;
+}
+
+const hex = (bytes: Uint8Array): string => Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+
+/**
+ * Which page each browser look pictured, from the moment the bench asks (`begin`); before that nothing is kept, so an account no run is on has none. A path alone
+ * hashed can be guessed back (sign-in pages and small ids are few), so each run's hashes take a random salt made here, which no answer gives out: whoever
+ * reads the run's record can compare its pages and try no address against them. The bench hands its task's own pages to `begin` and gets them hashed.
+ */
+export class LookPages {
+  readonly #keep: RingKeep;
+
+  constructor(keep: RingKeep) {
+    this.#keep = keep;
+  }
+
+  /** Starts over with a new salt, and answers `pages` hashed with it, in their order. */
+  async begin(pages: readonly string[]): Promise<string[]> {
+    const salt = hex(crypto.getRandomValues(new Uint8Array(32)));
+    const hashed = await Promise.all(pages.map((page) => hashOf(salt, pageAt(page) ?? "")));
+    this.#keep.put(LOOK_PAGES_KEY, { salt, looks: [], truncated: false } satisfies KeptLooks);
+    return hashed;
+  }
+
+  get recording(): boolean {
+    return keptLooks(this.#keep.get(LOOK_PAGES_KEY)) !== undefined;
+  }
+
+  /** A look gave a picture of the tab that was at `before` as it was asked and at `after` once it was given: the page is known only where the two are one. */
+  async pictured(before: string | undefined, after: string | undefined, at: number = Date.now()): Promise<void> {
+    const salt = keptLooks(this.#keep.get(LOOK_PAGES_KEY))?.salt;
+    if (salt === undefined) {
+      return;
+    }
+    const was = pageAt(before);
+    const page = was === undefined || was !== pageAt(after) ? null : await hashOf(salt, was);
+    // Read again after the hash: another task's look may have been kept meanwhile, or a new run begun.
+    const kept = keptLooks(this.#keep.get(LOOK_PAGES_KEY));
+    if (kept?.salt !== salt) {
+      return;
+    }
+    const full = kept.looks.length >= LOOK_PAGES_MAX;
+    const looks = full ? kept.looks : [...kept.looks, { at: new Date(at).toISOString(), page }];
+    this.#keep.put(LOOK_PAGES_KEY, { salt, looks, truncated: kept.truncated || full } satisfies KeptLooks);
+  }
+
+  /** The looks since `begin`, oldest first, never the salt; undefined where the bench asked for none. */
+  seen(): { readonly looks: readonly PagePictured[]; readonly truncated: boolean } | undefined {
+    const kept = keptLooks(this.#keep.get(LOOK_PAGES_KEY));
+    return kept === undefined ? undefined : { looks: kept.looks, truncated: kept.truncated };
+  }
+}
+
+async function hashOf(salt: string, page: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${salt}\n${page}`));
+  return hex(new Uint8Array(digest)).slice(0, 16);
 }

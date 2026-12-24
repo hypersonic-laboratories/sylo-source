@@ -63,7 +63,6 @@ import { dropEarlyOpen } from "@/core/device/early-open";
 import type { FetchFn } from "@/core/device/enroll";
 import { retireInterimDevice } from "@/core/device/interim";
 import { watchDeviceMaking } from "@/core/device/making";
-import { alertTapped } from "@/core/device/peers-release";
 import { keptAsked, linkRemoteGrant } from "@/core/device/remote-grant";
 import { type RotationStake, type ThisDevice, thisDevice } from "@/core/device/this-device";
 import { linkDevices } from "@/core/devices/link";
@@ -96,6 +95,7 @@ import { ContactsClient } from "@/core/people/contacts-client";
 import { createPeople } from "@/core/people/people";
 import { photoShelf } from "@/core/people/photo-shelf";
 import { startPinKeeper } from "@/core/people/pin-keeper";
+import { RequestsClient } from "@/core/people/requests-client";
 import { blocksTellSylo } from "@/core/people/told-blocks";
 import {
   deviceStore,
@@ -150,6 +150,8 @@ import { desktopClickLink } from "@/features/notify/desktop-notices";
 import { linkGreeting } from "@/features/onboarding/greeting";
 import { ASKED_ROUTE, DEVICES_ROUTE } from "@/features/pairing/here";
 import { heardOnDesktop, joinAsk } from "@/features/pairing/join-ask";
+import { createRequestDeck } from "@/features/people/requests/request-deck";
+import { peopleTapped } from "@/features/people/requests/request-open";
 import { useActivity } from "@/features/settings/activity/store";
 import { customCore } from "@/features/settings/custom/use-custom-core";
 import { linkDownload } from "@/features/settings/data/live-download";
@@ -297,7 +299,7 @@ class SessionOwner {
    * routes are up, and waits for them (core/notifications/tap-routing.ts). The layout's bridge says when the routes are up.
    */
   readonly taps = new TapRouting((kind, link) => {
-    alertTapped(kind, () => this.chatRef.current?.answerPeers());
+    peopleTapped(kind, () => this.chatRef.current?.answerPeers());
     // a link the activity's record told (core/links/held-link.ts): its target opens once, whichever channel heard it first
     const route = link === undefined ? undefined : routeNotice(link, (target) => useOpenMessage.getState().open(target));
     router.navigate((route ?? TAPPED_ROUTES[tappedPlace(kind)]) as Href);
@@ -1272,6 +1274,17 @@ function accountBody(h: Hooks, o: SessionOwner, install: Install) {
     });
   }, [isSignedIn, isOnAccount, sessions, device, isCompanion, endpoints, store, chat]);
   useEffect(() => links?.start(), [links]);
+  // the requests and questions between two people, as cards in the main chat (features/people/requests): held for as long as the chat's connection is this session's
+  const reportEnv = endpoints.ok ? endpoints.value.env : undefined;
+  const requests = useMemo(
+    () =>
+      contacts !== undefined && chat !== undefined && reportEnv !== undefined
+        ? createRequestDeck(new RequestsClient(chat), contacts, { reader: () => openCrypto(reportEnv) })
+        : undefined,
+    [chat, contacts, reportEnv],
+  );
+  useEffect(() => (requests === undefined ? undefined : () => requests.dispose()), [requests]);
+  useEffect(() => (requests === undefined || links === undefined ? undefined : requests.withPeople(links)), [requests, links]);
   // this device's side of a sealed view of a task in the person's own Chrome: made once this device is on the account
   const [deviceSealedView, setSealedView] = useState<SealedViewDevice | undefined>(undefined);
   // a browser's web login watches the person's own Chrome as well: its session key signs the offer under its grant (core/companion/view-device.ts)
@@ -1490,6 +1503,7 @@ function accountBody(h: Hooks, o: SessionOwner, install: Install) {
       feedback,
       people,
       links,
+      requests,
       sealedView,
       pairing,
       devices,
@@ -1535,6 +1549,7 @@ function accountBody(h: Hooks, o: SessionOwner, install: Install) {
     feedback,
     people,
     links,
+    requests,
     sealedView,
     pairing,
     devices,

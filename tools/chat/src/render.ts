@@ -139,9 +139,17 @@ function dreamLine(event: Extract<ChatEvent, { kind: "dream_answer" }>): string 
   return event.outcome === "gone" ? "the card was no longer open" : `the card was ${event.outcome}`;
 }
 
-/** The events of the route between two people's Sylos (capability `contacts`, rules 1112 to 1115). */
-type RouteEvent = Extract<ChatEvent, { kind: "contacts" | "contacts_page" | "contacts_result" | "peer_result" | "peer_item" | "peer_items" }>;
-const ROUTE_KINDS: ReadonlySet<ChatEvent["kind"]> = new Set(["contacts", "contacts_page", "contacts_result", "peer_result", "peer_item", "peer_items"]);
+/** The events of the route between two people's Sylos (capabilities `contacts` and `requests`, rules 1112 to 1115 and 1170 to 1174). */
+type RouteEvent = Extract<ChatEvent, { kind: "contacts" | "contacts_page" | "contacts_result" | "peer_result" | "peer_item" | "peer_items" | "requests" }>;
+const ROUTE_KINDS: ReadonlySet<ChatEvent["kind"]> = new Set([
+  "contacts",
+  "contacts_page",
+  "contacts_result",
+  "peer_result",
+  "peer_item",
+  "peer_items",
+  "requests",
+]);
 
 function isRouteEvent(event: ChatEvent): event is RouteEvent {
   return ROUTE_KINDS.has(event.kind);

@@ -7,6 +7,18 @@ msgstr ""
 "X-Generator: @lingui/cli\n"
 "Language: es\n"
 
+#: src/features/people/requests/request-words.ts
+msgid "“{text}”"
+msgstr "“{text}”"
+
+#: src/features/people/report.ts
+msgid "“On it”"
+msgstr "“Me encargo”"
+
+#: src/features/people/report.ts
+msgid "“Seen”"
+msgstr "“Visto”"
+
 #: src/features/people/sharing-words.ts
 msgid "{count, plural, one {# invite} other {# invites}}"
 msgstr "{count, plural, one {# invitación} other {# invitaciones}}"
@@ -23,9 +35,33 @@ msgstr "{day}, de tu información personal"
 msgid "{name} accepted"
 msgstr "{name} aceptó"
 
+#: src/features/people/requests/request-words.ts
+msgid "{name} answered"
+msgstr "{name} respondió"
+
+#: src/features/people/requests/request-words.ts
+msgid "{name} answered “On it”"
+msgstr "{name} respondió “Me encargo”"
+
+#: src/features/people/requests/request-words.ts
+msgid "{name} answered “Seen”"
+msgstr "{name} respondió “Visto”"
+
+#: src/features/people/requests/request-words.ts
+msgid "{name} asked you a question"
+msgstr "{name} te hizo una pregunta"
+
 #: src/features/people/invite-words.ts
 msgid "{name} invited you"
 msgstr "{name} te invitó"
+
+#: src/features/people/requests/request-words.ts
+msgid "{name} sent you a request"
+msgstr "{name} te envió una solicitud"
+
+#: src/features/people/requests/request-words.ts
+msgid "{name} sent you a request. Update Sylo to read it."
+msgstr "{name} te envió una solicitud. Actualiza Sylo para leerla."
 
 #: src/features/people/people-words.ts
 msgid "{name} was blocked"
@@ -39,17 +75,45 @@ msgstr "Eliminaste a {name}"
 msgid "{name} was removed and can’t reach you"
 msgstr "Eliminaste a {name} y ya no puede contactarte"
 
+#: src/features/people/requests/request-words.ts
+msgid "{name} withdrew it"
+msgstr "{name} la retiró"
+
 #: src/features/people/people-words.ts
 msgid "{name}’s keys don’t match. Remove them and connect again."
 msgstr "Las llaves de {name} no coinciden. Elimínalo y vuelvan a conectarse."
+
+#: src/features/people/requests/request-words.ts
+msgid "{name}’s request"
+msgstr "Solicitud de {name}"
 
 #: src/features/people/people-words.ts
 msgid "{word}, only you see this"
 msgstr "{word}, solo tú lo ves"
 
+#: src/features/people/requests/request-words.ts
+msgid "A contact"
+msgstr "Un contacto"
+
+#: src/features/people/requests/request-words.ts
+msgid "A contact asked you a question"
+msgstr "Un contacto te hizo una pregunta"
+
 #: src/features/people/people-words.ts
 msgid "A contact can check it’s really you by comparing this code with the one they see."
 msgstr "Un contacto puede comprobar que eres tú comparando este código con el que ve."
+
+#: src/features/people/requests/request-words.ts
+msgid "A contact sent you a request"
+msgstr "Un contacto te envió una solicitud"
+
+#: src/features/people/requests/request-words.ts
+msgid "A contact sent you a request. Update Sylo to read it."
+msgstr "Un contacto te envió una solicitud. Actualiza Sylo para leerla."
+
+#: src/features/people/requests/request-words.ts
+msgid "A contact’s request"
+msgstr "Solicitud de un contacto"
 
 #: src/features/people/people-words.ts
 msgid "Accept invites on your phone. Here you can see who you’re connected to."
@@ -63,6 +127,10 @@ msgstr "Agregar una nota (opcional)"
 msgid "Add a photo"
 msgstr "Añadir una foto"
 
+#: src/features/people/requests/request-words.ts
+msgid "Add to To Do"
+msgstr "Agregar a Por hacer"
+
 #: src/features/people/people-words.ts
 msgid "Add your birthday in Personal info first."
 msgstr "Primero agrega tu cumpleaños en Información personal."
@@ -70,6 +138,14 @@ msgstr "Primero agrega tu cumpleaños en Información personal."
 #: src/features/people/people-words.ts
 msgid "Add your name."
 msgstr "Agrega tu nombre."
+
+#: src/features/people/requests/request-words.ts
+msgid "Added to To Do"
+msgstr "Agregado a Por hacer"
+
+#: src/features/people/requests/request-words.ts
+msgid "Agree to the updated Terms first, then send it again."
+msgstr "Primero acepta los Términos actualizados y luego envíala de nuevo."
 
 #: src/features/people/people-words.ts
 msgid "Agree to the updated Terms first. Open Sylo again to see them."
@@ -91,13 +167,37 @@ msgstr "Una invitación funciona una vez y vence en 7 días. Compártela solo co
 msgid "An invite you joined is no longer valid."
 msgstr "Una invitación a la que te uniste ya no es válida."
 
+#: src/features/people/requests/request-words.ts
+msgid "Another answer to this is on its way."
+msgstr "Ya se está enviando otra respuesta."
+
 #: src/features/people/people-words.ts
 msgid "Another of your devices changed this just now. Try again."
 msgstr "Otro de tus dispositivos lo cambió hace un momento. Inténtalo de nuevo."
 
+#: src/features/people/requests/request-words.ts
+msgid "Answers “On it”"
+msgstr "Responde “Me encargo”"
+
+#: src/features/people/requests/request-words.ts
+msgid "Answers “Seen”"
+msgstr "Responde “Visto”"
+
+#: src/features/people/requests/request-words.ts
+msgid "Answers {name} “On it”"
+msgstr "Le responde a {name} “Me encargo”"
+
+#: src/features/people/requests/request-words.ts
+msgid "Answers {name} “Seen”"
+msgstr "Le responde a {name} “Visto”"
+
 #: src/features/people/report.ts
 msgid "Anything not covered above"
 msgstr "Cualquier otra cosa no cubierta arriba"
+
+#: src/features/people/requests/request-words.ts
+msgid "Asked you a question · {time}"
+msgstr "Te hizo una pregunta · {time}"
 
 #: src/features/people/sharing-words.ts
 msgid "Asks before anything changes"
@@ -116,6 +216,7 @@ msgid "Birthday"
 msgstr "Cumpleaños"
 
 #: src/features/people/people-words.ts
+msgctxt "stop a person from reaching you"
 msgid "Block"
 msgstr "Bloquear"
 
@@ -145,6 +246,7 @@ msgstr "No se puede conectar con Sylo. Revisa tu conexión e inténtalo de nuevo
 #: src/features/people/page-link-words.ts
 #: src/features/people/people-words.ts
 #: src/features/people/report.ts
+#: src/features/people/requests/request-words.ts
 msgid "Cancel"
 msgstr "Cancelar"
 
@@ -180,6 +282,10 @@ msgstr "Comprobar que es {name}"
 msgid "Checking the invite"
 msgstr "Revisando la invitación"
 
+#: src/features/people/requests/request-words.ts
+msgid "Choose a later time."
+msgstr "Elige una hora más tarde."
+
 #: src/features/people/page-link-words.ts
 msgid "Choose a person page in your Mepedia"
 msgstr "Elige una página de persona en tu Mepedia"
@@ -208,6 +314,22 @@ msgstr "Contactos"
 msgid "Continue"
 msgstr "Continuar"
 
+#: src/features/people/requests/request-words.ts
+msgid "Couldn’t send"
+msgstr "No se pudo enviar"
+
+#: src/features/people/requests/request-words.ts
+msgid "Couldn’t send “On it”"
+msgstr "No se pudo enviar “Me encargo”"
+
+#: src/features/people/requests/request-words.ts
+msgid "Couldn’t send “Seen”"
+msgstr "No se pudo enviar “Visto”"
+
+#: src/features/people/requests/request-words.ts
+msgid "Couldn’t send your reply"
+msgstr "No se pudo enviar tu respuesta"
+
 #: src/features/people/invite-words.ts
 #: src/features/people/report.ts
 msgid "Done"
@@ -221,6 +343,14 @@ msgstr "Editar"
 msgid "Edit your card"
 msgstr "Editar tu tarjeta"
 
+#: src/features/people/requests/request-words.ts
+msgid "Expired"
+msgstr "Venció"
+
+#: src/features/people/requests/request-words.ts
+msgid "Expired with no answer"
+msgstr "Venció sin respuesta"
+
 #: src/features/people/people-words.ts
 msgid "Family"
 msgstr "Familia"
@@ -228,6 +358,10 @@ msgstr "Familia"
 #: src/features/people/people-words.ts
 msgid "Friends"
 msgstr "Amigos"
+
+#: src/features/people/report.ts
+msgid "Getting what was sent. If you send now, it isn’t included."
+msgstr "Obteniendo lo que se envió. Si envías ahora, no se incluye."
 
 #: src/features/people/InviteLinkScreen.tsx
 msgid "Groups are coming"
@@ -252,6 +386,18 @@ msgstr "¿De qué conoces a {name}?"
 #: src/features/people/invite-words.ts
 msgid "How you know {name}"
 msgstr "Cómo conoces a {name}"
+
+#: src/features/people/requests/request-words.ts
+msgid "In a week"
+msgstr "En una semana"
+
+#: src/features/people/requests/request-words.ts
+msgid "In an hour"
+msgstr "En una hora"
+
+#: src/features/people/report.ts
+msgid "Include what was sent"
+msgstr "Incluir lo que se envió"
 
 #: src/features/people/report.ts
 msgid "Insults, pressure or contact you don’t want"
@@ -289,6 +435,10 @@ msgstr "¿Es a quien invitaste? Si no, se elimina y no podrá contactarte."
 #: src/features/people/people-words.ts
 msgid "It changes when either of you locks a device out."
 msgstr "Cambia cuando cualquiera de los dos bloquea el acceso de un dispositivo."
+
+#: src/features/people/requests/request-words.ts
+msgid "It was withdrawn"
+msgstr "Se retiró"
 
 #: src/features/people/people-words.ts
 msgid "It’s too late for Not them now. Open them to remove or block them."
@@ -392,6 +542,14 @@ msgstr "Crea un enlace de invitación y abre el menú para compartir"
 msgid "Mepedia"
 msgstr "Mepedia"
 
+#: src/features/people/requests/request-words.ts
+msgid "More"
+msgstr "Más"
+
+#: src/features/people/requests/request-words.ts
+msgid "Mute"
+msgstr "Silenciar"
+
 #: src/features/people/people-words.ts
 msgid "My card"
 msgstr "Mi tarjeta"
@@ -399,6 +557,14 @@ msgstr "Mi tarjeta"
 #: src/features/people/people-words.ts
 msgid "Name"
 msgstr "Nombre"
+
+#: src/features/people/requests/request-words.ts
+msgid "No alerts from them. They aren’t told."
+msgstr "Sin alertas de su parte. No se le avisa."
+
+#: src/features/people/requests/request-words.ts
+msgid "No longer open"
+msgstr "Ya no está abierta"
 
 #: src/features/people/PeopleScreen.tsx
 msgid "No one yet."
@@ -416,8 +582,13 @@ msgstr "Cuando bloqueas a alguien, esa persona no recibe ningún aviso."
 msgid "Nobody is told. Your Mepedia pages stay. People can invite you again. They keep the card they last saw."
 msgstr "No se avisa a nadie. Tus páginas de Mepedia se quedan. Pueden volver a invitarte. Conservan la última tarjeta que vieron."
 
+#: src/features/people/report.ts
+msgid "Not everything fits. Only what’s listed here goes."
+msgstr "No cabe todo. Solo se envía lo que aparece aquí."
+
 #: src/features/people/invite-words.ts
 #: src/features/people/InviteLinkScreen.tsx
+#: src/features/people/requests/request-words.ts
 msgid "Not now"
 msgstr "Ahora no"
 
@@ -499,6 +670,10 @@ msgstr "Invitaciones abiertas"
 msgid "Open Sylo on your other device to finish setting up."
 msgstr "Abre Sylo en tu otro dispositivo para terminar la configuración."
 
+#: src/features/people/requests/request-words.ts
+msgid "Open the request"
+msgstr "Abrir la solicitud"
+
 #: src/features/people/invite-words.ts
 msgid "Open their page"
 msgstr "Abrir su página"
@@ -579,6 +754,14 @@ msgstr "Privacidad"
 msgid "Read the Terms"
 msgstr "Leer los Términos"
 
+#: src/features/people/requests/request-words.ts
+msgid "Remind me"
+msgstr "Recordármelo"
+
+#: src/features/people/requests/request-words.ts
+msgid "Reminder set"
+msgstr "Recordatorio programado"
+
 #: src/features/people/people-words.ts
 msgid "Remove"
 msgstr "Eliminar"
@@ -619,7 +802,20 @@ msgstr "Elimina a {name} de tus contactos. No se le avisa."
 msgid "Removes every contact and cancels your open invites. Nobody is told."
 msgstr "Quita todos tus contactos y cancela tus invitaciones abiertas. No se avisa a nadie."
 
+#: src/features/people/requests/request-words.ts
+msgid "Replies can’t be sent from here yet."
+msgstr "Aún no se pueden enviar respuestas desde aquí."
+
+#: src/features/people/requests/request-words.ts
+msgid "Reply"
+msgstr "Responder"
+
+#: src/features/people/requests/request-words.ts
+msgid "Reply to {name}"
+msgstr "Responder a {name}"
+
 #: src/features/people/people-words.ts
+msgctxt "tell the reviewers about a person"
 msgid "Report"
 msgstr "Reportar"
 
@@ -656,13 +852,49 @@ msgstr "Guarda tu tarjeta y la envía a tus contactos"
 msgid "Self-harm"
 msgstr "Autolesiones"
 
+#: src/features/people/requests/request-words.ts
+msgid "Send"
+msgstr "Enviar"
+
 #: src/features/people/report.ts
 msgid "Send report"
 msgstr "Enviar reporte"
 
+#: src/features/people/requests/request-words.ts
+msgid "Sending"
+msgstr "Enviando"
+
+#: src/features/people/requests/request-words.ts
+msgid "Sending “On it”"
+msgstr "Enviando “Me encargo”"
+
+#: src/features/people/requests/request-words.ts
+msgid "Sending “Seen”"
+msgstr "Enviando “Visto”"
+
 #: src/features/people/report.ts
 msgid "Sends this report to the people who review reports"
 msgstr "Envía este reporte a las personas que revisan los reportes"
+
+#: src/features/people/requests/request-words.ts
+msgid "Sent"
+msgstr "Enviado"
+
+#: src/features/people/requests/request-words.ts
+msgid "Sent · Open until {day}"
+msgstr "Enviado · Disponible hasta el {day}"
+
+#: src/features/people/requests/request-words.ts
+msgid "Sent “On it”"
+msgstr "Se envió “Me encargo”"
+
+#: src/features/people/requests/request-words.ts
+msgid "Sent “Seen”"
+msgstr "Se envió “Visto”"
+
+#: src/features/people/requests/request-words.ts
+msgid "Sent you a request · {time}"
+msgstr "Te envió una solicitud · {time}"
 
 #: src/features/people/report.ts
 msgid "Sexual content"
@@ -794,6 +1026,10 @@ msgstr "Gracias por ayudar a mantener Sylo seguro."
 msgid "Thanks, we’ll review your report."
 msgstr "Gracias, revisaremos tu reporte."
 
+#: src/features/people/requests/request-words.ts
+msgid "That can’t be done with this one."
+msgstr "Eso no se puede hacer con esta."
+
 #: src/features/people/blocks.ts
 #: src/features/people/people-words.ts
 msgid "That didn’t go through. Try again in a moment."
@@ -818,6 +1054,14 @@ msgstr "Ese nombre es demasiado largo."
 #: src/features/people/people-words.ts
 msgid "That picture can’t be used. Choose another."
 msgstr "Esa imagen no se puede usar. Elige otra."
+
+#: src/features/people/requests/request-words.ts
+msgid "That reply can’t be sent as it is. Change it and try again."
+msgstr "Esa respuesta no se puede enviar así. Cámbiala e inténtalo de nuevo."
+
+#: src/features/people/requests/request-words.ts
+msgid "That reply is too long."
+msgstr "Esa respuesta es demasiado larga."
 
 #: src/features/people/InviteLinkScreen.tsx
 msgid "That's a group invite. Groups are coming."
@@ -851,13 +1095,34 @@ msgstr "La persona que invitas ve tu nombre antes de unirse, así sabe que eres 
 msgid "There are no person pages in your Mepedia yet."
 msgstr "Aún no hay páginas de personas en tu Mepedia."
 
+#: src/features/people/requests/request-words.ts
+msgid "They answered"
+msgstr "Respondió"
+
+#: src/features/people/requests/request-words.ts
+msgid "They answered “On it”"
+msgstr "Respondió “Me encargo”"
+
+#: src/features/people/requests/request-words.ts
+msgid "They answered “Seen”"
+msgstr "Respondió “Visto”"
+
+#: src/features/people/requests/request-words.ts
+msgid "They may have read it already."
+msgstr "Puede que ya la haya leído."
+
 #: src/features/people/people-words.ts
+#: src/features/people/requests/request-words.ts
 msgid "They’re not in your contacts any more."
 msgstr "Ya no está en tus contactos."
 
 #: src/features/people/people-words.ts
 msgid "This device isn’t ready for People yet. Try again in a moment."
 msgstr "Este dispositivo aún no está listo para Personas. Inténtalo de nuevo en un momento."
+
+#: src/features/people/requests/request-words.ts
+msgid "This evening"
+msgstr "Esta tarde"
 
 #: src/features/people/invite-words.ts
 msgid "This invite can’t be opened"
@@ -896,9 +1161,17 @@ msgstr "Esta es tu invitación"
 msgid "This is your own invite. Send it to someone you know."
 msgstr "Es tu propia invitación. Envíasela a alguien que conozcas."
 
+#: src/features/people/requests/request-words.ts
+msgid "This isn’t kept any more."
+msgstr "Esto ya no se guarda."
+
 #: src/features/people/invite-words.ts
 msgid "This link is from an older Sylo. Ask for a new link."
 msgstr "Este enlace es de una versión anterior de Sylo. Pide un enlace nuevo."
+
+#: src/features/people/report.ts
+msgid "This one and up to 20 before it between you two, yours too. The people who review reports read them."
+msgstr "Esta y hasta 20 anteriores entre ustedes dos, también las tuyas. Las leen las personas que revisan los reportes."
 
 #: src/features/people/page-link-words.ts
 msgid "This page isn’t in your Mepedia anymore"
@@ -912,9 +1185,37 @@ msgstr "Este teléfono aún no está listo para invitaciones. Inténtalo de nuev
 msgid "This version of Sylo can’t make invites."
 msgstr "Esta versión de Sylo no puede crear invitaciones."
 
+#: src/features/people/requests/request-words.ts
+msgid "This was already answered, or its time ran out."
+msgstr "Ya se respondió o se acabó su plazo."
+
+#: src/features/people/requests/request-words.ts
+msgid "This was already answered."
+msgstr "Esto ya tenía respuesta."
+
+#: src/features/people/requests/request-words.ts
+msgid "This was already answered. What you typed wasn’t sent."
+msgstr "Esto ya tenía respuesta. Lo que escribiste no se envió."
+
 #: src/features/people/report.ts
 msgid "Threatens or encourages harm"
 msgstr "Amenaza con hacer daño o lo fomenta"
+
+#: src/features/people/requests/request-words.ts
+msgid "To {name}"
+msgstr "Para {name}"
+
+#: src/features/people/requests/request-words.ts
+msgid "To a contact"
+msgstr "Para un contacto"
+
+#: src/features/people/requests/request-words.ts
+msgid "Tomorrow evening"
+msgstr "Mañana por la tarde"
+
+#: src/features/people/requests/request-words.ts
+msgid "Tomorrow morning"
+msgstr "Mañana por la mañana"
 
 #: src/features/people/people-words.ts
 msgid "Trusted"
@@ -922,6 +1223,7 @@ msgstr "De confianza"
 
 #: src/features/people/blocks.ts
 #: src/features/people/people-words.ts
+#: src/features/people/report.ts
 #: src/features/people/sharing-words.ts
 msgid "Try again"
 msgstr "Reintentar"
@@ -958,6 +1260,10 @@ msgstr "Desvincular la página {page}"
 msgid "Unlinked. The page stays as it is."
 msgstr "Desvinculado. La página se queda como está."
 
+#: src/features/people/requests/request-words.ts
+msgid "Unmute"
+msgstr "Activar alertas"
+
 #: src/features/people/report.ts
 msgid "Unwanted ads, links or the same message again and again"
 msgstr "Anuncios o enlaces no deseados, o el mismo mensaje una y otra vez"
@@ -983,17 +1289,37 @@ msgstr "Esperando las nuevas llaves de {name}."
 msgid "We’ve updated our terms"
 msgstr "Actualizamos nuestros términos"
 
+#: src/features/people/report.ts
+msgid "What was sent couldn’t be added. Try again, or send your report without it."
+msgstr "No se pudo agregar lo que se envió. Inténtalo de nuevo o envía tu reporte sin eso."
+
+#: src/features/people/requests/request-words.ts
+msgid "What you typed wasn’t sent."
+msgstr "Lo que escribiste no se envió."
+
 #: src/features/people/sharing-words.ts
 msgid "What your contacts see"
 msgstr "Lo que ven tus contactos"
+
+#: src/features/people/report.ts
+msgid "What your report includes"
+msgstr "Lo que incluye tu reporte"
 
 #: src/features/people/BlockedScreen.tsx
 msgid "When you block someone, they’re listed here."
 msgstr "Cuando bloqueas a alguien, aparece aquí."
 
+#: src/features/people/requests/request-words.ts
+msgid "When?"
+msgstr "¿Cuándo?"
+
 #: src/features/people/report.ts
 msgid "Why are you reporting them?"
 msgstr "¿Cuál es el motivo del reporte?"
+
+#: src/features/people/requests/request-words.ts
+msgid "Withdraw"
+msgstr "Retirar"
 
 #: src/features/people/page-link-words.ts
 msgid "Yes"
@@ -1003,6 +1329,10 @@ msgstr "Sí"
 msgid "Yes, link the {page} page"
 msgstr "Sí, vincular la página {page}"
 
+#: src/features/people/report.ts
+msgid "You"
+msgstr "Tú"
+
 #: src/features/people/invite-words.ts
 msgid "You and {name} are connected"
 msgstr "Tú y {name} están conectados"
@@ -1010,6 +1340,26 @@ msgstr "Tú y {name} están conectados"
 #: src/features/people/invite-words.ts
 msgid "You and {name} can now see each other’s cards."
 msgstr "Ahora {name} puede ver tu tarjeta, y tú la suya."
+
+#: src/features/people/requests/request-words.ts
+msgid "You asked {name} a question"
+msgstr "Le hiciste una pregunta a {name}"
+
+#: src/features/people/requests/request-words.ts
+msgid "You asked a contact a question"
+msgstr "Le hiciste una pregunta a un contacto"
+
+#: src/features/people/requests/request-words.ts
+msgid "You asked a question · {time}"
+msgstr "Hiciste una pregunta · {time}"
+
+#: src/features/people/people-words.ts
+msgid "You can still report what they sent you for up to 30 days."
+msgstr "Aún puedes reportar lo que te envió, hasta por 30 días."
+
+#: src/features/people/sharing-words.ts
+msgid "You can still report what your contacts sent you for up to 30 days."
+msgstr "Aún puedes reportar lo que te enviaron tus contactos, hasta por 30 días."
 
 #: src/features/people/invite-words.ts
 msgid "You can’t accept invites right now."
@@ -1019,9 +1369,17 @@ msgstr "No puedes aceptar invitaciones por ahora."
 msgid "You can’t make invites right now."
 msgstr "No puedes crear invitaciones por ahora."
 
+#: src/features/people/requests/request-words.ts
+msgid "You can’t send replies right now."
+msgstr "No puedes enviar respuestas en este momento."
+
 #: src/features/people/people-words.ts
 msgid "You have a lot of open invites. Cancel one first."
 msgstr "Tienes muchas invitaciones abiertas. Cancela una primero."
+
+#: src/features/people/requests/request-words.ts
+msgid "You have as many reminders as Sylo keeps. Remove one first."
+msgstr "Ya tienes todos los recordatorios que Sylo puede guardar. Quita uno primero."
 
 #: src/features/people/BlockedScreen.tsx
 msgid "You haven’t blocked anyone."
@@ -1030,6 +1388,38 @@ msgstr "No has bloqueado a nadie."
 #: src/features/people/sharing-words.ts
 msgid "You haven’t made a card yet"
 msgstr "Aún no has hecho tu tarjeta"
+
+#: src/features/people/requests/request-words.ts
+msgid "You replied"
+msgstr "Respondiste"
+
+#: src/features/people/requests/request-words.ts
+msgid "You said not now"
+msgstr "Dijiste que ahora no"
+
+#: src/features/people/requests/request-words.ts
+msgid "You sent {name} a request"
+msgstr "Le enviaste una solicitud a {name}"
+
+#: src/features/people/requests/request-words.ts
+msgid "You sent {name} something. Update Sylo to read it."
+msgstr "Le enviaste algo a {name}. Actualiza Sylo para leerlo."
+
+#: src/features/people/requests/request-words.ts
+msgid "You sent a contact a request"
+msgstr "Le enviaste una solicitud a un contacto"
+
+#: src/features/people/requests/request-words.ts
+msgid "You sent a contact something. Update Sylo to read it."
+msgstr "Le enviaste algo a un contacto. Actualiza Sylo para leerlo."
+
+#: src/features/people/requests/request-words.ts
+msgid "You sent a request · {time}"
+msgstr "Enviaste una solicitud · {time}"
+
+#: src/features/people/requests/request-words.ts
+msgid "You withdrew it"
+msgstr "La retiraste"
 
 #: src/features/people/invite-words.ts
 msgid "You’re already connected to {name}"
@@ -1059,6 +1449,10 @@ msgstr "Ya no estás conectado con esta persona."
 #: src/features/people/SharingScreen.tsx
 msgid "You’re not sharing with anyone."
 msgstr "No compartes con nadie."
+
+#: src/features/people/requests/request-words.ts
+msgid "You’re on it"
+msgstr "Te encargas"
 
 #: src/features/people/people-words.ts
 msgid "You’ve made a lot of invites today. Try again tomorrow."
@@ -1101,6 +1495,10 @@ msgstr "Tu tarjeta no se puede guardar así. Revisa el nombre."
 msgid "Your card, your contacts and Stop all sharing"
 msgstr "Tu tarjeta, tus contactos y Dejar de compartir todo"
 
+#: src/features/people/requests/request-words.ts
+msgid "Your computer’s clock is wrong. Check its date and time."
+msgstr "El reloj de tu computadora está mal. Revisa su fecha y hora."
+
 #: src/features/people/page-link-words.ts
 msgid "Your contact · {name}"
 msgstr "Tu contacto · {name}"
@@ -1122,10 +1520,22 @@ msgstr "Tu nombre, para las personas que invites"
 msgid "Your people can’t be shown right now. Try again in a moment."
 msgstr "Ahora no se pueden mostrar tus personas. Inténtalo de nuevo en un momento."
 
+#: src/features/people/requests/request-words.ts
+msgid "Your reply"
+msgstr "Tu respuesta"
+
 #: src/features/people/report.ts
 msgid "Your report includes their account and what you choose here, and nothing from your chats. They’re not told you reported them."
 msgstr "Tu reporte incluye su cuenta y lo que elijas aquí, y nada de tus chats. La persona no sabrá que la reportaste."
 
+#: src/features/people/report.ts
+msgid "Your report includes their account and what you choose here. They’re not told you reported them."
+msgstr "Tu reporte incluye su cuenta y lo que elijas aquí. No se le avisa de que le reportaste."
+
 #: src/features/people/people-words.ts
 msgid "Your safety code"
 msgstr "Tu código de seguridad"
+
+#: src/features/people/requests/request-words.ts
+msgid "Your To Do is full. Clear something first."
+msgstr "Tu lista Por hacer está llena. Quita algo primero."

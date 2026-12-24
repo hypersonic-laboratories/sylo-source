@@ -19,7 +19,7 @@ export const CALL_OPS_A_MINUTE = 60;
 
 export interface SyloCallMediaHost {
   readonly env: PhoneCallEnv & SfuEnv & RelayEnv;
-  readonly sql: SqlStorage;
+  readonly storage: Pick<DurableObjectStorage, "sql" | "transactionSync">;
   /** The keys and the backend of an account's Sylo; a dev user's plaintext Sylo has neither, and keeps no recording. */
   readonly keys: RecordingKeys | undefined;
   readonly backend: RecordingBackend | undefined;
@@ -58,11 +58,12 @@ export class SyloCallMedia {
       log: host.log,
     });
     this.recordings = new CallRecordings({
-      sql: host.sql,
+      storage: host.storage,
       phoneCall: object,
       keys: host.keys,
       backend: host.backend,
       intent: host.intent,
+      partCut: (call, part, into) => this.calls?.partCut(call, part, into) === true,
       log: host.log,
     });
   }

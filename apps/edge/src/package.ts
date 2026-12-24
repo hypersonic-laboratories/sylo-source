@@ -140,6 +140,7 @@ const OWN_TABLES: readonly string[] = Object.freeze([
   "peer_handed",
   "peer_told_blocks",
   "peer_staged",
+  "peer_from_cloud",
   "peer_cards",
   "peer_outbox",
   "peer_waits",
@@ -673,6 +674,14 @@ function writeFrames(
   sink: SegmentSink,
 ): { readonly parts: number; readonly counts: PackageCounts } {
   const out = new FrameWriter(new PartWriter(keys, header.package, limits, sink));
+  try {
+    return writeStorage(out, storage, header);
+  } finally {
+    out.parts.abandon();
+  }
+}
+
+function writeStorage(out: FrameWriter, storage: DurableObjectStorage, header: PackageHeader): { readonly parts: number; readonly counts: PackageCounts } {
   out.emit(FRAME.header, jsonPayload({ format: FORMAT, storage: header.storage, package: encodeBase64url(header.package) }));
   const sql = storage.sql;
   if (sql.exec("SELECT count(*) AS n FROM sqlite_master WHERE type IN ('trigger', 'view')").one().n !== 0) {
@@ -827,6 +836,12 @@ class PartWriter {
       this.#close(part, this.#cut(this.#pendingLength));
     }
     return this.#parts;
+  }
+
+  /** Lets go of a part an export left open as it failed: its key goes, and the core holds nothing of it. */
+  abandon(): void {
+    this.#part?.sealer.drop();
+    this.#part = undefined;
   }
 
   #cut(length: number): Uint8Array {

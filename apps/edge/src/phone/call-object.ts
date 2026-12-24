@@ -31,7 +31,7 @@ import {
   type SealedSegment,
   syloOfSlot,
 } from "@sylo/call/contract";
-import { audioMs } from "@sylo/call/recording";
+import { audioMs, PART_SEGMENTS } from "@sylo/call/recording";
 import { CallStream } from "@sylo/call/stream";
 import { type RecordingPart, type Result, SyloCrypto, SyloCryptoError } from "@sylo/crypto";
 import cryptoModule from "@sylo/crypto/sylo_crypto.wasm";
@@ -373,9 +373,6 @@ export class PhoneCall extends DurableObject<SyloEnv> implements PhoneCallApi {
       this.#closePart("stopped");
       return;
     }
-    if (step.sealed.length > 0) {
-      this.#store(open, step.sealed);
-    }
     if (step.packets.length > 0) {
       this.#send(step.packets);
     }
@@ -524,20 +521,52 @@ export class PhoneCall extends DurableObject<SyloEnv> implements PhoneCallApi {
     if (offsetMs >= MAX_CALL_AT) {
       return undefined;
     }
+    const stream = new CallStream({ sealer: { seal: (audio) => this.#sealSegment(audio) }, partSegments: PART_SEGMENTS, maxMs: MAX_CALL_AT - offsetMs });
+    stream.listen(row.feed !== undefined && row.listenUntil > now);
+    return this.#openPart(row, { sequence, offsetMs, gapMs: offsetMs - previousEnd, stream, streamId: undefined });
+  }
+
+  /** Opens a part under a key of its own, at its place on the call's timeline, fed by `stream`. */
+  #openPart(row: CallRow, place: Pick<OpenPart, "sequence" | "offsetMs" | "stream" | "streamId"> & { readonly gapMs: number }): OpenPart {
+    const { gapMs, ...at } = place;
     const pk = decodeBase64url(row.setup.conversationKey) ?? new Uint8Array(0);
     const begun = ok(this.#core().beginRecordingPart({ kem: row.setup.kem, pk, call: row.setup.call }));
     const id = encodeBase64url(begun.part);
-    sql.exec("INSERT INTO parts (id, sequence, offset_ms, header, open) VALUES (?, ?, ?, ?, 1)", id, sequence, offsetMs, begun.header);
-    const stream = new CallStream({
-      sealer: { seal: (audio) => ok(begun.recordingPart.seal(audio)) },
-      maxMs: MAX_CALL_AT - offsetMs,
-    });
-    stream.listen(row.feed !== undefined && row.listenUntil > now);
-    this.#open = { id, sequence, offsetMs, sealer: begun.recordingPart, stream, streamId: undefined, segments: 0, audioBytes: 0 };
-    const gapMs = offsetMs - previousEnd;
-    logEvent("phone.part", { call: row.setup.call, op: "begin", sequence, offset_ms: offsetMs, gap_ms: gapMs });
-    this.#tell({ type: "part_started", call: row.setup.call, part: id, sequence, offsetMs, gapMs });
-    return this.#open;
+    this.ctx.storage.sql.exec("INSERT INTO parts (id, sequence, offset_ms, header, open) VALUES (?, ?, ?, ?, 1)", id, at.sequence, at.offsetMs, begun.header);
+    const open: OpenPart = { id, ...at, sealer: begun.recordingPart, segments: 0, audioBytes: 0 };
+    this.#open = open;
+    logEvent("phone.part", { call: row.setup.call, op: "begin", sequence: at.sequence, offset_ms: at.offsetMs, gap_ms: gapMs });
+    this.#tell({ type: "part_started", call: row.setup.call, part: id, sequence: at.sequence, offsetMs: at.offsetMs, gapMs });
+    return open;
+  }
+
+  /** Seals and stores one segment in the open part, or in the next one when that is full; undefined once the call has no part left to take it. */
+  #sealSegment(audio: Uint8Array): { readonly segment: Uint8Array; readonly index: number } | undefined {
+    const held = this.#open;
+    const open = held !== undefined && held.segments >= PART_SEGMENTS ? this.#partAfter(held) : held;
+    if (open === undefined) {
+      return undefined;
+    }
+    const sealed = ok(open.sealer.seal(audio));
+    this.#store(open, { ...sealed, audioBytes: audio.length });
+    return sealed;
+  }
+
+  /** Ends a full part and opens the next where it ends, on the same stream, so no audio is lost between them; none past the parts a call has. */
+  #partAfter(full: OpenPart): OpenPart | undefined {
+    const row = this.#read();
+    this.#open = undefined;
+    this.#finishPart(full, "full");
+    if (row === undefined) {
+      return undefined;
+    }
+    const sequence = full.sequence + 1;
+    if (sequence >= MAX_CALL_PARTS) {
+      this.#lose(row, "parts");
+      return undefined;
+    }
+    const { stream, streamId } = full;
+    return this.#openPart(row, { sequence, offsetMs: full.offsetMs + audioMs(full.audioBytes), gapMs: 0, stream, streamId });
   }
 
   /** A part begun, or when the core can't begin one (a public key it refuses), the rest of the call left unrecorded, not tried per message. */
@@ -554,32 +583,40 @@ export class PhoneCall extends DurableObject<SyloEnv> implements PhoneCallApi {
     }
   }
 
-  /** Writes sealed segments and the part's running length together, so a restart finds the part as long as its stored segments. */
-  #store(open: OpenPart, sealed: readonly { readonly index: number; readonly segment: Uint8Array; readonly audioBytes: number }[]): void {
+  /** Writes a sealed segment and the part's running length together, so a restart finds the part as long as its stored segments. */
+  #store(open: OpenPart, piece: { readonly index: number; readonly segment: Uint8Array; readonly audioBytes: number }): void {
     const sql = this.ctx.storage.sql;
-    for (const piece of sealed) {
-      sql.exec("INSERT INTO segments (part, idx, sealed, audio_bytes) VALUES (?, ?, ?, ?)", open.id, piece.index, piece.segment, piece.audioBytes);
-      open.segments += 1;
-      open.audioBytes += piece.audioBytes;
-    }
+    sql.exec("INSERT INTO segments (part, idx, sealed, audio_bytes) VALUES (?, ?, ?, ?)", open.id, piece.index, piece.segment, piece.audioBytes);
+    open.segments += 1;
+    open.audioBytes += piece.audioBytes;
     sql.exec("UPDATE parts SET segments = ?, length_ms = ? WHERE id = ?", open.segments, audioMs(open.audioBytes), open.id);
   }
 
   /** Ends the open part: what is held aligned, cut and sealed, its key dropped, and your Sylo told its length. */
   #closePart(why: string): void {
-    const open = this.#open;
-    if (open === undefined) {
+    if (this.#open === undefined) {
       this.#closeStale();
       return;
     }
-    this.#open = undefined;
     try {
-      this.#store(open, open.stream.close());
-    } finally {
-      open.sealer.drop();
+      // What the stream still holds may fill this part and open the next, so the part that ends here is the one open once it is sealed.
+      this.#open.stream.close();
+    } catch (error) {
+      this.#dropOpen();
+      throw error;
     }
-    this.ctx.storage.sql.exec("UPDATE parts SET open = 0 WHERE id = ?", open.id);
-    this.#ended(open.id, open.sequence, audioMs(open.audioBytes), open.segments, why);
+    const last = this.#open;
+    this.#open = undefined;
+    if (last !== undefined) {
+      this.#finishPart(last, why);
+    }
+  }
+
+  /** A part takes no more: its key dropped, and your Sylo told its length. */
+  #finishPart(part: OpenPart, why: string): void {
+    part.sealer.drop();
+    this.ctx.storage.sql.exec("UPDATE parts SET open = 0 WHERE id = ?", part.id);
+    this.#ended(part.id, part.sequence, audioMs(part.audioBytes), part.segments, why);
   }
 
   /** A part an earlier life of this object left open: its key is gone, so it ends at its last stored segment. */

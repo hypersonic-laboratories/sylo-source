@@ -3,8 +3,13 @@
 // checked to the spec's limits, kept sealed, and applied to the next call proposed; and a hold past the person's limit wound up and hung up.
 
 import { runInDurableObject } from "cloudflare:test";
+import { env } from "cloudflare:workers";
+import { SEGMENT_BYTES } from "@sylo/call/recording";
+import { SyloCrypto } from "@sylo/crypto";
+import cryptoModule from "@sylo/crypto/sylo_crypto.wasm";
 import type { StreamFn } from "@sylo/loop/agent-run";
 import { scriptedModel } from "@sylo/loop/testing";
+import { encodeBase64url } from "@sylo/protocol/base64url";
 import { type CallSettings, type CallSettingsFrame, DEFAULT_CALL_SETTINGS } from "@sylo/protocol/client/call";
 import { PROTOCOL_MAJOR, type ServerFrame } from "@sylo/protocol/client/frames";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -27,6 +32,8 @@ import {
   scriptedCall,
   turnRequest,
 } from "./call-testing.ts";
+import type { PhoneCall } from "./phone/call-object.ts";
+import { phoneCallStub } from "./phone/call-stub.ts";
 import { FakeTelnyx } from "./phone/fake-telnyx.ts";
 import { syloStub } from "./sylo.ts";
 import { TestBackend, TestPerson } from "./test-backend.ts";
@@ -63,7 +70,7 @@ function media(track: "inbound" | "outbound", n: number): string {
 }
 
 /** A call answered, two seconds of it streamed into its own object, a turn, and the hang-up: answers the call's id once it has ended. */
-async function recordedCall(call: Caller, index = 0): Promise<string> {
+async function recordedCall(call: Caller, index = 0, beforeHangup: (callId: string) => Promise<void> = async () => undefined): Promise<string> {
   const { callId, dial, variables } = await answeredCall(call, index);
   const stream = call.fake.sent.filter((sent) => sent.path.endsWith("/actions/streaming_start")).at(-1)?.body as { stream_url: string };
   const socket = (await call.phone(new Request(stream.stream_url.replace("wss://", "https://"), { headers: { upgrade: "websocket" } }))).webSocket;
@@ -86,6 +93,7 @@ async function recordedCall(call: Caller, index = 0): Promise<string> {
   );
   socket.send(JSON.stringify({ event: "stop", stream_id: "s-1" }));
   socket.close();
+  await beforeHangup(callId);
   await call.phone(await call.fake.webhook(FakeTelnyx.event("call.hangup", dial.controlId, dial.clientState, { hangup_cause: "normal_clearing" })));
   await callFrame(call.device, (frame) => frame.callId === callId && frame.state === "ended");
   return callId;
@@ -148,6 +156,80 @@ describe("the kept calls", { timeout: FLOW_MS }, () => {
         expect(state.storage.sql.exec(`SELECT count(*) AS n FROM ${table}`).one().n).toBe(0);
       }
     });
+  });
+
+  it("cuts a part kept too long to seal once keys next come, and the record then names the parts it became, which a device opens", async () => {
+    atCallingHours();
+    model.streamFn = scriptedModel(proposing()).streamFn;
+    model.callFn = scriptedCall([{ text: ["Hello! A table for four on Friday, please."] }]).fn;
+    const call = await setUp();
+    // A part of 140 seconds in the call's own object, as one was kept before a recording was cut as it came.
+    const core = SyloCrypto.instantiate(cryptoModule, { environment: "local" });
+    const [segments, audio] = [28, new Uint8Array(SEGMENT_BYTES).fill(7)];
+    let long = "";
+    const callId = await recordedCall(call, 0, async (id) => {
+      const epoch = call.person.chain.currentEpoch("conversation", Date.now());
+      const begun = epoch.ok ? core.beginRecordingPart({ kem: epoch.kem, pk: epoch.pk, call: id }) : epoch;
+      if (!begun.ok) {
+        throw new Error(begun.code);
+      }
+      long = encodeBase64url(begun.part);
+      await runInDurableObject(
+        phoneCallStub((env as unknown as { PHONE_CALL: DurableObjectNamespace<PhoneCall> }).PHONE_CALL, id),
+        (_instance, { storage }) => {
+          const lengthMs = segments * 5000;
+          storage.sql.exec(
+            "INSERT INTO parts (id, sequence, offset_ms, length_ms, segments, header, open) VALUES (?, 1, 60000, ?, ?, ?, 0)",
+            long,
+            lengthMs,
+            segments,
+            begun.header,
+          );
+          for (let index = 0; index < segments; index++) {
+            const sealed = begun.recordingPart.seal(audio);
+            storage.sql.exec(
+              "INSERT INTO segments (part, idx, sealed, audio_bytes) VALUES (?, ?, ?, ?)",
+              long,
+              index,
+              sealed.ok ? sealed.segment : null,
+              audio.length,
+            );
+          }
+        },
+      );
+    });
+    const partsOf = async (opId: string) => {
+      const record = await op(call, { type: "call_get", opId, callId });
+      return record.type === "call_record" ? record.parts : [];
+    };
+    expect((await partsOf("get-1")).map(({ id, lengthMs }) => [id === long, lengthMs])).toEqual([
+      [false, 2000],
+      [true, 140_000],
+    ]);
+
+    // The device signs again, as it does at each connection.
+    const welcomed = call.device.arrivals.flatMap(({ frame }) => (frame.type === "welcome" && frame.activationKey !== undefined ? [frame.activationKey] : []));
+    const { id: _, ...session } = call.person.session(welcomed.at(-1) ?? "");
+    call.device.send(session);
+    await vi.waitFor(async () => expect((await partsOf(`get-${crypto.randomUUID()}`)).length).toBe(3), { timeout: 15_000, interval: 200 });
+    const parts = await partsOf("get-2");
+    expect(parts.map(({ offsetMs, lengthMs }) => [offsetMs, lengthMs]).slice(1)).toEqual([
+      [60_000, 120_000],
+      [180_000, 20_000],
+    ]);
+    await vi.waitFor(() => expect(call.backend.blobs.size).toBe(3), { timeout: 8000 });
+    for (const place of parts.slice(1)) {
+      const kept = call.backend.blobs.get(`${encodeBase64url(call.person.account)}/${place.blob}`);
+      const ctx = { use: "blob", scope: "conversation", id: place.blob };
+      const { chain, device } = call.person;
+      const blob = device.open({ chain, scope: "conversation", ctx, envelope: kept?.envelope ?? new Uint8Array(), authenticated: true });
+      const opened = blob.ok ? device.openRecordingPart({ chain, scope: "conversation", call: callId, part: blob.plaintext }) : blob;
+      expect(opened.ok && [encodeBase64url(opened.part), opened.audio.length, opened.audio.every((byte) => byte === 7)]).toEqual([
+        place.id,
+        place.lengthMs * 16,
+        true,
+      ]);
+    }
   });
 
   it("refuses to read or delete a call still up: `live`", async () => {
