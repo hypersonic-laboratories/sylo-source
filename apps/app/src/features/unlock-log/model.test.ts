@@ -343,6 +343,8 @@ describe("the sample-data build's log", () => {
     expect(listed(kinds("unreachable"))).toMatchObject({ unreachable: LOG_WORDS.unreachable, lastRead: "Last read 09:16" });
     expect(listed(kinds("empty")).empty).toEqual({ title: LOG_WORDS.empty, line: LOG_WORDS.intro });
     expect(listed(kinds("fork"))).toMatchObject({ days: [], summary: { standing: "problem" } });
+    expect(listed(kinds("fork")).summary.fork?.setAside?.action).toBe("Set this key's checkpoints aside on this device");
+    expect(listed(kinds("fork-listed")).summary.fork).not.toHaveProperty("setAside");
     expect(listed(kinds("checked")).summary).toMatchObject({ standing: "checked", suspects: 0 });
     expect(listed(kinds("long")).older).toBe(130);
     expect(listed(kinds("missing")).summary.standing).toBe("problem");

@@ -10,7 +10,7 @@
 // - `invite`: an invite the person made, its id the invite id, its body the secret, when it was made and runs out, and once handled, how;
 // - `blocked-name`: its id 16 random bytes, its body the account, and the name and creature last seen.
 // A body is JSON text, sealed by the crypto core at the record's own address and version. A record that doesn't open, or whose body isn't
-// one of its kind's, is left out as if it weren't there. **Your Sylo reads none of these** (rule 59): nothing here reaches a prompt.
+// one of its kind's, is left out as if it weren't there. Of these your Sylo reads a contact's name, page and id alone, to run `sylo people` (rule 59).
 import { decodeBase64url } from "@sylo/protocol/base64url";
 import type { Answered, DevicesRoutes, RecordChange } from "../devices/backend.ts";
 import type { RecordContext } from "../devices/device.ts";
@@ -33,7 +33,7 @@ export type LinkKind = typeof CONTACT_KIND | typeof MY_CARD_KIND | typeof MY_PHO
 export const LABELS = ["friends", "family", "trusted"] as const;
 export type Label = (typeof LABELS)[number];
 
-/** The one-time questions the app asks about a contact: the link was seen ("OK" beside Not them), "Is Sam family?", the Mepedia offer. */
+/** The one-time questions the app asks about a contact: the link was seen ("OK" beside Not them), "How do you know Sam?", the Mepedia offer. */
 export const QUESTIONS = ["accepted", "family", "page"] as const;
 export type Question = (typeof QUESTIONS)[number];
 

@@ -7,6 +7,7 @@
 // - Re-encoded to a still WebP of at most 1568 pixels and 512 KiB (once more at 1280 pixels and quality 70 if it is over), then a 256 pixel thumbnail.
 import { BOX_MAX_PICTURE_BYTES } from "@sylo/protocol/box/ops";
 import { ATTACH_LIMITS } from "@sylo/protocol/client/attachments";
+import { THUMB_MAX_BYTES, THUMB_MAX_SIDE } from "@sylo/protocol/client/library-thumbs";
 import { IMAGE_MEGAPIXELS_MAX, type ImageEngine, type ImageInfo, looksLikeMarkup, sniffType, stillWebp, webpSize } from "./feed-image-check.ts";
 
 /** What one transform of the engine costs (Cloudflare Images bills a unique transformation at $0.50 per thousand). */
@@ -143,6 +144,10 @@ export const LOOK_BYTES = BOX_MAX_PICTURE_BYTES;
 export const FIRST_LOOK = Object.freeze({ width: 1280, height: 1280, quality: 75 });
 export const SECOND_LOOK = Object.freeze({ width: 1024, height: 1024, quality: 60 });
 
+/** A song's cover as a file's thumbnail (client protocol, rule 1004): the whole side allowed, once more smaller and coarser when the first is over the bytes. */
+export const FIRST_COVER = Object.freeze({ width: THUMB_MAX_SIDE, height: THUMB_MAX_SIDE, quality: 78 });
+export const SECOND_COVER = Object.freeze({ width: 320, height: 320, quality: 65 });
+
 export type MadeLookImage =
   | { readonly ok: true; readonly data: Uint8Array; readonly w: number; readonly h: number; readonly transforms: number }
   | { readonly ok: false; readonly code: Exclude<AttachmentImageRefusal, "unavailable">; readonly transforms: number };
@@ -152,7 +157,19 @@ export type MadeLookImage =
  * at most 40 megapixels as the engine measures it), then a still WebP of at most 1280 pixels and `LOOK_BYTES`, every metadata chunk dropped. At most two billed
  * transforms, each counted through `charge` first. Nothing here throws.
  */
-export async function makeLookImage(bytes: Uint8Array, engine: ImageEngine, options: MakeOptions): Promise<MadeLookImage> {
+export function makeLookImage(bytes: Uint8Array, engine: ImageEngine, options: MakeOptions): Promise<MadeLookImage> {
+  return fitted(bytes, engine, options, [FIRST_LOOK, SECOND_LOOK], LOOK_BYTES);
+}
+
+/** The cover a song's tags hold made into a thumbnail's still WebP, checked and re-encoded as a look is: the picture came with the file, so its bytes are never kept as they are. */
+export function makeCoverImage(bytes: Uint8Array, engine: ImageEngine, options: MakeOptions): Promise<MadeLookImage> {
+  return fitted(bytes, engine, options, [FIRST_COVER, SECOND_COVER], THUMB_MAX_BYTES);
+}
+
+type Box = { readonly width: number; readonly height: number; readonly quality: number };
+
+/** The first of `boxes` whose still WebP is within `maxBytes`. */
+async function fitted(bytes: Uint8Array, engine: ImageEngine, options: MakeOptions, boxes: readonly Box[], maxBytes: number): Promise<MadeLookImage> {
   const callMs = options.callMs ?? 15_000;
   const sniffed = checkAttachmentImage(bytes);
   if (sniffed === undefined) {
@@ -163,7 +180,7 @@ export async function makeLookImage(bytes: Uint8Array, engine: ImageEngine, opti
     return { ok: false, code: measured, transforms: 0 };
   }
   let transforms = 0;
-  for (const box of [FIRST_LOOK, SECOND_LOOK]) {
+  for (const box of boxes) {
     if (!options.charge()) {
       return { ok: false, code: "budget", transforms };
     }
@@ -172,7 +189,7 @@ export async function makeLookImage(bytes: Uint8Array, engine: ImageEngine, opti
     if (made === undefined) {
       return { ok: false, code: "unreadable", transforms };
     }
-    if (made.data.length <= LOOK_BYTES) {
+    if (made.data.length <= maxBytes) {
       return { ok: true, ...made, transforms };
     }
   }
@@ -196,7 +213,7 @@ async function measuredAs(bytes: Uint8Array, engine: ImageEngine, sniffed: strin
 async function lookEncoded(
   bytes: Uint8Array,
   engine: ImageEngine,
-  box: { readonly width: number; readonly height: number; readonly quality: number },
+  box: Box,
   callMs: number,
 ): Promise<{ readonly data: Uint8Array; readonly w: number; readonly h: number } | undefined> {
   let made: Uint8Array | undefined;

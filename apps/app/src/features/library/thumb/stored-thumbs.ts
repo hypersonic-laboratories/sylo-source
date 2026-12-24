@@ -43,11 +43,13 @@ export type StoredDeps = {
 };
 
 type Held = { of: string; r: number; thumb: Thumb; chars: number };
-type Entry = { item: LibraryItem; ref: string; wanted: number; tries: number; due: number; final: boolean; flying: boolean };
+/** What a stored thumbnail is asked for by: a Library item, or anything else that carries a file's reference (a song's cover). */
+export type ThumbOwner = Pick<LibraryItem, "id" | "remote" | "thumb">;
+type Entry = { item: ThumbOwner; ref: string; wanted: number; tries: number; due: number; final: boolean; flying: boolean };
 
 const charsOf = (thumb: Thumb): number => (thumb.t === "image" ? thumb.uri.length : thumb.text.length);
 
-const refKey = (item: LibraryItem): string => (item.thumb === undefined ? "" : `${item.thumb.of}|${item.thumb.r}`);
+const refKey = (item: ThumbOwner): string => (item.thumb === undefined ? "" : `${item.thumb.of}|${item.thumb.r}`);
 
 /** base64url to the base64 an address wants. */
 export function base64Of(data: string): string {
@@ -115,12 +117,12 @@ export function createStoredThumbs(deps: StoredDeps) {
     if (charsOf(thumb) <= SLOT_MAX_CHARS) deps.keep?.write(slotOf(id), { v: SLOT_VERSION, of, r, thumb });
   }
 
-  const hasRef = (item: LibraryItem): boolean => {
+  const hasRef = (item: ThumbOwner): boolean => {
     const have = held.get(item.id);
     return have !== undefined && item.thumb !== undefined && have.of === item.thumb.of && have.r === item.thumb.r;
   };
 
-  function restore(item: LibraryItem): boolean {
+  function restore(item: ThumbOwner): boolean {
     if (item.thumb === undefined) return false;
     const kept = deps.keep?.read(slotOf(item.id));
     if (!isSlot(kept) || kept.of !== item.thumb.of || kept.r !== item.thumb.r) return false;
@@ -205,7 +207,7 @@ export function createStoredThumbs(deps: StoredDeps) {
     schedule();
   }
 
-  function want(item: LibraryItem): () => void {
+  function want(item: ThumbOwner): () => void {
     if (item.thumb === undefined || item.remote === undefined) return () => undefined;
     if (hasRef(item) || restore(item)) {
       tell();
@@ -235,7 +237,7 @@ export function createStoredThumbs(deps: StoredDeps) {
   }
 
   return {
-    peek: (item: LibraryItem): Thumb | undefined => held.get(item.id)?.thumb,
+    peek: (item: ThumbOwner): Thumb | undefined => held.get(item.id)?.thumb,
     want,
     isCurrent: (item: LibraryItem): boolean => isCurrent(item),
     /** Whether the fetch of the item's thumbnail was given up on (nothing behind the reference, or asked and refused too often). */
@@ -245,7 +247,7 @@ export function createStoredThumbs(deps: StoredDeps) {
       const entry = entries.get(item.id);
       return entry !== undefined && !entry.final;
     },
-    note(item: LibraryItem, of: string, r: number, thumb: Thumb): void {
+    note(item: Pick<LibraryItem, "id">, of: string, r: number, thumb: Thumb): void {
       hold(item.id, { of, r, thumb, chars: charsOf(thumb) });
       keepSealed(item.id, of, r, thumb);
       tell();

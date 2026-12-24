@@ -2733,6 +2733,45 @@ test("a client and a server pass every frame both ways through the codec", () =>
     ],
   );
   pass(linker, contactsSide, [{ type: "peer_items_get" }], [{ type: "peer_items", items: [cameHello] }]);
+  // A device that said `requests` too: a contact's cards after the sync, an act on one, the page before, and the signed items a report carries.
+  const cardsSocket = new Socket();
+  const reader = new TestClient(cardsSocket);
+  const cardsSide = importServer(cardsSocket);
+  const [cardId, olderId] = ["D".repeat(22), "E".repeat(22)];
+  const requestCard = { type: "request_card", id: cardId, way: "out", account: peer, kind: "ask", made: AT, after: 3, at: AT, exp: AT + 1 } as const;
+  pass(
+    reader,
+    cardsSide,
+    [{ type: "hello", minor: CAPS_MINOR, afterSeq: 0, caps: ["contacts", "requests"] }],
+    [{ type: "welcome", minor: CAPS_MINOR, latestSeq: 0, serverMinor: CAPS_MINOR, caps: ["contacts"] }],
+  );
+  // `CAPS` names `requests` with the last of its frames, so no hello settles it yet.
+  cardsSide.caps = new Set([...cardsSide.caps, "requests"]);
+  pass(
+    reader,
+    cardsSide,
+    [],
+    [
+      { ...requestCard, state: "answered", text: "Is the gate locked", answer: { long: true, at: AT } },
+      { type: "request_answer", id: cardId, text: "Yes, since noon" },
+      { type: "requests_end", more: true },
+    ],
+  );
+  pass(
+    reader,
+    cardsSide,
+    [
+      { type: "request_act", opId: "op-1", id: cardId, act: "withdraw" },
+      { type: "requests_get", requestId: "rq-4", limit: 50, before: cardId },
+      { type: "request_evidence_get", requestId: "rq-5", id: cardId, part: "answer" },
+    ],
+    [
+      { type: "request_result", opId: "op-1", code: "closed" },
+      { type: "requests_end", requestId: "rq-4", more: false },
+      { type: "request_evidence", requestId: "rq-5", n: 0, last: true, item: "AAAA" },
+      { type: "request_gone", ids: [olderId] },
+    ],
+  );
   // A device that said `pod_app_routines`: the routine intent it signed for an app's schedule entry, and where each entry stands, told back.
   const appRoutinesSocket = new Socket();
   const signer = new TestClient(appRoutinesSocket);

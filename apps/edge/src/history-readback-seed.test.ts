@@ -11,7 +11,7 @@ import { scriptedModel } from "@sylo/loop/testing";
 import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import { GREETING_MINOR, type ServerFrame } from "@sylo/protocol/client/frames";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { peerItemContext } from "./peers-outbox.ts";
+import { peerItemContext } from "./peers-records.ts";
 import { syloStub } from "./sylo.ts";
 import { SyloKeys } from "./sylo-keys.ts";
 import { TEST_BACKEND_URL, TestBackend, TestPerson } from "./test-backend.ts";
@@ -223,8 +223,9 @@ describe("the first-run seed while a lost storage's history is owed", () => {
     again.send({ type: "profile", name: "Qxpip", character: "hedgehog" });
     await vi.waitFor(() => expect(events(lines, "mepedia.seed_skipped")).toContainEqual(expect.objectContaining({ why: "read_back_owed" })));
     again.send({ type: "send", clientMessageId: "one", text: "Are you there?" });
-    await vi.waitFor(() =>
-      expect(again.arrivals.flatMap(({ frame }) => (frame.type === "message" && frame.from === "sylo" ? [frame.text] : []))).toEqual(["Here for you."]),
+    await vi.waitFor(
+      () => expect(again.arrivals.flatMap(({ frame }) => (frame.type === "message" && frame.from === "sylo" ? [frame.text] : []))).toEqual(["Here for you."]),
+      { timeout: 8000 },
     );
     expect(await kept(person.name, "mepedia.seeded")).toBeUndefined();
     again.send(sessionFor(person, activationKeyOf(reopened)));

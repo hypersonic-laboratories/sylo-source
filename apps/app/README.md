@@ -638,7 +638,8 @@ maintainer's:
   the rest of the log is checked. Entries sealed to a `core` epoch since dropped still open. It keeps only hashes, key ids, counts and
   times. Settings, General, Unlock Log
   is the screen (`src/features/unlock-log`): the checks first, then the entries by day, each opening in place to every field the core gave,
-  with what is suspect marked by colour, a glyph and the core's words. Its sentences are the core's (`words.ts`), its own few words are in
+  with what is suspect marked by colour, a glyph and the core's words. A fork is drawn with the checks, never folded: what was found, the two
+  hashes, and the control that sets the key aside where the core allows it, for good; the checks say from then on that it was. Its sentences are the core's (`words.ts`), its own few words are in
   `copy.ts`, and entries the half-minute read brings wait behind a count so the list never moves while it is read. A signed-in build feeds it
   from `useUnlockLog` (`live.ts`), the sample-data build from `sample.ts` (`/settings/unlock-log?log=` for each state).
 - **Data controls, and Download your data** (`src/features/settings/data`, `src/core/export`): the rows over Mepedia (Import memory, What

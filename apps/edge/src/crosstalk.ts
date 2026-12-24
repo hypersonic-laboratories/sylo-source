@@ -17,10 +17,15 @@ import type { KeptValues } from "./turn-names.ts";
 /** Who is speaking: the main chat, a side chat, or a task; its id is the address a receiver answers to. */
 export type Speaker = { readonly kind: "main" } | { readonly kind: "chat"; readonly thread: string } | { readonly kind: "task"; readonly runId: string };
 
-/** The sender as the desk is handed it: who, and whether its work has read outside content now (read at each send). */
+/** The sender as the desk is handed it: who, whether its work has read outside content now (read at each send), and what is told before its words reach a task. */
 export interface Sender {
+  /** The turn or task that speaks: what it read decides who may keep its words (`Sylo.#noteReplyOf`). */
+  readonly work: string;
   readonly speaker: () => Speaker;
   readonly outside: () => boolean;
+  readonly telling?: <T>(runId: string, send: () => Promise<T>) => Promise<T>;
+  /** Told the seqs of the messages of another chat it is shown. */
+  readonly shown?: (seqs: readonly number[]) => void;
 }
 
 export interface CrossTalkHost {
@@ -35,6 +40,7 @@ export interface CrossTalkHost {
   readonly markTask: (runId: string) => void;
   /** Delivers a note to a chat (main when `thread` is undefined): the visible line, and the model's input, which starts a turn there. */
   readonly post: (note: {
+    readonly work: string;
     readonly thread: string | undefined;
     readonly from: string;
     readonly words: string;
@@ -80,14 +86,15 @@ export class CrossTalk {
   /** The way a speaker reaches the other chats and tasks: the `SideChats` its commands read. */
   chatsFor(sender: Sender): SideChats {
     return {
-      threads: () => this.#threads(sender.speaker()),
-      read: (chat, last) => this.#read(chat, last),
+      threads: () => this.#threads(sender),
+      read: (chat, last) => this.#read(sender, chat, last),
       send: (to, text) => this.deliver(sender, to, text),
     };
   }
 
   /** `main` (when the speaker is elsewhere) and every side chat that holds a message, newest activity first. */
-  async #threads(speaker: Speaker): Promise<readonly SideChatRow[]> {
+  async #threads(sender: Sender): Promise<readonly SideChatRow[]> {
+    const speaker = sender.speaker();
     const rows: SideChatRow[] = [];
     const mine = speaker.kind === "chat" ? speaker.thread : undefined;
     const threads = (await this.#host.sideThreads()).filter((each) => each.thread !== mine);
@@ -98,6 +105,7 @@ export class CrossTalk {
       if (!around.held || last === undefined || latest === undefined) {
         continue;
       }
+      sender.shown?.([latest.seq]);
       rows.push({
         thread: thread === undefined ? "main" : thread.thread,
         title: thread === undefined ? "" : (thread.title ?? ""),
@@ -109,7 +117,7 @@ export class CrossTalk {
     return rows.sort((a, b) => b.at - a.at);
   }
 
-  async #read(name: string, last: number): Promise<SideChatRead> {
+  async #read(sender: Sender, name: string, last: number): Promise<SideChatRead> {
     const found = await this.#resolveChat(name);
     if (found === "none" || (typeof found === "object" && "many" in found)) {
       return found === "none" ? { found: "none" } : { found: "many", titles: found.many };
@@ -118,6 +126,7 @@ export class CrossTalk {
     if (!around.held) {
       return { found: "none" };
     }
+    sender.shown?.(around.messages.map((message) => message.seq));
     return {
       found: "one",
       title: found.title,
@@ -217,9 +226,18 @@ export class CrossTalk {
       if (outside) {
         this.#host.markTask(address.runId);
       }
-      await this.#host.steer(address.runId, modelText);
+      const { runId } = address;
+      const send = (): Promise<unknown> => this.#host.steer(runId, modelText);
+      await (sender.telling === undefined ? send() : sender.telling(runId, send));
     } else {
-      await this.#host.post({ thread: address.kind === "chat" ? address.thread : undefined, from: `from ${from}`, words, modelText, outside });
+      await this.#host.post({
+        work: sender.work,
+        thread: address.kind === "chat" ? address.thread : undefined,
+        from: `from ${from}`,
+        words,
+        modelText,
+        outside,
+      });
     }
     this.#host.log("crosstalk.sent", { kind: speaker.kind, to_kind: address.kind, outside });
     return { to: address.kind, title: address.kind === "main" ? "" : address.title };
@@ -245,6 +263,8 @@ interface KeptNote {
   readonly at: number;
   readonly thread?: string;
   readonly outside?: true;
+  /** The turn or task that sent it; absent on a note kept before it was said. */
+  readonly work?: string;
 }
 
 interface NotesState {
@@ -265,13 +285,20 @@ export class CrossNotes implements OutcomeInbox {
     this.#store = store;
   }
 
-  post(note: { readonly text: string; readonly at: number; readonly thread?: string | undefined; readonly outside: boolean }): Promise<void> {
+  post(note: {
+    readonly text: string;
+    readonly at: number;
+    readonly work: string;
+    readonly thread?: string | undefined;
+    readonly outside: boolean;
+  }): Promise<void> {
     return this.#locked(async () => {
       const state = await this.#read();
       const kept: KeptNote = {
         id: state.next,
         text: note.text,
         at: note.at,
+        work: note.work,
         ...(note.thread === undefined ? {} : { thread: note.thread }),
         ...(note.outside ? { outside: true as const } : {}),
       };
@@ -289,6 +316,7 @@ export class CrossNotes implements OutcomeInbox {
           command: "sylo chat note",
           // A tainted sender's note marks the turn as one that read outside content; the id names no task, so nothing is told of one.
           ...(item.outside === true ? { report: { runId: `crosstalk-${item.id}`, done: false, asks: true as const } } : {}),
+          ...(item.work === undefined ? {} : { wroteBy: item.work }),
           ...(item.thread === undefined ? {} : { thread: item.thread }),
         }),
       ),

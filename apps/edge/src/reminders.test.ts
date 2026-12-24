@@ -300,8 +300,9 @@ describe("a reminder coming due", { timeout: FLOW_MS }, () => {
           timeout: 8000,
         });
       }
-      await vi.waitFor(() =>
-        expect(again.arrivals.some(({ frame }) => frame.type === "message" && JSON.stringify(frame).includes(`Reminder: ${WORDS}`))).toBe(true),
+      await vi.waitFor(
+        () => expect(again.arrivals.some(({ frame }) => frame.type === "message" && JSON.stringify(frame).includes(`Reminder: ${WORDS}`))).toBe(true),
+        { timeout: 8000 },
       );
       // Once in the conversation: a device that replays it from the start reads one such message.
       const later = await connect(person.name);
@@ -619,7 +620,9 @@ describe("a reminder's place in the chat", () => {
     await inWorld(true, async (world) => {
       const card = "AAAAAAAAAAAAAAAAAAAAAA";
       const dueAt = world.clock + 30 * Minute;
-      expect(world.desk.addFromRequest(card, { at: dueAt, zone: "UTC" })).toMatchObject({ ok: true });
+      const placed = world.desk.placeRequest(card, { at: dueAt, zone: "UTC" });
+      expect(placed.outcome).toBe("made");
+      placed.tell();
       world.sealer.lock();
       await ring(world, dueAt + 1000);
       const [row = {}] = world.sql.exec("SELECT * FROM reminders").toArray();

@@ -348,6 +348,12 @@ describe("genericStep", () => {
     return found;
   };
 
+  it("says of a contact's commands what they are, and never what was written or to whom", () => {
+    const line = 'sylo people tell --to "Jack Miller" --text "Bring the zanzibarquoll"';
+    expect(genericStep(find("people", "tell"), line)).toEqual({ kind: "other", label: "Send a contact a request" });
+    expect(JSON.stringify([stepFor(line), stepFor(line, "task")])).not.toMatch(/Miller|zanzibarquoll/u);
+  });
+
   it("says a command with no words of its own as its action's summary, and the page it was given without the query", () => {
     expect(genericStep(find("browser", "open"), 'sylo browser open --url "https://www.example.com/news/today?a=1#top"')).toEqual({
       kind: "other",
@@ -676,12 +682,12 @@ describe("a command's call and result", () => {
     }).catalog.namespaces.map((namespace) => namespace.name);
     const keeping = all.filter((name) => keepsCall(name, false));
     // a new namespace keeps nothing until it is listed in steps.ts and here
-    expect(all.filter((name) => !keepsCall(name, false)).sort()).toEqual(["app", "details", "journal", "mac", "remote", "test", "vault"]);
+    expect(all.filter((name) => !keepsCall(name, false)).sort()).toEqual(["app", "details", "journal", "mac", "people", "remote", "test", "vault"]);
     // Your Sylo's coder works there, and what a program printed or a file held is masked before it is an answer or a step
     expect(keeping).toContain("computer");
     expect(keeping).toContain("web");
     expect(keeping).toContain("mail");
-    for (const secret of ["mac", "vault", "browser", "remote", "details", "journal"]) {
+    for (const secret of ["mac", "vault", "browser", "remote", "details", "journal", "people"]) {
       expect(keepsCall(secret, false)).toBe(false);
     }
     // a namespace nobody has decided on keeps nothing; a Hub app the person added keeps its call

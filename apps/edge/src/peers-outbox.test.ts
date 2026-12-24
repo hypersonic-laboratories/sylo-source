@@ -1,224 +1,19 @@
 // The outbox (./peers-outbox.ts) over a real object's storage, the real desk and the real crypto core, with the backend and the other Sylo's route answered by
 // hand: what is kept and what is refused, when an item is sealed, put, put again and given up, what survives a stop in the middle of a call, and what nothing in
 // the clear ever holds (the people spec, rules 66 to 69 and 73). At home its relay stands in for the route (rule 48).
-import { runInDurableObject } from "cloudflare:test";
-import { env } from "cloudflare:workers";
-import cryptoModule from "@sylo/crypto/sylo_crypto.wasm";
-import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
-import type { PeerItemRecord, PeersReason } from "@sylo/protocol/client/requests";
+import { decodeBase64url } from "@sylo/protocol/base64url";
+import type { SentRecord } from "@sylo/protocol/client/requests";
 import { describe, expect, it, vi } from "vitest";
 import { History } from "./history.ts";
-import { PEER_TABLES, type PeerAnswer } from "./peer-store.ts";
-import { PeersDesk, type PeersHost, type PeersRelay } from "./peers.ts";
-import { KEPT_BYTES, peerItemContext } from "./peers-outbox.ts";
+import type { PeerAnswer } from "./peer-store.ts";
+import type { PeersRelay } from "./peers.ts";
+import { KEPT_BYTES } from "./peers-outbox.ts";
+import { peerItemContext } from "./peers-records.ts";
 import type { SealedStore } from "./sealed-store.ts";
-import { syloStub } from "./sylo.ts";
 import type { SyloBackend } from "./sylo-backend.ts";
-import { type LiveIntent, SyloKeys } from "./sylo-keys.ts";
+import type { LiveIntent } from "./sylo-keys.ts";
 import { PeerPerson, testBuild } from "./test-peers.ts";
-
-const b64 = encodeBase64url;
-const MINUTE = 60_000;
-const HOUR = 60 * MINUTE;
-const DAY = 24 * HOUR;
-const WORDS = "Could you water the plants on Friday";
-
-interface Call {
-  readonly to: string;
-  readonly id: string;
-  readonly at: number;
-  readonly exp: number;
-  readonly kid: string;
-  readonly size: number;
-  readonly envelope: Uint8Array;
-}
-
-interface Rig {
-  desk: PeersDesk;
-  readonly keys: SyloKeys;
-  readonly storage: DurableObjectStorage;
-  readonly clock: { now: number };
-  readonly self: { restricted: boolean; termsOk: boolean; card: Uint8Array | undefined; down: boolean };
-  /** The accounts of the person's own `contact` records, or none where they can't be read. */
-  contacts: readonly string[] | undefined;
-  readonly records: Map<string, { line: readonly Uint8Array[]; card?: Uint8Array }>;
-  readonly calls: Call[];
-  /** What the other Sylo answers next; `held` past the last. A function runs while the call is out. */
-  readonly answers: (PeerAnswer | (() => Promise<PeerAnswer>))[];
-  refuses: boolean;
-  readonly logs: unknown[];
-  readonly copies: { puts: number; readonly drops: string[] };
-  readonly wakes: number[];
-  rekeys: number;
-  relay?: PeersRelay;
-  /** Another desk on the same storage, as after a stop. */
-  restart(): void;
-}
-
-const hosts = (rig: Rig, ana: PeerPerson): PeersHost => ({
-  storage: rig.storage,
-  keys: rig.keys,
-  backend: {
-    peopleSelf: async () =>
-      rig.self.down
-        ? { ok: false, status: 503, code: "unavailable" }
-        : {
-            ok: true,
-            body: {
-              blocks: [],
-              restricted: rig.self.restricted,
-              terms_ok: rig.self.termsOk,
-              ...(rig.self.card === undefined ? {} : { card: b64(rig.self.card) }),
-            },
-          },
-    person: async (contact, n) => {
-      const record = rig.records.get(b64(contact));
-      const [first] = record?.line ?? [];
-      return record === undefined || first === undefined
-        ? { ok: false, status: 404, code: "person_unknown" }
-        : {
-            ok: true,
-            body: {
-              account: b64(contact),
-              first: b64(first),
-              line: record.line.slice(n).map(b64),
-              ...(record.card === undefined ? {} : { card: b64(record.card), at: 1 }),
-            },
-          };
-    },
-  },
-  route:
-    rig.relay === undefined
-      ? {
-          put: async (_from, to, envelope) => {
-            const header = rig.keys.envelopeHeader(envelope);
-            rig.calls.push({
-              to: b64(to),
-              id: b64(header?.ctx.id as Uint8Array),
-              at: Number(header?.ctx.at),
-              exp: Number(header?.ctx.exp),
-              kid: b64(header?.kid ?? new Uint8Array()),
-              size: envelope.length,
-              envelope,
-            });
-            const next = rig.answers.shift() ?? { answer: "held" };
-            return typeof next === "function" ? next() : next;
-          },
-        }
-      : { notHere: "home" },
-  ...(rig.relay === undefined ? {} : { relay: rig.relay }),
-  heads: () => async (from) => ana.person.heads.slice(from),
-  refusesRoute: () => rig.refuses,
-  contacts: async () => rig.contacts,
-  now: () => rig.clock.now,
-  log: (event, fields) => void rig.logs.push([event, fields]),
-  waiting: () => undefined,
-  wake: (at) => void rig.wakes.push(at),
-  copies: {
-    put: () => {
-      rig.copies.puts += 1;
-    },
-    drop: (ctx) => void rig.copies.drops.push(ctx.id),
-  },
-  rekey: () => {
-    rig.rekeys += 1;
-  },
-  changed: () => undefined,
-  came: () => undefined,
-});
-
-/** Ana's Sylo with its session's keys, her card, and every one of `contacts` pinned. */
-async function rigged(ana: PeerPerson, contacts: readonly PeerPerson[], run: (rig: Rig) => Promise<void>, relay?: PeersRelay): Promise<void> {
-  const stub = syloStub(env, `${b64(crypto.getRandomValues(new Uint8Array(32)))}.main`);
-  await runInDurableObject(stub, async (_instance, state) => {
-    const clock = { now: Date.now() };
-    const keys = new SyloKeys(cryptoModule, "local", ana.account, state.storage, () => clock.now);
-    const rig: Rig = {
-      desk: undefined as unknown as PeersDesk,
-      keys,
-      storage: state.storage,
-      clock,
-      self: { restricted: false, termsOk: true, card: ana.card(), down: false },
-      contacts: contacts.map((contact) => contact.id),
-      records: new Map(),
-      calls: [],
-      answers: [],
-      refuses: false,
-      logs: [],
-      copies: { puts: 0, drops: [] },
-      wakes: [],
-      rekeys: 0,
-      ...(relay === undefined ? {} : { relay }),
-      restart: () => {
-        rig.desk = new PeersDesk(hosts(rig, ana));
-      },
-    };
-    rig.restart();
-    await keys.loadChain(async (from) => ana.person.heads.slice(from));
-    await session(rig, ana);
-    for (const contact of contacts) {
-      await pinned(rig, ana, contact);
-    }
-    await run(rig);
-  });
-}
-
-async function open(rig: Rig, ana: PeerPerson, frame: { readonly intent: string; readonly sealedKeys: string }, reason?: PeersReason): Promise<void> {
-  const opened = await rig.keys.openSession(
-    decodeBase64url(frame.intent) ?? new Uint8Array(),
-    decodeBase64url(frame.sealedKeys) ?? new Uint8Array(),
-    async () => ana.person.heads,
-    [],
-    reason,
-  );
-  expect(opened).toMatchObject({ ok: true });
-}
-
-/** The keys of a session, `core` among them, for an hour from the rig's clock. */
-const session = (rig: Rig, ana: PeerPerson): Promise<void> =>
-  open(rig, ana, ana.person.session(rig.keys.activationKey, { nbf: rig.clock.now - 1000, exp: rig.clock.now + HOUR - 1000 }));
-
-/** A release of the `peers` secret, and everything it did. */
-async function release(rig: Rig, ana: PeerPerson, reason: PeersReason = "send"): Promise<void> {
-  await open(rig, ana, ana.peersIntent(rig.keys.activationKey, undefined, rig.clock.now), reason);
-  await rig.desk.keysCame(reason);
-}
-
-async function pinned(rig: Rig, ana: PeerPerson, contact: PeerPerson): Promise<void> {
-  rig.records.set(contact.id, { line: contact.line, card: contact.card() });
-  const pin = b64(ana.pinFor(contact, contact.card()));
-  expect(await rig.desk.set({ type: "contacts_set", requestId: "pin", list: "contacts", op: "add", account: contact.id, pin })).toMatchObject({ ok: true });
-  await rig.desk.outbox.run();
-}
-
-/** Removed or blocked as the app does it: the device deletes its `contact` record too (rule 59). */
-const remove = (rig: Rig, contact: PeerPerson, list: "contacts" | "blocked" = "contacts"): Promise<unknown> => {
-  rig.contacts = rig.contacts?.filter((account) => account !== contact.id);
-  return rig.desk.set({ type: "contacts_set", requestId: "set", list, op: list === "blocked" ? "add" : "remove", account: contact.id });
-};
-
-async function tell(rig: Rig, to: PeerPerson, text: string = WORDS): Promise<string> {
-  const kept = await rig.desk.outbox.keep({ kind: "request", to: to.account, text, after: 7 });
-  if (!kept.ok) {
-    throw new Error(`not kept: ${kept.code}`);
-  }
-  await rig.desk.outbox.run();
-  return kept.record;
-}
-
-const stateOf = (rig: Rig, record: string): string | undefined => rig.desk.outbox.cards().find((card) => card.record === record)?.state;
-const pass = async (rig: Rig, ms: number): Promise<void> => {
-  rig.clock.now += ms;
-  await rig.desk.outbox.run();
-};
-
-/** Every cell of this object's own tables, as text. */
-function clear(rig: Rig): string {
-  const latin = new TextDecoder("latin1");
-  const cells = [...PEER_TABLES].flatMap((table) => rig.storage.sql.exec(`SELECT * FROM ${table}`).toArray());
-  const text = cells.flatMap((row) => Object.values(row).map((value) => (value instanceof ArrayBuffer ? latin.decode(value) : String(value))));
-  return [...text, ...[...rig.storage.kv.list()].map((entry) => JSON.stringify(entry))].join("\n");
-}
+import { b64, cardsOf, clear, DAY, HOUR, MINUTE, pass, pinned, type Rig, release, remove, rigged, session, stateOf, tell, WORDS } from "./test-peers-rig.ts";
 
 describe.skipIf(testBuild() === undefined)("keeping an item to send", { timeout: 120_000 }, () => {
   it("keeps it sealed with no secret held, asks for one, and seals and sends it with its whole life ahead when a release to send comes", async () => {
@@ -387,6 +182,9 @@ describe.skipIf(testBuild() === undefined)("putting it", { timeout: 120_000 }, (
   it("seals to the newer card a `stale_key` brings and puts it once more; a second one waits for the next release, under the same id and times", async () => {
     const [ana, ben] = [await PeerPerson.make(), await PeerPerson.make()];
     await rigged(ana, [ben], async (rig) => {
+      // From the next noon: the hour that passes below stays in one UTC day, which is what the reach counts by.
+      rig.clock.now = Math.ceil(rig.clock.now / DAY - 0.5) * DAY + 12 * HOUR;
+      await session(rig, ana);
       await tell(rig, ben);
       const newer = ben.turn();
       rig.answers.push({ answer: "stale_key", card: newer }, { answer: "stale_key", card: newer });
@@ -413,14 +211,15 @@ describe.skipIf(testBuild() === undefined)("putting it", { timeout: 120_000 }, (
       const record = await tell(rig, ben);
       rig.answers.push({ answer: "refused", code: "bad_envelope" });
       await release(rig, ana);
-      expect(rig.desk.outbox.cards()).toEqual([{ record, state: "sending", clock: true }]);
+      expect(cardsOf(rig)).toMatchObject([{ id: record, state: "sending", clock: true }]);
       rig.clock.now = right + MINUTE;
       await rig.desk.outbox.run();
       expect(rig.desk.waits()).toMatchObject({ send: true });
       await release(rig, ana);
       expect(rig.calls).toHaveLength(2);
       expect(rig.calls[1]).toMatchObject({ id: rig.calls[0]?.id, at: right + MINUTE });
-      expect(rig.desk.outbox.cards()).toEqual([{ record, state: "sent", clock: false }]);
+      expect(cardsOf(rig)).toMatchObject([{ id: record, state: "sent" }]);
+      expect(cardsOf(rig)[0]?.clock).toBeUndefined();
     });
   });
 
@@ -479,9 +278,9 @@ describe.skipIf(testBuild() === undefined)("its end", { timeout: 120_000 }, () =
       expect([stateOf(rig, sent), stateOf(rig, never)]).toEqual(["expired", "failed"]);
       expect(rig.wakes.at(-1)).toBe(rig.clock.now + 30 * DAY);
       await pass(rig, 30 * DAY - 1);
-      expect(rig.desk.outbox.cards()).toHaveLength(2);
+      expect(rig.storage.sql.exec("SELECT record FROM peer_cards").toArray()).toHaveLength(2);
       await pass(rig, 1);
-      expect(rig.desk.outbox.cards()).toEqual([]);
+      expect(rig.storage.sql.exec("SELECT record FROM peer_cards").toArray()).toEqual([]);
       expect(rig.storage.sql.exec("SELECT * FROM people_items").toArray()).toEqual([]);
       expect([...rig.copies.drops].sort()).toEqual([sent, never].sort());
     });
@@ -493,15 +292,16 @@ describe.skipIf(testBuild() === undefined)("its end", { timeout: 120_000 }, () =
       const records = [await tell(rig, ben), await tell(rig, ben), await tell(rig, ben)] as const;
       for (const record of records.slice(0, 2)) {
         rig.clock.now += 1;
-        expect(await rig.desk.outbox.withdraw(record)).toEqual({ ok: true });
+        expect(await rig.desk.outbox.withdraw(record)).toMatchObject({ ok: true });
       }
       rig.storage.sql.exec("UPDATE peer_cards SET size = ? WHERE record = ?", KEPT_BYTES, records[2]);
       rig.storage.sql.exec("UPDATE peer_cards SET size = 0 WHERE record = ?", records[1]);
       await rig.desk.outbox.run();
       expect(
-        rig.desk.outbox
-          .cards()
-          .map((card) => card.record)
+        rig.storage.sql
+          .exec("SELECT record FROM peer_cards")
+          .toArray()
+          .map((row) => String(row.record))
           .sort(),
       ).toEqual(records.slice(1).sort());
     });
@@ -570,7 +370,7 @@ describe.skipIf(testBuild() === undefined)("its end", { timeout: 120_000 }, () =
       rig.storage.sql.exec("DELETE FROM peer_contacts");
       const keep = (to: PeerPerson) => rig.desk.outbox.keep({ kind: "ask", to: to.account, text: WORDS, after: 0 });
       expect(await keep(ben)).toMatchObject({ ok: true });
-      expect(await rig.desk.outbox.withdraw(put)).toEqual({ ok: true });
+      expect(await rig.desk.outbox.withdraw(put)).toMatchObject({ ok: true });
       expect(await keep(cat)).toEqual({ ok: false, code: "no_contact" });
       // Records that can't be read now are no word that there is none: it waits.
       rig.contacts = undefined;
@@ -600,23 +400,39 @@ describe.skipIf(testBuild() === undefined)("its end", { timeout: 120_000 }, () =
     });
   });
 
-  it("reads whose a `contact` record is and nothing else of it, and says so when they can't be read", async () => {
+  it("reads of the `contact` records whose each is, its name and its page, one for each account, and says so when they can't be read", async () => {
     const [ana, ben] = [await PeerPerson.make(), await PeerPerson.make()];
     await rigged(ana, [ben], async (rig) => {
       const id = b64(crypto.getRandomValues(new Uint8Array(16)));
-      const body = new TextEncoder().encode(JSON.stringify({ account: ben.id, card: { name: "Ben", creature: "otter" } }));
+      const body = new TextEncoder().encode(
+        JSON.stringify({ account: ben.id, made: 5, label: "trusted", page: "pg-1", card: { name: "Ben", creature: "otter" } }),
+      );
       const envelope = b64(rig.keys.seal({ use: "record", scope: "core", kind: "contact", id, version: 1 }, body));
+      const old = b64(crypto.getRandomValues(new Uint8Array(16)));
+      const before = new TextEncoder().encode(JSON.stringify({ account: ben.id, made: 4, card: { name: "Benjamin" } }));
+      const older = b64(rig.keys.seal({ use: "record", scope: "core", kind: "contact", id: old, version: 1 }, before));
       let down: boolean = false;
       const backend = {
         listRecords: async (_intent: unknown, scope: string, kind: string) =>
           down
             ? { ok: false, code: "unreachable" }
-            : { ok: true, body: { records: `${scope}/${kind}` === "core/contact" ? [{ id, version: 1, envelope }] : [] } },
+            : {
+                ok: true,
+                body: {
+                  records:
+                    `${scope}/${kind}` === "core/contact"
+                      ? [
+                          { id, version: 1, envelope },
+                          { id: old, version: 1, envelope: older },
+                        ]
+                      : [],
+                },
+              },
       } as unknown as SyloBackend;
       const history = new History({} as SealedStore, rig.keys, backend, () => undefined);
-      expect(await history.contactAccounts({} as LiveIntent)).toEqual([ben.id]);
+      expect(await history.contacts({} as LiveIntent)).toEqual([{ record: id, account: ben.id, made: 5, name: "Ben", page: "pg-1" }]);
       down = true;
-      expect(await history.contactAccounts({} as LiveIntent)).toBeUndefined();
+      expect(await history.contacts({} as LiveIntent)).toBeUndefined();
     });
   });
 
@@ -684,10 +500,10 @@ describe.skipIf(testBuild() === undefined)("its end", { timeout: 120_000 }, () =
 });
 
 /** A record as it is kept, opened. */
-function recordOf(rig: Rig, record: string): PeerItemRecord {
+function recordOf(rig: Rig, record: string): SentRecord {
   const row = rig.storage.sql.exec("SELECT version, sealed FROM people_items WHERE id = ?", record).one();
   const opened = rig.keys.open(peerItemContext(record, Number(row.version)), new Uint8Array(row.sealed as ArrayBuffer));
-  return JSON.parse(new TextDecoder().decode(opened)) as PeerItemRecord;
+  return JSON.parse(new TextDecoder().decode(opened)) as SentRecord;
 }
 
 /** Ana's `peers` epoch turns, and her Sylo learns of the new card. */
@@ -752,7 +568,7 @@ describe.skipIf(testBuild() === undefined)("the signed item in the record", { ti
     const [ana, ben] = [await PeerPerson.make(), await PeerPerson.make()];
     await rigged(ana, [ben], async (rig) => {
       const record = await tell(rig, ben);
-      let first: PeerItemRecord["item"] | undefined;
+      let first: SentRecord["item"] | undefined;
       const newer = ben.turn();
       rig.answers.push(async () => {
         first = recordOf(rig, record).item;
@@ -847,7 +663,7 @@ describe.skipIf(testBuild() === undefined)("the signed item in the record", { ti
       const record = await tell(rig, ben);
       await release(rig, ana);
       const { signed } = recordOf(rig, record).item;
-      expect(await rig.desk.outbox.withdraw(record)).toEqual({ ok: true });
+      expect(await rig.desk.outbox.withdraw(record)).toMatchObject({ ok: true });
       expect(recordOf(rig, record).withdraw).toMatchObject({ body: expect.any(String) });
       await release(rig, ana);
       expect(rig.calls).toHaveLength(2);
@@ -885,14 +701,15 @@ describe.skipIf(testBuild() === undefined)("taking it back", { timeout: 120_000 
     const [ana, ben] = [await PeerPerson.make(), await PeerPerson.make()];
     await rigged(ana, [ben], async (rig) => {
       const waiting = await tell(rig, ben);
-      expect(await rig.desk.outbox.withdraw(waiting, "op-1")).toEqual({ ok: true });
-      expect(await rig.desk.outbox.withdraw(waiting, "op-1")).toEqual({ ok: true });
-      expect(await rig.desk.outbox.withdraw(waiting, "op-2")).toEqual({ ok: false, code: "closed" });
+      expect(await rig.desk.outbox.withdraw(waiting, "op-1")).toEqual({ ok: true, left: "before", account: ben.id });
+      expect(await rig.desk.outbox.withdraw(waiting, "op-1")).toEqual({ ok: true, left: "before", account: ben.id });
+      expect(await rig.desk.outbox.withdraw(waiting, "op-2")).toEqual({ ok: false, code: "closed", state: "withdrawn" });
       expect(rig.desk.waits()).toMatchObject({ send: false });
       const put = await tell(rig, ben);
       rig.answers.push({ answer: "busy" });
       await release(rig, ana);
-      expect(await rig.desk.outbox.withdraw(put)).toEqual({ ok: true });
+      expect(rig.sent).toEqual([{ kind: "request", account: ben.id }]);
+      expect(await rig.desk.outbox.withdraw(put)).toMatchObject({ ok: true, left: "after" });
       expect(stateOf(rig, put)).toBe("withdrawn");
       await release(rig, ana);
       await pass(rig, HOUR - 1);
@@ -911,7 +728,7 @@ describe.skipIf(testBuild() === undefined)("taking it back", { timeout: 120_000 
       const put = await tell(rig, ben);
       await release(rig, ana);
       await remove(rig, ben);
-      expect(await rig.desk.outbox.withdraw(put)).toEqual({ ok: true });
+      expect(await rig.desk.outbox.withdraw(put)).toMatchObject({ ok: true, left: "untold" });
       expect(rig.storage.sql.exec("SELECT * FROM peer_outbox").toArray()).toEqual([]);
       expect(await rig.desk.outbox.keep({ kind: "ask", to: ben.account, text: WORDS, after: 0 })).toEqual({ ok: false, code: "no_contact" });
     });
@@ -923,7 +740,7 @@ describe.skipIf(testBuild() === undefined)("the records alone, after a move or a
     const [ana, ben] = [await PeerPerson.make(), await PeerPerson.make()];
     await rigged(ana, [ben], async (rig) => {
       const [held, busy, back] = [await tell(rig, ben), await tell(rig, ben), await tell(rig, ben)];
-      expect(await rig.desk.outbox.withdraw(back)).toEqual({ ok: true });
+      expect(await rig.desk.outbox.withdraw(back)).toMatchObject({ ok: true });
       rig.answers.push({ answer: "held" }, { answer: "busy" });
       await release(rig, ana);
       const unsealed = await tell(rig, ben);
@@ -962,7 +779,7 @@ describe.skipIf(testBuild() === undefined)("the records alone, after a move or a
           return { ok: true, body: pages === 1 ? kept : { records: [], next: `page${pages}` } };
         },
       } as unknown as SyloBackend;
-      expect(await rig.desk.outbox.withdraw(changed)).toEqual({ ok: true });
+      expect(await rig.desk.outbox.withdraw(changed)).toMatchObject({ ok: true });
       for (const table of ["people_items", "peer_cards"]) {
         rig.storage.sql.exec(`DELETE FROM ${table} WHERE ${table === "people_items" ? "id" : "record"} = ?`, lost);
       }
@@ -988,7 +805,7 @@ describe.skipIf(testBuild() === undefined)("the records alone, after a move or a
       rig.answers.push({ answer: "busy" });
       await release(rig, ana);
       const imported = rig.storage.sql.exec("SELECT version, sealed FROM people_items").one();
-      expect(await rig.desk.outbox.withdraw(record)).toEqual({ ok: true });
+      expect(await rig.desk.outbox.withdraw(record)).toMatchObject({ ok: true });
       // The older record comes back beside the row of the newer: with no key nothing goes out on that row's word.
       rig.storage.sql.exec("UPDATE people_items SET version = ?, sealed = ?", imported.version as number, imported.sealed as ArrayBuffer);
       rig.clock.now += 2 * HOUR;
@@ -1007,7 +824,7 @@ describe.skipIf(testBuild() === undefined)("at home", { timeout: 120_000 }, () =
   it("the computer keeps and seals, its relay makes the call, and a refusal of the relay's own is no answer of the other person's", async () => {
     const [ana, ben] = [await PeerPerson.make(), await PeerPerson.make()];
     const puts: Uint8Array[] = [];
-    const answers: { readonly answer: "held" | "busy" | "refused"; readonly code?: string }[] = [];
+    const answers: { readonly answer: "held" | "busy" | "refused"; readonly by?: "relay"; readonly code?: string }[] = [];
     let [away, cut] = [false, false];
     const relay: PeersRelay = {
       ready: async () =>
@@ -1060,9 +877,24 @@ describe.skipIf(testBuild() === undefined)("at home", { timeout: 120_000 }, () =
         await rig.desk.outbox.run();
         expect(puts).toHaveLength(1);
         rig.clock.now = day * DAY;
+        // Each of these can come from the receiver's route too: with `by` it is the relay's, so nothing was put and the item only waits.
+        for (const own of [{ answer: "busy" }, { answer: "refused", code: "not_available" }, { answer: "refused", code: "bad_envelope" }] as const) {
+          const before = puts.length;
+          answers.push({ ...own, by: "relay" });
+          await rig.desk.outbox.run();
+          expect(puts).toHaveLength(before + 1);
+          expect(stateOf(rig, record)).toBe("sending");
+          rig.clock.now += 10 * MINUTE;
+        }
         await rig.desk.outbox.run();
-        expect(puts).toHaveLength(2);
+        expect(puts).toHaveLength(5);
         expect(stateOf(rig, record)).toBe("sent");
+        // From a relay that doesn't say so, `not_available` is the receiver's own answer, which ends the item.
+        await session(rig, ana);
+        const refused = await tell(rig, ben);
+        answers.push({ answer: "refused", code: "not_available" });
+        await release(rig, ana);
+        expect(stateOf(rig, refused)).toBe("failed");
       },
       relay,
     );

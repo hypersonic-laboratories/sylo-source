@@ -1,0 +1,15 @@
+sylo people tell: Send a contact a request.
+Something the person would like the contact to do or know. It goes to the contact's Sylo, which shows it to them on a card; their answer comes back to the card.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo people tell --to <text> --text <text>
+
+Flags:
+  --to <text> (required, at most 1200 chars): The contact: an id from sylo people list, or their whole name or page title.
+  --text <text> (required, at most 20000 chars): The words, as the contact will read them.
+
+Output: up to 600 characters; longer output is cut.
+
+Examples:
+  sylo people tell --to "Jack" --text "Could you bring the tent on Friday?"
+    Ask Jack to bring something.

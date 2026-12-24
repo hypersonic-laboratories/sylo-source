@@ -6376,6 +6376,13 @@
       "expected": { "route": "post_notify", "params": {}, "body": { "kind": "task" } }
     },
     {
+      "id": "decode-post-notify-people",
+      "description": "POST /v1/notify naming another person's item, by its kind alone (rules 108 and 109, change people-alerts)",
+      "operation": "decode_request",
+      "inputs": { "credentials": "signature", "method": "POST", "target": "/v1/notify", "body": "{\"kind\":\"people\"}" },
+      "expected": { "route": "post_notify", "params": {}, "body": { "kind": "people" } }
+    },
+    {
       "id": "decode-push-token-apns-8-bytes",
       "description": "An APNs token of 8 bytes, the fewest (rules 105 and 10.9)",
       "operation": "decode_request",
@@ -6859,6 +6866,27 @@
       "error": "invalid_request"
     },
     {
+      "id": "decode-body-post-notify-kind-ask",
+      "description": "A notify body with a kind rule 189 keeps for later (rules 108 and 10.9)",
+      "operation": "decode_request",
+      "inputs": { "credentials": "signature", "method": "POST", "target": "/v1/notify", "body": "{\"kind\":\"ask\"}" },
+      "error": "invalid_request"
+    },
+    {
+      "id": "decode-body-post-notify-kind-group",
+      "description": "A notify body with a kind rule 189 keeps for later (rules 108 and 10.9)",
+      "operation": "decode_request",
+      "inputs": { "credentials": "signature", "method": "POST", "target": "/v1/notify", "body": "{\"kind\":\"group\"}" },
+      "error": "invalid_request"
+    },
+    {
+      "id": "decode-body-post-notify-kind-keys",
+      "description": "A notify body with a kind rule 189 keeps for later (rules 108 and 10.9)",
+      "operation": "decode_request",
+      "inputs": { "credentials": "signature", "method": "POST", "target": "/v1/notify", "body": "{\"kind\":\"keys\"}" },
+      "error": "invalid_request"
+    },
+    {
       "id": "decode-post-notify-body-at-limit",
       "description": "A notify body of exactly 4096 bytes is accepted (rule 10.3)",
       "operation": "decode_request",
@@ -7009,6 +7037,18 @@
       "description": "A notify body with a notice that is not an object (rules 108 and 10.9)",
       "operation": "decode_request",
       "inputs": { "credentials": "signature", "method": "POST", "target": "/v1/notify", "body": "{\"kind\":\"message\",\"notice\":\"AAAA\"}" },
+      "error": "invalid_request"
+    },
+    {
+      "id": "decode-body-post-notify-people-notice",
+      "description": "A notify body of kind people with a notice, which it never takes (rules 108 and 10.9)",
+      "operation": "decode_request",
+      "inputs": {
+        "credentials": "signature",
+        "method": "POST",
+        "target": "/v1/notify",
+        "body": "{\"kind\":\"people\",\"notice\":{\"id\":\"U2t88ojfvQrL1kN_MB81aA\",\"envelope\":\"IDPVrvgmyIPLDK1LNhpEhASQyO9MMaFBnRfDKg9YFO71fmzmRae5iJv4fZxKRGSOoVmXuGNjgIy_ATvV6T41DAXPZ7J3qEC8RkM6m-mjrnagxPuw_4_y_diD34NiccwwUmwqYavMA38Fk1Q0-o12vbb3Z58RJSGvDblQmQEeGaCvXtefBqTsZ1pSe6_KOX-Rc7vup77aHyRsOykDTKug7LEyrQjDRZtytAn1LsEVTGg_SK56fck9EJ7iTzhJVzKyao8phl0fmka4Henfbu3WDCIsA4YG9-6IF9PQLWGkOM_nSzvW1-G0SB6G-HyrMkMrpWaNokg9SEvJRWQSfo6mhlv4T4dJL3_5gMjpmc_Cj9wkwT08I8fuoHjvkubDh_Z9jZjycKaaAx0kxj_gn0dW0V159nHIQtNse3CJKiBPMWn4-cPN7nTIMY5r3sbuLmVHHUUDjrcEOAkUSplJ74He0Olhce9wj0pQRtZmzEh47vhOxFttuGBoPG0b3cTh7undV1P-7rowjccExCgn_bSUgYZsPs9Aeluo-rLta50KDamA3ym1GnGpVTBn-aNL6-G6A-AfgbAYHq4O06I30RYIvO_Kk6_zI9HXGp59XnXWcEbMHWqnxZfqc7ts1RLRyBoU3ANNRHCZSAk_owQRCBg9M_Wxf-R6cqkWESLDNjEZZzQdixIuH61KuQf44uo6XhP5YHWqMPk4sYdbFmTTkkwZnYEV9z22AW0iJIiJiJc3EHdVf6OzBSC-tVzT6QCnJAJbhJqA_AyPBLWbUMsuaAOMDIN28JFJ64CD72CTDG7Az5RZsZcf26WVwRju7YwazpSz9LPyvc6Vt35oMqe9guVqqZTaX6ZGZ-7wvJqEFes1mBxxQs3iDr3WSDTys9LFIkR0xq9JE-VZcRwoef4X2Uu14tLNha0baAYZUAs7i0vynvDCUtMWxu4H1fYQ_UkvqjEdwXG1QaHVLC5bM_S6pl4C0VM5OBI9Nryjd3v5jLAhabIoW7-NOjNXh9b5b4DEOEy2_q0VKXMNxJqPHT9vOWfNVrdKdna5jdyGvK_ptWzRkuTbYjjvWGcJQu_jsGwste-Ts51xOtg5D8fcsRGrRMhx94uwGZw6_5jOTS2uj1b8fPcUJ-ebNpme0ii5jY5nIBdqVugJyPd8N1gNkumIG9A725gB0rukTfvZGpCyCfmAj8I2QWEmYqY8zxFZb9ojAejen4ZYz3c-s9Rx2_rXDTDCuNn3-lCol5-7cNfDPhGDM7fAiujMYsguNkW4y5ddo8lOjWTuMiD8rmi39i39BvU6t7FGJC-NVvdX5HFOUhtMkrGrKE7N3l-7923SZO8XFP7tLTkd05_t3NZ-JpliqxaI7b5t9dhRb0IjMUkxccc-kJwjUhB5Wpsocvmb5AZ5vmYFcQo0C18tkOM8UDiR5c8yxEyRifZJAMMELoZov9g_gI5dj5iQdRFMBynl5nrZIbSKFddYQ9J_5iEc3rHy06Ifg_F4kIeXmqAnnLSBFr07Fytd8E9fRh2McAFbVQWxIA0F0rWNa6C67L4haoXj5tYGPTBVlDVC6ttIzfhiKGEMfyFh8F-Zy_iMREgBzDmdczRsw0c8ysxs3sodkXwfeej6XlHiVGtO0Nw89ENPAEWfg4stKZ6DPoOnpeWtY2Ky2wIJXAYi_oxBhZ4twd7pU7ey2ElYnAUZxv_WWmKtzlFDAzIHVafGju3BqVKlpLTDC_s6JBRxmAs2Cr2i1DIz6ORQM1Txt6AKtY4rf2AArOJYAuQAWTULZUMn-RxjqDboDlc663rZpoQK9DrDToyOgFEa9fCVMm-iygyR8FZ1zZkBLRqXRGGRNzppQp55pOcOVjOecVI-OofDhpfvNZSSfkPUIoLaiK0FSCtA908fJClDYH2_5LgtnSfxySrR6IQNbmUcxsZKSVrgDA0sTRVvyLTabKQxuWq7bi832GbWsOyO-h0SaiZEUGLr3I_7-62vAnBfhGelnctLSnMkLhtGtcQb60dd8Hce90IxAYuD6IHZIdZyWT3UVUnSEA51P3SI16qgbLg-o51lyYJghAVOhvOh8r31agcUWm4AB9-x6A6hEREK_qh3w11NlI10Gp3DRLsJEEcgRmk78skbnUHh3hcEYdsd3FKGKrcoUn8dqdha3XrMbrKx3XIMOAzJZVztgVUukxiomaZo36XkqQEwdAB_UE8cWioqqig6lDcZytt2f0DtAcKC51tuA1eTjZICOUj656JxoNxqmnsgvtpw7bPN1Ifa6W0iUOPBekb0dcKKjclq4scy8CzGfyZoIJXuX38tp-IQw2oeU2FFjjBFM6vRHayrXehsBJciFlo70Zgoa5Dbkcw0JAeEEu6uU2TavWgjRg7-McEyHJdGsYAjwNyG_r_roqgB5oNN1FAIKUBGf01ahepbN2w_zrvbvZj_RRUy4AUXWd_MY_vBA6b7hsx6lXLQtSwARJ4-0FW1LMR45y0nJWHXnz4FHDfv25o5rFtqw60Dyf33JwfyURlr2R0yVYyXaMfF0ckWSsBP-kdEJq5JAWA9FSNe9KbcHd2ew9w_GbffUr_BCU-3kdBkZ4oon2jhF6yR31kL1aaePn3brHeOWdGUZs-hTuucoCmkNGrR_0vienbFyJz7OdZHj7jTZqLqZmZJI5VuN6sJMt0bBKjMjaUucZysUS7twSlHLHKl4N3vKoAouBx_Ej27AfAzu5LoiUcmaAgsx1mjXgznNPlVFGhCFDx2lORuAx8IL-S8UxhkmlgDXI9_tWW_cRJ_fT00oA5t8GknwguGadHgJyPaiyVrjYSvtKrrFviYBppT7dol30JgwH08Oraa76-3MtnxkCm-O6-TtJ_1gJJVq7_vs7NFF4y-ko1fqylUmFG4UydTZe7g8WgqqGiM2lJC1Y24X6QwcFDz36RInk68eEV4yAQ0QrJ28FFC5McVcWr8F6Is16BrFkxlReNahHtWX-4Tr9a-CwKZj13zl__f9i69Hc0NzkLMOdrOZNqJuftjTWz_QuDg2tTv2nvjvWcSThIcvB50gvGTNjLx-ZBMNGpfAK5NKRsTwnbUSL5oIhft\"}}"
+      },
       "error": "invalid_request"
     },
     {

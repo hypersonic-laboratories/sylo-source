@@ -4,6 +4,7 @@
  * registry and the record are the core's doors, apps spec rule 3).
  */
 export { AddSheet } from "./AddSheet";
+export { useMusicCoversSeed } from "./dev-covers";
 export { useMusicDevSeed } from "./dev-seed";
 export { LibraryScreen } from "./LibraryScreen";
 export { ListScreen } from "./ListScreen";

@@ -1,10 +1,14 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   ALLOWLIST_PATH,
+  BOX_IMAGE,
+  BOX_PROGRAMS,
+  type BoxProgramTimes,
+  boxProgramProblems,
   CARGO_AGE_EXCLUDE,
   CARGO_LOCK,
   CRYPTO_WORKSPACE,
@@ -34,6 +38,7 @@ import {
   releaseAgeProblems,
   requirementsProblems,
   sparseIndexPath,
+  vendorTimes,
   workspaceMemberNames,
   workspacePatterns,
 } from "./deps-check.ts";
@@ -578,6 +583,91 @@ describe("deps:check", () => {
       await expect(cratesIoIndex(missing.fetchFile, async (ms) => waits.push(ms))("no-such-crate")).rejects.toThrow("HTTP 404");
       expect(missing.asked).toHaveLength(1);
       expect(waits).toEqual([1000, 4000, 10000]);
+    });
+  });
+
+  describe("the browser box's pinned programs", () => {
+    const [claude, codex] = ["2.1.302", "0.164.0"];
+    const boxRepo = (dockerfile = `FROM box\nARG CLAUDE_CODE_VERSION=${claude}\nARG CODEX_VERSION=${codex}\n`): string => {
+      const dir = tempRepo({ "pnpm-workspace.yaml": "minimumReleaseAge: 10080\n", [BOX_IMAGE]: dockerfile });
+      dirs.push(dir);
+      return dir;
+    };
+    const times = (over: { published?: BoxProgramTimes["published"]; changed?: BoxProgramTimes["changed"] } = {}): BoxProgramTimes => ({
+      published: async () => daysAgo(8).toISOString(),
+      changed: async () => daysAgo(8).toUTCString(),
+      ...over,
+    });
+
+    it("names every file the image downloads, for each architecture", () => {
+      const dockerfile = readFileSync(join(repoRoot, BOX_IMAGE), "utf8");
+      const templates = [...dockerfile.matchAll(/^ +"(https:\/\/[^"]+)"; \\$/gm)].map(([, url = ""]) => url);
+      expect(templates).toHaveLength(dockerfile.match(/\b(?:curl|wget) |^ADD /gm)?.length ?? 0);
+      const pins = new Map([...dockerfile.matchAll(/^ARG (\w+_VERSION)=(\S+)$/gm)].map(([, name = "", value = ""]) => [name, value]));
+      const downloads = ["amd64", "arm64"].flatMap((arch) => {
+        const cases = [...dockerfile.matchAll(new RegExp(`^ +${arch}\\) (.*) ;;`, "gm"))].map(([, line = ""]) => line).join("; ");
+        const values = new Map([...pins, ...[...cases.matchAll(/(\w+)=([\w-]+)(?=;|$)/g)].map(([, name = "", value = ""]) => [name, value] as const)]);
+        return templates.map((url) => url.replace(/\$\{(\w+)\}/g, (_, name: string) => values.get(name) ?? `no ${name}`));
+      });
+      const named = BOX_PROGRAMS.flatMap(({ versionArg, files }) => files(pins.get(versionArg) ?? `no ${versionArg}`));
+      expect(named.sort()).toEqual(downloads.sort());
+    });
+
+    it("passes a version and files past the release age", async () => {
+      expect(await boxProgramProblems(boxRepo(), NOW, times())).toEqual([]);
+    });
+
+    it("refuses a version published within the release age, and a file replaced within it under an older version", async () => {
+      const young = times({ published: async (npm) => daysAgo(npm === "@openai/codex" ? 2 : 8).toISOString() });
+      expect(await boxProgramProblems(boxRepo(), NOW, young)).toEqual([
+        `${BOX_IMAGE}: CODEX_VERSION ${codex} was published within the release age of 10080 minutes: it can go in from 2026-10-12T12:00:00.000Z`,
+      ]);
+      const replaced = times({ changed: async (file) => daysAgo(file.endsWith("/bwrap-aarch64-unknown-linux-musl.tar.gz") ? 1 : 8).toUTCString() });
+      expect(await boxProgramProblems(boxRepo(), NOW, replaced)).toEqual([
+        expect.stringMatching(/\/rust-v0\.164\.0\/bwrap-aarch64-unknown-linux-musl\.tar\.gz was last changed within the release age/),
+      ]);
+    });
+
+    it("fails closed when a time can't be read, and on a pin it can't read", async () => {
+      const silent = await boxProgramProblems(boxRepo(), NOW, times({ published: async () => undefined }));
+      expect(silent).toEqual([
+        expect.stringMatching(/CLAUDE_CODE_VERSION 2\.1\.302 has an unchecked release age: npm's @anthropic-ai\/claude-code doesn't say when it was published/),
+        expect.stringMatching(/CODEX_VERSION 0\.164\.0 has an unchecked release age/),
+      ]);
+      const offline = await boxProgramProblems(boxRepo(), NOW, times({ changed: async () => Promise.reject(new Error("HTTP 404")) }));
+      expect(offline).toHaveLength(6);
+      expect(offline[0]).toMatch(/linux-x64\/claude has an unchecked release age: its host couldn't be read \(HTTP 404\)$/);
+      for (const dockerfile of ["FROM box\n", `ARG CLAUDE_CODE_VERSION=latest\nARG CODEX_VERSION=${codex}\n`]) {
+        await expect(boxProgramProblems(boxRepo(dockerfile), NOW, times())).rejects.toThrow(/expected one line ARG CLAUDE_CODE_VERSION=<exact version>/);
+      }
+    });
+
+    it("reads the publish time from npm's registry and a file's change from its headers alone", async () => {
+      const asked: string[] = [];
+      const read = vendorTimes(async (url, init) => {
+        asked.push(`${init.method ?? "GET"} ${url.href}`);
+        return init.method === "HEAD"
+          ? new Response(null, { headers: { "last-modified": "Fri, 23 Oct 2026 04:48:05 GMT" } })
+          : Response.json({ time: { [codex]: "2026-10-23T04:52:29.240Z" } });
+      });
+      expect(await read.published("@openai/codex", codex)).toBe("2026-10-23T04:52:29.240Z");
+      expect(await read.published("@openai/codex", "0.165.0")).toBeUndefined();
+      expect(await read.changed("https://example.com/codex.tar.gz")).toBe("Fri, 23 Oct 2026 04:48:05 GMT");
+      const registry = "GET https://registry.npmjs.org/@openai/codex";
+      expect(asked).toEqual([registry, registry, "HEAD https://example.com/codex.tar.gz"]);
+    });
+
+    it("waits out some four minutes of a host's 504s, then gives up", async () => {
+      const waits: number[] = [];
+      const read = vendorTimes(
+        async () => new Response(null, { status: 504 }),
+        async (ms) => waits.push(ms),
+      );
+      await expect(read.changed("https://example.com/codex.tar.gz")).rejects.toThrow("HTTP 504");
+      const tries = waits.length;
+      expect(waits.reduce((sum, ms) => sum + ms, 0)).toBeGreaterThanOrEqual(225_000);
+      await expect(read.published("@openai/codex", codex)).rejects.toThrow("HTTP 504");
+      expect(waits).toHaveLength(2 * tries);
     });
   });
 });

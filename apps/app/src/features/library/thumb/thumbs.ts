@@ -23,7 +23,7 @@ import { createUploadThumbs } from "./make-at-upload";
 import { makeMedia } from "./media";
 import { createThumbs, PER_MINUTE, READ_AHEAD, type RenderPage, type Thumb } from "./service";
 import { askKey, thumbSpec } from "./spec";
-import { createStoredThumbs } from "./stored-thumbs";
+import { createStoredThumbs, type StoredThumbs } from "./stored-thumbs";
 
 export type { Thumb } from "./service";
 
@@ -106,6 +106,9 @@ export function forgetThumbs(): void {
 export function dropThumb(id: string): void {
   thumbs.drop(id);
 }
+
+/** The stored thumbnails, for a surface that holds a file's reference and no Library item (a song's cover): the same batches, memory and sealed cache. */
+export const fileThumbs: Pick<StoredThumbs, "peek" | "want" | "subscribe" | "note"> = stored;
 
 /** Whether an item has a thumbnail to be made of its contents (a tile that does not keeps its designed face and asks for nothing). */
 export const hasThumb = (item: LibraryItem): boolean => thumbSpec(item) !== undefined;

@@ -28,6 +28,7 @@ declare class SyloKeysModule extends NativeModule {
   /** On a native background thread: StrongBox holds the caller for ~400 ms, which must not be the JavaScript thread. */
   agree(alias: string, point: Uint8Array): Promise<Uint8Array>;
   remove(alias: string): void;
+  /** Whole or not at all: where it throws, or the app stops in it, what was under `name` is as it was. */
   store(name: string, bytes: Uint8Array): void;
   load(name: string): Uint8Array | null;
   erase(name: string): void;

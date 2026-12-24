@@ -1,7 +1,7 @@
 // Your Sylo's computer as the broker runs it (the browser-box spec, rules 160 to 166), with real processes in a folder of the test's own:
 // POSIX alone, as the box is, so a Windows checkout skips it.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,6 +11,7 @@ import {
   COMPUTER_RECEIVED_MINOR,
   MAX_COMPUTER_JOB_TAIL,
   MAX_COMPUTER_OUTPUT_BYTES,
+  readBoxComputerEdit,
   readBoxComputerFiles,
   readBoxComputerJobStarted,
   readBoxComputerJobs,
@@ -317,6 +318,60 @@ describe.skipIf(!POSIX)("the files of ~/Sylo (rules 163 to 165)", () => {
     expect((await ended(put("app/../x"))).outcome).not.toBe("done");
   });
 
+  it("edits the one place a text is in a file, every other byte and the file's mode as they were, and changes nothing where it is not once", async () => {
+    const edit = (before: string, after: string, path = "app/run.sh"): Promise<string> => computer.call(call("computer_put", { name: path, before, after }));
+    const script = join(folder, "app", "run.sh");
+    mkdirSync(join(folder, "app"));
+    // A byte that is no UTF-8, a byte order mark and CRLF: an edit is of bytes, so none of them changes.
+    const around = (middle: string): Buffer => Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf, 0xe9]), Buffer.from(`\r\n${middle}\r\nx x\r\n`)]);
+    writeFileSync(script, around("port=1"));
+    chmodSync(script, 0o755);
+    expect(await edit("port=1", "port=$&2 é")).toBe('{"found":1}');
+    expect(readFileSync(script).equals(around("port=$&2 é"))).toBe(true);
+    expect(statSync(script).mode & 0o777).toBe(0o755);
+    expect(await edit("nowhere", "y")).toBe('{"found":0}');
+    expect(await edit("x", "y")).toBe('{"found":2}');
+    expect(readFileSync(script).equals(around("port=$&2 é"))).toBe(true);
+    writeFileSync(join(root, "outside.txt"), "x");
+    symlinkSync(join(root, "outside.txt"), join(folder, "link.txt"));
+    symlinkSync(root, join(folder, "door"));
+    for (const away of ["link.txt", "door/outside.txt", "app", "none.txt"]) {
+      expect((await ended(edit("x", "y", away))).code, away).toBe("not_found");
+    }
+    expect(readFileSync(join(root, "outside.txt"), "utf8")).toBe("x");
+    expect(readdirSync(folder).sort()).toEqual(["app", "door", "link.txt"]);
+  });
+
+  it("makes an edit again to what a program wrote while it was made, so neither change is lost, and says so of a file written every time", async () => {
+    const path = join(folder, "a.env");
+    let writes = 1;
+    // The staged name is drawn once a lap, after the file is read: a write there is one the edit did not see.
+    const racing = new Computer({
+      bare: true,
+      folder,
+      home: join(root, "home"),
+      scratch: root,
+      now: () => {
+        if (writes > 0) {
+          writes -= 1;
+          writeFileSync(path, `${readFileSync(path, "utf8")}log\n`);
+        }
+        return 1;
+      },
+    });
+    const edit = (): Promise<string> => racing.call(call("computer_put", { name: "a.env", before: "port=1", after: "port=2" }));
+    writeFileSync(path, "port=1\n");
+    expect(await edit()).toBe('{"found":1}');
+    expect(readFileSync(path, "utf8")).toBe("port=2\nlog\n");
+    writes = Number.POSITIVE_INFINITY;
+    writeFileSync(path, "port=1\n");
+    const kept = await ended(edit());
+    expect([kept.outcome, kept.code]).toEqual(["refused", "changed"]);
+    expect(readFileSync(path, "utf8")).toMatch(/^port=1\n(?:log\n)+$/u);
+    expect(readdirSync(folder)).toEqual(["a.env"]);
+    racing.stop();
+  });
+
   it("puts an empty file, and fails on a folder of that name, writing nothing", async () => {
     expect(await computer.call(call("computer_put", { name: "empty.md", part: 1, parts: 1, size: 0 }))).toBe('{"put":0}');
     expect(readFileSync(join(folder, "empty.md"), "utf8")).toBe("");
@@ -447,6 +502,83 @@ describe.skipIf(!POSIX)("keys kept in the box are hidden from a run's output (ru
     const clean = Buffer.from([0xff, 0xfe, 0x00, 0x41, 0xe9, 0x80]);
     writeFileSync(join(folder, "out", "clean.bin"), clean);
     expect((await tookBytes("out/clean.bin")).equals(clean)).toBe(true);
+  });
+
+  /** Edits `path` and answers how many times the text was there. */
+  async function editing(path: string, before: string, after: string): Promise<number | undefined> {
+    return readBoxComputerEdit(await computer.call(call("computer_put", { name: path, before, after })));
+  }
+
+  it("edits the lines beside a key, up to its very edges, and leaves the key's bytes as they were", async () => {
+    await keeping();
+    const path = join(folder, ".env");
+    writeFileSync(path, `TOKEN=${KEPT_VALUE}\nPORT=1\n`);
+    expect(await editing(".env", "PORT=1", "PORT=2")).toBe(1);
+    expect(await editing(".env", "TOKEN=", "API_TOKEN=")).toBe(1);
+    expect(await editing(".env", "\nPORT", " # the key\nPORT")).toBe(1);
+    expect(readFileSync(path, "utf8")).toBe(`API_TOKEN=${KEPT_VALUE} # the key\nPORT=2\n`);
+    expect(await took(".env")).toBe(`API_TOKEN=${HIDDEN_KEY} # the key\nPORT=2\n`);
+  });
+
+  it("finds no text that touches a hidden key, in any form it is written in, so an edit neither splits one nor tells a right guess from a wrong one", async () => {
+    await keeping();
+    const path = join(folder, ".env");
+    const bytes = Buffer.from(KEPT_VALUE);
+    const forms = [
+      KEPT_VALUE,
+      bytes.toString("base64"),
+      bytes.toString("hex"),
+      // Every letter percent-encoded or escaped is no form that is looked for; these are the two a program's own encoders write.
+      encodeURIComponent(KEPT_VALUE),
+      JSON.stringify(KEPT_VALUE).slice(1, -1),
+    ];
+    for (const form of forms) {
+      const file = `T=${form}\nport: 1\n`;
+      writeFileSync(path, file);
+      // A public beginning with a space after it, the key's inside and its end, the key whole, and its whole line.
+      const head = form.slice(0, 5);
+      for (const old of [`T=${head}`, head, form.slice(4, 9), `${form.slice(-4)}\nport`, form, `T=${form}\n`]) {
+        expect(await editing(".env", old, `${old} `), old).toBe(0);
+      }
+      // One letter at a time: the right next letter is answered as every wrong one is.
+      for (const letter of Array.from({ length: 94 }, (_, at) => String.fromCharCode(0x21 + at))) {
+        expect(await editing(".env", `T=${letter}`, "x"), letter).toBe(0);
+      }
+      expect(readFileSync(path, "utf8")).toBe(file);
+      expect(await editing(".env", "port: 1", "port: 2")).toBe(1);
+      expect(readFileSync(path, "utf8")).toBe(`T=${form}\nport: 2\n`);
+    }
+  });
+
+  it("finds nothing across the forms of a key that has characters to encode, and counts only what is shown", async () => {
+    const value = 'p%ss "word"/+é-0123456789';
+    await new KeptStore(join(root, "home", ".config", "sylo", "secrets")).keep("odd", value, "https://example.test");
+    await keeping();
+    const path = join(folder, "a.txt");
+    for (const form of [encodeURIComponent(value), JSON.stringify(value).slice(1, -1), Buffer.from(value).toString("base64url")]) {
+      expect(form).not.toBe(value);
+      writeFileSync(path, `T=${form};`);
+      expect(await editing("a.txt", `T=${form.slice(0, 6)}`, "x")).toBe(0);
+      expect(await editing("a.txt", form.slice(3, 12), "x")).toBe(0);
+      expect(await took("a.txt")).toBe(`T=${HIDDEN_KEY};`);
+    }
+    // The key holds "k" and "e" too: a text shown once is there once, however often the key has it.
+    writeFileSync(path, `${KEPT_VALUE} ke`);
+    expect(await editing("a.txt", "ke", "x")).toBe(1);
+    expect(readFileSync(path, "utf8")).toBe(`${KEPT_VALUE} x`);
+  });
+
+  it("finds nothing when the edited file would no longer hide a key whole: a UTF-16 key moved by one byte", async () => {
+    await keeping();
+    const path = join(folder, "wide.txt");
+    const file = Buffer.from(`q ${KEPT_VALUE} z`, "utf16le");
+    writeFileSync(path, file);
+    expect(await editing("wide.txt", "q", "qq")).toBe(0);
+    expect(readFileSync(path).equals(file)).toBe(true);
+    // After the key it moves nothing, and by two bytes the key keeps its place among them.
+    expect(await editing("wide.txt", "z", "zz")).toBe(1);
+    expect(await editing("wide.txt", "q", "q\0r")).toBe(1);
+    expect((await tookBytes("wide.txt")).includes(Buffer.from(KEPT_VALUE, "utf16le").subarray(0, 16))).toBe(false);
   });
 
   it("takes a binary file that holds a key within the 10 MiB a file may be, and refuses one a mark would grow past it", async () => {
@@ -877,7 +1009,8 @@ describe.skipIf(!POSIX)("jobs on the computer (rule 195)", () => {
 
 /** A key of `length` characters no two stretches of which are alike, so any piece of it found in an output is a piece of the key. */
 function longKey(length: number): string {
-  return Array.from({ length }, (_, index) => String.fromCharCode(97 + ((index * 7 + (index >> 3) * 5 + (index >> 6)) % 26))).join("");
+  const random = generator(7);
+  return Array.from({ length }, () => String.fromCharCode(97 + Math.floor(random() * 26))).join("");
 }
 
 /** Whether `text` holds a stretch of `key` of `size` characters, anywhere in it. */

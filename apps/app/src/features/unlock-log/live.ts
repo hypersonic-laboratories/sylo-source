@@ -28,12 +28,14 @@ export interface UnlockLogSource {
   readonly log: UnlockLogSnapshot;
   /** Reads what is new now. Settles when the reading is done, whether or not it reached the backend. */
   refresh(): Promise<void>;
+  /** Sets aside, on this device, the checkpoints of the key a fork names, as the person asked, and reads again; whether they are. */
+  setAside(key: string): Promise<boolean>;
 }
 
 export function useLiveUnlockLog(): UnlockLogSource {
   const core = useSession((s) => s.unlockLog);
   const log = useUnlockLog(core);
-  return useMemo(() => ({ log, refresh: log.refresh }), [log]);
+  return useMemo(() => ({ log, refresh: log.refresh, setAside: log.setAside }), [log]);
 }
 
 export interface LogScreen {
@@ -46,6 +48,11 @@ export interface LogScreen {
   readonly listMovedAt: number | undefined;
   /** Reads again because the person asked ("Read again", or a pull); settles when the reading is done. */
   ask(by?: "pull"): Promise<void>;
+  /** The key a fork names is being set aside, and the last try at it didn't take. */
+  readonly isSettingAside: boolean;
+  readonly didSetAsideFail: boolean;
+  /** Sets aside the checkpoints of the key the fork on screen names, and shows what the log then holds; nothing where the view offers it for none. */
+  setAside(): Promise<void>;
   /** Shows the entries that arrived while the list was being read. */
   showNew(): void;
   showOlder(): void;
@@ -70,6 +77,7 @@ export function useLogScreen(source: UnlockLogSource, clock: Clock): LogScreen {
   const [held, setHeld] = useState<number | undefined>(undefined);
   const [shown, setShown] = useState(PAGE);
   const [filter, setFilterTo] = useState<Filter>("all");
+  const [aside, setAside] = useState<"idle" | "going" | "failed">("idle");
   const asking = useRef<Promise<void> | undefined>(undefined);
   const filteredAt = useRef<number | undefined>(undefined);
   const places = useRef<{ readonly drawn: string; readonly movedAt: number | undefined } | undefined>(undefined);
@@ -109,6 +117,15 @@ export function useLogScreen(source: UnlockLogSource, clock: Clock): LogScreen {
         });
       asking.current = reading;
       return reading;
+    },
+    isSettingAside: aside === "going",
+    didSetAsideFail: aside === "failed",
+    setAside: async () => {
+      const key = view.kind === "log" ? view.summary.fork?.setAside?.key : undefined;
+      if (key === undefined || aside === "going") return;
+      setAside("going");
+      const isAside = await source.setAside(key).catch(() => false);
+      setAside(isAside ? "idle" : "failed");
     },
     showNew: () => setHeld(undefined),
     showOlder: () => setShown((before) => before + PAGE),

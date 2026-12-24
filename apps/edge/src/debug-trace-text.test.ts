@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   comparable,
   distinctiveWords,
+  FROM_THE_START,
   MAX_TRACE_BYTES,
   MAX_TRACE_TEXT,
   type SkeletonReason,
@@ -162,8 +163,8 @@ describe("a debug trace's text", () => {
       { role: "assistant", content: [{ type: "text", text: "Your passport number is X1234567." }], usage: {}, timestamp: 6 },
       { role: "user", content: "thanks", timestamp: 7 },
     ];
-    // The first command had ended when the second one read the fact.
-    const text = traceText({ ...input(messages), sensitiveFrom: 1 });
+    // Read by the second command, which ended at 5.
+    const text = traceText({ ...input(messages), sensitiveAt: 5 });
     expect(text).not.toContain("X1234567");
     expect(text).toContain("flights on the 14th");
     expect(text).toContain("sylo note search --query passport");
@@ -177,8 +178,7 @@ describe("a debug trace's text", () => {
   });
 
   it("keeps nothing of calls that ran together when the one that read the fact ended after another", () => {
-    // Two commands of one step: [search passport, time now]. `time now` ended first, so one command had ended when the search read the fact:
-    // the offset points at the search's own result, which sits first in call order.
+    // Two commands of one step: [search passport, time now]. Whichever of their results the time of the read points at, both are covered.
     const messages = [
       { role: "user", content: "passport?", timestamp: 1 },
       {
@@ -194,13 +194,27 @@ describe("a debug trace's text", () => {
       { role: "toolResult", toolCallId: "b", toolName: "sylo", content: [{ type: "text", text: "14:02" }], isError: false, timestamp: 4 },
       { role: "assistant", content: [{ type: "text", text: "It is X1234567." }], usage: {}, timestamp: 5 },
     ];
-    for (const sensitiveFrom of [0, 1]) {
-      const text = traceText({ ...input(messages), sensitiveFrom });
+    for (const sensitiveAt of [3, 4]) {
+      const text = traceText({ ...input(messages), sensitiveAt });
       expect(text).not.toContain("X1234567");
       expect(text).toContain("sylo note search --query passport");
     }
     // A fact read after the last result recorded: what follows the last result is covered.
-    expect(traceText({ ...input(messages), sensitiveFrom: 5 })).not.toContain("It is X1234567");
+    expect(traceText({ ...input(messages), sensitiveAt: 9 })).not.toContain("It is X1234567");
+  });
+
+  it("covers what a contact wrote and all after it from the messages alone, with no time, as after a restart", () => {
+    const call = (id: string, command: string, ended: number) => [
+      { role: "assistant", content: [{ type: "toolCall", id, name: "sylo", arguments: { command } }], usage: {}, timestamp: ended - 1 },
+      { role: "toolResult", toolCallId: id, toolName: "sylo", content: [{ type: "text", text: `answer to ${id}` }], isError: false, timestamp: ended },
+    ];
+    const messages = [...call("a", "sylo time now", 3), ...call("b", "sylo people inbox", 5), ...call("c", 'sylo note add --text "Jack wrote"', 7)];
+    for (const sensitiveAt of [undefined, 4, 7, 9]) {
+      const text = traceText({ ...input(messages), ...(sensitiveAt === undefined ? {} : { sensitiveAt }) });
+      expect(text).toContain("answer to a");
+      expect(text).toContain("sylo people inbox");
+      expect(text).not.toMatch(/answer to b|answer to c|Jack wrote/u);
+    }
   });
 
   it("covers a run's mail and brief after the fact was read, not the person's words in a turn", () => {
@@ -215,8 +229,50 @@ describe("a debug trace's text", () => {
       { role: "toolResult", toolCallId: "a", toolName: "sylo", content: [{ type: "text", text: "passport X1234567" }], isError: false, timestamp: 3 },
       { role: "user", content: "the traveller's passport is X1234567", timestamp: 4 },
     ];
-    expect(traceText({ ...input(messages), kind: "run", sensitiveFrom: 0 })).not.toContain("X1234567");
-    expect(traceText({ ...input(messages), kind: "turn", sensitiveFrom: 0 })).toContain("the traveller's passport");
+    expect(traceText({ ...input(messages), kind: "run", sensitiveAt: 3 })).not.toContain("X1234567");
+    expect(traceText({ ...input(messages), kind: "turn", sensitiveAt: 3 })).toContain("the traveller's passport");
+  });
+
+  it("keeps nothing from the reply that gave `sylo details` a value, however it was written", () => {
+    const asks = (command: string) => [
+      { role: "user", content: "keep my address", timestamp: 1 },
+      {
+        role: "assistant",
+        content: [
+          { type: "text", text: "Saving 12 Quollzib Street." },
+          { type: "toolCall", id: "a", name: "sylo", arguments: { command } },
+        ],
+        usage: {},
+        timestamp: 2,
+      },
+      { role: "toolResult", toolCallId: "a", toolName: "sylo", content: [{ type: "text", text: "Quollzib" }], isError: true, timestamp: 3 },
+    ];
+    for (const line of [
+      "sylo details add --value Quollzib",
+      "details save Quollzib",
+      "sylo time now\nsylo details --value Quollzib",
+      "sylo details remove --value Quollzib",
+      "sylo details list --value Quollzib",
+      "sylo detail add --value Quollzib",
+      "sylo time now\ndetails add --value Quollzib",
+      "sylo time now && details add --value Quollzib",
+      "SYLO  'details' add --value Quollzib",
+      "sylo --json details:add --value Quollzib",
+      "sylo --type address details add --value Quollzib",
+      "sylo --label 'My home' --type=address details add --value Quollzib",
+    ]) {
+      const text = traceText(input(asks(line)));
+      expect(text).not.toContain("Quollzib");
+      expect(text).toContain("keep my address");
+    }
+    for (const line of ["sylo help details add", "sylo web search --query 'trip details here'"]) {
+      expect(traceText(input(asks(line)))).toContain("Saving 12 Quollzib Street.");
+    }
+  });
+
+  it("keeps nothing of work handed what another read", () => {
+    const messages = [{ role: "user", content: "send it to 12 Quollzib Street", timestamp: 1 }];
+    expect(traceText({ ...input(messages), kind: "run", sensitiveAt: FROM_THE_START })).not.toContain("Quollzib");
   });
 
   it("lists every model call with the line typed and the words a failure gave back", () => {

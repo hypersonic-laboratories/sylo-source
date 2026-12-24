@@ -80,6 +80,7 @@ export const ROWS: readonly Row[] = [
   { family: "note", command: "note add --text hello", answers: WORKS, says: /^Saved( note|\.)/ },
   { family: "note", command: "note list", answers: WORKS, says: /hello/ },
   { family: "page", command: "page list", answers: WORKS, says: /person\/you/ },
+  { family: "people", command: "people list", answers: WORKS, says: /No contacts yet/ },
   { family: "remind", command: `remind add --text hello --at "${SOON}" --zone UTC`, answers: WORKS, says: /hello/ },
   { family: "remind", command: "remind list", answers: WORKS, says: /hello/ },
   { family: "schedule", command: "schedule list", answers: WORKS, says: /No routines yet/ },

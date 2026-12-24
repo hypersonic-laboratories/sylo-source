@@ -219,7 +219,7 @@ describe("a browser under a grant", () => {
     expect(redeemed.map((kept) => Object.keys(JSON.parse(kept.body) as object).sort())).toEqual([["activation", "intent", "proof"]]);
     expect(w.backend.releasesLogged(w.person)).toHaveLength(1);
     // What the browser wrote reached the backend sealed, under the grant.
-    await vi.waitFor(() => expect(w.backend.recordsOf(w.person).filter((record) => record.kind === "message")).toHaveLength(4));
+    await vi.waitFor(() => expect(w.backend.recordsOf(w.person).filter((record) => record.kind === "message")).toHaveLength(4), { timeout: 8000 });
   });
 
   it('says which browser and system a message came from, as the edge named them for the connection: the model reads "Sylo web app in Chrome on macOS", never a desktop app (rule 824)', async () => {

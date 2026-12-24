@@ -687,6 +687,10 @@ msgstr "{joined} 외 {rest}개"
 msgid "{kb} KB"
 msgstr "{kb}KB"
 
+#: src/core/unlock-log/words.ts
+msgid "{keys, plural, one {You set one key's checkpoints aside on this device, so they no longer count here.} other {You set the checkpoints of # keys aside on this device, so they no longer count here.}}"
+msgstr "{keys, plural, other {이 기기에서 키 #개의 체크포인트를 제외했어요. 그래서 여기서는 더 이상 유효하지 않아요.}}"
+
 #: src/apps/code/model.ts
 msgid "{label} is idle"
 msgstr "{label}이(가) 대기 중이에요"

@@ -16,7 +16,6 @@ import {
   MAX_KEPT_NAMES,
   MAX_KEPT_PLACES,
   MAX_KEPT_WORK,
-  markAtEnd,
 } from "./kept.ts";
 
 /** `text` with the kept values hidden, as text (`hideKept` takes and gives bytes). */
@@ -348,13 +347,14 @@ describe("hiding kept values in a run's text (rule 192)", () => {
         expect(hidden.equals(Buffer.concat([as("x ", charset), marks[charset], as(" y", charset)])), `${charset} ${text}`).toBe(true);
       }
     }
-    // Each is a form, with the charset it is written in and the bytes it takes at the least to be read as an open end's beginning.
+    // Each is a form, with the charset it is written in, and an open end is set against no less of it than writes the key's first eight characters.
     const made = keptForms(key);
     for (const charset of ["utf8", "utf16le", "utf16be"] as const) {
       expect(made.some((form) => form.charset === charset)).toBe(true);
     }
     for (const form of made) {
-      expect(form.start).toBe(form.charset === "utf8" ? 8 : 16);
+      expect(form.stops[0]).toBeGreaterThanOrEqual(form.charset === "utf8" ? 8 : 16);
+      expect(form.stops.at(-1)).toBeLessThanOrEqual(form.bytes.length);
     }
   });
 
@@ -429,12 +429,99 @@ describe("hiding kept values in a run's text (rule 192)", () => {
     expect(() => hideKept(wide, ["\u6161".repeat(8)])).toThrow(KeptOverflow);
   });
 
-  it("knows a mark of any charset at the end of bytes", () => {
-    for (const mark of [Buffer.from(HIDDEN_KEY), wideMark("le"), wideMark("be")]) {
-      expect(markAtEnd(Buffer.concat([Buffer.from("xx"), mark]))).toBe(mark.length);
-      expect(markAtEnd(mark.subarray(1))).toBe(0);
+  it("shows a stretch of the bytes after the places are found in all of them, a place across either cut whole, as its mark", () => {
+    const data = Buffer.from(`ab ${KEPT_VALUE} cd ${KEPT_VALUE} ef`);
+    const cut = (from: number, to: number): string => Buffer.from(hideKept(data, [KEPT_VALUE], { from, to })).toString();
+    const first = data.indexOf(KEPT_VALUE);
+    const second = data.lastIndexOf(KEPT_VALUE);
+    expect(cut(first + 9, second + 9)).toBe(`${HIDDEN_KEY} cd ${HIDDEN_KEY}`);
+    expect(cut(1, first)).toBe("b ");
+    expect(cut(first + KEPT_VALUE.length, second)).toBe(" cd ");
+    expect(cut(first + 1, first + 2)).toBe(HIDDEN_KEY);
+    expect(cut(second + KEPT_VALUE.length, data.length)).toBe(" ef");
+    // A cut in what only begins as the key does is no end of anything.
+    const begun = Buffer.from(`ab ${KEPT_VALUE.slice(0, 12)} and more`);
+    expect(Buffer.from(hideKept(begun, [KEPT_VALUE], { open: true, to: 15 })).toString()).toBe(`ab ${KEPT_VALUE.slice(0, 12)}`);
+  });
+
+  it("sets an end against a key eight characters at a time, whatever form it is written in, and hides what follows them right or wrong", () => {
+    // biome-ignore lint/security/noSecrets: a made-up key
+    const key = "acme_sk_/Q7m+Wz4/TnB8xLr2V9pKc3e";
+    const isHidden = (text: string): boolean => hide(`x ${text}`, [key], { open: true }).endsWith(HIDDEN_KEY);
+    const base64 = (text: string): string => Buffer.from(text).toString("base64").replace(/=+$/u, "");
+    const hex = (text: string): string => Buffer.from(text).toString("hex");
+    for (const form of [(text: string) => text, encodeURIComponent, hex, base64]) {
+      for (let length = 9; length < key.length; length++) {
+        const right = key.slice(0, length);
+        expect(isHidden(form(right)), right).toBe(true);
+        // Wrong from the first letter after a whole eight: hidden all the same, until as much is there as any form writes the second eight in, wrong as a whole.
+        const wrong = isHidden(form(`${key.slice(0, 8)}${"~".repeat(length - 8)}`));
+        expect(length < 16 ? wrong : length < 24 || !wrong, `${length}`).toBe(true);
+      }
+      // Seven characters show in every form, and no form tells of fewer than eight.
+      expect(isHidden(form(key.slice(0, 7)))).toBe(false);
     }
-    expect(markAtEnd(Buffer.from("none"))).toBe(0);
+    // The last stop leaves eight or more, so the whole key is never told by its last letters.
+    const long = "a word and a word and more";
+    const plain = keptForms(long).find((form) => form.bytes.toString() === long);
+    expect(plain?.stops).toEqual([8, 16]);
+  });
+
+  it("answers an end the same whatever a letter of a key past the last whole eight there is, with any other values kept beside it", () => {
+    // Two or three values, those besides the key cut out of guesses at it, as someone who has a page's text kept would choose them.
+    const random = seeded(23);
+    const letters = "abc_";
+    const word = (length: number): string => Array.from({ length }, () => letters[random(letters.length)]).join("");
+    const wide = (text: string): string => Buffer.from(text, "utf16le").toString("latin1");
+    const hex = (text: string): string => Buffer.from(text).toString("hex");
+    const plain = (text: string): string => text;
+    let near = 0;
+    for (let round = 0; round < 6000; round++) {
+      const key = word(12 + random(16));
+      const at = 8 + random(key.length - 8);
+      const other = `${key.slice(0, at)}${letters[(letters.indexOf(key.charAt(at)) + 1 + random(3)) % 4]}${key.slice(at + 1)}`;
+      const guess = (): string => [key, other][random(2)]?.slice(0, at + 1 + random(3)) ?? "";
+      const chosen = Array.from({ length: 1 + random(2) }, () => {
+        const from = random(3);
+        return `${random(4) === 0 ? word(1) : ""}${`${guess()}${word(8)}`.slice(from, from + 8 + random(at))}`;
+      });
+      const form = [plain, plain, hex, wide][random(4)] ?? plain;
+      const end = [word(random(3)), guess(), ["", word(1), chosen[0]?.slice(random(9)), ` ${word(random(6))}`][random(4)]].join("");
+      // What an end may tell: the eight that hold the letter, all of them there, or the whole key.
+      const stop = 8 * Math.ceil((at + 1) / 8);
+      const told = key.length - stop >= 8 || stop === key.length ? stop : key.length;
+      if ([key, other].some((each) => end.includes(each.slice(0, told)))) {
+        continue;
+      }
+      near += 1;
+      const data = Buffer.from(form(end), form === wide ? "latin1" : "utf8");
+      const shown = [key, other].map((each) => Buffer.from(hideKept(data, [each, ...chosen], { open: true })).toString("latin1"));
+      expect(shown[0], JSON.stringify({ key, other, chosen, end, form: form.name })).toBe(shown[1]);
+    }
+    expect(near).toBeGreaterThan(2000);
+  });
+
+  it("sets a whole match against all of a key but the bits its last base64 character shares with what follows", () => {
+    const key = "acme_sk_quick";
+    for (const [before, isWhole] of [
+      ["", false],
+      ["a", false],
+      ["ab", true],
+    ] as const) {
+      const written = (value: string): string => Buffer.from(`${before}${value} and more`).toString("base64");
+      expect(hide(written(key), [key]), before).toContain(HIDDEN_KEY);
+      // The last letter wrong in its highest bits, and in its lowest.
+      expect(hide(written(`${key.slice(0, -1)}+`), [key]), before).not.toContain(HIDDEN_KEY);
+      expect(hide(written(`${key.slice(0, -1)}j`), [key]).includes(HIDDEN_KEY), before).toBe(!isWhole);
+    }
+  });
+
+  it("shows what follows a whole key at the end, though another form of the key begins as it does and is longer", () => {
+    const key = "kept-key-0123/+4567 é";
+    expect(hide(`x ${key} y`, [key], { open: true })).toBe(`x ${HIDDEN_KEY} y`);
+    expect(hide(`${Buffer.from(key).toString("base64").replace(/=+$/u, "")}\n`, [key], { open: true })).toBe(`${HIDDEN_KEY}\n`);
+    // A longer key that begins with it has begun there as far as anyone can tell.
+    expect(hide(`x ${key}ab`, [key, `${key}abcdefghijkl`], { open: true })).toBe(`x ${HIDDEN_KEY}`);
   });
 
   it("hides every place and merges them as a plain search for each form would, in bytes of any kind", () => {
@@ -472,7 +559,7 @@ describe("hiding kept values in a run's text (rule 192)", () => {
   });
 
   it("reads an open end as a key's beginning from the fewest bytes any of the forms that are those bytes allows", () => {
-    // The bytes of one value in UTF-8 are those of another in UTF-16LE: eight of them are a beginning of the first, though sixteen are needed for the second.
+    // The bytes of one value in UTF-8 are those of another in UTF-16LE: eight of them are eight characters of the first, and only four of the second.
     const spaced = "a\u0000b\u0000c\u0000d\u0000e\u0000f\u0000g\u0000h\u0000";
     const text = "abcdefgh";
     const cut = Buffer.from(spaced).subarray(0, 8);
@@ -530,10 +617,11 @@ describe("hiding kept values in a run's text (rule 192)", () => {
   it("hides the beginning of a key at the end of the bytes, cut in the middle of a character too", () => {
     const wide = "kept-ключ-0123456789-test";
     const whole = Buffer.from(wide);
-    for (const cut of [8, 11, 12, 13, whole.length - 1]) {
+    for (const cut of [11, 12, 13, whole.length - 1]) {
       expect(Buffer.from(hideKept(whole.subarray(0, cut), [wide], { open: true })).toString(), `${cut}`).toBe(HIDDEN_KEY);
     }
-    // Seven bytes are not a key's beginning, and a UTF-16 key needs sixteen.
+    // Seven characters and half of the eighth are not a key's beginning, in UTF-8 or in UTF-16.
+    expect(Buffer.from(hideKept(whole.subarray(0, 10), [wide], { open: true })).equals(whole.subarray(0, 10))).toBe(true);
     const key = KEPT_VALUE;
     expect(hideKept(Buffer.from("x kept-ke"), [key], { open: true })).toEqual(Buffer.from("x kept-ke"));
     expect(Buffer.from(hideKept(Buffer.from("x kept-key"), [key], { open: true })).toString()).toBe(`x ${HIDDEN_KEY}`);

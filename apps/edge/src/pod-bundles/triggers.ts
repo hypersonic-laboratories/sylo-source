@@ -135,7 +135,7 @@ export class AppSchedules {
       // A run still going is skipped, not queued: the entry is due again at its next time.
       if (!this.#host.runs.busy(id) && this.#take(id, now)) {
         ran = true;
-        void this.#host.runs.start({ app: id, fn: entry.run, who: { kind: "schedule" }, signal: AbortSignal.timeout(60_000) });
+        void this.#host.runs.start({ app: id, fn: entry.run, who: { kind: "schedule", entry }, signal: AbortSignal.timeout(60_000) });
       }
     }
     return ran;

@@ -1,6 +1,7 @@
 // When this device may release the `peers` secret (the people spec, rules 43 and 67): to send, at once for the person's own newest act here and otherwise once in
-// ten minutes; to open, once for each time the app comes to the front and otherwise once in ten minutes. The two keep times of their own, and no timer here
-// signs anything: a caller asks, and is told when a wait is over (`dueAt`). It holds the times alone; the device signs and keeps them (./app-device.ts).
+// ten minutes; to open, once for each time the app comes to the front, once for each tap on the alert of another person's item, and otherwise once in ten
+// minutes. The two keep times of their own, and no timer here signs anything: a caller asks, and is told when a wait is over (`dueAt`). It holds the times
+// alone; the device signs and keeps them (./app-device.ts).
 import { isPeersReason, type PeersReason } from "@sylo/protocol/client/requests";
 
 /** The least time between two releases of one reason that nothing the person did here allows (rule 67). */
@@ -57,35 +58,59 @@ export function readPeersTimes(text: string | undefined, now: number): PeersTime
 }
 
 /**
- * Whether the app is in front, and whether that one coming to the front is still good for a release that opens. It is the app's own state: said again, as each
- * new connection and each screen does, it is no new coming to the front, whatever the server does to a connection.
+ * Whether the app is in front, and whether that one coming to the front, and a tap on the alert of another person's item, are still good for a release that
+ * opens. It is the app's own state: said again, as each new connection and each screen does, it is no new coming to the front, whatever the server does to a
+ * connection. A tap that opens the app is heard before or after it is in front, and is over when the app leaves.
  */
 export class AppFront {
   #inFront: boolean = false;
   #unused: boolean = false;
+  #tap: boolean = false;
 
   is(inFront: boolean): void {
     if (inFront !== this.#inFront) {
       this.#inFront = inFront;
       this.#unused = inFront;
+      this.#tap = this.#tap && inFront;
     }
   }
 
-  /** Uses the coming to the front, when it wasn't used yet. */
-  use(): boolean {
-    const unused = this.#unused;
-    this.#unused = false;
-    return unused;
+  /** The person tapped the alert that another person sent them something. */
+  tapped(): void {
+    this.#tap = true;
+  }
+
+  /** Uses the coming to the front, or else the tap, whichever wasn't used yet. */
+  use(): "front" | "tap" | undefined {
+    if (this.#unused) {
+      this.#unused = false;
+      return "front";
+    }
+    const tapped = this.#tap;
+    this.#tap = false;
+    return tapped ? "tap" : undefined;
   }
 
   /** Nothing was signed for it. An app that left meanwhile gets nothing back. */
-  giveBack(): void {
-    this.#unused = this.#inFront;
+  giveBack(used: "front" | "tap"): void {
+    if (used === "front") {
+      this.#unused = this.#inFront;
+    } else {
+      this.#tap = this.#inFront;
+    }
   }
 }
 
 /** The one of this app, which every device object made in it goes by. */
 export const APP_FRONT = new AppFront();
+
+/** A notification of `kind` was tapped: the alert of another person's item is good for one release that opens, and what waits for one is asked for again. */
+export function alertTapped(kind: string | undefined, answerPeers: () => void, front: AppFront = APP_FRONT): void {
+  if (kind === "people") {
+    front.tapped();
+    answerPeers();
+  }
+}
 
 export class PeersReleases {
   #times: PeersTimes = {};
@@ -160,13 +185,13 @@ export class PeersReleases {
   #takeOpen(now: number): TakenRelease | undefined {
     const { open } = this.#times;
     const front = this.#front.use();
-    if (!front && this.dueAt("open", now) !== undefined) {
+    if (front === undefined && this.dueAt("open", now) !== undefined) {
       return undefined;
     }
     this.#times = { ...this.#times, open: now };
     return this.#taken("open", now, () => {
-      if (front) {
-        this.#front.giveBack();
+      if (front !== undefined) {
+        this.#front.giveBack(front);
       }
       const { open: _open, ...rest } = this.#times;
       this.#times = { ...rest, ...(open === undefined ? {} : { open }) };

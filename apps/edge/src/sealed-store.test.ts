@@ -2,10 +2,7 @@
 // nothing of the person's in the clear, and reads and writes only with released keys.
 
 import { runInDurableObject } from "cloudflare:test";
-import { env } from "cloudflare:workers";
-import cryptoModule from "@sylo/crypto/sylo_crypto.wasm";
 import { recordedWords } from "@sylo/loop/person-record";
-import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import { describe, expect, it, vi } from "vitest";
 import { logEvent } from "./log.ts";
 import { sendOutbox } from "./outbox.ts";
@@ -17,44 +14,14 @@ import {
   bulkRemoveScans,
   countingStorage,
   describeBackfillChanges,
+  describeKeptThingsContract,
   describeKeptTotals,
-  describeStoreContract,
   transcriptThreadPlans,
 } from "./store-contract.ts";
-import { syloStub } from "./sylo.ts";
-import { SyloKeys } from "./sylo-keys.ts";
 import { holds } from "./test-absent.ts";
 import { TestPerson } from "./test-backend.ts";
+import { anyStorage, bytes, keysFor, withSealedStore } from "./test-sealed-store.ts";
 import { CountingSealer } from "./test-sealer.ts";
-
-/** A Sylo object's storage to try a store on: named as an account's, so the object itself keeps no plaintext tables there. */
-function anyStorage(): DurableObjectStub<import("./sylo.ts").Sylo> {
-  return syloStub(env, `${encodeBase64url(crypto.getRandomValues(new Uint8Array(32)))}.main`);
-}
-
-function bytes(text: string): Uint8Array {
-  const decoded = decodeBase64url(text);
-  if (decoded === undefined) {
-    throw new Error("not base64url");
-  }
-  return decoded;
-}
-
-/** Keys for `person`'s account on `storage`, with a session's keys opened unless `locked`. */
-async function keysFor(owner: TestPerson, storage: DurableObjectStorage, locked = false): Promise<SyloKeys> {
-  const keys = new SyloKeys(cryptoModule, "local", owner.account, storage);
-  const heads = async () => owner.heads;
-  if (locked) {
-    await keys.loadChain(heads);
-    return keys;
-  }
-  const frame = owner.session(keys.activationKey);
-  const opened = await keys.openSession(bytes(frame.intent), bytes(frame.sealedKeys), heads);
-  if (!opened.ok) {
-    throw new Error(`the session was refused: ${opened.code}`);
-  }
-  return keys;
-}
 
 /** Everything the storage holds, every table's every value and every key-value entry, as text a canary could be found in. */
 function dump(storage: DurableObjectStorage): string {
@@ -91,17 +58,7 @@ function expectSentToBackend(store: SealedStore, text: string): void {
   expect(JSON.parse(person.open(change.scope, ctx, change.envelope))).toMatchObject({ from: "person", seq: 1, text });
 }
 
-describeStoreContract("SealedStore", (use) =>
-  runInDurableObject(anyStorage(), async (_instance, state) =>
-    use(
-      Object.assign(new SealedStore(state.storage, await keysFor(person, state.storage)), {
-        storage: state.storage,
-        eraseUnseen: (thread: string, at: number) =>
-          void state.storage.sql.exec("INSERT INTO erasures (seq, at, thread, record) VALUES (?, ?, ?, ?)", 900, at, thread, `e900-${thread}`),
-      }),
-    ),
-  ),
-);
+describeKeptThingsContract("SealedStore", withSealedStore(person));
 
 describeKeptTotals("SealedStore", (totals, use) =>
   runInDurableObject(anyStorage(), async (_instance, state) => {

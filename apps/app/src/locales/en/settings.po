@@ -2682,6 +2682,10 @@ msgstr "Changes"
 msgid "Changes in {left} s"
 msgstr "Changes in {left} s"
 
+#: src/features/unlock-log/copy.ts
+msgid "Changes only this device, and reads your log again"
+msgstr "Changes only this device, and reads your log again"
+
 #: src/features/vault/parts.tsx
 msgid "Changing now"
 msgstr "Changing now"
@@ -4582,6 +4586,14 @@ msgstr "Guest (Code only)"
 #: src/features/settings/data/download-view.ts
 msgid "Handed to the app you picked. The file isn’t encrypted: keep it somewhere safe."
 msgstr "Handed to the app you picked. The file isn’t encrypted: keep it somewhere safe."
+
+#: src/features/unlock-log/copy.ts
+msgid "Hash held here"
+msgstr "Hash held here"
+
+#: src/features/unlock-log/copy.ts
+msgid "Hash in your log"
+msgstr "Hash in your log"
 
 #: src/features/onboarding/egg/words.ts
 msgid "Hatch"
@@ -10212,6 +10224,10 @@ msgstr "These words don't match your account. Check each word and its order."
 msgid "These words weren't saved to your account, so they won't work. Cross out anything you wrote, then make new ones."
 msgstr "These words weren't saved to your account, so they won't work. Cross out anything you wrote, then make new ones."
 
+#: src/features/unlock-log/copy.ts
+msgid "They weren't set aside. Try again."
+msgstr "They weren't set aside. Try again."
+
 #: src/features/onboarding/guide/Guide.tsx
 msgid "Things to set up"
 msgstr "Things to set up"
@@ -10322,6 +10338,10 @@ msgstr "This build has no way to sign in yet."
 #: src/features/onboarding/connect/view.ts
 msgid "This can’t be connected from here yet."
 msgstr "This can’t be connected from here yet."
+
+#: src/features/unlock-log/copy.ts
+msgid "This can't be undone."
+msgstr "This can't be undone."
 
 #: src/features/vault/useSecret.ts
 msgid "This card isn’t in your Vault anymore."

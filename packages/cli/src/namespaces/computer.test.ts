@@ -4,6 +4,7 @@ import { describe, expect, test } from "vitest";
 import { asksFirst } from "../autonomy.ts";
 import {
   type Computer,
+  type ComputerEdited,
   type ComputerFile,
   type ComputerJail,
   type ComputerJob,
@@ -22,7 +23,19 @@ import { ManualsRead } from "../run.ts";
 import { fakeContext } from "../testing.ts";
 import { executeTool } from "../tool.ts";
 import { syloCommandLine } from "./catalog.ts";
-import { boxFileName, COMPUTER, COMPUTER_WITH_FILES_IN, fileName, freeName, isWebPage, LIMITED, OUTPUT_LINE, printedText, workspacePath } from "./computer.ts";
+import {
+  boxFileName,
+  COMPUTER,
+  COMPUTER_WITH_FILES_IN,
+  fileName,
+  freeName,
+  isWebPage,
+  LIMITED,
+  OUTPUT_LINE,
+  printedText,
+  withoutTokens,
+  workspacePath,
+} from "./computer.ts";
 import { FILE_ID, fakeFiles, entry as fileEntry, filesSession } from "./files.fixture.ts";
 import { COMMAND_LINE, NOW, session } from "./session.fixture.ts";
 
@@ -92,6 +105,7 @@ function fakeComputer(
     list: async () => ({ files: options.files ?? [], more: options.more ?? 0 }),
     put: async (name, bytes) => {
       computer.placed.push({ name, text: new TextDecoder().decode(bytes) });
+      return 0;
     },
     take: async (path, maxBytes) => {
       computer.taken.push({ path, maxBytes });
@@ -102,6 +116,7 @@ function fakeComputer(
         throw options.refuse;
       }
       computer.written.push({ path, text: new TextDecoder().decode(bytes) });
+      return 0;
     },
   };
   return computer;
@@ -325,6 +340,7 @@ describe("sylo computer files", () => {
           throw new ComputerRefused(options.refuse);
         }
         put.push({ name: as, bytes: given });
+        return 0;
       },
     };
     const fake = fakeContext({ now: NOW, computer, documents: fakeDocuments() });
@@ -1237,6 +1253,73 @@ describe("sylo computer exec, read, write and edit: Sylo's own coder on its comp
     hidden(printedText(encoder.encode(dump)) ?? "");
   });
 
+  test.each([
+    // a quote inside a header line, a program's own `curl -v`
+    ['> Cookie: theme="dark"; session=s3cr3t', "> Cookie: [a secret, hidden]"],
+    ["set-cookie: name=O'Brien; session=s3cr3t\nserver: x", "set-cookie: [a secret, hidden]\nserver: x"],
+    ['Authorization: Digest username="ana", response="s3cr3t"', "Authorization: [a secret, hidden]"],
+    // the other quote, or an escaped one, inside a quoted value; what follows the closing quote stays
+    [`curl -H 'Cookie: theme="dark"; session=s3cr3t' example.com`, "curl -H 'Cookie: [a secret, hidden]' example.com"],
+    ['curl -H "Cookie: theme=\\"dark\\"; session=s3cr3t" example.com', 'curl -H "Cookie: [a secret, hidden]" example.com'],
+    ["curl -H 'Cookie: name=O'\\''Brien; session=s3cr3t' example.com", "curl -H 'Cookie: [a secret, hidden]' example.com"],
+    ['{"cookie":"theme=\\"dark\\"; session=s3cr3t","host":"example.com"}', '{"cookie":"[a secret, hidden]","host":"example.com"}'],
+    [`{'Cookie': 'theme="dark"; session=s3cr3t', 'Host': 'example.com'}`, "{'Cookie': '[a secret, hidden]', 'Host': 'example.com'}"],
+    // a list of values, on one line and over several, each hidden in its place
+    ['{"set-cookie":["a=1; Path=/","session=s3cr3t"],"host":"x"}', '{"set-cookie":["[a secret, hidden]","[a secret, hidden]"],"host":"x"}'],
+    [
+      // biome-ignore lint/security/noSecrets: made up, for the masker to hide.
+      "{\n  'set-cookie': [\n    'theme=\"dark\"; Path=/',\n    'session=s3cr3t; HttpOnly'\n  ],\n  server: 'x'\n}",
+      "{\n  'set-cookie': [\n    '[a secret, hidden]',\n    '[a secret, hidden]'\n  ],\n  server: 'x'\n}",
+    ],
+    ['"set-cookie": [\n  "a=1",\n  "session=s3cr3t', '"set-cookie": [\n  "[a secret, hidden]",\n  "[a secret, hidden]'],
+    // biome-ignore lint/security/noSecrets: made up, for the masker to hide.
+    ['"set-cookie": ["a=1", other, "session=s3cr3t"]\n', '"set-cookie": ["[a secret, hidden]"[a secret, hidden]\n'],
+    // a value no quote opens: a header line's quotes are its own, wherever they stand
+    ['Cookie: prefs={"theme":"dark"}; session=s3cr3t', "Cookie: [a secret, hidden]"],
+    ['Cookie: flag; theme="dark"; session=s3cr3t', "Cookie: [a secret, hidden]"],
+    // in code and one-line JSON it ends where it closes, and what follows stays
+    ["{'Cookie': b'a=s3cr3t', 'Host': 'x'}", "{'Cookie': [a secret, hidden], 'Host': 'x'}"],
+    ['{"Cookie": jar("a=s3cr3t"), "Host": "x"}', '{"Cookie": [a secret, hidden], "Host": "x"}'],
+    ['const cookie = req.headers["cookie"] ?? ""; send("hello");', 'const cookie = [a secret, hidden]; send("hello");'],
+    ['{"cookie":17,"name":"Ana","city":"Lima"}', '{"cookie":[a secret, hidden]"name":"Ana","city":"Lima"}'],
+    // a value cut off before its closing quote
+    ['{"authorization":"Basic s3cr3t', '{"authorization":"[a secret, hidden]'],
+    // two headers on one line, and a header named inside another's value
+    [`-H "Cookie: a='s3cr3t'" -H "Authorization: Bearer s3cr3t" x`, '-H "Cookie: [a secret, hidden]" -H "Authorization: [a secret, hidden]" x'],
+    ['Cookie: cookie="s3cr3t"; cookie="s3cr3t"', "Cookie: [a secret, hidden]"],
+  ])("a header's value that holds a quote is hidden to the quote that closes it or its own end: %s", (printed, shown) => {
+    expect(withoutTokens(printed)).toBe(shown);
+    expect(withoutTokens(shown)).toBe(shown);
+  });
+
+  // a file read passes up to 1 MiB through the masker, whoever wrote it: the test's own time limit is the bound
+  test("reads a file made to be slow to mask in time with its length", () => {
+    const fill = (unit: string) => unit.repeat(Math.ceil((1 << 20) / unit.length));
+    for (const text of [
+      `"set-cookie": ["a"${fill(" ")}`,
+      `cookie: ["a"${fill("\n")}`,
+      fill('cookie=a,"b" '),
+      fill('cookie: ["a" '),
+      `cookie: flag${fill("; \t")}`,
+    ]) {
+      expect(withoutTokens(text) === text).toBe(false);
+    }
+  });
+
+  test.each(['Cookie: flag; connect.pref="1"; sid=planted', 'Cookie: a[0]="1"; sid=planted'])(
+    "hides a cookie line to its end when its first cookie is no plain pair: %s",
+    (line) => {
+      expect(withoutTokens(line)).not.toContain("planted");
+    },
+  );
+
+  test.each(['{"authorization":null,"name":"Ana"}', '{"cookie":"","name":"Ana"}', "import cookies from 'cookie';"])(
+    "a header with no value hides nothing: %s",
+    (printed) => {
+      expect(withoutTokens(printed)).toBe(printed);
+    },
+  );
+
   test("jobs --id shows one job and waits up to --wait for it, and names none that the computer lacks", async () => {
     const computer = fakeComputer({ jobs: [job({ state: "running", tail: "x" })] });
     const text = await session({ computer }).run("sylo computer jobs --id j1-a1b2c3 --wait 1");
@@ -1281,6 +1364,20 @@ describe("sylo computer exec, read, write and edit: Sylo's own coder on its comp
     expect(await session({ computer: without }).run('sylo computer write --path a --text "y"')).toMatch(/^error unavailable/u);
   });
 
+  test("write says how many hidden keys stayed in the file, and which marks are only text in it", async () => {
+    const write = (kept: number, text: string): Promise<string> =>
+      session({ computer: { ...fakeComputer(), write: async () => kept } }).run(`sylo computer write --path .env --text "${text}"`);
+    const mark = "[a kept key, hidden]";
+    expect(await write(1, `A=${mark}`)).toBe("Wrote 22 bytes to ~/Sylo/.env. The hidden key in it stayed where it was.");
+    expect(await write(2, `A=${mark} B=${mark}`)).toBe("Wrote 45 bytes to ~/Sylo/.env. The 2 hidden keys in it stayed where they were.");
+    const none = await write(0, `A=${mark}`);
+    expect(none).toContain(`${mark} is in it as plain text, not a key: a key stays only on a line that had it.`);
+    expect(none).not.toContain("stayed");
+    const some = await write(1, `A=${mark} B=${mark} C=${mark}`);
+    expect(some).toContain("The hidden key in it stayed where it was.");
+    expect(some).toContain(`${mark} is in it 2 times as plain text`);
+  });
+
   test("write says a computer without folder paths is running and takes the file at the top, never that it could not start", async () => {
     const said = await session({ computer: fakeComputer({ refuse: new ComputerRefused("no_paths") }) }).run(
       'sylo computer write --path app/main.py --text "x"',
@@ -1290,28 +1387,39 @@ describe("sylo computer exec, read, write and edit: Sylo's own coder on its comp
     expect(said).toContain("sylo computer exec");
   });
 
-  test("edit replaces the one match in the file the computer takes, writes it back, and says why it did not", async () => {
-    const edit = async (
-      text: string,
-      old = "a",
-    ): Promise<{ said: string; written: readonly { path: string; text: string }[]; taken: readonly { path: string }[] }> => {
-      const computer = fakeComputer({ taken: { kind: "file", bytes: encoder.encode(text) } });
-      const said = await session({ computer }).run(`sylo computer edit --path app/a.txt --old ${JSON.stringify(old)} --new '$&b'`);
-      return { said, written: computer.written, taken: computer.taken };
+  test("edit has the computer replace the text itself, takes nothing of the file, and says why nothing was changed", async () => {
+    const edit = async (edited: ComputerEdited, words = "--old a --new '$&b'") => {
+      const asked: string[][] = [];
+      const computer: ReturnType<typeof fakeComputer> = {
+        ...fakeComputer(),
+        edit: async (...text) => {
+          asked.push(text);
+          return edited;
+        },
+      };
+      const said = await session({ computer }).run(`sylo computer edit --path app/a.txt ${words}`);
+      expect(computer.taken).toEqual([]);
+      expect(computer.written).toEqual([]);
+      return { said, asked };
     };
-    const one = await edit("x a y");
+    const one = await edit({ kind: "edited" });
     expect(one.said).toBe("Edited ~/Sylo/app/a.txt.");
-    expect(one.taken[0]?.path).toBe("app/a.txt");
-    expect(one.written).toEqual([{ path: "app/a.txt", text: "x $&b y" }]);
-    const none = await edit("x y");
-    expect(none.said).toMatch(/^error invalid_flag_value: That text is not in the file/u);
-    expect(none.written).toEqual([]);
-    const two = await edit("a a");
-    expect(two.said).toContain("2 times");
-    expect(two.written).toEqual([]);
-    expect(await session({ computer: fakeComputer() }).run('sylo computer edit --path a.txt --old "a" --new "b"')).toMatch(/^error not_found/u);
-    const { write: _write, ...without } = fakeComputer({ taken: { kind: "file", bytes: encoder.encode("a") } });
-    expect(await session({ computer: without }).run('sylo computer edit --path a.txt --old "a" --new "b"')).toMatch(/^error unavailable/u);
+    expect(one.asked).toEqual([["app/a.txt", "a", "$&b"]]);
+    expect((await edit({ kind: "not_once", times: 0 })).said).toMatch(/^error invalid_flag_value: That text is not in the file/u);
+    expect((await edit({ kind: "not_once", times: 2 })).said).toContain("2 times");
+    expect((await edit({ kind: "missing" })).said).toMatch(/^error not_found/u);
+    expect((await edit({ kind: "too_large" })).said).toMatch(/^error limit_reached/u);
+    expect((await edit({ kind: "kept_changing" })).said).toMatch(
+      /^error unavailable: A program on the computer keeps writing that file, so nothing was changed/u,
+    );
+    expect(await session({ computer: fakeComputer() }).run('sylo computer edit --path a.txt --old "a" --new "b"')).toMatch(/^error unavailable/u);
+
+    // The mark of a hidden key: looked for in the file, which may hold it, and explained when it isn't there; what takes a text's place is never judged.
+    const old = await edit({ kind: "not_once", times: 0 }, '--old "T=[a kept key, hidden]" --new "T=1"');
+    expect(old.said).toMatch(/^error invalid_flag_value: That text is not in the file, so nothing was changed\. \[a kept key, hidden\] only stands for a key/u);
+    for (const words of ['--old "T=[a kept key, hidden]" --new "T=1"', '--old "T=" --new "T=[a kept key, hidden]"']) {
+      expect((await edit({ kind: "edited" }, words)).said).toBe("Edited ~/Sylo/app/a.txt.");
+    }
   });
 
   test("outside a task they refuse, as every `sylo computer` command does", async () => {
@@ -1373,10 +1481,17 @@ describe("what the coder is offered and what the parser takes are one thing", ()
     expect(computer.started.at(0)).toEqual({ code: "python3 'main.py'", language: "shell", folder: "tidepool", network: false });
     expect(computer.runs.at(-1)).toMatchObject({ code: "python3 'wordcount.py'", language: "shell" });
     await session({ computer }).run('sylo computer write --in tidepool --path index.html --text "x"');
-    const editing = fakeComputer({ taken: { kind: "file", bytes: encoder.encode("a"), outside: false } });
+    const edited: string[] = [];
+    const editing: Computer = {
+      ...fakeComputer(),
+      edit: async (path) => {
+        edited.push(path);
+        return { kind: "edited" };
+      },
+    };
     await session({ computer: editing }).run('sylo computer edit --in tidepool --path index.html --old "a" --new "b"');
     expect(computer.written.map((write) => write.path)).toEqual(["tidepool/index.html"]);
-    expect(editing.written.map((write) => write.path)).toEqual(["tidepool/index.html"]);
+    expect(edited).toEqual(["tidepool/index.html"]);
   });
 
   test("a program is --code or --path, one of them, and a path is run by its ending", async () => {

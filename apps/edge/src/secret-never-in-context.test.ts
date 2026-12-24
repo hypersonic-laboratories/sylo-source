@@ -130,6 +130,25 @@ describe("a password typed into the chat", () => {
     expect(JSON.stringify(phone.arrivals) + logs.join("\n") + (await transcript(userId))).not.toContain(CANARY);
   });
 
+  it("said in plain words that only their place gives away: kept out of everything, and the message is answered as any other, with no form opened", {
+    timeout: TEST_MS,
+  }, async () => {
+    const userId = "typed-secret-by-place";
+    const logs = watchLogs();
+    const phone = await open(userId);
+    const scripted = scriptedModel([{ text: ["Noted."] }, { text: [] }]);
+    model.streamFn = scripted.streamFn;
+    const passphrase = "correct horse battery staple";
+    const text = `my roboform password is ${passphrase}, what is the weather like?`;
+    phone.send({ type: "send", clientMessageId: "m-1", text });
+    await phone.until((each) => each.type === "message" && each.from === "sylo" && each.text === "Noted.", WAIT_MS);
+    expect(sentToModel(scripted)).toContain(text.replace(passphrase, KEPT_OUT));
+    expect(phone.arrivals.some(({ frame }) => frame.type === "vault_request")).toBe(false);
+    const everything = sentToModel(scripted) + (await storedText(userId)) + (await transcript(userId)) + JSON.stringify(phone.arrivals) + logs.join("\n");
+    expect(everything).not.toContain(passphrase);
+    expect(everything).not.toContain("battery");
+  });
+
   it("with no device able to confirm it: the first message says so once, after the device answers; the next is still sent as a form, and the model is told nothing opened", {
     timeout: TEST_MS,
   }, async () => {

@@ -74,10 +74,15 @@ interface Entry {
   readonly id: number;
   readonly exp: number;
   readonly epoch: number;
+  readonly size: number;
   held: boolean;
   kept: boolean;
   charged: boolean;
 }
+
+/** An envelope's size, by its id: in a heavy sequence most are the longest taken, so the bytes held are what fills; in a light one most are short. */
+const sizeOf = (id: number, heavy: boolean): number => ((id % 8 === 0) === heavy ? 300 : 65_536);
+const BYTES = new Uint8Array(65_537);
 
 interface Row {
   readonly calls: readonly number[];
@@ -103,6 +108,7 @@ class Mailbox {
   readonly #admitted: Set<number>;
   readonly #pinned: ReadonlySet<number>;
   readonly #cardless: ReadonlySet<number>;
+  readonly #heavy: boolean;
   readonly #epochs: { epoch: number; kid: Uint8Array; from: number }[] = [{ epoch: 1, kid: kidOf(1), from: START - 30 * DAY_MS }];
   /** The links a linked turn's head carries: the new epoch's secret opens the one before it (the crypto objects spec, rule 291). */
   readonly #links: PeersLink[] = [];
@@ -119,6 +125,7 @@ class Mailbox {
     readonly blocked: readonly number[];
     readonly pinned: ReadonlySet<number>;
     readonly cardless: ReadonlySet<number>;
+    readonly heavy: boolean;
   }) {
     this.#admitted = new Set(options.admitted);
     for (const who of options.blocked) {
@@ -126,6 +133,7 @@ class Mailbox {
     }
     this.#pinned = options.pinned;
     this.#cardless = options.cardless;
+    this.#heavy = options.heavy;
   }
 
   #peers(): PeersEpochs {
@@ -172,11 +180,10 @@ class Mailbox {
     const row = this.#row(who);
     const entries = [...this.#entries.values()];
     const count = (of: (entry: Entry) => boolean): number => entries.filter(of).length;
-    // Every id counts as held, and as stored or that would be, until its `exp`, whatever a pass did with it (from a review of 1.6).
-    const held = count((entry) => entry.sender === who);
-    const kept = held;
-    const othersHeld = count((entry) => entry.sender !== who && entry.charged);
-    const othersStored = count((entry) => entry.sender !== who && entry.charged && entry.kept);
+    const bytes = (of: (entry: Entry) => boolean): number => entries.reduce((sum, entry) => sum + (of(entry) ? entry.size : 0), 0);
+    // Every id counts as held, with its bytes, until its `exp`, whatever a pass did with it (from a review of 1.6).
+    const own = (entry: Entry): boolean => entry.sender === who;
+    const others = (entry: Entry): boolean => entry.sender !== who && entry.charged;
     return {
       production: false,
       account: ME,
@@ -189,11 +196,11 @@ class Mailbox {
         known: row.known,
         calls: row.calls,
         items: row.items,
-        held,
-        kept,
+        held: count(own),
+        heldBytes: bytes(own),
         seen: (id) => this.#entries.has(`${who}:${new DataView(id.buffer).getUint32(0)}`),
       },
-      others: { items: Math.max(0, this.#today().items - row.charged), held: othersHeld, stored: othersStored },
+      others: { items: Math.max(0, this.#today().items - row.charged), held: count(others), heldBytes: bytes(others) },
       senders: this.#rows.size,
     };
   }
@@ -215,12 +222,21 @@ class Mailbox {
       event.junk === "large" || event.junk === "garbage"
         ? undefined
         : { kid: kidOf(epoch), auth: false, ctx: { use: "peer-item", from, to: ME, id: idOf(event.id), at: this.now, exp } };
-    const envelope = new Uint8Array(event.junk === "large" ? 65_537 : 300);
+    const envelope = BYTES.subarray(0, event.junk === "large" ? 65_537 : sizeOf(event.id, this.#heavy));
     const outcome = peerStore(this.#view(event.who), from, envelope, header, this.now);
     const row = this.#row(event.who);
     let { items, charged } = row;
     if (outcome.taken !== undefined) {
-      this.#entries.set(`${event.who}:${event.id}`, { sender: event.who, id: event.id, exp, epoch, held: true, kept: true, charged: outcome.charge });
+      this.#entries.set(`${event.who}:${event.id}`, {
+        sender: event.who,
+        id: event.id,
+        exp,
+        epoch,
+        size: envelope.length,
+        held: true,
+        kept: true,
+        charged: outcome.charge,
+      });
       items += 1;
       if (outcome.charge) {
         charged += 1;
@@ -323,7 +339,7 @@ class Mailbox {
     const row = this.#rows.get(who);
     const ids = [...this.#entries.values()]
       .filter((entry) => entry.sender === who)
-      .map((entry) => `${entry.id}:${entry.exp}:${entry.epoch}:${entry.held ? 1 : 0}${entry.kept ? 1 : 0}`);
+      .map((entry) => `${entry.id}:${entry.exp}:${entry.epoch}:${entry.size}:${entry.held ? 1 : 0}${entry.kept ? 1 : 0}`);
     return JSON.stringify([row === undefined ? null : [row.calls, row.day, row.items, row.heard], ids]);
   }
 }
@@ -333,13 +349,14 @@ interface Plan {
   readonly helpers: readonly number[];
   readonly pinned: ReadonlySet<number>;
   readonly cardless: ReadonlySet<number>;
+  readonly heavy: boolean;
 }
 
 const LIVES = [HOUR_MS, DAY_MS, 7 * DAY_MS] as const;
 
 /**
- * A sequence of events over several days. `crowd` is how many accounts send beside X: with three, no shared total can be reached (4 senders hold at most 400
- * and send at most 120 a day), so nothing but X's own state can decide X's answers; with many, the shared totals do decide.
+ * A sequence of events over several days. `crowd` is how many accounts send beside X: with three, no shared total can be reached (4 senders hold at most 26214400
+ * bytes and send at most 120 a day), so nothing but X's own state can decide X's answers; with many, the shared totals do decide.
  */
 function plan(seed: number, crowd: number, steps: number): Plan {
   const random = seeded(seed);
@@ -382,7 +399,7 @@ function plan(seed: number, crowd: number, steps: number): Plan {
       },
     ],
     [0.03, 0.03, () => [{ ...fresh(X, 0.5), junk: (["large", "garbage", "kid"] as const)[pick(3)] ?? "kid" }]],
-    // The crowd sends in runs, so a day's 300 and the 500 held are reached.
+    // The crowd sends in runs, so a day's 300 and the bytes everyone holds are reached.
     [0.2, 0.42, (helper) => repeat(many ? pick(25) + 1 : 1, () => fresh(helper, many ? 0.9 : 0.5))],
     [0.03, 0.01, (helper) => [again(helper)]],
     // The person blocks and unblocks OTHER accounts: never X, whose flag is what the runs differ in.
@@ -414,21 +431,20 @@ function plan(seed: number, crowd: number, steps: number): Plan {
     const add = (chosen ?? kinds.at(-1))?.[2];
     events.push(...(add === undefined ? [] : add(helper)));
   }
-  return { events, helpers, pinned, cardless };
+  return { events, helpers, pinned, cardless, heavy: seed % 2 === 0 };
 }
 
 /**
- * Days on which eight senders with a pin and no card yet, and X with no pin, each send their day's 30 with a week to live, with opening passes between. The
- * passes leave the eight's items stored and unreached. Before a review of 1.6 they were held to no limit and the 1000 stored was reached; now every id
- * counts as held to its `exp`, and the 500 held is.
+ * Days on which twelve senders with a pin and no card yet send 22 items, and X with no pin its day's 30, each with a week to live, with opening passes between. The
+ * passes leave the twelve's items stored and unreached, each counting as held to its `exp`, so the bytes everyone holds are reached.
  */
 function slowPlan(seed: number): Plan {
   const random = seeded(seed);
-  const helpers = [1, 2, 3, 4, 5, 6, 7, 8];
+  const helpers = Array.from({ length: 12 }, (_, n) => n + 1);
   const events: Event[] = [];
   let next = 1;
   for (let day = 0; day < 6; day += 1) {
-    const senders = [X, ...helpers].flatMap((who) => Array.from({ length: 30 }, () => who));
+    const senders = [X, ...helpers].flatMap((who) => Array.from({ length: who === X ? 30 : 22 }, () => who));
     for (let at = senders.length - 1; at > 0; at -= 1) {
       const other = Math.floor(random() * (at + 1));
       [senders[at], senders[other]] = [senders[other] ?? X, senders[at] ?? X];
@@ -442,7 +458,7 @@ function slowPlan(seed: number): Plan {
     }
     events.push({ do: "pass", secrets: "current", cut: 100_000 }, { do: "midnight" });
   }
-  return { events, helpers, pinned: new Set(helpers), cardless: new Set(helpers) };
+  return { events, helpers, pinned: new Set(helpers), cardless: new Set(helpers), heavy: true };
 }
 
 interface Ran {
@@ -471,6 +487,7 @@ function run(
     blocked: flag === "blocked" ? [X] : [],
     pinned,
     cardless: made.cardless,
+    heavy: made.heavy,
   });
   const said: Said[] = [];
   const kept: string[] = [];
@@ -570,8 +587,9 @@ describe("a sender that is blocked, or not admitted, can't tell (the people spec
         reached.add(each.check);
       }
     }
-    // The sequences did reach what they are for: X was answered by every check of its own, its hour's, its day's and its held limit among them.
-    expect([...reached].sort()).toEqual(["envelope", "hour", "key", "seen", "self", "sender_day", "sender_held", "size", "taken"]);
+    // The sequences did reach what they are for: X was answered by every check of its own, its hour's, its day's and its held bytes among them. Its 270 held can't come
+    // first: the 30 a day that make them leave no day in which a 271st is not the 31st (peer-store.test.ts holds that bound by its vectors).
+    expect([...reached].sort()).toEqual(["envelope", "hour", "key", "seen", "self", "sender_bytes", "sender_day", "size", "taken"]);
     expect(puts).toBeGreaterThan(60_000);
     // And passes reached ids through a link, under the secret of a newer epoch alone, in runs that agreed on every one.
     expect(linked).toBeGreaterThan(20);
@@ -601,20 +619,19 @@ describe("a sender that is blocked, or not admitted, can't tell (the people spec
     return shown?.check;
   }
 
-  it("shows through only where a shared total decides a third account's answer: the day's total and the held total, and no other check", () => {
-    // 60 crowded sequences, where the day's 300 and the 500 held are what is reached first, and 12 slow ones. From a review of 1.6 every id counts as held
-    // until its `exp`, so the 500 held is reached before the 1000 stored can be: the stored envelopes are charged ids, never more than the 500 held. The
-    // 1000 stays as a hard bound, and decides nothing here.
+  it("shows through only where a shared total decides a third account's answer: the day's total and the bytes held, and no other check", () => {
+    // 80 crowded sequences and 12 slow ones, where the day's 300 and the bytes everyone holds are what is reached. The 2700 held are the 300 a day over the
+    // 9 UTC days an id can touch, so the day's total always comes first.
     const plans = [
-      ...Array.from({ length: 60 }, (_, n) => ({ name: `seed ${n + 5001}`, made: plan(n + 5001, 16, 900) })),
+      ...Array.from({ length: 80 }, (_, n) => ({ name: `seed ${n + 5001}`, made: plan(n + 5001, 16, 900) })),
       ...Array.from({ length: 12 }, (_, n) => ({ name: `slow seed ${n + 7001}`, made: slowPlan(n + 7001) })),
     ];
     const decided = plans.map(({ name, made }) => residue(name, made));
     const times = (check: StoreCheck): number => decided.filter((each) => each === check).length;
     // The residue, by name. The senders' table is not among them: a row is kept for a blocked sender as for any other, so it fills the same either way.
-    expect([...new Set(decided.filter((each) => each !== undefined))].sort()).toEqual(["day_total", "held_total"]);
+    expect([...new Set(decided.filter((each) => each !== undefined))].sort()).toEqual(["bytes_total", "day_total"]);
     expect(decided.filter((each) => each !== undefined).length).toBeGreaterThan(30);
     expect(times("day_total")).toBeGreaterThanOrEqual(5);
-    expect(times("held_total")).toBeGreaterThanOrEqual(5);
+    expect(times("bytes_total")).toBeGreaterThanOrEqual(5);
   });
 });

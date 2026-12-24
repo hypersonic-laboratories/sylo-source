@@ -363,7 +363,7 @@ describe("a to-do whose source is unknown", () => {
     const who = await account();
     // A to-do from before sources: the list holds no source for it, and nothing says what its title rests on.
     await withStore(who, async (store) => {
-      await store.todos.update((list) => ({
+      store.todos.update((list) => ({
         ...list,
         items: [...list.items, { id: "t-legacyaaaa", title: "Old errand", addedAt: Date.now(), state: "todo" }],
       }));

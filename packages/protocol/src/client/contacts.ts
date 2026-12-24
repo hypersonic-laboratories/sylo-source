@@ -104,7 +104,10 @@ export const contactsPageFrameSchema = z
     message: "a pin with each contact, and with no other entry",
   });
 
-/** Adds an account to a list or takes it out (rule 1113): a `pin` with `add` to `contacts`, and with nothing else. */
+/**
+ * Adds an account to a list or takes it out (rule 1113): a `pin` with `add` to `contacts`, and with nothing else. `forget`, on a connection that speaks `requests`,
+ * goes with `remove` from `contacts` alone: every record from and to the account is deleted with it.
+ */
 export const contactsSetFrameSchema = z
   .strictObject({
     type: z.literal("contacts_set"),
@@ -113,6 +116,11 @@ export const contactsSetFrameSchema = z
     op: z.enum(["add", "remove"]),
     account,
     pin: pin.exactOptional(),
+    forget: z.literal(true).exactOptional(),
+  })
+  .refine((frame) => frame.forget === undefined || (frame.list === "contacts" && frame.op === "remove"), {
+    path: ["forget"],
+    message: "forget with a remove from contacts, and with nothing else",
   })
   .refine((frame) => (frame.pin !== undefined) === (frame.list === "contacts" && frame.op === "add"), {
     path: ["pin"],

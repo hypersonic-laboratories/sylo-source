@@ -31,6 +31,7 @@ import { MEMORY } from "./memory.ts";
 import { MUSIC } from "./music.ts";
 import { NOTE, noteList, noteSearch, noteVariant } from "./note.ts";
 import { PAGE } from "./page.ts";
+import { PEOPLE } from "./people.ts";
 import { REMIND } from "./remind.ts";
 import { REMOTE } from "./remote.ts";
 import { SCHEDULE } from "./schedule.ts";
@@ -148,6 +149,7 @@ const SHIPPED: readonly OwnedNamespace[] = [
   { lane: "con", namespace: MAIL },
   { lane: "cli", namespace: NOTE },
   { lane: "cli", namespace: PAGE },
+  { lane: "cli", namespace: PEOPLE },
   { lane: "rtn", namespace: REMIND },
   { lane: "rtn", namespace: SCHEDULE },
   { lane: "loop", namespace: SKILL },

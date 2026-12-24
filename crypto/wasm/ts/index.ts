@@ -5684,7 +5684,8 @@ export class Activation extends Held {
    * `newest` the sender's newest card as this account's pin for the sender verifies it; `earlier` the card held just before, with
    * `learned`, when the newer one was first verified; `floor` the sender's floor; `stored` when the envelope was stored. `wrong_context`,
    * `item_mismatch`, `rotated_epoch`, `unknown_key` for an epoch above the newest card's (the caller asks for the sender's record and runs
-   * this once more), `stale_sender_key`, `bad_signature`, `expired`. Whether the item was opened before is the caller's to know. */
+   * this once more), `stale_sender_key`, `bad_signature`, `expired`. Whether the item was opened before is the caller's to know. `item` is the
+   * signed item as its sender made it (rule 351), for the receiver's own sealed record: it holds the words, and `checkPeerItem` reads it. */
   openPeerItem(input: {
     readonly chain: BundleChain;
     readonly envelope: Uint8Array;
@@ -5701,6 +5702,7 @@ export class Activation extends Held {
     readonly at: number;
     readonly exp: number;
     readonly body: Uint8Array;
+    readonly item: Uint8Array;
   }> {
     const args = {
       chain: chainOf(this, input.chain),
@@ -5720,6 +5722,7 @@ export class Activation extends Held {
       at: number(results.at),
       exp: number(results.exp),
       body: bytes(results.body),
+      item: bytes(results.item),
     }));
   }
 

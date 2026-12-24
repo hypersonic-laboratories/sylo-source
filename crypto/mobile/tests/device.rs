@@ -1183,6 +1183,7 @@ fn two_people_exchange_an_item_and_one_rotates_on_her_line_with_no_head_before_i
         (member(&opened, "body"), member(&opened, "kind"), member(&opened, "from")),
         (Tape::bytes(b"see you at eight"), Tape::text("note"), ana.account.clone())
     );
+    assert_eq!(member(&opened, "item"), member(&sealed, "item"));
     // Under another account's card as her own she signs nothing, and Ben's Sylo makes no card or statement at all.
     let as_ben: Vec<(&str, Tape)> =
         sealing.iter().map(|(name, value)| if *name == "own" { (*name, ben.card.clone()) } else { (*name, value.clone()) }).collect();

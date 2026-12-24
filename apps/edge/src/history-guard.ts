@@ -34,6 +34,17 @@ export class PrivateWork {
     }
   }
 
+  /** The work `id` was noted for words that never reached it. */
+  forget(id: string): void {
+    const held = this.#held();
+    if (held.includes(id)) {
+      this.#kv.put(
+        this.#key,
+        held.filter((each) => each !== id),
+      );
+    }
+  }
+
   /** Whether the work `id` was noted, whatever the object has been through since. */
   has(id: string): boolean {
     return this.#held().includes(id);
@@ -62,9 +73,10 @@ export function readsMail(answer: { readonly namespace: string; readonly action:
   return typeof tool === "string" && /mail|inbox|outlook|gmail/iu.test(tool) && !/send|draft|reply|forward|create/iu.test(tool);
 }
 
-/** Whether a command's answer is private information of the person's: Personal Info, the Vault, or their mail. */
+/** Whether a command's answer is private: the person's Personal Info, their Vault or their mail, or what a contact wrote to them (the commands spec, rule 281). */
 export function readsPrivate(answer: { readonly namespace: string; readonly action: string; readonly flags: Readonly<Record<string, unknown>> }): boolean {
-  return answer.namespace === "details" || answer.namespace === "vault" || readsMail(answer);
+  const contactsWords = answer.namespace === "people" && answer.action === "inbox";
+  return answer.namespace === "details" || answer.namespace === "vault" || contactsWords || readsMail(answer);
 }
 
 /** What the object knows of outside words: a task that read some, a reply written by a turn that had, a reply that may restate them. */

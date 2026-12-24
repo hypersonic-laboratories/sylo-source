@@ -1,14 +1,18 @@
 // A picture a person attaches, made the one a Sylo keeps (client protocol, rule 553): the sniff, the engine's size, one or two encodes within the
 // byte limit, the thumbnail, the budget asked before each transform, and an engine that fails refusing the picture and never throwing.
 import { ATTACH_LIMITS } from "@sylo/protocol/client/attachments";
+import { THUMB_MAX_BYTES, thumbBytesProblem } from "@sylo/protocol/client/library-thumbs";
 import { describe, expect, it } from "vitest";
 import {
   checkAttachmentImage,
+  FIRST_COVER,
   FIRST_KEPT,
   FIRST_LOOK,
   LOOK_BYTES,
   makeAttachmentImage,
+  makeCoverImage,
   makeLookImage,
+  SECOND_COVER,
   SECOND_KEPT,
   SECOND_LOOK,
   THUMB,
@@ -217,5 +221,22 @@ describe("the picture of a file the model is shown", () => {
     expect(eng.asked).toEqual([]);
     expect(await makeLookImage(JPEG, engine({ answers: [new Error("down")] }), { charge: allow })).toEqual({ ok: false, code: "unreadable", transforms: 1 });
     expect(await makeLookImage(JPEG, engine({ info: new Error("down") }), { charge: allow })).toMatchObject({ ok: false, code: "unreadable" });
+  });
+});
+
+describe("a song's cover", () => {
+  // 512 by 512, `size` bytes of picture.
+  const square = (size: number): Uint8Array =>
+    riff(chunk("VP8 ", join([0x10, 0x02, 0x00, 0x9d, 0x01, 0x2a, 0x00, 0x02, 0x00, 0x02], new Uint8Array(size - 10))), chunk("EXIF", text("GPS 51.5")));
+  const small = riff(chunk("VP8 ", join([0x10, 0x02, 0x00, 0x9d, 0x01, 0x2a, 0x40, 0x01, 0x40, 0x01], new Uint8Array(2000))));
+
+  it("is made a picture a file's thumbnail may be, with no metadata, once more smaller when the first is over the bytes", async () => {
+    const once = await makeCoverImage(JPEG, engine({ answers: [square(3000)] }), { charge: allow });
+    expect(once).toMatchObject({ ok: true, w: 512, h: 512, transforms: 1 });
+    expect(once.ok && thumbBytesProblem({ mime: "image/webp", bytes: once.data, w: once.w, h: once.h })).toBeUndefined();
+    expect(once.ok && new TextDecoder("latin1").decode(once.data)).not.toContain("EXIF");
+    const eng = engine({ answers: [square(THUMB_MAX_BYTES + 10), small] });
+    expect(await makeCoverImage(JPEG, eng, { charge: allow })).toMatchObject({ ok: true, w: 320, h: 320, transforms: 2 });
+    expect(eng.asked).toEqual([FIRST_COVER, SECOND_COVER]);
   });
 });

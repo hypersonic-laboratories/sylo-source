@@ -53,7 +53,7 @@ export function AudioDock({ fused = false }: { fused?: boolean }) {
           style={styles.wordsRow}
           testID="audio-dock-open"
         >
-          <Cover title={item.title} />
+          <Cover title={item.title} uri={state.artwork} />
           <View style={styles.text}>
             <Text variant="subheadline.strong" numberOfLines={1}>
               {item.title}

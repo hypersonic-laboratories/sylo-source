@@ -40,6 +40,7 @@ import type { ReminderChangeAsk } from "./model/reminder-change-judge.ts";
 import type { SealedNotice } from "./notifier.ts";
 import { proactiveWords } from "./proactive-words.ts";
 import type { RecordContext, Sealer } from "./sealed-store.ts";
+import type { Placed } from "./todo-list.ts";
 
 /**
  * Which check refused a write, for `command.ran`'s `why` (content-free): `owner` (not the person's own live turn), `swept` (an outside read swept it), `not_asked` (their words asked for
@@ -389,10 +390,21 @@ export class ReminderDesk {
 
   /**
    * Sets a reminder made from a contact's card (rule 1173), once at `at`: the fixed words with the record's id `request` sealed beside them, and nothing of what
-   * the contact wrote, which is not taken here at all. `already` for the same card at the same time. The caller has checked how far ahead `at` may be.
+   * the contact wrote, which is not taken here at all. `made` too for one set already for the same card at the same time. For the caller that closes the card with
+   * it and has checked how far ahead `at` may be, in that caller's transaction: it calls `tell` once that is kept, and never for one that was undone.
    */
-  addFromRequest(request: string, when: { readonly at: number; readonly zone: string }): ReminderAdded {
-    return REQUEST_ID.test(request) ? this.#set({ text: REQUEST_TITLE, at: when.at, zone: when.zone }, request) : { ok: false, reason: "unavailable" };
+  placeRequest(request: string, when: { readonly at: number; readonly zone: string }): Placed {
+    const added = REQUEST_ID.test(request) ? this.#put({ text: REQUEST_TITLE, at: when.at, zone: when.zone }, request) : undefined;
+    if (added?.ok !== true) {
+      return { outcome: added?.reason === "full" ? "full" : "unavailable", tell: () => undefined };
+    }
+    return { outcome: "made", tell: () => (added.already === true ? undefined : this.#wasSet({ repeats: false })) };
+  }
+
+  /** The record of the contact's card each coming reminder was made from; none without the keys to read them. */
+  requests(): ReadonlySet<string> | undefined {
+    const lines = this.lines();
+    return lines === "unavailable" ? undefined : new Set(lines.flatMap((line) => (line.request === undefined ? [] : [line.request])));
   }
 
   /**
@@ -403,19 +415,39 @@ export class ReminderDesk {
     if (!this.#host.keys.unlocked) {
       return false;
     }
+    let dropped = false;
     for (const row of this.#sql.exec("SELECT * FROM reminders WHERE request IS NOT NULL").toArray().map(rowOf)) {
       const words = this.#open(row);
       const request = this.#requestOf(row);
       // An id beside other words stands for no card (code from before layout 40 may have reworded the row), so it goes too.
       if ((words !== undefined && words !== REQUEST_TITLE) || (request !== undefined && gone(request))) {
         this.#sql.exec("UPDATE reminders SET request = NULL WHERE id = ?", row.id);
+        dropped = true;
       }
     }
-    this.#tell();
+    if (dropped) {
+      this.#tell();
+    }
     return true;
   }
 
-  #set(draft: ReminderDraft, request?: string): ReminderAdded {
+  #set(draft: ReminderDraft): ReminderAdded {
+    const added = this.#put(draft);
+    if (added.ok && added.already !== true) {
+      this.#wasSet({ repeats: draft.repeat !== undefined || draft.schedule !== undefined });
+    }
+    return added;
+  }
+
+  /** A reminder was set and is kept: the connections are told, and the alarm is asked for. */
+  #wasSet({ repeats }: { readonly repeats: boolean }): void {
+    this.#log("reminder.set", { active: this.activeCount(), repeats });
+    this.#tell();
+    this.wake();
+  }
+
+  /** Writes a reminder and tells nobody: whoever calls says it was set (`#wasSet`) once it is kept. */
+  #put(draft: ReminderDraft, request?: string): ReminderAdded {
     if (!this.#host.keys.unlocked) {
       return { ok: false, reason: "unavailable" };
     }
@@ -457,9 +489,6 @@ export class ReminderDesk {
       this.#log("reminder.failed", { error: errorName(error), step: "set" });
       return { ok: false, reason: "unavailable" };
     }
-    this.#log("reminder.set", { active: this.activeCount(), repeats: draft.repeat !== undefined || draft.schedule !== undefined });
-    this.#tell();
-    this.wake();
     return { ok: true, id, at: first };
   }
 

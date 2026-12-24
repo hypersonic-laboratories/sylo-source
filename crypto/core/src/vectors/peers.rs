@@ -134,6 +134,7 @@ fn open_peer_item(inputs: In<'_>) -> Outcome {
         .int("at", item.at)?
         .int("exp", item.exp)?
         .bytes("body", &item.body)
+        .bytes("item", &item.item)
         .done()
 }
 

@@ -133,15 +133,22 @@ describe("the flag of rule 40", () => {
     }
     // What a sender is shown it holds is a count of its ids not past their `exp`: no column a pass writes is read for it, nor for the others' held total.
     const view = method(DESK, "#senderView");
-    expect(view).not.toMatch(/\bheld\b\s*=|\bkept\b\s*=|SUM\(/u);
-    expect(view).toMatch(/SELECT COUNT\(\*\) AS n FROM peer_seen WHERE sender = \? AND exp > \?/u);
-    expect(view).toMatch(/SELECT COUNT\(\*\) AS n FROM peer_seen WHERE charged = 1 AND sender != \? AND exp > \?/u);
+    expect(view).not.toMatch(/\bheld\b\s*=|\bkept\b\s*=|SUM\((?!size\))|peer_items/u);
+    expect(view).toMatch(/SELECT COUNT\(\*\) AS n, COALESCE\(SUM\(size\), 0\) AS bytes FROM peer_seen WHERE sender = \? AND exp > \?/u);
+    expect(view).toMatch(/SELECT COUNT\(\*\) AS n, COALESCE\(SUM\(size\), 0\) AS bytes FROM peer_seen WHERE charged = 1 AND sender != \? AND exp > \?/u);
     // `put` reads the Sylo's own account, which carries the lists, and never looks into them.
     expect(method(DESK, "put")).not.toMatch(/blocked|admitted|testPeers|#listed|#hidden/u);
     // Nor, from 1.6, into the contacts list, which admission now reads: a sender's answer and its counts rest on no contact's row or state.
     for (const name of ["put", "#store", "#senderView", "#sender", "#keepSender", "#keepTaken", "#totals", "#sweep"]) {
       expect(method(DESK, name), name).not.toMatch(/peer_contacts|#contact\(|#openable\(/u);
     }
+  });
+
+  it("asks for an alert by what the decision leaves alone: told after every id taken alike, and read for no sender's answer", () => {
+    expect(method(DESK, "put")).toMatch(/if \(outcome\.taken !== undefined\) \{[^}]*this\.#host\.alert\(outcome\.alerts\);\s*\}\s*return outcome\.answer;/u);
+    const storing = method(DESK, "#store");
+    expect(storing.indexOf('#listed("muted"')).toBeGreaterThan(storing.indexOf("applyFlag("));
+    expect(method(DESK, "#senderView")).not.toMatch(/\btaken\b|alert/iu);
   });
 
   it("leaves a sender's row to the one writer, a call that counted: a block writes only what was charged, and an unblock nothing", () => {
@@ -169,9 +176,9 @@ describe("the flag of rule 40", () => {
     const all = methods(DESK);
     const naming = (pattern: RegExp): string[] => [...all].filter(([, text]) => pattern.test(text)).map(([name]) => name);
     // Every statement that reads the stored envelopes, by the method it stands in: the sweep's count of what passed its `exp` (the receiver's own not-opened
-    // count), the others' part of the 1000 stored (a shared total, rule 40's residue), and the fetch of bytes to open, after the decision.
+    // count) and the fetch of bytes to open, after the decision. No sender's answer reads them.
     // At a relay, the half that hands envelopes on chooses them, and an answer finds the one it is for: both after what counts as held was decided.
-    expect(naming(/SELECT [^"`]*(?:FROM|JOIN) peer_items\b/u)).toEqual(["#sweep", "#senderView", "#storedItem", "#openStored", "#handOn", "#homeAck"]);
+    expect(naming(/SELECT [^"`]*(?:FROM|JOIN) peer_items\b/u)).toEqual(["#sweep", "#storedItem", "#openStored", "#handOn", "#homeAck"]);
     expect(naming(/(?:INSERT[A-Z ]* INTO|UPDATE|DELETE FROM) peer_items\b/u)).toEqual(["#block", "#sweep", "#keepItem", "#drop"]);
     // What decides names no stored envelope, and nothing that fetches or opens one.
     for (const name of ["frame", "#reachIds", "#checkable", "#unreached", "#openable", "#uncount", "rotated", "#senderView"]) {
@@ -185,7 +192,7 @@ describe("the flag of rule 40", () => {
     expect(method(DESK, "waits")).toMatch(/this\.#openableCount\(now\)/u);
     expect(method(DESK, "#openableCount")).not.toMatch(/peer_items/u);
     expect(method(DESK, "#openableCount")).toMatch(
-      /FROM peer_seen JOIN peer_contacts ON peer_contacts\.account = peer_seen\.sender WHERE [^"]*peer_seen\.kept = 1/u,
+      /FROM peer_seen WHERE kept = 1 AND exp > \? AND sender IN \(SELECT account FROM peer_contacts WHERE state IN \('ok', 'ahead'\)\)/u,
     );
     // Reached: by the key state alone, the core's reach through the chain's links (`peersReach`), and both counts go at once, stored or not.
     expect(method(DESK, "#reachIds")).toMatch(
@@ -195,7 +202,7 @@ describe("the flag of rule 40", () => {
     const pass = method(DESK, "#pass");
     const decided = pass.indexOf("await this.#reachIds(ask)");
     expect(decided).toBeGreaterThan(-1);
-    expect(pass.indexOf("this.#openStored()")).toBeGreaterThan(decided);
+    expect(pass.indexOf("this.#openStored(after)")).toBeGreaterThan(decided);
     for (const name of ["#openStored", "#storedItem", "#drop", "#handle"]) {
       expect(method(DESK, name), name).not.toMatch(/(?:INSERT[A-Z ]* INTO|UPDATE|DELETE FROM) peer_(?:seen|senders)\b|#uncount|#keepSender/u);
     }
@@ -238,7 +245,7 @@ describe("the flag of rule 40", () => {
     const opening = method(DESK, "#openStored");
     // No record is read, and no contact is written, on the path that only stored envelopes take: a contact's state moves alike for a sender blocked or not.
     expect(opening).not.toMatch(/\bask\(|#ask\(|#readPage\(|#takeRecord\(|#takeCard\(|#refusedCard\(|#setState\(|#keepCard\(|#newerCard\(|peer_contacts/u);
-    expect(method(DESK, "#pass")).toMatch(/this\.#openStored\(\)/u);
+    expect(method(DESK, "#pass")).toMatch(/this\.#openStored\(after\)/u);
     // The deciding half asks for every openable sender's record before it looks at the card, not only for one with no card.
     const checking = method(DESK, "#checkable");
     const asks = checking.indexOf("await ask(id.sender)");

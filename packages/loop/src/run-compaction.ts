@@ -5,7 +5,7 @@
 // started on stay where they were, ahead of it, and the newest steps stay whole. It happens rarely and far, so the calls between read the same start.
 //
 // Work that read or wrote a sensitive fact is never summarised (`RunCompaction.allowed`): it keeps `fitContext`'s cut, and no summary or background
-// model reads what it read. The results of `vault` and `details` never go into a summary whatever the run.
+// model reads what it read. The results of `vault`, `details` and `people inbox` never go into a summary whatever the run (`unkeptLine`).
 //
 // Before a summary is asked for, the heads of the results it will cover are written into a notebook (`notebookOf`, no model call) that is kept in the
 // run's note beside the summary, so a value the summary left out is still there to read. At its end a run hands the conversation what it ran
@@ -19,11 +19,10 @@ import {
   newestLines,
   notebookLine,
   notebookOf,
-  PRIVATE_RESULT_LINE,
-  privateCall,
   SUMMARY_INSTRUCTION,
   type SummaryRequest,
   summaryWithin,
+  unkeptLine,
 } from "./work-history.ts";
 
 /** What a run holds since its last summary, in characters, past which its older steps are summarised. About 35,000 tokens. */
@@ -106,7 +105,7 @@ function lineOf(message: AgentMessage, calls: Map<string, Record<string, unknown
   }
   if (message.role === "toolResult") {
     const args = calls.get(message.toolCallId) ?? {};
-    const text = privateCall(args) ? PRIVATE_RESULT_LINE : message.content.map((part) => (part.type === "text" ? part.text : "[a picture]")).join("\n");
+    const text = unkeptLine(args) ?? message.content.map((part) => (part.type === "text" ? part.text : "[a picture]")).join("\n");
     return `result${message.isError ? " (failed)" : ""}: ${text.length > RESULT_IN_SUMMARY_CHARS ? `${text.slice(0, RESULT_IN_SUMMARY_CHARS)} ...` : text}`;
   }
   return undefined;
@@ -132,7 +131,7 @@ function wordsOf(message: AgentMessage): string {
   return typeof message.content === "string" ? message.content : message.content.map((part) => (part.type === "text" ? part.text : "")).join("\n");
 }
 
-/** One result of a run's work: the command, what it returned (the Vault's and Personal Info's already blank), and whether it failed. */
+/** One result of a run's work: the command, what it returned (one that is never kept already blank), and whether it failed. */
 interface RunResult {
   readonly args: Record<string, unknown>;
   readonly text: string;
@@ -146,7 +145,7 @@ function noteOf(messages: readonly AgentMessage[]): string | undefined {
 }
 
 /**
- * The results of the commands `messages` hold, oldest first, with the rules of a record: `vault` and `details` give the blank line, the work ledger's and
+ * The results of the commands `messages` hold, oldest first, with the rules of a record: `vault`, `details` and `people inbox` give their fixed line, the work ledger's and
  * the calls made in the model's place (`OUTCOME_ID`) are left out.
  */
 function resultsOf(messages: readonly AgentMessage[]): readonly RunResult[] {
@@ -161,9 +160,9 @@ function resultsOf(messages: readonly AgentMessage[]): readonly RunResult[] {
     if (message.role !== "toolResult" || args === undefined || message.toolCallId.startsWith(OUTCOME_ID) || namespaceOf(args) === "ledger") {
       return [];
     }
-    const blank = privateCall(args);
-    const text = blank ? PRIVATE_RESULT_LINE : message.content.map((part) => (part.type === "text" ? part.text : "[a picture]")).join("\n");
-    return [{ args, text, failed: message.isError, blank }];
+    const unkept = unkeptLine(args);
+    const text = unkept ?? message.content.map((part) => (part.type === "text" ? part.text : "[a picture]")).join("\n");
+    return [{ args, text, failed: message.isError, blank: unkept !== undefined }];
   });
 }
 
@@ -219,8 +218,8 @@ function withoutMiddle(lines: readonly string[], room: number): string[] {
 /**
  * What a task ran, for its result (`TaskReport.work`): its commands and what they returned as lines, `ran <command> -> <head of the result>`, oldest
  * first, from the messages the run saved. Within `TASK_WORK_CHARS`: each result gets its share of the room (at least `TASK_RESULT_MIN_CHARS`), and if the
- * calls still do not fit, the middle ones go with one line saying how many. A summary note of its earlier steps leads. The results of `vault` and `details`
- * are blank, and the work ledger's and the model-less calls are left out.
+ * calls still do not fit, the middle ones go with one line saying how many. A summary note of its earlier steps leads. The results `unkeptLine`
+ * stands for are blank, and the work ledger's and the model-less calls are left out.
  *
  * THE boundary of what a task's results reach the conversation as: undefined unless `sensitive` is the literal `false` (the host said the work read and
  * wrote nothing sensitive); anything else, `true`, no answer, a word, returns nothing.

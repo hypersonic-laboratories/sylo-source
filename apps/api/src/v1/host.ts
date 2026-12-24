@@ -232,11 +232,14 @@ function isPackage(params: Readonly<Record<string, string | number>>): boolean {
 }
 
 // Rule 161's step 1: the edge's key, which a home account's relay holds, on every route that takes an intent, a package's read and delete
-// among them (from 1.29), and on `post_intent` and `post_notify`. An edge that kept a scope secret from before the move reads no later backup
+// among them (from 1.29), and on `post_intent` and `post_notify`, but for the alert of another person's item, which the relay stored and asks for. An edge that kept a scope secret from before the move reads no later backup
 // here and deletes none: only the home makes and keeps them, and the cloud reads them once a head has dropped the home.
 function serviceRefused(check: HomeCheck): boolean {
-  const { route } = check;
-  return route.intent === "needed" || route.name === "post_intent" || route.name === "post_notify";
+  const { route, body } = check;
+  if (route.name === "post_notify") {
+    return (body as { readonly kind: string }).kind !== "people";
+  }
+  return route.intent === "needed" || route.name === "post_intent";
 }
 
 // Rule 161's step 2 and rule 163: an app's reach into the Sylo's scopes, but a changeset all in `vault`, the vault's own records, and a

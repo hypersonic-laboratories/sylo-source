@@ -3,9 +3,11 @@
 // crypto module's test build and its vector dispatcher, the same core code a phone runs: a card from the account's own root key, a first line statement, and,
 // for the cases no honest Sylo sends, an item sealed by hand. Everything a person's Sylo itself does runs in the object with the release module, as deployed.
 // The test build is made by `rust.sh wasm all` (CI's gate) and not by a prepush's release-only build: `testBuild()` gives none then, and the suites skip.
+
 import { type DevDevice, type Pinned, SyloCrypto, type TapeMap } from "@sylo/crypto";
 import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import type { SessionFrame } from "@sylo/protocol/client/frames";
+import type { CardLists } from "./peers-cards.ts";
 import { TestPerson } from "./test-backend.ts";
 
 /** The crypto module's test build, when this checkout has one. */
@@ -321,3 +323,11 @@ export function cardNaming(card: Uint8Array, was: Uint8Array, account: Uint8Arra
   }
   throw new Error("the card doesn't name that account");
 }
+
+/** The lists of a Sylo whose person makes nothing from a card. */
+export const noLists: CardLists = Object.freeze({
+  todo: () => ({ outcome: "unavailable" as const, tell: () => undefined }),
+  remind: () => ({ outcome: "unavailable" as const, tell: () => undefined }),
+  linked: () => new Map(),
+  drop: async () => true,
+});

@@ -92,8 +92,8 @@ export const ALERT_LANGUAGES = ["en", "es", "ko"] as const;
 /**
  * Each notification kind's fixed words (backend API spec, rule 109) in each language: the English ones are the backend's alert itself
  * (apps/api/src/push/notifications.ts). An iPhone finds the others in the build's Localizable.strings under the alert's `loc-key`, which is the
- * English words; an Android phone in modules/sylo-notify's strings.xml, which tools/src/alert-words.test.ts holds to these. The people kinds
- * (`people`, `ask`, `group`) are here before anything sends them, so the build that carries them is out first. Native: a change ships in a new build.
+ * English words; an Android phone in modules/sylo-notify's strings.xml, which tools/src/alert-words.test.ts holds to these. The kinds
+ * `ask` and `group` are here before anything sends them, so the build that carries them is out first. Native: a change ships in a new build.
  */
 export const ALERT_WORDS = {
   // biome-ignore lint/security/noSecrets: words in Korean, which only look random.

@@ -70,7 +70,7 @@ describe("the Unlock Log screen", () => {
     const live = source("features/unlock-log/live.ts");
     expect(live).toContain("const core = useSession((s) => s.unlockLog);");
     expect(live).toContain("const log = useUnlockLog(core);");
-    expect(live).toContain("return useMemo(() => ({ log, refresh: log.refresh }), [log]);");
+    expect(live).toContain("return useMemo(() => ({ log, refresh: log.refresh, setAside: log.setAside }), [log]);");
     for (const file of DESIGNED) {
       const text = source(`features/unlock-log/${file}`);
       // nothing opens, verifies, fetches or keeps anything itself: types of the core's are all it takes from those modules
@@ -107,7 +107,7 @@ describe("the Unlock Log screen", () => {
   it("takes its sentences about the log from the core's words", () => {
     const model = source("features/unlock-log/model.ts");
     expect(model).toContain(
-      'import { checkParts, checkWords, deviceWords, entryWords, failureWords, hourStyle, LOG_WORDS, scopeWord } from "../../core/unlock-log/words";',
+      'import { checkParts, checkWords, deviceWords, entryWords, failureWords, forkWords, hourStyle, LOG_WORDS, scopeWord } from "../../core/unlock-log/words";',
     );
     expect(model).toContain("const words = entryWords(entry);");
     // the row's words are the core's members, as they are

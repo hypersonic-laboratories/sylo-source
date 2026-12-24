@@ -1,8 +1,10 @@
 import { defineConfig } from "vitest/config";
+import { isLostLogLine } from "./tools/src/ci/lost-log-line.ts";
 
 // Each project runs in its own runtime: Workers code in workerd, everything else in Node.
 export default defineConfig({
   test: {
+    onUnhandledError: (error) => !isLostLogLine(error),
     projects: [
       "apps/api",
       "apps/app",

@@ -1,4 +1,5 @@
-/** The small drawn parts of the global player: a cover until a real one is drawn, and a round control with the word a screen reader says. */
+/** The small drawn parts of the global player: a cover (the song's own, else a colour from its title), and a round control with the word a screen reader says. */
+import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { SymbolView, type SymbolViewProps } from "expo-symbols";
 
@@ -7,9 +8,12 @@ import { PressableScale } from "@/ui";
 
 export const sym = (ios: string, material: string): SymbolViewProps["name"] => ({ ios, android: material, web: material }) as SymbolViewProps["name"];
 
-/** A soft colour from the title, so a list of items reads as items and not as a column of the same square. */
-export function Cover({ title, size = 40 }: { title: string; size?: number }) {
+/** The song's own picture, else a soft colour from the title, so a list of items reads as items and not as a column of the same square. */
+export function Cover({ title, uri, size = 40 }: { title: string; uri?: string | undefined; size?: number }) {
   const { isDark } = useTheme();
+  if (uri !== undefined) {
+    return <Image source={{ uri }} contentFit="cover" transition={0} style={{ width: size, height: size, borderRadius: radius.tile }} />;
+  }
   let hash = 0;
   for (const ch of title) {
     hash = (hash * 31 + (ch.codePointAt(0) ?? 0)) % 360;

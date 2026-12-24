@@ -16,14 +16,14 @@ import { encodeBase64url } from "@sylo/protocol/base64url";
 import { PERMISSIONS_MINOR, type PermissionsResultFrame } from "@sylo/protocol/client/connector-permissions";
 import { type ClientFrame, type ServerFrame, STICKERS_MINOR } from "@sylo/protocol/client/frames";
 import { DIGEST_HEADER } from "@sylo/protocol/work-ledger-text";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { IssuedTokens, type TokenKeyEnv } from "../home/issued.ts";
 import worker from "../main.ts";
 import { SEALED_TABLES } from "../sealed-store.ts";
-import { syloStub } from "../sylo.ts";
+import { Sylo, syloStub } from "../sylo.ts";
 import { TEST_BACKEND_URL, TestBackend, TestPerson } from "../test-backend.ts";
 import { connect, connectCompanion, type Device } from "../test-device.ts";
-import { appsHeld, INTENT_RECONNECT_MS, INTENT_TURN_WAIT_MS } from "./connectors.ts";
+import { appsHeld, INTENT_RECONNECT_MS, INTENT_TURN_WAIT_MS, INTENT_WAIT_MS } from "./connectors.ts";
 import { levelOnText } from "./refused.ts";
 import { CONNECTOR_TABLES, ConnectorStore } from "./store.ts";
 
@@ -810,6 +810,25 @@ describe("a device that is slow, silent or away", { timeout: 30_000 }, () => {
     return { world, device, activationKey };
   }
 
+  /**
+   * The waits for a device a command began, by the timer each sets: the tests' `Date` stands still between two settings of it, so a turn's wait is
+   * `INTENT_TURN_WAIT_MS` to the millisecond. Read from the timers, as the time a turn takes on a busy machine can pass the wait itself.
+   */
+  function waitsIn(timers: MockInstance<typeof setTimeout>): (number | undefined)[] {
+    return timers.mock.calls.map(([, delay]) => delay).filter((delay) => delay === INTENT_TURN_WAIT_MS || delay === INTENT_WAIT_MS);
+  }
+
+  /**
+   * Closes the person's only device and waits until the object has handled it, which is when it notes the time the device left. The object's list of
+   * connections is empty a moment before that: on a busy machine a test that waits for the list can move the clock first, and the device then left "just now".
+   */
+  async function leave(device: Device): Promise<void> {
+    const handled = vi.spyOn(Sylo.prototype, "webSocketClose");
+    device.close();
+    await vi.waitFor(() => expect(handled).toHaveBeenCalledTimes(1), { timeout: 8000 });
+    handled.mockRestore();
+  }
+
   /** Sends a message and runs the alarm that starts its turn, as the test above does. */
   async function startTurn(world: World, device: Device, text: string): Promise<boolean> {
     device.send({ type: "send", clientMessageId: "m-1", text });
@@ -858,15 +877,12 @@ describe("a device that is slow, silent or away", { timeout: 30_000 }, () => {
     device.send({ type: "send", clientMessageId: "m-1", text: "Anything new?" });
     await device.drain();
     // The only device went away more than a minute before the turn starts: it is not on its way back, so nothing is waited for.
-    device.close();
-    await vi.waitFor(async () => expect(await runInDurableObject(syloStub(env, world.person.name), (_i, state) => state.getWebSockets().length)).toBe(0), {
-      timeout: 8000,
-    });
+    await leave(device);
     vi.setSystemTime(Date.now() + Math.max(INBOX_QUIET_MS, INTENT_RECONNECT_MS + 1_000));
-    const began = performance.now();
+    const timers = vi.spyOn(globalThis, "setTimeout");
     const driven = runDurableObjectAlarm(syloStub(env, world.person.name));
-    await vi.waitFor(() => expect(scripted.calls).toHaveLength(2), { timeout: 8000 });
-    expect(performance.now() - began).toBeLessThan(5000);
+    await vi.waitFor(() => expect(scripted.calls).toHaveLength(2), { timeout: 20_000 });
+    expect(waitsIn(timers)).toEqual([]);
     expect(resultOf(scripted.calls[1]?.messages.at(-1))).toMatch(
       /^error unavailable: This needs the person's phone to open their connected accounts, and it has not answered\. Nothing ran\.\nhint: /,
     );
@@ -889,13 +905,10 @@ describe("a device that is slow, silent or away", { timeout: 30_000 }, () => {
   });
 
   /** Sends a message, then lets the only device go and waits until the object has heard it close. */
-  async function sendThenLeave(world: World, device: Device, text: string): Promise<void> {
+  async function sendThenLeave(device: Device, text: string): Promise<void> {
     device.send({ type: "send", clientMessageId: "m-1", text });
     await device.drain();
-    device.close();
-    await vi.waitFor(async () => expect(await runInDurableObject(syloStub(env, world.person.name), (_i, state) => state.getWebSockets().length)).toBe(0), {
-      timeout: 8000,
-    });
+    await leave(device);
   }
 
   /** A phone connecting while a command waits: its hello and sync, its session and the sub-intent the turn asked for. */
@@ -908,7 +921,7 @@ describe("a device that is slow, silent or away", { timeout: 30_000 }, () => {
   it("waits for a phone that left just before the turn, and runs the command when it comes back", async () => {
     const { world, device } = await afterRestart();
     const scripted = use(scriptedModel([{ commands: ["sylo mail check"] }, { text: ["Nothing new."] }]));
-    await sendThenLeave(world, device, "Anything new?");
+    await sendThenLeave(device, "Anything new?");
     vi.setSystemTime(Date.now() + INBOX_QUIET_MS);
     const driven = runDurableObjectAlarm(syloStub(env, world.person.name));
     await vi.waitFor(() => expect(scripted.calls).toHaveLength(1), { timeout: 8000 });
@@ -922,7 +935,7 @@ describe("a device that is slow, silent or away", { timeout: 30_000 }, () => {
   it("counts a phone whose connection is open but has not said hello as connected, and waits for it", async () => {
     const { world, device } = await afterRestart();
     const scripted = use(scriptedModel([{ commands: ["sylo mail check"] }, { text: ["Nothing new."] }]));
-    await sendThenLeave(world, device, "Anything new?");
+    await sendThenLeave(device, "Anything new?");
     // The phone left long enough ago not to be on its way back: only the connection now opening, before its hello, makes the turn wait.
     vi.setSystemTime(Date.now() + Math.max(INBOX_QUIET_MS, INTENT_RECONNECT_MS + 1_000));
     const phone = await connect(world.person.name);
@@ -938,7 +951,7 @@ describe("a device that is slow, silent or away", { timeout: 30_000 }, () => {
   it("does not wait for a phone when only a browser left just before the turn", async () => {
     const { world, device } = await afterRestart();
     const scripted = use(scriptedModel([{ commands: ["sylo mail check"] }, { text: ["I need your phone for that."] }]));
-    await sendThenLeave(world, device, "Anything new?");
+    await sendThenLeave(device, "Anything new?");
     // The object answers the browser's upgrade after the phone's close event, which `getWebSockets` stops listing before it is handled: the phone's
     // departure is stamped before the clock moves, and the browser's close after it, where a stamp of its own would make the turn wait.
     const browser = await connectCompanion(world.person.name, encodeBase64url(new Uint8Array(32).fill(7)));
@@ -947,10 +960,10 @@ describe("a device that is slow, silent or away", { timeout: 30_000 }, () => {
     await vi.waitFor(async () => expect(await runInDurableObject(syloStub(env, world.person.name), (_i, state) => state.getWebSockets().length)).toBe(0), {
       timeout: 8000,
     });
-    const began = performance.now();
+    const timers = vi.spyOn(globalThis, "setTimeout");
     const driven = runDurableObjectAlarm(syloStub(env, world.person.name));
-    await vi.waitFor(() => expect(scripted.calls).toHaveLength(2), { timeout: 8000 });
-    expect(performance.now() - began).toBeLessThan(INTENT_TURN_WAIT_MS - 2000);
+    await vi.waitFor(() => expect(scripted.calls).toHaveLength(2), { timeout: 20_000 });
+    expect(waitsIn(timers)).toEqual([]);
     expect(resultOf(scripted.calls[1]?.messages.at(-1))).toMatch(/^error unavailable: This needs the person's phone to open their connected accounts/);
     expect(await driven).toBe(true);
   });
@@ -958,10 +971,10 @@ describe("a device that is slow, silent or away", { timeout: 30_000 }, () => {
   it("waits only a moment for a device that is connected and does not answer, then answers that the phone is needed and keeps the ask open", async () => {
     const { world, device } = await afterRestart();
     const scripted = use(scriptedModel([{ commands: ["sylo mail check"] }, { text: ["I need your phone for that."] }]));
-    const began = performance.now();
+    const timers = vi.spyOn(globalThis, "setTimeout");
     const driven = startTurn(world, device, "Anything new?");
-    await vi.waitFor(() => expect(scripted.calls).toHaveLength(2), { timeout: INTENT_TURN_WAIT_MS + 6000 });
-    expect(performance.now() - began).toBeLessThan(INTENT_TURN_WAIT_MS + 6000);
+    await vi.waitFor(() => expect(scripted.calls).toHaveLength(2), { timeout: 20_000 });
+    expect(waitsIn(timers)).toEqual([INTENT_TURN_WAIT_MS]);
     expect(resultOf(scripted.calls[1]?.messages.at(-1))).toMatch(/^error unavailable: This needs the person's phone to open their connected accounts/);
     expect(await driven).toBe(true);
     expect(framesOf(device, "intent_request").at(-1)).toMatchObject({ state: "open", scope: "connectors", reason: "use" });

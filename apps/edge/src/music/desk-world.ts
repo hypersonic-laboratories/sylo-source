@@ -1,10 +1,11 @@
 // The tests' music desk: a real Files desk and sealed store in a real object's storage (`files/test-files-world.ts`), a music desk over them, and a maker whose
 // requests, answers and deletes a test scripts at the maker's boundary.
 
+import type { ImageEngine } from "@sylo/loop/feed-image-check";
 import type { ServerFrame } from "@sylo/protocol/client/frames";
 import type { PersonBooker } from "../account-spend.ts";
 import { FilesDesk } from "../files/files-desk.ts";
-import { inWorld, type World } from "../files/test-files-world.ts";
+import { inWorld, type World, type WorldOptions } from "../files/test-files-world.ts";
 import { fakeMp3, type MadeSong, type MusicMaker, type MusicRequest, type MusicSpend } from "../model/music-make.ts";
 import type { SpendGuard } from "../model/spend.ts";
 import { MusicDesk, type MusicDeskHost, type MusicWork } from "./desk.ts";
@@ -18,6 +19,14 @@ export interface Script {
   saveThrows?: boolean;
   /** Files has no room for a take: its answer to the room check is `full`. */
   noRoom?: boolean;
+  /** The engine covers are made small with; none unless a test gives one, and then no cover is looked for. */
+  images?: ImageEngine;
+  /** This song's file still waits for a key. */
+  waiting?: (id: string) => boolean;
+  /** Keeping this song's cover throws. */
+  keepThrows?: (id: string) => boolean;
+  /** The account's day has no room. */
+  dayFull?: boolean;
 }
 
 export interface MusicWorld {
@@ -44,6 +53,10 @@ export interface MusicWorld {
   /** A music desk built again over the same storage and Files, as the object after it was evicted and woke. */
   restart(): MusicDesk;
   work(key: string): MusicWork;
+  /** What the desk reported as failed. */
+  readonly failures: unknown[];
+  /** Waits for the work the desk left for later (the covers). */
+  settled(): Promise<void>;
 }
 
 export const limitOf = (): { value: "week" | "day" | undefined; held: ({ usd: number; calls: number } | undefined)[] } => ({ value: undefined, held: [] });
@@ -55,7 +68,7 @@ const song = (request: MusicRequest, call: number): MadeSong => ({
   songId: `song${call}`,
 });
 
-export async function inMusic(use: (world: MusicWorld) => Promise<void>): Promise<void> {
+export async function inMusic(use: (world: MusicWorld) => Promise<void>, options: WorldOptions = {}): Promise<void> {
   await inWorld(
     async (world) => {
       const told: ServerFrame[] = [];
@@ -73,6 +86,8 @@ export async function inMusic(use: (world: MusicWorld) => Promise<void>): Promis
       const ledger = limitOf();
       // The Files desk the music desk reaches is told of the file's going, as the object's is.
       const holder: { music?: MusicDesk } = {};
+      const left: Promise<void>[] = [];
+      const failures: unknown[] = [];
       const files = new FilesDesk({ ...world.host, fileGone: (id, why) => holder.music?.fileGone(id, why) });
       const saved = files.filesFor.bind(files);
       const state = { clock: Date.UTC(2026, 10, 27, 12), sentCount: 0 };
@@ -91,7 +106,7 @@ export async function inMusic(use: (world: MusicWorld) => Promise<void>): Promis
         },
       };
       const person = ((category: string) => ({
-        allows: () => true,
+        allows: () => script.dayFull !== true,
         record: (usd: number, count = 1) => booked.push({ usd, calls: count }),
         category,
       })) as unknown as PersonBooker;
@@ -119,6 +134,14 @@ export async function inMusic(use: (world: MusicWorld) => Promise<void>): Promis
             };
           },
           trashFiles: (ids) => files.trashFiles(ids),
+          coverRoom: async (id) => (script.waiting?.(id) === true ? "waiting" : files.coverRoom(id)),
+          holdsNow: (id, digest) => files.holdsNow(id, digest),
+          keepCover: (id, digest, cover) => {
+            if (script.keepThrows?.(id) === true) {
+              throw new Error("storage down");
+            }
+            return files.keepCover(id, digest, cover);
+          },
           workEnded: (key) => files.workEnded(key),
         }),
         musicMaker: (_meter: MusicSpend | undefined, guard: SpendGuard) => {
@@ -132,6 +155,11 @@ export async function inMusic(use: (world: MusicWorld) => Promise<void>): Promis
           },
         },
         own: () => person,
+        images: () => script.images,
+        later: (work) => {
+          left.push(work);
+        },
+        failed: (error) => failures.push(error),
         log: (event, fields) => logs.push(`${event} ${JSON.stringify(fields)}`),
         now: () => state.clock,
         broadcast: (frame) => told.push(frame),
@@ -173,6 +201,10 @@ export async function inMusic(use: (world: MusicWorld) => Promise<void>): Promis
           holder.music = again;
           return again;
         },
+        failures,
+        settled: async () => {
+          await Promise.all(left.splice(0));
+        },
         work: (key) => ({
           key,
           thread: () => undefined,
@@ -186,8 +218,9 @@ export async function inMusic(use: (world: MusicWorld) => Promise<void>): Promis
         }),
       };
       await use(api);
+      await Promise.all(left);
     },
-    { folders: true, trash: true },
+    { folders: true, trash: true, ...options },
   );
 }
 
@@ -204,6 +237,19 @@ export async function keepSong(world: MusicWorld, name: string, seconds = 4): Pr
 /** The same bytes under another name: a second file of the one song, as a copy or a second upload of one pick makes. */
 export async function keepCopy(world: MusicWorld, name: string, seconds = 4): Promise<string> {
   return keepBytes(world, name, fakeMp3(seconds));
+}
+
+/** A PNG by its first bytes and declared size, then `seed`: what an engine measures, and nothing a decoder would draw. */
+export const pngOf = (side: number, seed = 0): Uint8Array =>
+  Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, side >> 8, side & 255, 0, 0, side >> 8, side & 255, seed);
+
+/** A song whose tag holds `cover` as its picture (an ID3v2.4 `APIC` frame). */
+export async function keepWithCover(world: MusicWorld, name: string, cover: Uint8Array): Promise<string> {
+  const syncsafe = (n: number): number[] => [(n >> 21) & 127, (n >> 14) & 127, (n >> 7) & 127, n & 127];
+  const frame = [...new TextEncoder().encode("\0image/png\0\u0003\0"), ...cover];
+  const tag = [...new TextEncoder().encode("APIC"), ...syncsafe(frame.length), 0, 0, ...frame];
+  const header = [...new TextEncoder().encode("ID3"), 4, 0, 0, ...syncsafe(tag.length)];
+  return keepBytes(world, name, Uint8Array.from([...header, ...tag, ...fakeMp3(4).subarray(10)]));
 }
 
 async function keepBytes(world: MusicWorld, name: string, bytes: Uint8Array): Promise<string> {

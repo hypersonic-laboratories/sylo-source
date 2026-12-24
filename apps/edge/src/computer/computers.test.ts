@@ -3,7 +3,7 @@ import { ComputerRefused } from "@sylo/cli/context";
 import type { Work } from "@sylo/loop/hosts";
 import type { LateCommand } from "@sylo/loop/sylo-tool";
 import { encodeBase64url } from "@sylo/protocol/base64url";
-import { COMPUTER_JAIL_MINOR, COMPUTER_PART_BYTES } from "@sylo/protocol/box/ops";
+import { COMPUTER_EDIT_MINOR, COMPUTER_JAIL_MINOR, COMPUTER_PART_BYTES } from "@sylo/protocol/box/ops";
 import { describe, expect, it } from "vitest";
 import type { HomeReadiness } from "../box/home.ts";
 import type { BoxStatus, HoldKind } from "../box/life.ts";
@@ -654,13 +654,56 @@ describe("the box holds content from outside (rule 122)", () => {
     expect(await computers.forRun(RUN, PLACE).take("notes.md", 1000)).toMatchObject({ outside: true });
   });
 
+  it("says how many hidden keys the box put back in a file written whole, by the answer to its last part, and none for a box that says nothing of them", async () => {
+    const bytes = new Uint8Array(COMPUTER_PART_BYTES + 1).fill(0x61);
+    const writing = async (last: string): Promise<number | undefined> => {
+      const { computers } = harness({
+        answer: (request) => (request.op === "computer_put" ? done(request.args.part === 2 ? last : '{"part":1,"parts":2}') : defaultAnswer(request)),
+      });
+      return await computers.forRun(RUN, PLACE).write?.("app/.env", bytes);
+    };
+    expect(await writing(`{"put":${bytes.length},"kept":2}`)).toBe(2);
+    expect(await writing(`{"put":${bytes.length}}`)).toBe(0);
+  });
+
+  it("has the box make an edit itself, taking nothing of the file, and says how it ended", async () => {
+    const editing = async (answer: BrowserAnswer, minor = COMPUTER_EDIT_MINOR) => {
+      const { computers, calls } = harness({ minor, answer: (request) => (request.args.before !== undefined ? answer : defaultAnswer(request)) });
+      const edited = computers.forRun(RUN, PLACE).edit?.("app/a.txt", "a", "b");
+      return { said: await Promise.resolve(edited).catch((error: unknown) => (error instanceof ComputerRefused ? error.reason : error)), calls, computers };
+    };
+    const one = await editing(done('{"found":1}'));
+    expect(one.said).toEqual({ kind: "edited" });
+    expect(one.calls.map((call) => [call.op, call.args])).toEqual([["computer_put", { name: "app/a.txt", before: "a", after: "b" }]]);
+    expect(await outside(one.computers, OTHER)).toBe(false);
+    expect((await editing(done('{"found":3}'))).said).toEqual({ kind: "not_once", times: 3 });
+    expect((await editing({ outcome: "refused", code: "not_found" })).said).toEqual({ kind: "missing" });
+    expect((await editing({ outcome: "failed", code: "too_large" })).said).toEqual({ kind: "too_large" });
+    expect((await editing({ outcome: "refused", code: "changed" })).said).toEqual({ kind: "kept_changing" });
+    expect((await editing({ outcome: "failed", code: "failed" })).said).toBe("unavailable");
+    // No answer: it may have been made, so it is never said that nothing was.
+    expect((await editing({ outcome: "lost" })).said).toBe("interrupted");
+    const older = await editing(done('{"found":1}'), COMPUTER_EDIT_MINOR - 1);
+    expect(older.said).toBe("no_edits");
+    expect(older.calls).toEqual([]);
+  });
+
+  it("marks the workspace an edit by limited work changed as steered, as a write of its own does", async () => {
+    const { computers } = harness({
+      minor: COMPUTER_EDIT_MINOR,
+      answer: (request) => (request.args.before !== undefined ? done('{"found":1}') : defaultAnswer(request)),
+    });
+    await computers.forRun(RUN, { ...PLACE, limited: () => true }).edit?.("app/main.py", "a", "b");
+    expect(await computers.forRun(RUN, PLACE).take("app/main.py", 1000)).toMatchObject({ outside: true });
+  });
+
   it("says a box from before folder paths is running but takes no file inside a folder, instead of saying it could not start", async () => {
     // That box refuses a name with a `/` as invalid_args; a flat name goes in as before, and any other refusal stays the computer not answering.
     const old: Answerer = (request) =>
       request.op === "computer_put" && String(request.args.name).includes("/") ? { outcome: "refused", code: "invalid_args" } : defaultAnswer(request);
     const { computers } = harness({ answer: old });
     expect(await refusal(Promise.resolve(computers.forRun(RUN, PLACE).write?.("app/main.py", new TextEncoder().encode("print(1)"))))).toBe("no_paths");
-    await expect(computers.forRun(RUN, PLACE).write?.("main.py", new TextEncoder().encode("print(1)"))).resolves.toBeUndefined();
+    await expect(computers.forRun(RUN, PLACE).write?.("main.py", new TextEncoder().encode("print(1)"))).resolves.toBe(0);
     const lost = harness({ answer: (request) => (request.op === "computer_put" ? { outcome: "lost" } : defaultAnswer(request)) });
     expect(await refusal(Promise.resolve(lost.computers.forRun(RUN, PLACE).write?.("app/main.py", new TextEncoder().encode("print(1)"))))).toBe("unavailable");
   });

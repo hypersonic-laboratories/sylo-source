@@ -788,13 +788,14 @@ HOUR_CALLS = 120
 HOUR_MS = 3_600_000
 DAY_MS = 86_400_000
 SENDER_DAY = 30
-SENDER_HELD = 100
+SENDER_HELD = 270
+SENDER_HELD_BYTES = 6_553_600
 ALL_DAY = 300
-ALL_HELD = 500
+ALL_HELD = 2700
+ALL_HELD_BYTES = 65_536_000
 MAX_LIFE = 604_800_000
 AT_AHEAD = 300_000
 SLACK = 120_000
-MAX_STORED = 1000
 MAX_SENDERS = 8192
 
 
@@ -819,7 +820,7 @@ def sender_of(state: dict[str, Value], sender: bytes, now: int) -> dict[str, Val
     """What the store keeps of one sender (rules 40 and 41): the same members whether or not the sender is blocked or admitted."""
     row = next((each for each in state["senders"] if each["account"] == sender), None)
     if row is None:
-        return {"known": False, "calls": [], "items": 0, "charged": 0, "held": 0, "held_charged": 0, "kept": 0, "stored": 0}
+        return {"known": False, "calls": [], "items": 0, "charged": 0, "held": 0, "held_charged": 0, "held_bytes": 0, "held_bytes_charged": 0}
     today = row["day"] == now // DAY_MS
     return {
         "known": True,
@@ -828,8 +829,8 @@ def sender_of(state: dict[str, Value], sender: bytes, now: int) -> dict[str, Val
         "charged": row["charged"] if today else 0,
         "held": row["held"],
         "held_charged": row["held_charged"],
-        "kept": row["kept"],
-        "stored": row["stored"],
+        "held_bytes": row["held_bytes"],
+        "held_bytes_charged": row["held_bytes_charged"],
     }
 
 
@@ -854,9 +855,7 @@ def sender_decision(state: dict[str, Value], sender: bytes, envelope: bytes, hea
     # What everyone else charged to the receiver: the shared totals less this sender's own part of them.
     others_items = max(0, (totals["items"] if totals["day"] == now // DAY_MS else 0) - counts["charged"])
     others_held = totals["held"] - counts["held_charged"]
-    others_stored = totals["stored"] - counts["stored"]
-    if others_stored + counts["kept"] >= MAX_STORED:
-        return answered("busy")
+    others_bytes = totals["held_bytes"] - counts["held_bytes_charged"]
     if not counts["known"] and max(len(state["senders"]), state["sender_rows"]) >= MAX_SENDERS:
         return answered("busy")
     if len(counts["calls"]) >= HOUR_CALLS:
@@ -890,6 +889,8 @@ def sender_decision(state: dict[str, Value], sender: bytes, envelope: bytes, hea
         or counts["held"] >= SENDER_HELD
         or others_items + counts["items"] >= ALL_DAY
         or others_held + counts["held"] >= ALL_HELD
+        or counts["held_bytes"] + len(envelope) > SENDER_HELD_BYTES
+        or others_bytes + counts["held_bytes"] + len(envelope) > ALL_HELD_BYTES
     ):
         return answered("busy")
     return answered("held", taken=True)
@@ -918,9 +919,12 @@ def uncharged(state: dict[str, Value], sender: bytes) -> dict[str, Value]:
             "day": totals["day"],
             "items": totals["items"] - (row["charged"] if today else 0),
             "held": totals["held"] - row["held_charged"],
+            "held_bytes": totals["held_bytes"] - row["held_bytes_charged"],
             "stored": totals["stored"] - row["stored"],
         },
-        "senders": [{**each, "charged": 0, "held_charged": 0, "stored": 0} if each is row else each for each in state["senders"]],
+        "senders": [
+            {**each, "charged": 0, "held_charged": 0, "held_bytes_charged": 0, "stored": 0} if each is row else each for each in state["senders"]
+        ],
     }
 
 
@@ -963,9 +967,9 @@ def envelope_of(
     return encoded + payload, (header if header_type == "envelope" else None)
 
 
-def totals_of(items: int = 0, held: int = 0, stored: int | None = None, day: int = NOW // DAY_MS) -> dict[str, Value]:
-    """The receiver's shared totals: the day's items, the items held, and the envelopes stored, which are the held ones unless said."""
-    return {"day": day, "items": items, "held": held, "stored": held if stored is None else stored}
+def totals_of(items: int = 0, held: int = 0, stored: int | None = None, day: int = NOW // DAY_MS, held_bytes: int = 0) -> dict[str, Value]:
+    """The receiver's shared totals: the day's items, the items held with their bytes, and the envelopes stored, which are the held ones unless said."""
+    return {"day": day, "items": items, "held": held, "held_bytes": held_bytes, "stored": held if stored is None else stored}
 
 
 def state_of(**changed: Value) -> dict[str, Value]:
@@ -995,6 +999,8 @@ def counts_of(account: bytes = ANA, **changed: Value) -> dict[str, Value]:
         "charged": 0,
         "held": 0,
         "held_charged": 0,
+        "held_bytes": 0,
+        "held_bytes_charged": 0,
         "kept": 0,
         "stored": 0,
     }
@@ -1185,37 +1191,75 @@ def store_cases() -> list[dict[str, Value]]:
     )
     add(
         "store-101st-held",
-        "The 101st item of one sender held at once",
+        "The 101st item of one sender held at once is taken from 1.8",
         state_of(senders=[stored_of(held=100)], totals=totals_of(held=100)),
         plain,
-        "busy",
+        "held",
     )
+    add("store-270th-held", "And the 270th", state_of(senders=[stored_of(held=269)], totals=totals_of(held=269)), plain, "held")
+    add("store-271st-held", "The 271st is not", state_of(senders=[stored_of(held=270)], totals=totals_of(held=270)), plain, "busy")
     add("store-301st-item", "The 301st item of everyone in a UTC day", state_of(totals=totals_of(items=300)), plain, "busy")
-    add("store-501st-held", "The 501st item held at once", state_of(totals=totals_of(held=500)), plain, "busy")
+    add("store-501st-held", "The 501st item held at once is taken from 1.8", state_of(totals=totals_of(held=500)), plain, "held")
+    add("store-2700th-held", "And the 2700th", state_of(totals=totals_of(held=2699)), plain, "held")
+    add("store-2701st-held", "The 2701st is not", state_of(totals=totals_of(held=2700)), plain, "busy")
 
-    # Rule 41's hard bounds, answered before anything is counted.
+    # The bytes held (from 1.8): an item is taken when its own size, added to what is held, comes to a bound exactly, and not one byte past it.
+    of_1000, of_999 = envelope_of(size=1000), envelope_of(size=999)
+
+    def one_sender(size: int) -> dict[str, Value]:
+        row = stored_of(items=1, held=100, held_bytes=size, held_bytes_charged=size)
+        return state_of(senders=[row], totals=totals_of(items=1, held=100, held_bytes=size))
+
+    full = SENDER_HELD_BYTES - 1000
+    add("store-sender-bytes", "An item of 1000 bytes that brings one sender's to 6553600", one_sender(full), of_1000, "held")
+    add("store-sender-bytes-past", "And one that would bring them a byte past", one_sender(full + 1), of_1000, "busy")
+    add("store-sender-bytes-shorter", "Where one a byte shorter is still taken", one_sender(full + 1), of_999, "held")
+    add(
+        "store-sender-bytes-again",
+        "And a repeated id is held again: it comes before the limits",
+        {**one_sender(SENDER_HELD_BYTES), "seen": seen},
+        plain,
+        "held",
+        hide=False,
+    )
+    all_full = ALL_HELD_BYTES - 1000
+    add("store-all-bytes", "An item of 1000 bytes that brings everyone's to 65536000", state_of(totals=totals_of(held=1000, held_bytes=all_full)), of_1000, "held")
+    add("store-all-bytes-past", "And one that would bring them a byte past", state_of(totals=totals_of(held=1000, held_bytes=all_full + 1)), of_1000, "busy")
+    add("store-all-bytes-shorter", "Where one a byte shorter is still taken", state_of(totals=totals_of(held=1000, held_bytes=all_full + 1)), of_999, "held")
+
+    def near(size: int) -> dict[str, Value]:
+        """Ana's own 5000 bytes, and `size` of everyone else's."""
+        row = stored_of(items=1, held=1, held_bytes=5000, held_bytes_charged=5000)
+        return state_of(senders=[row], totals=totals_of(items=1, held=1000, held_bytes=size + 5000))
+
+    add("store-others-bytes", "A sender with the others' bytes near the total: its own count with them, to the byte", near(all_full - 5000), of_1000, "held")
+    add("store-others-bytes-past", "And past it by one", near(all_full - 5000 + 1), of_1000, "busy")
+
+    # The envelopes stored, no limit from 1.8: each is an id held.
     add(
         "store-1000th-envelope",
-        "With 999 envelopes stored, one more is taken: a hard bound, which the 500 held comes before since every id counts as held to its exp",
+        "With 999 envelopes stored, one more is taken",
         state_of(totals=totals_of(stored=999)),
         plain,
         "held",
     )
     add(
         "store-1001st-envelope",
-        "With 1000 envelopes stored, every sender is answered busy (rule 41)",
+        "And with 1000 stored: from 1.8 the held numbers alone bound them (rule 41)",
         state_of(totals=totals_of(stored=1000)),
         plain,
-        "busy",
+        "held",
     )
     add(
         "store-1001st-envelope-repeat",
-        "And a repeated id too: the bound comes before the seen list",
+        "And a repeated id is held again",
         state_of(totals=totals_of(stored=1000), seen=seen),
         plain,
-        "busy",
+        "held",
         hide=False,
     )
+
+    # Rule 41's hard bound of the senders, answered before anything is counted.
     add(
         "store-sender-table-full",
         "With counts kept for 8192 senders, a sender it keeps none for is answered busy",
@@ -1270,21 +1314,36 @@ def store_cases() -> list[dict[str, Value]]:
     )
     shadow(
         "shadow-held-kept",
-        "Its 100 count as held until each id's exp, whatever a pass did with them: busy, as for any sender, a contact whose items opened among them",
-        blocked(senders=[counts_of(held=100, kept=100)]),
+        "Its 270 count as held until each id's exp, whatever a pass did with them: busy, as for any sender, a contact whose items opened among them",
+        blocked(senders=[counts_of(held=270, kept=270)]),
         "busy",
     )
     shadow(
         "shadow-held-total",
         "A blocked sender's held count is read with what the others hold, by its own sender",
-        blocked(senders=[counts_of(held=1, kept=1)], totals=totals_of(held=499)),
+        blocked(senders=[counts_of(held=1, kept=1)], totals=totals_of(held=2699)),
         "busy",
     )
     shadow(
-        "shadow-stored-own",
-        "And its envelopes that would be stored, with those the others have stored: busy at 1000",
-        blocked(senders=[counts_of(kept=10)], totals=totals_of(stored=990)),
+        "shadow-held-bytes",
+        "And its bytes, with those of the others",
+        blocked(senders=[counts_of(held=1, kept=1, held_bytes=5000)], totals=totals_of(held=1000, held_bytes=all_full - 5000 + 1)),
         "busy",
+        sealed=of_1000,
+    )
+    shadow(
+        "shadow-held-bytes-others",
+        "While another sender's item is still taken: a blocked sender's bytes fill nobody else's total",
+        blocked(senders=[counts_of(held=1, kept=1, held_bytes=5000)], totals=totals_of(held=1000, held_bytes=all_full)),
+        "held",
+        sender=BEA,
+        sealed=envelope_of(size=1000, **{"from": BEA}),
+    )
+    shadow(
+        "shadow-stored-own",
+        "And its envelopes that would be stored, with those the others have stored: taken past 1000 from 1.8",
+        blocked(senders=[counts_of(kept=10)], totals=totals_of(stored=990)),
+        "held",
     )
     shadow(
         "shadow-stored-others",

@@ -36,6 +36,10 @@ describe("a notification tap", () => {
     expect(places).toEqual(["approve"]);
   });
 
+  it("of another person's item opens the main chat, as a kind this app doesn't know does", () => {
+    expect([tappedPlace("people"), tappedPlace("ask"), tappedPlace(undefined)]).toEqual(["conversation", "conversation", "conversation"]);
+  });
+
   it("present at launch is routed once after ready", () => {
     const { taps, opened } = routing();
     taps.heard({ id: "n1", kind: "login" });

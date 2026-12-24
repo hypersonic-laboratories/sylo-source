@@ -56,6 +56,16 @@ export const COPY = {
   get refreshHint() {
     return t`Reads your log again now`;
   },
+  /** Setting a fork's key aside on this device: what a press does, that it is for good, and that it didn't take. */
+  get setAsideHint() {
+    return t`Changes only this device, and reads your log again`;
+  },
+  get setAsideForGood() {
+    return t`This can't be undone.`;
+  },
+  get setAsideFailed() {
+    return t`They weren't set aside. Try again.`;
+  },
   get olderHint() {
     return t`Adds the next entries to the end of the list`;
   },
@@ -131,6 +141,13 @@ export const FIELD = {
   },
   get checkedTo() {
     return t`Checked to`;
+  },
+  /** A fork's two hashes for the one entry. */
+  get heldHash() {
+    return t`Hash held here`;
+  },
+  get servedHash() {
+    return t`Hash in your log`;
   },
   get recordSince() {
     return t`Record since`;

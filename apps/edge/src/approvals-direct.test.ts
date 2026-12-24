@@ -438,7 +438,7 @@ describe("a card while your Sylo still counts as ready after the session's keys 
           expect.objectContaining({ cardId: card.cardId, state: "approved", outcome: "done" }),
         ]);
         expect(turns.count).toBeGreaterThan(0);
-        expect(await desk.outcomes.pending()).toEqual([expect.objectContaining({ text: expect.stringContaining("Paid.") })]);
+        expect(await desk.outcomes.pending()).toEqual([expect.objectContaining({ text: expect.stringContaining("Paid."), wroteBy: "turn-1" })]);
         // Again, as every later session runs it: nothing more.
         await desk.recover();
         expect((cardsIn(sent) as CardFrame[]).filter((frame) => frame.outcome !== undefined)).toHaveLength(1);

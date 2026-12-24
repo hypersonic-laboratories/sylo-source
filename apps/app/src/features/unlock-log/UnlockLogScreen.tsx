@@ -9,6 +9,7 @@
  *   │ ◷ Releases haven't been compared with …                    │
  *   │ Last read 09:41                                 Read again │   or "2 new entries · Show": what arrived while you read waits here
  *   └────────────────────────────────────────────────────────────┘
+ *        (a fork puts what was found, its two hashes and the control over the key that showed it here, over the last row, never folded)
  *   Today
  *   ┌ (⚿) 09:32                                                ⌄ ┐   its time first, as a log reads; a press opens the whole entry
  *   │     Your Sylo was let in while you chatted                 │   in place
@@ -57,7 +58,7 @@ import { Button, FINE_POINTER, lastWordsTogether, PressableScale, Text } from "@
 import { useFontScale } from "../../ui/useFontScale";
 import { COPY, showAllLines } from "./copy";
 import { type LogScreen, useLogScreen } from "./live";
-import type { CheckLine, Day, EntryGlyph, EntryRow, Fact, LogView, Tone } from "./model";
+import type { CheckLine, Day, EntryGlyph, EntryRow, Fact, ForkView, LogView, Tone } from "./model";
 import { useUnlockLogSource } from "./source";
 
 type Glyph = SymbolViewProps["name"];
@@ -220,7 +221,7 @@ function Log({ view, screen }: { view: Extract<LogView, { kind: "log" }>; screen
       <GroupTitle>{COPY.checks}</GroupTitle>
       <Checks
         view={view}
-        isAsking={screen.isAsking}
+        screen={screen}
         onResize={moved}
         onRead={() => void screen.ask()}
         onShowNew={() => {
@@ -260,7 +261,7 @@ function Log({ view, screen }: { view: Extract<LogView, { kind: "log" }>; screen
 
 type ChecksProps = {
   view: Extract<LogView, { kind: "log" }>;
-  isAsking: boolean;
+  screen: LogScreen;
   onResize: () => void;
   onRead: () => void;
   onShowNew: () => void;
@@ -268,7 +269,7 @@ type ChecksProps = {
 };
 
 /** What this device checked, in the core's lines, with the rest one press away; then when it was read, and reading it again. */
-function Checks({ view, isAsking, onResize, onRead, onShowNew, onFilter }: ChecksProps) {
+function Checks({ view, screen, onResize, onRead, onShowNew, onFilter }: ChecksProps) {
   useLanguageUpdates();
   const { colors, isDark } = useTheme();
   const reduced = useReducedMotion();
@@ -276,6 +277,7 @@ function Checks({ view, isAsking, onResize, onRead, onShowNew, onFilter }: Check
   const [hovered, setHovered] = useState(false);
   const height = useRef(0);
   const { summary, held } = view;
+  const { isAsking } = screen;
   const stacked = useFontScale() >= STACK_AT;
   const heldProblem = held?.tone === "problem";
   const showNewLabel = COPY.showNew;
@@ -350,6 +352,7 @@ function Checks({ view, isAsking, onResize, onRead, onShowNew, onFilter }: Check
           <Facts facts={summary.facts} />
         </Animated.View>
       ) : null}
+      {summary.fork ? <Fork fork={summary.fork} screen={screen} /> : null}
       {/* a read on its way and entries that arrived are told to a screen reader as they change; the time of the last read, which changes
           every minute, is not */}
       <View style={[styles.foot, stacked && styles.footStacked, { borderTopColor: colors.separator }]}>
@@ -365,6 +368,38 @@ function Checks({ view, isAsking, onResize, onRead, onShowNew, onFilter }: Check
           <TextAction label={LOG_WORDS.refresh} onPress={onRead} busy={isAsking} hint={COPY.refreshHint} under={stacked} />
         )}
       </View>
+    </View>
+  );
+}
+
+/** What a fork is and who showed it, its two hashes, and setting that key's checkpoints aside on this device where the core allows it. */
+function Fork({ fork, screen }: { fork: ForkView; screen: LogScreen }) {
+  useLanguageUpdates();
+  const { colors } = useTheme();
+  const { setAside } = fork;
+  const failed = screen.didSetAsideFail && setAside !== undefined ? COPY.setAsideFailed : undefined;
+  useEffect(() => {
+    announce(failed, { shownIn: "live-region" });
+  }, [failed]);
+  return (
+    <View style={[styles.fork, { borderTopColor: colors.separator }]} testID="unlock-log-fork">
+      {fork.lines.map((line) => (
+        <Text key={line} variant="subheadline" lineBreakStrategyIOS="push-out" style={styles.tabular}>
+          {lastWordsTogether(line)}
+        </Text>
+      ))}
+      <Facts facts={fork.facts} />
+      {setAside ? (
+        <View style={[styles.forkAside, { borderTopColor: colors.separator }]}>
+          <TextAction label={setAside.action} onPress={() => void screen.setAside()} busy={screen.isSettingAside} hint={COPY.setAsideHint} under />
+          <Text variant="footnote" color="secondary" lineBreakStrategyIOS="push-out">
+            {setAside.note} {lastWordsTogether(COPY.setAsideForGood)}
+          </Text>
+          <Text variant="footnote" color="danger" style={failed ? null : styles.none} {...LIVE}>
+            {failed ?? ""}
+          </Text>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -620,6 +655,9 @@ const styles = StyleSheet.create({
   // a failed check sits in a red band of its own, its words kept on the other lines' edge
   lineProblem: { borderRadius: radius.tile, borderCurve: "continuous", paddingVertical: 8, paddingHorizontal: 10, marginHorizontal: -10 },
   checkFacts: { paddingHorizontal: 16, paddingBottom: 12 },
+  fork: { paddingHorizontal: 16, paddingTop: 12, gap: 8, borderTopWidth: StyleSheet.hairlineWidth },
+  forkAside: { paddingTop: 4, paddingBottom: 12, borderTopWidth: StyleSheet.hairlineWidth },
+  none: { height: 0 },
   unreachable: {
     flexDirection: "row",
     alignItems: "flex-start",

@@ -63,6 +63,7 @@ import { dropEarlyOpen } from "@/core/device/early-open";
 import type { FetchFn } from "@/core/device/enroll";
 import { retireInterimDevice } from "@/core/device/interim";
 import { watchDeviceMaking } from "@/core/device/making";
+import { alertTapped } from "@/core/device/peers-release";
 import { keptAsked, linkRemoteGrant } from "@/core/device/remote-grant";
 import { type RotationStake, type ThisDevice, thisDevice } from "@/core/device/this-device";
 import { linkDevices } from "@/core/devices/link";
@@ -289,11 +290,14 @@ class SessionOwner {
   readonly wasOn = new Slot(false);
   /** The account run's notifications core, for the push token's goodbye at a sign-out (the run sets it, `#adopt` reads it first). */
   readonly notificationsRef: { current: NotificationsCore | undefined } = { current: undefined };
+  /** The account run's chat, for what is heard outside its render: an ask, a tap on a notification. */
+  readonly chatRef: { current: ReturnType<typeof chatStore> } = { current: undefined };
   /**
    * A notification's tap opens its place once the app can take it: the one that launched the app is heard before the session is published and the
    * routes are up, and waits for them (core/notifications/tap-routing.ts). The layout's bridge says when the routes are up.
    */
   readonly taps = new TapRouting((kind, link) => {
+    alertTapped(kind, () => this.chatRef.current?.answerPeers());
     // a link the activity's record told (core/links/held-link.ts): its target opens once, whichever channel heard it first
     const route = link === undefined ? undefined : routeNotice(link, (target) => useOpenMessage.getState().open(target));
     router.navigate((route ?? TAPPED_ROUTES[tappedPlace(kind)]) as Href);
@@ -804,7 +808,7 @@ function accountBody(h: Hooks, o: SessionOwner, install: Install) {
   const { memo: useMemo, effect: useEffect, state: useState, callback: useCallback, ref: useRef, external: useExternal } = h;
   const { store, homeTickets, endpoints, isCompanion, refusals, client, device, wipes, enroll, gate, send } = install;
   const { signIn } = install;
-  const { signOut, meet, learned, tellDeleted, taps, notificationsRef, companionCore } = o;
+  const { signOut, meet, learned, tellDeleted, taps, notificationsRef, chatRef, companionCore } = o;
   const { login: companionLogin } = companion(h, companionCore);
   const signInAgain = useExternal(o.signInAgain.subscribe, o.signInAgain.get);
   const loaded = useExternal(o.loaded.subscribe, o.loaded.get);
@@ -830,12 +834,16 @@ function accountBody(h: Hooks, o: SessionOwner, install: Install) {
   const sessionUser = isSignedIn && loaded?.credential?.kind === "session" ? loaded.credential.user : undefined;
   // a browser's companion login reaches billing with its own session, the one it sends the report route (backend API spec, rules 134 and 177)
   const companionTokens = useMemo(() => (companionLogin.state === "kept" ? companionCore?.tokens() : undefined), [companionLogin, companionCore]);
+  // Plans are Sylo's own backend's: a server of the person's own is asked nothing of billing, as the token it answered would have the App Store's
+  // transactions that name no account posted to it, for whoever runs it to claim.
+  const isPinned = install.pin !== undefined;
   const billing = useMemo(() => {
+    if (isPinned) return undefined;
     const billingTokens = billingSessions({ isCompanion, signedIn: isSignedIn ? sessions : undefined, companion: companionTokens });
     return billingTokens !== undefined && endpoints.ok && endpoints.value.apiOrigin !== undefined
       ? billingApi(billingTokens, new BillingClient(endpoints.value.apiOrigin, send))
       : undefined;
-  }, [isCompanion, isSignedIn, sessions, companionTokens, endpoints, send]);
+  }, [isPinned, isCompanion, isSignedIn, sessions, companionTokens, endpoints, send]);
   // this account takes what the App Store holds for it (or for no account) while it is signed in here, and lets go before the next account exists
   useEffect(() => (billing === undefined ? undefined : appleInbox.attach(billing)), [billing]);
   // the phone keeps a device for each account it was on: the session's account's is taken up before the standing is known
@@ -974,8 +982,6 @@ function accountBody(h: Hooks, o: SessionOwner, install: Install) {
     routeRecordsThrough(() => chat?.home?.records);
     return () => routeRecordsThrough(() => undefined);
   }, [chat]);
-  // read when an ask is heard, for the name that titles the desktop app's notification
-  const chatRef = useRef(chat);
   chatRef.current = chat;
   const heardPerson = useCallback((person: string) => {
     // only while this device knows no name for the person: one typed here, or kept, stands

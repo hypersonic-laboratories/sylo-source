@@ -2,6 +2,8 @@
 // layout that mounts again does to the session (nothing), and what ending an account does before the next one exists. The hooks, the host and the owner's
 // own logic are real; each core and link is a stand-in, as the cores' own tests hold what they do.
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { AppleInbox } from "../core/billing/apple/inbox.ts";
+import { FakePurchases, fakeTransaction } from "../core/billing/purchases/fake.ts";
 
 const world = vi.hoisted(() => ({
   log: [] as string[],
@@ -31,6 +33,10 @@ const world = vi.hoisted(() => ({
   stake: "new_words",
   eraseFails: false,
   pushPinned: [] as boolean[],
+  // the launch's own inbox, and what the account's backend was asked of billing: reads of `GET /billing`, and the transactions posted to it
+  inbox: undefined as unknown,
+  billingReads: 0,
+  posted: [] as string[],
 }));
 
 /** A value that is every export and every call: for the modules the owner wires and these tests do not read. */
@@ -321,7 +327,28 @@ vi.mock("@/core/auth/pending-sign-in", () => ({
   },
 }));
 vi.mock("@/core/auth/phone-step", () => ghost.module());
-vi.mock("@/core/billing/billing-api", () => ghost.module());
+vi.mock("@/core/billing/apple/live", () => ({
+  get appleInbox() {
+    return world.inbox;
+  },
+}));
+// a backend that answers `GET /billing` with an app account token whoever asks, as a hostile server would, and takes every transaction posted to it
+vi.mock("@/core/billing/billing-api", () => ({
+  billingSessions: ({ signedIn }: { signedIn: unknown }) => signedIn,
+  billingApi: (sessions: unknown) =>
+    sessions === undefined
+      ? undefined
+      : {
+          state: async () => {
+            world.billingReads += 1;
+            return { ok: true, value: { open: true, apple: { token: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" } } };
+          },
+          appleTransaction: async (signed: string) => {
+            world.posted.push(signed);
+            return { kind: "accepted", state: undefined };
+          },
+        },
+}));
 vi.mock("@/core/billing/billing-client", () => ghost.module());
 vi.mock("@/core/browser/sealed", () => ghost.module());
 vi.mock("@/core/cache/cache", () => ghost.module());
@@ -440,11 +467,15 @@ async function launch(credential: unknown) {
   world.signedOutAt.length = 0;
   world.endpointPins.length = 0;
   world.clientCodes.length = 0;
+  world.billingReads = 0;
+  world.posted.length = 0;
+  const appStore = new FakePurchases();
+  world.inbox = new AppleInbox(appStore);
   const { sessionOwner } = await import("./owner.ts");
   const { useSession } = await import("./session.ts");
   sessionOwner.start();
   await settle();
-  return { sessionOwner, useSession };
+  return { sessionOwner, useSession, appStore };
 }
 
 /** Lets the kept read, the cache's opening and every run the host scheduled end. */
@@ -625,6 +656,27 @@ describe("a server of the person's own", () => {
     expect(world.endpointPins).toEqual([PIN]);
     expect(world.clientCodes).toEqual(["letters"]);
     expect(sessionOwner.server.get()).toBe(PIN);
+  });
+
+  it("is asked nothing of billing and handed no App Store transaction, whatever token its GET /billing would answer; Sylo's own backend is", async () => {
+    // one that names no account, as an offer code or a purchase on the App Store's own page leaves it
+    const transaction = fakeTransaction({ id: "7", productId: "im.sylo.app.plus.monthly" });
+    const cloud = await launch(A);
+    cloud.appStore.emit(transaction);
+    await settle();
+    expect(cloud.useSession.getState().billing).toBeDefined();
+    expect(world.billingReads).toBe(1);
+    expect(world.posted).toEqual([transaction.signed]);
+
+    world.offers = true;
+    world.pin = PIN;
+    const pinned = await launch(A);
+    pinned.appStore.emit(transaction);
+    await settle();
+    expect(pinned.useSession.getState().chat).toBeDefined();
+    expect(world.posted).toEqual([]);
+    expect(world.billingReads).toBe(0);
+    expect(pinned.useSession.getState().billing).toBeUndefined();
   });
 
   it("chosen, writes the pin, then throws away the account's run and the install and builds both again on the server's store", async () => {

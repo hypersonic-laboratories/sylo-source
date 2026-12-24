@@ -7,6 +7,8 @@ import { fitTokens } from "@sylo/protocol/tokens";
 
 /** A task that ended, as the line says it. Its title is the task's own words, cut and put on one line like the list of tasks going. */
 export interface EndedTask {
+  /** Its run's id, for the host alone: no line says it. None for a task of another chat (`elsewhere`). */
+  readonly id?: string;
   readonly title: string;
   readonly status: "done" | "failed" | "stopped";
   /** Milliseconds since the Unix epoch. */
@@ -45,14 +47,27 @@ export function endedAgo(ms: number): string {
   return minutes < 1 ? "just now" : `${minutes} min ago`;
 }
 
+/** The tasks `endedTasksLine` names, newest first. */
+export const endedLately = (tasks: readonly EndedTask[], now: number): readonly EndedTask[] =>
+  tasks
+    .filter((task) => task.elsewhere !== true && now - task.endedAt <= ENDED_LATELY_MS)
+    .sort((a, b) => b.endedAt - a.endedAt)
+    .slice(0, ENDED_LATELY_MAX);
+
+/** The tasks `endedSinceLine` names, newest first. */
+export const endedSince = (tasks: readonly EndedTask[], since: number): readonly EndedTask[] =>
+  tasks
+    .filter((task) => task.elsewhere !== true && task.endedAt >= since)
+    .sort((a, b) => b.endedAt - a.endedAt)
+    .slice(0, ENDED_LATELY_MAX);
+
 /**
  * The line for the tasks that ended in the last `ENDED_LATELY_MS`, newest first, or undefined when none did. Only this chat's tasks are named: one of
  * another chat (`elsewhere`) is counted and never described, whatever title it came with, as its title is written from what the person said there.
  */
 export function endedTasksLine(tasks: readonly EndedTask[], now: number): string | undefined {
-  const lately = tasks.filter((task) => now - task.endedAt <= ENDED_LATELY_MS).sort((a, b) => b.endedAt - a.endedAt);
-  const own = lately.filter((task) => task.elsewhere !== true).slice(0, ENDED_LATELY_MAX);
-  const away = lately.filter((task) => task.elsewhere === true).length;
+  const own = endedLately(tasks, now);
+  const away = tasks.filter((task) => task.elsewhere === true && now - task.endedAt <= ENDED_LATELY_MS).length;
   const elsewhere =
     away === 0
       ? undefined
@@ -75,10 +90,7 @@ export function endedTasksLine(tasks: readonly EndedTask[], now: number): string
  * read (`since`), or undefined when none did: that context listed them as going, and their replies are in their chats now. It says no time, so it reads the same until another task ends, and a run gives it once (`AgentRunOptions.workNow`).
  */
 export function endedSinceLine(tasks: readonly EndedTask[], since: number): string | undefined {
-  const own = tasks
-    .filter((task) => task.elsewhere !== true && task.endedAt >= since)
-    .sort((a, b) => b.endedAt - a.endedAt)
-    .slice(0, ENDED_LATELY_MAX);
+  const own = endedSince(tasks, since);
   if (own.length === 0) {
     return undefined;
   }

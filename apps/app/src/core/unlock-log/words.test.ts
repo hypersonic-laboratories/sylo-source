@@ -160,6 +160,16 @@ describe("the Unlock Log's words", () => {
     ]);
   });
 
+  it("says how many keys the person set aside here, as no problem, and nothing where there is none", () => {
+    const checks = { chain: { ok: true, seq: 2 }, releases: { state: "unknown", restarts: [] } } as const;
+    expect(checkParts(checks).some((line) => line.part === "aside")).toBe(false);
+    expect(checkParts({ ...checks, setAside: 2 })).toContainEqual({
+      part: "aside",
+      text: "You set the checkpoints of 2 keys aside on this device, so they no longer count here.",
+      isProblem: false,
+    });
+  });
+
   it("says what a fork is, whose key's checkpoint showed it and what became of that key, and offers to set it aside only once it's gone", () => {
     const fork = { seq: 4, held: "aGVsZA", served: "c2VydmVk" };
     expect(forkWords(fork)).toEqual({ lines: ["Entry 4: this device holds one hash for it, and your log now gives another."] });

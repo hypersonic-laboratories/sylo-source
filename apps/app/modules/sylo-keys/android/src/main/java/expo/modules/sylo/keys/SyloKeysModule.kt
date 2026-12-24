@@ -72,6 +72,11 @@ class SyloKeysModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("SyloKeys")
 
+    // What a write left when the app stopped in it holds a sealed key: it goes at the next start, whether or not its name is asked for again.
+    OnCreate {
+      appContext.reactContext?.let { WholeFile.sweep(folder(it)) }
+    }
+
     AsyncFunction("generate") { alias: String, role: String ->
       if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
         throw NoSecureHardwareException()
@@ -121,15 +126,15 @@ class SyloKeysModule : Module() {
 
     // The lock's sealed copy is this module's own: no page-facing call names it.
     Function("store") { name: String, bytes: ByteArray ->
-      pageBlob(name).writeBytes(bytes)
+      WholeFile.write(pageBlob(name), bytes)
     }
 
     Function("load") { name: String ->
-      pageBlob(name).takeIf { it.exists() }?.readBytes()
+      WholeFile.read(pageBlob(name))
     }
 
     Function("erase") { name: String ->
-      pageBlob(name).delete()
+      WholeFile.erase(pageBlob(name))
     }
 
     Function("biometrics") {
@@ -167,7 +172,7 @@ class SyloKeysModule : Module() {
 
     Function("lockForget") {
       keyStore().deleteEntry(LOCK_ALIAS)
-      blob(LOCK_BLOB).delete()
+      WholeFile.erase(blob(LOCK_BLOB))
     }
 
     // Whether the key under `alias` makes the person pass a check before it signs: a staging build's software presence key does not.
@@ -327,6 +332,8 @@ class SyloKeysModule : Module() {
   @RequiresApi(Build.VERSION_CODES.S)
   private suspend fun lockKeep(secret: ByteArray, prompt: String) {
     keyStore().deleteEntry(LOCK_ALIAS)
+    // Nothing opens the earlier copy without that key: left there, a stop before the new one is written would have it read as a copy that fails.
+    WholeFile.erase(blob(LOCK_BLOB))
     try {
       val spec = KeyGenParameterSpec.Builder(LOCK_ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
         .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
@@ -345,13 +352,13 @@ class SyloKeysModule : Module() {
       val released = withContext(Dispatchers.Main) { confirm(activity, BiometricPrompt.CryptoObject(cipher), prompt, LOCK_AUTHENTICATORS).cipher }
         ?: throw KeyFailureException("the check released no cipher")
       val sealed = released.doFinal(secret)
-      blob(LOCK_BLOB).writeBytes(released.iv + sealed)
+      WholeFile.write(blob(LOCK_BLOB), released.iv + sealed)
     } catch (refused: java.security.InvalidAlgorithmParameterException) {
       keyStore().deleteEntry(LOCK_ALIAS)
       throw UnavailableException()
     } catch (failure: Exception) {
       keyStore().deleteEntry(LOCK_ALIAS)
-      blob(LOCK_BLOB).delete()
+      WholeFile.erase(blob(LOCK_BLOB))
       throw failure
     }
   }
@@ -359,11 +366,7 @@ class SyloKeysModule : Module() {
   /** The secret, after a check that opens only this one decryption. */
   @RequiresApi(Build.VERSION_CODES.S)
   private suspend fun lockOpen(prompt: String): ByteArray {
-    val file = blob(LOCK_BLOB)
-    if (!file.exists()) {
-      throw NoKeyException()
-    }
-    val stored = file.readBytes()
+    val stored = WholeFile.read(blob(LOCK_BLOB)) ?: throw NoKeyException()
     if (stored.size <= 12) {
       throw KeyFailureException("the lock's copy is short")
     }
@@ -422,11 +425,13 @@ class SyloKeysModule : Module() {
     if (!BLOB_NAME.matches(name)) {
       throw KeyFailureException("a blob's name is letters, digits, dots, dashes and underscores")
     }
-    // The no-backup folder: never in a cloud backup, and gone with the app.
-    val folder = File(context.noBackupFilesDir, "sylo-keys")
+    val folder = folder(context)
     folder.mkdirs()
     return File(folder, name)
   }
+
+  /** The no-backup folder: the app's alone, never in a cloud backup, and gone with the app. */
+  private fun folder(context: Context) = File(context.noBackupFilesDir, "sylo-keys")
 }
 
 /** A P-256 public key as SEC1 writes it uncompressed: `0x04`, then x and y, 32 bytes each. */

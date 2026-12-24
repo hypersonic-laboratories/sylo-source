@@ -24,10 +24,6 @@ msgid "{name} accepted"
 msgstr "{name}님이 수락했어요"
 
 #: src/features/people/invite-words.ts
-msgid "{name} can now see your card, and you can see theirs."
-msgstr "이제 {name}님은 내 카드를, 나는 {name}님의 카드를 볼 수 있어요."
-
-#: src/features/people/invite-words.ts
 msgid "{name} invited you"
 msgstr "{name}님이 초대했어요"
 
@@ -250,6 +246,10 @@ msgid "Hide photo"
 msgstr "사진 숨기기"
 
 #: src/features/people/invite-words.ts
+msgid "How do you know {name}?"
+msgstr "{name}님과 어떤 사이인가요?"
+
+#: src/features/people/invite-words.ts
 msgid "How you know {name}"
 msgstr "{name}님과의 관계"
 
@@ -277,10 +277,6 @@ msgstr "초대는 휴대폰의 사일로 앱에서 수락해요. 그곳에서 �
 #: src/features/people/InviteLinkScreen.tsx
 msgid "Invites are coming"
 msgstr "초대 기능이 곧 나와요"
-
-#: src/features/people/invite-words.ts
-msgid "Is {name} family?"
-msgstr "{name}님은 가족인가요?"
 
 #: src/features/people/page-link-words.ts
 msgid "Is this the {name} on your {page} page?"
@@ -1012,6 +1008,10 @@ msgid "You and {name} are connected"
 msgstr "{name}님과 연결됐어요"
 
 #: src/features/people/invite-words.ts
+msgid "You and {name} can now see each other’s cards."
+msgstr "이제 {name}님과 서로의 카드를 볼 수 있어요."
+
+#: src/features/people/invite-words.ts
 msgid "You can’t accept invites right now."
 msgstr "지금은 초대를 수락할 수 없어요."
 
@@ -1034,6 +1034,10 @@ msgstr "아직 카드를 만들지 않았어요"
 #: src/features/people/invite-words.ts
 msgid "You’re already connected to {name}"
 msgstr "이미 {name}님과 연결되어 있어요"
+
+#: src/features/people/invite-words.ts
+msgid "You’re connected"
+msgstr "연결됐어요"
 
 #: src/features/people/invite-words.ts
 #: src/features/people/people-words.ts

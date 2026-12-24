@@ -7,7 +7,7 @@
     "node": ">=26.10.0 <27"
   },
   "scripts": {
-    "check": "pnpm typecheck && pnpm lint && pnpm lint:copy && pnpm deps:check && pnpm prompt:measure && pnpm test && pnpm test:exit-code",
+    "check": "pnpm typecheck && pnpm lint && pnpm lint:copy && pnpm deps:check && pnpm deps:check:box && pnpm prompt:measure && pnpm test && pnpm test:exit-code",
     "ci:local": "pnpm install --frozen-lockfile && pnpm check && pnpm check:rust && pnpm gitleaks",
     "lint": "biome ci --error-on-warnings .",
     "lint:copy": "node tools/src/lint-copy.ts",
@@ -18,6 +18,7 @@
     "suffixes:refresh": "node tools/src/public-suffix.ts",
     "phone-lengths:refresh": "node tools/src/phone-lengths.ts",
     "deps:check": "node tools/src/deps-check.ts",
+    "deps:check:box": "node tools/src/deps-check.ts box",
     "bundle:budget": "node tools/src/bundle-budget.ts",
     "gitleaks": "node tools/src/run-bash.ts tools/ci/gitleaks.sh",
     "format": "biome check --write .",

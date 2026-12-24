@@ -551,6 +551,19 @@ import {
 import { PREFS_CHROMES_MINOR, TASKS_AT_ONCE_MINOR } from "./prefs.ts";
 import { reminderCancelFrameSchema, remindersFrameSchema } from "./reminders.ts";
 import { REMOTE_MODELS_MINOR } from "./remote-models.ts";
+import {
+  REQUESTS_CLIENT_TYPES,
+  requestActFrameSchema,
+  requestAnswerFrameSchema,
+  requestCardFrameSchema,
+  requestEvidenceFrameSchema,
+  requestEvidenceGetFrameSchema,
+  requestGoneFrameSchema,
+  requestResultFrameSchema,
+  requestsEndFrameSchema,
+  requestsGetFrameSchema,
+  speaksRequests,
+} from "./requests.ts";
 import { stillFrameSchema, stillGetFrameSchema, stillNoneFrameSchema, thumbFrameSchema, thumbsFrameSchema } from "./thumbs.ts";
 import {
   UNCENSORED_CLIENT_TYPES,
@@ -802,15 +815,25 @@ export const CAP_CLIENT_CHECKS: readonly (readonly [Cap, (frame: ClientFrame | H
   ["windows_host", (frame) => (frame.type === "host_hello" && frame.platform === "windows" ? "invalid_frame" : undefined)],
 ];
 
+/** What a frame that only `requests` defines is refused with elsewhere: its types, and its members of `session` and `contacts_set`. */
+function usesRequests(frame: ClientFrame | HostFrame): "invalid_frame" | "unknown_frame" | undefined {
+  if ((REQUESTS_CLIENT_TYPES as readonly string[]).includes(frame.type)) {
+    return "unknown_frame";
+  }
+  const member = (frame.type === "session" && frame.reason !== undefined) || (frame.type === "contacts_set" && frame.forget !== undefined);
+  return member ? "invalid_frame" : undefined;
+}
+
 /** The refusal for a frame that uses a capability the connection has not said, or undefined. */
 export function undeclaredCap(
   frame: ClientFrame | HostFrame,
   speech: Speech,
   checks: readonly (readonly [Cap, (frame: ClientFrame | HostFrame) => "invalid_frame" | "unknown_frame" | undefined])[] = CAP_CLIENT_CHECKS,
 ): "invalid_frame" | "unknown_frame" | undefined {
-  // `requests` joins `CAPS` with the last of its frames; until then its one member here is refused by name (rule 1170).
-  if (frame.type === "session" && frame.reason !== undefined && !speech.caps.has("requests")) {
-    return "invalid_frame";
+  // `requests` joins `CAPS` with the last of its frames; until then what only it defines is refused by name (rules 1113 and 1170 to 1175).
+  const asks = speaksRequests(speech.caps) ? undefined : usesRequests(frame);
+  if (asks !== undefined) {
+    return asks;
   }
   for (const [cap, uses] of checks) {
     const code = speaks(speech, cap) ? undefined : uses(frame);
@@ -1016,6 +1039,9 @@ const clientSchemas: { readonly [Type in ClientFrameType]: z.ZodType<Extract<Cli
   pod_login_get: podLoginGetFrameSchema,
   contacts_get: contactsGetFrameSchema,
   contacts_set: contactsSetFrameSchema,
+  request_act: requestActFrameSchema,
+  requests_get: requestsGetFrameSchema,
+  request_evidence_get: requestEvidenceGetFrameSchema,
   peer_send: peerSendFrameSchema,
   peer_items_get: peerItemsGetFrameSchema,
   app_routine: appRoutineFrameSchema,
@@ -1267,6 +1293,12 @@ const serverSchemas: { readonly [Type in ServerFrameType]: z.ZodType<Extract<Ser
   peer_result: peerResultFrameSchema,
   peer_item: peerItemFrameSchema,
   peer_items: peerItemsFrameSchema,
+  request_card: requestCardFrameSchema,
+  request_answer: requestAnswerFrameSchema,
+  request_gone: requestGoneFrameSchema,
+  request_result: requestResultFrameSchema,
+  requests_end: requestsEndFrameSchema,
+  request_evidence: requestEvidenceFrameSchema,
   app_routines: appRoutinesFrameSchema,
   builtin_skills: builtinSkillsFrameSchema,
   hub_state: hubStateFrameSchema,

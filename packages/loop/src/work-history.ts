@@ -230,8 +230,13 @@ export const SENSITIVE_RESULT_LINE = "(This result is not kept: the work read se
 /** What stands for the result of a command whose answers are the person's private details (`vault`, `details`). */
 export const PRIVATE_RESULT_LINE = "(This result is not kept: it holds their private details. Run the command again if you need it.)";
 
+/** What stands for the result of `sylo people inbox`: what another person wrote is on its card and in the work that read it, and nowhere after (the people spec, rule 71). */
+export const CONTACT_RESULT_LINE = "(This result is not kept: it holds what a contact wrote. Run the command again if you need it.)";
+
 /** The namespaces whose results are never kept: the Vault and Personal Info. */
 const PRIVATE_NAMESPACES = new Set(["vault", "details"]);
+/** The actions of `people` that print no word a contact sent: any other word there is read as `inbox`, so a spelling this file doesn't know keeps nothing. */
+const CONTACT_ACTIONS_KEPT = new Set(["list", "tell", "ask", "withdraw"]);
 /**
  * The commands whose work is not history: the work ledger's rows are state the board tells each turn as they stand, erased at their own events (a message, a
  * thread, `sylo ledger clear`) without the message that fed them going, so a record that replayed the command would hold words the ledger forgot.
@@ -471,15 +476,18 @@ function decodeWork(bytes: Uint8Array): ThreadWork {
  * tool carried it). A typed call whose line can't be written still names its namespace by its `action`, so the privacy floors below never fail open.
  */
 export function namespaceOf(args: Readonly<Record<string, unknown>>): string | undefined {
-  const command = commandOfCall(args);
-  const typed = typeof args.action === "string" ? args.action : undefined;
-  const written = command ?? typed;
-  if (written === undefined) {
-    return undefined;
+  return namesOf(args)[0];
+}
+
+/** The namespace and the action of a call, as `namespaceOf` reads them. */
+function namesOf(args: Readonly<Record<string, unknown>>): readonly (string | undefined)[] {
+  const written = commandOfCall(args) ?? args.action;
+  if (typeof written !== "string") {
+    return [];
   }
   const words = written.trim().split(/\s+/u);
-  const first = words[0] === "sylo" ? words[1] : words[0];
-  return first?.replace(/^["']+|["']+$/gu, "").toLowerCase();
+  const [namespace, action] = (words[0] === "sylo" ? words.slice(1) : words).map((word) => word.replace(/^["']+|["']+$/gu, "").toLowerCase());
+  return [namespace, action];
 }
 
 function textOf(result: ToolResultMessage): string {
@@ -496,9 +504,16 @@ function cutArgs(args: ToolCall["arguments"]): ToolCall["arguments"] {
   return trimmed.some(([name, value]) => JSON.stringify(value) !== JSON.stringify(args[name])) ? Object.fromEntries(trimmed) : args;
 }
 
-/** Whether a command's answers are the person's private details (`vault`, `details`): its result is never kept, read or summarised, by any reader. */
-export function privateCall(args: Readonly<Record<string, unknown>>): boolean {
-  return PRIVATE_NAMESPACES.has(namespaceOf(args) ?? "");
+/**
+ * The line that stands for a command's result wherever one is kept, read again or summarised, for the commands whose answers never are: the person's private details
+ * (`vault`, `details`) and what a contact wrote (`people inbox`). Undefined for any other: `people tell` is the person's own and stays in their history.
+ */
+export function unkeptLine(args: Readonly<Record<string, unknown>>): string | undefined {
+  const [namespace = "", action = ""] = namesOf(args);
+  if (namespace === "people") {
+    return CONTACT_ACTIONS_KEPT.has(action) ? undefined : CONTACT_RESULT_LINE;
+  }
+  return PRIVATE_NAMESPACES.has(namespace) ? PRIVATE_RESULT_LINE : undefined;
 }
 
 /** Whether a call is the one a task's result is handed over as (`reportCommand`): the one outcome call a record keeps. */
@@ -518,17 +533,26 @@ export function taskResultRun(args: Readonly<Record<string, unknown>>): string |
   return run === "" ? undefined : run;
 }
 
-/** One command as a record keeps it: a sensitive turn's results, and Personal Info's and the Vault's, are never kept. */
+/** One command as a record keeps it: a sensitive turn's results, and those `unkeptLine` stands for, are never kept. */
 function keptCall(part: ToolCall, answer: ToolResultMessage | undefined, sensitive: boolean): KeptCall {
+  const unkept = unkeptLine(part.arguments);
   let result: string;
-  if (sensitive) {
+  if (unkept === CONTACT_RESULT_LINE) {
+    // First: reading it makes the work private, and the line says why this one is not kept.
+    result = unkept;
+  } else if (sensitive) {
     result = SENSITIVE_RESULT_LINE;
-  } else if (privateCall(part.arguments)) {
-    result = PRIVATE_RESULT_LINE;
+  } else if (unkept !== undefined) {
+    result = unkept;
   } else {
     result = cut(answer === undefined ? "(No result came back.)" : textOf(answer), isTaskResult(part.arguments) ? TASK_RESULT_CHARS : RECORD_RESULT_CHARS);
   }
   return { id: part.id, name: part.name, args: cutArgs(part.arguments), result, ...(answer?.isError === true ? { failed: true as const } : {}) };
+}
+
+/** What a record's result reads as where its results are hidden: the line that already says why a contact's words are not there stays. */
+function hiddenResult(call: KeptCall): string {
+  return call.result === CONTACT_RESULT_LINE ? call.result : SENSITIVE_RESULT_LINE;
 }
 
 /** What a turn's run keeps: its commands by step and what each returned, within the record's bounds. Undefined when it ran none. */
@@ -765,7 +789,7 @@ function stepMessages(record: WorkRecord, whole: boolean, floor: number): { read
         role: "toolResult",
         toolCallId: each.id,
         toolName: each.name,
-        content: [{ type: "text", text: hidden ? SENSITIVE_RESULT_LINE : shownResult(each.result, whole) }],
+        content: [{ type: "text", text: hidden ? hiddenResult(each) : shownResult(each.result, whole) }],
         isError: each.failed === true,
         timestamp: record.time,
       }),
@@ -886,10 +910,10 @@ export function summarisable(record: WorkRecord, floor: number): boolean {
   return !leftOutOfReaders(record) && record.at > floor && record.steps.length > 0;
 }
 
-/** The notebook lines of a record's calls: none for a result that was not kept (sensitive work, the Vault, Personal Info). A task's result also gives the lines of its work. */
+/** The notebook lines of a record's calls: none for a result that was not kept (sensitive work, the Vault, Personal Info, what a contact wrote). A task's result also gives the lines of its work. */
 function notebookLinesOf(record: WorkRecord): string[] {
   return record.steps.flat().flatMap((call): string[] => {
-    if (call.result === SENSITIVE_RESULT_LINE || call.result === PRIVATE_RESULT_LINE) {
+    if (call.result === SENSITIVE_RESULT_LINE || call.result === PRIVATE_RESULT_LINE || call.result === CONTACT_RESULT_LINE) {
       return [];
     }
     const at = isTaskResult(call.args) ? call.result.indexOf(TASK_WORK_HEAD) : -1;
@@ -992,7 +1016,7 @@ export function recordLines(record: WorkRecord, floor = 0): string {
 function linesOf(record: WorkRecord, hidden: boolean): string {
   return record.steps
     .flat()
-    .map((call) => `ran ${JSON.stringify(call.args)} -> ${hidden ? SENSITIVE_RESULT_LINE : cut(call.result, 1_500)}`)
+    .map((call) => `ran ${JSON.stringify(call.args)} -> ${hidden ? hiddenResult(call) : cut(call.result, 1_500)}`)
     .join("\n");
 }
 

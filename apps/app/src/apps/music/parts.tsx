@@ -1,5 +1,5 @@
 /**
- * The pieces Music's screens share: the top bar, a song's cover (a quiet colour from its title, until a real cover is drawn), a song's row, a round control
+ * The pieces Music's screens share: the top bar, a song's cover (its own, else a quiet colour from its title), a song's row, a round control
  * and the empty state.
  *
  *   ┌──────────────────────────────────────────┐
@@ -9,6 +9,7 @@
  */
 import { t } from "@lingui/core/macro";
 import type { MusicTrack } from "@sylo/protocol/client/music";
+import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
 import { SymbolView, type SymbolViewProps } from "expo-symbols";
@@ -20,6 +21,7 @@ import { layout, radius, useTheme } from "@/design";
 import { useLanguageUpdates } from "@/i18n/updates";
 import { useOnboarding } from "@/state/onboarding";
 import { Button, GlassIconButton, PressableScale, Text } from "@/ui";
+import { useCover } from "./covers";
 import { useMusic } from "./data/store";
 import { clock, songArtist, subline, takeLabel, unknownArtist } from "./model";
 
@@ -133,9 +135,12 @@ export function Heart({ on, onPress, size = 44 }: { on: boolean; onPress: () => 
   );
 }
 
-/** The cover until a real one is drawn: a soft colour from the title, so a long list reads as songs and not as a column of the same square. */
-export function Art({ title, size = 44, round = radius.tile }: { title: string; size?: number; round?: number }) {
+/** A cover: the picture when there is one, else a soft colour from the title, so a long list reads as songs and not as a column of the same square. */
+export function Art({ title, uri, size = 44, round = radius.tile }: { title: string; uri?: string | undefined; size?: number; round?: number }) {
   const { isDark } = useTheme();
+  if (uri !== undefined) {
+    return <Image source={{ uri }} contentFit="cover" transition={0} style={{ width: size, height: size, borderRadius: round }} />;
+  }
   let hash = 0;
   for (const ch of title) hash = (hash * 31 + (ch.codePointAt(0) ?? 0)) % 360;
   const [a, b] = isDark ? [`hsl(${hash}, 32%, 30%)`, `hsl(${(hash + 40) % 360}, 36%, 20%)`] : [`hsl(${hash}, 55%, 78%)`, `hsl(${(hash + 40) % 360}, 60%, 68%)`];
@@ -149,6 +154,11 @@ export function Art({ title, size = 44, round = radius.tile }: { title: string; 
       <SymbolView name={sym("music.note", "music_note")} size={Math.round(size * 0.4)} tintColor={isDark ? "rgba(255,255,255,.6)" : "rgba(255,255,255,.92)"} />
     </LinearGradient>
   );
+}
+
+/** A song's cover: the one its file holds, once this device has it. An album's is the first of its songs' that has one. */
+export function SongArt({ song, title = song?.title ?? "", ...shape }: { song: MusicTrack | undefined; title?: string; size?: number; round?: number }) {
+  return <Art title={title} uri={useCover(song)} {...shape} />;
 }
 
 export function SongRow({
@@ -184,7 +194,7 @@ export function SongRow({
         style={styles.rowMain}
       >
         {number === undefined ? (
-          <Art title={song.title} />
+          <SongArt song={song} />
         ) : (
           <View style={styles.number}>
             {playing ? (

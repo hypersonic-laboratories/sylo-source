@@ -289,6 +289,75 @@ describe("findTypedSecrets: negatives", () => {
   });
 });
 
+// Each of these reached the model as typed: nothing but its place says it is a password.
+describe("findTypedSecrets: plain words that are a password by their place", () => {
+  it.each([
+    ["password is correct horse battery staple", `password is ${KEPT_OUT}`],
+    ["my roboform password is correct horse battery staple.", `my roboform password is ${KEPT_OUT}.`],
+    ["password: correct horse battery staple", `password: ${KEPT_OUT}`],
+    ["the passcode = 'Correct Horse Battery Staple'", `the passcode = '${KEPT_OUT}'`],
+    ["my password is correct horse battery staple and the user is ana", `my password is ${KEPT_OUT} and the user is ana`],
+    ["password is correct horse battery staple\nsave it for me", `password is ${KEPT_OUT}\nsave it for me`],
+    ["la contraseña es correcto caballo batería grapa", `la contraseña es ${KEPT_OUT}`],
+  ])("masks %j", (text, out) => {
+    expect(masked(text)).toBe(out);
+  });
+
+  it("says so of the span, and of no other password's", () => {
+    const byPlace = (text: string) => findTypedSecrets(text).map((each) => each.byPlace === true);
+    expect(byPlace("password is correct horse battery staple")).toEqual([true]);
+    expect(byPlace("my password is Hunter2!xyz")).toEqual([false]);
+    // a first word that is masked on its own already takes the rest of the passphrase with it
+    expect(byPlace("password is purple horse battery staple")).toEqual([false]);
+    expect(masked("password is purple horse battery staple")).toBe(`password is ${KEPT_OUT}`);
+    expect(byPlace("password is correct horse battery staple\nnetflix password Hunter2!xyz")).toEqual([true, false]);
+  });
+
+  it.each([
+    "password is correct",
+    "password is correct and it still fails",
+    "password is correct but the page says otherwise",
+    "password is wrong again according to them",
+    "password is changed every few months",
+    "the password is saved somewhere safe already",
+    "password is the same as last year",
+    "la contraseña es la misma de siempre",
+    "비밀번호는 절대 다른 사람에게 알려주지 마",
+    "password manager",
+    "password reset",
+    "roboform password manager",
+    "netflix password reset",
+    "netflix password sharing",
+    "chrome password autofill",
+    "change password tomorrow",
+    "forgot password again",
+    "wifi password please",
+    "my password expert",
+    "best password generator",
+    "I need the roboform password today",
+    "why does the login password field clear itself",
+    "email ana@example.com password instructions",
+    "the user admin password expired",
+    "boarding pass gate",
+    "palabra clave principal",
+    "contraseña nueva",
+    // a plain word after "password" with nothing joining the two: one that is a password reads the same as one that isn't, so it stays as typed
+    "roboform password hunter",
+    "Zoom password nightmare",
+    "Meeting password agenda",
+    "username field password clears",
+    "wifi password sorted",
+    "ana@example.com password bounced",
+    "Spotify password drama and more",
+    "router password sticker",
+    "mom password joke",
+    "work password rant",
+    "iPhone password trouble",
+  ])("leaves %j alone", (text) => {
+    expect(findTypedSecrets(text)).toEqual([]);
+  });
+});
+
 describe("hints", () => {
   it("names the site and the username, never the password", () => {
     const out = masked("save my login for example.com, user test@example.com password Hunter2!xyz");
@@ -314,6 +383,14 @@ describe("bounds", () => {
     const { small: little, large, ratio } = growth((n) => readIn(words(n)), small);
     expect(ratio, `8 KiB ten times over took ${little} ms, 80 KiB took ${large} ms`).toBeLessThan(4);
   });
+
+  it.each<[string, (n: number) => string]>([["password is and plain words, repeated", (n) => "password is horse battery staple purple ".repeat(n / 40)]])(
+    "reads %s in one linear pass",
+    (_name, build) => {
+      const { small: little, large, ratio } = growth((n) => readIn(build(n)), small);
+      expect(ratio, `8 KiB ten times over took ${little} ms, 80 KiB took ${large} ms`).toBeLessThan(4);
+    },
+  );
 
   it("reads a message of each hostile shape in one linear pass", () => {
     const shapes: readonly (readonly [string, (n: number) => string])[] = [

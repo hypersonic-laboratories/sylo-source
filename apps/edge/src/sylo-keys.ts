@@ -1185,6 +1185,11 @@ export class SyloKeys implements Sealer {
     return this.#crypto.writeItemBody({ kind: item.kind, members: { ...item.members, text: this.#crypto.itemText(item.members.text) } } as ItemBody);
   }
 
+  /** What an opened item with words says (the people spec, rule 64). */
+  readPeerBody(item: { readonly kind: string; readonly body: Uint8Array }): Result<ItemBody> {
+    return this.#crypto.readItemBody(item);
+  }
+
   /** Opens and checks an item sealed to this account (rule 353), with the `peers` secret its header names, under the sender's cards as the pin verified them. */
   openPeerItem(input: {
     readonly envelope: Uint8Array;
@@ -1367,6 +1372,31 @@ export class SyloKeys implements Sealer {
       this.#opened.put(address, envelope, opened.plaintext);
     }
     return opened.plaintext;
+  }
+
+  reseal(ctx: SealingContext, envelope: Uint8Array): Resealed {
+    if (!this.holds(ctx.scope)) {
+      throw new SealedStoreLocked();
+    }
+    const chain = this.#requireChain();
+    const now = this.#now();
+    const header = this.envelopeHeader(envelope);
+    const current = chain.currentEpoch(ctx.scope, now);
+    if (header === undefined || !current.ok) {
+      return { ok: false, code: "reseal_failed" };
+    }
+    if (sameBytes(header.kid, current.kid)) {
+      return { ok: false, code: "current" };
+    }
+    const opened = this.#activation.open({ chain, scope: ctx.scope, ctx: { ...ctx }, envelope, now });
+    if (!opened.ok) {
+      return { ok: false, code: opened.code };
+    }
+    try {
+      return opened.authenticated ? { ok: true, envelope: this.seal(ctx, opened.plaintext) } : { ok: false, code: "not_authenticated" };
+    } finally {
+      opened.plaintext.fill(0);
+    }
   }
 
   /**

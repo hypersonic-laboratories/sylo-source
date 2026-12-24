@@ -44,7 +44,8 @@ const GROUPS: usize = 4;
 const GROUP_LEN: usize = 6;
 /// The characters a made login's password draws from (rule 361).
 const PASSWORD_CHARS: &[u8; 62] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-/// How many passwords one make may draw before it gives up: one in a few million is missing a class, so only a stuck source runs through them.
+/// How many passwords one make may draw before it gives up: about one in 68 is missing a class (a digit, nearly always: `(52/62)^24`), so a working
+/// source never runs through them.
 const MOST_DRAWS: usize = 64;
 /// How far ahead of the Durable Object's clock a fill it seals may end: 10 minutes, as every fill (rule 126).
 const MOST_AHEAD: u64 = fill::MOST_AHEAD;
@@ -378,7 +379,11 @@ pub(crate) fn password(random: &mut dyn Random) -> Result<Zeroizing<Vec<u8>>> {
     for _ in 0..MOST_DRAWS {
         let mut chars = Zeroizing::new(Vec::with_capacity(GROUPS * GROUP_LEN));
         let mut block = Zeroizing::new([0u8; 32]);
-        while chars.len() < GROUPS * GROUP_LEN {
+        // As many blocks at most: one almost always gives a whole password, and a source stuck on bytes over 247 never gives a character.
+        for _ in 0..MOST_DRAWS {
+            if chars.len() == GROUPS * GROUP_LEN {
+                break;
+            }
             random.fill(block.as_mut_slice())?;
             for byte in block.iter().filter(|byte| **byte < 248) {
                 if chars.len() < GROUPS * GROUP_LEN {
@@ -386,6 +391,9 @@ pub(crate) fn password(random: &mut dyn Random) -> Result<Zeroizing<Vec<u8>>> {
                     chars.push(*PASSWORD_CHARS.get(nth).ok_or(Code::Internal)?);
                 }
             }
+        }
+        if chars.len() < GROUPS * GROUP_LEN {
+            return Err(Code::Internal);
         }
         if chars.iter().any(u8::is_ascii_uppercase) && chars.iter().any(u8::is_ascii_lowercase) && chars.iter().any(u8::is_ascii_digit) {
             let mut joined = Zeroizing::new(Vec::with_capacity(GROUPS * GROUP_LEN + GROUPS - 1));
@@ -442,8 +450,8 @@ pub fn fresh(account: &[u8], checked: &CheckedKey, request: &Request<'_>, userna
 /// `copy` is the opened copy's plaintext, which the caller opened with the secret of the `logins` epoch its header names.
 ///
 /// # Errors
-/// `invalid_object` for a plaintext that isn't a `pod-login` (rule 48); [`Code::WrongAccount`], then [`Code::WrongItem`], then [`Code::NotMade`]
-/// (rule 362).
+/// `invalid_object` for a plaintext that isn't a `pod-login` (rule 48); [`Code::WrongAccount`], then [`Code::WrongItem`], then [`Code::NotMade`],
+/// then `invalid_object` for a made copy that isn't rule 360's: version 1, one origin and a `never` of no hosts (rule 362).
 pub fn adopted(account: &[u8], stored: &Stored<'_>, plaintext: &[u8]) -> Result<Map> {
     let decoded = object::decode(ObjectType::PodLogin, plaintext)?;
     let copy = &decoded.map;
@@ -459,6 +467,8 @@ pub fn adopted(account: &[u8], stored: &Stored<'_>, plaintext: &[u8]) -> Result<
     if made != Some(MADE_BY_POD) {
         return Err(Code::NotMade);
     }
+    let held = |name: &str| copy.get(name).and_then(Value::as_array).map(<[Value]>::len);
+    invalid(stored.version == 1 && held("origins") == Some(1) && held("never") == Some(0))?;
     let mut contents = Map::new().with("origins", copy.get("origins").cloned().ok_or(Code::Internal)?)?;
     for name in ["username", "password"] {
         if let Some(value) = copy.get(name) {

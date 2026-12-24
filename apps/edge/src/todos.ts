@@ -27,6 +27,7 @@ import {
   activeCount,
   isRemoved,
   type KeptTodo,
+  type Placed,
   purged,
   REMOVED_KEPT_MS,
   type TodoList,
@@ -489,10 +490,17 @@ export class Todos {
    * the object's order, as an op's frame is; it throws `SealedStoreLocked` without keys. A list that can't be read is never written over.
    */
   async change(make: (list: TodoList) => TodoList | undefined): Promise<TodoUpdate> {
+    const { update, tell } = this.#step(make);
+    tell();
+    return update;
+  }
+
+  /** `change`'s write by itself, with what tells the host of it apart: a caller that writes it inside a transaction of its own tells once that is kept. */
+  #step(make: (list: TodoList) => TodoList | undefined): { readonly update: TodoUpdate; tell(): void } {
     const offered = offeredStarters(this.#host.sources);
     let before = false;
     let prior: TodoList | undefined;
-    const update = await this.#host.todos.update((list) => {
+    const update = this.#host.todos.update((list) => {
       prior = list;
       before = settledIn(list, offered);
       const made = make(list);
@@ -501,7 +509,10 @@ export class Todos {
       const clean = purged(made ?? list, now);
       return made === undefined && clean === list ? undefined : withOrderKept(withReopenMarks(list, clean, now), this.#host.routines?.());
     });
-    if (update.outcome === "done" && update.changed) {
+    const tell = (): void => {
+      if (update.outcome !== "done" || !update.changed) {
+        return;
+      }
       try {
         this.#host.changed(update.list, prior ?? update.list);
         if (!before && settledIn(update.list, offered)) {
@@ -510,8 +521,8 @@ export class Todos {
       } catch (error) {
         this.#host.failed(error);
       }
-    }
-    return update;
+    };
+    return { update, tell };
   }
 
   /**
@@ -525,11 +536,34 @@ export class Todos {
 
   /**
    * Puts an item made from a contact's card on the list (client protocol, rule 1173): the fixed words with the record's id `request` beside them, and nothing of
-   * what the contact wrote, which is not taken here at all. `present` when an item still to do was made from that card; otherwise it ends as `addTitled` does.
+   * what the contact wrote, which is not taken here at all. `made` too when an item still to do was made from that card already. For the caller that closes the
+   * card with it, in that caller's transaction and in the object's order: it calls `tell` once that is kept, and never for one that was undone.
    */
-  addRequest(request: string, source: WorkSource, committed?: (item: TodoCommitted) => void): Promise<"added" | "present" | "full" | "unavailable"> {
-    const already = (item: KeptTodo): boolean => item.request === request && item.state === "todo" && !isRemoved(item);
-    return this.#add({ title: REQUEST_TITLE, source, request }, already, committed);
+  placeRequest(request: string, source: WorkSource): Placed {
+    if (!this.#host.ready()) {
+      return { outcome: "unavailable", tell: () => undefined };
+    }
+    const held = (item: KeptTodo): boolean => item.request === request && item.state === "todo" && !isRemoved(item);
+    const add = this.#adding({ title: REQUEST_TITLE, source, request }, held);
+    const { update, tell } = this.#step(add.make);
+    const outcome = add.done.outcome === "full" ? "full" : "made";
+    return { outcome: update.outcome === "unavailable" ? "unavailable" : outcome, tell };
+  }
+
+  /** The record of the contact's card each item was made from, for the items still on the list; none while the list can't be read. */
+  requests(): ReadonlySet<string> | undefined {
+    if (!this.#host.ready()) {
+      return undefined;
+    }
+    try {
+      const read = this.#host.todos.update(() => undefined);
+      return read.outcome === "done"
+        ? new Set(read.list.items.flatMap((item) => (item.request === undefined || isRemoved(item) ? [] : [item.request])))
+        : undefined;
+    } catch (error) {
+      this.#failed(error);
+      return undefined;
+    }
   }
 
   /**
@@ -572,27 +606,9 @@ export class Todos {
     if (!this.#host.ready()) {
       return "unavailable";
     }
-    const done: { outcome: "added" | "present" | "full"; added?: TodoCommitted } = { outcome: "present" };
+    const { done, make } = this.#adding(item, already);
     try {
-      const update = await this.#host.serialize(() =>
-        this.change((list) => {
-          if (list.items.some(already)) {
-            done.outcome = "present";
-            return undefined;
-          }
-          if (activeCount(list) >= MAX_TODO_ITEMS) {
-            done.outcome = "full";
-            return undefined;
-          }
-          done.outcome = "added";
-          const id = this.#host.newId();
-          done.added = { id, title: item.title };
-          return {
-            ...list,
-            items: [...list.items, { id, ...item, addedAt: this.#host.now(), state: "todo" }],
-          };
-        }),
-      );
+      const update = await this.#host.serialize(() => this.change(make));
       if (update.outcome !== "unavailable" && done.added !== undefined) {
         committed?.(done.added);
       }
@@ -601,6 +617,32 @@ export class Todos {
       this.#failed(error);
       return "unavailable";
     }
+  }
+
+  /** The change that adds `item`, and what it came to once it was made. */
+  #adding(
+    item: Pick<KeptTodo, "source" | "request"> & { readonly title: string },
+    already: (held: KeptTodo) => boolean,
+  ): {
+    readonly done: { outcome: "added" | "present" | "full"; added?: TodoCommitted };
+    make(list: TodoList): TodoList | undefined;
+  } {
+    const done: { outcome: "added" | "present" | "full"; added?: TodoCommitted } = { outcome: "present" };
+    const make = (list: TodoList): TodoList | undefined => {
+      if (list.items.some(already)) {
+        done.outcome = "present";
+        return undefined;
+      }
+      if (activeCount(list) >= MAX_TODO_ITEMS) {
+        done.outcome = "full";
+        return undefined;
+      }
+      done.outcome = "added";
+      const id = this.#host.newId();
+      done.added = { id, title: item.title };
+      return { ...list, items: [...list.items, { id, ...item, addedAt: this.#host.now(), state: "todo" }] };
+    };
+    return { done, make };
   }
 
   /**

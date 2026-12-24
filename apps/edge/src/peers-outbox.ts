@@ -8,14 +8,13 @@
 //
 // No word, account or record id is ever logged: counts, steps and the route's answers alone.
 import type { ItemBody } from "@sylo/crypto";
-import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
-import { type ItemEnd, type PeerItemRecord, peerItemRecordSchema, type SentState } from "@sylo/protocol/client/requests";
-import type { Log } from "./log.ts";
+import { encodeBase64url } from "@sylo/protocol/base64url";
+import type { AnswerState, CameRecord, CameState, ItemEnd, PeerItemRecord, SentRecord, SentState } from "@sylo/protocol/client/requests";
+import { errorName, type Log } from "./log.ts";
 import { DAY_MS, HOUR_MS, MAX_LIFE_MS, PEER_KEY_PREFIX, type PeerAnswer, utcDay } from "./peer-store.ts";
-import type { RecordContext, RecordCopies } from "./sealed-store.ts";
+import { blob, bytes, decoded, makeRecordTables, newId, type PeerRecords } from "./peers-records.ts";
 import type { SyloKeys } from "./sylo-keys.ts";
 
-export const PEER_ITEM_KIND = "peer-item";
 /** The waits for one receiver after an answer "later", the last one again and again (rule 66, step 4). */
 export const RETRY_MS: readonly number[] = Object.freeze([60_000, 300_000, 900_000, HOUR_MS]);
 /** How long an item waits when the sender's own side is why, and no day, release or pin says otherwise (rule 66, step 5). */
@@ -23,6 +22,8 @@ export const OWN_WAIT_MS = 600_000;
 /** How long a record is kept after it closed, and the most bytes of them all (rule 68). */
 export const KEPT_MS = 2_592_000_000;
 export const KEPT_BYTES = 65_536_000;
+/** How long after the `exp` of the item it names an answer still counts, by when it was stored (rule 65), and so goes on waiting to be sent (rule 66, step 6). */
+export const ANSWER_MS = DAY_MS;
 /** How far ahead of a receiver's clock an item's `at` may be (rule 39, step 6): past it a clock that was put right has the item sealed again. */
 const AHEAD_MS = 300_000;
 /** The alarm never comes back sooner than this, whatever is due: a pass has just done what it could. */
@@ -30,28 +31,7 @@ const ALARM_FLOOR_MS = 60_000;
 /** Until when nothing is put, for the account's own standing or the day's calls. */
 const HOLD_KEY = `${PEER_KEY_PREFIX}outbox_hold`;
 
-const RECORDS = `
-  CREATE TABLE IF NOT EXISTS people_items (
-    id TEXT PRIMARY KEY,
-    version INTEGER NOT NULL,
-    sealed BLOB NOT NULL
-  );
-`;
 const SCHEMA = `
-  CREATE TABLE IF NOT EXISTS peer_cards (
-    record TEXT PRIMARY KEY,
-    version INTEGER NOT NULL,
-    way TEXT NOT NULL CHECK (way IN ('in', 'out')),
-    account BLOB NOT NULL,
-    item BLOB NOT NULL,
-    kept INTEGER NOT NULL,
-    at INTEGER,
-    exp INTEGER,
-    state TEXT NOT NULL,
-    closed INTEGER,
-    size INTEGER NOT NULL,
-    noted INTEGER NOT NULL CHECK (noted IN (0, 1))
-  );
   CREATE TABLE IF NOT EXISTS peer_outbox (
     id BLOB PRIMARY KEY,
     record TEXT NOT NULL,
@@ -79,13 +59,8 @@ const SCHEMA = `
 
 /** Makes the outbox's tables, and changes nothing where they are: `makePeerTables` calls it with the desk's own. */
 export function makeOutboxTables(sql: SqlStorage): void {
-  makeItemRecords(sql);
+  makeRecordTables(sql);
   sql.exec(SCHEMA);
-}
-
-/** The table of the sealed records alone: the one a package carries. */
-export function makeItemRecords(sql: SqlStorage): void {
-  sql.exec(RECORDS);
 }
 
 /** What a put came to: the route's answer, or `own` when this account's own side refused it before the route was asked (rule 48 at home). */
@@ -129,28 +104,29 @@ export interface OutboxRoad {
 
 export interface OutboxHost {
   readonly storage: DurableObjectStorage;
-  readonly keys: Pick<SyloKeys, "holds" | "seal" | "open" | "sealPeerItem" | "keptItemBody" | "writePeerBody" | "peersHeld">;
-  readonly copies: RecordCopies | undefined;
+  readonly keys: Pick<SyloKeys, "holds" | "sealPeerItem" | "keptItemBody" | "writePeerBody" | "peersHeld">;
+  readonly records: PeerRecords;
   readonly road: OutboxRoad;
   now(): number;
   readonly log: Log;
+  /** A request or a question of the person's now counts as sent, as its card says: told once for each, in the step that marks it. */
+  sent(item: { readonly kind: "request" | "ask"; readonly account: string }): void;
   /** The object's alarm is to wake for the outbox at `at` (`due`). */
   wake(at: number): void;
   /** What waits for the secret may have changed; `first` when something began to wait for one, which an older app is asked for with a `rekey`. */
   waiting(first: boolean): void;
 }
 
-/** Why nothing was kept (rule 66, step 1): the first that applies. `locked` is this Sylo holding no key to write the record with. */
-export type KeepRefusal =
-  | "not_available"
-  | "restricted"
-  | "terms_required"
-  | "no_contact"
-  | "contact_moved"
-  | "contact_changed"
-  | "too_large"
-  | "malformed_item_body"
-  | "locked";
+/** Why nothing is kept for a contact (rule 66, step 1): the first that applies. */
+export type SendRefusal = "not_available" | "restricted" | "terms_required" | "no_contact" | "contact_moved" | "contact_changed";
+/** Why an item was not kept: its contact, its words, or `locked`, this Sylo holding no key to write the record with. */
+export type KeepRefusal = SendRefusal | "too_large" | "malformed_item_body" | "locked";
+
+/** What taking an item back came to: `before` its first put, `after` it with a `withdraw` kept for the contact, or `untold` where nothing could be sent to them. */
+export type Withdrawn =
+  | { readonly ok: true; readonly left: "before" | "after" | "untold"; readonly account: string }
+  | { readonly ok: false; readonly code: "locked" | "unknown" }
+  | { readonly ok: false; readonly code: "closed"; readonly state: SentState };
 
 export type Kept = { readonly ok: true; readonly record: string } | { readonly ok: false; readonly code: KeepRefusal };
 
@@ -173,12 +149,7 @@ const COLUMNS = "id, record, account, kept, at, exp, size, put, counted, waited"
 const LIVE =
   "done IS NULL AND EXISTS (SELECT 1 FROM peer_cards JOIN people_items ON id = record AND people_items.version = peer_cards.version WHERE record = peer_outbox.record)";
 
-const encoder = new TextEncoder();
-const blob = (value: Uint8Array): ArrayBuffer => value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength) as ArrayBuffer;
-const bytes = (value: unknown): Uint8Array => new Uint8Array(value as ArrayBuffer);
 const optional = (value: unknown): number | undefined => (value === null || value === undefined ? undefined : Number(value));
-const decoded = (text: string): Uint8Array => decodeBase64url(text) ?? new Uint8Array();
-const newId = (): Uint8Array => crypto.getRandomValues(new Uint8Array(16));
 
 function waitingOf(row: Record<string, SqlStorageValue>): Waiting {
   return {
@@ -195,10 +166,6 @@ function waitingOf(row: Record<string, SqlStorageValue>): Waiting {
   };
 }
 
-export function peerItemContext(id: string, version: number): RecordContext {
-  return { use: "record", scope: "core", kind: PEER_ITEM_KIND, id, version };
-}
-
 export class PeersOutbox {
   readonly #host: OutboxHost;
   readonly #sql: SqlStorage;
@@ -211,8 +178,6 @@ export class PeersOutbox {
   readonly #stale = new Set<string>();
   /** The item whose put is out now: marked before the call, it counts as sent only by the answer (rule 69) or after a stop. */
   #out: Uint8Array | undefined;
-  /** Records that don't open under the keys held now, so they are not tried at every pass; in memory, so a restart tries them again. */
-  readonly #unread = new Set<string>();
 
   constructor(host: OutboxHost) {
     this.#host = host;
@@ -221,12 +186,9 @@ export class PeersOutbox {
 
   // Keeping (rule 66, step 1) and taking back (step 7).
 
-  /**
-   * Keeps one `request` or `ask` to be sent. `after` is the `seq` of the main chat's newest message. Nothing calls it for a model: a turn's command will come here
-   * with the rest of its own checks.
-   */
+  /** Keeps one `request` or `ask` to be sent. `after` is the `seq` of the main chat's newest message. */
   async keep(item: { readonly kind: "request" | "ask"; readonly to: Uint8Array; readonly text: string; readonly after: number }): Promise<Kept> {
-    const refused = await this.#refusal(item.to);
+    const refused = await this.refusal(item.to);
     if (refused !== undefined) {
       return { ok: false, code: refused };
     }
@@ -240,7 +202,7 @@ export class PeersOutbox {
     const now = this.#host.now();
     const [record, id] = [encodeBase64url(newId()), newId()];
     this.#host.storage.transactionSync(() => {
-      this.#write(record, {
+      this.#host.records.write(record, {
         v: 1,
         way: "out",
         made: now,
@@ -251,8 +213,7 @@ export class PeersOutbox {
       });
       this.#wait(id, record, item.to, { kept: now });
     });
-    this.#host.log("peers.outbox", { step: "kept" });
-    this.#kick();
+    this.go();
     return { ok: true, record };
   }
 
@@ -260,55 +221,88 @@ export class PeersOutbox {
    * Takes back what the person sent: the record is `withdrawn` at once. With no put made nothing more happens; after one a `withdraw` is kept and sent, unless
    * step 1 would keep nothing for the contact.
    */
-  async withdraw(record: string, opId?: string): Promise<{ readonly ok: true } | { readonly ok: false; readonly code: "locked" | "unknown" | "closed" }> {
+  async withdraw(record: string, opId?: string): Promise<Withdrawn> {
     if (!this.#host.keys.holds("core")) {
       return { ok: false, code: "locked" };
     }
-    this.#tend(this.#host.now());
-    const before = this.#read(record);
+    this.tend();
+    const before = this.#sentRecord(record);
     if (before === undefined) {
       return { ok: false, code: "unknown" };
     }
     const to = decoded(before.account);
-    const refused = await this.#refusal(to);
+    const refused = await this.refusal(to);
     // Read again after the wait: an answer or an end may have come meanwhile.
-    const kept = this.#read(record);
+    const kept = this.#sentRecord(record);
     const now = this.#host.now();
     if (kept === undefined) {
       return { ok: false, code: this.#host.keys.holds("core") ? "unknown" : "locked" };
     }
-    if (!isOpen(kept, now)) {
-      return kept.state === "withdrawn" && opId !== undefined && kept.opId === opId ? { ok: true } : { ok: false, code: "closed" };
+    if (!stillOpen(kept, now)) {
+      return kept.state === "withdrawn" && opId !== undefined && kept.opId === opId
+        ? { ok: true, left: kept.withdraw === undefined ? "before" : "after", account: kept.account }
+        : { ok: false, code: "closed", state: kept.state };
     }
-    const sent = this.#wasPut(kept) && refused === undefined;
+    const put = this.#wasPut(kept);
+    const sent = put && refused === undefined;
     this.#host.storage.transactionSync(() => this.#takeBack(record, kept, { now, sent, opId }));
     this.#host.log("peers.outbox", { step: "withdrawn", sent });
     this.#kick();
-    return { ok: true };
+    const left = sent ? "after" : "untold";
+    return { ok: true, left: put ? left : "before", account: kept.account };
+  }
+
+  #sentRecord(id: string): SentRecord | undefined {
+    const record = this.#host.records.read(id);
+    return record?.way === "out" ? record : undefined;
   }
 
   /** Whether a put of the item counts as sent, one that was under way when the object stopped among them. */
-  #wasPut(record: PeerItemRecord): boolean {
+  #wasPut(record: SentRecord): boolean {
     const waiting = this.#sql.exec("SELECT put FROM peer_outbox WHERE id = ?", blob(decoded(record.item.id))).toArray()[0];
     return record.state === "sent" || Number(waiting?.put ?? 0) === 1;
   }
 
-  #takeBack(id: string, kept: PeerItemRecord, act: { readonly now: number; readonly sent: boolean; readonly opId: string | undefined }): void {
+  /**
+   * Keeps the person's answer to a card that came, which closes it (rule 66, step 1), in the transaction of the caller, who then calls `go`. With `refused`, that
+   * step would keep nothing for the contact: the card closes all the same, and its answer is `failed` (rule 70).
+   */
+  answer(id: string, card: CameRecord, act: { readonly body: Uint8Array; readonly opId: string; readonly refused: boolean }): void {
+    const [now, item] = [this.#host.now(), newId()];
+    this.#host.records.write(id, {
+      ...card,
+      state: "answered",
+      closed: now,
+      opId: act.opId,
+      answer: { id: encodeBase64url(item), body: encodeBase64url(act.body), made: now, state: act.refused ? "failed" : "sending" },
+    });
+    if (!act.refused) {
+      this.#wait(item, id, decoded(card.account), { kept: now });
+    }
+  }
+
+  /** Something new was kept to be sent. */
+  go(): void {
+    this.#host.log("peers.outbox", { step: "kept" });
+    this.#kick();
+  }
+
+  #takeBack(id: string, kept: SentRecord, act: { readonly now: number; readonly sent: boolean; readonly opId: string | undefined }): void {
     const item = decoded(kept.item.id);
     this.#sql.exec("DELETE FROM peer_outbox WHERE id = ?", blob(item));
     const closed = { ...kept, state: "withdrawn" as const, closed: act.now, ...(act.opId === undefined ? {} : { opId: act.opId }) };
     const body = act.sent ? this.#host.keys.writePeerBody({ kind: "withdraw", members: { re: item } }) : undefined;
     if (body?.ok !== true) {
-      this.#write(id, closed);
+      this.#host.records.write(id, closed);
       return;
     }
     const withdraw = newId();
-    this.#write(id, { ...closed, withdraw: { id: encodeBase64url(withdraw), body: encodeBase64url(body.body), made: act.now } });
+    this.#host.records.write(id, { ...closed, withdraw: { id: encodeBase64url(withdraw), body: encodeBase64url(body.body), made: act.now } });
     this.#wait(withdraw, id, decoded(kept.account), { kept: act.now });
   }
 
   /** Step 1: the facts of the person's own account and list that keep nothing. A standing that can't be read, and a pin that is only missing, wait. */
-  async #refusal(to: Uint8Array): Promise<KeepRefusal | undefined> {
+  async refusal(to: Uint8Array): Promise<SendRefusal | undefined> {
     const standing = this.#host.road.sends() ? await this.#host.road.standing() : "not_available";
     if (standing !== "ok" && standing !== "standing_unknown") {
       return standing;
@@ -322,24 +316,61 @@ export class PeersOutbox {
 
   // What changes under a card (rule 73).
 
-  /** The contact was removed, blocked or found changed: what waits for them ends. What had no put failed; what was put stays sent, and then expires. */
-  ended(account: Uint8Array): void {
-    const now = this.#host.now();
+  /**
+   * The contact was removed or blocked (`left`), or found changed: what waits for them ends. What had no put failed; what was put stays sent, and then expires.
+   * With `until`, the time of a removal found out about later, what was kept after it goes on.
+   */
+  ended(account: Uint8Array, until?: number): void {
     const to = blob(account);
+    const theirs = "account = ? AND done IS NULL AND kept <= ?";
+    const by = until ?? Number.MAX_SAFE_INTEGER;
     this.#sql.exec(
-      "UPDATE peer_cards SET state = 'failed', closed = ?, noted = 0 WHERE state = 'sending' AND item IN (SELECT id FROM peer_outbox WHERE account = ? AND done IS NULL AND put = 0)",
-      now,
+      `UPDATE peer_cards SET state = 'failed', closed = ?, noted = 0 WHERE state = 'sending' AND item IN (SELECT id FROM peer_outbox WHERE ${theirs} AND put = 0)`,
+      until ?? this.#host.now(),
       to,
+      by,
     );
+    this.#answersFailed(`${theirs} AND put = 0`, to, by);
     const ended = this.#sql.exec(
-      "UPDATE peer_outbox SET done = CASE put WHEN 1 THEN 'ended' ELSE 'failed' END, envelope = NULL WHERE account = ? AND done IS NULL",
+      `UPDATE peer_outbox SET done = CASE put WHEN 1 THEN 'ended' ELSE 'failed' END, envelope = NULL WHERE ${theirs}`,
       to,
+      by,
     ).rowsWritten;
-    this.#sql.exec("DELETE FROM peer_waits WHERE account = ?", to);
+    this.#sql.exec("DELETE FROM peer_waits WHERE account = ? AND account NOT IN (SELECT account FROM peer_outbox WHERE done IS NULL)", to);
     if (ended > 0) {
-      this.#sql.exec("UPDATE peer_cards SET noted = 0 WHERE record IN (SELECT record FROM peer_outbox WHERE account = ? AND done IS NOT NULL)", to);
+      const over = "SELECT record FROM peer_outbox WHERE account = ? AND done IS NOT NULL";
+      this.#sql.exec(`UPDATE peer_cards SET noted = 0 WHERE record IN (${over})`, to);
+      for (const { record } of this.#sql.exec(over, to).toArray()) {
+        this.#host.records.touch(String(record));
+      }
       this.#host.log("peers.outbox", { step: "ended" });
     }
+  }
+
+  /** The contact was removed or blocked: what came from them and is open closes, and what waits for them ends. No key is needed. `until` is as for `ended`. */
+  left(account: Uint8Array, until?: number): void {
+    this.ended(account, until);
+    // One whose own time was over before the removal expired, and is not closed by it.
+    const where = "way = 'in' AND state = 'open' AND account = ? AND kept <= ? AND (exp IS NULL OR exp > ?)";
+    const values = [blob(account), until ?? Number.MAX_SAFE_INTEGER, until ?? 0];
+    const open = this.#sql.exec(`SELECT record FROM peer_cards WHERE ${where}`, ...values).toArray();
+    this.#sql.exec(`UPDATE peer_cards SET state = 'closed', closed = ?, noted = 0 WHERE ${where}`, until ?? this.#host.now(), ...values);
+    for (const { record } of open) {
+      this.#host.records.touch(String(record));
+    }
+  }
+
+  /** The person's own answers whose item in the outbox, as `where` picks it, will not go any more: their cards say so. */
+  #answersFailed(where: string, ...values: SqlStorageValue[]): void {
+    this.#sql.exec(
+      `UPDATE peer_cards SET answer = 'failed', noted = 0 WHERE answer IN ('sending', 'sent') AND record IN (SELECT record FROM peer_outbox WHERE ${where})`,
+      ...values,
+    );
+  }
+
+  /** Nothing more of a record goes: its item was answered, or it is deleted. In the caller's transaction. */
+  forget(record: string): void {
+    this.#sql.exec("DELETE FROM peer_outbox WHERE record = ?", record);
   }
 
   // Sending.
@@ -366,8 +397,12 @@ export class PeersOutbox {
   }
 
   #kick(): void {
-    // The alarm finishes what an object that stops now would leave.
-    this.#host.wake(this.#host.now() + ALARM_FLOOR_MS);
+    // The alarm finishes what an object that stops now would leave. What is to be sent is kept already, so an alarm not set fails no step.
+    try {
+      this.#host.wake(this.#host.now() + ALARM_FLOOR_MS);
+    } catch (error) {
+      this.#host.log("peers.outbox", { step: "wake", ok: false, error: errorName(error) });
+    }
     void this.run();
   }
 
@@ -397,7 +432,7 @@ export class PeersOutbox {
     if (!this.#host.road.sends()) {
       return;
     }
-    this.#tend(this.#host.now());
+    this.tend();
     if (this.#onHold(this.#host.now()) || this.#sql.exec(`SELECT 1 FROM peer_outbox WHERE ${LIVE} LIMIT 1`).toArray().length === 0) {
       return;
     }
@@ -410,7 +445,7 @@ export class PeersOutbox {
     for (const account of this.#receivers()) {
       await this.#putAll(account);
     }
-    this.#tend(this.#host.now());
+    this.tend();
   }
 
   /** The items that want a seal: never sealed, a stale key's, or sealed under another epoch than the account's own newest card (rule 66, step 3). */
@@ -465,14 +500,14 @@ export class PeersOutbox {
     if (this.#host.keys.peersHeld(to.epoch) === undefined) {
       return false;
     }
-    const record = this.#read(item.record);
+    const record = this.#host.records.read(item.record);
     const own = record === undefined ? undefined : this.#toSign(record, item.id);
     if (record === undefined || own === undefined) {
       return false;
     }
     const now = this.#host.now();
     // An item that names another is signed no earlier than it (rule 64).
-    const at = item.at ?? Math.max(now, own.part === "withdraw" ? (record.item.at ?? 0) : 0);
+    const at = item.at ?? Math.max(now, own.part === "item" ? 0 : (record.item.at ?? 0));
     const exp = item.exp ?? at + MAX_LIFE_MS;
     const sealed = this.#host.keys.sealPeerItem({ own: to.own, card: to.card, to: item.account, id: item.id, kind: own.kind, at, exp, body: own.body });
     if (!sealed.ok) {
@@ -497,7 +532,7 @@ export class PeersOutbox {
       );
       if (own.sent.signed !== signed) {
         const { body: _, ...sent } = own.sent;
-        this.#write(item.record, { ...record, [own.part]: { ...sent, at, exp, signed } } as PeerItemRecord);
+        this.#host.records.write(item.record, { ...record, [own.part]: { ...sent, at, exp, signed } } as PeerItemRecord);
       }
     });
     return true;
@@ -679,6 +714,7 @@ export class PeersOutbox {
       return;
     }
     this.#sql.exec("UPDATE peer_outbox SET clock = ? WHERE id = ?", (item.exp ?? 0) > this.#host.now() + DAY_MS ? 1 : 0, blob(item.id));
+    this.#host.records.touch(item.record);
     this.#retry(item);
   }
 
@@ -687,6 +723,7 @@ export class PeersOutbox {
     this.#sql.exec("UPDATE peer_cards SET noted = 0 WHERE record = ?", item.record);
     if (end === "failed") {
       this.#sql.exec("UPDATE peer_cards SET state = 'failed', closed = ? WHERE item = ? AND state IN ('sending', 'sent')", this.#host.now(), blob(item.id));
+      this.#answersFailed("id = ?", blob(item.id));
     }
   }
 
@@ -729,16 +766,31 @@ export class PeersOutbox {
 
   // The clock's work and the records' (rules 66, 68 and 69).
 
-  /** An item whose put counts as sent makes its card Sent, one the object stopped in the middle of among them. */
+  /** An item whose put counts as sent makes its card, or the answer on it, Sent, one the object stopped in the middle of among them. */
   #markSent(): void {
+    const out = this.#out === undefined ? null : blob(this.#out);
+    const sent = this.#sql.exec(
+      "UPDATE peer_cards SET state = 'sent', noted = 0 WHERE state = 'sending' AND item IN (SELECT id FROM peer_outbox WHERE put = 1 AND id IS NOT ?) RETURNING record",
+      out,
+    );
+    for (const { record } of sent.toArray()) {
+      this.#sentNow(String(record));
+    }
     this.#sql.exec(
-      "UPDATE peer_cards SET state = 'sent', noted = 0 WHERE state = 'sending' AND item IN (SELECT id FROM peer_outbox WHERE put = 1 AND id IS NOT ?)",
-      this.#out === undefined ? null : blob(this.#out),
+      "UPDATE peer_cards SET answer = 'sent', noted = 0 WHERE answer = 'sending' AND record IN (SELECT record FROM peer_outbox WHERE put = 1 AND id IS NOT ?)",
+      out,
     );
   }
 
+  #sentNow(id: string): void {
+    const record = this.#sentRecord(id);
+    if (record !== undefined) {
+      this.#host.sent({ kind: record.item.kind, account: record.account });
+    }
+  }
+
   /** Everything the clock ends or lets go of, with no key; and with `core` held, the rows made again from the records and the records brought up to date. */
-  #tend(now: number): void {
+  tend(now: number = this.#host.now()): void {
     const core = this.#host.keys.holds("core");
     this.#host.storage.transactionSync(() => {
       this.#sql.exec(
@@ -747,6 +799,10 @@ export class PeersOutbox {
       this.#sql.exec("DELETE FROM peer_outbox WHERE record NOT IN (SELECT record FROM peer_cards)");
       if (core) {
         this.#remake(now);
+        // A removal or a block from before these rows were made closes what it would have closed then (`PeersCards.removed`), before anything of it is put.
+        for (const { account, at } of this.#sql.exec("SELECT account, at FROM peer_forgotten WHERE how = 'close'").toArray()) {
+          this.left(bytes(account), Number(at));
+        }
       }
       this.#markSent();
       this.#expire(now);
@@ -763,6 +819,7 @@ export class PeersOutbox {
     const ahead = "done IS NULL AND clock = 1 AND at > ?";
     this.#sql.exec(`UPDATE peer_cards SET at = NULL, exp = NULL WHERE item IN (SELECT id FROM peer_outbox WHERE ${ahead})`, now + AHEAD_MS);
     this.#sql.exec(`UPDATE peer_outbox SET envelope = NULL, at = NULL, exp = NULL WHERE ${ahead}`, now + AHEAD_MS);
+    this.#sql.exec("UPDATE peer_cards SET state = 'expired', closed = exp, noted = 0 WHERE state = 'open' AND exp <= ?", now);
     const over = "((at IS NULL AND kept <= ?) OR exp <= ?)";
     this.#sql.exec(
       `UPDATE peer_cards SET state = CASE state WHEN 'sent' THEN 'expired' ELSE 'failed' END, closed = COALESCE(exp, ?), noted = 0
@@ -771,35 +828,38 @@ export class PeersOutbox {
       now - MAX_LIFE_MS,
       now,
     );
-    this.#sql.exec(`UPDATE peer_cards SET noted = 0 WHERE record IN (SELECT record FROM peer_outbox WHERE done IS NULL AND ${over})`, now - MAX_LIFE_MS, now);
-    this.#sql.exec(
-      `UPDATE peer_outbox SET done = CASE put WHEN 1 THEN 'ended' ELSE 'failed' END, envelope = NULL WHERE done IS NULL AND ${over}`,
-      now - MAX_LIFE_MS,
-      now,
-    );
+    // An answer that could count for nothing any more ends too, whatever its own end is.
+    const ended = `done IS NULL AND (${over} OR record IN (SELECT record FROM peer_cards WHERE way = 'in' AND exp <= ?))`;
+    const ends = [now - MAX_LIFE_MS, now, now - ANSWER_MS];
+    this.#answersFailed(`${ended} AND put = 0`, ...ends);
+    this.#sql.exec(`UPDATE peer_cards SET noted = 0 WHERE record IN (SELECT record FROM peer_outbox WHERE ${ended})`, ...ends);
+    this.#sql.exec(`UPDATE peer_outbox SET done = CASE put WHEN 1 THEN 'ended' ELSE 'failed' END, envelope = NULL WHERE ${ended}`, ...ends);
   }
 
   /** A record goes, with its row, 30 days after it closed, and past the bound in bytes the ones that closed first go sooner: never an open one. */
   #purge(now: number): void {
     let total = Number(this.#sql.exec("SELECT COALESCE(SUM(size), 0) AS size FROM peer_cards").one().size);
-    for (const row of this.#sql.exec("SELECT record, version, closed, size FROM peer_cards WHERE closed IS NOT NULL ORDER BY closed, record").toArray()) {
+    for (const row of this.#sql.exec("SELECT record, closed, size FROM peer_cards WHERE closed IS NOT NULL ORDER BY closed, record").toArray()) {
       if (Number(row.closed) + KEPT_MS > now && total <= KEPT_BYTES) {
         return;
       }
       total -= Number(row.size);
       const record = String(row.record);
-      this.#sql.exec("DELETE FROM people_items WHERE id = ?", record);
-      this.#sql.exec("DELETE FROM peer_cards WHERE record = ?", record);
-      this.#sql.exec("DELETE FROM peer_outbox WHERE record = ?", record);
-      this.#host.copies?.drop(peerItemContext(record, Number(row.version)));
+      this.#host.records.drop(record);
+      this.forget(record);
     }
   }
 
-  /** The records whose row an answer or the clock changed while no key was held, written up to date. */
+  /** The records whose row an answer or the clock changed while no key was held, written up to date. One whose item is out right now waits for the call's answer. */
   #settle(): void {
-    for (const row of this.#sql.exec("SELECT record, state, closed FROM peer_cards WHERE noted = 0").toArray()) {
+    const out = this.#out === undefined ? null : blob(this.#out);
+    const rows = this.#sql.exec(
+      "SELECT record, state, closed, answer FROM peer_cards WHERE noted = 0 AND record NOT IN (SELECT record FROM peer_outbox WHERE id IS ?)",
+      out,
+    );
+    for (const row of rows.toArray()) {
       const id = String(row.record);
-      const record = this.#read(id);
+      const record = this.#host.records.read(id);
       if (record === undefined) {
         continue;
       }
@@ -810,48 +870,43 @@ export class PeersOutbox {
           .map((each) => [encodeBase64url(bytes(each.id)), String(each.done) as ItemEnd]),
       );
       const end = <T extends { readonly id: string }>(item: T): T => (ends.has(item.id) ? { ...item, end: ends.get(item.id) } : item);
-      this.#write(id, {
-        ...record,
-        item: end(record.item),
-        ...(record.withdraw === undefined ? {} : { withdraw: end(record.withdraw) }),
-        state: String(row.state) as SentState,
-        ...(row.closed === null ? {} : { closed: Number(row.closed) }),
-      });
+      const closed = row.closed === null ? {} : { closed: Number(row.closed) };
+      if (record.way === "out") {
+        this.#host.records.write(id, {
+          ...record,
+          item: end(record.item),
+          ...(record.withdraw === undefined ? {} : { withdraw: end(record.withdraw) }),
+          state: String(row.state) as SentState,
+          ...closed,
+        });
+      } else {
+        const { answer } = record;
+        this.#host.records.write(id, {
+          ...record,
+          ...(answer === undefined ? {} : { answer: { ...end(answer), state: String(row.answer) as AnswerState } }),
+          state: String(row.state) as CameState,
+          ...closed,
+        });
+      }
       this.#sql.exec("DELETE FROM peer_outbox WHERE record = ? AND done IS NOT NULL", id);
     }
   }
 
   /** The rows of the records that have none (rule 68): after a move, an import or a reinstall. What still waits is sealed again under its own id. */
   #remake(now: number): void {
-    for (const row of this.#sql.exec("SELECT id, version, sealed FROM people_items WHERE id NOT IN (SELECT record FROM peer_cards)").toArray()) {
-      const id = String(row.id);
-      if (this.#unread.has(id)) {
-        continue;
-      }
-      const record = this.#read(id);
-      if (record === undefined) {
-        this.#unread.add(id);
-        continue;
-      }
-      this.#row(id, Number(row.version), record, (row.sealed as ArrayBuffer).byteLength, 1);
+    for (const { id, record } of this.#host.records.remake()) {
       const to = decoded(record.account);
-      const { item, withdraw } = record;
-      const past = item.exp !== undefined && item.exp <= now;
-      if ((record.state === "sending" || record.state === "sent") && item.end === undefined && !past) {
-        this.#wait(decoded(item.id), id, to, { kept: record.made, at: item.at, exp: item.exp, put: record.state === "sent" });
-      }
-      if (record.state === "withdrawn" && withdraw !== undefined && withdraw.end === undefined) {
-        this.#wait(decoded(withdraw.id), id, to, { kept: withdraw.made, at: withdraw.at, exp: withdraw.exp });
+      const waits = record.way === "out" ? sentWaits(record, now) : cameWaits(record);
+      if (waits !== undefined) {
+        const { item, kept, put } = waits;
+        this.#wait(decoded(item.id), id, to, { kept, at: item.at, exp: item.exp, put });
       }
     }
   }
 
   /** Records the backend kept, after this storage was lost: taken where none is held under their id, and rows made from them. */
-  restore(records: readonly { readonly record: string; readonly version: number; readonly envelope: Uint8Array }[]): void {
-    for (const { record, version, envelope } of records) {
-      this.#sql.exec("INSERT OR IGNORE INTO people_items (id, version, sealed) VALUES (?, ?, ?)", record, version, blob(envelope));
-    }
-    this.#unread.clear();
+  restore(records: Parameters<PeerRecords["restore"]>[0]): void {
+    this.#host.records.restore(records);
     this.#kick();
   }
 
@@ -875,51 +930,12 @@ export class PeersOutbox {
     );
   }
 
-  #read(id: string): PeerItemRecord | undefined {
-    const row = this.#sql.exec("SELECT version, sealed FROM people_items WHERE id = ?", id).toArray()[0];
-    if (row === undefined) {
-      return undefined;
-    }
-    try {
-      const parsed = peerItemRecordSchema.safeParse(
-        JSON.parse(new TextDecoder().decode(this.#host.keys.open(peerItemContext(id, Number(row.version)), bytes(row.sealed)))),
-      );
-      return parsed.success ? parsed.data : undefined;
-    } catch {
-      return undefined;
-    }
-  }
-
-  /** Writes a record at its next version, its row beside it and its copy for the backend: one step, in the caller's transaction. */
-  #write(id: string, record: PeerItemRecord): void {
-    const before = this.#sql.exec("SELECT version FROM people_items WHERE id = ?", id).toArray()[0];
-    const version = Number(before?.version ?? 0) + 1;
-    const context = peerItemContext(id, version);
-    const sealed = this.#host.keys.seal(context, encoder.encode(JSON.stringify(peerItemRecordSchema.parse(record))));
-    this.#sql.exec("INSERT OR REPLACE INTO people_items (id, version, sealed) VALUES (?, ?, ?)", id, version, blob(sealed));
-    this.#row(id, version, record, sealed.length, 1);
-    this.#host.copies?.put(context, sealed);
-  }
-
-  #row(id: string, version: number, record: PeerItemRecord, size: number, noted: 0 | 1): void {
-    this.#sql.exec(
-      "INSERT OR REPLACE INTO peer_cards (record, version, way, account, item, kept, at, exp, state, closed, size, noted) VALUES (?, ?, 'out', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-      id,
-      version,
-      blob(decoded(record.account)),
-      blob(decoded(record.item.id)),
-      record.made,
-      record.item.at ?? null,
-      record.item.exp ?? null,
-      record.state,
-      record.closed ?? null,
-      size,
-      noted,
-    );
-  }
-
   /** When the alarm next has something to do here: a put that comes due, an item's end, or a record's. Nothing when nothing is kept. */
   due(): number | undefined {
+    // A relay's records are its computer's now, and no pass here does anything with them.
+    if (!this.#host.road.sends()) {
+      return undefined;
+    }
     const now = this.#host.now();
     const times: number[] = [];
     const least = (sql: string, ...values: SqlStorageValue[]): void => {
@@ -929,11 +945,11 @@ export class PeersOutbox {
       }
     };
     least("SELECT MIN(COALESCE(exp, kept + ?)) AS due FROM peer_cards WHERE state IN ('sending', 'sent')", MAX_LIFE_MS);
+    least("SELECT MIN(exp) AS due FROM peer_cards WHERE state = 'open'");
     least("SELECT MIN(COALESCE(exp, kept + ?)) AS due FROM peer_outbox WHERE done IS NULL", MAX_LIFE_MS);
+    least("SELECT MIN(peer_cards.exp) + ? AS due FROM peer_cards JOIN peer_outbox USING (record) WHERE way = 'in' AND done IS NULL", ANSWER_MS);
     least("SELECT MIN(closed) + ? AS due FROM peer_cards", KEPT_MS);
-    if (this.#host.road.sends()) {
-      times.push(...this.#sealsDue(now), ...this.#putsDue());
-    }
+    times.push(...this.#sealsDue(now), ...this.#putsDue());
     return times.length === 0 ? undefined : Math.max(Math.min(...times), now + ALARM_FLOOR_MS);
   }
 
@@ -962,19 +978,9 @@ export class PeersOutbox {
       .map((row) => Math.max(Number(row.after), this.#holdUntil(), row.until !== null && Number(row.size) >= Number(row.shortest) ? Number(row.until) : 0));
   }
 
-  /** The state of each card the person sent, newest first, with whether a wrong clock holds it: what the frames of the cards will be made from. */
-  cards(): { readonly record: string; readonly state: SentState; readonly clock: boolean }[] {
-    return this.#sql
-      .exec(
-        `SELECT peer_cards.record, peer_cards.state, peer_cards.exp, clock FROM peer_cards LEFT JOIN peer_outbox ON peer_outbox.id = peer_cards.item
-          ORDER BY peer_cards.kept DESC, peer_cards.record`,
-      )
-      .toArray()
-      .map((row) => ({
-        record: String(row.record),
-        state: String(row.state) as SentState,
-        clock: Number(row.clock ?? 0) === 1 && row.state === "sending" && Number(row.exp ?? 0) > this.#host.now() + DAY_MS,
-      }));
+  /** Whether a wrong clock holds an item back that ends more than a day from now (rule 69). */
+  heldByClock(item: Uint8Array): boolean {
+    return this.#sql.exec("SELECT 1 FROM peer_outbox WHERE id = ? AND clock = 1 AND exp > ?", blob(item), this.#host.now() + DAY_MS).toArray().length > 0;
   }
 }
 
@@ -983,20 +989,44 @@ function runs(until: number, now: number, longest: number): boolean {
   return until > now && until <= now + longest;
 }
 
-/** Whether a card the person sent can still be taken back: sending or sent, and not past its end. */
-function isOpen(record: PeerItemRecord, now: number): boolean {
-  return (record.state === "sending" || record.state === "sent") && (record.item.exp === undefined || record.item.exp > now);
+/** Whether a card can still be acted on: open, sending or sent, and not past its end. */
+export function stillOpen({ state, item }: PeerItemRecord, now: number): boolean {
+  return (state === "open" || state === "sending" || state === "sent") && (item.exp === undefined || item.exp > now);
+}
+
+/** What still goes of a record read back, with whether a put of it counted as sent. */
+interface Goes {
+  readonly item: { readonly id: string; readonly at?: number; readonly exp?: number };
+  readonly kept: number;
+  readonly put: boolean;
+}
+
+function sentWaits(record: SentRecord, now: number): Goes | undefined {
+  const { item, withdraw } = record;
+  if (stillOpen(record, now) && item.end === undefined) {
+    return { item, kept: record.made, put: record.state === "sent" };
+  }
+  return record.state === "withdrawn" && withdraw !== undefined && withdraw.end === undefined ? { item: withdraw, kept: withdraw.made, put: false } : undefined;
+}
+
+function cameWaits({ answer }: CameRecord): Goes | undefined {
+  return answer === undefined || answer.end !== undefined || answer.state === "failed"
+    ? undefined
+    : { item: answer, kept: answer.made, put: answer.state === "sent" };
 }
 
 /** The part of a record an item is, with its kind. */
 interface SentPart {
-  readonly part: "item" | "withdraw";
+  readonly part: "item" | "withdraw" | "answer";
   readonly kind: ItemBody["kind"];
-  readonly sent: PeerItemRecord["item"] | NonNullable<PeerItemRecord["withdraw"]>;
+  readonly sent: SentRecord["item"] | NonNullable<SentRecord["withdraw"]> | NonNullable<CameRecord["answer"]>;
 }
 
 function partOf(record: PeerItemRecord, id: Uint8Array): SentPart | undefined {
   const text = encodeBase64url(id);
+  if (record.way === "in") {
+    return record.answer?.id === text ? { part: "answer", kind: "answer", sent: record.answer } : undefined;
+  }
   if (record.item.id === text) {
     return { part: "item", kind: record.item.kind, sent: record.item };
   }

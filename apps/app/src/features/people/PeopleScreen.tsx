@@ -43,7 +43,6 @@ import { ErrorLine, Group, QuietLine, Row, SettingsPage } from "@/features/setti
 import { useSettingsShell } from "@/features/settings/shell/context";
 import { useLanguageUpdates } from "@/i18n/Provider";
 import { useSession } from "@/session/session";
-import { useOnboarding } from "@/state/onboarding";
 import { Button, Skeleton, SkeletonText, Text } from "@/ui";
 import { CardFirstSheet } from "./CardFirstSheet";
 import { INVITE_WORDS } from "./invite-words";
@@ -103,13 +102,12 @@ function PeopleLive({ people }: { people: People }) {
   const page = store.getState();
   const shown = peoplePage(view, Date.now());
   const { pages } = usePersonPages();
-  const sylo = useOnboarding((s) => s.species);
   // a phone or the desktop app: a web device changes nothing, so it asks nothing
   const offer = shown.kind === "ready" && shown.place !== "web" ? nextOffer(shown.contacts, pages, [...shown.contacts, ...shown.review]) : undefined;
   return (
     <PeopleView
       page={shown}
-      offer={offer === undefined ? undefined : <PageOffer people={people} contact={offer.contact} candidates={offer.candidates} sylo={sylo} />}
+      offer={offer === undefined ? undefined : <PageOffer people={people} contact={offer.contact} candidates={offer.candidates} />}
       acts={acts}
       onInvite={() => void page.invite()}
       onTermsContinue={() => void page.termsContinue()}

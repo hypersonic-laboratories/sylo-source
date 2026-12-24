@@ -15,7 +15,7 @@ import { isJournalDay } from "@sylo/protocol/client/journal";
 import { isPeriodKey, type PeriodKind, periodKinds } from "@sylo/protocol/client/journal-items";
 import { keysCovering } from "./journal-span.ts";
 import { type Log, logEvent } from "./log.ts";
-import { PEER_ITEM_KIND, peerItemContext } from "./peers-outbox.ts";
+import { PEER_ITEM_KIND, peerItemContext } from "./peers-records.ts";
 import {
   journalItemContext,
   journalPeriodContext,
@@ -136,6 +136,32 @@ export interface PeerItemRow {
   readonly record: string;
   readonly version: number;
   readonly envelope: Uint8Array;
+}
+
+/** What your Sylo is told of a contact, from the person's own record of them. `account` stays in this object: no command prints it. */
+export interface ContactLine {
+  readonly record: string;
+  readonly account: string;
+  readonly made: number;
+  /** The name on the newest card of theirs that opened; none before one came. */
+  readonly name?: string;
+  /** The id of the Mepedia page the person linked to them. */
+  readonly page?: string;
+}
+
+function contactLineOf(record: string, payload: Readonly<Record<string, unknown>>): ContactLine | undefined {
+  const { account, made, card, page } = payload;
+  if (typeof account !== "string") {
+    return undefined;
+  }
+  const name = typeof card === "object" && card !== null && "name" in card ? card.name : undefined;
+  return {
+    record,
+    account,
+    made: typeof made === "number" ? made : 0,
+    ...(typeof name === "string" ? { name } : {}),
+    ...(typeof page === "string" ? { page } : {}),
+  };
 }
 
 export class History {
@@ -325,13 +351,23 @@ export class History {
   }
 
   /**
-   * Whose the person's own `contact` records are (the people spec, rules 59 and 66): the account ids alone, for the outbox to tell a contact whose pin is only
-   * missing from no contact. Nothing else of a record is taken. Undefined when they can't be read whole.
+   * The person's own `contact` records (the people spec, rule 59), one for each account, the newest: whose each is, the name on their card and the page linked to
+   * them. The label, the birthday and the picture are not taken: no work is told of them. Undefined when they can't be read whole.
    */
-  async contactAccounts(session: LiveIntent): Promise<readonly string[] | undefined> {
+  async contacts(session: LiveIntent): Promise<readonly ContactLine[] | undefined> {
     const context = (record: RecordAnswer): RecordContext => ({ use: "record", scope: "core", kind: "contact", id: record.id, version: record.version });
     const listed = await this.#read(session, "core", "contact", context);
-    return listed.ok ? listed.opened.flatMap(({ payload }) => (typeof payload.account === "string" ? [payload.account] : [])) : undefined;
+    if (!listed.ok) {
+      return undefined;
+    }
+    const newest = new Map<string, ContactLine>();
+    for (const { record, payload } of listed.opened) {
+      const line = contactLineOf(record, payload);
+      if (line !== undefined && line.made >= (newest.get(line.account)?.made ?? 0)) {
+        newest.set(line.account, line);
+      }
+    }
+    return [...newest.values()];
   }
 
   // The notes, the pages of Mepedia and the sources the notes cite, read together: the person's words of what they know.

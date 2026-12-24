@@ -14,9 +14,9 @@
  */
 import type { LoggedIntent, LogItem, ReleaseCheck, ScopeEpoch, UnlockLogEntry } from "@/core/unlock-log/entries";
 import type { ReleasesCheck } from "@/core/unlock-log/receipts";
-import type { UnlockLogChecks, UnlockLogSnapshot } from "@/core/unlock-log/unlock-log-core";
+import type { UnlockLogChecks, UnlockLogFork, UnlockLogSnapshot } from "@/core/unlock-log/unlock-log-core";
 
-import { checkParts, checkWords, deviceWords, entryWords, failureWords, hourStyle, LOG_WORDS, scopeWord } from "../../core/unlock-log/words";
+import { checkParts, checkWords, deviceWords, entryWords, failureWords, forkWords, hourStyle, LOG_WORDS, scopeWord } from "../../core/unlock-log/words";
 import { COPY, entriesOf, FIELD, fileLine, keyLine, lastRead, newEntries, numberOf, recordLine, releasesOf, validFrom, validUntil, writerWords } from "./copy";
 
 /** How many entries the list shows at first, and adds each time the person asks for older ones. */
@@ -44,6 +44,14 @@ export interface CheckLine {
   readonly tone: Tone;
 }
 
+/** A fork, for the person to look into: what the core found in its own words, the two hashes, and the control over the key that showed it. */
+export interface ForkView {
+  readonly lines: readonly string[];
+  readonly facts: readonly Fact[];
+  /** Only while no head lists the key any more; the core's words for the control and for what it does. */
+  readonly setAside?: { readonly key: string; readonly action: string; readonly note: string };
+}
+
 export interface Summary {
   /** A problem (a failed check or a suspect entry), every check passed, or neither: something not checked yet, or nothing to check. */
   readonly standing: "problem" | "checked" | "open";
@@ -51,6 +59,8 @@ export interface Summary {
   /** How many entries of the whole log are shown as suspect, with the line that says so. */
   readonly suspects: number;
   readonly suspectsLine?: string;
+  /** The log was refused for a fork: never folded, since nothing else of the log is shown until it is looked into. */
+  readonly fork?: ForkView;
   /** Everything else the checks hold, one press away. */
   readonly facts: readonly Fact[];
   /** The checks as one sentence for a screen reader, problems first. */
@@ -201,6 +211,8 @@ export function checkLines(checks: UnlockLogChecks): CheckLine[] {
         return { key, text: said.text, tone: chain?.ok === true ? (chain.seq > 0 ? "good" : "plain") : "problem" };
       case "releases":
         return { key, text: said.text, tone: releasesTone(checks.releases, said.isProblem, chain?.ok === true) };
+      case "aside":
+        return { key, text: said.text, tone: "plain" };
       case "restart":
         return { key, text: said.text, tone: "caution" };
     }
@@ -234,8 +246,21 @@ function summaryOf(log: UnlockLogSnapshot, suspects: number, say: Sayer): Summar
     lines,
     suspects,
     ...(suspectsLine === undefined ? {} : { suspectsLine }),
+    ...(log.checks.chain?.ok === false && log.checks.chain.fork !== undefined ? { fork: forkView(log.checks.chain.fork) } : {}),
     facts: checkFacts(log, say),
     label: sentences([COPY.checks, suspectsLine, ...heard.map((line) => line.text)]),
+  };
+}
+
+function forkView(fork: UnlockLogFork): ForkView {
+  const { lines, setAside } = forkWords(fork);
+  return {
+    lines,
+    facts: [
+      { label: FIELD.heldHash, lines: [fork.held], isCode: true },
+      { label: FIELD.servedHash, lines: [fork.served], isCode: true },
+    ],
+    ...(setAside === undefined || fork.pin === undefined ? {} : { setAside: { key: fork.pin.key, ...setAside } }),
   };
 }
 

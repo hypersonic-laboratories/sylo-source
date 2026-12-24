@@ -1,0 +1,19 @@
+sylo people inbox: Read what contacts sent.
+The requests and questions from contacts that are still kept, newest first. Only the person answers one, on its card.
+
+Gate: read. Changes nothing.
+Usage: sylo people inbox [--from <text>] [--open] [--sent] [--offset <n>]
+
+Flags:
+  --from <text> (at most 1200 chars): Only one contact's: an id from sylo people list, or their whole name or page title.
+  --open: Only those that wait for the person.
+  --sent: Also what the person sent, with the answers.
+  --offset <n> (default 0, at least 0): Where to start reading the output, in characters.
+
+Output: up to 8000 characters per call; continue longer output with --offset.
+
+Examples:
+  sylo people inbox --open
+    What waits for the person.
+  sylo people inbox --from "Jack" --sent
+    Everything between them and Jack.

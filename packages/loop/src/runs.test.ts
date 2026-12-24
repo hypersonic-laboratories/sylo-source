@@ -1946,7 +1946,9 @@ describe("steering a run", () => {
     await sylo.runs.conversation({ source: () => LEGACY_SOURCE }).start(FLIGHTS, SIGNAL, undefined);
     expect(sylo.runs.endedTasks(undefined)).toEqual([]);
     await sylo.drive();
-    expect(sylo.runs.endedTasks(undefined)).toEqual([{ title: FLIGHTS.title, status: "done", endedAt: NOW, said: "Done.", carried: [] }]);
+    expect(sylo.runs.endedTasks(undefined)).toEqual([
+      { id: expect.any(String), title: FLIGHTS.title, status: "done", endedAt: NOW, said: "Done.", carried: [] },
+    ]);
   });
 
   test("a task that ended is told with the acts its commands ran, by name and never their words", async () => {
@@ -1981,7 +1983,9 @@ describe("steering a run", () => {
     const sylo = host(scriptedModel([{ text: ["Done."] }]));
     await sylo.runs.conversation({ source: () => LEGACY_SOURCE }).start(FLIGHTS, SIGNAL, undefined);
     await sylo.drive();
-    expect(sylo.runs.endedTasks(undefined)).toEqual([{ title: FLIGHTS.title, status: "done", endedAt: NOW, said: "Done.", carried: [] }]);
+    expect(sylo.runs.endedTasks(undefined)).toEqual([
+      { id: expect.any(String), title: FLIGHTS.title, status: "done", endedAt: NOW, said: "Done.", carried: [] },
+    ]);
     // Neither its title nor its words reach another chat's turn.
     expect(sylo.runs.endedTasks("side-1")).toEqual([{ title: "", status: "done", endedAt: NOW, elsewhere: true }]);
     expect(JSON.stringify(sylo.runs.endedTasks("side-1"))).not.toContain(FLIGHTS.title);
@@ -5191,6 +5195,30 @@ describe("a task reads the chat it started in", () => {
     expect((first.calls[0]?.messages ?? []).map(textOf).join("\n")).not.toContain("person 7");
   });
 
+  test("a task that launched and starts again, in its next slice and after a restart, still reads the chat window it was started with", async () => {
+    const store = memoryStore();
+    const step = { commands: ["sylo time now"] };
+    const window = (model: ScriptedModel, call: number): string[] =>
+      (model.calls[call]?.messages ?? [])
+        .filter((message) => message.role !== "system")
+        .map(textOf)
+        .filter((text) => /^(person|sylo) \d/.test(text));
+    const chatted = ["person 1", "sylo 2", "person 3", "sylo 4", "person 5"];
+    const before = scriptedModel([step, step]);
+    // Every slice is spent after one step, so the task is launched again for each.
+    const first = host(before, { steppingMs: 0, stepReserveMs: 120_000 }, store);
+    await chat(first, 5);
+    await first.runs.conversation({ ...OWNERS, answering: () => 5 }).start(FLIGHTS, SIGNAL, undefined);
+    await first.drive({ endsIn: 60_000 });
+    await first.drive({ endsIn: 60_000 });
+    expect([window(before, 0), window(before, 1)]).toEqual([chatted, chatted]);
+    const after = scriptedModel([{ text: ["Done."] }]);
+    const second = host(after, {}, store);
+    await second.runs.load();
+    await second.drive();
+    expect(window(after, 0)).toEqual(chatted);
+  });
+
   test("a checkpoint written before the mark existed reads no chat, and a malformed mark is dropped", () => {
     const base = { runId: "r", brief: "b", startedAt: 1, stalls: 0 };
     expect(decodeRunCheckpoint(encodeRunCheckpoint(base))?.historyTo).toBeUndefined();
@@ -5685,7 +5713,7 @@ describe("a task whose reply has landed is ended to every reader of the turn's (
     });
     expect(await sylo.store.mail.pending(started.id)).toEqual([]);
     // One state everywhere: ended in the line of tasks that ended, in a peek and in a cancel, never "working".
-    expect(sylo.runs.endedTasks(undefined)).toEqual([{ title: FLIGHTS.title, status: "done", endedAt: NOW, said: hotel, carried: [] }]);
+    expect(sylo.runs.endedTasks(undefined)).toEqual([{ id: expect.any(String), title: FLIGHTS.title, status: "done", endedAt: NOW, said: hotel, carried: [] }]);
     expect(await chat(sylo).peek(undefined, SIGNAL)).toEqual([expect.objectContaining({ id: started.id, status: "done", said: hotel })]);
     expect(await chat(sylo).peek(started.id, SIGNAL)).toEqual([expect.objectContaining({ status: "done", said: hotel })]);
     expect(await chat(sylo).cancel(started.id, SIGNAL)).toMatchObject({ status: "done", said: hotel });
@@ -5741,7 +5769,7 @@ describe("a task whose reply has landed is ended to every reader of the turn's (
     const again = host(scriptedModel([]), {}, store, undefined, undefined, false, { runs: { ...store.runs, endedBetween } });
     await again.runs.load();
     // With the first words of its reply, read back from the chat.
-    expect(again.runs.endedTasks(undefined)).toEqual([{ title: FLIGHTS.title, status: "done", endedAt: NOW, said: hotel }]);
+    expect(again.runs.endedTasks(undefined)).toEqual([{ id: expect.any(String), title: FLIGHTS.title, status: "done", endedAt: NOW, said: hotel }]);
     // One that ended longer ago, or a store that can't say, forgets it.
     const later = host(scriptedModel([]), {}, store, undefined, undefined, false, { runs: { ...store.runs, endedBetween }, now: () => NOW + 31 * 60_000 });
     await later.runs.load();

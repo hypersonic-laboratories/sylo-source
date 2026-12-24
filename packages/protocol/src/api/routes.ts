@@ -235,8 +235,11 @@ export const apnsEnvironments = ["development", "production"] as const;
 export const DEFAULT_APNS_APP = "im.sylo.app";
 /** An iOS bundle id as a registration's `app` names it (rule 105): labels of letters, digits and hyphens joined by dots, 155 characters at most. */
 export const APNS_APP = /^(?=.{3,155}$)[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/;
-/** What your Sylo asks the backend to notify the person of (rule 108): a message it wrote them, a card that waits for their answer, or a task it finished. */
-export const notifyKinds = ["message", "card", "task"] as const;
+/**
+ * What your Sylo asks the backend to notify the person of (rule 108): a message it wrote them, a card that waits for their answer, a task it finished, or an item
+ * another person sent them, which is told by its kind alone.
+ */
+export const notifyKinds = ["message", "card", "task", "people"] as const;
 /** An APNs device token: its 8 to 100 bytes in lowercase hex. An FCM registration token: 1 to 4096 of these characters (rule 105). */
 export const APNS_TOKEN = /^(?:[0-9a-f]{2}){8,100}$/;
 export const FCM_TOKEN = /^[A-Za-z0-9_:-]{1,4096}$/;
@@ -522,13 +525,17 @@ export const putPushTokenBodySchema = z.discriminatedUnion("service", [
 ]);
 /**
  * What your Sylo asks to notify the person of (rule 108): a kind, and, for a device whose app opens a sealed notice (rule 105), the notice's id and
- * its envelope, which the backend cannot open. The id is 16 bytes and the envelope at most 2304, so 3072 characters (rule 109).
+ * its envelope, which the backend cannot open. The id is 16 bytes and the envelope at most 2304, so 3072 characters (rule 109). Another person's item
+ * takes no notice: your Sylo can't open it then, so it has nothing to say.
  */
 export const NOTICE_ENVELOPE_CHARS = 3072;
-export const postNotifyBodySchema = z.strictObject({
-  kind: z.enum(notifyKinds),
-  notice: z.strictObject({ id: bytes(16, 16), envelope: bytes(1, (NOTICE_ENVELOPE_CHARS * 3) / 4) }).exactOptional(),
-});
+export const postNotifyBodySchema = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.enum(notifyKinds).exclude(["people"]),
+    notice: z.strictObject({ id: bytes(16, 16), envelope: bytes(1, (NOTICE_ENVELOPE_CHARS * 3) / 4) }).exactOptional(),
+  }),
+  z.strictObject({ kind: z.literal("people") }),
+]);
 
 /** Whether bytes begin as a PNG or a JPEG does: the one check of a report's screenshot (rule 114). */
 export function isScreenshotImage(data: Uint8Array): boolean {

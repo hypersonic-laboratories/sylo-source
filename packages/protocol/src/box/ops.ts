@@ -289,6 +289,20 @@ export const UPLOAD_PRESSES = "presses";
  * check for people that asks to press and hold wants. Your Sylo sends it only to a browser of this minor or later (`olderBrowserRefusal`).
  */
 export const HOLD_MINOR = 49;
+/**
+ * The minor from which a `computer_put` may be an edit (rule 212, change `edit-in-the-box`): `before` and `after` in place of a file's parts. It is a form of
+ * the put and no op of its own, as a `hello` lists at most `MAX_BOX_OPS` and an edge of an earlier minor refuses a longer one.
+ */
+export const COMPUTER_EDIT_MINOR = 50;
+/**
+ * The minor from which a `computer_put` over a file that holds a hidden key puts the key back where its mark stands as it stood, and answers how many
+ * (rule 164, change `keys-kept-in-a-whole-write`).
+ */
+export const COMPUTER_KEPT_PUT_MINOR = 51;
+/** The most characters of the text an edit replaces, and of the text that takes its place. */
+export const MAX_COMPUTER_EDIT_TEXT = 6000;
+/** What stands for a key kept in the box wherever it would show, in a run's output or a file taken (rule 192). */
+export const HIDDEN_KEPT_KEY = "[a kept key, hidden]";
 /** The longest `hold` of a `click_at`, in seconds: the checks that ask to press and hold fill in well under it. */
 export const MAX_HOLD_SECONDS = 10;
 /** What `wait` may wait for of a node (rule 201): that it can be used, that it shows, or that the page no longer has it. */
@@ -660,9 +674,16 @@ export function isComputerFilePath(value: unknown): value is string {
   return isComputerPath(value) && value.split("/").every((part) => !part.startsWith(COMPUTER_STAGED_PREFIX));
 }
 
+/** A side of an edit: any text, line breaks and all, as the file holds it. */
+const editText = (value: unknown): boolean => typeof value === "string" && value.length <= MAX_COMPUTER_EDIT_TEXT;
+
 // A `computer_put`'s parts add up to its size, as an upload's do, but a size of 0 is one part with no data (rule 164). `sha256` opens a stream on the
 // first part alone and `stream` names it on each later one; only a stream carries more than `MAX_COMPUTER_PUT_BYTES`, and never an empty file (rule 204).
 function computerPutFits(args: ReadonlyMap<string, unknown>): boolean {
+  // An edit (rule 212) names its file and its two texts, and nothing else.
+  if (args.has("before") || args.has("after")) {
+    return args.has("before") && args.has("after") && args.size === 3;
+  }
   // A path of folders is a plain put's name alone: a stream still names one part of a path (rule 204).
   return (!(args.has("sha256") || args.has("stream")) || isComputerName(args.get("name"))) && computerPutParts(args);
 }
@@ -1240,13 +1261,16 @@ const OPS: Readonly<Record<string, OpDefinition>> = {
     since: COMPUTER_MINOR,
     args: {
       name: required(isComputerFilePath),
-      part: required(integer(1, MAX_COMPUTER_STREAM_PARTS)),
-      parts: required(integer(1, MAX_COMPUTER_STREAM_PARTS)),
-      size: required(integer(0, MAX_COMPUTER_STREAM_BYTES)),
+      // Every put but an edit has these three: `computerPutFits` asks for them.
+      part: optional(integer(1, MAX_COMPUTER_STREAM_PARTS)),
+      parts: optional(integer(1, MAX_COMPUTER_STREAM_PARTS)),
+      size: optional(integer(0, MAX_COMPUTER_STREAM_BYTES)),
       data: optional(data),
       // A put past 1 MiB is a stream (rule 204), which a box of an earlier minor does not list: `computerPutFits` holds a put without these to 1 MiB.
       sha256: { required: false, accepts: matches(COMPUTER_STREAM_SHA256), since: STREAM_PUT_MINOR },
       stream: { required: false, accepts: matches(COMPUTER_STREAM_ID), since: STREAM_PUT_MINOR },
+      before: { required: false, accepts: (value) => editText(value) && value !== "", since: COMPUTER_EDIT_MINOR },
+      after: { required: false, accepts: editText, since: COMPUTER_EDIT_MINOR },
     },
     rule: computerPutFits,
   },
@@ -2153,6 +2177,19 @@ export function readBoxComputerPut(text: string): number | undefined {
   const members = jsonMembers(text);
   const put = members?.get("put");
   return members?.size === 1 && wholeNumber(put) && put <= MAX_COMPUTER_STREAM_BYTES ? put : undefined;
+}
+
+/** How many hidden keys a `computer_put`'s answer to its last part says went back into the file (rule 164): none from a box before `COMPUTER_KEPT_PUT_MINOR`. */
+export function readBoxComputerPutKept(text: string): number {
+  const kept = jsonMembers(text)?.get("kept");
+  return wholeNumber(kept) ? kept : 0;
+}
+
+/** An edit's answer (rule 212): how many times the file holds the text to replace, which was replaced only for one; undefined for anything else. */
+export function readBoxComputerEdit(text: string): number | undefined {
+  const members = jsonMembers(text);
+  const found = members?.get("found");
+  return members?.size === 1 && wholeNumber(found) ? found : undefined;
 }
 
 /** A backup's id (the crypto objects spec, rule 231) and the restore key's KEM (rule 234 there). */

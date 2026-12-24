@@ -3779,8 +3779,13 @@ export class ChatStore {
     this.#inFront = inFront;
     this.#device?.peers?.front(inFront);
     if (inFront) {
-      this.#run(() => this.#session.answerPeers());
+      this.answerPeers();
     }
+  }
+
+  /** Offers the device again what your Sylo waits for the `peers` secret for: something the person did just now may allow a release it put off. */
+  answerPeers(): void {
+    this.#run(() => this.#session.answerPeers());
   }
 
   /** The person wrote a message or tapped a card's button on this device: the newest is good for one release that sends (people spec, rule 67). */
@@ -3790,7 +3795,7 @@ export class ChatStore {
       return;
     }
     this.#device.peers?.acted();
-    this.#run(() => this.#session.answerPeers());
+    this.answerPeers();
   }
 
   /** A request for the `peers` secret the device puts off is tried once more when its wait is over: one timer for each reason, and none that repeats. */
@@ -3802,7 +3807,7 @@ export class ChatStore {
       if (at !== undefined) {
         this.#peersTimers.set(
           reason,
-          setTimeout(() => this.#run(() => this.#session.answerPeers()), Math.max(0, at - this.#now())),
+          setTimeout(() => this.answerPeers(), Math.max(0, at - this.#now())),
         );
       }
       return frame;

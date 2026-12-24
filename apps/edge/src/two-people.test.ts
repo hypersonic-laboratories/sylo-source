@@ -10,9 +10,9 @@ import { env } from "cloudflare:workers";
 import cryptoModule from "@sylo/crypto/sylo_crypto.wasm";
 import type { StreamFn } from "@sylo/loop/agent-run";
 import { scriptedModel } from "@sylo/loop/testing";
-import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
+import { decodeBase64url } from "@sylo/protocol/base64url";
 import { CAPS_MINOR } from "@sylo/protocol/client/caps";
-import type { ContactsFrame, PeerItemFrame, PeerResultFrame, ServerFrame } from "@sylo/protocol/client/frames";
+import type { PeerResultFrame } from "@sylo/protocol/client/frames";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PeerAnswer } from "./peer-store.ts";
 import { PeersDesk } from "./peers.ts";
@@ -20,182 +20,42 @@ import { servicesFor } from "./services/choose.ts";
 import { peerRoute } from "./services/peers.ts";
 import { type Sylo, syloStub } from "./sylo.ts";
 import { SyloKeys } from "./sylo-keys.ts";
-import { TEST_BACKEND_URL, TestBackend } from "./test-backend.ts";
 import { holdClock, releaseClock } from "./test-clock.ts";
-import { connect, type Device } from "./test-device.ts";
-import { cardNaming, PeerPerson, testBuild, testBuildRequired } from "./test-peers.ts";
+import { connect } from "./test-device.ts";
+import { cardNaming, noLists, PeerPerson, testBuild, testBuildRequired } from "./test-peers.ts";
+import {
+  asked,
+  b64,
+  DAY,
+  HOUR,
+  held,
+  hello,
+  itemsOf,
+  latest,
+  MINUTE,
+  modes,
+  nextRequest,
+  online,
+  open,
+  person,
+  pin,
+  put,
+  rows,
+  sendHello,
+  stored,
+  stubOf,
+  wordOf,
+  world,
+} from "./test-two-people.ts";
 
 const model = vi.hoisted(() => ({ streamFn: undefined as StreamFn | undefined }));
 vi.mock("./turn-host.ts", () => ({ turnModel: () => model.streamFn, labelModel: () => undefined }));
-
-/** The objects of these tests: `ModesSylo` (vitest.main.ts), so that the same account in `env.SYLO` is a second, independent Sylo. */
-const modes = { ...env, SYLO: (env as unknown as { SYLO_MODES: typeof env.SYLO }).SYLO_MODES };
-const stubOf = (name: string): DurableObjectStub<Sylo> => modes.SYLO.get(modes.SYLO.idFromName(name));
-const MINUTE = 60_000;
-const HOUR = 60 * MINUTE;
-const DAY = 24 * HOUR;
-const b64 = encodeBase64url;
 
 afterEach(() => {
   model.streamFn = undefined;
   releaseClock();
   vi.restoreAllMocks();
 });
-
-/** Sends the Worker's requests for the backend's address to `backend`; undone after each test. */
-function serve(backend: TestBackend): void {
-  const real = globalThis.fetch;
-  vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
-    const request = new Request(input, init);
-    return request.url.startsWith(`${TEST_BACKEND_URL}/`) ? backend.handle(request) : real(input, init);
-  });
-}
-
-interface World {
-  readonly backend: TestBackend;
-  readonly people: readonly PeerPerson[];
-}
-
-/** People whose backend serves each one's line and card, with every two of `pairs` a test pair (rule 38): the first two unless given. */
-async function world(count: number, pairs?: readonly (readonly [number, number])[]): Promise<World> {
-  const people: PeerPerson[] = [];
-  for (let n = 0; n < count; n += 1) {
-    people.push(await PeerPerson.make());
-  }
-  const backend = new TestBackend(...people.map((each) => each.person));
-  for (const [at, each] of people.entries()) {
-    const peers = (pairs ?? [[0, 1]]).filter((pair) => pair.includes(at)).map(([a, b]) => people[a === at ? b : a]?.id ?? "");
-    backend.peopleSelf.set(each.id, { card: each.card(), testPeers: peers });
-    backend.personRecords.set(each.id, { line: each.line, card: each.card() });
-  }
-  serve(backend);
-  return { backend, people };
-}
-
-function person(made: World, at: number): PeerPerson {
-  const found = made.people[at];
-  if (found === undefined) {
-    throw new Error("no such person");
-  }
-  return found;
-}
-
-interface Online {
-  readonly device: Device;
-  readonly activationKey: string;
-}
-
-const contactsOf = (frames: readonly ServerFrame[]): ContactsFrame[] => frames.filter((frame): frame is ContactsFrame => frame.type === "contacts");
-
-/** A full device of `who` connected to their Sylo, saying `contacts`, with its session's keys held and its sync read. */
-async function online(who: PeerPerson, caps: readonly string[] = ["contacts"], via: typeof modes = modes): Promise<Online> {
-  const device = await connect(who.name, via);
-  const opened = await device.open(0, CAPS_MINOR, "test/1.0", caps);
-  const welcome = opened.find((frame) => frame.type === "welcome");
-  const activationKey = welcome?.type === "welcome" ? welcome.activationKey : undefined;
-  if (activationKey === undefined) {
-    throw new Error("no activation key");
-  }
-  const { id: _id, ...session } = who.person.session(activationKey);
-  device.send(session);
-  await device.until(
-    (frame) => frame.type === "presence" && device.arrivals.some((arrival) => arrival.frame.type === (caps.includes("contacts") ? "contacts" : "presence")),
-  );
-  await device.drain();
-  return { device, activationKey };
-}
-
-let requests = 0;
-const nextRequest = (): string => {
-  requests += 1;
-  return `rq-${requests}`;
-};
-
-/** Sends a frame that carries a `requestId` and returns the answer of `type` under it. */
-async function asked<Type extends ServerFrame["type"]>(
-  device: Device,
-  frame: Parameters<Device["send"]>[0] & { readonly requestId: string },
-  type: Type,
-): Promise<Extract<ServerFrame, { readonly type: Type }>> {
-  device.send(frame);
-  const answer = await device.until((each) => each.type === type && (each as { readonly requestId?: string }).requestId === frame.requestId);
-  return answer.frame as Extract<ServerFrame, { readonly type: Type }>;
-}
-
-/** `who`'s device checks `contact`'s record and hands its Sylo the pin it signs (rule 35). */
-async function pin(from: Online, who: PeerPerson, contact: PeerPerson, card: Uint8Array = contact.card()): Promise<Uint8Array> {
-  const signed = who.pinFor(contact, card);
-  const answer = await asked(
-    from.device,
-    { type: "contacts_set", requestId: nextRequest(), list: "contacts", op: "add", account: contact.id, pin: b64(signed) },
-    "contacts_result",
-  );
-  expect(answer).toMatchObject({ ok: true });
-  return signed;
-}
-
-function sendHello(from: Online, to: PeerPerson): Promise<PeerResultFrame> {
-  return asked(from.device, { type: "peer_send", requestId: nextRequest(), kind: "hello", to: to.id }, "peer_result");
-}
-
-/** A `hello` from `who` to `to`, as a device asks for one: the first ask is answered `no_keys` and a `rekey`, the device releases `peers`, and asks again. */
-async function hello(from: Online, who: PeerPerson, to: PeerPerson, epoch?: number): Promise<PeerResultFrame> {
-  const first = await sendHello(from, to);
-  if (first.result !== "no_keys") {
-    return first;
-  }
-  from.device.send(who.peersIntent(from.activationKey, epoch));
-  await vi.waitFor(async () => expect((await held(who)).some((each) => each.scope === "peers")).toBe(true));
-  return sendHello(from, to);
-}
-
-const held = (who: PeerPerson): Promise<readonly { readonly scope: string; readonly epoch: number }[]> =>
-  runInDurableObject(stubOf(who.name), (instance) => instance.heldScopes());
-
-/** A full device of `who` releases `peers` for one opening pass, and waits until the Sylo forgot the secret again. */
-async function open(to: Online, who: PeerPerson, epoch?: number): Promise<void> {
-  to.device.send(who.peersIntent(to.activationKey, epoch));
-  await to.device.drain();
-  await vi.waitFor(async () => expect((await held(who)).some((each) => each.scope === "peers")).toBe(false));
-}
-
-const put = (to: PeerPerson, from: Uint8Array, envelope: Uint8Array): Promise<PeerAnswer> => stubOf(to.name).peerPut(from, envelope);
-
-/** Everything `who`'s object stores, every table's rows and every key's value, as one text of bytes: what a check that nothing is kept in the clear reads. */
-function stored(who: PeerPerson): Promise<string> {
-  return runInDurableObject(stubOf(who.name), (_instance, state) => {
-    const decoder = new TextDecoder("latin1");
-    const text = (value: unknown): string => (value instanceof ArrayBuffer ? decoder.decode(value) : String(value));
-    const tables = state.storage.sql
-      .exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'")
-      .toArray()
-      .map((row) => String(row.name));
-    const cells = tables.flatMap((table) =>
-      state.storage.sql
-        .exec(`SELECT * FROM "${table}"`)
-        .toArray()
-        .flatMap((row) => Object.values(row).map(text)),
-    );
-    const kept = [...state.storage.kv.list()].flatMap(([key, value]) => [key, JSON.stringify(value)]);
-    return [...cells, ...kept].join("\n");
-  });
-}
-
-/** The rows of a table of `who`'s object. */
-function rows(who: PeerPerson, sql: string): Promise<Record<string, unknown>[]> {
-  return runInDurableObject(stubOf(who.name), (_instance, state) => state.storage.sql.exec(sql).toArray() as Record<string, unknown>[]);
-}
-
-/** One word for what a step answered: a route's answer with its code, a send's result, or a list's code. */
-function wordOf(answer: PeerAnswer | PeerResultFrame | { readonly code?: string; readonly ok?: boolean }): string {
-  if ("answer" in answer) {
-    return answer.answer === "refused" ? `refused/${answer.code}` : answer.answer;
-  }
-  return "result" in answer ? answer.result : (answer.code ?? "ok");
-}
-
-const itemsOf = (frames: readonly ServerFrame[]): PeerItemFrame[] => frames.filter((frame): frame is PeerItemFrame => frame.type === "peer_item");
-const latest = (device: Device): ContactsFrame | undefined => contactsOf(device.arrivals.map((arrival) => arrival.frame)).at(-1);
 
 describe("the crypto module's test build", () => {
   it("is there wherever a CI run needs it, so these suites and ./peers.test.ts never pass by skipping", () => {
@@ -319,8 +179,14 @@ describe.skipIf(testBuild() === undefined)("a hello between two people's Sylos",
         rekey: () => undefined,
         waiting: () => undefined,
         wake: (at) => void state.storage.setAlarm(at),
+        tellCards: () => undefined,
+        lists: noLists,
+        newestSeq: async () => 0,
+        sent: () => undefined,
+        owesRecords: () => false,
         changed: () => undefined,
         came: () => undefined,
+        alert: () => undefined,
       });
       const take = async (frame: { readonly intent: string; readonly sealedKeys: string }): Promise<void> => {
         const [intent, sealed] = [decodeBase64url(frame.intent), decodeBase64url(frame.sealedKeys)];
@@ -338,6 +204,39 @@ describe.skipIf(testBuild() === undefined)("a hello between two people's Sylos",
     await vi.waitFor(async () => expect(await rows(ben, "SELECT sender FROM peer_items")).toHaveLength(1));
     expect(await stored(ben)).not.toContain("plants");
     expect(await stored(ana)).not.toContain("plants");
+  });
+
+  it("asks for one alert after the answers, a phone being connected or not: the kind alone, for a hello as for a request, and none for a muted sender", async () => {
+    const made = await world(3, [
+      [0, 1],
+      [1, 2],
+    ]);
+    const [ana, ben, cat] = [person(made, 0), person(made, 1), person(made, 2)];
+    const card = ben.card();
+    const alerts = (): unknown[] => made.backend.notified.filter((each) => each.account === ben.id).map((each) => each.body);
+    const lines: string[] = [];
+    for (const name of ["log", "warn", "error", "info"] as const) {
+      vi.spyOn(console, name).mockImplementation((...args: unknown[]) => void lines.push(args.map(String).join(" ")));
+    }
+    const phone = await online(ben);
+    const mute = { type: "contacts_set", requestId: nextRequest(), list: "muted", op: "add", account: cat.id } as const;
+    expect(await asked(phone.device, mute, "contacts_result")).toMatchObject({ ok: true });
+    const [first, second, quiet] = [
+      ana.seal({ to: ben.account, card }),
+      ana.seal({ to: ben.account, card, kind: "request", body: new Uint8Array([1]) }),
+      cat.seal({ to: ben.account, card }),
+    ];
+    expect([await put(ben, cat.account, quiet), await put(ben, ana.account, first), await put(ben, ana.account, second)]).toEqual([
+      { answer: "held" },
+      { answer: "held" },
+      { answer: "held" },
+    ]);
+    // Every answer is out before anything is asked.
+    expect(alerts()).toEqual([]);
+    await vi.waitFor(() => expect(alerts()).toEqual([{ kind: "people" }]), 6000);
+    await vi.waitFor(() => expect(lines.some((line) => line.includes("peers.alert"))).toBe(true));
+    expect(lines.filter((line) => [ana.id, ben.id, cat.id].some((id) => line.includes(id)))).toEqual([]);
+    phone.device.close();
   });
 
   it("answers a blocked sender, and one that isn't admitted, exactly as any other, byte for byte, and counts nothing of theirs", async () => {
@@ -466,20 +365,17 @@ describe.skipIf(testBuild() === undefined)("a hello between two people's Sylos",
     vi.setSystemTime(start + HOUR + MINUTE);
     expect(await answer(senders[19], again)).toBe("held");
 
-    // One sender: 100 held at once, over four days.
-    for (const day of [1, 2]) {
+    // Held at once, over four days, its day's 30 is all that stops it: past the 100 it might hold before 1.8.
+    for (const day of [1, 2, 3]) {
       vi.setSystemTime(start + day * DAY);
       expect(await several(30)).toEqual(["held"]);
       expect(await answer()).toBe("busy");
     }
-    vi.setSystemTime(start + 3 * DAY);
-    expect(await several(10)).toEqual(["held"]);
-    expect(await answer()).toBe("busy");
     const kept = await rows(ben, "SELECT COUNT(*) AS n FROM peer_seen WHERE held = 1 AND sender = (SELECT sender FROM peer_items ORDER BY seq LIMIT 1)");
-    expect(Number(kept[0]?.n)).toBe(100);
+    expect(Number(kept[0]?.n)).toBe(120);
   });
 
-  it("holds everyone together to 300 items a day and 500 at once, whoever sends", async () => {
+  it("holds everyone together to 300 items a day, whoever sends, and takes the next day's past the 500 held before 1.8", async () => {
     const start = Math.floor(Date.now() / DAY) * DAY + HOUR;
     holdClock(start);
     const made = await world(2);
@@ -502,14 +398,10 @@ describe.skipIf(testBuild() === undefined)("a hello between two people's Sylos",
     // The 301st of the day, from a sender that has sent nothing yet.
     expect(await fill(senders[10], 1)).toEqual(["busy"]);
     vi.setSystemTime(start + DAY);
-    for (const from of senders.slice(10, 16)) {
+    for (const from of senders.slice(10, 17)) {
       expect(await fill(from, 30)).toEqual(["held"]);
     }
-    expect(await fill(senders[16], 20)).toEqual(["held"]);
-    // 500 are held now: the 501st is refused though the day has room, and so is anyone's.
-    expect(await fill(senders[16], 1)).toEqual(["busy"]);
-    expect(await fill(senders[17], 1)).toEqual(["busy"]);
-    expect(Number((await rows(ben, "SELECT COUNT(*) AS n FROM peer_items"))[0]?.n)).toBe(500);
+    expect(Number((await rows(ben, "SELECT COUNT(*) AS n FROM peer_items"))[0]?.n)).toBe(510);
   });
 
   it("opens an item once, drops one for another account, a hello with a byte in it and a kind it doesn't admit, and tells nobody", async () => {

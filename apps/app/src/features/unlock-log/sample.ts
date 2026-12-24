@@ -6,11 +6,11 @@
  * (./model.ts): chats from this device and a Mac, a routine signed and released once, one entry shown as suspect, and a release whose
  * receipt hasn't been checked.
  *
- *   /settings/unlock-log?log=checked|suspects|long|arriving|empty|reading|unavailable|offline|unreachable|fork|missing|broken|restart
+ *   /settings/unlock-log?log=checked|suspects|long|arriving|empty|reading|unavailable|offline|unreachable|fork|fork-listed|missing|broken|restart
  *       every check passed and nothing suspect; an entry of each suspect kind; 180 entries, to page through; two entries arriving after a
  *       few seconds (one suspect), which wait behind their count; nothing opened yet; a first read that stays on its way; a device that
  *       can't read the log; a first read that didn't reach the backend; a later read that didn't (what was read stays, with when); a log
- *       that didn't pass its check (nothing is shown); a release missing from the log, and the one after it unlinked; a receipt that
+ *       that forked (nothing is shown until its removed device's key is set aside), and one whose key is still listed; a release missing from the log, and the one after it unlinked; a receipt that
  *       doesn't check out; and the key-release service's record started again
  */
 import { useGlobalSearchParams } from "expo-router";
@@ -60,6 +60,14 @@ export function useSampleUnlockLog(): UnlockLogSource {
               before.log.failure !== undefined || before.log.status !== "ready" ? before : { ...before, log: { ...before.log, readAt: Date.now() } },
             );
             done();
+          }, READS_MS);
+        }),
+      setAside: () =>
+        new Promise<boolean>((done) => {
+          setTimeout(() => {
+            const log = sampleLog("checked", Date.now());
+            setHeld((before) => ({ ...before, log: { ...log, checks: { ...log.checks, setAside: 1 } } }));
+            done(true);
           }, READS_MS);
         }),
     }),

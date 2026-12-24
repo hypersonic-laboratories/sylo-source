@@ -2,13 +2,14 @@
 // code runs as the box's one user in ~/Sylo, with the network and everything that user holds. `run` runs code your Sylo wrote; `files` lists
 // ~/Sylo, puts a document in as Markdown or a file of the person's Files in as its own bytes, and keeps a file from it: a text file as a new document,
 // any other as a file in the person's Files. What code prints, and what a file holds, is outside content: a result shows it indented, never as an instruction.
-import { COMPUTER_FOLDER_NAME, COMPUTER_JOB_ID, MAX_COMPUTER_STREAM_BYTES } from "@sylo/protocol/box/ops";
+import { COMPUTER_FOLDER_NAME, COMPUTER_JOB_ID, HIDDEN_KEPT_KEY, MAX_COMPUTER_STREAM_BYTES } from "@sylo/protocol/box/ops";
 import { startsAsPage } from "@sylo/protocol/client/doc-page";
 import { fileNameOf, MAX_FILE_BYTES, MAX_FILE_WORDS } from "@sylo/protocol/client/files";
 import { type Call, CommandError, defineCommand, defineNamespace, defineRouted, type Namespace } from "../command.ts";
 import {
   COMPUTER_LANGUAGES,
   type Computer,
+  type ComputerEdited,
   type ComputerJail,
   type ComputerJob,
   type ComputerLanding,
@@ -125,6 +126,11 @@ const REFUSED: Readonly<Record<Exclude<ComputerRefusal, "limited">, ModelError>>
     code: "limit_reached",
     message: "The computer's disk has no room for that file, so nothing was put in.",
     hint: "Delete what isn't needed in ~/Sylo with a run, then put it in again.",
+  },
+  no_edits: {
+    code: "unavailable",
+    message: "This computer started before it could make edits, so nothing was changed. The computer itself is running.",
+    hint: "Change the file with sylo computer exec, or write it whole with sylo computer write.",
   },
 });
 
@@ -649,7 +655,7 @@ export const computerExec = defineRouted(
     flags.computer === undefined ? undefined : await connectedRoute(flags.computer, connectedExec(programOf(flags), flags.in, flags.yield), ctx, withoutTokens),
 );
 
-/** The most a file `read` shows at once, and what `read` and `edit` take of a file. */
+/** The most a file `read` shows at once, and what `read` takes of a file. */
 const READ_CHARS = 12_000;
 const READ_LINES = 400;
 const MAX_FILE_TEXT = 20_000;
@@ -659,6 +665,21 @@ const TOO_BIG_TO_READ = Object.freeze({
   code: "limit_reached",
   message: "That file is larger than the 1 MiB read here.",
   hint: "Read part of it with a command: sylo computer exec --code 'head -c 20000 FILE'.",
+});
+const TOO_BIG_TO_EDIT = Object.freeze({
+  code: "limit_reached",
+  message: "That file is larger than the 10 MiB edited here, so nothing was changed.",
+  hint: "Change it with a program: sylo computer exec.",
+});
+const KEEPS_CHANGING = Object.freeze({
+  code: "unavailable",
+  message: "A program on the computer keeps writing that file, so nothing was changed.",
+  hint: "sylo computer jobs shows what is running; edit the file once that program is done with it.",
+});
+const OLD_HIDES_KEY = Object.freeze({
+  code: "invalid_flag_value",
+  message: `That text is not in the file, so nothing was changed. ${HIDDEN_KEPT_KEY} only stands for a key where one is hidden from you.`,
+  hint: "Quote the lines around it; a hidden key stays where it is.",
 });
 const NO_WRITE = Object.freeze({
   code: "unavailable",
@@ -745,7 +766,7 @@ export const computerWrite = defineRouted(
     action: "write",
     summary: "Write a whole text file in ~/Sylo on your computer, making its folders.",
     description:
-      "Replaces the file at --path (made, with its folders) with --text, up to 20000 characters; for part of a file use sylo computer edit, for more write it in pieces from exec. It writes your own words, so a file it makes is not outside content.",
+      "Replaces the file at --path (made, with its folders) with --text, up to 20000 characters. A key hidden in the file stays where --text has its mark on the same line as before. For part of a file use sylo computer edit, for more write it in pieces from exec. It writes your own words, so a file it makes is not outside content.",
     gate: "write",
     flags: [
       { name: "path", type: "string", description: "The file: its path in ~/Sylo, such as tidepool/index.html.", required: true, maxLength: 240 },
@@ -768,8 +789,8 @@ export const computerWrite = defineRouted(
     }
     const path = filePath(flags.path, flags.in);
     const bytes = new TextEncoder().encode(flags.text);
-    await refusedAsModel(() => write.call(call.ctx.computer, path, bytes));
-    return `Wrote ${size(bytes.length)} to ${FOLDER}/${path}.`;
+    const kept = await refusedAsModel(() => write.call(call.ctx.computer, path, bytes));
+    return `Wrote ${size(bytes.length)} to ${FOLDER}/${path}.${keysSaid(flags.text, kept)}`;
   },
   async (flags, ctx) =>
     flags.computer === undefined ? undefined : await connectedRoute(flags.computer, connectedWrite(flags.path, flags.in, flags.text), ctx, withoutTokens),
@@ -781,7 +802,7 @@ export const computerEdit = defineRouted(
     action: "edit",
     summary: "Replace one exact piece of text in a file of ~/Sylo on your computer.",
     description:
-      "Replaces --old with --new in the file, only when --old is in it exactly once (add the lines around it to make it so). The change is made on the computer, so the rest of the file stays as it was.",
+      "Replaces --old with --new in the file, only when --old is in it exactly once (add the lines around it to make it so). The change is made on the computer, so the rest of the file stays as it was: a hidden key stays where it is when the lines around it are edited.",
     gate: "write",
     flags: [
       { name: "path", type: "string", description: "The file: its path in ~/Sylo, such as tidepool/index.html.", required: true, maxLength: 240 },
@@ -805,32 +826,15 @@ export const computerEdit = defineRouted(
       return await unreachable(flags.computer, call);
     }
     const path = filePath(flags.path, flags.in);
-    const { write } = call.ctx.computer;
-    if (write === undefined) {
+    const { edit } = call.ctx.computer;
+    if (edit === undefined) {
       throw new CommandError(NO_WRITE);
     }
-    // Taken and written as `read` and `write` are, so a task's own copy of a repo is the file edited; the write lands by temp file and rename on the box.
-    const taken = await refusedAsModel(() => call.ctx.computer.take(path, MAX_DOCUMENT_BYTES));
-    if (taken.kind === "missing") {
-      throw new CommandError(NOT_THERE);
+    const edited = await refusedAsModel(() => edit.call(call.ctx.computer, path, flags.old, flags.new));
+    if (edited.kind !== "edited") {
+      // A file may hold the mark itself, so what quotes it is looked for as any text is, and explained only when it is not there.
+      throw new CommandError(edited.kind === "not_once" && edited.times === 0 && flags.old.includes(HIDDEN_KEPT_KEY) ? OLD_HIDES_KEY : notEdited(edited));
     }
-    if (taken.kind === "too_large") {
-      throw new CommandError(TOO_BIG_TO_READ);
-    }
-    const text = textOfBytes(taken.bytes);
-    if (text === undefined) {
-      throw new CommandError(NOT_TEXT_FILE);
-    }
-    const count = text.split(flags.old).length - 1;
-    if (count !== 1) {
-      throw new CommandError({
-        code: "invalid_flag_value",
-        message: count === 0 ? "That text is not in the file, so nothing was changed." : `That text is in the file ${count} times, so nothing was changed.`,
-        hint: count === 0 ? "sylo computer read shows the file as it is." : "Add the lines around it to make --old match once.",
-      });
-    }
-    const bytes = new TextEncoder().encode(text.replace(flags.old, () => flags.new));
-    await refusedAsModel(() => write.call(call.ctx.computer, path, bytes));
     return `Edited ${FOLDER}/${path}.`;
   },
   async (flags, ctx) =>
@@ -838,6 +842,41 @@ export const computerEdit = defineRouted(
       ? undefined
       : await connectedRoute(flags.computer, connectedEdit(flags.path, flags.in, flags.old, flags.new), ctx, withoutTokens),
 );
+
+/** What became of the marks of hidden keys in a text written over a file: how many keys stayed where they were, and how many marks are only text in it. */
+function keysSaid(text: string, kept: number): string {
+  const asText = text.split(HIDDEN_KEPT_KEY).length - 1 - kept;
+  const stayed = kept === 0 ? "" : ` ${kept === 1 ? "The hidden key in it stayed where it was" : `The ${kept} hidden keys in it stayed where they were`}.`;
+  if (asText <= 0) {
+    return stayed;
+  }
+  const times = asText === 1 ? "" : ` ${asText} times`;
+  return `${stayed} ${HIDDEN_KEPT_KEY} is in it${times} as plain text, not a key: a key stays only on a line that had it. In code, $(sylo-secret <name>) gives a kept key.`;
+}
+
+/** Why an edit left the file as it was, in the words the model reads. */
+function notEdited(edited: Exclude<ComputerEdited, { kind: "edited" }>): ModelError {
+  switch (edited.kind) {
+    case "missing":
+      return NOT_THERE;
+    case "too_large":
+      return TOO_BIG_TO_EDIT;
+    case "kept_changing":
+      return KEEPS_CHANGING;
+    case "not_once":
+      return edited.times === 0
+        ? {
+            code: "invalid_flag_value",
+            message: "That text is not in the file, so nothing was changed.",
+            hint: "sylo computer read shows the file as it is.",
+          }
+        : {
+            code: "invalid_flag_value",
+            message: `That text is in the file ${edited.times} times, so nothing was changed.`,
+            hint: "Add the lines around it to make --old match once.",
+          };
+  }
+}
 
 /** `sylo computer files` as every mode has it: list, put a document in, keep a file. */
 const FILES_FLAGS = [
@@ -936,8 +975,8 @@ async function putDocument(value: string, ctx: SyloContext): Promise<string> {
   }
   const name = fileName(found.entry.title);
   const bytes = new TextEncoder().encode(found.text);
-  await refusedAsModel(() => ctx.computer.put(name, bytes));
-  return `Put document #${id} in ${FOLDER} as ${JSON.stringify(name)}, ${size(bytes.length)}.`;
+  const kept = await refusedAsModel(() => ctx.computer.put(name, bytes));
+  return `Put document #${id} in ${FOLDER} as ${JSON.stringify(name)}, ${size(bytes.length)}.${keysSaid(found.text, kept)}`;
 }
 
 /**
@@ -1213,17 +1252,125 @@ export const HIDDEN_TOKEN = "[a token, hidden]";
 /** What a hidden header's value is shown as. */
 export const HIDDEN_SECRET = "[a secret, hidden]";
 /**
- * The value of a `Cookie`, `Set-Cookie` or `Authorization` header (also as a JSON member or a `--header` argument), to its line's end or closing quote: a session a
- * program printed (a `curl -v`, a request log) is the person's own, whatever shape it has.
+ * A `Cookie`, `Set-Cookie` or `Authorization` header up to its value, also as a JSON member or a `--header` argument: the quote before its name, the name, what
+ * joins the two, and the quote its value opens with. The value is a session a program printed (a `curl -v`, a request log), the person's own whatever shape it has.
  */
-const HEADER = /\b((?:proxy-)?authorization|set-cookie|cookie)(["']?\s*[:=]\s*["']?)[^\r\n"']+/gi;
+const HEADER = /(["']?)\b((?:proxy-)?authorization|set-cookie|cookie)(["']?)(\s*[:=]\s*)(["']?)/gi;
+/** The rest of a string up to the quote that closes it: an escaped quote is the string's own (`\"`, and the shell's `'\''` in single quotes), and a line's end ends it. */
+const TO_CLOSING = { '"': /(?:\\.|[^"\\\r\n]+)*/y, "'": /(?:'\\''|\\.|[^'\\\r\n]+)*/y, "`": /(?:\\.|[^`\\\r\n]+)*/y } as const;
+const TO_LINE_END = /[^\r\n]*/y;
+/** A value as a header line has it, whose quotes are its own to the line's end: it opens with a pair, `theme="dark"; id=1`, or a scheme and a pair, `Digest username="ana"`. */
+const HEADER_VALUE = /(?:[\w-]+[ \t]+)?[\w!#$%&*+.^|~[\]-]+=(?![=>])/y;
+/** What stands before the quote of a later pair of a header line that opens with none: `flag; theme="dark"`. */
+const LATER_PAIR = /;[ \t]*[\w!#$%&*+.^|~[\]-]+=$/;
+/** A JSON member that holds no value, or a value hidden already. */
+const NOTHING_TO_HIDE = /(?:null|true|false)(?=\s*[,}\]\r\n]|\s*$)|\[a secret, hidden\]/y;
+/** Up to the first string of a list, and from one string to the next: over line breaks, as a program prints a list of `set-cookie` values. */
+const LIST_OPENS = /\[\s*[a-z]{0,2}(?=["'`])/iy;
+const LIST_GOES_ON = /["'`]?\s*[,+]\s*[a-z]{0,2}(?=["'`])/iy;
+const LIST_CLOSES = /["'`]?\s*(?:,\s*)?\]/y;
+
+const isQuote = (char: string): char is keyof typeof TO_CLOSING => char === '"' || char === "'" || char === "`";
+
+/** Where what `pattern` (sticky) matches at `from` ends: `from` itself where it matches nothing. */
+function endOf(pattern: RegExp, text: string, from: number): number {
+  pattern.lastIndex = from;
+  return pattern.test(text) ? pattern.lastIndex : from;
+}
+
+/** Where the line at a place ends, for places asked in order: found once a line, as one line may be a whole file with a header every few characters. */
+function lineEndsOf(text: string): (from: number) => number {
+  let known = -1;
+  return (from) => {
+    if (from > known) {
+      known = endOf(TO_LINE_END, text, from);
+    }
+    return known;
+  };
+}
+
+/** How a bracket changes the depth it stands in. */
+const DEPTHS: Readonly<Record<string, number>> = { "(": 1, "[": 1, "{": 1, ")": -1, "]": -1, "}": -1 };
+
+/** Where a line of code's or one-line JSON's value ends, up to `lineEnd`: at the first quote past it or, where it holds strings, where it closes. */
+function expressionEnd(text: string, from: number, lineEnd: number): number {
+  let depth = 0;
+  let hasString = false;
+  let isPast = false;
+  for (let at = from; at < lineEnd; at += 1) {
+    const char = text.charAt(at);
+    if (isQuote(char)) {
+      if (isPast) {
+        return at;
+      }
+      hasString = true;
+      at = endOf(TO_CLOSING[char], text, at + 1);
+    } else if (depth === 0 && ",;)]}".includes(char)) {
+      if (hasString) {
+        return at;
+      }
+      isPast = true;
+    } else {
+      depth += DEPTHS[char] ?? 0;
+    }
+  }
+  return lineEnd;
+}
+
+/** Where a value no quote opens ends: a header line's at the line's end, as its quotes are its own; any other where its expression does. */
+function bareEnd(text: string, from: number, lineEnd: number): number {
+  const end = endOf(HEADER_VALUE, text, from) > from ? lineEnd : expressionEnd(text, from, lineEnd);
+  return LATER_PAIR.test(text.slice(from, end)) ? lineEnd : end;
+}
+
+/** The parts of a value at `from` to hide: the strings of a list, one by one, so its lines stay as they are; else the value whole. */
+function hiddenParts(text: string, from: number, quote: string, lineEndAt: (from: number) => number): readonly (readonly [number, number])[] {
+  if (isQuote(quote)) {
+    return [[from, endOf(TO_CLOSING[quote], text, from)]];
+  }
+  const parts: [number, number][] = [];
+  let last = from;
+  for (let at = endOf(LIST_OPENS, text, from); at > last; at = endOf(LIST_GOES_ON, text, last)) {
+    const opens = text.charAt(at);
+    last = isQuote(opens) ? endOf(TO_CLOSING[opens], text, at + 1) : at;
+    parts.push([at + 1, last]);
+  }
+  if (parts.length === 0) {
+    return [[from, bareEnd(text, from, lineEndAt(from))]];
+  }
+  // a list that goes on with anything but a string: the rest of its line may hold more of it
+  return endOf(LIST_CLOSES, text, last) > last ? parts : [...parts, [last + 1, lineEndAt(last + 1)]];
+}
+
+/** `text` with the value of every cookie and authorization header hidden, to the quote that closes it or, where none was opened, its own end. */
+function withoutHeaders(text: string): string {
+  const lineEndAt = lineEndsOf(text);
+  let out = "";
+  let at = 0;
+  for (const head of text.matchAll(HEADER)) {
+    const [whole, before = "", , after, , opened] = head;
+    const from = head.index + whole.length;
+    // a header named inside a value already hidden, or one with nothing in it
+    if (head.index < at || (opened === "" && endOf(NOTHING_TO_HIDE, text, from) > from)) {
+      continue;
+    }
+    // the value's own quote closes it; else the one the whole header stands in (`-H "Cookie: a=1"`), unless that closed after the name
+    for (const [start, end] of hiddenParts(text, from, opened || (after === "" ? before : ""), lineEndAt)) {
+      if (end > start) {
+        out += `${text.slice(at, start)}${HIDDEN_SECRET}`;
+        at = end;
+      }
+    }
+  }
+  return out + text.slice(at);
+}
 
 /**
  * `text` with every token of `TOKEN`'s shapes and every cookie and authorization header's value hidden: the one masker of what reaches the model from the
  * computer (rule 123), applied to what a program printed, a file read and a job's latest output, before it is a result, a step or a log.
  */
 export function withoutTokens(text: string): string {
-  return text.replace(HEADER, (_whole, name: string, joint: string) => `${name}${joint}${HIDDEN_SECRET}`).replace(TOKEN, HIDDEN_TOKEN);
+  return withoutHeaders(text).replace(TOKEN, HIDDEN_TOKEN);
 }
 
 /**

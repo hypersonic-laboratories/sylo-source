@@ -1287,7 +1287,9 @@ export class ApprovalDesk {
   /** The outcome a settled card's turn or run reads, unless it has none: open, withdrawn, or approved and still being carried out. */
   #outcomeOf(card: Card): TurnOutcome[] {
     const { text } = this.#open(card);
-    return text === undefined ? [] : [{ id: card.id, text, at: card.settledAt ?? 0, ...(card.thread === undefined ? {} : { thread: card.thread }) }];
+    return text === undefined
+      ? []
+      : [{ id: card.id, text, at: card.settledAt ?? 0, wroteBy: card.work, ...(card.thread === undefined ? {} : { thread: card.thread }) }];
   }
 
   #untold(inbox: Origin): Card[] {

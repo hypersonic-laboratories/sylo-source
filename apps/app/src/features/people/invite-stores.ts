@@ -4,7 +4,7 @@
  * page closes. Nothing after `stop` changes the page.
  *
  *   open(link) → reading → ready (a name, every check passed) | a state that says why not
- *   join()     → joining → joined → the one-time "Is Sam family?" → done
+ *   join()     → joining → joined → the one-time "How do you know Sam?" → done
  *                       ↘ terms → acceptTerms() → join() again
  *                       ↘ a state that says why not (Try again for the ones that may pass later)
  */
@@ -58,7 +58,7 @@ export interface InviteOpenState {
   /** The Terms sheet's Continue: the agreement recorded, then Join again; its Later: back to the invite. */
   termsContinue(): Promise<void>;
   termsLater(): void;
-  /** The one-time "Is Sam family?": a label, or none (Skip); either way it's never asked again. */
+  /** The one-time "How do you know Sam?": a label, or none (Skip); either way it's never asked again. */
   answerFamily(label: Label | undefined): Promise<void>;
 }
 

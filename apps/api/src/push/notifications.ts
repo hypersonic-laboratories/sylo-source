@@ -9,13 +9,12 @@ export type ApnsEnvironment = (typeof apnsEnvironments)[number];
  * What your Sylo asks to notify of (rule 108), the notices the backend sends itself after a pairing (rule 139), the join notice a signed-in
  * device not yet listed asks for (rule 154), and from 1.50 the note a reviewer's warning sends the warned account (rule 189).
  */
-export type NotifyKind = (typeof notifyKinds)[number] | "login" | "device" | "join" | "review" | PeopleKind;
+export type NotifyKind = (typeof notifyKinds)[number] | "login" | "device" | "join" | "review" | LaterKind;
 /**
- * The kinds rule 189 reserves for other people: `people`, a peer item that arrived while your Sylo held no keys; `ask` and `group`, for later
- * phases. Nothing sends them yet (`post_notify` refuses them, as `notifyKinds` leaves them out); their words are here so the apps' native
- * strings carry them before anything does. `keys` is the rotation notice's, and comes with it.
+ * The kinds rule 189 keeps for later phases between people. Nothing sends them yet (`post_notify` refuses them, as `notifyKinds` leaves them
+ * out); their words are here so the apps' native strings carry them before anything does. `keys` is the rotation notice's, and comes with it.
  */
-export type PeopleKind = "people" | "ask" | "group";
+export type LaterKind = "ask" | "group";
 
 /** Where one notification goes: a device's push token, and for APNs the environment its app's build is signed for. */
 export interface PushTarget {

@@ -11,6 +11,7 @@ type Call = string;
 function rig(count = 4, over: { background?: boolean; noArt?: boolean } = {}) {
   const songs = Array.from({ length: count }, (_, i) => song(i + 1, over.noArt ? { artworkUrl: undefined, sizeBytes: 10 } : {}));
   const covers: number[] = [];
+  const pictures: (string | undefined)[] = [];
   const calls: Call[] = [];
   const metadata: LockScreenMetadata[] = [];
   const addresses: string[] = [];
@@ -38,6 +39,10 @@ function rig(count = 4, over: { background?: boolean; noArt?: boolean } = {}) {
     cover: (hue) => {
       covers.push(hue);
       return `file:///cache/music/art-v2-${hue}.png`;
+    },
+    picture: (uri) => {
+      pictures.push(uri);
+      return uri === undefined ? undefined : `file:///cache/music/${uri.slice(5)}`;
     },
     play: () => calls.push("play"),
     pause: () => calls.push("pause"),
@@ -88,6 +93,7 @@ function rig(count = 4, over: { background?: boolean; noArt?: boolean } = {}) {
     calls,
     metadata,
     covers,
+    pictures,
     addresses,
     state,
     engine,
@@ -127,6 +133,41 @@ describe("the engine", () => {
     expect(r.metadata[0]?.artworkUrl).toBe(`file:///cache/music/art-v2-${artHue("Song 1")}.png`);
     r.finish();
     expect(r.covers).toEqual([artHue("Song 1"), artHue("Song 2")]);
+  });
+
+  it("puts a song's own cover on the lock screen and in the state, also one that arrives after the song started, and asks for the window's songs", async () => {
+    const r = rig(3, { noArt: true });
+    const held = new Map([["t1", "data:one"]]);
+    const asked: (readonly string[])[] = [];
+    let arrived = () => {};
+    r.engine.showCovers({
+      of: (id) => held.get(id),
+      want: (ids) => void asked.push(ids),
+      subscribe: (listener) => {
+        arrived = listener;
+        return () => {};
+      },
+    });
+    r.engine.playNow(r.songs);
+    expect(asked.at(-1)).toEqual(["t1", "t2", "t3"]);
+    await r.drain();
+    expect(r.metadata[0]?.artworkUrl).toBe("file:///cache/music/one");
+    expect(r.engine.getState().artwork).toBe("data:one");
+    // let go of by the store it came from, it stays for as long as its song does
+    held.clear();
+    expect(r.engine.getState().artwork).toBe("data:one");
+    r.finish();
+    expect(r.metadata.at(-1)?.artworkUrl).toBe(`file:///cache/music/art-v2-${artHue("Song 2")}.png`);
+    expect(r.engine.getState().artwork).toBeUndefined();
+    const before = r.metadata.length;
+    held.set("t2", "data:two");
+    arrived();
+    arrived();
+    expect(r.metadata.slice(before).map((meta) => [meta.title, meta.artworkUrl])).toEqual([["Song 2", "file:///cache/music/two"]]);
+    expect(r.engine.getState().artwork).toBe("data:two");
+    r.engine.clear();
+    expect(r.pictures.at(-1)).toBeUndefined();
+    expect(asked.at(-1)).toEqual([]);
   });
 
   it("never replaces a real cover with the generated one", async () => {

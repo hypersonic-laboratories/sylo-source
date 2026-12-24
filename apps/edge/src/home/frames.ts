@@ -19,10 +19,10 @@ import { PLAN_IDS, type PlanId } from "../sparks.ts";
  * `grant`, and the runtime's `channel_close` reason `grant_ended`; 1.23 adds the gateway role `news_pool` (rule 27, which the gateway's own tables
  * gate); 1.26 adds the relay's `ledger` (rule 28); 1.27 adds the gateway role `video` and its head's `media` `video/mp4` (rules 27 and 29); the next minor adds the plan to the `ledger` (rule 28); 29 adds
  * the route between two people's Sylos (rules 77 and 78): `peer_item`, `peer_card`, `peer_put_result` and `peer_self` to the runtime, and `peer_ack`,
- * `peer_ready`, `peer_put`, `peer_state`, `peer_list` and `peer_snapshot` to the relay. A frame type, member or value of a later minor than the tunnel's is one its
+ * `peer_ready`, `peer_put`, `peer_state`, `peer_list` and `peer_snapshot` to the relay; 30 adds `peer_put_result`'s `by` (rule 78). A frame type, member or value of a later minor than the tunnel's is one its
  * tables don't hold (rule 39).
  */
-export const HOME_SPEC_MINOR = 29;
+export const HOME_SPEC_MINOR = 30;
 /** The minor that brought the relay's `ledger`, the account's week and day as the relay holds them (rule 28). */
 export const LEDGER_MINOR = 26;
 /** The minor that brought the plan and its limits into the relay's `ledger` (rule 28), so a home never decides the plan itself. */
@@ -43,6 +43,8 @@ export const ASIDE_MINOR = 11;
 export const STALE_INTENT = "stale_intent";
 /** The minor that carries the route between two people's Sylos for a home account (rules 77 and 78). */
 export const PEERS_MINOR = 29;
+/** The minor from which the relay says which answers to a `peer_put` are its own (rule 78). */
+export const PEER_BY_MINOR = 30;
 /** The most line statements a peer frame carries, and the most cards of `peer_item` (rule 77). */
 export const MAX_PEER_LINE = 256;
 export const MAX_PEER_CARDS = 2;
@@ -318,8 +320,9 @@ const TO_HOME: Readonly<Record<ToHomeFrame["type"], Table>> = {
   },
   peer_put_result: {
     required: { id: NUMBER, answer: { oneOf: ["held", "stale_key", "refused", "busy", "gone"] } },
-    optional: { code: TOKEN, card: CARD, first: STATEMENT, line: LINE },
+    optional: { by: { oneOf: ["relay"] }, code: TOKEN, card: CARD, first: STATEMENT, line: LINE },
     with: { first: "line", line: "first" },
+    since: { by: PEER_BY_MINOR },
     type: PEERS_MINOR,
   },
   peer_self: {
@@ -700,6 +703,8 @@ export interface PeerPutResultFrame {
   readonly type: "peer_put_result";
   readonly id: number;
   readonly answer: "held" | "stale_key" | "refused" | "busy" | "gone";
+  /** The relay gave this answer itself, and made no call of the route. */
+  readonly by?: "relay";
   readonly code?: string;
   readonly card?: Opaque;
   readonly first?: Opaque;

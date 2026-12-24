@@ -128,13 +128,14 @@ but the broker's computer calls and the code host's coding runs, and Chrome, its
   installer would put each in the home folder and update it there. To move one, take a release at least 7 days old (the repository's
   release age), its version and its two hashes: Claude Code's from `https://downloads.claude.ai/claude-code-releases/<version>/manifest.json`
   (`linux-x64`, `linux-arm64`), Codex's from its release's assets (`codex-x86_64-unknown-linux-musl.tar.gz`,
-  `codex-aarch64-unknown-linux-musl.tar.gz`). No repository check reads these pins: they're held to the release age by hand. One dated
-  exception: Codex 0.164.0, published 2026-10-23, taken by the maintainer for staging on 2026-10-25 before it was 7 days old, as the code
-  host takes no older Codex; it is 7 days old on 2026-10-30, and this note goes then.
+  `codex-aarch64-unknown-linux-musl.tar.gz`). `pnpm deps:check:box` (`BOX_PROGRAMS` in `tools/src/deps-check.ts`) holds them to it, as it does
+  the crates: each version by when npm's registry says its vendor published it, and each file the image downloads by when its host says it
+  last changed, so a file replaced under an old version is young again. It fails when it can't read a time, after some
+  four minutes of tries, and takes no exception. CI makes it when the Dockerfile, the check or the release age changed, and in every full run.
 - **Codex's bubblewrap.** The sandbox Codex keeps its commands in on Linux is bubblewrap, and the box's is Codex's own build, the `bwrap`
   its release ships (bubblewrap 0.11.2), from the same release as `codex` (`CODEX_BWRAP_SHA256_AMD64` and `_ARM64`, the hashes of
-  `bwrap-x86_64-unknown-linux-musl.tar.gz` and `bwrap-aarch64-unknown-linux-musl.tar.gz`; moving Codex moves these too, and it takes the
-  same dated exception). It goes in as `/usr/local/bin/bwrap`, root's, beside `codex`: the first `bwrap` on every `PATH` in the box, which is
+  `bwrap-x86_64-unknown-linux-musl.tar.gz` and `bwrap-aarch64-unknown-linux-musl.tar.gz`; moving Codex moves these too, and the
+  same check holds them to the release age). It goes in as `/usr/local/bin/bwrap`, root's, beside `codex`: the first `bwrap` on every `PATH` in the box, which is
   where Codex looks first, and where its fallback to a bundled copy looks too; the build fails if the image holds Debian's package or any
   other `bwrap`, and the code host checks this one file. Why not Debian's: Cloudflare's container won't mount a fresh `/proc`, and Codex
   then runs without one only when bubblewrap words the refusal as bubblewrap before 0.12 does (`Can't mount proc on /newroot/proc`).

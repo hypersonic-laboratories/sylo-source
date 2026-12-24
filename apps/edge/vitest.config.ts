@@ -161,5 +161,7 @@ export default defineConfig({
       "../../packages/loop/src/stop-cause-scan.test.ts",
       "../../packages/loop/src/skill-pack.test.ts",
     ],
+    // Many tests wait up to 8 seconds for a turn, which Vitest's own 5 for the whole test cut short on a busy runner, with no word of what was waited for.
+    testTimeout: 30_000,
   },
 });

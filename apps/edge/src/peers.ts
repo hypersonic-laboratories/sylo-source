@@ -17,7 +17,7 @@
 // What a sender is shown it holds is every id taken from it until that id's `exp`, whatever a pass did (from a review of people 1.6): `peer_seen`'s `kept`
 // says only whether a pass has reached an id yet, for the pass and the openable count, and no sender's answer reads it. Every decision of what a pass
 // reaches and whether a pass is due reads `peer_seen` and the key state alone; the stored envelopes,
-// `peer_items`, are read to fetch bytes after the decision, for the receiver's own count of what it stores, and for the others' part of the 1000 stored.
+// `peer_items`, are read to fetch bytes after the decision and for the receiver's own count of what passed its time.
 //
 // A Sylo on the person's computer (rule 48; the home spec, rules 77 and 78) runs the same desk in two halves. Its relay, the account's object at the edge,
 // which holds no key, is a desk with a `tunnel`: it answers `peerPut` with the same steps, keeps the lists as the runtime last told it and as its own read of the
@@ -40,7 +40,7 @@ import type {
   PeerResultFrame,
   PeerSendFrame,
 } from "@sylo/protocol/client/frames";
-import type { PeersReason } from "@sylo/protocol/client/requests";
+import type { PeersReason, RequestsServerFrame } from "@sylo/protocol/client/requests";
 import {
   encodeRelayFrame,
   MAX_PEER_ACCOUNTS,
@@ -74,7 +74,9 @@ import {
   utcDay,
 } from "./peer-store.ts";
 import type { PeersWaits } from "./peers-asks.ts";
+import { type CardLists, makeCardTables, PeersCards } from "./peers-cards.ts";
 import { makeOutboxTables, type OutboxRoad, type OwnWait, PeersOutbox, type PutSaid, type SealTo } from "./peers-outbox.ts";
+import { PeerRecords } from "./peers-records.ts";
 import type { RecordCopies } from "./sealed-store.ts";
 import type { PeerRoute } from "./services/peers.ts";
 import type { Service } from "./services/services.ts";
@@ -132,11 +134,10 @@ const SCHEMA = `
     held INTEGER NOT NULL CHECK (held IN (0, 1)),
     kept INTEGER NOT NULL CHECK (kept IN (0, 1)),
     charged INTEGER NOT NULL CHECK (charged IN (0, 1)),
+    size INTEGER NOT NULL DEFAULT 0,
     UNIQUE (sender, id)
   );
   CREATE INDEX IF NOT EXISTS peer_seen_exp ON peer_seen (exp);
-  DROP INDEX IF EXISTS peer_seen_charged;
-  CREATE INDEX IF NOT EXISTS peer_seen_charged_live ON peer_seen (sender, exp) WHERE charged = 1;
   CREATE TABLE IF NOT EXISTS peer_senders (
     account BLOB PRIMARY KEY,
     calls TEXT NOT NULL,
@@ -189,7 +190,28 @@ const SCHEMA = `
 /** Makes the desk's tables where they aren't yet: the desk does at its start, and a test of what a package carries does without one. */
 export function makePeerTables(sql: SqlStorage): void {
   sql.exec(SCHEMA);
+  // An id taken before sizes were kept counts 0 bytes, stored or not (rule 41): nothing is read from its envelope, or its sender could tell a block.
+  if (
+    !sql
+      .exec("PRAGMA table_info(peer_seen)")
+      .toArray()
+      .some((column) => column.name === "size")
+  ) {
+    sql.exec("ALTER TABLE peer_seen ADD COLUMN size INTEGER NOT NULL DEFAULT 0");
+  }
+  if (
+    !sql
+      .exec("PRAGMA table_info(peer_senders)")
+      .toArray()
+      .some((column) => column.name === "taken")
+  ) {
+    sql.exec("ALTER TABLE peer_senders ADD COLUMN taken TEXT NOT NULL DEFAULT '[]'");
+  }
+  // What everyone else charged is counted and summed at each put, from this index alone.
+  sql.exec(`DROP INDEX IF EXISTS peer_seen_charged; DROP INDEX IF EXISTS peer_seen_charged_live;
+    CREATE INDEX IF NOT EXISTS peer_seen_charged_size ON peer_seen (sender, exp, size) WHERE charged = 1`);
   makeOutboxTables(sql);
+  makeCardTables(sql);
 }
 
 const SELF_KEY = `${PEER_KEY_PREFIX}self`;
@@ -220,6 +242,8 @@ const HELLO_LIFE_MS = DAY_MS;
 /** The `hello`s kept: the newest 50, for at most 7 days (rule 44). */
 const HELLOS_KEPT = 50;
 const HELLOS_KEPT_MS = 7 * DAY_MS;
+/** A sender that had this many items taken in the hour before one has no alert asked for that one (rule 46). */
+const ALERT_ITEMS = 10;
 /** The most `peer_send`s one connection is answered in a minute (client protocol, rule 1114). */
 const SENDS_A_MINUTE = 10;
 const MINUTE_MS = 60_000;
@@ -227,7 +251,7 @@ const MINUTE_MS = 60_000;
 const MAX_LINE_PAGES = 8;
 /** A page of contacts is cut so that its frame fits the wire: a pin is at most 2731 characters. */
 const PAGE_TEXT_BUDGET = 96_000;
-/** The only kind of this version (rule 44). */
+/** The kind with no body (rule 44). */
 const HELLO = "hello";
 /** The most envelopes a relay hands its runtime without an answer (the home spec, rule 77). */
 export const HANDED_AT_ONCE = 16;
@@ -276,15 +300,23 @@ export interface OpenedItem {
   readonly at: number;
   readonly exp: number;
   readonly body: Uint8Array;
+  /** The item as its sender signed it, which a kind with words keeps (rule 68). */
+  readonly signed: Uint8Array;
+  /** When this Sylo, or its relay, stored it. */
+  readonly stored: number;
 }
 
 /**
- * What each admitted kind may do. This version admits `hello` alone, which has no body and reaches no model: it starts no turn and no run, enters no thread, no
- * memory and no prompt, and asks for no alert (rule 44). A kind that carries words comes only with rule 47's hold built; until then there is no way from an item
- * to the model at all, since nothing here hands an item's bytes to anything but this table.
+ * What each admitted kind may do. A `hello` has no body. The four with words (rule 64) go into a sealed record and onto a card, and nowhere else: none of them
+ * starts a turn or a run, enters a thread, a memory or a prompt, or asks for an alert. There is no way from an item to the model at all, since nothing here hands
+ * an item's bytes to anything but this table.
  */
-const KINDS: Readonly<Record<string, { readonly reachesModel: false; readonly body: "empty" }>> = Object.freeze({
+const KINDS: Readonly<Record<string, { readonly reachesModel: false; readonly body: "empty" | "words" }>> = Object.freeze({
   [HELLO]: Object.freeze({ reachesModel: false, body: "empty" }),
+  request: Object.freeze({ reachesModel: false, body: "words" }),
+  ask: Object.freeze({ reachesModel: false, body: "words" }),
+  answer: Object.freeze({ reachesModel: false, body: "words" }),
+  withdraw: Object.freeze({ reachesModel: false, body: "words" }),
 });
 
 type PersonBody = Parsed<typeof responseSchemas.get_person>;
@@ -310,12 +342,24 @@ export interface PeersHost {
   wake(at: number): void;
   /** The way the outbox's records reach the backend; none where the object has no backend of its own. */
   readonly copies?: RecordCopies;
+  /** Frames of the cards for every device in sync that speaks `requests`, and for no companion (client protocol, rule 1175). */
+  tellCards(frames: readonly RequestsServerFrame[]): void;
+  /** The person's to-dos and reminders, for what they make from a card. */
+  readonly lists: CardLists;
+  /** The `seq` of the main chat's newest message, 0 in an empty one: where a card that comes now stands (rule 69). */
+  newestSeq(): Promise<number>;
+  /** Whether the person's records are still to be read back from the backend after this storage was lost: nothing opens before, since an answer could name one. */
+  owesRecords(): boolean;
   /** The accounts of the person's own `contact` records (rule 59), read when a pin is missing; undefined when they can't be read now. */
   contacts?(): Promise<readonly string[] | undefined>;
+  /** A request or a question of the person's counts as sent now (`OutboxHost.sent`). */
+  sent(item: { readonly kind: "request" | "ask"; readonly account: string }): void;
   /** The lists, the waiting contacts or the counts changed: every device in sync that speaks `contacts` is told the frame again. */
   changed(): void;
   /** A `hello` came: every open full device's connection that speaks `contacts` is told (client protocol, rule 1115). */
   came(item: CameFrame): void;
+  /** A new item was taken, stored or not: `due` when the person is to be alerted of it (rule 46). Told before the put is answered, and acted on after (./peers-alert.ts). */
+  alert(due: boolean): void;
   /** A relay's (the home spec, rule 77): the tunnel to the home's runtime, which opens and seals what the relay can't. */
   readonly tunnel?: PeersTunnel;
   /** At home (the home spec, rules 77 and 78): the runtime's way to its relay, which answers the route and makes its calls. */
@@ -418,6 +462,8 @@ interface SenderRow {
   readonly items: number;
   /** How many of them were charged to the receiver's day total: the sender's own part of that total, which `#block` takes back out. */
   readonly charged: number;
+  /** When its newest items within the hour were taken, `ALERT_ITEMS` at most, stored or not: whether the next asks for an alert (rule 46). */
+  readonly taken: readonly number[];
 }
 
 /** What asking for a contact's record came to. */
@@ -553,22 +599,28 @@ export class PeersDesk {
   #toldParts = 0;
   #toldOverflow = false;
 
-  /** What the person sends with words, kept until it is sent (rules 66 to 69). */
+  /** The use of the secret that an open release began while no pass could run yet (`#mayOpen`). */
+  #passOwed: number | undefined;
+
+  /** What the person sends with words, kept until it is sent (rules 66 to 69), and what came with words (rules 65 to 73). */
   readonly outbox: PeersOutbox;
+  readonly cards: PeersCards;
 
   constructor(host: PeersHost) {
     this.#host = host;
     this.#sql = host.storage.sql;
     this.#kv = host.storage.kv;
     makePeerTables(this.#sql);
+    const records = new PeerRecords({ storage: host.storage, keys: host.keys, copies: host.copies });
     this.outbox = new PeersOutbox({
       storage: host.storage,
       keys: host.keys,
-      copies: host.copies,
+      records,
       road: this.#road(),
       now: () => host.now(),
       log: host.log,
       wake: (at) => host.wake(at),
+      sent: (item) => host.sent(item),
       waiting: (first) => {
         if (first) {
           host.rekey();
@@ -576,6 +628,17 @@ export class PeersDesk {
           host.waiting();
         }
       },
+    });
+    this.cards = new PeersCards({
+      storage: host.storage,
+      records,
+      outbox: this.outbox,
+      keys: host.keys,
+      now: () => host.now(),
+      log: host.log,
+      owed: () => host.owesRecords(),
+      lists: host.lists,
+      tell: (frames) => host.tellCards(frames),
     });
   }
 
@@ -818,7 +881,7 @@ export class PeersDesk {
 
   /**
    * Whether a sender is admitted (rule 38): the other account of one of this account's test pairs, and from 1.6 a contact whose pin is neither moved nor
-   * changed, the same test as rule 43's openable. Each is admitted for `hello` alone, the one kind `KINDS` holds. Read by `#hidden` alone, so a contact
+   * changed, the same test as rule 43's openable. A test pair is admitted for `hello` alone (`#handle`). Read by `#hidden` alone, so a contact
    * changes what the flag says and not where it is read: a removed, moved or changed contact is handled as a stranger is, a blocked one as any blocked sender.
    * Both halves are read every time, and of the contact its state alone.
    */
@@ -862,7 +925,7 @@ export class PeersDesk {
       sender,
       changed,
     );
-    this.outbox.ended(account);
+    this.cards.removed([account]);
     this.#sql.exec("DELETE FROM peer_items WHERE sender = ?", sender);
     this.#sql.exec("UPDATE peer_seen SET charged = 0 WHERE sender = ? AND charged = 1", sender);
     const row = this.#sql.exec("SELECT day, charged FROM peer_senders WHERE account = ?", sender).toArray()[0];
@@ -911,11 +974,12 @@ export class PeersDesk {
 
   /**
    * What a pass would come to: every id taken from a sender whose items could be opened that no pass has reached yet, stored or not, so that a pass comes due for
-   * a sender's ids whether or not its envelopes were kept (rule 40). Read from what is kept of each sender, never from the stored envelopes.
+   * a sender's ids whether or not its envelopes were kept (rule 40). Read from what is kept of each sender, never from the stored envelopes. The contacts
+   * are named as a set so that only their ids are walked, and not those of every stranger.
    */
   #openableCount(now: number): number {
     const reached = this.#sql.exec(
-      "SELECT COUNT(*) AS n FROM peer_seen JOIN peer_contacts ON peer_contacts.account = peer_seen.sender WHERE peer_contacts.state IN ('ok', 'ahead') AND peer_seen.kept = 1 AND peer_seen.exp > ?",
+      "SELECT COUNT(*) AS n FROM peer_seen WHERE kept = 1 AND exp > ? AND sender IN (SELECT account FROM peer_contacts WHERE state IN ('ok', 'ahead'))",
       now,
     );
     return Number(reached.one().n) + this.#homeOpenable();
@@ -930,7 +994,7 @@ export class PeersDesk {
     const keys = this.#host.keys;
     return {
       send: keys.peersHeld() === undefined && (Math.abs(now - this.#sendAwaitedAt) <= SECRET_MS || this.outbox.waitsForSecret()),
-      open: keys.peersHeld(undefined, "open") === undefined && this.#openableCount(now) > 0,
+      open: this.#mayOpen() && keys.peersHeld(undefined, "open") === undefined && this.#openableCount(now) > 0,
     };
   }
 
@@ -1052,7 +1116,10 @@ export class PeersDesk {
       // The pin and its working copy are forgotten, and a relay's record of it; what the Sylo holds from that account stays unopened until its time runs out.
       this.#sql.exec("DELETE FROM peer_contacts WHERE account = ?", blob(account));
       this.#sql.exec("DELETE FROM peer_records WHERE account = ?", blob(account));
-      this.outbox.ended(account);
+      this.cards.removed([account]);
+      if (frame.forget === true) {
+        this.cards.forget(account);
+      }
       return undefined;
     }
     const pin = frame.pin === undefined ? undefined : decodeBase64url(frame.pin);
@@ -1332,10 +1399,10 @@ export class PeersDesk {
 
   /** A sender's counts as of `now`: the hour's calls, and the day's items when the day is still the one they were counted in. */
   #sender(account: Uint8Array, now: number): SenderRow {
-    const row = this.#sql.exec("SELECT calls, day, items, charged FROM peer_senders WHERE account = ?", blob(account)).toArray()[0];
+    const row = this.#sql.exec("SELECT calls, day, items, charged, taken FROM peer_senders WHERE account = ?", blob(account)).toArray()[0];
     const day = utcDay(now);
     if (row === undefined) {
-      return { known: false, calls: [], day, items: 0, charged: 0 };
+      return { known: false, calls: [], day, items: 0, charged: 0, taken: [] };
     }
     const today = Number(row.day) === day;
     return {
@@ -1344,18 +1411,20 @@ export class PeersDesk {
       day,
       items: today ? Number(row.items) : 0,
       charged: today ? Number(row.charged) : 0,
+      taken: numbers(row.taken).filter((at) => at > now - HOUR_MS),
     };
   }
 
   /** Writes a sender's row after a call that counted. The one place `heard` and `day` are written: a block, an unblock and a pass never come here. */
   #keepSender(account: Uint8Array, row: SenderRow, now: number): void {
     this.#sql.exec(
-      "INSERT OR REPLACE INTO peer_senders (account, calls, day, items, charged, heard) VALUES (?, ?, ?, ?, ?, ?)",
+      "INSERT OR REPLACE INTO peer_senders (account, calls, day, items, charged, taken, heard) VALUES (?, ?, ?, ?, ?, ?, ?)",
       blob(account),
       JSON.stringify(row.calls.slice(-HOUR_CALLS)),
       row.day,
       row.items,
       row.charged,
+      JSON.stringify(row.taken.slice(-ALERT_ITEMS)),
       now,
     );
   }
@@ -1371,6 +1440,7 @@ export class PeersDesk {
     this.#sql.exec("DELETE FROM peer_opened WHERE exp <= ?", now);
     this.#sql.exec("DELETE FROM peer_hellos WHERE opened <= ?", now - HELLOS_KEPT_MS);
     this.#sweepMarks(now);
+    this.cards.sweep(now);
     // A sender's counts are kept while they say anything: its calls of the hour, its day's items, or an id taken from it. The statement names no list and no
     // flag: an id lasts to its `exp` whether its envelope was stored or not, so how long a row lasts says nothing of a block (rule 40).
     this.#sql.exec(
@@ -1389,10 +1459,12 @@ export class PeersDesk {
   #senderView(from: Uint8Array, now: number, chain: SenderView["chain"]): SenderView {
     const sender = blob(from);
     const row = this.#sender(from, now);
-    // Every id taken from it counts as held, and as an envelope stored or that would be, until its `exp`, whatever became of it: no pass, opening or
-    // wait lowers either (rules 40 and 41, from a review of 1.6). So a sender's own counts move by its own calls and the clock alone.
-    const own = this.#sql.exec("SELECT COUNT(*) AS n FROM peer_seen WHERE sender = ? AND exp > ?", sender, now).one();
-    const count = (query: string, ...values: (ArrayBuffer | number)[]): number => Number(this.#sql.exec(query, ...values).one().n);
+    // Every id taken from it counts as held, with its envelope's bytes, until its `exp`, whatever became of it: no pass, opening or wait lowers either
+    // (rules 40 and 41, from a review of 1.6). So a sender's own counts move by its own calls and the clock alone.
+    const own = this.#sql.exec("SELECT COUNT(*) AS n, COALESCE(SUM(size), 0) AS bytes FROM peer_seen WHERE sender = ? AND exp > ?", sender, now).one();
+    const others = this.#sql
+      .exec("SELECT COUNT(*) AS n, COALESCE(SUM(size), 0) AS bytes FROM peer_seen WHERE charged = 1 AND sender != ? AND exp > ?", sender, now)
+      .one();
     return {
       production: this.#host.refusesRoute(),
       account: this.#host.keys.account,
@@ -1405,15 +1477,15 @@ export class PeersDesk {
         calls: row.calls,
         items: row.items,
         held: Number(own.n),
-        kept: Number(own.n),
+        heldBytes: Number(own.bytes),
         seen: (id) => this.#sql.exec("SELECT 1 FROM peer_seen WHERE sender = ? AND id = ? AND exp > ?", sender, blob(id), now).toArray().length > 0,
       },
       others: {
         items: Math.max(0, this.#totals(now).items - row.charged),
-        held: count("SELECT COUNT(*) AS n FROM peer_seen WHERE charged = 1 AND sender != ? AND exp > ?", sender, now),
-        stored: count("SELECT COUNT(*) AS n FROM peer_items WHERE sender != ?", sender),
+        held: Number(others.n),
+        heldBytes: Number(others.bytes),
       },
-      senders: count("SELECT COUNT(*) AS n FROM peer_senders"),
+      senders: Number(this.#sql.exec("SELECT COUNT(*) AS n FROM peer_senders").one().n),
     };
   }
 
@@ -1461,6 +1533,7 @@ export class PeersDesk {
       this.#reachHome(this.#host.now());
       this.#handSoon();
       this.#host.changed();
+      this.#host.alert(outcome.alerts);
     }
     return outcome.answer;
   }
@@ -1483,7 +1556,7 @@ export class PeersDesk {
    * The step itself, read and written with no wait between, the hard bounds of what is kept among its checks: puts that came side by side each see what the
    * one before wrote. `write` false only looks, for the one refetch of newer heads.
    */
-  #store(from: Uint8Array, envelope: Uint8Array, chain: SenderView["chain"], write: boolean): StoreOutcome {
+  #store(from: Uint8Array, envelope: Uint8Array, chain: SenderView["chain"], write: boolean): StoreOutcome & { readonly alerts: boolean } {
     const now = this.#host.now();
     return this.#host.storage.transactionSync(() => {
       this.#sweep(now);
@@ -1492,35 +1565,39 @@ export class PeersDesk {
       const decision = senderDecision(this.#senderView(from, now, chain), from, envelope, header, now);
       // The flag, read here and at no other step of a `peerPut`: whether the bytes are stored, and whether the item is charged to the shared totals.
       const outcome = applyFlag(decision, this.#hidden(from));
-      if (!write) {
-        return outcome;
-      }
       const row = this.#sender(from, now);
-      const taken = outcome.taken === undefined ? 0 : 1;
+      // Rule 46: an item that was stored, unless its sender is muted or had `ALERT_ITEMS` taken in the hour before it.
+      const muted = this.#listed("muted", from);
+      const alerts = outcome.keep && !muted && row.taken.length < ALERT_ITEMS;
+      if (!write) {
+        return { ...outcome, alerts };
+      }
+      const taken = outcome.taken === undefined ? [] : [now];
       if (outcome.taken !== undefined) {
         this.#keepTaken(from, outcome.taken, outcome, envelope, now);
       }
       if (outcome.counted) {
         const charged = row.charged + (outcome.charge ? 1 : 0);
-        this.#keepSender(from, { ...row, calls: [...row.calls, now], items: row.items + taken, charged }, now);
+        this.#keepSender(from, { ...row, calls: [...row.calls, now], items: row.items + taken.length, charged, taken: [...row.taken, ...taken] }, now);
       }
-      return outcome;
+      return { ...outcome, alerts };
     });
   }
 
   /**
-   * A new id taken from a sender: it is kept until its `exp`, counting as held and as stored until then, whichever way the flag stands and whatever a pass
+   * A new id taken from a sender: it is kept until its `exp`, counting as held with its size until then, whichever way the flag stands and whatever a pass
    * does with it; `held` is written 1 and read by nothing (the count is of the ids not past their `exp`), and `kept` 1 until a pass reaches it. The flag's two words are
    * applied here and nowhere else: `keep`, the envelope's bytes are stored; `charge`, the item is in the receiver's shared totals.
    */
   #keepTaken(from: Uint8Array, item: StoredItem, flag: Pick<StoreOutcome, "keep" | "charge">, envelope: Uint8Array, now: number): void {
     this.#sql.exec(
-      "INSERT OR REPLACE INTO peer_seen (sender, id, exp, kid, held, kept, charged) VALUES (?, ?, ?, ?, 1, 1, ?)",
+      "INSERT OR REPLACE INTO peer_seen (sender, id, exp, kid, held, kept, charged, size) VALUES (?, ?, ?, ?, 1, 1, ?, ?)",
       blob(from),
       blob(item.id),
       item.exp,
       blob(item.kid),
       flag.charge ? 1 : 0,
+      item.size,
     );
     if (flag.keep) {
       this.#keepItem(blob(from), item, envelope, now);
@@ -1819,9 +1896,19 @@ export class PeersDesk {
 
   // What the outbox sends by (rules 42 and 66): the same checks, cards and route, in the cloud and at home.
 
+  /** Whether this object sends for its account: never a relay, whose computer does, and nowhere the route is refused. */
+  sends(): boolean {
+    return this.#host.tunnel === undefined && !this.#host.refusesRoute() && (!("notHere" in this.#host.route) || this.#host.relay !== undefined);
+  }
+
+  /** Whether this contact's keys are found changed (rule 73): nothing passes until the two link again. */
+  changed(account: Uint8Array): boolean {
+    return this.#outboxContact(account) === "changed";
+  }
+
   #road(): OutboxRoad {
     return {
-      sends: () => this.#host.tunnel === undefined && !this.#host.refusesRoute() && (!("notHere" in this.#host.route) || this.#host.relay !== undefined),
+      sends: () => this.sends(),
       standing: () => this.#outboxStanding(),
       contact: (account) => this.#outboxContact(account),
       hasRecord: (account) => this.#hasContactRecord(account),
@@ -1942,8 +2029,8 @@ export class PeersDesk {
   }
 
   /**
-   * The relay's answer to a put. A code of rule 42's own checks but `not_available` is this side's own (rule 48); until the home spec has the relay say which
-   * answers are its own (`by`), every other is read as the receiver's route's.
+   * The relay's answer to a put. One the relay gave itself (`by`) is this side's own (rule 48), and so is a code of rule 42's own checks but `not_available`,
+   * which a relay from before it said so gives; every other is the receiver's route's.
    */
   async #outboxPutHome(relay: PeersRelay, account: Uint8Array, envelope: Uint8Array): Promise<PutSaid> {
     let left: boolean = true;
@@ -1953,7 +2040,7 @@ export class PeersDesk {
     if (said === undefined) {
       return left ? { answer: "busy" } : { answer: "own", wait: "while" };
     }
-    if (said.code !== undefined && OWN_CODES.includes(said.code)) {
+    if (said.by !== undefined || (said.code !== undefined && OWN_CODES.includes(said.code))) {
       return { answer: "own", wait: ownWait(said.code) };
     }
     switch (said.answer) {
@@ -2017,14 +2104,15 @@ export class PeersDesk {
   #reset(): void {
     this.#generation += 1;
     this.#using = 0;
+    this.#passOwed = undefined;
     this.#host.keys.dropPeers();
     this.#host.waiting();
   }
 
   /**
    * A sub-intent that names `peers` came, which only a full device's key signs, for the reason the device said (rule 67). One to open is the one moment this
-   * Sylo opens what it holds; one to send starts no pass, and is kept only for what can be sent. The outbox sends what waits under either. The secret is forgotten when its use ends, unless a send was
-   * just answered `no_keys` and is on its way, and at most a minute after it was released, whatever is under way.
+   * Sylo opens what it holds; one to send starts no pass, and is kept only for what can be sent. The outbox sends what waits under either. The secret is
+   * forgotten when its use ends, unless a send was just answered `no_keys` and is on its way, and at most a minute after it was released, whatever is under way.
    */
   keysCame(reason: PeersReason = "open"): Promise<void> {
     // A minute from this release, whichever came before: a second release within the minute is not forgotten at the first's end. Each sub-intent still ends
@@ -2043,12 +2131,48 @@ export class PeersDesk {
     if (reason === "send") {
       return sent.finally(() => this.#letGo(turn));
     }
+    if (!this.#mayOpen()) {
+      // The pass waits for the key, and the secret for the pass, a minute at the most (rule 43).
+      if (this.#passOwed !== undefined) {
+        this.#letGo(this.#passOwed);
+      }
+      this.#passOwed = turn;
+      return sent;
+    }
+    return this.#passUnder(turn, sent);
+  }
+
+  /** The keys of a session came, or the records were read back: what waited for either goes, a pass whose release came before them among it. */
+  recordsCame(): Promise<void> {
+    const turn = this.#passOwed;
+    const sent = this.outbox.run();
+    // What could not be opened without them is worth asking the secret for now.
+    this.#host.waiting();
+    this.cards.tell();
+    // What went while no key was held is let go of now.
+    this.cards.unlink();
+    if (turn === undefined || !this.#mayOpen()) {
+      return sent;
+    }
+    this.#passOwed = undefined;
+    return this.#passUnder(turn, sent);
+  }
+
+  #passUnder(turn: number, sent: Promise<void>): Promise<void> {
     // At home the pass opens what the relay handed (the home spec, rule 77); the relay decided what is reached when it reached each id.
     const pass = this.#passing.then(() => (this.#host.relay === undefined ? this.#pass() : this.#homePass()));
     this.#passing = pass.catch(() => undefined);
     return Promise.allSettled([pass, sent])
       .then(() => pass)
       .finally(() => this.#letGo(turn));
+  }
+
+  /**
+   * Whether a pass may run (rule 43): what it opens is kept in a record of the scope `core`, so with no key to seal one it reaches no id and opens nothing. Read
+   * from this Sylo's own keys and storage alone, so it is the same for every sender (rule 40).
+   */
+  #mayOpen(): boolean {
+    return this.#host.keys.holds("core") && !this.#host.owesRecords();
   }
 
   /** An envelope leaves the store, opened or dropped. Nothing of what is kept of its sender changes here: that was decided when a pass reached its id. */
@@ -2089,6 +2213,9 @@ export class PeersDesk {
    * a sender is shown it holds rests on neither.
    */
   async #pass(): Promise<void> {
+    if (!this.#mayOpen()) {
+      return;
+    }
     this.rotated();
     this.#sweep(this.#host.now());
     // One read of a sender's record a pass at the most, shared by its two halves.
@@ -2106,7 +2233,8 @@ export class PeersDesk {
     };
     // Whether the secret went before every id was looked at: a pass that was cut frees nothing it didn't reach.
     const cut = await this.#reachIds(ask);
-    const done = cut ? { opened: 0, dropped: 0, cut } : this.#openStored();
+    const after = await this.#host.newestSeq();
+    const done = cut ? { opened: 0, dropped: 0, cut } : this.#openStored(after);
     this.#host.log("peers.pass", { opened: done.opened, dropped: done.dropped, ...(done.cut ? { cut: true } : {}) });
     this.#host.changed();
   }
@@ -2196,9 +2324,11 @@ export class PeersDesk {
    * kept of its sender changes in none of them. It asks for no record and writes no contact: only the half that decides does, for every sender alike.
    */
   // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: rule 43's steps for one envelope, each where the rule puts it
-  #openStored(): { readonly opened: number; readonly dropped: number; readonly cut: boolean } {
+  #openStored(after: number): { readonly opened: number; readonly dropped: number; readonly cut: boolean } {
     const keys = this.#host.keys;
     let [opened, dropped] = [0, 0];
+    // The rows an answer or a withdrawal names are made again, and what the clock closed is closed.
+    this.outbox.tend();
     const rows = this.#sql
       .exec(
         `SELECT seq FROM peer_items WHERE NOT EXISTS
@@ -2206,7 +2336,7 @@ export class PeersDesk {
       )
       .toArray();
     for (const { seq } of rows) {
-      if (keys.peersHeld(undefined, "open") === undefined) {
+      if (keys.peersHeld(undefined, "open") === undefined || !this.#mayOpen()) {
         return { opened, dropped, cut: true };
       }
       const at = Number(seq);
@@ -2254,8 +2384,10 @@ export class PeersDesk {
         at: result.at,
         exp: result.exp,
         body: result.body,
+        signed: result.item,
+        stored: item.stored,
       };
-      if (this.#handle(came, () => this.#drop(at))) {
+      if (this.#handle(came, after, () => this.#drop(at))) {
         opened += 1;
       } else {
         dropped += 1;
@@ -2288,25 +2420,53 @@ export class PeersDesk {
   }
 
   /**
-   * An item that opened is handled as its kind says, and its envelope is deleted (rule 43, step 4). A kind this version doesn't admit from that sender, and a
-   * `hello` with any byte in it, are dropped and counted. Nothing of the signed item is kept, and nothing of it is handed to anything but this.
+   * An item that opened is handled as its kind says, and its envelope is deleted in the same step (rule 43, step 4), so an object that stops in between neither
+   * loses an item nor takes it twice. A kind this version doesn't admit from that sender, a `hello` with any byte in it and a body that says nothing rule 64 knows
+   * are dropped and counted. Nothing of the item is handed to anything but this.
    */
-  #handle(item: OpenedItem, done: () => void): boolean {
-    const now = this.#host.now();
-    const sender = blob(item.from);
+  #handle(item: OpenedItem, after: number, done: () => void): boolean {
     // Its own member of the table, never a name every object answers to. The flag's second and last reading: an item that opened from a sender that is no
     // longer admitted, or is blocked, is dropped here. The envelope leaves the store either way, and its id was reached when the pass reached it, before
     // its bytes were fetched, so nothing a sender is told moves.
-    const admitted = Object.hasOwn(KINDS, item.kind) && !this.#hidden(item.from);
-    if (!admitted || item.body.length > 0) {
-      done();
-      this.#countNotOpened(1);
-      this.#host.log("peers.open", { ok: false, code: admitted ? "hello_with_body" : "kind_not_admitted" });
-      return false;
+    const kind = Object.hasOwn(KINDS, item.kind) && !this.#hidden(item.from) ? KINDS[item.kind] : undefined;
+    // A test pair with no pin is admitted for `hello` alone (rule 38).
+    if (kind === undefined || (kind.body === "words" && !this.#openable(this.#contact(item.from)))) {
+      return this.#refuse("kind_not_admitted", done);
+    }
+    if (kind.body === "empty") {
+      return item.body.length > 0 ? this.#refuse("hello_with_body", done) : this.#hello(item, done);
+    }
+    const says = this.#host.keys.readPeerBody({ kind: item.kind, body: item.body });
+    if (!says.ok) {
+      return this.#refuse(says.code, done);
     }
     this.#host.storage.transactionSync(() => {
-      this.#sql.exec("INSERT OR REPLACE INTO peer_opened (sender, id, exp) VALUES (?, ?, ?)", sender, blob(item.id), item.exp);
-      this.#sql.exec("INSERT INTO peer_hellos (sender, id, at, opened) VALUES (?, ?, ?, ?)", sender, blob(item.id), item.at, now);
+      this.#noteOpened(item);
+      this.cards.opened({ ...item, says }, after);
+      done();
+    });
+    this.#host.log("peers.open", { ok: true });
+    return true;
+  }
+
+  #refuse(code: string, done: () => void): false {
+    this.#host.storage.transactionSync(() => {
+      done();
+      this.#countNotOpened(1);
+    });
+    this.#host.log("peers.open", { ok: false, code });
+    return false;
+  }
+
+  #noteOpened(item: OpenedItem): void {
+    this.#sql.exec("INSERT OR REPLACE INTO peer_opened (sender, id, exp) VALUES (?, ?, ?)", blob(item.from), blob(item.id), item.exp);
+  }
+
+  #hello(item: OpenedItem, done: () => void): true {
+    const now = this.#host.now();
+    this.#host.storage.transactionSync(() => {
+      this.#noteOpened(item);
+      this.#sql.exec("INSERT INTO peer_hellos (sender, id, at, opened) VALUES (?, ?, ?, ?)", blob(item.from), blob(item.id), item.at, now);
       this.#sql.exec("DELETE FROM peer_hellos WHERE seq NOT IN (SELECT seq FROM peer_hellos ORDER BY seq DESC LIMIT ?)", HELLOS_KEPT);
       done();
     });
@@ -2377,7 +2537,7 @@ export class PeersDesk {
       if (frame.type === "peer_ready") {
         this.#host.tunnel?.toHome({ type: "peer_card", id: frame.id, code: "busy" });
       } else if (frame.type === "peer_put") {
-        this.#host.tunnel?.toHome({ type: "peer_put_result", id: frame.id, answer: "busy" });
+        this.#host.tunnel?.toHome({ type: "peer_put_result", id: frame.id, answer: "busy", by: "relay" });
       } else if (frame.type === "peer_snapshot") {
         this.#dropStaged();
       }
@@ -3002,62 +3162,62 @@ export class PeersDesk {
         tunnel.toHome({ type: "peer_put_result", id, ...result });
       }
     };
+    // What the relay answers before it called the route is its own, and says so: the runtime's outbox must not take it for the receiver's (the people spec, rule 48).
+    const own = (code: string, given: "refused" | "busy" = "refused"): void => answer({ answer: given, by: "relay", code });
     const route = this.#host.route;
     if (this.#host.refusesRoute() || "notHere" in route) {
-      answer({ answer: "refused", code: "not_available" });
+      own("not_available");
       return;
     }
     const standing = await this.#standingCode();
     if (standing !== undefined) {
-      answer({ answer: "refused", code: standing });
+      own(standing);
       return;
     }
     const receiver = account32(to);
     if (receiver !== undefined && this.#contact(receiver) === undefined) {
-      answer({ answer: "refused", code: "no_contact" });
+      own("no_contact");
       return;
     }
-    const envelope = decodeBase64url(item);
-    const header = envelope === undefined || envelope.length > MAX_ENVELOPE_BYTES ? undefined : this.#host.keys.envelopeHeader(envelope);
-    const ctx = header?.ctx;
-    const own = this.#host.keys.account;
-    const itemId = ctx?.id;
-    if (
-      receiver === undefined ||
-      envelope === undefined ||
-      !(ctx?.from instanceof Uint8Array && sameBytes(ctx.from, own)) ||
-      !(ctx.to instanceof Uint8Array && sameBytes(ctx.to, receiver)) ||
-      !(itemId instanceof Uint8Array && itemId.length === 16)
-    ) {
-      answer({ answer: "refused", code: "bad_envelope" });
+    const put = receiver === undefined ? undefined : this.#ownEnvelope(receiver, item);
+    if (receiver === undefined || put === undefined) {
+      own("bad_envelope");
       return;
     }
-    const counted = this.#countPut(encodeBase64url(itemId));
+    const counted = this.#countPut(put.id);
     if (counted !== undefined) {
-      answer(counted);
+      own(counted, counted === "send_limit" ? "busy" : "refused");
       return;
     }
-    let put: PeerAnswer;
+    let said: PeerAnswer;
     try {
-      put = await route.put(own, receiver, envelope);
+      said = await route.put(this.#host.keys.account, receiver, put.envelope);
     } catch {
-      put = { answer: "busy" };
+      said = { answer: "busy" };
     }
-    answer(await this.#putResult(receiver, put));
+    answer(await this.#putResult(receiver, said));
+  }
+
+  /** The envelope a runtime asks to be put, with its item's id: none where it is not one from this account to `receiver`. */
+  #ownEnvelope(receiver: Uint8Array, item: string): { readonly envelope: Uint8Array; readonly id: string } | undefined {
+    const envelope = decodeBase64url(item);
+    const ctx = envelope === undefined || envelope.length > MAX_ENVELOPE_BYTES ? undefined : this.#host.keys.envelopeHeader(envelope)?.ctx;
+    const fits = ctx?.from instanceof Uint8Array && sameBytes(ctx.from, this.#host.keys.account) && ctx.to instanceof Uint8Array && sameBytes(ctx.to, receiver);
+    return envelope !== undefined && fits && ctx.id instanceof Uint8Array && ctx.id.length === 16 ? { envelope, id: encodeBase64url(ctx.id) } : undefined;
   }
 
   /** The day's reach and calls where they are raised (rule 42, step 3): a new id counts once, every call counts. A refusal, or nothing. */
-  #countPut(id: string): Omit<PeerPutResultFrame, "type" | "id"> | undefined {
+  #countPut(id: string): "reach_limit" | "send_limit" | undefined {
     const now = this.#host.now();
     const reach = this.#reach(now);
     const kept = this.#kv.get(REACH_IDS_KEY) as { day?: unknown; ids?: unknown } | undefined;
     const ids = kept?.day === reach.day && Array.isArray(kept.ids) ? kept.ids.filter((each): each is string => typeof each === "string") : [];
     const fresh = !ids.includes(id);
     if (fresh && reach.items >= REACH_ITEMS) {
-      return { answer: "refused", code: "reach_limit" };
+      return "reach_limit";
     }
     if (reach.calls >= REACH_CALLS) {
-      return { answer: "busy", code: "send_limit" };
+      return "send_limit";
     }
     this.#host.storage.transactionSync(() => {
       this.#kv.put(REACH_KEY, { ...reach, items: reach.items + (fresh ? 1 : 0), calls: reach.calls + 1 });
@@ -3124,8 +3284,8 @@ export class PeersDesk {
           this.#sql.exec("DELETE FROM peer_told_blocks");
           for (const account of told) {
             this.#sql.exec("INSERT OR IGNORE INTO peer_told_blocks (account) VALUES (?)", blob(account));
-            this.outbox.ended(account);
           }
+          this.cards.removed(told);
         });
       }
     }
@@ -3236,7 +3396,7 @@ export class PeersDesk {
       this.#host.changed();
       return;
     }
-    this.#openHanded();
+    this.#openHanded(await this.#host.newestSeq());
   }
 
   /**
@@ -3336,7 +3496,7 @@ export class PeersDesk {
   /** At home, the opening pass a release starts: what the relay handed, oldest first, while the secret is held. */
   async #homePass(): Promise<void> {
     this.rotated();
-    this.#openHanded();
+    this.#openHanded(await this.#host.newestSeq());
   }
 
   /**
@@ -3344,12 +3504,16 @@ export class PeersDesk {
    * `changed`; one sealed to an epoch whose secret can't be had now waits, unanswered, for a release that names it.
    */
   // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: rule 43's steps for one handed envelope, each where the rule puts it
-  #openHanded(): void {
+  #openHanded(after: number): void {
     const keys = this.#host.keys;
+    if (!this.#mayOpen()) {
+      return;
+    }
+    this.outbox.tend();
     let [opened, dropped] = [0, 0];
     const items = [...this.#handed.values()].sort((a, b) => a.stored - b.stored);
     for (const item of items) {
-      if (keys.peersHeld(undefined, "open") === undefined) {
+      if (keys.peersHeld(undefined, "open") === undefined || !this.#mayOpen()) {
         break;
       }
       const key = handedKey(item.from, item.id);
@@ -3402,8 +3566,10 @@ export class PeersDesk {
         at: result.at,
         exp: result.exp,
         body: result.body,
+        signed: result.item,
+        stored: item.stored,
       };
-      const handled = this.#handle(came, () => undefined);
+      const handled = this.#handle(came, after, () => undefined);
       ack(handled ? "opened" : "dropped");
       [opened, dropped] = handled ? [opened + 1, dropped] : [opened, dropped + 1];
     }

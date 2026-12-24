@@ -30,9 +30,14 @@ export const PEER_TABLES = [
   "peer_cards",
   "peer_outbox",
   "peer_waits",
+  "peer_withdrawn",
+  "peer_forgotten",
 ] as const;
 /** The prefix of the desk's keys: the object's own too (`OWN_KEY_PREFIXES`, package.ts). */
 export const PEER_KEY_PREFIX = "peers.";
+
+/** Set once no to-do or reminder holds a card's id any more (peers-cards.ts), so that one who has no cards doesn't have the lists opened at every session. */
+export const UNLINKED_KEY = `${PEER_KEY_PREFIX}unlinked`;
 
 /** The longest envelope taken (rule 37). */
 export const MAX_ENVELOPE_BYTES = 65_536;
@@ -40,24 +45,20 @@ export const MAX_ENVELOPE_BYTES = 65_536;
 export const HOUR_CALLS = 120;
 export const HOUR_MS = 3_600_000;
 export const DAY_MS = 86_400_000;
-/** The most items one sender has stored in a UTC day, and held at once (rule 41). */
+/** The most items one sender has stored in a UTC day, and held at once with their bytes (rule 41): 270 is its 30 a day over the 9 UTC days an id can touch. */
 export const SENDER_DAY_ITEMS = 30;
-export const SENDER_HELD_ITEMS = 100;
-/** The most items everyone together has stored in a UTC day, and held at once (rule 41). */
+export const SENDER_HELD_ITEMS = 270;
+export const SENDER_HELD_BYTES = 6_553_600;
+/** The most items everyone together has stored in a UTC day, and held at once with their bytes (rule 41): 2700 is the 300 a day over 9 UTC days. */
 export const DAY_ITEMS = 300;
-export const HELD_ITEMS = 500;
+export const HELD_ITEMS = 2700;
+export const HELD_BYTES = 65_536_000;
 /** How far an item's `exp` may be past its `at` (rule 39, step 6): 7 days. */
 export const MAX_LIFE_MS = 604_800_000;
 /** How far ahead of the Sylo's clock an item's `at` may be (rule 39, step 6). */
 export const AT_AHEAD_MS = 300_000;
 /** How far from the Sylo's clock, before or after, an epoch may be current and still be taken (rule 39, step 7). */
 export const TAKEABLE_SLACK_MS = 120_000;
-/**
- * The most envelopes stored in all (rule 41): 1000, which is at most 65536000 bytes. A sender reads it as the others' plus its own ids not past their `exp`,
- * which include every envelope of its own that is stored, so it is hard; and since every id counts as held until its `exp` (from people 1.6), the 500 held
- * comes first: it stands as a bound, not as the check that decides.
- */
-export const MAX_STORED_ITEMS = 1000;
 /** The most senders whose counts are kept at once (rule 41). */
 export const MAX_SENDERS = 8192;
 
@@ -105,8 +106,8 @@ export interface SenderState {
    * sender whose items are opened and one whose never are (rule 40, from a review of 1.6).
    */
   readonly held: number;
-  /** Its envelopes that are stored now, or would be: the same ids, each counted until its `exp` whether it was opened, dropped or stored at all. */
-  readonly kept: number;
+  /** The bytes of the same ids' envelopes, stored or not. An id taken before sizes were kept counts 0. */
+  readonly heldBytes: number;
   /** Whether `(from, id)` was taken before and its `exp` hasn't passed. */
   seen(id: Uint8Array): boolean;
 }
@@ -120,8 +121,8 @@ export interface OthersTotals {
   readonly items: number;
   /** Items everyone else holds that count toward the held total: those charged to the receiver and not past their `exp`, opened or not. */
   readonly held: number;
-  /** Envelopes stored for everyone else. */
-  readonly stored: number;
+  /** The bytes of those same items. */
+  readonly heldBytes: number;
 }
 
 /** What `senderDecision` is given. It has no member that says whether the sender is blocked or admitted, and must never get one (peers-flag.guard.test.ts). */
@@ -155,11 +156,10 @@ export interface StoredItem {
   readonly kid: Uint8Array;
 }
 
-/** The check that answered, for a test to name: the four shared ones are where one sender's answer can depend on another's items (rule 40's residue). */
+/** The check that answered, for a test to name: the shared ones are where one sender's answer can depend on another's items (rule 40's residue). */
 export type StoreCheck =
   | "production"
   | "chain"
-  | "stored_total"
   | "sender_table"
   | "hour"
   | "size"
@@ -168,12 +168,14 @@ export type StoreCheck =
   | "seen"
   | "sender_day"
   | "sender_held"
+  | "sender_bytes"
   | "day_total"
   | "held_total"
+  | "bytes_total"
   | "taken";
 
 /** The checks that read what other senders charged. */
-export const SHARED_CHECKS: readonly StoreCheck[] = Object.freeze(["stored_total", "sender_table", "day_total", "held_total"] as const);
+export const SHARED_CHECKS: readonly StoreCheck[] = Object.freeze(["sender_table", "day_total", "held_total", "bytes_total"] as const);
 
 /** What the sender is answered, and what is kept of the call for that sender: all of it decided with no word of a block or of admission. */
 export interface SenderDecision {
@@ -191,7 +193,7 @@ export interface SenderDecision {
 export interface StoreOutcome extends SenderDecision {
   /** Whether the envelope's bytes are stored: only for an id that was taken, from a sender that is admitted and not blocked. */
   readonly keep: boolean;
-  /** Whether the item is charged to the receiver's shared totals: the day's total, the held total and the stored envelopes. The same condition as `keep`. */
+  /** Whether the item is charged to the receiver's shared totals: the day's total and the held total, its bytes with it. The same condition as `keep`. */
   readonly charge: boolean;
 }
 
@@ -301,11 +303,7 @@ export function senderDecision(view: SenderView, from: Uint8Array, envelope: Uin
   if (view.chain !== "held") {
     return plain({ answer: view.chain === "deleted" ? "gone" : "busy" }, "chain", false);
   }
-  // The hard bounds of what is kept (rule 41), before anything is counted: the envelopes stored, which a sender reads as everyone else's plus its own, stored
-  // or not, and the senders counts are kept for.
-  if (others.stored + sender.kept >= MAX_STORED_ITEMS) {
-    return plain({ answer: "busy" }, "stored_total", false);
-  }
+  // The hard bound of the senders counts are kept for (rule 41), before anything is counted.
   if (!sender.known && view.senders >= MAX_SENDERS) {
     return plain({ answer: "busy" }, "sender_table", false);
   }
@@ -348,6 +346,13 @@ export function senderDecision(view: SenderView, from: Uint8Array, envelope: Uin
   }
   if (others.held + sender.held >= HELD_ITEMS) {
     return plain({ answer: "busy" }, "held_total", true);
+  }
+  // The bytes: the item's own size with what is held. At the bound it is taken, and a shorter one may be where a longer one was not.
+  if (sender.heldBytes + envelope.length > SENDER_HELD_BYTES) {
+    return plain({ answer: "busy" }, "sender_bytes", true);
+  }
+  if (others.heldBytes + sender.heldBytes + envelope.length > HELD_BYTES) {
+    return plain({ answer: "busy" }, "bytes_total", true);
   }
   const taken: StoredItem = { id: context.id, at: context.at, exp: context.exp, size: envelope.length, kid: header.kid };
   return { answer: { answer: "held" }, check: "taken", counted: true, unknownKid: false, taken };

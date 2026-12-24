@@ -1,5 +1,5 @@
 // Searching the older chats while diagnostic traces are on (client protocol, rule 649), in workerd: the traces' cutoff covers only the latest
-// messages a turn is given, so a search that hands the model an older message that may quote a sensitive fact marks the turn as having read one.
+// messages a turn is given, so a search that hands the model an older message that may quote a sensitive fact marks the turn as having read one, and one of work that read Personal Info covers its trace.
 
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -115,6 +115,13 @@ describe("searching older chats with diagnostic traces on", { timeout: 30_000 },
     // The conversation is short, so the latest messages cover it all; the mark sits on the first message alone, which only the search reaches.
     await runInDurableObject(stub, (_instance, state) => state.storage.kv.put("debug_mode.tainted", [1]));
     expect(await searched(device, stub)).toHaveLength(1);
+  });
+
+  it("covers the turn's trace as one that read Personal Info when the message found is of work that did, and doesn't mark it", async () => {
+    const { device, stub } = await opened();
+    await runInDurableObject(stub, (_instance, state) => state.storage.kv.put("debug_mode.details-replies", [1]));
+    expect(await searched(device, stub)).toEqual([]);
+    expect(await runInDurableObject(stub, (_instance, state) => state.storage.kv.get("debug_mode.details-work"))).toHaveLength(1);
   });
 
   it("leaves the turn unmarked when the message found is later than every marked one", async () => {

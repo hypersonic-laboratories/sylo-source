@@ -19,11 +19,12 @@ import { HOME_SPEC_MINOR, type PeerItemFrame, type ToHomeFrame } from "./home/fr
 import { HomePerson, openTunnel, type Runtime, seedRelay } from "./home/test-home.ts";
 import type { PeerAnswer } from "./peer-store.ts";
 import { HANDED_AT_ONCE, PeersDesk } from "./peers.ts";
+import { ALERT_WINDOW_MS } from "./peers-alert.ts";
 import { syloStub } from "./sylo.ts";
 import { SyloKeys } from "./sylo-keys.ts";
 import { TEST_BACKEND_URL, TestBackend } from "./test-backend.ts";
 import { connect, type Device } from "./test-device.ts";
-import { PeerPerson, testBuild } from "./test-peers.ts";
+import { noLists, PeerPerson, testBuild } from "./test-peers.ts";
 
 const b64 = encodeBase64url;
 const SCOPES = ["connectors", "conversation", "core", "peers"] as const;
@@ -112,7 +113,15 @@ async function computer(ben: World["ben"], storage: DurableObjectStorage, run: (
     rekey: () => undefined,
     waiting: () => undefined,
     wake: () => undefined,
+    tellCards: () => undefined,
+    lists: noLists,
+    newestSeq: async () => 0,
+    sent: () => undefined,
+    owesRecords: () => false,
     changed: () => undefined,
+    alert: () => {
+      throw new Error("the runtime asked for an alert");
+    },
     came: (item) => {
       came.push(item.id);
     },
@@ -144,13 +153,16 @@ async function computer(ben: World["ben"], storage: DurableObjectStorage, run: (
 
 /** A `peers` secret released to the computer's keys, as Ben's phone signs a sub-intent for its Sylo. */
 async function release(keys: SyloKeys, who: PeerPerson): Promise<void> {
-  const frame = who.peersIntent(keys.activationKey);
-  const opened = await keys.openSession(
-    decodeBase64url(frame.intent) ?? new Uint8Array(),
-    decodeBase64url(frame.sealedKeys) ?? new Uint8Array(),
-    async () => who.person.heads,
-  );
-  expect(opened.ok).toBe(true);
+  // The session's keys first, where none are held: a pass runs only while `core` is held (rule 43).
+  const frames = [...(keys.holds("core") ? [] : [who.person.session(keys.activationKey)]), who.peersIntent(keys.activationKey)];
+  for (const frame of frames) {
+    const opened = await keys.openSession(
+      decodeBase64url(frame.intent) ?? new Uint8Array(),
+      decodeBase64url(frame.sealedKeys) ?? new Uint8Array(),
+      async () => who.person.heads,
+    );
+    expect(opened).toMatchObject({ ok: true });
+  }
 }
 
 /** A full device of `who` online at their cloud Sylo, saying `contacts`, its session's keys held. */
@@ -203,7 +215,8 @@ const idOf = (keys: SyloKeys, frame: PeerItemFrame): string => b64(keys.envelope
 
 describe.skipIf(testBuild() === undefined)("a hello between a Sylo in the cloud and one on the person's computer", { timeout: 300_000 }, () => {
   it("goes from Ana's cloud Sylo through Ben's relay to his computer, which opens it once; a block changes nothing Ana is told", async () => {
-    const { ana, ben, cat } = await world();
+    const { backend, ana, ben, cat } = await world();
+    const alerts = (): unknown[] => backend.notified.filter((each) => each.account === ben.id).map((each) => each.body);
     const scratch = syloStub(env, `${b64(crypto.getRandomValues(new Uint8Array(32)))}.main`);
     await runInDurableObject(scratch, async (_instance, state) => {
       await computer(ben, state.storage, async (home) => {
@@ -236,6 +249,8 @@ describe.skipIf(testBuild() === undefined)("a hello between a Sylo in the cloud 
         await release(home.keys, ben);
         await home.desk.keysCame();
         expect(home.came).toEqual([sent.id]);
+        // The relay asks for the alert, by its kind alone, and the computer for none.
+        await vi.waitFor(() => expect(alerts()).toEqual([{ kind: "people" }]), 6000);
         // Its answer reaches the relay, which lets the envelope go: nothing of it is kept at the edge after it opened.
         await vi.waitFor(async () => expect(await relayRows(ben, "SELECT * FROM peer_items")).toEqual([]));
         // Handed again (a relay that replays it): opened once all the same.
@@ -248,9 +263,10 @@ describe.skipIf(testBuild() === undefined)("a hello between a Sylo in the cloud 
         await vi.waitFor(async () => expect(await relayRows(ben, "SELECT account FROM peer_lists WHERE list = 'blocked'")).toHaveLength(1));
         const blocked = await hello(sender, ana, ben, "h2");
         expect(blocked).toMatchObject({ result: sent.result, to: ben.id });
-        await new Promise((resolve) => setTimeout(resolve, 300));
+        await new Promise((resolve) => setTimeout(resolve, ALERT_WINDOW_MS + 300));
         await home.pump();
         expect(home.items).toHaveLength(1);
+        expect(alerts()).toHaveLength(1);
         expect(await relayRows(ben, "SELECT * FROM peer_items")).toEqual([]);
         // And Ana's ids are kept alike, the blocked one's as the other's: reached, and held to their `exp`.
         expect(await relayRows(ben, "SELECT held, kept FROM peer_seen ORDER BY seq")).toEqual([
@@ -305,6 +321,47 @@ describe.skipIf(testBuild() === undefined)("a hello between a Sylo in the cloud 
         expect(await relayRows(ben, "SELECT * FROM peer_items")).toEqual([]);
         // The first was charged to Ben as an admitted sender's item, the second as nothing.
         expect((await relayRows(ben, "SELECT charged FROM peer_seen ORDER BY seq")).map((row) => row.charged)).toEqual([1, 0]);
+        sender.device.close();
+      });
+    });
+  });
+
+  it("opens a request into a card on the computer alone, and its answer goes back through the relay to Ana's Sylo", async () => {
+    const { ana, ben } = await world(true);
+    const scratch = syloStub(env, `${b64(crypto.getRandomValues(new Uint8Array(32)))}.main`);
+    await runInDurableObject(scratch, async (_instance, state) => {
+      await computer(ben, state.storage, async (home) => {
+        const pin = ben.pinFor(ana, cardOf(ana));
+        await home.desk.set({ type: "contacts_set", requestId: "p", list: "contacts", op: "add", account: ana.id, pin: b64(pin) });
+        await vi.waitFor(async () => expect(await relayRows(ben, "SELECT * FROM peer_contacts")).toHaveLength(1));
+        const sender = await online(ana);
+        const pinned = { type: "contacts_set", requestId: "a", list: "contacts", op: "add", account: ben.id, pin: b64(ana.pinFor(ben, cardOf(ben))) } as const;
+        expect(await asked(sender.device, pinned, "contacts_result")).toMatchObject({ ok: true });
+        const written = ana.person.crypto.writeItemBody({ kind: "request", members: { text: "Bring the marimba" } });
+        const at = Date.now();
+        const envelope = ana.seal({
+          to: ben.account,
+          card: cardOf(ben),
+          kind: "request",
+          body: written.ok ? written.body : new Uint8Array(),
+          at,
+          exp: at + 604_800_000,
+        });
+        expect(await put(ben, ana.account, envelope)).toEqual({ answer: "held" });
+        await vi.waitFor(() => expect(home.items).toHaveLength(1));
+        await release(home.keys, ben);
+        await home.desk.keysCame();
+        const card = () => home.desk.cards.page()?.find((frame) => frame.type === "request_card");
+        expect(card()).toMatchObject({ way: "in", state: "open", text: "Bring the marimba", account: ana.id });
+        await vi.waitFor(async () => expect(await relayRows(ben, "SELECT * FROM peer_items")).toEqual([]));
+        expect(await relayRows(ben, "SELECT * FROM people_items")).toEqual([]);
+        expect(await home.desk.cards.act({ type: "request_act", opId: "op-1", id: card()?.id ?? "", act: "reply", text: "I will" })).toMatchObject({
+          ok: true,
+        });
+        await release(home.keys, ben);
+        await home.desk.keysCame();
+        await vi.waitFor(async () => expect(await relayRows(ana, "SELECT * FROM peer_items")).toHaveLength(1));
+        await vi.waitFor(() => expect(card()).toMatchObject({ state: "answered", answer: { long: true, state: "sent" } }));
         sender.device.close();
       });
     });

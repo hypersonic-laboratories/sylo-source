@@ -77,6 +77,8 @@ export const RERUN_READS: ReadonlySet<string> = new Set([
   "note subjects",
   "page list",
   "page read",
+  "people inbox",
+  "people list",
   "remind list",
   "remote list",
   "remote read",

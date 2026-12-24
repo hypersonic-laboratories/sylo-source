@@ -2682,6 +2682,10 @@ msgstr "Cambios"
 msgid "Changes in {left} s"
 msgstr "Cambia en {left} s"
 
+#: src/features/unlock-log/copy.ts
+msgid "Changes only this device, and reads your log again"
+msgstr "Solo cambia este dispositivo y vuelve a leer tu registro"
+
 #: src/features/vault/parts.tsx
 msgid "Changing now"
 msgstr "Cambiando ahora"
@@ -4582,6 +4586,14 @@ msgstr "Invitado (solo Code)"
 #: src/features/settings/data/download-view.ts
 msgid "Handed to the app you picked. The file isn’t encrypted: keep it somewhere safe."
 msgstr "Entregado a la app que elegiste. El archivo no está cifrado: guárdalo en un lugar seguro."
+
+#: src/features/unlock-log/copy.ts
+msgid "Hash held here"
+msgstr "Hash guardado aquí"
+
+#: src/features/unlock-log/copy.ts
+msgid "Hash in your log"
+msgstr "Hash en tu registro"
 
 #: src/features/onboarding/egg/words.ts
 msgid "Hatch"
@@ -10212,6 +10224,10 @@ msgstr "Estas palabras no coinciden con tu cuenta. Revisa cada palabra y su orde
 msgid "These words weren't saved to your account, so they won't work. Cross out anything you wrote, then make new ones."
 msgstr "Estas palabras no se guardaron en tu cuenta, así que no funcionarán. Tacha lo que hayas escrito y crea palabras nuevas."
 
+#: src/features/unlock-log/copy.ts
+msgid "They weren't set aside. Try again."
+msgstr "No se dejaron a un lado. Inténtalo de nuevo."
+
 #: src/features/onboarding/guide/Guide.tsx
 msgid "Things to set up"
 msgstr "Cosas por configurar"
@@ -10322,6 +10338,10 @@ msgstr "Esta versión aún no permite iniciar sesión."
 #: src/features/onboarding/connect/view.ts
 msgid "This can’t be connected from here yet."
 msgstr "Todavía no se puede conectar desde aquí."
+
+#: src/features/unlock-log/copy.ts
+msgid "This can't be undone."
+msgstr "Esto no se puede deshacer."
 
 #: src/features/vault/useSecret.ts
 msgid "This card isn’t in your Vault anymore."

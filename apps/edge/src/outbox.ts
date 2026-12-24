@@ -11,10 +11,12 @@
 // same key, holding the note or the page as it is now, so the backend applies one body or the other and the words taken back are not posted
 // after they were. Nor is one that carries a
 // message whose thread was erased since: its body is made again under the same key without that message, and the message's delete follows.
+// A changeset holds one lane's records alone, those the intent it is posted under names (rule 62): the conversation and `core` under the session's, `files` under one that
+// names it. Each lane keeps its own order and its own changeset, so one that waits for its intent, or that the backend holds, holds up no other.
 import { MAX_CHANGESET_BYTES } from "@sylo/protocol/api/routes";
 import { encodeBase64url } from "@sylo/protocol/base64url";
 import { type Log, logEvent } from "./log.ts";
-import { changesetBody, type Outbox, type OutboxBatch, type Refused, SealedStoreLocked } from "./sealed-store.ts";
+import { changesetBody, type Outbox, type OutboxBatch, type OutboxLane, type Refused, SealedStoreLocked } from "./sealed-store.ts";
 import type { BackendAnswer, Conflict } from "./sylo-backend.ts";
 import { SealedOpenFailed } from "./sylo-keys.ts";
 
@@ -53,16 +55,16 @@ const RETRIED: readonly string[] = Object.freeze([
 
 export type PostChangeset = (body: Uint8Array) => Promise<BackendAnswer<unknown>>;
 
-/** What a send left: nothing waiting, a changeset held for a later try, or more waiting than one call may send. */
+/** What a send left of its lane: nothing waiting, a changeset held for a later try, or more waiting than one call may send. */
 export type OutboxOutcome = "drained" | "held" | "more";
 
 /**
- * Sends what waits in the outbox, the changeset made earlier first. Returns once it's empty, a refusal says try later, or it has sent enough.
+ * Sends what waits in one lane of the outbox, the changeset made earlier first, with `post` under an intent that names the lane's scopes. Returns once it's empty, a refusal says try later, or it has sent enough.
  * `log` takes its events: Workers Logs and your Sylo's record (client protocol, rule 166).
  */
-export async function sendOutbox(outbox: Outbox, post: PostChangeset, log: Log = logEvent): Promise<OutboxOutcome> {
+export async function sendOutbox(outbox: Outbox, post: PostChangeset, log: Log = logEvent, lane: OutboxLane = "session"): Promise<OutboxOutcome> {
   for (let sent = 0; sent < MAX_BATCHES; sent++) {
-    const batch = outbox.batch() ?? makeBatch(outbox);
+    const batch = outbox.batch(lane) ?? makeBatch(outbox, lane);
     if (batch === undefined) {
       return "drained";
     }
@@ -70,7 +72,7 @@ export async function sendOutbox(outbox: Outbox, post: PostChangeset, log: Log =
       return "held";
     }
   }
-  return outbox.pending() === 0 ? "drained" : "more";
+  return outbox.pending(lane) === 0 ? "drained" : "more";
 }
 
 /** Takes the backend's answer to a changeset. False when the changeset, or a change of it, waits for a later try. */
@@ -189,10 +191,10 @@ function dropConflicts(outbox: Outbox, batch: OutboxBatch, conflicts: readonly C
   return refused;
 }
 
-/** A new changeset of the oldest changes, kept with its key before it is first sent; undefined when nothing waits. */
-function makeBatch(outbox: Outbox): OutboxBatch | undefined {
+/** A new changeset of the lane's oldest changes, kept with its key before it is first sent; undefined when nothing waits. */
+function makeBatch(outbox: Outbox, lane: OutboxLane): OutboxBatch | undefined {
   // Base64url makes each envelope a third larger, and the route's body limit is 6 MiB: 4 MiB of envelopes fits with room for the rest.
-  const changes = outbox.next(MAX_CHANGES, MAX_CHANGESET_BYTES);
+  const changes = outbox.next(MAX_CHANGES, MAX_CHANGESET_BYTES, lane);
   if (changes.length === 0) {
     return undefined;
   }

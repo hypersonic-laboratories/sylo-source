@@ -10878,6 +10878,7 @@ def adopt_pod_login(inputs: dict[str, Value]) -> dict[str, Value]:
         raise Refused("wrong_item", "a pod copy that names another item or version")
     if copy.get("ext", {}).get("made") != "pod":
         raise Refused("not_made", "a pod copy that doesn't say pod in ext.made")
+    invalid(copy["version"] == 1 and len(copy["origins"]) == 1 and copy["never"] == [], "a made copy has version 1, one origin and no host in never")
     item: dict[str, Value] = {"v": 1, "type": "vault-item", "schema": 1, "kind": "login", "account": copy["account"], "item": inputs["id"], "version": 1,
                               "at": inputs["now"], "origins": copy["origins"]}
     for name in ("username", "password"):
@@ -21244,7 +21245,7 @@ def open_peer_item(inputs: dict[str, Value]) -> dict[str, Value]:
         raise Refused("bad_signature", "the item's signature doesn't verify under its epoch's card")
     if inputs["now"] >= item["exp"]:
         raise Refused("expired", "at or after the item's exp")
-    return {name: item[name] for name in ("from", "id", "kind", "at", "exp", "body")}
+    return {**{name: item[name] for name in ("from", "id", "kind", "at", "exp", "body")}, "item": plaintext}
 
 
 def check_peer_item(inputs: dict[str, Value]) -> dict[str, Value]:

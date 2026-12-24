@@ -6668,6 +6668,20 @@
       "error": "invalid_args"
     },
     {
+      "id": "check-computer-edit",
+      "description": "An edit names a file and the text that takes another's place, line breaks and all (rule 212, minor 50)",
+      "operation": "check_args",
+      "inputs": { "op": "computer_put", "args": { "name": "app/main.py", "before": "port = 1\n", "after": "" } },
+      "expected": { "accepted": true }
+    },
+    {
+      "id": "check-computer-edit-nothing",
+      "description": "An edit replaces some text",
+      "operation": "check_args",
+      "inputs": { "op": "computer_put", "args": { "name": "app/main.py", "before": "", "after": "x" } },
+      "error": "invalid_args"
+    },
+    {
       "id": "check-computer-file",
       "description": "computer_file names a path from ~/Sylo (rule 165)",
       "operation": "check_args",

@@ -34,6 +34,33 @@ export const CARGO_LOCK = lockPath(CRYPTO_WORKSPACE);
 // Exact crate@version entries let in before the release age, each with why; removed once the version is old enough. crypto/'s section; each
 // workspace names its own (CargoWorkspace.ageExclude).
 export const CARGO_AGE_EXCLUDE = CRYPTO_WORKSPACE.ageExclude;
+// The programs the browser box's image downloads by version and SHA-256, which no lockfile holds. Its build checks each file's hash; here each
+// version must be past the release age, and so must each file, as a release's files can be replaced under a version that was published long ago.
+export const BOX_IMAGE = "apps/browser/image/Dockerfile";
+export interface BoxProgram {
+  /** The Dockerfile's argument that pins the version. */
+  readonly versionArg: string;
+  /** The npm package its vendor publishes each version under, at the same time: npm's registry says when, with no token or rate limit. */
+  readonly npm: string;
+  /** Every file the image downloads for that version, on each architecture. */
+  readonly files: (version: string) => readonly string[];
+}
+export const BOX_PROGRAMS: readonly BoxProgram[] = [
+  {
+    versionArg: "CLAUDE_CODE_VERSION",
+    npm: "@anthropic-ai/claude-code",
+    files: (version) => ["linux-x64", "linux-arm64"].map((arch) => `https://downloads.claude.ai/claude-code-releases/${version}/${arch}/claude`),
+  },
+  {
+    versionArg: "CODEX_VERSION",
+    npm: "@openai/codex",
+    files: (version) =>
+      ["codex", "bwrap"].flatMap((program) =>
+        ["x86_64", "aarch64"].map((arch) => `https://github.com/openai/codex/releases/download/rust-v${version}/${program}-${arch}-unknown-linux-musl.tar.gz`),
+      ),
+  },
+];
+const NPM_REGISTRY = "https://registry.npmjs.org/";
 const CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index";
 const SPARSE_INDEX = "https://index.crates.io/";
 
@@ -78,10 +105,13 @@ const CARGO_LOCK_DEPENDENCY = /^ "[A-Za-z0-9_-]+(?: [0-9A-Za-z.+-]+)?(?: \([^()"
 const WORKSPACE_MEMBERS = /^members = \[(?:"[a-z0-9_-]+"(?:, "[a-z0-9_-]+")*)?\]$/;
 const PACKAGE_NAME = /^name = "([a-z0-9_-]+)"$/;
 const CRATE_AT_VERSION = /^[A-Za-z0-9_-]+@\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?$/;
+const EXACT_VERSION = /^\d+\.\d+\.\d+$/;
 const RELEASE_AGE = /^minimumReleaseAge:\s*(\d+)\s*(?:#.*)?$/;
 const MS_PER_MINUTE = 60_000;
-// Waits before the second and third tries of an index request; a request is tried once more than there are waits.
+// Waits before the later tries of a request; a request is tried once more than there are waits.
 const INDEX_RETRY_DELAYS_MS: readonly number[] = [1_000, 4_000, 10_000];
+// The same for the box's programs: GitHub's downloads answer 504 for minutes at a time, so these wait about 4 minutes in all.
+const BOX_RETRY_DELAYS_MS: readonly number[] = [1_000, 4_000, 15_000, 30_000, 60_000, 120_000];
 const INDEX_TIMEOUT_MS = 30_000;
 // Requests in flight at once: some 650 crates fetched all at once can exhaust a runner's sockets or trip the CDN, and then every fetch fails.
 const INDEX_CONCURRENCY = 16;
@@ -584,15 +614,19 @@ export async function releaseAgeProblems(crates: readonly LockedCrate[], options
   });
 }
 
-export type Fetch = (url: URL, init: { signal: AbortSignal }) => Promise<Response>;
+export type Fetch = (url: URL, init: { signal: AbortSignal; method?: "HEAD" }) => Promise<Response>;
 export type Sleep = (ms: number) => Promise<unknown>;
 
-// One try: the file, or why it failed and whether another try could help (a network error or a 5xx; never a 404 or another answer).
-async function tryIndexFile(fetchFile: Fetch, url: URL): Promise<string | { readonly error: Error; readonly retry: boolean }> {
+// One try: what `read` takes from the answer, or why it failed and whether another try could help (a network error or a 5xx; never a 404 or
+// another answer).
+async function tryRequest<T>(
+  request: () => Promise<Response>,
+  read: (response: Response) => T | Promise<T>,
+): Promise<{ readonly value: T } | { readonly error: Error; readonly retry: boolean }> {
   try {
-    const response = await fetchFile(url, { signal: AbortSignal.timeout(INDEX_TIMEOUT_MS) });
+    const response = await request();
     if (response.ok) {
-      return await response.text();
+      return { value: await read(response) };
     }
     return { error: new Error(`HTTP ${response.status}`), retry: response.status >= HTTP_SERVER_ERROR };
   } catch (error) {
@@ -602,23 +636,110 @@ async function tryIndexFile(fetchFile: Fetch, url: URL): Promise<string | { read
   }
 }
 
+async function withRetries<T>(
+  request: () => Promise<Response>,
+  read: (response: Response) => T | Promise<T>,
+  retries: { readonly waits: readonly number[]; readonly sleep: Sleep },
+): Promise<T> {
+  let result = await tryRequest(request, read);
+  for (const wait of retries.waits) {
+    if ("value" in result || !result.retry) {
+      break;
+    }
+    await retries.sleep(wait);
+    result = await tryRequest(request, read);
+  }
+  if ("value" in result) {
+    return result.value;
+  }
+  throw result.error;
+}
+
 // crates.io's sparse index: a static file per crate behind a CDN, the one cargo itself reads, needing no API token or rate limit.
 export function cratesIoIndex(fetchFile: Fetch = fetch, sleep: Sleep = delay): FetchIndexFile {
-  return async (name) => {
+  return (name) => {
     const url = new URL(sparseIndexPath(name), SPARSE_INDEX);
-    let result = await tryIndexFile(fetchFile, url);
-    for (const wait of INDEX_RETRY_DELAYS_MS) {
-      if (typeof result === "string" || !result.retry) {
-        break;
-      }
-      await sleep(wait);
-      result = await tryIndexFile(fetchFile, url);
-    }
-    if (typeof result === "string") {
-      return result;
-    }
-    throw result.error;
+    return withRetries(
+      () => fetchFile(url, { signal: AbortSignal.timeout(INDEX_TIMEOUT_MS) }),
+      (response) => response.text(),
+      { waits: INDEX_RETRY_DELAYS_MS, sleep },
+    );
   };
+}
+
+/** When a box program's version was published and when each of its files last changed; each rejects when that can't be read. */
+export interface BoxProgramTimes {
+  readonly published: (npm: string, version: string) => Promise<string | undefined>;
+  readonly changed: (file: string) => Promise<string | undefined>;
+}
+
+export function vendorTimes(fetchFile: Fetch = fetch, sleep: Sleep = delay): BoxProgramTimes {
+  const retries = { waits: BOX_RETRY_DELAYS_MS, sleep };
+  return {
+    published: async (npm, version) => {
+      const metadata = await withRetries(
+        () => fetchFile(new URL(npm, NPM_REGISTRY), { signal: AbortSignal.timeout(INDEX_TIMEOUT_MS) }),
+        (response): Promise<unknown> => response.json(),
+        retries,
+      );
+      const time = isRecord(metadata) && isRecord(metadata.time) ? metadata.time[version] : undefined;
+      return typeof time === "string" ? time : undefined;
+    },
+    // The headers alone, after the redirect GitHub answers with: the files are up to 300 MB.
+    changed: (file) =>
+      withRetries(
+        () => fetchFile(new URL(file), { method: "HEAD", signal: AbortSignal.timeout(INDEX_TIMEOUT_MS) }),
+        (response) => response.headers.get("last-modified") ?? undefined,
+        retries,
+      ),
+  };
+}
+
+function pinnedVersion(dockerfile: string, arg: string): string {
+  const pins = dockerfile.split(/\r?\n/).filter((line) => line.startsWith(`ARG ${arg}`));
+  const version = pins[0]?.slice(`ARG ${arg}=`.length) ?? "";
+  if (pins.length !== 1 || !EXACT_VERSION.test(version)) {
+    throw new Error(`${BOX_IMAGE}: expected one line ARG ${arg}=<exact version>; update this check for the new form`);
+  }
+  return version;
+}
+
+async function timeProblem(
+  read: Promise<string | undefined>,
+  words: { readonly event: string; readonly source: string },
+  age: { readonly now: Date; readonly minimumMinutes: number },
+): Promise<string | undefined> {
+  let time: string | undefined;
+  try {
+    time = await read;
+  } catch (error) {
+    return `has an unchecked release age: ${words.source} couldn't be read (${error instanceof Error ? error.message : String(error)})`;
+  }
+  const at = Date.parse(time ?? "");
+  if (Number.isNaN(at)) {
+    return `has an unchecked release age: ${words.source} doesn't say when it was ${words.event}`;
+  }
+  const allowedFrom = at + age.minimumMinutes * MS_PER_MINUTE;
+  return allowedFrom <= age.now.getTime()
+    ? undefined
+    : `was ${words.event} within the release age of ${age.minimumMinutes} minutes: it can go in from ${new Date(allowedFrom).toISOString()}`;
+}
+
+// The box image's pinned programs, held to the release age the npm packages and crates have. Fails closed as theirs does, and takes no exclusion.
+export async function boxProgramProblems(repoRoot: string, now: Date, times: BoxProgramTimes): Promise<string[]> {
+  const age = { now, minimumMinutes: minimumReleaseAge(readFileSync(join(repoRoot, "pnpm-workspace.yaml"), "utf8")) };
+  const dockerfile = readFileSync(join(repoRoot, BOX_IMAGE), "utf8");
+  const found = await Promise.all(
+    BOX_PROGRAMS.flatMap(({ versionArg, npm, files }) => {
+      const version = pinnedVersion(dockerfile, versionArg);
+      const checks = [
+        { what: `${versionArg} ${version}`, problem: timeProblem(times.published(npm, version), { event: "published", source: `npm's ${npm}` }, age) },
+        ...files(version).map((file) => ({ what: file, problem: timeProblem(times.changed(file), { event: "last changed", source: "its host" }, age) })),
+      ];
+      return checks.map(async ({ what, problem }) => ({ what, problem: await problem }));
+    }),
+  );
+  return found.flatMap(({ what, problem }) => (problem === undefined ? [] : [`${BOX_IMAGE}: ${what} ${problem}`]));
 }
 
 // The crates of each workspace whose lockfile exists, read as `cargoLockCrates` reads them.
@@ -651,7 +772,7 @@ export async function cargoReleaseAgeProblems(
   return found.flat();
 }
 
-// Everything but the release age of crates, which needs the network: offline, so tests can run it on this repository.
+// Everything but the release age of crates and of the box's programs, which needs the network: offline, so tests can run it on this repository.
 export function depsProblems(repoRoot: string): string[] {
   const allowlist = readFileSync(join(repoRoot, ALLOWLIST_PATH), "utf8");
   const allowed = parseAllowlist(allowlist);
@@ -696,11 +817,13 @@ async function readStdin(): Promise<string> {
 }
 
 // What each mode checks, and the line it prints when everything passes; rust.sh goes on only on that line.
-type Mode = "all" | "cargo" | "cargo-metadata";
+type Mode = "all" | "box" | "cargo" | "cargo-metadata";
 function passed(mode: Mode, workspace: CargoWorkspace): string {
   switch (mode) {
     case "all":
       return `deps:check: every dependency is on ${ALLOWLIST_PATH}, the lockfile holds no denied package, and every crate is past the release age.`;
+    case "box":
+      return `deps:check: Claude Code and Codex, and every file of theirs ${BOX_IMAGE} downloads, are past the release age.`;
     case "cargo":
       return `deps:check: every crate in ${lockPath(workspace)} is on ${ALLOWLIST_PATH}, comes from crates.io, isn't yanked and is past the release age.`;
     case "cargo-metadata": {
@@ -718,11 +841,16 @@ async function modeProblems(mode: Mode, workspace: CargoWorkspace, repoRoot: str
     const crates = cargoLockCrates(readFileSync(join(repoRoot, path), "utf8"), path);
     return metadataProblems(JSON.parse(await readStdin()), crates, path, linkedManifests(repoRoot, workspace));
   }
+  if (mode === "box") {
+    return await boxProgramProblems(repoRoot, new Date(), vendorTimes());
+  }
   const workspaces = mode === "cargo" ? [workspace] : CARGO_WORKSPACES;
   const offline = mode === "cargo" ? cargoProblems(repoRoot, workspaces) : depsProblems(repoRoot);
   return [...offline, ...(await cargoReleaseAgeProblems(repoRoot, new Date(), cratesIoIndex(), workspaces))];
 }
 
+// `deps-check.ts box` checks only the browser box's pinned programs, which no other mode does: it asks other hosts, so CI runs it only when its
+// answer can have changed and in the full runs (tools/src/ci/changes.ts, BOX_PINS_INPUTS).
 // `deps-check.ts cargo [<workspace>]` checks only a workspace's crates (crypto/'s by default), as the Rust job does before it fetches
 // anything. `deps-check.ts cargo-metadata [<workspace>]` reads `cargo metadata` output on stdin and checks it against that Cargo.lock, as
 // the Rust job does after the fetch, before anything compiles. A workspace is named by its folder, as CARGO_WORKSPACES lists it.
@@ -732,9 +860,9 @@ async function main(args: readonly string[]): Promise<number> {
   const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
   const [mode = "all", dir = CRYPTO_WORKSPACE.dir, ...rest] = args;
   const workspace = CARGO_WORKSPACES.find((each) => each.dir === dir);
-  const known = mode === "cargo" || mode === "cargo-metadata" || (mode === "all" && args.length === 0);
+  const known = mode === "cargo" || mode === "cargo-metadata" || (mode === "all" && args.length === 0) || (mode === "box" && args.length === 1);
   if (rest.length > 0 || !known || workspace === undefined) {
-    console.error(`usage: node tools/src/deps-check.ts [cargo | cargo-metadata] [${CARGO_WORKSPACES.map((each) => each.dir).join(" | ")}]`);
+    console.error(`usage: node tools/src/deps-check.ts [box | cargo | cargo-metadata] [${CARGO_WORKSPACES.map((each) => each.dir).join(" | ")}]`);
     return 2;
   }
   const found = await modeProblems(mode, workspace, repoRoot);

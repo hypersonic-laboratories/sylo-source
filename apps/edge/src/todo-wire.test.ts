@@ -124,21 +124,21 @@ function memory(): TodoStore & { held: TodoList | undefined; mode: "kept" | "unr
     get() {
       return store.held === undefined ? Promise.resolve({ state: "default" as const }) : Promise.resolve({ state: "set" as const, list: store.held });
     },
-    update(apply: (list: TodoList) => TodoList | undefined): Promise<TodoUpdate> {
+    update(apply: (list: TodoList) => TodoList | undefined): TodoUpdate {
       switch (store.mode) {
         case "unreadable":
-          return Promise.resolve({ outcome: "unavailable", version: 1 });
+          return { outcome: "unavailable", version: 1 };
         case "locked":
-          return Promise.reject(new SealedStoreLocked());
+          throw new SealedStoreLocked();
         case "broken":
-          return Promise.reject(new TypeError("expected a blob column"));
+          throw new TypeError("expected a blob column");
         case "kept": {
           const before = store.held ?? emptyList();
           const after = apply(before);
           if (after !== undefined && grown(before, after) === undefined) {
             store.held = { ...after, version: before.version + 1 };
           }
-          return Promise.resolve({ outcome: "done", list: store.held ?? before, changed: after !== undefined });
+          return { outcome: "done", list: store.held ?? before, changed: after !== undefined };
         }
       }
     },

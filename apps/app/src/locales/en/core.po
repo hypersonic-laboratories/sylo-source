@@ -687,6 +687,10 @@ msgstr "{joined} and {rest} more"
 msgid "{kb} KB"
 msgstr "{kb} KB"
 
+#: src/core/unlock-log/words.ts
+msgid "{keys, plural, one {You set one key's checkpoints aside on this device, so they no longer count here.} other {You set the checkpoints of # keys aside on this device, so they no longer count here.}}"
+msgstr "{keys, plural, one {You set one key's checkpoints aside on this device, so they no longer count here.} other {You set the checkpoints of # keys aside on this device, so they no longer count here.}}"
+
 #: src/apps/code/model.ts
 msgid "{label} is idle"
 msgstr "{label} is idle"

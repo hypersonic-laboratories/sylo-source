@@ -94,6 +94,7 @@ export function fakeBackend(): import("./engine-core").AudioBackend & {
     replace: () => calls.push("replace"),
     updateLockScreenMetadata: (meta) => calls.push(`meta:${meta.title}`),
     cover: () => undefined,
+    picture: (uri) => uri,
     play: () => calls.push("play"),
     pause: () => calls.push("pause"),
     seek: (ms) => calls.push(`seek:${ms}`),

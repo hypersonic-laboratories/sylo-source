@@ -69,7 +69,8 @@ export function keptLine(text: string | undefined, max: number): string | undefi
  * The namespaces whose steps keep a `call` and `result` (client protocol, rule 849): those whose command lines and answers are plain work the person
  * asked for. Any other namespace keeps neither, so a namespace nobody has decided on keeps nothing. Left out on purpose: `mac` and `vault` (what is typed
  * and read there is the person's own, and the spec says no step of either carries a call), `browser` (a browser step has its own call), and `remote`
- * and `details`, whose answers can hold keys, environment values, passport and identity numbers, and `journal`, whose answers are the person's own
+ * and `details`, whose answers can hold keys, environment values, passport and identity numbers, `people`, whose lines and answers hold what the person and a
+ * contact wrote to each other, and `journal`, whose answers are the person's own
  * journal: a kept copy would sit in the run's record outside the journal's own withdrawal (erasing a conversation takes the journal's words and not a step's), and may hold
  * a masked detail or a sensitive word; the step's label still says what was read. A Hub app the person added keeps them.
  */
@@ -608,7 +609,8 @@ export function genericStep(
   const label = fitLabel(`${clause.charAt(0).toUpperCase()}${clause.slice(1)}`, MAX_HELPER_LABEL);
   const tokens = tokenize(command);
   const given = flagsOf(tokens.ok ? tokens.words.slice(3) : []);
-  const detail = firstReadable(action, given);
+  // What the person and a contact wrote to each other is on its card alone, never in a task's log.
+  const detail = action.namespace === "people" ? undefined : firstReadable(action, given);
   return { kind: "other", label, ...(detail === undefined ? {} : { detail }) };
 }
 

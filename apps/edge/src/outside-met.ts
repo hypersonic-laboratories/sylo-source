@@ -21,6 +21,7 @@ const OUTSIDE_NAMESPACES: readonly string[] = ["web", "browser", "computer"] as 
  * - their reminders, to-do list, details and routines (`remind list`, `todo list`, `details list`, `schedule list`). The routines a person has signed are
  *   theirs; the words of one still waiting for a signature are not signed yet, and a work that had met outside content may have written them, so a list that
  *   shows such a card to another work marks it itself (the context's `outsideRead`, the way `task peek` would);
+ * - their contacts (`people list`): the names and linked pages in the person's own list. What a contact wrote is `people inbox`, which is outside;
  * - the work ledger (`ledger show`): the person's own record of what they asked and what is going. It reads outside content only when it prints a row
  *   marked `outside` or a task's own words, which the command finds as the desk renders them and marks the turn or the task itself (the context's
  *   `outsideRead`, as `schedule list` does, rule 230); the board that follows each message holds no such words;
@@ -47,6 +48,7 @@ export const OWN_READS: readonly string[] = [
   "doc show",
   "page list",
   "page read",
+  "people list",
   "remind list",
   "todo list",
   "details list",

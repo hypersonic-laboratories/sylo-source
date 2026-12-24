@@ -179,7 +179,7 @@ describe("the to-do list, sealed: each change", () => {
   it("seals the list in core under its record and version, and queues it for the backend, which then holds it", async () => {
     const backend = new TestBackend(person);
     await inWorld(backend, async (world) => {
-      await world.store.todos.update(add([0, 1]));
+      world.store.todos.update(add([0, 1]));
       expect(outboxRows(world.storage)).toEqual(["put todos v1"]);
       expect(await world.drain()).toEqual(["drained"]);
       expect(sent(world)).toEqual(["put todos v1: ok"]);
@@ -189,7 +189,7 @@ describe("the to-do list, sealed: each change", () => {
         version: 1,
         payload: { v: 1, rev: 1, catalog: 1, items: [{ starter: "connect", state: "todo" }, { starter: "connect-email" }], order: [] },
       });
-      await world.store.todos.update(tick(item(0).id, 2000));
+      world.store.todos.update(tick(item(0).id, 2000));
       expect(await world.drain()).toEqual(["drained"]);
       expect(atBackend(backend)).toMatchObject({ version: 2, payload: { rev: 2, items: [{ state: "done", doneAt: 2000, by: "hand" }, { state: "todo" }] } });
     });
@@ -198,11 +198,11 @@ describe("the to-do list, sealed: each change", () => {
   it("pads what it seals to whole 4 KiB steps: a list of two items and one of every starter seal to the same size", async () => {
     const backend = new TestBackend(person);
     await inWorld(backend, async (world) => {
-      await world.store.todos.update(add([0, 1]));
+      world.store.todos.update(add([0, 1]));
       const small = world.storage.sql.exec("SELECT length(sealed) AS size FROM todos").one().size;
       expect(await world.drain()).toEqual(["drained"]);
       expect(atBackend(backend).size).toBe(TODOS_PAD_STEP);
-      await world.store.todos.update((list) => ({ ...list, items: [...list.items, ...STARTERS.slice(2).map((_, index) => item(index + 2))] }));
+      world.store.todos.update((list) => ({ ...list, items: [...list.items, ...STARTERS.slice(2).map((_, index) => item(index + 2))] }));
       expect(world.storage.sql.exec("SELECT length(sealed) AS size FROM todos").one().size).toBe(small);
       expect(await world.drain()).toEqual(["drained"]);
       expect(atBackend(backend).size).toBe(TODOS_PAD_STEP);
@@ -212,7 +212,7 @@ describe("the to-do list, sealed: each change", () => {
   it("keeps no starter or item in the clear: every table and key-value entry holds envelopes, ids and numbers", async () => {
     const backend = new TestBackend(person);
     await inWorld(backend, async (world) => {
-      await world.store.todos.update((list) => ({ ...add(STARTERS.map((_, index) => index))(list), order: [`t:${item(0).id}`] }));
+      world.store.todos.update((list) => ({ ...add(STARTERS.map((_, index) => index))(list), order: [`t:${item(0).id}`] }));
       const clear = dump(world.storage);
       for (const word of [...STARTERS.map((starter) => starter.id), ...ids, item(0).id, "starter", "items", "seededAt"]) {
         expect(clear).not.toContain(word);
@@ -224,9 +224,9 @@ describe("the to-do list, sealed: each change", () => {
   it("changes nothing without a key: a change is refused and what was kept stays, and nothing is read", async () => {
     const backend = new TestBackend(person);
     await inWorld(backend, async (world) => {
-      await world.store.todos.update(add([0]));
+      world.store.todos.update(add([0]));
       world.keys.dropKeys();
-      await expect(world.store.todos.update(add([1]))).rejects.toBeInstanceOf(SealedStoreLocked);
+      expect(() => world.store.todos.update(add([1]))).toThrow(SealedStoreLocked);
       await expect(world.store.todos.get()).rejects.toBeInstanceOf(SealedStoreLocked);
       expect(world.storage.sql.exec("SELECT version, rev FROM todos").toArray()).toEqual([{ version: 1, rev: 1 }]);
       expect(outboxRows(world.storage)).toEqual(["put todos v1"]);
@@ -236,9 +236,9 @@ describe("the to-do list, sealed: each change", () => {
   it("lets a newer change take the place of one still waiting unsent, under its version: the backend is sent the list once", async () => {
     const backend = new TestBackend(person);
     await inWorld(backend, async (world) => {
-      await world.store.todos.update(add([0]));
-      await world.store.todos.update(add([1]));
-      await world.store.todos.update(add([2]));
+      world.store.todos.update(add([0]));
+      world.store.todos.update(add([1]));
+      world.store.todos.update(add([2]));
       expect(outboxRows(world.storage)).toEqual(["put todos v1"]);
       expect(await world.drain()).toEqual(["drained"]);
       expect(sent(world)).toEqual(["put todos v1: ok"]);
@@ -249,10 +249,10 @@ describe("the to-do list, sealed: each change", () => {
   it("queues a change made while the one before is out and unanswered after it, under the next version", async () => {
     const backend = new TestBackend(person);
     await inWorld(backend, async (world) => {
-      await world.store.todos.update(add([0]));
+      world.store.todos.update(add([0]));
       world.script.push({ ok: false, status: 0, code: "unreachable" });
       expect(await world.send()).toBe("held");
-      await world.store.todos.update(add([1]));
+      world.store.todos.update(add([1]));
       expect(outboxRows(world.storage)).toEqual(["put todos v1 sent", "put todos v2"]);
       expect(await world.drain()).toEqual(["drained"]);
       expect(sent(world)).toEqual(["put todos v1: unreachable", "put todos v1: ok", "put todos v2: ok"]);
@@ -263,10 +263,10 @@ describe("the to-do list, sealed: each change", () => {
   it("answers no change as unchanged and writes nothing", async () => {
     const backend = new TestBackend(person);
     await inWorld(backend, async (world) => {
-      expect(await world.store.todos.update(() => undefined)).toMatchObject({ outcome: "done", changed: false });
+      expect(world.store.todos.update(() => undefined)).toMatchObject({ outcome: "done", changed: false });
       expect(outboxRows(world.storage)).toEqual([]);
-      await world.store.todos.update(add([0]));
-      expect(await world.store.todos.update(() => undefined)).toMatchObject({ outcome: "done", changed: false });
+      world.store.todos.update(add([0]));
+      expect(world.store.todos.update(() => undefined)).toMatchObject({ outcome: "done", changed: false });
       expect(outboxRows(world.storage)).toEqual(["put todos v1"]);
     });
   });
@@ -276,9 +276,11 @@ describe("the to-do list, sealed: what the person made of it stays", () => {
   it("refuses a change that drops an item, rewrites one or lowers the catalog, writing nothing", async () => {
     const backend = new TestBackend(person);
     await inWorld(backend, async (world) => {
-      await world.store.todos.update(add([0, 1]));
+      world.store.todos.update(add([0, 1]));
       const refused = async (change: (list: TodoList) => TodoList) => {
-        const error = await world.store.todos.update(change).catch((caught: unknown) => caught);
+        const error = await Promise.resolve(change)
+          .then((made) => world.store.todos.update(made))
+          .catch((caught: unknown) => caught);
         expect(error).toBeInstanceOf(TodosRefused);
         return (error as TodosRefused).code;
       };
@@ -293,7 +295,7 @@ describe("the to-do list, sealed: what the person made of it stays", () => {
   it("keeps a starter and a member a newer version wrote, and writes them back as they were", async () => {
     const backend = new TestBackend(person);
     await inWorld(backend, async (world) => {
-      await world.store.todos.update((list) => ({
+      world.store.todos.update((list) => ({
         ...add([0])(list),
         items: [
           { ...item(0), rest: { note: "kept" } },
@@ -303,7 +305,7 @@ describe("the to-do list, sealed: what the person made of it stays", () => {
       }));
       const read = await world.store.todos.get();
       expect(read).toMatchObject({ state: "set", list: { rest: { future: 7 }, items: [{ rest: { note: "kept" } }, { starter: "from-a-newer-catalog" }] } });
-      await world.store.todos.update(tick(item(0).id, 2000));
+      world.store.todos.update(tick(item(0).id, 2000));
       expect(await world.drain()).toEqual(["drained"]);
       expect(atBackend(backend).payload).toMatchObject({ future: 7, items: [{ note: "kept", state: "done" }, { starter: "from-a-newer-catalog" }] });
     });
@@ -312,11 +314,11 @@ describe("the to-do list, sealed: what the person made of it stays", () => {
   it("keeps the person's name for an item sealed, and reads it back after a reload, beside a member a newer version wrote (rule 611)", async () => {
     const backend = new TestBackend(person);
     await inWorld(backend, async (world) => {
-      await world.store.todos.update((list) => ({
+      world.store.todos.update((list) => ({
         ...add([0, 1])(list),
         items: add([0, 1])(list).items.map((each, at) => (at === 0 ? { ...each, rest: { note: "kept" } } : each)),
       }));
-      await world.store.todos.update((list) => ({
+      world.store.todos.update((list) => ({
         ...list,
         items: list.items.map((each, at) => (at === 0 ? { ...each, name: "Wire up my work email" } : each)),
       }));
@@ -333,11 +335,9 @@ describe("the to-do list, sealed: what the person made of it stays", () => {
   it("refuses a name an item may not have, writing nothing", async () => {
     const backend = new TestBackend(person);
     await inWorld(backend, async (world) => {
-      await world.store.todos.update(add([0]));
+      world.store.todos.update(add([0]));
       for (const name of ["", " padded ", "two\nlines", "x".repeat(121)]) {
-        await expect(world.store.todos.update((list) => ({ ...list, items: list.items.map((each) => ({ ...each, name })) }))).rejects.toBeInstanceOf(
-          TodosRefused,
-        );
+        expect(() => world.store.todos.update((list) => ({ ...list, items: list.items.map((each) => ({ ...each, name })) }))).toThrow(TodosRefused);
       }
     });
   });
@@ -345,10 +345,10 @@ describe("the to-do list, sealed: what the person made of it stays", () => {
   it("reads a list it can't open as unavailable and never writes over it", async () => {
     const backend = new TestBackend(person);
     await inWorld(backend, async (world) => {
-      await world.store.todos.update(add([0]));
+      world.store.todos.update(add([0]));
       world.storage.sql.exec("UPDATE todos SET sealed = X'00'");
       expect(await world.store.todos.get()).toEqual({ state: "unavailable", version: 1 });
-      expect(await world.store.todos.update(add([1]))).toEqual({ outcome: "unavailable", version: 1 });
+      expect(world.store.todos.update(add([1]))).toEqual({ outcome: "unavailable", version: 1 });
       expect(world.storage.sql.exec("SELECT version, rev FROM todos").toArray()).toEqual([{ version: 1, rev: 1 }]);
     });
   });
@@ -357,7 +357,7 @@ describe("the to-do list, sealed: what the person made of it stays", () => {
 describe("the to-do list, sealed: a refusal never drops it", () => {
   async function settled(backend: TestBackend, use: (world: World) => Promise<void>): Promise<void> {
     await inWorld(backend, async (world) => {
-      await world.store.todos.update(add([0]));
+      world.store.todos.update(add([0]));
       expect(await world.drain()).toEqual(["drained"]);
       world.posted.length = 0;
       await use(world);
@@ -368,7 +368,7 @@ describe("the to-do list, sealed: a refusal never drops it", () => {
     const backend = new TestBackend(person);
     await settled(backend, async (world) => {
       setHeld(backend, 5);
-      await world.store.todos.update(add([1]));
+      world.store.todos.update(add([1]));
       expect(await world.drain()).toEqual(["drained"]);
       expect(sent(world)).toEqual(["put todos v2: version_conflict", "put todos v6: ok"]);
       expect(atBackend(backend)).toMatchObject({ version: 6, size: TODOS_PAD_STEP, payload: { rev: 2 } });
@@ -380,7 +380,7 @@ describe("the to-do list, sealed: a refusal never drops it", () => {
     async (code) => {
       const backend = new TestBackend(person);
       await settled(backend, async (world) => {
-        await world.store.todos.update(add([1]));
+        world.store.todos.update(add([1]));
         await world.store.transcript.commit({ from: "sylo", text: "Hello", messageId: "m-1" }, 2001);
         world.script.push({ ok: false, status: 400, code }, { ok: false, status: 400, code });
         expect(await world.send()).toBe("held");
@@ -404,12 +404,12 @@ describe("the to-do list, sealed: no id leaves it", () => {
     }
     const backend = new TestBackend(person);
     await inWorld(backend, async (world) => {
-      await world.store.todos.update(add(STARTERS.map((_, index) => index)));
+      world.store.todos.update(add(STARTERS.map((_, index) => index)));
       world.script.push({ ok: false, status: 400, code: "invalid_request" }, { ok: false, status: 400, code: "version_conflict" });
       await world.drain();
       world.storage.sql.exec("UPDATE todos SET sealed = X'00'");
       await world.store.todos.get();
-      await world.store.todos.update(add([1])).catch(() => undefined);
+      world.store.todos.update(add([1]));
     });
     const spoken = lines.join("\n");
     for (const word of [...STARTERS.map((starter) => starter.id), item(0).id]) {
@@ -437,8 +437,8 @@ describe("the to-do list, sealed: a lost storage reads it back", () => {
     const backend = new TestBackend(person);
     let kept: TodoList | undefined;
     await inWorld(backend, async (world) => {
-      await world.store.todos.update((list) => ({ ...add([0, 1, 2])(list), order: [`t:${item(0).id}`, `t:${item(2).id}`] }));
-      await world.store.todos.update(tick(item(2).id, 2000));
+      world.store.todos.update((list) => ({ ...add([0, 1, 2])(list), order: [`t:${item(0).id}`, `t:${item(2).id}`] }));
+      world.store.todos.update(tick(item(2).id, 2000));
       expect(await world.drain()).toEqual(["drained"]);
       kept = await listOf(world.store);
     });
@@ -446,7 +446,7 @@ describe("the to-do list, sealed: a lost storage reads it back", () => {
       expect(outcome).toMatchObject({ ok: true, todos: true });
       expect(await listOf(back.store)).toEqual(kept);
       expect(back.store.outbox.size()).toBe(0);
-      await back.store.todos.update(tick(item(0).id, 3000));
+      back.store.todos.update(tick(item(0).id, 3000));
       expect(await back.drain()).toEqual(["drained"]);
       expect(sent(back)).toEqual(["put todos v2: ok"]);
     });
@@ -455,7 +455,7 @@ describe("the to-do list, sealed: a lost storage reads it back", () => {
   it("reads back a name the person gave an item, and takes it from another copy only where this one holds none", async () => {
     const backend = new TestBackend(person);
     await inWorld(backend, async (world) => {
-      await world.store.todos.update((list) => ({
+      world.store.todos.update((list) => ({
         ...add([0, 1])(list),
         items: add([0, 1])(list).items.map((each, at) => (at === 0 ? { ...each, name: "Mine" } : each)),
       }));
@@ -466,7 +466,7 @@ describe("the to-do list, sealed: a lost storage reads it back", () => {
     });
     // A storage that began its own list before its history was read back: the name comes across for the same starter.
     await inWorld(backend, async (world) => {
-      await world.store.todos.update((list) => ({
+      world.store.todos.update((list) => ({
         ...list,
         seededAt: 5000,
         catalog: 1,
@@ -484,12 +484,12 @@ describe("the to-do list, sealed: a lost storage reads it back", () => {
   it("brings every store's list together: an item once, a tick found in either kept, and what only one held added after", async () => {
     const backend = new TestBackend(person);
     await inWorld(backend, async (world) => {
-      await world.store.todos.update(add([0, 1]));
+      world.store.todos.update(add([0, 1]));
       expect(await world.drain()).toEqual(["drained"]);
     });
     // A storage whose read-back never ran started a list of its own, later, under its own store's record.
     await inWorld(backend, async (world) => {
-      await world.store.todos.update((list) => ({
+      world.store.todos.update((list) => ({
         ...list,
         seededAt: 5000,
         catalog: 1,
@@ -517,11 +517,11 @@ describe("the to-do list, sealed: a lost storage reads it back", () => {
   it("keeps a list made in this storage before its history was read back, and changes nothing when it already holds the backend's", async () => {
     const backend = new TestBackend(person);
     await inWorld(backend, async (world) => {
-      await world.store.todos.update(add([0, 1]));
+      world.store.todos.update(add([0, 1]));
       expect(await world.drain()).toEqual(["drained"]);
     });
     await inWorld(backend, async (world) => {
-      await world.store.todos.update(add([0, 1]));
+      world.store.todos.update(add([0, 1]));
       const before = world.storage.sql.exec("SELECT version, rev, sealed FROM todos").one();
       expect(await new History(world.store, world.keys, world.reach).restore(world.session)).toMatchObject({ ok: true, todos: false });
       expect(world.storage.sql.exec("SELECT version, rev, sealed FROM todos").one()).toEqual(before);
@@ -531,7 +531,7 @@ describe("the to-do list, sealed: a lost storage reads it back", () => {
   it("reads a list back as unavailable when no record of it can be read: never as an empty list, so nothing is written over it", async () => {
     const backend = new TestBackend(person);
     await inWorld(backend, async (world) => {
-      await world.store.todos.update(add([0]));
+      world.store.todos.update(add([0]));
       expect(await world.drain()).toEqual(["drained"]);
     });
     const [id, record] = [...backend.records].find(([, held]) => held.kind === "todos") ?? [];
@@ -542,7 +542,7 @@ describe("the to-do list, sealed: a lost storage reads it back", () => {
     await readBack(backend, async (back, outcome) => {
       expect(outcome).toMatchObject({ ok: true, todos: true });
       expect(await back.store.todos.get()).toEqual({ state: "unavailable", version: 1 });
-      expect(await back.store.todos.update(add([1]))).toEqual({ outcome: "unavailable", version: 1 });
+      expect(back.store.todos.update(add([1]))).toEqual({ outcome: "unavailable", version: 1 });
       expect(back.store.outbox.size()).toBe(0);
     });
   });

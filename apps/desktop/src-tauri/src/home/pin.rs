@@ -21,10 +21,10 @@ use super::component::Pin;
 
 /// The component this build runs.
 pub const PIN: Pin = Pin {
-    version: "1.20260926.1",
-    arm64: sha256("1491dba5e3a53e1563fd933f82d3ac43b1e4819609ece905168a3f63133baf3b"),
-    x64: sha256("0041a9d8101757e86e302fe16baff3f88d297f10f644f21c406261fd18a39de3"),
-    windows_x64: sha256("2dcdd43705afe36a451b6e43eb0b6b86df9a7218baf48d9d587ab11048cf386d"),
+    version: "1.20261208.1",
+    arm64: sha256("129ab8ab46f9cc0b983ab5ff12883b9a9f72a5ee6782e35f7b76ee6039faa2b1"),
+    x64: sha256("dd14da436a83d13752e52ecf38d79ae664a038036e1db69a53fb2d4918e24dbb"),
+    windows_x64: sha256("d433a5d5ecffddc5d78b6bfd718b53493b68148c9d9fdacad851a58f820cb5bf"),
 };
 
 /// One of Cloudflare's packages a program comes from: its name, and the integrity pnpm-lock.yaml checks it by (sha512, base64).
@@ -37,19 +37,19 @@ pub struct Package {
 /// The Apple Silicon program's package, at the pinned version.
 pub const ARM64: Package = Package {
     name: "@cloudflare/workerd-darwin-arm64",
-    integrity: "sha512-oVuLXfCnr1Xu9sBMNYrEPcFZQNMcviNcacz9l+oqQiLHc5UrVp++lpKbsuWstCfh+/c39Pp37TVeaNBLA8+ReA==",
+    integrity: "sha512-UdqFpeLp/Ltwk1eXb8hSmrZWem2rZW2EJj1IMukXEZTXS+ISgEzKycQcxt73Zl1dLfE7thuV0aEhnBdyjKKRoA==",
 };
 
 /// The Intel program's package, at the pinned version.
 pub const X64: Package = Package {
     name: "@cloudflare/workerd-darwin-64",
-    integrity: "sha512-VCIpwgJu5Dm1o+VHLclNOKIdpttEqss7oDHS5DYxgVoonM9Dxxxr1xCQvJbh6IXFuQ1DDrbm5krjte5NsTgX3Q==",
+    integrity: "sha512-lUJd9RX0Br8dO7ck9eq7U0LJarHAau54RX70HZRhTTjrYesfD0uFbaJojgEm5LcPY5swkj90qKiGmg38wFe4Aw==",
 };
 
 /// Windows' program's package (x64; Cloudflare makes none for Windows on ARM), at the pinned version.
 pub const WINDOWS_X64: Package = Package {
     name: "@cloudflare/workerd-windows-64",
-    integrity: "sha512-ehdL3ataKdEmlnW9oom6OZUR8n3XsTL/zl8+KGREpLi5sMSW0mek0PrF4wK9SX51f3Alnlu8tF8eKBg+mc3xFw==",
+    integrity: "sha512-YJ1W/Qmk07nU0IE9jNG/FjY0KulCPRwCaPTBgDZeQH020xNpCerF4pjQOoZDnCb3t1+J9eRqHMyK2LDpnvMegQ==",
 };
 
 /// Whether a build made for `channel` (none for a developer's) may be made pinning a component or not: a channel's must pin one.

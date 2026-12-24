@@ -11,7 +11,7 @@ import { DetailSheet } from "@/ui/DetailSheet";
 import { useSheetClose } from "@/ui/useSheetClose";
 import { music, useMusic } from "./data/store";
 import { artistOf } from "./model";
-import { Art, useMadeBy } from "./parts";
+import { SongArt, useMadeBy } from "./parts";
 import { playSongs } from "./play";
 
 function Action({ label, onPress, danger = false }: { label: string; onPress: () => void; danger?: boolean }) {
@@ -45,7 +45,7 @@ export function SongSheet() {
   return (
     <DetailSheet label={song.title} leaving={leaving} onDismiss={() => close()}>
       <View style={styles.head}>
-        <Art title={song.title} size={56} />
+        <SongArt song={song} size={56} />
         <View style={styles.words}>
           <Text variant="headline" numberOfLines={1}>
             {song.title}

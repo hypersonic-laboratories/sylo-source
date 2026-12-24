@@ -52,9 +52,12 @@ export class ModesSylo extends Sylo {
     const ahead = (globalThis as { speculateFirst?: true }).speculateFirst === true;
     // `globalThis.uncensoredEnv` set: the Uncensored model's bindings (src/uncensored-wire.test.ts), read as the object starts.
     const uncensored = (globalThis as { uncensoredEnv?: Record<string, string> }).uncensoredEnv;
+    // `globalThis.debugTeamRecipient` and `debugAccounts` set: the object keeps traces as `DebugSylo` does (src/requests-wire.test.ts).
+    const { debugTeamRecipient: recipient, debugAccounts: traced } = globalThis as { debugTeamRecipient?: string; debugAccounts?: string };
     super(ctx, {
       ...env,
       ...uncensored,
+      ...(recipient === undefined || traced === undefined ? {} : { DEBUG_TEAM_RECIPIENT: recipient, DEBUG_ACCOUNTS: traced }),
       SYLO: here.SYLO_MODES,
       // `globalThis.guestMarks` set: the object marks guests as dev does (src/guest.test.ts).
       ...((globalThis as { guestMarks?: string }).guestMarks === undefined ? {} : { GUEST_MARKS: (globalThis as { guestMarks?: string }).guestMarks }),

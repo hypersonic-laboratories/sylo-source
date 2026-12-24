@@ -555,7 +555,11 @@ describe("a home account", () => {
       expect(refused(await send(under(sent)))).toEqual([409, { error: "home_account" }]);
     }
     expect(refused(await register(sylo, another.intent))).toEqual([409, { error: "home_account" }]);
-    expect(refused(await send(service(sylo, json("POST", "/v1/notify", { kind: "message" }))))).toEqual([409, { error: "home_account" }]);
+    for (const kind of ["message", "card", "task"]) {
+      expect(refused(await send(service(sylo, json("POST", "/v1/notify", { kind }))))).toEqual([409, { error: "home_account" }]);
+    }
+    // But the alert that another person sent something, which the relay stored and nothing else would tell of.
+    expect((await send(service(sylo, json("POST", "/v1/notify", { kind: "people" })))).status).toBe(200);
     // What the relay still may: read the chain and pass on a cancel.
     expect((await send(service(sylo, GET_BUNDLE))).status).toBe(200);
     // Its relay's gateway holds the account to its plan (rule 174).

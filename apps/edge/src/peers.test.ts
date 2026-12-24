@@ -13,10 +13,10 @@ import { parseVectorFile } from "@sylo/vectors/vectors";
 import { describe, expect, it, vi } from "vitest";
 import rotate from "../../../docs/specs/crypto-objects-rotate/v1.vectors.json?raw";
 import type { PeerAnswer } from "./peer-store.ts";
-import { PeersDesk, type PeersHost } from "./peers.ts";
+import { makePeerTables, PeersDesk, type PeersHost } from "./peers.ts";
 import { syloStub } from "./sylo.ts";
 import { SyloKeys } from "./sylo-keys.ts";
-import { cardNaming, PeerPerson, testBuild } from "./test-peers.ts";
+import { cardNaming, noLists, PeerPerson, testBuild } from "./test-peers.ts";
 
 const b64 = encodeBase64url;
 const MINUTE = 60_000;
@@ -51,6 +51,8 @@ interface Rig {
   rekeys: number;
   /** How many times the devices were told the lists' frame again (`changed`). */
   changes: number;
+  /** For each new item taken, whether it asks for an alert. */
+  readonly alerts: boolean[];
 }
 
 /** A desk in a fresh object's storage, holding `account`'s keys, with a backend and a route a test answers by hand. */
@@ -73,6 +75,7 @@ async function rigged<T>(account: Uint8Array, heads: readonly Uint8Array[], run:
       told: [],
       rekeys: 0,
       changes: 0,
+      alerts: [],
     };
     const host: PeersHost = {
       storage: state.storage,
@@ -136,12 +139,18 @@ async function rigged<T>(account: Uint8Array, heads: readonly Uint8Array[], run:
       rekey: () => {
         rig.rekeys += 1;
       },
+      tellCards: () => undefined,
+      lists: noLists,
+      newestSeq: async () => 0,
+      sent: () => undefined,
+      owesRecords: () => false,
       changed: () => {
         rig.changes += 1;
       },
       came: (item) => {
         rig.told.push(item.id);
       },
+      alert: (due) => void rig.alerts.push(due),
     };
     (rig as { desk: PeersDesk }).desk = new PeersDesk(host);
     await keys.loadChain(host.heads());
@@ -149,9 +158,8 @@ async function rigged<T>(account: Uint8Array, heads: readonly Uint8Array[], run:
   });
 }
 
-/** A `peers` secret released to the rig's keys, as a full device's sub-intent releases one: to open unless it says why, as an older device's is. */
-async function release(rig: Rig, who: PeerPerson, epoch?: number, reason?: PeersReason): Promise<void> {
-  const frame = who.peersIntent(rig.keys.activationKey, epoch, rig.clock.now);
+/** Keys released to the rig, as a full device's intent releases them. */
+async function open(rig: Rig, who: PeerPerson, frame: { readonly intent: string; readonly sealedKeys: string }, reason?: PeersReason): Promise<void> {
   const opened = await rig.keys.openSession(
     decodeBase64url(frame.intent) ?? new Uint8Array(),
     decodeBase64url(frame.sealedKeys) ?? new Uint8Array(),
@@ -160,8 +168,22 @@ async function release(rig: Rig, who: PeerPerson, epoch?: number, reason?: Peers
     reason,
   );
   if (!opened.ok) {
-    throw new Error(`the sub-intent was refused: ${opened.code}`);
+    throw new Error(`the intent was refused: ${opened.code}`);
   }
+}
+
+const sessionKeys = (rig: Rig, who: PeerPerson): Promise<void> =>
+  open(rig, who, who.person.session(rig.keys.activationKey, { nbf: rig.clock.now - 1000, exp: rig.clock.now + HOUR - 1000 }));
+
+/**
+ * A `peers` secret released, to open unless the device says why, as an older device's is. The session's keys come first where none are held, as they do on a
+ * device: a pass runs only while `core` is held (rule 43).
+ */
+async function release(rig: Rig, who: PeerPerson, epoch?: number, reason?: PeersReason): Promise<void> {
+  if (!rig.keys.holds("core")) {
+    await sessionKeys(rig, who);
+  }
+  await open(rig, who, who.peersIntent(rig.keys.activationKey, epoch, rig.clock.now), reason);
 }
 
 let asks = 0;
@@ -892,7 +914,7 @@ describe.skipIf(testBuild() === undefined)("the hard bounds of what is kept", { 
     });
   });
 
-  it("stores at most 1000 envelopes in all, and hands out with stale_key only a card of its own that verifies", async () => {
+  it("holds everyone together to 2700 items and to their bytes, puts made side by side among them, and hands out with stale_key only a card of its own that verifies", async () => {
     const [ana, ben, cat] = [await PeerPerson.make(), await PeerPerson.make(), await PeerPerson.make()];
     await rigged(ben.account, ben.person.heads, async (rig) => {
       rig.self.testPeers = [ana.id];
@@ -908,13 +930,19 @@ describe.skipIf(testBuild() === undefined)("the hard bounds of what is kept", { 
       );
       const id = new Uint8Array(16).fill(2);
       expect(await rig.desk.put(ana.account, ana.seal({ to: ben.account, card, at: rig.clock.now, id }))).toEqual({ answer: "held" });
-      // 998 more envelopes, held to no limit, and then two items put side by side while the Sylo's own account is being read: there is room for one.
-      rig.storage.sql.exec(
-        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 998) INSERT INTO peer_items (sender, id, at, exp, size, kid, stored, envelope) SELECT ?, randomblob(16), 1, ?, 1, ?, 1, x'00' FROM n",
-        filled(9),
-        rig.clock.now + dayMs,
-        filled(9),
-      );
+      // 2698 more ids of others, held and charged, and then two items put side by side while the Sylo's own account is being read: there is room for one.
+      const sql = rig.storage.sql;
+      const others = (items: number, size: number): void => {
+        sql.exec("DELETE FROM peer_seen WHERE sender != ?", ana.account.buffer.slice(0) as ArrayBuffer);
+        sql.exec(
+          "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?) INSERT INTO peer_seen (sender, id, exp, kid, held, kept, charged, size) SELECT ?, randomblob(16), ?, x'00', 1, 1, 1, ? FROM n",
+          items,
+          filled(9),
+          rig.clock.now + dayMs,
+          size,
+        );
+      };
+      others(2698, 300);
       const gate = Promise.withResolvers<void>();
       rig.self.wait = gate.promise;
       rig.clock.now += 10 * MINUTE + 1;
@@ -923,13 +951,183 @@ describe.skipIf(testBuild() === undefined)("the hard bounds of what is kept", { 
       gate.resolve();
       // The bound is looked at in the step that stores, with no wait between the look and the write: the two can't pass it together.
       expect((await Promise.all(pair)).map((each) => each.answer).sort()).toEqual(["busy", "held"]);
-      expect(rowsOf(rig, "SELECT COUNT(*) AS n FROM peer_items")).toBe(1000);
-      // The store is full for everyone, and a repeated id is `busy` too, with no call counted.
-      const calls = String(rig.storage.sql.exec("SELECT calls FROM peer_senders").one().calls);
-      expect(await rig.desk.put(ana.account, ana.seal({ to: ben.account, card, at: rig.clock.now }))).toEqual({ answer: "busy" });
-      expect(await rig.desk.put(ana.account, ana.seal({ to: ben.account, card, at: rig.clock.now, id }))).toEqual({ answer: "busy" });
-      expect(String(rig.storage.sql.exec("SELECT calls FROM peer_senders").one().calls)).toBe(calls);
-      expect(rowsOf(rig, "SELECT COUNT(*) AS n FROM peer_items")).toBe(1000);
+      expect(rowsOf(rig, "SELECT COUNT(*) AS n FROM peer_seen WHERE charged = 1")).toBe(2700);
+      // Full for everyone, the call counted; a repeated id is `held` again, since the seen list comes before the limits.
+      const calls = () => (JSON.parse(String(sql.exec("SELECT calls FROM peer_senders").one().calls)) as unknown[]).length;
+      const before = calls();
+      const item = (more: { readonly id?: Uint8Array } = {}) => ana.seal({ to: ben.account, card, at: rig.clock.now, ...more });
+      expect(await rig.desk.put(ana.account, item())).toEqual({ answer: "busy" });
+      expect(await rig.desk.put(ana.account, item({ id }))).toEqual({ answer: "held" });
+      expect(calls()).toBe(before + 2);
+      // The bytes the same way: room for one item's to the byte is room for one of two put side by side, and none for the next.
+      const own = rowsOf(rig, "SELECT SUM(size) AS n FROM peer_seen WHERE sender != x'0909090909090909090909090909090909090909090909090909090909090909'");
+      others(1000, 65_000);
+      sql.exec("UPDATE peer_seen SET size = ? WHERE seq = (SELECT MAX(seq) FROM peer_seen)", 65_536_000 - own - 999 * 65_000 - item().length);
+      const two = await Promise.all([item(), item()].map((each) => rig.desk.put(ana.account, each)));
+      expect(two.map((each) => each.answer).sort()).toEqual(["busy", "held"]);
+      expect(rowsOf(rig, "SELECT SUM(size) AS n FROM peer_seen WHERE charged = 1")).toBe(65_536_000);
+      // A block takes that sender's part out of the shared bytes.
+      await rig.desk.set({ type: "contacts_set", requestId: "s", list: "blocked", op: "add", account: b64(new Uint8Array(filled(9))) });
+      expect(await rig.desk.put(ana.account, item())).toEqual({ answer: "held" });
+    });
+  });
+
+  it("never answers a contact busy for what it holds at 30 items a day: 270 held at once over 9 UTC days, blocked or not", async () => {
+    const [ben, x] = [await PeerPerson.make(), await PeerPerson.make()];
+    const card = ben.card();
+    const run = (blocks: string[]) =>
+      rigged(ben.account, ben.person.heads, async (rig) => {
+        rig.self.testPeers = [x.id];
+        rig.self.blocks = blocks;
+        const midnight = (Math.floor(rig.clock.now / dayMs) + 1) * dayMs;
+        const said: string[][] = [];
+        for (let day = 0; day <= 8; day += 1) {
+          // The first day's last minute and the ninth's first ones: every item with the longest life there is, from an `at` as far ahead as there may be.
+          rig.clock.now = midnight + (day - 1) * dayMs + (day === 0 ? dayMs - MINUTE : MINUTE);
+          const at = rig.clock.now + 300_000;
+          const answers: string[] = [];
+          for (let n = 0; n < 31; n += 1) {
+            answers.push((await rig.desk.put(x.account, x.seal({ to: ben.account, card, at, exp: at + 604_800_000 }))).answer);
+          }
+          said.push(answers);
+        }
+        return {
+          said,
+          held: rowsOf(rig, "SELECT COUNT(*) AS n FROM peer_seen"),
+          charged: rowsOf(rig, "SELECT COUNT(*) AS n FROM peer_seen WHERE charged = 1"),
+        };
+      });
+    const plain = await run([]);
+    // Each day's 31st is the day's own limit (30 a day), and nothing before it.
+    expect(plain.said).toEqual(Array.from({ length: 9 }, () => [...Array.from({ length: 30 }, () => "held"), "busy"]));
+    expect([plain.held, plain.charged]).toEqual([270, 270]);
+    expect(await run([x.id])).toEqual({ ...plain, charged: 0 });
+  });
+
+  it("asks for an alert for each item stored until its sender had 10 taken in the hour before it, whatever its kind, and for none of a muted sender", async () => {
+    const [ana, ben, cat] = [await PeerPerson.make(), await PeerPerson.make(), await PeerPerson.make()];
+    await rigged(ben.account, ben.person.heads, async (rig) => {
+      rig.self.testPeers = [ana.id, cat.id];
+      const card = ben.card();
+      const puts = async (from: PeerPerson, envelope = from.seal({ to: ben.account, card, at: rig.clock.now })): Promise<boolean[]> => {
+        const before = rig.alerts.length;
+        expect(await rig.desk.put(from.account, envelope)).toEqual({ answer: "held" });
+        return rig.alerts.slice(before);
+      };
+      const first = ana.seal({ to: ben.account, card, at: rig.clock.now });
+      expect(await puts(ana, first)).toEqual([true]);
+      // The same item again is no new one.
+      expect(await puts(ana, first)).toEqual([]);
+      for (let n = 1; n < 10; n += 1) {
+        rig.clock.now += MINUTE;
+        expect(await puts(ana)).toEqual([true]);
+      }
+      rig.clock.now += MINUTE;
+      expect(await puts(ana)).toEqual([false]);
+      expect(await puts(cat)).toEqual([true]);
+      // An hour on from the first two there are 9 in the hour before, as the one that asked for none counts too.
+      rig.clock.now += 51 * MINUTE;
+      expect(await puts(ana)).toEqual([true]);
+      expect(await puts(ana)).toEqual([false]);
+
+      const mute = (op: "add" | "remove") => rig.desk.set({ type: "contacts_set", requestId: "mute", list: "muted", op, account: cat.id });
+      await mute("add");
+      expect(await puts(cat)).toEqual([false]);
+      await mute("remove");
+      expect(await puts(cat)).toEqual([true]);
+      // Blocked, the item is taken and not stored: it asks for none, by the same steps.
+      await rig.desk.set({ type: "contacts_set", requestId: "block", list: "blocked", op: "add", account: cat.id });
+      expect(await puts(cat)).toEqual([false]);
+      expect(await rig.desk.put(ana.account, new Uint8Array(9))).toMatchObject({ answer: "refused" });
+      expect(rig.alerts).toHaveLength(17);
+    });
+  });
+
+  it("keeps the times of a sender's items in a table made before they were", async () => {
+    const [ana, ben] = [await PeerPerson.make(), await PeerPerson.make()];
+    await rigged(ben.account, ben.person.heads, async (rig) => {
+      rig.self.testPeers = [ana.id];
+      const sql = rig.storage.sql;
+      sql.exec("ALTER TABLE peer_senders DROP COLUMN taken");
+      sql.exec(
+        "INSERT INTO peer_senders (account, calls, day, items, charged, heard) VALUES (?, '[]', 0, 0, 0, ?)",
+        ana.account.buffer.slice(0) as ArrayBuffer,
+        1,
+      );
+      makePeerTables(sql);
+      makePeerTables(sql);
+      expect(await rig.desk.put(ana.account, ana.seal({ to: ben.account, card: ben.card(), at: rig.clock.now }))).toEqual({ answer: "held" });
+      expect(rig.alerts).toEqual([true]);
+      expect(sql.exec("SELECT taken FROM peer_senders").one().taken).toBe(JSON.stringify([rig.clock.now]));
+    });
+  });
+
+  it("counts an id taken before sizes were kept as held with 0 bytes, stored or not, and keeps the sizes of what comes after", async () => {
+    const [ana, ben] = [await PeerPerson.make(), await PeerPerson.make()];
+    await rigged(ben.account, ben.person.heads, async (rig) => {
+      rig.self.testPeers = [ana.id];
+      const card = ben.card();
+      const sql = rig.storage.sql;
+      const sender = ana.account.buffer.slice(0) as ArrayBuffer;
+      // The table as 1.7 left it: no sizes, the older index, and 268 ids of Ana's, more bytes stored for them than she may hold now.
+      sql.exec("DROP INDEX peer_seen_charged_size; ALTER TABLE peer_seen DROP COLUMN size");
+      sql.exec("CREATE INDEX peer_seen_charged_live ON peer_seen (sender, exp) WHERE charged = 1");
+      sql.exec(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 268) INSERT INTO peer_seen (sender, id, exp, kid, held, kept, charged) SELECT ?, randomblob(16), ?, x'00', 1, 1, 1 FROM n",
+        sender,
+        rig.clock.now + dayMs,
+      );
+      sql.exec("INSERT INTO peer_items (sender, id, at, exp, size, kid, stored, envelope) SELECT sender, id, 1, exp, 65536, kid, 1, x'00' FROM peer_seen");
+      makePeerTables(sql);
+      makePeerTables(sql);
+      expect(sql.exec("SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'peer_seen_charged%'").toArray()).toEqual([
+        { name: "peer_seen_charged_size" },
+      ]);
+      expect(sql.exec("SELECT COUNT(*) AS n, SUM(size) AS bytes FROM peer_seen").one()).toEqual({ n: 268, bytes: 0 });
+      const items = [1, 2, 3].map(() => ana.seal({ to: ben.account, card, at: rig.clock.now }));
+      const said: string[] = [];
+      for (const item of items) {
+        said.push((await rig.desk.put(ana.account, item)).answer);
+      }
+      expect(said).toEqual(["held", "held", "busy"]);
+      expect(rowsOf(rig, "SELECT SUM(size) AS n FROM peer_seen")).toBe((items[0]?.length ?? 0) + (items[1]?.length ?? 0));
+    });
+  });
+
+  it("reads no more at a put, and to say whether a pass is due, than the ids that may be held, however many ids of strangers it keeps", async () => {
+    const [ana, ben] = [await PeerPerson.make(), await PeerPerson.make()];
+    await rigged(ben.account, ben.person.heads, async (rig) => {
+      await pinned(rig, ben, ana);
+      const sql = rig.storage.sql;
+      const fill = (count: number, sender: ArrayBuffer | null, charged: number): void => {
+        sql.exec(
+          "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?) INSERT INTO peer_seen (sender, id, exp, kid, held, kept, charged, size) SELECT coalesce(?, randomblob(32)), randomblob(16), ?, x'00', 1, 1, ?, 300 FROM n",
+          count,
+          sender,
+          rig.clock.now + dayMs,
+          charged,
+        );
+      };
+      fill(260, ana.account.buffer.slice(0) as ArrayBuffer, 1);
+      fill(2430, null, 1);
+      fill(60_000, null, 0);
+      const real = sql.exec.bind(sql);
+      const cursors: SqlStorageCursor<Record<string, SqlStorageValue>>[] = [];
+      const spy = vi.spyOn(sql, "exec").mockImplementation(((query: string, ...values: SqlStorageValue[]) => {
+        const cursor = real(query, ...values);
+        cursors.push(cursor);
+        return cursor;
+      }) as typeof sql.exec);
+      const read = (): number => cursors.splice(0).reduce((sum, cursor) => sum + cursor.rowsRead, 0);
+      expect(await rig.desk.put(ana.account, ana.seal({ to: ben.account, card: ben.card(), at: rig.clock.now }))).toEqual({ answer: "held" });
+      const put = read();
+      expect(rig.desk.frame().openable).toBe(261);
+      const frame = read();
+      spy.mockRestore();
+      // A put looks twice when it may refetch heads: the others' 2430 and her own 260, each look, and little beside.
+      expect(put).toBeGreaterThan(2690);
+      expect(put).toBeLessThan(2.5 * 2 * 2700);
+      expect(frame).toBeLessThan(2700);
     });
   });
 });
@@ -1212,7 +1410,7 @@ describe.skipIf(testBuild() === undefined)("a contact, admitted for hello alone 
     });
   });
 
-  it("answers and keeps a contact, a removed one, one never linked and a blocked one, pin kept or removed, the same past 100 held over days, with passes opening the contact's", async () => {
+  it("answers and keeps a contact, a removed one, one never linked and a blocked one, pin kept or removed, the same past its held bytes over days, with passes opening the contact's", async () => {
     const [ben, x] = [await PeerPerson.make(), await PeerPerson.make()];
     const pin = ben.pinFor(x, x.card());
     const card = ben.card();
@@ -1247,7 +1445,12 @@ describe.skipIf(testBuild() === undefined)("a contact, admitted for hello alone 
         expect(await tell(list, op)).toMatchObject({ ok: true });
       }
     };
-    /** Five days of 30 items from X, each living 6 days, with a pass at the end of each day: past the 100 X may hold at once on its fourth day. */
+    const long = x.person.crypto.writeItemBody({ kind: "request", members: { text: "a".repeat(59_900) } });
+    if (!long.ok) {
+      throw new Error(long.code);
+    }
+    const short = new Uint8Array();
+    /** Five days of 30 long items from X, each living 6 days, and a pass at the end of each day: past the bytes X may hold at once on its fourth day. */
     const run = (how: How) =>
       rigged(ben.account, ben.person.heads, async (rig) => {
         rig.clock.now = start;
@@ -1256,12 +1459,19 @@ describe.skipIf(testBuild() === undefined)("a contact, admitted for hello alone 
         await link(rig, how);
         const said: string[] = [];
         const held: number[] = [];
+        const shorter: string[] = [];
         for (let day = 0; day < 5; day += 1) {
           for (let n = 0; n < 31; n += 1) {
             rig.clock.now += MINUTE;
-            const answer = await rig.desk.put(x.account, x.seal({ to: ben.account, card, at: rig.clock.now, exp: rig.clock.now + 6 * DAY }));
+            const answer = await rig.desk.put(
+              x.account,
+              x.seal({ to: ben.account, card, kind: "request", body: long.body, at: rig.clock.now, exp: rig.clock.now + 6 * DAY }),
+            );
             said.push(answer.answer);
           }
+          // Where a long item no longer fits a short one still may.
+          const last = x.seal({ to: ben.account, card, kind: "hello", body: short, at: rig.clock.now, exp: rig.clock.now + 6 * DAY });
+          shorter.push((await rig.desk.put(x.account, last)).answer);
           // A pass each day, as Ben's phone would release one: it opens what a contact's Sylo stored, and reaches the ids of every pinned sender.
           await release(rig, ben);
           await rig.desk.keysCame();
@@ -1277,18 +1487,23 @@ describe.skipIf(testBuild() === undefined)("a contact, admitted for hello alone 
         const sender = x.account.buffer.slice(0) as ArrayBuffer;
         return {
           said,
+          shorter,
           held,
-          opened: rig.told.length,
+          opened: Number(rig.storage.sql.exec("SELECT COUNT(*) AS n FROM peer_opened WHERE sender = ?", sender).one().n),
           row: rig.storage.sql.exec("SELECT calls, day, items, heard FROM peer_senders WHERE account = ?", sender).toArray(),
-          ids: rig.storage.sql.exec("SELECT exp, held FROM peer_seen WHERE sender = ? ORDER BY seq", sender).toArray(),
+          ids: rig.storage.sql.exec("SELECT exp, held, size FROM peer_seen WHERE sender = ? ORDER BY seq", sender).toArray(),
         };
       });
     const contact = await run("contact");
-    // The contact's items were opened, every day's; and on the fourth day it reached the 100 it may hold at once, opened or not.
-    expect(contact.opened).toBe(100);
+    // The contact's items were opened, every day's; and on the fourth day it reached the 6553600 bytes it may hold at once, opened or not.
+    const fit = Math.floor(6_553_600 / Number(contact.ids[0]?.size));
+    expect(fit).toBeGreaterThan(90);
+    expect(fit).toBeLessThan(120);
+    expect(contact.opened).toBe(fit + 2);
+    expect(contact.shorter).toEqual(["busy", "busy", "busy", "held", "held"]);
     const day = (n: number) => contact.said.slice(n * 31, (n + 1) * 31);
     expect(day(0)).toEqual([...Array.from({ length: 30 }, () => "held"), "busy"]);
-    expect(day(3)).toEqual([...Array.from({ length: 10 }, () => "held"), ...Array.from({ length: 21 }, () => "busy")]);
+    expect(day(3)).toEqual([...Array.from({ length: fit - 90 }, () => "held"), ...Array.from({ length: 121 - fit }, () => "busy")]);
     expect(day(4)).toEqual(Array.from({ length: 31 }, () => "busy"));
     for (const how of ["removed", "never", "blocked", "unlinked"] as const) {
       const other = await run(how);
@@ -1755,6 +1970,8 @@ describe.skipIf(testBuild() === undefined)(
         to: ben.account,
         card: cast.card(step.back && epoch > 1 ? epoch - 1 : epoch),
         id: step.id,
+        // A quarter of the items are near the longest there may be, whatever they hold: the bytes are counted alike for every sender.
+        body: new Uint8Array((step.id[0] ?? 0) < 64 ? 60_000 : 0),
         at: rig.clock.now,
         exp: rig.clock.now + step.life,
       });
@@ -1877,7 +2094,7 @@ describe.skipIf(testBuild() === undefined)(
           freed: Number(sql.exec("SELECT COUNT(*) AS n FROM peer_seen WHERE sender = ? AND kept = 0", sender).one().n),
           kept: {
             row: sql.exec("SELECT calls, day, items, heard FROM peer_senders WHERE account = ?", sender).toArray(),
-            ids: sql.exec("SELECT hex(id) AS id, exp, held FROM peer_seen WHERE sender = ? ORDER BY id", sender).toArray(),
+            ids: sql.exec("SELECT hex(id) AS id, exp, held, size FROM peer_seen WHERE sender = ? ORDER BY id", sender).toArray(),
           },
           reach: {
             // Which of X's ids a pass reached: the receiver's own work, which rests on X's pin and Ben's keys, never on X's flag.
@@ -1954,6 +2171,9 @@ describe.skipIf(testBuild() === undefined)("why the secret was released (the peo
       rig.self.card = ana.card();
       await pinned(rig, ana, ben);
       expect(await rig.desk.put(ben.account, ben.seal({ to: ana.account, card: ana.card() }))).toEqual({ answer: "held" });
+      // Without `core` a release would open nothing, so none is asked for yet.
+      expect(rig.desk.waits()).toEqual({ send: false, open: false });
+      await sessionKeys(rig, ana);
       expect(rig.desk.waits()).toEqual({ send: false, open: true });
       const before = senders(rig);
       const asked = rig.record.asked;

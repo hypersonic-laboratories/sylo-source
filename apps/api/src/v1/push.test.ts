@@ -426,12 +426,32 @@ describe("post_notify", () => {
     expect((await backend.send(worded)).json).toEqual({ error: "invalid_request" });
   });
 
+  it("sends a `people` ask its fixed words alone, and refuses one with a notice, sending nothing", async () => {
+    const [apnsSender, fcmSender] = [new KeptSender(), new KeptSender()];
+    const backend = await started({ apns: apnsSender, fcm: fcmSender });
+    const ana = await person(backend, "dev-a");
+    await setToken(backend, ana, PHONE, apns());
+    await setToken(backend, ana, LAPTOP, { service: "fcm", token: FCM_TOKEN, sealed: true });
+    const noticed = serviceRequest(backend, {
+      method: "POST",
+      target: "/v1/notify",
+      account: ana.account,
+      body: JSON.stringify({ kind: "people", notice: { id: "AQEBAQEBAQEBAQEBAQEBAQ", envelope: "c2VhbGVk" } }),
+    });
+    expect((await backend.send(noticed)).json).toEqual({ error: "invalid_request" });
+    expect([...apnsSender.sent, ...fcmSender.sent]).toEqual([]);
+    expect((await notify(backend, ana, "people")).json).toEqual({ tokens: 2, sent: 2 });
+    for (const { sent } of [apnsSender, fcmSender]) {
+      expect(sent.map(({ kind, notice }) => ({ kind, notice }))).toEqual([{ kind: "people", notice: undefined }]);
+    }
+  });
+
   it("refuses the kinds rule 189 reserves for other people, and the backend's own, sending nothing", async () => {
     const fcmSender = new KeptSender();
     const backend = await started({ fcm: fcmSender });
     const ana = await person(backend, "dev-a");
     expect((await setToken(backend, ana, PHONE, { service: "fcm", token: FCM_TOKEN, sealed: true })).status).toBe(200);
-    for (const kind of ["people", "ask", "group", "keys", "login", "device", "join", "review"]) {
+    for (const kind of ["ask", "group", "keys", "login", "device", "join", "review"]) {
       expect((await notify(backend, ana, kind)).json).toEqual({ error: "invalid_request" });
     }
     expect(fcmSender.sent).toEqual([]);

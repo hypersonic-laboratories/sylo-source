@@ -27,14 +27,24 @@ vi.mock("expo-clipboard", () => ({ getStringAsync: async () => "" }));
 vi.mock("@/features/pairing/PairShell", async () => {
   const web = await import("react-native-web");
   const { createElement: h } = await import("react");
-  return { PairShell: ({ children }: { children?: unknown }) => h(web.View, { style: { paddingHorizontal: 16 } }, children as never) };
+  // a phone's page: the words in the middle and the answers at the bottom, as the real shell places them
+  return {
+    PairShell: ({ children, footer, centered }: { children?: unknown; footer?: unknown; centered?: boolean }) =>
+      h(
+        web.View,
+        { style: { paddingHorizontal: 16, minHeight: 700 } },
+        h(web.View, { style: { flex: 1, justifyContent: centered ? "center" : "flex-start" } }, children as never),
+        footer as never,
+      ),
+  };
 });
 vi.mock("@/state/onboarding", () => ({ useOnboarding: () => "hedgehog", usePersonName: () => undefined }));
 vi.mock("@/features/settings/details/store", () => ({ useDetails: () => undefined }));
+// a creature, wherever one were drawn: no question about a person shows one
 vi.mock("@/presence/rig/Avatar", async () => {
   const web = await import("react-native-web");
   const { createElement: h } = await import("react");
-  return { Avatar: ({ size }: { size: number }) => h(web.View, { style: { width: size, height: size, borderRadius: size / 2, backgroundColor: "#c9b8a6" } }) };
+  return { Avatar: () => h(web.View, { testID: "creature" }) };
 });
 vi.mock("@/i18n/updates", () => ({ useLanguageUpdates: () => undefined }));
 vi.mock("@/i18n/Provider", () => ({ useLanguageUpdates: () => undefined }));
@@ -190,6 +200,8 @@ const CONTACT = {
   made: 0,
 };
 
+const ME = { account: "acct-me", name: "Hana Ito" };
+
 type Case = { readonly name: string; readonly phase: InvitePhase; readonly more?: Partial<InviteOpenProps> };
 const REFUSED = [
   "no_longer_valid",
@@ -221,7 +233,9 @@ const CASES: readonly Case[] = [
   { name: "terms", phase: { kind: "terms", inviter: SAM } },
   { name: "terms-look", phase: { kind: "terms" } },
   { name: "not-joined-terms_failed", phase: { kind: "not_joined", inviter: SAM, state: "terms_failed" } },
-  { name: "joined-asking", phase: { kind: "joined", inviter: SAM, contact: CONTACT, asking: true } },
+  { name: "joined-asking", phase: { kind: "joined", inviter: SAM, contact: CONTACT, asking: true }, more: { mine: ME } },
+  { name: "joined-settling", phase: { kind: "joined", inviter: SAM, contact: { ...CONTACT, label: "family" }, asking: false }, more: { settling: true } },
+  { name: "joined-no-card-yet", phase: { kind: "joined", inviter: SAM, contact: CONTACT, asking: true } },
   { name: "joined", phase: { kind: "joined", inviter: SAM, contact: { ...CONTACT, label: "family" }, asking: false } },
   // the one-time Mepedia offer, in the slot under the answered question (./PageLinkParts.tsx)
   {
@@ -229,7 +243,7 @@ const CASES: readonly Case[] = [
     phase: { kind: "joined", inviter: SAM, contact: { ...CONTACT, label: "family" }, asking: false },
     more: {
       next: createElement(PageOfferView, {
-        sylo: "hedgehog",
+        centred: true,
         name: "Sam",
         page: { id: "s-1", name: "Sam Lee", ref: "person:SAM LEE", at: 1 },
         busy: false,
@@ -245,7 +259,6 @@ const CASES: readonly Case[] = [
 function view(c: Case) {
   return createElement(InviteOpenView, {
     phase: c.phase,
-    sylo: "hedgehog",
     answering: false,
     typed: "",
     typedReading: undefined,
@@ -349,24 +362,66 @@ describe("an invite opened, every state", () => {
     expect(words(drawn("not-joined-terms_failed"))).toContain("Your agreement to the Terms couldn’t be saved. Try again.");
   });
 
-  it("says you're connected, then asks once whether they're family, in the Sylo's own words on the screen", () => {
+  it("says you're connected, with both people's discs, then asks once how you know them", () => {
     const html = drawn("joined-asking");
-    expect(heading(html, "You and Sam are connected")).toBe(true);
-    expect(words(html)).toContain("Is Sam family?");
+    expect(heading(html, "You’re connected")).toBe(true);
+    expect(words(html)).toContain("You and Sam can now see each other’s cards.");
+    expect(words(html)).toMatch(/\bHI\b.*\bS\b/);
+    expect(words(drawn("joined-no-card-yet"))).not.toMatch(/\bHI\b/);
+    expect(heading(html, "How do you know Sam\\?")).toBe(true);
     expect(words(html)).toContain("Only you see this.");
     expect(html).toMatch(/role="radiogroup"[^>]*aria-label="How you know Sam"|aria-label="How you know Sam"[^>]*role="radiogroup"/);
     for (const label of ["Friends", "Family", "Trusted"]) expect(named(html, `${label}, only you see this`), label).toBe(true);
     expect(named(html, "Skip")).toBe(true);
     const after = drawn("joined");
-    expect(words(after)).not.toContain("Is Sam family?");
+    expect(words(after)).not.toContain("How do you know Sam?");
     expect(named(after, "Done")).toBe(true);
   });
 
-  it("offers the Mepedia page after the family question, once it's answered, above Done", () => {
+  it("keeps the three answers the same width in every language, on every phone's width and up to twice the text", () => {
+    if (!chrome) {
+      expect(REQUIRE, "SYLO_REQUIRE_CHROME=1 but there is no Chrome").toBe(false);
+      return;
+    }
+    const cells: string[] = [];
+    for (const locale of ["en", "es", "ko"] as const) {
+      for (const width of [320, 375, 390, 402, 440]) {
+        for (const scale of [1, 1.2, 1.4, 2]) {
+          Object.assign(scaling, { width, scale });
+          cells.push(`<div data-at="${locale} ${width} ${scale}x" style="width:${width}px">${drawn("joined-asking", locale)}</div>`);
+        }
+      }
+    }
+    Object.assign(scaling, { width: 390, scale: 1 });
+    AppRegistry.registerComponent("answers", () => () => view(CASES[0] as Case));
+    const style = renderToStaticMarkup(AppRegistry.getApplication("answers", {}).getStyleElement());
+    const html = `<!doctype html><meta charset=utf-8><style>${FACES}html,body{margin:0}#out{display:none}</style>${style}${cells.join("")}<pre id="out"></pre>
+<script>document.fonts.ready.then(() => {
+  document.getElementById("out").textContent = JSON.stringify([...document.querySelectorAll("[data-at]")].map((at) => ({
+    at: at.dataset.at,
+    widths: [...at.querySelectorAll("[data-testid^=invite-label-]")].map((each) => Math.round(each.getBoundingClientRect().width)),
+  })));
+});</script>`;
+    const got = measure(chrome, html, 500, 2000) as { at: string; widths: number[] }[] | null;
+    if (got === null) {
+      expect(REQUIRE, "SYLO_REQUIRE_CHROME=1 but no Chrome drew the page").toBe(false);
+      return;
+    }
+    expect(got).toHaveLength(60);
+    expect(got.filter((each) => each.widths.length !== 3 || Math.max(...each.widths) - Math.min(...each.widths) > 1)).toEqual([]);
+  }, 60_000);
+
+  it("draws no creature in any state: beside a person's name it reads as their picture", () => {
+    for (const each of CASES) expect(drawn(each.name), each.name).not.toContain("creature");
+  });
+
+  it("offers the Mepedia page once the question is answered, and Done only after the offer", () => {
     const html = drawn("joined-offer");
     const page = words(html);
     expect(page).toContain("Is this the Sam on your Sam Lee page?");
-    expect(page.indexOf("Is this the Sam on your Sam Lee page?")).toBeLessThan(page.indexOf("Done"));
+    expect(named(html, "Done")).toBe(false);
+    // while the contacts are read, neither: Done never turns into the offer under a thumb
+    expect(named(drawn("joined-settling"), "Done")).toBe(false);
     expect(named(html, "Yes, link the Sam Lee page")).toBe(true);
     expect(words(drawn("joined"))).not.toContain("Sam Lee page");
   });
@@ -375,7 +430,7 @@ describe("an invite opened, every state", () => {
     for (const locale of ["ko", "es"] as const) {
       for (const name of ["ready", "joined-asking", "refused-no_longer_valid", "paste"]) {
         expect(words(drawn(name, locale)), `${name} ${locale}`).not.toMatch(
-          /\b(?:invited you|Join|Not now|connected|family|no longer valid|Paste|invite link)\b/,
+          /\b(?:invited you|Join|Not now|connected|How do you know|each other|no longer valid|Paste|invite link)\b/,
         );
       }
     }
@@ -400,7 +455,7 @@ const COMBOS = [390, 1280].flatMap((width) =>
     { dark: false, scale: 2 },
   ].map((combo) => ({ ...combo, width })),
 );
-const SHOWN = ["paste", "refused-unchecked", "ready", "already", "not-joined-unchecked", "joined-asking"];
+const SHOWN = ["paste", "refused-unchecked", "ready", "already", "not-joined-unchecked", "joined-asking", "joined-offer"];
 type Probe = { case: string; past: string[]; cut: string[] };
 
 function sheet(combo: (typeof COMBOS)[number]): string {

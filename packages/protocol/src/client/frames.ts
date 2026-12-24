@@ -461,7 +461,23 @@ import {
   remoteSetupFixOf,
   remoteSetupStates,
 } from "./remote-setup.ts";
-import { isPeersReason, peersReasons, REQUEST_ID } from "./requests.ts";
+import {
+  isPeersReason,
+  peersReasons,
+  REQUEST_ID,
+  REQUESTS_CLIENT_TYPES,
+  REQUESTS_SERVER_TYPES,
+  requestActFrameSchema,
+  requestAnswerFrameSchema,
+  requestCardFrameSchema,
+  requestEvidenceFrameSchema,
+  requestEvidenceGetFrameSchema,
+  requestGoneFrameSchema,
+  requestResultFrameSchema,
+  requestsEndFrameSchema,
+  requestsGetFrameSchema,
+  speaksRequests,
+} from "./requests.ts";
 import { MAX_ALLOW_TEXT, ROUTINE_ALLOW_MINOR } from "./routine-allow.ts";
 import { ROUTINE_TITLE_MINOR } from "./routine-title.ts";
 import { BY_ITSELF_WHYS, type ByItselfWhy } from "./signin-by-itself.ts";
@@ -1977,6 +1993,8 @@ export const DEVICE_ONLY_TYPES: ReadonlySet<string> = new Set([
   ...POD_MADE_CLIENT_TYPES,
   // The blocked, muted and contacts lists and a `hello` are a device's: a companion's connection is refused each frame of the capability (rule 1113).
   ...CONTACTS_CLIENT_TYPES,
+  // A contact's cards are read and answered on the person's own devices, a web device among them, and never on a companion (rule 1175).
+  ...REQUESTS_CLIENT_TYPES,
   // A key for an app is typed on a full device and sent from there alone (rule 1090).
   ...POD_APP_SERVER_CLIENT_TYPES,
   // An app's schedule is signed on a full device (rule 1094).
@@ -6325,6 +6343,9 @@ export const clientFrameSchema = z.discriminatedUnion("type", [
   contactsSetFrameSchema,
   peerSendFrameSchema,
   peerItemsGetFrameSchema,
+  requestActFrameSchema,
+  requestsGetFrameSchema,
+  requestEvidenceGetFrameSchema,
   appRoutineFrameSchema,
   builtinSkillSetFrameSchema,
   hubGetFrameSchema,
@@ -6583,6 +6604,12 @@ export const serverFrameSchema = z.discriminatedUnion("type", [
   peerResultFrameSchema,
   peerItemFrameSchema,
   peerItemsFrameSchema,
+  requestCardFrameSchema,
+  requestAnswerFrameSchema,
+  requestGoneFrameSchema,
+  requestResultFrameSchema,
+  requestsEndFrameSchema,
+  requestEvidenceFrameSchema,
   appRoutinesFrameSchema,
   builtinSkillsFrameSchema,
   hubStateFrameSchema,
@@ -7073,6 +7100,8 @@ export const typeMinors: ReadonlyMap<string, number> = new Map([
   ...[...POD_MADE_CLIENT_TYPES, ...POD_MADE_SERVER_TYPES].map((type) => [type, CAPS_MINOR] as const),
   // Capability `contacts` (rules 1112 to 1115): no minor of its own either.
   ...[...CONTACTS_CLIENT_TYPES, ...CONTACTS_SERVER_TYPES].map((type) => [type, CAPS_MINOR] as const),
+  // Capability `requests` (rules 1170 to 1175): the same.
+  ...[...REQUESTS_CLIENT_TYPES, ...REQUESTS_SERVER_TYPES].map((type) => [type, CAPS_MINOR] as const),
   // Capability `companion_where` (rule 1103): no minor of its own either.
   ["companion_where", CAPS_MINOR],
   // Capability `chats` (rules 1105 to 1107): no minor of its own either.
@@ -8264,14 +8293,17 @@ export type Lowerings = readonly (readonly [Cap, (frame: ServerFrame) => ServerF
 
 /** `frame` as a connection that speaks `caps` reads it: each lowering whose capability it lacks applied, in the order of the list. */
 export function forCaps(frame: ServerFrame, caps: ReadonlySet<string>, lowerings: Lowerings = CAP_LOWERINGS): ServerFrame {
-  const told = caps.has("requests") ? frame : withoutRequests(frame);
+  const told = speaksRequests(caps) ? frame : withoutRequests(frame);
   return lowerings.reduce((lowered, [cap, lower]) => (caps.has(cap) ? lowered : lower(lowered)), told);
 }
 
-// The to-dos and reminders made from a contact's card, as a connection that did not say `requests` reads them (rule 1173): without the record's id, so they show
-// the fixed words. `requests` is not in `CAPS` until all its frames have code (change `requests`), so no `welcome` names it and every connection is lowered here;
+// The cards are types a connection that did not say `requests` doesn't define, and it reads the to-dos and reminders made from one without the record's id
+// (rule 1173), so they show the fixed words. `requests` is not in `CAPS` until all its frames have code (change `requests`), so no `welcome` names it and every connection is lowered here;
 // the change that adds the name moves this to `CAP_LOWERINGS`.
 function withoutRequests(frame: ServerFrame): ServerFrame {
+  if ((REQUESTS_SERVER_TYPES as readonly string[]).includes(frame.type)) {
+    throw new FrameError("unknown_frame");
+  }
   if (frame.type === "todos" && frame.items.some((item) => item.request !== undefined)) {
     return { ...frame, items: frame.items.map(({ request: _, ...item }) => item) };
   }
@@ -10203,6 +10235,17 @@ export type {
   BundlesFrame,
 } from "./pod-bundles.ts";
 export type { PodLoginCopyFrame, PodLoginDropFrame, PodLoginGetFrame, PodLoginPutFrame, PodLoginsFrame } from "./pod-logins.ts";
+export type {
+  RequestActFrame,
+  RequestAnswerFrame,
+  RequestCardFrame,
+  RequestEvidenceFrame,
+  RequestEvidenceGetFrame,
+  RequestGoneFrame,
+  RequestResultFrame,
+  RequestsEndFrame,
+  RequestsGetFrame,
+} from "./requests.ts";
 export type RemoteFilePartFrame = z.infer<typeof remoteFilePartFrameSchema>;
 export type RemoteModelsFrame = z.infer<typeof remoteModelsFrameSchema>;
 export type RemoteModelListFrame = z.infer<typeof remoteModelListFrameSchema>;

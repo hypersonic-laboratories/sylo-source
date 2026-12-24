@@ -1031,12 +1031,18 @@ describe("a reminder made from a contact's card", () => {
   const Words = "A contact's request";
   const mine: ReminderTurn = { changes: () => Promise.resolve(true) };
 
+  const coming = (desk: ReminderDesk): string[] => {
+    const lines = desk.lines();
+    return lines === "unavailable" ? [] : lines.map((line) => line.id);
+  };
+
   async function fromCard(desk: ReminderDesk, host: Fake, request = Card, ahead = HOUR): Promise<string> {
-    const added = desk.addFromRequest(request, { at: host.clock + ahead, zone: "UTC" });
-    if (!added.ok) {
-      throw new Error(`not set: ${added.reason}`);
-    }
-    return added.id;
+    const before = coming(desk);
+    const placed = desk.placeRequest(request, { at: host.clock + ahead, zone: "UTC" });
+    expect(placed.outcome).toBe("made");
+    placed.tell();
+    const [id] = coming(desk).filter((each) => !before.includes(each));
+    return id ?? "";
   }
 
   it(
@@ -1050,6 +1056,18 @@ describe("a reminder made from a contact's card", () => {
       // Without keys neither the words nor the id is told.
       host.held = false;
       expect(desk.frame().reminders).toEqual([{ id, at: host.clock + HOUR, zone: "UTC" }]);
+    }),
+  );
+
+  it(
+    "tells nobody and asks for no alarm before its caller says it is kept",
+    withDesk(async (desk, host) => {
+      const [told, woken] = [host.broadcasts.length, host.wakes.length];
+      const placed = desk.placeRequest(Card, { at: host.clock + HOUR, zone: "UTC" });
+      expect(placed.outcome).toBe("made");
+      expect([host.broadcasts.length, host.wakes.length, host.logged]).toEqual([told, woken, []]);
+      placed.tell();
+      expect([host.broadcasts.length, host.wakes.length, host.logged]).toEqual([told + 1, woken + 1, ["reminder.set"]]);
     }),
   );
 
@@ -1088,7 +1106,13 @@ describe("a reminder made from a contact's card", () => {
       expect(own).not.toHaveProperty("already");
       expect(await desk.add({ text: Words, at: host.clock + HOUR, zone: "UTC" })).toMatchObject({ already: true });
       await fromCard(desk, host, Other);
-      expect(desk.addFromRequest(Card, { at: host.clock + HOUR, zone: "UTC" })).toMatchObject({ id: first, already: true });
+      const told = host.broadcasts.length;
+      const again = desk.placeRequest(Card, { at: host.clock + HOUR, zone: "UTC" });
+      again.tell();
+      expect(again.outcome).toBe("made");
+      expect(host.broadcasts).toHaveLength(told);
+      expect(coming(desk).filter((id) => id === first)).toHaveLength(1);
+      expect(desk.requests()).toEqual(new Set([Card, Other]));
       const lines = desk.lines();
       expect(lines === "unavailable" ? lines : lines.map((line) => line.request).sort()).toEqual([Card, Other, undefined]);
     }),
@@ -1097,8 +1121,8 @@ describe("a reminder made from a contact's card", () => {
   it(
     "takes no id that is not a record's, no time that has passed, and no id from a draft a command gives an add",
     withDesk(async (desk, host) => {
-      expect(desk.addFromRequest("Bring the folder", { at: host.clock + HOUR, zone: "UTC" })).toEqual({ ok: false, reason: "unavailable" });
-      expect(desk.addFromRequest(Card, { at: host.clock - HOUR, zone: "UTC" })).toEqual({ ok: false, reason: "unavailable" });
+      expect(desk.placeRequest("Bring the folder", { at: host.clock + HOUR, zone: "UTC" })).toMatchObject({ outcome: "unavailable" });
+      expect(desk.placeRequest(Card, { at: host.clock - HOUR, zone: "UTC" })).toMatchObject({ outcome: "unavailable" });
       const draft = { text: Words, at: host.clock + HOUR, zone: "UTC", request: Card };
       expect(await desk.bookFor(mine, "turn-r0").add(draft)).toMatchObject({ ok: true });
       expect((desk.lines() as object[])[0]).not.toHaveProperty("request");
@@ -1143,6 +1167,18 @@ describe("a reminder made from a contact's card", () => {
       await desk.recover();
       await desk.due(pastDue(host, HOUR));
       expect(host.said).toEqual([`Reminder: ${Words}`, `Reminder: ${Words}`, `Reminder: ${Words}`]);
+    }),
+  );
+
+  it(
+    "tells nobody where no reminder lost an id",
+    withDesk(async (desk, host, _sql, make) => {
+      await set(desk, host, "Call mom", HOUR);
+      await fromCard(desk, host);
+      // As after a start: nothing is remembered of what the connections were last told.
+      const again = make();
+      expect(again.desk.dropRequests(() => false)).toBe(true);
+      expect(again.host.broadcasts).toEqual([]);
     }),
   );
 

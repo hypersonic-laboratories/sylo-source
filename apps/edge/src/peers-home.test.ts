@@ -13,7 +13,7 @@ import { encodeRelayFrame, type PeerCardFrame, type PeerItemFrame, type PeerPutR
 import { PeersDesk, type PeersHost } from "./peers.ts";
 import { syloStub } from "./sylo.ts";
 import { SyloKeys } from "./sylo-keys.ts";
-import { PeerPerson, testBuild } from "./test-peers.ts";
+import { noLists, PeerPerson, testBuild } from "./test-peers.ts";
 
 const b64 = encodeBase64url;
 
@@ -68,7 +68,16 @@ async function home<T>(who: PeerPerson, run: (rig: Rig) => Promise<T>): Promise<
       rekey: () => {
         rig.rekeys += 1;
       },
+      tellCards: () => undefined,
+      lists: noLists,
+      newestSeq: async () => 0,
+      sent: () => undefined,
+      owesRecords: () => false,
       changed: () => undefined,
+      // The relay stores the items and asks for the alert: the runtime never does.
+      alert: () => {
+        throw new Error("the runtime asked for an alert");
+      },
       came: (item) => {
         rig.came.push(item.id);
       },
@@ -93,14 +102,15 @@ async function home<T>(who: PeerPerson, run: (rig: Rig) => Promise<T>): Promise<
 
 /** A `peers` secret released to the desk's keys, as a full device's sub-intent releases one. */
 async function release(rig: Rig, who: PeerPerson): Promise<void> {
-  const frame = who.peersIntent(rig.keys.activationKey);
-  const opened = await rig.keys.openSession(
-    decodeBase64url(frame.intent) ?? new Uint8Array(),
-    decodeBase64url(frame.sealedKeys) ?? new Uint8Array(),
-    async () => who.person.heads,
-  );
-  if (!opened.ok) {
-    throw new Error(`the sub-intent was refused: ${opened.code}`);
+  // The session's keys first, where none are held: a pass runs only while `core` is held (rule 43).
+  const frames = [...(rig.keys.holds("core") ? [] : [who.person.session(rig.keys.activationKey)]), who.peersIntent(rig.keys.activationKey)];
+  for (const frame of frames) {
+    const opened = await rig.keys.openSession(
+      decodeBase64url(frame.intent) ?? new Uint8Array(),
+      decodeBase64url(frame.sealedKeys) ?? new Uint8Array(),
+      async () => who.person.heads,
+    );
+    expect(opened).toMatchObject({ ok: true });
   }
 }
 

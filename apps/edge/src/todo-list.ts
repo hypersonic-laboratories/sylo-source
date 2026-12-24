@@ -79,9 +79,15 @@ export interface TodoStore {
    * Reads the list and writes what `apply` makes of it, in one step: of two changes, the second sees the first. `apply` is handed the list
    * (an empty one at version 0 before any is kept) and answers the list it becomes, or undefined to leave it as it is. What it answers must
    * keep every item as it was made (`grown`), or `TodosRefused` is thrown and nothing is written. A list that can't be read is neither
-   * handed over nor written over.
+   * handed over nor written over. It waits for nothing, so a caller's own transaction can hold it with what must be written together with it.
    */
-  update(apply: (list: TodoList) => TodoList | undefined): Promise<TodoUpdate>;
+  update(apply: (list: TodoList) => TodoList | undefined): TodoUpdate;
+}
+
+/** What placing a to-do or a reminder made from a contact's card came to, in the caller's transaction, and what tells of it once that is kept. */
+export interface Placed {
+  readonly outcome: "made" | "full" | "unavailable";
+  tell(): void;
 }
 
 /** A change of the list that would drop an item or change what it is: refused, nothing written. */

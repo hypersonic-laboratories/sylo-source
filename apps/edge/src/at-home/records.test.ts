@@ -90,6 +90,30 @@ describe("LocalRecords", () => {
     });
   });
 
+  it("takes a song's copy under files in a changeset of its own, once an intent naming files is held, and its delete after it", async () => {
+    await runInDurableObject(anyStorage(), async (_instance, state) => {
+      const mover = new TestPerson(["conversation", "core", "files"]);
+      const keys = new SyloKeys(cryptoModule, "local", mover.account, state.storage);
+      for (const options of [{}, { kind: "sub" as const, scopes: [mover.current("files")] }]) {
+        const frame = mover.session(keys.activationKey, options);
+        expect((await keys.openSession(bytes(frame.intent), bytes(frame.sealedKeys), async () => mover.heads)).ok).toBe(true);
+      }
+      const store = new SealedStore(state.storage, keys);
+      const records = new LocalRecords(state.storage, context);
+      const ctx = { use: "record", scope: "files", kind: "track", id: "song-1", version: 1 } as const;
+      store.copies.put(ctx, keys.seal(ctx, new TextEncoder().encode("a song")));
+      await store.transcript.admit({ from: "person", text: "Hello", clientMessageId: "m1" }, 1000);
+      expect(await sendOutbox(store.outbox, (body) => records.changeset(body))).toBe("drained");
+      expect(records.listRecords("files", "track", undefined)).toMatchObject({ ok: true, body: { records: [] } });
+      expect(await sendOutbox(store.outbox, (body) => records.changeset(body), undefined, "files")).toBe("drained");
+      expect(records.listRecords("files", "track", undefined)).toMatchObject({ ok: true, body: { records: [{ id: "song-1", version: 1 }] } });
+      store.copies.drop(ctx);
+      expect(await sendOutbox(store.outbox, (body) => records.changeset(body), undefined, "files")).toBe("drained");
+      expect(store.outbox.size()).toBe(0);
+      expect(records.listRecords("files", "track", undefined)).toMatchObject({ ok: true, body: { records: [] } });
+    });
+  });
+
   it("holds the person's messages in the outbox while the drive is low, dropping none, and writes them once there's room (the home spec, rule 36)", async () => {
     await runInDurableObject(anyStorage(), async (_instance, state) => {
       const store = new SealedStore(state.storage, await keysFor(state.storage));

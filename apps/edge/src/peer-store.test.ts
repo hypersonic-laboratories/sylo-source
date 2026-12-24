@@ -94,14 +94,14 @@ function viewOf(state: VectorFields, from: Uint8Array, now: number): StoreView {
         }) ?? [],
       items: today ? own("items") : 0,
       held: own("held"),
-      kept: own("kept"),
+      heldBytes: own("held_bytes"),
       seen: (id) => listed.some((each) => same(each.bytes("from"), from) && same(each.bytes("id"), id) && each.integer("exp") > now),
     },
     // What everyone else charged: the receiver's shared totals less this sender's own part of them.
     others: {
       items: Math.max(0, (totals.integer("day") === day ? totals.integer("items") : 0) - (today ? own("charged") : 0)),
       held: totals.integer("held") - own("held_charged"),
-      stored: totals.integer("stored") - own("stored"),
+      heldBytes: totals.integer("held_bytes") - own("held_bytes_charged"),
     },
     senders: Math.max(rows.length, state.integer("sender_rows")),
   };

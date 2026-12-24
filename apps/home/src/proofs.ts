@@ -24,6 +24,8 @@ const PROOF_TEST_MS = 30_000;
 const ALARM_IN_MS = 1500;
 /** A name public DNS resolves to 192.168.0.1 (a service that answers any address written into the name). */
 const PRIVATE_NAME = "192.168.0.1.sslip.io";
+/** What the runtime tells the Worker of a request its allow list refuses. */
+const NOT_ALLOWED = expect.stringMatching(/ is not allowed$/);
 /** What a place's own folder holds: nothing written through the blob folder may add to it. */
 const PLACE_ENTRIES = ["blobs", "bridge", "config.capnp", "do", "proof-worker.js"];
 
@@ -231,12 +233,10 @@ export function describeProofs(): void {
         "http://[fd00:ec2::254]/",
       ];
       for (const to of [...live, ...dark]) {
-        const blocked = home.stderr().split("blocked by restrictPeers").length;
         const startedAt = Date.now();
-        expect(await json(`/egress?to=${encodeURIComponent(to)}`), to).toMatchObject({ reached: false });
         // Refused before any packet leaves, not timed out: workerd says why.
+        expect(await json(`/egress?to=${encodeURIComponent(to)}`), to).toMatchObject({ reached: false, error: NOT_ALLOWED });
         expect(Date.now() - startedAt, to).toBeLessThan(2000);
-        expect(home.stderr().split("blocked by restrictPeers").length, to).toBeGreaterThan(blocked);
       }
     });
 
@@ -245,9 +245,7 @@ export function describeProofs(): void {
       if (resolved?.address !== "192.168.0.1") {
         context.skip(`${PRIVATE_NAME} doesn't resolve here`);
       }
-      const blocked = home.stderr().split("blocked by restrictPeers").length;
-      expect(await json(`/egress?to=${encodeURIComponent(`http://${PRIVATE_NAME}/`)}`)).toMatchObject({ reached: false });
-      expect(home.stderr().split("blocked by restrictPeers").length).toBeGreaterThan(blocked);
+      expect(await json(`/egress?to=${encodeURIComponent(`http://${PRIVATE_NAME}/`)}`)).toMatchObject({ reached: false, error: NOT_ALLOWED });
     });
 
     it("reaches public addresses over TLS", async (context) => {

@@ -302,6 +302,9 @@ import {
   REPLAY_LIMIT,
   type ReactionFrame,
   type ReceiptFrame,
+  type RequestActFrame,
+  type RequestEvidenceGetFrame,
+  type RequestsGetFrame,
   type ReviseFrame,
   ROUTINE_CARD_MINOR,
   type RoutineIntentFrame,
@@ -370,7 +373,7 @@ import {
 } from "@sylo/protocol/client/preapproval";
 import { REMINDERS_MINOR } from "@sylo/protocol/client/reminders";
 import { REMOTE_CALL_MS } from "@sylo/protocol/client/remote-budget";
-import type { PeersReason } from "@sylo/protocol/client/requests";
+import { type PeersReason, speaksRequests } from "@sylo/protocol/client/requests";
 import { personNameProblem } from "@sylo/protocol/client/session";
 import { soonest, type ToDo } from "@sylo/protocol/client/to-do";
 import { codeOf } from "@sylo/protocol/client/typed-code";
@@ -379,7 +382,7 @@ import type { UncensoredAcceptFrame, UncensoredChatFrame, UncensoredFrame, Uncen
 import { VAULT_REQUEST_MINOR, type VaultAnswerFrame, vaultAskSchema } from "@sylo/protocol/client/vault-requests";
 import { HIDDEN_LIMIT_MS } from "@sylo/protocol/client/visibility";
 import { LOOK_MINOR } from "@sylo/protocol/client/watch";
-import { chatSource, MEMORY_SOURCE, routineSource, type WorkSource, withRun } from "@sylo/protocol/client/work-source";
+import { chatSource, LEGACY_SOURCE, MEMORY_SOURCE, routineSource, type WorkSource, withRun } from "@sylo/protocol/client/work-source";
 import type { CustomPort } from "@sylo/protocol/connectors/custom-port";
 import { crossNoteId, crossNoteText } from "@sylo/protocol/cross-note";
 import { clientChannelKinds, type DataCloseFrame, type DataCreditFrame, type DataOpenFrame, MAX_CHANNEL } from "@sylo/protocol/data-plane";
@@ -555,7 +558,16 @@ import { ConnectorStore } from "./connectors/store.ts";
 import { CoreMemoryDesk, coreWriteAnswer, coreWriteGate } from "./core-memory-desk.ts";
 import { CostMeter } from "./cost-meter.ts";
 import { CrossNotes, CrossTalk, type Sender } from "./crosstalk.ts";
-import { comparable, distinctiveWords, type SkeletonReason, type TraceCommand, type TraceError, type TraceReport, traceText } from "./debug-trace-text.ts";
+import {
+  comparable,
+  distinctiveWords,
+  FROM_THE_START,
+  type SkeletonReason,
+  type TraceCommand,
+  type TraceError,
+  type TraceReport,
+  traceText,
+} from "./debug-trace-text.ts";
 import { DebugTraces, readDebugConfig, type SealedTrace, type TraceSealer } from "./debug-traces.ts";
 import { DELTA_WINDOW_MS, DeltaCoalescer } from "./delta-coalescer.ts";
 import { Details, type DetailsAsk } from "./details.ts";
@@ -612,7 +624,7 @@ import { LOOK_EVERY_MS, StorageOverage } from "./files/storage-overage.ts";
 import { type GhostLink, Ghosts, ghostServices } from "./ghost.ts";
 import { GreetingDesk } from "./greeting.ts";
 import { GUEST_TAG, GuestMarks, guestLabelOf, guestsMarkable } from "./guest.ts";
-import { finalRestore, History, historyIsOwn } from "./history.ts";
+import { type ContactLine, finalRestore, History, historyIsOwn } from "./history.ts";
 import { outsideInView, PrivateWork, readsMail, readsPrivate, replyLeftOut, SHOWN_PRIVATE_WORK_KEY } from "./history-guard.ts";
 import type { ReplayMoney } from "./history-replay.ts";
 import { CloudBack } from "./home/back.ts";
@@ -799,8 +811,10 @@ import { PagesDesk } from "./pages.ts";
 import { ALARM_LIMITS, PASS_LIMITS, PassBudget } from "./pass-budget.ts";
 import type { PeerAnswer } from "./peer-store.ts";
 import { PeersDesk } from "./peers.ts";
+import { PeopleAlert } from "./peers-alert.ts";
 import { PeersAsks } from "./peers-asks.ts";
-import { makeItemRecords } from "./peers-outbox.ts";
+import { makeItemRecords } from "./peers-records.ts";
+import { peopleFor } from "./people-commands.ts";
 import { phoneCallFromSylo } from "./phone/call-stub.ts";
 import type { PhoneTurn } from "./phone/desk.ts";
 import { phoneLineFor, telnyxClient } from "./phone/line.ts";
@@ -870,7 +884,16 @@ import type { RunIdentity, RunParts } from "./run-identity.ts";
 import { bookBox, type RunWork, runWork } from "./run-work.ts";
 import { sandboxFor } from "./sandbox.ts";
 import { SealedAppKv } from "./sealed-app-kv.ts";
-import { type RecordContext, SealedStore, SealedStoreLocked, SealedStoreUnavailable, wantsKey } from "./sealed-store.ts";
+import {
+  type Outbox,
+  type OutboxLane,
+  outboxLanes,
+  type RecordContext,
+  SealedStore,
+  SealedStoreLocked,
+  SealedStoreUnavailable,
+  wantsKey,
+} from "./sealed-store.ts";
 import { routineSendWords, type SendWords, taskSendWords, turnSendWords } from "./send-words.ts";
 import { senderWords } from "./sent-from-words.ts";
 import { coreSigner, readServiceKey } from "./service-key.ts";
@@ -1536,6 +1559,12 @@ const SENSITIVE_REPLIES_KEY = "history.sensitive-replies";
 /** The kv keys of the turns that opened Locked and of the replies they wrote (`locked_read`). */
 const LOCKED_WORK_KEY = "history.locked-read-work";
 const LOCKED_REPLIES_KEY = "history.locked-read-replies";
+/** The kv key of the work that read Personal Info with `sylo details`, or was handed what such work read (rule 649). */
+const DETAILS_WORK_KEY = "debug_mode.details-work";
+/** The kv key of the messages that work wrote or sent (rule 649). */
+const DETAILS_REPLIES_KEY = "debug_mode.details-replies";
+/** The kv key of the work that was only shown one of them, or told of such work (rule 649). */
+const DETAILS_SHOWN_KEY = "debug_mode.details-shown";
 /** The most a summary may write. */
 const SUMMARY_MAX_TOKENS = 4_000;
 /** The most mail values one work keeps, for the record judge's floor. */
@@ -1544,12 +1573,19 @@ const MAIL_VALUES_KEPT = 200;
 /** A frame the codec accepted from a connection. */
 type ReceivedFrame = Extract<ReturnType<typeof receiveClientFrame>, { readonly ok: true }>["frame"];
 
-/** What a trace gathers while its work runs; `sensitiveFrom` is how many commands had ended when the work first read a sensitive fact (rule 372). */
+/** What a trace gathers while its work runs; `sensitiveAt` is when the work first read a sensitive fact, in ms (rule 372). */
 interface Tracing {
   readonly commands: TraceCommand[];
   readonly errors: TraceError[];
   messages?: readonly Message[];
-  sensitiveFrom?: number;
+  sensitiveAt?: number;
+  /**
+   * When the work first read Personal Info with `sylo details` or looked at a task that had, in ms; `FROM_THE_START` when work that had read some started or
+   * steered it. Its trace is covered as from `sensitiveAt`, but the conversation is not marked, so a later turn keeps its whole trace (rule 649).
+   */
+  detailsAt?: number;
+  /** How many items the `people inbox` that is running read, until its command is noted. */
+  contactRows?: number;
   /** The work wrote a sensitive fact, or was told of one by work that read it: no trace of it is kept (rule 649). */
   drop?: boolean;
   /** `drop` was set only because the work was shown a reply of private work (one hop): it hands that on to the work it starts, but marks none of it as having read one itself. */
@@ -1684,6 +1720,17 @@ export class Sylo extends DurableObject<SyloEnv> {
   /** The turns that opened Locked for their request, and the replies they wrote: no background reader reads either (`withoutLockedReads`); the sweep and the summaries also leave a reply out through `#sensitiveReplies`. */
   readonly #lockedWork = new PrivateWork(this.ctx.storage.kv, LOCKED_WORK_KEY);
   readonly #lockedReplies = new OutsideReplies(this.ctx.storage.kv, LOCKED_REPLIES_KEY, (seq) => this.#raiseHistoryFloor(seq));
+  /** The work whose trace is covered for Personal Info (`Tracing.detailsAt`), kept so that a turn a restart cut off still hands it on. It decides what a trace keeps, and nothing else. */
+  readonly #detailsWork = new PrivateWork(this.ctx.storage.kv, DETAILS_WORK_KEY);
+  /** The messages that work wrote or sent to a chat: work that is shown one has its trace covered. As `#detailsWork`, it decides what a trace keeps, and nothing else. */
+  readonly #detailsReplies = new OutsideReplies(this.ctx.storage.kv, DETAILS_REPLIES_KEY);
+  /**
+   * The work that was shown a reply of that work, or told of such a task: its trace is a command skeleton, and so is that of a task it starts. Unlike `Tracing.drop`, it marks
+   * neither the conversation nor any work as one that carries a sensitive fact.
+   */
+  readonly #detailsShown = new PrivateWork(this.ctx.storage.kv, DETAILS_SHOWN_KEY);
+  /** The tasks being told something now, each with how many are telling it and what takes back the cover they gave it (`#telling`). */
+  readonly #beingTold = new Map<string, { telling: number; readonly undo: () => void }>();
   /** The codes and numbers each turn or task read from the person's mail, in memory, for the record judge's floor (`egress.ts`). */
   readonly #mailValues = new Map<string, Set<string>>();
   /**
@@ -2113,9 +2160,10 @@ export class Sylo extends DurableObject<SyloEnv> {
   readonly #renewalsAsked = new Set<string>();
   /** Each intent's registration with the backend, by its id: once each, before anything is read or written under it. */
   readonly #registrations = new Map<string, Promise<boolean>>();
-  #sending: Promise<void> = Promise.resolve();
-  /** The outbox's backoff, a new one with each set of keys: a try still out when they go backs off the old one, not the next session's. */
-  #outboxBackoff: OutboxBackoff = { retryAt: undefined, tries: 0 };
+  /** Each lane of the outbox's sends, one after another: a slow answer to one lane keeps no other waiting. */
+  readonly #sending = new Map<OutboxLane, Promise<void>>();
+  /** Each lane of the outbox's backoff, a new one with each set of keys: a try still out when they go backs off the old one, not the next session's. */
+  readonly #outboxBackoff = new Map<OutboxLane, OutboxBackoff>();
   #history: History | undefined;
   /** Your Sylo's name and character as the person set them, read with the keys and dropped with them. */
   #profile: SyloProfile | undefined;
@@ -2279,6 +2327,8 @@ export class Sylo extends DurableObject<SyloEnv> {
   #podLoginsStore: PodLogins | undefined;
   /** The route between two people's Sylos (./peers.ts), made at first use: its lists, what other Sylos put here, and what this one sends. None for a relay or a dev user. */
   #peersDesk: PeersDesk | undefined;
+  /** The connections in sync that wait for the cards of requests until a key to read them comes; in memory, as the keys are. */
+  readonly #cardsOwed = new WeakSet<WebSocket>();
   /** What the devices are asked for the `peers` secret with, by reason (./peers-asks.ts). */
   readonly #peersAsks = new PeersAsks({
     newId: () => crypto.randomUUID(),
@@ -2713,6 +2763,7 @@ export class Sylo extends DurableObject<SyloEnv> {
       keepsWork: () => true,
       sensitiveWork: (id) => this.#sensitiveWork(id),
       historyFloor: () => this.#historyFloor(),
+      handedBack: (reader, writer) => this.#sawDetailsOf(reader, writer),
       threadOfRun: async (runId) => {
         const run = await this.#store.runs.get(runId);
         return run === undefined ? undefined : { thread: run.thread };
@@ -6020,7 +6071,7 @@ export class Sylo extends DurableObject<SyloEnv> {
       keepDisk(this.ctx.storage.kv, input.space);
       // What waited for room goes now, not at the outbox's next try (the home spec, rule 36).
       if (input.space === "room") {
-        this.#outboxBackoff = { retryAt: undefined, tries: 0 };
+        this.#outboxBackoff.clear();
         this.#send();
       }
       return { status: 200, body: "{}" };
@@ -6534,7 +6585,8 @@ export class Sylo extends DurableObject<SyloEnv> {
       now: () => Date.now(),
       log: this.#log,
       working: () => this.#isBusy(),
-      outboxEmpty: () => sealed.store.outbox.size() === 0,
+      // The conversation's lane holds the move up with no session too, as one is asked for; another scope's only while its intent is held.
+      outboxEmpty: () => sealed.store.outbox.emptyFor((lane) => lane === "session" || this.#laneIntent(sealed.keys, lane) !== undefined),
       parkBox: async () => {
         await this.#box.stop();
       },
@@ -7521,6 +7573,11 @@ export class Sylo extends DurableObject<SyloEnv> {
       case "peer_send":
       case "peer_items_get":
         return this.#contactsFrame(socket, frame);
+      // The cards of requests and questions (rules 1172 and 1174): only a connection that said `requests` gets here, and never a companion's.
+      case "request_act":
+      case "requests_get":
+      case "request_evidence_get":
+        return this.#requestsFrame(socket, frame);
       // A companion's connection that did not say `remote_any_client` has its acting asks refused before here, by the codec (rules 253 and 844); with it they are a full device's. Each goes on while the frames after it are read.
       case "remote_list":
       case "remote_read":
@@ -9831,7 +9888,7 @@ export class Sylo extends DurableObject<SyloEnv> {
   }
 
   /**
-   * Lab: the person's typed or dictated words with every password cut out (`findTypedSecrets`), and what to open the Vault's add card with. Other words (a tap, a card's answer, a
+   * Lab: the person's typed or dictated words with every password cut out (`findTypedSecrets`), and what to open the Vault's add card with, when one is. Other words (a tap, a card's answer, a
    * paste) are left as they are. The plaintext is held only by the caller's argument for the length of this call, and the log says a count.
    */
   #keepSecretOut(
@@ -9848,7 +9905,8 @@ export class Sylo extends DurableObject<SyloEnv> {
     }
     const text = maskTypedSecrets(given.text, found);
     this.#log("typed_secret.caught", { count: found.length });
-    return { record: { ...given, text }, hints: typedSecretHints(text) };
+    // plain words that only their place says are a password open nothing: the message is answered as any other, without them
+    return { record: { ...given, text }, ...(found.every((each) => each.byPlace === true) ? {} : { hints: typedSecretHints(text) }) };
   }
 
   /**
@@ -10847,6 +10905,10 @@ export class Sylo extends DurableObject<SyloEnv> {
     this.#filesKeys?.intentOpened(opened.intent);
     this.#workspaceKeys?.intentOpened(opened.intent);
     this.#files?.keysCame();
+    if (opened.intent.kind !== "session") {
+      // What the outbox holds of a sub-intent's scope waited for it; what it holds of a session's goes as the store unlocks.
+      this.#send();
+    }
     this.ctx.waitUntil(this.#callMedia.keysCame().catch((error: unknown) => this.#errors.report(error, "calls")));
     const device = this.#recordSigner(socket, opened.intent);
     if (device !== undefined) {
@@ -10855,7 +10917,7 @@ export class Sylo extends DurableObject<SyloEnv> {
       this.#companions?.sessionTaken(device);
       this.#tellPeersAsks(socket);
       // With the session's keys what the outbox noted without them goes into its records, and what waits for the `peers` secret is asked for.
-      void this.#peers()?.outbox.run();
+      this.ctx.waitUntil(this.#peersRecordsCame().catch((error: unknown) => this.#errors.report(error, "peers")));
     }
     if (opened.intent.kind === "session") {
       // A session intent is the device's word that it is in use: the per-person object keeps it as a last-seen stamp (key release spec, rule 20),
@@ -11121,6 +11183,12 @@ export class Sylo extends DurableObject<SyloEnv> {
     this.#mepediaSeed.sweep();
   }
 
+  /** Whether the records are still to be read back: owed, or this storage has not looked yet whether it was lost. */
+  #peerItemsOwed(): boolean {
+    const kv = this.ctx.storage.kv;
+    return (kv.get(PEER_ITEMS_OWED_KEY) ?? !historyIsOwn(kv.get(FRESH_START_KEY))) === true;
+  }
+
   #owePeerItems(): void {
     if (this.ctx.storage.kv.get(PEER_ITEMS_OWED_KEY) === undefined) {
       this.ctx.storage.kv.put(PEER_ITEMS_OWED_KEY, true);
@@ -11156,6 +11224,7 @@ export class Sylo extends DurableObject<SyloEnv> {
         this.ctx.storage.kv.put(PEER_ITEMS_OWED_KEY, false);
       }
       this.#log("peers.outbox", { step: "read_back", ok: code === undefined, code, items: records.length });
+      await this.#peersRecordsCame(records.length > 0);
     } finally {
       this.#readingPeerItems = false;
     }
@@ -11987,8 +12056,7 @@ export class Sylo extends DurableObject<SyloEnv> {
       this.#renewalsAsked.add(session.idText);
       this.#rekey();
     }
-    const { retryAt } = this.#outboxBackoff;
-    if (retryAt !== undefined && now >= retryAt) {
+    if ([...this.#outboxBackoff.values()].some(({ retryAt }) => retryAt !== undefined && now >= retryAt)) {
       this.#trySend(now);
     }
     sealed.keys.forgetExpired();
@@ -12295,7 +12363,7 @@ export class Sylo extends DurableObject<SyloEnv> {
     this.#isReady = false;
     this.#turning.clear();
     // The next session tries the backend as it unlocks; whether the history lags stays kept.
-    this.#outboxBackoff = { retryAt: undefined, tries: 0 };
+    this.#outboxBackoff.clear();
     this.#runs = this.#newRuns();
     this.#turns = this.#newTurns();
     this.#profile = undefined;
@@ -12420,38 +12488,68 @@ export class Sylo extends DurableObject<SyloEnv> {
     this.#trySend(Date.now());
   }
 
-  /** Sends what the outbox holds, as of `now`, once the backoff after a try the backend didn't take allows. One send at a time; returns at once. */
+  /**
+   * Sends what each lane of the outbox holds, as of `now`, once the lane's backoff after a try the backend didn't take allows. One send of a lane at a time, none waiting for
+   * another lane's; returns at once.
+   */
   #trySend(now: number): void {
     const sealed = this.#sealed;
-    if (sealed?.backend === undefined) {
+    const backend = sealed?.backend;
+    if (sealed === undefined || backend === undefined) {
       return;
     }
-    const { backend, store, keys } = sealed;
-    this.#sending = this.#sending
-      .then(async () => {
-        const backoff = this.#outboxBackoff;
-        // Checked once the sends before it are done: a turn's end queued behind a held try waits for the awake timer, as that try does.
-        if (backoff.retryAt !== undefined && now < backoff.retryAt) {
-          return;
-        }
-        // A browser's grant reads and writes the conversation when no device's session does (client protocol, rule 251).
-        const session = keys.conversation();
-        if (session === undefined) {
-          return;
-        }
-        let outcome: OutboxOutcome = "drained";
-        if (store.outbox.pending() > 0) {
-          outcome = (await this.#register(session)) ? await sendOutbox(store.outbox, (body) => backend.changeset(session, body), this.#log) : "held";
-        }
-        await this.#outboxSettled(backoff, outcome, now);
-      })
-      .catch((error: unknown) => {
-        this.#errors.report(error, "outbox");
-      });
+    for (const lane of outboxLanes()) {
+      const sending = (this.#sending.get(lane) ?? Promise.resolve())
+        .then(async () => {
+          await this.#sendLane(sealed, backend, lane, now);
+          this.#toldAside(sealed.store.outbox);
+        })
+        .catch((error: unknown) => {
+          this.#errors.report(error, "outbox");
+        });
+      this.#sending.set(lane, sending);
+    }
   }
 
-  /** What a try at `now` left: the next try's time, backing off while the backend can't take what waits, and whether the history lags. */
-  async #outboxSettled(backoff: OutboxBackoff, outcome: OutboxOutcome, now: number): Promise<void> {
+  /** Reports the changes set aside since the last report, by their count alone. */
+  #toldAside(outbox: Outbox): void {
+    const changes = outbox.setAside();
+    if (changes > 0) {
+      this.#log("outbox.aside", { changes });
+      this.#errors.report(new Error("changes of the outbox were set aside"), "outbox");
+    }
+  }
+
+  /** The live intent a lane's changesets go under. No device is asked for one: what waits for it holds up nothing, and goes when one comes. */
+  #laneIntent(keys: SyloKeys, lane: OutboxLane): LiveIntent | undefined {
+    // A browser's grant reads and writes the conversation when no device's session does (client protocol, rule 251).
+    return lane === "session" ? keys.conversation() : keys.liveFor(lane);
+  }
+
+  async #sendLane(sealed: Sealed, backend: SyloBackend, lane: OutboxLane, now: number): Promise<void> {
+    const kept = this.#outboxBackoff.get(lane);
+    // Checked once the sends before it are done: a turn's end queued behind a held try waits for the awake timer, as that try does.
+    if (kept?.retryAt !== undefined && now < kept.retryAt) {
+      return;
+    }
+    const intent = this.#laneIntent(sealed.keys, lane);
+    if (intent === undefined) {
+      // Nothing to try until an intent comes, which sends by itself: a time left here would have the awake timer try for nothing.
+      this.#outboxBackoff.delete(lane);
+      return;
+    }
+    const backoff = kept ?? { retryAt: undefined, tries: 0 };
+    this.#outboxBackoff.set(lane, backoff);
+    const { outbox } = sealed.store;
+    let outcome: OutboxOutcome = "drained";
+    if (outbox.pending(lane) > 0) {
+      outcome = (await this.#register(intent)) ? await sendOutbox(outbox, (body) => backend.changeset(intent, body), this.#log, lane) : "held";
+    }
+    await this.#outboxSettled(lane, backoff, outcome, now);
+  }
+
+  /** What a try of a lane at `now` left: its next try's time, backing off while the backend can't take what waits, and whether the history lags. */
+  async #outboxSettled(lane: OutboxLane, backoff: OutboxBackoff, outcome: OutboxOutcome, now: number): Promise<void> {
     if (outcome === "more") {
       backoff.retryAt = now;
       return;
@@ -12463,7 +12561,10 @@ export class Sylo extends DurableObject<SyloEnv> {
       backoff.tries = 0;
       backoff.retryAt = undefined;
     }
-    await this.#historyLags(outcome === "held");
+    // The history is the conversation and `core` (client protocol, rules 66 to 68): a song's copy that waits is told to no one.
+    if (lane === "session") {
+      await this.#historyLags(outcome === "held");
+    }
   }
 
   /**
@@ -12652,13 +12753,42 @@ export class Sylo extends DurableObject<SyloEnv> {
       waiting: () => this.#settlePeersAsks(),
       wake: (at) => this.#setAlarm(at),
       copies: sealed.store.copies,
-      contacts: async () => {
-        const session = sealed.keys.conversation();
-        if (sealed.backend === undefined || session === undefined) {
-          return undefined;
+      tellCards: (frames) => {
+        for (const frame of frames) {
+          this.#sendToClients(frame, (socket) => this.#hearsCards(socket));
         }
-        this.#history ??= new History(sealed.store, sealed.keys, sealed.backend, this.#log);
-        return this.#history.contactAccounts(session);
+        // A whole page went to everyone in sync: nobody there waits for one still.
+        if (frames.at(-1)?.type === "requests_end") {
+          for (const socket of this.ctx.getWebSockets(CLIENT_TAG).filter((each) => this.#hearsCards(each))) {
+            this.#cardsOwed.delete(socket);
+          }
+        }
+      },
+      lists: {
+        todo: (request) => this.#todos.placeRequest(request, LEGACY_SOURCE),
+        remind: (request, when) => this.#reminders?.placeRequest(request, when) ?? { outcome: "unavailable", tell: () => undefined },
+        drop: (gone) => {
+          const reminders = this.#reminders?.dropRequests(gone) ?? false;
+          const done = this.#todos.dropRequests(gone).then((todos) => todos && reminders);
+          this.ctx.waitUntil(done);
+          return done;
+        },
+        linked: () => {
+          const [todos, reminders] = [this.#todos.requests(), this.#reminders?.requests()];
+          return todos === undefined || reminders === undefined
+            ? undefined
+            : new Map([...[...reminders].map((id) => [id, "reminder"] as const), ...[...todos].map((id) => [id, "todo"] as const)]);
+        },
+      },
+      newestSeq: () => this.#store.transcript.latestSeq(),
+      owesRecords: () => sealed.backend !== undefined && this.#peerItemsOwed(),
+      contacts: async () => (await this.#contactRecords())?.map((each) => each.account),
+      sent: ({ kind, account }) => {
+        // The name is looked up beside the send, which never waits for it; without it the entry says what was sent and not to whom.
+        const written = this.#contactRecords()
+          .catch(() => undefined)
+          .then((held) => this.#journal.sentToContact(kind, held?.find((each) => each.account === account)?.name));
+        this.ctx.waitUntil(written);
       },
       // A relay's devices speak no `contacts` to it: they are told through their channels, by the computer's Sylo.
       changed: () => {
@@ -12668,6 +12798,7 @@ export class Sylo extends DurableObject<SyloEnv> {
         }
       },
       came: (item) => this.#sendToClients(item, (socket) => isSynced(socket) && speaks(speechOf(socket), "contacts") && this.#isFullDevice(socket)),
+      alert: this.#newPeopleAlert(sealed),
       ...(this.#relayMode
         ? {
             tunnel: {
@@ -12680,6 +12811,60 @@ export class Sylo extends DurableObject<SyloEnv> {
       ...(runtime === undefined ? {} : { relay: runtime.peers }),
     });
     return this.#peersDesk;
+  }
+
+  /** The person's own records of their contacts, read back and opened now under what holds `core`, a routine's own release among it; undefined without one. */
+  async #contactRecords(): Promise<readonly ContactLine[] | undefined> {
+    const sealed = this.#sealed;
+    const intent = sealed?.keys.liveFor("core");
+    if (sealed?.backend === undefined || intent === undefined || !(await this.#register(intent))) {
+      return undefined;
+    }
+    this.#history ??= new History(sealed.store, sealed.keys, sealed.backend, this.#log);
+    return this.#history.contacts(intent);
+  }
+
+  /**
+   * The contacts part of a work's context: a turn's, a task's and a routine's alike (the commands spec, rule 281). Handing the work what a contact wrote marks it as
+   * reading a sensitive fact does, so its trace keeps none of what follows. A routine's run has no trace (`traced`): only the conversation it speaks in is marked.
+   */
+  #peoplePart(work: string, traced = true): Partial<Pick<DoContextParts, "people">> {
+    return peopleFor({
+      desk: () => this.#peers(),
+      contacts: () => this.#contactRecords(),
+      pageTitle: async (id) => (await this.#store.pages.get({ id }))?.title,
+      newestSeq: () => this.#store.transcript.latestSeq(),
+      reads: (rows) => {
+        if (traced) {
+          this.#sawSensitive(work);
+          this.#traceOf(work).contactRows = rows;
+        } else {
+          this.#debug.markRun(work);
+        }
+      },
+    });
+  }
+
+  /** A routine's run ended that had read what a contact wrote: its message may restate it, so no trace of a turn that is given that message holds one. */
+  #routineRead(runId: string): void {
+    if (this.#debug.runCarries(runId)) {
+      const marked = this.#store.transcript.latestSeq().then((seq) => {
+        this.#debug.taint(seq);
+        this.#debug.closeRun(runId);
+      });
+      this.ctx.waitUntil(marked);
+    }
+  }
+
+  /** What each item taken from another person's Sylo is told to, for the alert it may ask for (the people spec, rule 46): a relay's asks as this object's own does. */
+  #newPeopleAlert({ backend }: Sealed): (due: boolean) => void {
+    const alert = new PeopleAlert({
+      ask: async () => (await backend?.notify("people")) ?? { ok: false, code: "no_backend" },
+      keepAlive: (work) => this.ctx.waitUntil(work),
+      log: this.#log,
+      wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    });
+    return (due) => alert.taken(due);
   }
 
   /**
@@ -12718,7 +12903,7 @@ export class Sylo extends DurableObject<SyloEnv> {
 
   /** Whether a connection is told what the `peers` secret is asked for (client protocol, rule 1170): in sync, a full device's, and speaking `requests`. */
   #hearsPeersAsks(socket: WebSocket): boolean {
-    return isSynced(socket) && speechOf(socket).caps.has("requests") && this.#isFullDevice(socket);
+    return isSynced(socket) && speaksRequests(speechOf(socket).caps) && this.#isFullDevice(socket);
   }
 
   /** A `session` whose reason goes with no sub-intent that names `peers` is refused before any key of it is opened (client protocol, rule 1170). */
@@ -12774,7 +12959,83 @@ export class Sylo extends DurableObject<SyloEnv> {
       return [];
     }
     this.ctx.waitUntil(desk.activate().catch((error: unknown) => this.#errors.report(error, "peers")));
-    return [desk.frame(), ...(this.#isFullDevice(socket) && speechOf(socket).caps.has("requests") ? this.#peersAsks.frames() : [])];
+    return [desk.frame(), ...(this.#isFullDevice(socket) && speaksRequests(speechOf(socket).caps) ? this.#peersAsks.frames() : []), ...this.#cardsSync(socket)];
+  }
+
+  /**
+   * The newest cards of requests and questions for a device's sync (client protocol, rule 1174), a web device's too. A Sylo with no key to read them sends them
+   * when it comes (`#peersRecordsCame`), and asks for a session.
+   */
+  #cardsSync(socket: WebSocket): ServerFrame[] {
+    if (!speaksRequests(speechOf(socket).caps) || roleOf(socket) === "companion" || this.#relayMode) {
+      return [];
+    }
+    const desk = this.#peers();
+    const page = desk?.cards.page();
+    if (desk !== undefined && page === undefined) {
+      this.#oweCards(socket);
+    }
+    return page ?? [];
+  }
+
+  /** A device waits for cards no key is held to read: a session is asked for, and the cards go to it with the keys. */
+  #oweCards(socket: WebSocket): void {
+    this.#cardsOwed.add(socket);
+    this.#rekey();
+  }
+
+  /** What was sealed to the person's keys can be read: the outbox goes on, a pass that waited runs, and the cards go to whoever waits for them. */
+  async #peersRecordsCame(readBack = false): Promise<void> {
+    const desk = this.#peers();
+    await desk?.recordsCame();
+    const waiting = this.ctx.getWebSockets(CLIENT_TAG).filter((socket) => this.#hearsCards(socket) && (readBack || this.#cardsOwed.has(socket)));
+    const page = waiting.length === 0 ? undefined : desk?.cards.page();
+    for (const socket of page === undefined ? [] : waiting) {
+      this.#cardsOwed.delete(socket);
+      for (const frame of page ?? []) {
+        trySend(socket, encodeServerFrame(frame, speechOf(socket)));
+      }
+    }
+  }
+
+  /** Whether a connection is sent the cards (client protocol, rule 1175): in sync, speaking `requests`, and no companion's. */
+  #hearsCards(socket: WebSocket): boolean {
+    return isSynced(socket) && roleOf(socket) !== "companion" && speaksRequests(speechOf(socket).caps);
+  }
+
+  /** A frame of the capability `requests` from a device (rules 1172 and 1174): the codec refused it from a connection that doesn't speak it, and from a companion's. */
+  #requestsFrame(socket: WebSocket, frame: RequestActFrame | RequestsGetFrame | RequestEvidenceGetFrame): void {
+    if (!this.#fullDevice(socket)) {
+      return;
+    }
+    const answer = (sent: ServerFrame): void => {
+      trySend(socket, encodeServerFrame(sent, speechOf(socket)));
+    };
+    const desk = this.#peers();
+    if (desk === undefined) {
+      answer(errorFrame({ ok: false, code: "unknown_frame" }, SERVER_MINOR));
+      return;
+    }
+    if (frame.type === "request_act") {
+      // The frames after it don't wait while the contact and the person's standing are looked up: the act reads the card again before it changes anything.
+      const acted = async (): Promise<void> => {
+        const result = await desk.cards.act(frame);
+        this.#log("peers.act", { act: frame.act, ...(result.code === undefined ? { ok: true } : { code: result.code }) });
+        answer(result);
+        if (result.code === "no_keys") {
+          this.#rekey();
+        }
+      };
+      this.ctx.waitUntil(this.#errors.runAsync("sylo.message", acted).catch(() => undefined));
+      return;
+    }
+    const answers = frame.type === "requests_get" ? desk.cards.page(frame) : desk.cards.evidence(frame);
+    if (answers === undefined) {
+      this.#oweCards(socket);
+    }
+    for (const each of answers ?? []) {
+      answer(each);
+    }
   }
 
   /** A frame of the capability `contacts` from a device (rules 1112 to 1115): the codec refused it from a connection that doesn't speak it, and from a companion's. */
@@ -12795,6 +13056,10 @@ export class Sylo extends DurableObject<SyloEnv> {
         answer(desk.page(frame));
         return;
       case "contacts_set":
+        if (frame.forget === true && !this.#isFullDevice(socket)) {
+          answer(errorFrame({ ok: false, code: "invalid_frame" }, SERVER_MINOR));
+          return;
+        }
         answer(await desk.set(frame));
         return;
       case "peer_send":
@@ -14011,7 +14276,7 @@ export class Sylo extends DurableObject<SyloEnv> {
         seq: () => chat.answering(),
         readsSensitive: () => this.#turns.ownersTurn(turnId),
         sawSensitive: () => this.#sawSensitive(turnId),
-        wroteSensitive: () => this.#dropTrace(turnId),
+        wroteSensitive: () => this.#wroteSensitive(turnId),
       });
       await notes.edit(held.id, held.version, { reinforce: true, sources: [{ source, ...(quote === undefined ? {} : { quote }) }] }, Date.now(), "sylo");
       this.#log("memory.keep", { outcome: "cited" });
@@ -14310,7 +14575,7 @@ export class Sylo extends DurableObject<SyloEnv> {
           seq: () => chat.answering(),
           readsSensitive: () => recalling || this.#turns.ownersTurn(turnId),
           sawSensitive: () => this.#sawSensitive(turnId),
-          wroteSensitive: () => this.#dropTrace(turnId),
+          wroteSensitive: () => this.#wroteSensitive(turnId),
         }),
       ),
       keeping: () => this.#keeping.read(),
@@ -15411,6 +15676,10 @@ export class Sylo extends DurableObject<SyloEnv> {
     await this.#noticeOutsideChats(work, found.chats);
     // The journal is the third part, read under the same gate (`sources` already holds the answer) and the same marks.
     const journal = sources === "all" || sources === "journal" ? await this.#searchJournalFor(work, desk, input, signal, leaveOutReplaced) : undefined;
+    this.#sawChats(
+      work.id,
+      found.chats.map((chat) => chat.seq),
+    );
     // An older chat hit may be a reply that quoted a sensitive fact, which the cutoff of the latest messages never covers (rule 649).
     if (found.sawSensitive || (this.#debug.on && found.chats.some((chat) => this.#debug.taintedAfter(chat.seq - 1)))) {
       work.sawSensitive();
@@ -17274,7 +17543,7 @@ export class Sylo extends DurableObject<SyloEnv> {
       connected: () => this.#clientsOpen(),
       occurrence: (routine) => {
         const served = this.#routineRuns?.servedApp(routine);
-        return served === undefined ? undefined : { app: served.id, run: served.run };
+        return served === undefined ? undefined : { app: served.id, run: served.run, schedule: this.#routineDesk?.forRun(routine)?.schedule };
       },
       sandbox: () => {
         const loader = (this.env as { readonly LOADER?: WorkerLoader }).LOADER;
@@ -18129,6 +18398,8 @@ export class Sylo extends DurableObject<SyloEnv> {
         this.#send();
         this.#todoWire.told(list);
         this.#journal.todosEdited(before, list);
+        // A card says whether the to-do made from it is still there.
+        this.#peersDesk?.cards.relinked();
       },
       // A starter completed from what Sylo saw while no app is open is worth one push (backend API 1.8).
       completed: () => this.#notifier?.wants("task"),
@@ -19090,6 +19361,7 @@ export class Sylo extends DurableObject<SyloEnv> {
         met: () => false,
       }),
       ...this.#phonePart({ origin: i.origin, id: i.id, thread: () => i.thread(), source: () => i.source() }),
+      ...this.#peoplePart(i.id),
       ...p.desks,
     });
   }
@@ -19144,26 +19416,29 @@ export class Sylo extends DurableObject<SyloEnv> {
               turnId,
               this.#carryingSensitive(
                 turnId,
-                this.#keepingAsks(
+                this.#carryingDetails(
                   turnId,
-                  this.#runs.conversation({
-                    ownersTurn: live,
-                    answering: () => this.#chatOf(turnId).answering(),
-                    // What this turn's intake plan is doing: its own starts are told from the model's (one ask, one task).
-                    intake: () => this.#turns.intake(turnId),
-                    // The acts this turn is barred from (a follow-up's): a task it starts is barred from them too, so a task is no way round the bar.
-                    barred: () => this.#turns.barOf(turnId),
-                    source,
-                    // What the task writes in the chat names this turn (client protocol, rule 172); a task this turn moves on to takes the same name.
-                    turn: () => turnId,
-                    // The reply the task is started in is the one this turn's newest ask opened: the id of the message that opened it, kept with the run
-                    // (client protocol, rule 172, `reply_opener`). None until the turn has written words since that ask: the task's reply is then its own row.
-                    opener: () => this.#turns.openerOf(turnId, this.#chatOf(turnId).thread()),
-                    readOutside: outside,
-                    carriesOutside: () => this.#turnCarriesOutside(turnId),
-                    // Their own words, handed to a task they asked for beside its brief (rule 82).
-                    said: async () => (live() ? (await this.#turns.said(turnId))?.answered : undefined),
-                  }),
+                  this.#keepingAsks(
+                    turnId,
+                    this.#runs.conversation({
+                      ownersTurn: live,
+                      answering: () => this.#chatOf(turnId).answering(),
+                      // What this turn's intake plan is doing: its own starts are told from the model's (one ask, one task).
+                      intake: () => this.#turns.intake(turnId),
+                      // The acts this turn is barred from (a follow-up's): a task it starts is barred from them too, so a task is no way round the bar.
+                      barred: () => this.#turns.barOf(turnId),
+                      source,
+                      // What the task writes in the chat names this turn (client protocol, rule 172); a task this turn moves on to takes the same name.
+                      turn: () => turnId,
+                      // The reply the task is started in is the one this turn's newest ask opened: the id of the message that opened it, kept with the run
+                      // (client protocol, rule 172, `reply_opener`). None until the turn has written words since that ask: the task's reply is then its own row.
+                      opener: () => this.#turns.openerOf(turnId, this.#chatOf(turnId).thread()),
+                      readOutside: outside,
+                      carriesOutside: () => this.#turnCarriesOutside(turnId),
+                      // Their own words, handed to a task they asked for beside its brief (rule 82).
+                      said: async () => (live() ? (await this.#turns.said(turnId))?.answered : undefined),
+                    }),
+                  ),
                 ),
               ),
             ),
@@ -19314,7 +19589,7 @@ export class Sylo extends DurableObject<SyloEnv> {
             // Only a turn of the person's own, live, reads a sensitive fact (rule 372); the loop says which, never the model.
             readsSensitive: owns,
             sawSensitive: () => this.#sawSensitive(turnId),
-            wroteSensitive: () => this.#dropTrace(turnId),
+            wroteSensitive: () => this.#wroteSensitive(turnId),
           }),
         ),
         desks,
@@ -19369,7 +19644,7 @@ export class Sylo extends DurableObject<SyloEnv> {
       said: async () => undefined,
       followsOwners: () => false,
       asksLocked: () => false,
-      chat: this.#crossChat({ ...NO_CHAT, react: (emoji) => this.#reactAsRun(runId, emoji) }, { speaker: () => ({ kind: "task", runId }), outside }),
+      chat: this.#crossChat({ ...NO_CHAT, react: (emoji) => this.#reactAsRun(runId, emoji) }, this.#taskSender(runId)),
       guard: () => kept.books("tasks"),
       work: { ...kept, attached: owns },
     };
@@ -19386,10 +19661,13 @@ export class Sylo extends DurableObject<SyloEnv> {
       linksWanted: () => false,
       search: searchFromEnv(this.env, undefined, spend, kept.books("tasks")),
       // A task starts, cancels and reads tasks as the conversation does; it steers, peeks, asks, steps and finishes as itself (`Runs.#own`).
-      runs: this.#readingWork(
-        { ...conversation, steer: runs.steer, peek: runs.peek, ask: runs.ask, step: runs.step, finish: runs.finish },
-        { work: runId, thread, outsideRead: () => this.#outside.mark(runId), crossTalk: true },
-        this.#taskSender(runId),
+      runs: this.#carryingDetails(
+        runId,
+        this.#readingWork(
+          { ...conversation, steer: runs.steer, peek: runs.peek, ask: runs.ask, step: runs.step, finish: runs.finish },
+          { work: runId, thread, outsideRead: () => this.#outside.mark(runId), crossTalk: true },
+          this.#taskSender(runId),
+        ),
       ),
       hands: this.#macHands({
         id: runId,
@@ -19453,7 +19731,7 @@ export class Sylo extends DurableObject<SyloEnv> {
             // reads none (rule 372), and neither does a task a Hub app's call started (the apps spec, rule 19). The runs keep which, across a restart.
             readsSensitive: () => !this.#runs.startedByApp(runId),
             sawSensitive: () => this.#sawSensitive(runId),
-            wroteSensitive: () => this.#dropTrace(runId),
+            wroteSensitive: () => this.#wroteSensitive(runId),
           }),
         ),
         desks,
@@ -19675,12 +19953,18 @@ export class Sylo extends DurableObject<SyloEnv> {
       // A task's question is its words too (rule 221), but tells nothing it did: the turn is marked, and no result of it is told.
       reportRead: (turnId, report) => {
         this.#outside.mark(turnId);
+        this.#handDetails(report.runId, turnId);
         if (report.asks !== true) {
           this.#reportsTold(turnId, report);
         }
       },
+      // A note another chat or a task sent, or the outcome of a card it asked for, whether the turn starts on it or takes it midway.
+      wordsRead: (turnId, work) => this.#handDetails(work, turnId),
       // A picture can outlast the turn that asked for it: it hangs under the reply that tells how it ended.
-      lateRead: (turnId, releasedBy) => this.#artifacts.carry(`turn:${releasedBy}`, `turn:${turnId}`),
+      lateRead: (turnId, releasedBy) => {
+        this.#artifacts.carry(`turn:${releasedBy}`, `turn:${turnId}`);
+        this.#handDetails(releasedBy, turnId);
+      },
       replied: (turnId, seq, thread) => {
         this.#noteReplyOf(turnId, seq, thread);
         if (this.#outside.met(turnId)) {
@@ -19699,6 +19983,9 @@ export class Sylo extends DurableObject<SyloEnv> {
         if (view.belowFloor === true || this.#shownSensitive(view)) {
           this.#shownPrivate.note(turnId);
           this.#dropTraceShown(turnId);
+        }
+        if (this.#detailsReplies.among(view.seqs)) {
+          this.#detailsShown.note(turnId);
         }
         // The commands an earlier turn ran after reading outside content, or a summary made from any, are outside words in view (the blunt rule):
         // the turn sends, pays, books, writes Personal Info or acts on a connected app only for what the person's own message asks (rule 149).
@@ -19844,6 +20131,7 @@ export class Sylo extends DurableObject<SyloEnv> {
         going: (thread) => this.#runs.live().filter((run) => run.thread === thread && run.external === undefined).length + this.#remoteLanes.goingIn(thread),
       }),
       endedTasks: () => this.#runs.endedTasks(chat.thread()),
+      tasksTold: (tasks) => this.#shownTasks(chat, tasks),
       workLedger: {
         // The board is read at the start of a turn: the prompt's list of coding sessions is read from the ledger then too.
         digest: async (thread) => {
@@ -19852,7 +20140,13 @@ export class Sylo extends DurableObject<SyloEnv> {
           const text = this.#remoteLanes.withUnlisted(board?.text);
           return text === undefined ? board : { ...board, text };
         },
-        tasks: (thread) => this.#workLedger.tasks(thread),
+        tasks: (thread) => {
+          this.#shownTasks(
+            chat,
+            this.#runs.live().flatMap((run) => (run.thread === thread ? [run.runId] : [])),
+          );
+          return this.#workLedger.tasks(thread);
+        },
         settled: (turn) => this.#workLedger.settled(turn),
       },
       // The titles of their routines, for the intake call alone: a routine ask is then left to the turn, which can run it (`routinesFor`, `runNow`).
@@ -20400,8 +20694,14 @@ export class Sylo extends DurableObject<SyloEnv> {
           if (this.#shownSensitive(view)) {
             this.#shownPrivate.note(runId);
           }
+          if (this.#detailsReplies.among(view.seqs)) {
+            // Its own view gave it this cover, so words refused to it meanwhile don't take it back (`#telling`).
+            this.#beingTold.delete(runId);
+            this.#coverDetails(runId);
+          }
         },
         committed: (message) => this.#markNote(message),
+        startedAgain: (from, to) => this.#handCover(from, to),
         // A task's question is a row of the work ledger until their own words answer it.
         asked: (question) => this.#workLedger.taskAsked(question),
         // A task started in a turn or a task that read nothing from outside has the person's words for a title: only then is its lane left clean in the write of
@@ -21212,6 +21512,9 @@ export class Sylo extends DurableObject<SyloEnv> {
       musicMaker: (meter, guard) => whenOffered(this.#services.music)?.maker(meter, guard),
       ledger: { limit: (held) => this.#spend.limit(held) },
       own: () => this.#spend.own(),
+      images: () => whenOffered(this.#services.images),
+      later: (work) => this.ctx.waitUntil(work.catch((error: unknown) => this.#errors.report(error, "music"))),
+      failed: (error) => this.#errors.report(error, "music"),
       log: this.#log,
       now: () => Date.now(),
       broadcast: (frame) => this.#sendToClients(frame, (socket) => isSynced(socket) && speaks(speechOf(socket), "music") && this.#mayReadFiles(socket)),
@@ -21961,7 +22264,11 @@ export class Sylo extends DurableObject<SyloEnv> {
         return answer?.ok === true;
       },
       say: async (words, messageId) => this.#tellOwn(await sealed.store.commitWords({ from: "sylo", messageId }, words, Date.now())),
-      broadcast: (frame) => this.#broadcast(frame),
+      broadcast: (frame) => {
+        this.#broadcast(frame);
+        // A card says whether the reminder made from it is still coming.
+        this.#peersDesk?.cards.relinked();
+      },
       sendTo: (socket, frame) => trySend(socket, encodeServerFrame(frame, speechOf(socket))),
       wakeAt: (at) => this.#askWork(at),
       failed: (error) => this.#errors.report(error, "reminders"),
@@ -22943,6 +23250,10 @@ export class Sylo extends DurableObject<SyloEnv> {
     }
     // Whatever work read it keeps no results in a record and goes into no summary (`workOf`).
     this.#readPrivate.note(work);
+    // A removal answers with no detail.
+    if (answer.namespace === "details" && answer.action !== "remove") {
+      this.#sawDetails(work);
+    }
     if (!readsMail(answer)) {
       return;
     }
@@ -23251,6 +23562,7 @@ export class Sylo extends DurableObject<SyloEnv> {
               ownersTurn: () => false,
               log: this.#log,
             }),
+            ...this.#peoplePart(work.runId, false),
             keeping: () => this.#keeping.read(),
             cards: NO_CARDS,
             search: searchFromEnv(this.env, undefined, spend, this.#desk("routine")),
@@ -23315,6 +23627,7 @@ export class Sylo extends DurableObject<SyloEnv> {
         this.#notes.ended({ runId });
         this.#outside.end(runId);
         this.#followed.end(`routine:${runId}`);
+        this.#routineRead(runId);
       },
       failed: (error) => this.#errors.report(error, "routines"),
       // A routine of a pod app runs the app's function, under the keys its occurrence's release opened (`routine-runs.ts`).
@@ -23448,6 +23761,9 @@ export class Sylo extends DurableObject<SyloEnv> {
     if (this.#lockedWork.has(id)) {
       this.#lockedReplies.note(seq, thread);
       markLockedQuestions(this.#chatOf(id), this.#lockedReplies);
+    }
+    if (this.#detailsWork.has(id)) {
+      this.#detailsReplies.note(seq, thread);
     }
     if (this.#readsPrivate(id)) {
       this.#sensitiveReplies.note(seq, thread);
@@ -23809,18 +24125,31 @@ export class Sylo extends DurableObject<SyloEnv> {
   /** A turn's `chat`, with the way to the other chats and tasks where the mode lets them reach each other. */
   #turnChat(turnId: string): Chat {
     return this.#crossChat(this.#turns.chat(turnId), {
+      work: turnId,
       speaker: () => {
         const thread = this.#chatOf(turnId).thread();
         return thread === undefined ? { kind: "main" } : { kind: "chat", thread };
       },
       // The raw mark, not `#limited`: where nothing is gated the mark still carries to the receiver.
       outside: () => this.#workOutside(turnId),
+      // As its start and steer do, a turn also hands on what the conversation it is shown may hold.
+      telling: async (runId, send) => {
+        const viewed = await this.#viewMarked();
+        return this.#telling(runId, () => this.#handCover(turnId, runId, viewed), send);
+      },
+      shown: (seqs) => this.#sawChats(turnId, seqs),
     });
   }
 
   /** A task as the cross-thread desk's sender, where chats and tasks reach each other. */
   #taskSender(runId: string): Sender {
-    return { speaker: () => ({ kind: "task", runId }), outside: () => this.#workOutside(runId) };
+    return {
+      work: runId,
+      speaker: () => ({ kind: "task", runId }),
+      outside: () => this.#workOutside(runId),
+      telling: (to, send) => this.#telling(to, () => this.#handCover(runId, to), send),
+      shown: (seqs) => this.#sawChats(runId, seqs),
+    };
   }
 
   /** `chat` with the way to every other chat and task by address. */
@@ -23830,9 +24159,11 @@ export class Sylo extends DurableObject<SyloEnv> {
 
   /**
    * A note from another chat or task reaches `thread`: shown there as a small line from its sender (a message of your Sylo's, marked by its id), and queued as the
-   * input of that chat's next turn, which starts it. A tainted sender marks both, so the receiver's words carry the mark (`CrossTalk`).
+   * input of that chat's next turn, which starts it. A tainted sender marks both, so the receiver's words carry the mark (`CrossTalk`), while one that
+   * read Personal Info marks them for the traces alone (`#detailsReplies`, `#handDetails`).
    */
   async #postCrossNote(note: {
+    readonly work: string;
     readonly thread: string | undefined;
     readonly from: string;
     readonly words: string;
@@ -23851,9 +24182,12 @@ export class Sylo extends DurableObject<SyloEnv> {
     if (note.outside) {
       this.#outsideReplies.note(stored.message.seq, note.thread);
     }
+    if (this.#detailsWork.has(note.work)) {
+      this.#detailsReplies.note(stored.message.seq, note.thread);
+    }
     this.#broadcast(messageFrame(stored.message));
     this.#send();
-    await this.#crossNotes.post({ text: note.modelText, at: Date.now(), thread: note.thread, outside: note.outside });
+    await this.#crossNotes.post({ text: note.modelText, at: Date.now(), work: note.work, thread: note.thread, outside: note.outside });
     this.#turns.route();
   }
 
@@ -23914,7 +24248,7 @@ export class Sylo extends DurableObject<SyloEnv> {
   /** Whether the turn `turnId` read or wrote a sensitive fact, or a command bound to it did since its own record ended (rule 649). */
   #turnCarriesSensitive(turnId: string): boolean {
     const held = this.#tracing.get(turnId);
-    return held?.drop === true || held?.sensitiveFrom !== undefined || this.#debug.runCarries(turnId);
+    return held?.drop === true || held?.sensitiveAt !== undefined || this.#debug.runCarries(turnId);
   }
 
   /**
@@ -24326,15 +24660,171 @@ export class Sylo extends DurableObject<SyloEnv> {
     }
   }
 
-  #carryingSensitive(turnId: string, runs: BackgroundRuns): BackgroundRuns {
-    const carrying = async (): Promise<boolean> => {
-      return this.#turnCarriesSensitive(turnId) || (await this.#viewMarked());
+  /** The work `work` read Personal Info, or saw what a task that read it wrote: its trace is covered from here (rule 649). */
+  #sawDetails(work: string): void {
+    this.#beingTold.delete(work);
+    this.#traceOf(work).detailsAt ??= Date.now();
+    this.#detailsWork.note(work);
+  }
+
+  /** The work `work` looks at what the work `of` did: when that one read Personal Info, so has this one from here. */
+  #sawDetailsOf(work: string, of: string): void {
+    if (this.#detailsWork.has(of)) {
+      this.#sawDetails(work);
+    } else {
+      if (this.#detailsShown.has(of)) {
+        this.#beingTold.delete(work);
+      }
+      this.#handShownDetails(of, work);
+    }
+  }
+
+  /** The work `work` read these messages of a chat with a command: when work that read Personal Info wrote one of them, so has this one from here. */
+  #sawChats(work: string, seqs: readonly number[]): void {
+    if (this.#detailsReplies.among(seqs)) {
+      this.#sawDetails(work);
+    }
+  }
+
+  /** The work `to` is started or told something by the work `from`: when that one read Personal Info, no trace of `to` holds what it was given or wrote. */
+  #handDetails(from: string, to: string): void {
+    // The outcome of a card a turn asked for can reach that same turn, which is covered from its own read.
+    if (from === to) {
+      return;
+    }
+    if (this.#detailsWork.has(from)) {
+      this.#coverDetails(to);
+    } else {
+      this.#handShownDetails(from, to);
+    }
+  }
+
+  /** `from` was only shown words of work that read Personal Info, and `to` is told something by it or looks at it: `to` keeps a skeleton too. */
+  #handShownDetails(from: string, to: string): void {
+    if (this.#detailsShown.has(from)) {
+      this.#detailsShown.note(to);
+    }
+  }
+
+  /** The task `to` is started or told something by the work `from`: what covers the trace of `from`, Personal Info or a sensitive fact, covers that of `to` (rule 649). `viewed`: what `from` is shown may hold a sensitive fact (`#viewMarked`). */
+  #handCover(from: string, to: string, viewed = false): void {
+    this.#handDetails(from, to);
+    if (viewed) {
+      this.#dropTrace(to);
+    } else if (this.#turnCarriesSensitive(from)) {
+      this.#dropTraceAs(from, to);
+    }
+  }
+
+  /**
+   * Tells the task `to` something with `send`, its trace covered first by `cover`, so it never reads the words uncovered. When they reached no one (it had ended, or they were
+   * refused) the cover is taken back, unless someone else's words reached it meanwhile or it read something itself: a task that ended would else count as open for a day.
+   */
+  async #telling<T>(to: string, cover: () => void, send: () => Promise<T>): Promise<T> {
+    const told = this.#beingTold.get(to) ?? { telling: 0, undo: this.#coverUndo(to) };
+    told.telling += 1;
+    this.#beingTold.set(to, told);
+    cover();
+    try {
+      const sent = await send();
+      this.#beingTold.delete(to);
+      return sent;
+    } catch (error) {
+      told.telling -= 1;
+      // Any other failure may have come after a task that still runs took them.
+      const reached = !(error instanceof CommandError) && this.#runs.live().some((run) => run.runId === to);
+      if (reached) {
+        this.#beingTold.delete(to);
+      } else if (told.telling === 0 && this.#beingTold.get(to) === told) {
+        this.#beingTold.delete(to);
+        told.undo();
+      }
+      throw error;
+    }
+  }
+
+  /** What puts the cover of `work` back as it is now: its marks, and what its trace gathers of them. */
+  #coverUndo(work: string): () => void {
+    const held = this.#tracing.get(work);
+    const before = held === undefined ? undefined : { drop: held.drop, shownOnly: held.shownOnly, detailsAt: held.detailsAt };
+    const unmark = this.#debug.markUndo(work);
+    const records = [this.#detailsWork, this.#detailsShown].filter((record) => !record.has(work));
+    return () => {
+      unmark();
+      for (const record of records) {
+        record.forget(work);
+      }
+      const now = this.#tracing.get(work);
+      if (now === undefined) {
+        return;
+      }
+      if (before === undefined && now.messages === undefined && now.commands.length === 0 && now.errors.length === 0) {
+        this.#tracing.delete(work);
+        return;
+      }
+      const { drop, shownOnly, detailsAt } = before ?? {};
+      const { drop: _drop, shownOnly: _shownOnly, detailsAt: _detailsAt, ...rest } = now;
+      this.#tracing.set(work, {
+        ...rest,
+        ...(drop === undefined ? {} : { drop }),
+        ...(shownOnly === undefined ? {} : { shownOnly }),
+        ...(detailsAt === undefined ? {} : { detailsAt }),
+      });
     };
+  }
+
+  #coverDetails(work: string): void {
+    this.#traceOf(work).detailsAt = FROM_THE_START;
+    this.#detailsWork.note(work);
+  }
+
+  /** The turn that `chat` answers is told of these tasks beside the person's message: title, brief or first words, which a trace of a turn keeps as the person's own. */
+  #shownTasks(chat: ChatView, tasks: readonly string[]): void {
+    const turnId = chat.current();
+    if (turnId !== undefined && tasks.some((id) => this.#detailsWork.has(id))) {
+      this.#detailsShown.note(turnId);
+    }
+  }
+
+  /** The runs as the turn or task `work` reaches them, with what covers a trace: handed to the tasks it starts or steers (`#handCover`), and that of Personal Info taken from the ones it looks at. */
+  #carryingDetails(work: string, runs: BackgroundRuns): BackgroundRuns {
+    const looked = <T extends { readonly id: string }>(views: readonly T[]): readonly T[] => {
+      for (const view of views) {
+        this.#sawDetailsOf(work, view.id);
+      }
+      return views;
+    };
+    return {
+      ...runs,
+      start: async (run, signal, from) => {
+        const view = await runs.start(run, signal, from);
+        this.#handCover(work, view.id);
+        return view;
+      },
+      steer: async (id, text, signal) => {
+        const view = await this.#telling(
+          id,
+          () => this.#handCover(work, id),
+          () => runs.steer(id, text, signal),
+        );
+        looked([view]);
+        return view;
+      },
+      cancel: async (id, signal) => {
+        const view = await runs.cancel(id, signal);
+        looked([view]);
+        return view;
+      },
+      peek: async (id, signal) => looked(await runs.peek(id, signal)),
+    };
+  }
+
+  #carryingSensitive(turnId: string, runs: BackgroundRuns): BackgroundRuns {
     // A view of a task that read or wrote a sensitive fact (a title, a question, a finding) is what the fact may have reached: the turn is told.
     const looked = <T extends { readonly id: string }>(views: readonly T[]): readonly T[] => {
       if (
         views.some(
-          (view) => this.#debug.runCarries(view.id) || this.#tracing.get(view.id)?.drop === true || this.#tracing.get(view.id)?.sensitiveFrom !== undefined,
+          (view) => this.#debug.runCarries(view.id) || this.#tracing.get(view.id)?.drop === true || this.#tracing.get(view.id)?.sensitiveAt !== undefined,
         )
       ) {
         this.#sawSensitive(turnId);
@@ -24344,20 +24834,19 @@ export class Sylo extends DurableObject<SyloEnv> {
     return {
       ...runs,
       start: async (run, signal, from) => {
-        const sensitive = await carrying();
+        const viewed = await this.#viewMarked();
         const view = await runs.start(run, signal, from);
-        if (sensitive) {
-          await this.#dropTraceFrom(turnId, view.id);
-        }
+        this.#handCover(turnId, view.id, viewed);
         this.#handPrivateReads(turnId, view.id);
         return view;
       },
       steer: async (id, text, signal) => {
-        if (await carrying()) {
-          await this.#dropTraceFrom(turnId, id);
-        }
-        this.#handPrivateReads(turnId, id);
-        const [view] = looked([await runs.steer(id, text, signal)]);
+        const viewed = await this.#viewMarked();
+        const steer = (): ReturnType<BackgroundRuns["steer"]> => {
+          this.#handPrivateReads(turnId, id);
+          return runs.steer(id, text, signal);
+        };
+        const [view] = looked([await this.#telling(id, () => this.#handCover(turnId, id, viewed), steer)]);
         return view as Awaited<ReturnType<BackgroundRuns["steer"]>>;
       },
       cancel: async (id, signal) => {
@@ -24663,14 +25152,13 @@ export class Sylo extends DurableObject<SyloEnv> {
     held.drop = true;
   }
 
-  /** The trace of `workId`, started or steered by the turn `turnId` that carries sensitive facts: the turn's own mark if it read one, the weaker one if it was only shown one. */
-  async #dropTraceFrom(turnId: string, workId: string): Promise<void> {
-    const held = this.#tracing.get(turnId);
-    const onlyShown = held?.shownOnly === true && held.sensitiveFrom === undefined && !this.#debug.runCarries(turnId) && !(await this.#viewMarked());
-    if (onlyShown) {
-      this.#dropTraceShown(workId);
+  /** Drops the trace of `to`, told something by the work `from`: with the mark of `from` itself if it read a sensitive fact, the weaker one if it was only shown one. */
+  #dropTraceAs(from: string, to: string): void {
+    const held = this.#tracing.get(from);
+    if (held?.shownOnly === true && held.sensitiveAt === undefined && !this.#debug.runCarries(from)) {
+      this.#dropTraceShown(to);
     } else {
-      this.#dropTrace(workId);
+      this.#dropTrace(to);
     }
   }
 
@@ -24696,10 +25184,17 @@ export class Sylo extends DurableObject<SyloEnv> {
     return heads.length < TAINT_MESSAGES ? 0 : (heads[0]?.seq ?? 1) - 1;
   }
 
+  /** The turn or task `work` wrote a sensitive fact itself: its mark is its own, whatever becomes of words being told to it. */
+  #wroteSensitive(work: string): void {
+    this.#beingTold.delete(work);
+    this.#dropTrace(work);
+  }
+
   #sawSensitive(work: string): void {
+    this.#beingTold.delete(work);
     // Whether the account is traced or not: what a turn read and said stays in the conversation, and the account may be listed later.
     const held = this.#traceOf(work);
-    held.sensitiveFrom ??= held.commands.length;
+    held.sensitiveAt ??= Date.now();
     this.#debug.markRun(work);
   }
 
@@ -24710,7 +25205,7 @@ export class Sylo extends DurableObject<SyloEnv> {
   #keepTrace(kind: "turn" | "run", work: string, report: TraceReport): void {
     const held = this.#tracing.get(work);
     this.#tracing.delete(work);
-    const covered = held?.drop === true || held?.sensitiveFrom !== undefined || this.#debug.runCarries(work);
+    const covered = held?.drop === true || held?.sensitiveAt !== undefined || this.#debug.runCarries(work);
     const startedAt = Date.now() - report.durationMs;
     this.ctx.waitUntil(this.#sealTrace(kind, work, report, held, covered, startedAt).catch((error: unknown) => this.#errors.report(error, "debug.trace")));
   }
@@ -24802,13 +25297,16 @@ export class Sylo extends DurableObject<SyloEnv> {
       return;
     }
     // Work that began before something it may quote was deleted keeps no trace; marked work keeps its command skeleton (rule 649).
-    const left = this.#noTrace(held, marked) ?? this.#debug.forgotReason(startedAt);
+    const left = this.#noTrace(work, held, marked) ?? this.#debug.forgotReason(startedAt);
     if (left !== undefined) {
       this.#keepSkeleton(account, kind, work, report, held, left, startedAt);
       return;
     }
     // The last net: a trace that holds a long word or a number-like token of a sensitive fact the person keeps is dropped, whatever route took it
     // there (rule 649).
+    // Work marked before the object last started, or in an earlier stretch of it, doesn't say when it read: none of it is kept.
+    const detailsAt = held?.detailsAt ?? (this.#detailsWork.has(work) ? FROM_THE_START : undefined);
+    const reads = [held?.sensitiveAt, detailsAt].filter((at) => at !== undefined);
     const text = traceText({
       kind,
       id: work,
@@ -24817,7 +25315,7 @@ export class Sylo extends DurableObject<SyloEnv> {
       messages: held?.messages ?? [],
       commands: held?.commands ?? [],
       errors: held?.errors ?? [],
-      ...(held?.sensitiveFrom === undefined ? {} : { sensitiveFrom: held.sensitiveFrom }),
+      ...(reads.length === 0 ? {} : { sensitiveAt: Math.min(...reads) }),
     });
     if (await this.#quotesSensitive(text)) {
       this.#keepSkeleton(account, kind, work, report, held, "quotes_sensitive_fact", startedAt);
@@ -24884,11 +25382,12 @@ export class Sylo extends DurableObject<SyloEnv> {
       endedAt: Date.now(),
       report: { ...report, notice: undefined, wrapUp: undefined },
       messages: [],
-      commands: (held?.commands ?? []).map(({ action, outcome, code, durationMs }) => ({
+      commands: (held?.commands ?? []).map(({ action, outcome, code, durationMs, rows }) => ({
         action,
         outcome,
         ...(code === undefined ? {} : { code }),
         durationMs,
+        ...(rows === undefined ? {} : { rows }),
       })),
       errors: held?.errors ?? [],
       skeleton: left,
@@ -24900,10 +25399,11 @@ export class Sylo extends DurableObject<SyloEnv> {
 
   /** Why a traced turn or run keeps no trace before its text is made, if it keeps none: the work or the conversation it was shown is marked. */
   #noTrace(
+    work: string,
     held: Tracing | undefined,
     marked: "work_open" | "conversation_marked" | undefined,
   ): "sensitive_work" | "work_open" | "conversation_marked" | undefined {
-    return held?.drop === true ? "sensitive_work" : marked;
+    return held?.drop === true || this.#detailsShown.has(work) ? "sensitive_work" : marked;
   }
 
   /** Whether `text` holds a distinctive word or number of a note kept as sensitive: a long word, or a token with a digit in it (rule 649). */
@@ -25232,11 +25732,23 @@ export class Sylo extends DurableObject<SyloEnv> {
     // does next is asked about. A manual, a refusal or an error handed the model nothing of the program's. (The computer's programs mark themselves.)
     this.#markProgramRan(report, work);
     if (work !== undefined && this.#debug.on) {
-      const { action, outcome, code, card, durationMs } = report;
-      this.#traceOf(work).commands.push({ action, outcome, ...(code === undefined ? {} : { code }), ...(card === undefined ? {} : { card }), durationMs });
+      this.#traceCommand(this.#traceOf(work), report);
     }
     // Counted last, after the mark and the bookkeeping above: a count never stands in the way of the work it counts.
     this.#countCommand(report, work);
+  }
+
+  /** How a command ended, as the trace of its work keeps it: content-free, with the count of a contact's items where it read them. */
+  #traceCommand(held: Tracing, { action, outcome, code, card, durationMs }: CommandReport): void {
+    const rows = action === "people inbox" ? held.contactRows : undefined;
+    held.commands.push({
+      action,
+      outcome,
+      ...(code === undefined ? {} : { code }),
+      ...(card === undefined ? {} : { card }),
+      durationMs,
+      ...(rows === undefined ? {} : { rows }),
+    });
   }
 
   /**

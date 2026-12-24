@@ -349,25 +349,25 @@ function memoryStore(): MemoryTodos {
       }
       return Promise.resolve(store.held === undefined ? { state: "default" as const } : { state: "set" as const, list: store.held });
     },
-    update(apply: (list: TodoList) => TodoList | undefined): Promise<TodoUpdate> {
+    update(apply: (list: TodoList) => TodoList | undefined): TodoUpdate {
       if (store.locked) {
-        return Promise.reject(new SealedStoreLocked());
+        throw new SealedStoreLocked();
       }
       if (store.unreadable) {
-        return Promise.resolve({ outcome: "unavailable", version: 1 });
+        return { outcome: "unavailable", version: 1 };
       }
       const before = store.held ?? emptyList();
       const after = apply(before);
       if (after === undefined) {
-        return Promise.resolve({ outcome: "done", list: before, changed: false });
+        return { outcome: "done", list: before, changed: false };
       }
       const refusal = grown(before, after);
       if (refusal !== undefined) {
-        return Promise.reject(new TodosRefused(refusal));
+        throw new TodosRefused(refusal);
       }
       store.held = { ...after, version: before.version + 1 };
       store.writes++;
-      return Promise.resolve({ outcome: "done", list: store.held, changed: true });
+      return { outcome: "done", list: store.held, changed: true };
     },
   };
   return store;
@@ -559,25 +559,40 @@ describe("an item made from a contact's card", () => {
   const Card = "AAAAAAAAAAAAAAAAAAAAAA";
   const Other = "BBBBBBBBBBBBBBBBBBBBBB";
   const cards = (store: MemoryTodos) => (store.held?.items ?? []).filter((item) => item.title === REQUEST_TITLE);
+  const place = (todos: Todos, request: string): string => {
+    const placed = todos.placeRequest(request, LEGACY_SOURCE);
+    placed.tell();
+    return placed.outcome;
+  };
+
+  it("tells nobody before its caller says it is kept, and nothing at all where it was there already", () => {
+    const { todos, store, events } = desk();
+    const placed = todos.placeRequest(Card, LEGACY_SOURCE);
+    expect(cards(store)).toHaveLength(1);
+    expect(events.changed).toEqual([]);
+    placed.tell();
+    expect(events.changed).toHaveLength(1);
+    todos.placeRequest(Card, LEGACY_SOURCE).tell();
+    expect(events.changed).toHaveLength(1);
+  });
 
   it("is written with the fixed words and the record's id, once for a card while it is to do, and no log line holds the id", async () => {
     const { todos, store, events } = desk();
-    const committed: unknown[] = [];
-    expect(await todos.addRequest(Card, LEGACY_SOURCE, (item) => committed.push(item))).toBe("added");
-    expect(await todos.addRequest(Card, LEGACY_SOURCE)).toBe("present");
-    expect(await todos.addRequest(Other, LEGACY_SOURCE)).toBe("added");
+    expect(place(todos, Card)).toBe("made");
+    expect(place(todos, Card)).toBe("made");
+    expect(place(todos, Other)).toBe("made");
     expect(cards(store)).toMatchObject([
       { title: REQUEST_TITLE, state: "todo", addedAt: AT, request: Card },
       { title: REQUEST_TITLE, state: "todo", request: Other },
     ]);
-    expect(committed).toEqual([{ id: cards(store)[0]?.id, title: REQUEST_TITLE }]);
+    expect(todos.requests()).toEqual(new Set([Card, Other]));
     expect(events.logs.join()).not.toContain(Card);
     expect(events.failed).toEqual([]);
   });
 
   it("is never the match of a title given to an add, under the fixed words or the person's own name for it", async () => {
     const { todos, store } = desk();
-    await todos.addRequest(Card, LEGACY_SOURCE);
+    place(todos, Card);
     const held = store.held as TodoList;
     store.held = { ...held, items: held.items.map((item) => (item.request === Card ? { ...item, name: "Call back" } : item)) };
     for (const title of [REQUEST_TITLE, "Call back"]) {
@@ -586,7 +601,7 @@ describe("an item made from a contact's card", () => {
       expect(await todos.addTitled(title, LEGACY_SOURCE)).toBe("present");
     }
     // An ordinary item of the same words is not the card's either.
-    expect(await todos.addRequest(Other, LEGACY_SOURCE)).toBe("added");
+    expect(place(todos, Other)).toBe("made");
     expect(cards(store).map((item) => item.request)).toEqual([Card, undefined, Other]);
   });
 
@@ -610,7 +625,7 @@ describe("an item made from a contact's card", () => {
 
   it("keeps the id when the chat names it anew, which gives it the person's own name", async () => {
     const { todos, store } = desk();
-    await todos.addRequest(Card, LEGACY_SOURCE);
+    place(todos, Card);
     const id = cards(store)[0]?.id as string;
     expect(await todos.retitle(id, "Call back")).toBe("done");
     expect(await todos.retitle(id, "Call back")).toBe("already");
@@ -619,8 +634,8 @@ describe("an item made from a contact's card", () => {
 
   it("lets the id go when its record does, one taken off the list too, and keeps its words and the other cards", async () => {
     const { todos, store } = desk();
-    await todos.addRequest(Card, LEGACY_SOURCE);
-    await todos.addRequest(Other, LEGACY_SOURCE);
+    place(todos, Card);
+    place(todos, Other);
     expect(await todos.remove(cards(store)[0]?.id as string, { checked: () => Promise.resolve(true) })).toBe("done");
     expect(await todos.removed()).toMatchObject([{ title: REQUEST_TITLE, fromRequest: true }]);
     expect(JSON.stringify(await todos.removed())).not.toContain(Card);
@@ -634,10 +649,10 @@ describe("an item made from a contact's card", () => {
 
   it("says the drop was not made without keys or for a list it can't read, so it is made again later", async () => {
     const { todos, store, state } = desk();
-    await todos.addRequest(Card, LEGACY_SOURCE);
+    place(todos, Card);
     state.ready = false;
     expect(await todos.dropRequests(() => true)).toBe(false);
-    expect(await todos.addRequest(Other, LEGACY_SOURCE)).toBe("unavailable");
+    expect(place(todos, Other)).toBe("unavailable");
     state.ready = true;
     store.unreadable = true;
     expect(await todos.dropRequests(() => true)).toBe(false);
@@ -650,7 +665,7 @@ describe("an item made from a contact's card", () => {
     for (let index = 0; index < MAX_TODO_ITEMS; index += 1) {
       await todos.addTitled(`Item ${index}`, LEGACY_SOURCE);
     }
-    expect(await todos.addRequest(Card, LEGACY_SOURCE)).toBe("full");
+    expect(place(todos, Card)).toBe("full");
   });
 });
 

@@ -68,7 +68,7 @@ import {
   MAX_WORK_FILES,
 } from "@sylo/protocol/client/files";
 import type { ServerFrame } from "@sylo/protocol/client/frames";
-import { ATTACH_PREVIEW_RENDERER, thumbBytesProblem } from "@sylo/protocol/client/library-thumbs";
+import { ATTACH_PREVIEW_RENDERER, THUMB_MAX_BYTES, type ThumbRef, thumbBytesProblem } from "@sylo/protocol/client/library-thumbs";
 import type { DocTrash } from "../artifacts.ts";
 import { type AppSeal, AppSealRefused } from "../hub-apps/app-seal.ts";
 import { APP_FILES_BYTES, APP_FILES_MAX, isHubAppId } from "../hub-apps/caps.ts";
@@ -144,7 +144,7 @@ export interface FileBackend {
 
 export interface FilesDeskHost {
   /** Told in the write path that sends `file_gone` (or the trash that stands for it): a file went to Trash, came back, or was deleted for good. Music keeps its tracks in step. */
-  readonly fileGone?: (id: string, why: "trashed" | "restored" | "deleted") => void;
+  readonly fileGone?: (id: string, why: "trashed" | "restored" | "deleted" | "locked" | "unlocked") => void;
   readonly rows: FileRows;
   readonly keys: FileKeys;
   /**
@@ -482,6 +482,11 @@ function transient(error: unknown): boolean {
 /** Whether an error is one that may not come again: a backend out of reach, or a key an app's Clear moved while a save went on, or an inner layer that is no longer the app's. */
 function later(error: unknown): boolean {
   return error instanceof Unreachable || error instanceof KeyMoved || error instanceof AppSealRefused;
+}
+
+/** Whether a cover that could not be kept may be kept another time: a key gone, or what `later` says. */
+function notNow(error: unknown): boolean {
+  return error instanceof Locked || error instanceof SealedStoreLocked || later(error);
 }
 
 const encoder = new TextEncoder();
@@ -2077,8 +2082,19 @@ export class FilesDesk implements ThumbHolder {
         return plan.ok ? plan : { ok: false, code: plan.code === "limit_reached" ? "limit_reached" : "not_found" };
       },
       gone: (id) => host.rows.goneItems().includes(id),
-      tellGone: (id) => (isFolderId(id) ? host.broadcastFolder?.({ type: "folder_gone", id }) : host.broadcast({ type: "file_gone", id })),
-      tellFile: (id, record) => host.broadcast({ type: "file", file: this.#refOf(id, record, false) }),
+      // Called in the same step as the swap of the records, so what others hold of a file goes with its move into Locked.
+      tellGone: (id) => {
+        if (isFolderId(id)) {
+          host.broadcastFolder?.({ type: "folder_gone", id });
+          return;
+        }
+        host.fileGone?.(id, "locked");
+        host.broadcast({ type: "file_gone", id });
+      },
+      tellFile: (id, record) => {
+        host.broadcast({ type: "file", file: this.#refOf(id, record, false) });
+        host.fileGone?.(id, "unlocked");
+      },
       tellFolder: (id) => this.#tellFolder(id),
       plainFolder: (id) => this.#folders.records().find((each) => each.id === id)?.record,
       folderOf: (id) => this.#tree().folderOfFile(id),
@@ -2923,12 +2939,11 @@ export class FilesDesk implements ThumbHolder {
   }
 
   /** The Drive's one room question for what the picture adds over the one it replaces: a full Drive keeps no new thumbnail (`busy`, the client's word for "not now"). */
-  async #thumbRoom(put: ThumbPut): Promise<Room> {
-    const held = this.#host.rows.get(put.id);
-    const heldOpened = held === undefined ? undefined : this.#opened(held);
+  async #thumbRoom(id: string, bytes: number): Promise<Room> {
+    const heldOpened = this.#openedNow(id);
     const before = heldOpened?.record.thumb;
     const inner = heldOpened?.appSealed !== undefined;
-    const added = sealedBound(put.bytes.length, inner) - (before === undefined ? 0 : sealedBound(before.bytes, inner));
+    const added = sealedBound(bytes, inner) - (before === undefined ? 0 : sealedBound(before.bytes, inner));
     return added > 0 ? this.#growthRoom(added, added) : "ok";
   }
 
@@ -2936,7 +2951,7 @@ export class FilesDesk implements ThumbHolder {
   async #keepThumb(intent: LiveIntent, put: ThumbPut): Promise<"done" | ThumbPutRefusal> {
     const keys = this.#host.keys;
     // Not now, whether the Drive is full or cannot be counted: a thumbnail is never kept on a guess.
-    if ((await this.#thumbRoom(put)) !== "ok") {
+    if ((await this.#thumbRoom(put.id, put.bytes.length)) !== "ok") {
       return "busy";
     }
     const blob = newBlobId();
@@ -2996,6 +3011,88 @@ export class FilesDesk implements ThumbHolder {
     this.#host.broadcast({ type: "file", file: this.#refOf(put.id, record, false) });
     this.#log("files.thumb", { bytes: put.bytes.length, replaced: replaced !== undefined });
     return "done";
+  }
+
+  /**
+   * Whether a song's cover could be kept now, asked before one is paid for: `ok`, the reference its file already carries, `waiting` for a file that waits for a key itself,
+   * `later` when no cover can be (no key, no room for the largest one, the backend out of reach), or `gone`.
+   */
+  async coverRoom(id: string): Promise<ThumbRef | "ok" | "waiting" | "later" | "gone"> {
+    try {
+      const intent = await this.#host.intent();
+      if (intent === undefined || !this.#host.keys.holds("files")) {
+        return "later";
+      }
+      const opened = this.#openedNow(id);
+      if (opened === undefined) {
+        return "gone";
+      }
+      if (opened.row.state === "waiting") {
+        return "waiting";
+      }
+      const { record } = opened;
+      if (record.thumb?.of === record.sha256) {
+        return this.#refOf(id, record, false).thumb ?? "gone";
+      }
+      return (await this.#thumbRoom(id, THUMB_MAX_BYTES)) === "ok" ? "ok" : "later";
+    } catch (error) {
+      if (notNow(error)) {
+        return "later";
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * A song's own cover as its file's thumbnail, made here of the bytes `digest` names (no device draws one of an audio file): the reference the file then carries, `later`
+   * while it cannot be kept (no key, a full Drive, the backend out of reach), `changed` when the file holds other bytes now, or `gone`.
+   */
+  async keepCover(
+    id: string,
+    digest: Uint8Array,
+    cover: { readonly bytes: Uint8Array; readonly w: number; readonly h: number },
+  ): Promise<ThumbRef | "later" | "changed" | "gone"> {
+    const put: ThumbPut = { id, of: sha256Text(digest), r: ATTACH_PREVIEW_RENDERER, mime: "image/webp", ...cover };
+    if (thumbBytesProblem(put) !== undefined) {
+      return "gone";
+    }
+    const turn = this.#thumbing.then(() => this.#keepCover(put));
+    this.#thumbing = turn.catch(() => undefined);
+    return turn;
+  }
+
+  async #keepCover(put: ThumbPut): Promise<ThumbRef | "later" | "changed" | "gone"> {
+    try {
+      const intent = await this.#host.intent();
+      const opened = this.#openedNow(put.id);
+      if (intent === undefined || opened?.row.state === "waiting") {
+        return "later";
+      }
+      const kept = opened === undefined ? "not_found" : (thumbVerdict(opened.record, put) ?? (await this.#keepThumb(intent, put)));
+      if (kept === "no_keys" || kept === "busy") {
+        return "later";
+      }
+      if (kept === "stale") {
+        return "changed";
+      }
+      const record = kept === "done" ? this.#openedNow(put.id)?.record : undefined;
+      return (record === undefined ? undefined : this.#refOf(put.id, record, false).thumb) ?? "gone";
+    } catch (error) {
+      if (notNow(error)) {
+        return "later";
+      }
+      throw error;
+    }
+  }
+
+  /** Whether the person's Drive holds a file of exactly these contents under `id` now: false for one gone, moved into Locked or written again. */
+  holdsNow(id: string, digest: Uint8Array): boolean {
+    return this.#openedNow(id)?.record.sha256 === sha256Text(digest);
+  }
+
+  #openedNow(id: string): Opened | undefined {
+    const row = this.#host.rows.get(id);
+    return row === undefined ? undefined : this.#opened(row);
   }
 
   /** A file's thumbnail as stored, read from the backend under the intent like any blob (rule 1005); a stale one too. */

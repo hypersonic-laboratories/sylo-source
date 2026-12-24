@@ -98,12 +98,17 @@ function written(files: ReadonlyMap<string, string> = sources()): { readonly fou
   return { found, unread };
 }
 
+/** Whether the context around `index` is one handed to `reseal`: a record already sealed under a kind named where it was made, sealed again as it is. */
+function resealed(file: string, index: number): boolean {
+  return /\breseal(?:\?\.)?\($/.test(file.slice(0, Math.max(0, openingOf(file, index))));
+}
+
 /** What one `use:` in the sources is: a record's context, no context of a record, or one this guard can't tell. */
 function usageOf(match: RegExpMatchArray, file: string): "record" | "none" | "unknown" {
   const value = (match[1] ?? "").trim();
   const line = file.slice(file.lastIndexOf("\n", match.index) + 1, match.index).trim();
   const comment = line.startsWith("//") || line.startsWith("*") || line.startsWith("/*");
-  if (comment || match[2] === ";" || value.startsWith("(")) {
+  if (comment || match[2] === ";" || value.startsWith("(") || resealed(file, match.index ?? 0)) {
     return "none";
   }
   const literal = value.match(/^"([^"]*)"$/)?.at(1);
@@ -231,6 +236,11 @@ describe("the export's map of record kinds", () => {
     ).toBe(true);
     expect(added("things.ts", 'const ctx = { use: "record", scope: "core", kind: thingKind(), id, version: 1 };\n')).toBe(true);
     expect(added("held.ts", 'const USE = "record";\nconst ctx = { use: USE, scope: "core", kind: "held", id, version: 1 };\n')).toBe(true);
+    // a record sealed again carries the kind it was made with; the same context handed to anything else is one this guard can't read
+    const again = '{ use: "record", scope, kind, id: record, version }';
+    expect(added("again.ts", `const sealed = this.#sealer?.reseal?.(${again}, envelope);\n`)).toBe(false);
+    expect(added("again.ts", `const sealed = this.#sealer.seal(${again}, body);\n`)).toBe(true);
+    expect(added("again.ts", `const sealed = sealer.reseal(row, seal(${again}, body));\n`)).toBe(true);
     // a kind the map already names, in another shape, passes
     expect(added("notes-again.ts", 'const ctx = {\n  kind: "note",\n  use: "record",\n  scope: "core",\n  id,\n  version: 1,\n};\n')).toBe(false);
   });

@@ -1,9 +1,9 @@
 /**
  * The Mepedia links' parts (multiplayer phase 1, design §7.5 and §7.7; ./page-link.ts); the chip on a person page is ./PageContactChip.tsx:
  *
- *   The one-time offer, in the person's Sylo's voice (after joining, and on People for a new contact):
- *     (🦔) Is this the Jack on your Jack Smith page?
- *          Only you see this.
+ *   The one-time offer (after joining, and on People for a new contact), with no creature beside it, which would read as a picture of Jack:
+ *     Is this the Jack on your Jack Smith page?
+ *     Only you see this.
  *     [ Yes ]  [ Not this one ]
  *       Skip
  *
@@ -19,17 +19,16 @@
  * Unlinking, or removing the contact, never changes the page. Nothing here is a chat message, and the contact is never told.
  */
 import { Trans } from "@lingui/react/macro";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { useStore } from "zustand";
-import { drawnCreature, type PeopleContact } from "@/core/people/contact-store";
+import type { PeopleContact } from "@/core/people/contact-store";
 import type { People } from "@/core/people/people";
 import { announce, duration } from "@/design";
 import { ErrorLine, type Glyph, Group, Row } from "@/features/settings/parts";
 import { useLanguageUpdates } from "@/i18n/Provider";
 import { Button, DeclineButton, DetailSheet, Text } from "@/ui";
 import { useEscape } from "@/ui/escape";
-import { CreatureDisc } from "./PeopleParts";
 import { contactOfPage, type PersonPage } from "./page-link";
 import { createPageOffer } from "./page-link-stores";
 import { PAGE_WORDS } from "./page-link-words";
@@ -45,8 +44,8 @@ export function speak(text: string, options?: { readonly assertive?: boolean }) 
 // ── the one-time offer
 
 export interface PageOfferProps {
-  /** The person's own Sylo, whose question it is. */
-  readonly sylo: string;
+  /** Centred, with its answers in equal halves, under a join's centred words; from the start on the People page. */
+  readonly centred?: boolean;
   readonly name: string;
   readonly page: PersonPage;
   readonly busy: boolean;
@@ -57,26 +56,24 @@ export interface PageOfferProps {
 }
 
 /** The offer as drawn, from its state alone. */
-export function PageOfferView({ sylo, name, page, busy, error, onYes, onNotThis, onSkip }: PageOfferProps) {
+export function PageOfferView({ centred = false, name, page, busy, error, onYes, onNotThis, onSkip }: PageOfferProps) {
   useLanguageUpdates();
   const question = PAGE_WORDS.offer(name, page.name);
   return (
     <View style={styles.offer} accessibilityLiveRegion="polite" testID="page-offer">
-      <View style={styles.asker}>
-        <CreatureDisc creature={drawnCreature(sylo)} size={32} />
-        <View style={styles.askWords}>
-          <Text variant="headline" accessibilityRole="header">
-            {question}
-          </Text>
-          <Text variant="footnote" color="secondary">
-            <Trans>Only you see this.</Trans>
-          </Text>
-        </View>
+      <View style={styles.askWords}>
+        <Text variant="headline" accessibilityRole="header" {...(centred ? { align: "center" } : {})}>
+          {question}
+        </Text>
+        <Text variant="footnote" color="secondary" {...(centred ? { align: "center" } : {})}>
+          <Trans>Only you see this.</Trans>
+        </Text>
       </View>
       <View style={styles.offerActs}>
         <Button
           variant="secondary"
-          block={false}
+          block={centred}
+          style={centred ? styles.half : undefined}
           label={PAGE_WORDS.yes()}
           accessibilityLabel={PAGE_WORDS.yesName(page.name)}
           onPress={onYes}
@@ -84,7 +81,15 @@ export function PageOfferView({ sylo, name, page, busy, error, onYes, onNotThis,
           disabled={busy}
           testID="page-offer-yes"
         />
-        <Button variant="secondary" block={false} label={PAGE_WORDS.notThis()} onPress={onNotThis} disabled={busy} testID="page-offer-not" />
+        <Button
+          variant="secondary"
+          block={centred}
+          style={centred ? styles.half : undefined}
+          label={PAGE_WORDS.notThis()}
+          onPress={onNotThis}
+          disabled={busy}
+          testID="page-offer-not"
+        />
       </View>
       <DeclineButton label={PAGE_WORDS.skip()} onPress={onSkip} disabled={busy} style={styles.skip} testID="page-offer-skip" />
       {error !== undefined ? <ErrorLine text={error} /> : null}
@@ -92,8 +97,17 @@ export function PageOfferView({ sylo, name, page, busy, error, onYes, onNotThis,
   );
 }
 
+export interface PageOfferLive {
+  readonly people: People;
+  readonly contact: PeopleContact;
+  readonly candidates: readonly PersonPage[];
+  readonly centred?: boolean;
+  /** Told once the offer is answered, whichever way. */
+  readonly onDone?: () => void;
+}
+
 /** The offer for one contact, over the People object: gone once answered. */
-export function PageOffer({ people, contact, candidates, sylo }: { people: People; contact: PeopleContact; candidates: readonly PersonPage[]; sylo: string }) {
+export function PageOffer({ people, contact, candidates, centred = false, onDone }: PageOfferLive) {
   // one store per contact and set of pages: a new contact, or pages that changed, ask afresh
   const key = `${contact.id}:${candidates.map((each) => each.ref).join("|")}`;
   const store = useMemo(() => createPageOffer(people, contact.id, candidates, { say: speak }), [people, key]);
@@ -102,11 +116,15 @@ export function PageOffer({ people, contact, candidates, sylo }: { people: Peopl
   const done = useStore(store, (s) => s.done);
   const error = useStore(store, (s) => s.error);
   const page = candidates[at];
+  useEffect(() => {
+    if (done) onDone?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [done]);
   if (done || page === undefined || contact.name === undefined) return null;
   const state = store.getState();
   return (
     <PageOfferView
-      sylo={sylo}
+      centred={centred}
       name={contact.name}
       page={page}
       busy={busy}
@@ -231,9 +249,10 @@ export function PagePicker({
 
 const styles = StyleSheet.create({
   offer: { gap: 10, marginTop: 8 },
-  asker: { flexDirection: "row", gap: 12, alignItems: "flex-start", marginBottom: 4 },
-  askWords: { flex: 1, gap: 2 },
-  offerActs: { flexDirection: "row", flexWrap: "wrap", gap: 10, paddingStart: 44 },
+  askWords: { gap: 4, marginBottom: 4 },
+  offerActs: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+  // equal halves of a row, or one to a row where the words need it
+  half: { flexGrow: 1, flexBasis: 140 },
   skip: { alignSelf: "center" },
   pickerTop: { alignItems: "center", gap: 8, paddingTop: 4, marginBottom: 16 },
   none: { marginVertical: 16 },

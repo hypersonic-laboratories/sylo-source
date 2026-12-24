@@ -1,5 +1,5 @@
 // The Workers test pool runs the tests on the workerd that wrangler builds and runs the Workers with: the pool's own pins lag wrangler's, and a
-// wrangler-built bundle need not start on an older workerd. pnpm-workspace.yaml's overrides give the pool wrangler's; this keeps them one.
+// wrangler-built bundle need not start on an older workerd. pnpm-workspace.yaml's `workerd` override gives the pool wrangler's; this keeps them one.
 import { readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -44,6 +44,13 @@ describe("the Workers test pool's workerd", () => {
     const miniflare = createRequire(pool.resolve("miniflare/package.json"));
     expect((miniflare("workerd/package.json") as { version: string }).version).toBe(wrangler.version);
     expect(wrangler.version).toBe(shipped);
+  });
+
+  it("is the one wrangler is published with, so the override that makes it one workerd moves when wrangler does", () => {
+    const edge = createRequire(join(ROOT, "apps/edge/package.json"));
+    const wrangler = edge("wrangler/package.json") as { dependencies: Record<string, string> };
+    const miniflare = createRequire(edge.resolve("wrangler/package.json"))("miniflare/package.json") as { dependencies: Record<string, string> };
+    expect([wrangler.dependencies.workerd, miniflare.dependencies.workerd]).toEqual([shipped, shipped]);
   });
 
   it("is told apart when the pool's miniflare brings another workerd than wrangler's", () => {

@@ -1125,6 +1125,13 @@ describe("a sealed Sylo", () => {
     t.store.setInFront(true);
     await vi.advanceTimersByTimeAsync(0);
     expect(asked).toHaveLength(4);
+    // put off until the person taps the alert, which the store is told of by nothing else
+    signs = false;
+    await ask("r-2", "open");
+    signs = true;
+    t.store.answerPeers();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(asked.slice(4)).toEqual(["open", "open"]);
   });
 
   it("opens once for one coming to the front, however often the server drops the connection, the screen says it again or a store is made anew", async () => {

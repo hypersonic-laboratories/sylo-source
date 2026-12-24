@@ -190,7 +190,7 @@ describe("Lately, from a sentence in passing to a fade", () => {
     // The list as the object keeps it: the person's own item and an app's, which the person's check let in.
     await runInDurableObject(syloStub(env, user), async (_instance, state) => {
       const store = new PlainStore(state.storage, "local");
-      await store.todos.update((list) => ({
+      store.todos.update((list) => ({
         ...list,
         items: [
           ...list.items,

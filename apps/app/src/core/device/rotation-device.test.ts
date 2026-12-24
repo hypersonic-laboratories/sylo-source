@@ -451,6 +451,50 @@ describe("a swap that died at its write", () => {
   });
 });
 
+describe("a write the phone's key store stopped in or refused, which leaves what was under the name", () => {
+  /** A phone whose key store takes no write under the names `isRefused` says, until `take` is called. */
+  function refusing(keys: Awaited<ReturnType<typeof phone>>["keys"], isRefused: (name: string) => boolean): { readonly take: () => void } {
+    const { store } = keys;
+    keys.store = (name, bytes) => {
+      if (isRefused(name)) {
+        throw new Error("the disk is full");
+      }
+      store(name, bytes);
+    };
+    return {
+      take: () => {
+        keys.store = store;
+      },
+    };
+  }
+
+  it("the new key's own: nothing is kept or sent, and the phone can still lock out", async () => {
+    const p = await phone();
+    const { take } = refusing(p.keys, (name) => name.endsWith(".next"));
+    await expect(p.turning.begin(NEW, "prompt")).rejects.toThrow("the disk is full");
+    const reopened = await p.open();
+    expect(reopened?.id).toEqual(p.device.id);
+    expect(await reopened?.rotating()?.pending()).toBeUndefined();
+    take();
+    expect(await reopened?.rotating()?.begin(NEW, "prompt")).toMatchObject({ ok: true });
+    expect(await reopened?.rotating()?.pending()).toMatchObject({ stage: "made" });
+  });
+
+  it("the swap's: both keys stay as they were, and the device opens on the new one once there is room, not before", async () => {
+    const p = await phone();
+    await p.turning.begin(NEW, "prompt");
+    const [old, next] = [p.keys.blobs.get(p.vault), p.next()?.bytes];
+    const { take } = refusing(p.keys, (name) => name === p.vault);
+    await expect(p.complete()).rejects.toThrow("the disk is full");
+    await expect(p.open()).rejects.toThrow("the disk is full");
+    expect(p.keys.blobs.get(p.vault)).toEqual(old);
+    expect(p.next()?.bytes).toEqual(next);
+    take();
+    expect((await p.open())?.id).toEqual(p.made.id);
+    expect(p.vaults()).toEqual([p.vault]);
+  });
+});
+
 describe("a device that moves between slots with a rotation kept", () => {
   const Aside = "sylo.device.aside";
 

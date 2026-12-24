@@ -14,7 +14,9 @@ import { parseStrictJson, utf8Length } from "../json.ts";
 
 export const BOX_MAJOR = 1;
 /**
- * The highest minor of the browser-box spec this module speaks: 49, a press held down for some seconds (`click_at` with `hold`, rule 184, change
+ * The highest minor of the browser-box spec this module speaks: 51, a file written whole over one with a hidden key in it, which the box puts
+ * back (rule 164, change `keys-kept-in-a-whole-write`), after 50's edit of a file the box makes itself (`computer_put` with `before` and `after`, rule 212, change
+ * `edit-in-the-box`), after 49's press held down for some seconds (`click_at` with `hold`, rule 184, change
  * `press-and-hold`), after 48's window that went with a Chrome that went away by itself said to (change `chrome-went-away`), after 46's hands on a
  * page's own widgets (change `hard-widgets`; 47 is another branch's), after 45's Chrome started once with a start's logins and its sandbox checked by the box before
  * their cookies go in (rules 47 and 59, change `logins-before-chrome`), after 44's eyes and hands (change `eyes-and-hands`), after 43's file put onto the computer as a stream of parts up to 10 MiB (rules 204 to 207,
@@ -30,7 +32,7 @@ export const BOX_MAJOR = 1;
  * folder kept between starts (rules 171 to 180), 21's computer's ops in a line of their own (rules 160 to 166), 20's views' line beside the
  * task's (rule 17), 19's bringing a view's window to the front, 18's window still and 12's token recogniser (13 to 17 added no op).
  */
-export const BOX_MINOR = 49;
+export const BOX_MINOR = 51;
 /** The first minor whose observations may carry the `filled` state (rule 69): a box writes it only on a connection of this minor or later. */
 export const FILLED_MINOR = 2;
 /** The first minor whose observations may carry `fills-username`, `fills-password` and `fills-code` (rule 35): the fields their device fills in. */

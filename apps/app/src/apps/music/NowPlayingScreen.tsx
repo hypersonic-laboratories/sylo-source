@@ -24,7 +24,7 @@ import { music, useMusic } from "./data/store";
 import { musicEngine } from "./engine";
 import { nowPlayingFoot } from "./MiniPlayer";
 import { clock, subline } from "./model";
-import { Art, Bar, Control, Heart, useTakeLabelOf } from "./parts";
+import { Art, Bar, Control, Heart, SongArt, useTakeLabelOf } from "./parts";
 import { usePlayer } from "./play";
 
 const NEXT_REPEAT: Record<RepeatMode, RepeatMode> = { off: "all", all: "one", one: "off" };
@@ -71,7 +71,7 @@ export function NowPlayingScreen() {
       >
         <PageFrame>
           <View style={styles.art}>
-            <Art title={track.title} size={280} round={radius.panel} />
+            <Art title={track.title} uri={state.artwork} size={280} round={radius.panel} />
           </View>
           <View style={styles.head}>
             <View style={styles.words}>
@@ -165,9 +165,10 @@ export function NowPlayingScreen() {
 /** One queued song: its cover, title, and the take label before the artist, as the player's line says it. */
 function QueuedRow({ item, current, accent }: { item: { id: string; title: string; artist: string }; current: boolean; accent: string }) {
   const take = useTakeLabelOf(item.id);
+  const song = useMusic((s) => s.tracks[item.id]);
   return (
     <View style={styles.queued}>
-      <Art title={item.title} size={36} />
+      <SongArt song={song} title={item.title} size={36} />
       <View style={styles.words}>
         <Text variant="subheadline" numberOfLines={1} style={current ? { color: accent } : undefined}>
           {item.title}

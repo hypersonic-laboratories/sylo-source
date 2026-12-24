@@ -19,6 +19,7 @@ import { readCommunity } from "./community.ts";
 import { github } from "./forge.ts";
 import { historyOf, refresh, remoteMain } from "./git.ts";
 import { logger } from "./log.ts";
+import { spaced } from "./passes.ts";
 import { r2Bucket } from "./r2.ts";
 import { reconcile } from "./reconcile.ts";
 
@@ -121,25 +122,11 @@ async function all(): Promise<void> {
 
 async function serve(): Promise<void> {
   const state = directory("STATE_DIRECTORY");
-  let running = false;
-  let again = false;
   let last = { monorepo: "", community: "", at: 0 };
-  const run = async (): Promise<void> => {
-    if (running) {
-      again = true;
-      return;
-    }
-    running = true;
-    try {
-      do {
-        again = false;
-        last = { monorepo: remoteMain(join(state, "monorepo")), community: remoteMain(join(state, "community")), at: Date.now() };
-        await all();
-      } while (again);
-    } finally {
-      running = false;
-    }
-  };
+  const run = spaced(async () => {
+    last = { monorepo: remoteMain(join(state, "monorepo")), community: remoteMain(join(state, "community")), at: Date.now() };
+    await all();
+  });
   // The run's own failures are halt lines already; a rejection that escapes it must not reach the journal as a stack.
   const start = (): void => void run().catch(() => log({ event: "halt", code: "run" }));
   // The one thing the socket takes is the bot saying `community-moved`; anything else is dropped, and no word of it exports, signs or reads anything.

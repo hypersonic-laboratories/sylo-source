@@ -92,7 +92,7 @@ export class SyloBackend {
    * and its envelope, which the backend carries unopened (rule 108).
    */
   notify(
-    kind: "message" | "card" | "task",
+    kind: "message" | "card" | "task" | "people",
     notice?: { readonly id: string; readonly envelope: string },
   ): Promise<BackendAnswer<Parsed<typeof responseSchemas.post_notify>>> {
     return this.#call("POST", "/v1/notify", responseSchemas.post_notify, {

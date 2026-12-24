@@ -371,6 +371,8 @@ export interface RunsHost<C> {
    * start that does not say this (a run the host opens itself, or a path added later) is taken to carry outside words.
    */
   startingClean?(runId: string): void;
+  /** The person started the ended run `from` again as the new run `to`, with its title and brief as they were. */
+  startedAgain?(from: string, to: string): void;
   /** A task put a question to the person (`sylo task ask`): its words, and the thread it works in. The work ledger keeps it as a row until their own words answer it. */
   asked?(question: { readonly runId: string; readonly words: string; readonly thread?: string | undefined; readonly said?: boolean | undefined }): void;
   /** What your Sylo calls the person, so what it passes on to a task never shows them a line about themselves by name. Absent: none known. */
@@ -1961,6 +1963,7 @@ export class Runs<C> {
       }
       const carried = this.#endedCarried.get(run.runId);
       return {
+        id: run.runId,
         title: run.title,
         status,
         endedAt,
@@ -2284,7 +2287,7 @@ export class Runs<C> {
         by: "person" as const,
         ...(kept.thread === undefined ? {} : { thread: kept.thread }),
       };
-      await this.#startWithWords(
+      const { id: started } = await this.#startWithWords(
         {
           title: kept.title,
           brief: kept.brief,
@@ -2298,6 +2301,7 @@ export class Runs<C> {
         undefined,
         true,
       );
+      this.#host.startedAgain?.(runId, started);
       return true;
     } catch (error) {
       this.#retried.delete(runId);
@@ -7061,6 +7065,7 @@ function launchedCheckpoint(saved: RunCheckpoint, mail: readonly RunMail[]): Run
     stalls: saved.stalls + 1,
     ...(asked === undefined ? {} : { asked }),
     ...(saved.boxMs === undefined ? {} : { boxMs: saved.boxMs }),
+    ...(saved.historyTo === undefined ? {} : { historyTo: saved.historyTo }),
     ...(saved.readsSensitive === true ? { readsSensitive: true as const } : {}),
     ...(saved.ownBrief === true ? { ownBrief: true as const } : {}),
     ...(saved.appAsk === true ? { appAsk: true as const } : {}),

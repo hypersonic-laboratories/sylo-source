@@ -7,7 +7,7 @@ import Foundation
 import LocalAuthentication
 import Security
 
-private let service = "im.sylo.keys"
+private let service = BlobKeychain.service
 
 #if targetEnvironment(simulator)
 // A simulator has no Secure Enclave: its keys are software keys in the Keychain, which only a simulator build can make.
@@ -227,7 +227,7 @@ public final class SyloKeysModule: Module {
 
     Function("erase") { (name: String) in
       try pageName(name)
-      _ = SecItemDelete(blobQuery(name) as CFDictionary)
+      _ = SecItemDelete(BlobKeychain.query(name) as CFDictionary)
     }
 
     Function("biometrics") { () -> String in
@@ -340,10 +340,6 @@ private func keyQuery(_ alias: String) -> [String: Any] {
     kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
     kSecAttrKeyClass as String: kSecAttrKeyClassPrivate,
   ]
-}
-
-private func blobQuery(_ name: String) -> [String: Any] {
-  [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: name]
 }
 
 /// What a failed key operation means to the caller: the person cancelled, no check is set up, the key stopped opening, or anything else.
@@ -504,19 +500,14 @@ private func sharedSecret(alias: String, point: Data) throws -> Data {
 }
 
 private func storeBlob(name: String, bytes: Data) throws {
-  _ = SecItemDelete(blobQuery(name) as CFDictionary)
-  var query = blobQuery(name)
-  query[kSecValueData as String] = bytes
-  // Never synchronized to iCloud, and never restored to another phone from a backup.
-  query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-  let status = SecItemAdd(query as CFDictionary, nil)
+  let status = BlobKeychain.store(name, bytes)
   guard status == errSecSuccess else {
     throw KeyFailureException("store \(status)")
   }
 }
 
 private func loadBlob(name: String) throws -> Data? {
-  var query = blobQuery(name)
+  var query = BlobKeychain.query(name)
   query[kSecReturnData as String] = true
   query[kSecMatchLimit as String] = kSecMatchLimitOne
   var item: CFTypeRef?
@@ -617,5 +608,5 @@ private func lockOpenSecret(prompt: String, held: LAContext? = nil) throws -> Da
 
 private func lockForgetSecret() {
   _ = SecItemDelete(keyQuery(lockAlias) as CFDictionary)
-  _ = SecItemDelete(blobQuery(lockBlob) as CFDictionary)
+  _ = SecItemDelete(BlobKeychain.query(lockBlob) as CFDictionary)
 }

@@ -220,7 +220,7 @@ const contactOf = (c: ContactCase) =>
   createElement(ContactView, { state: c.state, onLabel: noop, onAsk: noop, onConfirm: noop, onReport: noop, onBack: noop, onAgain: noop });
 
 const offer = (busy = false, error?: string) =>
-  createElement(PageOfferView, { sylo: "hedgehog", name: "Jack", page: SMITH, busy, error, onYes: noop, onNotThis: noop, onSkip: noop });
+  createElement(PageOfferView, { name: "Jack", page: SMITH, busy, error, onYes: noop, onNotThis: noop, onSkip: noop });
 const chip = (editable: boolean) => createElement(PageChipView, { contact: JACK, editable, busy: false, error: undefined, onOpen: noop, onUnlink: noop });
 const picker = (pages: readonly PersonPage[]) =>
   createElement(PagePicker, { pages, contacts: [JACK, KIM], contactId: "jack", busy: false, onPick: noop, onClose: noop });

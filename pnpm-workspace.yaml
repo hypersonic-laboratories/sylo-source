@@ -108,7 +108,7 @@ catalog:
   typescript: 6.0.3
   uniffi-bindgen-react-native: 0.31.0-6
   vitest: 4.1.11
-  wrangler: 4.143.0
+  wrangler: 4.173.1
   zod: 4.6.6
   zustand: 5.0.15
 
@@ -204,10 +204,12 @@ overrides:
   # One Reanimated everywhere: expo-router's optional peer would otherwise pull the newest into packages that don't list it, against the
   # worklets the app pins.
   react-native-reanimated: "catalog:"
-  # The Workers test pool runs the tests on the workerd its miniflare brings; its own pins lag the wrangler that builds and runs the edge, and a
-  # wrangler-built bundle doesn't start on the older workerd. So the pool takes wrangler's. Guard: tools/src/test-workerd.test.ts. Drop both
-  # overrides once @cloudflare/vitest-pool-workers pins a miniflare whose workerd is wrangler's.
-  "@cloudflare/vitest-pool-workers>wrangler": "catalog:"
+  # One workerd everywhere: the one the catalog's wrangler pins, which builds and runs the Workers. The Workers test pool brings an older one, which
+  # a wrangler-built bundle doesn't start on. The pool can't take wrangler's miniflare too: even its last release imports what miniflare dropped after
+  # 5.20261102, and there will be no other, as the package goes on as @cloudflare/vitest-plugin. So it keeps the wrangler and miniflare it ran with.
+  # Move this line with wrangler. Guard: tools/src/test-workerd.test.ts.
+  workerd: 1.20261208.1
+  "@cloudflare/vitest-pool-workers>wrangler": 4.143.0
   "@cloudflare/vitest-pool-workers>miniflare": 5.20260926.0-alpha
   "@earendil-works/pi-ai>@anthropic-ai/sdk": "-"
   "@earendil-works/pi-ai>@aws-sdk/client-bedrock-runtime": "-"

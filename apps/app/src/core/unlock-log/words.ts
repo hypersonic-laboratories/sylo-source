@@ -156,8 +156,8 @@ export function entryWords(entry: UnlockLogEntry): EntryWords {
   }
 }
 
-/** Which check a line speaks of: the log's own chain, the releases against the key-release service's record, or one of its restarts. */
-export type CheckPart = "chain" | "releases" | "restart";
+/** Which check a line speaks of: the log's own chain, the keys whose checkpoints the person set aside here, the releases against the key-release service's record, or one of its restarts. */
+export type CheckPart = "chain" | "aside" | "releases" | "restart";
 
 /** One line of the checks: what it speaks of, its sentence, and whether it is a problem worth the person's attention. */
 export interface CheckSaid {
@@ -176,6 +176,14 @@ export function checkParts(checks: UnlockLogChecks): readonly CheckSaid[] {
     } else {
       said.push({ part: "chain", text: chainProblem(chain.code), isProblem: true });
     }
+  }
+  if (checks.setAside !== undefined) {
+    const keys = checks.setAside;
+    const text = plural(keys, {
+      one: "You set one key's checkpoints aside on this device, so they no longer count here.",
+      other: "You set the checkpoints of # keys aside on this device, so they no longer count here.",
+    });
+    said.push({ part: "aside", text, isProblem: false });
   }
   // a log that failed its own check is not shown, so nothing is said of releases compared with it
   const releases = chain?.ok === true ? releasesWords(checks.releases) : undefined;

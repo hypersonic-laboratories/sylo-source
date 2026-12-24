@@ -2,6 +2,7 @@
 // reports of its commands, its errors and its timings, made into one JSON text to seal. Pure. Before anything is sealed: pictures and files
 // become their kind and size, and text shaped like a one-time code, a card number or a bearer token is masked, on top of the rails that
 // already keep credentials out of the model's context.
+import { CONTACT_RESULT_LINE, unkeptLine } from "@sylo/loop/work-history";
 import type { Message } from "./model/contract.ts";
 
 /** The most characters any one text of a trace keeps; the rest is cut, saying how much. */
@@ -16,6 +17,8 @@ export interface TraceCommand {
   readonly code?: string;
   readonly card?: string;
   readonly durationMs: number;
+  /** How many items of contacts `sylo people inbox` read: a count, never one of them. */
+  readonly rows?: number;
 }
 
 /** A command's handler that threw: its action and the error's name. Its message may quote what it was handling, so none is kept. */
@@ -48,16 +51,19 @@ export interface TraceInput {
   readonly commands: readonly TraceCommand[];
   readonly errors: readonly TraceError[];
   /**
-   * How many commands had ended when the work first read a sensitive fact (rule 372); absent when it read none. From the result of that many
-   * commands on, a trace keeps no result, no reply and no call's arguments: the team's copy never holds a sensitive fact.
+   * When the work first read a sensitive fact (rule 372) or Personal Info, in ms; `FROM_THE_START` for work whose brief may hold some; absent when it read
+   * none. From the first result that ended then or after, a trace keeps no result, no reply and no call's arguments: the team's copy holds none of it.
    */
-  readonly sensitiveFrom?: number;
+  readonly sensitiveAt?: number;
   /** Why only the work's command skeleton is kept, as a code: it touched a sensitive fact or may quote one, so no message and no text of any kind. */
   readonly skeleton?: SkeletonReason;
 }
 
 /** Why a turn or run keeps its command skeleton in place of its trace (rule 649): it read or wrote a sensitive fact, it may have been given words that quote one, or its text does. */
 export type SkeletonReason = "sensitive_work" | "work_open" | "conversation_marked" | "quotes_sensitive_fact";
+
+/** The `sensitiveAt` of work that was handed what another read: nothing it was given or said is kept. */
+export const FROM_THE_START = 0;
 
 /** What stands where words of a sensitive turn were. */
 export const SENSITIVE_PLACEHOLDER = "[sensitive fact, not kept]";
@@ -219,16 +225,45 @@ function messageOf(message: Message, hidden: boolean, kind: "turn" | "run"): Rec
 }
 
 /**
- * Where the covered part of the messages starts: the first result of the batch of calls that ran when the work first read a sensitive fact.
- * Calls of one step run together and end in any order, so `sensitiveFrom` (how many had ended) points into the batch, never past its start.
+ * Where the covered part of the messages starts (Infinity where nothing is): with the first result of `sylo people inbox`, which the messages themselves show, or
+ * where `sensitiveAt` points, whichever is first. A run that went on after a restart has its messages and not that time.
+ */
+function coveredFrom(messages: readonly Message[], sensitiveAt: number | undefined): number {
+  const inboxes = new Set(
+    messages.flatMap((message) =>
+      message.role === "assistant"
+        ? message.content.flatMap((part) => (part.type === "toolCall" && unkeptLine(part.arguments) === CONTACT_RESULT_LINE ? [part.id] : []))
+        : [],
+    ),
+  );
+  const first = messages.findIndex((message) => message.role === "toolResult" && inboxes.has(message.toolCallId));
+  return Math.min(first === -1 ? Number.POSITIVE_INFINITY : batchStart(messages, first), timedFrom(messages, sensitiveAt));
+}
+
+/** The first result of the batch the one at `at` came with. */
+function batchStart(messages: readonly Message[], at: number): number {
+  let start = at;
+  while (start > 0 && messages[start - 1]?.role === "toolResult") {
+    start -= 1;
+  }
+  return start;
+}
+
+/**
+ * Where the time says the covered part starts: the first result of the batch of calls that ran when the work first read a sensitive fact.
+ * Calls of one step run together and end in any order, so the first result that ended at `sensitiveAt` or after points into the batch, never past its start. Told
+ * by when each ended, never by how many had: a long run's saved messages no longer have the results its summary stands for, and not every command noted has one.
  * Past the last result, the reading call's own result isn't kept yet: what follows the last result is covered. Infinity where nothing is.
  */
-function coveredFrom(messages: readonly Message[], sensitiveFrom: number | undefined): number {
-  if (sensitiveFrom === undefined) {
+function timedFrom(messages: readonly Message[], sensitiveAt: number | undefined): number {
+  if (sensitiveAt === undefined) {
     return Number.POSITIVE_INFINITY;
   }
+  if (sensitiveAt === FROM_THE_START) {
+    return 0;
+  }
   const results = messages.flatMap((message, index) => (message.role === "toolResult" ? [index] : []));
-  const target = results[sensitiveFrom];
+  const target = results.find((index) => (messages[index]?.timestamp ?? sensitiveAt) >= sensitiveAt);
   if (target === undefined) {
     const last = results.at(-1);
     return last === undefined
@@ -238,14 +273,33 @@ function coveredFrom(messages: readonly Message[], sensitiveFrom: number | undef
         )
       : last + 1;
   }
-  let start = target;
-  while (start > 0 && messages[start - 1]?.role === "toolResult") {
-    start -= 1;
-  }
-  return start;
+  return batchStart(messages, target);
 }
 
-/** Each message as the trace keeps it; from the covered part on, a sensitive fact may be in what follows. */
+/**
+ * A command line whose namespace is `details` or `detail`, however it is written, may hold a detail's value: whatever its action, whether it exists or not, and
+ * on a later line without `sylo`; after a flag, wherever the word stands. It decides what a trace keeps, never what runs, so a line that only looks like one is covered too.
+ */
+const NAMES_DETAILS = /(?:^|[\n;|&(]|\bsylo\b)[\s"'`\\:.]*(?:-\S[\s\S]{0,1000}?[\s"'`\\:.])?detail/iu;
+
+const stringsIn = (value: unknown): readonly string[] => {
+  if (typeof value === "string") {
+    return [value];
+  }
+  return value !== null && typeof value === "object" ? Object.values(value).flatMap(stringsIn) : [];
+};
+
+/** The first reply that calls `sylo details`: its arguments may hold a value, and so may what it says beside them. Infinity for none. */
+function givenFrom(messages: readonly Message[]): number {
+  const first = messages.findIndex(
+    (message) =>
+      message.role === "assistant" &&
+      message.content.some((part) => part.type === "toolCall" && stringsIn(part.arguments).some((line) => NAMES_DETAILS.test(line))),
+  );
+  return first < 0 ? Number.POSITIVE_INFINITY : first;
+}
+
+/** Each message as the trace keeps it; from the covered part on, a sensitive fact or a detail may be in what follows. */
 function messagesOf(messages: readonly Message[], from: number, kind: "turn" | "run"): Record<string, unknown>[] {
   return messages.map((message, index) => messageOf(message, index >= from, kind));
 }
@@ -344,7 +398,7 @@ export function traceText(input: TraceInput): string {
     ...(input.skeleton === undefined ? {} : { skeleton: true, reason: input.skeleton }),
     errors: input.errors.map((error) => ({ action: error.action, error: error.error })),
   };
-  const from = coveredFrom(input.messages, input.sensitiveFrom);
+  const from = Math.min(coveredFrom(input.messages, input.sensitiveAt), givenFrom(input.messages));
   const stepLog = stepsOf(input.messages, from);
   const messages = messagesOf(input.messages, from, input.kind);
   let dropped = 0;

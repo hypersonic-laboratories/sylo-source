@@ -5,13 +5,14 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { constants } from "node:fs";
-import { type FileHandle, lstat, mkdir, mkdtemp, open, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { chmod, type FileHandle, lstat, mkdir, mkdtemp, open, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { constants as os, tmpdir } from "node:os";
 import { join } from "node:path";
 import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import {
   type BoxComputerJob,
   COMPUTER_JOB_MAX_MS,
+  COMPUTER_KEPT_PUT_MINOR,
   COMPUTER_PART_BYTES,
   COMPUTER_RECEIVED_MINOR,
   type ComputerLanguage,
@@ -25,7 +26,7 @@ import {
   MAX_COMPUTER_PUT_BYTES,
   MAX_LISTED_COMPUTER_FILES,
 } from "@sylo/protocol/box/ops";
-import { cancelled, failed, type RunningCall, refused } from "./calls.ts";
+import { CallEnded, cancelled, failed, type RunningCall, refused } from "./calls.ts";
 import {
   BWRAP,
   builtJail,
@@ -51,7 +52,8 @@ import {
   within,
 } from "./computer-jail.ts";
 import { STAGED_PREFIX, Streams, type StreamsOptions } from "./computer-put.ts";
-import { HIDDEN_KEY, hideKept, KEPT_FORM_BYTES, KeptOverflow, type KeptStore, markAtEnd } from "./kept.ts";
+import { HIDDEN_KEY, hideKept, KEPT_FORM_BYTES, KeptOverflow, type KeptPlace, type KeptStore, keptPlaces } from "./kept.ts";
+import { holdsMark, keysBack, withKeys } from "./kept-back.ts";
 
 /** What a run's code sees of the environment, and nothing else: no variable of the broker's, the start's secret above all (rule 161). */
 const RUN_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
@@ -66,6 +68,8 @@ export function runPath(home: string): string {
 /** What a program a run started opens a page with: the box's own Chrome (rule 161). */
 const OPENER = "/usr/local/bin/box-open";
 /** The program each language runs with, found on the run's `PATH`, and the name its code file gets. */
+/** How often an edit is made again to a file a program keeps writing, before it is said as `changed` (rule 212). */
+const EDIT_LAPS = 20;
 const INTERPRETERS: Readonly<Record<ComputerLanguage, string>> = Object.freeze({ python: "python3", javascript: "node", shell: "bash" });
 const CODE_FILES: Readonly<Record<ComputerLanguage, string>> = Object.freeze({ python: "run.py", javascript: "run.mjs", shell: "run.sh" });
 /**
@@ -500,11 +504,11 @@ export class Computer {
   }
 
   /**
-   * What a capture shows, the same for a run and a job (rule 192): the keys kept in the box hidden from all it holds before any cut, then a run's
-   * first `most` bytes. A job's latest output has lost its start when it is cut, and a key across that start would show its end, so what the room
-   * held at the start is dropped as well. The end of what is held is an open end, and a key across it is hidden as far as it has come, when the
-   * program is still printing, and for a run too: the broker cannot know that a run finished printing (it may have been stopped, killed or crashed with a buffer
-   * half written), so every capture's end is an open one.
+   * What a capture shows, the same for a run and a job (rule 192): the keys kept in the box hidden in all it holds, then a run's first `most` bytes or a
+   * job's latest. Where the box dropped some of the output, the room it held past them is what shows whether a key lies across that cut: it is hidden whole
+   * by its own bytes, all of them there, and the room itself is never shown. The end of what is held is an open end, and a key across it is hidden as far
+   * as it has come, when the program is still printing, and for a run too: the broker cannot know that a run finished printing (it may have been stopped,
+   * killed or crashed with a buffer half written), so every capture's end is an open one.
    */
   async #shown(output: Output): Promise<Uint8Array> {
     try {
@@ -520,29 +524,30 @@ export class Computer {
 
   async #shownClean(output: Output): Promise<Uint8Array> {
     const raw = output.bytes();
-    const cleaned = await this.#cleaned(raw, true);
-    if (output.side === "first") {
-      return cleaned.subarray(0, output.most);
+    if (output.side === "latest") {
+      return this.#cleaned(raw, output.cut ? { from: Math.min(raw.length, output.margin) } : {});
     }
-    if (!output.cut) {
-      return cleaned;
-    }
-    // The cut is made in what the program printed, then the keys are hidden within it: hiding a key shortens the text, so the room's length
-    // in the cleaned text is the cleaned length of the room, not the room's own. A key across the room's end is hidden whole in both (the
-    // room's end read as an unfinished key's), and the mark that stands for it is shown, not dropped.
-    const room = await this.#cleaned(raw.subarray(0, Math.min(raw.length, output.margin)), true);
-    const dropped = room.length - markAtEnd(room);
-    return cleaned.subarray(Math.min(cleaned.length, dropped));
+    // The marks can be longer than what they hide, so what is shown is cut to the most a run keeps once more.
+    return (await this.#cleaned(raw, output.cut ? { to: output.most } : {})).subarray(0, output.most);
   }
 
   /**
    * The output with every key kept in the box hidden (rule 192), whatever the code printed; unchanged where none is kept. It is hidden in the
-   * bytes, none decoded, so what is no text keeps its size. An open end (`atEnd`) is the beginning of a key if it is a prefix of one, a character cut
-   * in the middle included.
+   * bytes, none decoded, so what is no text keeps its size, its end is an open one (`hideKept`), and only what is between the `cut`'s two ends is given.
    */
-  async #cleaned(output: Uint8Array, atEnd = false): Promise<Uint8Array> {
+  async #cleaned(output: Uint8Array, cut: { readonly from?: number; readonly to?: number } = {}): Promise<Uint8Array> {
     const values = this.#kept === undefined || output.length === 0 ? [] : await this.#kept.values();
-    return values.length === 0 ? output : hideKept(output, values, { open: atEnd });
+    return hideKept(output, values, { ...cut, open: true });
+  }
+
+  /** The places of a file that a take of it hides (rule 165), a file with more than are worked through refused as a take refuses it. */
+  async #hiddenIn(file: Uint8Array): Promise<readonly KeptPlace[]> {
+    const values = (await this.#kept?.values()) ?? [];
+    try {
+      return values.length === 0 ? [] : keptPlaces(file, values, { open: true });
+    } catch (error) {
+      throw error instanceof KeptOverflow ? failed("too_large") : error;
+    }
   }
 
   /** The code in a folder of its own outside ~/Sylo, which only the box's user reads: the folder. */
@@ -744,6 +749,9 @@ export class Computer {
   // A file's parts in order (rule 164); with the last, the bytes written to a new file and moved over the name, which replaces a link of that
   // name itself, never what it points to.
   async #putPart(call: RunningCall): Promise<string> {
+    if (call.args.before !== undefined) {
+      return this.#edit(call);
+    }
     // A put that names a stream is one (rule 204); any other is held whole in memory, and so never past 1 MiB, whatever let it through.
     if (call.args.sha256 !== undefined || call.args.stream !== undefined) {
       return this.#streams.part(call);
@@ -762,11 +770,13 @@ export class Computer {
       return JSON.stringify({ part, parts });
     }
     this.#put = undefined;
-    const bytes = Buffer.concat(incoming.chunks);
+    const sent = Buffer.concat(incoming.chunks);
+    const { bytes, kept, mode } = call.minor < COMPUTER_KEPT_PUT_MINOR ? { bytes: sent, kept: 0, mode: 0o644 } : await this.#withKeysOf(String(name), sent);
     const staged = join(this.#folder, `${STAGED_PREFIX}${process.pid}-${this.#now()}`);
     const moved = await mkdir(this.#folder, { recursive: true })
       .then(() => this.#folderOf(String(name)))
-      .then(() => writeFile(staged, bytes, { mode: 0o644, flag: "wx" }))
+      .then(() => writeFile(staged, bytes, { mode, flag: "wx" }))
+      .then(() => (kept === 0 ? undefined : chmod(staged, mode)))
       .then(() => rename(staged, join(this.#folder, String(name))))
       .then(
         () => true,
@@ -776,7 +786,33 @@ export class Computer {
       await rm(staged, { force: true }).catch(() => undefined);
       throw failed("failed");
     }
-    return JSON.stringify({ put: bytes.length });
+    return JSON.stringify(call.minor < COMPUTER_KEPT_PUT_MINOR ? { put: sent.length } : { put: sent.length, kept });
+  }
+
+  /**
+   * `text` as it is written over the file `path`: where a read of that file showed a kept key's mark and the text has it as it stood, the key's own bytes go
+   * back (`keysBack`), and the file keeps its mode. Any other mark is text. A key goes back only into the file that holds it, and only where a read
+   * of the new one hides it whole: the beginning of one, hidden only at a file's end, would show with text after it.
+   */
+  async #withKeysOf(path: string, text: Buffer): Promise<{ readonly bytes: Buffer; readonly kept: number; readonly mode: number }> {
+    const asSent = { bytes: text, kept: 0, mode: 0o644 };
+    if (this.#kept === undefined || !holdsMark(text)) {
+      return asSent;
+    }
+    try {
+      const file = await this.#read(path);
+      const back = keysBack(file.bytes, await this.#hiddenIn(file.bytes), text);
+      const all = withKeys(text, back);
+      const isHidden = covered(await this.#hiddenIn(all.bytes), all.spans);
+      const whole = back.filter((_, at) => isHidden[at]);
+      return whole.length === 0 ? asSent : { bytes: withKeys(text, whole).bytes, kept: whole.length, mode: file.mode };
+    } catch (error) {
+      // No file of that name, one too large to read, or one with more places than are worked through: nothing of it is known, so the text is written as it is.
+      if (error instanceof CallEnded) {
+        return asSent;
+      }
+      throw error;
+    }
   }
 
   // The folders on the way to a path of ~/Sylo, made where missing; a link on the way is no folder, so a put never leaves ~/Sylo through one.
@@ -795,9 +831,83 @@ export class Computer {
     }
   }
 
-  // A regular file in ~/Sylo, opened without following a link, neither its own nor a folder's on the way, read whole (rule 165).
+  /**
+   * One exact piece of a file replaced (rule 212), on the file's own bytes, so a key in it (rule 192) stays as it is. The piece is looked for only in what a
+   * read of the file shows: one that touches a hidden key is not there, as an edit could split the key, which no read would then know, and the count
+   * would answer guesses at it. The answer says how many times the piece is there; only for one is anything written.
+   */
+  async #edit(call: RunningCall): Promise<string> {
+    const path = String(call.args.name);
+    // A path with no staged name in it, whatever let the call through (rules 164 and 207).
+    if (!isComputerFilePath(path) || call.args.before === "") {
+      throw refused("invalid_args");
+    }
+    const [before, after] = [Buffer.from(String(call.args.before)), Buffer.from(String(call.args.after))];
+    // A program that writes the file while the new one is made has the edit made again to what it wrote.
+    for (let lap = 0; lap < EDIT_LAPS; lap++) {
+      const file = await this.#read(path);
+      const places = await this.#hiddenIn(file.bytes);
+      const [at, ...more] = shownAt(file.bytes, before, places);
+      if (at === undefined || more.length > 0) {
+        return JSON.stringify({ found: at === undefined ? 0 : more.length + 1 });
+      }
+      const edited = Buffer.concat([file.bytes.subarray(0, at), after, file.bytes.subarray(at + before.length)]);
+      if (edited.length > MAX_COMPUTER_FILE_BYTES) {
+        throw failed("too_large");
+      }
+      // A key the edited file would no longer hide whole (a UTF-16 one moved by an odd number of bytes) is touched by the edit all the same.
+      const moved = places.map((place) => (place.start < at ? place : shifted(place, after.length - before.length)));
+      if (covered(await this.#hiddenIn(edited), moved).includes(false)) {
+        return JSON.stringify({ found: 0 });
+      }
+      if (await this.#replaced(path, file, edited, call)) {
+        return JSON.stringify({ found: 1 });
+      }
+    }
+    throw refused("changed");
+  }
+
+  /** `edited` moved over the file it was made from, with that file's mode; false, and nothing changed, when something wrote the file since it was read. */
+  async #replaced(path: string, file: ReadFile, edited: Uint8Array, call: RunningCall): Promise<boolean> {
+    const staged = join(this.#folder, `${STAGED_PREFIX}${process.pid}-${this.#now()}`);
+    try {
+      await writeFile(staged, edited, { mode: 0o600, flag: "wx" });
+      await chmod(staged, file.mode);
+      // Looked at last, with the new file whole beside it, so only the move is left between the look and the file's replacement.
+      const isSame = (await this.#read(path)).bytes.equals(file.bytes);
+      if (call.cancelled.aborted) {
+        throw cancelled();
+      }
+      if (isSame) {
+        await rename(staged, join(this.#folder, path));
+      }
+      return isSame;
+    } catch (error) {
+      throw error instanceof CallEnded ? error : failed("failed");
+    } finally {
+      await rm(staged, { force: true }).catch(() => undefined);
+    }
+  }
+
+  // A file taken (rule 165), kept whole for the parts that follow.
   async #file(path: string): Promise<string> {
     this.#taken = undefined;
+    const { bytes } = await this.#read(path);
+    // A file is taken as a run's output is (rule 192): its keys hidden in its bytes, whatever they are, and its end an open one, since a program may
+    // still be writing it. A mark can be longer than what it hides, so the cleaned file is held to the most a file may be as well.
+    const taken = await this.#cleaned(bytes).catch((error: unknown) => {
+      // A file with more places to hide than are worked through is refused whole.
+      throw error instanceof KeptOverflow ? failed("too_large") : error;
+    });
+    if (taken.length > MAX_COMPUTER_FILE_BYTES) {
+      throw failed("too_large");
+    }
+    this.#taken = taken;
+    return JSON.stringify({ size: taken.length, parts: Math.ceil(taken.length / COMPUTER_PART_BYTES) });
+  }
+
+  // A regular file in ~/Sylo as it is on the disk, opened without following a link, neither its own nor a folder's on the way, read whole.
+  async #read(path: string): Promise<ReadFile> {
     const parts = path.split("/");
     let place = this.#folder;
     if (!(await isFolder(Buffer.from(place)))) {
@@ -826,21 +936,44 @@ export class Computer {
       if (bytes.length > MAX_COMPUTER_FILE_BYTES) {
         throw failed("too_large");
       }
-      // A file is taken as a run's output is (rule 192): its keys hidden in its bytes, whatever they are, and its end an open one, since a program may
-      // still be writing it. A mark can be longer than what it hides, so the cleaned file is held to the most a file may be as well.
-      const taken = await this.#cleaned(bytes, true).catch((error: unknown) => {
-        // A file with more places to hide than are worked through is refused whole.
-        throw error instanceof KeptOverflow ? failed("too_large") : error;
-      });
-      if (taken.length > MAX_COMPUTER_FILE_BYTES) {
-        throw failed("too_large");
-      }
-      this.#taken = taken;
-      return JSON.stringify({ size: taken.length, parts: Math.ceil(taken.length / COMPUTER_PART_BYTES) });
+      return { bytes, mode: stat.mode & 0o777 };
     } finally {
       await handle.close();
     }
   }
+}
+
+/** A file of ~/Sylo as `#read` found it: its bytes, never sent on as they are, and its mode. */
+interface ReadFile {
+  readonly bytes: Buffer;
+  readonly mode: number;
+}
+
+/** Where `piece` is in `bytes` outside `hidden`, none over another: each stretch between two hidden places is searched as if it were all there is. */
+function shownAt(bytes: Buffer, piece: Buffer, hidden: readonly KeptPlace[]): number[] {
+  const found: number[] = [];
+  let from = 0;
+  for (const { start, end } of [...hidden, { start: bytes.length, end: bytes.length }]) {
+    const shown = bytes.subarray(from, start);
+    for (let at = shown.indexOf(piece); at !== -1; at = shown.indexOf(piece, at + piece.length)) {
+      found.push(from + at);
+    }
+    from = end;
+  }
+  return found;
+}
+
+const shifted = (place: KeptPlace, by: number): KeptPlace => ({ ...place, start: place.start + by, end: place.end + by });
+
+/** For each of `places`, whether it is whole inside one of `hidden`; both are in order. */
+function covered(hidden: readonly KeptPlace[], places: readonly { readonly start: number; readonly end: number }[]): boolean[] {
+  let at = 0;
+  return places.map(({ start, end }) => {
+    while ((hidden[at]?.end ?? Number.POSITIVE_INFINITY) < end) {
+      at += 1;
+    }
+    return (hidden[at]?.start ?? Number.POSITIVE_INFINITY) <= start;
+  });
 }
 
 interface ListedFile {

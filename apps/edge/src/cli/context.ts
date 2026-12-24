@@ -52,6 +52,7 @@ import {
   type Pages,
   type PageTarget,
   PageWriteRefused,
+  type People,
   type Phone,
   type Pictures,
   type ReminderBook,
@@ -255,6 +256,8 @@ export interface DoContextParts {
   readonly vault?: VaultRequests;
   /** The person's to-do list as this turn reaches it, for a turn of the conversation's alone; none when absent, and `sylo todo` says it is not open. */
   readonly todos?: TodoBook;
+  /** The person's contacts and what the two sent each other, in any work the person asked for (the commands spec, rules 279 to 282); none for a dev user. */
+  readonly people?: People;
   /** Marks the work as having read outside content: a catalogue write's answer, the app's own data (the commands spec, rule 149). */
   readonly outsideRead?: () => void;
   /** Marks the work as having read outside content its command's own answer carries, its record kept whole (`SyloContext.outsideHeard`). */
@@ -507,6 +510,7 @@ function workParts(
   | "videos"
   | "music"
   | "todos"
+  | "people"
   | "outsideRead"
   | "outsideHeard"
   | "answered"
@@ -530,6 +534,7 @@ function workParts(
     ...fileLooksOf(parts),
     ...makersOf(parts),
     ...(parts.todos === undefined ? {} : { todos: parts.todos }),
+    ...(parts.people === undefined ? {} : { people: parts.people }),
     ...writeParts(parts),
     ...(parts.reminders === undefined ? {} : { reminders: parts.reminders }),
     ...offersOf(parts),

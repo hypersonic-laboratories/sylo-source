@@ -4059,8 +4059,8 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
           if (!this.#heads.some((each) => compareBytes(each, pending.head) === 0)) {
             return false;
           }
-          // The note that the head was seen stored goes down first, and must: the swap's write isn't atomic on a phone, and that note is
-          // all that takes a swap that died up again at the next open. A store that won't take it stops here, with nothing changed.
+          // The note that the head was seen stored goes down first, and must: the swap is several writes, and that note is all
+          // that takes one that died among them up again at the next open. A store that won't take it stops here, with nothing changed.
           const isNoted = await markStored(at(), pending.head).then(
             () => true,
             () => false,
@@ -5162,8 +5162,8 @@ async function openSettled(
       }
       throw error;
     });
-  // A swap that died at its write (which isn't atomic on a phone) left the note that its head was seen stored, written before the swap
-  // began: this takes it up again. Without that note nothing here says the chain holds the head, and no new key is ever taken on less.
+  // A swap that died among its writes left the note that its head was seen stored, written before the swap began: this takes it up again.
+  // Without that note nothing here says the chain holds the head, and no new key is ever taken on less.
   const heads = (await hasRecord(home.store, home.slot)) ? await settle() : saved.heads;
   const opened = await openPlatform(crypto, keys, saved.tag);
   return { opened, heads };

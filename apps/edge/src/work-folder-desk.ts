@@ -26,6 +26,8 @@ export interface WorkFolderHost {
   readonly sensitiveWork: (id: string) => boolean;
   /** The seq at or below which a message may hold a fact that turned sensitive after it was written. */
   readonly historyFloor: () => number;
+  /** The work `reader` was handed what the work `writer` kept. */
+  readonly handedBack: (reader: string, writer: string) => void;
   /** The thread a run works in (undefined for the main thread), or undefined when no such run is known. Read from the run's record, so it holds after the run ended. */
   readonly threadOfRun: (runId: string) => Promise<{ readonly thread: string | undefined } | undefined>;
   /** The thread of a run that is still going, or undefined when it is not (a running task's steps are read from its checkpoint, which an ended one no longer has). */
@@ -90,7 +92,7 @@ export class WorkFolderDesk {
         throw missing();
       }
       const thread = await this.#threadOf(reader, id);
-      const text = await this.#readIn(thread, id);
+      const text = await this.#readIn(reader.work, thread, id);
       signal.throwIfAborted();
       reader.outsideRead?.();
       return { text };
@@ -170,7 +172,7 @@ export class WorkFolderDesk {
     });
   }
 
-  async #readIn(thread: string | undefined, id: string): Promise<string> {
+  async #readIn(reader: string, thread: string | undefined, id: string): Promise<string> {
     const named = id.startsWith("work/") ? id.slice("work/".length) : taskFileId(id);
     if (!isFileId(named)) {
       throw missing();
@@ -181,12 +183,15 @@ export class WorkFolderDesk {
       if (this.#host.sensitiveWork(file.work) || (file.floorAt !== undefined && this.#host.historyFloor() > file.floorAt)) {
         throw notKept();
       }
+      this.#host.handedBack(reader, file.work);
       return file.text;
     }
     if (id.startsWith("work/")) {
       throw missing();
     }
-    return await this.#running(thread, id);
+    const text = await this.#running(thread, id);
+    this.#host.handedBack(reader, id);
+    return text;
   }
 
   /** The steps so far of a task of this thread that is still going, as its checkpoint holds them. */

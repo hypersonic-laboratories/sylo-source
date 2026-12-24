@@ -1,5 +1,5 @@
 // An invite opened, over the real People object (core/people/people.ts) and its stand-in world (core/people/test-links.ts): a look, Join,
-// a join that may pass later and its Try again, the Terms first and Join again, and the one-time "Is Sam family?".
+// a join that may pass later and its Try again, the Terms first and Join again, and the one-time "How do you know Sam?".
 import { SyloCrypto } from "@sylo/crypto";
 import { loadModule } from "@sylo/crypto/node";
 import { describe, expect, it } from "vitest";

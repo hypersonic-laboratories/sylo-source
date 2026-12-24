@@ -26,6 +26,7 @@ export type CommandGate = (call: GateCall, signal: AbortSignal, asking?: () => P
  * The `write` actions `conservative` doesn't ask about (rule 74), each for its reason: an emoji on the person's message is part of the reply,
  * which is never asked about; a question to the person is itself the asking; a task's step only reports on the task's own progress and changes nothing the person has; what a task keeps with `task finish` only goes where its reply goes; skipping a step of getting started is what the person just said in words; drafting a routine opens a routine card, which asks the person
  * and which only a device signs; writing a document only keeps it for the person, who opens it from a card, and a long one goes in pieces; bringing a file from their Mac only keeps a copy in their own Files, which sends nothing anywhere;
+ * a request or a question to a contact holds no card and asks no yes in any work, and nor does taking one back (rules 280 and 282): it shows on its own card in the chat;
  * a draft tool of a connected app writes only the person's own words into their own account (it is held to them after any outside read, and the chat is where it is
  * lifted, rule 149), reaches no one else, and shows as a step the person can undo in the app: prompts are for payments and Vault alone.
  */
@@ -35,6 +36,9 @@ export const UNASKED: ReadonlySet<string> = new Set([
   "chat skip",
   "doc write",
   "image make",
+  "people ask",
+  "people tell",
+  "people withdraw",
   "video make",
   "app draft",
   "mac files-share",

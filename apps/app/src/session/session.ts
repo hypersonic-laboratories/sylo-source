@@ -82,7 +82,10 @@ export type SessionState = {
   verified: (idToken: string) => Promise<PhoneHandoff>;
   /** Reads the signed-in account's sign-in address and phone-verified time for Settings › Account; undefined where no session reaches a backend. */
   readAccount: AccountRead | undefined;
-  /** Plan & Sparks' billing calls (core/billing): Stripe's amounts, Checkout, the portal and a creator code; undefined where no session reaches a backend. */
+  /**
+   * Plan & Sparks' billing calls (core/billing): Stripe's amounts, Checkout, the portal and a creator code; undefined where no session reaches a backend, and on
+   * a server of the person's own.
+   */
   billing: BillingApi | undefined;
   /** The chat with your Sylo, connected from sign-in (past the phone check, this device on the account) until sign-out. */
   chat: ChatStore | undefined;

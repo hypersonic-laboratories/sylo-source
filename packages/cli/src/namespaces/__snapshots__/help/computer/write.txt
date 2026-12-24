@@ -1,5 +1,5 @@
 sylo computer write: Write a whole text file in ~/Sylo on your computer, making its folders.
-Replaces the file at --path (made, with its folders) with --text, up to 20000 characters; for part of a file use sylo computer edit, for more write it in pieces from exec. It writes your own words, so a file it makes is not outside content.
+Replaces the file at --path (made, with its folders) with --text, up to 20000 characters. A key hidden in the file stays where --text has its mark on the same line as before. For part of a file use sylo computer edit, for more write it in pieces from exec. It writes your own words, so a file it makes is not outside content.
 
 Gate: write. Changes only what you keep for the person; runs without an approval.
 Usage: sylo computer write --path <text> [--in <text>] [--computer <text>] --text <text>

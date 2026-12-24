@@ -6,8 +6,10 @@
  * suspect, and a release whose receipt hasn't been checked, as on a connection where your Sylo hasn't yet said where the key-release
  * service's record stands. Every state is one the core can give: with no head listed every release is unchecked, so the default log holds one.
  */
+import { encodeBase64url } from "@sylo/protocol/base64url";
+
 import type { LoggedIntent, LogItem, ReleaseCheck, Suspect, UnlockLogEntry } from "@/core/unlock-log/entries";
-import type { UnlockLogSnapshot } from "@/core/unlock-log/unlock-log-core";
+import type { ForkSigner, UnlockLogSnapshot } from "@/core/unlock-log/unlock-log-core";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -127,6 +129,13 @@ function ready(now: number, log: Writer, releases: UnlockLogSnapshot["checks"]["
 
 const UNKNOWN = { state: "unknown", restarts: [] } as const;
 
+/** A log refused because a checkpoint one of its entries carries disagrees with it. */
+function forked(now: number, pin: ForkSigner): UnlockLogSnapshot {
+  const hash = (first: number) => encodeBase64url(Uint8Array.from({ length: 32 }, (_, at) => (first + at * 37) & 0xff));
+  const chain = { ok: false, code: "log_fork", fork: { seq: 4, held: hash(11), served: hash(142), pin } } as const;
+  return { status: "ready", entries: [], checks: { chain, releases: UNKNOWN }, readAt: now };
+}
+
 /** The sample log for a dev state, or the default one. */
 export function sampleLog(fixture: string | undefined, now: number): UnlockLogSnapshot {
   const since = on(now, 30, 9, 0);
@@ -149,7 +158,16 @@ export function sampleLog(fixture: string | undefined, now: number): UnlockLogSn
     case "unreachable":
       return { ...ready(now - 25 * MINUTE, threeDays(now - 25 * MINUTE, { isChecked: false }), UNKNOWN), failure: "unreachable" };
     case "fork":
-      return { status: "ready", entries: [], checks: { chain: { ok: false, code: "log_fork" }, releases: UNKNOWN }, readAt: now };
+      return forked(now, {
+        entry: 9,
+        key: "sample-key-1",
+        device: { kind: "unlisted" },
+        unlisted: { seq: 3, at: on(now, 6, 18, 20) },
+        isDeviceRemoved: true,
+        canSetAside: true,
+      });
+    case "fork-listed":
+      return forked(now, { entry: 9, key: "sample-key-2", device: MAC, isDeviceRemoved: false, canSetAside: false });
     case "missing":
       return ready(now, releasesOf(now, ["verified", undefined, "unlinked"]), {
         state: "missing",

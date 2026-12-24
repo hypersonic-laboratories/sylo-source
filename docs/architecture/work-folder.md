@@ -20,7 +20,7 @@ Bounds (`work-folder.ts`): 400,000 characters a file (cut with a line saying so)
 
 | never | boundary |
 |---|---|
-| A file holds Vault, Personal Info or mail content | `WorkFolderDesk.keepFor` refuses when `readsPrivate(answer)` |
+| A file holds Vault, Personal Info or mail content, or what a contact wrote | `WorkFolderDesk.keepFor` refuses when `readsPrivate(answer)` |
 | Sensitive work keeps files | `keepFor` refuses while the work is sensitive; `settled` (turn end, run end) drops the files of a work that turned sensitive; `runEnded` keeps no transcript for such a run |
 | A file is read after its fact turned sensitive | `readFor` refuses a file whose work is sensitive now, or written before the history floor last moved (`floorAt`) |
 | A file of one chat reaches another | `WorkFolder` keys by thread; `readFor` reads only the reader's thread; a task of another thread is absent |

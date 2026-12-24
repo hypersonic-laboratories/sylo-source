@@ -2,7 +2,7 @@
 // it, at the minor that brought it and not before, and what a table can't say (`peer_state`'s number with `ahead` alone, `peer_list`'s pin with a
 // contact's `add` alone) is refused both ways. The vectors (docs/specs/home/v1.vectors.json) hold each member missing, unknown and at its bounds.
 import { describe, expect, it } from "vitest";
-import { checkRelayFrame, encodeRelayFrame, HOME_SPEC_MINOR, PEERS_MINOR, type ToHomeFrame, type ToRelayFrame } from "./frames.ts";
+import { checkRelayFrame, encodeRelayFrame, HOME_SPEC_MINOR, PEER_BY_MINOR, PEERS_MINOR, type ToHomeFrame, type ToRelayFrame } from "./frames.ts";
 
 const ACCOUNT = "A".repeat(43);
 const ID = "B".repeat(22);
@@ -31,7 +31,7 @@ const TO_RELAY: readonly ToRelayFrame[] = [
 
 describe("the route's frames on the tunnel", () => {
   it("encode as the other side reads them, at the minor that brought them", () => {
-    expect(PEERS_MINOR).toBe(HOME_SPEC_MINOR);
+    expect([PEERS_MINOR, PEER_BY_MINOR]).toEqual([29, HOME_SPEC_MINOR]);
     for (const frame of TO_HOME) {
       const checked = checkRelayFrame("to_home", PEERS_MINOR, encodeRelayFrame("to_home", frame, PEERS_MINOR));
       expect(checked, frame.type).toEqual({ ok: true, frame });
@@ -40,6 +40,12 @@ describe("the route's frames on the tunnel", () => {
       const checked = checkRelayFrame("to_relay", PEERS_MINOR, encodeRelayFrame("to_relay", frame, PEERS_MINOR), "open");
       expect(checked, frame.type).toEqual({ ok: true, frame });
     }
+  });
+
+  it("say which answer to a put is the relay's own only from the minor that brought it", () => {
+    const frame: ToHomeFrame = { type: "peer_put_result", id: 7, answer: "busy", by: "relay" };
+    expect(checkRelayFrame("to_home", PEER_BY_MINOR, encodeRelayFrame("to_home", frame, PEER_BY_MINOR))).toEqual({ ok: true, frame });
+    expect(() => encodeRelayFrame("to_home", frame, PEER_BY_MINOR - 1)).toThrow();
   });
 
   it("are never sent on a tunnel of an earlier minor, nor read there", () => {

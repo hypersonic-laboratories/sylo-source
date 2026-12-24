@@ -287,6 +287,12 @@ export const SYLO_ONLY_KINDS = [
     disposition: { how: "sylo-only", shown: "Settings, Model" },
   },
   { scope: "core", kind: "voice-take", what: "The recording your own voice for calls is made from", disposition: { how: "sylo-only" } },
+  {
+    scope: "files",
+    kind: "track-cover",
+    what: "A song's own cover, made small and waiting to be kept beside its file: sealed in your Sylo's storage until then, never sent",
+    disposition: { how: "sylo-only" },
+  },
   { scope: "core", kind: "voice-consent", what: "The consent you signed to make your own voice, with no audio in it", disposition: { how: "sylo-only" } },
   {
     scope: "core",

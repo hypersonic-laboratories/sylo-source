@@ -8,7 +8,7 @@ import { type AgentRunOptions, callSeries, type RunInput, type RunState, startAg
 import { RUN_KEEP_CHARS, seriesFit } from "./context-fit.ts";
 import { RUN_SUMMARY_HEAD, type RunCompaction, RunCompactor, runSummaryRequest, TASK_WORK_CHARS, taskWorkOf } from "./run-compaction.ts";
 import { readingModel, textOf } from "./testing.ts";
-import { NOTEBOOK_HEAD, PRIVATE_RESULT_LINE, type SummaryRequest } from "./work-history.ts";
+import { CONTACT_RESULT_LINE, NOTEBOOK_HEAD, PRIVATE_RESULT_LINE, type SummaryRequest } from "./work-history.ts";
 
 interface Services {
   readonly ran: string[];
@@ -181,15 +181,17 @@ describe("a long run summarises its older steps (lab keeps its work)", () => {
       isError: false,
       timestamp: 0,
     });
-    for (const [name, args] of [
-      ["vault", { action: "vault show", name: "passport" }],
-      ["details", { action: "details list" }],
-      ["memory", { action: "vault show", name: "passport" }],
-      ["vault", { action: "vault show", name: { deep: 1 } }],
+    for (const [name, args, line] of [
+      ["vault", { action: "vault show", name: "passport" }, PRIVATE_RESULT_LINE],
+      ["details", { action: "details list" }, PRIVATE_RESULT_LINE],
+      ["memory", { action: "vault show", name: "passport" }, PRIVATE_RESULT_LINE],
+      ["vault", { action: "vault show", name: { deep: 1 } }, PRIVATE_RESULT_LINE],
+      ["people", { action: "people inbox", open: true }, CONTACT_RESULT_LINE],
+      ["sylo", { command: "sylo people inbox" }, CONTACT_RESULT_LINE],
     ] as const) {
       const request = runSummaryRequest([call("a", name, args), result("a", name)]);
       expect(request.prompt, JSON.stringify([name, args])).not.toContain(PASSPORT);
-      expect(request.prompt, JSON.stringify([name, args])).toContain(PRIVATE_RESULT_LINE);
+      expect(request.prompt, JSON.stringify([name, args])).toContain(line);
     }
     const plain = runSummaryRequest([call("a", "web", { action: "web search", query: "x" }), result("a", "web")]);
     expect(plain.prompt).toContain(PASSPORT);
@@ -273,7 +275,7 @@ describe("taskWorkOf: what a task ran, for its result", () => {
     expect(work).toBe(`ran sylo browser open booking -> ${listing}\nran sylo browser read hotel -> Casa Lumen: pool, 128 EUR`);
   });
 
-  test("a vault or details result is the private line; ledger and outcome calls are left out", () => {
+  test("a vault, a details or an inbox result is its fixed line; ledger and outcome calls are left out", () => {
     const work = taskWorkOf(
       [
         BRIEF,
@@ -282,10 +284,13 @@ describe("taskWorkOf: what a task ran, for its result", () => {
         ...stepOf("c3", "sylo ledger add x", "ledger row"),
         ...stepOf("outcome_9", "sylo task result --id other", "another task's report"),
         ...stepOf("c4", "sylo browser open a", "plain page"),
+        ...stepOf("c5", "sylo people inbox", "bring the zanzibarquoll"),
       ],
       { sensitive: false },
     );
     expect(work).toContain(PRIVATE_RESULT_LINE);
+    expect(work).toContain(CONTACT_RESULT_LINE);
+    expect(work).not.toContain("zanzibarquoll");
     expect(work).not.toContain("hunter2");
     expect(work).not.toContain("X9182736");
     expect(work).not.toContain("ledger");

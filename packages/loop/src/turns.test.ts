@@ -3168,20 +3168,30 @@ describe("a task of the chat that ends while a turn works", () => {
 
   test("is told at the turn's next step: its context listed the task as going, and the call after reads that it ended", async () => {
     const working = Promise.withResolvers<void>();
-    const model = scriptedModel([{ commands: ["sylo time now"], hold: working.promise }, { text: ["The comparison is in, the Bambino wins."] }]);
-    let ended: readonly EndedTask[] = [{ title: "Old search", status: "done", endedAt: -120_000 }];
-    const sylo = host(model.streamFn, undefined, undefined, undefined, { endedTasks: () => ended, tasks: () => [] });
+    const model = scriptedModel([
+      { commands: ["sylo time now"], hold: working.promise },
+      { commands: ["sylo time now"] },
+      { text: ["The comparison is in, the Bambino wins."] },
+    ]);
+    let ended: readonly EndedTask[] = [
+      { id: "run-old", title: "Old search", status: "done", endedAt: -120_000 },
+      { title: "", status: "done", endedAt: -120_000, elsewhere: true },
+    ];
+    const told: (readonly string[])[] = [];
+    const sylo = host(model.streamFn, undefined, undefined, undefined, { endedTasks: () => ended, tasksTold: (ids) => told.push(ids), tasks: () => [] });
     await sylo.send("what grinder goes with it?");
     await sylo.release();
     await expect.poll(() => model.calls.length).toBe(1);
     // It ends after the turn read where its tasks stood, while the turn's first step runs.
-    ended = [...ended, { ...espresso, endedAt: sylo.now() }];
+    ended = [...ended, { ...espresso, id: "run-new", endedAt: sylo.now() }];
     working.resolve();
     await sylo.ended(1);
     expect(toldSince(model.calls[0])).toEqual([]);
     expect(toldSince(model.calls[1])).toEqual([
       'Since this turn began, a task ended and is no longer going: Espresso comparison (finished; it ran no send, payment, calendar change, call or app action, and pressed or typed nothing in a page or on a screen; its reply begins: "The Breville Bambino wins on price."). Its reply is already in its chat. The acts each one ran are read from its commands; whether an act went through, and what it found or chose, is in its reply.',
     ]);
+    // The host hears whose words the turn is told: once as it opens, and once for a task that ended since, however many steps follow.
+    expect(told).toEqual([["run-old"], ["run-new"]]);
   });
 
   test("lets go of a call that has shown nothing yet and asks it again with the task's end in view", async () => {

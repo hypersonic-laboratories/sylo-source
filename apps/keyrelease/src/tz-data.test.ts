@@ -28,20 +28,13 @@ describe("the runtime's time zone data", () => {
     ["2024a", "Asia/Almaty", Date.UTC(2026, 0, 15), 5 * 60],
     ["2024b", "America/Asuncion", Date.UTC(2026, 6, 1), -3 * 60],
     ["2025b", "America/Coyhaique", Date.UTC(2026, 6, 1), -3 * 60],
-  ])("has the change of %s to %s", (_release, tz, instant, offset) => {
-    expect(offsetMinutes(tz, instant)).toBe(offset);
-  });
-
-  // The pinned runtime's data is 2025c, so these are an hour wrong in it today, and a routine there runs an hour off its time. Each fails as
-  // expected until a runtime update brings its release; then this test goes red, and the row moves up to the list above.
-  it.fails.each([
     ["2026b", "America/Vancouver", Date.UTC(2027, 0, 15), -7 * 60],
     ["2026c", "America/Edmonton", Date.UTC(2027, 0, 15), -6 * 60],
     ["2026c", "Africa/Casablanca", Date.UTC(2027, 0, 15), 0],
     ["2026d", "America/Inuvik", Date.UTC(2027, 0, 15), -6 * 60],
     ["2026e", "America/Winnipeg", Date.UTC(2027, 0, 15), -5 * 60],
     ["2026f", "America/Havana", Date.UTC(2027, 0, 15), -4 * 60],
-  ])("lacks the change of %s to %s", (_release, tz, instant, offset) => {
+  ])("has the change of %s to %s", (_release, tz, instant, offset) => {
     expect(offsetMinutes(tz, instant)).toBe(offset);
   });
 

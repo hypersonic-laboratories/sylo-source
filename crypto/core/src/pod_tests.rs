@@ -402,6 +402,23 @@ fn a_password_is_drawn_by_rejection_sampling_and_redrawn_until_it_holds_all_thre
 }
 
 #[test]
+fn a_source_stuck_on_bytes_no_password_takes_gives_no_password() {
+    // A source stuck on one byte, which fails with a code of its own where a draw that never ends would hang the test.
+    struct Stuck(u8, usize);
+    impl Random for Stuck {
+        fn fill(&mut self, out: &mut [u8]) -> crate::error::Result<()> {
+            self.1 += 1;
+            out.fill(self.0);
+            if self.1 > 100_000 { Err(Code::Expired) } else { Ok(()) }
+        }
+    }
+    // 248 and over are never taken, so no block gives a character.
+    for byte in [248, 255] {
+        assert_eq!(pod::password(&mut Stuck(byte, 0)).err(), Some(Code::Internal), "{byte}");
+    }
+}
+
+#[test]
 fn a_login_is_made_only_for_the_page_and_the_run_the_request_names_and_only_while_the_scope_is_held() {
     let random = &mut Counter(33_200);
     let f = fixture(random, &[FRAME], &[]);
@@ -538,4 +555,56 @@ fn only_a_copy_your_sylo_made_is_adopted_and_it_must_be_the_copy_it_names() {
     // A chain whose vault was never added is the caller's mistake.
     let bare = Chain::verify(&[&f.device.genesis(T0, &plans(), random).unwrap()], Verifier::Development, None).unwrap();
     assert_eq!(root.adopt_pod_login(&bare, &copy, NOW, random).err(), Some(Code::Internal));
+}
+
+/// The plaintext of a copy your Sylo made for `f`, with the members `changed` gives in place of its own, padded again.
+fn made_copy_with(f: &Fixture, random: &mut Counter, changed: &[(&str, Value)]) -> (String, Vec<u8>) {
+    let fill = [5u8; 16];
+    let checked = pod::check_make(&made_request(f, &fill)).unwrap();
+    let fresh = pod::fresh(f.chain.account(), &checked, &made_request(f, &fill), None, random).unwrap();
+    let mut names = Vec::from(["pad"]);
+    names.extend(changed.iter().map(|(name, _)| *name));
+    let mut map = crate::object::decode(ObjectType::PodLogin, &fresh.copy).unwrap().map.without(&names);
+    for (name, value) in changed {
+        map.insert(name, value.clone()).unwrap();
+    }
+    crate::fill::pad(&mut map).unwrap();
+    (fresh.item.clone(), crate::cbor::encode(&Value::Map(map)).unwrap())
+}
+
+#[test]
+fn a_made_copy_is_adopted_only_at_version_1_with_one_origin_and_no_never_fill_host() {
+    let random = &mut Counter(33_700);
+    let f = fixture(random, &[FRAME], &[]);
+    let adopted = |random: &mut Counter, version: u64, changed: &[(&str, Value)]| {
+        let (item, plaintext) = made_copy_with(&f, random, changed);
+        // Each is a copy rule 48 decodes: what refuses it is the shape of a made one.
+        crate::object::decode(ObjectType::PodLogin, &plaintext).unwrap();
+        pod::adopted(f.chain.account(), &Stored { item: &item, version, sealed: &[] }, &plaintext).map(|_| ())
+    };
+    assert_eq!(adopted(random, 1, &[]), Ok(()));
+    assert_eq!(adopted(random, 2, &[("version", Value::Int(2))]), Err(Code::InvalidObject));
+    let two = Value::Array(Vec::from([Value::text(FRAME), Value::text(PAGE)]));
+    assert_eq!(adopted(random, 1, &[("origins", two)]), Err(Code::InvalidObject));
+    let host = Value::Array(Vec::from([Value::text("example.com")]));
+    assert_eq!(adopted(random, 1, &[("never", host)]), Err(Code::InvalidObject));
+}
+
+#[test]
+fn a_copy_wrong_in_several_ways_is_refused_for_its_account_then_its_place_then_its_maker_then_its_shape() {
+    let random = &mut Counter(33_800);
+    let f = fixture(random, &[FRAME], &[]);
+    let two = Value::Array(Vec::from([Value::text(FRAME), Value::text(PAGE)]));
+    let device = Value::Map(Map::new().with("note", Value::Int(1)).unwrap());
+    let (item, plaintext) = made_copy_with(&f, random, &[("ext", device), ("origins", two.clone())]);
+    let (own, other) = (f.chain.account(), [9u8; 32]);
+    let (here, elsewhere) = (Stored { item: &item, version: 1, sealed: &[] }, Stored { item: &f.id, version: 1, sealed: &[] });
+    let later = Stored { version: 2, ..here };
+    let refusal = |account: &[u8], stored: &Stored<'_>, plaintext: &[u8]| pod::adopted(account, stored, plaintext).err();
+    assert_eq!(refusal(&other, &elsewhere, &plaintext), Some(Code::WrongAccount));
+    assert_eq!(refusal(own, &elsewhere, &plaintext), Some(Code::WrongItem));
+    assert_eq!(refusal(own, &later, &plaintext), Some(Code::WrongItem));
+    assert_eq!(refusal(own, &here, &plaintext), Some(Code::NotMade));
+    let (item, plaintext) = made_copy_with(&f, random, &[("origins", two)]);
+    assert_eq!(refusal(own, &Stored { item: &item, ..here }, &plaintext), Some(Code::InvalidObject));
 }

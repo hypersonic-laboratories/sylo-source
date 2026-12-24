@@ -9,6 +9,7 @@ import { OUTPUT_LINE, printedText } from "@sylo/cli/computer";
 import {
   type BrowserAnswer,
   type Computer,
+  type ComputerEdited,
   type ComputerJail,
   type ComputerJob,
   type ComputerLanding,
@@ -30,16 +31,19 @@ import {
   BUDGET_GRACE_MS,
   boxCallBudgetMs,
   boxCommandCode,
+  COMPUTER_EDIT_MINOR,
   COMPUTER_FOLDER_NAME,
   COMPUTER_JAIL_MINOR,
   COMPUTER_PART_BYTES,
   MAX_COMPUTER_HIDDEN,
   MAX_COMPUTER_PUT_BYTES,
   MAX_COMPUTER_STREAM_BYTES,
+  readBoxComputerEdit,
   readBoxComputerFiles,
   readBoxComputerJobStarted,
   readBoxComputerJobs,
   readBoxComputerPut,
+  readBoxComputerPutKept,
   readBoxComputerRun,
   readBoxComputerStream,
   readBoxComputerTaken,
@@ -241,6 +245,12 @@ export class Computers {
         return at === undefined
           ? Promise.reject(new ComputerRefused("unavailable"))
           : this.#serial(runId, whose, place, "write", (call) => this.#put(call, at, bytes, limitedNow(place), true));
+      },
+      edit: (path, before, after) => {
+        const at = this.#pathOf(who, path);
+        return at === undefined
+          ? Promise.resolve<ComputerEdited>({ kind: "missing" })
+          : this.#serial(runId, whose, place, "edit", (call) => this.#edit(call, at, { before, after }, limitedNow(place)));
       },
       land: (repo) =>
         who === undefined
@@ -992,7 +1002,8 @@ export class Computers {
 
   // A size of 0 is one part with no data: an empty file (browser-box spec, rule 164). A file past 1 MiB goes as a stream, its first part naming the
   // SHA-256 of the whole and each later one the stream the box answered with (rule 204); a box before minor 43 takes none, which is said before anything is marked or sent.
-  async #put(call: Call, name: string, bytes: Uint8Array, limited: boolean, own = false): Promise<void> {
+  // Answers how many keys hidden from a read of the file it replaces the box put back in it (rule 164).
+  async #put(call: Call, name: string, bytes: Uint8Array, limited: boolean, own = false): Promise<number> {
     const streamed = bytes.length > MAX_COMPUTER_PUT_BYTES;
     if (bytes.length > MAX_COMPUTER_STREAM_BYTES) {
       throw new ComputerRefused("too_large");
@@ -1012,16 +1023,19 @@ export class Computers {
     }
     if (streamed) {
       await this.#stream(call, name, bytes);
-      return;
+      return 0;
     }
     const parts = Math.max(1, Math.ceil(bytes.length / COMPUTER_PART_BYTES));
+    let kept = 0;
     for (let part = 1; part <= parts; part++) {
       const piece = bytes.subarray((part - 1) * COMPUTER_PART_BYTES, part * COMPUTER_PART_BYTES);
       const answer = await call("computer_put", { name, part, parts, size: bytes.length, ...(piece.length === 0 ? {} : { data: encodeBase64url(piece) }) });
       if (answer.outcome !== "done") {
         throw putRefusal(answer, name);
       }
+      kept = readBoxComputerPutKept(answer.text);
     }
+    return kept;
   }
 
   // A stream (browser-box spec, rule 204): part 1 names the whole's SHA-256 and is answered with the stream's id, which every later part names; the
@@ -1037,6 +1051,17 @@ export class Computers {
       stream = part === 1 ? id : stream;
     }
     this.#parts.log("computer.call", { op: "put", bytes: bytes.length, parts });
+  }
+
+  // An edit the box makes on the file's own bytes (browser-box spec, rule 212). It is the coder's own words, so it marks what a write of its own marks.
+  async #edit(call: Call, path: string, text: { readonly before: string; readonly after: string }, limited: boolean): Promise<ComputerEdited> {
+    if ((await this.#boxMinor()) < COMPUTER_EDIT_MINOR) {
+      throw new ComputerRefused("no_edits");
+    }
+    if (limited) {
+      this.#markFolder(path.includes("/") ? (path.split("/")[0] ?? "") : "", "steered");
+    }
+    return editEnd(await call("computer_put", { name: path, ...text }));
   }
 
   async #take(call: Call, path: string, maxBytes: number): Promise<ComputerTaken> {
@@ -1223,6 +1248,31 @@ function endText(id: string, job: BoxComputerJob): LateCommand {
     printed === undefined ? "It printed nothing at the end." : `${OUTPUT_LINE}\n${printed}`,
   ];
   return { command: jobCommand(id), on: "computer", ranMs: job.ms, ok: job.state === "ended" && job.exit === 0, text: lines.join("\n") };
+}
+
+/** How an edit ended (browser-box spec, rule 212). */
+function editEnd(answer: BrowserAnswer): ComputerEdited {
+  if (answer.outcome === "done") {
+    const times = readBoxComputerEdit(answer.text);
+    if (times === undefined) {
+      throw new ComputerRefused("interrupted");
+    }
+    return times === 1 ? { kind: "edited" } : { kind: "not_once", times };
+  }
+  if (answer.outcome === "refused" || answer.outcome === "failed") {
+    switch (answer.code) {
+      case "not_found":
+        return { kind: "missing" };
+      case "too_large":
+        return { kind: "too_large" };
+      case "changed":
+        return { kind: "kept_changing" };
+      default:
+        throw new ComputerRefused(answer.code === "budget" ? "interrupted" : "unavailable");
+    }
+  }
+  // No answer: the edit may have been made.
+  throw new ComputerRefused("interrupted");
 }
 
 /** Why a part of a put was not taken. A box from before folder paths refuses a name with a `/` as `invalid_args`: it is running, and saying it could not start sent the coder in circles. */

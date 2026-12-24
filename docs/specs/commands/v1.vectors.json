@@ -11594,7 +11594,7 @@
           "namespace": "computer",
           "action": "write",
           "summary": "Write a whole text file in ~/Sylo on your computer, making its folders.",
-          "description": "Replaces the file at --path (made, with its folders) with --text, up to 20000 characters; for part of a file use sylo computer edit, for more write it in pieces from exec. It writes your own words, so a file it makes is not outside content.",
+          "description": "Replaces the file at --path (made, with its folders) with --text, up to 20000 characters. A key hidden in the file stays where --text has its mark on the same line as before. For part of a file use sylo computer edit, for more write it in pieces from exec. It writes your own words, so a file it makes is not outside content.",
           "gate": "write",
           "flags": [
             {
@@ -11636,7 +11636,7 @@
         }
       },
       "expected": {
-        "help": "sylo computer write: Write a whole text file in ~/Sylo on your computer, making its folders.\nReplaces the file at --path (made, with its folders) with --text, up to 20000 characters; for part of a file use sylo computer edit, for more write it in pieces from exec. It writes your own words, so a file it makes is not outside content.\n\nGate: write. Changes only what you keep for the person; runs without an approval.\nUsage: sylo computer write --path <text> [--in <text>] [--computer <text>] --text <text>\n\nFlags:\n  --path <text> (required, at most 240 chars): The file: its path in ~/Sylo, such as tidepool/index.html.\n  --in <text> (at most 80 chars): A folder of ~/Sylo the --path is in, such as tidepool, as sylo computer exec --in takes it.\n  --computer <text> (at most 80 chars): One of their connected computers, by the name sylo mac status gives, to run it there; --in is then its folder. Default: your own computer.\n  --text <text> (required, at most 20000 chars): The whole text of the file.\n\nOutput: up to 600 characters; longer output is cut.\n\nExamples:\n  sylo computer write --path tidepool/index.html --text \"<h1>Tidepool</h1>\"\n    Make a page.",
+        "help": "sylo computer write: Write a whole text file in ~/Sylo on your computer, making its folders.\nReplaces the file at --path (made, with its folders) with --text, up to 20000 characters. A key hidden in the file stays where --text has its mark on the same line as before. For part of a file use sylo computer edit, for more write it in pieces from exec. It writes your own words, so a file it makes is not outside content.\n\nGate: write. Changes only what you keep for the person; runs without an approval.\nUsage: sylo computer write --path <text> [--in <text>] [--computer <text>] --text <text>\n\nFlags:\n  --path <text> (required, at most 240 chars): The file: its path in ~/Sylo, such as tidepool/index.html.\n  --in <text> (at most 80 chars): A folder of ~/Sylo the --path is in, such as tidepool, as sylo computer exec --in takes it.\n  --computer <text> (at most 80 chars): One of their connected computers, by the name sylo mac status gives, to run it there; --in is then its folder. Default: your own computer.\n  --text <text> (required, at most 20000 chars): The whole text of the file.\n\nOutput: up to 600 characters; longer output is cut.\n\nExamples:\n  sylo computer write --path tidepool/index.html --text \"<h1>Tidepool</h1>\"\n    Make a page.",
         "schema": {
           "type": "object",
           "properties": {
@@ -11679,7 +11679,7 @@
           "namespace": "computer",
           "action": "edit",
           "summary": "Replace one exact piece of text in a file of ~/Sylo on your computer.",
-          "description": "Replaces --old with --new in the file, only when --old is in it exactly once (add the lines around it to make it so). The change is made on the computer, so the rest of the file stays as it was.",
+          "description": "Replaces --old with --new in the file, only when --old is in it exactly once (add the lines around it to make it so). The change is made on the computer, so the rest of the file stays as it was: a hidden key stays where it is when the lines around it are edited.",
           "gate": "write",
           "flags": [
             {
@@ -11728,7 +11728,7 @@
         }
       },
       "expected": {
-        "help": "sylo computer edit: Replace one exact piece of text in a file of ~/Sylo on your computer.\nReplaces --old with --new in the file, only when --old is in it exactly once (add the lines around it to make it so). The change is made on the computer, so the rest of the file stays as it was.\n\nGate: write. Changes only what you keep for the person; runs without an approval.\nUsage: sylo computer edit --path <text> [--in <text>] [--computer <text>] --old <text> --new <text>\n\nFlags:\n  --path <text> (required, at most 240 chars): The file: its path in ~/Sylo, such as tidepool/index.html.\n  --in <text> (at most 80 chars): A folder of ~/Sylo the --path is in, such as tidepool, as sylo computer exec --in takes it.\n  --computer <text> (at most 80 chars): One of their connected computers, by the name sylo mac status gives, to run it there; --in is then its folder. Default: your own computer.\n  --old <text> (required, at most 6000 chars): The text to replace, exactly as the file has it.\n  --new <text> (required, at most 6000 chars): The text that takes its place.\n\nOutput: up to 600 characters; longer output is cut.\n\nExamples:\n  sylo computer edit --path tidepool/index.html --old \"<h1>Tidepool</h1>\" --new \"<h1>Tide pool</h1>\"\n    Change a heading.",
+        "help": "sylo computer edit: Replace one exact piece of text in a file of ~/Sylo on your computer.\nReplaces --old with --new in the file, only when --old is in it exactly once (add the lines around it to make it so). The change is made on the computer, so the rest of the file stays as it was: a hidden key stays where it is when the lines around it are edited.\n\nGate: write. Changes only what you keep for the person; runs without an approval.\nUsage: sylo computer edit --path <text> [--in <text>] [--computer <text>] --old <text> --new <text>\n\nFlags:\n  --path <text> (required, at most 240 chars): The file: its path in ~/Sylo, such as tidepool/index.html.\n  --in <text> (at most 80 chars): A folder of ~/Sylo the --path is in, such as tidepool, as sylo computer exec --in takes it.\n  --computer <text> (at most 80 chars): One of their connected computers, by the name sylo mac status gives, to run it there; --in is then its folder. Default: your own computer.\n  --old <text> (required, at most 6000 chars): The text to replace, exactly as the file has it.\n  --new <text> (required, at most 6000 chars): The text that takes its place.\n\nOutput: up to 600 characters; longer output is cut.\n\nExamples:\n  sylo computer edit --path tidepool/index.html --old \"<h1>Tidepool</h1>\" --new \"<h1>Tide pool</h1>\"\n    Change a heading.",
         "schema": {
           "type": "object",
           "properties": {

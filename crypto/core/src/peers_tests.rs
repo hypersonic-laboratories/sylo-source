@@ -541,6 +541,7 @@ fn a_sylo_signs_and_seals_an_item_only_with_the_secret_of_its_own_newest_card() 
     };
     let opened = ben_keys.open_peer_item(&ben_chain, &envelope, &opening).unwrap();
     assert_eq!((opened.from, opened.id, opened.kind.as_str(), opened.body.as_slice()), (*ana_chain.account(), id, "note", b"see you at eight".as_slice()));
+    assert_eq!(opened.item.as_slice(), signed.as_slice(), "the receiver keeps the very bytes the sender signed");
     let shown = format!("{opened:?}");
     assert!(!shown.contains("note") && !shown.contains("body"), "an opened item shows neither its kind nor its body: {shown}");
     // The plain secret opens it the same way, and nobody else's does.

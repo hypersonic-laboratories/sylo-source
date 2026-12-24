@@ -1,5 +1,5 @@
 sylo computer edit: Replace one exact piece of text in a file of ~/Sylo on your computer.
-Replaces --old with --new in the file, only when --old is in it exactly once (add the lines around it to make it so). The change is made on the computer, so the rest of the file stays as it was.
+Replaces --old with --new in the file, only when --old is in it exactly once (add the lines around it to make it so). The change is made on the computer, so the rest of the file stays as it was: a hidden key stays where it is when the lines around it are edited.
 
 Gate: write. Changes only what you keep for the person; runs without an approval.
 Usage: sylo computer edit --path <text> [--in <text>] [--computer <text>] --old <text> --new <text>

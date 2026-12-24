@@ -1,7 +1,7 @@
 import { artHue } from "./art";
 import { PlayCounter, type PlaysTimers } from "./plays";
 import { PlayQueue } from "./queue";
-import type { InterruptKind, MusicTrack, PlayerState, RepeatMode } from "./types";
+import type { InterruptKind, MusicTrack, PlayerState, RepeatMode, SongCovers } from "./types";
 import { type PlayWindow, WINDOW_MAX_TRACKS } from "./window";
 
 /** What the lock screen, the notification and a headset show for a song. */
@@ -30,6 +30,8 @@ export interface AudioBackend {
   updateLockScreenMetadata(metadata: LockScreenMetadata): void;
   /** The address of the generated cover for a hue (art.ts), written once and reused; asked only when a song with no picture of its own starts. */
   cover(hue: number): string | undefined;
+  /** The address the platform's media session reads a song's own cover (a `data:` address) at, in place of the last one's; undefined lets the last one go. */
+  picture(uri: string | undefined): string | undefined;
   play(): void;
   pause(): void;
   seek(ms: number): void;
@@ -60,11 +62,11 @@ export interface EngineDeps {
 }
 
 /** A real cover is used as given; otherwise the hue's generated one, asked for here and never for a queue's other songs. */
-const metadataOf = (track: MusicTrack, backend: AudioBackend): LockScreenMetadata => ({
+const metadataOf = (track: MusicTrack, own: string | undefined, backend: AudioBackend): LockScreenMetadata => ({
   title: track.title,
   artist: track.artist,
   albumTitle: track.albumTitle,
-  artworkUrl: track.artworkUrl ?? backend.cover(artHue(track.title)),
+  artworkUrl: track.artworkUrl ?? backend.picture(own) ?? backend.cover(artHue(track.title)),
 });
 
 /**
@@ -89,6 +91,11 @@ export class MusicEngine {
   private caughtUp = false;
   /** The platform stopped without being told to: the lock screen, a call, or the end of a song on a platform that says "stopped" before "finished". */
   private stoppedOutside = false;
+  private covers: SongCovers | undefined;
+  /** The last song's own cover, kept here so a store that lets it go takes nothing off the lock screen or Now Playing. */
+  private own: { readonly id: string; readonly uri: string } | undefined;
+  /** The song change the lock screen's words are of, and the cover beside them: one that arrives while another song loads waits for its turn. */
+  private shown: { readonly generation: number; readonly uri: string | undefined } | undefined;
 
   private readonly deps: EngineDeps;
 
@@ -111,9 +118,19 @@ export class MusicEngine {
     );
   }
 
+  /** Where the songs' own covers come from; Music gives it when it loads. */
+  showCovers(covers: SongCovers): void {
+    this.covers = covers;
+    this.stops.push(covers.subscribe(() => this.coverArrived()));
+    this.wantCovers();
+    this.coverArrived();
+  }
+
   getState(): PlayerState {
+    const current = this.queue.current();
     return {
-      current: this.queue.current(),
+      current,
+      artwork: current === undefined ? undefined : this.ownCover(current),
       status: this.status,
       positionMs: this.position,
       shuffle: this.queue.shuffle,
@@ -234,6 +251,9 @@ export class MusicEngine {
     this.queue.clear();
     this.tell("pause");
     this.deps.window.drop();
+    this.own = undefined;
+    this.deps.backend.picture(undefined);
+    this.covers?.want([]);
     this.status = "idle";
     this.position = 0;
     this.needsApp = false;
@@ -337,7 +357,9 @@ export class MusicEngine {
   private handOver(track: MusicTrack, address: string): void {
     const { backend } = this.deps;
     backend.replace(address);
-    const metadata = metadataOf(track, backend);
+    const uri = this.ownCover(track);
+    const metadata = metadataOf(track, uri, backend);
+    this.shown = { generation: this.generation, uri };
     if (this.lockScreenOn) {
       backend.updateLockScreenMetadata(metadata);
     } else {
@@ -405,6 +427,37 @@ export class MusicEngine {
 
   private refill(): void {
     this.deps.window.update(this.queue.current(), this.queue.following(WINDOW_MAX_TRACKS));
+    this.wantCovers();
+  }
+
+  /** The covers of the songs the window holds: a phone in the background has no connection to ask for one when its song starts. */
+  private wantCovers(): void {
+    const current = this.queue.current();
+    if (current !== undefined) {
+      this.covers?.want([current, ...this.queue.following(WINDOW_MAX_TRACKS)].map((track) => track.id));
+    }
+  }
+
+  private ownCover(track: MusicTrack): string | undefined {
+    const uri = this.covers?.of(track.id);
+    if (uri !== undefined && (this.own?.id !== track.id || this.own.uri !== uri)) {
+      this.own = { id: track.id, uri };
+    }
+    return this.own?.id === track.id ? this.own.uri : undefined;
+  }
+
+  /** The current song's cover came after the song started: the screens and, once the song is on it, the lock screen take it. */
+  private coverArrived(): void {
+    const track = this.queue.current();
+    const uri = track === undefined ? undefined : this.ownCover(track);
+    if (track === undefined || uri === undefined) {
+      return;
+    }
+    if (this.shown?.generation === this.generation && this.shown.uri !== uri && !this.needsApp) {
+      this.shown = { generation: this.generation, uri };
+      this.deps.backend.updateLockScreenMetadata(metadataOf(track, uri, this.deps.backend));
+    }
+    this.emit();
   }
 
   private inBackground(): boolean {

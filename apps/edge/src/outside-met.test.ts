@@ -147,6 +147,7 @@ describe("what counts as outside content", () => {
         "note subjects",
         "page list",
         "page read",
+        "people list",
         "remind list",
         "remote list",
         "schedule list",

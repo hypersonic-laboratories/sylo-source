@@ -10,7 +10,7 @@ import { type BackendTarget, BackendUnreachable, fetchChain } from "../recovery/
 import { fetchLogPage, fetchPlatforms } from "./backend.ts";
 import type { LogReader } from "./core-reader.ts";
 import { type DeviceRef, describe, deviceRef, type OpenedEntry, openEntry, pageHashes, type UnlockLogEntry } from "./entries.ts";
-import { KeptLogUnavailable, type LogKeeper } from "./keeper.ts";
+import { type KeptLog, KeptLogUnavailable, type LogKeeper } from "./keeper.ts";
 import { checkReleases, noteHead, noteMatched, type ReleasesCheck, type ReleasesHead } from "./receipts.ts";
 
 /** What reading needs of this device: its id, the core's reader, and taking the account's newer heads, whose devices sign carried pins. */
@@ -39,6 +39,8 @@ export interface UnlockLogSource {
 export interface UnlockLogChecks {
   readonly chain?: { readonly ok: true; readonly seq: number } | { readonly ok: false; readonly code: string; readonly fork?: UnlockLogFork };
   readonly releases: ReleasesCheck;
+  /** How many keys' carried pins the person set aside on this device (rule 73), said for good since nothing brings them back; absent for none. */
+  readonly setAside?: number;
 }
 
 /**
@@ -208,7 +210,7 @@ export class UnlockLogCore {
       // nothing of the read before is kept: its releases were compared with entries no longer shown
       const fork = read.fork === undefined ? undefined : await this.#forkSeen(reader, read.fork);
       const chain = { ok: false, code: read.code, ...(fork === undefined ? {} : { fork }) } as const;
-      const checks = { chain, releases: { state: "unknown", restarts: kept.restarts } } as const;
+      const checks = { chain, releases: { state: "unknown", restarts: kept.restarts }, ...asideOf(kept) } as const;
       this.#set({ status: "ready", failure: undefined, entries: [], checks, readAt: this.#now() });
       return;
     }
@@ -299,7 +301,7 @@ export class UnlockLogCore {
       status: "ready",
       failure: undefined,
       entries,
-      checks: { chain: { ok: true, seq: pin?.seq ?? 0 }, releases: { ...releases.check, restarts: kept.restarts } },
+      checks: { chain: { ok: true, seq: pin?.seq ?? 0 }, releases: { ...releases.check, restarts: kept.restarts }, ...asideOf(kept) },
       readAt: this.#now(),
     });
   }
@@ -367,6 +369,8 @@ export class UnlockLogCore {
     }
   }
 }
+
+const asideOf = (kept: KeptLog): Pick<UnlockLogChecks, "setAside"> => (kept.setAside.length === 0 ? {} : { setAside: kept.setAside.length });
 
 function failureOf(error: unknown): ReadFailure {
   if (error instanceof BackendUnreachable) {

@@ -69,6 +69,8 @@ export function webBackend(): AudioBackend {
       }
     },
     cover: coverUrl,
+    // a `data:` address is one a media session reads as it is
+    picture: (uri) => uri,
     play: () => player.play(),
     pause: () => player.pause(),
     seek: (ms) => {

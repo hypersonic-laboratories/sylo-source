@@ -1,6 +1,6 @@
 // When a device may release the `peers` secret (the people spec, rule 67), at the edges of each bound.
 import { describe, expect, it } from "vitest";
-import { ACT_MS, ACT_RELEASES, ACTS_WINDOW_MS, AppFront, PeersReleases, RELEASE_EVERY_MS, readPeersTimes } from "./peers-release.ts";
+import { ACT_MS, ACT_RELEASES, ACTS_WINDOW_MS, AppFront, alertTapped, PeersReleases, RELEASE_EVERY_MS, readPeersTimes } from "./peers-release.ts";
 
 const NOW = Date.UTC(2026, 11, 22, 9);
 
@@ -97,6 +97,55 @@ describe("the app in front", () => {
     releases.front(false);
     taken?.giveBack();
     expect(releases.take("open", NOW + 2)).toBeUndefined();
+  });
+});
+
+describe("a tapped alert for another person's item", () => {
+  it("is good for one release that opens, beside the coming to the front it brings, and for none that sends", () => {
+    const front = new AppFront();
+    const releases = new PeersReleases(front);
+    releases.restore({ open: NOW, send: NOW });
+    // the tap is heard before the app says it is in front, as at a launch
+    front.tapped();
+    front.tapped();
+    releases.front(true);
+    expect(releases.take("send", NOW + 1)).toBeUndefined();
+    expect(releases.take("open", NOW + 1)).toBeDefined();
+    expect(releases.take("open", NOW + 2)).toBeDefined();
+    expect(releases.take("open", NOW + 3)).toBeUndefined();
+    front.tapped();
+    const taken = releases.take("open", NOW + 4);
+    taken?.giveBack();
+    expect(releases.take("open", NOW + 5)).toBeDefined();
+    expect(releases.take("open", NOW + 6)).toBeUndefined();
+  });
+
+  it("is over once the app left the front, used or given back or not", () => {
+    const front = new AppFront();
+    const releases = new PeersReleases(front);
+    releases.restore({ open: NOW });
+    releases.front(true);
+    releases.take("open", NOW + 1);
+    front.tapped();
+    const taken = releases.take("open", NOW + 2);
+    front.tapped();
+    releases.front(false);
+    taken?.giveBack();
+    expect(releases.take("open", NOW + 3)).toBeUndefined();
+  });
+
+  it("has what waits asked for again at once, and any other notification's tap nothing", () => {
+    const front = new AppFront();
+    let asked = 0;
+    const answers = () => {
+      asked += 1;
+    };
+    for (const kind of ["message", "card", "task", "login", "ask", undefined]) {
+      alertTapped(kind, answers, front);
+    }
+    expect([asked, front.use()]).toEqual([0, undefined]);
+    alertTapped("people", answers, front);
+    expect([asked, front.use()]).toEqual([1, "tap"]);
   });
 });
 

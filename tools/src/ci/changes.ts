@@ -338,6 +338,22 @@ export function browserChanged(before: string, after: string, git: Git = runGit)
   return inputsChanged(before, after, { inputs: BROWSER_INPUTS, fingerprint: browserFingerprint, what: "the browser job builds", runs: "it runs" }, git);
 }
 
+/**
+ * What the check of the browser box's pinned programs reads (tools/src/deps-check.ts, `box`): the Dockerfile that pins them and the check. It asks
+ * GitHub's releases and the vendor's downloads, so a run whose change can't alter its answer leaves it out: an outage there is then no other change's red.
+ */
+export const BOX_PINS_INPUTS: readonly string[] = ["apps/browser/image/Dockerfile", "tools/src/deps-check.ts"];
+
+/** Whether the commits after `before` up to `after` change what the box's pins are checked by: BOX_PINS_INPUTS, or the release age they are held to. */
+export function boxPinsChanged(before: string, after: string, git: Git = runGit): Decision {
+  const age = (read: (path: string) => string): string =>
+    read("pnpm-workspace.yaml")
+      .split(/\r?\n/)
+      .filter((line) => RELEASE_AGE.test(line))
+      .join("\n");
+  return inputsChanged(before, after, { inputs: BOX_PINS_INPUTS, fingerprint: age, what: "the check of the box's pins reads", runs: "it runs" }, git);
+}
+
 /** What the bench's image installs in one commit's shared inputs: the runtime packages of the projects it installs, as the lockfile pins them. */
 function benchFingerprint(read: (path: string) => string): string {
   return lockfileClosure(read("pnpm-lock.yaml"), BENCH_IMAGE_PROJECTS, "runtime").join("\n");

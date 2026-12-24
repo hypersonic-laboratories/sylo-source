@@ -67,8 +67,8 @@ describe("the Journal after a restore, on the object", () => {
     const device = await connect(person.name);
     device.send(sessionFor(person, activationKeyOf(await device.open())));
     device.send({ type: "send", clientMessageId: "one", text: "Plan the weekend trip" });
-    await vi.waitFor(() => expect(device.arrivals.some(({ frame }) => frame.type === "message" && frame.from === "sylo")).toBe(true));
-    await vi.waitFor(() => expect(backend.recordsOf(person).filter((record) => record.kind === "message").length).toBeGreaterThanOrEqual(2));
+    await vi.waitFor(() => expect(device.arrivals.some(({ frame }) => frame.type === "message" && frame.from === "sylo")).toBe(true), { timeout: 8000 });
+    await vi.waitFor(() => expect(backend.recordsOf(person).filter((record) => record.kind === "message").length).toBeGreaterThanOrEqual(2), { timeout: 8000 });
     // What the outbox holds has gone to the backend (the count stands still), and the storage is lost before any night passed.
     let still = 0;
     for (let held = -1; still < 4; ) {
@@ -81,10 +81,13 @@ describe("the Journal after a restore, on the object", () => {
     await runInDurableObject(syloStub(env, person.name), (_instance, state) => state.abort("deploy")).catch(() => undefined);
     const again = await connect(person.name);
     again.send(sessionFor(person, activationKeyOf(await again.open(0))));
-    await vi.waitFor(async () => {
-      const owed = await runInDurableObject(syloStub(env, person.name), (_instance, state) => state.storage.kv.get(OWED));
-      expect(owed).toEqual([expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/u)]);
-    });
+    await vi.waitFor(
+      async () => {
+        const owed = await runInDurableObject(syloStub(env, person.name), (_instance, state) => state.storage.kv.get(OWED));
+        expect(owed).toEqual([expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/u)]);
+      },
+      { timeout: 8000 },
+    );
     const units = await runInDurableObject(syloStub(env, person.name), (_instance, state) => state.storage.kv.get("journal.items.units"));
     expect(Object.keys(units as object)).toEqual(["chat:main"]);
     expect(JSON.stringify(units)).not.toContain("weekend");

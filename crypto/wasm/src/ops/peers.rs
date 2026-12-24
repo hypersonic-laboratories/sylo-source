@@ -183,6 +183,7 @@ pub(super) fn item(operation: &str, args: Args<'_>, sylo: &Sylo, chain: &Chain, 
         ("at", int(opened.at)?),
         ("exp", int(opened.exp)?),
         ("body", Tape::bytes(&opened.body)),
+        ("item", Tape::bytes(&opened.item)),
     ]))
 }
 

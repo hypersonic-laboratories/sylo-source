@@ -193,6 +193,23 @@ export class DebugTraces {
     }
   }
 
+  /** What puts the mark of `runId` back as it is now, for one set before words that then reached no one. */
+  markUndo(runId: string): () => void {
+    const carried = this.runCarries(runId);
+    const open = this.#openRuns().some(([id]) => id === runId);
+    return () => {
+      if (!carried && this.runCarries(runId)) {
+        this.#kv.put(
+          SENSITIVE_RUNS_KEY,
+          this.#names(SENSITIVE_RUNS_KEY).filter((id) => id !== runId),
+        );
+      }
+      if (!open) {
+        this.closeRun(runId);
+      }
+    };
+  }
+
   /** Whether work that read or wrote a sensitive fact is going: what it posts reaches the conversation before it ends. */
   anyOpen(except?: string): boolean {
     return this.#openRuns().some(([id]) => id !== except);

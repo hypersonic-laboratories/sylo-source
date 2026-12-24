@@ -32,6 +32,35 @@ function coverFile(hue: number): string | undefined {
   }
 }
 
+let pictures = 0;
+let shown: File | undefined;
+
+/** A song's own cover as a file beside the held songs, which are deleted the same way: one at a time, gone with the next song, a cleared queue or the launch sweep. */
+function pictureFile(uri: string | undefined): string | undefined {
+  try {
+    if (shown?.exists) {
+      shown.delete();
+    }
+    shown = undefined;
+    if (uri === undefined) {
+      return undefined;
+    }
+    const bytes = Uint8Array.from(atob(uri.slice(uri.indexOf(",") + 1)), (char) => char.charCodeAt(0));
+    const dir = new Directory(Paths.cache, "music");
+    if (!dir.exists) {
+      dir.create({ intermediates: true, idempotent: true });
+    }
+    // a name of its own each time: the platform reads an address it already read from memory
+    pictures += 1;
+    shown = new File(dir, `cover-${Date.now()}-${pictures}`);
+    shown.create({ overwrite: true });
+    shown.write(bytes);
+    return shown.uri;
+  } catch {
+    return undefined;
+  }
+}
+
 const toLockScreen = (metadata: LockScreenMetadata) => ({
   title: metadata.title,
   artist: metadata.artist,
@@ -56,6 +85,7 @@ export function expoBackend(): AudioBackend {
     replace: (address) => one().replace({ uri: address }),
     updateLockScreenMetadata: (metadata) => one().updateLockScreenMetadata(toLockScreen(metadata)),
     cover: coverFile,
+    picture: pictureFile,
     play: () => one().play(),
     pause: () => {
       // nothing plays before the first song: a pause then has no player to reach
@@ -86,6 +116,7 @@ export function expoBackend(): AudioBackend {
       };
     },
     release: () => {
+      pictureFile(undefined);
       if (!player) {
         return;
       }

@@ -1339,7 +1339,7 @@ class SqlTodos implements TodoStore {
     return Promise.resolve(this.#read());
   }
 
-  async update(apply: (list: TodoList) => TodoList | undefined): Promise<TodoUpdate> {
+  update(apply: (list: TodoList) => TodoList | undefined): TodoUpdate {
     return this.#storage.transactionSync((): TodoUpdate => {
       const read = this.#read();
       if (read.state === "unavailable") {

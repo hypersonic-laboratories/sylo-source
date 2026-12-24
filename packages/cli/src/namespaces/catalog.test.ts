@@ -40,6 +40,7 @@ describe("the catalogue", () => {
       "mail",
       "note",
       "page",
+      "people",
       "remind",
       "schedule",
       "skill",
@@ -126,6 +127,11 @@ describe("the catalogue", () => {
       "page write [write]",
       "page correct [write]",
       "page forget [write]",
+      "people list [read]",
+      "people tell [write]",
+      "people ask [write]",
+      "people inbox [read]",
+      "people withdraw [write]",
       "remind add [write]",
       "remind list [read]",
       "remind change [write]",
@@ -193,6 +199,7 @@ describe("the catalogue", () => {
       "mail",
       "note",
       "page",
+      "people",
       "remind",
       "schedule",
       "skill",
@@ -222,6 +229,7 @@ describe("the catalogue", () => {
       "mail",
       "note",
       "page",
+      "people",
       "remind",
       "schedule",
       "skill",
@@ -252,6 +260,7 @@ describe("the catalogue", () => {
       "mail",
       "note",
       "page",
+      "people",
       "remind",
       "schedule",
       "skill",
@@ -424,6 +433,7 @@ describe("the catalogue", () => {
         mail: Email.
         note: Their notes.
         page: Mepedia pages from the notes.
+        people: Contacts: tell, ask, what they sent.
         remind: At a time, when asked.
         schedule: Routines. Run: list, run --id.
         skill: Reviewed skills for a job.

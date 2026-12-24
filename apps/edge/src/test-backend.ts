@@ -773,6 +773,7 @@ export class TestBackend {
       return this.#putRoom(service.account, received.body);
     }
     const chain = ok(this.#crypto.openChain({ heads: person.heads, pinned: null })).chain;
+    this.#refuseHome(received, chain);
     const unscoped = this.#unscoped(received, person, chain, service.account);
     if (unscoped !== undefined) {
       return unscoped;
@@ -787,6 +788,19 @@ export class TestBackend {
       };
     }
     return this.#scoped(received, person, service, granted);
+  }
+
+  /** Rule 161, step 1: what the backend refuses the edge's key for an account whose Sylo lives on a computer, all but the alert of another person's item. */
+  #refuseHome(received: Received, chain: BundleChain): void {
+    const matched = matchRoute(received.method, received.target);
+    if (!matched.ok || chain.home() === null) {
+      return;
+    }
+    const { route } = matched.matched;
+    const alert = route.name === "post_notify" && new TextDecoder().decode(received.body).includes('"people"');
+    if (route.intent === "needed" || route.name === "post_intent" || (route.name === "post_notify" && !alert)) {
+      throw new Refusal(409, "home_account");
+    }
   }
 
   /** The limit, reserve and extra `GET /v1/usage` answers an account: a test limit replaces the plan's and the reserve (staging only, rule 176). */

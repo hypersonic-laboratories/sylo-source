@@ -110,8 +110,7 @@ RUN set -eux; \
 # Claude Code and Codex, each the vendor's own Linux build at an exact version at least 7 days old, checked against the SHA-256 pinned here:
 # Claude Code's from where its own installer downloads it (the hash its manifest gives), Codex's from its GitHub release (the digest GitHub
 # gives). System-wide, outside the home folder, and never updated in place (claude-managed-settings.json, codex-requirements.toml).
-# Codex 0.164.0, published 2026-10-23, is a dated exception to the 7 days, made by the maintainer for staging on 2026-10-25, as the code host
-# takes no older Codex: it is 7 days old on 2026-10-30, and this note goes then.
+# `pnpm deps:check:box` holds both versions, and every file downloaded here, to the 7 days.
 ARG CLAUDE_CODE_VERSION=2.1.302
 ARG CLAUDE_CODE_SHA256_AMD64=60d7eb7f12fbb28a52533fe8be5884097403562aa02dc73991a021c7067e29a5
 ARG CLAUDE_CODE_SHA256_ARM64=2bd4f4e5ed5cb09955b490098f745321cb5491e7ea8c752ba1e3bb010cdadb10

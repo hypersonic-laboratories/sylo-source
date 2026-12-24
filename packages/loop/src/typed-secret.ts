@@ -11,6 +11,8 @@ export const KEPT_OUT = "[password kept out of the chat]";
 export interface TypedSecret {
   readonly start: number;
   readonly end: number;
+  /** Plain words that only their place says are a password. They may be talk after all, so they are kept out and nothing else is made of the message: it is answered as any other. */
+  readonly byPlace?: true;
 }
 
 /** What the message says that is not secret, to prefill the Vault's add card with: a host name and a username or email, when it names them. */
@@ -85,6 +87,26 @@ const NOT_SECRETS = new Set([
   "재설정",
   "관리자",
 ]);
+/** The ordinary words of a sentence, in English and Spanish: a passphrase is made of none, so one among the words after a cue says they are talk. */
+const TALK_WORDS = new Set([
+  ..."the a an my mine your yours our their his her its this that these those it they them you we she he him us me someone anyone everyone".split(" "),
+  ..."everybody nobody something anything everything nothing who what whatever which when whenever where wherever why how not never always".split(" "),
+  ..."still also just only now then too very really quite pretty rather so more less most least much many any all some none each every both".split(" "),
+  ..."either neither other another enough else even ever once twice no yes ok okay sure sorry please thanks thank maybe perhaps probably".split(" "),
+  ..."possibly likely currently apparently actually already again almost nearly basically supposedly today tomorrow yesterday tonight later".split(" "),
+  ..."soon next last for from with without into onto about than but because since until till while if unless whether and or nor of in on at".split(" "),
+  ..."to by as per via up down off out over under near behind inside outside below above beside between before after during through across".split(" "),
+  ..."against around along upon within is are was were be been being am has have had having do does did done can cannot could should would".split(" "),
+  ..."will must may might shall need needs needed let get gets getting got give gives given go goes going gone keep keeps kept make makes".split(" "),
+  ..."made says said say asks asked see seen know knows known set sets taped printed written wrote stored using used uses use shared called".split(" "),
+  ..."named different example characters character letters digits numbers symbols uppercase lowercase minimum maximum el la los las un una".split(" "),
+  ..."unos unas mi mis tu tus su sus lo le les te se nos ese esa este esta esto eso que qué quien cual cuando donde como cómo porque pero".split(" "),
+  ..."para por con sin sobre entre desde hasta según de del al en y o u ni si sí muy más menos tan demasiado siempre nunca todavía aún ya".split(" "),
+  ..."también solo sólo casi igual misma mismo otra otro hoy mañana ayer ahora luego gracias favor es son era fue está están estaba ser estar".split(" "),
+  ..."ha han hay tiene tienen debe deben puede pueden necesita caracteres letras números".split(" "),
+]);
+/** Words that carry the sentence on after a passphrase. */
+const CARRY_ON = new Set(["and", "y", "please", "gracias", "thanks"]);
 /** Words that say a message is about keeping a login, in each language: the second shape is looked for only then. */
 const KEEPING = ["save", "add", "store", "remember", "keep", "guard", "añad", "agrega", "recuerd", "almacen", "저장", "추가", "기억"];
 const LOGINS = [
@@ -209,8 +231,14 @@ function plausible(cue: string, candidate: string, joined: boolean): boolean {
   return joined || hasDigitOrSymbol(word);
 }
 
+interface Cue {
+  readonly cue: string;
+  readonly rest: string;
+  readonly joined: boolean;
+}
+
 /** The cue a token is, and what stays of it after: `password:`, `password=Hunter2!xyz`, `비밀번호는`. */
-function cueOf(token: string): { cue: string; rest: string; joined: boolean } | undefined {
+function cueOf(token: string): Cue | undefined {
   const lower = token.toLowerCase();
   const split = [...lower].findIndex((char) => char === ":" || char === "=" || char === "：");
   if (split >= 0) {
@@ -231,12 +259,7 @@ function cueOf(token: string): { cue: string; rest: string; joined: boolean } | 
   return undefined;
 }
 
-function afterCue(words: readonly Token[], at: number): TypedSecret | undefined {
-  const head = words[at];
-  const seen = head === undefined ? undefined : cueOf(head.text);
-  if (head === undefined || seen === undefined) {
-    return undefined;
-  }
+function afterCue(words: readonly Token[], at: number, head: Token, seen: Cue): TypedSecret | undefined {
   if (seen.rest.length > 0) {
     if (!plausible(seen.cue, seen.rest, true)) {
       return undefined;
@@ -599,6 +622,59 @@ function labelledAt(words: readonly Token[], at: number): TypedSecret | undefine
   return said ? { start: secret.start, end: secret.end } : undefined;
 }
 
+/** A passphrase's word: Latin letters alone, so a sentence in Korean, whose particles are parts of its words, is never read as one. */
+const PHRASE_WORD = /^(?=\p{Script=Latin}+$)\p{L}\p{Ll}{2,}$/u;
+/** A passphrase is this many words: three are a sentence's end as often ("password is wrong again"), and past eight it is prose. */
+const PHRASE_LEAST = 4;
+const PHRASE_MOST = 8;
+
+/** A token's word without the marks around it, where it stands in the text, and whether the clause ends with it. */
+function wordAt(
+  words: readonly Token[],
+  at: number,
+  text: string,
+): { readonly low: string; readonly word: string; readonly start: number; readonly end: number; readonly ends: boolean } {
+  const token = words[at];
+  if (token === undefined) {
+    return { low: "", word: "", start: 0, end: 0, ends: true };
+  }
+  const { text: word, from } = core(token.text, false);
+  const start = token.start + from;
+  const next = words[at + 1];
+  const ends = next === undefined || start + word.length < token.end || text.slice(token.end, next.start).includes("\n");
+  return { low: word.toLowerCase(), word, start, end: start + word.length, ends };
+}
+
+/** Whether nothing of the clause stands after the token `at`, or only a word that carries on past a password. */
+const closes = (words: readonly Token[], at: number, text: string): boolean => wordAt(words, at, text).ends || CARRY_ON.has(plain(words[at + 1]));
+
+/** "password is correct horse battery staple": from four to eight plain words after a joined cue that end their clause, none of them a sentence's own. */
+function phraseAfter(words: readonly Token[], from: number, text: string): TypedSecret | undefined {
+  const start = wordAt(words, from, text).start;
+  for (let at = from; at < Math.min(words.length, from + PHRASE_MOST); at += 1) {
+    const { word, low, end } = wordAt(words, at, text);
+    // "correct" is said of a password, and is the first word of the best known passphrase
+    if (!PHRASE_WORD.test(word) || TALK_WORDS.has(low) || CUES.has(low) || (NOT_SECRETS.has(low) && low !== "correct")) {
+      return undefined;
+    }
+    if (closes(words, at, text)) {
+      return at - from + 1 < PHRASE_LEAST ? undefined : { start, end, byPlace: true };
+    }
+  }
+  return undefined;
+}
+
+/** The passphrase after the cue `at`, where something joins the two. */
+function phraseOf(words: readonly Token[], at: number, seen: Cue, text: string): TypedSecret | undefined {
+  if (seen.rest.length > 0 || seen.cue === "pin") {
+    return undefined;
+  }
+  if (JOINERS.has(words[at + 1]?.text.toLowerCase() ?? "")) {
+    return phraseAfter(words, at + 2, text);
+  }
+  return seen.joined ? phraseAfter(words, at + 1, text) : undefined;
+}
+
 /** Where the person's own words begin: after the lines a reply quotes. */
 function ownFrom(text: string): number {
   let at = 0;
@@ -642,10 +718,10 @@ export function findTypedSecrets(text: string): TypedSecret[] {
   }
   const words = tokens(text);
   const found: TypedSecret[] = [];
-  for (let i = 0; i < words.length; i += 1) {
-    const secret = afterCue(words, i);
-    if (secret !== undefined) {
-      found.push(secret);
+  for (const [i, word] of words.entries()) {
+    const seen = cueOf(word.text);
+    if (seen !== undefined) {
+      found.push(...[afterCue(words, i, word, seen), phraseOf(words, i, seen, text)].filter((each) => each !== undefined));
     }
   }
   const lower = text.toLowerCase();
@@ -655,7 +731,8 @@ export function findTypedSecrets(text: string): TypedSecret[] {
   for (const each of found) {
     const last = merged[merged.length - 1];
     if (last !== undefined && each.start < last.end) {
-      merged[merged.length - 1] = { start: last.start, end: Math.max(last.end, each.end) };
+      const byPlace = last.byPlace === true && each.byPlace === true;
+      merged[merged.length - 1] = { start: last.start, end: Math.max(last.end, each.end), ...(byPlace ? { byPlace: true } : {}) };
     } else {
       merged.push(each);
     }

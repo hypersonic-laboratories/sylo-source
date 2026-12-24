@@ -46,7 +46,7 @@ describe("which actions ask first (commands spec, rules 72 and 74)", () => {
     expect(autonomyActsAt("conservative")).toBe("conservative");
   });
 
-  test("the thirteen write actions conservative doesn't ask about, and only those", () => {
+  test("the sixteen write actions conservative doesn't ask about, and only those", () => {
     expect([...UNASKED].sort()).toEqual([
       "app draft",
       "chat ask",
@@ -55,6 +55,9 @@ describe("which actions ask first (commands spec, rules 72 and 74)", () => {
       "doc write",
       "image make",
       "mac files-share",
+      "people ask",
+      "people tell",
+      "people withdraw",
       "schedule create",
       "schedule update",
       "task ask",

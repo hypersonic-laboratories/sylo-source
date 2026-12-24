@@ -6,7 +6,17 @@ import { gitHubApi } from "../deploy/github.ts";
 import { affectedFiles, affectedIo, affectedSeconds } from "./affected.ts";
 import { listTestFiles, readTimings, shardFiles, TIMINGS_PATH, updateTimings } from "./balance.ts";
 import { biomeTargets, checkWithBiome, fileIn, spawnBiome } from "./biome-changed.ts";
-import { benchChanged, browserChanged, desktopChanged, desktopLintChanged, desktopSystems, moduleKey, rustChanged, selfhostImageChanged } from "./changes.ts";
+import {
+  benchChanged,
+  boxPinsChanged,
+  browserChanged,
+  desktopChanged,
+  desktopLintChanged,
+  desktopSystems,
+  moduleKey,
+  rustChanged,
+  selfhostImageChanged,
+} from "./changes.ts";
 import { devRed, gateBase, lastGreen as lastDevGreen } from "./dev-red.ts";
 import { attribute, failedIds, lastPassedTip, parseObservations, reportDevTests, testedRange } from "./dev-tests.ts";
 import { flakyScan, type RetryIo, retryIo, runRetrying } from "./flaky.ts";
@@ -47,6 +57,7 @@ export const HELP = `Usage:
   node tools/src/ci/main.ts desktop-lint-changed <before> <after>
   node tools/src/ci/main.ts browser-changed <before> <after>
   node tools/src/ci/main.ts bench-changed <before> <after>
+  node tools/src/ci/main.ts box-pins-changed <before> <after>
   node tools/src/ci/main.ts selfhost-image-changed <before> <after>
   GH_TOKEN=<token> GITHUB_REPOSITORY=<owner/name> TIP=<sha> node tools/src/ci/main.ts selfhost-image-base
   node tools/src/ci/main.ts biome-changed <before> <after>
@@ -86,6 +97,9 @@ browser-changed
               Node), and browser=false when they don't; true as above. Says why on stderr.
 bench-changed prints bench=true when those commits change what gate.yml's bench job builds and checks (the bench's container image, the
               runner, the terminal client and the packages they import), and bench=false when they don't; true as above. Says why on stderr.
+box-pins-changed
+              prints box-pins=true when those commits change what \`pnpm deps:check:box\` reads (the browser box's Dockerfile, which pins its programs,
+              the check, or the release age), and box-pins=false when they don't; true as above. Says why on stderr.
 selfhost-image-changed
               prints selfhost-image=true when those commits change what selfhost-image.yml's test build builds and tries (the server image's
               packages, what its Dockerfile copies, the installs' inputs and the copy-out), and selfhost-image=false when they don't; true as above.
@@ -166,6 +180,7 @@ export type CiCommand =
         | "desktop-lint-changed"
         | "browser-changed"
         | "bench-changed"
+        | "box-pins-changed"
         | "selfhost-image-changed"
         | "biome-changed";
       readonly before: string;
@@ -242,6 +257,7 @@ export function parseCiArgs(argv: readonly string[]): CiCommand {
     verb !== "desktop-lint-changed" &&
     verb !== "browser-changed" &&
     verb !== "bench-changed" &&
+    verb !== "box-pins-changed" &&
     verb !== "selfhost-image-changed" &&
     verb !== "biome-changed" &&
     verb !== "test-parts"
@@ -345,7 +361,7 @@ function commits(verb: string, rest: readonly string[]): { readonly before: stri
 }
 
 /** `rust=`, `desktop=`, `desktop-lint=`, `browser=`, `bench=` or `selfhost-image=` for $GITHUB_OUTPUT. */
-export function output(name: "rust" | "desktop" | "desktop-lint" | "browser" | "bench" | "selfhost-image", decision: Decision): string {
+export function output(name: "rust" | "desktop" | "desktop-lint" | "browser" | "bench" | "selfhost-image" | "box-pins", decision: Decision): string {
   return `${name}=${decision.run}`;
 }
 
@@ -356,6 +372,7 @@ const CHANGED = {
   "desktop-lint-changed": { decide: desktopLintChanged, output: "desktop-lint" },
   "browser-changed": { decide: browserChanged, output: "browser" },
   "bench-changed": { decide: benchChanged, output: "bench" },
+  "box-pins-changed": { decide: boxPinsChanged, output: "box-pins" },
   "selfhost-image-changed": { decide: selfhostImageChanged, output: "selfhost-image" },
 } as const;
 
@@ -687,6 +704,7 @@ async function main(argv: readonly string[]): Promise<number> {
     case "desktop-lint-changed":
     case "browser-changed":
     case "bench-changed":
+    case "box-pins-changed":
     case "selfhost-image-changed": {
       const changed = CHANGED[command.kind];
       const decision = changed.decide(command.before, command.after);

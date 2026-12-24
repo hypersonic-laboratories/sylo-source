@@ -2,7 +2,7 @@
 // again when they differ, and dropped past the cache's size. The fake core counts what it opens; the real core's cost is enroll.test.ts's.
 import { encodeBase64url } from "@sylo/protocol/base64url";
 import type pg from "pg";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { devSignIn, type SignedIn, startBackend, type TestBackend } from "../test/backend.ts";
 import { FakeCore, fakeHead, fakeHeadId } from "../test/fake-core.ts";
 import { appWrite, deviceId, enroll, postHead } from "../test/fake-requests.ts";
@@ -136,6 +136,8 @@ describe("held chains", () => {
       await gate;
       order.push("first out");
     });
+    // A use takes its connection before its turn, and two new connections can come in either order: the first is let in before the second asks.
+    await vi.waitFor(() => expect(order).toEqual(["first in"]), { timeout: 20_000 });
     const fast = cache.with(backend.pool, user.user, async () => {
       order.push("second");
     });

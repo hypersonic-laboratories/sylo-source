@@ -82,7 +82,7 @@ import {
 import { appToolsLines, connectedAppsLine } from "./connected-apps.ts";
 import { OUTCOME_ID, seriesFit } from "./context-fit.ts";
 import type { Domain } from "./domains.ts";
-import { type EndedTask, endedSinceLine, endedTasksLine } from "./ended-tasks.ts";
+import { type EndedTask, endedLately, endedSince, endedSinceLine, endedTasksLine } from "./ended-tasks.ts";
 import { isRecord } from "./extract.ts";
 import { FirstCall, type SpeculateReport } from "./first-call.ts";
 import { forgottenValues, withoutForgotten } from "./forgotten.ts";
@@ -503,6 +503,8 @@ export interface TurnsHost<C> {
    * called twice for one. None when absent.
    */
   readonly lateRead?: (turnId: string, releasedBy: string) => void;
+  /** The turn `turnId` reads a note the work `work` wrote, or the outcome of a card it asked for (`TurnOutcome.wroteBy`), as it starts or midway. May be called twice for one. None when absent. */
+  readonly wordsRead?: (turnId: string, work: string) => void;
   /**
    * Your Sylo's message `seq`, written by the turn `turnId` in side thread `thread` (the main chat when absent), is committed: the host notes it when that
    * turn had read outside content, since the reply can quote what the turn read. No message of a turn is noted when absent.
@@ -591,6 +593,8 @@ export interface TurnsHost<C> {
    * without it a task the person stopped, or that finished, reads as one that never ran. None when absent. A failure is reported through `failed`.
    */
   endedTasks?(): readonly EndedTask[];
+  /** A message turn is told of these ended tasks by title and first words (`EndedTask.id`), each once as the turn opens and once if it ended since. None when absent. */
+  tasksTold?(ids: readonly string[]): void;
   /**
    * The work ledger (the commands spec, rules 230 to 233), in a mode that keeps one: its digest goes after the person's message in a message turn,
    * with the tasks that ended lately, and a message turn that has ended tells it what it carried out (`settled`) so no task goes without an ask. None
@@ -989,6 +993,8 @@ export interface TurnOutcome {
   readonly report?: TaskReportMark;
   /** The turn that went on without the command whose end this tells (`LateResults`). */
   readonly releasedBy?: string;
+  /** The turn or task whose own words this is (a note sent from another chat or a task), or that asked for the card whose outcome it is. */
+  readonly wroteBy?: string;
   /**
    * A read the turn that released it had answered without: kept as context for the chat's next turn, which reads it beside the
    * person's message, and never the reason a turn starts (`#waiting` leaves it out; `#quietFor` hands it on).
@@ -1021,7 +1027,7 @@ export interface OutcomeInbox {
 const HUB_THREAD_LOOKBACK = 40;
 
 /** What a turn answers: the person's messages under their transcript `seq`, and outcomes under `OUTCOME_SEQ` plus their id. */
-type TurnInput = RunInput & { readonly thread?: string; readonly report?: TaskReportMark; readonly releasedBy?: string };
+type TurnInput = RunInput & { readonly thread?: string; readonly report?: TaskReportMark; readonly releasedBy?: string; readonly wroteBy?: string };
 
 /** Above any transcript's seq, so a turn's checkpoint names messages and outcomes in one list of seqs. */
 export const OUTCOME_SEQ = 2 ** 40;
@@ -3454,10 +3460,7 @@ export class ChatTurns<C> {
         this.#reportsRead.add(`${turnId}\nlate`);
         this.#host.readOutside?.(turnId);
       }
-      const { releasedBy } = input as TurnInput;
-      if (input.kind === "outcome" && releasedBy !== undefined && releasedBy !== turnId) {
-        this.#host.lateRead?.(turnId, releasedBy);
-      }
+      this.#readWordsOf(turnId, input);
       // Once per turn and task: the turn marks it as it starts, and the model taking it up reaches here again.
       const key = `${turnId}\n${report?.runId}`;
       if (input.kind === "outcome" && report !== undefined && !this.#reportsRead.has(key)) {
@@ -3471,6 +3474,20 @@ export class ChatTurns<C> {
     }
     if (this.#reportsRead.size > 64) {
       this.#reportsRead = new Set([...this.#reportsRead].slice(-32));
+    }
+  }
+
+  /** Tells the host whose words an outcome the turn `turnId` reads carries: a command another turn went on without (`lateRead`), or a note (`wordsRead`). */
+  #readWordsOf(turnId: string, input: RunInput): void {
+    if (input.kind !== "outcome") {
+      return;
+    }
+    const { releasedBy, wroteBy } = input as TurnInput;
+    if (releasedBy !== undefined && releasedBy !== turnId) {
+      this.#host.lateRead?.(turnId, releasedBy);
+    }
+    if (wroteBy !== undefined) {
+      this.#host.wordsRead?.(turnId, wroteBy);
     }
   }
 
@@ -4864,10 +4881,20 @@ export class ChatTurns<C> {
     if (kind !== "message" || host.endedTasks === undefined || this.#channel(turnId)) {
       return {};
     }
+    const told = new Set<string>();
     return {
       workNow: () => {
         try {
-          return endedSinceLine(host.endedTasks?.() ?? [], since);
+          const ended = host.endedTasks?.() ?? [];
+          // Asked at each step of the run, so the host hears of a task the first time only.
+          const fresh = endedSince(ended, since).flatMap(({ id }) => (id === undefined || told.has(id) ? [] : [id]));
+          if (fresh.length > 0) {
+            host.tasksTold?.(fresh);
+            for (const id of fresh) {
+              told.add(id);
+            }
+          }
+          return endedSinceLine(ended, since);
         } catch (error) {
           host.failed?.(error);
           return undefined;
@@ -6291,7 +6318,10 @@ export class ChatTurns<C> {
   /** The tasks that ended lately, after a message: what the list of tasks going leaves out (`endedTasksLine`). */
   #endedLine(): string | undefined {
     try {
-      return endedTasksLine(this.#host.endedTasks?.() ?? [], this.#host.now());
+      const ended = this.#host.endedTasks?.() ?? [];
+      const now = this.#host.now();
+      this.#host.tasksTold?.(endedLately(ended, now).flatMap(({ id }) => (id === undefined ? [] : [id])));
+      return endedTasksLine(ended, now);
     } catch (error) {
       this.#host.failed?.(error);
       return undefined;

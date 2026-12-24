@@ -230,7 +230,7 @@ describe("the billing calls bound to a session", () => {
     expect(owner).toMatch(/companionLogin\.state === "kept" \? companionCore\?\.tokens\(\) : undefined/);
     expect(owner).toMatch(/billingApi\(billingTokens, new BillingClient\(/);
     // the memo's inputs are the session sources themselves and the install's own fetch, so a new render with the same sessions keeps the same client
-    expect(owner).toMatch(/\}, \[isCompanion, isSignedIn, sessions, companionTokens, endpoints, send\]\);/);
+    expect(owner).toMatch(/\}, \[isPinned, isCompanion, isSignedIn, sessions, companionTokens, endpoints, send\]\);/);
     expect(owner).not.toMatch(/isSignedIn && !isCompanion && endpoints\.ok/);
   });
 });

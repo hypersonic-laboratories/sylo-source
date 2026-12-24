@@ -204,6 +204,11 @@ export class JournalDesk {
     }
   }
 
+  /** A request or a question of the person's went out to a contact: who and which, never its words (the commands spec, rule 280). */
+  sentToContact(kind: "request" | "ask", name: string | undefined): void {
+    this.write({ kind: "connector.shared", p: { what: kind === "ask" ? "a question" : "a request", ...(name === undefined ? {} : { who: name }) } });
+  }
+
   /** A run started (rule 316): its own title and emoji are the things of a model's making an entry holds. */
   runStarted(run: { readonly runId: string; readonly title: string; readonly emoji?: string | undefined; readonly thread?: string | undefined }): void {
     const emoji = run.emoji !== undefined && isTaskEmoji(run.emoji) ? run.emoji : undefined;

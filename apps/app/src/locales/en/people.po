@@ -24,10 +24,6 @@ msgid "{name} accepted"
 msgstr "{name} accepted"
 
 #: src/features/people/invite-words.ts
-msgid "{name} can now see your card, and you can see theirs."
-msgstr "{name} can now see your card, and you can see theirs."
-
-#: src/features/people/invite-words.ts
 msgid "{name} invited you"
 msgstr "{name} invited you"
 
@@ -250,6 +246,10 @@ msgid "Hide photo"
 msgstr "Hide photo"
 
 #: src/features/people/invite-words.ts
+msgid "How do you know {name}?"
+msgstr "How do you know {name}?"
+
+#: src/features/people/invite-words.ts
 msgid "How you know {name}"
 msgstr "How you know {name}"
 
@@ -277,10 +277,6 @@ msgstr "Invites are accepted in the Sylo app on your phone. Open this link there
 #: src/features/people/InviteLinkScreen.tsx
 msgid "Invites are coming"
 msgstr "Invites are coming"
-
-#: src/features/people/invite-words.ts
-msgid "Is {name} family?"
-msgstr "Is {name} family?"
 
 #: src/features/people/page-link-words.ts
 msgid "Is this the {name} on your {page} page?"
@@ -1012,6 +1008,10 @@ msgid "You and {name} are connected"
 msgstr "You and {name} are connected"
 
 #: src/features/people/invite-words.ts
+msgid "You and {name} can now see each other’s cards."
+msgstr "You and {name} can now see each other’s cards."
+
+#: src/features/people/invite-words.ts
 msgid "You can’t accept invites right now."
 msgstr "You can’t accept invites right now."
 
@@ -1034,6 +1034,10 @@ msgstr "You haven’t made a card yet"
 #: src/features/people/invite-words.ts
 msgid "You’re already connected to {name}"
 msgstr "You’re already connected to {name}"
+
+#: src/features/people/invite-words.ts
+msgid "You’re connected"
+msgstr "You’re connected"
 
 #: src/features/people/invite-words.ts
 #: src/features/people/people-words.ts

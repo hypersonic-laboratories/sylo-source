@@ -642,6 +642,8 @@ pub struct OpenedItem {
     pub exp: u64,
     /// Its body, wiped when dropped.
     pub body: Zeroizing<Vec<u8>>,
+    /// The signed item itself, byte for byte (rule 351), wiped when dropped: what the receiver keeps, and what [`check_peer_item`] reads.
+    pub item: Zeroizing<Vec<u8>>,
 }
 
 impl fmt::Debug for OpenedItem {
@@ -736,6 +738,7 @@ pub(crate) fn open_item_with(recipient: &Recipient, envelope: &[u8], opening: &O
         at: u64_of(item, "at")?,
         exp,
         body: Zeroizing::new(bytes_of(item, "body")?.to_vec()),
+        item: opened.plaintext,
     })
 }
 

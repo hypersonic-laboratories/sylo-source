@@ -35,10 +35,11 @@ import {
   madeSongs,
   playlistSongs,
   searchSongs,
+  UNKNOWN_KEY,
   unknownAlbum,
   unknownArtist,
 } from "./model";
-import { Art, Bar, Control, Empty, SongRow, sym, useMadeBy } from "./parts";
+import { Bar, Control, Empty, SongArt, SongRow, sym, useMadeBy } from "./parts";
 import { playSongs, usePlayer } from "./play";
 import { recent } from "./recent";
 import { albumCount, loadWords, retries, songCount } from "./words";
@@ -208,6 +209,7 @@ export function LibraryScreen() {
         <TileRow
           title={item.album.title === "" ? unknownAlbum() : item.album.title}
           line={`${item.album.artist === "" ? "" : `${item.album.artist} · `}${songCount(item.album.songs.length)}`}
+          cover={item.album.key === UNKNOWN_KEY ? undefined : item.album.songs.find((song) => song.art !== undefined)}
           onPress={() => open(albumHref(item.album))}
         />
       );
@@ -271,12 +273,15 @@ export function LibraryScreen() {
 export function TileRow({
   title,
   line,
+  cover,
   onPress,
   round = false,
   add = false,
 }: {
   title: string;
   line: string;
+  /** The song whose cover stands for the row's. */
+  cover?: MusicTrack | undefined;
   onPress: () => void;
   round?: boolean;
   add?: boolean;
@@ -295,7 +300,7 @@ export function TileRow({
           <SymbolView name={sym("plus", "add")} size={20} tintColor={colors.accent.solid} />
         </View>
       ) : (
-        <Art title={title} size={48} round={round ? radius.full : radius.tile} />
+        <SongArt song={cover} title={title} size={48} round={round ? radius.full : radius.tile} />
       )}
       <View style={styles.words}>
         <Text variant="body" numberOfLines={1}>

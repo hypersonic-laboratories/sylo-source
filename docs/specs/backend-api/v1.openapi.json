@@ -12161,34 +12161,49 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "kind": {
-                    "type": "string",
-                    "enum": ["message", "card", "task"]
-                  },
-                  "notice": {
+                "oneOf": [
+                  {
                     "type": "object",
                     "properties": {
-                      "id": {
+                      "kind": {
                         "type": "string",
-                        "minLength": 22,
-                        "maxLength": 22,
-                        "pattern": "^[A-Za-z0-9_-]*$"
+                        "enum": ["message", "card", "task"]
                       },
-                      "envelope": {
-                        "type": "string",
-                        "minLength": 2,
-                        "maxLength": 3072,
-                        "pattern": "^[A-Za-z0-9_-]*$"
+                      "notice": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 22,
+                            "maxLength": 22,
+                            "pattern": "^[A-Za-z0-9_-]*$"
+                          },
+                          "envelope": {
+                            "type": "string",
+                            "minLength": 2,
+                            "maxLength": 3072,
+                            "pattern": "^[A-Za-z0-9_-]*$"
+                          }
+                        },
+                        "required": ["id", "envelope"],
+                        "additionalProperties": false
                       }
                     },
-                    "required": ["id", "envelope"],
+                    "required": ["kind"],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "people"
+                      }
+                    },
+                    "required": ["kind"],
                     "additionalProperties": false
                   }
-                },
-                "required": ["kind"],
-                "additionalProperties": false
+                ]
               }
             }
           }

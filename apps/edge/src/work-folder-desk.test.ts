@@ -20,6 +20,7 @@ function deskWith(over: Partial<WorkFolderHost> = {}): WorkFolderDesk {
     keepsWork: () => true,
     sensitiveWork: () => false,
     historyFloor: () => 0,
+    handedBack: () => undefined,
     threadOfRun: async () => ({ thread: undefined }),
     liveRun: () => undefined,
     later: () => undefined,

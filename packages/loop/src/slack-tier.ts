@@ -34,6 +34,12 @@ const NEVER: readonly string[] = [
   "details add",
   "details list",
   "details remove",
+  // Contacts and people: a list of who they are linked with, what those people wrote, and words sent to one in the person's name.
+  "people ask",
+  "people inbox",
+  "people list",
+  "people tell",
+  "people withdraw",
   // Code and the person's machines: starting or steering Code, running code, driving the Mac. `mac *` is all never: it reads their mail, messages, files and contacts
   // off their machine, which is neither a stored-data read the channel may make nor one a DM needs from Slack.
   "computer run",

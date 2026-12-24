@@ -392,11 +392,14 @@ describe("the package", () => {
         id,
       );
       sql.exec("INSERT INTO peer_waits (account, step, until, shortest) VALUES (?, 1, 2, 3)", filled(mark));
+      sql.exec("INSERT INTO peer_withdrawn (sender, id, exp) VALUES (?, ?, ?)", filled(mark), id, mark);
+      sql.exec("INSERT INTO peer_forgotten (account, how, at) VALUES (?, 'close', ?)", filled(mark), mark);
       storage.kv.put("peers.self", { at: mark, restricted: false, termsOk: true, testPeers: [`pair-${mark}`] });
       storage.kv.put("peers.totals", { day, items: mark });
       storage.kv.put("peers.reach", { day, items: mark, calls: mark });
       storage.kv.put("peers.not_opened", mark);
       storage.kv.put("peers.rotations", mark);
+      storage.kv.put("peers.unlinked", true);
     };
     const read = (storage: DurableObjectStorage): unknown[] => [
       ...PEER_TABLES.map((table) => storage.sql.exec(`SELECT * FROM ${table}`).toArray()),
@@ -417,6 +420,8 @@ describe("the package", () => {
         // it: nothing a package holds is taken.
         expect(dump(storage)).not.toEqual(whole);
         expect(read(storage)).toEqual(own);
+        // But that no list holds a card's id: the lists that came in may, so they are looked at again.
+        expect(storage.kv.get("peers.unlinked")).toBeUndefined();
       },
       { empty: true },
     );

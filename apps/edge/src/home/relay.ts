@@ -46,6 +46,7 @@ import {
   MAX_MAILBOX_ITEMS,
   MAX_NUMBER,
   MOVE_MINOR,
+  PEER_BY_MINOR,
   PEERS_MINOR,
   type PeerToHomeFrame,
   type PeerToRelayFrame,
@@ -631,7 +632,7 @@ export class Relay {
     if (tunnel === undefined || (tunnelOf(tunnel)?.minor ?? 0) < PEERS_MINOR) {
       return false;
     }
-    this.#toHome(tunnel, frame);
+    this.#toHome(tunnel, spokenAt(frame, tunnelOf(tunnel)?.minor ?? 0));
     return true;
   }
 
@@ -1942,4 +1943,13 @@ function addAsideColumn(sql: SqlStorage): void {
   if (!columns.includes("aside")) {
     sql.exec("ALTER TABLE relay_mailbox ADD COLUMN aside INTEGER NOT NULL DEFAULT 0");
   }
+}
+
+/** A frame of the route as a tunnel of `minor` reads it: before `PEER_BY_MINOR` the relay doesn't say which answers to a put are its own. */
+function spokenAt(frame: PeerToHomeFrame, minor: number): PeerToHomeFrame {
+  if (frame.type !== "peer_put_result" || minor >= PEER_BY_MINOR) {
+    return frame;
+  }
+  const { by: _by, ...before } = frame;
+  return before;
 }

@@ -19,14 +19,20 @@ One desk owns the library and the making; the app and the commands are two doors
 
 A song is a file of the person's Drive (`audio/*`): uploaded ones in `Music`, made ones in `Music/Made by your Sylo`, kept by the Files desk and counted in the person's Drive storage. Each song has a `track` record
 under `files` whose id is its file's (title, artist, album, year, genre, length, source, favourite, plays and, for a made song, the request that made it); each playlist is a `playlist` record. They are sealed with
-the keys of that scope, so the object's rows and the backend see only kind, id, version, size and time. Artists and albums are not records: a device groups tracks by `albumArtist` or else `artist` and `album`.
+the keys of that scope, so the object's rows and the backend see only kind, id, version, size and time. Their copies wait in the outbox for an intent naming `files`, and
+hold up nothing of the conversation's (backend API spec, rule 40). Artists and albums are not records: a device groups tracks by `albumArtist` or else `artist` and `album`.
 A library holds 5000 songs and 500 playlists. Tags are read on the server once, when a track is added, by `packages/domain/src/music/tags.ts` (ID3, MP4, FLAC; bounded, total, cleaned; it never throws).
 
 **Consistency with Files.** `FilesDesk` has one hook, `fileGone(id, why)` (`trashed`, `restored`, `deleted`), called on every path that sends `file_gone`. A trashed or deleted file's track leaves the library and
 every playlist, and a restore brings it back from the kept record. "Remove from Music" deletes the track and leaves the file.
 
-**Art.** A track has an `art` member (a thumbnail reference of Files), and in this version it stays empty: the tag reader finds a song's embedded cover and nothing turns it into a thumbnail, so the app draws
-its own picture for every song. This is a known gap, not a bug; the member and its schema are in place.
+**Art.** A track's `art` is the reference of its file's thumbnail, made of the cover the song's tags hold (JPEG or PNG, at most 1 MiB, inside the first or last MiB of the file). After an add is answered the desk goes over the songs still due
+(`music-covers` in object storage: ids only, so a restart goes on), one at a time: it asks Files whether a cover could be kept now (`FilesDesk.coverRoom`), opens the file, has the image engine (`Services.images`) make the picture a still WebP of at most 512 pixels and 48 KiB with no
+metadata (`makeCoverImage`), keeps that as the file's thumbnail (`FilesDesk.keepCover`, sealed under `files`), names it on the track and tells the devices. The tag's own bytes are never kept or sent. Each transform asks the account's
+day and is booked under `music`. A song with no cover, or one the engine can't read, is looked in once. While the Drive or the day has no room, or no key is held, the pass stops and goes on at the next read of the library; a song that cannot be
+done for a reason of its own (its file waits for a key, keeping it failed) goes behind the others and is tried again after them. A made cover that is not kept yet waits sealed in object storage (`music-cover:<id>`, under `files`), so a song is
+paid for once; it goes when the cover is kept, and at once when the song leaves the library or is trashed or its file moves into Locked (`fileGone`), so a locked file's picture is not left under a key your Sylo holds. One made of contents the file no longer
+holds goes too, and the song is looked in again, as is a song whose file comes out of Locked. A library from before covers were read has no such row, and its first read puts every song in it. A song your Sylo made has no cover.
 
 ## Making a song
 
@@ -86,6 +92,6 @@ and a store build carries no background-audio declaration and no Music code. The
 
 ## On the device
 
-Phones play through one `AudioPlayer` owned outside any screen, with a patch to expo-audio that adds next and previous to the lock screen behind a new option (voice playback is unchanged). Android 13 and later draw the card's buttons from the session's standard previous and next actions, which media3 drops when a button preference holds their slot, so the patch sets no buttons and the session's four track commands advertise the actions. A song with no picture of its own gets a generated 320 px cover (its title's hue, the screens' tile with a note), drawn by the player when that song starts and written once per hue to the cache. The app holds a window of
+Phones play through one `AudioPlayer` owned outside any screen, with a patch to expo-audio that adds next and previous to the lock screen behind a new option (voice playback is unchanged). Android 13 and later draw the card's buttons from the session's standard previous and next actions, which media3 drops when a button preference holds their slot, so the patch sets no buttons and the session's four track commands advertise the actions. A song's own cover is read as the Library's thumbnails are (`apps/app/src/apps/music/covers.ts`), for the rows on screen and for the songs the player holds ahead; it is drawn in the rows, the album's tile, Now Playing and the global player, and given to the lock screen (on a phone as one file in the cache beside the held songs, deleted with the next song), also when it arrives after its song started. A song with no picture of its own gets a generated 320 px cover (its title's hue, the screens' tile with a note), drawn by the player when that song starts and written once per hue to the cache. The app holds a window of
 songs ahead of the playing one (60 minutes or 12 songs, 150 MiB on a phone and 64 MiB on the web), because it lets its connection go in the background; a locked phone plays what it holds, about an hour, and then stops
 saying "Open Sylo to keep listening". Background audio is switched on only in testing builds. Plays are batched into one `music_played` frame about every 5 minutes. The web build uses the browser's media session.

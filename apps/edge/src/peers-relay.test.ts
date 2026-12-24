@@ -13,7 +13,7 @@ import type { PeerAnswer } from "./peer-store.ts";
 import { fitLine, HAND_EVERY_MS, HANDED_AT_ONCE, HOME_ASKS_WAITING, PeersDesk, type PeersHost, snapshotParts } from "./peers.ts";
 import { syloStub } from "./sylo.ts";
 import { SyloKeys } from "./sylo-keys.ts";
-import { PeerPerson, testBuild } from "./test-peers.ts";
+import { noLists, PeerPerson, testBuild } from "./test-peers.ts";
 
 const b64 = encodeBase64url;
 /** Each person's card of their current epoch, made once: a card made again carries another time, and is another card. */
@@ -116,8 +116,14 @@ async function relay<T>(account: Uint8Array, heads: readonly Uint8Array[], run: 
       rekey: () => undefined,
       waiting: () => undefined,
       wake: () => undefined,
+      tellCards: () => undefined,
+      lists: noLists,
+      newestSeq: async () => 0,
+      sent: () => undefined,
+      owesRecords: () => false,
       changed: () => undefined,
       came: () => undefined,
+      alert: () => undefined,
       tunnel: {
         open: () => (rig.tunnel.open ? rig.tunnel.id : undefined),
         toHome: (frame) => {
@@ -248,6 +254,8 @@ describe.skipIf(testBuild() === undefined)("a relay's peer line", { timeout: 300
   it("answers peer_ready with rule 42's steps 1 to 3 and what it holds, and makes a peer_put's call as its own account only", async () => {
     const [ben, xia, zed] = [await PeerPerson.make(), await PeerPerson.make(), await PeerPerson.make()];
     await relay(ben.account, ben.person.heads, async (rig) => {
+      // From the next noon: the minutes that pass below stay in one UTC day, which is what the reach counts by.
+      rig.clock.now = Math.ceil(rig.clock.now / DAY - 0.5) * DAY + 12 * HOUR;
       rig.tunnel.open = true;
       const ready = async (to: PeerPerson): Promise<unknown> => {
         await rig.desk.fromHome({ type: "peer_ready", id: 1, to: to.id });
@@ -292,16 +300,17 @@ describe.skipIf(testBuild() === undefined)("a relay's peer line", { timeout: 300
       };
       // An envelope that names another sender, or another receiver than asked: refused, uncounted, and no call.
       const other = ben.seal({ to: xia.account, card: cardOf(xia), from: zed.account });
-      expect(await put(xia, other)).toEqual({ type: "peer_put_result", id: 2, answer: "refused", code: "bad_envelope" });
+      expect(await put(xia, other)).toEqual({ type: "peer_put_result", id: 2, answer: "refused", by: "relay", code: "bad_envelope" });
       const toXia = ben.seal({ to: xia.account, card: cardOf(xia) });
       // Another receiver than the envelope names: refused. And a receiver with no pin on the relay's list: `no_contact`, as a cloud Sylo's send says.
       expect(await put(xia, ben.seal({ to: zed.account, card: cardOf(zed) }))).toEqual({
         type: "peer_put_result",
         id: 2,
         answer: "refused",
+        by: "relay",
         code: "bad_envelope",
       });
-      expect(await put(zed, toXia)).toEqual({ type: "peer_put_result", id: 2, answer: "refused", code: "no_contact" });
+      expect(await put(zed, toXia)).toEqual({ type: "peer_put_result", id: 2, answer: "refused", by: "relay", code: "no_contact" });
       expect(rig.calls).toEqual([]);
       // The call is made as the relay's own account, never a value the runtime names; a new id counts once toward the reach, each call once.
       expect(await put(xia, toXia)).toEqual({ type: "peer_put_result", id: 2, answer: "held" });
@@ -321,19 +330,20 @@ describe.skipIf(testBuild() === undefined)("a relay's peer line", { timeout: 300
         type: "peer_put_result",
         id: 2,
         answer: "refused",
+        by: "relay",
         code: "reach_limit",
       });
       // The same id as before is no new item: it is one more call.
       expect(await put(xia, toXia)).toEqual({ type: "peer_put_result", id: 2, answer: "held" });
       rig.storage.kv.put("peers.reach", { day, items: 1, calls: 600 });
       expect(await ready(xia)).toEqual({ type: "peer_card", id: 1, code: "send_limit" });
-      expect(await put(xia, toXia)).toEqual({ type: "peer_put_result", id: 2, answer: "busy", code: "send_limit" });
+      expect(await put(xia, toXia)).toEqual({ type: "peer_put_result", id: 2, answer: "busy", by: "relay", code: "send_limit" });
 
       // Production refuses the route, at `peer_ready`, at `peer_put` and at `peerPut`, before anything is read.
       rig.production = true;
       const calls = rig.calls.length;
       expect(await ready(xia)).toEqual({ type: "peer_card", id: 1, code: "not_available" });
-      expect(await put(xia, toXia)).toEqual({ type: "peer_put_result", id: 2, answer: "refused", code: "not_available" });
+      expect(await put(xia, toXia)).toEqual({ type: "peer_put_result", id: 2, answer: "refused", by: "relay", code: "not_available" });
       expect(await rig.desk.put(xia.account, xia.seal({ to: ben.account, card: cardOf(ben) }))).toEqual({ answer: "refused", code: "not_available" });
       expect(rig.calls).toHaveLength(calls);
     });
@@ -372,7 +382,7 @@ describe.skipIf(testBuild() === undefined)("a relay's peer line", { timeout: 300
       await told(rig, ben, xia);
       const item = b64(ben.seal({ to: xia.account, card: cardOf(xia) }));
       await rig.desk.fromHome({ type: "peer_put", id: 3, to: xia.id, item });
-      expect(taken(rig, "peer_put_result")).toEqual([{ type: "peer_put_result", id: 3, answer: "refused", code: "restricted" }]);
+      expect(taken(rig, "peer_put_result")).toEqual([{ type: "peer_put_result", id: 3, answer: "refused", by: "relay", code: "restricted" }]);
       expect(rig.calls).toEqual([]);
       expect(rig.storage.kv.get("peers.reach")).toBeUndefined();
       // Its standing read again and good: the same put goes out, counted.
@@ -697,6 +707,38 @@ describe.skipIf(testBuild() === undefined)("a relay's contacts, admitted for hel
     ids: rig.storage.sql.exec("SELECT exp, held, kept FROM peer_seen WHERE sender = ? ORDER BY seq", who.account.slice().buffer).toArray(),
   });
 
+  it("holds one sender to 270 items and 6553600 bytes, a contact and a blocked one alike", async () => {
+    const [ben, xia] = [await PeerPerson.make(), await PeerPerson.make()];
+    for (const blocked of [false, true]) {
+      await relay(ben.account, ben.person.heads, async (rig) => {
+        rig.self.card = cardOf(ben);
+        rig.self.blocks = blocked ? [xia.id] : [];
+        await rig.desk.activate();
+        await told(rig, ben, xia);
+        const item = xia.seal({ to: ben.account, card: cardOf(ben), at: rig.clock.now });
+        const put = async () => (await rig.desk.put(xia.account, xia.seal({ to: ben.account, card: cardOf(ben), at: rig.clock.now }))).answer;
+        const hold = (items: number, bytes: number): void => {
+          rig.storage.sql.exec("DELETE FROM peer_seen");
+          rig.storage.sql.exec(
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?) INSERT INTO peer_seen (sender, id, exp, kid, held, kept, charged, size) SELECT ?, randomblob(16), ?, x'00', 1, 0, ?, iif(i = 1, ?, 0) FROM n",
+            items,
+            xia.account.slice().buffer,
+            rig.clock.now + DAY,
+            blocked ? 0 : 1,
+            bytes,
+          );
+        };
+        hold(269, 0);
+        expect([await put(), await put()]).toEqual(["held", "busy"]);
+        hold(1, 6_553_600 - item.length);
+        expect([await put(), await put()]).toEqual(["held", "busy"]);
+        hold(1, 6_553_600 - item.length + 1);
+        expect(await put()).toBe("busy");
+        expect(stored(rig, xia)).toBe(blocked ? 0 : 2);
+      });
+    }
+  });
+
   it("stores and hands on a contact's hello that no test pair names, and none once it is moved, blocked or removed, answering alike", async () => {
     const [ben, xia, yan] = [await PeerPerson.make(), await PeerPerson.make(), await PeerPerson.make()];
     await relay(ben.account, ben.person.heads, async (rig) => {
@@ -872,7 +914,15 @@ describe.skipIf(testBuild() === undefined)(
         for (const step of made.steps) {
           switch (step.do) {
             case "put": {
-              const envelope = people[step.who].seal({ to: ben.account, card: cardOf(ben), id: step.id, at: rig.clock.now, exp: rig.clock.now + step.life });
+              const envelope = people[step.who].seal({
+                to: ben.account,
+                card: cardOf(ben),
+                id: step.id,
+                // A quarter of the items are near the longest there may be: a relay counts the bytes alike for every sender.
+                body: new Uint8Array((step.id[0] ?? 0) < 64 ? 60_000 : 0),
+                at: rig.clock.now,
+                exp: rig.clock.now + step.life,
+              });
               const answer = await rig.desk.put(people[step.who].account, envelope);
               said.push(`${step.who} ${answer.answer}`);
               break;
@@ -919,7 +969,7 @@ describe.skipIf(testBuild() === undefined)(
           said: said.filter((each) => each.startsWith("x ")),
           held,
           row: rig.storage.sql.exec("SELECT calls, day, items, heard FROM peer_senders WHERE account = ?", sender).toArray(),
-          ids: rig.storage.sql.exec("SELECT hex(id) AS id, exp, held, kept FROM peer_seen WHERE sender = ? ORDER BY id", sender).toArray(),
+          ids: rig.storage.sql.exec("SELECT hex(id) AS id, exp, held, kept, size FROM peer_seen WHERE sender = ? ORDER BY id", sender).toArray(),
         };
       });
     }

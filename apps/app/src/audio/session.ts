@@ -13,7 +13,7 @@ import { useSession } from "@/session/session";
 import { createMusicEngine, type MusicEngine } from "./engine";
 import { heldPreviews } from "./items";
 import { useAudioNow } from "./now-playing";
-import type { MusicTrack, TrackSource } from "./types";
+import type { MusicTrack, SongCovers, TrackSource } from "./types";
 
 const source: TrackSource = {
   async fetch(track: MusicTrack): Promise<Uint8Array> {
@@ -44,6 +44,13 @@ export const setPlaysSink = (sink: (ids: readonly string[]) => Promise<void>): v
 
 let engine: MusicEngine | undefined;
 
+/** The songs' own covers; Music sets it when it loads, before or after the player is made. */
+let covers: SongCovers | undefined;
+export const setSongCovers = (from: SongCovers): void => {
+  covers = from;
+  engine?.showCovers(from);
+};
+
 export function audioSession(): MusicEngine {
   if (engine) {
     return engine;
@@ -71,6 +78,9 @@ export function audioSession(): MusicEngine {
     }
   });
   engine = made;
+  if (covers !== undefined) {
+    made.showCovers(covers);
+  }
   return made;
 }
 

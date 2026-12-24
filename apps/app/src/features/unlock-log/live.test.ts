@@ -157,6 +157,8 @@ function account() {
   /** What the backend was asked: the `after` of each page of the log it served. */
   const served = { asked: [] as number[], isDown: false, failAfter: undefined as number | undefined, hasDevice: true };
   let refuseChain: string | undefined;
+  /** An entry's checkpoint by a key no head lists any more, which shows a fork until that key is set aside. */
+  let forkBy: Uint8Array | undefined;
   let uniq = 0;
 
   const reader: LogReader = {
@@ -182,6 +184,9 @@ function account() {
     pinSigned: (pin) => ({ signed: text(pin.by) === "key-this", current: true }),
     verify: (input) => {
       if (refuseChain !== undefined) return { ok: false, code: refuseChain };
+      if (forkBy !== undefined && !input.dismissed.some((kid) => text(kid) === "key-gone")) {
+        return { ok: false, code: "log_fork", fork: { seq: 1, held: hashOf(1), served: hashOf(2), pin: { entry: 2, by: forkBy, current: false } } };
+      }
       const last = input.entries.at(-1);
       return { ok: true, pin: last === undefined ? null : { seq: last.seq, hash: hashOf(last.seq) } };
     },
@@ -224,7 +229,8 @@ function account() {
       if (receipt === undefined || badReceipts.has(receipt.name)) return { ok: false, code: "bad_signature" };
       return { ok: true, id: idOf(receipt.name), seq: receipt.seq };
     },
-    keyHistory: () => undefined,
+    keyHistory: (kid) =>
+      text(kid) === "key-gone" ? { device: MAC_DEVICE, current: false, deviceListed: false, unlisted: { seq: 3, at: NOW - DAY } } : undefined,
   };
 
   const fetch = async (url: string): Promise<Response> => {
@@ -320,6 +326,10 @@ function account() {
     },
     /** Any entry, sealed as given. */
     append,
+    /** The log forks from what a device since removed had checked. */
+    fork: () => {
+      forkBy = bytes("key-gone");
+    },
     refuseChain: (code: string | undefined) => {
       refuseChain = code;
     },
@@ -694,6 +704,44 @@ describe("the Unlock Log, as a signed-in build reads it", () => {
     world.refuseChain(undefined);
     await halfMinute(world);
     expect(seqs(shown().view)).toEqual([1]);
+  });
+
+  test("a fork shows what was found, its two hashes and, for a key no longer listed, the control that sets it aside and shows the rest of the log", async () => {
+    const world = account();
+    world.opened(world.session("s"), 1);
+    world.fork();
+    open(world);
+    await settle(world);
+    const { fork } = listed(shown().view).summary;
+    expect(fork?.lines).toEqual([
+      "Entry 1: this device holds one hash for it, and your log now gives another.",
+      "Entry 2 shows it: it carries a checkpoint signed by a key of a device no longer on your account.",
+      expect.stringMatching(/^That device was removed from your account on /),
+    ]);
+    expect(fork?.facts.map((fact) => fact.lines[0])).toEqual([encodeBase64url(hashOf(1)), encodeBase64url(hashOf(2))]);
+    expect(fork?.setAside?.key).toBe(encodeBase64url(bytes("key-gone")));
+    // nothing sets it aside but the person: every read after it fails the same way
+    await halfMinute(world);
+    expect(seqs(shown().view)).toEqual([]);
+
+    // a try that didn't take says so, and the next clears it
+    const setAside = vi.spyOn(world.core, "setAside").mockRejectedValueOnce(new Error("no store"));
+    await shown().setAside();
+    expect(shown()).toMatchObject({ didSetAsideFail: true, isSettingAside: false });
+    expect(seqs(shown().view)).toEqual([]);
+    const going = shown().setAside();
+    expect(shown()).toMatchObject({ didSetAsideFail: false, isSettingAside: true });
+    await shown().setAside();
+    await going;
+    expect(setAside).toHaveBeenCalledTimes(2);
+    expect(seqs(shown().view)).toEqual([2, 1]);
+    expect(listed(shown().view).summary.fork).toBeUndefined();
+    expect(shown().isSettingAside).toBe(false);
+    // what was done stays on screen, now and at every later read
+    const aside = { key: "aside-0", text: "You set one key's checkpoints aside on this device, so they no longer count here.", tone: "plain" };
+    expect(listed(shown().view).summary.lines).toContainEqual(aside);
+    await halfMinute(world);
+    expect(listed(shown().view).summary.lines).toContainEqual(aside);
   });
 
   test("a log that fails its check after a read that passed keeps nothing of that read's checks", async () => {

@@ -8,7 +8,7 @@ import type { StreamFn } from "@sylo/loop/agent-run";
 import { firstAsked, type ScriptedModel, scriptedModel, textOf } from "@sylo/loop/testing";
 import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import { decodeFromSylo, encodeFromBox, type FromSyloFrame } from "@sylo/protocol/box/frames";
-import { BOX_PORT, boxOps, COMPUTER_MINOR, COMPUTER_RECEIVED_MINOR, START_ENV } from "@sylo/protocol/box/ops";
+import { BOX_PORT, boxOps, COMPUTER_EDIT_MINOR, COMPUTER_MINOR, COMPUTER_RECEIVED_MINOR, START_ENV } from "@sylo/protocol/box/ops";
 import { BROWSER_VIEW_MINOR, type ClientFrame, type ServerFrame } from "@sylo/protocol/client/frames";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SERVER_MINOR, syloStub } from "../sylo.ts";
@@ -86,6 +86,8 @@ class FakeBroker {
         return encodeBase64url(new TextEncoder().encode(`${printing.printed ?? PRINTED}\n`));
       case "computer_files":
         return JSON.stringify({ files: [{ path: "sum.txt", size: 12 }], more: 0 });
+      case "computer_put":
+        return call.args.before === undefined ? "{}" : '{"found":1}';
       case "computer_file":
         return JSON.stringify({ size: new TextEncoder().encode(coding.file).length, parts: 1 });
       case "computer_take":
@@ -381,15 +383,13 @@ describe("sylo computer in the person's box", () => {
         { text: ["It is built."] },
       ]);
       use(task);
-      const { box, device, person } = await setUp(COMPUTER_MINOR, SERVER_MINOR);
+      const { box, device, person } = await setUp(COMPUTER_EDIT_MINOR, SERVER_MINOR);
       device.send({ type: "send", clientMessageId: "m-1", text: "Make me a page" });
       await ended(device);
 
       const [broker] = box.brokers;
       expect(broker?.ops().filter((op) => op !== "health")).toEqual([
         "computer_put",
-        "computer_file",
-        "computer_take",
         "computer_put",
         "computer_file",
         "computer_take",
@@ -399,10 +399,9 @@ describe("sylo computer in the person's box", () => {
       const put = broker?.calls.find((call) => call.op === "computer_put");
       expect(put?.args).toMatchObject({ name: "app/index.html", part: 1, parts: 1, size: 17 });
       expect(new TextDecoder().decode(decodeBase64url(String(put?.args.data)))).toBe("<h1>Tidepool</h1>");
-      // edit takes the file and puts it back whole with the one change, as write does
+      // the box makes the edit: only the words of it are sent, and nothing of the file is taken for it
       const puts = broker?.calls.filter((call) => call.op === "computer_put") ?? [];
-      expect(puts[1]?.args).toMatchObject({ name: "app/index.html", part: 1, parts: 1 });
-      expect(new TextDecoder().decode(decodeBase64url(String(puts[1]?.args.data)))).toBe(`<h1>Tide pool</h1>\nSet-Cookie: ${cookie}; Path=/`);
+      expect(puts[1]?.args).toEqual({ name: "app/index.html", before: "Tidepool", after: "Tide pool" });
       expect(broker?.calls.filter((call) => call.op === "computer_run").at(-1)?.args).toMatchObject({ background: "yes", language: "shell" });
 
       expect(unfenced(resultsOf(task, 1).at(-1) ?? "")).toBe("Wrote 17 bytes to ~/Sylo/app/index.html.");
@@ -415,7 +414,9 @@ describe("sylo computer in the person's box", () => {
       const steps = device.arrivals.flatMap(({ frame }) => (frame.type === "run_step" && frame.call !== undefined ? [frame] : []));
       expect(steps.map((step) => step.call).join("\n")).toContain("sylo computer write --path app/index.html");
       expect(steps.some((step) => step.call?.startsWith("sylo computer read") && step.result?.includes("[a secret, hidden]"))).toBe(true);
-      expect(steps.some((step) => step.call?.startsWith("sylo computer exec") && step.result?.includes("[a secret, hidden]"))).toBe(true);
+      // a step keeps only a result's beginning, which ends before the hidden line here
+      expect(steps.some((step) => step.call?.startsWith("sylo computer exec") && step.result !== undefined)).toBe(true);
+      expect(resultsOf(task, 4).at(-1)).toContain("[a secret, hidden]");
       for (const seen of [read, resultsOf(task, 4).at(-1) ?? "", JSON.stringify(steps), logged.join("\n"), await storageOf(person.name)]) {
         expect(seen).not.toContain(cookie);
       }

@@ -32,6 +32,7 @@ const ALLOWED: ReadonlyMap<string, string> = new Map([
   ["packages/loop/src/sensitive.ts:TOPIC_WORDS", "a table of topic words, built once from literals"],
   ["packages/loop/src/account-ids.ts:COMMON_WORDS", "a table of common words that are also names, built once from literals"],
   ["packages/loop/src/same-job.ts:PLAIN", "a table of filler words, built once from literals"],
+  ["packages/loop/src/typed-secret.ts:TALK_WORDS", "a table of a sentence's ordinary words, built once from literals"],
   ["packages/loop/src/attachment-extract-pdf-text.ts:OPERATORS", "a table of the PDF operators, built once from literals"],
   ["packages/loop/src/attachment-extract-office.ts:WORD_RULES", "a table of document rules, built once from literals"],
   ["packages/loop/src/attachment-extract-office.ts:STRINGS_RULES", "a table of document rules, built once from literals"],

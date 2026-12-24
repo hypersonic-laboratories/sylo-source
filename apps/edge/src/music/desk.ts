@@ -6,8 +6,11 @@ import { CommandError } from "@sylo/cli/command";
 import type { Files, Music, MusicEntry } from "@sylo/cli/context";
 import { foldForSearch } from "@sylo/cli/note-search";
 import { bytesSource, readTags } from "@sylo/domain/music/tags";
+import { makeCoverImage, transformCostOf } from "@sylo/loop/attachment-image";
+import { type ImageEngine, webpSize } from "@sylo/loop/feed-image-check";
 import { artifactTitle } from "@sylo/protocol/client/artifacts";
 import type { ServerFrame } from "@sylo/protocol/client/frames";
+import type { ThumbRef } from "@sylo/protocol/client/library-thumbs";
 import {
   MAX_ADD_TRACKS,
   MAX_PLAYLIST_TRACKS,
@@ -33,7 +36,7 @@ import {
 } from "@sylo/protocol/client/music";
 import type { Booker, PersonBooker, SpendLimit } from "../account-spend.ts";
 import type { ArtifactWork } from "../artifacts.ts";
-import type { FilesWork } from "../files/files-desk.ts";
+import type { FilesDesk, FilesWork } from "../files/files-desk.ts";
 import { type Log, logEvent } from "../log.ts";
 import { DayCap, type DayCapStore } from "../model/day-cap.ts";
 import {
@@ -48,6 +51,7 @@ import {
   musicCost,
 } from "../model/music-make.ts";
 import type { SpendGuard } from "../model/spend.ts";
+import type { RecordContext } from "../sealed-store.ts";
 import { sparksOf } from "../sparks.ts";
 import { filtered, inOrder, isNarrow, pageOf } from "./library.ts";
 import { newPlaylistId } from "./playlist-record.ts";
@@ -56,8 +60,8 @@ import { MusicStore, type MusicStoreHost, type TrackEntry, wirePlaylist, wireTra
 /** The work a song is made in: the books it is booked under, the Files work it is kept in. */
 export type MusicWork = Omit<ArtifactWork, "app"> & FilesWork & { readonly books: Booker | PersonBooker };
 
-/** The part of the person's Files the desk reaches: a work's own place in them, Trash, and ending a work's account of files kept. */
-export interface MusicFiles {
+/** The part of the person's Files the desk reaches: a work's own place in them, a song's cover beside its file, Trash, and ending a work's account of files kept. */
+export interface MusicFiles extends Pick<FilesDesk, "coverRoom" | "holdsNow" | "keepCover"> {
   filesFor(work: FilesWork): Files;
   trashFiles(ids: readonly string[]): Promise<boolean>;
   workEnded(key: string): void;
@@ -76,6 +80,12 @@ export interface MusicDeskHost extends MusicStoreHost {
   readonly ledger: MusicLedger;
   /** The person's own work's guards, for the app's frames, which have no turn. */
   readonly own: () => PersonBooker;
+  /** The engine a song's embedded cover is made small with; undefined where the place has none, and then no cover is looked for. */
+  readonly images: () => ImageEngine | undefined;
+  /** Keeps the object awake for work nobody waits on. */
+  readonly later: (work: Promise<void>) => void;
+  /** Reports a failure nobody waits on. */
+  readonly failed: (error: unknown) => void;
   readonly log?: Log;
   now(): number;
   broadcast(frame: ServerFrame): void;
@@ -119,6 +129,17 @@ export const FORGETS_PER_WAKE = 10;
 const MAX_ASKS = 256;
 const JOB_PREFIX = "music-job:";
 const DAY_KEY = "music-day";
+const COVERS_KEY = "music-covers";
+const COVER_PREFIX = "music-cover:";
+const coverKey = (id: string): string => `${COVER_PREFIX}${id}`;
+const coverContext = (id: string): RecordContext => ({ use: "record", scope: "files", kind: "track-cover", id, version: 1 });
+const DIGEST_BYTES = 32;
+
+/** A song's cover as the engine made it, and the digest of the file it was made of. */
+interface MadeCover {
+  readonly digest: Uint8Array;
+  readonly bytes: Uint8Array;
+}
 
 /** A job row: numbers, states and opaque provider ids only, so a restart finds a request and a wake finds the copies still to ask the service to delete. */
 interface JobRow {
@@ -226,6 +247,7 @@ export class MusicDesk {
   readonly #running = new Set<string>();
   /** The screen's `ask` for each request (its job once admitted), so a repeated ask makes nothing; the oldest is forgotten past the cap. */
   readonly #asks = new Map<string, { job: string | undefined; readonly controller: AbortController }>();
+  #covering = false as boolean;
 
   constructor(host: MusicDeskHost) {
     this.#host = host;
@@ -384,6 +406,9 @@ export class MusicDesk {
       ...("cursor" in page && page.cursor !== undefined ? { cursor: page.cursor } : {}),
       version: this.#store.version(),
     });
+    if (first) {
+      this.#findCovers();
+    }
   }
 
   /** Adds songs from the person's Files: each id is resolved through this object's own Files, so another person's id is `not_found`, and nothing is written for any until all are. */
@@ -426,6 +451,7 @@ export class MusicDesk {
     this.#log("music.library", { op: "add", count: entries.length });
     this.#tell(entries, again);
     this.#answer(socket, frame.opId);
+    this.#findCovers(entries.map((entry) => entry.id));
   }
 
   // The file digests of the songs already kept, by one read of the person's Files: a fresh file with one of them is the same song under another file id.
@@ -527,6 +553,9 @@ export class MusicDesk {
   // The tracks go, the playlists lose them, every device is told.
   #dropTracks(ids: readonly string[]): void {
     const gone = this.#store.removeTracks(ids);
+    for (const id of gone) {
+      this.#kv.delete(coverKey(id));
+    }
     if (gone.length === 0) {
       return;
     }
@@ -603,9 +632,19 @@ export class MusicDesk {
     }
   }
 
-  /** The Files desk's word that a file went to Trash, came back or was deleted: a track with no file is never listed, and a restore brings it back from the kept record. */
-  fileGone(id: string, why: "trashed" | "restored" | "deleted"): void {
-    if (!this.#store.has(id)) {
+  /**
+   * The Files desk's word that a file went to Trash, came back or was deleted: a track with no file is never listed, and a restore brings it back from the kept record. And that it
+   * moved into Locked or out: a cover still waiting for it goes at once, so a locked file's picture is not left under a key your Sylo holds.
+   */
+  fileGone(id: string, why: "trashed" | "restored" | "deleted" | "locked" | "unlocked"): void {
+    this.#kv.delete(coverKey(id));
+    if (!this.#store.has(id) || why === "locked") {
+      return;
+    }
+    if (why === "unlocked") {
+      if (this.#store.track(id) !== undefined) {
+        this.#findCovers([id]);
+      }
       return;
     }
     if (why === "deleted") {
@@ -617,6 +656,166 @@ export class MusicDesk {
       return;
     }
     this.#host.broadcast(why === "trashed" ? { type: "music_gone", tracks: [id] } : { type: "music_track", track: wireTrack(entry) });
+    if (why === "restored") {
+      this.#findCovers([id]);
+    }
+  }
+
+  // --- Covers: the picture a song's file holds, kept as that file's thumbnail and named by the track ---
+
+  // The ids of the songs still to be looked in, kept so a restart goes on. A library that never had the row starts with every song that shows no cover.
+  #coversDue(): readonly string[] | undefined {
+    const kept: unknown = this.#kv.get(COVERS_KEY);
+    return Array.isArray(kept) ? (kept as string[]) : undefined;
+  }
+
+  /** Looks for the covers still due, and those of `added`, one song at a time after whatever asked has been answered. */
+  #findCovers(added: readonly string[] = []): void {
+    if (this.#host.images() === undefined) {
+      return;
+    }
+    const before = this.#coversDue();
+    if (before === undefined || added.length > 0) {
+      const due = before ?? this.#store.tracks().map((entry) => entry.id);
+      this.#kv.put(COVERS_KEY, [...new Set([...due, ...added])]);
+    }
+    if (!this.#covering) {
+      this.#covering = true;
+      this.#host.later(this.#coverAll());
+    }
+  }
+
+  async #coverAll(): Promise<void> {
+    const looked = new Set<string>();
+    try {
+      for (;;) {
+        const id = this.#coversDue()?.find((each) => !looked.has(each));
+        const engine = this.#host.images();
+        const files = this.#host.files();
+        if (id === undefined || engine === undefined || files === undefined || !this.#store.holds()) {
+          return;
+        }
+        looked.add(id);
+        const outcome = await this.#cover(id, engine, files).catch((error: unknown) => {
+          this.#host.failed(error);
+          return "again" as const;
+        });
+        const rest = (this.#coversDue() ?? []).filter((each) => each !== id);
+        if (outcome === "done") {
+          this.#kv.delete(coverKey(id));
+        }
+        // What is not done goes behind the others, so no one song holds them up.
+        this.#kv.put(COVERS_KEY, outcome === "done" ? rest : [...rest, id]);
+        if (outcome === "stop") {
+          return;
+        }
+      }
+    } finally {
+      this.#covering = false;
+    }
+  }
+
+  // One song: `done` when there is nothing more to look for in it, `again` when only it has to wait, `stop` when what is missing (room, a key, the day) is missing for every song.
+  async #cover(id: string, engine: ImageEngine, files: MusicFiles): Promise<"done" | "again" | "stop"> {
+    const entry = this.#store.track(id);
+    if (entry === undefined || entry.hidden || entry.record.art !== undefined || entry.record.source === "made") {
+      return "done";
+    }
+    const room = await files.coverRoom(id);
+    if (room === "later") {
+      return "stop";
+    }
+    if (room === "waiting") {
+      return "again";
+    }
+    if (room !== "ok") {
+      return this.#named(id, room);
+    }
+    const made = this.#madeCover(id, files) ?? (await this.#makeCover(id, engine, files));
+    if (typeof made === "string") {
+      return made;
+    }
+    const size = webpSize(made.bytes);
+    if (size === undefined) {
+      return "done";
+    }
+    const kept = await files.keepCover(id, made.digest, { bytes: made.bytes, w: size.width, h: size.height });
+    if (kept === "changed") {
+      this.#kv.delete(coverKey(id));
+      return "again";
+    }
+    return kept === "later" ? "stop" : this.#named(id, kept);
+  }
+
+  #named(id: string, art: ThumbRef | "gone"): "done" | "stop" {
+    if (!this.#store.holds()) {
+      return "stop";
+    }
+    const now = this.#store.track(id);
+    if (art !== "gone" && now !== undefined) {
+      const told = this.#store.putTrack(id, { ...now.record, art }, now);
+      if (!told.hidden) {
+        this.#host.broadcast({ type: "music_track", track: wireTrack(told) });
+      }
+    }
+    return "done";
+  }
+
+  // A cover made before and not kept yet: sealed in this object, the digest of the file it was made of ahead of the picture, so a song is paid for once. One made
+  // of contents the file no longer holds goes, and the song is looked in again.
+  #madeCover(id: string, files: MusicFiles): MadeCover | undefined {
+    const sealed: unknown = this.#kv.get(coverKey(id));
+    if (!(sealed instanceof Uint8Array)) {
+      return undefined;
+    }
+    try {
+      const opened = this.#host.keys.open(coverContext(id), sealed);
+      const made = { digest: opened.slice(0, DIGEST_BYTES), bytes: opened.slice(DIGEST_BYTES) };
+      if (files.holdsNow(id, made.digest)) {
+        return made;
+      }
+    } catch {
+      // sealed under a key no longer held: the song is looked in again
+    }
+    this.#kv.delete(coverKey(id));
+    return undefined;
+  }
+
+  async #makeCover(id: string, engine: ImageEngine, files: MusicFiles): Promise<MadeCover | "done" | "again" | "stop"> {
+    let opened: Awaited<ReturnType<Files["open"]>>;
+    try {
+      opened = await files.filesFor(LIBRARY_WORK).open(id);
+    } catch {
+      return "again";
+    }
+    const art = opened === undefined ? undefined : readTags(bytesSource(opened.bytes), opened.entry.name).art;
+    if (opened === undefined || art === undefined) {
+      return "done";
+    }
+    const spend = this.#host.own()("music");
+    const made = await makeCoverImage(art.bytes, engine, {
+      charge: () => {
+        if (!spend.allows()) {
+          return false;
+        }
+        spend.record(transformCostOf(engine), 1);
+        return true;
+      },
+    });
+    if (!made.ok) {
+      return made.code === "budget" ? "stop" : "done";
+    }
+    const digest = opened.entry.sha256;
+    const plain = new Uint8Array(DIGEST_BYTES + made.data.length);
+    plain.set(digest);
+    plain.set(made.data, DIGEST_BYTES);
+    // Asked with no await before the write: a song trashed, removed or moved into Locked while the engine worked leaves nothing behind.
+    const entry = this.#store.track(id);
+    if (entry === undefined || entry.hidden || !files.holdsNow(id, digest)) {
+      return entry === undefined || entry.hidden ? "done" : "again";
+    }
+    this.#kv.put(coverKey(id), this.#host.keys.seal(coverContext(id), plain));
+    return { digest, bytes: made.data };
   }
 
   // --- Making ---
@@ -709,6 +908,7 @@ export class MusicDesk {
     const entries = built.map((each) => this.#store.putTrack(each.id, each.record, each));
     this.#log("music.library", { op: "add", count: entries.length });
     this.#tell(entries, again);
+    this.#findCovers(entries.map((entry) => entry.id));
     return { added: entries.length, notAudio };
   }
 
@@ -1110,6 +1310,10 @@ export class MusicDesk {
   /** The account's purge or a wipe: the library goes. */
   forget(): void {
     this.#store.forget();
+    this.#kv.delete(COVERS_KEY);
+    for (const [key] of [...this.#kv.list({ prefix: COVER_PREFIX })]) {
+      this.#kv.delete(key);
+    }
   }
 }
 

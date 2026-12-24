@@ -2682,6 +2682,10 @@ msgstr "변경"
 msgid "Changes in {left} s"
 msgstr "{left}초 후 변경"
 
+#: src/features/unlock-log/copy.ts
+msgid "Changes only this device, and reads your log again"
+msgstr "이 기기에만 적용되고, 기록을 다시 읽어요"
+
 #: src/features/vault/parts.tsx
 msgid "Changing now"
 msgstr "지금 변경 중"
@@ -4582,6 +4586,14 @@ msgstr "게스트 (코드만)"
 #: src/features/settings/data/download-view.ts
 msgid "Handed to the app you picked. The file isn’t encrypted: keep it somewhere safe."
 msgstr "선택한 앱으로 보냈어요. 파일은 암호화되지 않았으니 안전한 곳에 보관하세요."
+
+#: src/features/unlock-log/copy.ts
+msgid "Hash held here"
+msgstr "이 기기의 해시"
+
+#: src/features/unlock-log/copy.ts
+msgid "Hash in your log"
+msgstr "기록의 해시"
 
 #: src/features/onboarding/egg/words.ts
 msgid "Hatch"
@@ -10212,6 +10224,10 @@ msgstr "이 단어들이 계정과 맞지 않아요. 각 단어와 순서를 확
 msgid "These words weren't saved to your account, so they won't work. Cross out anything you wrote, then make new ones."
 msgstr "이 단어들은 계정에 저장되지 않아서 사용할 수 없어요. 적어 둔 것을 지우고 새로 만드세요."
 
+#: src/features/unlock-log/copy.ts
+msgid "They weren't set aside. Try again."
+msgstr "제외하지 못했어요. 다시 시도해 주세요."
+
 #: src/features/onboarding/guide/Guide.tsx
 msgid "Things to set up"
 msgstr "설정할 항목"
@@ -10322,6 +10338,10 @@ msgstr "이 버전에서는 아직 로그인할 수 없어요."
 #: src/features/onboarding/connect/view.ts
 msgid "This can’t be connected from here yet."
 msgstr "여기서는 아직 연결할 수 없어요."
+
+#: src/features/unlock-log/copy.ts
+msgid "This can't be undone."
+msgstr "되돌릴 수 없어요."
 
 #: src/features/vault/useSecret.ts
 msgid "This card isn’t in your Vault anymore."

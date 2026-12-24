@@ -28,6 +28,9 @@ describe("which answers are the person's private data", () => {
     expect(readsPrivate(ran("details", "list"))).toBe(true);
     expect(readsPrivate(ran("vault", "get"))).toBe(true);
     expect(readsPrivate(ran("mail", "read"))).toBe(true);
+    expect(readsPrivate(ran("people", "inbox"))).toBe(true);
+    expect(readsPrivate(ran("people", "list"))).toBe(false);
+    expect(readsPrivate(ran("people", "tell"))).toBe(false);
     expect(readsPrivate(ran("web", "read"))).toBe(false);
     expect(readsPrivate(ran("note", "add"))).toBe(false);
   });

@@ -608,6 +608,14 @@ describe("response schemas", () => {
     expect(takes({ kind: "message", text: "hi" })).toBe(false);
   });
 
+  test("take `people` alone, never with a notice beside it, and none of the kinds kept for later", () => {
+    const takes = (body: unknown) => postNotifyBodySchema.safeParse(body).success;
+    expect(takes({ kind: "people" })).toBe(true);
+    expect(takes({ kind: "people", notice: { id: "A".repeat(22), envelope: "AA" } })).toBe(false);
+    expect(takes({ kind: "people", count: 2 })).toBe(false);
+    expect(["ask", "group", "keys", "login", "device", "join", "review"].filter((kind) => takes({ kind }))).toEqual([]);
+  });
+
   test("take a push token's sealed flag as a boolean on either service, and nothing else", () => {
     const token = "a1".repeat(32);
     const takes = (body: unknown) => putPushTokenBodySchema.safeParse(body).success;

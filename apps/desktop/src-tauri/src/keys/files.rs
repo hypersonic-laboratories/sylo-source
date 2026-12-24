@@ -33,7 +33,7 @@ pub fn folder(dir: &Path) -> Result<(), Refusal> {
     Ok(())
 }
 
-/// Writes `bytes` to `name` in `dir` whole: a new file (mode 0600) flushed and renamed over the old.
+/// Writes `bytes` to `name` in `dir` whole: a new file (mode 0600) put on the disk and renamed over the old.
 pub fn write(dir: &Path, name: &str, bytes: &[u8]) -> Result<(), Refusal> {
     folder(dir)?;
     let path = dir.join(name);
@@ -52,6 +52,9 @@ pub fn write(dir: &Path, name: &str, bytes: &[u8]) -> Result<(), Refusal> {
         let _ = fs::remove_file(&temp);
         return Err(Refusal::failed(format!("write:{}", kind_code(&error))));
     }
+    // The rename reaches the disk with its folder. Some file systems can't sync one, and the new file is in place by now, so that is no failure.
+    #[cfg(unix)]
+    let _ = fs::File::open(dir).and_then(|folder| folder.sync_all());
     Ok(())
 }
 

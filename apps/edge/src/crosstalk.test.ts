@@ -37,7 +37,7 @@ function setUp() {
     },
     log: (event, fields) => logged.push({ event, fields }),
   });
-  const from = (speaker: ReturnType<Sender["speaker"]>, outside = false): Sender => ({ speaker: () => speaker, outside: () => outside });
+  const from = (speaker: ReturnType<Sender["speaker"]>, outside = false): Sender => ({ work: "turn-1", speaker: () => speaker, outside: () => outside });
   return {
     desk,
     posted,
@@ -127,10 +127,10 @@ describe("the notes a chat has not read yet", () => {
 
   it("are given to a turn as a call's result, marked outside only when the sender was, and taken once", async () => {
     const { notes } = inbox();
-    await notes.post({ text: "clean one", at: 1, thread: "t-lisbon", outside: false });
-    await notes.post({ text: "tainted one", at: 2, outside: true });
+    await notes.post({ text: "clean one", at: 1, work: "turn-1", thread: "t-lisbon", outside: false });
+    await notes.post({ text: "tainted one", at: 2, work: "run-1", outside: true });
     const [clean, tainted] = await notes.pending();
-    expect(clean).toMatchObject({ text: "clean one", thread: "t-lisbon", command: "sylo chat note" });
+    expect(clean).toMatchObject({ text: "clean one", thread: "t-lisbon", command: "sylo chat note", wroteBy: "turn-1" });
     expect(clean?.report).toBeUndefined();
     expect(tainted?.report).toMatchObject({ done: false, asks: true });
     expect(tainted?.thread).toBeUndefined();
@@ -140,7 +140,7 @@ describe("the notes a chat has not read yet", () => {
 
   it("go with an erased chat, and are sealed in the checkpoint store under one key", async () => {
     const { notes, store } = inbox();
-    await notes.post({ text: "for lisbon", at: 1, thread: "t-lisbon", outside: false });
+    await notes.post({ text: "for lisbon", at: 1, work: "turn-1", thread: "t-lisbon", outside: false });
     expect([...store.keys()]).toEqual([CROSS_NOTES_KEY]);
     await notes.forget("t-lisbon");
     expect(await notes.pending()).toEqual([]);

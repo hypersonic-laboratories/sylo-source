@@ -1,0 +1,13 @@
+sylo people withdraw: Take back a request or a question the person sent.
+
+Gate: write. Changes only what you keep for the person; runs without an approval.
+Usage: sylo people withdraw --id <text>
+
+Flags:
+  --id <text> (required, at most 64 chars): The id sylo people tell, ask or inbox --sent gave.
+
+Output: up to 400 characters; longer output is cut.
+
+Examples:
+  sylo people withdraw --id 1aB2
+    Take one back.

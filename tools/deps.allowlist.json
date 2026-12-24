@@ -718,13 +718,6 @@
     "zune-core": "Core utilities for image processing in the zune family of crates. Ships on every platform, in the host's PDF check; used by zune-jpeg.",
     "zune-jpeg": "A fast, correct and safe jpeg decoder. Ships on every platform, in the host's PDF check; used by hayro-syntax."
   },
-  "cargoReleaseAgeExclude": {
-    "ecdsa@0.17.1": "0.17.0 is yanked on crates.io (yanked for the P-521 prehash fix, RustCrypto/signatures#1451; we use P-256), so no release p256 0.14 accepts (^0.17, which takes no pre-release) can meet the 7-day age; 0.17.1 was published 2026-12-09. Remove once it has aged (2026-12-16).",
-    "serde_json@1.0.157": "The only release that fixes RUSTSEC-2026-0649 and RUSTSEC-2026-0650; it was published 2026-12-07. Remove once it has aged (2026-12-14)."
-  },
-  "cargoDesktopReleaseAgeExclude": {
-    "ecdsa@0.17.1": "0.17.0 is yanked on crates.io (yanked for the P-521 prehash fix, RustCrypto/signatures#1451; we use P-256), so no release p256 0.14 accepts (^0.17, which takes no pre-release) can meet the 7-day age; 0.17.1 was published 2026-12-09. Remove once it has aged (2026-12-16).",
-    "pin-project-lite@0.2.19": "Every earlier release is yanked on crates.io, so the 7-day age can't be met by any version; 0.2.19 was published 2026-12-02. Remove once it has aged (2026-12-09).",
-    "serde_json@1.0.157": "The only release that fixes RUSTSEC-2026-0649 and RUSTSEC-2026-0650; it was published 2026-12-07. Remove once it has aged (2026-12-14)."
-  }
+  "cargoReleaseAgeExclude": {},
+  "cargoDesktopReleaseAgeExclude": {}
 }

@@ -59,6 +59,7 @@ function rig() {
     replace: () => calls.push("replace"),
     updateLockScreenMetadata: () => {},
     cover: () => undefined,
+    picture: (uri) => uri,
     play: () => calls.push("play"),
     pause: () => calls.push("pause"),
     seek: () => {},

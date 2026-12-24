@@ -5,6 +5,8 @@ terminal client and the key-release Worker all call it, and none of them runs a 
 
 **Surface changes since it was first published.** A change to anything below is noted here first, with what callers must change.
 
+- **An opened peer item comes with the signed item too** (crypto objects spec, change `peer-item-opened`, rule 353). `openPeerItem` gives `item`
+  beside `body`: the bytes its sender signed, which hold the words, for the receiver's own sealed record. No caller has to change.
 - **A sealed peer item comes with the signed item inside it** (crypto objects spec, change `peer-item-kept`, rule 352). `sealPeerItem` gives
   `item` beside `envelope`: the signed item's bytes, which hold the words, for the sender's own sealed record. The same item sealed again under the
   same epoch of the sender's gives the same `item`; under another epoch it is signed anew. No caller has to change, and there is no call that

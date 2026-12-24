@@ -84,6 +84,7 @@ unsafe extern "C" {
     static kSecKeyAlgorithmECDHKeyExchangeStandard: CFStringRef;
     fn SecItemCopyMatching(query: CFDictionaryRef, result: *mut CFTypeRef) -> OsStatus;
     fn SecItemAdd(attributes: CFDictionaryRef, result: *mut CFTypeRef) -> OsStatus;
+    fn SecItemUpdate(query: CFDictionaryRef, attributes: CFDictionaryRef) -> OsStatus;
     fn SecItemDelete(query: CFDictionaryRef) -> OsStatus;
     fn SecKeyCreateRandomKey(parameters: CFDictionaryRef, error: *mut CFErrorRef) -> SecRef;
     fn SecKeyCopyPublicKey(key: SecRef) -> SecRef;
@@ -167,8 +168,11 @@ fn no() -> CFType {
     CFBoolean::false_value().as_CFType()
 }
 
+/// Security's attribute constants and their values.
+type Attributes = CFDictionary<CFType, CFType>;
+
 /// A dictionary of Security's attribute constants and their values.
-fn dictionary(pairs: &[(CFStringRef, CFType)]) -> CFDictionary<CFType, CFType> {
+fn dictionary(pairs: &[(CFStringRef, CFType)]) -> Attributes {
     let pairs: Vec<(CFType, CFType)> = pairs.iter().map(|(name, value)| (constant(*name), value.clone())).collect();
     CFDictionary::from_CFType_pairs(&pairs)
 }
@@ -360,6 +364,27 @@ impl KeychainKeys {
         };
         pairs.extend_from_slice(extra);
         dictionary(&pairs)
+    }
+
+    /// Keeps `bytes` under `name`, with the Keychain's `update` and `add`. A blob there is changed where it is, which the Keychain does whole or not
+    /// at all, since it may be the only copy of the account's root key on this Mac; one is added only where there is none (or changed after all, if
+    /// another write added it meanwhile). Nothing is ever deleted first: a refused write leaves what was there.
+    fn keep_blob(&self, name: &str, bytes: &[u8], update: impl Fn(&Attributes, &Attributes) -> OsStatus, add: impl Fn(&Attributes) -> OsStatus) -> OsStatus {
+        // What a blob is kept with, by an add and by a change alike: readable after the first unlock, on this Mac only.
+        // SAFETY: as in `key_query`.
+        let kept = unsafe {
+            [(kSecValueData, CFData::from_buffer(bytes).as_CFType()), (kSecAttrAccessible, constant(kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly))]
+        };
+        // SAFETY: as in `key_query`.
+        let never_synced = unsafe { (kSecAttrSynchronizable, no()) };
+        let (there, attributes) = (self.blob_query(name, std::slice::from_ref(&never_synced)), dictionary(&kept));
+        let changed = update(&there, &attributes);
+        if changed != ERR_SEC_ITEM_NOT_FOUND {
+            return changed;
+        }
+        let [value, accessible] = kept;
+        let added = add(&self.blob_query(name, &[never_synced, value, accessible]));
+        if added == ERR_SEC_DUPLICATE_ITEM { update(&there, &attributes) } else { added }
     }
 
     /// The key under `alias` and its purpose (its label), with `context` for the checks it needs.
@@ -620,18 +645,14 @@ impl Store for Keychain {
     }
 
     fn store(&self, name: &str, bytes: &[u8]) -> Result<(), Refusal> {
-        // SAFETY: SecItemDelete reads a live query.
-        unsafe { SecItemDelete(self.0.blob_query(name, &[]).as_concrete_TypeRef()) };
-        // SAFETY: reading Security's constants.
-        let item = self.0.blob_query(name, &unsafe {
-            [
-                (kSecValueData, CFData::from_buffer(bytes).as_CFType()),
-                (kSecAttrAccessible, constant(kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)),
-                (kSecAttrSynchronizable, no()),
-            ]
-        });
-        // SAFETY: a live dictionary, and no place for a result.
-        let status = unsafe { SecItemAdd(item.as_concrete_TypeRef(), ptr::null_mut()) };
+        let status = self.0.keep_blob(
+            name,
+            bytes,
+            // SAFETY: live dictionaries, which SecItemUpdate only reads.
+            |there, attributes| unsafe { SecItemUpdate(there.as_concrete_TypeRef(), attributes.as_concrete_TypeRef()) },
+            // SAFETY: a live dictionary, and no place for a result.
+            |item| unsafe { SecItemAdd(item.as_concrete_TypeRef(), ptr::null_mut()) },
+        );
         if status == ERR_SEC_SUCCESS { Ok(()) } else { Err(Refusal::failed(format!("store:{status}"))) }
     }
 
@@ -855,13 +876,87 @@ pub fn forget_secret(service: &str, account: &str) {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+
     use block2::DynBlock;
+    use core_foundation::base::TCFType;
     use objc2::runtime::{AnyClass, AnyObject, Bool};
     use objc2::sel;
     use objc2_foundation::NSError;
 
-    use super::{AccessControlRef, Refusal, reason, refusal, user_verified_of};
+    use super::{
+        AccessControlRef, Attributes, ERR_SEC_DUPLICATE_ITEM, ERR_SEC_INTERACTION_NOT_ALLOWED, ERR_SEC_ITEM_NOT_FOUND, ERR_SEC_SUCCESS, KeychainKeys, OsStatus,
+        Refusal, reason, refusal, user_verified_of,
+    };
     use crate::keys::Purpose;
+
+    /// What a write asked the Keychain, in order: `change` with what it looked for and what it set, `add` with the whole item.
+    #[derive(Debug, PartialEq)]
+    enum Asked {
+        Change(Attributes, Attributes),
+        Add(Attributes),
+    }
+
+    /// Keeps a blob with a Keychain that gives `answers` in turn, and says what it was asked. No real Keychain is reached.
+    fn kept(answers: &[OsStatus]) -> (OsStatus, Vec<Asked>) {
+        let asked = RefCell::new(Vec::new());
+        let answer = |question: Asked| {
+            asked.borrow_mut().push(question);
+            answers.get(asked.borrow().len() - 1).copied().expect("asked no more than it answers")
+        };
+        let status = keys().keep_blob(
+            "sylo.vault.t",
+            b"sealed",
+            |there, set| answer(Asked::Change(there.clone(), set.clone())),
+            |item| answer(Asked::Add(item.clone())),
+        );
+        (status, asked.into_inner())
+    }
+
+    fn keys() -> KeychainKeys {
+        KeychainKeys { identifier: String::from("im.sylo.desktop.test"), enclave: true }
+    }
+
+    /// What finds the blob, what a change sets on it, and the item an add makes.
+    fn blob() -> (Attributes, Attributes, Attributes) {
+        // SAFETY: reading Security's constants, which it keeps for the process's life.
+        unsafe {
+            let never_synced = (super::kSecAttrSynchronizable, super::no());
+            let bytes = (super::kSecValueData, super::CFData::from_buffer(b"sealed").as_CFType());
+            let accessible = (super::kSecAttrAccessible, super::constant(super::kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly));
+            let there = keys().blob_query("sylo.vault.t", std::slice::from_ref(&never_synced));
+            (there, super::dictionary(&[bytes.clone(), accessible.clone()]), keys().blob_query("sylo.vault.t", &[never_synced, bytes, accessible]))
+        }
+    }
+
+    #[test]
+    fn a_blob_there_is_changed_where_it_is_with_what_an_add_would_give_it() {
+        let (there, set, _) = blob();
+        assert_eq!(kept(&[ERR_SEC_SUCCESS]), (ERR_SEC_SUCCESS, vec![Asked::Change(there, set)]));
+    }
+
+    #[test]
+    fn a_blob_is_added_only_where_there_is_none() {
+        let (there, set, item) = blob();
+        assert_eq!(kept(&[ERR_SEC_ITEM_NOT_FOUND, ERR_SEC_SUCCESS]), (ERR_SEC_SUCCESS, vec![Asked::Change(there, set), Asked::Add(item)]));
+    }
+
+    #[test]
+    fn a_blob_another_write_added_meanwhile_is_changed_after_all() {
+        let (there, set, item) = blob();
+        assert_eq!(
+            kept(&[ERR_SEC_ITEM_NOT_FOUND, ERR_SEC_DUPLICATE_ITEM, ERR_SEC_SUCCESS]),
+            (ERR_SEC_SUCCESS, vec![Asked::Change(there.clone(), set.clone()), Asked::Add(item), Asked::Change(there, set)])
+        );
+    }
+
+    #[test]
+    fn a_refused_write_is_answered_as_it_is_and_tries_nothing_else() {
+        let (there, set, item) = blob();
+        // A locked Keychain refuses the change; a full disk (dskFulErr) refuses the add.
+        assert_eq!(kept(&[ERR_SEC_INTERACTION_NOT_ALLOWED]), (ERR_SEC_INTERACTION_NOT_ALLOWED, vec![Asked::Change(there.clone(), set.clone())]));
+        assert_eq!(kept(&[ERR_SEC_ITEM_NOT_FOUND, -34]), (-34, vec![Asked::Change(there, set), Asked::Add(item)]));
+    }
 
     #[test]
     fn only_a_secure_enclave_passcode_key_is_user_verified() {

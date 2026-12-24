@@ -643,6 +643,12 @@
   },
   {
     "file": "apps/edge/src/debug-trace-text.ts",
+    "symbol": "NAMES_DETAILS",
+    "class": "secret",
+    "why": "`NAMES_DETAILS`: finds our own command's namespace in a tool call, `sylo details`, so a saved detail's value never reaches a debug trace; it decides what a trace keeps, never what runs or what a person meant (matches: detail)"
+  },
+  {
+    "file": "apps/edge/src/debug-trace-text.ts",
     "symbol": "PASSWORD_LINE",
     "class": "secret",
     "why": "`PASSWORD_LINE`: keeps credentials, codes and card numbers out of the model, the chat and logs (matches: pass word phrase pwd)"
@@ -1891,9 +1897,15 @@
   },
   {
     "file": "apps/edge/src/store-contract.ts",
-    "symbol": "describeStoreContract",
+    "symbol": "describeChatAndNotesContract",
     "class": "mock",
-    "why": "`describeStoreContract`: test and bench harness (matches: includes(Berlin))"
+    "why": "`describeChatAndNotesContract`: test and bench harness (matches: includes(Berlin))"
+  },
+  {
+    "file": "apps/edge/src/store-contract.ts",
+    "symbol": "describeKeptThingsContract",
+    "class": "mock",
+    "why": "`describeKeptThingsContract`: test and bench harness (matches: 健康|здоровье|café|O'Brien)"
   },
   {
     "file": "apps/edge/src/sylo.ts",
@@ -2110,6 +2122,12 @@
     "symbol": "HEADER",
     "class": "syntax",
     "why": "`HEADER`: an HTTP header's name in what a program printed, hidden as a secret, not a person's words (matches: proxy authorization set cookie cookie)"
+  },
+  {
+    "file": "packages/cli/src/namespaces/computer.ts",
+    "symbol": "NOTHING_TO_HIDE",
+    "class": "syntax",
+    "why": "`NOTHING_TO_HIDE`: JSON's own literals and our own mark where a header holds no value to hide, not a person's words (matches: null true false, a secret hidden)"
   },
   {
     "file": "packages/cli/src/namespaces/computer.ts",
@@ -3334,6 +3352,12 @@
     "symbol": "SIGN_IN",
     "class": "secret",
     "why": "`SIGN_IN`: where a typed user and password may stand, so the password is kept from the model; the shape of the words decides it (matches: log in|sign in|login|credentials|...)"
+  },
+  {
+    "file": "packages/loop/src/typed-secret.ts",
+    "symbol": "TALK_WORDS",
+    "class": "secret",
+    "why": "`TALK_WORDS`: a sentence's ordinary words, which no passphrase is made of, so that only a typed passphrase is kept from the model; it decides nothing else (matches: the|is|not|but|...)"
   },
   {
     "file": "packages/loop/src/work-folder.ts",

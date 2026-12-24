@@ -16,6 +16,7 @@ import { type MemoryStore, memoryStore, readingModel, textOf } from "./testing.t
 import { summaryLinesOf, THREAD_HEADS_LOOKED_AT, type TurnsHost } from "./turns.ts";
 import {
   COMPACT_AT_TOKENS,
+  CONTACT_RESULT_LINE,
   CUT_LINE,
   compactionCut,
   compactMark,
@@ -1270,6 +1271,32 @@ describe("what a record keeps, and how much", () => {
       expect(kept?.steps[0]?.[0]?.result, JSON.stringify([name, args])).toBe(PRIVATE_RESULT_LINE);
     }
     expect(recordOf(typedStepOf("a", "web", { action: "web search", query: "x" }, "plain"), turnOf)?.steps[0]?.[0]?.result).toBe("plain");
+  });
+
+  test("what a contact wrote is never kept, however the command is written, and the line that says so stays in private work and below the floor", () => {
+    const lines = ["sylo people inbox", "people inbox --sent", 'sylo PEOPLE "Inbox" --from Jack', "sylo people --open inbox", "sylo people messages"];
+    for (const command of lines) {
+      for (const sensitive of [false, true]) {
+        const kept = recordOf(stepOf("a", command, "bring the zanzibarquoll"), { ...turnOf, sensitive });
+        expect(kept?.steps[0]?.[0]?.result, command).toBe(CONTACT_RESULT_LINE);
+        expect(JSON.stringify(recordMessages(kept as WorkRecord, true, Number.MAX_SAFE_INTEGER))).toContain(CONTACT_RESULT_LINE);
+        expect(notebookFor(undefined, [kept as WorkRecord], 0).notebook).toBeUndefined();
+      }
+    }
+    for (const args of [{ action: "people inbox" }, { action: "People Inbox" }, { action: "people inbox", from: { deep: 1 } }]) {
+      expect(recordOf(typedStepOf("a", "people", args, "bring the zanzibarquoll"), turnOf)?.steps[0]?.[0]?.result).toBe(CONTACT_RESULT_LINE);
+    }
+  });
+
+  test("the person's own request beside it stays in the record, with what it answered", () => {
+    const mixed = [
+      ...stepOf("a", "sylo people inbox", "bring the zanzibarquoll"),
+      ...stepOf("b", 'sylo people tell --to Jack --text "Bring the tent"', "Kept for Jack."),
+      ...stepOf("c", "sylo people list", '1. "Jack"'),
+    ];
+    const kept = recordOf(mixed, turnOf)?.steps.flat() ?? [];
+    expect(kept.map((call) => call.result)).toEqual([CONTACT_RESULT_LINE, "Kept for Jack.", '1. "Jack"']);
+    expect(JSON.stringify(kept[1]?.args)).toContain("Bring the tent");
   });
 
   test("a typed work ledger call is no history either", () => {

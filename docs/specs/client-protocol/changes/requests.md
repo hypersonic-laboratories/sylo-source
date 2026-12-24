@@ -23,8 +23,9 @@ then refused before anything is written. The sender takes an item back with the 
 
 **A to-do or a reminder (rule 1173)** made from a card holds the fixed words `A contact's request` and the record's id, never the words.
 
-**Reading again, and a report (rule 1174).** The newest 50 cards come after the sync, and older ones by page. A device reads the signed
-items a report carries.
+**Reading again, and a report (rule 1174).** The newest 50 cards come after the sync, and older ones by page. A server that
+started again may send that newest page once more, unasked, when the keys come: a reminder that fired meanwhile leaves its card's link out of
+date on a phone that stayed connected. A device reads the signed items a report carries.
 
 **A contact whose row went away (rule 1113).** `contacts_set` `remove` takes `forget`, which deletes the records and the cards from and to
 that account.

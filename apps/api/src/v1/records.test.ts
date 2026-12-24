@@ -557,6 +557,53 @@ describe("changesets", () => {
   });
 });
 
+describe("a song's and a playlist's copy, as the outbox sends them", () => {
+  it("are taken under an intent naming files alone, in changesets of their own, versions and deletes in order; mixed or under the session's, nothing is", async () => {
+    const { person, sylo, intent, id: session } = await personWithSylo();
+    const sub = ok(
+      person.device.sign(
+        "intent",
+        {
+          kind: "sub",
+          account: person.account,
+          bundle: person.chain.last().head,
+          scopes: [{ scope: "files", epoch: 1 }],
+          nbf: backend.clock.now,
+          exp: backend.clock.now + HOUR / 2,
+          reads: 100,
+          aud: sylo.activation.id,
+          parent: ok(person.crypto.decodeObject("intent", intent)).id,
+        },
+        "background",
+      ),
+    ).signed;
+    expect((await register(sylo, sub)).status).toBe(200);
+    openKeys(sylo, sub);
+    const files = ok(person.crypto.decodeObject("intent", sub)).id;
+    const track = { scope: "files", kind: "track", id: `f${"A".repeat(21)}`, version: 1 };
+    const playlist = { scope: "files", kind: "playlist", id: `l${"A".repeat(21)}`, version: 1 };
+    const message = { scope: "conversation", kind: "message", id: "c1", version: 1 };
+    const [song, list, said] = [track, playlist, message].map((address) => put(address, sealAsSylo(sylo, address, "words"))) as [
+      ReturnType<typeof put>,
+      ReturnType<typeof put>,
+      ReturnType<typeof put>,
+    ];
+    // Together, neither intent names both scopes: the whole changeset is refused, the message with it.
+    expect((await syloWrite(sylo, session, [song, said])).json).toEqual({ error: "not_in_intent" });
+    expect((await syloWrite(sylo, files, [song, said])).json).toEqual({ error: "not_in_intent" });
+    expect((await syloWrite(sylo, session, [song])).json).toEqual({ error: "not_in_intent" });
+
+    expect((await syloWrite(sylo, session, [said])).status).toBe(200);
+    expect((await syloWrite(sylo, files, [song, list])).status).toBe(200);
+    const played = { ...track, version: 2 };
+    expect((await syloWrite(sylo, files, [put(played, sealAsSylo(sylo, played, "played"))])).status).toBe(200);
+    expect((await syloGet(sylo, files, `/v1/records/files/track/${track.id}`)).json).toMatchObject({ record: { ...played } });
+    expect((await syloGet(sylo, session, `/v1/records/files/track/${track.id}`)).json).toEqual({ error: "not_in_intent" });
+    expect((await syloWrite(sylo, files, [{ op: "delete", ...track, version: 3 }])).status).toBe(200);
+    expect((await syloWrite(sylo, files, [{ op: "delete", ...track, version: 3 }])).json).toMatchObject({ error: "version_conflict" });
+  });
+});
+
 describe("the change feed and the epochs", () => {
   it("pages the feed by changesets, shows your Sylo only its scopes, and refuses a cursor past the latest", async () => {
     const { person, sylo, id } = await personWithSylo();

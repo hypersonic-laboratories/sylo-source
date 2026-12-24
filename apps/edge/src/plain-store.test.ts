@@ -8,16 +8,18 @@ import {
   bulkRemoveScans,
   countingStorage,
   describeBackfillChanges,
+  describeChatAndNotesContract,
+  describeKeptThingsContract,
   describeKeptTotals,
-  describeStoreContract,
   transcriptThreadPlans,
+  type WithStore,
 } from "./store-contract.ts";
 import { syloStub } from "./sylo.ts";
 
 /** A Durable Object storage of the tests' own Worker that no Sylo runs in: a dev user's Sylo sweeps its sticker book as it starts. */
 const persons = (env as unknown as { readonly PERSON: DurableObjectNamespace }).PERSON;
 
-describeStoreContract("PlainStore", (use) =>
+const withStore: WithStore = (use) =>
   runInDurableObject(persons.get(persons.idFromName(`store-${crypto.randomUUID()}`)), (_instance, state) =>
     use(
       Object.assign(new PlainStore(state.storage, "local"), {
@@ -25,8 +27,10 @@ describeStoreContract("PlainStore", (use) =>
         eraseUnseen: (thread: string, at: number) => void state.storage.sql.exec("INSERT INTO erasures (seq, at, thread) VALUES (?, ?, ?)", 900, at, thread),
       }),
     ),
-  ),
-);
+  );
+
+describeChatAndNotesContract("PlainStore", withStore);
+describeKeptThingsContract("PlainStore", withStore);
 
 describeKeptTotals("PlainStore", (totals, use) =>
   runInDurableObject(persons.get(persons.idFromName(`store-${crypto.randomUUID()}`)), async (_instance, state) => {

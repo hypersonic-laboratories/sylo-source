@@ -558,7 +558,7 @@ def one_of(*values: str) -> Callable[[Value], Value]:
 PLATFORMS = ("ios", "android", "windows", "macos", "linux", "web", "terminal")
 MAX_CHANGESET_BYTES = 4194304
 APNS_ENVIRONMENTS = ("development", "production")
-NOTIFY_KINDS = ("message", "task", "card")
+NOTIFY_KINDS = ("message", "task", "card", "people")
 is_apns_token = full(r"(?:[0-9a-f]{2}){8,100}")
 is_fcm_token = full(r"[A-Za-z0-9_:-]{1,4096}")
 
@@ -613,7 +613,9 @@ def notify_body(body: Value) -> dict[str, Value]:
     def notice(value: Value) -> Value:
         return exactly(value, {"id": bytes_member(16, 16), "envelope": bytes_member(1, NOTICE_ENVELOPE_BYTES)}) if isinstance(value, dict) else None
 
-    return exactly_with(body, {"kind": one_of(*NOTIFY_KINDS)}, {"notice": notice})
+    # Another person's item is told by its kind alone.
+    alone = isinstance(body, dict) and body.get("kind") == "people"
+    return exactly_with(body, {"kind": one_of(*NOTIFY_KINDS)}, {} if alone else {"notice": notice})
 
 
 FEEDBACK_REASONS = ("offensive", "harmful", "inaccurate", "other")
@@ -2558,6 +2560,8 @@ def push_cases(cases: Cases) -> None:
         body=json_text({"kind": "card"}))
     add("decode-post-notify-task", "POST /v1/notify naming a task your Sylo finished (rules 108 and 109, version 1.8)", credentials=service,
         method="POST", target="/v1/notify", body=json_text({"kind": "task"}))
+    add("decode-post-notify-people", "POST /v1/notify naming another person's item, by its kind alone (rules 108 and 109, change people-alerts)",
+        credentials=service, method="POST", target="/v1/notify", body=json_text({"kind": "people"}))
 
     for name, token, what, error in [
         ("apns-8-bytes", "ab" * 8, "8 bytes, the fewest", None),
@@ -2626,6 +2630,9 @@ def push_cases(cases: Cases) -> None:
         ("text", {"kind": "message", "text": "Your table is booked"}, "words of a message, which it never carries", "not exactly the listed members"),
         ("title", {"kind": "card", "title": "Approve"}, "a title", "not exactly the listed members"),
         ("kind-number", {"kind": 1}, "a number for the kind", "kind breaks"),
+        ("kind-ask", {"kind": "ask"}, "a kind rule 189 keeps for later", "kind breaks"),
+        ("kind-group", {"kind": "group"}, "a kind rule 189 keeps for later", "kind breaks"),
+        ("kind-keys", {"kind": "keys"}, "a kind rule 189 keeps for later", "kind breaks"),
     ]:
         add(f"decode-body-post-notify-{name}", f"A notify body with {what} (rules 108 and 10.9)", "invalid_request", because, credentials=service,
             method="POST", target="/v1/notify", body=json_text(body))
@@ -2652,6 +2659,8 @@ def push_cases(cases: Cases) -> None:
     ]:
         add(f"decode-body-post-notify-{name}", f"A notify body with {what} (rules 108 and 10.9)", "invalid_request", because, credentials=service,
             method="POST", target="/v1/notify", body=json_text({"kind": "message", "notice": notice}))
+    add("decode-body-post-notify-people-notice", "A notify body of kind people with a notice, which it never takes (rules 108 and 10.9)", "invalid_request",
+        "not exactly the listed members", credentials=service, method="POST", target="/v1/notify", body=json_text({"kind": "people", "notice": notice_at}))
     add("decode-post-notify-malformed", "A notify body that isn't JSON (rule 10.9)", "malformed", credentials=service, method="POST",
         target="/v1/notify", body="message")
     add("decode-intent-on-post-notify", "A notify request with Sylo-Intent: it reads nothing, so it takes none (rules 10.8 and 108)",

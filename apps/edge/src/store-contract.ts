@@ -266,9 +266,14 @@ export async function bulkRemoveScans(notes: NoteStore, many: number, scans: () 
   expect(scans()).toBeLessThanOrEqual(2);
 }
 
-export function describeStoreContract(name: string, openStore: WithStore): void {
-  const withStore: WithStore = (use) =>
-    openStore((store) => use({ ...store, notes: answering(store.notes, ["sources"]), pages: answering(store.pages, ["importance"]) }));
+/** `openStore`, its notes and pages answering for what they always give. */
+function answeringStore(openStore: WithStore): WithStore {
+  return (use) => openStore((store) => use({ ...store, notes: answering(store.notes, ["sources"]), pages: answering(store.pages, ["importance"]) }));
+}
+
+/** The first half of what every store does: the chat, its runs, and the notes and pages. Halved so that a slow store can run each in a file of its own. */
+export function describeChatAndNotesContract(name: string, openStore: WithStore): void {
+  const withStore = answeringStore(openStore);
   describe(`${name}: the transcript`, () => {
     it("says what the latest messages are without their words, and reads the messages at given seqs, as latest reads them", async () => {
       await withStore(async ({ transcript }) => {
@@ -3599,7 +3604,11 @@ export function describeStoreContract(name: string, openStore: WithStore): void 
       });
     });
   });
+}
 
+/** The other half: what a store keeps besides the chat and the notes, from the brief to the ideas and the record of changes. */
+export function describeKeptThingsContract(name: string, openStore: WithStore): void {
+  const withStore = answeringStore(openStore);
   describe(`${name}: what Sylo keeps`, () => {
     const off = { remember: false, say: true, leaveOut: ["health", "my ex-husband"] };
 
@@ -3891,8 +3900,8 @@ export function describeStoreContract(name: string, openStore: WithStore): void 
     it("is empty until it is written, then holds each item in the order added, each change one more version", async () => {
       await withStore(async ({ todos }) => {
         expect(await todos.get()).toEqual({ state: "default" });
-        expect(await todos.update(adding(item("a")))).toMatchObject({ outcome: "done", changed: true, list: { version: 1 } });
-        await todos.update(adding(item("b", { starter: "hatched" })));
+        expect(todos.update(adding(item("a")))).toMatchObject({ outcome: "done", changed: true, list: { version: 1 } });
+        todos.update(adding(item("b", { starter: "hatched" })));
         const read = await todos.get();
         expect(read).toMatchObject({ state: "set", list: { version: 2, seededAt: 1000, catalog: 1, order: [] } });
         expect(read.state === "set" ? read.list.items.map((each) => each.id) : []).toEqual(["t-aaaaaaaaaa", "t-bbbbbbbbbb"]);
@@ -3902,8 +3911,8 @@ export function describeStoreContract(name: string, openStore: WithStore): void 
     it("keeps where an item was added with it, through a later change, and one kept without reads without (client protocol, rule 1030)", async () => {
       await withStore(async ({ todos }) => {
         const source = { app: "chat", by: "person", thread: "side-1", seq: 4 } as const;
-        await todos.update(adding({ id: "t-aaaaaaaaaa", title: "Renew my passport", addedAt: 1000, state: "todo", source }, item("b")));
-        await todos.update((list) => ({ ...list, items: list.items.map((each) => ({ ...each, state: "done", doneAt: 2000, by: "hand" })) }));
+        todos.update(adding({ id: "t-aaaaaaaaaa", title: "Renew my passport", addedAt: 1000, state: "todo", source }, item("b")));
+        todos.update((list) => ({ ...list, items: list.items.map((each) => ({ ...each, state: "done", doneAt: 2000, by: "hand" })) }));
         const read = await todos.get();
         const items = read.state === "set" ? read.list.items : [];
         expect(items[0]).toMatchObject({ title: "Renew my passport", state: "done", source });
@@ -3913,10 +3922,10 @@ export function describeStoreContract(name: string, openStore: WithStore): void 
 
     it("changes nothing when a change makes nothing, and keeps a done item's time and way through a later change", async () => {
       await withStore(async ({ todos }) => {
-        await todos.update(adding(item("a")));
-        expect(await todos.update(() => undefined)).toMatchObject({ outcome: "done", changed: false, list: { version: 1 } });
-        await todos.update((list) => ({ ...list, items: list.items.map((each) => ({ ...each, state: "done", doneAt: 2000, by: "hand" })) }));
-        await todos.update(adding(item("b")));
+        todos.update(adding(item("a")));
+        expect(todos.update(() => undefined)).toMatchObject({ outcome: "done", changed: false, list: { version: 1 } });
+        todos.update((list) => ({ ...list, items: list.items.map((each) => ({ ...each, state: "done", doneAt: 2000, by: "hand" })) }));
+        todos.update(adding(item("b")));
         const read = await todos.get();
         expect(read.state === "set" ? read.list.items[0] : undefined).toMatchObject({ state: "done", doneAt: 2000, by: "hand" });
       });
@@ -3924,7 +3933,7 @@ export function describeStoreContract(name: string, openStore: WithStore): void 
 
     it("never drops an item or changes what it is: such a change is refused, and nothing is written", async () => {
       await withStore(async ({ todos }) => {
-        await todos.update(adding(item("a"), item("b", { starter: "hatched" })));
+        todos.update(adding(item("a"), item("b", { starter: "hatched" })));
         const kept = await todos.get();
         const changes: readonly (readonly [(list: TodoList) => TodoList, string])[] = [
           [(list) => ({ ...list, items: list.items.slice(1) }), "revoked"],
@@ -3937,7 +3946,9 @@ export function describeStoreContract(name: string, openStore: WithStore): void 
           [(list) => ({ ...list, items: [...list.items, item("c", { state: "done" })] }), "unreadable"],
         ];
         for (const [change, code] of changes) {
-          const refused = await todos.update(change).catch((error: unknown) => error);
+          const refused = await Promise.resolve(change)
+            .then((made) => todos.update(made))
+            .catch((error: unknown) => error);
           expect(refused).toBeInstanceOf(TodosRefused);
           expect(refused).toMatchObject({ code });
         }
@@ -3947,11 +3958,11 @@ export function describeStoreContract(name: string, openStore: WithStore): void 
 
     it("keeps starters it doesn't know and members it doesn't read as they were, through every later change", async () => {
       await withStore(async ({ todos }) => {
-        await todos.update((list) => ({
+        todos.update((list) => ({
           ...adding({ ...item("a", { starter: "from-a-newer-catalog" }), rest: { shine: 2 } })(list),
           rest: { future: ["kept-for-later"] },
         }));
-        await todos.update(adding(item("b")));
+        todos.update(adding(item("b")));
         const read = await todos.get();
         expect(read).toMatchObject({ state: "set", list: { version: 2, rest: { future: ["kept-for-later"] } } });
         expect(read.state === "set" ? read.list.items[0] : undefined).toMatchObject({ starter: "from-a-newer-catalog", rest: { shine: 2 } });

@@ -1,0 +1,17 @@
+sylo people list: List the person's contacts.
+The people whose Sylo is linked to this one, by the name each wrote on their card, with the Mepedia page the person linked to them.
+
+Gate: read. Changes nothing.
+Usage: sylo people list [--find <text>] [--offset <n>]
+
+Flags:
+  --find <text> (at most 120 chars): Only contacts whose name or page title holds these words.
+  --offset <n> (default 0, at least 0): Where to start reading the output, in characters.
+
+Output: up to 8000 characters per call; continue longer output with --offset.
+
+Examples:
+  sylo people list
+    Everyone they are linked with.
+  sylo people list --find jack
+    Each contact called Jack.

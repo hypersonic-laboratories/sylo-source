@@ -119,6 +119,8 @@ export interface SyloContext extends AnswersHeard, KeepsWhole, RunsHeard {
   readonly vault?: VaultRequests;
   /** The person's To Do as their Tasks shows it, and the items of it your Sylo writes (docs/specs/commands/v1.md, rules 192 and 193); absent where a host has none, and `sylo todo` says so. */
   readonly todos?: TodoBook;
+  /** The person's contacts and what the two sent each other (docs/specs/commands/v1.md, rules 279 to 282); absent where a host has none, and `sylo people` says so. */
+  readonly people?: People;
   /**
    * The work ledger (docs/specs/commands/v1.md, rules 230 to 233): the record of what they asked, the tasks that carry it out and the "when this, do that" they
    * set. A turn of the conversation reads and writes it; a task reads it. Absent where a host keeps none, and `sylo ledger` says so.
@@ -458,6 +460,71 @@ export interface WorkLedger {
   noteOf?(id: string): Promise<string | undefined>;
   /** Deletes every row of the ledger, at the person's word. */
   clear(): Promise<string>;
+}
+
+/** A contact as the person sees them in their own list: never their account, label, birthday or picture, or whether they are muted, moved or were heard from. */
+export interface Contact {
+  /** The id of the person's own record of them. */
+  readonly id: string;
+  /** The name the contact wrote on their card; absent while no card of theirs came. */
+  readonly name?: string;
+  /** The title of the Mepedia page the person linked to them. */
+  readonly page?: string;
+  /** Their keys changed: nothing passes until the two link again. */
+  readonly changed?: true;
+}
+
+/** An item with words between the person and a contact, as its card holds it. The words are the contact's in one that came, and in the answer to one that was sent. */
+export interface ContactItem {
+  readonly id: string;
+  readonly way: "in" | "out";
+  readonly kind: "request" | "ask";
+  readonly at: number;
+  readonly state: "open" | "sending" | "sent" | "answered" | "expired" | "withdrawn" | "closed" | "failed";
+  /** The contact's name; absent for someone who is no contact any more. */
+  readonly name?: string;
+  /** Absent where the card shows none: it was taken back, or it can't be read. */
+  readonly text?: string;
+  /** What the contact answered to one that was sent. */
+  readonly answer?: { readonly text: string } | { readonly did: "on_it" | "seen" };
+}
+
+/** Why nothing was kept for a contact: the people spec's rule 66, and `locked`, no key being held to write it with. */
+export type ContactRefusal =
+  | "not_available"
+  | "restricted"
+  | "terms_required"
+  | "no_contact"
+  | "contact_moved"
+  | "contact_changed"
+  | "too_large"
+  | "malformed_text"
+  | "locked";
+
+/** What taking an item back came to: `before` it left, `after` it did and the contact is told, or `untold` where nothing could be sent to them. */
+export type TakenBack =
+  | { readonly ok: true; readonly left: "before" | "after" | "untold"; readonly name?: string }
+  | { readonly ok: false; readonly code: "locked" | "unknown" }
+  | { readonly ok: false; readonly code: "closed"; readonly state: ContactItem["state"] };
+
+/**
+ * The person's contacts as this work reaches them. Reading `items` is reading what other people wrote: the host marks the work as private with it, keeps nothing of
+ * the result, and leaves the rest of the work out of a diagnostic trace. It answers a contact's card with nothing: that is the person's own tap.
+ */
+export interface People {
+  /** Whether this deployment takes items to another person's Sylo at all. */
+  sends(): boolean;
+  /** Undefined when no key that opens them is held, or they can't be read now. */
+  contacts(): Promise<readonly Contact[] | undefined>;
+  /** Keeps an item for the contact `id`, to go out when the person's phone next lets it. */
+  keep(item: {
+    readonly kind: "request" | "ask";
+    readonly contact: string;
+    readonly text: string;
+  }): Promise<{ readonly ok: true; readonly id: string } | { readonly ok: false; readonly code: ContactRefusal }>;
+  /** Newest first: what came, of `contact` alone when given, or of it only what waits for the person; and with `sent` what the person sent too. */
+  items(asked: { readonly contact?: string; readonly open: boolean; readonly sent: boolean }): Promise<readonly ContactItem[] | undefined>;
+  takeBack(id: string): Promise<TakenBack>;
 }
 
 /**
@@ -3506,6 +3573,14 @@ export type ComputerTaken =
   | { readonly kind: "missing" }
   | { readonly kind: "too_large" };
 
+/** How an edit ended; the file is as it was for every kind but `edited`. `kept_changing`: a program wrote it again each time the edit was made. */
+export type ComputerEdited =
+  | { readonly kind: "edited" }
+  | { readonly kind: "not_once"; readonly times: number }
+  | { readonly kind: "missing" }
+  | { readonly kind: "too_large" }
+  | { readonly kind: "kept_changing" };
+
 /**
  * Your Sylo's computer (docs/specs/commands/v1.md, rules 122 to 129), as a background task's commands reach it: the person's browser box,
  * where code runs as its one user in `~/Sylo`. The host starts the box when none runs; failures the model reads are `ComputerRefused`.
@@ -3520,15 +3595,21 @@ export interface Computer {
   stop(id: string): Promise<ComputerJob | undefined>;
   /** The regular files under `~/Sylo`, the first by path that the box's answer holds, and how many more. */
   list(): Promise<ComputerListing>;
-  /** Writes `bytes` to `~/Sylo/<name>`, replacing a file of that name; `name` is one path part. */
-  put(name: string, bytes: Uint8Array): Promise<void>;
+  /** Writes `bytes` to `~/Sylo/<name>`, replacing a file of that name; `name` is one path part. Answers what `write` does. */
+  put(name: string, bytes: Uint8Array): Promise<number>;
   /** The regular file at `~/Sylo/<path>`, never through a link, when it holds at most `maxBytes`. */
   take(path: string, maxBytes: number): Promise<ComputerTaken>;
   /**
    * Writes `bytes` to the file at `~/Sylo/<path>`, making its folders: what Sylo's own code writes, not a document someone handed it, so it marks nothing as
-   * from outside. At most a file of 1 MiB; absent where the computer takes no such write.
+   * from outside. At most a file of 1 MiB; absent where the computer takes no such write. Answers how many keys that `take` hides in the file it replaces
+   * went back into it: each where the text has the key's mark as it stood, on the computer, which alone has the key.
    */
-  write?(path: string, bytes: Uint8Array): Promise<void>;
+  write?(path: string, bytes: Uint8Array): Promise<number>;
+  /**
+   * Replaces `before` by `after` in the file at `~/Sylo/<path>` where it is in it exactly once, made on the computer on the file's own bytes: a key kept
+   * there, which `take` hides, stays as it is. Absent where the computer takes no such edit.
+   */
+  edit?(path: string, before: string, after: string): Promise<ComputerEdited>;
   /**
    * Puts the task's commits in its own copy of `repo` back into the repo, by fast-forward only; absent where a task has no copy of its own (a conversation's
    * turn works in the repo itself). The result is in fixed words: nothing of the repo's or the copy's content comes back.
@@ -3547,6 +3628,7 @@ export interface Computer {
 /**
  * Why the computer did nothing. For a file put in (rule 256): `too_large`, past the most it takes; `older_computer`, past the 1 MiB a computer before
  * streamed puts takes; `no_paths`, a name with folders in it that a computer before folder paths refuses; `disk_full`, more than its disk has room for.
+ * `no_edits`: a computer started before edits were made on it.
  */
 export type ComputerRefusal =
   | "task_time"
@@ -3561,7 +3643,8 @@ export type ComputerRefusal =
   | "no_paths"
   | "too_large"
   | "older_computer"
-  | "disk_full";
+  | "disk_full"
+  | "no_edits";
 
 export class ComputerRefused extends Error {
   readonly reason: ComputerRefusal;

@@ -2,6 +2,8 @@
 // declares the function, and then exactly one of two grounds holds. Either a client connection of the person is open now (the object holds keys: a view's `app.call`, an awake
 // schedule), or a routine occurrence is being served under keys the key-release Worker released, for a routine whose sealed record names this app and function. Anything else is
 // refused before an isolate is loaded, so no run is a paid call on a timer, alarm or webhook without a connected session unless the person signed it. Logs say app, function, trigger, codes and times.
+import { runsAt, type ScheduleEntry } from "@sylo/bundle/schedule";
+import type { RoutineSchedule } from "@sylo/cli/context";
 import type { LogEvent } from "../log.ts";
 import type { AppReply, InstalledApp, SelfTest } from "./calls.ts";
 import type { RunFault, RunTrigger, ServerSandbox } from "./server-sandbox.ts";
@@ -12,7 +14,7 @@ export const RUNS_PER_APP = 2;
 export const RUNS_PER_PERSON = 4;
 /** The most signed runs of one app a day (key release allows 48 times a day in one routine intent), counted in the pod's own store by app and day. */
 export const SIGNED_RUNS_A_DAY = 48;
-/** The least gap between two runs of one function: 30 minutes signed and 15 awake, each less a minute or two so an occurrence served late never makes the next one early. */
+/** The least gap between two interval runs of one function: 30 minutes signed and 15 awake, each less a minute or two so an occurrence served late never makes the next one early. */
 const SIGNED_GAP_MS = 28 * 60_000;
 const AWAKE_GAP_MS = 14 * 60_000;
 const DAY_MS = 86_400_000;
@@ -25,7 +27,8 @@ export type RunCode = "not_now" | "not_available" | "not_found" | "busy" | RunFa
 
 export type RunWho =
   | { readonly kind: "view" }
-  | { readonly kind: "schedule" }
+  /** The awake schedule: `entry` is the one that is due. */
+  | { readonly kind: "schedule"; readonly entry: ScheduleEntry }
   /** The routine whose occurrence is being served now; `RunsHost.occurrence` says what its sealed record names. */
   | { readonly kind: "routine"; readonly routine: string };
 
@@ -50,6 +53,8 @@ export interface RunRecord {
   readonly outcome: "ok" | RunCode;
   readonly ms: number;
   readonly fetches: number;
+  /** A schedule or routine run of an `every` entry: the runs an interval's gap is counted from. */
+  readonly interval?: true;
 }
 
 export interface RunsHost {
@@ -59,8 +64,8 @@ export interface RunsHost {
   readonly code: (app: string) => { readonly hash: string; readonly modules: Readonly<Record<string, string>> } | undefined;
   /** Whether a client connection of the person is open now. */
   readonly connected: () => boolean;
-  /** What the routine occurrence being served for `routine` names in its sealed record, or undefined when none is being served. */
-  readonly occurrence: (routine: string) => { readonly app: string; readonly run: string } | undefined;
+  /** What the routine occurrence being served for `routine` names in its sealed record, and the times it was signed for, or undefined when none is being served. */
+  readonly occurrence: (routine: string) => { readonly app: string; readonly run: string; readonly schedule?: RoutineSchedule | undefined } | undefined;
   readonly sandbox: () => ServerSandbox | undefined;
   /** The app-call desk a run's capability calls go to (kind `server`); `call` is one per call (`<run>-<n>`), so no two calls of a run share an idempotency key. */
   readonly dispatch: (
@@ -119,7 +124,8 @@ export class AppRuns {
     if ((this.#running.get(request.app) ?? 0) >= RUNS_PER_APP || this.#total >= RUNS_PER_PERSON) {
       return { ok: false, code: "busy" };
     }
-    if (this.#tooSoon(request) || !this.#takeSigned(request)) {
+    const interval = this.#onInterval(request);
+    if (this.#tooSoon(request, interval) || !this.#takeSigned(request)) {
       host.log("podapp.run", { app: request.app, fn: request.fn, trigger: request.who.kind, outcome: "busy" });
       return { ok: false, code: "busy" };
     }
@@ -128,21 +134,31 @@ export class AppRuns {
     if (sandbox === undefined || code === undefined) {
       return { ok: false, code: "unavailable" };
     }
-    return this.#run(request, server.functions, sandbox, code);
+    return this.#run(request, interval, server.functions, sandbox, code);
   }
 
-  // A schedule or routine run of a function comes no sooner after the last of its kind than its interval allows; a view's call is the person's own and has none.
-  #tooSoon(request: RunRequest): boolean {
-    const kind = request.who.kind;
-    if (kind === "view") {
+  // Whether the schedule entry a run belongs to is an interval: one function may be on several entries, so its name alone does not say which.
+  #onInterval(request: RunRequest): boolean {
+    const { who } = request;
+    if (who.kind === "view") {
       return false;
     }
-    // Only an interval has a gap to keep: times of day a few minutes apart are the app's own choice.
-    const entry = this.#host.installed(request.app)?.manifest.app.server?.schedule?.find((each) => each.run === request.fn);
-    if (entry === undefined || !("every" in entry)) {
+    if (who.kind === "schedule") {
+      return "every" in who.entry;
+    }
+    const signed = this.#host.occurrence(who.routine)?.schedule;
+    const entries = this.#host.installed(request.app)?.manifest.app.server?.schedule ?? [];
+    return signed !== undefined && entries.some((each) => each.run === request.fn && "every" in each && runsAt(each, signed));
+  }
+
+  // An interval's run comes no sooner after the last of its kind than its interval allows. Only an interval has a gap to keep: a time of day is the app's own choice, however soon
+  // after another run it falls, and a view's call is the person's own.
+  #tooSoon(request: RunRequest, interval: boolean): boolean {
+    if (!interval) {
       return false;
     }
-    const last = this.history(request.app).findLast((each) => each.fn === request.fn && each.trigger === kind)?.at;
+    const { kind } = request.who;
+    const last = this.history(request.app).findLast((each) => each.fn === request.fn && each.trigger === kind && each.interval === true)?.at;
     return last !== undefined && this.#host.now() - last < (kind === "routine" ? SIGNED_GAP_MS : AWAKE_GAP_MS);
   }
 
@@ -172,6 +188,7 @@ export class AppRuns {
 
   async #run(
     request: RunRequest,
+    interval: boolean,
     functions: readonly string[],
     sandbox: ServerSandbox,
     code: { hash: string; modules: Readonly<Record<string, string>> },
@@ -207,7 +224,15 @@ export class AppRuns {
       const outcome = answer.ok ? "ok" : answer.fault;
       this.#record(
         request,
-        { at: started, trigger: request.who.kind, fn: request.fn, outcome, ms: host.now() - started, fetches: answer.fetches },
+        {
+          at: started,
+          trigger: request.who.kind,
+          fn: request.fn,
+          outcome,
+          ms: host.now() - started,
+          fetches: answer.fetches,
+          ...(interval ? { interval } : {}),
+        },
         { calls, refused },
       );
       if (answer.ok) {

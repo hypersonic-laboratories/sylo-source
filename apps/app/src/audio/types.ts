@@ -37,12 +37,23 @@ export interface TrackSource {
 
 export type RepeatMode = "off" | "all" | "one";
 
+/** The songs' own covers, as Music keeps them: an image address (`data:`) for a song whose file held one, once this device has it. */
+export interface SongCovers {
+  of(trackId: string): string | undefined;
+  /** Asks for the covers of these songs, in place of the ones asked before. */
+  want(trackIds: readonly string[]): void;
+  /** Hears that a cover arrived. */
+  subscribe(listener: () => void): () => void;
+}
+
 /** One play to count: the app batches these into a `music_played` frame. */
 export type PlayCount = { readonly trackId: string };
 
 /** The state a Now Playing screen draws. */
 export interface PlayerState {
   readonly current: MusicTrack | undefined;
+  /** The current song's own cover, when it has one and this device has it: a screen draws the title's tile without. */
+  readonly artwork: string | undefined;
   readonly status: "idle" | "loading" | "playing" | "paused" | "ended";
   readonly positionMs: number;
   readonly shuffle: boolean;

@@ -241,7 +241,8 @@ kept of it is sealed and goes to your Mac.
   person to: attachments past 250 MiB and a Library past 600 items or 256 MiB are kept there (`Services.keptTotals`, which a home leaves `notHere`), while
   a file's, a message's, a document's and a turn's limits stay. The runtime refuses a write that would leave less than 1 GB free, and says so: it
   can't ask the system what is free, so the agent reads it with each health check and tells the runtime when it crosses that line (`disk`, the home
-  spec's rule 47). Meanwhile a message is still taken and waits in the outbox, which writes it as soon as the agent says there's room. The Drive's bar counts what the Mac's store holds as the cloud counts what it holds, in the same
+  spec's rule 47). Meanwhile a message is still taken and waits in the outbox, which writes it as soon as the agent says there's room. The outbox works
+  here as in the cloud: a song's record waits for a live intent naming `files`, and holds up no message. The Drive's bar counts what the Mac's store holds as the cloud counts what it holds, in the same
   parts, against the plan's storage; nothing there waits for room under it (the home spec's rule 38).
 - **Taking a new person's Sylo in** (nothing to move): the Mac asks with a sheet of its own, then the person's Touch ID or the Mac's password,
   under which the Mac's own presence key signs the move and the home statements and its root key the head that names it as the home. Before
