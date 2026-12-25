@@ -12,9 +12,10 @@ describe("lab carries out a whole ask", () => {
     expect(INTAKE_WHOLE_ASK_LINE).toContain('its "ack" saying what starts');
   });
 
-  it("lab's conversation starts the coding session first, with the job in its words, and never ends on an offer", () => {
+  it("lab's conversation starts a coding session when asked, with the job in its words, and never ends on an offer", () => {
     const text = CONVERSATION_TEXT;
-    expect(text).toContain("work for Code are theirs, never sylo mac code-exec, a grep or reading first");
+    expect(text).toContain("When they ask for a session, Code or Claude Code, start it");
+    expect(text).toContain("Other work in a project, and code questions, are a task as above");
     expect(text).toContain('--text "<the whole ask, any send too>"');
     expect(text).toContain('Never end on "say the word"');
   });

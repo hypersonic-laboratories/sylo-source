@@ -1091,13 +1091,16 @@ describe("work goes to Sylo's own computer while no connected computer is online
     expect(JSON.stringify(model.intake)).not.toContain("csv-tool");
   });
 
-  test("with a computer online the same plan is a code job that opens on the session's start", async () => {
-    const model = pair([{ text: planText("On it.", [job]) }], [{ text: ["Nothing to add."] }]);
+  test("with a computer online the same plan is left to the conversation, which reaches the session itself: no task starts one", async () => {
+    const model = pair([{ text: planText("On it.", [job]) }], [{ text: ["Started it in your session."] }]);
     const sylo = rig(model.streamFn, { way: {}, macs: { linked: 1, online: 1 }, sessionFolders: ["csv-tool"] });
     await sylo.send("show me the test output again");
     await sylo.release();
     await sylo.ended(1);
-    expect(sylo.briefs[0]).toContain("sylo remote start");
+    expect(sylo.briefs).toEqual([]);
+    expect(sylo.ran.some((each) => each.startsWith("task start"))).toBe(false);
+    expect(model.run).toHaveLength(1);
+    expect(sylo.intaken).toEqual([expect.objectContaining({ outcome: "planned", items: 1 })]);
   });
 });
 
@@ -1115,6 +1118,22 @@ describe("lab: one long ask is one run and at most one task", () => {
     expect(sylo.briefs.join("\n")).toContain("Also: Use integer cents.");
     expect(sylo.briefs.join("\n")).toContain("Also: Update the README.");
     expect(model.run).toHaveLength(0);
+  });
+
+  test("a message whose jobs name the person's session folders, their computer on, starts one task and no coding session", async () => {
+    const jobs = [
+      { words: "book the flights in trips", route: "new", wants: "done", title: "Flights", brief: "Book the flights." },
+      { words: "check Stripe in csv-tool", route: "new", wants: "done", title: "Stripe", brief: "Check Stripe." },
+      { words: "read the notes in trips", route: "new", wants: "done", title: "Notes", brief: "Read the notes." },
+    ];
+    const model = pair([{ text: planText("On it.", jobs) }], [{ text: ["Nothing to add."] }]);
+    const sylo = rig(model.streamFn, { way: labWay, macs: { linked: 1, online: 1 }, sessionFolders: ["trips", "csv-tool"] });
+    await sylo.send("book the flights in trips, check Stripe in csv-tool, read the notes in trips");
+    await sylo.release();
+    await sylo.ended(1);
+    expect(sylo.ran.filter((each) => each.startsWith("task start"))).toEqual(["task start Flights"]);
+    expect(sylo.briefs).toEqual(["Book the flights. Also: Check Stripe. Also: Read the notes."]);
+    expect(sylo.briefs.join("\n")).not.toContain("sylo remote start");
   });
 
   test("a message the plan split into a plain job and a browser job starts one task, in a browser, whose brief holds both", async () => {

@@ -62,7 +62,6 @@ import type { ChatView } from "@sylo/loop/chats";
 import { CHIPS_ASK_MS } from "@sylo/loop/chips";
 import { CLAIMED_ASK_MS, OP_CHECK_MAX } from "@sylo/loop/claimed";
 import type { ClientLogStore } from "@sylo/loop/client-log-store";
-import { codeJobGate } from "@sylo/loop/code-job";
 import { type HeldNote, labNoteRead, type ReadKind, type StateRead } from "@sylo/loop/code-reply";
 import { saidInMessage } from "@sylo/loop/core-memory";
 import { accountCeiling, MEMORY_SPEND } from "@sylo/loop/extract";
@@ -21101,27 +21100,22 @@ export class Sylo extends DurableObject<SyloEnv> {
             // A task reads the chat and the journal as the main thread does, in a browser or following a skill too.
             chats: () => true,
           };
-          // The code job (`codeJobGate`): its brief opens with the session's start, and its commands wait on that start reaching the desk.
-          const codeJob = this.#runs.isCodeJob(work.runId) ? codeJobGate() : undefined;
           return metered((spend) => ({
             // A browser task has a command line of its own, with `sylo browser`, which no other run has (the commands spec, rule 83).
             commandLine: !taskLineIsBrowser(work) ? this.#followingApps(this.#commandLineNow(), () => this.#commandLineNow()) : this.#browserLine(),
             ctx: this.#labTaskContext(work, runs, source, skills, searching, kept, spend),
             onInternalError: (error, action) => this.#commandFailed(error, action, work.runId),
             report: (ran) => {
-              codeJob?.reported(ran);
               this.#commandRan(ran, work.runId);
             },
             refusals: this.#perRun(this.#taskRefused, work.runId, () => new Map<string, number>()),
-            gate: (codeJob?.wrap ?? ((inner: CommandGate) => inner))(
-              guideGate(
-                () => this.#installedSkillsNow(),
-                this.#outside.marking(
-                  work.runId,
-                  remoteMarking(
-                    () => this.#outside.mark(remoteMarkOf(work.runId)),
-                    this.#gateFor({ runId: work.runId, thread: () => this.#runs.live().find((run) => run.runId === work.runId)?.thread }),
-                  ),
+            gate: guideGate(
+              () => this.#installedSkillsNow(),
+              this.#outside.marking(
+                work.runId,
+                remoteMarking(
+                  () => this.#outside.mark(remoteMarkOf(work.runId)),
+                  this.#gateFor({ runId: work.runId, thread: () => this.#runs.live().find((run) => run.runId === work.runId)?.thread }),
                 ),
               ),
             ),

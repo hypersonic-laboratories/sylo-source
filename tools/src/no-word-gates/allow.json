@@ -2616,18 +2616,6 @@
     "why": "`isReadLine`: reads a line our own ledger wrote (matches: startsWith(read: ))"
   },
   {
-    "file": "packages/loop/src/code-job.ts",
-    "symbol": "startedSessionIn",
-    "class": "own-line",
-    "why": "`startedSessionIn`: reads the command line the model wrote (`sylo remote start`) and its result, never the person's words (matches: remote start)"
-  },
-  {
-    "file": "packages/loop/src/code-job.ts",
-    "symbol": "BEFORE_START",
-    "class": "syntax",
-    "why": "The namespace and action names of a parsed command the code job's gate lets run before its start; never the person's or the model's words (matches: remote list, remote status, remote start, mac wait)"
-  },
-  {
     "file": "packages/loop/src/code-reply.ts",
     "symbol": "noteText",
     "class": "own-line",
@@ -3019,6 +3007,12 @@
   },
   {
     "file": "packages/loop/src/prompt.ts",
+    "symbol": "WHERE_PROJECTS",
+    "class": "own-line",
+    "why": "`WHERE_PROJECTS`: parses a line, id or fence our own code wrote: the prompt file's own `{{projects:...}}` slot, never a person's words (matches: projects)"
+  },
+  {
+    "file": "packages/loop/src/prompt.ts",
     "symbol": "WHERE_REMINDER",
     "class": "own-line",
     "why": "`WHERE_REMINDER`: parses a line, id or fence our own code wrote: the prompt file's own `{{remind:...}}` slot, never a person's words (matches: remind)"
@@ -3028,6 +3022,12 @@
     "symbol": "WHERE_REMOTE",
     "class": "own-line",
     "why": "`WHERE_REMOTE`: parses a line, id or fence our own code wrote (matches: remote)"
+  },
+  {
+    "file": "packages/loop/src/prompt.ts",
+    "symbol": "indexHasMac",
+    "class": "own-line",
+    "why": "`indexHasMac`: parses a line, id or fence our own code wrote: the command index's own `mac:` row, never a person's words (matches: includes(\n  mac: ))"
   },
   {
     "file": "packages/loop/src/prompt.ts",

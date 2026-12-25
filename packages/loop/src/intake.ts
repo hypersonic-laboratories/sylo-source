@@ -14,7 +14,6 @@ import { MAX_HOLD_THEN, MAX_HOLD_UNTIL, MAX_HOLD_WAIT_MS, MAX_LANE_TITLE, MIN_HO
 import { DIGEST_HEADER } from "@sylo/protocol/work-ledger-text";
 import { type StreamFn, withCallKind, withCallSeries } from "./agent-run.ts";
 import { claimedLine } from "./claimed.ts";
-import { codeJobOpening } from "./code-job.ts";
 import type { Edited, Proposed, Removal } from "./code-reply.ts";
 import { DOMAINS, type Domain, type Scope, scopeOf } from "./domains.ts";
 import { fenced, isRecord, PERSON_TOKEN_LINE, parseObject } from "./extract.ts";
@@ -248,7 +247,7 @@ const intakeLines = (status: boolean, statements = false, states = false, tastes
     '- "hold": "when X happens, do Y", or "in/at a time, do Y". "until" is X (a time in words), "then" is Y, and "target" is the id of the task whose end it waits on, when there is one. "wait" is the time they gave: "15m", "2h", "3d", or "YYYY-MM-DDTHH:MM" on the <now> clock.',
     '- "answer": everything they want to know, and what the Sylo can do in the conversation from what it has in view, its work folder and the board: a question about earlier work, an explanation of how or why something works, however detailed or long, ideas, advice or a draft from what it knows, a change to finished work on the board (a doc), small talk, how the work stands, keeping a note, to-do or reminder, whatever it is about (money in it pays nothing), a thing the board shows by its id alone (outside), a row you cannot tell, or anything asked of their Claude Code sessions on their computers (ask a named one for a link, a file or what it did, tell, start or stop one, a follow-up like "what did it say?"; the conversation reaches them itself). Nothing is started; the Sylo answers in full. Running, asking about or changing one of their <routines> is "answer", never "new" or "question". So is "can you sign in?" with no job named.',
     '- A message that only confirms or corrects something said earlier ("ok", "yes", "it\'s X, not Y") and names no work or task on the board is "answer": the conversation holds what came before. Their question about their own earlier asks is "know".',
-    'Work on what a <sessions> folder\'s words name (the billing page) is "sessions":true, never "new"; the Sylo\'s own code and its follow-ups never are.',
+    "Work in a project or folder, even a <sessions> one or the Sylo's own code, is a normal task, unless they want it in a session, Code or Claude Code.",
     INTAKE_ACTS_LINE,
     INTAKE_LINKS_LINE,
     ...[
@@ -495,8 +494,6 @@ export interface IntakeItem {
   readonly wants?: IntakeWants;
   /** The whole item is asked of their Claude Code sessions (send, ask, tell, start, stop, follow up): a fact the model reports, never a task (`routeOf`). */
   readonly sessions?: true;
-  /** Lab (`withFolderMatches`): the session folder whose name the item's words name, in `~/` form: where a code job's session starts. Set by code alone, never by the call. */
-  readonly folder?: string;
   /** Lab: the whole item is a change to their Vault or to how much their Sylo does on its own: the turn's own command opens it on their device, so it is an `answer` whatever `wants` says and carries no act (`routeOf`, `withActs`). */
   readonly own?: true;
   /** Lab: the whole item is words to pass to another chat or a task: the turn's own `sylo chat send` delivers them, so it is an `answer` whatever `wants` says and carries no act, never a note (`routeOf`, `withActs`). */
@@ -1213,8 +1210,6 @@ export interface CompiledItem {
   readonly fromMemory?: true;
   /** The item is asked of their Claude Code sessions: the turn's own model sends it, so that turn is never moved to the background (`sessionAskOf`). */
   readonly sessions?: true;
-  /** Lab: the item is a code job (`isCodeJob`): its task's brief opens with the session's start, and its turn holds no session ask (the task has it). */
-  readonly code?: true;
   /** The item changes their Vault or their Sylo's own autonomy (`IntakeItem.own`): the turn's model runs the command, and a turn of such items alone starts no task (`ownAskOf`). */
   readonly own?: true;
   /** What the plan says the item needs beyond its words (`IntakeItem.needs`): a hint the turn is set up by, never a reason to act. Set by `compile` alone. */
@@ -1444,14 +1439,8 @@ function isAppItem(item: IntakeItem, appAsks?: true): boolean {
   return appAsks === true && (item.needs ?? []).some((need) => need === "app");
 }
 
-/** The brief a new task starts with: a code job's opens with the fixed start line (`codeJobOpening`). */
-function briefOf(item: IntakeItem, code?: true): string {
-  const own = item.brief ?? item.words;
-  return code === true ? `${codeJobOpening(item.folder)}\n\n${own}` : own;
-}
-
-function compileNew(item: IntakeItem, appAsks?: true, forced?: true, code?: true): CompiledItem | undefined {
-  if (forced !== true && code !== true && !namesItsWork(item)) {
+function compileNew(item: IntakeItem, appAsks?: true, forced?: true): CompiledItem | undefined {
+  if (forced !== true && !namesItsWork(item)) {
     return undefined;
   }
   const title = startedTitle(item);
@@ -1461,7 +1450,7 @@ function compileNew(item: IntakeItem, appAsks?: true, forced?: true, code?: true
     "sylo task start",
     flag("title", title),
     flag("emoji", emojiFor(item)),
-    flag("brief", briefOf(item, code)),
+    flag("brief", item.brief ?? item.words),
     // what they want made is a page: the job's page is the job's own from its start (`sylo task start --page`)
     // except an app (lab): it is shown as the app, never as a document the work is writing (a picture or a clip is never `new`: `routeOf`)
     ...(item.wants === "made" && !app ? ["--page"] : []),
@@ -1471,7 +1460,6 @@ function compileNew(item: IntakeItem, appAsks?: true, forced?: true, code?: true
     route: "new",
     words: item.words,
     title,
-    ...(code === true ? { code: true as const } : {}),
     ...(item.done === undefined ? {} : { done: item.done }),
     ...(browser ? { browser: item.in === "chrome" ? ("chrome" as const) : ("cloud" as const) } : {}),
     lines: [
@@ -1707,7 +1695,7 @@ function readWhen(when: { readonly date?: string; readonly time?: string }): { d
  * too (`sessions`): sending to a session is one command with its own receipt, never a task. The one place a route is decided from it: `compile` and the
  * first line (`namesWork`) both ask here.
  */
-export function routeOf(item: IntakeItem, sessionSteers?: true, codeJobs?: true): IntakeRoute {
+export function routeOf(item: IntakeItem, sessionSteers?: true): IntakeRoute {
   // A stop or a steer of their coding sessions is the turn's: it stops Sylo's own run, or refuses for theirs. No board id of this chat's is cancelled for it.
   // In lab (`sessionSteers`) a steer stays one: `compileSteer` types the person's words into the session that carries the ask, or leaves the item to the turn.
   if ((item.route === "stop" || (item.route === "steer" && sessionSteers !== true)) && item.sessions === true) {
@@ -1715,10 +1703,6 @@ export function routeOf(item: IntakeItem, sessionSteers?: true, codeJobs?: true)
   }
   if (item.route !== "new" && item.route !== "answer") {
     return item.route;
-  }
-  // Lab (`codeJobs`): work to do or make in their sessions is a job, never an inline turn, whatever folder the plan or history marked it with (`isCodeJob`).
-  if (codeJobs === true && isCodeJob(item)) {
-    return "new";
   }
   // A look-up (a know item that needs the tools) is a task: its work shows in Tasks and the main thread stays free. The model's own reading of the ask, never a word of it.
   if (isLookUpTask(item)) {
@@ -1747,55 +1731,33 @@ function isLookUpTask(item: IntakeItem): boolean {
   );
 }
 
-/** Lab: an item wholly for their coding sessions that wants work done or made (never a question, a steer or a stop of one) is a code job. */
-export function isCodeJob(item: IntakeItem): boolean {
-  return (
-    item.sessions === true &&
-    (item.wants === "done" || item.wants === "made") &&
-    item.own !== true &&
-    item.picture !== true &&
-    item.act === undefined &&
-    item.keep === undefined
-  );
-}
-
 /**
- * With no connected computer online, work the plan marked for their sessions is Sylo's own: it is a task on its own computer, never a session start that cannot happen. A steer, a stop
- * and a question about a session stay as read. Read from the item's flags, never its words.
+ * With no connected computer online, work the plan marked for their sessions is Sylo's own: it is a normal task on its own computer, never a session start that cannot happen. A steer,
+ * a stop and a question about a session stay as read. Read from the item's flags, never its words.
  */
 export function withoutOfflineSessionWork(plan: IntakePlan): IntakePlan {
   const items = plan.items.map((item): IntakeItem => {
     if (item.sessions !== true || (item.wants !== "done" && item.wants !== "made") || (item.route !== "new" && item.route !== "answer")) {
       return item;
     }
-    const { sessions: _sessions, folder: _folder, ...rest } = item;
+    const { sessions: _sessions, ...rest } = item;
     return { ...rest, route: "new" };
   });
   return { ...plan, items };
 }
 
 /**
- * Lab: an item whose words name one of the person's session folders (the same match the lane code uses) is for their sessions. A job is then never a task as well as a typed
- * steer, and a question about it with no `about` is one about their sessions, so it gets a packet.
+ * An item whose words name one of the person's session folders (the same match the lane code uses) is about their sessions when it asks a question with no `about`; a job is never
+ * made a session ask by a folder name alone.
  */
 export function withFolderMatches(plan: IntakePlan, folders: readonly string[]): IntakePlan {
-  const named = folders.flatMap((folder) => {
-    const name = folderName(folder);
-    return name === undefined ? [] : [{ name, folder }];
-  });
-  if (named.length === 0) {
+  const names = folders.flatMap((folder) => folderName(folder) ?? []);
+  if (names.length === 0) {
     return plan;
   }
   const items = plan.items.map((item): IntakeItem => {
-    const hit = named.find(({ name }) => hasWord(item.words, name) || hasParts(item.words, name));
-    if (hit === undefined) {
-      return item;
-    }
-    if (item.wants === "know") {
-      return item.about === undefined ? { ...item, about: "sessions" } : item;
-    }
-    const folder = hit.folder.startsWith("~/") ? { folder: hit.folder } : {};
-    return routeOf(item) === "new" && item.sessions !== true ? { ...item, sessions: true, ...folder } : { ...item, ...(item.sessions === true ? folder : {}) };
+    const hit = names.some((name) => hasWord(item.words, name) || hasParts(item.words, name));
+    return hit && item.wants === "know" && item.about === undefined ? { ...item, about: "sessions" } : item;
   });
   return { ...plan, items };
 }
@@ -1934,8 +1896,8 @@ function boardAnswerLane(item: IntakeItem, board: BoardIndex, own: string): stri
 }
 
 /** Whether a plan names work, so its first line is shown: some item starts, steers, stops or holds something once routed (`routeOf`). */
-export function namesWork(plan: IntakePlan, sessionSteers?: true, codeJobs?: true): boolean {
-  return plan.items.some((item) => routeOf(item, sessionSteers, codeJobs) !== "answer");
+export function namesWork(plan: IntakePlan, sessionSteers?: true): boolean {
+  return plan.items.some((item) => routeOf(item, sessionSteers) !== "answer");
 }
 
 /**
@@ -2114,8 +2076,6 @@ export const keptNoteCommand = (statement: Stated): string =>
 export interface CompileOptions {
   /** A correction of work a coding session carries becomes one typed steer with the person's own words, instead of being left to the turn. */
   readonly sessionSteers?: true;
-  /** Lab: an item for their sessions that wants work done is a new task, started with the session's start as its first command (`isCodeJob`). */
-  readonly codeJobs?: true;
   /** A question's ask is filed open and left to close when its reply is spoken (the turn layer), not at once with no reply yet. */
   readonly knowOpen?: true;
   /** Lab: a `new` item that names no work to do or make is a statement the call misrouted, and is answered, never started. */
@@ -2190,7 +2150,7 @@ function compileOne(
   if (options?.statementsNeverNew === true && item.route === "new" && item.wants !== "done" && item.wants !== "made") {
     return offered(answerOf({ words: item.words, route: "answer" }));
   }
-  const made = madeOf(item, targetOf(board, item.target), clock, board, options?.sessionSteers, options?.appAsks, options?.codeJobs, options?.taskList);
+  const made = madeOf(item, targetOf(board, item.target), clock, board, options?.sessionSteers, options?.appAsks, options?.taskList);
   if (made === undefined) {
     return offered(answerOf(item, knowOpen));
   }
@@ -2214,15 +2174,14 @@ function madeOf(
   board: BoardIndex,
   sessionSteers: true | undefined,
   appAsks?: true,
-  codeJobs?: true,
   taskList?: true,
 ): CompiledItem | undefined {
-  const route = routeOf(item, sessionSteers, codeJobs);
+  const route = routeOf(item, sessionSteers);
   switch (route) {
     case "new":
       // A bare "ok" or a correction whose subject only the chat holds is the conversation's to file: it reads what came before.
       return (
-        withBrief(compileNew(item, appAsks, isLookUpTask(item) ? true : undefined, codeJobs === true && isCodeJob(item) ? true : undefined), item) ??
+        withBrief(compileNew(item, appAsks, isLookUpTask(item) ? true : undefined), item) ??
         (namesItsWork(item) ? undefined : { route: "answer", words: item.words, lines: [] })
       );
     case "steer":
@@ -2800,7 +2759,7 @@ export function seqsOfItem(words: string, said: readonly IntakeSaid[]): readonly
 }
 
 /**
- * The plan with each message's later tasks (none a code job) put into its first's brief as "Also: ..." lines, a browser job too; jobs in two browsers stay
+ * The plan with each message's later tasks put into its first's brief as "Also: ..." lines, a browser job too; jobs in two browsers stay
  * two tasks, as a task leases one. Read from the routes, the compiled places and the copied words, never from the person's words.
  */
 function oneTaskPlan(plan: IntakePlan, said: readonly IntakeSaid[], compiled: readonly CompiledItem[]): IntakePlan {
@@ -2853,9 +2812,9 @@ function oneTaskPlan(plan: IntakePlan, said: readonly IntakeSaid[], compiled: re
 /** Whether two jobs can be one task's: at most one browser between them, as a task leases one (no browser is either one). */
 const onePlace = (a: CompiledItem["browser"], b: CompiledItem["browser"]): boolean => a === undefined || b === undefined || a === b;
 
-/** Whether the item starts a plain task that a message's other jobs may ride: not a code job, and no act or watch beside it. */
+/** Whether the item starts a task that a message's other jobs may ride: no act or watch beside it. */
 function ridesTheFirstTask(item: IntakeItem, compiled: CompiledItem | undefined): boolean {
-  return item.route === "new" && compiled?.route === "new" && compiled.code !== true && item.act === undefined && compiled.watch === undefined;
+  return item.route === "new" && compiled?.route === "new" && item.act === undefined && compiled.watch === undefined;
 }
 
 /**
@@ -2956,9 +2915,9 @@ export function ackStands(items: readonly CompiledItem[], keepsTaskAck = false):
 }
 
 /** Whether the plan, before it is compiled, starts or steers a task and holds no act or keep: the routes the model wrote, as code reads them (`routeOf`). */
-export function planStartsTask(plan: IntakePlan, sessionSteers?: true, codeJobs?: true): boolean {
+export function planStartsTask(plan: IntakePlan, sessionSteers?: true): boolean {
   return (
-    plan.items.some((item) => ["new", "steer"].includes(routeOf(item, sessionSteers, codeJobs))) &&
+    plan.items.some((item) => ["new", "steer"].includes(routeOf(item, sessionSteers))) &&
     !plan.items.some((item) => item.act !== undefined || item.keep !== undefined)
   );
 }

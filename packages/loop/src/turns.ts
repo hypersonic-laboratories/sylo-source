@@ -59,7 +59,6 @@ import { type CardNote, CardNotes, type CardState, cardNote, cardNotesAfter, typ
 import { decodeCheckpoint, encodeCheckpoint, type Notice, type TurnCheckpoint, type TurnEnd } from "./checkpoint.ts";
 import { type Chip, chipsAsked, chipsOutcome, chipsText, isChipsText } from "./chips.ts";
 import type { ClaimedBatch, RoutineRecord } from "./claimed.ts";
-import { offlineFirstLine } from "./code-job.ts";
 import {
   cardTurnLine,
   cardTurnOf,
@@ -153,7 +152,6 @@ import {
   type ItemReceipt,
   intakeInput,
   intakeTastesInstruction,
-  isCodeJob,
   keepsBy,
   keptNoteCommand,
   looksUp,
@@ -194,7 +192,6 @@ import type { OnboardingHost, OnboardingSkip } from "./onboarding.ts";
 import { chatWords, ownWords, recordedWords, recordOf, tapOnOutside, viaOf, viewWords } from "./person-record.ts";
 import { claimsDoingNow, claimsStarted, promisesAction, promisesFollowUp } from "./promises.ts";
 import {
-  computerOf,
   type GreetingFacts,
   greetingNote,
   handOnNote,
@@ -6674,7 +6671,7 @@ export class ChatTurns<C> {
     }
     const asked = await this.#intakeAsk(fresh.map((each) => each.words).join("\n"), fresh, digest.text, routines, folders, seqs, cx);
     const { ack, unsorted } = asked;
-    // Lab: an item that names one of their session folders is for their sessions, in code (`withFolderMatches`).
+    // Lab: a question that names one of their session folders with no about is about their sessions (`withFolderMatches`); a folder name never makes work a session ask.
     const plan = asked.plan === undefined ? undefined : withFolderMatches(asked.plan, folders);
     return {
       ...(kept === undefined ? {} : { kept }),
@@ -6732,7 +6729,7 @@ export class ChatTurns<C> {
       return first;
     }
     // A plan that starts work must meet the person with a line: when the call wrote none, it is asked for once (an act has code's own receipt, a look-up code's line).
-    const lacksWorkLine = plan.ack.trim() === "" && !plan.items.some((item) => item.act !== undefined) && namesWork(plan, true, true);
+    const lacksWorkLine = plan.ack.trim() === "" && !plan.items.some((item) => item.act !== undefined) && namesWork(plan, true);
     if (!lacksWorkLine) {
       return first;
     }
@@ -6740,7 +6737,7 @@ export class ChatTurns<C> {
     const line = again.outcome === "ok" ? readAckLine(again.text) : "";
     const spent = { planMs: first.answer.planMs + again.planMs, calls: first.answer.calls + again.calls, costUsd: first.answer.costUsd + again.costUsd };
     // A work ask that still has no line gets code's own, in the person's language; in one code has no line for, none, and the presence state says the Sylo is on it.
-    const fallback = workAckLine(this.#host.settings?.()?.language, planStartsTask(plan, true, true));
+    const fallback = workAckLine(this.#host.settings?.()?.language, planStartsTask(plan, true));
     return { answer: { ...first.answer, ...spent }, plan: line === "" && fallback === "" ? plan : { ...plan, ack: line === "" ? fallback : line } };
   }
 
@@ -6837,7 +6834,7 @@ export class ChatTurns<C> {
     );
     // A plan that already leaves something to the turn's model can never have its line stored: it is shown now, as fast as it would have been.
     // A memory message shows none (`memoryAsked`): the line is written before code has settled the notes, so it would name a value the notes may not hold.
-    if (ack !== "" && plan?.items.some((item) => routeOf(item, undefined, true) === "answer") === true && !memoryAsked(said.map((each) => each.words))) {
+    if (ack !== "" && plan?.items.some((item) => routeOf(item) === "answer") === true && !memoryAsked(said.map((each) => each.words))) {
       cx.show(ack);
     }
     return { plan, ack, unsorted };
@@ -6863,22 +6860,11 @@ export class ChatTurns<C> {
    * plan's line passes the one reply boundary (`committedText`) before it is shown or stored: an internal link in it is its text, and a line left with no words is no line.
    */
   #planAck(plan: IntakePlan | undefined, holdsAct: boolean): string {
-    // Lab: a code job with every linked computer offline says so at once, in code's words: the session cannot start, and the task waits for one.
-    const macs = this.#host.macs?.();
-    if (
-      !holdsAct &&
-      macs !== undefined &&
-      macs.linked > 0 &&
-      macs.online === 0 &&
-      plan?.items.some((item) => routeOf(item, true, true) === "new" && isCodeJob(item)) === true
-    ) {
-      return offlineFirstLine(computerOf(macs));
-    }
     if (plan === undefined || holdsAct) {
       return "";
     }
     // A look-up is the turn's to answer, with commands the plan's call never had: its line is code's, so that call never speaks for what the turn can see or do.
-    if (!namesWork(plan, true, true)) {
+    if (!namesWork(plan, true)) {
       return looksUp(plan, true) ? this.#answerLine() : "";
     }
     return committedText(plan.ack.trim(), true);
@@ -7541,7 +7527,7 @@ export class ChatTurns<C> {
 
   /** Lab's way of compiling a plan: a correction of work a session carries is one typed steer. */
   #compileOptions(): CompileOptions {
-    return { sessionSteers: true, codeJobs: true, knowOpen: true, appAsks: true, taskList: true };
+    return { sessionSteers: true, knowOpen: true, appAsks: true, taskList: true };
   }
 
   /**
@@ -8947,7 +8933,7 @@ export class ChatTurns<C> {
       return;
     }
     if (
-      namesWork(plan, true, true) ||
+      namesWork(plan, true) ||
       plan.items.some((item) => item.act !== undefined || item.keep !== undefined || item.own === true || item.about !== undefined)
     ) {
       return;

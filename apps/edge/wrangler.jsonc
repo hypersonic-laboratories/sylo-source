@@ -125,7 +125,6 @@
     "@sylo/loop/core-memory": "../../packages/loop/src/core-memory.ts",
     "@sylo/loop/core-memory-review": "../../packages/loop/src/core-memory-review.ts",
     "@sylo/loop/core-memory-scan": "../../packages/loop/src/core-memory-scan.ts",
-    "@sylo/loop/code-job": "../../packages/loop/src/code-job.ts",
     "@sylo/loop/goal-check": "../../packages/loop/src/goal-check.ts",
     "@sylo/loop/client-log-store": "../../packages/loop/src/client-log-store.ts",
     "@sylo/loop/attachment-image": "../../packages/loop/src/attachment-image.ts",

@@ -754,11 +754,6 @@
       "types": "./dist/told.d.ts",
       "default": "./dist/told.js"
     },
-    "./code-job": {
-      "@sylo/source": "./src/code-job.ts",
-      "types": "./dist/code-job.d.ts",
-      "default": "./dist/code-job.js"
-    },
     "./sylo-tool": {
       "@sylo/source": "./src/sylo-tool.ts",
       "types": "./dist/sylo-tool.d.ts",

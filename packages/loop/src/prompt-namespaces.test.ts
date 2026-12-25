@@ -27,10 +27,19 @@ describe("the namespaces the prompts name", () => {
   test("a browser task's own prompts name only namespaces its command line has", () => {
     for (const file of ["browser.md", "lab/browser.md"]) {
       expect(
-        namespacesIn(promptFile(file)).filter((name) => !offered.has(name)),
+        // a `{{projects:` stretch is left out unless the line lists `sylo remote` and `sylo mac` (`worded`), so it is held to a line that does, below
+        namespacesIn(promptFile(file).replace(/\{\{projects:[\s\S]*?\}\}/gu, "")).filter((name) => !offered.has(name)),
         file,
       ).toEqual([]);
     }
+  });
+
+  test("what a browser task's prompt says where the person has Remote and a computer linked is in its command line there", () => {
+    const line = syloCommandLine({ caps: ALL_COMMAND_CAPS, hands: true, apps: ["remote"], sandbox: true, inBrowser: true, testActions: false });
+    const there = new Set(line.catalog.namespaces.map((each) => each.name));
+    const said = [...promptFile("browser.md").matchAll(/\{\{projects:([\s\S]*?)\}\}/gu)].flatMap((match) => namespacesIn(match[1] ?? ""));
+    expect(said).toContain("remote");
+    expect(said.filter((name) => !there.has(name))).toEqual([]);
   });
 
   test("the sum the shared prompts tell every run to use is in a browser task's command line too", () => {

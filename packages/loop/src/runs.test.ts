@@ -16,7 +16,6 @@ import { isAppAsk } from "./app-ask.ts";
 import { ASKS_KEY } from "./ask-ledger.ts";
 import { PICTURE_PREFIX } from "./attachment-turn.ts";
 import { decodeRunCheckpoint, encodeRunCheckpoint, type RunEnd } from "./checkpoint.ts";
-import { CODE_JOB_HEAD } from "./code-job.ts";
 import { endedTasksLine } from "./ended-tasks.ts";
 import { renderGeneralMemory } from "./general-memory.ts";
 import { taskReadsChats, WATCH_MESSAGE_PREFIX } from "./history.ts";
@@ -3119,15 +3118,6 @@ describe("durability", () => {
     expect((after.calls[0]?.messages ?? []).filter((message) => message.role === "toolResult").map(textOf)).toEqual(["Saved."]);
     expect(await second.told()).toEqual([{ text: "The 07:10 is direct, 95 euros.", runId: "id1" }]);
     expect(store.stored.get("id1")).toMatchObject({ status: "done" });
-  });
-
-  test("a task whose brief opened with the session's start is a code job, and a task without that opening is not", async () => {
-    const h = host(scriptedModel([{ commands: ['sylo task ask --question "Which day?"'] }]), {}, memoryStore());
-    const code = await h.runs
-      .conversation({ source: () => LEGACY_SOURCE })
-      .start({ ...FLIGHTS, brief: `${CODE_JOB_HEAD} --folder ~/x --their-words\`. Then tell them.` }, SIGNAL, undefined);
-    const plain = await h.runs.conversation({ source: () => LEGACY_SOURCE }).start(FLIGHTS, SIGNAL, undefined);
-    expect([h.runs.isCodeJob(code.id), h.runs.isCodeJob(plain.id), h.runs.isCodeJob("nothing")]).toEqual([true, false, false]);
   });
 
   test("a task reads sensitive facts only when the person's own live turn started it, and a restart and a resumed step keep which", async () => {

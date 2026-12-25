@@ -92,7 +92,6 @@ import {
 } from "./checkpoint.ts";
 import { chipsText, isChipsText } from "./chips.ts";
 import { startRefusal } from "./chrome-gate.ts";
-import { isCodeJobBrief } from "./code-job.ts";
 import { type FitLimits, fitContext, seriesFit } from "./context-fit.ts";
 import type { Domain } from "./domains.ts";
 import { ENDED_LATELY_MS, ENDED_WORDS, type EndedTask } from "./ended-tasks.ts";
@@ -1128,8 +1127,6 @@ interface Live {
   chromeHeldAt?: number | undefined;
   /** The skill the starting run followed; the task follows it too. The checkpoint keeps it across a restart. */
   skill?: FollowedRef;
-  /** Lab: a code job (its brief opened with the session's start, before naming or a steer rewrote it); its commands wait on that start (`codeJobGate`). Memory only. */
-  codeJob?: true;
   /** The title and brief the start gave, before it was named (`#named`): a second start of the same message is found by them too. Memory only. */
   given?: { readonly title: string; readonly brief: string };
   /** The seq of the person's message the starting turn had taken, when it answered one: what a late first message of the run quotes (`#lateAsk`). The checkpoint keeps it across a restart. */
@@ -1847,12 +1844,6 @@ export class Runs<C> {
    * Whether the turn that started `runId` was the person's own, live, so the task may read their sensitive facts (rule 372). Never for a task a Hub app's call
    * started, whatever its record says: that is read from the run's source here, so no mark saved before, and no path that sets one, gives it the person's say (the apps spec, rule 19).
    */
-  /** Whether the task is a code job: its brief opened with the session's start, which a naming or a steer may since have rewritten. */
-  isCodeJob(runId: string): boolean {
-    const live = this.#live.get(runId);
-    return live?.codeJob === true || isCodeJobBrief(live?.run.brief);
-  }
-
   readsSensitive(runId: string): boolean {
     return this.#live.get(runId)?.readsSensitive === true && !this.startedByApp(runId);
   }
@@ -3503,10 +3494,10 @@ export class Runs<C> {
     await this.#waitForPlace(live, signal);
   }
 
-  /** Whether a task may still lease a browser: this one is a plain task of the person's work, not an external run, not a code job. */
+  /** Whether a task may still lease a browser: this one is a plain task of the person's work, not an external run. */
   #leases(runId: string): boolean {
     const live = this.#live.get(runId);
-    return live !== undefined && live.run.browser !== true && live.run.external === undefined && !this.isCodeJob(runId);
+    return live !== undefined && live.run.browser !== true && live.run.external === undefined;
   }
 
   /**
@@ -6697,7 +6688,6 @@ function startedLive(
     asking: false,
     ...marksOf(request, at.owners, at.ownBrief),
     ...(request.given === undefined ? {} : { given: request.given }),
-    ...(isCodeJobBrief(request.given?.brief ?? request.brief) ? { codeJob: true as const } : {}),
     ...(at.startedBy === undefined ? {} : { startedBy: at.startedBy }),
     ...(at.queued ? { queued: at.queued } : {}),
     ...(at.wait ? { roomWait: true } : {}),

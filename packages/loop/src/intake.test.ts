@@ -69,6 +69,7 @@ import {
   unplannedLine,
   WHOSE_BROWSER,
   withFolderMatches,
+  withoutOfflineSessionWork,
   withSteeredAbout,
 } from "./intake.ts";
 import { CONVERSATION_TEXT } from "./prompt-text.ts";
@@ -359,14 +360,16 @@ describe("the call's input", () => {
     // an ask of their sessions is reported as a fact ("sessions":true) and code routes it (`routeOf`); the "new" line no longer carries the negative clause
     expect(fresh).not.toContain("never what is asked of their Claude Code sessions");
     expect(INTAKE_INSTRUCTION).toContain('"sessions":true when all of it is for their Claude Code sessions');
+    expect(INTAKE_INSTRUCTION).toContain("is a normal task, unless they want it in a session, Code or Claude Code");
     expect(fresh).toContain('"browser":true only when it must work in a browser on the sites themselves (never a Claude Code session)');
   });
 
-  it("tells the lab conversation that their coding sessions are its own to reach, not a task's", () => {
+  it("tells the lab conversation to steer and read a named coding session, and to make other work in a project a task", () => {
     expect(CONVERSATION_TEXT).toContain("Long, parallel or browser work is a task: sylo task start");
     expect(CONVERSATION_TEXT).not.toContain("never their coding sessions");
-    // A session they started ("theirs", as sylo remote list marks it) is never stopped: asked what a stop would do, the model doesn't say it would just end it.
-    expect(CONVERSATION_TEXT).toContain("Their coding sessions are tasks too, but never stop theirs: act at once");
+    // A session they started ("theirs", as sylo remote list marks it) is never stopped; a session is started when they ask for one.
+    expect(CONVERSATION_TEXT).toContain("Their coding sessions are tasks too, but never stop theirs. Words for one go with sylo task steer");
+    expect(CONVERSATION_TEXT).toContain("Other work in a project, and code questions, are a task as above");
   });
 
   // a question whether the Sylo can do something starts nothing: it is "answer", and "new" is for an ask that names the job
@@ -2559,17 +2562,34 @@ describe("lab's compile of a dump (orchestration)", () => {
   });
   const lab = { sessionSteers: true, knowOpen: true } as const;
 
-  it("G10a: an item whose words name a session folder is for their sessions in code, so it compiles to no task, only the turn's answer", () => {
+  it("G10a: a folder name never makes a job a session ask; the job stays a task, and an explicit session ask stays the turn's answer", () => {
     const dump: IntakePlan = { ack: "", items: [item("have the login tests session add the locked-account case")] };
     expect(compile(dump, none, () => true, undefined, undefined, lab)[0]?.lines.some((line) => line.command.startsWith("sylo task start"))).toBe(true);
     const matched = withFolderMatches(dump, Folders);
-    expect(matched.items[0]?.sessions).toBe(true);
-    const made = compile(matched, none, () => true, undefined, undefined, lab);
-    expect(made[0]?.route).toBe("answer");
-    expect(made[0]?.sessions).toBe(true);
-    expect(made.flatMap((each) => each.lines).some((line) => line.command.startsWith("sylo task start"))).toBe(false);
+    expect(matched.items[0]?.sessions).toBeUndefined();
+    const stillTask = compile(matched, none, () => true, undefined, undefined, lab);
+    expect(stillTask[0]?.route).toBe("new");
+    expect(stillTask[0]?.lines.some((line) => line.command.startsWith("sylo task start"))).toBe(true);
+    // a session ask the call reported is the conversation's, never a task that starts a session
+    const explicit: IntakePlan = { ack: "", items: [{ ...item("fix the login tests in ~/Developer/test-login-tests"), sessions: true }] };
+    const asked = compile(withFolderMatches(explicit, Folders), none, () => true, undefined, undefined, lab);
+    expect(asked[0]?.route).toBe("answer");
+    expect(asked[0]?.sessions).toBe(true);
     // an item of other work is left alone
     expect(withFolderMatches({ ack: "", items: [item("book me a table somewhere")] }, Folders).items[0]?.sessions).toBeUndefined();
+  });
+
+  it("G10c: with every computer offline, work marked for their sessions becomes a normal task; a session question stays as read", () => {
+    const marked = plan(
+      { words: "show me the test output", route: "answer", wants: "done", sessions: true, title: "Test output", brief: "Run the tests again." },
+      { words: "what did the login session say?", route: "answer", wants: "know", sessions: true },
+    );
+    const own = withoutOfflineSessionWork(marked);
+    expect(own.items[0]).toEqual({ words: "show me the test output", route: "new", wants: "done", title: "Test output", brief: "Run the tests again." });
+    expect(own.items[1]).toEqual(marked.items[1]);
+    const compiled = compile(own, none, () => true, undefined, undefined, lab);
+    expect(compiled[0]?.route).toBe("new");
+    expect(compiled[0]?.lines[0]?.command).toContain("sylo task start");
   });
 
   it("G10b: a question that names a session folder and has no about is about their sessions", () => {

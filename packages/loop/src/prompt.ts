@@ -811,6 +811,12 @@ const WHERE_CODE_RUNS = /\{\{run:([\s\S]*?)\}\}/g;
 const WHERE_REMOTE = /\{\{remote:([\s\S]*?)\}\}/g;
 
 /**
+ * A stretch of a prompt text that is there only where the person has Remote and a computer of theirs is linked: `{{projects:` the words `}}`. Remote alone is not enough: the
+ * cloud box's own code host gives `sylo remote` to a person with no computer linked, whose line has no `sylo mac`.
+ */
+const WHERE_PROJECTS = /\{\{projects:([\s\S]*?)\}\}/g;
+
+/**
  * A stretch of a prompt text that is there only where a reminder or list item can be offered: `{{remind:` the words `}}`. Only a conversation turn's reply opens an offer a plain yes
  * answers (a task's words are outside content, `yesWrites` never marks them clean), and only where the command line has `sylo remind` to set it.
  */
@@ -837,6 +843,11 @@ function indexHasRemote(index: string | undefined): boolean {
   return index?.includes("\n  remote: ") === true;
 }
 
+/** Whether the index this prompt carries lists `sylo mac`, the namespace a person has once a computer of theirs is linked. */
+function indexHasMac(index: string | undefined): boolean {
+  return index?.includes("\n  mac: ") === true;
+}
+
 /** Whether the index this prompt carries lists code that runs offline, which is `sylo calc run`: the one fact of the catalogue the prompt's words depend on. */
 function indexRunsCode(index: string | undefined): boolean {
   return index?.includes(`\n  calc: ${CALC_WITH_RUN_SUMMARY}\n`) === true;
@@ -847,6 +858,7 @@ function worded(text: string, input: PromptInput): string {
   return text
     .replace(WHERE_CODE_RUNS, indexRunsCode(input.index) ? "$1" : "")
     .replace(WHERE_REMOTE, indexHasRemote(input.index) ? "$1" : "")
+    .replace(WHERE_PROJECTS, indexHasRemote(input.index) && indexHasMac(input.index) ? "$1" : "")
     .replace(WHERE_MAIN_THREAD, input.uncensored === true ? "" : "$1")
     .replace(WHERE_REMINDER, inConversation(input) && indexHasRemind(input.index) ? "$1" : "")
     .trim();

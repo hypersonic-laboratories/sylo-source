@@ -157,7 +157,7 @@ describe("the prompt prefix", () => {
     expect(bare).not.toContain("Their coding sessions");
     expect(bare).not.toContain("never their coding sessions");
     expect(bare).not.toContain("sylo remote list");
-    expect(full).toContain("- Their coding sessions are tasks too, but never stop theirs:");
+    expect(full).toContain("- Their coding sessions are tasks too, but never stop theirs.");
     expect(full).toContain("are tasks too");
     // Today's line (and the clause the tasks line had) against the one a person with Remote reads now.
     const today =
