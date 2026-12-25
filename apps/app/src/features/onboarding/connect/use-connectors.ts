@@ -22,10 +22,13 @@ import { openSettingsPage } from "@/features/settings/shell/open-page";
 import { useSession } from "@/session/session";
 
 import { useConnectors } from "./connectors";
-import { DEV_STATES, type DevState, devCore } from "./fake-core";
+import type { DevState } from "./fake-core";
 import { LiveConnectors, type Telling, tableProviders } from "./live";
 import { sampleProvider, sampleState } from "./sample";
 import type { ConnectIntent, ConnectorsSource, ConnectorsState } from "./source";
+
+// `__DEV__` first, so Metro drops the samples from what ships (samples-not-shipped.guard.test.ts)
+const fake = __DEV__ && MOCK ? (require("./fake-core") as typeof import("./fake-core")) : undefined;
 
 /** Said aloud (iOS; elsewhere the page's live line carries it) and felt, when a connection or a disconnect ends. */
 function tell({ words, tone }: Telling): void {
@@ -94,14 +97,14 @@ const devSource = () => dev?.source;
  * build uses. Call it from a layout effect: it writes the store and tells the screens which source they're on.
  */
 export function setDevConnectors(state: string | undefined): void {
-  if (!MOCK) return;
+  if (!fake) return;
   if (state === "none" || state === "gmail" || state === "both" || state === "failed") useConnectors.getState().seed(state);
-  const known = DEV_STATES.find((s) => s === state);
+  const known = fake.DEV_STATES.find((s) => s === state);
   if (known === dev?.state) return;
   if (known === undefined) {
     dev = undefined;
   } else {
-    const { core, start } = devCore(known);
+    const { core, start } = fake.devCore(known);
     const source = new LiveConnectors(core, BUILD_PROVIDERS, tell);
     dev = { state: known, source };
     start?.(source);

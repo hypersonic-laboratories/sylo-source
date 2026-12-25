@@ -17,7 +17,7 @@
 
 import { t } from "@lingui/core/macro";
 import { create } from "zustand";
-import { buildThings, type ThingsDevSet } from "./mock";
+import type { ThingsDevSet } from "./mock";
 import { clockNow } from "./time";
 import type { SampleThing } from "./types";
 
@@ -38,6 +38,9 @@ type ThingsStore = {
   undo: () => void;
   dismissUndo: () => void;
 };
+
+// `__DEV__` first, so Metro drops the samples from what ships (samples-not-shipped.guard.test.ts)
+const buildThings: typeof import("./mock").buildThings = __DEV__ ? (require("./mock") as typeof import("./mock")).buildThings : () => [];
 
 let seq = 1;
 

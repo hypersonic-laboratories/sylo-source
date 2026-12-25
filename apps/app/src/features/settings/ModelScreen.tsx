@@ -49,7 +49,7 @@ import {
 } from "./model-connections";
 import { localEntry, localPrivacyLine, localRowModel } from "./model-local";
 import { openAdd, openAddKey, openDetail, openFix, openRemove } from "./model-routes";
-import { useSampleModelRoute } from "./model-sample";
+import { useSampleModelRoute } from "./model-sample-dev";
 import { canChange, offeredProviders, providerName, statusWords } from "./model-settings";
 import { useModel } from "./model-store";
 import { ProviderLogo } from "./ProviderLogo";

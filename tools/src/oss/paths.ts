@@ -242,6 +242,7 @@ export const OSS_DENIED: readonly DeniedRule[] = [
   { prefix: "tools/ci/health-check.sh", reason: "the company's staging deploy's wait for its Workers' health" },
   { prefix: "tools/ci/hub-mirror.sh", reason: "the sync of the Hub's source to the company's public mirror repository" },
   { prefix: "tools/src/hub-mirror.test.ts", reason: "the test of the sync to the company's Hub mirror (tools/ci/hub-mirror.sh), which stays here" },
+  { prefix: "tools/src/hub-signer-install.test.ts", reason: "the test of the installer of the company's Hub signer (apps/hub/host/), which stays here" },
   { prefix: "tools/ci/mac-keychain.sh", reason: "the Developer ID certificate's keychain on the company's Mac runners" },
   {
     prefix: "tools/ci/apple-developer-id-g2-ca.pem",

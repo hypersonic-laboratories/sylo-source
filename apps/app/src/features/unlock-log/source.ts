@@ -6,7 +6,9 @@
 import { MOCK } from "@/api";
 
 import { type UnlockLogSource, useLiveUnlockLog } from "./live";
-import { useSampleUnlockLog } from "./sample";
+
+// `__DEV__` first, so Metro drops the samples from what ships (samples-not-shipped.guard.test.ts)
+const sample = __DEV__ && MOCK ? (require("./sample") as typeof import("./sample")) : undefined;
 
 /** The log as it was last read, and reading it again. */
-export const useUnlockLogSource: () => UnlockLogSource = MOCK ? useSampleUnlockLog : useLiveUnlockLog;
+export const useUnlockLogSource: () => UnlockLogSource = sample?.useSampleUnlockLog ?? useLiveUnlockLog;

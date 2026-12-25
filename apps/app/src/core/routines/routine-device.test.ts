@@ -422,7 +422,7 @@ describe("the requests that carry a routine", () => {
     await routines.resendCancels();
     expect(requests).toHaveLength(5);
   });
-  describe("the cancel statements kept, when the key-release Worker's storage begins anew", () => {
+  describe("the cancel statements kept, when the storage of an object that records them begins anew", () => {
     /** The two objects a statement reaches, each keeping the statements it recorded; the key-release one can lose its storage, its pin with it. */
     function objects() {
       let statements: string[] = [];
@@ -452,28 +452,62 @@ describe("the requests that carry a routine", () => {
     it("sends every one again, recorded ones too, with the heads that object lost, and once for each storage start", async () => {
       const both = objects();
       const { routines, requests } = await setUp(both.answer);
-      await routines.resendCancels(NOW);
+      await routines.resendCancels({ releases: NOW });
       await routines.cancel({ routine: "morningBriefOnWeekdays" });
       await routines.cancel({ routine: "eveningBriefOnWeekdays" });
       const signed = both.recorded();
       expect(signed).toHaveLength(2);
       // The same start again asks for nothing.
-      await routines.resendCancels(NOW);
+      await routines.resendCancels({ releases: NOW });
       expect(requests).toHaveLength(2);
       both.lose();
-      await routines.resendCancels(NOW + DAY);
+      await routines.resendCancels({ releases: NOW + DAY });
       expect(both.recorded()).toEqual(signed);
       expect(requests.slice(2).map((request) => Object.keys(request.body))).toEqual([["cancel"], ["head"], ["cancel"], ["cancel"]]);
-      await routines.resendCancels(NOW + DAY);
+      await routines.resendCancels({ releases: NOW + DAY });
       expect(requests).toHaveLength(6);
+    });
+
+    it("sends every one again when your Sylo's own storage began anew, and once for each start of either", async () => {
+      const both = objects();
+      const { routines, requests } = await setUp(both.answer);
+      await routines.resendCancels({ releases: NOW, sylo: 0 });
+      await routines.cancel({ routine: "morningBriefOnWeekdays" });
+      await routines.resendCancels({ releases: NOW, sylo: 0 });
+      expect(requests).toHaveLength(1);
+      await routines.resendCancels({ releases: NOW, sylo: NOW });
+      expect(requests).toHaveLength(2);
+      expect(requests[1]?.body.cancel).toBe(requests[0]?.body.cancel);
+      // A list that doesn't name one of the two says nothing of it.
+      await routines.resendCancels({ releases: NOW });
+      await routines.resendCancels({ sylo: NOW });
+      expect(requests).toHaveLength(2);
+      await routines.resendCancels({ releases: NOW + DAY });
+      expect(requests).toHaveLength(3);
+      await routines.resendCancels({ releases: NOW + DAY, sylo: NOW });
+      expect(requests).toHaveLength(3);
+    });
+
+    it("keeps one your Sylo didn't record for the next time, though the key-release Worker has it", async () => {
+      let sylo = "recorded";
+      const { routines, requests } = await setUp(() => ({ status: 200, json: { keyrelease: { cancel: "recorded" }, sylo: { cancel: sylo } } }));
+      await routines.resendCancels({ releases: NOW, sylo: 0 });
+      await routines.cancel({ routine: "morningBriefOnWeekdays" });
+      sylo = "unavailable";
+      await routines.resendCancels({ releases: NOW, sylo: NOW });
+      sylo = "recorded";
+      await routines.resendCancels();
+      expect(requests).toHaveLength(3);
+      await routines.resendCancels();
+      expect(requests).toHaveLength(3);
     });
 
     it("sends them once at the first start it is told of, as it can't say whether an earlier one was lost", async () => {
       const both = objects();
       const { routines, requests } = await setUp(both.answer);
       await routines.cancel({ routine: "morningBriefOnWeekdays" });
-      await routines.resendCancels(NOW);
-      await routines.resendCancels(NOW);
+      await routines.resendCancels({ releases: NOW });
+      await routines.resendCancels({ releases: NOW });
       expect(requests).toHaveLength(2);
     });
 
@@ -484,7 +518,7 @@ describe("the requests that carry a routine", () => {
         during?.();
         return { status: 200, json: { keyrelease: { cancel: worker }, sylo: { cancel: "recorded" } } };
       });
-      await routines.resendCancels(NOW);
+      await routines.resendCancels({ releases: NOW });
       await routines.cancel({ routine: "morningBriefOnWeekdays" });
       worker = "unavailable";
       let signing: Promise<unknown> | undefined;
@@ -492,14 +526,14 @@ describe("the requests that carry a routine", () => {
         during = undefined;
         signing = routines.cancel({ routine: "eveningBriefOnWeekdays" });
       };
-      await routines.resendCancels(NOW + DAY);
+      await routines.resendCancels({ releases: NOW + DAY });
       await signing;
       const kept = JSON.parse((await store.get("sylo.routines.cancels")) ?? "[]") as { readonly recorded: boolean }[];
       expect(kept.map((each) => each.recorded)).toEqual([false, false]);
       worker = "recorded";
       const before = requests.length;
       await routines.resendCancels();
-      await routines.resendCancels(NOW + DAY);
+      await routines.resendCancels({ releases: NOW + DAY });
       expect(requests).toHaveLength(before + 2);
     });
 
@@ -531,11 +565,11 @@ describe("the requests that carry a routine", () => {
       await routines.cancel({ routine: "morningBriefOnWeekdays" });
       answer = recorded;
       on = second;
-      await routines.resendCancels(NOW);
+      await routines.resendCancels({ releases: NOW });
       await routines.resendCancels();
       expect(requests).toHaveLength(1);
       on = first;
-      await routines.resendCancels(NOW + DAY);
+      await routines.resendCancels({ releases: NOW + DAY });
       expect(requests.map((request) => request.url)).toEqual([routeOf(first), routeOf(first)]);
       expect(requests[1]?.body.cancel).toBe(requests[0]?.body.cancel);
       await routines.resendCancels();
@@ -560,14 +594,14 @@ describe("the requests that carry a routine", () => {
         () => device,
         () => refusedWith(answers.shift() ?? "unknown_key"),
       );
-      await routines.resendCancels(NOW);
+      await routines.resendCancels({ releases: NOW });
       // What may pass is sent again.
-      await routines.resendCancels(NOW);
+      await routines.resendCancels({ releases: NOW });
       expect(requests).toHaveLength(2);
-      await routines.resendCancels(NOW);
+      await routines.resendCancels({ releases: NOW });
       await routines.resendCancels();
       expect(requests).toHaveLength(2);
-      await routines.resendCancels(NOW + DAY);
+      await routines.resendCancels({ releases: NOW + DAY });
       await routines.resendCancels();
       expect(requests).toHaveLength(3);
       expect(JSON.parse((await store.get("sylo.routines.cancels")) ?? "[]")).toEqual([{ statement, recorded: false, refused: true }]);
@@ -618,10 +652,10 @@ describe("the requests that carry a routine", () => {
       await routines.cancel({ routine: "morningBriefOnWeekdays" });
       sends = 0;
       held = () => new Promise<void>((resolve) => waiting.push(resolve));
-      const first = routines.resendCancels(1);
+      const first = routines.resendCancels({ releases: 1 });
       await vi.waitFor(() => expect(waiting).toHaveLength(1));
-      const flips = Array.from({ length: 50 }, (_, index) => routines.resendCancels(index % 2 === 0 ? 2 : 3));
-      const last = routines.resendCancels(4);
+      const flips = Array.from({ length: 50 }, (_, index) => routines.resendCancels({ releases: index % 2 === 0 ? 2 : 3 }));
+      const last = routines.resendCancels({ releases: 4 });
       held = undefined;
       waiting[0]?.();
       await Promise.all([first, ...flips, last]);

@@ -210,6 +210,185 @@ describe("deleting an account from a phone", () => {
     expect(aAccount).not.toBe(bAccount);
   });
 
+  it("erases an account it left before the purge at a later launch, and only once the backend has the purge on record", async () => {
+    const store = memoryStore();
+    const server = backend();
+    const keys = keyModule();
+    phone.native = keys;
+    const app = launch(store, server);
+    const a = await app.signIn("a@example.com");
+    expect(await a.standing()).toBe("on");
+    const aAccount = await accountOn(app);
+    const aTag = JSON.parse((await store.get("sylo.device")) ?? "{}").platform as string;
+    expect(await a.deletion.ask()).toEqual({ ok: true });
+    // Another account takes the phone while a's deletion waits: a's device is kept aside, and nothing reads a's deletion any more.
+    const b = await app.signIn("b@example.com");
+    expect(await b.standing()).toBe("on");
+    const bAccount = await accountOn(app);
+    const sweep = () => launch(store, server).device.sweepPurged?.({ signedIn: true });
+
+    server.answered.length = 0;
+    await sweep();
+    expect(server.answered).toEqual([]);
+    vi.setSystemTime(NOW + DELETION_WAIT_MS);
+    await sweep();
+    expect(server.answered).toEqual(["GET /v1/purged/{account} 200"]);
+    expect((await shelved(store)).map((entry) => entry.account)).toEqual([aAccount]);
+
+    server.purge("a@example.com");
+    expect(await sweep()).toBe(false);
+    expect(await shelved(store)).toEqual([]);
+    expect(keys.keys.publicKey(`sylo.${aTag}.background`)).toBeUndefined();
+    expect(await store.get(`sylo.deletion.${aAccount}`)).toBeUndefined();
+    // b's is where it was; b is told nothing of an account that was a's.
+    expect(await accountOn(app)).toBe(bAccount);
+    expect(await takeDeletedNotice(store)).toBe(false);
+    server.answered.length = 0;
+    await sweep();
+    expect(server.answered).toEqual([]);
+  });
+
+  it("erases the account it was signed out of before the purge, and keeps that it was deleted for the person to be told", async () => {
+    const store = memoryStore();
+    const server = backend();
+    phone.native = keyModule();
+    const a = await launch(store, server).signIn("a@example.com");
+    expect(await a.standing()).toBe("on");
+    expect(await a.deletion.ask()).toEqual({ ok: true });
+    server.purge("a@example.com");
+    vi.setSystemTime(NOW + DELETION_WAIT_MS);
+    // Signed in, the deletion's own core sees to the account the phone is on.
+    expect(await launch(store, server).device.sweepPurged?.({ signedIn: true })).toBe(false);
+    expect(await store.get("sylo.device")).toBeDefined();
+    expect(await launch(store, server).device.sweepPurged?.({ signedIn: false })).toBe(true);
+    expect(await store.get("sylo.device")).toBeUndefined();
+    expect(await takeDeletedNotice(store)).toBe(true);
+  });
+
+  it("opens no device and makes none at a launch with nothing to look at, so the one a sign-in names is made then", async () => {
+    const store = memoryStore();
+    const server = backend();
+    const keys = keyModule();
+    // a phone with no screen lock yet: its key module makes no key
+    const generate = vi.fn((_alias: string, _purpose: KeyPurpose): ReturnType<typeof keys.generate> => {
+      throw Object.assign(new Error("no lock"), { code: "ERR_NO_CHECK" });
+    });
+    phone.native = { ...keys, generate };
+    const { device } = launch(store, server);
+    expect(await device.sweepPurged?.({ signedIn: false })).toBe(false);
+    expect(generate).not.toHaveBeenCalled();
+    expect(await store.get("sylo.device")).toBeUndefined();
+    generate.mockImplementation(keys.generate);
+    expect(await device.identity()).toBeDefined();
+  });
+
+  it("makes no device in place of none when it erases one kept aside", async () => {
+    const store = memoryStore();
+    const server = backend();
+    phone.native = keyModule();
+    const app = launch(store, server);
+    expect(await (await app.signIn("a@example.com")).standing()).toBe("on");
+    const a = await app.signIn("a@example.com");
+    expect(await a.deletion.ask()).toEqual({ ok: true });
+    expect(await (await app.signIn("b@example.com")).standing()).toBe("on");
+    await store.delete("sylo.device");
+    server.purge("a@example.com");
+    vi.setSystemTime(NOW + DELETION_WAIT_MS);
+    await launch(store, server).device.sweepPurged?.({ signedIn: false });
+    expect(await shelved(store)).toEqual([]);
+    expect(await store.get("sylo.device")).toBeUndefined();
+  });
+
+  it("leaves a purged account's device that doesn't open at this launch where it is, and erases it at one where it does", async () => {
+    const store = memoryStore();
+    const server = backend();
+    const keys = keyModule();
+    phone.native = keys;
+    const a = await launch(store, server).signIn("a@example.com");
+    expect(await a.standing()).toBe("on");
+    expect(await a.deletion.ask()).toEqual({ ok: true });
+    server.purge("a@example.com");
+    vi.setSystemTime(NOW + DELETION_WAIT_MS);
+    const record = await store.get("sylo.device");
+    phone.native = { ...keys, load: () => null };
+    await launch(store, server)
+      .device.sweepPurged?.({ signedIn: false })
+      .catch(() => undefined);
+    expect(await store.get("sylo.device")).toBe(record);
+    expect(await takeDeletedNotice(store)).toBe(false);
+    phone.native = keys;
+    expect(await launch(store, server).device.sweepPurged?.({ signedIn: false })).toBe(true);
+    expect(await store.get("sylo.device")).toBeUndefined();
+  });
+
+  it("erases an account kept aside that the standing still names: another account took the phone, and the app ended before its own was kept", async () => {
+    const store = memoryStore();
+    const server = backend();
+    const keys = keyModule();
+    phone.native = keys;
+    const app = launch(store, server);
+    const a = await app.signIn("a@example.com");
+    expect(await a.standing()).toBe("on");
+    const aTag = JSON.parse((await store.get("sylo.device")) ?? "{}").platform as string;
+    const aStanding = (await store.get("sylo.standing")) ?? "";
+    expect(await a.deletion.ask()).toEqual({ ok: true });
+    expect(await (await app.signIn("b@example.com")).standing()).toBe("on");
+    const bRecord = await store.get("sylo.device");
+    await store.set("sylo.standing", aStanding);
+    server.purge("a@example.com");
+    vi.setSystemTime(NOW + DELETION_WAIT_MS);
+
+    expect(await launch(store, server).device.sweepPurged?.({ signedIn: false })).toBe(false);
+    expect(await shelved(store)).toEqual([]);
+    expect(keys.keys.publicKey(`sylo.${aTag}.background`)).toBeUndefined();
+    // b's device holds the phone, so nobody is told of an account that was a's
+    expect(await store.get("sylo.device")).toBe(bRecord);
+    expect(await takeDeletedNotice(store)).toBe(false);
+    server.answered.length = 0;
+    await launch(store, server).device.sweepPurged?.({ signedIn: false });
+    expect(server.answered).toEqual([]);
+  });
+
+  it("tells the person at the next launch when the app ended between the erase and the note of it", async () => {
+    const store = memoryStore();
+    const server = backend();
+    phone.native = keyModule();
+    const a = await launch(store, server).signIn("a@example.com");
+    expect(await a.standing()).toBe("on");
+    expect(await a.deletion.ask()).toEqual({ ok: true });
+    server.purge("a@example.com");
+    vi.setSystemTime(NOW + DELETION_WAIT_MS);
+    await store.delete("sylo.device");
+    expect(await launch(store, server).device.sweepPurged?.({ signedIn: false })).toBe(true);
+    expect(await store.get("sylo.device")).toBeUndefined();
+    expect(await takeDeletedNotice(store)).toBe(true);
+    expect(await launch(store, server).device.sweepPurged?.({ signedIn: false })).toBe(false);
+  });
+
+  it("keeps an account whose deletion another phone cancelled while this one was offline, though its session has ended since", async () => {
+    const store = memoryStore();
+    const server = backend();
+    phone.native = keyModule();
+    const app = launch(store, server);
+    const a = await app.signIn("a@example.com");
+    expect(await a.standing()).toBe("on");
+    const account = await accountOn(app);
+    expect(await a.deletion.ask()).toEqual({ ok: true });
+    server.person("a@example.com").deletion = undefined;
+    server.endSessions("a@example.com");
+    vi.setSystemTime(NOW + DELETION_WAIT_MS);
+    await a.deletion.refresh();
+    expect(a.signedOut).not.toHaveBeenCalled();
+    expect(await launch(store, server).device.sweepPurged?.({ signedIn: false })).toBe(false);
+    expect(await accountOn(app)).toBe(account);
+    // Signed in again, it reads that nothing waits, and forgets the deletion it kept.
+    const again = await app.signIn("a@example.com");
+    expect(await again.standing()).toBe("on");
+    await again.deletion.refresh();
+    expect(again.deletion.getSnapshot()).toEqual({ status: "none" });
+    expect(await store.get(`sylo.deletion.${account}`)).toBeUndefined();
+  });
+
   it("once purged, deletes the Emergency Kit saved for the deleted account, and keeps the other account's", async () => {
     const store = memoryStore();
     const server = backend();

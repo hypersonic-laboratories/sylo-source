@@ -1,7 +1,8 @@
 // What makes two signers never sign one `seq` (the hub spec, rule 18): the number is one above the higher of the signer's own counter and the live head's, one process per
 // environment holds a lock while it signs, and no more than 12 heads an hour are signed for an environment.
 
-import { existsSync, linkSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, readdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { basename, dirname } from "node:path";
 
 export const MAX_HEADS_PER_HOUR = 12;
 const HOUR_MS = 3_600_000;
@@ -48,39 +49,93 @@ const alive = (pid: number): boolean => {
   }
 };
 
-/** The one lock of an environment: a file that appears whole (its owner's pid already in it, linked into place) only if it does not exist. A lock of a process that is gone is taken over; a live one is refused. */
+/** The lock files this process gave back and could not mark so (a full disk): they still name it, and it is alive. */
+const givenBack = new Set<string>();
+
+/**
+ * The one lock of an environment: numbered files, `<file>` then `<file>.1`, `<file>.2` and on, each appearing whole with its owner's pid in it. The newest number is the
+ * lock. It is taken by making the next number, which only one process can, once the newest is given back or its owner is gone; it is never removed, so a process that slept
+ * between reading and taking finds a number above its own and gives way. Removing a stale file and making it again would let two in: the second removes the first one's.
+ */
 export function acquire(file: string, pid: number = process.pid, isAlive: (pid: number) => boolean = alive): Lock | undefined {
-  const mine = `${file}.${pid}.${process.hrtime.bigint()}`;
+  const newest = newestOf(file);
+  if (newest >= 0) {
+    const last = numbered(file, newest);
+    const holder = readHolder(last);
+    if (holder === undefined || holder === "held" || (holder !== "free" && !(holder === pid && givenBack.has(last)) && isAlive(holder))) {
+      return undefined;
+    }
+  }
+  const taken = newest + 1;
+  const own = numbered(file, taken);
+  if (!place(file, own, pid)) {
+    return undefined;
+  }
+  if (newestOf(file) !== taken) {
+    rmSync(own, { force: true }); // whoever holds the newer number may have removed it already
+    return undefined;
+  }
+  for (const number of numbersOf(file)) {
+    if (number < taken) {
+      rmSync(numbered(file, number), { force: true });
+    }
+  }
+  return {
+    release: () => {
+      givenBack.add(own);
+      const free = temporary(file, pid);
+      writeFileSync(free, `${FREE}\n`, { mode: 0o600 });
+      renameSync(free, own);
+      givenBack.delete(own);
+    },
+  };
+}
+
+/** What a lock given back holds: a word, where an owner's is a number. */
+const FREE = "free";
+
+const numbered = (file: string, number: number): string => (number === 0 ? file : `${file}.${number}`);
+const temporary = (file: string, pid: number): string => `${file}.${pid}.${process.hrtime.bigint()}`;
+
+/** The numbers of the lock files there now. A temporary file has two parts after the name, so it is none of them. */
+function numbersOf(file: string): number[] {
+  const name = basename(file);
+  return readdirSync(dirname(file)).flatMap((each) => {
+    if (each === name) {
+      return [0];
+    }
+    const rest = each.startsWith(`${name}.`) ? each.slice(name.length + 1) : "";
+    return /^\d+$/u.test(rest) ? [Number(rest)] : [];
+  });
+}
+
+const newestOf = (file: string): number => Math.max(-1, ...numbersOf(file));
+
+/** Makes the lock file `own` with `pid` already in it, in one step; false when it is there already. */
+function place(file: string, own: string, pid: number): boolean {
+  const mine = temporary(file, pid);
   writeFileSync(mine, `${pid}\n`, { mode: 0o600 });
   try {
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        linkSync(mine, file);
-        return { release: () => void unlinkSync(file) };
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
-          throw error;
-        }
-        const seen = readHolder(file);
-        if (seen === undefined || seen === "held" || isAlive(seen)) {
-          return undefined;
-        }
-        // Gone holder: take over only if the file still names it, so a lock another process has just taken is not removed from under it.
-        if (readHolder(file) === seen) {
-          unlinkSync(file);
-        }
-      }
+    linkSync(mine, own);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
+      throw error;
     }
-    return undefined;
+    return false;
   } finally {
     unlinkSync(mine);
   }
 }
 
-/** The pid in a lock file; "held" for a file that is empty or unreadable, which is treated as someone else's, never as stale. */
-function readHolder(file: string): number | "held" | undefined {
+/** The pid in a lock file, or that it was given back; "held" for one that is empty or unreadable, which is treated as someone else's, never as stale. */
+function readHolder(file: string): number | "free" | "held" | undefined {
   try {
-    const holder = Number(readFileSync(file, "utf8").trim());
+    const text = readFileSync(file, "utf8").trim();
+    const holder = Number(text);
+    if (text === FREE) {
+      return FREE;
+    }
     return Number.isInteger(holder) && holder > 0 ? holder : "held";
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === "ENOENT" ? undefined : "held";

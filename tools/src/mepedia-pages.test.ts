@@ -164,7 +164,8 @@ describe("Mepedia's pages", () => {
     expect(source(`${MEPEDIA}/pages/noted.ts`)).toContain('import { derivedEntries } from "./derived";');
     expect(source(`${MEPEDIA}/pages/noted.ts`)).not.toMatch(/from "\.\/(?:sample|dev-worlds)"/);
     const picker = source(`${MEPEDIA}/noted/use-noted.ts`);
-    expect(picker).toMatch(/export function setDevPages\(world: string \| undefined\): void \{\s*if \(!MOCK \|\| world === undefined/);
+    expect(picker).toContain('const worlds = __DEV__ && MOCK ? (require("../pages/dev-worlds") as typeof import("../pages/dev-worlds")) : undefined;');
+    expect(picker).toMatch(/export function setDevPages\(world: string \| undefined\): void \{\s*if \(!notes \|\| !worlds \|\| !tab \|\| world === undefined/);
     expect(picker).toContain("pages: sampleEncyclopedia");
     // and the derived pages have nothing to do: what is done to a note is the list's
     expect(source(`${MEPEDIA}/pages/derived.ts`)).not.toMatch(/\bdoes\b\s*[:=]/);

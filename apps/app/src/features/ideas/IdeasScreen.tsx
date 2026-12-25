@@ -42,11 +42,14 @@ import { IdeaPills } from "./IdeaPills";
 import { IdeasBones } from "./IdeasBones";
 import { Notice, SharperCard, StatePage } from "./IdeasParts";
 import { litPill, type Pill, pillsFor, shownFor } from "./model";
-import { type IdeaSampleSet, useIdeaSamples } from "./sample-store";
+import type { IdeaSampleSet } from "./sample-store";
 import type { Idea, IdeasSource } from "./shape";
 import { useIdeasSource } from "./source";
 import { useIdeaPill } from "./use-section";
 import { inAbout, offlineLine, SOON_MS, sharperDraft, stateWords, WORDS, WRITING } from "./words";
+
+// `__DEV__` first, so Metro drops the samples from what ships (samples-not-shipped.guard.test.ts)
+const samples = __DEV__ && MOCK ? (require("./sample-store") as typeof import("./sample-store")) : undefined;
 
 /** About the height of a card with a two-line offer and a four-line body: the list measures each row as it draws it. */
 const ROW_ESTIMATE = 140;
@@ -83,7 +86,7 @@ export function IdeasScreen() {
   useEffect(() => {
     if (!__DEV__) return;
     if (params.rm === "1") setA11yOverride({ reduceMotion: true });
-    if (MOCK && params.state) useIdeaSamples.getState().load(params.state as IdeaSampleSet);
+    if (samples && params.state) samples.useIdeaSamples.getState().load(params.state as IdeaSampleSet);
     if (params.section) choose(params.section as Pill);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

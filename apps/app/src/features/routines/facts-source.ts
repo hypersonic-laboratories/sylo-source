@@ -9,7 +9,9 @@ import { MOCK } from "@/api";
 import { useLiveUnlockLog } from "../unlock-log/live";
 
 import { factsOf, type RoutineFacts } from "./facts";
-import { useSampleFacts } from "./sample";
+
+// `__DEV__` first, so Metro drops the samples from what ships (samples-not-shipped.guard.test.ts)
+const sample = __DEV__ && MOCK ? (require("./sample") as typeof import("./sample")) : undefined;
 
 function useLiveFacts(routine: string, ranNow?: number): RoutineFacts {
   const { log } = useLiveUnlockLog();
@@ -17,4 +19,4 @@ function useLiveFacts(routine: string, ranNow?: number): RoutineFacts {
 }
 
 /** What the routine's page says of its runs and its signature; `ranNow` is when your Sylo lists its last run now ended (capability `routine_ran_now`). */
-export const useRoutineFacts: (routine: string, ranNow?: number) => RoutineFacts = MOCK ? useSampleFacts : useLiveFacts;
+export const useRoutineFacts: (routine: string, ranNow?: number) => RoutineFacts = sample?.useSampleFacts ?? useLiveFacts;

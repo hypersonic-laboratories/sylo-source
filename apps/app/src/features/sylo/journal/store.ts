@@ -10,11 +10,13 @@ import { createJournal } from "./create";
 import { devJournal } from "./dev";
 import { liveJournal } from "./live-link";
 import { dayKey, initial } from "./model";
-import { sampleSource } from "./sample";
 import type { JournalSource } from "./types";
 
+// `__DEV__` first, so Metro drops the samples from what ships (samples-not-shipped.guard.test.ts)
+const sample = __DEV__ && MOCK ? (require("./sample") as typeof import("./sample")) : undefined;
+
 // The sample-data build keeps the made-up month; every other build reads what its Sylo says.
-let source: JournalSource = MOCK ? sampleSource(clockNow) : liveJournal;
+let source: JournalSource = sample?.sampleSource(clockNow) ?? liveJournal;
 
 /** Where the journal comes from, for a test or a dev state that wants a source of its own. */
 export function useJournalSource(next: JournalSource) {
@@ -23,8 +25,8 @@ export function useJournalSource(next: JournalSource) {
 
 /** Dev only: the sample, spoiled as `?journal=` says (./dev.ts), and the list read again from nothing. */
 export function installDevJournal(state: string | undefined) {
-  if (!__DEV__ || !MOCK || !state) return;
-  source = devJournal(sampleSource(clockNow), state);
+  if (!sample || !state) return;
+  source = devJournal(sample.sampleSource(clockNow), state);
   useJournal.setState({ ...initial(dayKey(clockNow())), loading: false, fetching: [], failed: null, moreFailed: null, dayFailed: {} });
 }
 

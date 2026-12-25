@@ -6,10 +6,12 @@
 import { MOCK } from "@/api";
 
 import { type RoutineCardsSource, type RoutinesSource, useLiveCards, useLiveRoutines } from "./live";
-import { useSampleCards, useSampleRoutines } from "./sample";
+
+// `__DEV__` first, so Metro drops the samples from what ships (samples-not-shipped.guard.test.ts)
+const sample = __DEV__ && MOCK ? (require("./sample") as typeof import("./sample")) : undefined;
 
 /** The routine cards waiting for the person, what became of the latest, and the answers. */
-export const useRoutineCardsSource: () => RoutineCardsSource = MOCK ? useSampleCards : useLiveCards;
+export const useRoutineCardsSource: () => RoutineCardsSource = sample?.useSampleCards ?? useLiveCards;
 
 /** Tasks' Routines at `now`, with pause, resume and stop. */
-export const useRoutinesSource: (now: number, name: string) => RoutinesSource = MOCK ? useSampleRoutines : useLiveRoutines;
+export const useRoutinesSource: (now: number, name: string) => RoutinesSource = sample?.useSampleRoutines ?? useLiveRoutines;

@@ -12,7 +12,6 @@ import { MOCK } from "@/api/config";
 import { useReducedMotion, useTheme } from "@/design";
 import { openedByBack } from "@/features/onboarding/back-to";
 import { HIDDEN_ONBOARDING_ROUTES, HIDDEN_WHERE_PAGES, SAMPLE_DEV_STATE_PAGES } from "@/features/onboarding/hidden";
-import { isKeysDevState } from "@/features/onboarding/keys/sample";
 import { NoWayBack } from "@/features/onboarding/no-way-back";
 import { noteWalk, StepFade } from "@/features/onboarding/StepFade";
 import { WindowDrag } from "@/features/onboarding/WindowDrag";
@@ -21,6 +20,9 @@ import { movingFromSettings } from "@/features/onboarding/where/go";
 import { useWideStep } from "@/features/onboarding/wide";
 import { entryRoute, useOnboarding } from "@/state/onboarding";
 import { detailOptions } from "@/ui/DetailSheet";
+
+// `__DEV__` first, so Metro drops the samples from what ships (samples-not-shipped.guard.test.ts)
+const keys = __DEV__ && MOCK ? (require("@/features/onboarding/keys/sample") as typeof import("@/features/onboarding/keys/sample")) : undefined;
 
 export default function OnboardingLayout() {
   // the app that opens after this walk fades in on the web (features/onboarding/StepFade.tsx `AppArrival`)
@@ -46,7 +48,8 @@ export default function OnboardingLayout() {
   if (here.length > 0 && here.join("/") !== arrived.at) setArrived({ at: here.join("/"), egg, whereLeft });
   // a dev build on sample data opens the signed-in build's designed sign-in, Kit, Join and Keys by their dev states (`?state=`), on stand-ins
   const { state } = useGlobalSearchParams<{ state?: string }>();
-  const devState = __DEV__ && MOCK && typeof state === "string" && (SAMPLE_DEV_STATE_PAGES.has(page ?? "") || (page === "keys" && isKeysDevState(state)));
+  const devState =
+    __DEV__ && MOCK && typeof state === "string" && (SAMPLE_DEV_STATE_PAGES.has(page ?? "") || (page === "keys" && keys?.isKeysDevState(state) === true));
   const opens = entryRoute({ onboarded, consentedAt });
   if (page && HIDDEN_ONBOARDING_ROUTES.has(page) && !devState) return <Redirect href={opens as Href} />;
   // the computer's setup pages, where the computer is Coming soon: a typed /where/setup lands where the walk is, never on a setup

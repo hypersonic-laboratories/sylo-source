@@ -53,7 +53,8 @@ import { type Attachment, CATEGORIES, categoryFor, reportNeedsWords, takeShot, u
 /** The photo library: on the web a file input; on the phone only if its native module is in this binary. */
 const CAN_PICK = Platform.OS === "web" || !!requireOptionalNativeModule("ExponentImagePicker");
 
-const SAMPLE_SHOT = require("./sample-screenshot.jpg") as number;
+// `__DEV__` first, so Metro leaves the picture out of what ships
+const SAMPLE_SHOT = __DEV__ ? (require("./sample-screenshot.jpg") as number) : undefined;
 
 /** Where you were when you opened the report: the app's tab under Settings ("/today"), or Help & support. */
 function useWhereFrom(fromSettings: boolean): string {

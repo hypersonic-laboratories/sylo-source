@@ -38,8 +38,11 @@ import type { TabFact } from "./pipeline";
 import { TabView } from "./TabView";
 import { MepediaToast } from "./Toast";
 import { useTabData } from "./use-data";
-import { useDevTab } from "./use-sample";
 import { useUnread } from "./use-unread";
+
+// `__DEV__` first, so Metro drops the samples from what ships (samples-not-shipped.guard.test.ts)
+const sample = __DEV__ ? (require("./use-sample") as typeof import("./use-sample")) : undefined;
+const useDevTab: NonNullable<typeof sample>["useDevTab"] = sample?.useDevTab ?? (() => undefined);
 
 /** pt between the last line and the glass (the bar's own inset is in the safe area). */
 const CLEAR = 24;

@@ -11,6 +11,7 @@ import { CAPS_MINOR } from "@sylo/protocol/client/caps";
 import type { ListedRoutine, RoutineCardFrame, RoutinesFrame, ServerFrame } from "@sylo/protocol/client/frames";
 import { noticeContext, noticeSchema } from "@sylo/protocol/client/notice";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { STORAGE_START_KEY } from "./approvals.ts";
 import worker from "./main.ts";
 import { watchLine } from "./own-acts-host.ts";
 import { INACTIVE_NOTICE, ROUTINE_TABLES, RoutineDesk } from "./routines.ts";
@@ -900,16 +901,19 @@ describe("background work paused for inactivity", () => {
       const desk = pausedDesk(state.storage, host, said, broadcast);
       await desk.inactive(1000);
       await desk.inactive(2000);
-      expect(desk.listFrame()).toEqual({ type: "routines", routines: [], paused: 1000 });
+      // The storage of a Sylo that has begun: its start is listed too, for devices to send their cancels again when it is another one.
+      const began = state.storage.kv.get(STORAGE_START_KEY);
+      expect(began).toBeTypeOf("number");
+      expect(desk.listFrame()).toEqual({ type: "routines", routines: [], paused: 1000, began });
       expect(said).toEqual([]);
       host.ready = true;
       await desk.recover();
       await desk.recover();
       expect(said).toHaveLength(1);
       expect(said[0]).toContain(line === INACTIVE_NOTICE ? INACTIVE_NOTICE : (line as string));
-      expect(broadcast.at(-1)).toEqual({ type: "routines", routines: [], paused: 1000 });
+      expect(broadcast.at(-1)).toEqual({ type: "routines", routines: [], paused: 1000, began });
       desk.active();
-      expect(broadcast.at(-1)).toEqual({ type: "routines", routines: [] });
+      expect(broadcast.at(-1)).toEqual({ type: "routines", routines: [], began });
     });
   });
 

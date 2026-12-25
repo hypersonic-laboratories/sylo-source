@@ -34,10 +34,13 @@ describe("the routine screens", () => {
 
   it("chooses the samples in one place, by the switch no shipped app can turn on", () => {
     const picker = source("features/routines/source.ts");
-    expect(picker).toContain("export const useRoutineCardsSource: () => RoutineCardsSource = MOCK ? useSampleCards : useLiveCards;");
-    expect(picker).toContain("export const useRoutinesSource: (now: number, name: string) => RoutinesSource = MOCK ? useSampleRoutines : useLiveRoutines;");
+    for (const file of ["features/routines/source.ts", "features/routines/facts-source.ts"]) {
+      expect(source(file), file).toContain('const sample = __DEV__ && MOCK ? (require("./sample") as typeof import("./sample")) : undefined;');
+    }
+    expect(picker).toContain("export const useRoutineCardsSource: () => RoutineCardsSource = sample?.useSampleCards ?? useLiveCards;");
+    expect(picker).toContain("export const useRoutinesSource: (now: number, name: string) => RoutinesSource = sample?.useSampleRoutines ?? useLiveRoutines;");
     expect(source("features/routines/facts-source.ts")).toContain(
-      "export const useRoutineFacts: (routine: string, ranNow?: number) => RoutineFacts = MOCK ? useSampleFacts : useLiveFacts;",
+      "export const useRoutineFacts: (routine: string, ranNow?: number) => RoutineFacts = sample?.useSampleFacts ?? useLiveFacts;",
     );
     expect(source("api/config.ts")).toContain('export const MOCK: boolean = __DEV__ && process.env.EXPO_PUBLIC_SYLO_MOCK === "1";');
   });

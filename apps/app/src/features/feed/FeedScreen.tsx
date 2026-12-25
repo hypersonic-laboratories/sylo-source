@@ -54,13 +54,16 @@ import { FeedPost } from "./FeedPost";
 import { FeedStart } from "./FeedStart";
 import { look } from "./media-store";
 import { PictureViewer } from "./PictureViewer";
-import { seedSamplePictures } from "./sample-pictures";
-import { type FeedSampleSet, useFeedSamples } from "./sample-store";
+import type { FeedSampleSet } from "./sample-store";
 import type { FeedRow } from "./shape";
 import { useFeedSource } from "./source";
 import { showsStart } from "./start";
 import { useFeedStart } from "./start-store";
 import { JUST_UPDATED, NOTHING_NEW, OUT_OF_SPARKS, REFRESH_HINT, REFRESH_LABEL, REFRESH_TIMED_OUT, stateWords, TOO_MANY_PULLS, TRY_AGAIN } from "./words";
+
+// `__DEV__` first, so Metro drops the samples from what ships (samples-not-shipped.guard.test.ts)
+const samples = __DEV__ && MOCK ? (require("./sample-store") as typeof import("./sample-store")) : undefined;
+const pictures = __DEV__ && MOCK ? (require("./sample-pictures") as typeof import("./sample-pictures")) : undefined;
 
 /** Dev: the lines over the list that the samples cannot reach by pulling (they never find "nothing new" or run out of Sparks). */
 const devNotices = () =>
@@ -100,10 +103,10 @@ export function FeedScreen() {
   useEffect(() => {
     if (!__DEV__) return;
     if (params.rm === "1") setA11yOverride({ reduceMotion: true });
-    if (MOCK && params.state) useFeedSamples.getState().load(params.state as FeedSampleSet);
-    if (MOCK && params.notice && params.notice in devNotices())
-      useFeedSamples.setState({ notice: devNotices()[params.notice as keyof ReturnType<typeof devNotices>] });
-    if (MOCK && (params.pictures === "coming" || params.pictures === "gone")) seedSamplePictures(params.pictures);
+    if (samples && params.state) samples.useFeedSamples.getState().load(params.state as FeedSampleSet);
+    if (samples && params.notice && params.notice in devNotices())
+      samples.useFeedSamples.setState({ notice: devNotices()[params.notice as keyof ReturnType<typeof devNotices>] });
+    if (pictures && (params.pictures === "coming" || params.pictures === "gone")) pictures.seedSamplePictures(params.pictures);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

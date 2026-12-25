@@ -260,6 +260,7 @@ export const CAPS = {
   stickers: { minor: 19 },
   still: { minor: 95 },
   storage_overage: { what: "the usage frame carries the storage kept past the plan and what it costs a month (rule 780)" },
+  sylo_began: { what: "routines also says when your Sylo's own storage began, so a device sends its cancel statements again when it is another one" },
   sylo_reaction: { minor: 5 },
   tapped: { minor: 254 },
   task_card_ops: { what: "todo_op remove and run_retry: Undo and Try again act with no message sent" },

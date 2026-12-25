@@ -34,20 +34,25 @@ import { assistantOfWord } from "../assistants";
 import { SampleDreams } from "../dreams/sample";
 import { ImportFetch } from "../ImportFetch";
 import type { ImportExtras } from "../ImportScreen";
-import { KEEPING_DEV_STATES, type KeepingDevState, standInKeeping } from "../keeping/dev-keeping";
+import type { KeepingDevState } from "../keeping/dev-keeping";
 import { SampleKeeping } from "../keeping/sample";
 import { leftOutBy, useMemoryPrefs } from "../memory";
-import { GROW_WORLD, PAGES_DEV_WORLDS, type PagesDevWorld, standInGrow, standInPages, devNotes as worldNotes } from "../pages/dev-worlds";
+import type { PagesDevWorld } from "../pages/dev-worlds";
 import { NotedPages } from "../pages/noted";
 import { SamplePages } from "../pages/sample";
 import { SampleRebuild } from "../rebuild/sample";
 import { useMepedia } from "../store";
-import { standInTab } from "../tab/dev";
-import { NOTES_DEV_STATES, type NotesDevState, standInGlobe, standInNotes, standInWritten, WRITTEN_DEV_WORLDS } from "./dev-notes";
+import type { NotesDevState } from "./dev-notes";
 import { liveMepedia } from "./live-link";
 import { SampleNoted } from "./sample";
 import { SAMPLE_ANSWER, SampleBrings } from "./sample-import";
 import { type MepediaSource, NOTED_SOURCES, type NotedSource, type NotedState } from "./source";
+
+// `__DEV__` first, so Metro drops the samples from what ships (samples-not-shipped.guard.test.ts)
+const notes = __DEV__ && MOCK ? (require("./dev-notes") as typeof import("./dev-notes")) : undefined;
+const keepings = __DEV__ && MOCK ? (require("../keeping/dev-keeping") as typeof import("../keeping/dev-keeping")) : undefined;
+const worlds = __DEV__ && MOCK ? (require("../pages/dev-worlds") as typeof import("../pages/dev-worlds")) : undefined;
+const tab = __DEV__ && MOCK ? (require("../tab/dev") as typeof import("../tab/dev")) : undefined;
 
 const samplePages = { subscribe: (listener: () => void) => useMepedia.subscribe(listener), getPages: () => useMepedia.getState().pages };
 
@@ -115,13 +120,13 @@ const devSource = () => dev?.source;
  * Without a word nothing changes. Call it from a layout effect: it tells the screens which source they're on.
  */
 export function setDevNoted(state: string | undefined): void {
-  if (!MOCK || state === undefined || state === dev?.state) return;
-  const pretend = NOTES_DEV_STATES.find((known): known is NotesDevState => known === state);
+  if (!notes || state === undefined || state === dev?.state) return;
+  const pretend = notes.NOTES_DEV_STATES.find((known): known is NotesDevState => known === state);
   if (state === "sample") {
     // the sample store's lines, read only, and the pages they make: you alone, every line yours
     const noted = new SampleNoted(samplePages);
     dev = { state, source: { noted, hasPages: false, pages: new NotedPages(noted) } };
-  } else if (pretend !== undefined) dev = { state: pretend, source: standInNotes(pretend) };
+  } else if (pretend !== undefined) dev = { state: pretend, source: notes.standInNotes(pretend) };
   else dev = undefined;
   for (const listener of [...devListeners]) listener();
 }
@@ -131,14 +136,14 @@ export function setDevNoted(state: string | undefined): void {
  * back on the samples for any other word. Without a word nothing changes. Call it from a layout effect, as `setDevNoted`.
  */
 export function setDevKeeping(state: string | undefined): void {
-  if (!MOCK || state === undefined || `keeping:${state}` === dev?.state) return;
+  if (!keepings || state === undefined || `keeping:${state}` === dev?.state) return;
   // the sample choices with two topics already left out (the designed page's own dev state)
   if (state === "topics") {
     useMemoryPrefs.getState().leaveOut("my health");
     useMemoryPrefs.getState().leaveOut("work gossip");
   }
-  const pretend = KEEPING_DEV_STATES.find((known): known is KeepingDevState => known === state);
-  dev = pretend === undefined ? undefined : { state: `keeping:${pretend}`, source: standInKeeping(pretend) };
+  const pretend = keepings.KEEPING_DEV_STATES.find((known): known is KeepingDevState => known === state);
+  dev = pretend === undefined ? undefined : { state: `keeping:${pretend}`, source: keepings.standInKeeping(pretend) };
   for (const listener of [...devListeners]) listener();
 }
 
@@ -148,16 +153,16 @@ export function setDevKeeping(state: string | undefined): void {
  * effect, as `setDevNoted`.
  */
 export function setDevPages(world: string | undefined): void {
-  if (!MOCK || world === undefined || `world:${world}` === dev?.state) return;
-  const known = PAGES_DEV_WORLDS.find((each): each is PagesDevWorld => each === world);
+  if (!notes || !worlds || !tab || world === undefined || `world:${world}` === dev?.state) return;
+  const known = worlds.PAGES_DEV_WORLDS.find((each): each is PagesDevWorld => each === world);
   const live = LIVE_DEV_WORLDS.find((each) => `live-${each}` === world);
-  const written = WRITTEN_DEV_WORLDS.find((each) => `live-${each}` === world);
-  const grown = GROW_WORLD.exec(world);
-  if (world === "tab" || world === "tab-scale") dev = { state: `world:${world}`, source: standInTab(world) };
-  else if (grown !== null) dev = { state: `world:${world}`, source: standInGrow(Number(grown[1]), clockNow()) };
-  else if (known !== undefined) dev = { state: `world:${known}`, source: standInPages(known, clockNow()) };
-  else if (live !== undefined) dev = { state: `world:${world}`, source: standInLive(live) };
-  else if (written !== undefined) dev = { state: `world:${world}`, source: standInWritten(written) };
+  const written = notes.WRITTEN_DEV_WORLDS.find((each) => `live-${each}` === world);
+  const grown = worlds.GROW_WORLD.exec(world);
+  if (world === "tab" || world === "tab-scale") dev = { state: `world:${world}`, source: tab.standInTab(world) };
+  else if (grown !== null) dev = { state: `world:${world}`, source: worlds.standInGrow(Number(grown[1]), clockNow()) };
+  else if (known !== undefined) dev = { state: `world:${known}`, source: worlds.standInPages(known, clockNow()) };
+  else if (live !== undefined) dev = { state: `world:${world}`, source: standInLive(live, { notes, worlds }) };
+  else if (written !== undefined) dev = { state: `world:${world}`, source: notes.standInWritten(written) };
   else dev = undefined;
   for (const listener of [...devListeners]) listener();
 }
@@ -173,17 +178,22 @@ export const LIVE_DEV_WORLDS = ["one", "apart", "few", "many", "none", "slow", "
 /** The `long` world's one subject: a title of the longest a page's can be (48 characters), more than a phone's hold button holds on one line. */
 const LONG_TITLE_DEV = "Renovating the old Alentejo farmhouse phase two";
 
-function standInLive(world: (typeof LIVE_DEV_WORLDS)[number]): MepediaSource {
+function standInLive(
+  world: (typeof LIVE_DEV_WORLDS)[number],
+  from: { readonly notes: NonNullable<typeof notes>; readonly worlds: NonNullable<typeof worlds> },
+): MepediaSource {
   const now = Date.now();
   if (world === "long") {
     const says = ["The builders start in March", "The architect wants the plans by Friday", "Ana’s parents are paying for the roof"];
-    return standInGlobe(says.map((text, i) => ({ text, ago: (i * 3 + 1) * 86_400_000, about: [{ kind: "project" as const, name: LONG_TITLE_DEV }] })));
+    return from.notes.standInGlobe(
+      says.map((text, i) => ({ text, ago: (i * 3 + 1) * 86_400_000, about: [{ kind: "project" as const, name: LONG_TITLE_DEV }] })),
+    );
   }
   const of: PagesDevWorld = world === "one" ? "one" : world === "many" ? "over" : world === "none" ? "none" : "three";
-  const notes = worldNotes(of, now).map(({ text, at, about }) => ({ text, ago: now - at, ...(about === undefined ? {} : { about: [...about] }) }));
+  const made = from.worlds.devNotes(of, now).map(({ text, at, about }) => ({ text, ago: now - at, ...(about === undefined ? {} : { about: [...about] }) }));
   // two subjects no note names together: Ana's notes, and one of Lisbon's, apart
-  const apart = notes.map((note) => (note.about?.length === 2 ? { ...note, about: note.about.slice(0, 1) } : note));
-  return standInGlobe(world === "apart" ? apart.filter((note) => note.about?.[0]?.name !== "Casa Lume") : notes, world === "slow" ? 1500 : 250);
+  const apart = made.map((note) => (note.about?.length === 2 ? { ...note, about: note.about.slice(0, 1) } : note));
+  return from.notes.standInGlobe(world === "apart" ? apart.filter((note) => note.about?.[0]?.name !== "Casa Lume") : made, world === "slow" ? 1500 : 250);
 }
 
 /**
@@ -195,6 +205,9 @@ export function setDevSource(state: string, source: MepediaSource): void {
   dev = { state, source };
   for (const listener of [...devListeners]) listener();
 }
+
+/** Dev: a pretend session on one of the list's states, for another page's dev state to stand up; undefined in what ships. */
+export const pretendNotes = (state: NotesDevState): MepediaSource | undefined => notes?.standInNotes(state);
 
 /** Dev: the name of the state Mepedia is stood on, if it is on one. */
 export function devStateName(): string | undefined {

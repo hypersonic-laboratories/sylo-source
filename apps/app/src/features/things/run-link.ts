@@ -208,7 +208,7 @@ function publish(book: RunBook, snapshot: ChatSnapshot): void {
   }
   keepAimAmong(new Set(book.going.map((run) => run.runId)));
   clearTimeout(timer);
-  const due = nextSettleAt(book);
+  const due = nextSettleAt(book, connected(snapshot));
   if (due !== null) timer = setTimeout(settle, Math.max(0, due - clock()) + 20);
 }
 

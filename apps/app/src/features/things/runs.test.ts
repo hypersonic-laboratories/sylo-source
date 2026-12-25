@@ -192,7 +192,9 @@ describe("the run book", () => {
     // a later sync still leaving it out ends it, and so does the grace with nothing heard
     expect(seen(book, [], LATER, AT + 4000).ended).toMatchObject([{ runId: "a", ending: "unseen" }]);
     expect(seen(book, [], ONLINE, AT + 1000 + MISS_GRACE_MS).ended).toMatchObject([{ runId: "a", ending: "unseen" }]);
-    expect(nextSettleAt(book)).toBe(AT + 1000 + MISS_GRACE_MS);
+    expect(nextSettleAt(book, ONLINE)).toBe(AT + 1000 + MISS_GRACE_MS);
+    // with no list of your Sylo's its grace ends nothing, so nothing waits on it
+    expect(nextSettleAt(book, { isSynced: false })).toBeNull();
   });
 
   test("a run gone from a list that isn't your Sylo's hasn't ended: only a sync it could read says so", () => {
@@ -264,7 +266,7 @@ describe("a stop asked from here", () => {
     const unsent = stopNotSent(stopAsked(going, "a", AT), "a", "offline");
     expect(unsent.going[0].stop).toEqual({ kind: "unsent" });
     expect(takesStop(unsent.going[0])).toBe(true);
-    expect(nextSettleAt(unsent)).toBeNull();
+    expect(nextSettleAt(unsent, ONLINE)).toBeNull();
     expect(stopNotSent(stopAsked(going, "a", AT), "a", "gone").going[0].stop).toEqual({ kind: "none" });
     // only a stop on its way can turn out unsent: one already unconfirmed, or never asked, stays as it is
     expect(stopNotSent(going, "a", "offline")).toBe(going);
@@ -273,12 +275,12 @@ describe("a stop asked from here", () => {
 
   test("stays on its way while connected and inside the grace, and is unconfirmed after it", () => {
     const asked = stopAsked(going, "a", AT);
-    expect(nextSettleAt(asked)).toBe(AT + STOP_GRACE_MS);
+    expect(nextSettleAt(asked, ONLINE)).toBe(AT + STOP_GRACE_MS);
     expect(settleStops(asked, ONLINE, AT + STOP_GRACE_MS - 1)).toBe(asked);
     const late = settleStops(asked, ONLINE, AT + STOP_GRACE_MS);
     expect(late.going[0].stop).toEqual({ kind: "unconfirmed" });
     expect(takesStop(late.going[0])).toBe(true);
-    expect(nextSettleAt(late)).toBeNull();
+    expect(nextSettleAt(late, ONLINE)).toBeNull();
   });
 
   test("is unconfirmed once the connection has dropped and caught up with the run still listed, and not before the sync is over", () => {

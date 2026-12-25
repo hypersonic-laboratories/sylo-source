@@ -16,11 +16,13 @@ import { PrototypeKeys } from "@/features/keys/PrototypeKeys";
 import { KeysFlow, type KeysSource } from "@/features/onboarding/keys/flow";
 import { Keys } from "@/features/onboarding/keys/Keys";
 import { useKeysPlace } from "@/features/onboarding/keys/place";
-import { isKeysDevState, type KeysDevState, sampleKeysSource } from "@/features/onboarding/keys/sample";
 import { useDevReduceMotion } from "@/features/onboarding/useDevReduceMotion";
 import { useOnward } from "@/session/onward";
 import { useSession } from "@/session/session";
 import { leftKeys, STEP_ROUTE, useOnboarding } from "@/state/onboarding";
+
+// `__DEV__` first, so Metro drops the samples from what ships (samples-not-shipped.guard.test.ts)
+const samples = __DEV__ ? (require("@/features/onboarding/keys/sample") as typeof import("@/features/onboarding/keys/sample")) : undefined;
 
 /**
  * What the live step reads: src/core's report, the custody the app last saw, what this device kept of the step, whether the session found the
@@ -66,9 +68,9 @@ function LiveKeys() {
   return <Keys flow={flow} place={place} madeAt={madeAt} />;
 }
 
-function SampleLiveKeys({ state, rm }: { state: KeysDevState; rm: string | undefined }) {
+function SampleLiveKeys({ made, rm }: { made: () => ReturnType<NonNullable<typeof samples>["sampleKeysSource"]>; rm: string | undefined }) {
   useDevReduceMotion(rm);
-  const [{ source, place, phase }] = useState(() => sampleKeysSource(state));
+  const [{ source, place, phase }] = useState(made);
   const [flow] = useState(() => new KeysFlow(source, () => {}, phase === undefined ? {} : { phase }));
   useEffect(() => {
     flow.start();
@@ -79,7 +81,8 @@ function SampleLiveKeys({ state, rm }: { state: KeysDevState; rm: string | undef
 
 function SampleKeys() {
   const params = useLocalSearchParams<{ state?: string; rm?: string }>();
-  if (__DEV__ && isKeysDevState(params.state)) return <SampleLiveKeys state={params.state} rm={params.rm} />;
+  const { state } = params;
+  if (samples?.isKeysDevState(state)) return <SampleLiveKeys made={() => samples.sampleKeysSource(state)} rm={params.rm} />;
   return <PrototypeKeys />;
 }
 

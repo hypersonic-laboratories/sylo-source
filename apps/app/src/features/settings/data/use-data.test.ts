@@ -48,14 +48,12 @@ vi.mock("./live-download", () => ({ liveDownload: { live: true } }));
 vi.mock("./sample-download", () => ({ sampleDownload: { sample: true } }));
 // the hook is called outside a render here: the source is made at once, as the first render makes it
 vi.mock("react", () => ({ useMemo: (make: () => unknown) => make() }));
-vi.mock("@/features/mepedia/noted/dev-notes", () => ({
-  standInNotes: (state: string) => {
-    build.calls.push(`standInNotes ${state}`);
-    return { noted: { pretend: true }, hasPages: false, brings: { pretend: true }, keeping: { pretend: true } };
-  },
-}));
 vi.mock("@/features/mepedia/noted/use-noted", () => ({
   devStateName: () => build.stoodOn,
+  pretendNotes: (state: string) => {
+    build.calls.push(`pretendNotes ${state}`);
+    return { noted: { pretend: true }, hasPages: false, brings: { pretend: true }, keeping: { pretend: true } };
+  },
   setDevNoted: (state: string) => build.calls.push(`setDevNoted ${state}`),
   setDevSource: (state: string, source: unknown) => {
     build.calls.push(`setDevSource ${state}`);
@@ -188,7 +186,7 @@ describe("the dev states", () => {
     const { setDevData } = await picker({ mock: true });
     setDevData("no-import");
     setDevData("no-import");
-    expect(build.calls).toEqual(["standInNotes listed", "setDevSource data:no-import"]);
+    expect(build.calls).toEqual(["pretendNotes listed", "setDevSource data:no-import"]);
     expect(build.handed).toEqual({ noted: { pretend: true }, hasPages: false, keeping: { pretend: true } });
     expect(build.handed).not.toHaveProperty("brings");
   });

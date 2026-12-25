@@ -37,6 +37,9 @@ const world = vi.hoisted(() => ({
   inbox: undefined as unknown,
   billingReads: 0,
   posted: [] as string[],
+  // how each launch had the device look for purged accounts, whether the one it was on is gone, and whether that waits to be told
+  sweeps: [] as { signedIn: boolean }[],
+  sweptOwn: false,
 }));
 
 /** A value that is every export and every call: for the modules the owner wires and these tests do not read. */
@@ -190,6 +193,10 @@ vi.mock("@/core/device/this-device", () => ({
       remote: undefined,
       people: undefined,
       close: async () => world.log.push("device.close"),
+      sweepPurged: async (at: { signedIn: boolean }) => {
+        world.sweeps.push(at);
+        return world.sweptOwn;
+      },
       forgetHere: async () => {
         world.log.push("device.forgetHere");
         if (world.forgetFails) throw Object.assign(new Error("a device kept here wasn't erased with its keys"), { code: world.forgetCode });
@@ -310,7 +317,7 @@ vi.mock("@/core/vault/use-cards", () => ({
   },
   payCore: () => undefined,
 }));
-vi.mock("@/core/deletion/deleted-notice", () => ({ takeDeletedNotice: async () => false }));
+vi.mock("@/core/deletion/deleted-notice", () => ({ takeDeletedNotice: async () => world.sweptOwn && world.sweeps.length > 0 }));
 vi.mock("@/core/companion/storage-notice", () => ({ takeStorageNotice: async () => false }));
 vi.mock("@/core/companion/web-login", () => ({ thisPageLogin: () => "device" }));
 vi.mock("@/release", () => ({ RELEASE: {}, STORE_BUILD: false }));
@@ -469,6 +476,7 @@ async function launch(credential: unknown) {
   world.clientCodes.length = 0;
   world.billingReads = 0;
   world.posted.length = 0;
+  world.sweeps.length = 0;
   const appStore = new FakePurchases();
   world.inbox = new AppleInbox(appStore);
   const { sessionOwner } = await import("./owner.ts");
@@ -516,6 +524,25 @@ describe("a root mounted again starts nothing", () => {
     expect(useSession.getState().devices).toBe(devices);
     expect(loadedNow).not.toContain(false);
     expect(world.chats[0]?.stop).not.toHaveBeenCalled();
+  });
+});
+
+describe("an account this phone left before its purge", () => {
+  it("is looked for once at each launch, the one the phone is on only with nobody signed in, and its end is told", async () => {
+    const signedIn = await launch(A);
+    signedIn.sessionOwner.start();
+    await settle();
+    expect(world.sweeps).toEqual([{ signedIn: true }]);
+    expect(signedIn.sessionOwner.deletedNotice.get()).toBe(false);
+
+    world.sweptOwn = true;
+    try {
+      const { sessionOwner } = await launch(undefined);
+      expect(world.sweeps).toEqual([{ signedIn: false }]);
+      expect(sessionOwner.deletedNotice.get()).toBe(true);
+    } finally {
+      world.sweptOwn = false;
+    }
   });
 });
 

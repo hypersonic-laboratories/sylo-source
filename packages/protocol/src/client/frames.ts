@@ -4180,6 +4180,8 @@ export const routinesFrameSchema = z.strictObject({
     .refine((routines) => new Set(routines.map((routine) => routine.routine)).size === routines.length),
   paused: time.exactOptional(),
   releases: releasesSchema.exactOptional(),
+  // With the capability `sylo_began`: when the storage of your Sylo's own object began, 0 for one older than the record of it (crypto objects rule 100).
+  began: time.exactOptional(),
   // From `WATCH_MINOR` on, `true` where this deployment can run the inbox watch (rule 894); absent where it cannot, which hides the switch.
   watchable: z.literal(true).exactOptional(),
 });
@@ -7487,6 +7489,7 @@ export const CAP_LOWERINGS: Lowerings = [
   ["sparks_music", withoutSparksMusic],
   ["step_code", withoutStepCode],
   ["storage_overage", withoutStorageOverage],
+  ["sylo_began", withoutSyloBegan],
   ["task_kept", withoutTaskKept],
   ["task_record", withoutTaskRecord],
   ["uncensored", withoutUncensored],
@@ -8257,6 +8260,15 @@ function withoutRoutineRanNow(frame: ServerFrame): ServerFrame {
       return rest;
     }),
   };
+}
+
+// The routines list as a connection that does not speak `sylo_began` reads it: without when your Sylo's own storage began.
+function withoutSyloBegan(frame: ServerFrame): ServerFrame {
+  if (frame.type !== "routines" || frame.began === undefined) {
+    return frame;
+  }
+  const { began: _, ...rest } = frame;
+  return rest;
 }
 
 // A `replace` delta (capability `delta_replace`, rule 22) cannot be lowered to an append: the connection that did not say the capability is sent no

@@ -65,8 +65,10 @@ describe("the facts, off a built day", () => {
   });
 
   it("reads the sample day's next check in the future tense", () => {
-    const day = buildDay([], NINE, true, NO_EDITS);
-    // no things: only the sample agenda; a Thursday has Maya's cello lesson at 4:30 PM
-    expect(factsOfDay(day, 0).next).toEqual({ title: "Maya’s cello lesson", at: new Date(2026, 9, 15, 16, 30).getTime() });
+    const at = new Date(2026, 9, 15, 16, 30).getTime();
+    const lesson = { id: "cello", kind: "event" as const, title: "Maya’s cello lesson", at, from: "calendar" as const };
+    // no things: only what is on the calendar
+    const day = { ...buildDay([], NINE, true, NO_EDITS), later: [{ kind: "agenda" as const, id: lesson.id, at, item: lesson }] };
+    expect(factsOfDay(day, 0).next).toEqual({ title: lesson.title, at });
   });
 });

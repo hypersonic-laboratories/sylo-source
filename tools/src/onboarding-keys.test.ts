@@ -73,7 +73,10 @@ describe("the Keys step", () => {
     expect(route).toMatch(
       /const LIVE_SOURCE: KeysSource = \{\s*making: deviceMaking,\s*custody: \(\) => deviceCustodyState\(\)\?\.custody,\s*watch: \(listener\) => watchDeviceMaking\(\(\) => listener\(\)\),\s*kept: \(\) => useOnboarding\.getState\(\)\.keys,\s*onAccount: \(\) => useSession\.getState\(\)\.standing === "on",\s*canRetry: \(\) => useSession\.getState\(\)\.chat !== undefined,\s*retry: \(\) => \{\s*const chat = useSession\.getState\(\)\.chat;\s*if \(chat === undefined\) return false;\s*chat\.retryNow\(\);\s*return true;\s*\},\s*\};/,
     );
-    expect(route).toContain("if (__DEV__ && isKeysDevState(params.state)) return <SampleLiveKeys state={params.state} rm={params.rm} />;");
+    expect(route).toContain(
+      'const samples = __DEV__ ? (require("@/features/onboarding/keys/sample") as typeof import("@/features/onboarding/keys/sample")) : undefined;',
+    );
+    expect(route).toContain("if (samples?.isKeysDevState(state)) return <SampleLiveKeys made={() => samples.sampleKeysSource(state)} rm={params.rm} />;");
     // the walk decides where it goes on to, once
     expect(route).toMatch(/if \(left\.current\) return;\s*left\.current = true;\s*router\.replace\(STEP_ROUTE\[leftKeys\(\)\] as Href\);/);
     expect(route).toContain('useOnward(["meet", "ready"]);');
@@ -83,7 +86,7 @@ describe("the Keys step", () => {
     );
     // the layout lets the stand-ins through only under __DEV__ && MOCK
     expect(code("screens/(onboarding)/_layout.tsx")).toMatch(
-      /__DEV__ && MOCK && typeof state === "string" && \(SAMPLE_DEV_STATE_PAGES\.has\(page \?\? ""\) \|\| \(page === "keys" && isKeysDevState\(state\)\)\)/,
+      /__DEV__ && MOCK && typeof state === "string" && \(SAMPLE_DEV_STATE_PAGES\.has\(page \?\? ""\) \|\| \(page === "keys" && keys\?\.isKeysDevState\(state\) === true\)\)/,
     );
     expect(code("screens/(onboarding)/_layout.tsx")).toContain('<Stack.Screen name="keys" options={{ gestureEnabled: MOCK }} />');
   });

@@ -33,9 +33,8 @@
 import { useMemo } from "react";
 
 import { MOCK } from "@/api/config";
-import { standInNotes } from "@/features/mepedia/noted/dev-notes";
 import type { MepediaSource } from "@/features/mepedia/noted/source";
-import { devStateName, setDevNoted, setDevSource, useMepediaSource } from "@/features/mepedia/noted/use-noted";
+import { devStateName, pretendNotes, setDevNoted, setDevSource, useMepediaSource } from "@/features/mepedia/noted/use-noted";
 import { RELEASE } from "@/release";
 
 import { DesignedData } from "../DataScreen";
@@ -101,7 +100,9 @@ export function setDevData(state: string | undefined): void {
   if (state === "no-import") {
     if (devStateName() === NO_IMPORT) return;
     // a pretend session whose notes can be read, corrected and forgotten, with no way to bring lines in
-    const { noted, hasPages, pages, keeping } = standInNotes("listed");
+    const pretend = pretendNotes("listed");
+    if (pretend === undefined) return;
+    const { noted, hasPages, pages, keeping } = pretend;
     setDevSource(NO_IMPORT, { noted, hasPages, pages, ...(keeping === undefined ? {} : { keeping }) });
     return;
   }

@@ -715,7 +715,7 @@ export const sessionOwner = new SessionOwner();
  */
 function installBody(h: Hooks, o: SessionOwner, install: Install) {
   const { effect: useEffect, ref: useRef } = h;
-  const { store, endpoints, isCompanion, client, wipes } = install;
+  const { store, endpoints, isCompanion, client, device, wipes } = install;
   const companionCore = buildCompanionCore(h, store, isCompanion && endpoints.ok ? endpoints.value : undefined, client);
   o.companionCore = companionCore;
   const { login: companionLogin } = companion(h, companionCore);
@@ -772,13 +772,16 @@ function installBody(h: Hooks, o: SessionOwner, install: Install) {
         if (kept.profile) showKeptProfile(kept.profile);
         o.loadKept(kept);
         void settleKept(store, kept);
+        // an account this phone left while its deletion waited is erased here once it was purged; the one it is on, with nobody signed in, is then told of
+        const swept = device?.sweepPurged?.({ signedIn: kept.credential !== undefined });
+        swept?.then((isOwnGone) => (isOwnGone ? o.tellDeleted() : undefined)).catch(() => undefined);
       },
       () => {
         if (!isCompanion) shell.adopt(undefined);
         o.loadKept({ credential: undefined, profile: undefined, phoneCheckedFor: undefined, hasStood: false });
       },
     );
-  }, [store, isCompanion, client, wipes]);
+  }, [store, isCompanion, client, device, wipes, o]);
   // a notification's link that reaches the activity after the app started (Android bringing the killed app's task back) is a tap too; any other link is the router's
   useEffect(
     () =>

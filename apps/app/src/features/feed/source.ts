@@ -6,7 +6,9 @@
 import { MOCK } from "@/api";
 
 import { useLiveFeed } from "./live";
-import { useSampleFeed } from "./sample";
 import type { FeedSource } from "./shape";
 
-export const useFeedSource: () => FeedSource = MOCK ? useSampleFeed : useLiveFeed;
+// `__DEV__` first, so Metro drops the samples from what ships (samples-not-shipped.guard.test.ts)
+const sample = __DEV__ && MOCK ? (require("./sample") as typeof import("./sample")) : undefined;
+
+export const useFeedSource: () => FeedSource = sample?.useSampleFeed ?? useLiveFeed;

@@ -3,7 +3,7 @@
 // user's in one transaction, the person's confirmation by email, then the edge's wipe of their Durable Object and key-release object and, apart
 // from it, the sweep of what the bucket still holds under their id. The account's id stays, so its genesis never starts it again. While it waits,
 // the edition stops what the account pays for from renewing (rule 177).
-import { encodeBase64url } from "@sylo/protocol/base64url";
+import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import type pg from "pg";
 import * as z from "zod";
 import type { EmailMessage, EmailSender } from "../auth/email.ts";
@@ -15,7 +15,7 @@ import { emailLanguage, storedLanguage } from "../mail/language.ts";
 import { deletedEmail, deletionCancelledEmail, deletionRequestedEmail } from "../mail/templates.ts";
 import { ok, refusal } from "./answers.ts";
 import { deleteBoxesTo } from "./contact-boxes.ts";
-import type { RouteHandler } from "./pipeline.ts";
+import type { JoinerHandler, RouteHandler } from "./pipeline.ts";
 import { asUser, Locks } from "./transaction.ts";
 
 type Queryable = Pick<pg.Pool, "query">;
@@ -252,6 +252,18 @@ export function getDeletion(pool: pg.Pool): RouteHandler {
 export async function wasDeleted(db: Queryable, account: Uint8Array): Promise<boolean> {
   const { rowCount } = await db.query("SELECT 1 FROM api.deleted_accounts WHERE account = $1", [account]);
   return rowCount === 1;
+}
+
+/**
+ * `get_purged` (rule 123): whether the account is one the backend purged, and nothing else of it. It takes no credential, as the purge ends every
+ * session of the account's; a device erases what it kept of the account on this record, and never on a session that ended (rule 124).
+ */
+export function getPurged(pool: pg.Pool): JoinerHandler {
+  return async ({ params }) => {
+    // The route's schema took it as an account's id: 32 bytes, base64url.
+    const account = decodeBase64url(String(params.account)) ?? new Uint8Array();
+    return ok({ purged: await wasDeleted(pool, account) });
+  };
 }
 
 export interface PurgeDeps {

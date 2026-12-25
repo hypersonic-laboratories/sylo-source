@@ -122,9 +122,9 @@ function fakeChat(
         listener({ kind: "routines", routines });
       }
     },
-    /** The list again, naming when the key-release Worker's storage began and where its receipts stand. */
-    listSince: (since: number, seq: number) => {
-      routines = { type: "routines", routines: [], releases: { since, seq, id: "r".repeat(43) } };
+    /** The list again, naming when the key-release Worker's storage began and where its receipts stand, and when your Sylo's own began. */
+    listSince: (since: number, seq: number, began?: number) => {
+      routines = { type: "routines", routines: [], releases: { since, seq, id: "r".repeat(43) }, ...(began === undefined ? {} : { began }) };
       for (const listener of listeners) {
         listener({ kind: "routines", routines });
       }
@@ -192,8 +192,8 @@ function fakeDevice(
       asked.push("routine" in target ? `cancel routine ${target.routine}` : `cancel intent ${target.intent}`);
       return "recorded";
     },
-    resendCancels: async (since) => {
-      asked.push(since === undefined ? "resend" : `resend ${since}`);
+    resendCancels: async (starts) => {
+      asked.push(["resend", starts?.releases, starts?.sylo].filter((each) => each !== undefined).join(" "));
     },
     hasSigned: async () => false,
     hasLoginsEpoch: async () => options.loginsEpoch !== false,
@@ -215,6 +215,22 @@ describe("the routines core", () => {
     expect(asked).toHaveLength(2);
     listSince(2_000, 1);
     expect(asked).toEqual(["resend 1000", "resend", "resend 2000"]);
+    core.dispose();
+  });
+
+  it("has them sent again when the list names another storage start of your Sylo's own", async () => {
+    const { chat, listSince } = fakeChat();
+    const { device, asked } = fakeDevice();
+    listSince(1_000, 3, 0);
+    const core = new RoutinesCore(chat, device);
+    await core.start();
+    expect(asked).toEqual(["resend 1000 0", "resend"]);
+    listSince(1_000, 4, 0);
+    // A list from a connection that isn't told of it.
+    listSince(1_000, 5);
+    expect(asked).toHaveLength(2);
+    listSince(1_000, 5, 500);
+    expect(asked.slice(2)).toEqual(["resend 1000 500"]);
     core.dispose();
   });
 

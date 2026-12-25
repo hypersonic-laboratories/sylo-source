@@ -25,7 +25,7 @@ import { useLanguageUpdates } from "@/i18n/Provider";
 import { Text } from "@/ui";
 import { DELETE, PRIVACY } from "./glyphs";
 import { openSite, SITE } from "./links";
-import { useSampleModelRoute } from "./model-sample";
+import { useSampleModelRoute } from "./model-sample-dev";
 import { ownModelNotice } from "./model-settings";
 import { useModel } from "./model-store";
 import { Group, GroupTitle, Row, SettingsPage } from "./parts";

@@ -11,7 +11,6 @@
 import { MOCK } from "@/api";
 
 import { liveSource } from "./live";
-import { sampleSource } from "./sample";
 import type { ArtifactRef, BodyAnswer } from "./wire";
 
 export type ArtifactSource = {
@@ -26,4 +25,6 @@ export type ArtifactSource = {
   onOpen: (opened: () => void) => () => void;
 };
 
-export const artifactSource: ArtifactSource = MOCK ? sampleSource : liveSource;
+// `__DEV__` first, so Metro drops the samples from what ships (samples-not-shipped.guard.test.ts)
+const sample = __DEV__ && MOCK ? (require("./sample") as typeof import("./sample")) : undefined;
+export const artifactSource: ArtifactSource = sample?.sampleSource ?? liveSource;

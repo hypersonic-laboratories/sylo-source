@@ -16,14 +16,16 @@ import { clockNow } from "@/features/things/time";
 import { keepLibrary } from "./cached";
 import { buildTree, type DriveTree } from "./drive-tree";
 import { createLibraryStore, type LibraryState } from "./library-store";
-import { buildLibrary } from "./mock";
-import { buildSampleFolders } from "./sample-folders";
 import { librarySource } from "./source";
 import { dropThumb } from "./thumb/thumbs";
 import type { LibraryItem } from "./types";
 
 export type { LibraryUndo } from "./library-store";
 export { trashedLine } from "./trash";
+
+// `__DEV__` first, so Metro drops the samples from what ships (samples-not-shipped.guard.test.ts)
+const buildLibrary = __DEV__ ? (require("./mock") as typeof import("./mock")).buildLibrary : () => [];
+const buildSampleFolders = __DEV__ ? (require("./sample-folders") as typeof import("./sample-folders")).buildSampleFolders : () => [];
 
 const library = createLibraryStore({
   initial: MOCK ? buildLibrary(clockNow()) : [],

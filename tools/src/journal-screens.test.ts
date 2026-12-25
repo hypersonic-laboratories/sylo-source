@@ -67,7 +67,8 @@ describe("the top edge of your Sylo's page", () => {
 describe("where the Journal comes from", () => {
   it("is the sample in the sample-data build and your Sylo's journal over the chat in every other, chosen in one place", () => {
     const store = source("features/sylo/journal/store.ts");
-    expect(store).toMatch(/MOCK \? sampleSource\(clockNow\) : liveJournal/);
+    expect(store).toContain('const sample = __DEV__ && MOCK ? (require("./sample") as typeof import("./sample")) : undefined;');
+    expect(store).toContain("let source: JournalSource = sample?.sampleSource(clockNow) ?? liveJournal;");
     for (const file of ["features/background/TaskDetail.tsx", "features/sylo/journal/create.ts", "features/sylo/journal/items/create.ts"]) {
       expect(source(file), file).not.toMatch(/sampleSource|sampleItems|from "\.\/sample"|\bMOCK\b/);
     }

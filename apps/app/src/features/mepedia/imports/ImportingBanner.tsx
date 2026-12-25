@@ -24,17 +24,19 @@ import { announce, radius, useReducedMotion, useTheme } from "@/design";
 import { useLanguageUpdates } from "@/i18n/Provider";
 import { PressableScale, Text } from "@/ui";
 import { AssistantLogo } from "../AssistantLogo";
-import { devBar } from "./dev-live";
 import { barLabel, type ImportLive, titleOf } from "./live-view";
 import { importingHref } from "./routes";
 import { dismissImport, useImportCandidate, useImportLive } from "./use-import-live";
+
+// `__DEV__` first, so Metro drops the samples from what ships (samples-not-shipped.guard.test.ts)
+const samples = __DEV__ ? (require("./dev-live") as typeof import("./dev-live")) : undefined;
 
 /** The bar when there is an import to say anything of; nothing otherwise. */
 export function ImportingBanner() {
   const candidate = useImportCandidate();
   // dev, sample-data build only: the bar in a made-up state for a headless capture (./dev-live)
   const { importbar } = useGlobalSearchParams<{ importbar?: string }>();
-  const made = __DEV__ && typeof importbar === "string" ? devBar(importbar) : undefined;
+  const made = typeof importbar === "string" ? samples?.devBar(importbar) : undefined;
   if (made !== undefined) return <Bar view={made} />;
   return candidate ? <LiveBar /> : null;
 }

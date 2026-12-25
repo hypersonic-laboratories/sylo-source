@@ -58,9 +58,9 @@ describe("the Unlock Log screen", () => {
   });
 
   it("chooses the sample in one place, by the switch no shipped app can turn on", () => {
-    expect(source("features/unlock-log/source.ts")).toContain(
-      "export const useUnlockLogSource: () => UnlockLogSource = MOCK ? useSampleUnlockLog : useLiveUnlockLog;",
-    );
+    const picker = source("features/unlock-log/source.ts");
+    expect(picker).toContain('const sample = __DEV__ && MOCK ? (require("./sample") as typeof import("./sample")) : undefined;');
+    expect(picker).toContain("export const useUnlockLogSource: () => UnlockLogSource = sample?.useSampleUnlockLog ?? useLiveUnlockLog;");
     expect(source("api/config.ts")).toContain('export const MOCK: boolean = __DEV__ && process.env.EXPO_PUBLIC_SYLO_MOCK === "1";');
     // only the picker and the screen that calls it know of the source at all
     expect(source("features/unlock-log/UnlockLogScreen.tsx")).toContain("const source = useUnlockLogSource();");

@@ -20,7 +20,7 @@ import { create } from "zustand";
 
 import { clockNow } from "@/features/things/time";
 
-import { buildPages, type MepediaDevSet } from "./mock";
+import type { MepediaDevSet } from "./mock";
 import { IMPORTED } from "./refs";
 import { confidenceFor, relevanceOf } from "./relevance";
 import { type Fact, type Page, type Source, YOU } from "./types";
@@ -53,6 +53,9 @@ type MepediaStore = {
   undo: () => void;
   dismissUndo: () => void;
 };
+
+// `__DEV__` first, so Metro drops the samples from what ships (samples-not-shipped.guard.test.ts)
+const buildPages: typeof import("./mock").buildPages = __DEV__ ? (require("./mock") as typeof import("./mock")).buildPages : () => [];
 
 let seq = 1;
 

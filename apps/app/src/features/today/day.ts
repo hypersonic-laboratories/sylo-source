@@ -18,8 +18,11 @@
 import type { SampleThing as Thing } from "@/features/things/types";
 import { DAY, HOUR, looks, startOfDay } from "../things/time";
 
-import { type AgendaItem, agendaFor } from "./agenda";
+import type { AgendaItem } from "./agenda";
 import type { MomentMark, MomentOpen } from "./live-day";
+
+// `__DEV__` first, so Metro drops the samples from what ships (samples-not-shipped.guard.test.ts)
+const agendaFor = __DEV__ ? (require("./agenda") as typeof import("./agenda")).agendaFor : () => [];
 
 export type DayRow =
   /**

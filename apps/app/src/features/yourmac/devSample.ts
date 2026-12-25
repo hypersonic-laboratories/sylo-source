@@ -15,8 +15,10 @@ import type { ListedHost } from "@sylo/protocol/client/frames";
 import { useGlobalSearchParams } from "expo-router";
 import { useEffect } from "react";
 
-import { SAMPLE_MACHINE } from "../pairing/device-samples";
 import { useSampleMacs } from "./live";
+
+// `__DEV__` first, so Metro drops the samples from what ships (samples-not-shipped.guard.test.ts)
+const SAMPLE_MACHINE = __DEV__ ? (require("../pairing/device-samples") as typeof import("../pairing/device-samples")).SAMPLE_MACHINE : undefined;
 
 export const MAC_LOOKS = ["on", "working", "paused", "locked", "asleep", "two", "bison", "pc"] as const;
 export type MacLook = (typeof MAC_LOOKS)[number];
@@ -33,7 +35,7 @@ export function seedMacs(now: number, look: MacLook): void {
     locked: [mac("mac-1", { state: "locked", acting: "notes" })],
     asleep: [asleep("mac-1")],
     two: [mac("mac-1", { acting: "mail" }), asleep("mac-2")],
-    bison: [mac("mac-1", { label: "Bison", machine: SAMPLE_MACHINE, linkedAt: now - 12 * 24 * hour })],
+    bison: [mac("mac-1", { label: "Bison", machine: SAMPLE_MACHINE ?? "", linkedAt: now - 12 * 24 * hour })],
     pc: [mac("mac-1", {}), mac("pc-1", { platform: "windows", label: "Desk", linkedAt: now - hour })],
   };
   useSampleMacs.setState({ hosts: looks[look] });

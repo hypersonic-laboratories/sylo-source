@@ -44,7 +44,8 @@ describe("nothing sample shows in a signed-in build", () => {
     expect(wiring).toContain("if (MOCK) return stood ?? sample;");
     expect(wiring).toContain("return liveSource(core);");
     // a dev state can't be set in a build with a backend
-    expect(wiring).toMatch(/export function setDevConnectors\(state: string \| undefined\): void \{\s+if \(!MOCK\) return;/);
+    expect(wiring).toContain('const fake = __DEV__ && MOCK ? (require("./fake-core") as typeof import("./fake-core")) : undefined;');
+    expect(wiring).toMatch(/export function setDevConnectors\(state: string \| undefined\): void \{\s+if \(!fake\) return;/);
   });
 
   it("the prototype's notes and the texts and calls block are gone from the page and the sheet", () => {

@@ -10,7 +10,6 @@ import type { DriveUsage } from "@/core/files/drive-usage";
 import type { BytesAnswer, Expected } from "@/core/files/files";
 import type { LibrarySourceApi } from "./library-store";
 import { liveSource } from "./live-source";
-import { sampleSource } from "./sample-source";
 import type { AppFolder } from "./storage/folder";
 
 export type LibrarySource = LibrarySourceApi & {
@@ -36,4 +35,6 @@ export type LibrarySource = LibrarySourceApi & {
   onOpen: (kind: "documents" | "files", opened: () => void) => () => void;
 };
 
-export const librarySource: LibrarySource = MOCK ? sampleSource : liveSource;
+// `__DEV__` first, so Metro drops the samples from what ships (samples-not-shipped.guard.test.ts)
+const sample = __DEV__ && MOCK ? (require("./sample-source") as typeof import("./sample-source")) : undefined;
+export const librarySource: LibrarySource = sample?.sampleSource ?? liveSource;

@@ -54,7 +54,6 @@ import { useNow } from "@/features/things/useNow";
 import { podLine } from "@/features/today/words";
 import { PodPulse } from "@/fx";
 import { useLanguageUpdates } from "@/i18n/Provider";
-import { actionAt, PARKING_PROMPT, parkingScenario } from "@/mock/cards/browser";
 import { usePageColumn } from "@/nav/frame";
 import { usePresence } from "@/presence";
 import { characterOf } from "@/presence/looks";
@@ -77,6 +76,9 @@ import { SECTIONS, type SectionId, Segments, useSections } from "./Segments";
 import { sectionAlias } from "./section";
 import { afterRender, type SwitchGreeting } from "./switch-greeting";
 import { edgeFade, edgeOpacity, PILL_BELOW, pastRest } from "./topEdge";
+
+// `__DEV__` first, so Metro drops the samples from what ships (samples-not-shipped.guard.test.ts)
+const parking = __DEV__ ? (require("@/mock/cards/browser") as typeof import("@/mock/cards/browser")) : undefined;
 
 const POD = 112;
 /** Room kept between the keyboard and a focused field's caret: the field's lower half, its buttons' row (10 + 50) and a breath. */
@@ -136,11 +138,11 @@ export function YourSyloScreen() {
     }
     // `state=live`: Chat's browser is open mid-errand (parking, a date just chosen), so the Computer's
     // sample window shows it live with Watch; `state=visited`: that errand finished, an earlier visit "In Chat"
-    if (params.state === "live" || params.state === "visited") {
-      const s = parkingScenario();
+    if (parking && (params.state === "live" || params.state === "visited")) {
+      const s = parking.parkingScenario();
       if (params.state === "live") {
-        useChat.setState((c) => ({ items: [...c.items, { kind: "user", id: "dev-live", text: PARKING_PROMPT, at: Date.now() - 60_000 }] }));
-        playScenario(s, { seek: actionAt(s, t`Chose “Fri, Oct 9”`) + 900, freeze: true });
+        useChat.setState((c) => ({ items: [...c.items, { kind: "user", id: "dev-live", text: parking.PARKING_PROMPT, at: Date.now() - 60_000 }] }));
+        playScenario(s, { seek: parking.actionAt(s, t`Chose “Fri, Oct 9”`) + 900, freeze: true });
       } else seedExchange(s);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

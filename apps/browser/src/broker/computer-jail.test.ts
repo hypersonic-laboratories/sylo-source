@@ -295,6 +295,48 @@ describe("what a run with the network is not shown of the box user's home", () =
     }
   });
 
+  it.skipIf(!POSIX).each(["there already", "missing"])(
+    "opens the run's folder in the ~/Sylo it holds, when a program puts a link in ~/Sylo's place meanwhile (the folder %s)",
+    async (was) => {
+      const dir = mkdtempSync(join(tmpdir(), "sylo-jail-"));
+      let workspace: FileHandle | undefined;
+      try {
+        const sylo = join(dir, "Sylo");
+        const [moved, other] = [join(dir, "moved"), join(dir, "other")];
+        mkdirSync(was === "missing" ? sylo : join(sylo, "tidepool"), { recursive: true });
+        mkdirSync(join(other, "tidepool"), { recursive: true });
+        const swap = async (path: string): Promise<void> => {
+          if (path === "") {
+            renameSync(sylo, moved);
+            symlinkSync(other, sylo);
+          }
+        };
+        ({ workspace } = (await openFolders(full({ folder: "tidepool", hidden: ["kept-apart"] }), sylo, swap)) ?? {});
+        expect((await workspace?.stat())?.ino).toBe(statSync(join(moved, "tidepool")).ino);
+        expect(readdirSync(moved).sort()).toEqual(["kept-apart", "tidepool"]);
+        expect(readdirSync(other)).toEqual(["tidepool"]);
+      } finally {
+        await workspace?.close();
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it.skipIf(!POSIX)("refuses a run whose folder is a link or a file", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sylo-jail-"));
+    try {
+      mkdirSync(join(dir, "other"));
+      symlinkSync(join(dir, "other"), join(dir, "linked"));
+      writeFileSync(join(dir, "file"), "");
+      for (const folder of ["linked", "file"]) {
+        expect(await openFolders(full({ folder }), dir)).toBeNull();
+        expect(await openFolders(full({ hidden: [folder] }), dir)).toBeNull();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it.skipIf(!LINUX)("puts back at most so many entries of one folder, the first by name", async () => {
     const dir = mkdtempSync(join(tmpdir(), "sylo-masks-"));
     let masks: Mask[] = [];

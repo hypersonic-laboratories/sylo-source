@@ -96,7 +96,8 @@ describe("Mepedia's screens", () => {
       /export function useMepediaSource\(\): MepediaSource \{\s*const stood = [^\n]*\n\s*if \(MOCK\) return stood \?\? sample;\s*return liveMepedia;\s*\}/,
     );
     // the dev states stand the list on a pretend session in the sample-data build only
-    expect(picker).toContain("if (!MOCK || state === undefined || state === dev?.state) return;");
+    expect(picker).toContain('const notes = __DEV__ && MOCK ? (require("./dev-notes") as typeof import("./dev-notes")) : undefined;');
+    expect(picker).toContain("if (!notes || state === undefined || state === dev?.state) return;");
     expect(picker).toContain('import { liveMepedia } from "./live-link";');
     expect(source("api/config.ts")).toContain('export const MOCK: boolean = __DEV__ && process.env.EXPO_PUBLIC_SYLO_MOCK === "1";');
     // and nothing else in the app reaches a stand-in

@@ -1842,6 +1842,11 @@ export class ChatSession {
   readonly #runs = new Map<string, Run>();
   /** The frames each held run was told in, its start and its latest update: what a client keeps of its open runs across a restart (`keepableOpen`). */
   readonly #runFrames = new Map<string, { readonly start: RunStartFrame; readonly update?: RunUpdateFrame }>();
+  /**
+   * The runs the last sync neither announced nor ended, each with its frames: one listing can miss a run that is still going. They aren't among `runs`,
+   * and a frame that names one before the next sync ends takes it back; a client that had forgotten it would ignore its steps and its end.
+   */
+  readonly #leftOut = new Map<string, { readonly run: Run; readonly told?: { readonly start: RunStartFrame; readonly update?: RunUpdateFrame } | undefined }>();
   readonly #cards = new Map<string, CardFrame>();
   /** The open approval cards, by `cardId`: each as it opened, which no later open frame under its id replaces (rule 96). */
   readonly #approvals = new Map<string, ApprovalCardFrame>();
@@ -9299,16 +9304,34 @@ export class ChatSession {
       ...(frame.app === undefined ? {} : { app: frame.app }),
       ...startedIn(frame),
     };
-    this.#runs.set(frame.runId, run);
-    if (!this.#isCompanion) {
-      this.#runFrames.set(frame.runId, { start: frame });
+    this.#leftOut.delete(frame.runId);
+    this.#hold(run, this.#isCompanion ? undefined : { start: frame });
+    this.#events.push({ kind: "run_start", run });
+  }
+
+  /** Follows `run`, letting go of the oldest past MAX_RUNS. */
+  #hold(run: Run, told: { readonly start: RunStartFrame; readonly update?: RunUpdateFrame } | undefined): void {
+    this.#runs.set(run.runId, run);
+    if (told !== undefined) {
+      this.#runFrames.set(run.runId, told);
     }
     const oldest = this.#runs.values().next().value;
     if (this.#runs.size > MAX_RUNS && oldest !== undefined) {
       this.#dropRun(oldest.runId);
       this.#events.push({ kind: "run_dropped", run: oldest });
     }
-    this.#events.push({ kind: "run_start", run });
+  }
+
+  /** The run a frame changes: one held, or one the last sync left out, which the frame says is still going and so is listed again. */
+  #runNamed(runId: string): Run | undefined {
+    const left = this.#leftOut.get(runId);
+    if (left === undefined) {
+      return this.#runs.get(runId);
+    }
+    this.#leftOut.delete(runId);
+    this.#hold(left.run, left.told);
+    this.#events.push({ kind: "run_update", run: left.run });
+    return left.run;
   }
 
   /** A "Not now" is about the wait it was made on: a run heard going on, or waiting on something else (another device took the browser, a new request), settles it (rule 342). */
@@ -9358,7 +9381,7 @@ export class ChatSession {
       // What the sync says about a wait, kept apart from the run as held: a run announced again keeps the state it had until a frame changes it.
       this.#announced.add(`waiting ${frame.runId}`);
     }
-    const known = this.#runs.get(frame.runId);
+    const known = this.#runNamed(frame.runId);
     if (known === undefined) {
       return;
     }
@@ -9412,7 +9435,7 @@ export class ChatSession {
   /** One step of a run a client holds (rule 280): a step it holds comes again in place, a new one last, but the words of rule 790 where `withWords` puts them; a run it doesn't hold is ignored. */
   #runStep(frame: RunStepFrame): void {
     this.#announced.add(`run ${frame.runId}`);
-    const known = this.#runs.get(frame.runId);
+    const known = this.#runNamed(frame.runId);
     if (known === undefined) {
       return;
     }
@@ -9449,10 +9472,11 @@ export class ChatSession {
     this.#events.push({ kind: "run_update", run });
   }
 
-  /** A run ended: live, or in the sync for one that ended while away (rule 154). An end of a run this session doesn't hold is ignored. */
+  /** A run ended: live, or in the sync for one that ended while away (rule 154). An end of a run this session doesn't hold, and that the last sync didn't leave out, is ignored. */
   #runEnd(frame: RunEndFrame): void {
-    const run = this.#runs.get(frame.runId);
+    const run = this.#runs.get(frame.runId) ?? this.#leftOut.get(frame.runId)?.run;
     if (run !== undefined) {
+      this.#leftOut.delete(frame.runId);
       this.#dropRun(frame.runId);
       this.#events.push({
         kind: "run_end",
@@ -9744,8 +9768,10 @@ export class ChatSession {
   }
 
   #forgetUnannounced(): void {
-    for (const runId of this.#runs.keys()) {
+    this.#leftOut.clear();
+    for (const [runId, run] of this.#runs) {
       if (!this.#announced.has(`run ${runId}`)) {
+        this.#leftOut.set(runId, { run, told: this.#runFrames.get(runId) });
         this.#dropRun(runId);
       }
     }

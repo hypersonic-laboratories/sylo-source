@@ -33,7 +33,7 @@ import { ChainCache } from "./v1/chains.ts";
 import { listContactCards, putContactCards } from "./v1/contact-cards.ts";
 import { listContactPhotos, putContactPhotos } from "./v1/contact-photos.ts";
 import { deleteContact, listContacts } from "./v1/contacts.ts";
-import { deleteDeletion, type EdgeWipe, getDeletion, type PurgePass, postDeletion, purgeDue } from "./v1/deletion.ts";
+import { deleteDeletion, type EdgeWipe, getDeletion, getPurged, type PurgePass, postDeletion, purgeDue } from "./v1/deletion.ts";
 import { deleteDeposit, getDeposit, putDeposit, sweepDeposits } from "./v1/deposits.ts";
 import { deleteDevice, getDevices, putDevice, sweepLogins } from "./v1/devices.ts";
 import { getEvidence } from "./v1/evidence.ts";
@@ -259,7 +259,7 @@ export function createBackend<Settings extends object>(deps: BackendDeps<Setting
     config,
     tokens,
     handlers,
-    joinerHandlers: pairings.joiner,
+    joinerHandlers: { ...pairings.joiner, get_purged: getPurged(pool) },
     reviewHandlers,
     slackHandlers: { ...slackHandlers(pool), ...slackLinkEdgeHandlers(pool) },
     counts,

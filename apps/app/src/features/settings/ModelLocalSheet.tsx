@@ -72,7 +72,7 @@ import {
   testView,
 } from "./model-local";
 import { MODEL_PAGE } from "./model-routes";
-import { sampleLocalInvoke, useSampleModelRoute } from "./model-sample";
+import { sampleLocalInvoke, useSampleModelRoute } from "./model-sample-dev";
 import { canChange, localChange } from "./model-settings";
 import { useModel } from "./model-store";
 import { LocalLogo } from "./ProviderLogo";

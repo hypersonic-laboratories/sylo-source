@@ -44,7 +44,6 @@ import { waitingRoutines } from "@/core/rotation/after";
 import { AFTER_WORDS, REMOVED_LOCK_WORDS } from "@/core/rotation/words";
 import { radius, useTheme } from "@/design";
 import type { DeviceListView, RenameView } from "@/features/pairing/device-list";
-import { sampleChoice, sampleDevices } from "@/features/pairing/device-samples";
 import { useNow } from "@/features/things/useNow";
 import { useKeyPage } from "@/features/web-device/use-key-page";
 import { WEB_KEY_WORDS } from "@/features/web-device/words";
@@ -59,6 +58,9 @@ import { ErrorLine, Group, GroupTitle, PLATE_INSET, Row, SettingsPage, TextActio
 import type { HeaderAction } from "./SettingsHeader";
 import { useSettingsShell } from "./shell/context";
 import { useDeviceItems } from "./use-device-items";
+
+// `__DEV__` first, so Metro drops the samples from what ships (samples-not-shipped.guard.test.ts)
+const samples = __DEV__ && MOCK ? (require("@/features/pairing/device-samples") as typeof import("@/features/pairing/device-samples")) : undefined;
 
 const CHEVRON = { ios: "chevron.right", android: "chevron_right", web: "chevron_right" } as const;
 const PLUS = { ios: "plus", android: "add", web: "add" } as const;
@@ -98,8 +100,8 @@ function LiveDevices() {
 function SampleDevices() {
   const params = useLocalSearchParams<{ state?: string }>();
   const now = useNow();
-  const state = useMemo(() => sampleDevices(__DEV__ ? sampleChoice(params.state) : undefined, now), [params.state, now]);
-  return <DevicesPage state={state} />;
+  const state = useMemo(() => samples?.sampleDevices(samples.sampleChoice(params.state), now), [params.state, now]);
+  return state && <DevicesPage state={state} />;
 }
 
 /** What is new on the list is marked on its row while the page is open, and is old once the person leaves it. */

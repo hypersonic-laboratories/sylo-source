@@ -10,10 +10,12 @@
 import { useLocalSearchParams } from "expo-router";
 import { useLayoutEffect, useMemo, useState } from "react";
 import { IMPORT_PICK, type ImportFrom } from "@/features/mepedia/assistants";
-import { mockSeed } from "@/features/mepedia/imports/dev-live";
 import { ImportLiveScreen } from "@/features/mepedia/imports/ImportLiveScreen";
 import { setDevPages, useMepediaSource } from "@/features/mepedia/noted/use-noted";
 import { usePages } from "@/features/mepedia/pages/use-pages";
+
+// `__DEV__` first, so Metro drops the samples from what ships (samples-not-shipped.guard.test.ts)
+const samples = __DEV__ ? (require("@/features/mepedia/imports/dev-live") as typeof import("@/features/mepedia/imports/dev-live")) : undefined;
 
 export default function ImportingRoute() {
   const { mock, grow, phase, kind, from, source, code, history } = useLocalSearchParams<{
@@ -26,7 +28,7 @@ export default function ImportingRoute() {
     code?: string;
     history?: string;
   }>();
-  if (__DEV__ && typeof mock === "string") {
+  if (samples && typeof mock === "string") {
     const way = {
       kind: kind === "quick" ? ("quick" as const) : ("deep" as const),
       ...(IMPORT_PICK.some((each) => each === from) ? { from: from as ImportFrom } : {}),
@@ -38,14 +40,24 @@ export default function ImportingRoute() {
   return <ImportLiveScreen {...(typeof source === "string" && source !== "" ? { source } : {})} />;
 }
 
-function Mock({ percent, grow, phase, way }: { percent: number; grow: number; phase: string | undefined; way: Parameters<typeof mockSeed>[3] }) {
+function Mock({
+  percent,
+  grow,
+  phase,
+  way,
+}: {
+  percent: number;
+  grow: number;
+  phase: string | undefined;
+  way: Parameters<NonNullable<typeof samples>["mockSeed"]>[3];
+}) {
   const [stood, setStood] = useState(false);
   useLayoutEffect(() => {
     setDevPages(`grow-${Number.isFinite(grow) && grow > 0 && grow <= 1000 ? Math.floor(grow) : 200}`);
     setStood(true);
   }, [grow]);
   const pages = usePages(useMepediaSource().pages).pages;
-  const seed = useMemo(() => mockSeed(pages, Number.isFinite(percent) ? percent : 50, phase, way), [pages, percent, phase, way]);
-  if (!stood) return null;
+  const seed = useMemo(() => samples?.mockSeed(pages, Number.isFinite(percent) ? percent : 50, phase, way), [pages, percent, phase, way]);
+  if (!stood || seed === undefined) return null;
   return <ImportLiveScreen seed={seed} />;
 }

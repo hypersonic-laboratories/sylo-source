@@ -115,12 +115,12 @@ describe("Data controls: one interface", () => {
       "export function sampleData(mepedia: MepediaSource | undefined, download?: DownloadSource): DataSource { return { ...liveData(mepedia, download), Designed: DesignedData }; }",
     );
     // Mepedia's source is the one its own tab runs on, picked where Mepedia picks it
-    expect(picker).toContain('import { devStateName, setDevNoted, setDevSource, useMepediaSource } from "@/features/mepedia/noted/use-noted";');
+    expect(picker).toContain('import { devStateName, pretendNotes, setDevNoted, setDevSource, useMepediaSource } from "@/features/mepedia/noted/use-noted";');
     expect(code(PICKER).match(/\bMOCK\b/g)).toHaveLength(3);
     // the dev states stand the page on a pretend session in the sample-data build only
     expect(picker).toMatch(/export function setDevData\(state: string \| undefined\): void \{\s*if \(!MOCK \|\| state === undefined\) return;/);
-    expect(code(PICKER).match(/standInNotes\(/g)).toHaveLength(1);
-    expect(code(PICKER).indexOf("standInNotes(")).toBeGreaterThan(code(PICKER).indexOf("if (!MOCK || state === undefined) return;"));
+    expect(code(PICKER).match(/pretendNotes\(/g)).toHaveLength(1);
+    expect(code(PICKER).indexOf("pretendNotes(")).toBeGreaterThan(code(PICKER).indexOf("if (!MOCK || state === undefined) return;"));
   });
 
   it("the designed page, the whole account's file and the wipe are reached through the picker alone", () => {

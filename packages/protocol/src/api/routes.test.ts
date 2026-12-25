@@ -58,6 +58,17 @@ describe("decodeRequest", () => {
     expect(decodeRequest({ credentials: "bearer", method: "GET", target: `/v1/scope-wraps/${device}` })).toEqual({ ok: false, code: "proof_required" });
   });
 
+  test("reads whether an account was purged with no credential, and with none other", () => {
+    const account = encodeBase64url(new Uint8Array(32).fill(7));
+    expect(decodeRequest({ credentials: "none", method: "GET", target: `/v1/purged/${account}` })).toMatchObject({ ok: true, params: { account } });
+    expect(decodeRequest({ credentials: "bearer", method: "GET", target: `/v1/purged/${account}` })).toEqual({ ok: false, code: "caller_not_allowed" });
+    expect(decodeRequest({ credentials: "none", method: "GET", target: "/v1/purged/short" })).toMatchObject({ ok: false });
+    expect(responseSchemas.get_purged.safeParse({ purged: true }).success).toBe(true);
+    for (const bad of [{}, { purged: 1 }, { purged: "true" }]) {
+      expect(responseSchemas.get_purged.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
+    }
+  });
+
   test("takes no credential as a joiner's request on a pairing route, and as no request on any other", () => {
     const ticket = encodeBase64url(new Uint8Array(32));
     const pairing = encodeBase64url(new Uint8Array(16));
@@ -360,8 +371,9 @@ describe("the route table", () => {
     expect(postApprovalBodySchema.safeParse({ transfer, device, web: "true" }).success).toBe(false);
   });
 
-  test("joiners call the pairing routes alone, and only a joiner's pairing carries a ticket", () => {
+  test("a request with no credential is taken by the pairing routes and the purged account's alone, and only a joiner's pairing carries a ticket", () => {
     expect(routes.filter((route) => route.callers.includes("joiner")).map((route) => route.name)).toEqual([
+      "get_purged",
       "post_pairing",
       "find_pairing",
       "post_offer",

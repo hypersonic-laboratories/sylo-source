@@ -67,7 +67,7 @@ import { clockNow, setDevClock, stamp } from "@/features/things/time";
 import { useNow } from "@/features/things/useNow";
 import { PodPulse } from "@/fx";
 import { useLanguageUpdates } from "@/i18n/Provider";
-import { FLIGHT_PROMPT } from "@/mock/scenarios";
+import { FLIGHT_PROMPT } from "@/mock/prompts";
 import { PAGE_SCROLL, PageFrame, usePageFrame } from "@/nav/frame";
 import { NavVeil } from "@/nav/NavVeil";
 import { prefetchYourSylo } from "@/nav/sheet-prefetch";

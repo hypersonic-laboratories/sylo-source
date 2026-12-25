@@ -348,6 +348,10 @@ describe("a production build installed over a signed-in staging build", () => {
     expect(phone.reported).toEqual([]);
   });
 
+  /** A backend whose record says every account was purged, and which so refuses every session. */
+  const purged: FetchFn = async (url) =>
+    url.includes("/v1/purged/") ? Response.json({ purged: true }) : Response.json({ error: "unauthenticated" }, { status: 401 });
+
   it("acts on no deletion the staging account kept, due or not, when production refuses a session", async () => {
     const seeded = await stagingPhone();
     const production = environmentBackend("production");
@@ -355,13 +359,12 @@ describe("a production build installed over a signed-in staging build", () => {
     await seeded.chain.raw.set(`sylo.deletion.${seeded.account}`, due);
     const state = seeded.chain.kept();
     const used = seeded.native.used.length;
-    const refused: FetchFn = async () => Response.json({ error: "unauthenticated" }, { status: 401 });
     const deleted = vi.fn();
 
     const app = await launch(environmentStore(seeded.chain.raw, "production").store, "production", production);
     const signedIn = await signIn(app, environmentStore(seeded.chain.raw, "production").store, production, "a@example.com");
     expect(signedIn.standing).toBe("on");
-    const here = thisDevice(environmentStore(seeded.chain.raw, "production").store, "production", ORIGIN, { fetch: refused });
+    const here = thisDevice(environmentStore(seeded.chain.raw, "production").store, "production", ORIGIN, { fetch: purged });
     const source = here.deletion(async () => "token", deleted);
     if (source === undefined) {
       throw new Error("no deletion");
@@ -380,9 +383,8 @@ describe("a production build installed over a signed-in staging build", () => {
   it("the same refusal with no marker erases the staging account's keys", async () => {
     const seeded = await stagingPhone();
     await seeded.chain.raw.set(`sylo.deletion.${seeded.account}`, JSON.stringify({ requested: 1, due: 2, proof: "AA" }));
-    const refused: FetchFn = async () => Response.json({ error: "unauthenticated" }, { status: 401 });
     asOnPhone();
-    const here = thisDevice(seeded.chain.raw, "production", ORIGIN, { fetch: refused });
+    const here = thisDevice(seeded.chain.raw, "production", ORIGIN, { fetch: purged });
     const source = here.deletion(
       async () => "token",
       () => undefined,

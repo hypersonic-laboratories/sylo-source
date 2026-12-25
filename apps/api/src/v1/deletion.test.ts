@@ -10,6 +10,7 @@ import { type BlobStore, memoryStore } from "../blob-store.ts";
 import { bearer, devSignIn, emailSignIn, json, type RawAnswer, type RawRequest, type SignedIn, startBackend, type TestBackend } from "../test/backend.ts";
 import { instance, realCore } from "../test/core.ts";
 import { freshNonce, sha256Of } from "../test/fake-requests.ts";
+import { joinerSend } from "../test/pairing.ts";
 import {
   asApp,
   changeset,
@@ -26,6 +27,7 @@ import {
   syloOf,
 } from "../test/sylo.ts";
 import { type EdgeWipe, purgeDue, USER_TABLES, type Wiped } from "./deletion.ts";
+import { PAIRING_LIMITS } from "./limits.ts";
 
 const WAIT = 5 * 60_000;
 const encoder = new TextEncoder();
@@ -378,6 +380,43 @@ describe("asking for a deletion and cancelling it", () => {
     const bare = await backend.send(asApp(person, request("POST", "/v1/deletion")));
     expect([bare.status, bare.json]).toEqual([401, { error: "proof_required" }]);
     expect((await readDeletion(person.user.token)).json).toEqual({});
+  });
+});
+
+describe("whether an account was purged", () => {
+  /** A phone with no session asks: the account's id and its address, and no credential. */
+  const ask = (account: Uint8Array | string, source = "192.0.2.40") =>
+    joinerSend(backend, "GET", `/v1/purged/${typeof account === "string" ? account : encodeBase64url(account)}`, undefined, source);
+
+  it("is said of the account once it is purged, and of none that waits, was kept, or never was", async () => {
+    const [going, staying] = [await newPerson(), await newPerson()];
+    await askDeletion(going);
+    await askDeletion(staying);
+    await cancelDeletion(staying);
+    backend.clock.now += WAIT - 1;
+    expect((await ask(going.account)).json).toEqual({ purged: false });
+    backend.clock.now += 1;
+    // Due, and not purged yet: the answer is the record of the purge, never the clock.
+    expect((await ask(going.account)).json).toEqual({ purged: false });
+    expect(await backend.purge()).toMatchObject({ purged: 1 });
+    const answers = await Promise.all([ask(going.account), ask(staying.account), ask(new Uint8Array(32).fill(9))]);
+    expect(answers.map((answer) => [answer.status, answer.json])).toEqual([
+      [200, { purged: true }],
+      [200, { purged: false }],
+      [200, { purged: false }],
+    ]);
+  });
+
+  it("takes no session's token, refuses what is no account's id, and counts toward the limit of requests with no credential", async () => {
+    const person = await newPerson();
+    const signed = await backend.send({ method: "GET", target: `/v1/purged/${encodeBase64url(person.account)}`, headers: [bearer(person.user.token)] });
+    expect([signed.status, signed.json]).toEqual([403, { error: "caller_not_allowed" }]);
+    expect((await ask("short")).status).toBe(400);
+    const statuses: number[] = [];
+    for (let asked = 0; asked <= PAIRING_LIMITS.joinerPerMinute; asked += 1) {
+      statuses.push((await ask(person.account, "192.0.2.41")).status);
+    }
+    expect([statuses.at(0), statuses.at(-1)]).toEqual([200, 429]);
   });
 });
 

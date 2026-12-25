@@ -30,7 +30,6 @@ import { useTodos } from "@/features/things/todo-store";
 import type { VoiceInfo } from "@/features/voice/types";
 import type { ArtifactState, ChatArtifact, ChatRequest, LiveBrowser, RequestAnswer } from "@/mock/cards/types";
 import type { ApprovalRequest, ChatCard, ChatEvent, Scenario, SiteRef, StepKind, StepState } from "@/mock/events";
-import { scenarioForPrompt } from "@/mock/scenarios";
 import { usePresence } from "@/presence";
 import { reactionShot } from "@/presence/media/names";
 import { playCreatureOneShot } from "@/presence/media/oneshot";
@@ -508,9 +507,12 @@ function liveStop() {
   }, 1500);
 }
 
+// `__DEV__` first, so Metro drops the samples from what ships (samples-not-shipped.guard.test.ts)
+const scripted = __DEV__ && MOCK ? (require("@/mock/scenarios") as typeof import("@/mock/scenarios")) : undefined;
+
 /** A message goes out: the prototype's canned scenario (dev, behind EXPO_PUBLIC_SYLO_MOCK=1), or the real turn. */
 function startTurn(text: string) {
-  if (MOCK) playScenario(scenarioForPrompt(text));
+  if (scripted) playScenario(scripted.scenarioForPrompt(text));
   else liveStart(text);
 }
 

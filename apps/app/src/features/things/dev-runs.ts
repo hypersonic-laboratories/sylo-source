@@ -38,12 +38,14 @@ import { ChatStore } from "@/core/chat/store";
 import { linkChat } from "@/features/chat/link";
 import { useSession } from "@/session/session";
 
-import { SAMPLE_STILLS } from "../sylo/devStills";
 import { type JournalEntry, JournalRefusal, type RunDetail } from "../sylo/journal/types";
 import { useTaskThumbs } from "../sylo/taskThumbs";
 
 import type { PastReads } from "./restore";
 import { linkRuns } from "./run-link";
+
+// `__DEV__` first, so Metro drops the samples from what ships (samples-not-shipped.guard.test.ts)
+const stills = __DEV__ ? (require("../sylo/devStills") as typeof import("../sylo/devStills")).SAMPLE_STILLS : undefined;
 
 export const RUNS_DEV_STATES = [
   "going",
@@ -288,14 +290,14 @@ class PretendSocket implements SocketLike {
       text: "On it. I’ll compare the flights.",
       thread: SIDE,
     };
-    if (this.#state === "stills") {
+    if (stills && this.#state === "stills") {
       // the stills the box would have sent, opened: one a minute old, the table task's not yet taken
       const meta = (ago: number) => ({ at: at - ago, w: 128, h: 256 });
       const { set } = useTaskThumbs.getState();
-      set("dev-hand", SAMPLE_STILLS.united, meta(4000));
-      set("dev-flights", SAMPLE_STILLS.google, meta(75_000));
-      set("dev-cars", SAMPLE_STILLS.cars, meta(2000));
-      set("dev-checkin", SAMPLE_STILLS.aircanada, meta(3_000_000));
+      set("dev-hand", stills.united, meta(4000));
+      set("dev-flights", stills.google, meta(75_000));
+      set("dev-cars", stills.cars, meta(2000));
+      set("dev-checkin", stills.aircanada, meta(3_000_000));
     }
     this.say(
       { type: "welcome", minor: 3, latestSeq: this.#seq },

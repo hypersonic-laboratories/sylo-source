@@ -122,7 +122,10 @@ describe("over the guide", () => {
   });
 
   it("stands its dev states up only in the sample-data build", () => {
-    expect(guide).toContain("const devBirth = __DEV__ && MOCK ? BIRTH_DEV_STATES.find(");
+    expect(guide).toContain(
+      'const births = __DEV__ && MOCK ? (require("@/features/mepedia/noted/dev-notes") as typeof import("@/features/mepedia/noted/dev-notes")) : undefined;',
+    );
+    expect(guide).toContain("const devBirth = births?.BIRTH_DEV_STATES.find(");
     expect(guide).toMatch(/\{\.\.\.\(devBirth && params\.at !== undefined \? \{ at: Number\(params\.at\) \|\| 0 \} : \{\}\)\}/);
   });
 });

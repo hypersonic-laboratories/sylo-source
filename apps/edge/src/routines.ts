@@ -46,7 +46,7 @@ import {
 import { type RoutineAllowance, routineAllowanceSchema } from "@sylo/protocol/client/routine-allow";
 import { routineSource, type WorkSource } from "@sylo/protocol/client/work-source";
 import { checkSchedule, type DueResult, dueCheck, LATE_MS, occurrences, type Schedule } from "@sylo/protocol/keyrelease/schedule";
-import { SETTLED_CARD_MS, type Work } from "./approvals.ts";
+import { SETTLED_CARD_MS, STORAGE_START_KEY, type Work } from "./approvals.ts";
 import { cancelRecords } from "./cancels.ts";
 import { type Log, logEvent } from "./log.ts";
 import { proactiveWords } from "./proactive-words.ts";
@@ -834,16 +834,18 @@ export class RoutineDesk {
     return this.#cards("state = 'open'").flatMap((card) => this.#openFrame(card) ?? []);
   }
 
-  /** `routines` (rule 116): every routine, with its title once keys can open it, the inactivity pause, and the Worker's receipt chain head. */
+  /** `routines` (rule 116): every routine, with its title once keys can open it, the inactivity pause, the Worker's receipt chain head, and when this storage began. */
   listFrame(): ServerFrame {
     const paused = this.pausedSince();
     const releases = this.#releases();
+    const began: unknown = this.#host.storage.kv.get(STORAGE_START_KEY);
     const listed = this.#every().map((kept) => this.#listed(kept));
     return {
       type: "routines",
       routines: listed,
       ...(paused === undefined ? {} : { paused }),
       ...(releases === undefined ? {} : { releases }),
+      ...(typeof began === "number" ? { began } : {}),
       // Told to a connection below 143 alone (frames.ts): its switch is shown where this deployment can seed a look routine.
       ...(this.seedable() ? { watchable: true as const } : {}),
     };

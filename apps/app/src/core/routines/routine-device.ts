@@ -74,6 +74,12 @@ export type Prepared =
 /** How sending a cancel statement went: recorded by your Sylo, sent but not recorded yet (kept, sent again), or not sent. */
 export type CancelSent = "recorded" | "kept" | "failed";
 
+/** When the storage of each object that records cancel statements began, as `routines` lists them: the key-release Worker's and your Sylo's own. One not told is absent. */
+export interface StorageStarts {
+  readonly releases?: number;
+  readonly sylo?: number;
+}
+
 export interface RoutineDevice {
   /**
    * Signs a routine intent for `card`, puts its deposit and logs it, ready to send: with the presence key, or, for a card that carries `look` and reads as a
@@ -109,11 +115,11 @@ export interface RoutineDevice {
   /** Stops a routine for good, or ends one of its intents, with a cancel statement sent to the edge's cancel route and kept for good. */
   cancel(target: { readonly routine: string } | { readonly intent: string }): Promise<CancelSent>;
   /**
-   * Sends again each of this account's kept statements that the key-release Worker neither recorded nor refused for good (crypto objects spec, rule 98). `since`, when the
-   * per-person object's storage began as `routines` lists it, sends every one of them again when it isn't the start this device saw last: that object lost its cancel
-   * records (key release spec, rule 37). One runs at a time; asked while one runs, a single one follows it, for the latest `since` it was given.
+   * Sends again each of this account's kept statements that the key-release Worker and your Sylo haven't both recorded, and that wasn't refused for good (crypto objects
+   * spec, rule 98). `starts`, as `routines` lists them, sends every one of them again when one isn't the start this device saw last: that object lost its cancel records
+   * (crypto objects spec, rule 100). One runs at a time; asked while one runs, a single one follows it, for the latest starts it was given.
    */
-  resendCancels(since?: number): Promise<void>;
+  resendCancels(starts?: StorageStarts): Promise<void>;
   /** Whether this device's chain lists an epoch of `logins` yet: it is added with the first copy of an "On its own" login, so an intent can name `logins` only after. */
   hasLoginsEpoch(): Promise<boolean>;
   /** Whether this device has signed a routine before: the first time, the card says who holds its keys. */
@@ -137,17 +143,18 @@ interface KeptCancel {
   readonly refused?: true;
 }
 
-/** What came of sending a statement: whether each object recorded it, and the key-release Worker's code when that one refused it. */
+/** What came of sending a statement: whether each object recorded it, and the code it was refused with: the key-release Worker's, or your Sylo's once that Worker has it. */
 interface Delivered {
   readonly sylo: boolean;
   readonly keyrelease: boolean;
   readonly refusal?: string;
 }
 
-/** The per-person object's storage start this device saw last, and whose object it is. */
-interface SeenSince {
+/** The storage starts this device saw last, the key-release Worker's (`since`) and your Sylo's own (`began`), and whose objects they are. */
+interface SeenStarts {
   readonly account?: string;
   readonly since?: number;
+  readonly began?: number;
 }
 
 /**
@@ -253,11 +260,12 @@ export function routineDevice(open: () => Promise<RoutineSigner | undefined>, ta
     if (answer === undefined) {
       return undefined;
     }
-    const taken = answer.keyrelease?.cancel;
+    const [released, own] = [answer.keyrelease?.cancel, answer.sylo?.cancel];
+    const refusal = released === "recorded" ? own : released;
     return {
-      sylo: answer.sylo?.cancel === "recorded",
-      keyrelease: taken === "recorded",
-      ...(typeof taken === "string" && taken !== "recorded" ? { refusal: taken } : {}),
+      sylo: own === "recorded",
+      keyrelease: released === "recorded",
+      ...(typeof refusal === "string" && refusal !== "recorded" ? { refusal } : {}),
     };
   };
 
@@ -268,24 +276,30 @@ export function routineDevice(open: () => Promise<RoutineSigner | undefined>, ta
     changing(async () => target.store.set(CANCELS_KEY, JSON.stringify(change(await keptCancels()).slice(-MAX_CANCELS))));
   const read = (device: RoutineSigner, { statement }: KeptCancel) => device.readCancel(decodeBase64url(statement) ?? new Uint8Array());
 
-  /** What is kept of a statement once `delivered` came back: recorded, refused for good, or as it was, to be sent again. */
+  /** What is kept of a statement once `delivered` came back: recorded by both objects, refused for good, or as it was, to be sent again. */
   const standing = (device: RoutineSigner, kept: KeptCancel, delivered: Delivered | undefined): KeptCancel => {
-    if (delivered?.keyrelease === true) {
+    if (delivered?.keyrelease === true && delivered.sylo) {
       return { statement: kept.statement, recorded: true };
     }
     const isFinal = delivered?.refusal !== undefined && isRefusedForGood(delivered.refusal, read(device, kept)?.isSignerListed ?? true);
     return isFinal ? { ...kept, refused: true } : kept;
   };
 
-  /** Counts every statement of the account as still to send when `since` isn't the storage start seen last, and only then keeps `since`, so a stop between the two repeats it. */
-  const seeSince = async (device: RoutineSigner, since: number): Promise<void> => {
+  /** Counts every statement of the account as still to send when one of `starts` isn't the storage start seen last, and only then keeps them, so a stop between the two repeats it. */
+  const seeStarts = async (device: RoutineSigner, starts: StorageStarts): Promise<void> => {
     const account = encodeBase64url(device.account());
-    const seen = await readJson<SeenSince>(target.store, SINCE_KEY, {});
-    if (seen.account === account && seen.since === since) {
+    const saved = await readJson<SeenStarts>(target.store, SINCE_KEY, {});
+    const seen: SeenStarts = saved.account === account ? saved : { account };
+    const next: SeenStarts = {
+      ...seen,
+      ...(starts.releases === undefined ? {} : { since: starts.releases }),
+      ...(starts.sylo === undefined ? {} : { began: starts.sylo }),
+    };
+    if (next.since === seen.since && next.began === seen.began) {
       return;
     }
     await changeCancels((cancels) => cancels.map((kept) => (read(device, kept)?.isOwn === true ? { statement: kept.statement, recorded: false } : kept)));
-    await target.store.set(SINCE_KEY, JSON.stringify({ account, since } satisfies SeenSince));
+    await target.store.set(SINCE_KEY, JSON.stringify(next));
   };
 
   const sendUnrecorded = async (device: RoutineSigner): Promise<void> => {
@@ -304,18 +318,16 @@ export function routineDevice(open: () => Promise<RoutineSigner | undefined>, ta
     }
   };
 
-  const resend = async (since: number | undefined): Promise<void> => {
+  const resend = async (starts: StorageStarts): Promise<void> => {
     const device = await signer();
     if (device === undefined) {
       return;
     }
-    if (since !== undefined) {
-      await seeSince(device, since);
-    }
+    await seeStarts(device, starts);
     await sendUnrecorded(device);
   };
   let running: Promise<unknown> = Promise.resolve();
-  let waiting: { since: number | undefined; readonly run: Promise<void> } | undefined;
+  let waiting: { starts: StorageStarts; readonly run: Promise<void> } | undefined;
 
   return {
     sign: async (card, lease = false) => {
@@ -416,17 +428,17 @@ export function routineDevice(open: () => Promise<RoutineSigner | undefined>, ta
       await changeCancels((cancels) => [...cancels, kept]);
       return delivered?.sylo === true ? "recorded" : "kept";
     },
-    resendCancels: (since) => {
+    resendCancels: (starts = {}) => {
       if (waiting !== undefined) {
-        waiting.since = since ?? waiting.since;
+        waiting.starts = { ...waiting.starts, ...starts };
         return waiting.run;
       }
       const run = running.then(() => {
-        const latest = waiting?.since;
+        const latest = waiting?.starts ?? {};
         waiting = undefined;
         return resend(latest);
       });
-      waiting = { since, run };
+      waiting = { starts, run };
       running = run.catch(() => undefined);
       return run;
     },

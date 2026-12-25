@@ -20,7 +20,7 @@ import { DESKTOP } from "@/nav/desktop";
 import { Button, DeclineButton, lastWordsTogether, Text, useSheetClose } from "@/ui";
 import { connectionsOf, removeWords } from "./model-connections";
 import { MODEL_PAGE } from "./model-routes";
-import { useSampleModelRoute } from "./model-sample";
+import { useSampleModelRoute } from "./model-sample-dev";
 import { canChange } from "./model-settings";
 import { useModel } from "./model-store";
 import { ProviderLogo } from "./ProviderLogo";

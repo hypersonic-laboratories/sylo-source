@@ -35,7 +35,6 @@ import { radius, typeScale, useTheme } from "@/design";
 import { HoldToConfirm, holdDev } from "@/features/chat/approval/HoldToConfirm";
 import { seedExchange, useChat } from "@/features/chat/store";
 import { useLanguageUpdates } from "@/i18n/Provider";
-import { UNSUBSCRIBE_PROMPT, unsubscribeScenario } from "@/mock/cards/requests";
 import { sentenceCase, useAgentName } from "@/state/onboarding";
 import { lastWordsTogether, Text } from "@/ui";
 import { Toast } from "@/ui/Toast";
@@ -46,6 +45,9 @@ import { BLOCK_AIR } from "./page-air";
 import { Group, GroupTitle, Row, SettingsPage } from "./parts";
 import { useWipe, wipeBlocked, wipePod } from "./wipe";
 
+// `__DEV__` first, so Metro drops the samples from what ships (samples-not-shipped.guard.test.ts)
+const samples = __DEV__ ? (require("@/mock/cards/requests") as typeof import("@/mock/cards/requests")) : undefined;
+
 export function DesignedData({ children }: { children: ReactNode }) {
   useLanguageUpdates();
   const { colors } = useTheme();
@@ -55,7 +57,7 @@ export function DesignedData({ children }: { children: ReactNode }) {
 
   // dev: an answer waiting in Chat (the wipe waits for it), seeded before the first paint
   useLayoutEffect(() => {
-    if (__DEV__ && params.state === "waiting") seedExchange({ ...unsubscribeScenario(), prompt: UNSUBSCRIBE_PROMPT });
+    if (samples && params.state === "waiting") seedExchange({ ...samples.unsubscribeScenario(), prompt: samples.UNSUBSCRIBE_PROMPT });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {

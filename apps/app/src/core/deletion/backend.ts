@@ -92,6 +92,21 @@ function member(json: unknown, name: string): string | undefined {
   return typeof value === "string" && /^[a-z][a-z0-9_]{0,40}$/.test(value) ? value : undefined;
 }
 
+/**
+ * Whether the backend purged `account` (base64url), by its own record (rule 123), asked with no credential: the purge ended every session of the
+ * account's. Undefined when it didn't say: out of reach, or a backend older than the route.
+ */
+export async function readPurged(target: Pick<BackendTarget, "origin" | "fetch">, account: string): Promise<boolean | undefined> {
+  const send = target.fetch ?? ((url: string, init: RequestInit) => fetch(url, init));
+  try {
+    const response = await send(`${target.origin}/v1/purged/${account}`, { method: "GET", signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+    const parsed = response.status === 200 ? responseSchemas.get_purged.safeParse(await response.json()) : undefined;
+    return parsed?.success === true ? parsed.data.purged : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The account's deletion, or none (rule 120). */
 export function readDeletion(target: BackendTarget): Promise<DeletionAnswer> {
   return call(target, "GET");

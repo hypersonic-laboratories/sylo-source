@@ -213,7 +213,7 @@ describe("what holds words or a code", () => {
 
   it("keeps the stand-ins and sample words to the sample-data build, opened only by a dev state in a dev build", () => {
     expect(code("screens/(onboarding)/_layout.tsx")).toMatch(
-      /const devState =\s*__DEV__ && MOCK && typeof state === "string" && \(SAMPLE_DEV_STATE_PAGES\.has\(page \?\? ""\) \|\| \(page === "keys" && isKeysDevState\(state\)\)\);/,
+      /const devState =\s*__DEV__ && MOCK && typeof state === "string" && \(SAMPLE_DEV_STATE_PAGES\.has\(page \?\? ""\) \|\| \(page === "keys" && keys\?\.isKeysDevState\(state\) === true\)\);/,
     );
     for (const route of ["sign-in", "recovery-words", "join"]) {
       expect(code(`screens/(onboarding)/${route}.tsx`), route).toMatch(/export default MOCK \? Sample\w+ : Live\w+;/);

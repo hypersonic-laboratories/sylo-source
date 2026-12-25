@@ -551,6 +551,30 @@ describe("ended runs", () => {
     expect(stateWords(t.thing("run-1"), AT + 5 * 60_000)).toMatch(/^Ended · /);
   });
 
+  test("a run one sync leaves out still takes its steps and its end: a card never spins past an end that came", async () => {
+    const t = await signIn();
+    t.socket().receive(start("run-1", "Finding dentists"));
+    const back = await t.reconnect();
+    expect(t.list().on).toEqual(["Finding dentists"]);
+    t.clock.now = AT + 60_000;
+    back.receive(end("run-1", "done", AT + 60_000));
+    expect(t.list()).toEqual({ needs: [], on: [], watching: [], done: ["Finding dentists"] });
+    expect(t.thing("run-1")).toMatchObject({ state: "done", closedAt: AT + 60_000 });
+  });
+
+  test("a run left out waits for the connection without waking the app: its time to be settled may pass offline", async () => {
+    const t = await signIn();
+    t.socket().receive(start("run-1", "Finding dentists"));
+    (await t.reconnect()).drop(1006);
+    t.store.stop();
+    t.clock.now = AT + 10 * 60_000;
+    const timers = vi.spyOn(globalThis, "setTimeout");
+    vi.advanceTimersByTime(10 * 60_000);
+    expect(timers.mock.calls.length).toBeLessThan(5);
+    timers.mockRestore();
+    expect(t.list().on).toEqual(["Finding dentists"]);
+  });
+
   test("a run that ended while this device was away is Done with how and when, once the sync says so", async () => {
     const t = await signIn();
     t.socket().receive(start("run-1", "Finding dentists"), start("run-2", "Planning Lisbon"));

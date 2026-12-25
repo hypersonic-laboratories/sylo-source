@@ -13,6 +13,7 @@ import type { Environment } from "../config/endpoints.ts";
 import { type ConnectDevice, connectDevice } from "../connect/accounts.ts";
 import { ConnectionLabels } from "../connect/labels.ts";
 import type { DeletionSource } from "../deletion/deletion-core.ts";
+import { sweepKept } from "../deletion/kept.ts";
 import type { TakeInSource } from "../desktop/home-commands.ts";
 import { devicesRoutes } from "../devices/backend.ts";
 import type { DevicesSource } from "../devices/devices-core.ts";
@@ -215,6 +216,12 @@ export interface ThisDevice {
    * purge is done erases this account's devices and keys on the phone, never another account's. Undefined where this build has no backend.
    */
   deletion(backendToken: () => Promise<string>, onDeleted: () => void): DeletionSource | undefined;
+  /**
+   * At a launch: erases the devices and keys of each account this phone left before its purge, once the backend's record says it was purged
+   * (core/deletion/kept.ts). The account the phone is on is looked at only when nobody is signed in: a session's is its deletion core's. Whether
+   * that one was erased, which the person is then told.
+   */
+  sweepPurged?(at: { readonly signedIn: boolean }): Promise<boolean>;
   /** Where this device's keys are and what an approval asks for, or undefined where it can't run the crypto core. */
   custody(): Promise<Custody | undefined>;
   /**
@@ -402,6 +409,8 @@ export function thisDevice(
     observe: seeCustody,
   });
   const open = () => current.open();
+  /** The current device where one is kept: `open` makes one where none is. */
+  const openKept = async () => ((await store.get(DEVICE_KEY)) === undefined ? undefined : open());
   /** This device, moved to the phone's keys first when it is a phone's dev device and the backend can be reached; tried again until it moves. */
   const ready = (target: BackendTarget) => current.ready(target);
   /** Whether the session `target` is for names `device`'s account. */
@@ -522,7 +531,7 @@ export function thisDevice(
       // Only an account that is deleted takes a rotation its device kept with it: there is no account left for the new root key to be
       // the only copy of. Any other erase is refused while one is kept (app-device.ts `forget`).
       const how = kit ? ({ rotation: "abandon" } as const) : {};
-      const device = await open();
+      const device = await openKept();
       if (device !== undefined && encodeBase64url(device.account()) === account) {
         await current.forget(how);
       }
@@ -533,6 +542,22 @@ export function thisDevice(
         await joined.forget(account).catch(() => undefined);
       }
     });
+  /**
+   * Whether the phone is still on `account`, which the kept standing names: another account's device may hold the phone by then, its own standing
+   * never kept (an app that ended, an enrolment that failed), and with no device kept it is. Throws where the device doesn't open now: whose it is can't be told.
+   */
+  const isPhoneOn = async (account: string): Promise<boolean> => {
+    if ((await store.get(DEVICE_KEY)) === undefined) {
+      return true;
+    }
+    const kept = await AppDevice.reopen(store, environment);
+    if (kept === undefined) {
+      throw new DeviceUnavailable("the device this phone keeps didn't open", { code: "unopened" });
+    }
+    const holder = encodeBase64url(kept.account());
+    kept.close();
+    return holder === account;
+  };
   /** Erases each device the index keeps aside for `account`, with its keys; the index forgets their slots. */
   const forgetAside = async (account: string, how: { readonly rotation?: "abandon" }): Promise<void> => {
     for (const slot of await slotsOf(store, account)) {
@@ -954,6 +979,20 @@ export function thisDevice(
             onDeleted,
             store,
           },
+    sweepPurged: async ({ signedIn }) => {
+      if (apiOrigin === undefined) {
+        return false;
+      }
+      // Named by what the store keeps: `open()` makes a device where none is, and remembers a failed one for the sign-in that follows.
+      const own = await standingAccount(store);
+      const accounts = (await shelved(store)).flatMap(({ account }) => (account === undefined || account === own ? [] : [account]));
+      const erase = async (account: string): Promise<boolean> => {
+        const isOn = account === own && (await isPhoneOn(account));
+        await eraseAccount(account, { kit: true });
+        return isOn;
+      };
+      return sweepKept({ store, target: { origin: apiOrigin, fetch: backendFetch }, accounts, current: signedIn ? undefined : own, erase });
+    },
     connections: (backendToken) =>
       apiOrigin === undefined
         ? undefined

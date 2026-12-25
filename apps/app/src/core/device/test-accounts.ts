@@ -37,12 +37,16 @@ export interface AccountsBackend {
    * kept as deleted, whose genesis is refused `account_deleted` (rule 123).
    */
   purge(email: string): void;
+  /** Ends every session of `email`'s person, as time or another device does; the person and the account stay. */
+  endSessions(email: string): void;
 }
 
 /** How long a deletion waits here: a minute, as a test environment may set (rule 117). */
 export const DELETION_WAIT_MS = 60_000;
 
 const LIFETIME_MS = 600_000;
+/** Whether an account was purged, asked with no credential (rule 123). */
+const PURGED_PATH = "/v1/purged/";
 
 export function accountsBackend(checker: SyloCrypto): AccountsBackend {
   const people = new Map<string, Person>();
@@ -220,18 +224,37 @@ export function accountsBackend(checker: SyloCrypto): AccountsBackend {
     }
   };
 
+  const endSessions = (person: Person | undefined): void => {
+    for (const [secret, session] of sessions) {
+      if (session.person === person) {
+        sessions.delete(secret);
+      }
+    }
+  };
+
   /** The session a request's backend token was issued to. */
   const sessionOf = (headers: Headers): Session | undefined => {
     const secret = issued.get((headers.get("authorization") ?? "").replace(/^Bearer /, ""));
     return secret === undefined ? undefined : sessions.get(secret);
   };
 
+  /** The routes that take no session's token: a renewal, and whether an account was purged. */
+  const withoutSession = (pathname: string, body: string) => {
+    if (pathname === "/auth/token") {
+      return tokens(String(JSON.parse(body).session));
+    }
+    return pathname.startsWith(PURGED_PATH)
+      ? answer("GET /v1/purged/{account}", 200, { purged: deletedAccounts.has(pathname.slice(PURGED_PATH.length)) })
+      : undefined;
+  };
+
   const fetch: FetchFn = async (url, init) => {
     const { pathname, search } = new URL(url);
     const method = init.method ?? "GET";
     const body = typeof init.body === "string" ? init.body : "";
-    if (pathname === "/auth/token") {
-      return tokens(String(JSON.parse(body).session));
+    const open = withoutSession(pathname, body);
+    if (open !== undefined) {
+      return open;
     }
     const route = `${method} ${pathname.startsWith("/v1/devices/") ? "/v1/devices/{device}" : pathname}`;
     const headers = new Headers(init.headers);
@@ -267,16 +290,13 @@ export function accountsBackend(checker: SyloCrypto): AccountsBackend {
       sessions.set(secret, { person, identity: identity ?? null });
       return { session: secret, user: person.id };
     },
+    endSessions: (email) => endSessions(people.get(email)),
     purge: (email) => {
       const person = people.get(email);
       if (person === undefined) {
         throw new Error("nobody signed in with that email");
       }
-      for (const [secret, session] of sessions) {
-        if (session.person === person) {
-          sessions.delete(secret);
-        }
-      }
+      endSessions(person);
       people.delete(email);
       if (person.account !== undefined) {
         deletedAccounts.add(person.account);

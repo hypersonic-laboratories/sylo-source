@@ -511,6 +511,7 @@ const VECTORS: Readonly<Record<string, ServerFrame>> = {
   },
   slack_via: { type: "message", seq: 1, at: AT, from: "person", text: "hi", clientMessageId: "c-1", via: "slack" },
   docs_in_drive: { type: "usage", requestId: "req-1", used: 6, limit: 7, docsInDrive: true },
+  sylo_began: { type: "routines", routines: [], began: AT },
   storage_overage: { type: "usage", requestId: "req-1", used: 6, limit: 5, overage: { bytes: 1, monthly: 8, balance: 0, held: true } },
   task_kept: {
     type: "run_detail",

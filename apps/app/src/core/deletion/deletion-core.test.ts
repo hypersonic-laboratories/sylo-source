@@ -13,10 +13,16 @@ const WAIT_MS = 7 * 24 * 60 * 60_000;
 const MINUTE = 60_000;
 const ACCOUNT = new Uint8Array(32).fill(3);
 
-/** The backend's deletion route as the core reaches it: one deletion at most, and every request refused 401 once the purge has begun. */
+/** The backend's deletion route as the core reaches it: one deletion at most, and every request refused 401 once the purge is done or the session has ended. */
 interface Backend {
   deletion: { readonly requested: number; readonly due: number } | undefined;
   purged: boolean;
+  /** The session ended some other way: the account is still there. */
+  ended: boolean;
+  /** What the backend answers when asked whether the account was purged, where it isn't its record: it out of reach, or one that has no such route. */
+  word: (() => Response) | undefined;
+  /** The headers each of those asks carried. */
+  asked: Record<string, string>[];
   reads: number;
   /** While true, a read's answer (the deletion as it stood when the read arrived) waits in `held` until the test lets it go. */
   holding: boolean;
@@ -40,9 +46,13 @@ function answer(backend: Backend): Response {
 }
 
 function setUp(refusals = new SessionRefusals(), on: DeletingDevice = device) {
-  const backend: Backend = { deletion: undefined, purged: false, reads: 0, holding: false, held: [] };
-  const fetchFn = refusals.watching(async (_url: string, init: RequestInit) => {
-    if (backend.purged) {
+  const backend: Backend = { deletion: undefined, purged: false, ended: false, word: undefined, asked: [], reads: 0, holding: false, held: [] };
+  const fetchFn = refusals.watching(async (url: string, init: RequestInit) => {
+    if (url === `${ORIGIN}/v1/purged/${encodeBase64url(ACCOUNT)}`) {
+      backend.asked.push((init.headers ?? {}) as Record<string, string>);
+      return backend.word?.() ?? Response.json({ purged: backend.purged });
+    }
+    if (backend.purged || backend.ended) {
       return Response.json({ error: "unauthenticated" }, { status: 401 });
     }
     if (init.method === "POST") {
@@ -73,7 +83,9 @@ function setUp(refusals = new SessionRefusals(), on: DeletingDevice = device) {
   const core = new DeletionCore(source);
   /** Another of the app's calls, such as the Unlock Log's, answered 401, as every call is after the purge. */
   const refusedElsewhere = () => refusals.watching(async () => Response.json({ error: "unauthenticated" }, { status: 401 }))(`${ORIGIN}/v1/unlock-log`, {});
-  return { backend, core, erase, onDeleted, refusedElsewhere };
+  /** The app opened again on the same phone, its sign-in still kept. */
+  const relaunched = () => new DeletionCore(source);
+  return { backend, core, relaunched, erase, onDeleted, refusedElsewhere };
 }
 
 beforeEach(() => {
@@ -160,6 +172,68 @@ describe("when the deletion's core reads", () => {
     expect(core.getSnapshot()).toEqual({ status: "unknown" });
     expect(erase).not.toHaveBeenCalled();
     expect(onDeleted).not.toHaveBeenCalled();
+    core.dispose();
+  });
+
+  it("erases nothing when the backend has no record of the purge: a cancel this phone missed, then a session that ended", async () => {
+    const { backend, core, erase, onDeleted, refusedElsewhere } = setUp();
+    core.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await core.ask()).toEqual({ ok: true });
+    // Offline from here: another device keeps the account, the wait would have ended, and this session lapses.
+    vi.setSystemTime(NOW + WAIT_MS + 1000);
+    backend.ended = true;
+    await refusedElsewhere();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(core.getSnapshot()).toEqual({ status: "unknown" });
+    expect(erase).not.toHaveBeenCalled();
+    expect(onDeleted).not.toHaveBeenCalled();
+    // Asked with the account's id alone: there is no session to show.
+    expect(backend.asked.map((headers) => Object.keys(headers).map((name) => name.toLowerCase()))).toEqual([expect.not.arrayContaining(["authorization"])]);
+    core.dispose();
+  });
+
+  it("asks again a minute on when the backend doesn't say, in an app opened only after the purge too", async () => {
+    const { backend, core, relaunched, erase } = setUp();
+    core.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await core.ask()).toEqual({ ok: true });
+    core.dispose();
+    vi.setSystemTime(NOW + WAIT_MS + 1000);
+    backend.purged = true;
+    backend.word = () => Response.error();
+    const next = relaunched();
+    next.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(erase).not.toHaveBeenCalled();
+    backend.word = undefined;
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect(erase).toHaveBeenCalledExactlyOnceWith(encodeBase64url(ACCOUNT));
+    expect(next.getSnapshot()).toEqual({ status: "deleted" });
+    next.dispose();
+  });
+
+  it.each([
+    ["is out of reach", () => Response.error()],
+    ["has no such route yet", () => Response.json({ error: "not_found" }, { status: 404 })],
+    ["answers something else", () => Response.json({ purged: "yes" })],
+  ])("erases nothing while the backend %s, and does once it says the account was purged", async (_when, word) => {
+    const { backend, core, erase, onDeleted } = setUp();
+    core.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await core.ask()).toEqual({ ok: true });
+    vi.setSystemTime(NOW + WAIT_MS + 1000);
+    backend.purged = true;
+    backend.word = word;
+    await core.refresh();
+    expect(erase).not.toHaveBeenCalled();
+    // Still waiting on it, so asked again a minute on.
+    expect(core.getSnapshot().status).toBe("pending");
+    backend.word = undefined;
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect(core.getSnapshot()).toEqual({ status: "deleted" });
+    expect(erase).toHaveBeenCalledExactlyOnceWith(encodeBase64url(ACCOUNT));
+    expect(onDeleted).toHaveBeenCalledOnce();
     core.dispose();
   });
 

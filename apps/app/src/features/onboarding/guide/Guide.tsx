@@ -53,7 +53,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { MOCK } from "@/api/config";
 import { announce, distance, duration, ease, layout, ms, radius, springs, useReducedMotion, useScreenFocused, useTheme } from "@/design";
 import { markGlobeRevealed } from "@/features/mepedia/globe/revealed";
-import { BIRTH_DEV_STATES, type BirthDevState, birthLines, standInBirth } from "@/features/mepedia/noted/dev-notes";
+import type { BirthDevState } from "@/features/mepedia/noted/dev-notes";
 import { readImport } from "@/features/mepedia/noted/import-lines";
 import { setDevSource, useMepediaSource } from "@/features/mepedia/noted/use-noted";
 import type { PageEntry, PagesSource } from "@/features/mepedia/pages/source";
@@ -96,6 +96,9 @@ import {
   type TaskView,
 } from "./tasks";
 import { useGuideConnectors, useGuideImport } from "./use-guide";
+
+// `__DEV__` first, so Metro drops the samples from what ships (samples-not-shipped.guard.test.ts)
+const births = __DEV__ && MOCK ? (require("@/features/mepedia/noted/dev-notes") as typeof import("@/features/mepedia/noted/dev-notes")) : undefined;
 
 const IOS = Platform.OS === "ios";
 /** The perched creature's box (pt). */
@@ -140,7 +143,7 @@ export function Guide() {
   const [scrolled, onScroll] = useScrolled();
   const params = useLocalSearchParams<{ state?: string; rm?: string; autoplay?: string; at?: string; intro?: string }>();
   const dev = __DEV__ && MOCK && params.state ? DEV[params.state] : undefined;
-  const devBirth = __DEV__ && MOCK ? BIRTH_DEV_STATES.find((each): each is BirthDevState => `born-${each}` === params.state) : undefined;
+  const devBirth = births?.BIRTH_DEV_STATES.find((each): each is BirthDevState => `born-${each}` === params.state);
   const autoplay = __DEV__ && params.autoplay === "1";
   useDevReduceMotion(params.rm);
   const reduced = useReducedMotion();
@@ -149,11 +152,11 @@ export function Guide() {
 
   // dev: the record, the sample store and the news before the first paint (a layout effect, so no store write lands mid-render elsewhere)
   useLayoutEffect(() => {
-    if (devBirth) {
+    if (births && devBirth) {
       // a new person's Sylo that files as the state says; email skipped, nothing imported yet
       useOnboarding.getState().set({ guide: { connect: "skipped", import: null } });
       useConnectors.getState().seed("none");
-      setDevSource(`born:${devBirth}`, standInBirth(devBirth));
+      setDevSource(`born:${devBirth}`, births.standInBirth(devBirth));
       return;
     }
     if (!dev) return;
@@ -170,9 +173,9 @@ export function Guide() {
   const importing = useGuideImport(brings);
   // dev: the state's lines brought in through the real import, a beat after the guide opens (the connection has opened by then)
   useEffect(() => {
-    if (!devBirth || brings === undefined) return;
+    if (!births || !devBirth || brings === undefined) return;
     const timer = setTimeout(() => {
-      const read = readImport(birthLines(devBirth));
+      const read = readImport(births.birthLines(devBirth));
       if (read.kind === "lines") brings.does.bringIn(read, "claude");
     }, 900);
     return () => clearTimeout(timer);

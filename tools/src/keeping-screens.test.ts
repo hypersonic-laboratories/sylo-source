@@ -65,7 +65,8 @@ describe("What Sylo keeps", () => {
     const picker = source("features/mepedia/noted/use-noted.ts");
     expect(picker).toMatch(/if \(MOCK\) return stood \?\? sample;\s*return liveMepedia;/);
     expect(picker).toContain("brings: sampleBrings,\n  keeping: sampleKeeping,\n  rebuild: new SampleRebuild(),\n  dreams: new SampleDreams(),\n};");
-    expect(picker).toMatch(/export function setDevKeeping\(state: string \| undefined\): void \{\s*if \(!MOCK \|\| /);
+    expect(picker).toContain('const keepings = __DEV__ && MOCK ? (require("../keeping/dev-keeping") as typeof import("../keeping/dev-keeping")) : undefined;');
+    expect(picker).toMatch(/export function setDevKeeping\(state: string \| undefined\): void \{\s*if \(!keepings \|\| /);
     expect(picker.match(/standInKeeping\(/g)).toHaveLength(1);
   });
 

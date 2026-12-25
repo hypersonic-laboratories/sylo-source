@@ -12,8 +12,10 @@ import { create } from "zustand";
 import type { AssistantItem, ChatItem } from "@/features/chat/store";
 import { useChat } from "@/features/chat/store";
 
-import { SAMPLE_STILLS } from "./devStills";
 import { useTaskThumbs } from "./taskThumbs";
+
+// `__DEV__` first, so Metro drops the samples from what ships (samples-not-shipped.guard.test.ts)
+const stills = __DEV__ ? (require("./devStills") as typeof import("./devStills")).SAMPLE_STILLS : undefined;
 
 /** Hosts a sample look lists in place of the account's own: undefined outside it. */
 export const useSampleHosts = create<{ hosts: readonly ListedHost[] | undefined }>(() => ({ hosts: undefined }));
@@ -88,14 +90,14 @@ export function seedComputersSample(now: number, look: SampleLook = "sample"): v
   useChat.setState({ items: look === "idle" ? items.filter((each) => each.id === "e1") : items });
   // the stills the box would have sent: all fresh but one that is a minute old; the table task has none yet
   useTaskThumbs.getState().reset();
-  if (look === "stills" || look === "all") {
+  if (stills && (look === "stills" || look === "all")) {
     const { set } = useTaskThumbs.getState();
     const meta = (ago: number) => ({ at: now - ago, w: 128, h: 256 });
-    set("u1", SAMPLE_STILLS.united, meta(3000));
-    set("g1", SAMPLE_STILLS.google, meta(6000));
-    set("b1", SAMPLE_STILLS.bestbuy, meta(70_000));
-    set("w1", SAMPLE_STILLS.cars, meta(2000));
-    set("e1", SAMPLE_STILLS.aircanada, meta(180 * 60_000));
+    set("u1", stills.united, meta(3000));
+    set("g1", stills.google, meta(6000));
+    set("b1", stills.bestbuy, meta(70_000));
+    set("w1", stills.cars, meta(2000));
+    set("e1", stills.aircanada, meta(180 * 60_000));
   }
   const mac = (state: ListedHost["state"], extra: object = {}): ListedHost =>
     ({

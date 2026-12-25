@@ -359,7 +359,7 @@ const COMMIT = /^[0-9a-f]{7,40}$/;
 export type Caller = "service" | "app";
 /**
  * Every caller a route may take: the key-release Worker's requests too, signed with a key the backend's list marks as its own (rule 104), a
- * joiner's, which carry no credential and only the pairing routes take (rule 127), and from version 1.20 a host's: the person's Sylo on their
+ * joiner's, which carry no credential and only the pairing routes and `get_purged` take (rules 123 and 127), and from version 1.20 a host's: the person's Sylo on their
  * own computer, signed with that computer's device key on the few routes rule 159 lists.
  */
 export type RouteCaller = Caller | "keyrelease" | "joiner" | "host" | "review" | "slack";
@@ -1005,6 +1005,7 @@ export const responseSchemas = {
   post_deletion: deletionAnswer,
   delete_deletion: empty,
   get_deletion: deletionAnswer,
+  get_purged: z.looseObject({ purged: z.boolean() }),
   post_join_notice: z.looseObject({ tokens: integer(0), sent: integer(0) }),
   get_join_notice: z.looseObject({ at: time.exactOptional() }),
   post_pairing: z.looseObject({ id: encoded(16), lookup: z.string().regex(LOOKUP), exp: time }),
@@ -1292,6 +1293,7 @@ function route(routeName: RouteName, method: Method, path: string, summary: stri
 const appOnly = { callers: APP, intent: "app-only" } as const;
 /** The pairing routes an approver's app and a joiner both call (rule 127). */
 const appOrJoiner = { callers: ["app", "joiner"], intent: "app-only" } as const;
+/** The routes that take no credential alone: a joiner's own, and whether an account was purged (rule 123). */
 const joinerOnly = { callers: ["joiner"], intent: "app-only" } as const;
 const sylo = { callers: BOTH, intent: "needed" } as const;
 const syloOrHost = { callers: WITH_HOST, intent: "needed" } as const;
@@ -1472,6 +1474,7 @@ export const routes: readonly Route[] = [
   }),
   // No account needed: a user with no key bundle has no deletion, and the answer is `{}` (rule 120).
   route("get_deletion", "GET", "/v1/deletion", "The account's deletion, while it has one", { ...appOnly, needsAccount: false }),
+  route("get_purged", "GET", "/v1/purged/{account}", "Whether the account was deleted and purged, for a device whose session went with it", joinerOnly),
   // No proof: the asking device is on no head yet, and the ask changes nothing of the person's data (rule 154).
   route("post_join_notice", "POST", "/v1/join-notice", "Ask the person's listed devices to approve this signed-in device, with a fixed alert", appOnly),
   route("get_join_notice", "GET", "/v1/join-notice", "When a device last asked to join, while that was under 5 minutes ago", appOnly),

@@ -102,7 +102,7 @@ export interface Host {
 
 export type RouteHandler = (context: RouteContext) => Promise<Answer>;
 
-/** What a pairing route's own checks get from a joiner's request, which carries no credential and acts for no user (rule 127). */
+/** What a route's own checks get from a request with no credential, which acts for no user: a joiner's (rule 127), or `get_purged`'s (rule 123). */
 export interface JoinerContext {
   readonly route: Route;
   readonly params: Readonly<Record<string, string | number>>;
@@ -156,7 +156,7 @@ export interface PipelineDeps {
   >;
   readonly tokens: SessionTokens;
   readonly handlers: Partial<Readonly<Record<RouteName, RouteHandler>>>;
-  /** The pairing routes' handlers for a joiner's requests (rule 127). */
+  /** The handlers for requests with no credential: the pairing routes' (rule 127), and `get_purged`'s (rule 123). */
   readonly joinerHandlers: Partial<Readonly<Record<RouteName, JoinerHandler>>>;
   /** The review routes' handlers for the review page's requests (rules 180 to 183). */
   readonly reviewHandlers: Partial<Readonly<Record<RouteName, ReviewHandler>>>;

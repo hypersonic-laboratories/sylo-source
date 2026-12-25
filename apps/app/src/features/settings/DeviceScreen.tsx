@@ -28,7 +28,6 @@ import { Note } from "@/features/hands/parts";
 import { RemoteToggle } from "@/features/hands/RemoteRow";
 import { isThisMac } from "@/features/hands/remote";
 import { HANDS_HERE, useHands } from "@/features/hands/store";
-import { sampleChoice, sampleDevices } from "@/features/pairing/device-samples";
 import { useNow } from "@/features/things/useNow";
 import { useLanguageUpdates } from "@/i18n/Provider";
 import { useSession } from "@/session/session";
@@ -41,6 +40,9 @@ import { heldItem } from "./lock-out";
 import { BLOCK_AIR, LEDE } from "./page-air";
 import { ErrorLine, Group, PLATE_INSET, Row, SettingsPage } from "./parts";
 import { useDeviceItems } from "./use-device-items";
+
+// `__DEV__` first, so Metro drops the samples from what ships (samples-not-shipped.guard.test.ts)
+const samples = __DEV__ && MOCK ? (require("@/features/pairing/device-samples") as typeof import("@/features/pairing/device-samples")) : undefined;
 
 /** A name longer than this is the page's first line under the icon, not its title. */
 const LONG_NAME = 26;
@@ -60,7 +62,7 @@ function LiveDevice({ id }: { id: string | undefined }) {
 function SampleDevice({ id }: { id: string | undefined }) {
   const params = useLocalSearchParams<{ state?: string }>();
   const now = useNow();
-  return <DevicePage id={id} state={sampleDevices(__DEV__ ? sampleChoice(params.state) : undefined, now)} />;
+  return samples && <DevicePage id={id} state={samples.sampleDevices(samples.sampleChoice(params.state), now)} />;
 }
 
 const LIST = "/settings/devices" as Href;

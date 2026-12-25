@@ -1,14 +1,15 @@
 // Deleting the account from this device (backend API spec, rules 117 to 124). Asking and cancelling each sign a request proof with this
 // device's presence key, after Face ID or the passcode. Every device of the account reads the deletion and shows it only once its signed
-// proof checks out against the device's own chain, and keeps it, so that when the wait has ended and the backend no longer takes the session
-// (the purge is done) it erases this account's devices and keys here, and nothing of another account's, keeps that the account was deleted
-// for the person to be told once (deleted-notice.ts), then signs out. It reads every minute while a deletion waits, and at once when any of
+// proof checks out against the device's own chain, and keeps it, so that when the wait has ended, the backend no longer takes the session and
+// its record says the account was purged, it erases this account's devices and keys here, and nothing of another account's, keeps that the
+// account was deleted for the person to be told once (deleted-notice.ts), then signs out. It reads every minute while a deletion waits, and at once when any of
 // the app's calls is refused 401, which is how the app first hears of a purge.
 import { encodeBase64url } from "@sylo/protocol/base64url";
 import type { DeviceStore } from "../platform/device-store.ts";
 import { type BackendTarget, fetchChain } from "../recovery/backend.ts";
 import { askDeletion, cancelDeletion, DELETION_PATH, type Deletion, type DeletionAnswer, readDeletion } from "./backend.ts";
 import { noteDeleted } from "./deleted-notice.ts";
+import { forgetKept, keepDeletion, wasPurged } from "./kept.ts";
 import { DELETION_WORDS } from "./words.ts";
 
 /** This device, while it is the session's account's: what deleting the account asks of it. */
@@ -57,14 +58,6 @@ export type DeletionOutcome = { readonly ok: true } | { readonly ok: false; read
 /** How often a deletion is read again while one waits, so this device sees a cancel or the end within a minute; and otherwise. */
 const PENDING_MS = 60_000;
 const IDLE_MS = 15 * 60_000;
-const KEPT_PREFIX = "sylo.deletion.";
-
-/** A deletion this device checked, as it keeps it for its account until the deletion ends. */
-interface Kept {
-  readonly requested: number;
-  readonly due: number;
-  readonly proof: string;
-}
 
 export class DeletionCore {
   readonly #source: DeletionSource;
@@ -81,6 +74,8 @@ export class DeletionCore {
   #timer: ReturnType<typeof setTimeout> | undefined;
   #reading: Promise<void> | undefined;
   #unlisten: (() => void) | undefined;
+  /** Whether the session ended past a deletion's wait and the backend hasn't said yet if the account was purged: asked again in a minute. */
+  #asksPurge: boolean = false;
   #started: boolean = false;
   #disposed: boolean = false;
 
@@ -192,6 +187,7 @@ export class DeletionCore {
       await this.#ended();
       return;
     }
+    this.#asksPurge = false;
     if (stale()) {
       return;
     }
@@ -234,8 +230,7 @@ export class DeletionCore {
     if (!checked.ok || stale()) {
       return false;
     }
-    const kept: Kept = { requested: deletion.requested, due: deletion.due, proof: encodeBase64url(deletion.proof) };
-    await this.#source.store.set(`${KEPT_PREFIX}${encodeBase64url(device.account())}`, JSON.stringify(kept)).catch(() => undefined);
+    await keepDeletion(this.#source.store, encodeBase64url(device.account()), deletion);
     if (stale()) {
       return false;
     }
@@ -244,39 +239,34 @@ export class DeletionCore {
   }
 
   /**
-   * The backend no longer takes the session. Once the wait of a deletion this device checked has ended, that is the purge: this account's
-   * devices and keys are erased here and the person signed out. Otherwise nothing is erased: the session ended some other way.
+   * The backend no longer takes the session. Once the wait of a deletion this device checked has ended and the backend's record says the account
+   * was purged, this account's devices and keys are erased here and the person signed out. Otherwise nothing is erased: the session ended some
+   * other way, after a cancel this device missed perhaps. While the backend doesn't say, the deletion still waits, and is asked of again.
    */
   async #ended(): Promise<void> {
     const account = await this.#source.account();
-    const kept = account === undefined ? undefined : await this.#kept(account);
-    if (account === undefined || kept === undefined || this.#now() < kept.due) {
+    const purged = account === undefined ? false : await wasPurged({ ...this.#source, now: this.#now }, account);
+    this.#asksPurge = purged === undefined;
+    if (purged === undefined) {
+      this.#set(withoutExtras(this.#snapshot));
+      return;
+    }
+    if (account === undefined || !purged) {
       this.#set({ status: "unknown" });
       return;
     }
     await this.#source.erase(account);
     // Kept before the deletion it came from is forgotten, so an app ended between the two still tells the person at its next launch.
     await noteDeleted(this.#source.store);
-    await this.#source.store.delete(`${KEPT_PREFIX}${account}`).catch(() => undefined);
+    await forgetKept(this.#source.store, account);
     this.#set({ status: "deleted" });
     this.#source.onDeleted();
-  }
-
-  async #kept(account: string): Promise<Kept | undefined> {
-    const text = await this.#source.store.get(`${KEPT_PREFIX}${account}`).catch(() => undefined);
-    try {
-      const value: unknown = text === undefined ? undefined : JSON.parse(text);
-      const due = typeof value === "object" && value !== null ? Reflect.get(value, "due") : undefined;
-      return typeof due === "number" ? (value as Kept) : undefined;
-    } catch {
-      return undefined;
-    }
   }
 
   async #forget(): Promise<void> {
     const account = await this.#source.account();
     if (account !== undefined) {
-      await this.#source.store.delete(`${KEPT_PREFIX}${account}`).catch(() => undefined);
+      await forgetKept(this.#source.store, account);
     }
   }
 
@@ -290,7 +280,7 @@ export class DeletionCore {
     if (this.#snapshot.status === "deleted") {
       return;
     }
-    const wait = this.#snapshot.status === "pending" ? PENDING_MS : IDLE_MS;
+    const wait = this.#asksPurge || this.#snapshot.status === "pending" ? PENDING_MS : IDLE_MS;
     this.#timer = setTimeout(() => void this.refresh().finally(() => this.#schedule()), wait);
   }
 

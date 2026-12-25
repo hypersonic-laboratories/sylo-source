@@ -6,6 +6,7 @@ import { constants, type Stats } from "node:fs";
 import { type FileHandle, lstat, mkdir, open, readdir, readlink, realpath, unlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { COMPUTER_FOLDER_NAME, COMPUTER_HIDDEN_LIST, MAX_COMPUTER_HIDDEN } from "@sylo/protocol/box/ops";
+import { HeldFolder } from "./computer-folder.ts";
 
 /** Codex's bubblewrap build, the one bwrap in the box (the Dockerfile fails the image build if there is another), root's and not the box user's to change. */
 export const BWRAP = "/usr/local/bin/bwrap";
@@ -419,21 +420,27 @@ const NO_LINK = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLO
 /**
  * Makes the workspace and the hidden folders exist and opens each of them without following a link, which a link or a file at the name refuses (`null`):
  * a name that is a link is no jail the box builds. The workspace is kept open for the spawn (`WORKSPACE_FD`) and closed by the caller; a hidden folder is
- * only checked, and made when it is missing so a program that makes it while a run goes cannot have it shown.
+ * only checked, and made when it is missing so a program that makes it while a run goes cannot have it shown. All of them are reached through ~/Sylo
+ * itself, held open (`HeldFolder`): a program that puts a link in its place after that chooses no folder the run is given.
  *
  * ~/Sylo is a folder at its own name: a link a program left there is taken away and a folder made, as one is when ~/Sylo was moved away. Every
  * mount of a jail is made at a path under that name, so through a link each would land where the link says, which is a run's to choose: in a
  * program's folder, whose mask would put it back over the hidden folders, or on the home, where the workspace's bind would cover a mask.
+ *
+ * `held` is a test's hook, called once ~/Sylo is held.
  */
-export async function openFolders(jail: Jail, sylo: string): Promise<{ readonly workspace?: FileHandle } | null> {
+export async function openFolders(jail: Jail, sylo: string, held?: (path: string) => Promise<void>): Promise<{ readonly workspace?: FileHandle } | null> {
   if ((await lstat(sylo).catch(() => undefined))?.isSymbolicLink() === true) {
     await unlink(sylo);
   }
   await mkdir(sylo, { recursive: true });
+  let home: HeldFolder | undefined;
   let workspace: FileHandle | undefined;
   try {
+    home = await HeldFolder.open(sylo);
+    await held?.("");
     for (const name of [...(jail.folder === undefined ? [] : [jail.folder]), ...jail.hidden]) {
-      const place = join(sylo, name);
+      const place = home.at(name);
       let handle = await open(place, NO_LINK).catch(() => undefined);
       if (handle === undefined) {
         await mkdir(place).catch(() => undefined);
@@ -459,6 +466,8 @@ export async function openFolders(jail: Jail, sylo: string): Promise<{ readonly 
   } catch {
     await workspace?.close().catch(() => undefined);
     return null;
+  } finally {
+    await home?.close();
   }
   return workspace === undefined ? {} : { workspace };
 }

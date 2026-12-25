@@ -62,7 +62,7 @@ import {
   wantsSearch,
 } from "./model-connections";
 import { MODEL_PAGE } from "./model-routes";
-import { sampleFill, seedSampleLink, useSampleModelRoute } from "./model-sample";
+import { sampleFill, seedSampleLink, useSampleModelRoute } from "./model-sample-dev";
 import { canChange, keyChange, keyLooksRight, modelLine, modelTitle, providerName } from "./model-settings";
 import { useModel } from "./model-store";
 import { ProviderLogo } from "./ProviderLogo";

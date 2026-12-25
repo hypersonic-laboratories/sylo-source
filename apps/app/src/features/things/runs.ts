@@ -547,11 +547,14 @@ export function stopNotSent(book: RunBook, runId: string, why: "offline" | "gone
   return { going: book.going.map((each) => (each.runId === runId ? { ...each, stop } : each)), ended: book.ended };
 }
 
-/** When the book next changes by the clock alone (a sent stop's grace running out), or null. */
-export function nextSettleAt(book: RunBook): number | null {
+/**
+ * When the book next changes by the clock alone, or null: a sent stop's grace running out, or that of a run the list left out. The second only while the list
+ * is your Sylo's (`seen` ends no run before): with no connection its time passes and nothing changes, and a timer set for it would fire again at once.
+ */
+export function nextSettleAt(book: RunBook, at: Pick<Connected, "isSynced">): number | null {
   const waits = book.going.flatMap((run) => [
     ...(run.stop.kind === "asked" ? [run.stop.at + STOP_GRACE_MS] : []),
-    ...(run.missed === undefined ? [] : [run.missed.at + MISS_GRACE_MS]),
+    ...(run.missed === undefined || !at.isSynced ? [] : [run.missed.at + MISS_GRACE_MS]),
   ]);
   return waits.length ? Math.min(...waits) : null;
 }
