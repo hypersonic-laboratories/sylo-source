@@ -440,3 +440,43 @@ describe(`crypto-objects-server ${serverFile.version.major}.${serverFile.version
     }
   });
 });
+
+// The vectors of change `talk` (rules 371 to 376) are their own file too: its six operations, and the seven shared ones its cases also use.
+const TALK_OPERATIONS = [
+  "derive_talk_keys",
+  "seal_talk",
+  "open_talk",
+  "make_talk_card",
+  "verify_own_talk_card",
+  "verify_talk_card",
+  "verify_bundle",
+  "chain_state",
+  "decode_object",
+  "open_transfer",
+  "open_vault",
+  "open_vault_labels",
+  "open",
+];
+// The codes the change adds, whose cases are in its own vector file.
+const TALK_ERRORS = ["card_conflict", "held_broken"];
+const talkFile = parseVectorFile(readFileSync(new URL(vectorFilePath("crypto-objects-talk", 1), repoRoot), "utf8"), "crypto-objects-talk", 1);
+
+describe(`crypto-objects-talk ${talkFile.version.major}.${talkFile.version.minor} vector file`, () => {
+  test("names only its operations and the spec's error codes, and covers each operation with a case that succeeds", () => {
+    const named = new Set(talkFile.cases.map((vector) => vector.operation));
+    const succeeding = new Set(talkFile.cases.flatMap((vector) => ("error" in vector ? [] : [vector.operation])));
+    const codes = new Set(talkFile.cases.flatMap((vector) => ("error" in vector ? [vector.error] : [])));
+    const known = [...ERRORS, ...ROTATE_ERRORS, ...PEERS_ERRORS, ...TALK_ERRORS];
+    expect([...named].filter((operation) => !TALK_OPERATIONS.includes(operation))).toEqual([]);
+    expect(TALK_OPERATIONS.filter((operation) => !succeeding.has(operation))).toEqual([]);
+    expect([...codes].filter((code) => !known.includes(code))).toEqual([]);
+  });
+
+  test("covers the codes the change adds, and no other file's case names one", () => {
+    const codes = new Set(talkFile.cases.flatMap((vector) => ("error" in vector ? [vector.error] : [])));
+    expect(TALK_ERRORS.filter((code) => !codes.has(code))).toEqual([]);
+    const files = [file, lockFile, rotateFile, peersFile, madeFile, serverFile];
+    const elsewhere = files.flatMap((other) => other.cases).flatMap((vector) => ("error" in vector ? [vector.error] : []));
+    expect(TALK_ERRORS.filter((code) => elsewhere.includes(code))).toEqual([]);
+  });
+});

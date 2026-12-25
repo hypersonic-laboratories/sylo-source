@@ -481,6 +481,18 @@ export function defineBoundaryTests(runtime: string, fixtures: BoundaryFixtures)
       }
     });
 
+    test("the module checks an account's own talk card and has no call that makes, opens or reads talk keys (crypto objects rules 373 to 376)", async () => {
+      const w = watched(await fixtures.release(), { environment: "staging" });
+      const { device, chain } = account(w.crypto);
+      expect(chain.verifyOwnTalkCard(new Uint8Array(1))).toEqual({ ok: false, code: "malformed" });
+      device.deviceEntry();
+      const handle = w.calls.at(-1)?.[1].handle ?? null;
+      expect(handle).not.toBeNull();
+      for (const operation of ["dev.make_talk", "device.make_talk", "dev.open_talk", "device.open_talk", "talk_card.verify"]) {
+        expect(rawCall(w, operation, { handle }), operation).toEqual({ status: 2, value: `no operation \`${operation}\`` });
+      }
+    });
+
     test("the test build signs a dev account's first line statement with its identity key, and has none of a line's other native-only calls", async () => {
       // A dev chain has no trusted signer, so its first statement is the identity key's (crypto objects rule 357): the test build makes it
       // for the tools that stand in for a phone, as a native instance does. A head held back for its statement, a card and a rotation

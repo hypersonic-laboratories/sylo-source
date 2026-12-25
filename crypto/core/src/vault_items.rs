@@ -59,7 +59,7 @@ pub fn security(chain: &Chain) -> Result<u32> {
 /// Where one version of a vault record sits (rule 121): its kind, its id and its version, which its context names and its item names again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Record<'a> {
-    /// The record's kind, the item's: `login`, `never-fill`, `card`, `otp` or `lock`.
+    /// The record's kind, the item's: `login`, `never-fill`, `card`, `otp`, `lock` or `talk`.
     pub kind: &'a str,
     /// The record's id: 22 characters of base64url.
     pub id: &'a str,
@@ -260,6 +260,7 @@ fn kept_labels(item: Map, login_labels: &[&str]) -> Result<Map> {
         Some(crate::card::KIND) => crate::card::labels(&item),
         Some(crate::otp::KIND) => crate::otp::labels(&item),
         Some(crate::lock::KIND) => crate::lock::labels(&item),
+        Some(crate::talk::KIND) => crate::talk::labels(&item),
         Some("login") => {
             let mut labels = Map::new();
             for (name, value) in item.iter().filter(|(name, _)| login_labels.contains(name)) {

@@ -14,7 +14,7 @@ use sylo_crypto_core::random::Random;
 use super::{Args, Fault, State, Sylo, from_value, int, misuse, results, unknown};
 use crate::tape::Tape;
 
-fn u32_of(args: Args<'_>, name: &str) -> Result<u32, Fault> {
+pub(super) fn u32_of(args: Args<'_>, name: &str) -> Result<u32, Fault> {
     u32::try_from(args.uint(name)?).map_err(|_| misuse(format!("`{name}` is at most 2^32 - 1")))
 }
 
@@ -23,7 +23,7 @@ fn number(value: u32) -> Tape {
 }
 
 /// What a pin holds of a contact's line, as `person.verify` takes it and `contact_pin.verify` gives it.
-fn pinned_of(pin: Args<'_>) -> Result<Pinned, Fault> {
+pub(super) fn pinned_of(pin: Args<'_>) -> Result<Pinned, Fault> {
     Ok(Pinned {
         first: *pin.array_of("first")?,
         n: u32_of(pin, "n")?,

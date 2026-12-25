@@ -4,16 +4,19 @@ import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PassThrough } from "node:stream";
 import { type BundleChain, type DevDevice, type Pairing, SyloCrypto } from "@sylo/crypto";
 import { loadModule } from "@sylo/crypto/node";
 import { encodeSessionClaims, joinSessionToken, parseSessionToken } from "@sylo/protocol/api/session-token";
 import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import { readCode } from "@sylo/protocol/pairing-code";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { LabClient } from "./lab-client.ts";
 import { openLab } from "./lab-device.ts";
 import { JoinEnded, joinLab, lists } from "./lab-join.ts";
 import { labFile } from "./lab-store.ts";
 import { SignInError } from "./sign-in.ts";
+import { runProgram } from "./sylo-cli.ts";
 
 const NOW = Date.now();
 const BEARER = /^Bearer (.+)$/;
@@ -349,6 +352,22 @@ describe("the lab device joining", () => {
     expect(await device.credentials.token()).toMatch(/^[A-Za-z0-9_.-]+$/);
     expect(device.credentials.signer).toBeDefined();
     device.close();
+  });
+
+  // The stand-in takes no edge token on /connect, as the edge takes none of a device the person removed.
+  it("is said to be removed when the edge refuses it, whatever the connection calls itself", async () => {
+    await joinWith();
+    const url = `${relay.url.replace("http:", "ws:")}/connect`;
+    const device = await openLab({ home, env: "local", edge: relay.url });
+    for (const client of [{}, { client: "a-lab-tool/0.1.0" }]) {
+      const opening = LabClient.open({ url, credentials: device.credentials, timeoutMs: 5000, ...client });
+      await expect(opening).rejects.toThrow(/refused this lab device \(401\).*pnpm chat lab join/u);
+    }
+    device.close();
+    const errors = new PassThrough();
+    const io = { home, environ: { SYLO_CHAT_LAB_DEVICE: "1" }, output: new PassThrough(), errors, program: "sylo" };
+    expect(await runProgram(["--url", url, "note", "list"], io)).toBe(2);
+    expect(String(errors.read())).toMatch(/refused this lab device \(401\).*pnpm chat lab join/u);
   });
 
   it("ends when the phone declines, and keeps nothing", async () => {

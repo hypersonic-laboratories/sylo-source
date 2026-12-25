@@ -110,7 +110,7 @@ async function approverFor(mode: Mode, credentials: Credentials): Promise<Approv
  * The dev user's credentials, or the lab device's when the environment asks for it (the bench on a person's own account). That account is
  * never reset from here: a reset clears the person's whole thread and notes.
  */
-async function chatCredentials(options: ChatOptions, io: ChatIo): Promise<Credentials> {
+export async function chatCredentials(options: ChatOptions, io: Pick<ChatIo, "home" | "environ">): Promise<Credentials> {
   if (io.environ[LAB_DEVICE_SETTING] !== "1") {
     return credentialsFor({ home: io.home, env: options.env, user: options.user, api: options.api, environ: io.environ });
   }

@@ -10,6 +10,7 @@ import {
   edgeRoutes,
   errorBodySchema,
   errorStatuses,
+  INTENT_SCOPE,
   isPackageId,
   isTermsVersion,
   jsonDepth,
@@ -27,11 +28,29 @@ import {
   recordSchema,
   responseSchemas,
   routes,
+  SCOPE,
 } from "./routes.ts";
 
 describe("decodeRequest", () => {
   // Every app write carries a request proof; its bytes are the core's to check, so any will do here.
   const proof = encodeBase64url(new Uint8Array(64));
+
+  // A bundle head lists `talk-box` beside the scopes, and it is none: this refusal is what keeps a record from being stored under it.
+  test("refuses the epoch name talk-box wherever a scope is named (crypto objects rule 371)", () => {
+    const writing = (scope: string) =>
+      JSON.stringify({
+        id: encodeBase64url(new Uint8Array(16)),
+        changes: [{ op: "put", scope, kind: "note", id: "a", version: 1, envelope: encodeBase64url(Uint8Array.of(1)) }],
+      });
+    const named = (scope: string) => [
+      decodeRequest({ credentials: "bearer", method: "GET", target: `/v1/records/${scope}/note/a` }).ok,
+      decodeRequest({ credentials: "bearer", method: "POST", target: "/v1/changesets", body: writing(scope), proof }).ok,
+      SCOPE.test(scope),
+      INTENT_SCOPE.test(scope),
+    ];
+    expect(named("core")).toEqual([true, true, true, true]);
+    expect(named("talk-box")).toEqual([false, false, false, false]);
+  });
 
   test("takes a blob upload's target without reading a body", () => {
     const decoded = decodeRequest({ credentials: "bearer", method: "PUT", target: "/v1/blobs/b1", proof });

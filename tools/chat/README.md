@@ -78,6 +78,28 @@ pnpm chat ... --echo-host
 Exit codes: 0 done (for `--approve`, the action carried out); 1 not delivered, refused or timed out; 2 bad arguments, a file that can't be
 sent, or no usable token or device; 3 your Sylo speaks a newer protocol.
 
+## One sylo command
+
+`src/sylo-main.ts` runs one line of the `sylo` command line your Sylo itself runs (`@sylo/cli`), prints its result and exits, asking nothing:
+
+```
+tools/chat/src/sylo-main.ts --env dev --user dev-bench note list
+tools/chat/src/sylo-main.ts note list --topic home --page 2
+tools/chat/src/sylo-main.ts help note
+```
+
+For a plain `sylo`, link it from a folder on your `PATH`: `ln -s "$PWD/tools/chat/src/sylo-main.ts" ~/.local/bin/sylo`.
+
+- `--env`, `--url`, `--api`, `--user` and `--timeout` go before the command and mean what they mean above: it is the same sign-in, connection and
+  signed session as `pnpm chat`'s, so a dev user new to a backend is signed up there as `pnpm chat` would. What follows is the command's own.
+- It carries out `sylo note list`. The notes come in the frames a device's own notes list does (the client protocol's notes, rules 137 to 153), and
+  the catalogue's own code reads the flags and writes the result. A note a newer one replaced is left out and a private one is marked, as in the
+  chat. The line for the next page starts with the program and the options you gave, so it runs as it is.
+- Every command's help page prints, with no connection. Running a command it doesn't carry out says that nothing was run (`not_here`): the
+  protocol has no frame that runs a command, and nothing here stands in for your Sylo's own checks or a device's approval.
+- The result goes to standard output, everything else to standard error. It exits 0 when done, 1 when the command failed or was not run or your
+  Sylo didn't answer, 2 for a line or an option it can't take or no usable token or device, and 3 when your Sylo speaks a newer protocol.
+
 ## Environments
 
 | `--env` | Connects to | Signs in with |

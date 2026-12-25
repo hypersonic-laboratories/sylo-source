@@ -10,6 +10,7 @@ import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import { parseVectorFile, type VectorCase, VectorFields } from "@sylo/vectors/vectors";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import rotate from "../../../docs/specs/crypto-objects-rotate/v1.vectors.json?raw";
+import talk from "../../../docs/specs/crypto-objects-talk/v1.vectors.json?raw";
 import { addressOf } from "./address.ts";
 import { LOOK_COOLDOWN_MS, UNVERIFIED_COOLDOWN_MS } from "./person.ts";
 import { leftForRotation, redeemCheck } from "./rules.ts";
@@ -371,6 +372,17 @@ describe("epochs older than a rotation's (rule 81)", () => {
     expect(await decide({ left: 0, rotated: false })).toEqual({ ok: false, code: "nothing_released" });
     expect(leftForRotation([{ scope: "core", epoch: 3 }], [{ scope: "core", epoch: 3 }], [])).toBe(false);
     expect(leftForRotation([], [{ scope: "core", epoch: 1 }], [])).toBe(false);
+  });
+
+  it("reads a rotation that turned talk-box beside the scopes: what a deposit named of core is still told apart (crypto objects rule 371)", () => {
+    const found = parseVectorFile(talk, "crypto-objects-talk", 1).cases.find((each) => each.id === "talk-chain-state-rotated");
+    const chain = (found?.inputs.array("heads") ?? []).flatMap((head) => (head instanceof Uint8Array ? [head] : []));
+    const { floors } = ok(crypto.openChain({ heads: chain, pinned: null })).chain.state();
+    expect(floors.map(({ scope, epoch }) => `${scope}/${epoch}`)).toEqual(["core/3", "peers/3", "talk-box/3", "vault/3"]);
+    // No deposit names `talk-box`, since no intent may: its floor says nothing of one that names `core`.
+    expect(leftForRotation(floors, [{ scope: "core", epoch: 2 }], [])).toBe(true);
+    expect(leftForRotation(floors, [{ scope: "core", epoch: 3 }], [])).toBe(false);
+    expect(leftForRotation(floors, [{ scope: "files", epoch: 1 }], [])).toBe(false);
   });
 
   it("treats a deposit answered rotated_epoch as spent: nothing is released under it again, whatever chain it is shown", async () => {

@@ -48,6 +48,11 @@ export interface ReadSeen {
 export interface SyloContext extends AnswersHeard, KeepsWhole, RunsHeard {
   /** Hears each mail and event a listing or a read returned, for a routine that only looks; absent everywhere else, and a read then notes nothing. */
   readonly seen?: (read: ReadSeen) => void;
+  /**
+   * Writes the line that lists the next notes, from its words after `sylo`, for a person who runs it in a shell of theirs: with their own program, options and
+   * quoting. Absent for a Sylo, which reads the line as this command line takes it.
+   */
+  readonly nextLine?: (words: readonly string[]) => string;
   readonly store: ContextStore;
   readonly clock: Clock;
   /** Public http and https addresses only, with redirects checked and caps on time and size. */

@@ -37,7 +37,9 @@ function record(io: LabIo, verb: string, outcome: string, extra: { kind?: string
 // ---------------------------------------------------------------------------------------------------------------------------------- reading
 
 /** Every note, newest first. */
-export async function readNotes(client: LabClient): Promise<{ readonly store: string | undefined; readonly notes: readonly ListedNote[] }> {
+export async function readNotes(
+  client: Pick<LabClient, "session" | "apply" | "until">,
+): Promise<{ readonly store: string | undefined; readonly notes: readonly ListedNote[] }> {
   const { session } = client;
   client.apply(session.listNotes());
   const ready = (): ReturnType<typeof settled> => settled(session.notes.status, session.notes.loadingMore, "notes");

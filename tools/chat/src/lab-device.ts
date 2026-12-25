@@ -157,6 +157,7 @@ export async function openLab(input: OpenInput): Promise<LabDevice> {
     const credentials: Credentials = {
       source: `the lab device "${record.label}" on ${new URL(record.api).host}`,
       userId: user.ok ? user.claims.sub : undefined,
+      isRemovable: true,
       token: async () => (await session.token()).edgeToken,
       signer: (): Promise<SessionSigner> => Promise.resolve(signing),
     };

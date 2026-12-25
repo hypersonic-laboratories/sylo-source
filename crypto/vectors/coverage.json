@@ -242,6 +242,26 @@
     },
     {
       "runner": "core (Rust)",
+      "spec": "crypto-objects-talk",
+      "operations": [
+        "derive_talk_keys",
+        "seal_talk",
+        "open_talk",
+        "make_talk_card",
+        "verify_own_talk_card",
+        "verify_talk_card",
+        "verify_bundle",
+        "chain_state",
+        "decode_object",
+        "open_transfer",
+        "open_vault",
+        "open_vault_labels",
+        "open"
+      ],
+      "where": "crypto/vectors/tests/core.rs"
+    },
+    {
+      "runner": "core (Rust)",
       "where": "crypto/vectors/tests/core.rs",
       "spec": "backend-api",
       "operations": [
@@ -513,6 +533,26 @@
         "decode_object",
         "verify_bundle",
         "open_offer"
+      ],
+      "where": "crypto/wasm/test/node/crypto.test.ts"
+    },
+    {
+      "runner": "core (WebAssembly, Node)",
+      "spec": "crypto-objects-talk",
+      "operations": [
+        "derive_talk_keys",
+        "seal_talk",
+        "open_talk",
+        "make_talk_card",
+        "verify_own_talk_card",
+        "verify_talk_card",
+        "verify_bundle",
+        "chain_state",
+        "decode_object",
+        "open_transfer",
+        "open_vault",
+        "open_vault_labels",
+        "open"
       ],
       "where": "crypto/wasm/test/node/crypto.test.ts"
     },
@@ -789,6 +829,26 @@
         "decode_object",
         "verify_bundle",
         "open_offer"
+      ],
+      "where": "crypto/wasm/test/workers/crypto.test.ts"
+    },
+    {
+      "runner": "core (WebAssembly, workerd)",
+      "spec": "crypto-objects-talk",
+      "operations": [
+        "derive_talk_keys",
+        "seal_talk",
+        "open_talk",
+        "make_talk_card",
+        "verify_own_talk_card",
+        "verify_talk_card",
+        "verify_bundle",
+        "chain_state",
+        "decode_object",
+        "open_transfer",
+        "open_vault",
+        "open_vault_labels",
+        "open"
       ],
       "where": "crypto/wasm/test/workers/crypto.test.ts"
     },
@@ -1065,6 +1125,26 @@
         "decode_object",
         "verify_bundle",
         "open_offer"
+      ],
+      "where": "crypto/mobile/tests/vectors.rs"
+    },
+    {
+      "runner": "core (mobile binding)",
+      "spec": "crypto-objects-talk",
+      "operations": [
+        "derive_talk_keys",
+        "seal_talk",
+        "open_talk",
+        "make_talk_card",
+        "verify_own_talk_card",
+        "verify_talk_card",
+        "verify_bundle",
+        "chain_state",
+        "decode_object",
+        "open_transfer",
+        "open_vault",
+        "open_vault_labels",
+        "open"
       ],
       "where": "crypto/mobile/tests/vectors.rs"
     },

@@ -5,6 +5,15 @@ terminal client and the key-release Worker all call it, and none of them runs a 
 
 **Surface changes since it was first published.** A change to anything below is noted here first, with what callers must change.
 
+- **The keys of chats between two people** (crypto objects spec, change `talk`, rules 371 to 376). New on `BundleChain`:
+  `verifyOwnTalkCard(card)`, the check of a talk card on its account's own chain (`wrong_account`, `invalid_key`, `old_identity`, `bad_signature`,
+  `stale_card`), in the module too. On a native instance alone: `PlatformDevice.makeTalk({ chain, n, now })` draws the two secrets, seals the
+  vault record that keeps them and signs their card, in one act; `openTalk(...)` gives the public keys of a record the backend served; and
+  `SyloCrypto.verifyTalkCard(...)` checks a contact's card on its line, beside the one the reader holds. No call gives a secret. The new types are
+  `TalkKeys` and `TalkCard`, `decodeObject` takes `"talk-card"`, and the new codes are `card_conflict` and `held_broken`, the second for a held
+  card that has itself gone bad. `sealVaultItem` refuses the kind `talk`, the general calls that take a scope refuse the epoch name `talk-box`,
+  and `beginRotation` throws for a drop of it; no caller names either today, so none has to change. The core's version stays 4. The module grew by
+  5.8 KiB raw (1.5 KiB compressed) to 1610.0 KiB and 576.6 KiB by a local build; its budgets are 1613 and 579 KiB.
 - **A package part's header is refused as the reader that opens the part refuses it** (crypto objects spec, rule 282). `decodePackagePartHeader`
   gives the first problem in byte order for a header that reaches past 4096 bytes, `malformed` for a value that is no map before it is
   `non_canonical`, and `invalid_object` for a context that is no part's or an `ext` of no valid form, where it gave `too_large`, `non_canonical`,

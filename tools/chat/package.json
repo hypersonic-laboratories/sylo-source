@@ -88,6 +88,7 @@
   },
   "scripts": {
     "start": "node --conditions=@sylo/source src/main.ts",
+    "sylo": "node --conditions=@sylo/source src/sylo-main.ts",
     "dev-key": "node --conditions=@sylo/source src/dev-key.ts",
     "dev-users": "node --conditions=@sylo/source src/dev-users.ts",
     "errors:check": "node --conditions=@sylo/source src/error-check.ts",
@@ -97,6 +98,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@sylo/cli": "workspace:*",
     "@sylo/crypto": "workspace:*",
     "@sylo/mepedia": "workspace:*",
     "@sylo/protocol": "workspace:*"

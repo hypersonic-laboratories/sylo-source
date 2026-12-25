@@ -334,6 +334,17 @@ fn a_scope_keys_object_may_carry_any_scope_of_rule_25_vault_included() {
 }
 
 #[test]
+fn the_epoch_name_talk_box_is_no_scope_to_an_intent_a_receipt_a_scope_keys_object_or_an_entry() {
+    let named = || list(vec![scope("talk-box", 1)]);
+    assert_eq!(decoded(ObjectType::Intent, &set(&session_intent(), "scopes", named())), Err(Code::InvalidObject));
+    assert_eq!(decoded(ObjectType::Intent, &set(&routine_intent(), "scopes", named())), Err(Code::InvalidObject));
+    assert_eq!(decoded(ObjectType::Receipt, &set(&receipt(), "scopes", named())), Err(Code::InvalidObject));
+    assert_eq!(decoded(ObjectType::ScopeKeys, &scope_keys("talk-box")), Err(Code::InvalidObject));
+    let item = Value::Map(set(&record(), "scope", text("talk-box")));
+    assert_eq!(decoded(ObjectType::UnlockLogEntry, &read_entry(vec![item])), Err(Code::InvalidObject));
+}
+
+#[test]
 fn an_unlock_log_entry_of_each_event_decodes() {
     let entries = [
         entry("intent", vec![("intent", bytes(8, 300))]),

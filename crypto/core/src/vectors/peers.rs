@@ -31,18 +31,18 @@ pub(super) const OPERATIONS: [&str; 10] = [
     "check_peer_item",
 ];
 
-fn u32_of(inputs: In<'_>, name: &str) -> Result<u32, Failure> {
+pub(super) fn u32_of(inputs: In<'_>, name: &str) -> Result<u32, Failure> {
     u32::try_from(inputs.uint(name)?).map_err(|_| misuse(format!("`{name}` is at most 2^32 - 1")))
 }
 
 /// The chain in `heads`, checked first as `verify_bundle` checks it, with the pin if one is given.
-fn chain_of(inputs: In<'_>) -> Result<Chain, Failure> {
+pub(super) fn chain_of(inputs: In<'_>) -> Result<Chain, Failure> {
     let verifier = if inputs.boolean("production")? { Verifier::Production } else { Verifier::Development };
     Ok(Chain::verify(&inputs.byte_items("heads")?, verifier, pin(inputs)?.as_ref())?)
 }
 
 /// A pin's values, as `verify_person` takes them and `verify_contact_pin` gives them.
-fn pinned_of(pin: In<'_>) -> Result<Pinned, Failure> {
+pub(super) fn pinned_of(pin: In<'_>) -> Result<Pinned, Failure> {
     Ok(Pinned {
         first: pin.array_of("first")?,
         n: u32_of(pin, "n")?,

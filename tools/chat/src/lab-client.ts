@@ -22,6 +22,11 @@ export class LabTimeout extends LabFailure {
   override readonly name = "LabTimeout";
 }
 
+/** The Sylo speaks a newer protocol than this terminal. */
+export class LabOutdated extends LabFailure {
+  override readonly name = "LabOutdated";
+}
+
 interface Waiter {
   readonly check: () => unknown;
   readonly resolve: (value: never) => void;
@@ -42,6 +47,8 @@ export class LabClient {
   readonly session: ChatSession;
   readonly #connection: Connection;
   readonly #timeoutMs: number;
+  /** Whether it connects as the lab device, which a 401 most likely says was removed. */
+  readonly #isRemovable: boolean;
   readonly #waiters = new Set<Waiter>();
   /** Every event but streaming noise, in order, since the connection began. */
   readonly events: ChatEvent[] = [];
@@ -51,6 +58,7 @@ export class LabClient {
 
   private constructor(input: LabClientInput, signer: SessionSigner | undefined) {
     this.#timeoutMs = input.timeoutMs;
+    this.#isRemovable = input.credentials.isRemovable === true;
     this.session = new ChatSession({
       afterSeq: 0,
       client: input.client ?? LAB_CLIENT,
@@ -186,7 +194,7 @@ export class LabClient {
       }
     }
     if (this.session.isOutdated) {
-      this.#fail(new LabFailure("your Sylo speaks a newer protocol than this terminal: update the repository"));
+      this.#fail(new LabOutdated("your Sylo speaks a newer protocol than this terminal: update the repository"));
       return;
     }
     if (this.session.hasEnded) {
@@ -202,7 +210,7 @@ export class LabClient {
     } else if (status.kind === "refused") {
       this.#fail(
         new SignInError(
-          status.httpStatus === 401
+          status.httpStatus === 401 && this.#isRemovable
             ? "the edge refused this lab device (401): it was probably removed from the device list. Join again with: pnpm chat lab join"
             : `the edge refused the connection (HTTP ${status.httpStatus})`,
         ),

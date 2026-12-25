@@ -7,5 +7,5 @@
     "outDir": "dist"
   },
   "include": ["src"],
-  "references": [{ "path": "../../crypto/wasm" }, { "path": "../../packages/mepedia" }, { "path": "../../packages/protocol" }]
+  "references": [{ "path": "../../crypto/wasm" }, { "path": "../../packages/cli" }, { "path": "../../packages/mepedia" }, { "path": "../../packages/protocol" }]
 }

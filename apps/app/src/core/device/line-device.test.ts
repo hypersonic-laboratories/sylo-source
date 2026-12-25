@@ -12,7 +12,6 @@ import { memoryStore } from "../platform/device-store.ts";
 import { createRecovery } from "../recovery/recovery.ts";
 import { AppDevice } from "./app-device.ts";
 import { type FakeKeysOptions, fakeKeys } from "./test-keys.ts";
-import { isUpdateRequired, noteChainRefusal, resetUpdateRequiredForTests } from "./update-required.ts";
 
 const NOW = Date.UTC(2026, 10, 24, 12, 0, 0);
 const cachedModule = await loadModule();
@@ -29,7 +28,6 @@ const ON_LINE = "signHeadOnLine" as const;
 
 afterEach(() => {
   vi.restoreAllMocks();
-  resetUpdateRequiredForTests();
 });
 
 /** A phone on its own account, its keys the platform's; `native` stands in for a native core's answer to the call that says it rotates. */
@@ -817,39 +815,5 @@ describe("a phone that joins with the recovery words, on an account that has a l
     expect(j.joined.ok).toBe(true);
     expect(j.begun).not.toHaveBeenCalled();
     expect(j.joined.ok && j.joined.joining.line).toBeUndefined();
-  });
-});
-
-describe("a core too old for a head that lists peers", () => {
-  /** The bytes a head holds where it lists an epoch of `scope`: its `scope` member, as canonical CBOR writes it. */
-  const naming = (scope: string): Uint8Array =>
-    Uint8Array.of(0xa1, 0x65, ...new TextEncoder().encode("scope"), 0x60 + scope.length, ...new TextEncoder().encode(scope));
-
-  it("says to update when it refuses such a head as invalid_object", () => {
-    noteChainRefusal("invalid_object", { core: 2, heads: [Uint8Array.of(1), naming("peers")] });
-    expect(isUpdateRequired()).toBe(true);
-  });
-
-  it("and a core that says no version is an older one", () => {
-    noteChainRefusal("invalid_object", { core: undefined, heads: [naming("peers")] });
-    expect(isUpdateRequired()).toBe(true);
-  });
-
-  it.each([
-    ["a core that knows peers", "invalid_object", { core: 3, heads: [naming("peers")] }],
-    ["a chain that names no peers", "invalid_object", { core: 2, heads: [naming("files"), naming("peer")] }],
-    ["another refusal", "bad_signature", { core: 2, heads: [naming("peers")] }],
-    ["a refusal with nothing said of the chain", "invalid_object", undefined],
-  ])("%s is not that", (_name, code, met) => {
-    noteChainRefusal(code, met);
-    expect(isUpdateRequired()).toBe(false);
-  });
-
-  it("a real head that lists a peers epoch holds those bytes, and one that lists none doesn't", async () => {
-    const p = await phone();
-    noteChainRefusal("invalid_object", { core: 2, heads: [p.device.genesis] });
-    expect(isUpdateRequired()).toBe(false);
-    noteChainRefusal("invalid_object", { core: 2, heads: [p.device.genesis, p.device.headAddingEpoch("peers")?.head ?? new Uint8Array()] });
-    expect(isUpdateRequired()).toBe(true);
   });
 });

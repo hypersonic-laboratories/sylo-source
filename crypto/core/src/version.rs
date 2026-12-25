@@ -15,4 +15,7 @@
 /// 4: its change `server` (rules 363 to 369): `!server` on a head and on a pairing offer, the server proof and its check, the pinned
 /// instance's kept record, proven activations and their mark. An app shows the way to a person's own server only on a core that reports this
 /// number or above, as an older one has none of its operations.
+///
+/// Change `talk` (rules 371 to 376) doesn't raise it. An older core keeps an epoch entry of `talk-box` and uses it for nothing (rule 64), and a
+/// device publishes its talk card with no word from the account's others: none of them has to know the card first, so none is asked.
 pub const CORE_VERSION: u32 = 4;

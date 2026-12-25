@@ -71,6 +71,7 @@ pub mod service;
 pub mod sign;
 pub mod sso;
 pub mod suffix;
+pub mod talk;
 pub mod trace;
 mod unassigned;
 pub mod unlock_log;
@@ -155,6 +156,8 @@ mod server_tests;
 mod sso_tests;
 #[cfg(test)]
 mod suffix_tests;
+#[cfg(test)]
+mod talk_tests;
 #[cfg(test)]
 mod test_support;
 #[cfg(test)]

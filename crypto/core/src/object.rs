@@ -151,11 +151,13 @@ pub enum ObjectType {
     PeerLine,
     /// A server proof (crypto objects spec, rule 363).
     ServerProof,
+    /// A talk card: the public keys of a person's chats, signed by the account's identity key (rule 375).
+    TalkCard,
 }
 
 impl ObjectType {
     /// Every type, for callers that take one by name.
-    pub const ALL: [Self; 55] = [
+    pub const ALL: [Self; 56] = [
         Self::Envelope,
         Self::ActivationKey,
         Self::ScopeKeys,
@@ -211,6 +213,7 @@ impl ObjectType {
         Self::ContactPin,
         Self::PeerLine,
         Self::ServerProof,
+        Self::TalkCard,
     ];
 
     /// The type's name, which its `type` member holds.
@@ -271,6 +274,7 @@ impl ObjectType {
             Self::ContactPin => "contact-pin",
             Self::PeerLine => "peer-line",
             Self::ServerProof => "server-proof",
+            Self::TalkCard => "talk-card",
         }
     }
 
@@ -322,7 +326,8 @@ impl ObjectType {
             | Self::Trust
             | Self::Rotate
             | Self::ContactPin
-            | Self::PeerLine => 2048,
+            | Self::PeerLine
+            | Self::TalkCard => 2048,
             Self::ViewOffer | Self::ViewReply | Self::WebResume => 1024,
             Self::VaultItem | Self::HomeManifest => 65_536,
             Self::PodLogin => crate::pod::LIMIT,
@@ -384,14 +389,15 @@ impl ObjectType {
                 | Self::ContactPin
                 | Self::PeerLine
                 | Self::ServerProof
+                | Self::TalkCard
         )
     }
 
-    /// Whether the type's body names its signer's key id as `by`. A bundle head, a peer card and a peer item don't: the identity key or a
-    /// peer signing key signs them, and their verifier knows which (rules 55, 346 and 351). Nor does a line statement, which shows its
-    /// signer's public key as `key` (rule 356). Nor does a server proof, signed by the `identity` it carries (rule 363).
+    /// Whether the type's body names its signer's key id as `by`. A bundle head, a peer card, a talk card and a peer item don't: the
+    /// identity key or a peer signing key signs them, and their verifier knows which (rules 55, 346, 375 and 351). Nor does a line statement,
+    /// which shows its signer's public key as `key` (rule 356). Nor does a server proof, signed by the `identity` it carries (rule 363).
     pub const fn names_signer(self) -> bool {
-        self.is_signed() && !matches!(self, Self::Bundle | Self::PeerCard | Self::PeerItem | Self::PeerLine | Self::ServerProof)
+        self.is_signed() && !matches!(self, Self::Bundle | Self::PeerCard | Self::PeerItem | Self::PeerLine | Self::ServerProof | Self::TalkCard)
     }
 
     /// Whether a passkey may sign the type (rule 248): the types of rule 32's `passkey` column, the join proof and the unlock statement.
@@ -643,6 +649,7 @@ fn rules(kind: ObjectType) -> fn(&Map) -> Result<()> {
         ObjectType::ContactPin => crate::peers::check_pin,
         ObjectType::PeerLine => crate::line::check_statement,
         ObjectType::ServerProof => crate::server::check_proof,
+        ObjectType::TalkCard => crate::talk::check_card,
         ObjectType::WebJoin => check_web_join,
         ObjectType::WebUnlock => check_web_unlock,
         ObjectType::WebResume => check_web_resume,
@@ -982,7 +989,7 @@ fn check_hands_proof(body: &Map) -> Result<()> {
 }
 
 /// The kinds of vault item (rule 122), each its record's kind.
-pub const VAULT_KINDS: [&str; 5] = ["login", "never-fill", "card", crate::otp::KIND, crate::lock::KIND];
+pub const VAULT_KINDS: [&str; 6] = ["login", "never-fill", "card", crate::otp::KIND, crate::lock::KIND, crate::talk::KIND];
 /// How a login may say it signs in other than with its password (rule 122): a login with no `method` signs in with its password.
 pub const SIGN_IN_METHODS: [&str; 3] = ["social", "email", "passkey"];
 /// The kinds of fill (rule 126).
@@ -1005,6 +1012,7 @@ fn check_vault_item(map: &Map) -> Result<()> {
         "card" => (&crate::card::REQUIRED, &crate::card::OPTIONAL),
         crate::otp::KIND => (&crate::otp::REQUIRED, &crate::otp::OPTIONAL),
         crate::lock::KIND => (&crate::lock::REQUIRED, &["ext"]),
+        crate::talk::KIND => (&crate::talk::REQUIRED, &["ext"]),
         _ => (&["host"], &["ext"]),
     };
     let mut required = Vec::from(["v", "type", "schema", "kind", "account", "item", "version", "at"]);
@@ -1030,6 +1038,8 @@ fn check_vault_item(map: &Map) -> Result<()> {
         crate::otp::check_item(map)?;
     } else if kind == crate::lock::KIND {
         crate::lock::check_item(map)?;
+    } else if kind == crate::talk::KIND {
+        crate::talk::check_item(map)?;
     } else {
         invalid(map.get("host").and_then(Value::as_text).is_some_and(is_host_text))?;
     }

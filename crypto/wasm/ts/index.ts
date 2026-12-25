@@ -411,6 +411,22 @@ export interface PersonCard {
   readonly spk: Uint8Array;
 }
 
+/** One number of an account's talk keys, their public halves alone (crypto objects spec, rule 372): `pk`, what a chat's secret is sealed to,
+ * `spk`, what the person's chat objects are signed with, and `apk`, what an alert is sealed to. A number is newer than another when its
+ * `rotations` is higher, or the same with a higher `n`. */
+export interface TalkKeys {
+  readonly rotations: number;
+  readonly n: number;
+  readonly pk: Uint8Array;
+  readonly spk: Uint8Array;
+  readonly apk: Uint8Array;
+}
+
+/** A talk card that passed its check (crypto objects spec, rules 375 and 376): whose it is, and the keys it vouches for. */
+export interface TalkCard extends TalkKeys {
+  readonly account: Uint8Array;
+}
+
 /** A bundle chain to check: the heads from the genesis, and the verifier's pin, or null when it has none: always given, so every caller says
  * whether it holds one (rule 66). The instance's environment says whether the verifier is a production one; a `production` member throws. */
 export interface ChainInput {
@@ -796,7 +812,8 @@ export type ObjectType =
   | "peer-item"
   | "contact-pin"
   | "peer-line"
-  | "server-proof";
+  | "server-proof"
+  | "talk-card";
 
 /** A verified lock statement (crypto objects spec, rule 306): its id, the device and role that signed it and its window. */
 export interface VerifiedLockStatement {
@@ -2878,6 +2895,35 @@ export class SyloCrypto {
     });
   }
 
+  /** Checks a contact's talk card on its line (crypto objects spec, rule 376), for a device about to seal to that contact. `contact`, `first`,
+   * `line`, `pin` and `firstId` are `verifyPerson`'s, with its refusals first; a handoff is followed, as a full device alone may. `held` is
+   * the talk card the reader holds of this contact, or null when it holds none: always given, since without it an older card would pass.
+   * Then `wrong_account`, `invalid_key`, `old_identity`, `bad_signature`; `stale_card` for a card of another number of rotations than the
+   * line's last statement says; once the line and the served card have passed, `held_broken` for a held card that doesn't decode or isn't this
+   * contact's; `stale_card` for a card older than the held one; and `card_conflict` for the held card's number with other bytes. On any refusal
+   * but `held_broken` the reader keeps the card it holds, and on `card_conflict` it seals nothing to the contact until a newer card passes. A
+   * native instance alone. */
+  verifyTalkCard(input: {
+    readonly contact: Uint8Array;
+    readonly first: Uint8Array | null;
+    readonly line: readonly Uint8Array[];
+    readonly pin: Pinned | null;
+    readonly firstId: Uint8Array | null;
+    readonly held: Uint8Array | null;
+    readonly card: Uint8Array;
+  }): Result<TalkCard> {
+    const args = {
+      contact: input.contact,
+      first: input.first,
+      line: [...input.line],
+      pin: input.pin === null ? null : pinnedArguments(input.pin),
+      first_id: input.firstId,
+      held: input.held,
+      card: input.card,
+    };
+    return result(this.#call("talk_card.verify", args), talkCard);
+  }
+
   /** Checks a signed peer item against one card with no key (crypto objects spec, rule 359): `item` is the signed item as its receiver
    * opened it or its sender made it, and `card` a card the caller verified itself when it stored it. Nothing of the card's own signature
    * or its place on a line is checked here, and none of what a receiver checks at opening (rule 353): no floor, no grace, no `exp`. A
@@ -4073,6 +4119,14 @@ function pinnedArguments(pin: Pinned): TapeMap {
   return { first: pin.first, n: pin.n, line: pin.line, rotations: pin.rotations, identity: pin.identity, floor: pin.floor, epoch: pin.epoch };
 }
 
+function talkKeys(results: TapeMap): TalkKeys {
+  return { rotations: number(results.rotations), n: number(results.n), pk: bytes(results.pk), spk: bytes(results.spk), apk: bytes(results.apk) };
+}
+
+function talkCard(results: TapeMap): TalkCard {
+  return { account: bytes(results.account), ...talkKeys(results) };
+}
+
 /** A contact card (people spec, rule 55): what one person shows a contact. `to` is 32 zero bytes and `rev` 0 for an invite card. `name`
  * and `creature` are the writer's own word; a reader draws a creature it doesn't know as the hedgehog. */
 export interface ContactCard {
@@ -4424,6 +4478,13 @@ export class BundleChain extends Held {
       kid: bytes(results.kid),
       spk: bytes(results.spk),
     }));
+  }
+
+  /** Checks a talk card against this chain, its account's own (rule 376): the backend before it stores one, and the account's devices before
+   * they use the record it names (rule 374). `wrong_account`; `invalid_key`; `old_identity` for a card an identity a rotation replaced
+   * signed; `bad_signature`; `stale_card` for a card of another number of rotations than this chain holds. */
+  verifyOwnTalkCard(card: Uint8Array): Result<TalkCard> {
+    return result(callWith(this, "talk_card.verify_own", { card }), talkCard);
   }
 
   /** Checks a line against this chain, its account's own (rule 358): `held`, the whole line already held, from its statement 0, and
@@ -6916,6 +6977,41 @@ export class PlatformDevice extends Held {
   peerCard(input: { readonly chain: BundleChain; readonly epoch: number; readonly at: number }): Result<{ readonly card: Uint8Array }> {
     const args = { chain: chainOf(this, input.chain), epoch: input.epoch, at: input.at };
     return result(callOn(this, "device.peer_card", args), (results) => ({ card: bytes(results.card) }));
+  }
+
+  /** New talk keys of this account (rules 372 to 375), made in one act: two secrets drawn in the core, the vault record that keeps them, which
+   * no browser can read (its box is sealed to the current `talk-box` epoch), and the card the identity key signs for them. `n` counts from 1
+   * after each rotation, and `now` is the device's clock. The record, `id` at version 1 under the kind `talk`, is stored before the card is
+   * sent. Neither secret is given. `no_current_epoch` on a chain that lists no `talk-box` epoch yet, and `key_mismatch` for one this
+   * account's secrets don't give the key of. A native instance alone. */
+  makeTalk(input: { readonly chain: BundleChain; readonly n: number; readonly now: number }): Result<{
+    readonly id: string;
+    readonly envelope: Uint8Array;
+    readonly card: Uint8Array;
+    readonly keys: TalkKeys;
+  }> {
+    const args = { chain: chainOf(this, input.chain), n: input.n, now: input.now };
+    return result(callOn(this, "device.make_talk", args), (results) => ({
+      id: text(results.id),
+      envelope: bytes(results.envelope),
+      card: bytes(results.card),
+      keys: talkKeys(results),
+    }));
+  }
+
+  /** The public keys of a talk record the backend served (rule 373), derived from the secrets it holds, which stay in the core. `seen` is the
+   * highest version of the record the device met, or null. `openVaultItem`'s refusals, then the box's own. A record proves nothing by being
+   * there: a device uses one only when its account's card names the same number and the same three keys (rule 374). A native instance alone. */
+  openTalk(input: {
+    readonly chain: BundleChain;
+    readonly id: string;
+    readonly version: number;
+    readonly seen: number | null;
+    readonly envelope: Uint8Array;
+  }): Result<{ readonly keys: TalkKeys }> {
+    const seen = required(input, "seen", "the highest version of the record the device met, or null");
+    const args = { chain: chainOf(this, input.chain), id: input.id, version: input.version, seen, envelope: input.envelope };
+    return result(callOn(this, "device.open_talk", args), (results) => ({ keys: talkKeys(results) }));
   }
 
   /** The head a device-change statement asks for after the chain's last (rules 111 and 114), carrying it, signed with the identity key and

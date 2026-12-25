@@ -25,6 +25,7 @@ mod server;
 mod service;
 mod site;
 mod sso;
+mod talk;
 mod trace;
 mod view;
 mod web;
@@ -1065,6 +1066,12 @@ fn dispatch(operation: &str, args: Args<'_>, state: &mut State, random: &mut dyn
         }
         #[cfg(not(target_arch = "wasm32"))]
         "dev" | "device" if matches!(operation.split_once('.'), Some((_, "peer_card"))) => peers::device::card(family, args, state, random),
+        // a talk card on its account's own chain, and a contact's on a native instance (crypto objects rule 376)
+        "talk_card" => talk::dispatch(operation, args, state),
+        #[cfg(not(target_arch = "wasm32"))]
+        "dev" | "device" if matches!(operation.split_once('.'), Some((_, "make_talk" | "open_talk"))) => {
+            talk::device::dispatch(family, operation.split_once('.').map_or("", |(_, action)| action), args, state, random)
+        }
         "bundle" | "chain" | "request_proof" | "intent" | "activation_request" | "cancel" | "connection" | "approval" | "receipt" | "consent"
         | "transcendence" | "preapproval" | "host_proof" | "home_ticket" | "tunnel_proof" | "channel_proof" | "home_move" | "home_receipt"
         | "home_manifest" => chain::dispatch(operation, args, state),
@@ -1488,7 +1495,12 @@ mod tests {
                 "a peer item is signed and sealed by `activation.seal_peer_item` and opened by `activation.open_peer_item`: the scope `peers` is neither opened nor sealed here",
             ),
         );
-        for (scope, answer) in [("logins", &refused), ("peers", &peers)] {
+        // Nor is the epoch name `talk-box`, whose secrets open a talk record's box alone (rule 371).
+        let talk = (
+            Status::Misuse,
+            Tape::text("a talk record's box is sealed by `make_talk` and opened by `open_talk`: the epoch name `talk-box` is neither opened nor sealed here"),
+        );
+        for (scope, answer) in [("logins", &refused), ("peers", &peers), ("talk-box", &talk)] {
             let args = vec![
                 ("handle", device.clone()),
                 ("chain", chain.clone()),
@@ -2310,7 +2322,7 @@ mod tests {
         assert!(!matches!(&message, Tape::Text(text) if text.contains("no home")), "{message:?}");
     }
     /// The dispatcher's sources, read as text: `ops.rs` and each module it declares, by name.
-    const SOURCES: [(&str, &str); 28] = [
+    const SOURCES: [(&str, &str); 29] = [
         ("activation", include_str!("ops/activation.rs")),
         ("app_seal", include_str!("ops/app_seal.rs")),
         ("backup", include_str!("ops/backup.rs")),
@@ -2335,6 +2347,7 @@ mod tests {
         ("service", include_str!("ops/service.rs")),
         ("site", include_str!("ops/site.rs")),
         ("sso", include_str!("ops/sso.rs")),
+        ("talk", include_str!("ops/talk.rs")),
         ("trace", include_str!("ops/trace.rs")),
         ("view", include_str!("ops/view.rs")),
         ("web", include_str!("ops/web.rs")),

@@ -757,6 +757,13 @@ function moreLead(): string {
   return "More notes follow, so this page is not all of them. Next page: ";
 }
 
+/** The line that lists a further page of the notes, as whoever reads it runs it. */
+function nextList(ctx: SyloContext, topic: string | undefined, limit: number, page: number): string {
+  const paging = [...(limit === PAGE_SIZE ? [] : ["--limit", String(limit)]), "--page", String(page)];
+  const words = ["note", "list", ...(topic === undefined ? [] : ["--topic", topic.trim()]), ...paging];
+  return ctx.nextLine?.(words) ?? `sylo note list${topicFlag(topic)} ${paging.join(" ")}`;
+}
+
 async function listedPage(call: Call<SyloContext>, limit: number, offset: number): Promise<readonly Note[]> {
   return await call.ctx.store.notes.list({ limit, offset, leaveOutFaded: true });
 }
@@ -780,11 +787,10 @@ async function runList(flags: ListFlags, call: Call<SyloContext>): Promise<strin
   const lines = formatNotes(shown, days);
   if (shown.length < page.length) {
     // Long notes: the rest of the page is said to be there, with the call that shows the next one, so no note is passed over unseen.
-    const next = `sylo note list${topicFlag(flags.topic)} --limit 1 --page ${offset + shown.length + 1}`;
+    const next = nextList(call.ctx, flags.topic, 1, offset + shown.length + 1);
     lines.push(`Not shown: ${page.length - shown.length} more of this page, too long to fit here. The next one: ${next}`);
   } else if (found.length > flags.limit) {
-    const limit = flags.limit === PAGE_SIZE ? "" : ` --limit ${flags.limit}`;
-    lines.push(`${moreLead()}sylo note list${topicFlag(flags.topic)}${limit} --page ${flags.page + 1}`);
+    lines.push(`${moreLead()}${nextList(call.ctx, flags.topic, flags.limit, flags.page + 1)}`);
   }
   return [...lines, ...cutShort].join("\n");
 }

@@ -72,11 +72,12 @@ the core refuse it in what a rotation is told to drop.
   Also what rule 383 needs of a rotation: the secrets and the card made with the new root key and kept with it, and the record made from them once the
   head is stored. It raises the core's version (`CORE_VERSION`) from 4 to 5: builds at 4 exist that have no `make_talk`, so 4 tells nothing about
   chats.
-- **PR 7, the app:** the first epoch, the record and the card; two devices at once; an epoch that isn't the person's, shown as a reason to lock out,
-  once its own clock and an unknown KEM are ruled out (rule 371); a contact's card kept only once the pin stands at its count of rotations, and a held
-  card that has gone bad (rule 376); rule 383, stopped at every step. Before any of it, and before it shows a chat, it checks that this device's own
-  core is native and reports version 5 or above. Below that it adds no epoch, makes no record and no card, locks a device out as a build before this
-  change does (rule 383), and says to update. It doesn't ask what the other devices report (rule 371).
+- **PR 7, the app:** the first epoch, which looks first whether the name is listed, since `headAddingEpochs` adds one even then; the record and the
+  card; two devices at once; an epoch that isn't the person's, shown as a reason to lock out, once its own clock, an unknown KEM and a root key that
+  no longer gives the chain's current identity are ruled out (rule 371); a contact's card kept only once the pin stands at its count of rotations, and
+  a held card that has gone bad (rule 376); rule 383, stopped at every step. Before any of it, and before it shows a chat, it checks that this
+  device's own core is native and reports version 5 or above. Below that it adds no epoch, makes no record and no card, locks a device out as a build
+  before this change does (rule 383), and says to update. It doesn't ask what the other devices report (rule 371).
 - **PR 10, alerts:** the alert secret sealed for the phone's notification code (rule 374).
 - **Production doesn't turn lock-out on before the build that carries PR 7.** Until then a lock-out there leaves the person's chats waiting with no
   device that can end it. The release list of the lock-out switch gets this line with PR 7.

@@ -1342,3 +1342,110 @@ fn a_pairing_on_a_line_gives_its_head_only_with_the_set_statement_its_own_signer
     let stating = vec![("chain", after), ("held", Tape::Array(vec![ana.first.clone()])), ("statements", Tape::Array(vec![set])), ("now", Tape::Null)];
     assert_eq!(member(&ok(&backend, "peer_line.verify", stating), "n"), Tape::Int(1));
 }
+
+/// The members of a plain head after the chain's last, with the first epoch of `talk-box` beside what the account lists already.
+fn talk_members(phone: &Instance, device: &Tape, chain: &Tape) -> Tape {
+    let last = ok(phone, "chain.last", vec![("chain", chain.clone())]);
+    let entry = |(scope, from): (&str, i64)| {
+        let asked = vec![("handle", device.clone()), ("scope", Tape::text(scope)), ("epoch", Tape::Int(1)), ("from", Tape::Int(from))];
+        member(&ok(phone, "device.epoch_entry", asked), "entry")
+    };
+    let scopes = [("conversation", T0), ("core", T0), ("peers", T0), ("talk-box", T0 + 4), ("vault", T0)].map(entry).to_vec();
+    let Tape::Int(seq) = member(&last, "seq") else { panic!("a head's seq") };
+    map(vec![
+        ("seq", Tape::Int(seq.saturating_add(1))),
+        ("account", member(&last, "account")),
+        ("prev", member(&last, "head")),
+        ("at", Tape::Int(T0 + 4)),
+        ("devices", Tape::Array(vec![member(&ok(phone, "device.device_entry", vec![("handle", device.clone())]), "entry")])),
+        ("scopes", Tape::Array(scopes)),
+        ("ext", map(vec![("vault", Tape::Int(1))])),
+    ])
+}
+
+#[test]
+fn a_phone_makes_its_talk_keys_the_backend_checks_the_card_and_a_contacts_phone_takes_it() {
+    let (phone, backend, reader) = (instance("staging"), instance("production"), instance("staging"));
+    let keys = Platform::new(&["background", "biometric", "passcode"], 45);
+    let ana = person(&phone, &keys);
+    let device = || vec![("handle", ana.device.clone()), ("chain", ana.chain.clone())];
+    let vault = member(&ok(&phone, "device.sign_vault_head", [device(), vec![("from", Tape::Int(T0)), ("at", Tape::Int(T0 + 3))]].concat()), "head");
+    ok(&phone, "chain.extend", vec![("chain", ana.chain.clone()), ("head", vault.clone())]);
+    let making = |n: i64| [device(), vec![("n", Tape::Int(n)), ("now", Tape::Int(T0 + 9))]].concat();
+    assert_eq!(call(&phone, "device.make_talk", making(1)), (1, Tape::text("no_current_epoch")), "the name comes first");
+
+    let members = talk_members(&phone, &ana.device, &ana.chain);
+    let added = member(&ok(&phone, "device.sign_head", vec![("handle", ana.device.clone()), ("members", members)]), "head");
+    ok(&phone, "chain.extend", vec![("chain", ana.chain.clone()), ("head", added.clone())]);
+    let state = ok(&phone, "chain.line_state", vec![("chain", ana.chain.clone())]);
+    assert_eq!(member(&state, "seq"), Tape::Int(0), "the head moves no line");
+
+    let made = ok(&phone, "device.make_talk", making(1));
+    let Tape::Map(shown) = &made else { panic!("the keys made") };
+    assert_eq!(shown.keys().map(String::as_str).collect::<Vec<_>>(), ["apk", "card", "envelope", "id", "n", "pk", "rotations", "spk"], "neither secret");
+    let record = |id: &Tape, seen: Tape| {
+        [device(), vec![("id", id.clone()), ("version", Tape::Int(1)), ("seen", seen), ("envelope", member(&made, "envelope"))]].concat()
+    };
+    let id = member(&made, "id");
+    let opened = ok(&phone, "device.open_talk", record(&id, Tape::Null));
+    for name in ["rotations", "n", "pk", "spk", "apk"] {
+        assert_eq!(member(&opened, name), member(&made, name), "{name}");
+    }
+    assert_eq!(call(&phone, "device.open_talk", record(&id, Tape::Int(2))), (1, Tape::text("stale_item")));
+    // The vault's own calls list the record by its labels and give its box sealed; none writes one.
+    let kind = vec![("kind", Tape::text("talk"))];
+    let listed = member(&ok(&phone, "device.open_login_labels", [record(&id, Tape::Null), kind.clone()].concat()), "labels");
+    let Tape::Map(labels) = &listed else { panic!("labels") };
+    assert_eq!(labels.keys().map(String::as_str).collect::<Vec<_>>(), ["at", "item", "kind", "n", "rotations", "version"]);
+    let writing = [device(), kind, vec![("version", Tape::Int(1)), ("id", Tape::Null), ("contents", map(vec![])), ("now", Tape::Int(T0 + 9))]].concat();
+    assert_eq!(call(&phone, "device.seal_vault_item", writing).0, 2);
+
+    // The backend checks the card on the account's chain, and a contact's phone on its line.
+    let heads = Tape::Array(vec![ana.head.clone(), vault, added]);
+    let chain = member(&ok(&backend, "chain.open", vec![("heads", heads), ("pinned", Tape::Null)]), "handle");
+    let taken = ok(&backend, "talk_card.verify_own", vec![("chain", chain.clone()), ("card", member(&made, "card"))]);
+    assert_eq!((member(&taken, "account"), member(&taken, "pk")), (ana.account.clone(), member(&made, "pk")));
+    assert_eq!(call(&backend, "talk_card.verify_own", vec![("chain", chain), ("card", ana.card.clone())]), (1, Tape::text("wrong_type")));
+    let reading = |card: &Tape, held: Tape| {
+        vec![
+            ("contact", ana.account.clone()),
+            ("first", ana.first.clone()),
+            ("line", Tape::Array(vec![])),
+            ("pin", Tape::Null),
+            ("first_id", Tape::Null),
+            ("card", card.clone()),
+            ("held", held),
+        ]
+    };
+    let card = member(&made, "card");
+    let next = ok(&phone, "device.make_talk", making(2));
+    let twin = ok(&phone, "device.make_talk", making(2));
+    assert_eq!(member(&ok(&reader, "talk_card.verify", reading(&card, Tape::Null)), "spk"), member(&made, "spk"));
+    assert_eq!(member(&ok(&reader, "talk_card.verify", reading(&member(&next, "card"), card.clone())), "n"), Tape::Int(2));
+    assert_eq!(call(&reader, "talk_card.verify", reading(&card, member(&next, "card"))), (1, Tape::text("stale_card")));
+    assert_eq!(call(&reader, "talk_card.verify", reading(&member(&twin, "card"), member(&next, "card"))), (1, Tape::text("card_conflict")));
+    // What a reader has or lacks is always said: a forgotten held card would let an older one pass.
+    for left_out in ["pin", "first", "first_id", "held"] {
+        let args: Vec<(&str, Tape)> = reading(&card, Tape::Null).into_iter().filter(|(name, _)| *name != left_out).collect();
+        assert_eq!(call(&reader, "talk_card.verify", args), (2, Tape::Text(format!("argument `{left_out}` is missing"))));
+    }
+
+    // No rotation drops the name on a caller's word.
+    let dropping = |scopes: Vec<Tape>, epochs: Vec<Tape>| {
+        let asked = vec![
+            ("now", Tape::Int(T0 + 10)),
+            ("authority", Tape::text("biometric")),
+            ("words", Tape::Null),
+            ("wrap", Tape::Null),
+            ("newWords", Tape::Bool(false)),
+            ("dropScopes", Tape::Array(scopes)),
+            ("dropEpochs", Tape::Array(epochs)),
+            ("line", Tape::Array(vec![ana.first.clone()])),
+        ];
+        call(&phone, "device.rotate_begin", [device(), asked].concat())
+    };
+    let refused = (2, Tape::text("no rotation drops the epoch name `talk-box` or an epoch of it: the chats of its time need them"));
+    assert_eq!(dropping(vec![Tape::text("talk-box")], vec![]), refused);
+    assert_eq!(dropping(vec![], vec![map(vec![("scope", Tape::text("talk-box")), ("epoch", Tape::Int(1))])]), refused);
+    assert_eq!(dropping(vec![], vec![]).0, 0);
+}

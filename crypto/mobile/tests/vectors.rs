@@ -6,7 +6,8 @@ use std::collections::BTreeMap;
 use std::error::Error;
 
 use sylo_crypto_core::vectors::{
-    BACKEND_API, CRYPTO_OBJECTS, CRYPTO_OBJECTS_LOCK, CRYPTO_OBJECTS_MADE, CRYPTO_OBJECTS_PEERS, CRYPTO_OBJECTS_ROTATE, CRYPTO_OBJECTS_SERVER, PEOPLE,
+    BACKEND_API, CRYPTO_OBJECTS, CRYPTO_OBJECTS_LOCK, CRYPTO_OBJECTS_MADE, CRYPTO_OBJECTS_PEERS, CRYPTO_OBJECTS_ROTATE, CRYPTO_OBJECTS_SERVER,
+    CRYPTO_OBJECTS_TALK, PEOPLE,
 };
 use sylo_crypto_mobile::Instance;
 use sylo_crypto_wasm::tape::{self, Tape};
@@ -23,6 +24,7 @@ const CRYPTO_OBJECTS_ROTATE_V1: &str = include_str!("../../../docs/specs/crypto-
 const CRYPTO_OBJECTS_PEERS_V1: &str = include_str!("../../../docs/specs/crypto-objects-peers/v1.vectors.json");
 const CRYPTO_OBJECTS_MADE_V1: &str = include_str!("../../../docs/specs/crypto-objects-made/v1.vectors.json");
 const CRYPTO_OBJECTS_SERVER_V1: &str = include_str!("../../../docs/specs/crypto-objects-server/v1.vectors.json");
+const CRYPTO_OBJECTS_TALK_V1: &str = include_str!("../../../docs/specs/crypto-objects-talk/v1.vectors.json");
 const BACKEND_API_V1: &str = include_str!("../../../docs/specs/backend-api/v1.vectors.json");
 const PEOPLE_V1: &str = include_str!("../../../docs/specs/people/v1.vectors.json");
 
@@ -121,6 +123,14 @@ fn crypto_objects_server_v1_vectors_pass_through_the_mobile_binding() -> Result<
 }
 
 #[test]
+fn crypto_objects_talk_v1_vectors_pass_through_the_mobile_binding() -> Result<(), Box<dyn Error>> {
+    let file = ours(parse(CRYPTO_OBJECTS_TALK_V1, "crypto-objects-talk", 1)?, &CRYPTO_OBJECTS_TALK);
+    let instance = runner()?;
+    run(&file, |case| check(&instance, "crypto-objects-talk", case))?;
+    Ok(())
+}
+
+#[test]
 fn crypto_objects_peers_v1_vectors_pass_through_the_mobile_binding() -> Result<(), Box<dyn Error>> {
     let file = ours(parse(CRYPTO_OBJECTS_PEERS_V1, "crypto-objects-peers", 1)?, &CRYPTO_OBJECTS_PEERS);
     let instance = runner()?;
@@ -168,6 +178,7 @@ fn this_runner_claims_exactly_what_it_runs() {
     assert_eq!(coverage::claimed(&claims, "core (mobile binding)", "crypto-objects-peers"), runs(&CRYPTO_OBJECTS_PEERS));
     assert_eq!(coverage::claimed(&claims, "core (mobile binding)", "crypto-objects-made"), runs(&CRYPTO_OBJECTS_MADE));
     assert_eq!(coverage::claimed(&claims, "core (mobile binding)", "crypto-objects-server"), runs(&CRYPTO_OBJECTS_SERVER));
+    assert_eq!(coverage::claimed(&claims, "core (mobile binding)", "crypto-objects-talk"), runs(&CRYPTO_OBJECTS_TALK));
     assert_eq!(coverage::claimed(&claims, "core (mobile binding)", "backend-api"), runs(&BACKEND_API));
     assert_eq!(coverage::claimed(&claims, "core (mobile binding)", "people"), runs(&PEOPLE));
 }

@@ -17,7 +17,7 @@ use zeroize::Zeroizing;
 use crate::bip39;
 use crate::cbor::{self, MAX_INT, Map, Value};
 use crate::chain::Chain;
-use crate::check::{PEERS_SCOPE, ScopeEpoch, bytes_of, check_ext, invalid, is_bytes, is_bytes_in, is_int, is_time, members};
+use crate::check::{PEERS_SCOPE, ScopeEpoch, TALK_BOX, bytes_of, check_ext, invalid, is_bytes, is_bytes_in, is_int, is_time, members};
 use crate::ed25519::{self, Seed};
 use crate::error::{Code, Result};
 use crate::es256;
@@ -524,9 +524,9 @@ pub struct Plan<'a> {
     pub authority: Authority,
     /// The words.
     pub words: Words<'a>,
-    /// The scopes the rotation drops whole (rule 62).
+    /// The scopes the rotation drops whole (rule 62): never `talk-box` (rule 371).
     pub drop_scopes: &'a [&'a str],
-    /// The old epochs the rotation drops (rule 62).
+    /// The old epochs the rotation drops (rule 62): none of `talk-box` (rule 371).
     pub drop_epochs: &'a [ScopeEpoch],
 }
 
@@ -682,7 +682,8 @@ fn turned(old: &Root, new: &Root, chain: &Chain, plan: &Plan<'_>) -> Result<(Vec
 /// [`Code::HomeMismatch`] while the last head names another device as the home; [`Code::UnknownKey`] for a `biometric` signer the chain
 /// doesn't trust; [`Code::StatementMissing`] for words that are no authority on this chain, or a rotation that would leave words opening
 /// nothing; rule 90's codes for typed words that don't open the wrap; [`Code::InvalidObject`] for an entry, a time or an epoch out of range,
-/// a web entry, or a head that would list more than 1024 epoch entries.
+/// a web entry, or a head that would list more than 1024 epoch entries; [`Code::Internal`] for a plan that drops `talk-box` or an epoch of
+/// it, which no device does (rule 371).
 pub fn begin(old: &Root, chain: &Chain, own: &Value, plan: &Plan<'_>, random: &mut dyn Random) -> Result<Pending> {
     begin_on(old, chain, own, plan, None, random)
 }
@@ -700,7 +701,15 @@ pub fn begin_on_line<L: AsRef<[u8]>>(old: &Root, chain: &Chain, own: &Value, pla
     begin_on(old, chain, own, plan, Some(line::tip_of(chain, line)?), random)
 }
 
+/// Refuses a plan that drops `talk-box` or an epoch of it (rule 371): the backend's counts say nothing of what is sealed to the name, so a
+/// caller that goes by them would drop an epoch the person's talk records still need. [`turned`] alone drops one, as step 4 drops any entry.
+fn keeps_talk_box(plan: &Plan<'_>) -> Result<()> {
+    let drops = plan.drop_scopes.contains(&TALK_BOX) || plan.drop_epochs.iter().any(|dropped| dropped.scope == TALK_BOX);
+    if drops { Err(Code::Internal) } else { Ok(()) }
+}
+
 fn begin_on(old: &Root, chain: &Chain, own: &Value, plan: &Plan<'_>, tip: Option<Statement>, random: &mut dyn Random) -> Result<Pending> {
+    keeps_talk_box(plan)?;
     if old.identity()?.public()? != *chain.identity() {
         return Err(Code::KeyMismatch);
     }

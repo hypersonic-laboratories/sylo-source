@@ -5,7 +5,7 @@
 use sylo_crypto_core::bip39;
 use sylo_crypto_core::cbor::Value;
 #[cfg(not(target_arch = "wasm32"))]
-use sylo_crypto_core::check::ScopeEpoch;
+use sylo_crypto_core::check::{ScopeEpoch, TALK_BOX};
 #[cfg(not(target_arch = "wasm32"))]
 use sylo_crypto_core::keys::recovery_signing;
 use sylo_crypto_core::object::{Marker, ObjectType, Role};
@@ -98,6 +98,10 @@ fn rotate_begin(args: Args<'_>, state: &mut State, random: &mut dyn Random) -> R
             Ok(ScopeEpoch { scope: String::from(entry.text("scope")?), epoch })
         })
         .collect::<Result<Vec<_>, Fault>>()?;
+    // The core refuses these too (crypto objects rule 371); here the caller is told which mistake it made.
+    if drop_scopes.contains(&TALK_BOX) || drop_epochs.iter().any(|epoch| epoch.scope == TALK_BOX) {
+        return Err(misuse("no rotation drops the epoch name `talk-box` or an epoch of it: the chats of its time need them"));
+    }
     let plan = Plan { now: args.uint("now")?, authority, words, drop_scopes: &drop_scopes, drop_epochs: &drop_epochs };
     // On an account that has a line, `line` is the whole line as the backend serves it, checked against the chain before anything is
     // made: the rotation then makes its handoff and its new card.

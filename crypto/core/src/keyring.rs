@@ -18,6 +18,7 @@ use crate::peers;
 use crate::pod;
 use crate::random::Random;
 use crate::recording::{self, CutPart};
+use crate::root::own_calls_only;
 use crate::secret::Secret;
 use crate::unlock_log::{self, Event};
 
@@ -575,9 +576,10 @@ impl Keyring {
 
 /// Rule 301: a pod copy's scope `logins` is opened and sealed by `seal_pod_fill` alone, so no general read, write or re-wrap serves it, and the
 /// copy's plaintext reaches no caller. Rules 344 and 345: nothing is stored sealed to `peers`, whose recipient's authentication key is never
-/// used, so a peer item is made and opened by `seal_peer_item` and `open_peer_item` alone, with every check of rules 352 and 353.
+/// used, so a peer item is made and opened by `seal_peer_item` and `open_peer_item` alone, with every check of rules 352 and 353. Rule 371:
+/// a person's Sylo never holds a secret of `talk-box`.
 fn refuse_pod(scope: &str) -> Result<()> {
-    if scope == pod::SCOPE || scope == PEERS_SCOPE { Err(Code::Internal) } else { Ok(()) }
+    if own_calls_only(scope) { Err(Code::Internal) } else { Ok(()) }
 }
 
 /// The pinned last head's entry for a held secret's epoch, when it lists one with the same key id.

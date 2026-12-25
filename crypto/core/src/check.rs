@@ -179,6 +179,10 @@ pub const SCOPES: [&str; 9] = ["core", "conversation", "connectors", "files", "p
 /// The scope whose epochs' keys another account seals to and the person's own Sylo signs with (rule 344): named by a sub-intent alone.
 pub const PEERS_SCOPE: &str = "peers";
 
+/// The epoch name the inner box of a talk record is sealed to (rule 371): one a bundle head lists and links, and no scope. It is left out of
+/// [`SCOPES`] so that everything else that names one, an intent, a receipt, a scope-keys object or a log entry's items, refuses it.
+pub const TALK_BOX: &str = "talk-box";
+
 /// The prefix of a routine's own scope.
 pub const ROUTINE_PREFIX: &str = "routine:";
 

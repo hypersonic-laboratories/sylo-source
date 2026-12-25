@@ -236,8 +236,14 @@ pub enum Code {
     /// Another line statement 0 than the pin names, another statement at the number it names, a pin that says of its statement what the
     /// statement doesn't, or a pin that names another of either than the pin held (rules 349 and 350).
     ContactMismatch,
-    /// A card of a lower epoch than the pinned one, under the same identity (rule 350).
+    /// A card of a lower epoch than the pinned one, under the same identity (rule 350); a talk card older than the one the reader holds, or
+    /// of another count of rotations than the chain's or the line's (rule 376).
     StaleCard,
+    /// A talk card with the number of the one the reader holds and other bytes (rule 376).
+    CardConflict,
+    /// The talk card the reader itself holds of a contact doesn't decode, or isn't that contact's, while the line and the card served passed
+    /// (rule 376).
+    HeldBroken,
     /// A contact pin signed before a rotation of the reader's own account, or behind the one the reader holds (rule 349).
     StalePin,
     /// No statement 0 served, a line that doesn't go on from number 1, or one that doesn't reach the pinned statement (rule 350); no
@@ -404,6 +410,8 @@ impl Code {
             Self::ItemMismatch => "item_mismatch",
             Self::ContactMismatch => "contact_mismatch",
             Self::StaleCard => "stale_card",
+            Self::CardConflict => "card_conflict",
+            Self::HeldBroken => "held_broken",
             Self::StalePin => "stale_pin",
             Self::StaleLine => "stale_line",
             Self::LineBroken => "line_broken",
@@ -429,7 +437,7 @@ impl Code {
     }
 
     /// Every code, in the order of the enum: the specs' tables, then [`Code::Internal`].
-    pub const ALL: [Self; 127] = [
+    pub const ALL: [Self; 129] = [
         Self::TooLarge,
         Self::Malformed,
         Self::NonCanonical,
@@ -536,6 +544,8 @@ impl Code {
         Self::ItemMismatch,
         Self::ContactMismatch,
         Self::StaleCard,
+        Self::CardConflict,
+        Self::HeldBroken,
         Self::StalePin,
         Self::StaleLine,
         Self::LineBroken,

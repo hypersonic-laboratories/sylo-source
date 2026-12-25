@@ -13,6 +13,7 @@ use sylo_crypto_core::pod;
 use sylo_crypto_core::random::Random;
 use sylo_crypto_core::root::{EpochPlan, HeldLogins, Holder, Root};
 use sylo_crypto_core::server::ActivationTarget;
+use sylo_crypto_core::talk;
 use sylo_crypto_core::vault_items::{self, Record, ServedLogin};
 
 use sylo_crypto_core::object::Device;
@@ -60,7 +61,8 @@ pub(super) fn pod_stays() -> Fault {
 }
 
 /// Refuses the scopes no general open, seal or re-wrap serves: `logins` (rule 301) and `peers`, to which nothing is stored sealed and whose
-/// items are signed, sealed and opened by their own calls alone, with every check of rules 352 and 353 (rules 344 and 345).
+/// items are signed, sealed and opened by their own calls alone, with every check of rules 352 and 353 (rules 344 and 345); and the epoch name
+/// `talk-box`, no scope, whose secrets open the box of a talk record and nothing else (rule 371).
 pub(super) fn own_calls_only(scope: &str) -> Result<(), Fault> {
     if scope == pod::SCOPE {
         return Err(pod_stays());
@@ -68,6 +70,11 @@ pub(super) fn own_calls_only(scope: &str) -> Result<(), Fault> {
     if scope == sylo_crypto_core::check::PEERS_SCOPE {
         return Err(misuse(
             "a peer item is signed and sealed by `activation.seal_peer_item` and opened by `activation.open_peer_item`: the scope `peers` is neither opened nor sealed here",
+        ));
+    }
+    if scope == sylo_crypto_core::check::TALK_BOX {
+        return Err(misuse(
+            "a talk record's box is sealed by `make_talk` and opened by `open_talk`: the epoch name `talk-box` is neither opened nor sealed here",
         ));
     }
     Ok(())
@@ -239,6 +246,9 @@ fn run(family: &str, action: &str, args: Args<'_>, state: &State, random: &mut d
         "seal_vault_item" => {
             if args.text("kind")? == otp::KIND {
                 return Err(misuse("a seed is sealed from its key URI or key with `seal_otp`, so its secret never passes through here"));
+            }
+            if args.text("kind")? == talk::KIND {
+                return Err(misuse("a talk record is made with its secrets and its card by `make_talk`, and by nothing else"));
             }
             let chain = vault_chain(args, state)?;
             let id = match args.optional_text("id")? {

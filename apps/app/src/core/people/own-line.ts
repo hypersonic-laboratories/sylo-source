@@ -540,8 +540,8 @@ export function forgetSignedFirstForTests(): void {
 
 /**
  * Whether every full device's core knows `peers` (rule 357), by what each registered: `network` when the backend didn't say. Asked before
- * the first `peers` epoch is added as well as before the first statement, since a core that predates the scope refuses a head that lists
- * it, and no device may be kept out of its own account by another's update.
+ * the first `peers` epoch is added as well as before the first statement: the card made with that epoch needs the line (the edge-to-backend
+ * API spec, rule 203). An older core refuses no head for the scope's name (rule 64).
  */
 async function coresKnow(input: PublishInput): Promise<true | "network" | "cores"> {
   const registered = await input.routes.registrations();

@@ -703,7 +703,7 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
     const opened = crypto.openChain({ heads: [...input.heads], pinned: null });
     if (!opened.ok) {
       // the account's own chain, which this build's core can't follow (a head with a critical extension it predates): update-required
-      noteChainRefusal(opened.code, { core: crypto.coreVersion, heads: input.heads });
+      noteChainRefusal(opened.code);
       return refused(opened.code);
     }
     let holder: Keyholder;
@@ -1945,7 +1945,7 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
       const opened = this.#crypto.openChain({ heads: [...heads], pinned: { account: last.account, seq: last.seq, head: last.head } });
       if (!opened.ok) {
         // a newer head another device wrote that this build's core predates: nothing is kept, and the app says to update
-        noteChainRefusal(opened.code, { core: this.#crypto.coreVersion, heads });
+        noteChainRefusal(opened.code);
         return false;
       }
       await this.#keepHeads(heads);
@@ -4593,7 +4593,7 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
     if (this.#chain === undefined) {
       const opened = this.#crypto.openChain({ heads: [...this.#heads], pinned: null });
       if (!opened.ok) {
-        noteChainRefusal(opened.code, { core: this.#crypto.coreVersion, heads: this.#heads });
+        noteChainRefusal(opened.code);
         throw new DeviceUnavailable(`the crypto core refused this device's own chain: ${opened.code}`);
       }
       this.#chain = opened.chain;

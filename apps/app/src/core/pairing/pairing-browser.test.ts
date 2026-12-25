@@ -212,6 +212,17 @@ function expectNothingKept(w: World): void {
 }
 
 describe("a browser logs in through a phone signed in", () => {
+  it("is granted no epoch of talk-box, which the phone's head lists (crypto objects rules 116 and 371)", async () => {
+    const w = await world();
+    const added = w.phone.headAddingEpochs(["talk-box"]);
+    await added?.keep();
+    w.relay.heads.push(added?.head ?? new Uint8Array());
+    await browserShows(w);
+    await loggedIn(w);
+    const scopes = keptGrant(w).object.scopes as readonly { readonly scope: string }[];
+    expect(scopes.map((entry) => entry.scope)).toEqual(["connectors", "conversation", "core", "files"]);
+  });
+
   it("shows its code; the phone types it, sees a browser asking in its own words with My computer already chosen, approves with one tap and no Face ID; it connects", async () => {
     const w = await world();
     const code = await browserShows(w);

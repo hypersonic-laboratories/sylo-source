@@ -12,6 +12,7 @@ import cryptoObjectsMade from "../../../docs/specs/crypto-objects-made/v1.vector
 import cryptoObjectsPeers from "../../../docs/specs/crypto-objects-peers/v1.vectors.json";
 import cryptoObjectsRotate from "../../../docs/specs/crypto-objects-rotate/v1.vectors.json";
 import cryptoObjectsServer from "../../../docs/specs/crypto-objects-server/v1.vectors.json";
+import cryptoObjectsTalk from "../../../docs/specs/crypto-objects-talk/v1.vectors.json";
 import { OPERATIONS } from "./operations.ts";
 
 /** How a run went: the cases that passed, and each failure by case id. */
@@ -103,6 +104,7 @@ export function runVectors(): Report {
     ["crypto-objects-peers", cryptoObjectsPeers],
     ["crypto-objects-made", cryptoObjectsMade],
     ["crypto-objects-server", cryptoObjectsServer],
+    ["crypto-objects-talk", cryptoObjectsTalk],
     ["backend-api", backendApi],
   ] as const) {
     const ours: readonly string[] = OPERATIONS[spec];

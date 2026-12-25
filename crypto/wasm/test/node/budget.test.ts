@@ -182,8 +182,13 @@ const KIB = 1024;
 // same local build to 1642699 bytes raw (1604.2 KiB, 2.6 KiB more) and 583048 gzipped (569.4 KiB, 0.9 KiB more). The raw line is raised by 2 KiB,
 // to keep the margin a CI build has landed over a local one. CI's build gzips to 588889 bytes by this test, 89 over the old line, so the gzip line
 // is raised by 2 KiB.
-const RELEASE_RAW = 1608 * KIB;
-const RELEASE_GZIP = 577 * KIB;
+// The check of an account's own talk card, which the backend makes before it stores one, and the vault kind `talk`, which every reader of the
+// vault decodes (crypto objects rules 371 to 376), take the same local build from 1642699 bytes raw to 1648609 (1610.0 KiB, 5.8 KiB more) and
+// from 588871 to 590403 gzipped by this test (576.6 KiB, 1.5 KiB more). Making the keys, opening a record and checking a contact's card stay
+// out: a native instance alone does them. The raw line is raised by 5 KiB and the gzip line by 2 KiB, to keep the margin a CI build has
+// landed over a local one.
+const RELEASE_RAW = 1613 * KIB;
+const RELEASE_GZIP = 579 * KIB;
 // Every instance starts with its stack (128 KiB, tools/ci/rust.sh) and the module's data, the public suffix list's 150 KB of rules among it;
 // one per person's object, so this counts per person. The module's data, the Hub reader's included, crossed a 64 KiB page: 384 to 448 KiB.
 const INSTANCE_START = 448 * KIB;

@@ -31,11 +31,11 @@ use crate::test_support::{Counter, T0, plans};
 use crate::verify;
 
 const PHONE: [Role; 3] = [Role::Background, Role::Biometric, Role::Passcode];
-const ENTROPY: [u8; 32] = [0x5a; 32];
+pub(crate) const ENTROPY: [u8; 32] = [0x5a; 32];
 
 /// A device and the keys its platform holds for it.
-struct Phone {
-    device: PlatformDevice,
+pub(crate) struct Phone {
+    pub(crate) device: PlatformDevice,
     keys: Vec<(Role, P256Key)>,
 }
 
@@ -51,7 +51,7 @@ fn der_integer(value: &[u8]) -> Vec<u8> {
     out
 }
 
-fn verified(heads: &[Vec<u8>]) -> Chain {
+pub(crate) fn verified(heads: &[Vec<u8>]) -> Chain {
     Chain::verify(heads, Verifier::Production, None).unwrap()
 }
 
@@ -142,21 +142,21 @@ impl Phone {
 }
 
 /// An account with a line: its phone, its heads, and its line so far.
-struct Lined {
-    phone: Phone,
-    heads: Vec<Vec<u8>>,
-    line: Vec<Vec<u8>>,
+pub(crate) struct Lined {
+    pub(crate) phone: Phone,
+    pub(crate) heads: Vec<Vec<u8>>,
+    pub(crate) line: Vec<Vec<u8>>,
 }
 
 impl Lined {
     /// A new account whose phone published its first statement.
-    fn new(random: &mut dyn Random) -> Self {
+    pub(crate) fn new(random: &mut dyn Random) -> Self {
         let (phone, heads) = Phone::new(random);
         let first = phone.statement(&line::first_members(&verified(&heads), T0 + 1, None).unwrap());
         Self { phone, heads, line: vec![first] }
     }
 
-    fn chain(&self) -> Chain {
+    pub(crate) fn chain(&self) -> Chain {
         verified(&self.heads)
     }
 
@@ -165,7 +165,7 @@ impl Lined {
     }
 
     /// Commits recovery words in a head held back until the phone's `biometric` key has signed its `set` statement.
-    fn commit_words(&mut self, random: &mut dyn Random) {
+    pub(crate) fn commit_words(&mut self, random: &mut dyn Random) {
         let chain = self.chain();
         let members = self.phone.committing(&chain, T0 + 2, random);
         let act = self.phone.device.sign_head_on_line(&members, &chain, &self.line, T0 + 2, random).unwrap();
@@ -176,11 +176,11 @@ impl Lined {
     }
 }
 
-fn plan(now: u64, authority: Authority, words: Words<'_>) -> Plan<'_> {
+pub(crate) fn plan(now: u64, authority: Authority, words: Words<'_>) -> Plan<'_> {
     Plan { now, authority, words, drop_scopes: &[], drop_epochs: &[] }
 }
 
-fn pinned_at(first: &[u8], statement: &[u8], epoch: u32) -> Pinned {
+pub(crate) fn pinned_at(first: &[u8], statement: &[u8], epoch: u32) -> Pinned {
     let (first, statement) = (Statement::decode(first).unwrap(), Statement::decode(statement).unwrap());
     let says = &statement.stated;
     Pinned { first: first.id, n: statement.n, line: statement.id, rotations: says.rotations, identity: says.identity, floor: says.floor, epoch }

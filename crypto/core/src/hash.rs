@@ -154,6 +154,12 @@ pub enum Tag {
     PeerSign,
     /// How a line statement names a head without giving its id (rule 356).
     PeerLineHead,
+    /// The talk recipient's secret from the talk secret (rule 372).
+    TalkSeal,
+    /// The talk signing key's seed from the talk secret (rule 372).
+    TalkSign,
+    /// The alert recipient's secret from the alert secret (rule 372).
+    TalkAlert,
 }
 
 impl Tag {
@@ -221,6 +227,9 @@ impl Tag {
             Self::RotatePop => "sylo/v1/rotate-pop",
             Self::PeerSign => "sylo/v1/peer-sign",
             Self::PeerLineHead => "sylo/v1/peer-line-head",
+            Self::TalkSeal => "sylo/v1/talk-seal",
+            Self::TalkSign => "sylo/v1/talk-sign",
+            Self::TalkAlert => "sylo/v1/talk-alert",
         }
     }
 }

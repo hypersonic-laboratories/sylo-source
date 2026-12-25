@@ -13,7 +13,7 @@ use zeroize::Zeroizing;
 use crate::bip39;
 use crate::cbor::{self, Map, Value};
 use crate::chain::Chain;
-use crate::check::{self, PEERS_SCOPE, ScopeEpoch};
+use crate::check::{self, PEERS_SCOPE, ScopeEpoch, TALK_BOX};
 use crate::ed25519::Seed;
 use crate::envelope::{self, Authentication, Header, Opened};
 use crate::error::{Code, Result};
@@ -941,6 +941,21 @@ impl Root {
         Ok(secret)
     }
 
+    /// The secret a device reads what is sealed to `entry`'s epoch with (rule 292): derived from this ARK, or reached through a rotation's link,
+    /// and the entry's either way. An epoch whose key this ARK's own secret doesn't give is one the device holds no secret of.
+    ///
+    /// # Errors
+    /// [`Code::WrongRecipient`] for such an epoch, or one no link reaches; [`Code::KeyMismatch`] for a link that opens to a secret that isn't
+    /// the entry's.
+    pub(crate) fn reading_secret(&self, chain: &Chain, entry: &EpochEntry) -> Result<Secret<32>> {
+        let secret = self.epoch_secret(chain, &entry.scope, entry.epoch)?;
+        let linked = chain.rotation_epoch(&entry.scope).is_some_and(|rotation| entry.epoch < rotation);
+        match check_secret(entry, &secret) {
+            Err(Code::KeyMismatch) if !linked => Err(Code::WrongRecipient),
+            checked => checked.map(|()| secret),
+        }
+    }
+
     /// The secret of `scope`'s epoch `epoch`, derived here and checked against the chain's last head's entry: what a phone's notice keys hold
     /// ([`crate::notice_keys`]).
     ///
@@ -981,8 +996,8 @@ impl Root {
     /// checked against the chain's last head, sealed to the activation key object `activation` with the context naming the home receipt.
     ///
     /// # Errors
-    /// Rule 48's codes for the activation key; [`Code::ScopeNotGranted`] for no scope epoch, or one of `peers`; [`Code::KeyMismatch`] for one the last head
-    /// doesn't list or whose secret isn't its entry; then as [`envelope::seal`].
+    /// Rule 48's codes for the activation key; [`Code::ScopeNotGranted`] for no scope epoch, or one of `peers` or `talk-box`;
+    /// [`Code::KeyMismatch`] for one the last head doesn't list or whose secret isn't its entry; then as [`envelope::seal`].
     pub fn seal_home_release(
         &self,
         chain: &Chain,
@@ -992,7 +1007,8 @@ impl Root {
         random: &mut dyn Random,
     ) -> Result<Vec<u8>> {
         let key = ActivationKey::from_decoded(&object::decode(ObjectType::ActivationKey, activation)?)?;
-        if scopes.is_empty() || scopes.iter().any(|scope| scope.scope == PEERS_SCOPE) {
+        // `talk-box` is for the person's full devices alone (rule 371): no intent names it, and no release holds it whatever the caller asks.
+        if scopes.is_empty() || scopes.iter().any(|scope| scope.scope == PEERS_SCOPE || scope.scope == TALK_BOX) {
             return Err(Code::ScopeNotGranted);
         }
         let data_key = self.data_key()?;
@@ -1036,12 +1052,11 @@ impl Root {
     /// key id (backend API spec, rule 32), the context the device expects, requiring authentication, or not for an Unlock Log entry.
     ///
     /// # Errors
-    /// [`Code::Internal`] for an unauthenticated read of anything but a log entry ([`Root::reads_unauthenticated`]), and for the scope `logins`,
-    /// whose copies open only inside `seal_pod_fill` (rule 301); rule 48's codes;
+    /// [`Code::Internal`] for an unauthenticated read of anything but a log entry ([`Root::reads_unauthenticated`]), and for a name with
+    /// calls of its own (`own_calls_only`); rule 48's codes;
     /// [`Code::WrongRecipient`]; then the crypto objects spec's rule 41.
     pub fn open(&self, chain: &Chain, scope: &str, ctx: &Map, envelope: &[u8], authentication: Authentication) -> Result<Opened> {
-        // Nor `peers`: nothing is stored sealed to it, and a peer item opens only with rule 353's checks (rule 344).
-        if (authentication == Authentication::Optional && !Self::reads_unauthenticated(ctx)) || scope == pod::SCOPE || scope == PEERS_SCOPE {
+        if (authentication == Authentication::Optional && !Self::reads_unauthenticated(ctx)) || own_calls_only(scope) {
             return Err(Code::Internal);
         }
         let header = Header::decode(envelope)?;
@@ -1057,11 +1072,10 @@ impl Root {
     /// the chain's last head lists for `scope` with the key id the part's header names.
     ///
     /// # Errors
-    /// [`Code::Internal`] for the scopes `logins` and `peers`, which the general calls open nothing of (rules 301 and 344); rule 173's
-    /// steps 1 and 2; [`Code::WrongRecipient`] for a key id no listed epoch of `scope` has; [`Code::InvalidObject`] for a call that
-    /// isn't id text; then the rest of rule 173.
+    /// [`Code::Internal`] for a name with calls of its own (`own_calls_only`); rule 173's steps 1 and 2; [`Code::WrongRecipient`] for a
+    /// key id no listed epoch of `scope` has; [`Code::InvalidObject`] for a call that isn't id text; then the rest of rule 173.
     pub fn open_part(&self, chain: &Chain, scope: &str, call: &str, part: &[u8]) -> Result<recording::OpenedPart> {
-        if scope == pod::SCOPE || scope == PEERS_SCOPE {
+        if own_calls_only(scope) {
             return Err(Code::Internal);
         }
         let (kem, kid) = recording::recipient_of(part)?;
@@ -1132,11 +1146,9 @@ impl Root {
     /// Seals `plaintext` authenticated to the scope's current epoch, as a device writes a record or blob.
     ///
     /// # Errors
-    /// [`Code::Internal`] for the scope `logins`, whose copies only `seal_pod_login` makes (rule 300); as [`current_epoch`], then as
-    /// [`envelope::seal`].
+    /// [`Code::Internal`] for a name with calls of its own (`own_calls_only`); as [`current_epoch`], then as [`envelope::seal`].
     pub fn seal(&self, chain: &Chain, scope: &str, ctx: &Map, plaintext: &[u8], now: u64, random: &mut dyn Random) -> Result<Vec<u8>> {
-        // Nor `peers`, whose recipient's authentication key is never used (rule 345).
-        if scope == pod::SCOPE || scope == PEERS_SCOPE {
+        if own_calls_only(scope) {
             return Err(Code::Internal);
         }
         let entry = current_epoch(chain, scope, now)?;
@@ -1144,6 +1156,14 @@ impl Root {
         let recipient = Recipient::derive(entry.kem.into(), secret.expose())?;
         envelope::seal(entry.kem.into(), &entry.pk, ctx, plaintext, Some(recipient.auth_key()), random)
     }
+}
+
+/// Whether a name's epochs open and seal through their own calls alone, so the general ones refuse it: `logins`, whose copies only
+/// `seal_pod_login` makes and only `seal_pod_fill` opens (rules 300 and 301); `peers`, to which nothing is stored sealed and whose
+/// recipient's authentication key is never used (rules 344 and 345); and `talk-box`, which holds a talk record's box and nothing else (rule
+/// 371), made and opened in [`crate::talk`].
+pub(crate) fn own_calls_only(scope: &str) -> bool {
+    scope == pod::SCOPE || scope == PEERS_SCOPE || scope == TALK_BOX
 }
 
 /// An older epoch no link reaches has no secret this ARK gives: for a caller that checks a secret against its entry, a mismatch. Any

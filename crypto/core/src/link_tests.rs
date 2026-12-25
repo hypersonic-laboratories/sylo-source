@@ -10,7 +10,7 @@ use alloc::vec::Vec;
 
 use crate::cbor::{Map, Value};
 use crate::chain::{Chain, Verifier};
-use crate::check::ScopeEpoch;
+use crate::check::{ScopeEpoch, TALK_BOX};
 use crate::dev::{DevDevice, EpochPlan};
 use crate::envelope;
 use crate::error::Code;
@@ -137,6 +137,19 @@ fn a_take_in_turns_every_sylo_scope_but_the_vault_and_links_each_new_epoch_to_th
     let again = moved(&device, &mut heads, Move::In, T0 + 3 * DAY, 30);
     assert_eq!(again.link("core", 2).map(|link| link.to), Some(3));
     assert_eq!(again.link("core", 1).map(|link| link.to), Some(2), "the chain keeps the first take-in's links");
+}
+
+#[test]
+fn a_take_in_leaves_the_name_talk_box_as_it_is() {
+    // The computer it takes the Sylo to holds the ARK already, and nothing the cloud held opens that name's epochs (rule 371).
+    let device = DevDevice::generate(&mut Counter(40)).unwrap();
+    let mut plans = every_scope();
+    plans.push(EpochPlan { scope: String::from(TALK_BOX), epoch: 1, from: T0 });
+    plans.sort_by(|a, b| a.scope.as_bytes().cmp(b.scope.as_bytes()));
+    let mut heads = vec![device.genesis(T0, &plans, &mut Counter(41)).unwrap()];
+    let after = moved(&device, &mut heads, Move::In, T0 + DAY, 42);
+    assert!(after.epoch_entry("core", 2).is_some(), "it did turn");
+    assert!(after.epoch_entry(TALK_BOX, 1).is_some() && after.epoch_entry(TALK_BOX, 2).is_none() && after.link(TALK_BOX, 1).is_none());
 }
 
 #[test]

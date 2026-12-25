@@ -408,6 +408,62 @@ fn start<'a>(first: &'a Statement, line: &'a [Statement], pin: Option<&Pinned>, 
     Ok((pinned, rest))
 }
 
+/// Where a walk of a contact's line ended (rule 350, steps 1 to 4).
+pub(crate) struct Walked {
+    /// What the walk ends at. Its `epoch` is the pin's under the same count of rotations, 0 otherwise.
+    pub(crate) pinned: Pinned,
+    /// The identities the walk passed, the pin's among them, for telling a card one of them signed from any other bad card.
+    pub(crate) passed: Vec<[u8; ed25519::KEY_LEN]>,
+    /// Whether it stopped before a handoff it was told to leave.
+    moved: bool,
+}
+
+/// Walks a contact's line as rule 350's steps 1 to 4 say, and reads no card: what [`verify_person`] and a talk card's check
+/// ([`crate::talk::verify_card`]) begin with.
+///
+/// # Errors
+/// [`verify_person`]'s, up to its card's.
+pub(crate) fn walk(contact: &[u8; HASH_LEN], served: &Served<'_>, pin: Option<&Pinned>, first_id: Option<&[u8]>, handoffs: Handoffs) -> Result<Walked> {
+    let first_id = first_id.map(|first_id| <&[u8; HASH_LEN]>::try_from(first_id).map_err(|_| Code::InvalidObject)).transpose()?;
+    if served.line.len() > MAX_SERVED {
+        return Err(Code::TooLarge);
+    }
+    let first = served.first.map(Statement::decode).transpose()?;
+    let line = served.line.iter().map(|statement| Statement::decode(statement)).collect::<Result<Vec<_>>>()?;
+    if first.iter().chain(&line).any(|statement| statement.account != *contact) {
+        return Err(Code::WrongAccount);
+    }
+    let first = first.filter(|first| first.n == 0).ok_or(Code::StaleLine)?;
+    if pin.is_some_and(|pin| pin.n == 0 && pin.line != pin.first) {
+        return Err(Code::InvalidObject);
+    }
+    let (starting, rest) = start(&first, &line, pin, first_id)?;
+    let mut last = starting;
+    let mut passed: Vec<[u8; ed25519::KEY_LEN]> = pin.map(|pin| pin.identity).into_iter().collect();
+    let mut moved = false;
+    for statement in rest {
+        statement.check_next(last)?;
+        // A handoff that passes is taken only by a caller that follows handoffs: for any other the walk ends before it.
+        if statement.step == Step::Rotate && handoffs == Handoffs::Left {
+            moved = true;
+            break;
+        }
+        passed.push(last.stated.identity);
+        last = statement;
+    }
+    let says = &last.stated;
+    let pinned = Pinned {
+        first: first.id,
+        n: last.n,
+        line: last.id,
+        rotations: says.rotations,
+        identity: says.identity,
+        floor: says.floor,
+        epoch: pin.filter(|pin| pin.rotations == says.rotations).map_or(0, |pin| pin.epoch),
+    };
+    Ok(Walked { pinned, passed, moved })
+}
+
 /// Checks what the backend serves of a contact (rule 350, operation `verify_person`): its line from the pinned statement on, or from its
 /// first statement at first sight, each statement taken only when a signer in the set of the one before it signed it, and its card under
 /// the identity the walk ends at. A contact never receives a bundle head.
@@ -426,44 +482,7 @@ fn start<'a>(first: &'a Statement, line: &'a [Statement], pin: Option<&Pinned>, 
 /// statement; then for the card rule 48's codes, [`Code::WrongAccount`], [`Code::InvalidKey`], [`Code::OldIdentity`] or
 /// [`Code::BadSignature`], [`Code::UnknownKem`], [`Code::RotatedEpoch`] and [`Code::StaleCard`].
 pub fn verify_person(contact: &[u8; HASH_LEN], served: &Served<'_>, pin: Option<&Pinned>, first_id: Option<&[u8]>, handoffs: Handoffs) -> Result<Person> {
-    let first_id = first_id.map(|first_id| <&[u8; HASH_LEN]>::try_from(first_id).map_err(|_| Code::InvalidObject)).transpose()?;
-    if served.line.len() > MAX_SERVED {
-        return Err(Code::TooLarge);
-    }
-    let first = served.first.map(Statement::decode).transpose()?;
-    let line = served.line.iter().map(|statement| Statement::decode(statement)).collect::<Result<Vec<_>>>()?;
-    if first.iter().chain(&line).any(|statement| statement.account != *contact) {
-        return Err(Code::WrongAccount);
-    }
-    let first = first.filter(|first| first.n == 0).ok_or(Code::StaleLine)?;
-    if pin.is_some_and(|pin| pin.n == 0 && pin.line != pin.first) {
-        return Err(Code::InvalidObject);
-    }
-    let (starting, rest) = start(&first, &line, pin, first_id)?;
-    let mut last = starting;
-    // The identities the walk passed, for telling a card of one of them from any other bad card.
-    let mut passed: Vec<[u8; ed25519::KEY_LEN]> = pin.map(|pin| pin.identity).into_iter().collect();
-    let mut moved = false;
-    for statement in rest {
-        statement.check_next(last)?;
-        // A handoff that passes is taken only by a caller that follows handoffs: for any other the walk ends before it.
-        if statement.step == Step::Rotate && handoffs == Handoffs::Left {
-            moved = true;
-            break;
-        }
-        passed.push(last.stated.identity);
-        last = statement;
-    }
-    let says = &last.stated;
-    let mut pinned = Pinned {
-        first: first.id,
-        n: last.n,
-        line: last.id,
-        rotations: says.rotations,
-        identity: says.identity,
-        floor: says.floor,
-        epoch: pin.filter(|pin| pin.rotations == says.rotations).map_or(0, |pin| pin.epoch),
-    };
+    let Walked { mut pinned, passed, moved } = walk(contact, served, pin, first_id, handoffs)?;
     let Some(card) = served.card.filter(|_| !moved) else {
         return Ok(Person { pinned, card: None, moved });
     };
@@ -472,12 +491,12 @@ pub fn verify_person(contact: &[u8; HASH_LEN], served: &Served<'_>, pin: Option<
         return Err(Code::WrongAccount);
     }
     card.check_keys()?;
-    if !card.signed_by(&says.identity) {
-        let old = passed.iter().any(|identity| *identity != says.identity && card.signed_by(identity));
+    if !card.signed_by(&pinned.identity) {
+        let old = passed.iter().any(|identity| *identity != pinned.identity && card.signed_by(identity));
         return Err(if old { Code::OldIdentity } else { Code::BadSignature });
     }
     kem::check_kem(card.kem.into())?;
-    if says.floor != 0 && card.epoch < says.floor {
+    if pinned.floor != 0 && card.epoch < pinned.floor {
         return Err(Code::RotatedEpoch);
     }
     // A newer card moves the pinned epoch forward under the same identity. It never moves back.

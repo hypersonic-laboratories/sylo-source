@@ -19,6 +19,8 @@ export interface Credentials {
   readonly source: string;
   /** The user it signs in, when that's known. */
   readonly userId: string | undefined;
+  /** Present and true for the lab device's, which a person can remove from their device list. */
+  readonly isRemovable?: true;
   /** A token to connect with now. A session token is renewed as it nears its end. */
   token(): Promise<string>;
   /**

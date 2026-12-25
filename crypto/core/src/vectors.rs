@@ -67,6 +67,7 @@ mod held;
 mod home;
 mod peers;
 mod server;
+mod talk;
 
 /// The crypto objects spec's operations, every one of its operations table.
 pub const CRYPTO_OBJECTS: [&str; 123] = [
@@ -258,6 +259,24 @@ pub const CRYPTO_OBJECTS_PEERS: [&str; 18] = [
     "open_deposit",
 ];
 
+/// The vector file of change `talk` (crypto objects spec, rules 371 to 376), its own file as change `peers`'s is: the six operations the
+/// change adds so far, and the shared ones its cases also use.
+pub const CRYPTO_OBJECTS_TALK: [&str; 13] = [
+    "derive_talk_keys",
+    "seal_talk",
+    "open_talk",
+    "make_talk_card",
+    "verify_own_talk_card",
+    "verify_talk_card",
+    "verify_bundle",
+    "chain_state",
+    "decode_object",
+    "open_transfer",
+    "open_vault",
+    "open_vault_labels",
+    "open",
+];
+
 /// The Locked folder's vector file (crypto objects spec, rules 303 to 307), its own file so the crypto objects one stays within the formatter's size cap:
 /// its operations, and the two shared ones its cases also use.
 pub const CRYPTO_OBJECTS_LOCK: [&str; 15] = [
@@ -362,8 +381,8 @@ fn misuse(message: impl Into<String>) -> Failure {
     Failure::Misuse(message.into())
 }
 
-/// Runs `operation` of `spec` (`crypto-objects`, `crypto-objects-lock`, `crypto-objects-rotate`, `crypto-objects-peers`, `crypto-objects-made`, `backend-api`,
-/// `key-release`, `hub` or `people`) on `inputs`.
+/// Runs `operation` of `spec` (`crypto-objects`, `crypto-objects-lock`, `crypto-objects-rotate`, `crypto-objects-peers`, `crypto-objects-made`,
+/// `crypto-objects-server`, `crypto-objects-talk`, `backend-api`, `key-release`, `hub` or `people`) on `inputs`.
 ///
 /// # Errors
 /// [`Failure::Refused`] with the operation's code, or [`Failure::Misuse`] for an operation or input the dispatcher doesn't know.
@@ -378,6 +397,8 @@ pub fn run(spec: &str, operation: &str, inputs: &Members) -> Outcome {
         "crypto-objects-made" if CRYPTO_OBJECTS_MADE.contains(&operation) => crypto_objects(operation, inputs),
         "crypto-objects-server" if server::OPERATIONS.contains(&operation) => server::run(operation, inputs),
         "crypto-objects-server" if CRYPTO_OBJECTS_SERVER.contains(&operation) => crypto_objects(operation, inputs),
+        "crypto-objects-talk" if talk::OPERATIONS.contains(&operation) => talk::run(operation, inputs),
+        "crypto-objects-talk" if CRYPTO_OBJECTS_TALK.contains(&operation) => crypto_objects(operation, inputs),
         "backend-api" if BACKEND_API.contains(&operation) => backend_api(operation, inputs),
         "key-release" if KEY_RELEASE.contains(&operation) => key_release(operation, inputs),
         "hub" if HUB.contains(&operation) => hub(operation, inputs),

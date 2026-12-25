@@ -208,6 +208,7 @@ export const READS: Readonly<Record<string, readonly string[]>> = {
     "apps/edge/src/approvals.ts",
     "apps/edge/src/connect.ts",
     "apps/edge/src/fixtures/bench-history.json",
+    "apps/edge/src/sylo.ts",
     "apps/edge/src/test-backend.ts",
     "apps/edge/src/test-clock.ts",
     "apps/edge/src/test-device.ts",

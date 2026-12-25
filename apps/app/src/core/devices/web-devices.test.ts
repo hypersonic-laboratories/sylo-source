@@ -12,7 +12,7 @@ import { memoryStore } from "../platform/device-store.ts";
 import { postHead, registerDevice } from "../recovery/backend.ts";
 import { devicesRoutes } from "./backend.ts";
 import { payWraps } from "./lapsed-wraps.ts";
-import { writeRecord } from "./records.ts";
+import { readRecords, writeRecord } from "./records.ts";
 import { removeDevice, resumeRemoval } from "./removal.ts";
 import { devicesWorld, EDGE, ORIGIN } from "./test-backend.ts";
 import { browserOf, webOffered } from "./test-web.ts";
@@ -108,6 +108,25 @@ describe("removing a web device", () => {
     expect(epochOf(after.scopes, "vault")).toBeGreaterThan(epochOf(before.scopes, "vault"));
     // nothing is wrapped for the computer that was removed, and none stays for the others when there are none
     expect([...world.w.scopeWraps.keys()]).toEqual([]);
+  });
+
+  it("leaves an epoch of talk-box as it is, and gives no computer a wrap of it (crypto objects rules 257 and 371)", async () => {
+    const world = await started();
+    const gone = await world.addWeb({ label: "Chrome on Work Mac" });
+    const stays = await world.addWeb({ label: "Chrome on Home Mac" });
+    world.clock.at += DAY;
+    const added = world.device.headAddingEpochs(["talk-box"]);
+    expect(added !== undefined && (await postHead(world.target, added.head))).toBe("stored");
+    await added?.keep();
+    world.clock.at += DAY;
+    expect(await world.remove(gone.bytes)).toEqual({ ok: true, state: "removed" });
+    const after = world.lastScopes();
+    expect(after.scopes.filter((entry) => entry.scope === "talk-box")).toEqual([{ scope: "talk-box", epoch: 1 }]);
+    // The computer that stays holds all six scopes, and is given the new epoch of each and of nothing else.
+    expect([...world.w.scopeWraps.keys()].sort()).toEqual(SIX.map((scope) => `${stays.id}/${scope}/${epochOf(after.scopes, scope)}`));
+    // A record is still read under its own scope, with the name listed beside it.
+    const kept = await readRecords(world.device.devices(), world.routes, "device");
+    expect(kept.ok && kept.value.map((record) => record.id)).toContain(stays.id);
   });
 
   it("wraps_posted_before_head_counts_done: the computers that stay get a wrap of each new epoch they hold, and the removal is done only once they are stored", async () => {

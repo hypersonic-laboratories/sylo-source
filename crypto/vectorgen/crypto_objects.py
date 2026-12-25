@@ -62,6 +62,9 @@ MADE_VECTOR_FILE = HERE.parents[1] / "docs" / "specs" / MADE_SPEC / "v1.vectors.
 # Change `server` (rules 363 to 369): its cases are their own file too.
 SERVER_SPEC = "crypto-objects-server"
 SERVER_VECTOR_FILE = HERE.parents[1] / "docs" / "specs" / SERVER_SPEC / "v1.vectors.json"
+# Change `talk` (rules 371 to 383): its cases are their own file too.
+TALK_SPEC = "crypto-objects-talk"
+TALK_VECTOR_FILE = HERE.parents[1] / "docs" / "specs" / TALK_SPEC / "v1.vectors.json"
 WORD_LIST = HERE / "bip39-english.txt"
 WORD_LIST_SHA256 = "2f5eed53a4727b4bf8880d8f3f199efc90e58503646d9ff8eff3a2ed3b24dbda"
 
@@ -1237,7 +1240,7 @@ def check_vault_item(obj: dict[str, Value]) -> None:
     kind = obj.get("kind")
     if kind == "card":
         check_card_code(obj)
-    invalid(kind in ("login", "never-fill", "card", "otp", "lock"), "kind is login, never-fill, card, otp or lock")
+    invalid(kind in ("login", "never-fill", "card", "otp", "lock", "talk"), "kind is login, never-fill, card, otp, lock or talk")
     common = {"v", "type", "schema", "kind", "account", "item", "version", "at"}
     if kind == "card":
         check_card(obj, common)
@@ -1245,6 +1248,8 @@ def check_vault_item(obj: dict[str, Value]) -> None:
         check_seed(obj, common)
     elif kind == "lock":
         members(obj, common | {"lock", "kid", "ls"}, {"ext"}, "a lock")
+    elif kind == "talk":
+        members(obj, common | {"rotations", "n", "box"}, {"ext"}, "a talk record")
     elif kind == "login":
         members(obj, common | {"origins"}, {"allow", "username", "password", "method", "provider", "title", "note", "ext"}, "a login")
     else:
@@ -1259,6 +1264,9 @@ def check_vault_item(obj: dict[str, Value]) -> None:
     elif kind == "lock":
         invalid(is_bytes(obj["lock"], 16) and is_bytes(obj["kid"], 16), "lock and kid are 16 bytes")
         invalid(is_bytes(obj["ls"], 32), "ls is 32 bytes")
+    elif kind == "talk":
+        check_talk_number(obj)
+        invalid(is_bytes(obj["box"], 1, TALK_BOX_LIMIT), "box is 1 to 1024 bytes")
     elif kind == "login":
         origin_list(obj["origins"], 16, "origins")
         invalid(obj.get("allow", "site") == "site", "allow is only site")
@@ -3703,8 +3711,10 @@ def fills_label(item: dict[str, Value]) -> dict[str, Value]:
 
 
 def open_vault_labels(inputs: dict[str, Value]) -> dict[str, Value]:
-    """Rule 142: rule 123, then a login's labels, or a never-fill item whole."""
+    """Rule 142: rule 123, then a login's labels, or a never-fill item whole; a talk record's (rule 373) never hold its box."""
     item = open_vault(inputs)["item"]
+    if item["kind"] == "talk":
+        return {"labels": {name: item[name] for name in TALK_LABELS}}
     if item["kind"] == "never-fill":
         return {"labels": item}
     return {"labels": {**{name: item[name] for name in LOGIN_LABELS if name in item}, "has_password": "password" in item, **fills_label(item)}}
@@ -4586,12 +4596,16 @@ def run(operation: str, inputs: dict[str, Value]) -> dict[str, Value]:
         return PEERS_UNCHAINED[operation](inputs)
     if operation in SERVER_UNCHAINED:
         return SERVER_UNCHAINED[operation](inputs)
-    if operation not in CHAINED and operation not in PEERS_CHAINED:
+    if operation in TALK_UNCHAINED:
+        return TALK_UNCHAINED[operation](inputs)
+    if operation not in CHAINED and operation not in PEERS_CHAINED and operation not in TALK_CHAINED:
         raise ValueError(f"no operation {operation}")
     chain = verify_chain(inputs["heads"], inputs["production"], inputs.get("pinned"), inputs.get("server"))
     chain.environment, chain.clock, chain.proved = inputs.get("environment"), inputs.get("now"), inputs.get("proved")
     if operation in PEERS_CHAINED:
         return PEERS_CHAINED[operation](chain, inputs)
+    if operation in TALK_CHAINED:
+        return TALK_CHAINED[operation](chain, inputs)
     if operation == "verify_connection":
         return verify_connection(chain, inputs["proof"], inputs["activation"], inputs["challenge"])
     if operation == "verify_request_proof":
@@ -23476,6 +23490,513 @@ def build_made() -> dict[str, Value]:
     return {"$schema": "../vectors.schema.json", "cases": cases.cases}
 
 
+# Change `talk` (rules 371 to 376): the epoch name `talk-box`, the keys of a person's chats with people, the record that keeps them, and the card.
+
+TALK_BOX = "talk-box"
+TALK_BOX_LIMIT = 1024
+TALK_LABELS = ("kind", "item", "version", "at", "rotations", "n")
+TALK_NUMBER = ("rotations", "n")
+
+
+def check_talk_number(obj: dict[str, Value]) -> None:
+    """Rule 372's number, as an item and a card hold it."""
+    invalid(is_int(obj["rotations"], 0, U32_MAX), "rotations is from 0 to 2^32 - 1")
+    invalid(is_int(obj["n"], 1, U32_MAX), "n is from 1 to 2^32 - 1")
+
+
+def check_talk_card(body: dict[str, Value]) -> None:
+    """Rule 375."""
+    members(body, {"v", "type", "account", "rotations", "n", "pk", "spk", "apk", "at"}, {"ext"}, "a talk card")
+    invalid(is_bytes(body["account"], 32), "a talk card's account is 32 bytes")
+    check_talk_number(body)
+    invalid(all(is_bytes(body[name], 32) for name in ("pk", "spk", "apk")), "a talk card's pk, spk and apk are 32 bytes")
+    invalid(is_time(body["at"]), "a talk card's at is a time")
+    check_ext(body)
+
+
+SIGNED["talk-card"] = (2048, check_talk_card)
+
+
+def derive_talk_keys(inputs: dict[str, Value]) -> dict[str, Value]:
+    """Rule 372."""
+    number = (inputs["account"], inputs["rotations"], inputs["n"])
+    seal_secret = hkdf(inputs["talk"], tagged("sylo/v1/talk-seal", *number))
+    sign_seed = hkdf(inputs["talk"], tagged("sylo/v1/talk-sign", *number))
+    alert_secret = hkdf(inputs["alert"], tagged("sylo/v1/talk-alert", *number))
+    return {"pk": recipient(KEM_X25519, seal_secret)[1], "spk": ed25519_public(sign_seed), "apk": recipient(KEM_X25519, alert_secret)[1]}
+
+
+def talk_box_context(account: bytes, item: str, rotations: int, n: int) -> dict[str, Value]:
+    return {"use": TALK_BOX, "account": account, "item": item, "rotations": rotations, "n": n}
+
+
+def seal_talk(inputs: dict[str, Value]) -> dict[str, Value]:
+    """Rule 373's box: authenticated, to the `talk-box` epoch whose secret is given."""
+    _, pk, _, auth_key = recipient(KEM_X25519, inputs["secret"])
+    ctx = talk_box_context(inputs["account"], inputs["item"], inputs["rotations"], inputs["n"])
+    payload = encode({"v": 1, "type": "talk-keys", "talk": inputs["talk"], "alert": inputs["alert"]})
+    box = seal(KEM_X25519, pk, ctx, payload, inputs["file_key"], inputs["ikm_e"], auth_key)
+    require(len(box) <= TALK_BOX_LIMIT, "a talk record's box fits its limit")
+    return {"box": box}
+
+
+def own_epoch_secret(chain: Chain, ark: bytes, scope: str, header: dict[str, Value]) -> bytes:
+    """The secret of the epoch of `scope` an envelope's key id names, for the device that holds `ark`: derived from it, or reached from one it
+    derives through the links (rule 292)."""
+    named = next((entry for entry in chain.last["scopes"] if entry["scope"] == scope and key_id(entry["kem"], entry["pk"]) == header["kid"]), None)
+    if named is None:
+        raise Refused("wrong_recipient", f"no epoch of {scope} the last head lists has the envelope's key id")
+    held = [{"scope": scope, "epoch": entry["epoch"], "secret": scope_secret(data_key_of(ark), scope, entry["epoch"])}
+            for entry in chain.last["scopes"] if entry["scope"] == scope]
+    return open_epoch_link(chain, {"held": held, "scope": scope, "epoch": named["epoch"]})["secret"]
+
+
+def open_talk(chain: Chain, inputs: dict[str, Value]) -> dict[str, Value]:
+    """Rule 373: the record as rule 123 opens it, then the box under its own epoch (rule 292), authenticated (rule 41)."""
+    require(vault_security(chain) == VAULT_SECURITY, "the chain has the vault")
+    header = decode_object("envelope", inputs["envelope"])["object"]
+    secret = own_epoch_secret(chain, inputs["ark"], "vault", header)
+    record = {name: inputs[name] for name in ("kind", "id", "version", "seen", "envelope") if name in inputs}
+    item = open_vault({**record, "secret": secret, "kem": header["kem"], "account": chain.account})["item"]
+    require(item["kind"] == "talk", "a talk record is asked for by its own kind")
+    header = decode_object("envelope", item["box"])["object"]
+    box_secret = own_epoch_secret(chain, inputs["ark"], TALK_BOX, header)
+    ctx = talk_box_context(chain.account, item["item"], item["rotations"], item["n"])
+    payload, _ = open_envelope(box_secret, header["kem"], ctx, True, item["box"])
+    try:
+        opened = cbor_decode(payload, TALK_BOX_LIMIT)
+    except Refused as refused:
+        # The payload is no object of rule 48's, whose codes are for what the backend served: whatever is wrong with it is `invalid_object`.
+        raise Refused("invalid_object", f"a box's payload is canonical CBOR: {refused}") from refused
+    invalid(isinstance(opened, dict), "a box's payload is a map")
+    members(opened, {"v", "type", "talk", "alert"}, set(), "a box's payload")
+    invalid(is_int(opened["v"], 1, 1) and opened["type"] == "talk-keys", "a box's payload is talk-keys")
+    invalid(is_bytes(opened["talk"], 32) and is_bytes(opened["alert"], 32), "a box's secrets are 32 bytes")
+    return {"rotations": item["rotations"], "n": item["n"], "talk": opened["talk"], "alert": opened["alert"]}
+
+
+def talk_card_body(inputs: dict[str, Value]) -> dict[str, Value]:
+    return {"v": 1, "type": "talk-card", "account": inputs["account"], "rotations": inputs["rotations"], "n": inputs["n"], **derive_talk_keys(inputs), "at": inputs["at"]}
+
+
+def make_talk_card(inputs: dict[str, Value]) -> dict[str, Value]:
+    """Rule 375."""
+    card = sign_object("ed25519", identity_seed(inputs["ark"]), encode(talk_card_body(inputs)))
+    decode_object("talk-card", card)
+    return {"card": card}
+
+
+def check_talk_card_of(data: bytes, account: bytes, identity: bytes, replaced: list[bytes], rotations: int) -> dict[str, Value]:
+    """What both of rule 376's checks do with the card."""
+    card, raw, sig = body_of(data, "talk-card")
+    if card["account"] != account:
+        raise Refused("wrong_account", "another account's card")
+    if not ed_point_valid(card["spk"]) or not x25519_public_valid(card["pk"]) or not x25519_public_valid(card["apk"]):
+        raise Refused("invalid_key", "a card's spk, pk or apk isn't a valid key")
+    message = signature_input(raw)
+    if not ed25519_verify(identity, message, sig):
+        if any(old != identity and ed25519_verify(old, message, sig) for old in replaced):
+            raise Refused("old_identity", "a card signed by an identity a rotation replaced")
+        raise Refused("bad_signature", "the card's signature doesn't verify under the current identity")
+    if card["rotations"] != rotations:
+        raise Refused("stale_card", "a card of another count of rotations")
+    return {name: card[name] for name in ("account", "rotations", "n", "pk", "spk", "apk")}
+
+
+def verify_own_talk_card(chain: Chain, inputs: dict[str, Value]) -> dict[str, Value]:
+    """Rule 376, on the account's own chain."""
+    return check_talk_card_of(inputs["card"], chain.account, chain.identity, list(chain.replaced), len(chain.replaced))
+
+
+def verify_talk_card(inputs: dict[str, Value]) -> dict[str, Value]:
+    """Rule 376, as a contact's: the line as verify_person takes it, then the card, then the card held."""
+    walked = verify_person({name: inputs[name] for name in ("contact", "first", "line", "pin", "first_id") if name in inputs})
+    # The identities the line handed on from: the pin's, and that of every statement a handoff followed.
+    stated = [parse(body_bytes(data))[0] for data in ([inputs["first"]] if "pin" not in inputs else []) + inputs["line"]]
+    passed = [inputs["pin"]["identity"]] if "pin" in inputs else []
+    passed += [body["identity"] for body in stated if body["n"] < walked["n"] and ("pin" not in inputs or body["n"] >= inputs["pin"]["n"])]
+    checked = check_talk_card_of(inputs["card"], inputs["contact"], walked["identity"], passed, walked["rotations"])
+    if "held" in inputs:
+        # The served card passed, so whatever is wrong with the held one is the reader's own store's to mend.
+        try:
+            held = body_of(inputs["held"], "talk-card")[0]
+        except Refused as refused:
+            raise Refused("held_broken", "a held card that doesn't decode") from refused
+        if held["account"] != inputs["contact"]:
+            raise Refused("held_broken", "a held card of another account")
+        number, kept = ((card["rotations"], card["n"]) for card in (checked, held))
+        if number < kept:
+            raise Refused("stale_card", "a card older than the one held")
+        if number == kept and inputs["card"] != inputs["held"]:
+            raise Refused("card_conflict", "the held card's number and other bytes")
+    return checked
+
+
+TALK_UNCHAINED: dict[str, Callable[[dict[str, Value]], dict[str, Value]]] = {
+    "derive_talk_keys": derive_talk_keys,
+    "seal_talk": seal_talk,
+    "make_talk_card": make_talk_card,
+    "verify_talk_card": verify_talk_card,
+}
+TALK_CHAINED: dict[str, Callable[[Chain, dict[str, Value]], dict[str, Value]]] = {
+    "open_talk": open_talk,
+    "verify_own_talk_card": verify_own_talk_card,
+}
+
+TALK_T = T0 + 3 * WEEK
+TALK_ITEM, TALK_OTHER_ITEM = "dGFsay1yZWNvcmQtMDAwMQ", "dGFsay1yZWNvcmQtMDAwMg"
+VAULT_EXT = {"vault": 1}
+
+
+class Talker:
+    """The account whose talk keys the cases read: a chain with a vault that adds `talk-box` in a plain head and rotates twice under its phone's
+    biometric key, the line that states it, and its secrets."""
+
+    def __init__(self, w: World, r: Rotating) -> None:
+        self.w, self.r = w, r
+        phone, laptop = w.device("phone"), w.device("laptop")
+        scopes = [r.entry(w.ark, scope, 1, T0) for scope in ("core", "peers", "vault")]
+        genesis = w.sign_head(r.body([], [phone, laptop], scopes, ext=VAULT_EXT))
+        self.account = signed_id(genesis)
+        self.scopes = sorted([*scopes, r.entry(w.ark, TALK_BOX, 1, T0 + DAY)], key=scope_order)
+        added = w.sign_head(r.body([genesis], [phone, laptop], self.scopes, ext=VAULT_EXT))
+        self.arks = [w.ark, ROTATE_ARK, ROTATE_ARK_2]
+        self.identities = [ed25519_public(identity_seed(ark)) for ark in self.arks]
+        heads = [genesis, added]
+        reached: dict[tuple[str, int], bytes] = {}
+        for turn, (old, new) in enumerate(itertools.pairwise(self.arks), start=1):
+            for entry in parse(body_bytes(heads[-1]))[0]["scopes"]:
+                # An epoch keeps the secret it began with, whichever ARK is the account's now.
+                reached.setdefault((entry["scope"], entry["epoch"]), r.secret(old, entry["scope"], entry["epoch"]))
+            heads.append(r.rotated(heads, old, new, kept_entry(w, "phone", f"talk/{turn}"), [r.bio], secrets=reached, ext=VAULT_EXT))
+        self.heads = heads
+        self.secrets = reached | {(scope, 3): r.secret(ROTATE_ARK_2, scope, 3) for scope in ("core", "peers", TALK_BOX, "vault")}
+        self.talk, self.alert = fill("talk/secret", 32), fill("talk/alert", 32)
+        bio = signer_kid(r.bio)
+        self.line: list[bytes] = []
+        for n, identity in enumerate(self.identities):
+            body = {"v": 1, "type": "peer-line", "account": self.account, "n": n, "prev": line_id(self.line[-1]) if n else self.account,
+                    "step": "rotate" if n else "first", "rotations": n, "head": line_head_name(signed_id(heads[n + 1]) if n else self.account),
+                    "identity": identity, "floor": n + 1 if n else 0, "set": [bio], "at": TALK_T + n * HOUR, **({"was": self.identities[n - 1]} if n else {})}
+            self.line.append(sign_line(body, r.bio))
+
+    def chain(self, rotations: int) -> list[bytes]:
+        """The chain up to that many rotations, the name `talk-box` added."""
+        return self.heads[: rotations + 2]
+
+    def keys(self, rotations: int = 0, n: int = 1, **more: Value) -> dict[str, Value]:
+        return {"account": self.account, "rotations": rotations, "n": n, "talk": self.talk, "alert": self.alert, **more}
+
+    def box(self, epoch: int = 1, item: str = TALK_ITEM, **keys: Value) -> bytes:
+        label = f"talk/box/{epoch}"
+        return seal_talk({**self.keys(), "item": item, "secret": self.secrets[TALK_BOX, epoch], "file_key": fill(f"{label}/file-key", 32),
+                          "ikm_e": fill(f"{label}/ikm-e", 32), **keys})["box"]
+
+    def item(self, box: bytes, **changes: Value) -> dict[str, Value]:
+        return {"v": 1, "type": "vault-item", "schema": 1, "kind": "talk", "account": self.account, "item": TALK_ITEM, "version": 1, "at": TALK_T,
+                "rotations": 0, "n": 1, "box": box, **changes}
+
+    def record(self, item: dict[str, Value], epoch: int = 1) -> bytes:
+        _, pk, _, auth_key = recipient(KEM_X25519, self.secrets["vault", epoch])
+        ctx = vault_context("talk", item["item"], item["version"])
+        return seal(KEM_X25519, pk, ctx, encode(item), fill(f"talk/record/{epoch}/file-key", 32), fill(f"talk/record/{epoch}/ikm-e", 32), auth_key)
+
+    def card(self, rotations: int = 0, n: int = 1, ark: bytes | None = None, seed: bytes | None = None, **changes: Value) -> bytes:
+        """The card of that number, signed by the identity of its count of rotations unless another ARK or seed is given."""
+        body = {**talk_card_body(self.keys(rotations, n, at=TALK_T)), **changes}
+        return sign_object("ed25519", identity_seed(self.arks[rotations] if ark is None else ark) if seed is None else seed, encode(body))
+
+    def foreign(self) -> tuple[list[bytes], list[bytes], bytes]:
+        """Two chains whose signer had another ARK's secret at hand, and that ARK's secret of epoch 2 of `talk-box`: one whose third head lists
+        that epoch, and one whose rotation links epoch 1 to a secret that isn't its own."""
+        ark, before = fill("talk/foreign-ark", 32), self.heads[:2]
+        phone, laptop = self.w.device("phone"), self.w.device("laptop")
+        listed = self.w.sign_head(self.r.body(before, [phone, laptop], [*self.scopes, self.r.entry(ark, TALK_BOX, 2, T0 + 2 * DAY)], ext=VAULT_EXT))
+        wrong = {(TALK_BOX, 1): self.r.secret(ark, TALK_BOX, 1)}
+        linked = self.r.rotated(before, self.arks[0], self.arks[1], kept_entry(self.w, "phone", "talk/1"), [self.r.bio], secrets=wrong, ext=VAULT_EXT)
+        return [*before, listed], [*before, linked], self.r.secret(ark, TALK_BOX, 2)
+
+    def pinned(self, n: int) -> dict[str, Value]:
+        body = parse(body_bytes(self.line[n]))[0]
+        return {"first": line_id(self.line[0]), "n": n, "line": line_id(self.line[n]), "rotations": n, "identity": body["identity"], "floor": body["floor"],
+                "epoch": n + 1}
+
+
+def talk_name_cases(cases: Cases, w: World, r: Rotating, t: Talker) -> None:
+    """Rule 371: where the name may stand, and what leaves it alone."""
+    for operation in ("verify_bundle", "chain_state"):
+        name = operation.replace("_", "-")
+        cases.add(f"talk-{name}", "A chain whose second head adds talk-box: a plain head like any that adds an epoch (rules 64, 333 and 371)", operation,
+                  {"heads": t.chain(0), "production": True})
+        cases.add(f"talk-{name}-rotated", "The same rotated twice, the name turned and linked with every other (rules 336, 339 and 371)", operation,
+                  {"heads": t.heads, "production": True})
+    kinds = chain_state(verify_chain(t.heads, True))["kinds"]
+    require(kinds == ["plain", "plain", "rotation", "rotation"], "adding the name is a plain head")
+
+    named = pairs_of([(TALK_BOX, 1)])
+    session = w.intent_body("session", [("core", 1)])
+    decode(cases, "decode-intent-talk-box", "An intent that names talk-box, which is no scope of rule 25 (rules 26 and 371)", "intent", signed({**session, "scopes": named}),
+           "invalid_object", "scope")
+    receipt = {"v": 1, "type": "receipt", "account": w.account, "by": fill("kid", 32), "seq": 1, "intent": fill("intent", 32), "deposit": fill("deposit", 32),
+               "aud": fill("activation", 32), "scopes": named, "due": T0, "at": T0}
+    require("object" in decode_object("receipt", signed({**receipt, "scopes": pairs_of([("core", 1)])})), "the receipt is one but for its scope")
+    decode(cases, "decode-receipt-talk-box", "A receipt that names it (rules 26 and 371)", "receipt", signed(receipt), "invalid_object", "scope")
+    decode(cases, "decode-scope-keys-talk-box", "A scope-keys object that carries a secret of it (rules 26 and 371)", "scope-keys",
+           encode({"v": 1, "type": "scope-keys", "keys": [{"scope": TALK_BOX, "epoch": 1, "secret": t.secrets[TALK_BOX, 1]}]}), "invalid_object", "scope")
+
+    # A browser joins an account that has the name (rules 112, 253 and 371).
+    phone, laptop, web = w.device("phone"), w.device("laptop"), web_entry(T0 + 2 * DAY + 29 * DAY)
+    chain, at = t.chain(0), T0 + 2 * DAY
+    adding = change_statement(chain, r.bio, at, add=entry_hash(web))
+    head = w.sign_head(r.body(chain, [phone, laptop, web], ext={**VAULT_EXT, "change": adding}))
+    key = pairing_key("device", "joiner")
+    asked = ["core", "vault"]
+    join = encode({"v": 1, "type": "web-join", "pairing": PAIR_ID, "entry": entry_hash(web), "by": key_id("webauthn-es256", web["keys"][1]["pk"]), "scopes": asked})
+    offer = offer_bytes("device", web, join=passkey_signed(join))
+    given = [{"scope": scope, "epoch": 1, "secret": t.secrets[scope, 1]} for scope in asked]
+
+    def got(case_id: str, description: str, items: list[dict[str, Value]], error: str | None = None) -> None:
+        box = seal_box(key, PAIR_ID, "transfer", transfer_bytes("device", t.account, head=head, scopes=items))
+        cases.add(case_id, description, "open_transfer", {"key": key, "pairing": PAIR_ID, "offer": offer, "production": False, "heads": chain, "box": box}, error)
+
+    got("open-transfer-web-beside-talk-box", "A web entry's transfer from a head that lists talk-box: the scopes it asked for, and nothing of that name (rules 112 and 371)", given)
+    got("open-transfer-web-talk-box", "One that carries its secret, which no web device holds (rules 112, 253 and 371)",
+        sorted([*given, {"scope": TALK_BOX, "epoch": 1, "secret": t.secrets[TALK_BOX, 1]}], key=scope_order), "scope_not_granted")
+
+    # A take-in head after one that lists the name: every scope but `vault` turned, and the name left (rules 290 and 371).
+    h = Home()
+    both = [h.phone, h.laptop]
+    listed = sorted([*w.epochs, *w.entries([("vault", 1), (TALK_BOX, 1)])], key=scope_order)
+    before = [w.genesis, h.head(w.genesis, both, body_changes={"scopes": listed})]
+    scopes, links = turned(w, [parse(body_bytes(data))[0] for data in before], T0 + 2 * DAY)
+    left = {scope: [entry["epoch"] for entry in scopes if entry["scope"] == scope] for scope in ("core", "vault", TALK_BOX)}
+    require(left == {"core": [1, 2, 3], "vault": [1], TALK_BOX: [1]}, "a take-in turns neither the vault nor talk-box")
+    homing = h.statement(before[-1], 2, to=h.laptop_id)
+    taken_in = h.head(before[-1], both, body_changes={"scopes": scopes, "ext": {HOME_EXT: {"device": h.laptop_id}, "homing": homing, LINKS: links}})
+    cases.add("talk-take-in", "A take-in head on a chain that lists talk-box: every scope turned but vault, and that name left as it is (rules 290 and 371)",
+              "verify_bundle", {"heads": [*before, taken_in], "production": True})
+
+
+def talk_derivation_cases(cases: Cases, t: Talker) -> None:
+    other = fill("talk/other-account", 32)
+    made: list[bytes] = []
+    for case_id, description, inputs in (
+        ("derive-talk-keys", "The three public keys of a pair of talk secrets (rule 372)", t.keys()),
+        ("derive-talk-keys-next", "The same secrets under the number after: every key another (rule 372)", t.keys(0, 2)),
+        ("derive-talk-keys-rotated", "The same n after a rotation: every key another (rule 372)", t.keys(1, 1)),
+        ("derive-talk-keys-other-account", "The same number of another account: every key another (rule 372)", t.keys(account=other)),
+        ("derive-talk-keys-last", "The highest number (rule 372)", t.keys(U32_MAX, U32_MAX)),
+    ):
+        cases.add(case_id, description, "derive_talk_keys", inputs)
+        made += derive_talk_keys(inputs).values()
+    require(len(set(made)) == 15, "no key is another's")
+    swapped = derive_talk_keys(t.keys(talk=t.alert, alert=t.talk))
+    require(swapped["pk"] not in made and swapped["apk"] not in made, "the talk secret gives no alert key, nor the alert secret a talk key")
+
+
+def talk_box_cases(cases: Cases, t: Talker) -> None:
+    sealing = {**t.keys(), "item": TALK_ITEM, "secret": t.secrets[TALK_BOX, 1], "file_key": fill("talk/box/1/file-key", 32), "ikm_e": fill("talk/box/1/ikm-e", 32)}
+    cases.add("seal-talk", "The box of a talk record: both secrets, authenticated to the current talk-box epoch (rule 373)", "seal_talk", sealing)
+    require(seal_talk(sealing)["box"] == t.box(), "the box the cases read is the one seal_talk makes")
+
+    def opened(case_id: str, description: str, envelope: bytes, rotations: int = 0, error: str | None = None, reason: str = "", **inputs: Value) -> None:
+        base = {"heads": t.chain(rotations), "production": True, "ark": t.arks[rotations], "kind": "talk", "id": TALK_ITEM, "version": 1, "envelope": envelope}
+        cases.add(f"open-talk-{case_id}", description, "open_talk", {**base, **inputs}, error, reason)
+
+    record = t.record(t.item(t.box()))
+    opened("current", "A record whose box is of the current epoch (rule 373)", record)
+    opened("linked", "After a rotation, a record from before it: vault's epoch and talk-box's each reached through the head's link (rules 292, 339 and 373)", record, 1)
+    opened("linked-twice", "After two rotations, through two links each (rules 292 and 373)", record, 2)
+    after = t.record(t.item(t.box(2, rotations=1), rotations=1), 2)
+    opened("rotated", "A record made after the rotation, of the rotation epochs (rule 373)", after, 1)
+    opened("replaced-ark", "Whoever kept the replaced ARK reaches no epoch of after the rotation (rules 292 and 373)", after, 1, "wrong_recipient", ark=t.arks[0])
+    opened("seen", "The version the device met last (rules 123 and 373)", record, seen=1)
+
+    # Rule 123's refusals come first.
+    opened("stale", "An older version than one the device met (rules 123 and 373)", record, error="stale_item", seen=2)
+    opened("other-place", "The envelope of another record (rules 123 and 373)", record, error="wrong_context", id=TALK_OTHER_ITEM)
+    opened("other-account-item", "Another account's item (rules 123 and 373)", t.record(t.item(t.box(), account=fill("talk/other-account", 32))), error="wrong_account")
+    opened("no-box", "An item with no box (rules 122 and 373)", t.record(without(t.item(t.box()), "box")), error="invalid_object", reason="a talk record")
+
+    # The box's own.
+    opened("box-other-item", "A box moved from another record of the account (rule 373)", t.record(t.item(t.box(item=TALK_OTHER_ITEM))), error="wrong_context")
+    opened("box-other-account", "A box of another account's (rule 373)", t.record(t.item(t.box(account=fill("talk/other-account", 32)))), error="wrong_context")
+    opened("box-other-n", "An item that says another n than its box (rule 373)", t.record(t.item(t.box(), n=2)), error="wrong_context")
+    opened("box-other-rotations", "An item that says another count of rotations than its box (rule 373)", t.record(t.item(t.box(), rotations=1)), error="wrong_context")
+    ctx = talk_box_context(t.account, TALK_ITEM, 0, 1)
+    payload = {"v": 1, "type": "talk-keys", "talk": t.talk, "alert": t.alert}
+
+    def boxed(contents: dict[str, Value] | bytes, secret: bytes = t.secrets[TALK_BOX, 1], auth: bool = True) -> bytes:
+        plaintext = contents if isinstance(contents, bytes) else encode(contents)
+        return t.record(t.item(t.w.seal_to(secret, ctx, plaintext, "talk/box/own", auth)))
+
+    opened("box-unauthenticated", "A box anyone could seal to the public key the head lists (rules 41 and 373)", boxed(payload, auth=False), error="not_authenticated")
+    opened("box-vault-epoch", "A box sealed to the vault epoch, whose secret a web device holds (rule 373)", boxed(payload, t.secrets["vault", 1]), error="wrong_recipient")
+    listed, linked, foreign = t.foreign()
+    opened("box-listed-epoch-not-ours", "A box sealed to a listed epoch whose key the ARK doesn't give and no link reaches (rules 292 and 373)",
+           boxed(payload, foreign), error="wrong_recipient", heads=listed)
+    opened("box-link-not-ours", "A box from before a rotation whose link opens to a secret that isn't the epoch's (rules 292 and 373)", record, 1,
+           "key_mismatch", heads=linked)
+    opened("box-other-type", "A payload of another type (rule 373)", boxed({**payload, "type": "scope-keys"}), error="invalid_object", reason="talk-keys")
+    opened("box-extra", "A payload with a member more (rule 373)", boxed({**payload, "ext": {}}), error="invalid_object", reason="a box's payload")
+    opened("box-short-secret", "An alert secret of 31 bytes (rule 373)", boxed({**payload, "alert": t.alert[:31]}), error="invalid_object", reason="32 bytes")
+    opened("box-short-talk", "A talk secret of 31 bytes (rule 373)", boxed({**payload, "talk": t.talk[:31]}), error="invalid_object", reason="32 bytes")
+    opened("box-v2", "A payload whose v is 2 (rule 373)", boxed({**payload, "v": 2}), error="invalid_object", reason="talk-keys")
+    whole = encode(payload)
+    long_head = whole.replace(b"\x61v\x01", b"\x61v\x18\x01", 1)
+    require(len(long_head) == len(whole) + 1 and parse(long_head) == (payload, True), "the payload with an over-long head is the same map")
+    opened("box-non-canonical", "The payload with an over-long head (rule 373)", boxed(long_head), error="invalid_object", reason="canonical CBOR")
+    opened("box-trailing-byte", "The payload and one byte more (rule 373)", boxed(whole + b"\x00"), error="invalid_object", reason="canonical CBOR")
+    opened("box-empty", "A payload of no bytes (rule 373)", boxed(b""), error="invalid_object", reason="canonical CBOR")
+    opened("box-malformed", "A box that is no envelope (rules 48 and 373)", t.record(t.item(b"\x00")), error="malformed")
+
+    # What a web device can do with the secret of `vault`, and no more.
+    held = {"secret": t.secrets["vault", 1], "kem": KEM_X25519, "account": t.account, "kind": "talk", "id": TALK_ITEM, "version": 1, "envelope": record}
+    cases.add("open-vault-talk", "The vault's secret alone opens the item, whose box stays sealed (rules 123 and 373)", "open_vault", held)
+    cases.add("open-vault-labels-talk", "A talk record's labels: its number, and never its box (rules 142 and 373)", "open_vault_labels", held)
+    box = {"kem": KEM_X25519, "ctx": ctx, "auth": True, "envelope": t.box()}
+    cases.add("open-talk-box", "The box itself under the secret of its own epoch, with the context rule 373 gives (rules 41 and 373)", "open",
+              {**box, "secret": t.secrets[TALK_BOX, 1]})
+    cases.add("open-talk-box-by-vault", "The same box under the vault's secret (rules 41 and 373)", "open", {**box, "secret": t.secrets["vault", 1]}, "wrong_recipient")
+
+
+def talk_decode_cases(cases: Cases, t: Talker) -> None:
+    item = t.item(t.box())
+
+    def record(case_id: str, description: str, obj: dict[str, Value], error: str | None = None, reason: str = "") -> None:
+        decode(cases, f"vault-item-talk{case_id}", f"{description} (rules 122 and 373)", "vault-item", encode(obj), error, reason)
+
+    record("", "A talk record's item", item)
+    record("-ext", "One with an extension it doesn't mark critical", {**item, "ext": {"note": 1}})
+    record("-box-1024", "A box of 1024 bytes, which decoding doesn't open", {**item, "box": fill("talk/box/long", 1024)})
+    record("-box-1025", "A box of 1025 bytes", {**item, "box": fill("talk/box/long", 1025)}, "invalid_object", "box is 1 to 1024 bytes")
+    record("-box-empty", "An empty box", {**item, "box": b""}, "invalid_object", "box is 1 to 1024 bytes")
+    record("-n-0", "An n of 0", {**item, "n": 0}, "invalid_object", "n is from 1")
+    record("-rotations-large", "A rotations of 2^32", {**item, "rotations": 2**32}, "invalid_object", "rotations is from 0")
+    record("-no-n", "A member missing", without(item, "n"), "invalid_object", "a talk record")
+    record("-secret", "A secret beside the box, where a web device would read it", {**item, "talk": t.talk}, "invalid_object", "a talk record")
+
+    body = parse(body_bytes(t.card()))[0]
+
+    def card(case_id: str, description: str, data: dict[str, Value] | bytes, error: str | None = None, reason: str = "") -> None:
+        decode(cases, f"decode-talk-card-{case_id}", f"{description} (rule 375)", "talk-card", data if isinstance(data, bytes) else signed(data), error, reason)
+
+    card("valid", "A talk card", t.card())
+    card("ext", "A card with an extension it doesn't mark critical", {**body, "ext": {"note": 1}})
+    card("critical", "A critical extension", {**body, "ext": {"!until": TALK_T}}, "unknown_critical_extension")
+    for name in ("pk", "spk", "apk"):
+        card(f"{name}-31", f"An {name} of 31 bytes", {**body, name: body[name][:31]}, "invalid_object", "pk, spk and apk are 32 bytes")
+    card("account-31", "An account of 31 bytes", {**body, "account": t.account[:31]}, "invalid_object", "account is 32 bytes")
+    card("n-0", "An n of 0", {**body, "n": 0}, "invalid_object", "n is from 1")
+    card("n-large", "An n of 2^32", {**body, "n": 2**32}, "invalid_object", "n is from 1")
+    card("rotations-text", "A rotations that is text", {**body, "rotations": "0"}, "invalid_object", "rotations is from 0")
+    card("no-apk", "A member missing", without(body, "apk"), "invalid_object", "a talk card")
+    card("unknown-member", "A member the table doesn't have", {**body, "name": "ana"}, "invalid_object", "a talk card")
+    card("at-limit", "A card of exactly 2048 bytes (rule 49)", sized(signed, body, 2048))
+    card("too-large", "A card past 2048 bytes (rule 49)", sized(signed, body, 2049), "too_large")
+    decode(cases, "decode-talk-card-as-peer-card", "A talk card read as a peer card (rule 48)", "peer-card", t.card(), "wrong_type")
+
+
+def talk_card_cases(cases: Cases, t: Talker) -> None:
+    making = {**t.keys(), "ark": t.arks[0], "at": TALK_T}
+    cases.add("make-talk-card", "A card for the account's first number (rule 375)", "make_talk_card", making)
+    cases.add("make-talk-card-rotated", "The first card after a rotation, signed by the new identity (rules 372 and 375)", "make_talk_card",
+              {**making, "ark": t.arks[1], "rotations": 1})
+    require(make_talk_card(making)["card"] == t.card(), "the card the cases read is the one make_talk_card makes")
+
+    small = bytes.fromhex(X25519_SMALL_ORDER)
+    stranger = fill("peers/stranger-seed", 32)
+    other = fill("talk/other-account", 32)
+    signature = parse(t.card())[0]
+    tampered = encode({**signature, "sig": flip(signature["sig"], 5)})
+
+    def own(case_id: str, description: str, card: bytes, rotations: int = 0, error: str | None = None, **more: Value) -> None:
+        cases.add(f"verify-own-talk-card-{case_id}", f"{description} (rule 376)", "verify_own_talk_card",
+                  {"heads": t.chain(rotations), "production": True, "card": card, **more}, error)
+
+    own("taken", "A card of the account's current identity", t.card())
+    own("rotated", "The new identity's card after a rotation", t.card(1), 1)
+    own("pinned", "Against a chain that keeps its pin", t.card(), pinned={"account": t.account, "seq": 1, "head": signed_id(t.heads[1])})
+    own("wrong-account", "Another account's card, whose keys and signature are no better: the account is told first",
+        t.card(account=other, pk=small, seed=stranger), error="wrong_account")
+    own("pk-no-key", "A pk nobody can seal to: a point of small order", t.card(pk=small), error="invalid_key")
+    own("apk-no-key", "An apk nobody can seal to", t.card(apk=small), error="invalid_key")
+    own("spk-no-key", "An spk that is no valid Ed25519 key: a point of small order", t.card(spk=small_order_points()[2]), error="invalid_key")
+    own("key-before-signature", "A key that is none under a signature that is no identity's: the key is told first", t.card(pk=small, seed=stranger), error="invalid_key")
+    own("bad-signature", "A byte of the signature changed", tampered, error="bad_signature")
+    own("stranger", "A card another key signed", t.card(seed=stranger), error="bad_signature")
+    own("old-identity", "A card the replaced identity signed, after the rotation", t.card(), 1, "old_identity")
+    own("old-identity-ahead", "The same with the count of rotations the chain now holds, and a high n", t.card(1, 900, t.arks[0]), 1, "old_identity")
+    own("old-identity-twice", "A card of the first identity, after two rotations", t.card(), 2, "old_identity")
+    own("rotations-behind", "A card the current identity signed for a count of rotations that has passed", t.card(0, 1, t.arks[1]), 1, "stale_card")
+    own("rotations-ahead", "And for one that hasn't come", t.card(1, 1, t.arks[0]), error="stale_card")
+    own("chain-first", "The chain is checked first: one that breaks", t.card(), error="chain_broken", heads=[t.heads[0], t.heads[2]])
+    own("malformed", "Bytes that are no card", b"\x00", error="malformed")
+
+    def contact(case_id: str, description: str, card: bytes, served: int = 0, error: str | None = None, **more: Value) -> None:
+        """`served` handoffs of the line are served, to a reader with no pin unless one is given."""
+        cases.add(f"verify-talk-card-{case_id}", f"{description} (rule 376)", "verify_talk_card",
+                  {"contact": t.account, "first": t.line[0], "line": t.line[1 : served + 1], "card": card, **more}, error)
+
+    at_0, at_1 = t.pinned(0), t.pinned(1)
+    one, two, high = t.card(), t.card(0, 2), t.card(0, 900)
+    contact("first-sight", "First sight: the contact's line and its card", one)
+    contact("first-sight-moved", "First sight of a line that has handed on, and the new identity's card", t.card(1), 1)
+    contact("pinned", "With a pin at the line's tip", one, pin=at_0)
+    contact("handoff", "With a pin, a handoff and the new identity's card", t.card(1), 1, pin=at_0)
+    contact("first-id", "With the first id the reader got out of band", one, first_id=at_0["first"])
+    contact("newer", "A card newer than the one held", two, held=one)
+    contact("held-again", "The held card again", two, held=two)
+    contact("newer-rotation", "After a lock-out the first card counts from 1 again, and is newer than any the replaced identity signed", t.card(1), 1, pin=at_0, held=high)
+
+    contact("line-first", "The line is checked first: another than the pin's", one, error="contact_mismatch", pin={**at_0, "first": other, "line": other})
+    contact("first-id-other", "A line that begins elsewhere than the reader was told", one, error="contact_mismatch", first_id=other)
+    contact("wrong-account", "Another account's card", t.card(account=other, pk=small, seed=stranger), error="wrong_account")
+    contact("pk-no-key", "A pk nobody can seal to", t.card(pk=small), error="invalid_key")
+    contact("apk-no-key", "An apk nobody can seal to", t.card(apk=small), error="invalid_key")
+    contact("spk-no-key", "An spk that is no valid Ed25519 key", t.card(spk=small_order_points()[2]), error="invalid_key")
+    contact("bad-signature", "A tampered card", tampered, error="bad_signature")
+    contact("old-identity", "The replaced identity's card, to a reader pinned before the handoff", high, 1, "old_identity", pin=at_0)
+    contact("old-identity-first-sight", "And at first sight of the whole line", high, 2, "old_identity")
+    contact("old-identity-pinned-past", "To a reader pinned past the handoff no identity it knows signed it", high, 1, "bad_signature", pin=at_1)
+    contact("handoff-hidden", "The new identity's card with no handoff served", t.card(1), 0, "bad_signature", pin=at_0)
+    contact("rotations-behind", "A card the contact's current identity signed for a count of rotations that has passed", t.card(0, 1, t.arks[1]), 1, "stale_card", pin=at_0)
+    contact("rotations-ahead", "And for one that hasn't come", t.card(1, 1, t.arks[0]), error="stale_card")
+    contact("older", "A lower n than the held card's", one, error="stale_card", held=two)
+    contact("older-rotations", "A higher n of a lower count of rotations than the held card's, on a line served without its handoff", high, error="stale_card", held=t.card(1))
+    contact("conflict", "The held card's number and other bytes: two cards for one number", t.card(0, 2, at=TALK_T + 1), error="card_conflict", held=two)
+    foreign = t.card(account=other)
+    contact("held-other-account", "A held card of another account: refused, as it would hold nothing back", one, error="held_broken", held=foreign)
+    contact("held-malformed", "A held card that doesn't decode", one, error="held_broken", held=b"\x00")
+    contact("held-other-account-served-first", "The served card is checked first: a tampered one, beside a held card of another account", tampered,
+            error="bad_signature", held=foreign)
+    contact("held-malformed-served-first", "And one of a count of rotations that hasn't come, beside a held card that doesn't decode", t.card(1, 1, t.arks[0]),
+            error="stale_card", held=b"\x00")
+    contact("malformed", "Bytes that are no card", b"\x00", error="malformed")
+
+
+def talk_cases(cases: Cases) -> None:
+    w = World()
+    r = Rotating(w)
+    t = Talker(w, r)
+    # The line the cases read is true to its chain at every rotation, as the device that made it checked it.
+    for rotations in range(len(t.arks)):
+        tip = run("verify_own_line", {"heads": t.chain(rotations), "production": True, "held": t.line[: rotations + 1], "statements": []})
+        require(tip["line"] == line_id(t.line[rotations]), f"the line states the chain after {rotations} rotations")
+    talk_name_cases(cases, w, r, t)
+    talk_derivation_cases(cases, t)
+    talk_box_cases(cases, t)
+    talk_decode_cases(cases, t)
+    talk_card_cases(cases, t)
+
+
+def build_talk() -> dict[str, Value]:
+    keyed_self_check()
+    cases = Cases()
+    talk_cases(cases)
+    return {"$schema": "../vectors.schema.json", "cases": cases.cases}
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--check", action="store_true", help="compare with the committed file instead of writing it")
@@ -23488,6 +24009,7 @@ def main() -> int:
         (PEERS_VECTOR_FILE, build_peers(), PEERS_SPEC),
         (MADE_VECTOR_FILE, build_made(), MADE_SPEC),
         (SERVER_VECTOR_FILE, build_server(), SERVER_SPEC),
+        (TALK_VECTOR_FILE, build_talk(), TALK_SPEC),
     )
     for path, document, spec in files:
         if args.check:

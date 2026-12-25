@@ -177,7 +177,8 @@ fn needs_presence(kind: ObjectType, decoded: &object::Decoded) -> Result<bool> {
         | ObjectType::PeerCard
         | ObjectType::PeerItem
         | ObjectType::ContactPin
-        | ObjectType::ServerProof => false,
+        | ObjectType::ServerProof
+        | ObjectType::TalkCard => false,
     })
 }
 
