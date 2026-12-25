@@ -262,6 +262,8 @@ import {
 import { InFlightCommands, type LateCommand, type StopWatch, type SyloTool, stillRunningText, syloAgentTool } from "./sylo-tool.ts";
 import {
   type Alongside,
+  asksBeside,
+  asksOf,
   COMPACT_AT_TOKENS,
   compactionCut,
   type HistorySummary,
@@ -524,6 +526,8 @@ export interface TurnsHost<C> {
       readonly runs: readonly string[];
       readonly seqs: readonly number[];
       readonly work?: boolean;
+      /** Whether a message to a contact counts that work's words as outside, where that is not what `work` says (`WorkRecord.asks`). */
+      readonly asks?: boolean;
       readonly belowFloor?: boolean;
     },
   ) => void;
@@ -531,9 +535,9 @@ export interface TurnsHost<C> {
    * For a mode that keeps its work (`TurnsOptions.keepsWork`): what the turn `turnId` read, as it ends. `outside`: it read outside content itself (its
    * results hold words someone else wrote); `sensitive`: it read or wrote a sensitive fact (its results are not kept). Both true when absent.
    * `shownOnly`: it was only shown a sensitive message and read nothing private itself (`sensitive` is true as well): its record is kept blank first, and
-   * `judgeWork` may then keep its results for this thread's own replay.
+   * `judgeWork` may then keep its results for this thread's own replay. `asks`: what the record keeps as `WorkRecord.asks`; `outside` when absent.
    */
-  readonly workOf?: (turnId: string) => { readonly outside: boolean; readonly sensitive: boolean; readonly shownOnly?: boolean };
+  readonly workOf?: (turnId: string) => { readonly outside: boolean; readonly asks?: boolean; readonly sensitive: boolean; readonly shownOnly?: boolean };
   /**
    * The record judge, for the record of a turn marked `shownOnly`, asked in the background after the turn has settled: the record as the turn returned it, with
    * its results. Answers whether the record holds or implies any of the person's sensitive kinds (`true`), or not (`false`), or no answer. Only a literal `false`
@@ -555,6 +559,8 @@ export interface TurnsHost<C> {
   readonly unsaid?: (thread: string | undefined) => Promise<readonly number[]>;
   /** Whether these messages hold outside words, read as `replaysOutside` reads a view; true when absent. */
   readonly outsideIn?: (view: { readonly notes: boolean; readonly runs: readonly string[]; readonly seqs: readonly number[] }) => boolean;
+  /** Whether a message to a contact counts them as outside words, read the same way; what `outsideIn` says when absent. */
+  readonly asksIn?: (view: { readonly notes: boolean; readonly runs: readonly string[]; readonly seqs: readonly number[] }) => boolean;
   /** One call of the background model for a summary (`work-history.ts`); none when absent, and the history is then cut at its window. */
   readonly summarise?: () => ((request: SummaryRequest, signal: AbortSignal) => Promise<string | undefined>) | undefined;
   /**
@@ -1011,6 +1017,8 @@ export interface TaskReportMark {
   readonly by?: number;
   /** It is the task's question, not its result (the commands spec, rule 221): outside words all the same, but nothing it did is told yet. */
   readonly asks?: true;
+  /** Only a message to a contact counts its words as outside (the commands spec, rule 280): the host marks the turn for that and for nothing else. */
+  readonly contacts?: true;
 }
 
 export interface OutcomeInbox {
@@ -1212,19 +1220,24 @@ function workView(
   readonly head: readonly Message[];
   readonly before: ReadonlyMap<number, Message[]>;
   readonly end: readonly Message[];
-  readonly mark: { readonly work?: boolean; readonly belowFloor?: boolean };
+  readonly mark: { readonly work?: boolean; readonly asks?: boolean; readonly belowFloor?: boolean };
 } {
   if (work === undefined) {
     return { head: [], before: new Map(), end: [], mark: {} };
   }
   const replay = replayOf(kept, work.records, floor);
   const head = work.summary === undefined ? [] : [summaryMessage(work.summary)];
+  const outside = replay.outside || work.summary?.outside === true;
   // A message at or below the floor may hold a fact that turned sensitive after it was written, and a turn that reads one may restate it.
   return {
     head,
     before: replay.before,
     end: replay.end,
-    mark: { work: replay.outside || work.summary?.outside === true, belowFloor: floor > 0 && kept.some((message) => message.seq <= floor) },
+    mark: {
+      work: outside,
+      ...asksBeside(outside, replay.asks || (work.summary !== undefined && asksOf(work.summary))),
+      belowFloor: floor > 0 && kept.some((message) => message.seq <= floor),
+    },
   };
 }
 
@@ -2377,8 +2390,8 @@ export function messageThinking(way: Pick<MessageTurnWay, "thinking"> | undefine
 }
 
 /** What a digest of the op ledger adds to a turn's `replaysOutside` mark: its done rows hold lines the Mac answered, outside words in view (`opLedgerMessage`). */
-function outsideMark(ledger: { readonly outside: boolean } | undefined): { readonly work?: true } {
-  return ledger?.outside === true ? { work: true } : {};
+function outsideMark(ledger: { readonly outside: boolean } | undefined): { readonly work?: true; readonly asks?: true } {
+  return ledger?.outside === true ? { work: true, asks: true } : {};
 }
 
 /** What `sylo note add` answers when a note holds the words: saved just now, or already there. Any other answer (a hold for a replacement, a refusal) is not a keep. */
@@ -2549,6 +2562,8 @@ export class ChatTurns<C> {
   #settled: { readonly turn: string; readonly text: Promise<string | undefined> } | undefined;
   /** The messages as they were stored, by the reading of them a turn was given (`#withReplies`). */
   readonly #asked = new WeakMap<object, Committed<PersonMessage> & { readonly text: string }>();
+  /** The message whose words the person selected to reply to, by the same reading: what is given of it is its writer's, not theirs (`#replays`). */
+  readonly #selectedIn = new WeakMap<object, Committed>();
   /** The front turn's state as it last saved it, for its trace: a checkpoint read back after a restart holds the same. */
   #traceState: { readonly turnId: string; readonly state: RunState } | undefined;
   /** The queued messages handed to the running turn: they're its to take, and not a new batch. */
@@ -3244,21 +3259,27 @@ export class ChatTurns<C> {
     if (first === undefined) {
       return worded;
     }
-    const earlier = await this.#earlierThan(first);
+    const earlier = await this.#earlierThan(first, await this.#unsaidInView());
     return worded.map((message) => {
       if (!replies.includes(message)) {
         return message;
       }
       const shown = { ...message, text: personWords(message, earlier) };
       this.#asked.set(shown, message);
+      if (message.replyTo?.selected !== undefined) {
+        const [answered] = pastedFor([message], earlier, { inView: new Set(), targets: new Map() });
+        if (answered !== undefined) {
+          this.#selectedIn.set(shown, answered);
+        }
+      }
       return shown;
     });
   }
 
-  /** From `reach` before `first` to the transcript's end: the store lists the latest of what's after `after`, so asking for all of it keeps the oldest in. */
-  async #earlierThan(first: Committed): Promise<readonly Committed[]> {
+  /** From `reach` before `first` to the transcript's end, what a removed note was said in left out (`unsaidIn`): the store lists the latest of what's after `after`, so asking for all of it keeps the oldest in. */
+  async #earlierThan(first: Committed, unsaid: ReadonlySet<number>): Promise<readonly Committed[]> {
     const after = Math.max(0, first.seq - 1 - this.#reactions.reach);
-    return this.#host.transcript.latest(after, (await this.#host.transcript.latestSeq()) - after);
+    return unsaidIn(await this.#host.transcript.latest(after, (await this.#host.transcript.latestSeq()) - after), unsaid);
   }
 
   /**
@@ -3275,18 +3296,12 @@ export class ChatTurns<C> {
     if (first === undefined) {
       return input;
     }
-    const earlier = await this.#earlierThan(first);
-    const targets = await this.#namedOutside(replies, earlier);
+    const unsaid = await this.#unsaidInView();
+    const earlier = await this.#earlierThan(first, unsaid);
+    const targets = await this.#namedOutside(replies, earlier, unsaid);
     const sight = new Set([...seen, ...input.map((each) => each.seq)]);
     // What a reply pastes into the person's text reaches the model as theirs: look it over for outside words like the window (`#view`).
-    const pasted = pastedFor(replies, earlier, { inView: sight, targets });
-    if (pasted.length > 0) {
-      this.#host.replaysOutside?.(turnId, {
-        notes: pasted.some(isWatchNote),
-        runs: noteRuns(pasted),
-        seqs: pasted.filter((message) => message.from === "sylo").map((message) => message.seq),
-      });
-    }
+    this.#replays(turnId, pastedFor(replies, earlier, { inView: sight, targets }));
     return input.map((each) => {
       const original = this.#asked.get(each);
       if (original?.replyTo === undefined) {
@@ -3302,8 +3317,23 @@ export class ChatTurns<C> {
     });
   }
 
+  /** Tells the host that the words of `messages` reach the turn in the person's own text, for it to look them over for outside words. */
+  #replays(turnId: string, messages: readonly Committed[]): void {
+    if (messages.length > 0) {
+      this.#host.replaysOutside?.(turnId, {
+        notes: messages.some(isWatchNote),
+        runs: noteRuns(messages),
+        seqs: messages.filter((message) => message.from === "sylo").map((message) => message.seq),
+      });
+    }
+  }
+
   /** The messages the replies name by id that `earlier` doesn't hold, read from the transcript: the newest replies' only, a few at most. */
-  async #namedOutside(replies: readonly Committed<PersonMessage>[], earlier: readonly Committed[]): Promise<ReadonlyMap<string, Committed>> {
+  async #namedOutside(
+    replies: readonly Committed<PersonMessage>[],
+    earlier: readonly Committed[],
+    unsaid: ReadonlySet<number>,
+  ): Promise<ReadonlyMap<string, Committed>> {
     const held = new Set(earlier.map((each) => (each.from === "person" ? each.clientMessageId : each.messageId)));
     const wanted = [
       ...new Set(replies.flatMap((reply) => (reply.replyTo === undefined || held.has(reply.replyTo.messageId) ? [] : [reply.replyTo.messageId]))),
@@ -3311,8 +3341,8 @@ export class ChatTurns<C> {
     const targets = new Map<string, Committed>();
     for (const id of wanted.slice(-MAX_TARGET_READS)) {
       const found = await this.#host.transcript.byId(id);
-      if (found !== undefined) {
-        targets.set(id, found);
+      for (const target of found === undefined ? [] : unsaidIn([found], unsaid)) {
+        targets.set(id, target);
       }
     }
     return targets;
@@ -3735,6 +3765,11 @@ export class ChatTurns<C> {
     // Refused once the turn is answering or wrapping up: the messages wait in the queue, and the drive starts the next turn when this one ends.
     // A tap on an outside offer that steers the turn limits it from here on, before the model reads the label.
     this.#limitOnOutsideTap(ready, running.checkpoint.turnId);
+    // Words selected in a message that came after the turn's view was read (an email's heads-up, a task's note) reach it with the reply alone.
+    this.#replays(
+      running.checkpoint.turnId,
+      ready.flatMap((input) => this.#selectedIn.get(input) ?? []),
+    );
     // Messages an intake call is reading are handed on when it ends, not steered in as they are; a message that joins is read first, in a mode with intake.
     // Marked before the model reads them (and before the turn is saved again): a turn a Slack message joins is no longer the owner's.
     this.#markVia(running, ready);
@@ -5524,7 +5559,7 @@ export class ChatTurns<C> {
    */
   async #keepWork(
     running: Running,
-    asked: { readonly outside: boolean; readonly sensitive: boolean; readonly shownOnly?: boolean } | undefined,
+    asked: { readonly outside: boolean; readonly asks?: boolean; readonly sensitive: boolean; readonly shownOnly?: boolean } | undefined,
     forgotten: number | undefined,
   ): Promise<void> {
     const works = this.#works;
@@ -5544,6 +5579,7 @@ export class ChatTurns<C> {
         answered,
         time: this.#host.now(),
         outside: read.outside,
+        asks: read.asks,
         sensitive,
         // A call made in the model's place is no work, but a task's result is kept, and only for a run clear of sensitive data: its words may quote what it read.
         skip: (id, args) => id.startsWith(OUTCOME_ID) && !this.#taskClear(args),
@@ -5721,6 +5757,24 @@ export class ChatTurns<C> {
     return unsaidIn(said, unsaid);
   }
 
+  /** Whether what a summary is made of holds outside words, as every check counts them and as a message to a contact does: the summary before it, records and messages. */
+  #summarisedWords(
+    previous: HistorySummary | undefined,
+    inside: readonly WorkRecord[],
+    covered: readonly Committed[],
+  ): Pick<HistorySummary, "outside" | "asks"> {
+    const seen = {
+      notes: covered.some(isWatchNote),
+      runs: noteRuns(covered),
+      seqs: covered.filter((message) => message.from === "sylo").map((message) => message.seq),
+    };
+    const made = previous === undefined ? inside : [previous, ...inside];
+    const said = this.#host.outsideIn?.(seen) ?? true;
+    const outside = made.some((each) => each.outside === true) || said;
+    const asks = made.some(asksOf) || (this.#host.asksIn?.(seen) ?? said);
+    return { ...(outside ? { outside: true as const } : {}), ...asksBeside(outside, asks) };
+  }
+
   async #compact(thread: string | undefined, summarise: (request: SummaryRequest, signal: AbortSignal) => Promise<string | undefined>): Promise<void> {
     const works = this.#works;
     if (works === undefined) {
@@ -5755,15 +5809,7 @@ export class ChatTurns<C> {
       (id) => this.#host.sensitiveWork?.(id) ?? true,
       (seq) => this.#host.sensitiveNote?.(seq) ?? false,
     );
-    const outsideWords =
-      previous?.outside === true ||
-      inside.some((record) => record.outside === true) ||
-      (this.#host.outsideIn?.({
-        notes: covered.some(isWatchNote),
-        runs: noteRuns(covered),
-        seqs: covered.filter((message) => message.from === "sylo").map((message) => message.seq),
-      }) ??
-        true);
+    const words = this.#summarisedWords(previous, inside, covered);
     // The cut is read whole, in parts in order, each given the summary so far; a part that fails or comes back empty means no summary this time.
     let text: string | undefined;
     let soFar = previous?.text;
@@ -5786,7 +5832,7 @@ export class ChatTurns<C> {
     const made: HistorySummary = {
       text: keptSummary(text),
       upTo: cut,
-      ...(outsideWords ? { outside: true as const } : {}),
+      ...words,
       // The order: the cut of `trimmedRecords` is already made, then the notebook (no model), then the summary.
       ...notebookFor(previous, inside, floor),
       floor,

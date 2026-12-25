@@ -278,7 +278,17 @@ export type ChatStore = {
   selectAt: { x: number; y: number } | null;
   /** The held bubble's top corner when it was held (./select-start.ts `pointNow`). */
   selectFrom: { x: number; y: number } | null;
-  setSelecting: (id: string | null, at?: { x: number; y: number } | null, from?: { x: number; y: number } | null) => void;
+  /**
+   * Replies to the words selected in that message (none: to the message), for the Reply beside Done (./SelectingDone.tsx). A thread whose store does not have
+   * this member takes no reply to a part of a message: its Select has Done alone, and a reply there quotes the message (./MessageMenu.tsx `replyTo`).
+   */
+  selectReply?: ((words: string) => void) | null;
+  setSelecting: (
+    id: string | null,
+    at?: { x: number; y: number } | null,
+    from?: { x: number; y: number } | null,
+    reply?: ((words: string) => void) | null,
+  ) => void;
   /** The live chat has its history (always true in the prototype). */
   synced: boolean;
   /**
@@ -581,6 +591,7 @@ export const useChat = create<ChatStore>()(
     selecting: null,
     selectAt: null,
     selectFrom: null,
+    selectReply: null,
     synced: MOCK,
     drewSynced: false,
     signedOut: false,
@@ -590,7 +601,7 @@ export const useChat = create<ChatStore>()(
     canStop: true,
 
     setReference: (reference) => set({ reference }),
-    setSelecting: (id, at, from) => set(selectingState(id, at, from)),
+    setSelecting: (id, at, from, reply) => set({ ...selectingState(id, at, from), selectReply: id === null ? null : (reply ?? null) }),
     send: (raw, spoken) => {
       const typed = (raw ?? getDraft()).trim();
       // the composer's own send also takes the attachments staged on it (./attachments); a chip's or a card's words never do
@@ -613,7 +624,7 @@ export const useChat = create<ChatStore>()(
       const reference = typed ? get().reference : null;
       const text = reference ? withReply(typed, referenceQuote(reference)) : typed;
       if (reference) set({ reference: null });
-      if (get().selecting) set({ selecting: null, selectAt: null, selectFrom: null });
+      if (get().selecting) get().setSelecting(null);
       if (takesLiveSends()) {
         // words typed or pasted here (not a chip's or a card's, nor a reply's) may be a dump of facts from another app: brought in, or asked
         // about, and never a message unless the person says so (./paste)
@@ -633,7 +644,9 @@ export const useChat = create<ChatStore>()(
         presence().setUI({ listening: false });
         // watching starts before the send, so the message's own first appearance is seen as new
         if (todo) onAcked(text, () => useTodos.getState().set(todo, true, "chat"));
-        const reply = reference?.kind === "reply" && reference.messageId ? { rowId: reference.messageId, quote: referenceQuote(reference) } : undefined;
+        const selected = reference?.selected === undefined ? null : { selected: reference.selected };
+        const reply =
+          reference?.kind === "reply" && reference.messageId ? { rowId: reference.messageId, quote: referenceQuote(reference), ...selected } : undefined;
         // the chips leave the composer with the message at the tap, still going up if they are: it is drawn at once and goes once they are up (./send-line.ts)
         const uploading = staged ? staging.detach() : undefined;
         if (uploading) sendStagedLive(text, reply, uploading);
@@ -714,6 +727,7 @@ export const useChat = create<ChatStore>()(
         selecting: null,
         selectAt: null,
         selectFrom: null,
+        selectReply: null,
         signedOut: false,
         reach: "open",
         link: "online",

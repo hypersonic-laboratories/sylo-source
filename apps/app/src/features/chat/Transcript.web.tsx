@@ -668,7 +668,7 @@ export function Transcript({
               // its end stays pinned and the jump circle never stands over a receipt
               ListFooterComponent={
                 footer ? (
-                  <View style={[styles.column, { maxWidth: colMax }]} onLayout={restQuietly}>
+                  <View style={[styles.column, styles.end, { maxWidth: colMax }]} onLayout={restQuietly}>
                     {footer}
                   </View>
                 ) : undefined
@@ -774,6 +774,8 @@ export function Transcript({
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   column: { width: "100%", alignSelf: "center" },
+  // the list wraps its footer in a plain <div>, where alignSelf does nothing: auto margins centre it under the rows
+  end: { marginHorizontal: "auto" },
   emptyBox: { justifyContent: "center" },
   // why marginHorizontal auto: an absolute box with start/end 0 and a maxWidth sits at the start edge; auto margins centre it (wide windows, beside the rail)
   // the capsule's edges line up with the bubbles and cards above it (the 16 pt gutter, as on native)

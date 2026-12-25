@@ -324,10 +324,10 @@ export interface BrowserTasksParts {
   /** The cloud box: a task holds it from its first command there to its end. */
   readonly box: Omit<BoxAccess, "taskStarted" | "taskResumed" | "taskWaiting" | "taskEnded" | "taskLeft"> & {
     taskStarted(runId?: string): Promise<BoxStatus>;
-    taskResumed(runId?: string): Promise<BoxStatus>;
+    taskResumed(runId?: string, options?: { readonly ifUp: boolean }): Promise<BoxStatus>;
     taskWaiting(left?: string): Promise<void>;
     taskEnded(runId?: string): Promise<void>;
-    taskLeft(runId: string): Promise<void>;
+    taskLeft(runId: string, options?: { readonly alone: boolean }): Promise<void>;
     endpoint(): Pick<BoxEndpoint, "start"> | undefined;
     status(probe: false): Promise<BoxStatus>;
     stop(): Promise<BoxStatus>;
@@ -1068,12 +1068,13 @@ export class BrowserTasks {
   }
 
   /** The cloud box held for a task, from its first command there to its end: the start under way or done, which that command waits for. */
-  #holdCloud(runId: string, fresh: boolean): Promise<BoxStatus> {
+  #holdCloud(runId: string, how: "fresh" | "resumed" | "if_up"): Promise<BoxStatus> {
     this.#claimed();
     this.#cloudHeld.add(runId);
     this.#cloudWorking.add(runId);
     const box = this.#parts.box;
-    const ready = (fresh ? box.taskStarted(runId) : box.taskResumed(runId)).catch((error: unknown) => this.#unavailable(error));
+    const asking = how === "fresh" ? box.taskStarted(runId) : box.taskResumed(runId, { ifUp: how === "if_up" });
+    const ready = asking.catch((error: unknown) => this.#unavailable(error));
     this.#ready.set(runId, ready);
     const asked = this.#parts.now();
     void ready.then(() => {
@@ -1086,14 +1087,73 @@ export class BrowserTasks {
   }
 
   /**
-   * The cloud box for a command that goes there: held now if the task has not held it yet (a task that began in their Chrome, or was resumed). With
-   * the call's `signal`, a Stop ends the wait for the start at once; the start itself goes on, and the task's end parks the box.
+   * A resumed task's hold on the box it left, when that box is still up. One that parked meanwhile is not started here: the task may have only a last word to say
+   * (its sign-in ended with the box, the person called it off), and a box started for it would run out its whole tail. Its first command there starts one.
+   */
+  #holdIfUp(runId: string): void {
+    const ready = this.#holdCloud(runId, "if_up");
+    void ready.then((status) => {
+      if (status.state === "none" && this.#ready.get(runId) === ready) {
+        this.#ready.delete(runId);
+        this.#cloudHeld.delete(runId);
+        this.#cloudWorking.delete(runId);
+      }
+    });
+  }
+
+  /**
+   * The cloud box for a command that goes there: held now if the task has not held it yet (a task that began in their Chrome, or was resumed after its box parked).
+   * With the call's `signal`, a Stop ends the wait for the start at once; the start itself goes on, and the task's end parks the box.
    */
   #cloudReady(runId: string, signal?: AbortSignal): Promise<BoxStatus> {
-    this.#cloudWorking.add(runId);
-    const held = this.#ready.get(runId) ?? this.#holdCloud(runId, this.#where(runId) !== "cloud");
-    const ready = held.then((status) => this.#loadedFirst(status));
+    if (!this.#windows.cloud.hasEnded(runId)) {
+      this.#cloudWorking.add(runId);
+    }
+    const ready = this.#cloudHold(runId).then((status) => this.#loadedFirst(status));
     return signal === undefined ? ready : untilAborted(ready, signal);
+  }
+
+  async #cloudHold(runId: string): Promise<BoxStatus> {
+    // `none` is a resumed task's hold that found its box parked (`#holdIfUp`).
+    const held = await this.#ready.get(runId);
+    if (held !== undefined && held.state !== "none") {
+      return held;
+    }
+    // Asked here, after every wait: nothing would let go of a box started for a task that has ended.
+    if (this.#windows.cloud.hasEnded(runId)) {
+      return { state: "none" };
+    }
+    return await (this.#ready.get(runId) ?? this.#holdCloud(runId, this.#where(runId) === "cloud" ? "resumed" : "fresh"));
+  }
+
+  /**
+   * The box for what acts on the task's page with no box op of its own first (a sign-in, a fill, a payment's read, a take-over): one that parked while the task waited
+   * is started here, as an `open` starts it, so it finds a browser that has left the page and says so, never one that is not there.
+   */
+  async #boxAgain(runId: string): Promise<void> {
+    if (this.#where(runId) !== "cloud") {
+      return;
+    }
+    await this.#cloudReady(runId);
+    if (this.#windows.cloud.hasEnded(runId)) {
+      // (stopped while the box came up: nothing is asked of the person for it)
+      throw unreachable();
+    }
+  }
+
+  /** The box as the last task working in it leaves it: on its waiting tail while a task that holds it waits on the person, else on the tail of a task's end. */
+  #handOn(left?: string): Promise<void> {
+    return this.#cloudHeld.size > 0 ? this.#parts.box.taskWaiting(left) : this.#parts.box.taskEnded(left);
+  }
+
+  /**
+   * A task let go of the box while others counted as working in it. One of them may be a resumed task whose question is still behind a park, and that then holds no box
+   * (`#holdIfUp`). So who works in it is looked at again once each has its answer: a box left to nobody would have no tail.
+   */
+  #leftToOthers(): void {
+    void Promise.all([...this.#cloudWorking].map((runId) => this.#ready.get(runId)))
+      .then(() => (this.#cloudWorking.size === 0 ? this.#handOn() : undefined))
+      .catch((error: unknown) => this.#parts.failed(error));
   }
 
   /**
@@ -1220,7 +1280,11 @@ export class BrowserTasks {
           );
         } else if (this.#parts.home !== true && (fresh || this.#where(runId) === "cloud" || this.#windows.cloud.peek(runId) !== undefined)) {
           // At home no box is held: there is none (rule 214).
-          void this.#holdCloud(runId, fresh);
+          if (fresh) {
+            void this.#holdCloud(runId, "fresh");
+          } else {
+            this.#holdIfUp(runId);
+          }
         }
         // The task is bound to a browser now, and says so from here on.
         this.#bind(runId);
@@ -1229,8 +1293,12 @@ export class BrowserTasks {
       },
       waiting: (runId) => {
         // Another browser task works in the cloud box, which stays held for it: the wait of this one starts no tail.
-        if (this.#cloudWorking.delete(runId) && this.#cloudWorking.size === 0) {
-          void this.#parts.box.taskWaiting().catch((error: unknown) => this.#parts.failed(error));
+        if (this.#cloudWorking.delete(runId)) {
+          if (this.#cloudWorking.size === 0) {
+            void this.#parts.box.taskWaiting().catch((error: unknown) => this.#parts.failed(error));
+          } else {
+            this.#leftToOthers();
+          }
         }
         this.#parts.log("box.task", { step: "waiting" });
       },
@@ -1309,19 +1377,13 @@ export class BrowserTasks {
         // The box's record names the tasks that hold it, so the seconds it runs are booked to them (`BoxLife.taskLeft`): a task that ends leaves them in the same step as the box's
         // own change, so no span is booked to a set that no longer holds it.
         if (inCloud) {
-          let next: Promise<void>;
+          void (others ? this.#parts.box.taskLeft(runId) : this.#handOn(runId)).catch((error: unknown) => this.#parts.failed(error));
           if (others) {
-            next = this.#parts.box.taskLeft(runId);
-          } else if (this.#cloudHeld.size > 0) {
-            // A task still holding the box while it waits on the person leaves it on its waiting tail; with none, the box's tail starts.
-            next = this.#parts.box.taskWaiting(runId);
-          } else {
-            next = this.#parts.box.taskEnded(runId);
+            this.#leftToOthers();
           }
-          void next.catch((error: unknown) => this.#parts.failed(error));
         } else if (this.#parts.home !== true) {
           // A box a restart took the task's hold from still names it: it is let go of here, a no-op for a box that does not.
-          void this.#parts.box.taskLeft(runId).catch((error: unknown) => this.#parts.failed(error));
+          void this.#parts.box.taskLeft(runId, { alone: !others }).catch((error: unknown) => this.#parts.failed(error));
         }
         released();
         if (inCloud) {
@@ -1697,10 +1759,13 @@ export class BrowserTasks {
     this.#expected = undefined;
     this.#expectCoolUntil = this.#parts.now() + EXPECTED_COOLDOWN_MS;
     this.#parts.log("box.task", { step: "unclaimed" });
-    if (this.#cloudHeld.size > 0) {
+    if (this.#cloudWorking.size > 0) {
+      this.#leftToOthers();
       return;
     }
-    const park = expected.fresh === false ? this.#parts.box.taskEnded() : this.#parts.box.stop().then(() => undefined);
+    // A box this start made is nobody's, a waiting task's having parked before it. One that was up goes back on the tail the start took from it.
+    const over = expected.fresh === false || (expected.fresh === undefined && this.#cloudHeld.size > 0);
+    const park = over ? this.#handOn() : this.#parts.box.stop().then(() => undefined);
     void park.catch((error: unknown) => this.#parts.failed(error));
   }
 
@@ -2275,11 +2340,15 @@ export class BrowserTasks {
         this.#askedMoved.has(runId) && this.#where(runId) !== "chrome"
           ? Promise.resolve(false)
           : this.#inRun(runId, () => this.#askPays(memory, question, signal)),
-      askFills: (question, signal) => this.#inRun(runId, () => this.#askFills(memory, question, signal)),
+      askFills: async (question, signal) => {
+        await this.#boxAgain(runId);
+        return await this.#inRun(runId, () => this.#askFills(memory, question, signal));
+      },
       // Asked on the page the task last saw, as rule 105 checks it before the box's offer. A request for a sign-in, a fill or a checkout is kept
       // with the browser it was made in, so what answers it goes there and to no other.
       signIn: async (refused) => {
         await this.#leaveDeclined(work);
+        await this.#boxAgain(runId);
         this.#requestIn.set(runId, this.#where(runId));
         if (this.#parts.flows !== undefined) {
           // The task is handed over and told so by the refusal's own words; the attempt tells it how it ended, as a request did: the run is held until it does (`#signin`
@@ -2305,6 +2374,7 @@ export class BrowserTasks {
         if (await this.#leaveDeclined(work)) {
           throw leftChromePage();
         }
+        await this.#boxAgain(runId);
         const made = await this.#signUp(work, memory, options?.as);
         if (made !== undefined) {
           return made;
@@ -2331,6 +2401,7 @@ export class BrowserTasks {
         if (await this.#leaveDeclined(work)) {
           throw leftChromePage();
         }
+        await this.#boxAgain(runId);
         this.#requestIn.set(runId, this.#where(runId));
         // A new password's field is asked of the box directly (its offer says `new`, and the pod makes the login): a sign-in attempt would drop the ref and find no sign-in on a sign-up form.
         if (this.#parts.flows === undefined || this.#takesNewPassword(runId, memory, field.ref)) {
@@ -2348,6 +2419,7 @@ export class BrowserTasks {
         if (await this.#leaveDeclined(work)) {
           throw leftChromePage();
         }
+        await this.#boxAgain(runId);
         this.#requestIn.set(runId, this.#where(runId));
         if (this.#parts.flows === undefined) {
           return await this.#fillLink(work, memory);
@@ -2363,6 +2435,7 @@ export class BrowserTasks {
         if (this.#askedMoved.has(runId) && this.#where(runId) !== "chrome") {
           throw askedForChrome();
         }
+        await this.#boxAgain(runId);
         this.#requestIn.set(runId, this.#where(runId));
         return await this.#checkout(work, control, again === true);
       },

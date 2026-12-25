@@ -15,6 +15,7 @@ import { useShallow } from "zustand/react/shallow";
 import { homeMark } from "./home-chat";
 import { listedItems } from "./list-items";
 import { isLive } from "./live-chat";
+import { whoseAnswered } from "./replied";
 import { whoseQuoteBefore } from "./reply";
 import { rowFacts } from "./row-facts";
 import type { ChatStore } from "./store";
@@ -41,7 +42,7 @@ export function userRowReads(s: ChatState, id: string, quote: string | null, wai
     // your Sylo's reaction to these words: live, the one it keeps; a chip the first sync brings is there as the row mounts, as yours are
     loading: !s.synced && isLive(),
     // whose words yours answers: your Sylo's, or one of your own (a reply by swipe or menu to your own message)
-    whoseYours: quote ? whoseQuoteBefore(quote, s.items, id) : null,
+    whoseYours: quote ? whoseAnswered(quote, s.items, id) : null,
   };
 }
 

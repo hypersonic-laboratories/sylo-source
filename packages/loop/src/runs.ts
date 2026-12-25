@@ -730,6 +730,8 @@ export interface RunReport extends AgentRunResult {
   readonly external?: true;
   /** Why it ended when it was no work of its own (`unused`: an opened browser nobody used); such an end earns nothing as a task done does. */
   readonly reason?: RunEndReason;
+  /** `Run.cleanStart`, as the run had it to its end. */
+  readonly cleanStart?: true;
 }
 
 export interface RunsOptions {
@@ -1067,6 +1069,8 @@ type SourcedRun = NewRun & {
   readonly barred?: readonly string[];
   /** What the start gave before it was named (`#named`), set by the loop alone. */
   readonly given?: { readonly title: string; readonly brief: string };
+  /** Kept with the run (`Run.cleanStart`). Said by the loop alone, never by a command. */
+  readonly cleanStart?: true;
 };
 
 /** Work the host does itself, to be shown as a run (client protocol, rule 297). */
@@ -1186,6 +1190,8 @@ interface Live {
   appAsk?: true | undefined;
   /** The mail your Sylo passed on from a turn that was the person's own and had read no outside content, by id. Memory only. */
   ownRelays?: ReadonlySet<number>;
+  /** The mail it passed on from work that said it had nothing from outside (`cleanStart`), by id. Memory only. */
+  cleanRelays?: ReadonlySet<number>;
   /** The photos a piece of mail brings a task that is working, by the mail's id. Memory only, until its next launch, which shows them from its checkpoint. */
   givenPhotos?: ReadonlyMap<number, readonly string[]> | undefined;
   /** The question it last asked the person, until their answer is taken. Memory only. */
@@ -1321,12 +1327,14 @@ function sourcedRun(starter: StartingFrom, named: NewRun, from: Parameters<Backg
     turn: _unnamed,
     opener: _unopened,
     barred: _unbarred,
+    cleanStart: _unproven,
     ...flags
   } = named as NewRun & {
     readonly source?: unknown;
     readonly turn?: unknown;
     readonly opener?: unknown;
     readonly barred?: unknown;
+    readonly cleanStart?: unknown;
   };
   const turn = starter.source();
   const barred = starter.barred?.() ?? [];
@@ -1849,6 +1857,11 @@ export class Runs<C> {
     return this.#live.get(runId)?.readsSensitive === true && !this.startedByApp(runId);
   }
 
+  /** Whether `runId` is going and the work that started it had nothing from outside (`Run.cleanStart`); false when that isn't known. */
+  startedClean(runId: string): boolean {
+    return this.#live.get(runId)?.run.cleanStart === true;
+  }
+
   /** Whether `runId` was decided at its start to be an app ask (`RunsOptions.appAsk`). Never for a Hub app's task. */
   appAsk(runId: string): boolean {
     return this.#live.get(runId)?.appAsk === true && !this.startedByApp(runId);
@@ -1996,6 +2009,11 @@ export class Runs<C> {
      * note or an email's heads-up. Its tasks are not the person's own brief any more than a turn that read it (the commands spec, rule 72).
      */
     readonly carriesOutside?: () => boolean;
+    /**
+     * Whether the work that starts the task, or passes words on to it, has nothing from outside that `Run.cleanStart` counts: kept with the task and read by nothing
+     * else. The two marks above decide it when absent.
+     */
+    readonly cleanStart?: () => boolean;
     /** What the turn's intake plan is doing (`IntakeMark`); undefined where no plan ran. A command never says it. */
     readonly intake?: () => IntakeMark | undefined;
     /** The person's own words the turn answers, verbatim, oldest first: what a task they asked for is handed beside its brief (rule 82). */
@@ -2023,7 +2041,9 @@ export class Runs<C> {
         }
         const { owners, ownBrief, startedBy, outside } = startMarks(starter, source);
         // Where their Chrome is the only browser (rule 214), every browser task is asked for there.
-        const asked = this.#host.onlyChrome?.() === true ? placedInChrome(run) : run;
+        const placed = this.#host.onlyChrome?.() === true ? placedInChrome(run) : run;
+        const clean = !ofHubApp(source) && (starter.cleanStart?.() ?? !outside);
+        const asked = clean ? { ...placed, cleanStart: true as const } : placed;
         return this.#startWithWords(asked, owners, startedBy, ownBrief, starter.said, outside, starter.intake?.());
       },
       opening: (id, signal) => this.#learnOpening(id, signal),
@@ -2036,7 +2056,7 @@ export class Runs<C> {
         }
         const answering = starter.answering?.();
         const own = starter.ownersTurn?.() === true && starter.readOutside?.() !== true && starter.carriesOutside?.() !== true;
-        return this.#relay(id, text, answering, own).then(async (relayed) => {
+        return this.#relay(id, text, answering, own, undefined, starter.cleanStart?.() ?? own).then(async (relayed) => {
           // A correction the plan passed on that changes what finished looks like: the task is judged against the newest.
           const mark = starter.intake?.();
           if (own && mark?.executing === true && mark.done !== undefined) {
@@ -2293,6 +2313,7 @@ export class Runs<C> {
           brief: kept.brief,
           ...(kept.emoji === undefined ? {} : { emoji: kept.emoji }),
           ...(kept.browsed === true ? { browser: true as const } : {}),
+          ...(kept.cleanStart === true ? { cleanStart: true as const } : {}),
           source: again,
         },
         false,
@@ -2645,8 +2666,8 @@ export class Runs<C> {
   }
 
   /**
-   * Where the chat ends as a task starts, so every slice of it reads the same chat. None for an opened browser (it reads none until the person's
-   * note), for a quiet run (a routine's: it does not come from a chat, and reads none), and for a task the chat search is closed to (`taskReadsChats`:
+   * Where the chat ends as a task starts, so every slice of it reads the same chat. None for an opened browser (it reads the message
+   * that asked for it and no more, once a note of theirs starts it), for a quiet run (a routine's: it does not come from a chat, and reads none), and for a task the chat search is closed to (`taskReadsChats`:
    * a browser task, and one the person's own live turn did not start): that one reads only the message that started it (`#startingMessage`).
    */
   async #chatEnd(
@@ -2965,7 +2986,7 @@ export class Runs<C> {
    * unread, and the conversation is told so (`#returnMail`), so "passed on" never turns into words that vanished. A run whose browser the person
    * holds takes them when that is handed back, which needs the lock, so that part is done in its turn and not waited on.
    */
-  async #relay(runId: string, text: string, answering?: number, own = false, pictures?: readonly string[]): Promise<RunView> {
+  async #relay(runId: string, text: string, answering?: number, own = false, pictures?: readonly string[], clean = false): Promise<RunView> {
     const live = this.#live.get(runId);
     if (live === undefined) {
       throw await this.#notGoing(runId);
@@ -2997,6 +3018,9 @@ export class Runs<C> {
     }
     if (own) {
       live.ownRelays = new Set(live.ownRelays).add(mail.id);
+    }
+    if (clean) {
+      live.cleanRelays = new Set(live.cleanRelays).add(mail.id);
     }
     if (pictures !== undefined) {
       live.givenPhotos = new Map(live.givenPhotos).set(mail.id, pictures);
@@ -4857,7 +4881,10 @@ export class Runs<C> {
     live.idleFrom = undefined;
     live.handover = false;
     live.ownBrief = own ? true : undefined;
-    live.run = { ...live.run, brief: briefOf(brief) };
+    // A note of work with outside content in view is the brief from here on, and what Try again starts from.
+    const { cleanStart, ...run } = live.run;
+    const clean = cleanStart === true && notes.every((letter) => letter.from === "person" || live.cleanRelays?.has(letter.id) === true);
+    live.run = { ...run, brief: briefOf(brief), ...(clean ? { cleanStart } : {}) };
     const kept = own
       ? {
           ...(wasOwn === true ? { ownBrief: true as const } : {}),
@@ -5221,7 +5248,7 @@ export class Runs<C> {
     phase("history");
     const [known, chat] = await Promise.all([
       resume === undefined ? this.#knownFor(live, saved.brief, browser) : undefined,
-      this.#chatHistory(live, saved.historyTo, saved.open === undefined),
+      this.#chatHistory(live, saved.historyTo),
     ]);
     const history = [...chat, ...givenPictures(saved, chat)];
     live.givenPhotos = undefined;
@@ -5378,12 +5405,12 @@ export class Runs<C> {
 
   /**
    * The last messages of the chat a task started in, up to when it started, as pi's messages: what the person and your Sylo said there, so the task
-   * never starts blind (the same window a turn reads, `inView`). The same on every slice, since it reads only what was kept by then. None for a run
-   * that reads no chat, and none when the messages can't be read now: the task goes on without them.
+   * never starts blind (the same window a turn reads, `inView`). The same on every slice, since it reads only what was kept by then. A run the window is
+   * closed to reads the message that started it alone (`#startingMessage`), and there is none when the messages can't be read now: the task goes on without them.
    */
-  async #chatHistory(live: Live, historyTo: number | undefined, mayAsk: boolean): Promise<Message[]> {
+  async #chatHistory(live: Live, historyTo: number | undefined): Promise<Message[]> {
     if (historyTo === undefined) {
-      return mayAsk ? await this.#startingMessage(live) : [];
+      return await this.#startingMessage(live);
     }
     const host = this.#host;
     try {
@@ -5419,7 +5446,7 @@ export class Runs<C> {
 
   /**
    * What a task the chat window is closed to reads of the chat (`taskReadsChats`): the person's own message that started it, in the chat it started in,
-   * and nothing else. None for a quiet run, an opened browser (`mayAsk`), a run no message of theirs started, and when the message can't be read now.
+   * and nothing else, a browser opened for them included. None for a quiet run, a run no message of theirs started, and when the message can't be read now.
    * It is theirs and not outside content, so it marks nothing.
    */
   async #startingMessage(live: Live): Promise<Message[]> {
@@ -6187,6 +6214,7 @@ export class Runs<C> {
           notice: end.notice,
           ...(end.closing === undefined ? {} : { closing: end.closing.cause }),
           ...(run.external === undefined ? {} : { external: true as const }),
+          ...(run.cleanStart === true ? { cleanStart: true as const } : {}),
           ...reasonOf(end),
         },
         run.runId,
@@ -6643,6 +6671,7 @@ function startedRun(
     ...(request.turn === undefined ? {} : { turn: request.turn }),
     ...(request.opener === undefined ? {} : { opener: request.opener }),
     ...(request.pageId === undefined ? {} : { page: request.pageId }),
+    ...(request.cleanStart === true ? { cleanStart: true as const } : {}),
     ...(at.browser ? { browser: at.browser } : {}),
   };
 }

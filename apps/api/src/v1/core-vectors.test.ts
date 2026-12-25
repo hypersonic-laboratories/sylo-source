@@ -309,6 +309,7 @@ describe("bundle heads decoded by the backend's adapter", () => {
       wrap: names.includes("wrap") ? object.bytes("wrap") : null,
       recovery: ext.includes("recovery"),
       signers: ext.includes("signers"),
+      change: ext.includes("change"),
       rotation: ext.includes("!rotate"),
       keys,
     });

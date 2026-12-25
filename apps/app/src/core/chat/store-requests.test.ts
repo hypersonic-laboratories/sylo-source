@@ -29,11 +29,9 @@ async function connected(caps: readonly string[], told: string[] = []) {
   socket.receive(welcome(caps), { type: "presence", state: "idle", since: AT }, { type: "pong" });
   return { store, socket };
 }
-const SPEAKS = [...ADVERTISED_CAPS, "requests"];
-
 describe("the cards on the chat's connection", () => {
   it("reach their own listeners, and wake nothing of the conversation", async () => {
-    const { store, socket } = await connected(SPEAKS);
+    const { store, socket } = await connected(ADVERTISED_CAPS);
     const heard: RequestsServerFrame[] = [];
     const stop = store.onRequests((frame) => heard.push(frame));
     let drawn = 0;
@@ -55,7 +53,7 @@ describe("the cards on the chat's connection", () => {
 
   it("carry a button as the person's act, once however often the act is sent", async () => {
     const told: string[] = [];
-    const { store, socket } = await connected(SPEAKS, told);
+    const { store, socket } = await connected(ADVERTISED_CAPS, told);
     expect(store.takesRequests).toBe(true);
     expect(store.requestSend(act)).toBe(true);
     expect(store.requestSend(act, true)).toBe(true);
@@ -68,7 +66,7 @@ describe("the cards on the chat's connection", () => {
   it("send nothing on a connection that doesn't speak them", async () => {
     const told: string[] = [];
     const { store, socket } = await connected(
-      ADVERTISED_CAPS.filter((cap) => (cap as string) !== "requests"),
+      ADVERTISED_CAPS.filter((cap) => cap !== "requests"),
       told,
     );
     expect(store.takesRequests).toBe(false);

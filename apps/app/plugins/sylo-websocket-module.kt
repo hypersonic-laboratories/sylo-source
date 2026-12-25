@@ -1,12 +1,23 @@
 // Copy of React Native's WebSocketModule minus its cookie lookup and blob content handlers (the original class is final). Text and
-// arraybuffer sockets only: BlobModule casts the module to the original class, so binaryType "blob" would crash. An RN upgrade re-reads it (android-network.test.ts).
+// arraybuffer sockets only: BlobModule casts the module to the original class, so binaryType "blob" would crash. It also cancels a socket closed before it
+// opened, which the original leaves waiting for the server. An RN upgrade re-reads it (android-network.test.ts).
 @ReactModule(name = NativeWebSocketModuleSpec.NAME)
 internal class SyloWebSocketModule(context: ReactApplicationContext) :
     NativeWebSocketModuleSpec(context) {
 
   private val webSocketConnections: MutableMap<Int, WebSocket> = ConcurrentHashMap()
 
+  /** Sockets whose upgrade has no answer yet: OkHttp's `close` only queues a frame on one, so letting go of it takes a `cancel`. Read and written under its own lock. */
+  private val opening = HashMap<Int, WebSocket>()
+
+  /** Takes the socket out of those still opening: null when it opened, failed or was let go of already. */
+  private fun unopened(id: Int): WebSocket? = synchronized(opening) { opening.remove(id) }
+
   override fun invalidate() {
+    val waiting = synchronized(opening) { opening.values.toList().also { opening.clear() } }
+    for (socket in waiting) {
+      socket.cancel()
+    }
     for (socket in webSocketConnections.values) {
       socket.close(CLOSE_GOING_AWAY, null)
     }
@@ -83,11 +94,15 @@ internal class SyloWebSocketModule(context: ReactApplicationContext) :
       }
     }
 
-    client.newWebSocket(
-        builder.build(),
+    val listener =
         object : WebSocketListener() {
           override fun onOpen(webSocket: WebSocket, response: Response) {
-            webSocketConnections[id] = webSocket
+            // one step, so a close always finds the socket in one of the two; in neither, it was let go of while its answer was on the way
+            val isWanted = synchronized(opening) { (opening.remove(id) != null).also { if (it) webSocketConnections[id] = webSocket } }
+            if (!isWanted) {
+              webSocket.cancel()
+              return
+            }
             val params = buildReadableMap {
               put("id", id)
               put("protocol", response.header("Sec-WebSocket-Protocol", ""))
@@ -109,6 +124,7 @@ internal class SyloWebSocketModule(context: ReactApplicationContext) :
           }
 
           override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+            unopened(id)
             notifyWebSocketFailed(id, t.message)
           }
 
@@ -132,12 +148,20 @@ internal class SyloWebSocketModule(context: ReactApplicationContext) :
 
             sendEvent("websocketMessage", params)
           }
-        },
-    )
+        }
+
+    // held while the call starts: its answer comes on another thread, and must find the socket already here
+    synchronized(opening) { opening[id] = client.newWebSocket(builder.build(), listener) }
   }
 
   override fun close(code: Double, reason: String?, socketID: Double) {
     val id = socketID.toInt()
+    val waiting = unopened(id)
+    if (waiting != null) {
+      // the failure this makes tells JS it is closed, as a browser does for a socket closed before it opened
+      waiting.cancel()
+      return
+    }
     val client = webSocketConnections[id]
     if (client == null) {
       // WebSocket is already closed

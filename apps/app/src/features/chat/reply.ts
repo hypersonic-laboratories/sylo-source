@@ -8,6 +8,7 @@
 
 import { i18n } from "@lingui/core";
 import { t } from "@lingui/core/macro";
+import { MAX_REPLY_QUOTE } from "@sylo/protocol/client/frames";
 import { uiMessagePlainText } from "@sylo/protocol/client/ui";
 
 import { plainWords } from "../../fx/markdown";
@@ -18,11 +19,32 @@ export const QUOTE_MAX = 200;
 
 /** The part of a message a reply quotes: its words on one line, cut at a word with "…" when longer than QUOTE_MAX. */
 export function quoteOf(text: string): string {
-  const flat = plainText(text).replace(/\s+/g, " ").trim();
+  return cutLine(plainText(text));
+}
+
+/** Plain words as a quote shows them: on one line, cut at a word with "…" past QUOTE_MAX. */
+function cutLine(words: string): string {
+  const flat = words.replace(/\s+/g, " ").trim();
   if (flat.length <= QUOTE_MAX) return flat;
   const cut = flat.slice(0, QUOTE_MAX);
   const space = cut.lastIndexOf(" ");
   return `${(space > QUOTE_MAX / 2 ? cut.slice(0, space) : cut).replace(/[\s.,;:!?]+$/, "")}…`;
+}
+
+/** A cut in the middle of an emoji leaves half of it, which no frame carries. */
+const HALVES = /^[\uDC00-\uDFFF]|[\uD800-\uDBFF](?=…?$)/g;
+
+/**
+ * The words selected in the message `text`, as a reply carries them (client protocol, rule 640), or null when they are none or the whole of it: that is an
+ * ordinary reply. More than a frame takes goes as its start and its end, which say where it runs from and to.
+ */
+export function selectedPart(text: string, selected: string): string | null {
+  const words = selected.replace(/\r\n?/g, "\n").trim();
+  const bare = (each: string) => each.replace(/\s+/g, "");
+  if (words === "" || bare(words) === bare(plainText(text))) return null;
+  if (words.length <= MAX_REPLY_QUOTE) return words.toWellFormed();
+  const half = Math.floor((MAX_REPLY_QUOTE - 1) / 2);
+  return `${words.slice(0, half).replace(HALVES, "").trimEnd()}…${words.slice(-half).replace(HALVES, "").trimStart()}`.toWellFormed();
 }
 
 /** What a reply to a message quotes: its words, or what it is when it has none ("Voice message", "Photo"). Empty: nothing to quote. */
@@ -41,17 +63,22 @@ export function messageIdOf(row: { readonly id: string; readonly serverId?: stri
 
 /**
  * The reference a reply makes over the composer (./reference-actions.ts `setReference`), or null when there is nothing to quote. The swipe and the
- * menu's Reply both make it here, so a message is named by the same id whatever row it is and however it is reached.
+ * menu's Reply both make it here, so a message is named by the same id whatever row it is and however it is reached. `selected`: the words selected
+ * in it, which are then what it quotes.
  */
-export function replyInput(message: {
-  readonly id: string;
-  readonly serverId?: string;
-  readonly who: "sylo" | "you";
-  readonly text: string;
-  readonly quoteAs?: string;
-}): ReferenceInput | null {
-  const label = quoteFor(message);
-  return label === "" ? null : { kind: "reply", label, messageId: messageIdOf(message), who: message.who };
+export function replyInput(
+  message: {
+    readonly id: string;
+    readonly serverId?: string;
+    readonly who: "sylo" | "you";
+    readonly text: string;
+    readonly quoteAs?: string;
+  },
+  selected = "",
+): ReferenceInput | null {
+  const part = selectedPart(message.text, selected);
+  const label = part === null ? quoteFor(message) : cutLine(part).replace(HALVES, "");
+  return label === "" ? null : { kind: "reply", label, messageId: messageIdOf(message), who: message.who, ...(part === null ? null : { selected: part }) };
 }
 
 /** What a reply quotes of a message with no words of its own: a voice message with no transcript, pictures, files. */

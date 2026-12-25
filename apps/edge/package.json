@@ -22,6 +22,7 @@
   },
   "devDependencies": {
     "@cloudflare/vitest-pool-workers": "catalog:",
+    "@sylo/chat": "workspace:*",
     "@sylo/growth": "workspace:*",
     "@sylo/vectors": "workspace:*",
     "typescript": "catalog:",

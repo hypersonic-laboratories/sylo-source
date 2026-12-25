@@ -2,6 +2,7 @@
 // page does when the person acts, and that nothing changes after a page closed.
 import { SyloCrypto } from "@sylo/crypto";
 import { loadModule } from "@sylo/crypto/node";
+import { encodeBase64url } from "@sylo/protocol/base64url";
 import { describe, expect, it } from "vitest";
 import { saveMyCard } from "@/core/people/cards";
 import { makeInvite } from "@/core/people/invites";
@@ -24,6 +25,7 @@ function peopleOf(side: Side, more: Partial<PeopleInput> = {}): People {
     records: side.ctx.records,
     person: side.ctx.person,
     firstId: side.ctx.firstId,
+    furthest: side.ctx.furthest,
     store: side.store,
     linkHost: side.ctx.linkHost,
     photos: side.place,
@@ -230,6 +232,47 @@ describe("a contact's page", () => {
     await flush(400);
     expect(closed.getState()).toMatchObject({ view: undefined, code: undefined });
     stop();
+  });
+});
+
+describe("a contact who locked a device out, with their page open", () => {
+  it("is waited for no more once the Sylo has their new keys, and the safety code is the new one", async () => {
+    const { sam, hamed } = await linked();
+    const people = peopleOf(hamed);
+    const stopPeople = people.start();
+    await flush(400);
+    const id = await contactId(people);
+    const page = createContactPage(people, id);
+    const stop = page.getState().start();
+    await flush(400);
+    const keys = () => {
+      const { view } = page.getState();
+      return view?.state === "ready" ? view.contacts.find((each) => each.id === id)?.keys : undefined;
+    };
+    const text = () => {
+      const { code } = page.getState();
+      return code?.ok === true ? code.text : undefined;
+    };
+    const before = text();
+    expect(before).toBeDefined();
+    hamed.sylo.move(sam.account);
+    await flush(400);
+    expect(keys()).toBe("moved");
+    expect(text()).toBe(before);
+    // this device kept a pin of their new identity, and the Sylo took it
+    const kept = hamed.records.kinds.get("contact-pin")?.get(sam.account);
+    if (kept === undefined) throw new Error("no pin");
+    const pin = { ...(JSON.parse(new TextDecoder().decode(kept.envelope)) as object), identity: encodeBase64url(new Uint8Array(32).fill(77)) };
+    hamed.records.kinds.get("contact-pin")?.set(sam.account, { version: kept.version + 1, envelope: new TextEncoder().encode(JSON.stringify(pin)) });
+    hamed.sylo.states.clear();
+    hamed.sylo.waiting = [];
+    hamed.sylo.tell();
+    await flush(400);
+    expect(keys()).toBe("ok");
+    expect(text()).toBeDefined();
+    expect(text()).not.toBe(before);
+    stop();
+    stopPeople();
   });
 });
 

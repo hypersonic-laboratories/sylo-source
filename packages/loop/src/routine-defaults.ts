@@ -186,7 +186,7 @@ export function routineMemory(since: readonly Committed<Message>[], said: readon
     }
     const now = message.from === "sylo" ? syloKept(message, mine, ownIds, before) : personKept(message, ownIds, before);
     if (now !== undefined && heard !== undefined) {
-      kept.push({ from: message.from, text: heard, at: message.at });
+      kept.push({ from: message.from, text: heard, at: message.at, seq: message.seq });
     }
     before = now;
   }
@@ -361,6 +361,8 @@ export interface SeedMessage {
   readonly from: "sylo" | "person";
   readonly text: string;
   readonly at: number;
+  /** Its place in the chat, for the host to look up who wrote it: never told to the run. */
+  readonly seq?: number;
 }
 
 /** How a run says nothing: a lone period, which the loop already takes for no message (the client protocol, rule 128), where the model's own empty reply would be a line saying that nothing is new. */

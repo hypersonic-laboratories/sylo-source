@@ -60,6 +60,10 @@ const cardOf = (id: string): Uint8Array => vector(id).inputs.bytes("card");
 const HEADS = list("verify-own-line-whole", "heads");
 // Its line: the first statement, a `set` statement for each of heads 1 and 2, the handoff of head 4, and head 5's `set` statement.
 const LINE = list("verify-own-line-whole", "held");
+// Another chain from the same genesis, whose heads carry a device change and no `signers`: a device the phone's trusted key approved, its removal by
+// that key, and one the phone's passcode key approved, which moves nothing. Its line: the first statement and a `set` statement for each of the first two.
+const DEVICE_HEADS = list("verify-own-line-device-approved-by-passcode", "heads");
+const DEVICE_LINE = list("verify-own-line-device-approved-by-passcode", "held");
 /** When the vectors' first statement says it was signed: two minutes after the latest clock that refuses it. */
 const FIRST_AT = vector("verify-own-line-first-ahead").inputs.integer("now") + 120_001;
 /** The earliest clock that takes the vectors' statement that starts the line over. */
@@ -283,6 +287,49 @@ describe("the line, checked by the real core with the backend's clock", () => {
     expect(await count("bundle_heads")).toBe(3);
     expect((await post(person.user, plain)).json).toMatchObject({ seq: 3 });
     expect(await count("peer_lines")).toBe(3);
+  });
+
+  it("takes a second device a trusted key approved, and its removal, only with the statement of each, and stores both or neither", async () => {
+    const person = await started();
+    expect((await line(person, DEVICE_LINE[0] ?? new Uint8Array())).status).toBe(200);
+    for (const seq of [1, 2]) {
+      const head = DEVICE_HEADS[seq] ?? new Uint8Array();
+      const [mine = new Uint8Array(), others = new Uint8Array()] = [DEVICE_LINE[seq], DEVICE_LINE[3 - seq]];
+      const what = `head ${seq}`;
+      expect((await post(person.user, head)).json, what).toEqual(refused("bundle_refused", "line_missing"));
+      expect((await post(person.user, head, { line: others })).json, what).toEqual(refused("bundle_refused", "line_broken"));
+      expect([await count("bundle_heads"), await count("peer_lines")], what).toEqual([seq, seq]);
+      expect((await post(person.user, head, { line: mine })).json, what).toMatchObject({ seq });
+      expect([await count("bundle_heads"), await count("peer_lines")], what).toEqual([seq + 1, seq + 1]);
+    }
+    expect((await record(person)).line).toEqual(DEVICE_LINE.slice(1).map(encodeBase64url));
+  });
+
+  it("refuses a statement with a device a passcode key approved, which moves no trusted set, and then takes that head alone", async () => {
+    const person = await started();
+    expect((await line(person, DEVICE_LINE[0] ?? new Uint8Array())).status).toBe(200);
+    for (const seq of [1, 2]) {
+      expect((await post(person.user, DEVICE_HEADS[seq] ?? new Uint8Array(), { line: DEVICE_LINE[seq] ?? new Uint8Array() })).status).toBe(200);
+    }
+    const head = DEVICE_HEADS[3] ?? new Uint8Array();
+    for (const said of [statementOf("verify-own-line-device-approved-by-passcode-stated"), DEVICE_LINE[2] ?? new Uint8Array(), new Uint8Array([1])]) {
+      const sent = await post(person.user, head, { line: said });
+      expect([sent.status, sent.json]).toEqual([400, { error: "invalid_request" }]);
+    }
+    expect([await count("bundle_heads"), await count("peer_lines")]).toEqual([3, 3]);
+    // Each refusal came after the core's chain took the head: the next use holds the stored chain again, or this head would follow itself.
+    expect((await post(person.user, head)).json).toMatchObject({ seq: 3 });
+    expect([await count("bundle_heads"), await count("peer_lines")]).toEqual([4, 3]);
+  });
+
+  it("takes the same device changes with no statement on an account that has no line", async () => {
+    const person = await started();
+    const first = DEVICE_HEADS[1] ?? new Uint8Array();
+    expect((await post(person.user, first, { line: DEVICE_LINE[1] ?? new Uint8Array() })).json).toEqual(refused("bundle_refused", "line_broken"));
+    for (const [seq, head] of DEVICE_HEADS.entries()) {
+      expect((await post(person.user, head)).json, `head ${seq}`).toMatchObject({ seq });
+    }
+    expect([await count("bundle_heads"), await count("peer_lines")]).toEqual([4, 0]);
   });
 
   it("starts the line over only with a later first statement, by the backend's clock, and puts no replaced line back", async () => {

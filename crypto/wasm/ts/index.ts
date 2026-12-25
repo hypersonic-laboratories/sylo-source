@@ -2845,7 +2845,7 @@ export class SyloCrypto {
    * walk ended and, with a card, its epoch and keys. `contact_mismatch` for another statement 0 or another statement at the pinned
    * number, which nothing mends but the two people linking again; `stale_line`, `line_broken`, `unknown_key`, `bad_signature`,
    * `old_identity`, `rotated_epoch`, `stale_card` and the rest leave the pin as it is; `too_large` for more than 256 statements in `line`.
-   * A handoff is followed only with `handoffs` true, which a full device alone passes, for the check a person then confirms. Any other
+   * A handoff is followed only with `handoffs` true, which a full device alone passes: the new identity is then its to pin. Any other
    * caller (a person's Sylo, a relay) leaves it out: the walk then ends before the first handoff that passes and the result is
    * `{ moved: true, n, line }`, the statement before the handoff and nothing else: no identity, no floor and no card to read by
    * mistake. The caller sends nothing to the contact until a device has pinned the new identity. With `moved` false the result holds

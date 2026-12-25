@@ -40,7 +40,7 @@ export class FakeSocket implements SocketLike {
 
   receive(...frames: ServerFrame[]): void {
     for (const frame of frames) {
-      this.onmessage?.({ data: encodeServerFrame(frame, { minor: SESSION_MINOR, caps: new Set<string>([...CAP_NAMES, "requests"]) }) });
+      this.onmessage?.({ data: encodeServerFrame(frame, { minor: SESSION_MINOR, caps: new Set(CAP_NAMES) }) });
     }
   }
 }

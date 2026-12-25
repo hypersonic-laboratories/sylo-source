@@ -9,7 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type HookRoot, hookRoot } from "../../fx/test-hook-root";
 import { readFileSync } from "../../ui/headlessChrome";
 
-const made = vi.hoisted(() => ({ pressables: 0, bars: [] as Record<string, unknown>[] }));
+type Press = { accessibilityLabel?: string; onPressIn?: () => void; onPress?: () => void };
+const made = vi.hoisted(() => ({ pressables: 0, bars: [] as Record<string, unknown>[], buttons: [] as Press[], selection: "", replies: [] as unknown[] }));
 vi.mock("react-native", async () => {
   const { createElement: h } = await import("react");
   const View = (props: Record<string, unknown>) => {
@@ -21,8 +22,9 @@ vi.mock("react-native", async () => {
     Text: () => null,
     ScrollView: View,
     Modal: View,
-    Pressable: () => {
+    Pressable: (props: Press) => {
       made.pressables += 1;
+      made.buttons.push(props);
       return null;
     },
     StyleSheet: { create: <T>(s: T) => s, absoluteFill: {}, hairlineWidth: 1 },
@@ -48,7 +50,9 @@ vi.mock("@/ui", () => ({ Glass: ({ children }: { children: unknown }) => childre
 vi.mock("./hold-motion", () => ({ grow: () => undefined }));
 vi.mock("./MenuRow", () => ({ MenuRow: () => null, menuKeys: () => undefined, useFirstItemFocus: () => undefined }));
 vi.mock("./message-thread", () => ({ useMessageThread: () => ({ store: { getState: () => ({ react: () => undefined }) } }) }));
+vi.mock("./selected-words", () => ({ selectionIn: () => made.selection }));
 vi.mock("./MessageMenu", () => ({
+  replyTo: (message: { id: string }, _thread: unknown, selected: string) => made.replies.push([message.id, selected]),
   messageActions: () => [
     { key: "reply", label: "Reply", icon: "reply", run: () => undefined },
     { key: "copy", label: "Copy", icon: "copy", run: () => undefined },
@@ -66,6 +70,9 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   made.pressables = 0;
   made.bars = [];
+  made.buttons = [];
+  made.replies = [];
+  made.selection = "";
   useHoverRow.setState({ shown: null, pinned: null });
   root = hookRoot();
 });
@@ -75,7 +82,7 @@ afterEach(() => {
 });
 
 const mount = (ref = createRef<HoverActionsHandle>()) => {
-  root.render(createElement(HoverActions, { ref, message: message as never }));
+  root.render(createElement(HoverActions, { ref, message: message as never, bubble: { current: null } }));
   return ref;
 };
 
@@ -97,6 +104,25 @@ describe("a message's actions on a computer", () => {
     root.flush();
     // drawn again unseen, the buttons are still there (the bar fades out over them)
     expect(made.pressables).toBeGreaterThan(shown);
+  });
+
+  it("reply to the words selected as the press begins, which the browser drops before it ends, and to those selected then for a press with no beginning", () => {
+    mount();
+    hoverRow.enter(message.id);
+    root.flush();
+    const reply = made.buttons.findLast((button) => button.accessibilityLabel === "Reply");
+    made.selection = "the plan";
+    reply?.onPressIn?.();
+    made.selection = "";
+    reply?.onPress?.();
+    reply?.onPress?.();
+    made.selection = "Here";
+    reply?.onPress?.();
+    expect(made.replies).toEqual([
+      ["s:m-1", "the plan"],
+      ["s:m-1", ""],
+      ["s:m-1", "Here"],
+    ]);
   });
 
   it("keep one Tab stop for a message whose buttons are not made yet, which makes them", () => {

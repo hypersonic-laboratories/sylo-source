@@ -5,7 +5,7 @@
 // The chat (core/chat/store.ts) carries the frames; on a connection that doesn't speak `contacts`, nothing is sent and every ask ends
 // `not_spoken`, and when the connection goes, whatever waits ends `closed`, so a caller always hears back.
 
-import { encodeBase64url } from "@sylo/protocol/base64url";
+import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import type { ContactsFrame, ContactsGetFrame, ContactsPageFrame, ContactsResultFrame } from "@sylo/protocol/client/frames";
 import { randomBytes } from "../platform/random.ts";
 
@@ -74,6 +74,16 @@ const defaultLater: Later = (ms, run) => {
   const timer = setTimeout(run, ms);
   return () => clearTimeout(timer);
 };
+
+/** The pins the Sylo holds of the person's contacts, by account; undefined where its list can't be read now. */
+export async function heldPins(client: Pick<ContactsClient, "list"> | undefined): Promise<ReadonlyMap<string, Uint8Array> | undefined> {
+  const read = await client?.list("contacts");
+  if (read?.ok !== true) {
+    return undefined;
+  }
+  const pins = read.entries.map(({ account, pin }) => [account, pin === undefined ? undefined : decodeBase64url(pin)] as const);
+  return new Map(pins.flatMap(([account, pin]) => (pin === undefined ? [] : [[account, pin] as const])));
+}
 
 export function newRequestId(): string {
   return encodeBase64url(randomBytes(16));

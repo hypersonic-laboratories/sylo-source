@@ -5,6 +5,7 @@
  *   reply-jump          the original is among the rows: a tap scrolls to it and tints it for a moment
  *   reply-jump-older    it is older than the rows held: a tap looks for it and opens the page around it
  *   reply-jump-gone     nothing is found: a tap says so, calmly
+ *   reply-part          a longer answer to select a part of and reply to (Select, or the mouse and the Reply beside it)
  */
 import type { AroundEvent, SearchEvent } from "@/core/chat/store";
 
@@ -107,6 +108,28 @@ function rows(): ChatItem[] {
   return made;
 }
 
+const ANSWER = `Three places near the river have a table for four on **Saturday**.
+
+1. **Taberna do Rio**: the grilled fish is what people go for, and the terrace is covered. Around 28 euros each, and they hold a table for 15 minutes.
+2. **Casa Alegre**: small, loud and cheerful, with a set menu that changes each week. Around 22 euros each.
+3. **O Forno**: wood-fired bread, slow lamb and a long wine list. Around 35 euros each.
+
+I would pick the first: it is five minutes from your hotel, and Maya can eat everything on the menu. Shall I book it for 8?`;
+
+function part() {
+  const now = Date.now();
+  const [ask, answer] = rows().slice(0, 2);
+  if (ask?.kind !== "user" || answer?.kind !== "assistant") return;
+  const at = now - 5 * MIN;
+  useChat.setState({
+    items: [
+      { ...ask, text: "Where could we eat on Saturday night?", at: at - MIN },
+      { ...answer, text: ANSWER, startedAt: at, firstEventAt: at, textAt: at, completedAt: at },
+    ],
+    synced: true,
+  });
+}
+
 function hold(skip = 0) {
   useChat.setState({ items: rows().slice(skip), synced: true });
 }
@@ -142,6 +165,7 @@ function around(): AroundEvent {
 
 export const DEV: DevStates = {
   "reply-jump": () => hold(),
+  "reply-part": () => part(),
   "reply-jump-older": () => {
     // the messages up to the original are older than the rows held: the reply names a message the device does not have
     hold(BEFORE.length + 3);
@@ -162,5 +186,6 @@ export const DEV: DevStates = {
 export const LAB: LabRoute[] = [
   { href: "/chat?state=reply-jump", label: "reply · a tap on the quote scrolls to the original and tints it" },
   { href: "/chat?state=reply-jump-older", label: "reply · the original is older than the rows held: opened in place around it" },
+  { href: "/chat?state=reply-part", label: "reply · a part of a longer answer, selected: the strip and the sent bubble quote it" },
   { href: "/chat?state=reply-jump-gone", label: "reply · the original can't be found: said calmly" },
 ];

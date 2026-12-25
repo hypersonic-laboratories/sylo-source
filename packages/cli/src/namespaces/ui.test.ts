@@ -181,6 +181,8 @@ describe("sylo ui", () => {
       const block = findUiBlocks(out)[0]?.body ?? "";
       expect(block).toBe(`root = Stack([c])\nc = PermissionAsk("${what}")`);
       expect(readsCleanly(block)).toBe(true);
+      expect(out).toContain("so your line and the card do the whole job");
+      expect(out.length).toBeLessThanOrEqual(600);
     }
     expect(await run.run("sylo ui ask --for camera")).toMatch(/^error invalid_flag_value:/);
     expect(readsCleanly('root = Stack([c])\nc = PermissionAsk("camera")')).toBe(false);

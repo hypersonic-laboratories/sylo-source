@@ -11594,7 +11594,7 @@
           "namespace": "computer",
           "action": "write",
           "summary": "Write a whole text file in ~/Sylo on your computer, making its folders.",
-          "description": "Replaces the file at --path (made, with its folders) with --text, up to 20000 characters. A key hidden in the file stays where --text has its mark on the same line as before. For part of a file use sylo computer edit, for more write it in pieces from exec. It writes your own words, so a file it makes is not outside content.",
+          "description": "Replaces the file at --path (made, with its folders) with --text, up to 20000 characters. What is hidden in a file of ~/Sylo stays where --text has its mark on the same line as before; with --computer nothing hidden is put back, so change such a file with sylo computer edit. For part of a file use edit, for more write it in pieces from exec. It writes your own words, so a file it makes is not outside content.",
           "gate": "write",
           "flags": [
             {
@@ -11636,7 +11636,7 @@
         }
       },
       "expected": {
-        "help": "sylo computer write: Write a whole text file in ~/Sylo on your computer, making its folders.\nReplaces the file at --path (made, with its folders) with --text, up to 20000 characters. A key hidden in the file stays where --text has its mark on the same line as before. For part of a file use sylo computer edit, for more write it in pieces from exec. It writes your own words, so a file it makes is not outside content.\n\nGate: write. Changes only what you keep for the person; runs without an approval.\nUsage: sylo computer write --path <text> [--in <text>] [--computer <text>] --text <text>\n\nFlags:\n  --path <text> (required, at most 240 chars): The file: its path in ~/Sylo, such as tidepool/index.html.\n  --in <text> (at most 80 chars): A folder of ~/Sylo the --path is in, such as tidepool, as sylo computer exec --in takes it.\n  --computer <text> (at most 80 chars): One of their connected computers, by the name sylo mac status gives, to run it there; --in is then its folder. Default: your own computer.\n  --text <text> (required, at most 20000 chars): The whole text of the file.\n\nOutput: up to 600 characters; longer output is cut.\n\nExamples:\n  sylo computer write --path tidepool/index.html --text \"<h1>Tidepool</h1>\"\n    Make a page.",
+        "help": "sylo computer write: Write a whole text file in ~/Sylo on your computer, making its folders.\nReplaces the file at --path (made, with its folders) with --text, up to 20000 characters. What is hidden in a file of ~/Sylo stays where --text has its mark on the same line as before; with --computer nothing hidden is put back, so change such a file with sylo computer edit. For part of a file use edit, for more write it in pieces from exec. It writes your own words, so a file it makes is not outside content.\n\nGate: write. Changes only what you keep for the person; runs without an approval.\nUsage: sylo computer write --path <text> [--in <text>] [--computer <text>] --text <text>\n\nFlags:\n  --path <text> (required, at most 240 chars): The file: its path in ~/Sylo, such as tidepool/index.html.\n  --in <text> (at most 80 chars): A folder of ~/Sylo the --path is in, such as tidepool, as sylo computer exec --in takes it.\n  --computer <text> (at most 80 chars): One of their connected computers, by the name sylo mac status gives, to run it there; --in is then its folder. Default: your own computer.\n  --text <text> (required, at most 20000 chars): The whole text of the file.\n\nOutput: up to 600 characters; longer output is cut.\n\nExamples:\n  sylo computer write --path tidepool/index.html --text \"<h1>Tidepool</h1>\"\n    Make a page.",
         "schema": {
           "type": "object",
           "properties": {
@@ -11824,8 +11824,8 @@
         "definition": {
           "namespace": "computer",
           "action": "run",
-          "summary": "Run code: not here, as your Sylo lives on their computer and runs no code you wrote there.",
-          "description": "Your Sylo lives on their computer, and it runs no code you wrote, so this runs nothing and says so, with the way on for work in their files.",
+          "summary": "Run code: not here, as your Sylo lives on their computer and has none of its own.",
+          "description": "Your Sylo lives on their computer and has no computer of its own, so this runs nothing and says so, with the way on: a program on their Mac, or work in their files.",
           "gate": "write",
           "flags": [
             {
@@ -11872,7 +11872,7 @@
         }
       },
       "expected": {
-        "help": "sylo computer run: Run code: not here, as your Sylo lives on their computer and runs no code you wrote there.\nYour Sylo lives on their computer, and it runs no code you wrote, so this runs nothing and says so, with the way on for work in their files.\n\nGate: write. Changes only what you keep for the person; runs without an approval.\nUsage: sylo computer run --code <text> [--language <python|javascript|shell>] [--seconds <n>] [--background]\n\nFlags:\n  --code <text> (required, at most 20000 chars): The code, or the shell script's lines.\n  --language <python|javascript|shell> (default python): What the code is written in.\n  --seconds <n> (default 30, 1 to 120): Most seconds it runs before it is stopped; not used with --background.\n  --background: Start it as a job that goes on after this call, up to four at once. sylo computer jobs shows them; you are told when one ends.\n\nOutput: up to 7000 characters; longer output is cut.\n\nExamples:\n  sylo computer run --code \"print(sum(range(101)))\"\n    Python: add up 0 to 100.\n  sylo computer run --language shell --code \"wc -l *.md\"\n    Count the lines of the files put in.",
+        "help": "sylo computer run: Run code: not here, as your Sylo lives on their computer and has none of its own.\nYour Sylo lives on their computer and has no computer of its own, so this runs nothing and says so, with the way on: a program on their Mac, or work in their files.\n\nGate: write. Changes only what you keep for the person; runs without an approval.\nUsage: sylo computer run --code <text> [--language <python|javascript|shell>] [--seconds <n>] [--background]\n\nFlags:\n  --code <text> (required, at most 20000 chars): The code, or the shell script's lines.\n  --language <python|javascript|shell> (default python): What the code is written in.\n  --seconds <n> (default 30, 1 to 120): Most seconds it runs before it is stopped; not used with --background.\n  --background: Start it as a job that goes on after this call, up to four at once. sylo computer jobs shows them; you are told when one ends.\n\nOutput: up to 7000 characters; longer output is cut.\n\nExamples:\n  sylo computer run --code \"print(sum(range(101)))\"\n    Python: add up 0 to 100.\n  sylo computer run --language shell --code \"wc -l *.md\"\n    Count the lines of the files put in.",
         "schema": {
           "type": "object",
           "properties": {

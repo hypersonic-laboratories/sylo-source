@@ -208,11 +208,11 @@ export class World {
     ticket: Uint8Array,
     clientMessageId: string,
     text: string,
-    options: { readonly activation?: Uint8Array; readonly nbf?: number; readonly exp?: number; readonly unbound?: true } = {},
+    options: { readonly activation?: Uint8Array; readonly nbf?: number; readonly exp?: number; readonly unbound?: true; readonly send?: object } = {},
   ): { readonly item: string; readonly intent: string; readonly keys: string } {
     const activation = options.activation ?? ok(this.chain.verifyHomeTicket({ ticket, now: Date.now(), last: null })).activation;
     const times = { ...(options.nbf === undefined ? {} : { nbf: options.nbf }), ...(options.exp === undefined ? {} : { exp: options.exp }) };
-    const item = this.sealItem(clientMessageId, text);
+    const item = this.sealItem(clientMessageId, text, options.send);
     const binding = ok(crypto.itemBinding({ item, id: clientMessageId })).binding;
     const session = this.session(encodeBase64url(activation), { oneTurn: true, ...(options.unbound === true ? {} : { item: binding }), ...times });
     return { item: encodeBase64url(item), intent: session.intent, keys: session.sealedKeys };
@@ -222,8 +222,8 @@ export class World {
    * A mailbox item of `text` as `clientMessageId`'s `send` frame, sealed with no secret to `conversation` (crypto objects rule 276): which
    * needs no secret, so the relay could seal one as well as the phone.
    */
-  sealItem(clientMessageId: string, text: string): Uint8Array {
-    const plaintext = new TextEncoder().encode(JSON.stringify({ v: 1, type: "send", clientMessageId, text }));
+  sealItem(clientMessageId: string, text: string, send: object = {}): Uint8Array {
+    const plaintext = new TextEncoder().encode(JSON.stringify({ v: 1, type: "send", clientMessageId, text, ...send }));
     const ctx = { use: "mailbox", account: this.account, id: clientMessageId };
     return ok(this.chain.sealToCurrent({ scope: "conversation", ctx, plaintext, now: Date.now() })).envelope;
   }

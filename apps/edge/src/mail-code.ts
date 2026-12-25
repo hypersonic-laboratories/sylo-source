@@ -225,7 +225,10 @@ export function mailCode(look: MailCodeLook): MailCodeResult {
   if (fromSite.length === 0) {
     return { ok: false, error: "no_mail" };
   }
-  for (const message of fromSite.toSorted((a, b) => b.received - a.received)) {
+  // Mail the provider vouches for goes first: anyone can write the site's name in a `From`, and a later mail that only says so doesn't take the place of the site's own.
+  const newest = fromSite.toSorted((a, b) => b.received - a.received);
+  const vouched = newest.filter((message) => authenticatedFor(message.authentication, sites, message.provider));
+  for (const message of [...vouched, ...newest]) {
     const code = onlyCode(message, look.parts);
     if (code !== undefined) {
       return { ok: true, code };

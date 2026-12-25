@@ -6,7 +6,7 @@
  *
  * - ☺ React opens a pill of quick reactions over it; its + opens every emoji, by group, under the pill. Choosing the reaction a message has
  *   takes it back. (Yours have no React: your Sylo reacts to yours.)
- * - ↩ Reply: the composer quotes the message (./reply.ts). ⧉ Copy (yours): the words, without their Markdown.
+ * - ↩ Reply: the composer quotes the message (./reply.ts), or the words of it the mouse has selected. ⧉ Copy (yours): the words, without their Markdown.
  * - ⋯ More: a small menu headed by the message's day and time: Copy and Share on Sylo's, then Report and Delete where they apply; Share and
  *   Delete on yours. A right-click on the bubble opens the same menu at the pointer.
  * - They stay a moment after the pointer leaves (./hover-row.ts), so the room between the bubble and them is crossed without losing them, and
@@ -17,7 +17,7 @@
  */
 import { t } from "@lingui/core/macro";
 import { SymbolView, type SymbolViewProps } from "expo-symbols";
-import { type ComponentRef, forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { type ComponentRef, forwardRef, type RefObject, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { Modal, Pressable, Text as RNText, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import Animated from "react-native-reanimated";
 
@@ -31,9 +31,10 @@ import { grow } from "./hold-motion";
 import { menuPlace, pickerPlace, pillPlace, type Rect, type Spot } from "./hover-place";
 import { hoverRow, useHoverRow } from "./hover-row";
 import { MenuRow, menuKeys, useFirstItemFocus } from "./MenuRow";
-import { type HeldMessage, messageActions } from "./MessageMenu";
+import { type HeldMessage, messageActions, replyTo } from "./MessageMenu";
 import { useMessageThread } from "./message-thread";
 import { asEmoji, QUICK_REACTIONS, type Reaction } from "./reaction";
+import { selectionIn } from "./selected-words";
 import { menuTimeLabel } from "./stamps";
 
 const sym = (ios: string, material: string) => ({ ios, android: material, web: material }) as SymbolViewProps["name"];
@@ -73,10 +74,15 @@ const rectOf = (node: unknown): Rect | null => {
   return r ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : null;
 };
 
-export const HoverActions = forwardRef<HoverActionsHandle, { message: Omit<HeldMessage, "frame">; hasChipAtEnd?: boolean }>(function HoverActions(
-  { message, hasChipAtEnd = false },
-  ref,
-) {
+export const HoverActions = forwardRef<
+  HoverActionsHandle,
+  {
+    message: Omit<HeldMessage, "frame">;
+    /** The bubble itself: the words selected inside it are what its Reply quotes. */
+    bubble: RefObject<unknown>;
+    hasChipAtEnd?: boolean;
+  }
+>(function HoverActions({ message, bubble, hasChipAtEnd = false }, ref) {
   useLanguageUpdates();
   const { colors } = useTheme();
   const thread = useMessageThread();
@@ -127,16 +133,28 @@ export const HoverActions = forwardRef<HoverActionsHandle, { message: Omit<HeldM
     open(kind === "react" ? { kind, button } : { kind, from: button });
   };
 
+  // read as the press begins, since the browser drops its selection before the press ends; a screen reader's press has no beginning, and reads it then
+  const selected = useRef<string | null>(null);
+  const reply = {
+    key: "reply",
+    label: t`Reply`,
+    icon: sym("arrowshape.turn.up.left", "reply"),
+    run: () => {
+      const words = selected.current ?? selectionIn(bubble.current);
+      selected.current = null;
+      replyTo(message, thread, words);
+    },
+  };
   const buttons: { key: string; label: string; icon: SymbolViewProps["name"]; ref?: typeof reactButton; run: () => void }[] = sylo
     ? [
         ...(canReact ? [{ key: "react", label: t`React`, icon: sym("face.smiling", "mood"), ref: reactButton, run: () => openFrom("react") }] : []),
-        ...(action("reply") ? [{ key: "reply", label: t`Reply`, icon: sym("arrowshape.turn.up.left", "reply"), run: () => action("reply")?.run() }] : []),
+        ...(action("reply") ? [reply] : []),
         ...(menuItems.length > 0 ? [{ key: "more", label: t`More`, icon: sym("ellipsis", "more_horiz"), ref: moreButton, run: () => openFrom("more") }] : []),
       ]
     : [
         ...(menuItems.length > 0 ? [{ key: "more", label: t`More`, icon: sym("ellipsis", "more_horiz"), ref: moreButton, run: () => openFrom("more") }] : []),
         ...(action("copy") ? [{ key: "copy", label: t`Copy`, icon: sym("doc.on.doc", "content_copy"), run: () => action("copy")?.run() }] : []),
-        ...(action("reply") ? [{ key: "reply", label: t`Reply`, icon: sym("arrowshape.turn.up.left", "reply"), run: () => action("reply")?.run() }] : []),
+        ...(action("reply") ? [reply] : []),
       ];
   const shown = up || focused || pop !== null;
   if (shown && !made) setMade(true);
@@ -181,6 +199,9 @@ export const HoverActions = forwardRef<HoverActionsHandle, { message: Omit<HeldM
               <Pressable
                 key={b.key}
                 ref={b.ref}
+                onPressIn={() => {
+                  selected.current = selectionIn(bubble.current);
+                }}
                 onPress={b.run}
                 accessibilityRole="button"
                 accessibilityLabel={b.label}

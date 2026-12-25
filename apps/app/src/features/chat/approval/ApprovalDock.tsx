@@ -41,6 +41,7 @@ import { AskColumn } from "../asks/AskColumn";
 import { undoWindowMs } from "../cards/props";
 import { newPressRest } from "../cards/rest";
 import { ActionApprovalCard } from "./ActionApprovalCard";
+import { contactFor, newContactMemo } from "./contact";
 import { openDraftEditor } from "./draftEditor";
 import {
   type ApprovalPort,
@@ -57,6 +58,7 @@ import {
 } from "./held";
 import { dockCards, dockSays, drawnApprovals, type LiveCard, liveAsk, newDockMemo, restedAnswers, type Said, sameViews } from "./live";
 import { useApprovalsChat, useOpenThreads } from "./source";
+import { useSendContacts } from "./use-contacts";
 
 /** How long a receipt stays where its card was. */
 const RECEIPT_MS = 6000;
@@ -190,11 +192,15 @@ function Cards({ name, port, here, onGrow }: { name: string; port: ApprovalPort;
   // a call to a number the person allowed is named by the label their own list holds for it (client protocol, rule 919)
   const allowed = useCalls((s) => shownSettings(s.settings).allowed);
   const allowedLabel = (number: string) => allowed?.find((each) => each.number === number)?.label;
+  // a message to a contact is headed by who it goes to, from the person's own list
+  const contacts = useSendContacts(here.some((card) => card.view?.words?.kind === "send"));
+  const [contactMemo] = useState(newContactMemo);
   const asks = here.map((card) => ({
     card,
     ask: liveAsk({
       ...card,
       name,
+      contact: contactFor(contactMemo, card, contacts),
       held: held[card.cardId],
       notSigned: notSigned[card.cardId] === true,
       dropped: dropped[card.cardId],

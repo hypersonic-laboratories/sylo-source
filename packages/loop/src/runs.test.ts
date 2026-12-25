@@ -1024,6 +1024,32 @@ describe("starting a run", () => {
     expect([...sylo.store.stored.keys()]).toHaveLength(2);
   });
 
+  test.each([
+    ["by work that proved it had nothing from outside", starterSaying(false, false), true],
+    ["by work that read outside content", starterSaying(true, false), false],
+    ["by work with outside content in view", starterSaying(false, true), false],
+    ["by a starter that can say nothing of what it read", { source: () => LEGACY_SOURCE }, false],
+    ["by a task that was itself started from outside", { ...starterSaying(false, false), cleanStart: (): boolean => false }, false],
+    ["by a turn with a clean routine's words in view and nothing else", { ...starterSaying(false, true), cleanStart: (): boolean => true }, true],
+  ] as const)("a task started %s keeps how it started, and so does the one Try again starts", async (_name, starter, clean) => {
+    const sylo = host(scriptedModel([{ fail: true }, { text: ["Found them."] }]));
+    const { id } = await sylo.runs.conversation(starter).start(FLIGHTS, SIGNAL, undefined);
+    expect(sylo.runs.startedClean(id)).toBe(clean);
+    await sylo.drive();
+    expect(sylo.store.stored.get(id)?.cleanStart).toBe(clean ? true : undefined);
+    expect(sylo.reports[0]?.cleanStart).toBe(clean ? true : undefined);
+    expect(await sylo.runs.retry(id)).toBe(true);
+    const again = [...sylo.store.stored.keys()].find((each) => each !== id) ?? "";
+    expect(sylo.runs.startedClean(again)).toBe(clean);
+  });
+
+  test("a task is not known to have started clean once it is gone, nor when a command says so", async () => {
+    const sylo = host(scriptedModel([{ text: ["Done."] }]));
+    const { id } = await sylo.runs.conversation(starterSaying(true, false)).start({ ...FLIGHTS, cleanStart: true } as typeof FLIGHTS, SIGNAL, undefined);
+    expect(sylo.runs.startedClean(id)).toBe(false);
+    expect(sylo.runs.startedClean("never")).toBe(false);
+  });
+
   test("Try again leaves a routine's failed run alone: only the conversation's own task starts again", async () => {
     const sylo = host(scriptedModel([{ fail: true }]));
     await sylo.runs
@@ -5319,14 +5345,17 @@ describe("a task reads the chat it started in", () => {
       expect(chatOf(model)).toEqual(["person 7, the ask: my card is 4242"]);
     });
 
-    test("an opened browser (--open) reads no chat at all, not even the message that asked for it", async () => {
+    test("an opened browser (--open) that a note starts reads the message that asked for it, and no more of the chat", async () => {
       const { sylo, model, seq, told } = await asked();
       await sylo.runs
         .conversation({ source: () => LEGACY_SOURCE, ownersTurn: () => true, answering: () => seq })
         .start({ ...Login, place: "chrome" }, SIGNAL, undefined);
+      // The page is opened with no model call: what they say next is what starts one.
+      await sylo.runs.conversation({ source: () => LEGACY_SOURCE, ownersTurn: () => true }).steer("id1", "Now book the 9am one", SIGNAL);
       await sylo.drive();
-      const first = (model.calls[0]?.messages ?? []).filter((message) => message.role !== "system").map(textOf);
-      expect(first.join("\n")).not.toContain("person");
+      const read = (model.calls[0]?.messages ?? []).filter((message) => message.role !== "system").map(textOf);
+      expect(read[0]).toBe("person 7, the ask: my card is 4242");
+      expect(read.slice(1).join("\n")).not.toMatch(/person \d|sylo \d/u);
       expect(told).toEqual([]);
       const saved = decodeRunCheckpoint((await sylo.store.checkpoints.get(runCheckpointKey("id1"))) as Uint8Array);
       expect(saved?.historyTo).toBeUndefined();

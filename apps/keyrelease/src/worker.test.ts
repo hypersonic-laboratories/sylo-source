@@ -340,6 +340,53 @@ describe("a redemption", () => {
     });
   });
 
+  it("keeps the cancel of a routine, a task and one intent through a pin reset, and refuses each one's intents and renewals before and after it", async () => {
+    const { person, backend, routine, occurrence, activation } = await routineDue();
+    const deposited = (signed: { readonly intent: Uint8Array; readonly id: Uint8Array }) => {
+      backend.putDeposit(person, signed.intent, person.deposit(signed.intent, keys.recipientPk));
+      return signed;
+    };
+    const named = b64(new Uint8Array(16).fill(7));
+    const task = deposited(person.task({ task: named }));
+    // Another intent for the same task: the cancel names the task, so it stops this one too.
+    const again = deposited(person.task({ task: named }));
+    const alone = deposited(person.task());
+    const kept = deposited(person.task());
+    const renewed = [routine, task, alone].map((parent) => ({ parent: parent.intent, ...deposited(person.renewal(parent.id)) }));
+    const asked = [
+      { intent: routine.intent, activation, occurrence },
+      ...[task, again, alone].map((each) => ({ intent: each.intent, activation })),
+      ...renewed.map((each, i) => ({ intent: each.intent, activation, parent: each.parent, ...(i === 0 ? { occurrence } : {}) })),
+    ];
+    for (const each of asked) {
+      expect((await redeem(person, each)).status).toBe(200);
+    }
+    for (const target of [{ routine: routine.routine }, { task: named }, { intent: alone.id }]) {
+      const cancelled = await call("POST", `/v1/cancel/${person.accountText}`, { cancel: b64(person.cancel(target)) });
+      expect(cancelled.json).toMatchObject({ cancel: "recorded" });
+    }
+    const refused = async () => {
+      for (const each of asked) {
+        expect((await redeem(person, each)).json).toEqual({ error: "intent_refused", detail: "cancelled" });
+      }
+      // One nobody cancelled still opens, so the refusals are the cancels'.
+      expect((await redeem(person, { intent: kept.intent, activation })).status).toBe(200);
+    };
+    await refused();
+    // What a pin reset does to the object's storage: it clears the heads and leaves the rest. The restart is a call of its own, as an abort drops the writes beside it.
+    const object = () => env.PERSON.get(env.PERSON.idFromName(addressOf(person.account)));
+    await runInDurableObject(object(), (_instance, state) => {
+      state.storage.sql.exec("DELETE FROM heads");
+    });
+    await runInDurableObject(object(), (_instance, state) => {
+      state.abort("a pin reset");
+    }).catch(() => undefined);
+    const count = (table: string) =>
+      runInDurableObject(object(), (_instance, state) => [...state.storage.sql.exec(`SELECT count(*) AS n FROM ${table}`)][0]?.n);
+    expect([await count("heads"), await count("cancels")]).toEqual([0, 3]);
+    await refused();
+  });
+
   it("keeps a web device's retire beside the cancels and reads it for no intent, though a task is named as the device is", async () => {
     const { person, backend, activation } = await routineDue();
     const named = b64(new Uint8Array(16).fill(5));

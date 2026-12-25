@@ -22,6 +22,7 @@ import {
   NEKO_PORT,
 } from "./platform.ts";
 import type { BoxReach } from "./reach.ts";
+import { VIEWER_RELAY_TTL_S } from "./relay.ts";
 
 /** How long a box stays up after its task ends, and while its task waits on the person, before it parks. */
 export const TASK_TAIL_MS = 30 * 60_000;
@@ -205,12 +206,15 @@ export interface BoxAccess {
    * is no longer among those holding it, in the same step, so no span is booked to a set that holds neither.
    */
   taskWaiting(left?: string): Promise<void>;
-  /** The person answered: the waiting task `runId` goes on, in the same box or, once it parked, a new one. */
-  taskResumed(runId?: string): Promise<BoxStatus>;
+  /** The person answered: the waiting task `runId` goes on, in the same box or, once it parked, a new one. With `ifUp`, only in the same box: `none` once it parked. */
+  taskResumed(runId?: string, options?: { readonly ifUp: boolean }): Promise<BoxStatus>;
   /** The task `runId` ended, and no other holds the box: it parks 30 minutes from now unless another task starts. Without a task, every task is let go of. */
   taskEnded(runId?: string): Promise<void>;
-  /** The task `runId` ended while another task holds the box: it is no longer among those the box's seconds are booked to, from here. */
-  taskLeft(runId: string): Promise<void>;
+  /**
+   * The task `runId` ended while another task holds the box: it is no longer among those the box's seconds are booked to, from here. With `alone`, the caller knows of no
+   * other task working in the box (after a restart it knows none): when `runId` was also the last one named, the box's tail starts, as at a task's end.
+   */
+  taskLeft(runId: string, options?: { readonly alone: boolean }): Promise<void>;
   /** How to reach the broker while a box runs. */
   endpoint(): BoxEndpoint | undefined;
 }
@@ -249,7 +253,7 @@ export interface BoxHost {
   zone(): string | undefined;
   /** The person's language as a BCP 47 tag, such as es-MX, when your Sylo knows it: Chrome's, and so what sites are asked for. */
   language?(): string | undefined;
-  /** Revokes the relay credential the box's views streamed through, which a stop leaves unused. */
+  /** Revokes a relay credential the box or a viewer streamed through, which a stop leaves unused. */
   revoke(username: string): Promise<void>;
   failed(error: unknown): void;
   /** Whether the person has Sparks left: a box is not started for one who has none. Absent, always. */
@@ -270,6 +274,8 @@ interface BoxRecord extends BoxIdentity {
   readonly seenAt: number;
   /** The username of the relay credential its views stream through, set ahead of the first view or with it and kept while the box runs; a stop revokes it (browser-box spec, rule 48). */
   readonly relay?: string;
+  /** The usernames of the relay credentials lent to viewers and not yet revoked, each with when: a restarted object revokes those an earlier instance left, and the stop the rest. */
+  readonly lent?: readonly LentRelay[];
   readonly health?: BoxHealth;
   /**
    * No task has held it yet: it started for a read or the developer route. The person's logins come in when a task first holds it, and a
@@ -288,6 +294,12 @@ interface BoxRecord extends BoxIdentity {
   readonly bookedTo?: number;
   /** Its tail is a stop that failed, which the next alarm tries again: a viewer doesn't move it on. */
   readonly stopRetry?: true;
+}
+
+/** A viewer's relay credential by the username that revokes it, and when it was lent. */
+interface LentRelay {
+  readonly username: string;
+  readonly at: number;
 }
 
 /** Who reads a page: a Hub app's task or the person's own (`undefined`), the one reader each makes however many pages. */
@@ -313,6 +325,11 @@ function readHold(value: unknown): Hold | undefined {
   return fine
     ? { kind: hold.kind as HoldKind, id: hold.id as string, at: hold.at as number, ...(typeof hold.app === "string" ? { app: hold.app } : {}) }
     : undefined;
+}
+
+function readLent(value: unknown): LentRelay | undefined {
+  const lent = value as Partial<LentRelay> | undefined;
+  return typeof lent?.username === "string" && typeof lent.at === "number" ? { username: lent.username, at: lent.at } : undefined;
 }
 
 function readLease(value: unknown): Lease | undefined {
@@ -343,7 +360,8 @@ function readRecord(value: unknown): BoxRecord | undefined {
     return undefined;
   }
   // A hold kept in a shape this code can't read is let go, as one past its bound would be: the box then parks after its tail.
-  const { holds, leases, tasks, ...rest } = record as BoxRecord;
+  const { holds, leases, tasks, lent, ...rest } = record as BoxRecord;
+  const viewers = Array.isArray(lent) ? lent.flatMap((each) => readLent(each) ?? []) : [];
   const read = Array.isArray(holds) ? holds.flatMap((hold) => readHold(hold) ?? []) : [];
   const leased = Array.isArray(leases) ? leases.flatMap((lease) => readLease(lease) ?? []) : [];
   const named = Array.isArray(tasks) ? [...new Set(tasks.filter((id): id is string => typeof id === "string" && id !== ""))].slice(0, MOST_BOX_TASKS) : [];
@@ -352,6 +370,7 @@ function readRecord(value: unknown): BoxRecord | undefined {
     ...(named.length > 0 ? { tasks: named } : {}),
     ...(read.length > 0 ? { holds: read } : {}),
     ...(leased.length > 0 ? { leases: leased } : {}),
+    ...(viewers.length > 0 ? { lent: viewers } : {}),
   };
 }
 
@@ -557,6 +576,9 @@ export class BoxLife implements BoxAccess, BoxHolds {
   /** How many of the live view's viewers are connected to the box now: memory only, as the views are. */
   #viewers = 0;
 
+  /** Whether a browser task has taken the box since this object started: until one has, a record that says one works in it is what an earlier instance left. */
+  #claimed: boolean = false;
+
   constructor(host: BoxHost) {
     this.#host = host;
   }
@@ -667,6 +689,7 @@ export class BoxLife implements BoxAccess, BoxHolds {
         this.#schedule(this.#record() ?? record);
         return;
       }
+      this.#leftBehind();
       const kept = this.#watched(this.#lapsed(this.#record() ?? record));
       if (kept.tailEndsAt !== undefined && kept.tailEndsAt <= this.#host.now()) {
         await this.#stop(reached, kept, "tail");
@@ -680,6 +703,24 @@ export class BoxLife implements BoxAccess, BoxHolds {
       }
       this.#schedule(booked);
     });
+  }
+
+  /**
+   * A box held as working by a task that an earlier instance of this object ran, and none has taken since: its tail starts, or nothing would ever end it (that task may
+   * have ended unseen, or never launched). It is the waiting tail while the record names a task, which takes the box back with its next use. Asked at the first alarm:
+   * an object nobody is connected to starts anew for each one. A box whose stop failed keeps its retry.
+   */
+  #leftBehind(): void {
+    const record = this.#record();
+    if (this.#claimed || record?.held !== "task" || record.stopRetry === true) {
+      return;
+    }
+    if ((record.tasks?.length ?? 0) > 0) {
+      this.#setHeld("waiting");
+    } else {
+      this.#setHeld("idle", undefined, true);
+    }
+    this.#host.log("box.task", { step: "left_behind" });
   }
 
   /** Whether a job holds the box now (rule 196): nothing but a person's Sylo's own work with no one waiting on it goes on for hours. */
@@ -754,6 +795,34 @@ export class BoxLife implements BoxAccess, BoxHolds {
     return this.#record()?.relay;
   }
 
+  /** A viewer was lent the relay credential `username`: kept with the box's record until it is revoked, and no longer than it lives. */
+  lendRelay(username: string): void {
+    this.#tell();
+    const record = this.#record();
+    if (record !== undefined) {
+      const now = this.#host.now();
+      const alive = (record.lent ?? []).filter((each) => each.username !== username && now - each.at < VIEWER_RELAY_TTL_S * 1000);
+      this.#keep({ ...record, lent: [...alive, { username, at: now }] });
+    }
+  }
+
+  /** The viewers' credentials lent in this start and not yet revoked, those an earlier instance of this object lent included. */
+  lentRelays(): readonly string[] {
+    return (this.#record()?.lent ?? []).map((each) => each.username);
+  }
+
+  /** The viewer's credential `username` was revoked. */
+  relayRevoked(username: string): void {
+    if (!this.lentRelays().includes(username)) {
+      return;
+    }
+    this.#tell();
+    const record = this.#record();
+    if (record !== undefined) {
+      this.#keep({ ...record, lent: (record.lent ?? []).filter((each) => each.username !== username) });
+    }
+  }
+
   /** A new view's id, unique in the start of the box that runs: content-free, kept as a count; undefined while no box runs. */
   nextView(): string | undefined {
     this.#tell();
@@ -773,12 +842,14 @@ export class BoxLife implements BoxAccess, BoxHolds {
   }
 
   taskStarted(runId?: string): Promise<BoxStatus> {
+    this.#claimed = true;
     return this.#serial(() =>
       this.#startOrHold({ held: "task", ...(runId === undefined ? {} : { task: runId }) }, (platform, record) => this.#holdForTask(platform, record, runId)),
     );
   }
 
-  taskResumed(runId?: string): Promise<BoxStatus> {
+  taskResumed(runId?: string, options?: { readonly ifUp: boolean }): Promise<BoxStatus> {
+    this.#claimed = true;
     return this.#serial(async () => {
       const record = this.#record();
       const reached = record === undefined ? "gone" : await this.#reattachCurrent(record);
@@ -787,6 +858,10 @@ export class BoxLife implements BoxAccess, BoxHolds {
         return { state: "failed", code: "start_refused" };
       }
       if (reached === "gone" || kept === undefined) {
+        if (options?.ifUp === true) {
+          // (asked here, behind a park that is still under way, so a box on its way out never reads as up)
+          return { state: "none" };
+        }
         return this.#start({ held: "task", ...(runId === undefined ? {} : { task: runId }) });
       }
       if (reached === "not_yet") {
@@ -918,12 +993,14 @@ export class BoxLife implements BoxAccess, BoxHolds {
     return this.#serial(async () => this.#setHeld("idle", undefined, true, runId === undefined ? { all: true } : { drop: runId, all: true }));
   }
 
-  taskLeft(runId: string): Promise<void> {
+  taskLeft(runId: string, options?: { readonly alone: boolean }): Promise<void> {
     return this.#serial(async () => {
       const record = this.#record();
-      if (record?.tasks?.includes(runId) === true) {
-        this.#setHeld(record.held, undefined, false, { drop: runId });
+      if (record?.tasks?.includes(runId) !== true) {
+        return;
       }
+      const last = options?.alone === true && record.tasks.every((id) => id === runId);
+      this.#setHeld(last ? "idle" : record.held, undefined, last, { drop: runId });
     });
   }
 
@@ -1469,7 +1546,7 @@ export class BoxLife implements BoxAccess, BoxHolds {
   async #ended(record: BoxRecord, ms: number): Promise<void> {
     // The relay as kept now: views open and close while a stop waits on its hooks.
     const current = this.#record();
-    const relay = current === undefined ? record.relay : current.relay;
+    const { relay, lent = [] } = current ?? record;
     // What the ticks booked while it ran is not booked again: the stop books the rest of `ms`.
     const last = current?.start === record.start ? current : record;
     const bookedTo = last.bookedTo ?? record.bookedTo ?? record.startedAt;
@@ -1479,13 +1556,15 @@ export class BoxLife implements BoxAccess, BoxHolds {
     this.#viewers = 0;
     this.#accrue({ ...last, bookedTo }, record.startedAt + Math.max(0, ms), true);
     this.#host.hooks.ended?.();
-    if (relay !== undefined) {
-      try {
-        await this.#host.revoke(relay);
-      } catch (error) {
-        this.#host.failed(error);
-        this.#host.log("box.relay", { outcome: "unrevoked" });
-      }
+    await Promise.all([...(relay === undefined ? [] : [relay]), ...lent.map((each) => each.username)].map((username) => this.#revoke(username)));
+  }
+
+  async #revoke(username: string): Promise<void> {
+    try {
+      await this.#host.revoke(username);
+    } catch (error) {
+      this.#host.failed(error);
+      this.#host.log("box.relay", { outcome: "unrevoked" });
     }
   }
 

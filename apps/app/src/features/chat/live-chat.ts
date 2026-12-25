@@ -3,7 +3,7 @@
  * answering a question go through here (the chat store calls in); features/chat/link.ts mirrors what comes back.
  * Apart from the store, so the store and the mirror don't import each other.
  */
-import type { ThreadChange } from "@sylo/protocol/client/session";
+import type { ThreadChange, Where } from "@sylo/protocol/client/session";
 
 import { MOCK } from "@/api/config";
 import { bindGhostPort } from "@/core/chat/ghost-store";
@@ -182,18 +182,19 @@ export function screenSend(text: string): Screened {
   return linked && screen ? screen(text) : "send";
 }
 
-/** The message a reply answers: its row in the chat and the words the reply quotes of it. */
-export type ReplyTarget = { readonly rowId: string; readonly quote: string };
+/** The message a reply answers: its row in the chat, the words the reply quotes of it, and the words selected in it when it answers those alone. */
+export type ReplyTarget = { readonly rowId: string; readonly quote: string; readonly selected?: string };
 
 /**
  * The reply as the protocol names it (client protocol, rule 640): the id of the message, for one your Sylo already holds. A row's key is `p:` and the
  * person's own id, or `s:` and your Sylo's. A message still on its way has no seq and is left to its quote lines, as the server refuses an id it
  * does not know.
  */
-function replyFor(chat: CoreChat, reply: ReplyTarget | undefined): { replyTo?: { messageId: string; quote: string } } {
+function replyFor(chat: CoreChat, reply: ReplyTarget | undefined): Pick<Where, "replyTo"> {
   if (!reply || !/^[ps]:./.test(reply.rowId)) return {};
   const row = chat.getSnapshot().items.find((item) => item.key === reply.rowId);
-  return row === undefined || row.kind === "gap" || row.seq === undefined ? {} : { replyTo: { messageId: reply.rowId.slice(2), quote: reply.quote } };
+  if (row === undefined || row.kind === "gap" || row.seq === undefined) return {};
+  return { replyTo: { messageId: reply.rowId.slice(2), quote: reply.quote, ...(reply.selected === undefined ? null : { selected: reply.selected }) } };
 }
 
 /**

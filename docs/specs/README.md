@@ -38,6 +38,7 @@ The specs so far:
 | [`pairing-code`](pairing-code/v1.md) | The short code a new device or a browser joins by: its characters, its check, its links and the page behind them |
 | [`home`](home/v1.md) | Your Sylo on the person's own computer: the tunnel to its relay, the channels the relay carries end to end, the online state, the mailbox while the computer is away, the gateway for paid calls, the keeper's local routes and the home's record store |
 | [`people`](people/v1.md) | How one person's Sylo meets another's: blocks, reports about a person and their review, standing, the terms record, invites, the invite link and its keys bound to the inviter, the person record, contacts and who pins them, the route between two Sylos with its checks and limits, the lists a Sylo keeps for it, signed evidence in a report, and the names later phases build on |
+| [`chats`](chats/v1.md) | Two people writing to each other: the chat's own object, who gets a pass, how a message is ordered and stored, how each person's keys get in and change after a lock-out, what a device checks before it shows a line, bells, bounds, and what holds and what doesn't |
 
 ## Writing a spec
 

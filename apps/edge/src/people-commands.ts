@@ -17,6 +17,8 @@ export interface PeopleHost {
   pageTitle(id: string): Promise<string | undefined>;
   /** The `seq` of the main chat's newest message. */
   newestSeq(): Promise<number>;
+  /** Whether this work has outside content in view or began from it (the commands spec, rule 280). One that throws counts as yes. */
+  asksFirst(): boolean;
   /** This work is about to be handed `rows` items of contacts. */
   reads(rows: number): void;
 }
@@ -34,6 +36,18 @@ export function peopleFor(host: PeopleHost): { readonly people?: People } {
       contacts: async () => {
         const held = await host.contacts();
         return held === undefined ? undefined : Promise.all(held.map((line) => contactOf(line, desk.changed(decoded(line.account)), host)));
+      },
+      asksFirst: () => {
+        try {
+          return host.asksFirst();
+        } catch {
+          return true;
+        }
+      },
+      refuses: async ({ kind, contact, text }) => {
+        const account = await accountOf(contact);
+        const refused = account === undefined ? "no_contact" : await desk.outbox.refuses({ kind, to: decoded(account), text });
+        return refused === undefined ? undefined : refusalOf(refused);
       },
       keep: async ({ kind, contact, text }) => {
         const account = await accountOf(contact);

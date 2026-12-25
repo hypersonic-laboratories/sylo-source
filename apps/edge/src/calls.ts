@@ -2576,22 +2576,29 @@ export class CallsDesk implements LiveCalls {
     this.#host.sent();
   }
 
-  /** A kept call's record changed (an ask's late answer): sealed again at its next version, here and at the backend. Nothing without keys. */
-  #rewriteRecord(callId: string, change: (record: KeptRecord) => KeptRecord): boolean {
+  /** A kept call's record as it is now, with its version; none without keys, while it waits to be sealed, or when it doesn't read. */
+  #keptRecord(callId: string): { readonly record: KeptRecord; readonly version: number } | undefined {
     const held = this.#sql.exec("SELECT version, waiting, sealed FROM call_records WHERE call_id = ?", callId).toArray()[0];
     if (held === undefined || held.waiting === 1 || !(held.sealed instanceof ArrayBuffer) || !this.#host.keys.holds("conversation")) {
-      return false;
+      return undefined;
     }
     const version = Number(held.version);
-    let record: KeptRecord | undefined;
     try {
-      record = readRecord(new TextDecoder().decode(this.#host.keys.open(recordContext(callId, version), new Uint8Array(held.sealed))));
+      const record = readRecord(new TextDecoder().decode(this.#host.keys.open(recordContext(callId, version), new Uint8Array(held.sealed))));
+      return record === undefined ? undefined : { record, version };
     } catch (error) {
       this.#host.failed(error);
+      return undefined;
     }
-    if (record === undefined) {
+  }
+
+  /** A kept call's record changed (an ask's late answer): sealed again at its next version, here and at the backend. Nothing without keys. */
+  #rewriteRecord(callId: string, change: (record: KeptRecord) => KeptRecord): boolean {
+    const kept = this.#keptRecord(callId);
+    if (kept === undefined) {
       return false;
     }
+    const { record, version } = kept;
     const ctx = recordContext(callId, version + 1);
     const sealed = this.#host.keys.seal(ctx, new TextEncoder().encode(JSON.stringify(change(record))));
     this.#host.storage.transactionSync(() => {
@@ -2600,6 +2607,10 @@ export class CallsDesk implements LiveCalls {
     });
     this.#host.sent();
     return true;
+  }
+
+  partNamed(callId: string, part: string): boolean {
+    return this.#keptRecord(callId)?.record.parts.some((each) => each.id === part) === true;
   }
 
   partCut(callId: string, part: string, into: readonly PartPlace[]): boolean {

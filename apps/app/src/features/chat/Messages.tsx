@@ -71,7 +71,7 @@ import { CallAskBlock } from "./cards/phone/CallAskBlock";
 import { LiveCallCard } from "./cards/phone/LiveCallCard";
 import { TurnCards } from "./cards/TurnCards";
 import { useDrawsOverRowAbove } from "./cell-overflow";
-import { DELETED_QUOTE, deletedHead, quoteGone, useDeletedMessages } from "./deleted-quote";
+import { DELETED_QUOTE, deletedHead, quoteGone, replyTargetGone, useDeletedMessages } from "./deleted-quote";
 import { HoverActions, type HoverActionsHandle } from "./HoverActions";
 import { homeFootLine } from "./home-chat";
 import { hoverRow } from "./hover-row";
@@ -107,6 +107,7 @@ import { SyloParts } from "./SyloParts";
 import { openSyloSent, SyloSentFace } from "./SyloSentBubble";
 import { sayFoot } from "./say-foot";
 import { dropTouchSelection, holdIsSelection } from "./select-by-mouse";
+import { offerSelected, selectionIn } from "./selected-words";
 import { dropFor, NOT_SENT_AFTER_MS, pressFor, SENDING_SHOWN_MS, STILL_SENDING_MS, sendFoot, TRYING_MS, type Tried } from "./send-foot";
 import { SIGNED_OUT_NOT_SENT } from "./signed-out";
 import type { AssistantItem, UserItem } from "./store";
@@ -288,6 +289,7 @@ const PersonBubble = memo(function PersonBubble({ item, thumbs }: { item: UserIt
             quote={quote}
             head={quotedHead("you", name, whoseYours)}
             whose={whoseYours}
+            {...(item.replyToId === undefined ? null : { answers: item.replyToId })}
             name={name}
             side="you"
             swipe={swipe}
@@ -563,6 +565,8 @@ export function Holdable({
   useEffect(() => {
     if (__DEV__ && enabled) reactDev.open = open;
   });
+  // the web selects in the page itself, across the bubble's own blocks: what Select's Reply reads (iOS's field says its own, ./SelectableWords.tsx)
+  useEffect(() => (WEB && selecting ? offerSelected(() => selectionIn(box.current)) : undefined), [selecting]);
   const actions = enabled ? messageActions(message, thread) : [];
   const more = enabled ? (extraActions ?? []) : [];
   const root = (
@@ -629,7 +633,7 @@ export function Holdable({
       )}
       {children}
       {/* a computer: the message's actions beside it while the pointer is on it, its time at the head of their menu */}
-      {WEB && FINE_POINTER && enabled ? <HoverActions ref={bar} message={message} hasChipAtEnd={hasChipAtEnd} /> : null}
+      {WEB && FINE_POINTER && enabled ? <HoverActions ref={bar} message={message} bubble={box} hasChipAtEnd={hasChipAtEnd} /> : null}
       {/* a touch screen's browser: the ⋯ is the keyboard's way to the hold's menu (a finger holds the bubble) */}
       {WEB && !FINE_POINTER && enabled ? (
         <PressableScale
@@ -861,6 +865,7 @@ function QuotedAbove({
   quote,
   head,
   whose,
+  answers,
   name,
   side,
   swipe,
@@ -869,6 +874,8 @@ function QuotedAbove({
   quote: string;
   head: string;
   whose: "you" | "sylo" | null;
+  /** The id of the message it answers, when the reply names it: the quote may be a part of its words. */
+  answers?: string;
   name: string;
   side: "you" | "sylo";
   swipe: SwipeReply | null;
@@ -879,7 +886,7 @@ function QuotedAbove({
   // a message about a fact, a routine, a post…: the thing, with its own icon, in place of the words of a reply
   const about = readReferenceQuote(quote);
   // the words of a message that was deleted: the chip says so instead (./deleted-quote.ts)
-  const gone = useDeletedMessages((s) => quoteGone(quote, whose, s.list));
+  const gone = useDeletedMessages((s) => quoteGone(quote, whose, s.list) || replyTargetGone({ messageId: answers, quote }, s.list, whose));
   return (
     <SwipeBox swipe={swipe} part="quote">
       <View style={sylos ? styles.quotedSylo : styles.quoted} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">

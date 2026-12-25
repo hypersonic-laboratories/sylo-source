@@ -31,9 +31,10 @@ never one older than that page. A device reads the signed items a report carries
 **A contact whose row went away (rule 1113).** `contacts_set` `remove` takes `forget`, which deletes the records and the cards from and to
 that account.
 
-**Not in `CAPS` yet.** As with `contacts`, this text lands alone and the name stays out of `CAPS`: every named capability is advertised, so
-a build made between the text and its code would say `requests` with no code for its frames. The code adds the name, its lowering, the
-codec's refusals and the frames' member tables. `MAX_HELLO_CAPS` is 160 and the names are fewer, so a `hello` still holds them.
+**In `CAPS` with its code.** As with `contacts`, this text landed alone first and the name stayed out of `CAPS`: every named capability is
+advertised, so a build made between the text and its code would have said `requests` with no code for its frames. The app's cards are the last
+of that code, and add the name with its lowering. A connection that says it without `contacts` is lowered as one that says neither.
+`MAX_HELLO_CAPS` is 160 and the names are fewer, so a `hello` still holds them.
 
 **Apps without it.** They are sent none of these frames, and a card can't be told to them at all, so their person sees only the alert's
 fixed words until the app is updated. A to-do or a reminder made from a card reads `A contact's request` there. Their release of `peers` is

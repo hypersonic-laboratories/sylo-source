@@ -82,7 +82,7 @@ export function ComposerReference({ name }: { name: string }) {
   return (
     <ReferenceLine
       // a new reference lands as one thing, not a changed line
-      key={`${reference.kind}:${reference.messageId ?? reference.label}`}
+      key={`${reference.kind}:${reference.messageId ?? ""}:${reference.label}`}
       icon={reference.kind === "reply" ? undefined : <ReferenceIcon kind={reference.kind} color={colors.text.secondary} />}
       lead={referenceLead(reference, name)}
       words={reference.label}

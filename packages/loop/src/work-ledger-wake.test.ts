@@ -4,7 +4,7 @@ import { type HoldRow, type LedgerRow, MAX_TIMED_HOLDS } from "@sylo/protocol/wo
 import { describe, expect, it } from "vitest";
 import { WorkLedgerDesk } from "./work-ledger-desk.ts";
 import { MemoryLedger } from "./work-ledger-memory.ts";
-import { WAKE_STALE_MS } from "./work-ledger-wake.ts";
+import { WAKE_LATE_MS } from "./work-ledger-wake.ts";
 
 const MIN = 60_000;
 
@@ -102,9 +102,9 @@ const hold = (s: ReturnType<typeof setup>, id = "h1"): HoldRow => {
 
 describe("holds that wake the chat", () => {
   // Breaks if the answer promises a wake that needs a device, or one that never comes, without saying so.
-  it("answers with what wakes the chat, that it waits while their devices are away, and that a day late it only stays on the board", async () => {
+  it("answers with what wakes the chat, that it waits while their devices are away, and that a day late they are asked first", async () => {
     const s = setup();
-    const away = /With their devices away it waits for one to come back, and over a day late it only stays on the board/u;
+    const away = /With their devices away it waits for one to come back, and over a day late they are asked first whether they still want it/u;
     expect(await s.turn().hold({ until: "7am", todo: "check the site", wake: s.clock.now + 5 * MIN })).toMatch(away);
     s.startTask("r1");
     expect(await s.turn().hold({ until: "r1 lands", todo: "update the README", after: "r1" })).toMatch(away);
@@ -222,28 +222,74 @@ describe("holds that wake the chat", () => {
     expect(s.alarms).toEqual([first]);
   });
 
-  it("asks for no alarm now for a due hold that is too old to be offered, on a restart or when the keys come", async () => {
+  // Breaks if a hold missed while every device was away is left for the person to find by themselves.
+  it("asks for an alarm at once for a hold missed for days, on a restart and when the keys come, and offers it once, as missed", async () => {
     const s = setup();
-    await s.turn().hold({ until: "old", todo: "say ho", wake: s.clock.now + 2 * MIN });
-    s.clock.now += 3 * MIN;
-    expect(await s.w.desk.wakeDue(s.clock.now)).toBe(1);
-    expect(hold(s).status).toBe("due");
-    s.clock.now += WAKE_STALE_MS;
-    expect(await s.w.desk.wakes.pending()).toEqual([]);
+    await s.turn().hold({ until: "7am", todo: "check the site", wake: s.clock.now + 2 * MIN });
+    s.clock.now += 2 * MIN + 3 * WAKE_LATE_MS;
     for (const again of [() => s.restart(), () => s.w.desk.keysCame()]) {
       again();
+      expect(await s.w.desk.wakeDue(s.clock.now)).toBeLessThanOrEqual(1);
+      expect(hold(s).status).toBe("due");
       s.alarms.length = 0;
       s.w.desk.wake();
       await s.w.desk.digest(undefined);
-      expect(s.alarms).toEqual([]);
+      expect(s.alarms).toEqual([s.clock.now]);
     }
-    // The same hold two minutes before it goes stale is still armed now: one predicate says both what a turn is offered and when to ask for an alarm.
-    s.clock.now -= 2 * MIN;
+    const [missed, ...others] = await s.w.desk.wakes.pending();
+    expect(others).toEqual([]);
+    expect(missed?.text).toMatch(/^Hold h1 was missed \(its time came 3 days ago, .*when "7am", then "check the site"\..*ask whether they still want it\./u);
+    expect(missed?.text).not.toContain("Do it now from what is true now");
+    await s.w.desk.wakes.consume([1]);
     s.restart();
-    s.alarms.length = 0;
-    s.w.desk.wake();
-    await s.w.desk.digest(undefined);
-    expect(s.alarms).toEqual([s.clock.now]);
+    expect(await s.w.desk.wakes.pending()).toEqual([]);
+  });
+
+  it("says a hold is due now while it is under a day late", async () => {
+    const s = setup();
+    await s.turn().hold({ until: "7am", todo: "check the site", wake: s.clock.now + 2 * MIN });
+    s.clock.now += 2 * MIN + WAKE_LATE_MS - 1;
+    expect((await s.w.desk.wakes.pending())[0]?.text).toMatch(/^Hold h1 is due now/u);
+    s.clock.now += 1;
+    expect((await s.w.desk.wakes.pending())[0]?.text).toMatch(/^Hold h1 was missed/u);
+  });
+
+  it("gives the board once to the holds of a chat that are due together, under the last, and to each chat its own", async () => {
+    const s = setup();
+    for (const [thread, wake] of [
+      [undefined, 2],
+      [undefined, 3],
+      ["side1", 4],
+    ] as const) {
+      await s.turn({ ...(thread === undefined ? {} : { thread }) }).hold({ until: "soon", todo: "say hi", wake: s.clock.now + wake * MIN });
+    }
+    s.clock.now += 3 * 24 * 60 * MIN;
+    const due = await s.w.desk.wakes.pending();
+    expect(due.map(({ id, thread, text }) => [id, thread, text.includes("\n")])).toEqual([
+      [1, undefined, false],
+      [2, undefined, true],
+      [3, "side1", true],
+    ]);
+  });
+
+  it("offers a hold a failed turn gave back only after a turn was answered or the keys came anew, and asks for no alarm until then", async () => {
+    const s = setup();
+    await s.turn().hold({ until: "7am", todo: "check the site", wake: s.clock.now + 2 * MIN });
+    s.clock.now += 3 * MIN;
+    const settled = (spoken: boolean) => s.w.desk.settled({ turnId: "t9", seqs: [9], said: "hi", spoken });
+    for (const free of [() => settled(true), async () => s.w.desk.keysCame()]) {
+      expect((await s.w.desk.wakes.pending()).map((each) => each.id)).toEqual([1]);
+      await s.w.desk.wakes.consume([1]);
+      expect(await s.w.desk.wakes.restore([1])).toEqual([1]);
+      s.alarms.length = 0;
+      await settled(false);
+      await s.w.desk.wakeDue(s.clock.now);
+      expect([await s.w.desk.wakes.pending(), s.alarms]).toEqual([[], []]);
+      await free();
+      await s.w.desk.digest(undefined);
+      expect(s.alarms).toEqual([s.clock.now]);
+    }
+    expect((await s.w.desk.wakes.pending()).map((each) => each.id)).toEqual([1]);
   });
 
   it("offers a hold a failed turn gave back only after a turn was answered or the keys came anew, and asks for no alarm until then", async () => {
@@ -280,7 +326,7 @@ describe("holds that wake the chat", () => {
     expect(s.failures).toEqual([]);
   });
 
-  it("never offers a hold marked outside, or one that fell due a day ago and was never taken", async () => {
+  it("never offers a hold marked outside, on time or late", async () => {
     const s = setup();
     await s.turn().hold({ until: "soon", todo: "say hi", wake: s.clock.now + 2 * MIN });
     await s.turn().hold({ until: "old", todo: "say ho", wake: s.clock.now + 5 * MIN });
@@ -288,10 +334,9 @@ describe("holds that wake the chat", () => {
     s.store.rows.set("h3", { ...hold(s, "h3"), outside: true });
     s.clock.now += 10 * MIN;
     expect((await s.w.desk.wakes.pending()).map((each) => each.id)).toEqual([1, 2]);
-    s.clock.now += WAKE_STALE_MS;
-    expect(await s.w.desk.wakes.pending()).toEqual([]);
-    // They stay due on the board, as before holds woke anything.
-    expect((await s.w.desk.digest(undefined))?.text).toMatch(/h1/u);
+    s.clock.now += WAKE_LATE_MS;
+    expect((await s.w.desk.wakes.pending()).map((each) => each.id)).toEqual([1, 2]);
+    expect((await s.w.desk.digest(undefined))?.text).toMatch(/h3/u);
   });
 
   it("refuses a hold set from outside words, from a turn that read none of their messages (the woken turn), and by a task", async () => {
@@ -302,12 +347,12 @@ describe("holds that wake the chat", () => {
     expect(s.store.rows.size).toBe(0);
   });
 
-  it("refuses a time in the past, under a minute, past 31 days, with a task, and the 21st open timed hold", async () => {
+  it("refuses a time that has come, one past 31 days, with a task, and the 21st open timed hold", async () => {
     const s = setup();
     const ledger = s.turn();
     const now = s.clock.now;
-    for (const wake of [now - MIN, now + 30_000, now + 32 * 24 * 60 * MIN]) {
-      await refused(ledger.hold({ until: "x", todo: "y", wake }), /at least a minute and at most 31 days/u);
+    for (const wake of [now - MIN, now, now + 32 * 24 * 60 * MIN]) {
+      await refused(ledger.hold({ until: "x", todo: "y", wake }), /a time ahead, at most 31 days/u);
     }
     s.startTask("r1");
     await refused(ledger.hold({ until: "x", todo: "y", wake: now + 5 * MIN, after: "r1" }), /task or for a time, not both/u);
@@ -320,6 +365,14 @@ describe("holds that wake the chat", () => {
     await ledger.close({ id: "h1" });
     await ledger.hold({ until: "one more", todo: "z", wake: now + 40 * MIN });
     expect(s.failures).toEqual([]);
+  });
+
+  it("keeps the shortest hold there is, a minute, though its time was counted a moment before the ledger reads its own clock", async () => {
+    const s = setup();
+    const wake = s.clock.now + MIN;
+    s.clock.now += 5;
+    await s.turn().hold({ until: "a minute passes", todo: "say hi", wake });
+    expect(hold(s)).toMatchObject({ wake, status: "open" });
   });
 
   it("wakes the chat the hold was set in, and no other, and nothing after the thread is erased", async () => {

@@ -476,7 +476,6 @@ import {
   requestResultFrameSchema,
   requestsEndFrameSchema,
   requestsGetFrameSchema,
-  speaksRequests,
 } from "./requests.ts";
 import { MAX_ALLOW_TEXT, ROUTINE_ALLOW_MINOR } from "./routine-allow.ts";
 import { ROUTINE_TITLE_MINOR } from "./routine-title.ts";
@@ -1625,7 +1624,7 @@ export const BROWSER_TASKS_MINOR = 49;
  * renumbering touches.
  */
 export const REPLY_MINOR = 51;
-/** The longest quote a `replyTo` holds, in UTF-16 units: the part of the message a reply answers (rule 640). */
+/** The longest quote a `replyTo` holds, in UTF-16 units: the part of the message a reply answers (rule 640). The longest `selected` too. */
 export const MAX_REPLY_QUOTE = 1024;
 /** The most browser tasks one `browser_tasks` holds (rule 638), and the most sites each names. */
 export const MAX_BROWSER_TASKS = 20;
@@ -2689,7 +2688,10 @@ export const helloFrameSchema = z.strictObject({
 });
 // The message a reply answers (rule 640): its id (a person's `clientMessageId` or your Sylo's `messageId`) and the part of its words quoted above
 // the person's own, which the reply's text carries too (rule 261).
-export const replyToSchema = z.strictObject({ messageId: id, quote: prose(MAX_REPLY_QUOTE) });
+// With the capability `reply_selection`, `selected` is the words the person selected in it, when they replied to a part alone.
+export const replyToSchema = z.strictObject({ messageId: id, quote: prose(MAX_REPLY_QUOTE), selected: prose(MAX_REPLY_QUOTE).exactOptional() });
+/** The message a `send` answers, as the frame carries it. */
+export type ReplyTo = Readonly<z.infer<typeof replyToSchema>>;
 // The same as the server tells it back (rule 641): the id alone, as the quote lines of the words say the rest, so a page of messages stays within its frame.
 export const toldReplyToSchema = z.strictObject({ messageId: id });
 // A message's thread: where in the one conversation the person wrote it, absent for the main thread (the client protocol, rules 53 to 56).
@@ -7408,7 +7410,8 @@ export const CAP_LOWERINGS: Lowerings = [
   ["code_session_first", withoutCodeSessionFirst],
   ["companion_where", withoutCompanionWhere],
   ["connector_names", withoutConnectorNames],
-  ["contacts", withoutContacts],
+  // one that says `requests` without `contacts` is read as saying neither
+  ["contacts", (frame) => withoutRequests(withoutContacts(frame))],
   ["custom_connectors", withoutCustomConnectors],
   ["data_plane", withoutDataPlane],
   ["delta_replace", withoutDeltaReplace],
@@ -7465,6 +7468,7 @@ export const CAP_LOWERINGS: Lowerings = [
   ["remote_task_facts", withoutRemoteTaskFacts],
   ["reply_opener", withoutReplyOpener],
   ["reply_tasks", withoutReplyTasks],
+  ["requests", withoutRequests],
   ["routine_ran_now", withoutRoutineRanNow],
   ["routine_resign", withoutRoutineResign],
   ["routine_run_end", withoutRoutineRunEnd],
@@ -8294,13 +8298,11 @@ export type Lowerings = readonly (readonly [Cap, (frame: ServerFrame) => ServerF
 
 /** `frame` as a connection that speaks `caps` reads it: each lowering whose capability it lacks applied, in the order of the list. */
 export function forCaps(frame: ServerFrame, caps: ReadonlySet<string>, lowerings: Lowerings = CAP_LOWERINGS): ServerFrame {
-  const told = speaksRequests(caps) ? frame : withoutRequests(frame);
-  return lowerings.reduce((lowered, [cap, lower]) => (caps.has(cap) ? lowered : lower(lowered)), told);
+  return lowerings.reduce((lowered, [cap, lower]) => (caps.has(cap) ? lowered : lower(lowered)), frame);
 }
 
 // The cards are types a connection that did not say `requests` doesn't define, and it reads the to-dos and reminders made from one without the record's id
-// (rule 1173), so they show the fixed words. `requests` is not in `CAPS` until all its frames have code (change `requests`), so no `welcome` names it and every connection is lowered here;
-// the change that adds the name moves this to `CAP_LOWERINGS`.
+// (rule 1173), so they show the fixed words.
 function withoutRequests(frame: ServerFrame): ServerFrame {
   if ((REQUESTS_SERVER_TYPES as readonly string[]).includes(frame.type)) {
     throw new FrameError("unknown_frame");

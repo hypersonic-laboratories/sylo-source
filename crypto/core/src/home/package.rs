@@ -104,9 +104,9 @@ pub struct PartHeader {
 /// reader checks it against the signed manifest.
 ///
 /// # Errors
-/// In this order: [`Code::TooLarge`] or [`Code::Malformed`] for a header that doesn't end in those bytes; [`Code::Malformed`] and
-/// [`Code::NonCanonical`] for one that isn't a canonical map; rule 48's steps 4 to 8 for the type `backup`; [`Code::WrongContext`] for a
-/// context that isn't exactly the named part's. [`Code::Internal`] when `prefix` isn't exactly the part's first bytes, and
+/// As rule 236's step 1 reads the part's header: [`Code::TooLarge`] for one that reaches past those bytes, [`Code::Malformed`] and
+/// [`Code::NonCanonical`] for one that isn't a canonical map, then rule 48's steps 4 to 8 for the type `backup`. Then [`Code::WrongContext`]
+/// for a context that isn't the named part's. [`Code::Internal`] when `prefix` isn't exactly the part's first bytes, and
 /// [`Code::InvalidObject`] for a named index past 2^53 - 1.
 pub fn read_part_header(prefix: &[u8], length: usize, name: &PartName<'_>) -> Result<PartHeader> {
     let expected = context_naming(name.account, name.package, name.part)?;

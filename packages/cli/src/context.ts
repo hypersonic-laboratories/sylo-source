@@ -522,6 +522,13 @@ export interface People {
   sends(): boolean;
   /** Undefined when no key that opens them is held, or they can't be read now. */
   contacts(): Promise<readonly Contact[] | undefined>;
+  /**
+   * Whether this work has read outside content, has it in view, or was started by work that had, or that can't be read: a message to a contact then waits for the
+   * person's yes (rule 280). Nothing else reads it.
+   */
+  asksFirst(): boolean;
+  /** Why `keep` would keep nothing for this item now; undefined when it would keep it. */
+  refuses(item: { readonly kind: "request" | "ask"; readonly contact: string; readonly text: string }): Promise<ContactRefusal | undefined>;
   /** Keeps an item for the contact `id`, to go out when the person's phone next lets it. */
   keep(item: {
     readonly kind: "request" | "ask";
@@ -3607,8 +3614,8 @@ export interface Computer {
   take(path: string, maxBytes: number): Promise<ComputerTaken>;
   /**
    * Writes `bytes` to the file at `~/Sylo/<path>`, making its folders: what Sylo's own code writes, not a document someone handed it, so it marks nothing as
-   * from outside. At most a file of 1 MiB; absent where the computer takes no such write. Answers how many keys that `take` hides in the file it replaces
-   * went back into it: each where the text has the key's mark as it stood, on the computer, which alone has the key.
+   * from outside. At most a file of 1 MiB; absent where the computer takes no such write. Answers how many of the file's
+   * secrets that a read of it hides went back into it: each where the text has its mark as it stood, on the computer, which alone has the secret.
    */
   write?(path: string, bytes: Uint8Array): Promise<number>;
   /**

@@ -46,7 +46,7 @@ export class LabClient {
   /** Every event but streaming noise, in order, since the connection began. */
   readonly events: ChatEvent[] = [];
   #failure: Error | undefined;
-  /** Since when the socket has been down and being opened again; undefined while it is open and synced. */
+  /** Since when the socket has been down, being opened again or ended for good; undefined while it is open and synced. */
   #offlineSince: number | undefined;
 
   private constructor(input: LabClientInput, signer: SessionSigner | undefined) {
@@ -120,7 +120,7 @@ export class LabClient {
     });
   }
 
-  /** Since when the connection has been down (it is opened again and again meanwhile); undefined while it is up. */
+  /** Since when the connection has been down (it is opened again and again meanwhile, unless it ended for good); undefined while it is up. */
   get offlineSince(): number | undefined {
     return this.#offlineSince;
   }
@@ -214,6 +214,7 @@ export class LabClient {
 
   #fail(error: Error): void {
     this.#failure ??= error;
+    this.#offlineSince ??= Date.now();
     for (const waiter of this.#waiters) {
       clearTimeout(waiter.timer);
       waiter.reject(error);

@@ -145,7 +145,7 @@ export class Windows {
   async of(runId: string, mayTake?: () => boolean, signal?: AbortSignal): Promise<{ readonly window?: string } | NoWindow> {
     const state = this.#read();
     const known = claimOf(state, runId);
-    if (this.#hasEnded(runId, state)) {
+    if (this.hasEnded(runId)) {
       return "unreachable";
     }
     return known !== undefined ? this.#named(known) : await this.#serially(() => this.#give(runId, mayTake, signal), signal);
@@ -154,7 +154,7 @@ export class Windows {
   /** The window a task works in, as a call names it, when it has one: never gives one, and a task that ended has none. */
   peek(runId: string): { readonly window?: string } | undefined {
     const state = this.#read();
-    const known = this.#hasEnded(runId, state) ? undefined : claimOf(state, runId);
+    const known = this.hasEnded(runId) ? undefined : claimOf(state, runId);
     return known === undefined ? undefined : this.#named(known);
   }
 
@@ -167,7 +167,7 @@ export class Windows {
   }
 
   /** Whether the task ended in this instance (a restart of the object forgets it, and its claim went with its end). */
-  #hasEnded(runId: string, _state?: WindowState): boolean {
+  hasEnded(runId: string): boolean {
     return this.#ended.has(runId);
   }
 
@@ -181,7 +181,7 @@ export class Windows {
 
   async #give(runId: string, mayTake?: () => boolean, signal?: AbortSignal): Promise<{ readonly window?: string } | NoWindow> {
     const start = this.#parts.start();
-    if (start === undefined || this.#hasEnded(runId, this.#read())) {
+    if (start === undefined || this.hasEnded(runId)) {
       return "unreachable";
     }
     const state = this.#read() ?? { start, windows: {} };
@@ -218,7 +218,7 @@ export class Windows {
     // (no state is told while the window is being made: it would not list it, and the Chrome would close the window it has just opened)
     const over = this.#store.opening?.();
     try {
-      const answer = await this.#patiently("window_new", {}, runId, () => this.#hasEnded(runId, this.#read()) || (mayTake !== undefined && !mayTake()), signal);
+      const answer = await this.#patiently("window_new", {}, runId, () => this.hasEnded(runId) || (mayTake !== undefined && !mayTake()), signal);
       const opened = answer.outcome === "done" ? readBoxWindowOpened(answer.text) : undefined;
       if (opened === undefined) {
         return "unreachable";

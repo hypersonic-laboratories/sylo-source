@@ -167,6 +167,16 @@ export class PeopleDevice {
     return signed.signed;
   }
 
+  /** A record of the person's own `core` scope, sealed at its address and version (backend API spec, rule 32), as the app keeps its contacts. */
+  sealRecord(
+    address: { readonly kind: string; readonly id: string; readonly version: number },
+    body: string,
+    now: number,
+  ): Done<{ readonly envelope: Uint8Array }> {
+    const ctx = { use: "record", scope: "core", ...address };
+    return attempt(() => this.device.seal({ chain: this.#chain, scope: "core", ctx, plaintext: new TextEncoder().encode(body), now }), "invalid_object");
+  }
+
   /** The current `peers` epoch, if the chain lists one by `now`. */
   peersEpoch(now: number): number | undefined {
     const current = attempt(() => this.#chain.currentEpoch("peers", now), "unknown_scope");

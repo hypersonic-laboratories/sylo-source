@@ -16,10 +16,26 @@ interface Looked {
   readonly text?: unknown;
   readonly replyTo?: unknown;
   readonly quote?: unknown;
+  readonly selected?: unknown;
   readonly messages?: unknown;
 }
 
 const isObject = (value: unknown): value is Looked => typeof value === "object" && value !== null;
+
+const maskedWords = (words: unknown): unknown => (typeof words === "string" ? maskPaymentNumbers(words) : words);
+
+/** What a reply quotes of the message it answers, masked: its short quote, and the words the person selected; itself when neither holds a payment number. */
+function maskedReply(replyTo: unknown): unknown {
+  if (!isObject(replyTo)) {
+    return replyTo;
+  }
+  const quote = maskedWords(replyTo.quote);
+  const selected = maskedWords(replyTo.selected);
+  if (quote === replyTo.quote && selected === replyTo.selected) {
+    return replyTo;
+  }
+  return { ...replyTo, quote, ...(selected === undefined ? {} : { selected }) };
+}
 
 /** One message, or one letter of a task's mail: the person's with its words and the words it quotes masked, anything else (and a message that holds no payment number) as it is. */
 function maskedOne(value: unknown): unknown {
@@ -27,9 +43,8 @@ function maskedOne(value: unknown): unknown {
     return value;
   }
   const { text, replyTo } = value;
-  const words = typeof text === "string" ? maskPaymentNumbers(text) : text;
-  const quote = isObject(replyTo) && typeof replyTo.quote === "string" ? maskPaymentNumbers(replyTo.quote) : undefined;
-  const quoted = isObject(replyTo) && quote !== undefined && quote !== replyTo.quote ? { ...replyTo, quote } : replyTo;
+  const words = maskedWords(text);
+  const quoted = maskedReply(replyTo);
   return words === text && quoted === replyTo
     ? value
     : { ...value, ...(words === text ? {} : { text: words }), ...(quoted === replyTo ? {} : { replyTo: quoted }) };

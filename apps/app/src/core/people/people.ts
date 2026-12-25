@@ -7,14 +7,17 @@
 // Behind `RELEASE.people`: off, `createPeople` gives nothing, so a production build does nothing here. Every step is serial: two taps,
 // or a tap and the completion pass, never race over the same records.
 import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
+import type { ContactsFrame } from "@sylo/protocol/client/frames";
 import { appLog } from "../diagnostics/app-log.ts";
 import type { DeviceStore } from "../platform/device-store.ts";
 import { randomBytes } from "../platform/random.ts";
 import { cardNameProblem, isCardBirthday, publishCard, readMyCard, saveMyCard, syncCards } from "./cards.ts";
 import { COMPLETE_EVERY_MS, completeLinks } from "./complete.ts";
 import { type Changed, type ContactKeys, contactView, linkPage, markAsked, type PeopleContact, readContacts, setLabel } from "./contact-store.ts";
-import type { ContactsChat, ContactsClient } from "./contacts-client.ts";
+import { type ContactsChat, type ContactsClient, heldPins } from "./contacts-client.ts";
+import { type Finished, finishJoins } from "./finish-join.ts";
 import { cancelInvite, type MadeInvite, makeInvite, type OpenInvite, openInvites } from "./invites.ts";
+import { JoinedLinks } from "./joined-links.ts";
 import { fullDevice, isStopping, type LinksContext, type LinksDevice, type PeoplePlace, refused } from "./link-context.ts";
 import {
   BLOCKED_NAME_KIND,
@@ -30,7 +33,9 @@ import {
   readKind,
 } from "./link-records.ts";
 import type { LinkRoutes } from "./links-backend.ts";
+import type { Mismatched } from "./mismatched.ts";
 import { Outbox } from "./outbox.ts";
+import { PERSON_READ_EVERY_MS } from "./person-reads.ts";
 import { type PhotoPlace, setPhotoHidden, syncPhotos } from "./photo-boxes.ts";
 import { PhotoViews, photoAddress, publishPhoto, readMyPhoto, saveMyPhoto } from "./photos.ts";
 import { checkRedemptions, type Joined, join, type LinkLook, type Look, openLink } from "./redeem.ts";
@@ -71,6 +76,8 @@ export type PeopleView =
       /** A stop of all sharing that didn't finish: the Sharing screen says "Some of it didn't finish. Try again". */
       readonly stopping: boolean;
       readonly notices: readonly Notice[];
+      /** A link waits for the person's Sylo, which is connected but too old to read their contacts: the page says to update Sylo on that computer first. */
+      readonly syloTooOld?: true;
     }
   | { readonly state: "problem"; readonly code: string };
 
@@ -158,13 +165,21 @@ export interface PeopleInput {
   readonly firstId: LinksContext["firstId"];
   readonly setUp?: LinksContext["setUp"];
   readonly store: DeviceStore;
+  readonly furthest: LinksContext["furthest"];
+  /** The links this phone joined that wait for their pin (./joined-links.ts); left out, kept in `store` all the same. */
+  readonly joined?: LinksContext["joined"];
   readonly linkHost: string | undefined;
   /** Where this device keeps its contacts' photo boxes; left out, photos are neither read nor sent. */
   readonly photos?: PhotoPlace;
   /** The chat's contacts client, while there is one. */
   readonly client: () => Pick<ContactsClient, "set" | "list"> | undefined;
-  /** The chat, to send what waits when a connection that speaks `contacts` opens. */
-  readonly chat?: Pick<ContactsChat, "takesContacts" | "subscribe">;
+  /** The chat, to send what waits when a connection that speaks `contacts` opens, and to hear when a contact's keys changed at the Sylo. */
+  readonly chat?: Pick<ContactsChat, "takesContacts" | "subscribe" | "onContacts"> & {
+    /** Whether the connection is open, whatever it speaks: open and with no `contacts`, the Sylo is too old to finish a link. */
+    readonly isOpen?: boolean;
+  };
+  /** The contacts whose keys this device found not to match (./pin-keeper.ts), whatever the Sylo says of them. */
+  readonly mismatched?: Pick<Mismatched, "has" | "subscribe">;
   readonly now?: () => number;
   readonly random?: (bytes: number) => Uint8Array;
   readonly later?: Later;
@@ -187,6 +202,9 @@ export function createPeople(input: PeopleInput): People | undefined {
   return input.enabled ? new PeopleCore(input) : undefined;
 }
 
+/** How often a link that waits is looked at while a connection is open: for the Sylo's list, or for a contact's record, which is read at its own gaps. */
+const FINISH_EVERY_MS = { sylo: 60_000, person: PERSON_READ_EVERY_MS } as const;
+
 /** The most steps one asking for photos goes on for: enough for every contact Sylo allows, and an end whatever the backend answers. */
 const PHOTO_STEPS = 60;
 
@@ -204,8 +222,16 @@ class PeopleCore implements People {
   /** Each contact's keys as the Sylo's contacts list last said them, by account; and the read of that list under way. */
   #keys = new Map<string, ContactKeys>();
   #reading: Promise<void> | undefined;
+  /** The contacts the Sylo waits on, as its last `contacts` frame said them; and whether they changed while the list was being read. */
+  #waiting: string | undefined;
+  #readAgain: boolean = false;
   /** Moves with every step that may change the contacts (`contactsStamp`). */
   #stamp = 0;
+  /** Whether a link waits to be finished once the Sylo's list can be read, and the look for it that waits its time. */
+  #unfinished: Finished["waits"];
+  #finishing: (() => void) | undefined;
+  /** What the pages were last told of a Sylo too old to finish a link. */
+  #toldTooOld = false;
 
   constructor(input: PeopleInput) {
     this.#input = input;
@@ -231,6 +257,9 @@ class PeopleCore implements People {
       person: input.person,
       outbox,
       store: input.store,
+      furthest: input.furthest,
+      joined: input.joined ?? new JoinedLinks(input.store),
+      heldPins: async () => heldPins(input.client()),
       linkHost: input.linkHost,
       ...(input.photos === undefined ? {} : { photos: input.photos }),
       firstId: input.firstId,
@@ -299,8 +328,15 @@ class PeopleCore implements People {
     this.#stopped = false;
     void this.#contactsStep(() => this.#startup());
     const chat = this.#input.chat;
+    const unhear = chat?.onContacts((event) => {
+      if (event.kind === "contacts") {
+        this.#heard(event.contacts.waiting);
+      }
+    });
+    const unmatch = this.#input.mismatched?.subscribe(() => this.#tell());
     let speaks = chat?.takesContacts ?? false;
     const unsubscribe = chat?.subscribe(() => {
+      this.#tellTooOld();
       const now = chat.takesContacts;
       if (now && !speaks && !stopped) {
         // a Sylo that connected again, a computer that woke: what waits for it goes now, and a stop that waited on it finishes
@@ -309,6 +345,8 @@ class PeopleCore implements People {
           const device = await this.#ctx.device();
           if (device !== undefined && (await isStopping(this.#ctx, device.account()))) {
             await stopAllSharing(this.#ctx, { resume: true });
+          } else if (this.#unfinished !== undefined) {
+            await this.#link();
           }
         });
       }
@@ -318,7 +356,32 @@ class PeopleCore implements People {
       stopped = true;
       this.#stopped = true;
       unsubscribe?.();
+      unhear?.();
+      unmatch?.();
+      this.#finishing?.();
+      this.#finishing = undefined;
     };
+  }
+
+  /** Completes what others redeemed and finishes what the person joined, and keeps what they are told of it. */
+  async #link(): Promise<void> {
+    const [completed, finished] = [await completeLinks(this.#ctx), await finishJoins(this.#ctx)];
+    // a pass that couldn't read the invites says nothing of whether one waits: what was known stands until one that could
+    this.#unfinished = completed.asleep ? "sylo" : (finished.waits ?? (completed.unread === true ? this.#unfinished : undefined));
+    this.#tellTooOld();
+    await this.#keep([...completed.notices, ...finished.notices]);
+    this.#finishLater();
+  }
+
+  /** Looks again in a while for a link that waits: a connection that opens looks at once, but a list can also go unread on one that is open. */
+  #finishLater(): void {
+    if (this.#unfinished === undefined || this.#stopped || this.#finishing !== undefined || this.#input.chat?.takesContacts !== true) {
+      return;
+    }
+    this.#finishing = this.#later(FINISH_EVERY_MS[this.#unfinished], () => {
+      this.#finishing = undefined;
+      void this.#contactsStep(() => this.#link());
+    });
   }
 
   async #startup(): Promise<void> {
@@ -332,7 +395,8 @@ class PeopleCore implements People {
       await stopAllSharing(ctx, { resume: true });
       return;
     }
-    await this.#keep([...(await completeLinks(ctx)).notices, ...(await checkRedemptions(ctx)), ...(await rowsGone(ctx))]);
+    await this.#link();
+    await this.#keep([...(await checkRedemptions(ctx)), ...(await rowsGone(ctx))]);
     if (this.place === "phone") {
       await syncCards(ctx);
       await publishCard(ctx);
@@ -346,8 +410,7 @@ class PeopleCore implements People {
     const tick = (): void => {
       stop = this.#later(COMPLETE_EVERY_MS, () => {
         void this.#contactsStep(async () => {
-          const done = await completeLinks(this.#ctx);
-          await this.#keep(done.notices);
+          await this.#link();
           if (this.place === "phone") {
             await syncCards(this.#ctx);
             this.#photosDue();
@@ -359,9 +422,7 @@ class PeopleCore implements People {
         });
       });
     };
-    void this.#contactsStep(async () => {
-      await this.#keep((await completeLinks(this.#ctx)).notices);
-    });
+    void this.#contactsStep(() => this.#link());
     tick();
     return () => {
       ended = true;
@@ -402,12 +463,34 @@ class PeopleCore implements People {
         invites: invites?.ok === true ? invites.invites : [],
         stopping,
         notices,
+        ...this.#tooOld(),
       };
     }, false);
   }
 
+  /** What the view says of a Sylo too old to finish a link: only that it is, when it is. */
+  #tooOld(): { readonly syloTooOld?: true } {
+    return this.#syloTooOld() ? { syloTooOld: true } : {};
+  }
+
+  /** Whether a link waits for the Sylo's list on a connection that is open and doesn't speak `contacts`: one that will never give it. */
+  #syloTooOld(): boolean {
+    const chat = this.#input.chat;
+    return this.#unfinished === "sylo" && chat?.isOpen === true && !chat.takesContacts;
+  }
+
+  /** Tells the pages when what they say of an old Sylo changes: the connection did, or what waits. */
+  #tellTooOld(): void {
+    const now = this.#syloTooOld();
+    if (now !== this.#toldTooOld) {
+      this.#toldTooOld = now;
+      this.#tell();
+    }
+  }
+
   #withKeys(contact: PeopleContact): PeopleContact {
-    const keys = this.#keys.get(contact.account);
+    // what this device found itself is the later word: a Sylo that waits for new keys reads that contact's line no more
+    const keys = this.#input.mismatched?.has(contact.account) === true ? "changed" : this.#keys.get(contact.account);
     return keys === undefined ? contact : { ...contact, keys };
   }
 
@@ -457,6 +540,20 @@ class PeopleCore implements People {
     );
   }
 
+  /** The Sylo's list changed: while a page shows it, a contact whose keys moved, or whose new ones came, is shown so by itself. */
+  #heard(waiting: ContactsFrame["waiting"]): void {
+    const now = JSON.stringify(waiting);
+    if (now === this.#waiting) {
+      return;
+    }
+    this.#waiting = now;
+    if (this.#listeners.size === 0) {
+      return;
+    }
+    this.#readAgain = this.#reading !== undefined;
+    this.#readKeys();
+  }
+
   /**
    * Reads the Sylo's contacts list for each contact's keys, beside the page's read and never holding it up (a Sylo asleep answers late or
    * not at all): one read at a time, and the page is told when what it showed changed.
@@ -487,6 +584,10 @@ class PeopleCore implements People {
       .catch(() => undefined)
       .finally(() => {
         this.#reading = undefined;
+        if (this.#readAgain) {
+          this.#readAgain = false;
+          this.#readKeys();
+        }
       });
   }
 
@@ -556,6 +657,9 @@ class PeopleCore implements People {
       const joined = await join(this.#ctx, look);
       if (joined.state === "joined") {
         this.#photosDue();
+        this.#unfinished ??= joined.waits === true ? "sylo" : undefined;
+        this.#tellTooOld();
+        this.#finishLater();
       }
       return joined;
     });

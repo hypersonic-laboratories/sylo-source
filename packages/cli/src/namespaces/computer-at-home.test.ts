@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { CommandError } from "../command.ts";
 import { CommandLine } from "../command-line.ts";
-import type { Computer, DocumentEntry, Documents, Hands, HostAnswer, HostCall, SyloContext } from "../context.ts";
+import type { Computer, DocumentEntry, Documents, Hands, HostAnswer, HostCall, HostView, SyloContext } from "../context.ts";
 import { syloNamespaces } from "./catalog.ts";
 import { COMPUTER_AT_HOME, MAX_WRITTEN } from "./computer-at-home.ts";
 import { session } from "./session.fixture.ts";
@@ -38,11 +38,11 @@ const IN_A_TASK: Computer = {
   },
 };
 
-function hands(answer: (call: HostCall) => HostAnswer | Promise<HostAnswer>): Hands & { readonly calls: HostCall[] } {
+function hands(answer: (call: HostCall) => HostAnswer | Promise<HostAnswer>, macs: readonly HostView[] = []): Hands & { readonly calls: HostCall[] } {
   const calls: HostCall[] = [];
   return {
     calls,
-    macs: async () => [],
+    macs: async () => macs,
     use: async () => {
       throw new Error("not used");
     },
@@ -88,6 +88,20 @@ describe("sylo computer at home", () => {
     }
     const summary = HOME_LINE.catalog.actions.find((each) => each.namespace === "computer" && each.action === "run")?.summary;
     expect(summary).toContain("not here");
+  });
+
+  // Breaks if a Sylo on their computer is told that nothing there runs its code, where their Mac does.
+  test("runs nothing, and points to sylo mac code-exec where a connected Mac takes programs", async () => {
+    const line = CommandLine.build(syloNamespaces({ testActions: true, home: true, hands: true, apps: ["remote"] }));
+    const run = async (ops: HostView["ops"]): Promise<string> => {
+      const mac = hands(() => ({ outcome: "done", text: "" }), [{ name: "Studio", state: "ready", since: 0, ops, chosen: false }]);
+      const said = await session({ commandLine: line, computer: IN_A_TASK, hands: mac }).run('sylo computer run --code "print(1)"');
+      expect(mac.calls).toEqual([]);
+      return said;
+    };
+    expect(await run(["files_list", "code_exec"])).toContain("hint: sylo mac code-exec runs a shell or Python program on their Mac;");
+    // a PC takes no programs, and neither does a Mac of an earlier build
+    expect(await run(["files_list"])).toContain("sylo remote start");
   });
 
   test("runs nothing, and points to a coding session on their Mac where the line has sylo remote start", async () => {

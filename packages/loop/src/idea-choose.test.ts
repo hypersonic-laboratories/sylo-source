@@ -30,6 +30,14 @@ describe("how ideas speak to the person", () => {
     expect(IDEAS_INSTRUCTION).toContain('Speak to the person as "you"');
     expect(IDEAS_INSTRUCTION).toMatch(/never "Ivy is planning" and never "you wrote that Ivy/u);
   });
+
+  // The opened idea shows the body, the why under it, then the lines it rests on: a why that gives the fact again has the person read it three times.
+  it("shows the call an example whose why adds the reason, and says none of the fact its body has told", () => {
+    const line = IDEAS_INSTRUCTION.split("\n").find((each) => each.startsWith('{"ideas"')) ?? "";
+    const [example] = (JSON.parse(line) as { ideas: { body: string; why: string }[] }).ideas;
+    expect(example?.body).toMatch(/measured the alcove in the spare room/u);
+    expect(example?.why).not.toMatch(/measure|width|alcove|spare/iu);
+  });
 });
 
 describe("ideasMessage", () => {

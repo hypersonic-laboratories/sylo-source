@@ -100,8 +100,10 @@ describe.skipIf(!ENABLED)("your Sylo's computer in a box", () => {
       expect(listing?.files).toContainEqual({ path: "made.txt", size: 4 });
       expect(readBoxComputerTaken(await done("computer_file", { path: "made.txt" }))).toEqual({ size: 4, parts: 1 });
       expect(Buffer.from(decodeBase64url(await done("computer_take", { part: 1 })) ?? new Uint8Array()).toString("utf8")).toBe("5050");
-      // A document put in comes back as written.
-      expect(await done("computer_put", { name: "notes.md", part: 1, parts: 1, size: 5, data: Buffer.from("hello").toString("base64url") })).toBe('{"put":5}');
+      // A document put in comes back as written, and the answer counts the hidden values it kept: none here.
+      expect(await done("computer_put", { name: "notes.md", part: 1, parts: 1, size: 5, data: Buffer.from("hello").toString("base64url") })).toBe(
+        '{"put":5,"kept":0}',
+      );
       expect(await shell(`cat ${FOLDER}/notes.md`)).toBe("helloexit=0\n");
     },
     STEP_MS,

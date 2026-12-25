@@ -55,12 +55,12 @@ export const uiAsk = defineCommand(
     const what = flags.for as (typeof ASK_FOR)[number];
     const use = what === "location" ? "local answers such as the weather, places nearby and their time zone" : "telling them when something needs them";
     return [
-      `Say in a line what it is for (${use}) and that it's their call, then write this block:`,
+      `Say in a line what it is for (${use}), then write this block:`,
       "```sylo-ui",
       "root = Stack([c])",
       `c = PermissionAsk("${what}")`,
       "```",
-      "The card opens the phone's prompt when they tap it, and Settings turns it back on later. If they say no, drop it and don't ask again.",
+      "Their tap on the card opens the phone's own prompt, or the phone's settings where it will not ask again, so your line and the card do the whole job. If they say no, drop it and don't ask again.",
     ].join("\n");
   },
 );

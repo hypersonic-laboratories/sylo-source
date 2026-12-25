@@ -166,6 +166,12 @@ function waitingOf(row: Record<string, SqlStorageValue>): Waiting {
   };
 }
 
+interface NewItem {
+  readonly kind: "request" | "ask";
+  readonly to: Uint8Array;
+  readonly text: string;
+}
+
 export class PeersOutbox {
   readonly #host: OutboxHost;
   readonly #sql: SqlStorage;
@@ -186,8 +192,14 @@ export class PeersOutbox {
 
   // Keeping (rule 66, step 1) and taking back (step 7).
 
-  /** Keeps one `request` or `ask` to be sent. `after` is the `seq` of the main chat's newest message. */
-  async keep(item: { readonly kind: "request" | "ask"; readonly to: Uint8Array; readonly text: string; readonly after: number }): Promise<Kept> {
+  /** Why `keep` would keep nothing for `item` now. */
+  async refuses(item: NewItem): Promise<KeepRefusal | undefined> {
+    const made = await this.#made(item);
+    return made.ok ? undefined : made.code;
+  }
+
+  /** The body of an item that may be kept now, or why it may not. */
+  async #made(item: NewItem): Promise<{ readonly ok: true; readonly body: Uint8Array } | { readonly ok: false; readonly code: KeepRefusal }> {
     const refused = await this.refusal(item.to);
     if (refused !== undefined) {
       return { ok: false, code: refused };
@@ -196,8 +208,14 @@ export class PeersOutbox {
     if (!body.ok) {
       return { ok: false, code: body.code === "too_large" ? "too_large" : "malformed_item_body" };
     }
-    if (!this.#host.keys.holds("core")) {
-      return { ok: false, code: "locked" };
+    return this.#host.keys.holds("core") ? { ok: true, body: body.body } : { ok: false, code: "locked" };
+  }
+
+  /** Keeps one `request` or `ask` to be sent. `after` is the `seq` of the main chat's newest message. */
+  async keep(item: NewItem & { readonly after: number }): Promise<Kept> {
+    const made = await this.#made(item);
+    if (!made.ok) {
+      return made;
     }
     const now = this.#host.now();
     const [record, id] = [encodeBase64url(newId()), newId()];
@@ -207,7 +225,7 @@ export class PeersOutbox {
         way: "out",
         made: now,
         account: encodeBase64url(item.to),
-        item: { id: encodeBase64url(id), kind: item.kind, body: encodeBase64url(body.body) },
+        item: { id: encodeBase64url(id), kind: item.kind, body: encodeBase64url(made.body) },
         state: "sending",
         after: item.after,
       });

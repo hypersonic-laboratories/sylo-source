@@ -130,6 +130,8 @@ export interface RecordingsHost {
   readonly backend: RecordingBackend | undefined;
   /** A live intent naming the conversation, registered with the backend, or undefined while none is held. */
   readonly intent: () => Promise<LiveIntent | undefined>;
+  /** Whether the call's record can be read now and names the part: a cut of one it doesn't would only be undone. */
+  readonly partNamed: (call: string, part: string) => boolean;
   /** Has the call's record name `into` in place of the part it was cut from, in the write that is under way: false when it can't be. */
   readonly partCut: (call: string, part: string, into: readonly PartPlace[]) => boolean;
   readonly log: Log;
@@ -276,7 +278,7 @@ export class CallRecordings {
       const { call, blob, sequence } = row;
       try {
         if (row.state === "waiting" && !this.#sealed(keys, row)) {
-          if (this.#cut(keys, row)) {
+          if (this.#cutOrPassed(keys, row)) {
             waiting.splice(0, waiting.length, ...this.#waiting().filter((each) => each.call > call || (each.call === call && each.sequence >= sequence)));
           }
           continue;
@@ -370,6 +372,10 @@ export class CallRecordings {
    */
   #cut(keys: RecordingKeys, row: WaitingPart): boolean {
     const { storage } = this.#host;
+    if (!this.#host.partNamed(row.call, row.part)) {
+      this.#leftWhole(row, "no_record");
+      return false;
+    }
     try {
       storage.transactionSync(() => {
         const into = this.#cutPieces(keys, row);
@@ -394,8 +400,26 @@ export class CallRecordings {
       if (!(error instanceof NotCut)) {
         throw error;
       }
-      storage.sql.exec("UPDATE call_parts SET code = ? WHERE blob = ?", error.code, row.blob);
-      this.#host.log("phone.recording", { call: row.call, op: "cut", outcome: "kept", sequence: row.sequence, size: row.size, code: error.code });
+      this.#leftWhole(row, error.code);
+      return false;
+    }
+  }
+
+  /** Marks a part that wasn't cut with why, and logs it once for each why. */
+  #leftWhole(row: WaitingPart, code: string): void {
+    if (row.code === code) {
+      return;
+    }
+    this.#host.storage.sql.exec("UPDATE call_parts SET code = ? WHERE blob = ?", code, row.blob);
+    this.#host.log("phone.recording", { call: row.call, op: "cut", outcome: "kept", sequence: row.sequence, size: row.size, code });
+  }
+
+  /** `#cut`, where one that throws is logged and left as it was for the next pass, so the parts after it are still stored. */
+  #cutOrPassed(keys: RecordingKeys, row: WaitingPart): boolean {
+    try {
+      return this.#cut(keys, row);
+    } catch (error) {
+      this.#host.log("phone.recording", { call: row.call, op: "cut", outcome: "failed", sequence: row.sequence, size: row.size, error: errorName(error) });
       return false;
     }
   }

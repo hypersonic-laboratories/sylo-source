@@ -698,6 +698,10 @@ msgstr "{Name} needs your travel details"
 msgid "{name} pays with it once you say yes to the amount"
 msgstr "{name} pays with it once you say yes to the amount"
 
+#: src/features/chat/approval/live.ts
+msgid "{name} read something from outside before writing this."
+msgstr "{name} read something from outside before writing this."
+
 #: src/features/chat/noted/words.ts
 msgid "{Name} remembered {fact}."
 msgstr "{Name} remembered {fact}."
@@ -2050,6 +2054,10 @@ msgstr "Approved"
 #: src/features/sylo/useApprovalsList.ts
 msgid "Approved · {when}"
 msgstr "Approved · {when}"
+
+#: src/features/chat/approval/live.ts
+msgid "Approved. Its own card shows whether it was sent."
+msgstr "Approved. Its own card shows whether it was sent."
 
 #: src/features/sidechats/AppsList.tsx
 #: src/features/sylo/journal/items/groups.ts
@@ -6307,6 +6315,7 @@ msgstr "Repeats"
 
 #: src/features/chat/HoverActions.tsx
 #: src/features/chat/MessageMenu.tsx
+#: src/features/chat/SelectingDone.tsx
 msgid "Reply"
 msgstr "Reply"
 
@@ -6613,6 +6622,14 @@ msgstr "Send the answer"
 #: src/features/chat/cards/requests/OtpCard.tsx
 msgid "Send the code"
 msgstr "Send the code"
+
+#: src/features/chat/approval/live.ts
+msgid "Send this to {who}?"
+msgstr "Send this to {who}?"
+
+#: src/features/chat/approval/live.ts
+msgid "Send this to someone with no name yet?"
+msgstr "Send this to someone with no name yet?"
 
 #: src/features/chat/cards/artifacts/EmailCard.tsx
 msgid "Send to {first}"

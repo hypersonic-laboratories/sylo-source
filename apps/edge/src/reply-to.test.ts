@@ -4,6 +4,7 @@ import { evictDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import type { StreamFn } from "@sylo/loop/agent-run";
 import { scriptedModel } from "@sylo/loop/testing";
+import { CAPS_MINOR } from "@sylo/protocol/client/caps";
 import { REPLY_MINOR, type ServerFrame } from "@sylo/protocol/client/frames";
 import { describe, expect, it, vi } from "vitest";
 import { SERVER_VERSION, syloStub } from "./sylo.ts";
@@ -16,14 +17,15 @@ type Said = Extract<ServerFrame, { type: "message"; from: "sylo" }>;
 type Person = Extract<ServerFrame, { type: "message"; from: "person" }>;
 
 /** A connection of minor `minor` for `userId`, and your Sylo's reply to the person's first message, which the replies below answer. */
-async function withAnswer(userId: string, minor = REPLY_MINOR): Promise<{ device: Device; answer: Said }> {
-  model.streamFn = scriptedModel([{ text: ["Booked for 8."] }], { text: ["Done."] }).streamFn;
+async function withAnswer(userId: string, minor = REPLY_MINOR, caps?: readonly string[]): Promise<{ device: Device; answer: Said; read: () => string }> {
+  const scripted = scriptedModel([{ text: ["Booked for 8."] }], { text: ["Done."] });
+  model.streamFn = scripted.streamFn;
   const device = await connect(userId);
-  await device.open(0, minor);
+  await device.open(0, minor, "test/1.0", caps);
   device.send({ type: "send", clientMessageId: "first", text: "Book the table" });
   const arrival = await device.until((frame) => frame.type === "message" && frame.from === "sylo");
   await device.drain();
-  return { device, answer: arrival.frame as Said };
+  return { device, answer: arrival.frame as Said, read: () => JSON.stringify(scripted.calls.map((call) => call.messages)) };
 }
 
 const people = (frames: readonly ServerFrame[]): Person[] => frames.filter((frame): frame is Person => frame.type === "message" && frame.from === "person");
@@ -112,6 +114,23 @@ describe("a reply that names its message", () => {
     expect(ids).toEqual(["first", "side-only"]);
     device.send({ type: "send", clientMessageId: "fine", text: "> Booked for 8.\n\nok", replyTo: { messageId: answer.messageId, quote: "Booked for 8." } });
     await device.until((frame) => frame.type === "message" && frame.from === "person" && frame.clientMessageId === "fine");
+  });
+
+  it("tells the turn the words selected in the message, kept with it, and tells no device them again", async () => {
+    const { device, answer, read } = await withAnswer("reply-selected", CAPS_MINOR, ["reply_selection"]);
+    const say = async (clientMessageId: string, selected: string, body: string, line: string) => {
+      const replyTo = { messageId: answer.messageId, quote: selected, selected };
+      device.send({ type: "send", clientMessageId, text: `> ${selected}\n\n${body}`, replyTo });
+      const told = await device.until((frame) => frame.type === "message" && frame.from === "person" && frame.clientMessageId === clientMessageId);
+      expect((told.frame as Person).replyTo).toEqual({ messageId: answer.messageId });
+      await vi.waitFor(() => expect(read()).toContain(line), { timeout: 5000 });
+    };
+    // a part of whatever the script answered with: an object of a test before this one may have taken its first answer
+    const part = answer.text.slice(1, 4);
+    await say("part", part, "make it 9", ` UTC: \\"${part}\\")\\nmake it 9`);
+    expect(read()).toContain("(Replying to words they selected on their screen in your message from ");
+    // as their screen drew them, whether or not the record holds them so
+    await say("drawn", "2. for 12", "or 10", ` UTC: \\"2. for 12\\")\\nor 10`);
   });
 
   it("is refused on a connection of minor 50, which sends the quote lines alone, and that works as it always did", async () => {

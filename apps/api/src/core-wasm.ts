@@ -151,6 +151,7 @@ function headOf(object: Readonly<Record<string, unknown>>, keyId: (kem: number, 
     wrap: wrap instanceof Uint8Array ? wrap : null,
     recovery: extensions.recovery !== undefined,
     signers: extensions.signers !== undefined,
+    change: extensions.change !== undefined,
     rotation: extensions["!rotate"] !== undefined,
     keys,
   };

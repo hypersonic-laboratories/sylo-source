@@ -108,8 +108,9 @@ describe("a part's header", () => {
     expect(read(encoded(header({ wrap: new Uint8Array(47) })))).toEqual({ ok: false, code: "invalid_object" });
     expect(read(encoded(header({ extra: 1 })))).toEqual({ ok: false, code: "invalid_object" });
     expect(read(encoded(header({ ctx: "core" })))).toEqual({ ok: false, code: "invalid_object" });
-    expect(read(encoded(header({ ext: { "!later": true }, ctx: {} })))).toEqual({ ok: false, code: "unknown_critical_extension" });
-    expect(read(encoded(header({ ctx: {} })))).toEqual({ ok: false, code: "wrong_context" });
+    expect(read(encoded(header({ ctx: {} })))).toEqual({ ok: false, code: "invalid_object" });
+    expect(read(encoded(header({ ext: {} })))).toEqual({ ok: false, code: "invalid_object" });
+    expect(read(encoded(header({ ext: { "!later": true } })))).toEqual({ ok: false, code: "unknown_critical_extension" });
     expect(read(encoded(header({ ext: { later: true } })))).toMatchObject({ ok: true });
     expect(read(new Uint8Array([0x83, 0x01, 0x02, 0x03]))).toEqual({ ok: false, code: "malformed" });
     // A length written longer than it needs to be.

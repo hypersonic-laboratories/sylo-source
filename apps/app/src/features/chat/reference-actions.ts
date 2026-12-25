@@ -19,6 +19,8 @@ export type ReferenceInput = {
   /** The thing's own key for the wire (`Reference.key`), never shown. */
   key?: string;
   who?: "sylo" | "you";
+  /** A reply to the words selected in the message (`Reference.selected`). */
+  selected?: string;
   /** Words for the composer to start with, for the person to carry on from: "Edit this routine: ". */
   prefix?: string;
 };
@@ -53,6 +55,7 @@ export function setReference(input: ReferenceInput, thread: ReferenceThread = CH
     ...(input.messageId !== undefined ? { messageId: input.messageId } : null),
     ...(input.key !== undefined ? { key: input.key } : null),
     ...(input.who !== undefined ? { who: input.who } : null),
+    ...(input.selected !== undefined ? { selected: input.selected } : null),
     ...(input.prefix !== undefined ? { prefix: input.prefix } : null),
   };
   thread.store.getState().setReference(reference);

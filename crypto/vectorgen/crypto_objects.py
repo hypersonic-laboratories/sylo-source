@@ -21718,6 +21718,27 @@ def peers_own_line_cases(cases: Cases, w: World, r: Rotating, a: Ana) -> None:
     add("bad-signature", "A byte of an update's signature changed (rule 356)", 1, [a.first], [encode({**tampered, "sig": flip(tampered["sig"], 9)})], "bad_signature")
     add("reordered", "Two statements swapped (rule 356)", 2, [a.first], [a.set_2, a.set_1], "line_broken")
     add("chain-first", "The chain is checked first (rule 358, step 1)", 1, [a.first], [a.set_1], "chain_broken", heads=[a.heads[0], a.heads[2]])
+    # A device-change statement a trusted key signed moves the set with no `signers` on its head (rule 331, step 3). Whoever holds a head to its
+    # statement tells it from the chain, never from the head's own statements alone. One a passcode key signed moves nothing.
+    late = bio_device(2)
+    on_genesis = a.chain(0)
+    approving = change_statement(on_genesis, r.bio, T0 + DAY, add=entry_hash(a.tablet))
+    approved = [*on_genesis, w.sign_head(r.body(on_genesis, [a.phone, a.laptop, a.tablet], ext={"change": approving}))]
+    set_approved = a.statement(a.first, "set", r.bio, {**a.stated(a.first), "set": sorted([a.bio, a.tablet_bio])})
+    add("device-approved", "An update that states a plain head whose device-change statement a trusted key signed: the key of the device it adds joins the set (rules 331 and 358)",
+        1, [a.first], [set_approved], heads=approved)
+    taking_out = change_statement(approved, r.bio, T0 + 2 * DAY, remove=a.tablet["id"])
+    removed = [*approved, w.sign_head(r.body(approved, [a.phone, a.laptop], ext={"change": taking_out}))]
+    set_removed = a.statement(set_approved, "set", r.bio, a.stated(a.first))
+    add("device-removed", "An update that states the plain head that removes it, approved by a trusted key: its key leaves the set (rules 331 and 358)",
+        2, [a.first, set_approved], [set_removed], heads=removed)
+    by_passcode = change_statement(removed, ("es256", w.scalars["phone"]["passcode"]), T0 + 3 * DAY, add=entry_hash(late))
+    untrusted_change = [*removed, w.sign_head(r.body(removed, [a.phone, a.laptop, late], ext={"change": by_passcode}))]
+    device_line = [a.first, set_approved, set_removed]
+    add("device-approved-by-passcode", "A device a passcode key approved: the set is as it was, and the line needs no statement for that head (rules 331 and 358)",
+        3, device_line, [], heads=untrusted_change)
+    add("device-approved-by-passcode-stated", "The same head with an update that says the new device's key joined (rules 331 and 358)", 3, device_line,
+        [a.statement(set_removed, "set", r.bio, {**a.stated(a.first), "set": sorted([a.bio, signer_kid(bio_signer(2))])})], "line_mismatch", heads=untrusted_change)
     # A chain with no trusted signer: a passcode-only genesis, whose line the identity key begins with an empty set.
     lone = [w.head(0, ["laptop"], w.epochs)]
     account = signed_id(lone[0])

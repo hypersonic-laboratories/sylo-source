@@ -505,3 +505,39 @@ fn a_rotation_on_a_persons_server_carries_its_server_and_the_new_ark_keeps_its_b
     assert_eq!((binding.server, binding.account, binding.proven), (server, Some(*chain.account()), true), "the new ARK is held as the old one was");
     assert_eq!(Chain::verify(&heads, Verifier::Production, None).err(), Some(Code::WrongServer));
 }
+
+/// A scope this version has no name for, which a newer build adds to the account's head.
+const UNNAMED: &str = "talk-box";
+
+#[test]
+fn a_rotation_by_a_build_that_does_not_know_a_scope_keeps_its_old_epoch_readable() {
+    let random = &mut Counter(9900);
+    let (phone, mut heads) = Phone::new(random);
+    let chain = verified(&heads);
+    // The updated phone adds one epoch of the scope, as rule 340 makes any scope's epoch.
+    let secret = phone.device.root().data_key().unwrap().scope_secret(UNNAMED, 1).unwrap();
+    let pk = Recipient::derive(KEM_X25519.into(), secret.expose()).unwrap().public().to_vec();
+    let mut scopes = chain.last().scopes.clone();
+    scopes.push(EpochEntry { scope: String::from(UNNAMED), epoch: 1, kem: KEM_X25519, pk, from: T0 + 5 });
+    scopes.sort_by(|a, b| a.scope.as_bytes().cmp(b.scope.as_bytes()).then(a.epoch.cmp(&b.epoch)));
+    heads.push(plain_head(&phone, &chain, &scopes, T0 + 6, random));
+    // A head that lists it verifies here, though nothing in this version names the scope.
+    let chain = verified(&heads);
+    let entry = chain.last().scopes.iter().find(|entry| entry.scope == UNNAMED).unwrap().clone();
+    assert_eq!(phone.device.root().kept_secret(&chain, &entry).unwrap().expose(), secret.expose());
+
+    // Two rotations in a row, each by this build.
+    let mut phone = phone;
+    for (turn, now) in [(1, T0 + 10), (2, T0 + 20)] {
+        let chain = verified(&heads);
+        let rotated = phone.rotate(&chain, &plan(now, Authority::Biometric, Words::None), random).unwrap();
+        heads.push(rotated.head.clone());
+        phone = phone.after(rotated);
+        let chain = verified(&heads);
+        let epochs: Vec<u32> = chain.last().scopes.iter().filter(|entry| entry.scope == UNNAMED).map(|entry| entry.epoch).collect();
+        assert_eq!(epochs, (1..=turn + 1).collect::<Vec<u32>>(), "the old epochs are kept, and one new one is made");
+        assert_eq!(chain.rotation_epoch(UNNAMED), Some(turn + 1));
+        // The new root key opens the first epoch through the links: whatever was sealed under it still opens.
+        assert_eq!(phone.device.root().kept_secret(&chain, &entry).unwrap().expose(), secret.expose(), "after rotation {turn}");
+    }
+}

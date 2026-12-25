@@ -92,6 +92,7 @@ import { JoinAskWatch, joinNoticeRoutes } from "@/core/pairing/join-notice";
 import { placeForCode } from "@/core/pairing/open-approvers";
 import type { PairingSources } from "@/core/pairing/use-pairing";
 import { ContactsClient } from "@/core/people/contacts-client";
+import { Mismatched } from "@/core/people/mismatched";
 import { createPeople } from "@/core/people/people";
 import { photoShelf } from "@/core/people/photo-shelf";
 import { startPinKeeper } from "@/core/people/pin-keeper";
@@ -1254,7 +1255,9 @@ function accountBody(h: Hooks, o: SessionOwner, install: Install) {
     () => (isSignedIn && isOnAccount && sessions !== undefined && !isCompanion ? device?.pins?.(() => sessions.backendToken()) : undefined),
     [isSignedIn, isOnAccount, sessions, device, isCompanion],
   );
-  useEffect(() => startPinKeeper({ keeps: RELEASE.peers, chat, client: contacts, source: pinSource }), [chat, contacts, pinSource]);
+  // the contacts whose keys the keeper finds not to match, which their pages say
+  const mismatched = useMemo(() => (pinSource === undefined ? undefined : new Mismatched()), [pinSource]);
+  useEffect(() => startPinKeeper({ keeps: RELEASE.peers, chat, client: contacts, source: pinSource, mismatched }), [chat, contacts, pinSource, mismatched]);
   // linking two people (core/people/people.ts): on a phone it makes and joins invites and completes links at start; the desktop app removes
   // and blocks; a web device reads alone (people spec, rule 51). Behind `RELEASE.people`; never in a companion
   const contactsRef = useRef(contacts);
@@ -1271,8 +1274,9 @@ function accountBody(h: Hooks, o: SessionOwner, install: Install) {
       photos: photoShelf,
       client: () => contactsRef.current,
       ...(chat === undefined ? {} : { chat }),
+      ...(mismatched === undefined ? {} : { mismatched }),
     });
-  }, [isSignedIn, isOnAccount, sessions, device, isCompanion, endpoints, store, chat]);
+  }, [isSignedIn, isOnAccount, sessions, device, isCompanion, endpoints, store, chat, mismatched]);
   useEffect(() => links?.start(), [links]);
   // the requests and questions between two people, as cards in the main chat (features/people/requests): held for as long as the chat's connection is this session's
   const reportEnv = endpoints.ok ? endpoints.value.env : undefined;

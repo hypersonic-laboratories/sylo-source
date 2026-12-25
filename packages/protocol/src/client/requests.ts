@@ -19,6 +19,21 @@ export const REQUEST_TITLE = "A contact's request";
 /** A record id (rule 1171): 16 bytes in base64url, 22 characters. */
 export const REQUEST_ID = /^[A-Za-z0-9_-]{22}$/;
 
+const CONTACT_CONNECTION = "contact-";
+
+/**
+ * What the action object of a message to a contact goes through, its `connection` (the commands spec, rule 280): the id of the contact's record behind a fixed start,
+ * which no connected account's id has. A device tells such a message from an email by it, whatever the contact is called.
+ */
+export function contactConnection(contact: string): string {
+  return CONTACT_CONNECTION + contact;
+}
+
+/** The id of the contact's record in such a `connection`; undefined for any other. */
+export function contactOf(connection: string | undefined): string | undefined {
+  return connection?.startsWith(CONTACT_CONNECTION) === true ? connection.slice(CONTACT_CONNECTION.length) : undefined;
+}
+
 const account = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 const itemId = z.string().regex(REQUEST_ID);
 const time = z.int().min(0);

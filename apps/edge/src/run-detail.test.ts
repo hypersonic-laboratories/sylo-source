@@ -27,6 +27,13 @@ describe("a run's detail", () => {
     expect(readDetail({ brief: "Fix the build" })).toEqual({ brief: "Fix the build" });
   });
 
+  it("keeps that a run's start was clean, and reads anything but a plain yes as not known", () => {
+    expect(readDetail(detailMembers({ brief: "Fix the build", cleanStart: true }))).toEqual({ brief: "Fix the build", cleanStart: true });
+    for (const stored of ["true", 1, false, null, {}]) {
+      expect(readDetail({ brief: "Fix the build", cleanStart: stored })).toEqual({ brief: "Fix the build" });
+    }
+  });
+
   it("is read back as it was written, in a sealed record and in the plain store's column, including the kind of a run the host moves", () => {
     const detail = { progress: 40, brief: "Bring in the memories", steps: STEPS, external: "import" } as const;
     expect(readDetail(detailMembers(detail))).toEqual(detail);

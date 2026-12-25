@@ -91,6 +91,8 @@ function next(person: Owner, more: Partial<FakeHead> = {}): Uint8Array {
 
 /** A head that changes the trusted set, which a line states with a `set` statement. */
 const setHead = (person: Owner, more: Partial<FakeHead> = {}) => next(person, { kind: "trusted", changesSet: true, ...more });
+/** A head that carries a device change the phone's key signed: one that key's being trusted makes a change of the trusted set (`changesSet`), or not. */
+const changeHead = (person: Owner, more: Partial<FakeHead>) => next(person, { changeBy: PHONE, changeAt: person.backend.clock.now, ...more });
 /** A rotation head: it keeps one device, and the scope `peers` starts again at epoch 3. */
 const rotationHead = (person: Owner, more: Partial<FakeHead> = {}) =>
   next(person, { kind: "rotation", devices: [KEPT], epochs: withPeers(3), floors: [{ scope: "peers", epoch: 3 }], ...more });
@@ -1112,6 +1114,73 @@ describe("the limits a thief can't use up, and what a refusal costs", () => {
     // Both rows gone, the two are unrelated, whatever an invite once said.
     await backend.pool.query("DELETE FROM api.contacts");
     expect(answered(await getPerson(late, ana.id))).toEqual(UNKNOWN);
+  });
+});
+
+describe("a device change with a line (rule 22; crypto objects rule 331, step 3)", () => {
+  const Laptop = deviceId(2);
+  /** The heads that add the laptop and take it out again, each approved with the phone's trusted key. */
+  const adding = (person: Owner) => changeHead(person, { devices: [PHONE, Laptop], changesSet: true });
+  const removing = (person: Owner) => changeHead(person, { devices: [PHONE], changesSet: true });
+
+  it.each([
+    { what: "a device a trusted key added", listed: [PHONE], made: adding },
+    { what: "the removal of one whose key is trusted", listed: [PHONE, Laptop], made: removing },
+  ])("takes $what with its statement alone, and stores nothing when it refuses", async ({ listed, made }) => {
+    const backend = await started();
+    const ana = await owner(backend, "dev-a", { devices: listed });
+    await putLine(ana, first(ana));
+    const head = made(ana);
+    expect(answered(await post(ana, head))).toEqual([400, refused("bundle_refused", "line_missing")]);
+    const unsigned = following(ana, "set", { refuse: "unknown_key" });
+    expect(answered(await post(ana, head, { line: unsigned }))).toEqual([400, refused("bundle_refused", "unknown_key")]);
+    expect([await storedHeads(ana), (await storedLine(ana)).length]).toEqual([1, 1]);
+    expect((await post(ana, head, { line: following(ana, "set") })).status).toBe(200);
+    expect([await storedHeads(ana), (await storedLine(ana)).length]).toEqual([2, 2]);
+  });
+
+  it("refuses a line with a device change that moves nothing once the chain took it, and the held chain is the stored one again", async () => {
+    const core = new FakeCore();
+    const backend = await started({ core });
+    const ana = await owner(backend, "dev-a");
+    await putLine(ana, first(ana));
+    const untrusted = changeHead(ana, { devices: [PHONE, Laptop] });
+    const opened = core.headsOpened;
+    for (let again = 0; again < 3; again += 1) {
+      expect(answered(await post(ana, untrusted, { line: following(ana, "set") }))).toEqual([400, refused("invalid_request")]);
+    }
+    expect([await storedHeads(ana), (await storedLine(ana)).length]).toEqual([1, 1]);
+    // Another head at the same place lands, on a chain that holds nothing of the refused one: each use after a refusal opened the stored chain again.
+    const other = next(ana, { salt: "another head" });
+    expect((await post(ana, other)).status).toBe(200);
+    expect(core.headsOpened).toBe(opened + 3);
+    expect((await post(ana, changeHead(ana, { devices: [PHONE, Laptop] }))).status).toBe(200);
+    expect(core.headsOpened).toBe(opened + 3);
+    expect([await storedHeads(ana), (await storedLine(ana)).length]).toEqual([3, 1]);
+  });
+
+  it("takes device changes with no statement on an account that has no line, and a statement that isn't a first one has none to follow", async () => {
+    const backend = await started();
+    const ana = await owner(backend, "dev-a");
+    const orphan = fakeStatement({ account: ana.id, n: 1, step: "set", seq: 1, at: backend.clock.now, prev: b64(new Uint8Array(32)) });
+    expect(answered(await post(ana, adding(ana), { line: orphan }))).toEqual([400, refused("bundle_refused", "line_broken")]);
+    expect((await post(ana, adding(ana))).status).toBe(200);
+    expect((await post(ana, removing(ana))).status).toBe(200);
+    expect([await storedHeads(ana), await storedLine(ana)]).toEqual([3, []]);
+  });
+
+  it("refuses a line with a home head that changes no device before the chain takes it, and takes the head alone", async () => {
+    const core = new FakeCore();
+    const backend = await started({ core });
+    const ana = await owner(backend, "dev-a");
+    await putLine(ana, first(ana));
+    expect((await post(ana, next(ana))).status).toBe(200);
+    const opened = core.headsOpened;
+    const home = next(ana, { home: PHONE });
+    expect(answered(await post(ana, home, { line: following(ana, "set") }))).toEqual([400, refused("invalid_request")]);
+    expect((await post(ana, home)).status).toBe(200);
+    expect(core.headsOpened).toBe(opened);
+    expect([await storedHeads(ana), (await storedLine(ana)).length]).toEqual([3, 1]);
   });
 });
 

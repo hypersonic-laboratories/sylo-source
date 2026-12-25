@@ -5,7 +5,8 @@
  * goes through its real path: the Undo window, the receipt, the reason when a yes isn't taken.
  *
  *   waiting    ask-send · ask-long (a long message: Show all) · ask-empty (no text) · ask-files (three attachments: kept, kept under another name, not in the Library) · ask-event · ask-share · ask-delete (a hold) ·
- *              ask-purchase (a hold) · ask-purchase-repeat (a second payment) · ask-call (a phone call) · ask-call-allowed (to a number you allowed) · ask-run (asked by a background run) · ask-two (two at once, oldest first) · ask-test (a test action)
+ *              ask-purchase (a hold) · ask-purchase-repeat (a second payment) · ask-call (a phone call) · ask-call-allowed (to a number you allowed) · ask-run (asked by a background run) · ask-two (two at once, oldest first) · ask-test (a test action) ·
+ *              ask-contact (a message to a contact with a photo) · ask-contact-initials (one with none)
  *   apps       ask-app (a GitHub issue: title and text) · ask-app-long (an issue with a long text) · ask-app-many (many fields: text, numbers, yes and no)
  *   can't      ask-unreadable (this device can't read it: the no alone) · ask-past (its time has passed on this device's clock) ·
  *              ask-unsigned (this device can't sign: said after the yes) · ask-refused (your Sylo doesn't take the yes: the card comes back) ·
@@ -20,6 +21,7 @@
 import type { TapeMap } from "@sylo/crypto";
 import { encodeBase64url } from "@sylo/protocol/base64url";
 import type { FileRef } from "@sylo/protocol/client/files";
+import { contactConnection } from "@sylo/protocol/client/requests";
 import type { ApprovalWords, EmailParts } from "@/core/chat/approval";
 import { approvalWords } from "@/core/chat/approval";
 import type { ApprovalAnswer, ApprovalReceipt, ApprovalView, ChatStore, HeldView, ReviseOutcome } from "@/core/chat/store";
@@ -34,6 +36,7 @@ import { usePresence } from "@/presence/store";
 
 import { chatPort, dropHeld, holdYes } from "../approval/held";
 import { useStandInChat } from "../approval/source";
+import { useStandInContacts } from "../approval/use-contacts";
 import type { DevContext, DevStates, LabRoute } from "./types";
 
 const MAIL = "dev-mail";
@@ -43,6 +46,13 @@ const BASE = { v: 1, type: "action", account: new Uint8Array(32), run: "turn-1",
 
 const LATE =
   "Hi Priya,\n\nI’m running about ten minutes late for Thursday’s review. Please start without me and I’ll catch up as soon as I’m in.\n\nThanks,\nMaya";
+const CONTACT_WORDS = "I’m landing at 6:40 on Thursday, so dinner at eight works. Shall I book the place by the river for four?";
+/** A drawn stand-in for a photo: nobody's picture. */
+const DEV_PHOTO = `data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" fill="#7fa6c9"/><circle cx="20" cy="16" r="7" fill="#f3d9c2"/><path d="M6 40a14 14 0 0 1 28 0z" fill="#2f4a63"/></svg>')}`;
+const DEV_CONTACTS = [
+  { id: "dev-contact-jack", name: "Jack", account: "dev-account-jack", photo: DEV_PHOTO },
+  { id: "dev-contact-sam", name: "Sam Lee", account: "dev-account-sam" },
+];
 const LONG = [
   "Hi Priya,",
   "Thanks for sending the plan over. I read it through twice, and most of it works for me as it stands.",
@@ -102,6 +112,8 @@ const ACTIONS: Record<string, TapeMap> = {
     ],
   },
   empty: { ...BASE, kind: "send", to: ["priya@example.com"], subject: "The file you asked for", text: "" },
+  contact: { ...BASE, connection: contactConnection("dev-contact-jack"), kind: "send", to: ["Jack"], text: CONTACT_WORDS },
+  "contact-initials": { ...BASE, connection: contactConnection("dev-contact-sam"), kind: "send", to: ["Sam Lee"], text: CONTACT_WORDS },
   test: { ...BASE, connection: "test", kind: "send", to: ["priya@example.com"], subject: "A test", text: "This is only a test." },
   event: {
     ...BASE,
@@ -409,8 +421,8 @@ class PretendChat {
 const SAID = "Here’s the note for Priya. It goes from your account once you say yes.";
 
 /** A short exchange for the card to sit under, and the pretend chat put in the live one's place. */
-function stage(ctx: DevContext, prompt = "Tell Priya I’ll be ten minutes late on Thursday."): PretendChat {
-  const words = stream(300, SAID, 61);
+function stage(ctx: DevContext, prompt = "Tell Priya I’ll be ten minutes late on Thursday.", said = SAID): PretendChat {
+  const words = stream(300, said, 61);
   ctx.seed({
     id: "ask-dev",
     prompt,
@@ -419,6 +431,7 @@ function stage(ctx: DevContext, prompt = "Tell Priya I’ll be ten minutes late 
   const chat = new PretendChat();
   dropHeld();
   useStandInChat.setState({ chat: chat as unknown as ChatStore });
+  useStandInContacts.setState({ contacts: DEV_CONTACTS });
   return chat;
 }
 
@@ -429,6 +442,12 @@ const one =
     chat.open("ask-1", ACTIONS[action] as TapeMap, more, behaviour);
     return chat;
   };
+
+/** A message to a contact, from a turn that read what they sent. */
+const toContact = (action: keyof typeof ACTIONS, who: string) => (ctx: DevContext) => {
+  const chat = stage(ctx, `See what ${who} sent and answer about Thursday.`, `${who} asks when you land. Here’s an answer.`);
+  chat.open("ask-1", ACTIONS[action] as TapeMap);
+};
 
 /** The card shows, then what became of it lands a moment later, as it would while you watch. */
 const settled = (state: ApprovalReceipt["state"], outcome?: ApprovalReceipt["outcome"]) => (ctx: DevContext) => {
@@ -464,6 +483,8 @@ export const DEV: DevStates = {
   "ask-long": (ctx) => void one("long")(ctx),
   "ask-empty": (ctx) => void one("empty")(ctx),
   "ask-files": (ctx) => void one("files")(ctx),
+  "ask-contact": toContact("contact", "Jack"),
+  "ask-contact-initials": toContact("contact-initials", "Sam"),
   "ask-test": (ctx) => void one("test")(ctx),
   "ask-event": (ctx) => void one("event")(ctx),
   "ask-share": (ctx) => void one("share")(ctx),
@@ -562,6 +583,8 @@ export const LAB: LabRoute[] = [
   { href: "/chat?state=ask-send", label: "Approval dock · a message to send" },
   { href: "/chat?state=ask-long", label: "Approval dock · a long message (Show all), two files" },
   { href: "/chat?state=ask-empty", label: "Approval dock · a message with no text" },
+  { href: "/chat?state=ask-contact", label: "Approval dock · a message to a contact, with their photo" },
+  { href: "/chat?state=ask-contact-initials", label: "Approval dock · a message to a contact, by their initials" },
   { href: "/chat?state=ask-test", label: "Approval dock · a test action (nothing is sent)" },
   { href: "/chat?state=ask-event", label: "Approval dock · an event to add" },
   { href: "/chat?state=ask-share", label: "Approval dock · a file to share" },

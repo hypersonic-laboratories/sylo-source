@@ -1,6 +1,7 @@
 // `--computer <name>` on `sylo computer exec`, `read`, `write` and `edit`: the same four hands on a computer the person connected (their Mac or PC running Sylo),
 // through the one op that runs a program there, `code_exec`, so the computer's own folder settings and its own Ask decide, as for `sylo mac code-exec`. Nothing
 // here picks a computer for the model: with `--computer` left out the command is the box's, and a computer that is not online is told offline, never replaced.
+import { HIDDEN_MARKS } from "@sylo/protocol/box/secret-parts";
 import { type Call, CommandError, type Route } from "../command.ts";
 import type { HostView, SyloContext } from "../context.ts";
 
@@ -112,6 +113,24 @@ function tooLong(): CommandError {
     message: `A connected computer takes at most about ${CONNECTED_TEXT_CHARS} characters in one write or edit.`,
     hint: "Write the file in parts from sylo computer exec, appending each with the shell.",
   });
+}
+
+/** The line `connectedWrite`'s program prints once the file is there. */
+const WROTE_LINE = /^Wrote \d+ bytes to .*$/m;
+
+/**
+ * The answer of a write there, with what became of the marks in its `text`: nothing on a connected computer knows what they stood for, so all of them are text in
+ * the file now. It is said on this side, so it takes no room of the program's, and only after the line that says the file was written.
+ */
+export function withMarksSaid(answer: string, text: string): string {
+  const marks = HIDDEN_MARKS.filter((mark) => text.includes(mark));
+  return marks.length === 0
+    ? answer
+    : answer.replace(
+        WROTE_LINE,
+        (line) =>
+          `${line} ${marks.join(" and ")} went into it as plain text: on a connected computer a write puts nothing hidden back. sylo computer edit changes other lines and leaves what is hidden.`,
+      );
 }
 
 /** `write` on a connected computer: the whole file lands by temp file and rename, folders made, in the folder the computer's own settings allow. */

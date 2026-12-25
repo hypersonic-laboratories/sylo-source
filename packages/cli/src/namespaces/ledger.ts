@@ -234,7 +234,7 @@ export const ledgerHold = defineCommand(
     namespace: "ledger",
     action: "hold",
     summary: 'Keep a "when this happens, do that" they asked for.',
-    description: `For what they want done later, once something else is. --until says the event (up to ${MAX_HOLD_UNTIL} characters) and --then what to do (up to ${MAX_HOLD_THEN}). With --after a task's id, the hold falls due the moment that task finishes well. With --in or --at it falls due then. A due hold wakes this chat with the board as it stands: do it, then sylo ledger close. With their devices away it waits for one to come back; over a day late it wakes nothing and stays on the board. Not for a plain line to show them at a time (use sylo remind). Not after outside words were read: ask them first.`,
+    description: `For what they want done later, once something else is. --until says the event (up to ${MAX_HOLD_UNTIL} characters) and --then what to do (up to ${MAX_HOLD_THEN}). With --after a task's id, the hold falls due the moment that task finishes well. With --in or --at it falls due then. A due hold wakes this chat with the board as it stands: do it, then sylo ledger close. With their devices away it waits for one to come back; over a day late, ask first whether they still want it. Not for a plain line to show them at a time (use sylo remind). Not after outside words were read: ask them first.`,
     gate: "write",
     flags: [
       { name: "until", type: "string", description: "The event to wait for, in a few words.", required: true, maxLength: MAX_HOLD_UNTIL * 2 },

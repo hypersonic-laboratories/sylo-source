@@ -168,7 +168,7 @@ describe("B and C: looking, joining and completing", () => {
 
     // Sam's side, at the next app start
     const done = await completeLinks(sam.ctx);
-    expect(done).toEqual({ linked: 1, notices: [] });
+    expect(done).toEqual({ linked: 1, notices: [], asleep: false });
     expect(sam.device.signs.at(-1)?.firstId).toEqual(firstIdOf(hamed.device.me));
     const samsHamed = (await contacts(sam))[0];
     expect(samsHamed?.body).toMatchObject({ account: hamed.account, side: "inviter", card: { name: "Hamed", creature: "bear" }, rev: 1, shown: 1 });
@@ -177,7 +177,7 @@ describe("B and C: looking, joining and completing", () => {
     expect((sam.records.bodies(INVITE_KIND) as InviteBody[])[0]).toMatchObject({ done: "linked" });
     expect((sam.records.bodies(INVITE_KIND) as InviteBody[])[0]?.secret).toBeUndefined();
     // a second pass leaves it alone
-    expect(await completeLinks(sam.ctx)).toEqual({ linked: 0, notices: [] });
+    expect(await completeLinks(sam.ctx)).toEqual({ linked: 0, notices: [], asleep: false });
 
     // Hamed reads Sam's card at rev 1, newer than the invite card's 0
     await withCard(sam, "Samantha", "owl");
@@ -259,6 +259,30 @@ describe("B and C: looking, joining and completing", () => {
     expect(await join(hamed.ctx, look.look)).toEqual({ state: "unchecked" });
     expect(await contacts(hamed)).toEqual([]);
     expect(world.rows.has(`${hamed.account}>${sam.account}`)).toBe(false);
+  });
+
+  it("leaves the row of someone the person has already, by their records or by their Sylo alone, where such a link fails", async () => {
+    for (const lost of ["sylo", "records"]) {
+      const { sam, hamed } = people();
+      await withCard(sam, "Sam");
+      await withCard(hamed, "Hamed");
+      await invitedAndJoined(sam, hamed);
+      await flush();
+      const made = await makeInvite(sam.ctx);
+      if (!made.ok) {
+        throw new Error(made.code);
+      }
+      const look = ready(await openLink(hamed.ctx, made.url));
+      if (lost === "sylo") {
+        hamed.sylo.contacts.delete(sam.account);
+      } else {
+        hamed.records.of("contact").clear();
+      }
+      world.now += 11 * 60_000;
+      world.lines.set(sam.account, [new Uint8Array(32).fill(8)]);
+      expect(await join(hamed.ctx, look.look)).toEqual({ state: "unchecked" });
+      expect(world.rows.has(`${hamed.account}>${sam.account}`), lost).toBe(true);
+    }
   });
 });
 
@@ -360,7 +384,7 @@ describe("the inviter's checks (rule 51.2)", () => {
     const { id } = await invitedAndJoined(sam, hamed);
     const record = sam.records.of(INVITE_KIND).get(id);
     sam.records.of(INVITE_KIND).delete(id);
-    expect(await completeLinks(sam.ctx)).toEqual({ linked: 0, notices: [] });
+    expect(await completeLinks(sam.ctx)).toEqual({ linked: 0, notices: [], asleep: false });
     expect(world.rows.size).toBe(2);
     if (record !== undefined) {
       sam.records.of(INVITE_KIND).set(id, record);
@@ -373,7 +397,7 @@ describe("the inviter's checks (rule 51.2)", () => {
     const other = await invitedAndJoined(second.sam, second.hamed);
     second.sam.records.of(INVITE_KIND).delete(other.id);
     world.now += 31 * DAY_MS;
-    expect(await completeLinks(second.sam.ctx)).toEqual({ linked: 0, notices: [] });
+    expect(await completeLinks(second.sam.ctx)).toEqual({ linked: 0, notices: [], asleep: false });
     expect(world.rows.has(`${second.sam.account}>${second.hamed.account}`)).toBe(false);
     expect(world.invites.get(other.id)?.undone).toBeUndefined();
   });
@@ -385,7 +409,7 @@ describe("the inviter's checks (rule 51.2)", () => {
     const { id } = await invitedAndJoined(sam, hamed);
     // a block that raced the redemption on another of Sam's devices
     world.blocks.add(`${sam.account}>${hamed.account}`);
-    expect(await completeLinks(sam.ctx)).toEqual({ linked: 0, notices: [] });
+    expect(await completeLinks(sam.ctx)).toEqual({ linked: 0, notices: [], asleep: false });
     expect(world.invites.get(id)?.undone).toBeUndefined();
     expect(sam.device.signs).toHaveLength(0);
     expect(await contacts(sam)).toEqual([]);
@@ -506,12 +530,88 @@ describe("D and E: Not them, single use, a forwarded link, linking again", () =>
         ["linked", undefined],
         ["linked", undefined],
       ]);
-      expect(await completeLinks(sam.ctx)).toEqual({ linked: 0, notices: [] });
+      expect(await completeLinks(sam.ctx)).toEqual({ linked: 0, notices: [], asleep: false });
     });
   }
 });
 
 describe("what waits and what fails (security review)", () => {
+  it("walks a contact from the pin kept when the backend serves their invite as still to be completed, and changes nothing where that fails", async () => {
+    const { sam, hamed } = people();
+    await withCard(sam, "Sam");
+    await withCard(hamed, "Hamed");
+    const invite = await makeInvite(sam.ctx);
+    const { id, url } = invite.ok ? invite : { id: "", url: "" };
+    const made = world.now;
+    world.now += 60_000;
+    expect((await join(hamed.ctx, ready(await openLink(hamed.ctx, url)).look)).state).toBe("joined");
+    const invites = new Map(sam.records.of(INVITE_KIND));
+    const toLink = vi.spyOn(sam.ctx.furthest, "toLink");
+    world.now += 60_000;
+    expect((await completeLinks(sam.ctx)).linked).toBe(1);
+    expect(sam.device.signs.at(-1)?.from).toBeUndefined();
+    // the person asked for this link as they made the invite, whenever the backend says it was used
+    expect(toLink.mock.lastCall?.[2]).toMatchObject({ asked: made, firstId: firstIdOf(hamed.device.me) });
+    const pin = sam.records.of("contact-pin").get(hamed.account)?.envelope;
+    const rolledBack = () => {
+      for (const [name, record] of invites) {
+        sam.records.of(INVITE_KIND).set(name, { ...record });
+      }
+      world.now += DAY_MS;
+    };
+    rolledBack();
+    sam.device.pinRefusals.set(hamed.account, "unknown_key");
+    world.calls.splice(0);
+    expect(await completeLinks(sam.ctx)).toEqual({ linked: 0, notices: [], asleep: false });
+    expect(sam.records.of("contact-pin").get(hamed.account)?.envelope).toEqual(pin);
+    expect(await contacts(sam)).toHaveLength(1);
+    expect(world.calls.some((call) => call.startsWith("undo"))).toBe(false);
+    sam.device.pinRefusals.clear();
+    rolledBack();
+    expect((await completeLinks(sam.ctx)).linked).toBe(1);
+    expect(sam.device.signs.at(-1)?.from).toEqual(pin);
+    expect((await contacts(sam))[0]?.body.invite).toBe(id);
+    // on the other side the link is asked for as it is opened
+    const asked = vi.spyOn(hamed.ctx.furthest, "toLink");
+    const again = await makeInvite(sam.ctx);
+    const look = ready(await openLink(hamed.ctx, again.ok ? again.url : ""));
+    world.now += 1000;
+    expect((await join(hamed.ctx, look.look)).state).toBe("joined");
+    expect(asked.mock.lastCall?.[2]).toMatchObject({ asked: world.now - 1000 });
+    expect(hamed.device.signs.at(-1)?.from).toBeDefined();
+  });
+
+  it("keeps no link whose pin doesn't go on from the furthest one, and says which only where that is known", async () => {
+    const { sam, hamed } = people();
+    await withCard(sam, "Sam");
+    await withCard(hamed, "Hamed");
+    const made = await makeInvite(sam.ctx);
+    const { look } = ready(await openLink(hamed.ctx, made.ok ? made.url : ""));
+    const toLink = vi.spyOn(hamed.ctx.furthest, "toLink");
+    // the note couldn't be read
+    toLink.mockResolvedValueOnce({ ok: true, from: undefined, ended: [] }).mockRejectedValueOnce(new Error("the store is shut"));
+    expect(await join(hamed.ctx, look)).toEqual({ state: "try_later" });
+    // another pass went further meanwhile
+    vi.spyOn(hamed.ctx.furthest, "signed").mockResolvedValueOnce(false);
+    expect(await join(hamed.ctx, look)).toEqual({ state: "try_later" });
+    expect(await contacts(hamed)).toEqual([]);
+    hamed.device.pinRefusals.set(sam.account, "contact_mismatch");
+    expect(await join(hamed.ctx, look)).toEqual({ state: "unchecked" });
+    expect([await contacts(hamed), hamed.records.of("contact-pin").size]).toEqual([[], 0]);
+  });
+
+  it("keeps no link while what this phone noted of the contact can't be read, and does the next time", async () => {
+    const { sam, hamed } = people();
+    await withCard(sam, "Sam");
+    await withCard(hamed, "Hamed");
+    await invitedAndJoined(sam, hamed);
+    vi.spyOn(sam.ctx.furthest, "toLink").mockRejectedValueOnce(new Error("the store is shut"));
+    expect(await completeLinks(sam.ctx)).toEqual({ linked: 0, notices: [], asleep: false });
+    expect([sam.device.signs, await contacts(sam)]).toEqual([[], []]);
+    world.now += DAY_MS;
+    expect((await completeLinks(sam.ctx)).linked).toBe(1);
+  });
+
   it("links a contact who once locked a device out: a moved or card-less check waits, never answers Not them", async () => {
     const { sam, hamed } = people();
     await withCard(sam, "Sam");
@@ -520,7 +620,7 @@ describe("what waits and what fails (security review)", () => {
     for (const code of ["moved", "old_identity", "rotated_epoch", "stale_card", "no_card"]) {
       sam.device.personRefusals.set(hamed.account, code);
       world.now += 16 * 60_000;
-      expect(await completeLinks(sam.ctx)).toEqual({ linked: 0, notices: [] });
+      expect(await completeLinks(sam.ctx)).toEqual({ linked: 0, notices: [], asleep: false });
       expect(world.invites.get(id)?.undone).toBeUndefined();
     }
     // reads of a waiting redeemer's record are bounded: none again within 15 minutes
@@ -528,7 +628,7 @@ describe("what waits and what fails (security review)", () => {
     const reads = world.calls.filter((each) => each === `get_person ${sam.account}`).length;
     for (const minutes of [5, 5]) {
       world.now += minutes * 60_000;
-      expect(await completeLinks(sam.ctx)).toEqual({ linked: 0, notices: [] });
+      expect(await completeLinks(sam.ctx)).toEqual({ linked: 0, notices: [], asleep: false });
     }
     expect(world.calls.filter((each) => each === `get_person ${sam.account}`).length).toBe(reads);
     // passes that didn't read never push the next read further off
@@ -547,7 +647,7 @@ describe("what waits and what fails (security review)", () => {
     sam.device.personRefusals.set(hamed.account, "moved");
     await sam.ctx.routes.undo(second.id);
     world.now += 31 * 86_400_000;
-    expect(await completeLinks(sam.ctx)).toEqual({ linked: 0, notices: [] });
+    expect(await completeLinks(sam.ctx)).toEqual({ linked: 0, notices: [], asleep: false });
     expect((sam.records.bodies(INVITE_KIND) as InviteBody[]).map((each) => [each.done, each.secret])).toEqual([
       ["removed", undefined],
       ["removed", undefined],
@@ -725,7 +825,7 @@ describe("removal, blocking and rows that went away (rules 58 and 60)", () => {
     expect(await openLink(web, "https://link.staging.sylo.im/i#2.a.b.c.d")).toMatchObject({ state: "malformed_invite" });
     const desktop = { ...hamed.ctx, place: "desktop" as const };
     expect(await join(desktop, {} as never)).toEqual({ state: "use_phone" });
-    expect(await completeLinks({ ...sam.ctx, place: "desktop" })).toEqual({ linked: 0, notices: [] });
+    expect(await completeLinks({ ...sam.ctx, place: "desktop" })).toEqual({ linked: 0, notices: [], asleep: false });
     expect(await removeContact(desktop, id)).toEqual({ ok: true });
   });
 
@@ -866,7 +966,7 @@ describe("Stop all sharing and a computer asleep", () => {
     expect(first).toMatchObject({ ok: false, code: "network", cancelled: 1, removed: 0 });
     expect(await isStopping(sam.ctx, sam.device.me)).toBe(true);
     // completion waits while a stop is under way
-    expect(await completeLinks(sam.ctx)).toEqual({ linked: 0, notices: [] });
+    expect(await completeLinks(sam.ctx)).toEqual({ linked: 0, notices: [], asleep: false });
     const second = await stopAllSharing(sam.ctx);
     expect(second).toMatchObject({ ok: true, removed: 2 });
     expect(await isStopping(sam.ctx, sam.device.me)).toBe(false);

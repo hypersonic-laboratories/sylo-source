@@ -3,7 +3,8 @@
 // inviter's served line against the first id the link carries. Only when all of that passed does the app show a name. Join is always the
 // person's own tap (rule 24): the device then makes the join proof bound to its own account and first id, seals its own card to the
 // inviter at `rev` 1, redeems, checks the inviter's record again if the look is old, and keeps the link (./keep-link.ts). A refusal after a
-// look that passed keeps nothing. Your Sylo never looks, joins or redeems (rule 31).
+// look that passed keeps nothing. While the person's Sylo can't be asked which pins it holds, the link is kept with no pin, and finished by
+// itself later (./finish-join.ts). Your Sylo never looks, joins or redeems (rule 31).
 //
 // After joining, the redeemer's device reads its own redemptions at most once an hour for 30 days (rule 52, `checkRedemptions`): an invite
 // its inviter answered "Not them" removes the inviter here as a removal does, and tells the person the invite is no longer valid.
@@ -14,8 +15,19 @@ import { readInviteLink } from "@sylo/protocol/invite-link";
 import { appLog } from "../diagnostics/app-log.ts";
 import { cardOf, faceOf, readMyCard } from "./cards.ts";
 import { contactOf, contactView, NOT_THEM_MS, type PeopleContact, readContacts } from "./contact-store.ts";
-import { keepLink } from "./keep-link.ts";
-import { isCheckRefusal, isStopping, type LinksContext, type LinksDevice, phoneDevice, type Refusal, refused } from "./link-context.ts";
+import { OLD_LINK } from "./furthest-pins.ts";
+import { isOldLink, joinLater, type KeptLink, keepLink } from "./keep-link.ts";
+import {
+  type Done,
+  type HeldPins,
+  isCheckRefusal,
+  isStopping,
+  type LinksContext,
+  type LinksDevice,
+  phoneDevice,
+  type Refusal,
+  refused,
+} from "./link-context.ts";
 import type { CardFace, MyCardBody } from "./link-records.ts";
 import type { ServedPerson } from "./links-backend.ts";
 import { type Notice, removeHere } from "./removal.ts";
@@ -63,7 +75,12 @@ export interface Look {
 
 /** What Join came to. */
 export type Joined =
-  | { readonly state: "joined"; readonly contact: PeopleContact }
+  | {
+      readonly state: "joined";
+      readonly contact: PeopleContact;
+      /** Its pin is signed once the person's Sylo can be asked, by itself: nothing is left for the person to do. */
+      readonly waits?: true;
+    }
   | {
       readonly state:
         | "use_phone"
@@ -196,6 +213,34 @@ export async function join(ctx: LinksContext, look: Look): Promise<Joined> {
   if ("state" in ready) {
     return ready;
   }
+  const inviter = encodeBase64url(look.inviter);
+  const held = await ctx.heldPins();
+  if (await isOldLink(ctx, device, { account: inviter, firstId: look.first, asked: look.at }, held)) {
+    // refused before anything is sent, or the inviter's side would show a link that this side never keeps
+    return { state: "no_longer_valid" };
+  }
+  const redeemed = await redeem(ctx, device, look, ready);
+  if ("state" in redeemed) {
+    return redeemed;
+  }
+  // from here a failure that may pass later keeps nothing and leaves the row: the person opens the link again and the redemption, a
+  // retry the backend answers as the first time for 30 days, finishes here. Only a check that says the inviter isn't who the link names
+  // takes this side's row away, silently, so nothing is half linked here; but not the row of a contact the person has already
+  const kept = await keepJoined(ctx, device, look, { made: redeemed.used, shown: ready.card.rev, held });
+  if (kept.ok) {
+    const waits = kept.waits === true ? { waits: true as const } : {};
+    return { state: "joined", contact: contactView({ id: kept.id, version: 1, body: kept.body }), ...waits };
+  }
+  return { state: await notKept(ctx, device, inviter, kept.code, held) };
+}
+
+/** Redeems the invite with the join proof and the person's card sealed to the inviter; when it was used, or why it wasn't. */
+async function redeem(
+  ctx: LinksContext,
+  device: LinksDevice,
+  look: Look,
+  ready: { readonly card: MyCardBody; readonly first: Uint8Array },
+): Promise<{ readonly used: number } | Exclude<Joined, { readonly state: "joined" }>> {
   const me = device.account();
   const proof = device.acceptProof({ secret: look.secret, inviter: look.inviter, invite: look.invite, redeemer: me, first: ready.first });
   const sealed = device.sealCard({ key: look.key, invite: look.invite, card: cardOf(ready.card, me, look.inviter, 1, ctx.now()) });
@@ -209,36 +254,54 @@ export async function join(ctx: LinksContext, look: Look): Promise<Joined> {
     first: ready.first,
     card: sealed.box,
   });
-  if (!redeemed.ok) {
-    return { state: refusalState(redeemed) };
-  }
-  // from here a failure that may pass later keeps nothing and leaves the row: the person opens the link again and the redemption, a
-  // retry the backend answers as the first time for 30 days, finishes here. Only a check that says the inviter isn't who the link names
-  // takes this side's row away, silently, so nothing is half linked here
-  const inviter = encodeBase64url(look.inviter);
+  return redeemed.ok ? { used: redeemed.value.used } : { state: refusalState(redeemed) };
+}
+
+/** Keeps the link of an invite just redeemed: with its pin, or while the Sylo's list can't be read without one, which is signed later by itself (./finish-join.ts). */
+async function keepJoined(
+  ctx: LinksContext,
+  device: LinksDevice,
+  look: Look,
+  { made, shown, held }: { readonly made: number; readonly shown: number; readonly held: HeldPins | undefined },
+): Promise<Done<KeptLink>> {
   const person = await freshPerson(ctx, device, look);
-  const kept =
-    typeof person === "string"
-      ? { ok: false as const, code: person === "unchecked" ? "contact_mismatch" : "try_later" }
-      : await keepLink(ctx, device, {
-          account: inviter,
-          invite: look.invite,
-          key: look.key,
-          made: redeemed.value.used,
-          side: "redeemer",
-          card: { face: look.card, rev: 0 },
-          shown: ready.card.rev,
-          person,
-          firstId: look.first,
-        });
-  if (!kept.ok) {
-    if (!isCheckRefusal(kept.code)) {
-      return { state: "try_later" };
-    }
-    await ctx.routes.deleteContact(inviter);
-    return { state: "unchecked" };
+  if (typeof person === "string") {
+    return { ok: false, code: person === "unchecked" ? "contact_mismatch" : "try_later" };
   }
-  return { state: "joined", contact: contactView({ id: kept.id, version: 1, body: kept.body }) };
+  const link = {
+    account: encodeBase64url(look.inviter),
+    invite: look.invite,
+    key: look.key,
+    made,
+    asked: look.at,
+    side: "redeemer" as const,
+    card: { face: look.card, rev: 0 },
+    shown,
+    firstId: look.first,
+    person,
+  };
+  return held === undefined ? joinLater(ctx, device, link) : keepLink(ctx, device, link, held);
+}
+
+/** Why a link that was redeemed isn't kept, with this side's row gone where the inviter isn't who the link names and the person has no contact there. */
+async function notKept(
+  ctx: LinksContext,
+  device: LinksDevice,
+  inviter: string,
+  code: string,
+  held: HeldPins | undefined,
+): Promise<"no_longer_valid" | "unchecked" | "try_later"> {
+  if (code === OLD_LINK) {
+    return "no_longer_valid";
+  }
+  if (!isCheckRefusal(code)) {
+    return "try_later";
+  }
+  const contacts = await readContacts(device, ctx);
+  if (contacts.ok && contactOf(contacts.value, inviter) === undefined && held?.has(inviter) !== true) {
+    await ctx.routes.deleteContact(inviter);
+  }
+  return "unchecked";
 }
 
 /** What joining needs before anything is sent: the person's card and the account's first id, and the inviter not on the blocked list. */

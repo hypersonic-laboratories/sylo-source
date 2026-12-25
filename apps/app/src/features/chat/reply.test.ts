@@ -1,5 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { announcedText, plainText, QUOTE_MAX, quotedHead, quoteOf, splitReply, syloBubbleLabel, whoseQuote, whoseQuoteBefore, withReply } from "./reply";
+import {
+  announcedText,
+  plainText,
+  QUOTE_MAX,
+  quotedHead,
+  quoteOf,
+  replyInput,
+  selectedPart,
+  splitReply,
+  syloBubbleLabel,
+  whoseQuote,
+  whoseQuoteBefore,
+  withReply,
+} from "./reply";
 
 describe("a reply's quote", () => {
   it("quotes a short message whole, on one line, without its Markdown", () => {
@@ -111,5 +124,48 @@ describe("your Sylo's replies (client protocol, rule 261)", () => {
     expect(quotedHead("sylo", "Sylo", null)).toBe("Sylo replied");
     expect(syloBubbleLabel("Sylo", "> is it friday?\n\nYes, **at 10**.")).toBe("Sylo, replying to “is it friday?”: Yes, at 10.");
     expect(syloBubbleLabel("Sylo", "Yes, **at 10**.")).toBe("Sylo: Yes, at 10.");
+  });
+});
+
+describe("a reply to the words selected in a message", () => {
+  const text = "I found **two** flights:\n\n1. TAP 1331, 9:05\n2. Iberia 3100, 13:40";
+  const message = { id: "s:m-1", who: "sylo" as const, text };
+
+  it("quotes those words on one line, and keeps them as they were selected", () => {
+    expect(replyInput(message, " TAP 1331, 9:05\n2. Iberia 3100 ")).toEqual({
+      kind: "reply",
+      label: "TAP 1331, 9:05 2. Iberia 3100",
+      messageId: "s:m-1",
+      who: "sylo",
+      selected: "TAP 1331, 9:05\n2. Iberia 3100",
+    });
+  });
+
+  it("reads no Markdown in them: they are what the screen drew", () => {
+    expect(replyInput({ ...message, text: "Type `*args*` there" }, "*args*")?.label).toBe("*args*");
+  });
+
+  it("is an ordinary reply when nothing is selected, or all of it is", () => {
+    const whole = replyInput(message);
+    expect(whole).not.toHaveProperty("selected");
+    for (const selected of ["", " \n", plainText(text), "I found two flights:\n1.\nTAP 1331, 9:05\n2.\nIberia 3100, 13:40"]) {
+      expect(replyInput(message, selected)).toEqual(whole);
+    }
+  });
+
+  it("shows a long selection cut, and sends one past the frame's limit as its start and its end", () => {
+    const words = Array.from({ length: 400 }, (_, n) => `word${n}`).join(" ");
+    const input = replyInput({ ...message, text: `Before. ${words} After.` }, words);
+    expect(input?.label.length).toBeLessThanOrEqual(QUOTE_MAX + 1);
+    expect(input?.label.endsWith("…")).toBe(true);
+    expect(input?.selected?.length).toBeLessThanOrEqual(1024);
+    expect(input?.selected).toMatch(/^word0 word1 .*….* word399$/);
+  });
+
+  it("never cuts an emoji in half", () => {
+    const cut = selectedPart("a message", "👍".repeat(1000));
+    expect(cut?.isWellFormed()).toBe(true);
+    expect(cut).toMatch(/^(👍)+…(👍)+$/u);
+    expect(replyInput(message, `a${"👍".repeat(1000)}`)?.label.isWellFormed()).toBe(true);
   });
 });

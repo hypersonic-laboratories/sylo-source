@@ -94,6 +94,11 @@ export function diskFullWords(computer: string): { readonly message: string; rea
   };
 }
 
+/** What to do when the Sylo on the person's computer is older than what was asked of it: the words for a move in, and for a link that waits on it. */
+export function updateFirstLine(computer: string): string {
+  return t`Update Sylo on ${computer} first.`;
+}
+
 /** Why a move in from the cloud stopped, when the person can do something about it (client protocol, rule 958): one line, or none. */
 export function moveRefusedLine(
   reason: "newer" | "elsewhere" | "moving" | "disk_full" | "damaged" | "ended" | "putting_back" | undefined,
@@ -103,7 +108,7 @@ export function moveRefusedLine(
     case "putting_back":
       return t`Your Sylo is still bringing things over to the cloud. Try again once it's done.`;
     case "newer":
-      return t`Update Sylo on ${computer} first.`;
+      return updateFirstLine(computer);
     case "damaged":
       return t`Your Sylo's copy didn't arrive whole. Try again.`;
     case "ended":

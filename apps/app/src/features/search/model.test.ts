@@ -15,6 +15,7 @@ import {
   queryOf,
   ROW_REACH,
   settled,
+  stateRoom,
   WORDS,
   windowRuns,
 } from "./model";
@@ -169,5 +170,26 @@ describe("the close button's name", () => {
 describe("fold", () => {
   it("lowers case and takes accents off", () => {
     expect(fold("Café Ü")).toBe("cafe u");
+  });
+});
+
+describe("the empty state over a phone's keyboard", () => {
+  const LINE = 24;
+
+  it("keeps the picture and its space where both fit, and before anything is measured", () => {
+    expect(stateRoom(undefined, undefined, true)).toEqual({ art: true, top: 48 });
+    expect(stateRoom(600, LINE, true)).toEqual({ art: true, top: 48 });
+    expect(stateRoom(224, LINE, true)).toEqual({ art: true, top: 48 });
+  });
+
+  it("lets the picture go before the words are cut, then the space over them", () => {
+    expect(stateRoom(223, LINE, true)).toEqual({ art: false, top: 48 });
+    // the words over three lines, as at large text or in a longer language
+    expect(stateRoom(224, 3 * LINE, true)).toEqual({ art: false, top: 48 });
+    expect(stateRoom(80, LINE, true)).toEqual({ art: false, top: 16 });
+  });
+
+  it("draws no picture where the screen has none", () => {
+    expect(stateRoom(600, LINE, false)).toEqual({ art: false, top: 48 });
   });
 });

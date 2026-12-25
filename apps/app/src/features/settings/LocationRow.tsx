@@ -14,7 +14,7 @@ const PIN: Glyph = { ios: "mappin.and.ellipse", android: "location_on", web: "lo
 
 export function LocationRow() {
   useLanguageUpdates();
-  const { access, press, turnOn } = useLocationAccess();
+  const { press, turnOn } = useLocationAccess();
   if (press === undefined) return null;
   const words = locationWords(press);
   return (
@@ -22,7 +22,7 @@ export function LocationRow() {
       icon={PIN}
       title={t`Location`}
       line={words.line}
-      {...(access?.state === "denied" ? { detail: t`Off` } : {})}
+      detail={t`Off`}
       {...(press === "settings" ? { chevron: true } : {})}
       onPress={() => void turnOn().catch(() => undefined)}
       accessibilityHint={words.hint}

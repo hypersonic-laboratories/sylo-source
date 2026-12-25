@@ -5,6 +5,10 @@ terminal client and the key-release Worker all call it, and none of them runs a 
 
 **Surface changes since it was first published.** A change to anything below is noted here first, with what callers must change.
 
+- **A package part's header is refused as the reader that opens the part refuses it** (crypto objects spec, rule 282). `decodePackagePartHeader`
+  gives the first problem in byte order for a header that reaches past 4096 bytes, `malformed` for a value that is no map before it is
+  `non_canonical`, and `invalid_object` for a context that is no part's or an `ext` of no valid form, where it gave `too_large`, `non_canonical`,
+  `wrong_context` and nothing. Every part a sealer made is taken as before. No caller has to change.
 - **A package part's header checked with no key** (crypto objects spec, rule 282; backend API spec, rule 162). New on `SyloCrypto`:
   `decodePackagePartHeader({ prefix, length, account, package, part })`, for a store of packages: from a part's first 4096 bytes (all of a
   shorter one) and its whole length it gives the key id its content key is wrapped to and its header's length, or refuses with rule 48's

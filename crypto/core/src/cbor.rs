@@ -315,38 +315,6 @@ pub fn decode_prefix(data: &[u8], end: usize, window: Window) -> Result<(Value, 
     Ok((value, parser.pos, parser.canonical))
 }
 
-/// Where the first value of `data` ends, from its heads alone: nothing it holds is judged or kept, a tag, a float or any depth included, and a
-/// count or a length past the bytes left ends the walk at once.
-///
-/// # Errors
-/// [`Code::TooLarge`] when `data` ends within the value, and [`Code::Malformed`] for an additional information of 28 to 31, whichever the walk
-/// meets first.
-pub(crate) fn first_value_end(data: &[u8]) -> Result<usize> {
-    let mut parser = Parser { data, window: Window::Cut, pos: 0, canonical: true };
-    // The values still to be read: the first, then each array's items and each map's keys and values as their heads announce them.
-    let mut pending: u64 = 1;
-    while pending > 0 {
-        let first = *parser.take(1)?.first().ok_or(Code::Internal)?;
-        let argument = parser.argument(first & 0x1f)?;
-        let announced = match first >> 5 {
-            MAJOR_BYTES | MAJOR_TEXT => {
-                parser.take(argument)?;
-                0
-            }
-            MAJOR_ARRAY => argument,
-            MAJOR_MAP => argument.saturating_mul(2),
-            MAJOR_TAG => 1,
-            _ => 0,
-        };
-        pending = pending.saturating_sub(1).saturating_add(announced);
-        // No value takes less than a byte.
-        if pending > len_u64(data.len().saturating_sub(parser.pos))? {
-            return Err(Code::TooLarge);
-        }
-    }
-    Ok(parser.pos)
-}
-
 /// Reads one value from the start of `data` as an element of an array at the top, at the depth an element has there: what a reader that takes
 /// the array in pieces reads element by element, refusing as [`decode_prefix`] does (crypto objects spec, rule 298).
 ///

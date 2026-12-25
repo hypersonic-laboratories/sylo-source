@@ -116,6 +116,23 @@ describe("the plugin that frees a dead connection of the phone's HTTP client", (
     }
   });
 
+  // The original records a socket only once it opens, so one the app gave up on before that hung until the server ended it, holding a
+  // thread and one of the client's 64 calls. CI has no Kotlin, so this reads the steps; the race between an answer and a close was run against the compiled module.
+  it("cancels a socket that is closed before it opened, and leaves none open whose answer comes as it is let go", () => {
+    const module = readFileSync(`${APP}plugins/sylo-websocket-module.kt`, "utf8");
+    const part = (from: string, to: string) => module.slice(module.indexOf(from), module.indexOf(to, module.indexOf(from) + from.length));
+    expect(module).toContain("synchronized(opening) { opening[id] = client.newWebSocket(builder.build(), listener) }");
+    const close = part("override fun close(", "override fun send(");
+    expect(close.indexOf("waiting.cancel()")).toBeGreaterThan(close.indexOf("unopened(id)"));
+    expect(close.indexOf("waiting.cancel()")).toBeLessThan(close.indexOf("webSocketConnections[id]"));
+    // out of the opening ones and into the open ones under one lock: a close in between would find it in neither
+    const open = part("override fun onOpen(", "override fun onClosing(");
+    expect(open).toMatch(/synchronized\(opening\) \{ \(opening\.remove\(id\) != null\)\.also \{ if \(it\) webSocketConnections\[id\] = webSocket \} \}/);
+    expect(open).toMatch(/if \(!isWanted\) \{\s+webSocket\.cancel\(\)\s+return/);
+    expect(part("override fun onFailure(", "override fun onMessage(")).toContain("unopened(id)");
+    expect(part("override fun invalidate()", "private fun sendEvent(")).toContain("socket.cancel()");
+  });
+
   it("is the copy of the React Native 0.86.3 module it was made from: a new React Native is read against it again", () => {
     const upstream = readFileSync(
       createRequire(`${APP}x.js`)

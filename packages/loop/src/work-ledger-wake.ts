@@ -6,8 +6,8 @@ import type { HoldRow } from "@sylo/protocol/work-ledger";
 import { agoWords } from "@sylo/protocol/work-ledger-text";
 import type { OutcomeInbox, TurnOutcome } from "./turns.ts";
 
-/** A hold that fell due this long ago and was never woken (the object was down, a turn never took it) is left to the board, as it was before holds woke anything. */
-export const WAKE_STALE_MS = 24 * 3_600_000;
+/** A hold offered this long after it fell due (every device was away, so no key was held) is put to the person as late, for them to say whether they still want it. */
+export const WAKE_LATE_MS = 24 * 3_600_000;
 
 /** What the inbox needs of the desk that owns the rows. */
 export interface WakeSource {
@@ -32,8 +32,18 @@ const dueAt = (row: HoldRow): number => row.wake ?? row.updated;
  * offered); the board that follows holds no outside word.
  */
 export function wakeText(row: HoldRow, now: number, board: string | undefined): string {
-  const why = row.after === undefined ? `its time came ${agoWords(now - (row.wake ?? row.updated))}` : `its task ${row.after} finished`;
-  const head = `Hold ${row.id} is due now (${why}). They asked: when ${JSON.stringify(row.until)}, then ${JSON.stringify(row.todo)}. Do it now from what is true now: anything said when it was set may be out of date. The board below is as of this moment. Then close it: sylo ledger close --id ${row.id}.`;
+  const [asked, close] = [
+    `They asked: when ${JSON.stringify(row.until)}, then ${JSON.stringify(row.todo)}.`,
+    `Then close it: sylo ledger close --id ${row.id}.`,
+  ];
+  const ago = agoWords(now - dueAt(row));
+  if (now - dueAt(row) >= WAKE_LATE_MS) {
+    const was = row.after === undefined ? `its time came ${ago}` : `its task ${row.after} finished ${ago}`;
+    const late = `Hold ${row.id} was missed (${was}, and nothing could wake you then). ${asked} Tell them it was missed, and ask whether they still want it. Do it now without asking only where being late plainly changes nothing for them. The board below is as of this moment. ${close}`;
+    return board === undefined ? late : `${late}\n${board}`;
+  }
+  const why = row.after === undefined ? `its time came ${ago}` : `its task ${row.after} finished`;
+  const head = `Hold ${row.id} is due now (${why}). ${asked} Do it now from what is true now: anything said when it was set may be out of date. The board below is as of this moment. ${close}`;
   return board === undefined ? head : `${head}\n${board}`;
 }
 
@@ -48,11 +58,13 @@ export class HoldWakes implements OutcomeInbox {
   async pending(): Promise<readonly TurnOutcome[]> {
     const rows = await this.#source.due();
     const now = this.#source.now();
+    // One turn takes every due hold of a chat, so the board goes once, under the last of them.
+    const last = new Map(rows.map((row) => [row.thread, row.id]));
     const out: TurnOutcome[] = [];
     for (const row of rows) {
       out.push({
         id: numberOf(row),
-        text: wakeText(row, now, await this.#source.board(row.thread)),
+        text: wakeText(row, now, last.get(row.thread) === row.id ? await this.#source.board(row.thread) : undefined),
         at: dueAt(row),
         ...(row.thread === undefined ? {} : { thread: row.thread }),
         command: `sylo ledger show --id ${row.id}`,

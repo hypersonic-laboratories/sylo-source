@@ -6,7 +6,7 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
-use crate::backup::BackupSealer;
+use crate::backup::{BackupSealer, More, OwnHeader};
 use crate::cbor::{self, Map, Value};
 use crate::chain::{Chain, Verifier};
 use crate::check::ScopeEpoch;
@@ -485,7 +485,7 @@ fn a_stored_parts_header_is_refused_with_the_first_code_that_applies() {
     let kem = ("kem", Value::Int(33));
     let extra = ("extra", Value::Int(1));
     let critical = ("ext", one("!later", Value::Bool(true)));
-    let elsewhere = ("ctx", one("use", Value::text("backup")));
+    let elsewhere = ("ctx", Value::Map(package::part_context(&[1; 32], &[2; PACKAGE_ID_LEN], 8).unwrap()));
     // Each code before the ones after it, all of their faults present at once.
     let faults = [version, kind, kem, extra, critical, elsewhere];
     let codes = [Code::UnsupportedVersion, Code::WrongType, Code::UnknownKem, Code::InvalidObject, Code::UnknownCriticalExtension, Code::WrongContext];
@@ -505,17 +505,22 @@ fn a_stored_parts_header_is_refused_with_the_first_code_that_applies() {
         (header_with(&[("ext", Value::Array(vec![]))]), invalid),
         (cbor::encode(&Value::Map(part_header().without(&["ctx"]))).unwrap(), invalid),
         (cbor::encode(&Value::Map(part_header().without(&["kem"]))).unwrap(), invalid),
-        (ctx(("scope", Value::text("files"))), wrong),
-        (ctx(("part", Value::text("7"))), wrong),
-        (ctx(("more", Value::Int(0))), wrong),
-        (header_with(&[("ctx", Value::Map(Map::new()))]), wrong),
-        // A store judges an extension only by its mark; the reader that opens the part refuses an empty map and a key that is no name.
-        (header_with(&[("ext", Value::Map(Map::new()))]), None),
-        (header_with(&[("ext", one("Not A Name", Value::Int(1)))]), None),
+        // A context of the part's form that names another, then one that is no part's.
+        (ctx(("part", Value::Int(8))), wrong),
+        (ctx(("account", Value::bytes(&[8; 32]))), wrong),
+        (ctx(("scope", Value::text("files"))), invalid),
+        (ctx(("part", Value::text("7"))), invalid),
+        (ctx(("more", Value::Int(0))), invalid),
+        (header_with(&[("ctx", Value::Map(Map::new()))]), invalid),
+        // An extension's form, before its mark.
+        (header_with(&[("ext", Value::Map(Map::new()))]), invalid),
+        (header_with(&[("ext", one("Not A Name", Value::Int(1)))]), invalid),
+        (header_with(&[("ext", Value::Map(Map::new().with("!later", Value::Int(1)).unwrap().with("Not A Name", Value::Int(1)).unwrap()))]), invalid),
+        (header_with(&[("ext", one("later", Value::Int(1)))]), None),
         (vec![], malformed),
         (vec![0x83, 1, 2, 3], malformed),
-        // Not canonical, and only then not a map: a head longer than it needs to be.
-        (vec![0x98, 0x01, 0x01], Some(Code::NonCanonical)),
+        // Not a map, before it is not canonical: a head longer than it needs to be.
+        (vec![0x98, 0x01, 0x01], malformed),
         (vec![0xb8, 0x00], Some(Code::NonCanonical)),
         // A key repeated, and keys out of order.
         (vec![0xa2, 0x61, b'v', 1, 0x61, b'v', 1], Some(Code::NonCanonical)),
@@ -535,13 +540,14 @@ fn a_hostile_part_is_refused_before_anything_it_announces_is_read() {
     for (bytes, short, long) in [
         // Counts and lengths up to 2^64 - 1, in every head that takes one.
         (vec![0x9b, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff], Code::Malformed, Code::TooLarge),
-        (vec![0xbb, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff], Code::Malformed, Code::TooLarge),
-        (vec![0xbb, 0x80, 0, 0, 0, 0, 0, 0, 0], Code::Malformed, Code::TooLarge),
+        // (a map's first key is a number in the longer part, which is malformed before the map's end is looked for)
+        (vec![0xbb, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff], Code::Malformed, Code::Malformed),
+        (vec![0xbb, 0x80, 0, 0, 0, 0, 0, 0, 0], Code::Malformed, Code::Malformed),
         (vec![0x5b, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff], Code::Malformed, Code::TooLarge),
         (vec![0x7b, 0x7f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff], Code::Malformed, Code::TooLarge),
         (vec![0x82, 0x9b, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff], Code::Malformed, Code::TooLarge),
-        // A malformed item, then a length past the bytes there: the header's end is looked for first.
-        (vec![0x82, 0xc1, 0x01, 0x5a, 0xff, 0xff, 0xff, 0xff], Code::Malformed, Code::TooLarge),
+        // A malformed item, then a length past the bytes there: the first problem in byte order is the answer.
+        (vec![0x82, 0xc1, 0x01, 0x5a, 0xff, 0xff, 0xff, 0xff], Code::Malformed, Code::Malformed),
         // Indefinite lengths, a reserved head and a lone break.
         (vec![0x9f, 0x01, 0xff], Code::Malformed, Code::Malformed),
         (vec![0xbf, 0xff], Code::Malformed, Code::Malformed),
@@ -550,7 +556,7 @@ fn a_hostile_part_is_refused_before_anything_it_announces_is_read() {
         (nested(0x81, 17), Code::Malformed, Code::Malformed),
         (nested(0x81, 4000), Code::Malformed, Code::Malformed),
         (nested(0xc1, 4000), Code::Malformed, Code::Malformed),
-        (nested(0x81, 5000), Code::TooLarge, Code::TooLarge),
+        (nested(0x81, 5000), Code::Malformed, Code::Malformed),
     ] {
         assert_eq!(read_part(&bytes).err(), Some(short), "{:02x?}", &bytes[..bytes.len().min(12)]);
         assert_eq!(read_part(&after(&bytes, 6000)).err(), Some(long), "{:02x?} in a longer part", &bytes[..bytes.len().min(12)]);
@@ -586,7 +592,15 @@ fn no_cut_or_change_of_a_parts_header_ends_the_core_or_passes_for_another_part()
             }
         }
         bytes.resize(bytes.len() + usize::from(draw[0] >> 7) * 5000, draw[15]);
-        if let Ok(read) = read_part(&bytes) {
+        // A store answers as the reader that opens the part does, but for a part of another name.
+        let opened = OwnHeader::read(&bytes, More::No).map(|header| header.map(|header| header.len()));
+        let stored = read_part(&bytes);
+        if stored.as_ref().err() == Some(&Code::WrongContext) {
+            assert!(opened.is_ok());
+        } else {
+            assert_eq!(stored.map(|read| Some(read.header_len)), opened);
+        }
+        if let Ok(read) = stored {
             accepted += 1;
             let header = cbor::decode(&bytes[..read.header_len], HEADER_LIMIT).unwrap();
             let ctx = package::part_context(&[1; 32], &[2; PACKAGE_ID_LEN], 7).unwrap();

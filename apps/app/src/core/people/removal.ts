@@ -10,6 +10,7 @@
 // The backend's part is done first; what the Sylo and the records still owe waits in the outbox when they can't be reached (./outbox.ts),
 // such as a Sylo on a computer that is asleep. A phone and the desktop app may remove and block; a web device changes nothing (rule 51).
 // Your Sylo never does any of this (rule 31).
+import { encodeBase64url } from "@sylo/protocol/base64url";
 import { appLog } from "../diagnostics/app-log.ts";
 import { forgetUnclaimed } from "./cards.ts";
 import { NOT_THEM_MS, readContactRecords, readContacts } from "./contact-store.ts";
@@ -73,6 +74,10 @@ export async function removeHere(
   for (const account of accounts) {
     await forgetUnclaimed(ctx, account);
     await forgetPhoto(ctx, account);
+    // a link the person joined here with them that still waits for its pin ends with them, at once (./joined-links.ts)
+    if (reader !== undefined) {
+      await ctx.joined.drop(encodeBase64url(reader.account()), account).catch(() => undefined);
+    }
   }
   await ctx.outbox.send([...endingsOf(records.length > 0 ? records : contacts, forget), ...more]);
 }

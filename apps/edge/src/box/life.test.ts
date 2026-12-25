@@ -21,6 +21,7 @@ import {
 } from "./life.ts";
 import { type BoxIdentity, type BoxPlatform, INSTANCE_USD_PER_SECOND, NEKO_PORT, type StartRequest } from "./platform.ts";
 import type { BoxReach } from "./reach.ts";
+import { VIEWER_RELAY_TTL_S } from "./relay.ts";
 
 const IMAGE_A = "registry.example.invalid/acct/box@sha256:aaaa";
 const IMAGE_B = "registry.example.invalid/acct/box@sha256:bbbb";
@@ -556,6 +557,25 @@ describe("a box's tails", () => {
     expect(h.box.started[1]?.env[START_ENV]).not.toBe(h.box.started[0]?.env[START_ENV]);
   });
 
+  it("holds a waiting task's box again only while it is up when asked so, and starts none for one that parked or is on its way out", async () => {
+    const h = harness();
+    await h.life.taskStarted("a");
+    await h.life.taskWaiting();
+    h.advance(5 * MINUTE);
+    expect(await h.life.taskResumed("a", { ifUp: true })).toMatchObject({ state: "running", held: "task" });
+    expect(keptBox(h)?.tailEndsAt).toBeUndefined();
+    await h.life.taskWaiting();
+    h.advance(WAITING_TAIL_MS);
+    // asked while the park is still under way: its own record still names the box then
+    const parking = h.life.alarm();
+    expect(h.life.endpoint()).toBeDefined();
+    expect(await h.life.taskResumed("a", { ifUp: true })).toEqual({ state: "none" });
+    await parking;
+    expect(await h.life.taskResumed("a", { ifUp: true })).toEqual({ state: "none" });
+    expect(h.box.started).toHaveLength(1);
+    expect(keptBox(h)).toBeUndefined();
+  });
+
   it("stays up while a viewer watches a task that waits, and parks 15 minutes after the last viewer leaves", async () => {
     const h = harness();
     await h.life.taskStarted();
@@ -612,6 +632,36 @@ describe("a box's tails", () => {
     expect(h.revoked).toEqual(["relay-user-2"]);
     await h.life.taskStarted();
     expect(h.life.startViews()).toEqual([]);
+  });
+
+  it("keeps the credentials lent to viewers across a restart until each is revoked, and the stop revokes the rest", async () => {
+    const h = harness();
+    h.life.lendRelay("viewer-0");
+    expect(h.life.lentRelays()).toEqual([]);
+    await h.life.taskStarted();
+    h.life.keepRelay(RELAY);
+    h.life.lendRelay("viewer-1");
+    h.life.lendRelay("viewer-2");
+    h.life.relayRevoked("viewer-1");
+    h.life.relayRevoked("viewer-9");
+    const again = h.restart();
+    expect(again.lentRelays()).toEqual(["viewer-2"]);
+    expect(again.keptRelay()).toBe(RELAY);
+    await again.stop();
+    expect(h.revoked).toEqual([RELAY, "viewer-2"]);
+    expect(again.lentRelays()).toEqual([]);
+  });
+
+  it("forgets a lent credential once it has lapsed by itself, and reads past one kept in a shape it doesn't know", async () => {
+    const h = harness();
+    await h.life.taskStarted();
+    h.life.lendRelay("viewer-1");
+    h.advance(VIEWER_RELAY_TTL_S * 1000);
+    h.life.lendRelay("viewer-2");
+    expect(h.life.lentRelays()).toEqual(["viewer-2"]);
+    const [key, record] = [...h.kept.entries()].find(([, value]) => (value as { lent?: unknown }).lent !== undefined) ?? [];
+    h.kept.set(key as string, { ...(record as object), lent: ["viewer-3", { username: "viewer-4", at: h.now() }] });
+    expect(h.life.lentRelays()).toEqual(["viewer-4"]);
   });
 
   it("keeps a box whose task resumes before its tail ends, with no tail", async () => {
@@ -706,6 +756,82 @@ describe("a box across restarts", () => {
     h.setReach({ platform: h.box });
     await after.alarm();
     expect(h.box.timeouts).toHaveLength(2);
+  });
+});
+
+describe("a box an earlier instance of the object left held by a task", () => {
+  it("goes on its waiting tail at the next alarm and parks when no task takes it", async () => {
+    const h = harness();
+    await h.life.taskStarted("a");
+    await h.restart().alarm();
+    expect(keptBox(h)).toMatchObject({ held: "waiting", tasks: ["a"], tailEndsAt: h.now() + 35 * MINUTE });
+    h.advance(35 * MINUTE);
+    await h.restart().alarm();
+    expect(keptBox(h)).toBeUndefined();
+    expect(h.hooks.stopped).toEqual(["tail"]);
+  });
+
+  it("goes on a task's tail when it was started ahead of one that never launched", async () => {
+    const h = harness();
+    await h.life.taskStarted();
+    await h.restart().alarm();
+    expect(keptBox(h)).toMatchObject({ held: "idle", tailEndsAt: h.now() + 30 * MINUTE });
+  });
+
+  it("is held with no tail by the task that goes on in it, before or after that alarm", async () => {
+    for (const first of ["task", "alarm"]) {
+      const h = harness();
+      await h.life.taskStarted("a");
+      const after = h.restart();
+      if (first === "alarm") {
+        await after.alarm();
+      }
+      await after.taskResumed("a", { ifUp: true });
+      await after.alarm();
+      expect(keptBox(h)).toMatchObject({ held: "task", tasks: ["a"] });
+      expect(keptBox(h)?.tailEndsAt).toBeUndefined();
+    }
+  });
+
+  it("stays up while a coding run holds it, and parks after that", async () => {
+    const h = harness();
+    await h.life.taskStarted("a");
+    await h.life.takeHold("code", "run-1");
+    const after = h.restart();
+    await after.alarm();
+    expect(keptBox(h)?.tailEndsAt).toBeUndefined();
+    await after.dropHold("code", "run-1");
+    expect(keptBox(h)?.tailEndsAt).toBe(h.now() + 35 * MINUTE);
+  });
+
+  it("goes on a task's tail, which costs nobody, when the task that alone held it ends after that alarm", async () => {
+    const h = harness();
+    await h.life.taskStarted("a");
+    const after = h.restart();
+    await after.alarm();
+    await after.taskLeft("a", { alone: true });
+    const spent = Object.values(shares(h)).reduce((sum, usd) => sum + usd, 0);
+    h.advance(30 * MINUTE);
+    await after.alarm();
+    expect(h.hooks.stopped).toEqual(["tail"]);
+    expect(Object.values(shares(h)).reduce((sum, usd) => sum + usd, 0)).toBeCloseTo(spent, 9);
+  });
+
+  it("is stopped again at the next alarm when its stop failed", async () => {
+    const h = harness();
+    await h.life.taskStarted("a");
+    h.box.destroyFails = 1;
+    await h.life.stop();
+    expect(keptBox(h)).toMatchObject({ held: "task", stopRetry: true });
+    await h.restart().alarm();
+    expect(keptBox(h)).toBeUndefined();
+  });
+
+  it("is left as it is by an instance whose own task works in it", async () => {
+    const h = harness();
+    await h.life.taskStarted("a");
+    await ticks(h, 3);
+    expect(keptBox(h)?.held).toBe("task");
   });
 });
 
@@ -1815,6 +1941,29 @@ describe("the browser tasks that hold the box, as the record names them", () => 
     const owed = shares(h);
     expect(owed["task:a"]).toBeCloseTo(usdOf(10_000 + 20_000 / 2), 9);
     expect(owed["task:b"]).toBeCloseTo(usdOf(20_000 / 2 + 30_000), 9);
+  });
+
+  it("starts its tail when the last task it names ends and the caller knows of none working in it, as after a restart", async () => {
+    const h = harness();
+    await h.life.taskStarted("a");
+    await h.life.taskStarted("b");
+    await h.life.taskLeft("a", { alone: true });
+    expect(keptBox(h)).toMatchObject({ held: "task", tasks: ["b"] });
+    expect(keptBox(h)?.tailEndsAt).toBeUndefined();
+    await h.life.taskLeft("b", { alone: false });
+    expect(keptBox(h)?.held).toBe("task");
+
+    const last = harness();
+    await last.life.taskStarted("a");
+    await last.life.taskLeft("a", { alone: true });
+    expect(keptBox(last)?.held).toBe("idle");
+    expect(keptBox(last)?.tailEndsAt).toBe(last.now() + 30 * MINUTE);
+
+    const waits = harness();
+    await waits.life.taskStarted("a");
+    await waits.life.taskWaiting();
+    await waits.life.taskLeft("a", { alone: true });
+    expect(keptBox(waits)).toMatchObject({ held: "idle", tailEndsAt: waits.now() + 30 * MINUTE });
   });
 
   it("books a task that joins a running box nothing of the span before it joined", async () => {

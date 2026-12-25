@@ -107,6 +107,9 @@ describe("dropping a reference", () => {
     setDraft("thanks");
     setReference({ kind: "reply", label: "I found 4 flights", messageId: "a1", who: "sylo" });
     expect(now().reference).toMatchObject({ kind: "reply", label: "I found 4 flights", messageId: "a1", who: "sylo" });
+    expect(now().reference).not.toHaveProperty("selected");
+    setReference({ kind: "reply", label: "4 flights", messageId: "a1", who: "sylo", selected: "4\nflights" });
+    expect(now().reference).toMatchObject({ label: "4 flights", selected: "4\nflights" });
     clearReference();
     expect(now().draft).toBe("thanks");
     expect(now().reference).toBeNull();

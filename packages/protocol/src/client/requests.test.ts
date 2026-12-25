@@ -2,7 +2,7 @@
 // connection that did not say `requests`, and what a row made of either tells its reader.
 import { describe, expect, it } from "vitest";
 import { ADVERTISED_CAPS, CAPS_MINOR } from "./caps.ts";
-import { decodeServerFrame, encodeClientFrame, encodeServerFrame, OWN_SPEECH, receiveClientFrame } from "./codec.ts";
+import { decodeServerFrame, encodeClientFrame, encodeServerFrame, receiveClientFrame } from "./codec.ts";
 import { type ClientFrame, PROTOCOL_MINOR, type ServerFrame } from "./frames.ts";
 import { peerItemRecordSchema, REQUEST_ID, REQUEST_TITLE } from "./requests.ts";
 import { ChatSession, type SessionSigner } from "./session.ts";
@@ -15,7 +15,8 @@ const item = { id: "t-aaaaaaaaaa", title: REQUEST_TITLE, addedAt: AT, state: "to
 const reminder = { id: "m-aaaaaaaaaa", at: AT, zone: "UTC", text: REQUEST_TITLE, request: CARD };
 const todos = (items: readonly object[]): ServerFrame => ({ type: "todos", items, order: [], offered: [] }) as unknown as ServerFrame;
 const reminders = (each: readonly object[]): ServerFrame => ({ type: "reminders", reminders: each }) as unknown as ServerFrame;
-const speaking = { minor: PROTOCOL_MINOR, caps: new Set([...ADVERTISED_CAPS, "requests"]) };
+const speaking = { minor: PROTOCOL_MINOR, caps: new Set<string>(ADVERTISED_CAPS) };
+const WITHOUT: ReadonlySet<string> = new Set(ADVERTISED_CAPS.filter((cap) => cap !== "requests"));
 
 /** The frame as a connection that speaks `speech` reads it. */
 function read(frame: ServerFrame, speech: Parameters<typeof encodeServerFrame>[1]): unknown {
@@ -35,7 +36,7 @@ describe("a to-do and a reminder made from a contact's card, on the wire", () =>
     const { request: _item, ...plainItem } = item;
     const { request: _reminder, ...plainReminder } = reminder;
     const own = { id: "t-bbbbbbbbbb", title: "Buy oat milk", addedAt: AT, state: "todo" };
-    for (const speech of [{ minor: PROTOCOL_MINOR, caps: new Set<string>(ADVERTISED_CAPS) }, OWN_SPEECH, { minor: CAPS_MINOR, caps: new Set<string>() }, 200]) {
+    for (const speech of [{ minor: PROTOCOL_MINOR, caps: WITHOUT }, { minor: CAPS_MINOR, caps: new Set<string>() }, 200]) {
       expect(read(todos([item, own]), speech)).toEqual(todos([plainItem, own]));
       expect(read(reminders([reminder]), speech)).toEqual(reminders([plainReminder]));
       expect(encodeServerFrame(todos([item]), speech)).not.toContain(CARD);
@@ -134,9 +135,9 @@ describe("why the `peers` secret is asked for (rule 1170)", () => {
       receiveClientFrame("open", encodeClientFrame(frame), { role: "client", minor: PROTOCOL_MINOR, caps } as Parameters<typeof receiveClientFrame>[2]);
     for (const reason of ["send", "open"]) {
       expect(from(session({ reason }), speaking.caps)).toMatchObject({ ok: true, frame: { type: "session", reason } });
-      expect(from(session({ reason }), new Set(ADVERTISED_CAPS))).toMatchObject({ ok: false, code: "invalid_frame" });
+      expect(from(session({ reason }), WITHOUT)).toMatchObject({ ok: false, code: "invalid_frame" });
     }
-    expect(from(session(), new Set(ADVERTISED_CAPS))).toMatchObject({ ok: true });
+    expect(from(session(), WITHOUT)).toMatchObject({ ok: true });
   });
 
   /** A phone in sync whose signer answers what `answers` says, with every ask it was given. */

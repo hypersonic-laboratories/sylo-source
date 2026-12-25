@@ -191,8 +191,11 @@ describe("the engine", () => {
     await r.drain();
     r.engine.addToQueue(r.songs.slice(1));
     r.calls.length = 0;
+    r.pictures.length = 0;
     r.engine.leave((track) => track.id === "t1");
     expect(r.calls.slice(0, 2)).toEqual(["pause", "unload"]);
+    // its cover's file goes in the same call, not once the next song's picture takes its place
+    expect(r.pictures).toEqual([undefined]);
     expect(r.engine.getState().status).toBe("loading");
     await r.drain();
     expect(r.calls.slice(-4)).toEqual(["replace", "activate", "meta", "play"]);

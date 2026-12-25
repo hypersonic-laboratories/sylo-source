@@ -1,6 +1,5 @@
 // `sylo people` in workerd (the commands spec, rules 279 to 282): a chat turn, a task and a routine each read what a contact wrote, and after each its words are in no
-// stored row, record, trace, title, log line or later input of a model. No `hello` settles `requests` yet, since `CAPS` names it with the last of its frames: a
-// connection which says it is taken to speak it.
+// stored row, record, trace, title, log line or later input of a model.
 import { abortAllDurableObjects, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import type { StreamFn } from "@sylo/loop/agent-run";
@@ -37,14 +36,6 @@ import {
 
 const model = vi.hoisted(() => ({ streamFn: undefined as StreamFn | undefined }));
 vi.mock("./turn-host.ts", () => ({ turnModel: () => model.streamFn, labelModel: () => undefined }));
-vi.mock("@sylo/protocol/client/caps", async (original) => {
-  const real = await original<typeof import("@sylo/protocol/client/caps")>();
-  return {
-    ...real,
-    CAP_NAMES: [...real.CAP_NAMES, "requests"],
-    settleCaps: (said?: readonly string[]) => [...real.settleCaps(said), ...(said?.includes("requests") === true ? ["requests"] : [])],
-  };
-});
 
 const MARKER = "zanzibarquoll";
 const WORDS = `Could you feed the ${MARKER} on Sunday`;
@@ -178,12 +169,14 @@ function inputsOf(rig: Rig): { readonly reading: readonly string[] } {
 describe.skipIf(testBuild() === undefined)("what a contact wrote, read by a turn", { timeout: 120_000 }, () => {
   it("is in that turn's own calls alone, and the `tell` beside it stays in the record", async () => {
     const rig = await rigged([
+      // Before the read: after it the message would wait for a yes (./people-ask-first-wire.test.ts).
+      { commands: ['sylo people tell --to Ana --text "I will bring the lantern"'] },
       { commands: [INBOX] },
-      { commands: ['sylo people tell --to Ana --text "I will bring the lantern"', "sylo people list"] },
+      { commands: ["sylo people list"] },
       { text: ["One request waits, on its card."] },
       { text: ["Nothing else."] },
     ]);
-    await rig.says("What did my contacts send? Tell Ana I bring the lantern.");
+    await rig.says("Tell Ana I bring the lantern. What did my contacts send?");
     const { reading } = inputsOf(rig);
     expect(reading).toHaveLength(2);
     expect(reading[1]).toContain("It goes out when the person's phone next lets it");
@@ -192,7 +185,7 @@ describe.skipIf(testBuild() === undefined)("what a contact wrote, read by a turn
     expect(carries(later, MARKER)).toBe(false);
     expect(later).toContain(CONTACT_RESULT_LINE);
     expect(later).toContain("I will bring the lantern");
-    expect(tracesOf(rig.sealed).find((trace) => trace.commands.some(({ action }) => action === "people inbox"))?.commands[0]).toMatchObject({
+    expect(tracesOf(rig.sealed).flatMap(({ commands }) => commands.filter(({ action }) => action === "people inbox"))[0]).toMatchObject({
       action: "people inbox",
       outcome: "ran",
       rows: 1,

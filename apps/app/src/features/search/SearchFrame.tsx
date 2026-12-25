@@ -8,7 +8,7 @@
 import { t } from "@lingui/core/macro";
 import { SymbolView, type SymbolViewProps } from "expo-symbols";
 import { type ReactElement, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, BackHandler, FlatList, Keyboard, Platform, StyleSheet, TextInput, useWindowDimensions, View } from "react-native";
+import { ActivityIndicator, BackHandler, FlatList, Keyboard, Platform, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from "react-native";
 import { KeyboardAvoidingView, KeyboardController } from "react-native-keyboard-controller";
 import Animated, { FadeIn } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -33,7 +33,10 @@ import {
   nothingFound,
   queryOf,
   type Section,
+  STATE_ART,
+  STATE_GAP,
   settled,
+  stateRoom,
   WORDS,
 } from "./model";
 import { Pills } from "./Pills";
@@ -250,18 +253,9 @@ function SearchLayer<Row extends { readonly key: string }>({ onClose, initial = 
       </View>
       {pills.length > 0 ? <Pills pills={pills} lit={lit} gutter={GUTTER} onChoose={setChosen} /> : null}
       {empty ? (
-        <View style={styles.state} accessibilityLiveRegion="polite">
-          {art ? <EmptyArt name="search-empty" size={120} /> : null}
-          <Text variant="body" color="secondary" style={styles.stateWords}>
-            {words.empty(query ?? "")}
-          </Text>
-        </View>
+        <SearchState art={art} words={words.empty(query ?? "")} live />
       ) : query === null && lines.length === 0 ? (
-        <View style={styles.state}>
-          <Text variant="body" color="secondary" style={styles.stateWords}>
-            {words.intro}
-          </Text>
-        </View>
+        <SearchState art={false} words={words.intro} />
       ) : (
         <FlatList
           data={lines}
@@ -357,6 +351,28 @@ function SearchLayer<Row extends { readonly key: string }>({ onClose, initial = 
   );
 }
 
+/** What the panel says with nothing to list. Over a phone's keyboard the room can be shorter than the picture and the words: the picture goes first. */
+function SearchState({ art, words, live = false }: { art: boolean; words: string; live?: boolean }) {
+  const [room, setRoom] = useState<number>();
+  const [wordsHeight, setWordsHeight] = useState<number>();
+  const fit = stateRoom(room, wordsHeight, art);
+  return (
+    <ScrollView
+      keyboardShouldPersistTaps="handled"
+      onLayout={(event) => setRoom(event.nativeEvent.layout.height)}
+      contentContainerStyle={[styles.state, { paddingTop: fit.top }]}
+      {...(live ? { accessibilityLiveRegion: "polite" as const } : {})}
+    >
+      {fit.art ? <EmptyArt name="search-empty" size={STATE_ART} /> : null}
+      <View onLayout={(event) => setWordsHeight(event.nativeEvent.layout.height)}>
+        <Text variant="body" color="secondary" style={styles.stateWords}>
+          {words}
+        </Text>
+      </View>
+    </ScrollView>
+  );
+}
+
 const styles = StyleSheet.create({
   layer: { position: "absolute", top: 0, bottom: 0, left: 0, right: 0, zIndex: 60 },
   fill: { flex: 1 },
@@ -372,12 +388,12 @@ const styles = StyleSheet.create({
   },
   top: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: GUTTER, paddingVertical: 10 },
   field: { flex: 1, flexDirection: "row", alignItems: "center", gap: 8, minHeight: 40, borderRadius: radius.full, paddingHorizontal: 12 },
-  input: { flex: 1, fontSize: typeScale.input.fontSize, minHeight: 40 },
+  input: { flex: 1, minWidth: 0, fontSize: typeScale.input.fontSize, minHeight: 40 },
   clear: { minWidth: TARGET, minHeight: TARGET, alignItems: "center", justifyContent: "center", marginEnd: -8 },
   cancel: { minWidth: TARGET, minHeight: TARGET, alignItems: "center", justifyContent: "center", paddingHorizontal: 4 },
   header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 20, paddingTop: 16, paddingBottom: 4 },
   headerText: { fontWeight: "600", letterSpacing: 0.4, textTransform: "uppercase" },
   note: { alignItems: "center", gap: 12, paddingHorizontal: 32, paddingVertical: 14 },
-  state: { alignItems: "center", gap: 16, paddingHorizontal: 32, paddingTop: 48 },
+  state: { alignItems: "center", gap: STATE_GAP, paddingHorizontal: 32, paddingBottom: STATE_GAP },
   stateWords: { textAlign: "center" },
 });

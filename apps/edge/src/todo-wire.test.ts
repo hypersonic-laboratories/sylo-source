@@ -37,7 +37,7 @@ function itemOf(frame: TodosFrame | undefined, starter: string) {
 }
 
 describe("the frame and the op's logic", () => {
-  it("carries the record's id of an item made from a contact's card, which no connection is told yet, and a rename keeps it", async () => {
+  it("carries the record's id of an item made from a contact's card, which only a connection that speaks `requests` is told, and a rename keeps it", async () => {
     const card = "AAAAAAAAAAAAAAAAAAAAAA";
     const store = memory();
     store.held = { ...listOf(), items: [{ id: "t-dddddddddd", title: "A contact's request", addedAt: AT, state: "todo", request: card }], order: [] };
@@ -45,7 +45,9 @@ describe("the frame and the op's logic", () => {
     const wire = new TodoWire(hostOf(store));
     await wire.op({} as WebSocket, { type: "todo_op", opId: "op-1", op: "rename", id: "t-dddddddddd", name: "Call back" } as unknown as TodoOpFrame);
     expect(store.held?.items).toMatchObject([{ title: "A contact's request", name: "Call back", request: card }]);
-    expect(encodeServerFrame(todosFrame(store.held as TodoList, offered), OWN_SPEECH)).not.toContain(card);
+    const wireFor = (caps: ReadonlySet<string>) => encodeServerFrame(todosFrame(store.held as TodoList, offered), { minor: PROTOCOL_MINOR, caps });
+    expect(wireFor(OWN_SPEECH.caps)).toContain(card);
+    expect(wireFor(new Set([...OWN_SPEECH.caps].filter((cap) => cap !== "requests")))).not.toContain(card);
   });
 
   it("goes without the names when the records' ids beside them pass the frame's size, so a connection that reads both still syncs", () => {
@@ -63,9 +65,8 @@ describe("the frame and the op's logic", () => {
       })),
       order,
     });
-    const speech = { minor: PROTOCOL_MINOR, caps: new Set([...OWN_SPEECH.caps, "requests"]) };
     for (let named = 0; named <= 200; named += 1) {
-      expect(() => encodeServerFrame(todosFrame(list(named), offered), speech), `${named} named`).not.toThrow();
+      expect(() => encodeServerFrame(todosFrame(list(named), offered), OWN_SPEECH), `${named} named`).not.toThrow();
     }
   });
 

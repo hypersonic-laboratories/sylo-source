@@ -390,6 +390,15 @@ describe("a change parked for want of room", () => {
     await vi.waitFor(async () => expect(await alarm()).not.toBeNull());
     expect(await alarm()).toBeLessThanOrEqual(Date.now() + 60 * 60_000);
 
+    // An alarm that comes for something else half an hour in finds it too young, and asks for the rest of its hour, not another whole one.
+    await inside(w, (_instance, state) => {
+      state.storage.sql.exec("UPDATE outbox SET parked_at = parked_at - 1800000 WHERE parked_at IS NOT NULL");
+    });
+    expect(await runDurableObjectAlarm(syloStub(modes, w.person.name))).toBe(true);
+    await vi.waitFor(async () => expect(await alarm()).not.toBeNull());
+    expect(await parked()).toBe(1);
+    expect(await alarm()).toBeLessThanOrEqual(Date.now() + 30 * 60_000);
+
     // The hour has passed and the plan has room: the alarm alone sends it.
     const tries = w.posted.length;
     w.full.clear();

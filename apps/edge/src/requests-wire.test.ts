@@ -1,6 +1,5 @@
 // The cards of requests and questions on the wire (client protocol, rules 1113 and 1171 to 1175), between two real Sylos in workerd: what each connection of a person
-// is sent and refused, and that another person's words reach nothing but the sealed record and the card. No `hello` settles `requests` yet, since `CAPS` names it with
-// the last of its frames: the one thing stood in for here is that a connection which says it is taken to speak it.
+// is sent and refused, and that another person's words reach nothing but the sealed record and the card.
 import { abortAllDurableObjects, runInDurableObject } from "cloudflare:test";
 import type { StreamFn } from "@sylo/loop/agent-run";
 import { scriptedModel } from "@sylo/loop/testing";
@@ -38,14 +37,6 @@ import { Todos } from "./todos.ts";
 
 const model = vi.hoisted(() => ({ streamFn: undefined as StreamFn | undefined }));
 vi.mock("./turn-host.ts", () => ({ turnModel: () => model.streamFn, labelModel: () => undefined }));
-vi.mock("@sylo/protocol/client/caps", async (original) => {
-  const real = await original<typeof import("@sylo/protocol/client/caps")>();
-  return {
-    ...real,
-    CAP_NAMES: [...real.CAP_NAMES, "requests"],
-    settleCaps: (said?: readonly string[]) => [...real.settleCaps(said), ...(said?.includes("requests") === true ? ["requests"] : [])],
-  };
-});
 
 afterEach(() => {
   model.streamFn = undefined;

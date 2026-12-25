@@ -189,8 +189,10 @@ listed or says it didn't finish; `lab forget` clears it.
 `pnpm chat people <step> [--env staging|dev|local] [--user <dev user>]` makes a dev user a scripted person of the People flows: it sets up
 the account's own record (a `peers` epoch, its card, the first line statement) and a card, makes and looks at invites, joins, completes
 links, labels, updates its card, removes, blocks, answers "Not them", stops all sharing, and lists what the backend shows the account, so
-that a second dev user can check a removal left it seeing exactly what it saw before. `pnpm chat people --help` lists the steps;
-the maintainers' run sheet for two accounts, which says what still stops it on staging, is `people-harness.md` in `docs/ops`.
+that a second dev user can check a removal left it seeing exactly what it saw before. On staging and dev it also sends, reads, answers and
+takes back requests and questions through each one's own Sylo, mutes and reports, and `requests-run` tries the whole path between two dev users.
+There the steps run as `bench-…` and `dev-…` users alone. `pnpm chat people --help` lists them;
+the maintainers' run sheet for two accounts, which says what a run needs on staging, is `people-harness.md` in `docs/ops`.
 
 ## Files
 
@@ -205,7 +207,7 @@ Everything the client keeps is in `~/.sylo`, by environment:
 | `echo-host-<env>-<user>.json` | The id and secret the dev user's echo host links with |
 | `lab-<env>.json` | The lab device's keys in the clear, its chain pin and its session secret |
 | `lab-journal-<env>.jsonl` | What the lab device changed: a verb, a kind, an id, an outcome, a time; no content |
-| `people-<env>.json` | Each scripted person's invite secrets, contact keys, cards, labels and pins |
+| `people-<env>.json` | Each scripted person's invite secrets, contact keys, cards, labels and pins, and the test texts they sent |
 | `people-link-<env>-<user>.txt` | The link of the user's newest invite, which opens it |
 | `chat-state.json` | Where you left off, per address and user: content-free |
 

@@ -107,7 +107,10 @@ export interface Command<C> {
   // A method, so a handler typed for its own flags fits: method parameters compare both ways. The command line calls it only with flags it has
   // checked against `definition`, which is what makes the narrower type true.
   run(flags: FlagValues, call: Call<C>): Promise<string>;
-  /** A consequential action's second step, which `defineConsequential` gives: `run` then only proposes, and its result is the pending line. */
+  /**
+   * A consequential action's second step, which `defineConsequential` gives: `run` then only proposes, and its result is the pending line. A write that asks first
+   * in some work alone has one too (`sylo people tell`, rule 280).
+   */
   carryOut?(action: ApprovedAction, call: CarryOutCall<C>): Promise<string>;
   /**
    * Where a call of this action goes instead, when what it names is something another action reaches (a coding session behind a task's id, `sylo task steer`): the

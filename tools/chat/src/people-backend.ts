@@ -1,9 +1,11 @@
-// The backend's routes a scripted person uses to link with another (backend API spec, rules 22, 178, 185 to 188, 203, 204, 209, 229 to 233 and 235):
-// its chain, its person record, invites, a look and a redemption, "Not them", contact rows, the sealed cards between contacts, blocks and the
-// person's standing. This module moves bytes and parses answers with the protocol's own schemas; every proof and every check is the device's
-// (./people-device.ts). Each write carries the device's request proof; nothing here prints or logs a token, a key or a body.
-import { CONTACT_LIMITS, responseSchemas } from "@sylo/protocol/api/routes";
+// The backend's routes a scripted person uses to link with another (backend API spec, rules 22, 37, 113, 178, 185 to 188, 203, 204, 209, 229 to 233 and 235):
+// its chain, its person record, invites, a look and a redemption, "Not them", contact rows, the sealed cards between contacts, blocks, person reports, the
+// person's own records and their standing. This module moves bytes and parses answers with the protocol's own schemas; every proof and every check is the
+// device's (./people-device.ts). Each write carries the device's request proof; nothing here prints or logs a token, a key or a body.
+import { CONTACT_LIMITS, type personReasons, responseSchemas } from "@sylo/protocol/api/routes";
 import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
+
+export type PersonReason = (typeof personReasons)[number];
 
 const REQUEST_TIMEOUT_MS = 15_000;
 const CODE = /^[a-z_]{1,40}$/;
@@ -22,6 +24,26 @@ export interface BackendTarget {
   readonly backendToken: () => Promise<string>;
   readonly fetch?: typeof fetch;
 }
+
+/** A person report from a card (rules 113 and 208): what it is about, why, and the signed items it carries. */
+export interface PersonReport {
+  readonly account: string;
+  readonly target: "request" | "ask" | "person";
+  readonly reason: PersonReason;
+  readonly evidence: readonly string[];
+}
+
+/** One change of a changeset: a record's next version, or its deletion. */
+export type RecordChange =
+  | {
+      readonly op: "put";
+      readonly scope: string;
+      readonly kind: string;
+      readonly id: string;
+      readonly version: number;
+      readonly envelope: Uint8Array;
+    }
+  | { readonly op: "delete"; readonly scope: string; readonly kind: string; readonly id: string; readonly version: number };
 
 interface Schema<T> {
   safeParse(value: unknown): { readonly success: true; readonly data: T } | { readonly success: false };
@@ -391,7 +413,30 @@ export class PeopleBackend {
     return answer.ok ? { ok: true, value: null } : answer;
   }
 
+  async unblock(account: string): Promise<Answer<null>> {
+    const answer = await this.#call("DELETE", `/v1/blocks/${account}`, { proof: true });
+    return answer.ok ? { ok: true, value: null } : answer;
+  }
+
   listBlocks(): Promise<Answer<readonly string[]>> {
     return this.#paged("/v1/blocks", responseSchemas.list_blocks, (page) => page.blocks.map((each) => each.account));
+  }
+
+  /** A changeset (rules 37 to 40), all of it or nothing, under a new id. */
+  async changeset(changes: readonly RecordChange[]): Promise<Answer<null>> {
+    const body = {
+      id: encodeBase64url(crypto.getRandomValues(new Uint8Array(16))),
+      changes: changes.map((change) => (change.op === "put" ? { ...change, envelope: encodeBase64url(change.envelope) } : change)),
+    };
+    const answer = await this.#read("POST", "/v1/changesets", responseSchemas.post_changeset, { body, proof: true });
+    return answer.ok ? { ok: true, value: null } : answer;
+  }
+
+  /** A person report (rules 113, 179 and 208) with the signed items it is about, which the reporter saw and said yes to: whether the backend kept them. */
+  async report(input: PersonReport): Promise<Answer<{ readonly evidence: boolean }>> {
+    const { evidence, ...about } = input;
+    const body = { kind: "person", ...about, ...(evidence.length === 0 ? {} : { evidence, okay: true }) };
+    const answer = await this.#read("POST", "/v1/feedback", responseSchemas.post_feedback, { body });
+    return answer.ok ? { ok: true, value: { evidence: answer.value.evidence === "kept" } } : answer;
   }
 }

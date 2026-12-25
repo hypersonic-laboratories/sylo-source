@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { decodeBase64url } from "@sylo/protocol/base64url";
 import { COMPUTER_KEPT_PUT_MINOR, COMPUTER_PART_BYTES, readBoxComputerPutKept, readBoxComputerTaken } from "@sylo/protocol/box/ops";
+import { HIDDEN_SECRET, HIDDEN_TOKEN, withoutTokens } from "@sylo/protocol/box/secret-parts";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { RunningCall } from "./calls.ts";
 import { Computer } from "./computer.ts";
@@ -70,13 +71,16 @@ async function read(path: string): Promise<string> {
   return Buffer.concat(pieces).toString("utf8");
 }
 
+/** The file as `sylo computer read` shows it: what the box gives, with the command's own secrets hidden in it. */
+const asShown = async (path: string): Promise<string> => withoutTokens(await read(path));
+
 const place = (path: string, text: string | Buffer): void => writeFileSync(join(folder, path), text);
 const holds = (path: string): string => readFileSync(join(folder, path), "utf8");
 
 /** A file of `before` read, changed by `change` as a reader of it would, and written back whole: what the file then holds, and how many keys were kept. */
 async function rewritten(before: string, change: (shown: string) => string): Promise<{ readonly file: string; readonly kept: number }> {
   place("a.txt", before);
-  const answer = await write("a.txt", change(await read("a.txt")));
+  const answer = await write("a.txt", change(await asShown("a.txt")));
   return { file: holds("a.txt"), kept: readBoxComputerPutKept(answer) };
 }
 
@@ -176,6 +180,82 @@ describe.skipIf(!POSIX)("a file written whole over one that was read with a hidd
       expect((await rewritten(`PAY=${guess}`, (shown) => `${shown}\nmore than a few letters\n`)).kept, guess).toBe(0);
       expect((await rewritten(`PAY=${guess}`, (shown) => `B=1\n${shown}`)).kept, guess).toBe(1);
     }
+  });
+
+  // biome-ignore lint/security/noSecrets: a made-up token
+  const token = "ghp_abcdefghijklmnopqrstuvwxyz0123";
+  const encoded = Buffer.from(`user:${PAY}`).toString("base64");
+
+  it.each([
+    ["a kept key", `Authorization: Bearer ${PAY}`, "Authorization: [a secret, hidden]"],
+    ["a kept key in Basic", `authorization: "Basic ${encoded}"`, 'authorization: "[a secret, hidden]"'],
+    ["a kept key among other cookies", `Cookie: theme="dark"; sid=${PAY}; b=${MAIL}`, "Cookie: [a secret, hidden]"],
+    ["no kept key", "Cookie: session=s3cr3t", "Cookie: [a secret, hidden]"],
+    ["no kept key, in JSON", '  "cookie": "naïve=✓; s=s3cr3t", "x": 1', '  "cookie": "[a secret, hidden]", "x": 1'],
+    ["two on a line, and a kept key after them", `curl -H "Cookie: é=1" -H 'Authorization: s3cr3t' -d ${PAY}`, undefined],
+    ["a kept key before one", `K=${PAY} curl -H "Cookie: a=${MAIL}" -H "Cookie: b=2"`, undefined],
+    ["a list over lines", `"set-cookie": [\n  "a=s3cr3t",\n  "b=${PAY}"\n]`, `"set-cookie": [\n  "[a secret, hidden]",\n  "[a secret, hidden]"\n]`],
+    ["a token of a known shape", `GH_TOKEN=${token}`, "GH_TOKEN=[a token, hidden]"],
+  ])("keeps a header's value and a token the command hides, when another line changes: %s", async (_, line, shows) => {
+    const before = `# é\nPORT=1\n${line}\nHOST=x\n`;
+    let shown = "";
+    const { file, kept } = await rewritten(before, (text) => {
+      shown = text;
+      return text.replace("PORT=1", "PORT=2");
+    });
+    expect(shown).not.toMatch(/s3cr3t|pay-key|mail-key|ghp_/u);
+    expect(shown).toContain(shows ?? HIDDEN_SECRET);
+    expect({ file, kept }).toEqual({ file: before.replace("PORT=1", "PORT=2"), kept: shown.split(", hidden]").length - 1 });
+  });
+
+  it("keeps one where no key is kept on the computer at all, with the file's mode", async () => {
+    computer = new Computer({ bare: true, folder, home: join(root, "home"), scratch: root });
+    place("a.txt", "Cookie: s=s3cr3t\n");
+    chmodSync(join(folder, "a.txt"), 0o600);
+    expect(readBoxComputerPutKept(await write("a.txt", `A=1\nCookie: ${HIDDEN_SECRET}\n`))).toBe(1);
+    expect(holds("a.txt")).toBe("A=1\nCookie: s=s3cr3t\n");
+    expect(statSync(join(folder, "a.txt")).mode & 0o777).toBe(0o600);
+  });
+
+  it("puts a header's value nowhere it was not: another header, another file, a mark of another kind, a value that was the mark itself", async () => {
+    const before = "Cookie: s=s3cr3t\nX: 1\n";
+    for (const text of [`Set-Cookie: ${HIDDEN_SECRET}\n`, `X: ${HIDDEN_SECRET}\n`, `Cookie: ${HIDDEN_KEY}\n`, `Cookie: ${HIDDEN_TOKEN}\n`]) {
+      expect(await rewritten(before, () => text), text).toEqual({ file: text, kept: 0 });
+    }
+    expect(readBoxComputerPutKept(await write("b.txt", `Cookie: ${HIDDEN_SECRET}\n`))).toBe(0);
+    expect(holds("b.txt")).toBe(`Cookie: ${HIDDEN_SECRET}\n`);
+    const literal = `"cookie": "${HIDDEN_SECRET}",\n`;
+    expect(await rewritten(literal, (shown) => `${shown}x\n`)).toEqual({ file: `${literal}x\n`, kept: 0 });
+  });
+
+  it("puts back no value that a read of the new file would show", async () => {
+    const list = "set-cookie: [\n  'a=1',\n  'b=2'\n]\n";
+    const other = `names: [\n  '${HIDDEN_SECRET}',\n  '${HIDDEN_SECRET}'\n]\n`;
+    expect(await rewritten(list, () => other)).toEqual({ file: other, kept: 0 });
+  });
+
+  it("answers the same whatever a header's value is: one the same as another beside it, and one that other text after it would make JSON's own", async () => {
+    // Which of two a mark is for can't be told here, and a value that is a guess at the other says no more than any other does.
+    const answers = async (value: string): Promise<number> => {
+      const { kept, file } = await rewritten(`Cookie: ${value}\nCookie: pin=1234\n`, () => `\nCookie: ${HIDDEN_SECRET}\nX: 1\n`);
+      expect(file).not.toContain("pin=");
+      return kept;
+    };
+    expect(await answers("pin=1234")).toBe(await answers("pin=9999"));
+    for (const value of ["nul", "abc"]) {
+      const text = `cookie: ${HIDDEN_SECRET}l\n`;
+      expect(await rewritten(`cookie: ${value}\n`, () => text), value).toEqual({ file: text, kept: 0 });
+    }
+  });
+
+  it("keeps a header's value and a token whose line changes after what closes them, and says when it can't", async () => {
+    expect(await rewritten('{\n  "cookie": "a=1"\n}\n', (shown) => shown.replace('"\n}', '",\n  "a": 1\n}'))).toEqual({
+      file: '{\n  "cookie": "a=1",\n  "a": 1\n}\n',
+      kept: 1,
+    });
+    expect(await rewritten(`T=${token}\n`, (shown) => shown.replace("\n", " # mine\n"))).toEqual({ file: `T=${token} # mine\n`, kept: 1 });
+    const more = `Cookie: ${HIDDEN_SECRET}; b=2\n`;
+    expect(await rewritten("Cookie: s=s3cr3t\n", () => more)).toEqual({ file: more, kept: 0 });
   });
 
   it("writes a text with no mark, and any text for a Sylo of an earlier minor, as a put always did", async () => {

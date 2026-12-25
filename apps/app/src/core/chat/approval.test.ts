@@ -36,6 +36,19 @@ describe("an approval card's words", () => {
     });
   });
 
+  it("take a send for a message to a contact by what it goes through, never by how the name reads, and never as an email to edit", () => {
+    for (const name of ["Jack", "boss@work.com"]) {
+      const words = approvalWords({ ...BASE, connection: "contact-rec-1", kind: "send", to: [name], text: "I land at 6." });
+      expect(words).toMatchObject({ ask: "send a message", contact: name, rows: [{ label: "To", value: name }], body: "I land at 6." });
+      expect(words).not.toHaveProperty("email");
+    }
+    for (const over of [{ to: ["Jack"] }, { to: ["jack@example.com"] }, { to: ["Jack"], connection: "test" }]) {
+      const other = approvalWords({ ...BASE, kind: "send", text: "I land at 6.", ...over });
+      expect(other).not.toHaveProperty("contact");
+      expect(other).toHaveProperty("email");
+    }
+  });
+
   describe("an attached file's name, which comes from the signed request", () => {
     const send = (attachment: Record<string, unknown>) => {
       const words = approvalWords({ ...BASE, kind: "send", to: ["ana@example.com"], text: "Hi", attachments: [attachment] } as never);

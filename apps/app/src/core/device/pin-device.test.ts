@@ -1,15 +1,16 @@
 // A phone's part in the contact pins (people spec, rule 35; crypto objects spec, rules 349 and 350), against the real crypto core: the pin it
 // signs with its background key passes the core's own `verify_contact_pin` against the account's chain, for the contact and the statement the
 // check gave. The contact's line and card are a native instance's to make (crypto/wasm/README.md), so the core's check of them,
-// `verify_person`, is stood in for, and what is checked is what this device asks of it: where the walk starts, that no handoff is followed,
-// and that an `ahead` pin is signed at that statement or not at all.
-import { BundleChain, SyloCrypto } from "@sylo/crypto";
+// `verify_person`, is stood in for, and what is checked is what this device asks of it: where the walk starts, when a handoff is followed,
+// and that an `ahead` pin is signed at that statement or not at all. ./pin-handoff.test.ts walks real lines with real handoffs.
+import { SyloCrypto } from "@sylo/crypto";
 import { loadModule } from "@sylo/crypto/node";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PEERS_CORE } from "../people/peers-core.ts";
 import { memoryStore } from "../platform/device-store.ts";
 import { AppDevice } from "./app-device.ts";
 import { fakeKeys } from "./test-keys.ts";
+import { rotateOwn } from "./test-rotated.ts";
 
 const NOW = Date.UTC(2026, 11, 16, 12, 0, 0);
 const cachedModule = await loadModule();
@@ -74,7 +75,7 @@ describe("signing a contact pin", () => {
     const verify = checksTo(4);
     const signed = held.ok ? device.signContactPin({ contact: CONTACT, line: LINE, card: CARD, from: held.pin }) : held;
     expect(signed.ok).toBe(true);
-    expect(verify.mock.lastCall?.[0]).toMatchObject({ line: LINE.slice(1), pin: { n: 1, first: FIRST } });
+    expect(verify.mock.lastCall?.[0]).toMatchObject({ line: LINE.slice(1), pin: { n: 1, first: FIRST }, handoffs: true });
     expect(held.ok && signed.ok ? device.checkContactPin(signed.pin, held.pin) : undefined).toMatchObject({ ok: true, n: 4 });
     // and the older one is behind the newer
     expect(held.ok && signed.ok ? device.checkContactPin(held.pin, signed.pin) : undefined).toEqual({ ok: false, code: "stale_pin" });
@@ -99,7 +100,7 @@ describe("signing a contact pin", () => {
     });
   });
 
-  it("a contact that handed on to another identity is moved: nothing is signed until the person confirms it", async () => {
+  it("a contact at first sight with no first id, whose line hands on to another identity, is moved: nothing is signed on the backend's word", async () => {
     const device = await phone();
     checksTo(2, { moved: true });
     expect(device.signContactPin({ contact: CONTACT, line: LINE, card: CARD, from: undefined })).toEqual({ ok: false, code: "moved" });
@@ -126,10 +127,7 @@ describe("signing a contact pin", () => {
 });
 
 describe("after a rotation of the account's own (rule 349)", () => {
-  /**
-   * A phone that signed `old` before its account rotated: its chain grows by one head, which the core's reading of the chain is made to call a
-   * rotation, and the pin then reads as stale against the chain as it is now. Checked against the heads before that one, the real core's check runs.
-   */
+  /** A phone that signed `old` before its account rotated (./test-rotated.ts). */
   async function rotated() {
     const device = await phone();
     checksTo(3);
@@ -137,22 +135,7 @@ describe("after a rotation of the account's own (rule 349)", () => {
     if (!old.ok) {
       throw new Error(old.code);
     }
-    const before = device.devices().heads();
-    const added = device.headAddingEpoch("logins");
-    if (added === undefined || !(await device.adoptChain([...before, added.head]))) {
-      throw new Error("no head to grow the chain by");
-    }
-    const lastSeq = before.length;
-    const realState = BundleChain.prototype.state;
-    vi.spyOn(BundleChain.prototype, "state").mockImplementation(function (this: BundleChain) {
-      const state = realState.call(this);
-      return { ...state, kinds: state.kinds.map((kind, at) => (at === lastSeq ? "rotation" : kind)) };
-    });
-    const realVerify = BundleChain.prototype.verifyContactPin;
-    const prefix = vi.fn((chain: BundleChain, input: Parameters<BundleChain["verifyContactPin"]>[0]) => realVerify.call(chain, input));
-    vi.spyOn(BundleChain.prototype, "verifyContactPin").mockImplementation(function (this: BundleChain, input) {
-      return this.last().seq === lastSeq ? { ok: false, code: "stale_pin" } : prefix(this, input);
-    });
+    const prefix = await rotateOwn(device);
     return { device, old: old.pin, prefix };
   }
 
@@ -164,6 +147,21 @@ describe("after a rotation of the account's own (rule 349)", () => {
     expect(prefix).toHaveBeenCalledOnce();
     expect(prefix.mock.calls[0]?.[0].last().seq).toBe(device.devices().heads().length - 2);
     expect(verify.mock.lastCall?.[0]).toMatchObject({ line: LINE.slice(3), pin: { n: 3, first: FIRST } });
+  });
+
+  it("says of a pin where it stands, for its own contact alone, and whether a walk may start there", async () => {
+    const { device, old } = await rotated();
+    const pins = device.pinsDevice();
+    const place = { first: FIRST, n: 3, line: new Uint8Array(32).fill(3), rotations: 0, epoch: 1, at: NOW };
+    expect(pins?.pinPlace(CONTACT, old)).toEqual(place);
+    expect(pins?.pinPlace(FIRST, old)).toBeUndefined();
+    expect(pins?.pinPlace(CONTACT, Uint8Array.of(1, 2, 3))).toBeUndefined();
+    expect(pins?.isPinStart(CONTACT, old)).toBe(true);
+    // its last byte is the count of lock-outs: where a pin stands is only what it says, and whether it counts is the core's check
+    const forged = old.slice();
+    forged[forged.length - 1] = 1;
+    expect(pins?.pinPlace(CONTACT, forged)).toEqual({ ...place, rotations: 1 });
+    expect(pins?.isPinStart(CONTACT, forged)).toBe(false);
   });
 
   it("a stale pin whose signature doesn't hold (forged under this device's name) is no start", async () => {

@@ -201,19 +201,19 @@ export async function changeEach(device: RecordsDevice, routes: RecordRoutes, ch
 // The bodies' shapes. Each parser takes what a record says and gives it typed, or undefined: a record of a later build's shape that this
 // one doesn't read is left out, never half read.
 
-function member(value: unknown, name: string): unknown {
+export function member(value: unknown, name: string): unknown {
   return typeof value === "object" && value !== null ? Reflect.get(value, name) : undefined;
 }
 
-function sizedText(value: unknown, bytes: number): string | undefined {
+export function sizedText(value: unknown, bytes: number): string | undefined {
   return typeof value === "string" && decodeBase64url(value)?.length === bytes ? value : undefined;
 }
 
-function count(value: unknown): number | undefined {
+export function count(value: unknown): number | undefined {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 }
 
-function face(value: unknown): CardFace | undefined {
+export function face(value: unknown): CardFace | undefined {
   const name = member(value, "name");
   const creature = member(value, "creature");
   const birthday = member(value, "birthday");

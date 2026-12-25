@@ -6,6 +6,8 @@ import type { ContactCard, ContactPhoto } from "@sylo/crypto";
 import { encodeBase64url } from "@sylo/protocol/base64url";
 import type { DeviceStore } from "../platform/device-store.ts";
 import type { PeopleAnswer } from "./backend.ts";
+import type { FurthestPins } from "./furthest-pins.ts";
+import type { JoinedLinks } from "./joined-links.ts";
 import type { RecordRoutes } from "./link-records.ts";
 import type { LinkRoutes, ServedPerson } from "./links-backend.ts";
 import type { Outbox } from "./outbox.ts";
@@ -85,6 +87,9 @@ export interface RecordsReader {
   openRecord(scope: string, ctx: Readonly<Record<string, string | number>>, envelope: Uint8Array): Uint8Array | undefined;
 }
 
+/** The pins the person's Sylo holds of their contacts, by account (b64u), as its list was just read. */
+export type HeldPins = ReadonlyMap<string, Uint8Array>;
+
 /** Where this device is: a phone links; a desktop app removes and blocks; a web device changes nothing (rule 51). */
 export type PeoplePlace = "phone" | "desktop" | "web";
 
@@ -106,8 +111,14 @@ export interface LinksContext {
   person(account: Uint8Array): Promise<({ readonly ok: true } & ServedPerson) | { readonly ok: false; readonly code: string }>;
   /** What the person's Sylo and records still owe after a removal, kept until they can be reached (./outbox.ts). */
   readonly outbox: Outbox;
+  /** The pins the person's Sylo holds; undefined while its list can't be read. No link's pin is signed without them (./furthest-pins.ts). */
+  heldPins(): Promise<HeldPins | undefined>;
   /** What this device keeps for itself: where the card reads got to, the redemption reads' time, a stop under way. */
   readonly store: DeviceStore;
+  /** The furthest pin this device met of each contact, the same one the pin keeper goes by (./furthest-pins.ts). */
+  readonly furthest: Pick<FurthestPins, "toLink" | "signed">;
+  /** The links this phone joined while the Sylo's list couldn't be read, kept in its own storage alone (./joined-links.ts): no other device finishes them. */
+  readonly joined: Pick<JoinedLinks, "of" | "keep" | "drop">;
   /** Where this device keeps its contacts' photo boxes (./photo-boxes.ts); undefined where the build shows no photos. */
   readonly photos?: PhotoPlace;
   /** This build's link host; undefined where the build makes no invite link. */

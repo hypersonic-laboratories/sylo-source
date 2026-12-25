@@ -104,6 +104,8 @@ vi.mock("expo-image", () => ({ Image: () => null }));
 vi.mock("@/features/onboarding/connect/logos", () => ({ logoOf: () => undefined }));
 vi.mock("./brief-art", () => ({ KIND_ART: {} }));
 vi.mock("expo-symbols", () => ({ SymbolView: () => null }));
+// the permission card opens the phone's settings through the app's own id
+vi.mock("expo-application", () => ({ applicationId: "im.sylo.app" }));
 
 import { colors as tokens } from "../../../design/tokens.ts";
 import { SyloParts } from "../SyloParts.tsx";

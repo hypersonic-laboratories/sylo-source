@@ -378,9 +378,14 @@ type MessageAction = {
   run: () => void;
 };
 
-/** Replying: the composer shows the message you're answering, and your next message goes out quoting it. The menu's Reply and the swipe. */
-export function replyTo(message: Pick<HeldMessage, "id" | "serverId" | "who" | "text" | "quoteAs">, thread?: MessageThread): void {
-  const input = replyInput(message);
+/**
+ * Replying: the composer shows the message you're answering, and your next message goes out quoting it. The menu's Reply and the swipe. With words
+ * `selected` in it (Select's Reply, the pointer's row over a selection), those are what it quotes, in a thread that takes such a reply (./store.ts
+ * `selectReply`).
+ */
+export function replyTo(message: Pick<HeldMessage, "id" | "serverId" | "who" | "text" | "quoteAs">, thread?: MessageThread, selected = ""): void {
+  const takesPart = thread === undefined || thread.store.getState().selectReply !== undefined;
+  const input = replyInput(message, takesPart ? selected : "");
   if (input === null) return;
   setReference(input, thread?.reference());
   // the composer takes focus, as Ask does from another tab
@@ -408,7 +413,10 @@ export function messageActions(message: Omit<HeldMessage, "frame"> & { frame?: H
       key: "select",
       label: t`Select`,
       icon: sym("selection.pin.in.out", "select_all"),
-      run: () => (thread?.store ?? (useChat as unknown as ThreadStore)).getState().setSelecting(message.id, message.at, message.frame ?? null),
+      run: () =>
+        (thread?.store ?? (useChat as unknown as ThreadStore))
+          .getState()
+          .setSelecting(message.id, message.at, message.frame ?? null, (selected) => replyTo(message, thread, selected)),
     },
     { key: "share", label: t`Share`, icon: sym("square.and.arrow.up", "share"), inClick: true, run: () => void share(words) },
     ...(message.who === "sylo" && message.reportable && (thread?.can.report ?? true)

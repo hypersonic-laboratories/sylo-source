@@ -17,7 +17,7 @@ import type { JournalFrame, ServerFrame } from "@sylo/protocol/client/frames";
 import { clampJournalText, JOURNAL_RETENTION_DAYS, type JournalEntry, type JournalKind, MAX_JOURNAL_ENTRY_TEXT } from "@sylo/protocol/client/journal";
 import { isTaskEmoji } from "@sylo/protocol/client/task-emoji";
 import type { EdgeRunStore } from "./ended-runs.ts";
-import { approvalDraft, type CardEnd, connectionDraft, connectorDraft, runWords, skipReason, transcendedDraft } from "./journal-actions.ts";
+import { approvalDraft, type CardEnd, connectionDraft, connectorDraft, runWords, type SettledCard, skipReason, transcendedDraft } from "./journal-actions.ts";
 import { JournalSummarizer } from "./journal-summarizer.ts";
 import { type Log, logEvent } from "./log.ts";
 import type { LabelModel } from "./note-labels.ts";
@@ -249,7 +249,7 @@ export class JournalDesk {
    * A card left `open` (rule 315): its entry comes from the action object the person approved, once the state changed, never from a model's
    * words. An action carried out `done` also writes its connector entry (rule 316), which a failed or interrupted one never does.
    */
-  cardSettled(card: { readonly cardId: string; readonly thread: string | undefined }, end: CardEnd, action: ApprovedAction): void {
+  cardSettled(card: SettledCard, end: CardEnd, action: ApprovedAction): void {
     this.write(approvalDraft(card, end, action));
     if (end.state === "approved" && end.outcome === "done") {
       const at = this.#host.now();

@@ -83,6 +83,8 @@ export type Ask = {
   /** Where it acts, under the title: the account it goes through, or a service. */
   surface?: string;
   site?: SiteRef;
+  /** The contact a message goes to, drawn at the head as the People screens draw them, in the glyph's place. */
+  person?: { name?: string; account: string; photo?: string };
   /** One line of why, when there is one. */
   reason?: string;
   rows: readonly AskRow[];
@@ -90,6 +92,8 @@ export type Ask = {
   detail?: string;
   /** The detail is a command or a tool's input the yes runs: shown whole, in mono, never folded behind "Show all" (a long line past the fold could hold the part that matters). */
   wholeDetail?: boolean;
+  /** The detail is shown to its end, with no "Show all": the words a contact will read are the ones the yes sends. */
+  unfolded?: boolean;
   /** How long the ask stands, as a sentence. */
   until?: string;
   /** Why an answer didn't go through, or why there is none to give here. */

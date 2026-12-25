@@ -21,6 +21,7 @@ import { Text } from "@/ui";
 
 import { SyloSelect } from "../../../modules/sylo-select";
 import { argbOf, indexAtPoint, type LaidLine, pointNow, type TextRange, wordRangeAt } from "./select-start";
+import { offerSelected } from "./selected-words";
 import { useThread, useThreadStore } from "./thread-scope";
 
 const BODY = typeStyle("body");
@@ -114,10 +115,15 @@ function FieldWords({ text, at, ink, highlight }: { text: string; at: Point | nu
   const [lines, setLines] = useState<readonly LaidLine[] | null>(null);
   const [frame, setFrame] = useState<Point | null>(null);
   const [range, setRange] = useState<TextRange | null>(null);
+  // where the handles are now: a ref, since writing the field's own selection back to it would move them under the finger
+  const selected = useRef<TextRange>({ start: 0, end: 0 });
   useEffect(() => {
     if (!at || !lines || !frame) return;
-    setRange(wordRangeAt(text, indexAtPoint(lines, at.x - frame.x, at.y - frame.y)));
+    const held = wordRangeAt(text, indexAtPoint(lines, at.x - frame.x, at.y - frame.y));
+    selected.current = held;
+    setRange(held);
   }, [at, lines, frame, text]);
+  useEffect(() => offerSelected(() => text.slice(selected.current.start, selected.current.end)), [text]);
   const measure = (_e?: LayoutChangeEvent) => box.current?.measureInWindow((x, y) => setFrame({ x, y }));
   return (
     <View ref={box} collapsable={false} onLayout={measure}>
@@ -138,6 +144,9 @@ function FieldWords({ text, at, ink, highlight }: { text: string; at: Point | nu
         multiline
         scrollEnabled={false}
         selection={range ?? undefined}
+        onSelectionChange={(e) => {
+          selected.current = e.nativeEvent.selection;
+        }}
         selectionColor={highlight}
         maxFontSizeMultiplier={BODY.maxFontSizeMultiplier}
         accessibilityLabel={text}

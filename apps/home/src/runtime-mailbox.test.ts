@@ -48,6 +48,19 @@ describe("items the runtime can't open for its activation", () => {
     await until(() => home.logs().some((line) => line.event === "keys.dropped" && line.reason === "one_turn"), 20_000, "the one turn's keys dropped");
   }, 40_000);
 
+  it("takes an item that says which words of a message it answers", async () => {
+    const { relay, world } = home;
+    const replyTo = { messageId: "msg-1", quote: "for 8", selected: "for 8" };
+    const item = world.mailboxItem(relay.ticket ?? new Uint8Array(), "part-1", "> for 8\n\nmake it 9", { send: { replyTo } });
+    relay.send({ type: "mailbox_item", clientMessageId: "part-1", at: Date.now(), ...item });
+    expect(await ackOf("part-1")).toEqual({ v: 1, type: "mailbox_ack", clientMessageId: "part-1" });
+    await until(
+      () => home.logs().filter((line) => line.event === "keys.dropped" && line.reason === "one_turn").length > 1,
+      20_000,
+      "the one turn's keys dropped",
+    );
+  }, 40_000);
+
   it("holds an item sent aside until a device's session stores it", async () => {
     const { relay, world } = home;
     const ticket = relay.ticket ?? new Uint8Array();

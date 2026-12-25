@@ -141,6 +141,11 @@
       "types": "./dist/box/scope.d.ts",
       "default": "./dist/box/scope.js"
     },
+    "./box/secret-parts": {
+      "@sylo/source": "./src/box/secret-parts.ts",
+      "types": "./dist/box/secret-parts.d.ts",
+      "default": "./dist/box/secret-parts.js"
+    },
     "./box/sign-in-words": {
       "@sylo/source": "./src/box/sign-in-words.ts",
       "types": "./dist/box/sign-in-words.d.ts",

@@ -22,6 +22,8 @@ import { chrome, measure, node, REQUIRE, shoot } from "../../ui/headlessChrome.t
 
 const scaling = vi.hoisted(() => ({ scale: 1, dark: false, width: 390 }));
 
+// the computer's name comes from the chat's device list, as the chat names it
+vi.mock("@/features/chat/use-home-chat", () => ({ useComputerName: () => "your computer" }));
 vi.mock("@/session/session", () => ({ useSession: () => undefined }));
 vi.mock("@/state/onboarding", () => ({ useOnboarding: () => "hedgehog", usePersonName: () => undefined }));
 vi.mock("@/features/settings/details/store", () => ({ useDetails: () => undefined }));

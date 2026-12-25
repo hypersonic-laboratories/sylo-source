@@ -52,6 +52,7 @@ import {
 } from "@sylo/loop/routine-defaults";
 import {
   composeLook,
+  EMPTY_RAISED,
   type HeadsUpDecided,
   localNow,
   markAnswered,
@@ -422,8 +423,13 @@ export interface RoutineRunsHost {
   wakeAt(at: number): void;
   now(): number;
   newId(): string;
-  /** A routine's run ended, done, failed or stopped: not one its slice cut off, which carries on. */
-  ended?(runId: string): void;
+  /** A routine's run ended, done, failed or stopped: not one its slice cut off, which carries on. `startedClean`: what `startedClean` said of it while it went. */
+  ended?(runId: string, startedClean: boolean): void;
+  /**
+   * Whether the messages `seqs`, which a run is about to be told (`#seed`), hold nothing that a message to a contact counts as outside words (the commands spec, rule
+   * 280): the run keeps the answer (`Run.cleanStart`), and nothing else reads it. A run is not known to have started clean when absent.
+   */
+  seedClean?(seqs: readonly number[]): Promise<boolean>;
   /**
    * The sticker desk, told of a run that ended `done` (never failed or stopped). It queues, and never fails or holds up the run; told while
    * the person holds no session, it waits for their next one.
@@ -1254,7 +1260,7 @@ export class RoutineRuns {
       return;
     }
     if (serving.runId !== undefined) {
-      host.ended?.(serving.runId);
+      host.ended?.(serving.runId, report.cleanStart === true);
     }
     this.#log("routine.ran", {
       ended: report.ended,
@@ -1311,6 +1317,11 @@ export class RoutineRuns {
     return this.#servedApps.get(routine);
   }
 
+  /** Whether the run `runId` is going and was told nothing at its start that a message to a contact counts as outside words (`seedClean`). */
+  startedClean(runId: string): boolean {
+    return this.#serving?.runs?.startedClean(runId) === true;
+  }
+
   /** The run this occurrence started, or the one a slice or a restart cut off, which carries on; a new one is told what its routine said lately (`#seed`). */
   async #begin(
     runs: Runs<SyloContext>,
@@ -1325,10 +1336,14 @@ export class RoutineRuns {
       return live[0]?.runId;
     }
     this.#reserve(waiting, (look ? LOOK_RUN_LIMITS : ROUTINE_RUN_LIMITS).maxCostUsd);
-    const brief = `${words.instructions}\n\n${await this.#seed(waiting.routine, zone, look || slot !== undefined, slot)}`;
+    const seed = await this.#seed(waiting.routine, zone, look || slot !== undefined, slot);
+    const brief = `${words.instructions}\n\n${seed.text}`;
+    const clean = (await this.#host.seedClean?.(seed.seqs).catch(() => false)) === true;
     // The routine's firing is the work's source (client protocol, rule 1029): your Sylo started it on the person's signed schedule.
     const source = routineSource(waiting.routine);
-    const started = await runs.conversation({ source: () => source }).start({ title: words.title, brief }, new AbortController().signal, undefined);
+    const started = await runs
+      .conversation({ source: () => source, cleanStart: () => clean })
+      .start({ title: words.title, brief }, new AbortController().signal, undefined);
     return started.id;
   }
 
@@ -1610,9 +1625,10 @@ export class RoutineRuns {
 
   /**
    * What a run is told besides its words: its routine's own last eight messages in the main thread and what the person said back to them, and, for a look
-   * routine, what the others told them today (`routineSeed`). Nothing else the main thread holds. A message that can't be opened is left out.
+   * routine, what the others told them today (`routineSeed`). Nothing else the main thread holds. A message that can't be opened is left out. `seqs`: every message
+   * any of it is from, those that raised what the ledger tells it among them.
    */
-  async #seed(routine: string, zone: string, look: boolean, held?: DefaultSlot): Promise<string> {
+  async #seed(routine: string, zone: string, look: boolean, held?: DefaultSlot): Promise<{ readonly text: string; readonly seqs: readonly number[] }> {
     const now = this.#host.now();
     const own = await routineMessages(withoutPaymentNumbers(this.#host.store.transcript), saidOf(this.#host.storage.kv.get(`${SAID_PREFIX}${routine}`))).catch(
       () => [],
@@ -1624,8 +1640,9 @@ export class RoutineRuns {
     const place = look && isPageSlot(slot) ? this.#host.place?.() : undefined;
     // how its page is drawn is Sylo's to say each run, not part of the words the person reads and changes
     const others = look ? await this.#othersToday(routine, zone, now) : [];
-    const ledger = this.#raised();
-    const raised = look ? raisedBlock(await this.#answered(ledger), zone, now, RAISED_TOKENS) : undefined;
+    const ledger = look ? await this.#answered(this.#raised()) : EMPTY_RAISED;
+    const raised = look ? raisedBlock(ledger, zone, now, RAISED_TOKENS) : undefined;
+    const seqs = [...new Set([...[...own, ...others].flatMap(({ seq }) => seq ?? []), ...ledger.items.flatMap((item) => item.seqs)])];
     const seed = routineSeed(
       own,
       others,
@@ -1638,7 +1655,7 @@ export class RoutineRuns {
     );
     // A new date's first page: the date is the routine's own day, never the model's, and the last page may be minutes old in another zone.
     const today = localNow(now, zone).date;
-    return plan && ledger.paged !== today ? `${seed}\n\n${firstPlanLine(today)}` : seed;
+    return { text: plan && ledger.paged !== today ? `${seed}\n\n${firstPlanLine(today)}` : seed, seqs };
   }
 
   /** The forecast for the brief of `look` (`briefForecast`). Never throws. */
@@ -1838,7 +1855,7 @@ export class RoutineRuns {
       const kept = await this.#host.store.transcript.bySeqs(saidOf(value).slice(-OTHERS_EACH)).catch(() => []);
       for (const message of kept) {
         if (message.from === "sylo" && message.thread === undefined && localDay(message.at, zone).date === today) {
-          found.push({ from: "sylo", text: message.text, at: message.at });
+          found.push({ from: "sylo", text: message.text, at: message.at, seq: message.seq });
         }
       }
     }

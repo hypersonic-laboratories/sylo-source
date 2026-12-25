@@ -12,7 +12,8 @@ import { t } from "@lingui/core/macro";
 import type { UiPermission } from "@sylo/protocol/client/ui";
 import { SymbolView, type SymbolViewProps } from "expo-symbols";
 import { useState } from "react";
-import { Linking, Platform, StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
+import { openNotificationSettings } from "@/core/notifications/open-settings";
 import { rowPress } from "@/core/notifications/settings-row";
 import { useNotifications } from "@/core/notifications/use-notifications";
 import { useTheme } from "@/design";
@@ -43,7 +44,7 @@ function useNotificationAccess(): Access {
     on: core !== undefined && snapshot.permission === "granted",
     turnOn: async () => {
       if (press === "ask") await core?.ask();
-      else if (press === "settings") await Linking.openSettings();
+      else if (press === "settings") await openNotificationSettings();
     },
   };
 }

@@ -254,6 +254,7 @@ import {
   type RemoteSetupFrame,
   type RemoteSetupResultFrame,
   type RemoteStartFrame,
+  type ReplyTo,
   type ReviseFrame,
   type ReviseResultFrame,
   ROUTINE_SET_MINOR,
@@ -1783,7 +1784,7 @@ export interface SessionOptions {
 export interface Where {
   readonly thread?: string;
   /** The message a `send` answers (rule 640); left off a connection below `REPLY_MINOR`, whose server reads the quote lines of the words alone. */
-  readonly replyTo?: { readonly messageId: string; readonly quote: string };
+  readonly replyTo?: ReplyTo;
   /**
    * The message of your Sylo's whose quick reply this `send` is a tap on (rule 269), its `messageId`: the words are the reply's label. Left off a connection below
    * `TAPPED_MINOR`, whose server tells a tap from typed words by the labels it offered (the commands spec, rule 169).
@@ -1805,9 +1806,16 @@ function startedIn(frame: { readonly turn?: string | undefined; readonly opener?
   return { ...(frame.turn === undefined ? {} : { turn: frame.turn }), ...(frame.opener === undefined ? {} : { opener: frame.opener }) };
 }
 
-function replyingTo(where: Where): { readonly replyTo?: { readonly messageId: string; readonly quote: string } } {
-  return where.replyTo === undefined ? {} : { replyTo: { messageId: where.replyTo.messageId, quote: where.replyTo.quote } };
+function replyingTo(where: Where): { readonly replyTo?: ReplyTo } {
+  if (where.replyTo === undefined) {
+    return {};
+  }
+  const { messageId, quote, selected } = where.replyTo;
+  return { replyTo: { messageId, quote, ...(selected === undefined ? {} : { selected }) } };
 }
+
+/** A reply as a server that did not say `reply_selection` takes it (rule 642): to the message whose quote is the words selected. */
+export const withoutSelected = ({ selected: _, ...replyTo }: ReplyTo): ReplyTo => replyTo;
 
 function tappedOn(where: Where): { readonly tapped?: string } {
   return where.tapped === undefined ? {} : { tapped: where.tapped };
@@ -9847,8 +9855,9 @@ export class ChatSession {
   }
 
   /**
-   * A person's frame as the open connection takes it: below `REPLY_MINOR` a send leaves out the message it answers, which its quote lines still say, and below
-   * `TAPPED_MINOR` the message whose quick reply it taps, which its server tells by the labels it offered.
+   * A person's frame as the open connection takes it: below `REPLY_MINOR` a send leaves out the message it answers, which its quote lines still say, without
+   * `reply_selection` the words selected in it, which leaves a reply to the whole message, and below `TAPPED_MINOR` the message whose quick reply it taps, which
+   * its server tells by the labels it offered.
    */
   #fitted(frame: PersonFrame): PersonFrame {
     if (frame.type !== "send") {
@@ -9857,7 +9866,7 @@ export class ChatSession {
     const { replyTo, tapped, ...rest } = frame;
     return {
       ...rest,
-      ...(replyTo === undefined || this.#minor < REPLY_MINOR ? {} : { replyTo }),
+      ...(replyTo === undefined || this.#minor < REPLY_MINOR ? {} : { replyTo: speaks(this.speech, "reply_selection") ? replyTo : withoutSelected(replyTo) }),
       ...(tapped === undefined || this.#minor < TAPPED_MINOR ? {} : { tapped }),
     };
   }

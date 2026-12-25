@@ -15,6 +15,7 @@ import { headAt, newestHead } from "./chain.ts";
 import type { ChainCache, ChainCounts, StoredChain } from "./chains.ts";
 import { wasDeleted } from "./deletion.ts";
 import { removeDevices } from "./devices.ts";
+import { endUnusedInvites, holdUnusedInvites, unusedInvitesHeld } from "./invites.ts";
 import { type CardOutcome, checkHeadLine, markRotated, storeHeadLine, takeCard } from "./person-record.ts";
 import type { RouteHandler } from "./pipeline.ts";
 import { pruneWraps } from "./scope-wraps.ts";
@@ -79,6 +80,11 @@ export const PLAIN_MAX_KEYS = 240;
 export const PLAIN_MAX_SCOPES = 240;
 export const DEVICE_PLACES = 16;
 
+/** What `storeHead` answers when its transaction must start again: an unused invite it must end isn't held in rule 234's order. */
+const AGAIN = "again";
+/** How many times a head's transaction starts again for an invite stored meanwhile before the request fails, and the device posts it again. */
+const MOST_TRIES = 8;
+
 /**
  * `post_bundle_head` (rule 22). The user's row is locked for the whole check, so two devices posting at once are taken one after the other: the
  * second finds the first's head and gets `head_conflict`, or its own head again if it sent the same one. A refusal changes nothing but the
@@ -93,23 +99,42 @@ export function postBundleHead(pool: pg.Pool, core: Core, chains: ChainCache): R
       return refusal("bundle_refused", decoded.code);
     }
     const posted: Posted = { userId: user.id, decoded, ...sent, signedIn: identity, now, session: session?.id ?? null, registered: registrationOf(session) };
-    const client = await pool.connect();
-    try {
-      await client.query("BEGIN");
-      const stored = await storeHead(client, { core, chains, holds }, posted);
-      await client.query(stored.answer.status === 200 || stored.keep ? "COMMIT" : "ROLLBACK");
-      return stored.answer;
-    } catch (error) {
-      await client.query("ROLLBACK").catch(() => undefined);
-      // Rule 22's last step: the account id is another user's. The unique index decides it, so two users posting one genesis at once can't both win.
-      if (error instanceof Error && Reflect.get(error, "code") === UNIQUE_VIOLATION && Reflect.get(error, "constraint") === ACCOUNT_INDEX) {
-        return refusal("account_taken");
+    for (let tries = 1; ; tries += 1) {
+      const answer = await storeOnce(pool, { core, chains, holds }, posted);
+      if (answer !== AGAIN) {
+        return answer;
       }
-      throw error;
-    } finally {
-      client.release();
+      // An invite was stored between the hold of the unused invites and the user's row (`holdUnusedInvites`): nothing was done, so the
+      // transaction starts again and holds it with the rest. Each time costs an invite of the user's, of which a UTC day makes 30.
+      if (tries >= MOST_TRIES) {
+        throw new Error("a head with !rotate found an unused invite it didn't hold, try after try");
+      }
     }
   };
+}
+
+/** One transaction of `post_bundle_head`: the answer, or `AGAIN` when it rolled back to start again. */
+async function storeOnce(pool: pg.Pool, checkers: Checkers, posted: Posted): Promise<Answer | typeof AGAIN> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const stored = await storeHead(client, checkers, posted);
+    if (stored === AGAIN) {
+      await client.query("ROLLBACK");
+      return AGAIN;
+    }
+    await client.query(stored.answer.status === 200 || stored.keep ? "COMMIT" : "ROLLBACK");
+    return stored.answer;
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    // Rule 22's last step: the account id is another user's. The unique index decides it, so two users posting one genesis at once can't both win.
+    if (error instanceof Error && Reflect.get(error, "code") === UNIQUE_VIOLATION && Reflect.get(error, "constraint") === ACCOUNT_INDEX) {
+      return refusal("account_taken");
+    }
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 // What a request's body carries (rule 22), as the route's schema decoded it: the head, and null for each optional member it left out.
@@ -221,10 +246,16 @@ const userRow = z.strictObject({ account: z.instanceof(Uint8Array).nullable(), c
 const oldestRow = z.strictObject({ oldest: z.int().nullable() });
 const wrapIdRow = z.strictObject({ id: z.instanceof(Uint8Array) });
 
-async function storeHead(client: pg.PoolClient, checkers: Checkers, posted: Posted): Promise<Kept> {
+async function storeHead(client: pg.PoolClient, checkers: Checkers, posted: Posted): Promise<Kept | typeof AGAIN> {
   const { userId, head, decoded, now } = posted;
   const { seq } = decoded;
+  // From change `lockout-ends-invites` (rule 198): a rotation head ends the account's unused invites, so a head that carries `!rotate` holds
+  // their rows first, in rule 234's order (invite rows, then the user's), and never waits on an invite row while it holds the user's.
+  const invites = decoded.rotation ? await holdUnusedInvites(client, userId, now) : undefined;
   const locked = await client.query("SELECT account, chain_held FROM api.users WHERE id = $1 FOR UPDATE", [userId]);
+  if (invites !== undefined && !(await unusedInvitesHeld(client, userId, now, invites))) {
+    return AGAIN;
+  }
   const { account, chain_held: heldUntil } = userRow.parse(locked.rows[0]);
   const stored = await headAt(client, userId, seq);
   if (stored !== undefined && Buffer.from(stored.head).equals(head)) {
@@ -570,9 +601,10 @@ function checkNext(
     if ("status" in early) {
       return early;
     }
-    // Rule 22 from 1.55: a head with no statement changes no trusted set and rotates nothing, so a `line` with it is refused here, before
-    // the chain takes the head, and the held chain stays as the database has it.
-    if (posted.line !== null) {
+    // Rule 22: a head with no device change either moves no trusted set and rotates nothing, so a `line` with it is refused here, before the
+    // chain takes the head, and the held chain stays as the database has it. Whether a device change moves the set only the chain shows
+    // (`checkHeadLine`): a head refused there leaves the held chain one ahead, which its next use opens again (the cache's `with`).
+    if (posted.line !== null && !decoded.change) {
       return refusal("invalid_request");
     }
   }
@@ -630,7 +662,7 @@ async function storeNext(client: pg.PoolClient, checkers: Checkers, posted: Post
 }
 
 // What a stored head does beside its devices and its wrap, in the transaction that stores it: a home head takes every deposit with it, and a
-// rotation head is timed and keeps the posting session's registration (rules 163, 197 and 201).
+// rotation head is timed, keeps the posting session's registration and ends the account's unused invites (rules 163, 197, 198 and 201).
 async function settleStored(
   client: pg.PoolClient,
   posted: Posted,
@@ -647,5 +679,11 @@ async function settleStored(
     await moveRegistration(client, posted, stored.before);
     // Rule 206: from this store on no card of the replaced identity is served.
     await markRotated(client, userId, now);
+    // From change `lockout-ends-invites` (rule 198): every invite neither used nor cancelled ends, since every device of the account could
+    // read its secret, the removed ones too. `storeHead` holds their rows already, as only a head that carries `!rotate` can be a rotation head.
+    if (!posted.decoded.rotation) {
+      throw new Error("a head the chain took as a rotation head carries no !rotate");
+    }
+    await endUnusedInvites(client, userId, now);
   }
 }

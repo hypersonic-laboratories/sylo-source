@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { Contact, ContactItem, ContactRefusal, People, TakenBack } from "../context.ts";
-import { NOW, type Session, session } from "./session.fixture.ts";
+import { recordingApprovals } from "../testing.ts";
+import { COMMAND_LINE, NOW, type Session, session } from "./session.fixture.ts";
 
 const JACK: Contact = { id: "rec-jack", name: "Jack", page: "Jack Miller" };
 const JACQUES: Contact = { id: "rec-jacques", name: "Jacques" };
@@ -19,6 +20,7 @@ function fake(
     readonly items?: readonly ContactItem[] | "locked";
     readonly taken?: TakenBack;
     readonly sends?: boolean;
+    readonly asksFirst?: () => boolean;
   } = {},
 ): Fake {
   const kept: Fake["kept"] = [];
@@ -29,6 +31,8 @@ function fake(
     asked,
     sends: () => parts.sends ?? true,
     contacts: async () => (contacts === "locked" ? undefined : contacts),
+    asksFirst: parts.asksFirst ?? (() => false),
+    refuses: async () => parts.refuses,
     keep: async (item) => {
       if (parts.refuses !== undefined) {
         return { ok: false, code: parts.refuses };
@@ -166,6 +170,81 @@ describe("sylo people tell and ask", () => {
       expect(answer).toContain("unavailable");
       expect(answer).toContain("Sending to a contact's Sylo isn't available yet.");
     }
+  });
+});
+
+describe("sylo people tell and ask from work that has outside content in view", () => {
+  const Pending =
+    "pending approval: Waiting for the person to approve this on their device. Nothing has gone yet: never say it was done or sent until they approve.";
+
+  async function proposes(people: Fake, command: string) {
+    const approvals = recordingApprovals();
+    const run = session({ approvals });
+    Object.assign(run.ctx, { people });
+    for (const action of MANUALS) {
+      await run.run(`sylo help people ${action}`);
+    }
+    return { answer: await run.run(command), proposed: approvals.proposed };
+  }
+
+  test("keep nothing and open a card with the contact and the exact words", async () => {
+    const people = fake({ asksFirst: () => true });
+    for (const [action, text] of [
+      ["tell", "Bring the tent"],
+      ["ask", "When?"],
+    ] as const) {
+      const { answer, proposed } = await proposes(people, `sylo people ${action} --to "jack miller" --text "${text}"`);
+      expect(answer).toBe(Pending);
+      expect(proposed).toEqual([{ namespace: "people", action, kind: "send", card: true, members: { to: ["Jack"], text }, connection: "contact-rec-jack" }]);
+    }
+    expect(people.kept).toEqual([]);
+  });
+
+  test("open a card for a contact with no name yet, and for the longest text there can be", async () => {
+    const people = fake({ asksFirst: () => true, contacts: [{ id: "rec-new" }] });
+    const most = "\u6F22".repeat(19_997);
+    const { proposed } = await proposes(people, `sylo people tell --to rec-new --text "${most}"`);
+    expect(proposed).toMatchObject([{ members: { to: ["Someone with no name yet"], text: most }, connection: "contact-rec-new" }]);
+  });
+
+  test("open no card for what would be refused, or for two contacts that fit", async () => {
+    for (const people of [
+      fake({ asksFirst: () => true, refuses: "contact_changed" }),
+      fake({ asksFirst: () => true, contacts: [JACK, OTHER_JACK] }),
+      fake({ asksFirst: () => true, sends: false }),
+    ]) {
+      const { answer, proposed } = await proposes(people, "sylo people tell --to jack --text Hi");
+      expect(answer).toContain("error");
+      expect(proposed).toEqual([]);
+    }
+  });
+
+  test("open none from clean work, and taking one back never asks", async () => {
+    const clean = await proposes(fake(), "sylo people tell --to jacques --text Hi");
+    expect(clean.answer).toContain("Kept for");
+    expect(clean.proposed).toEqual([]);
+    const back = await proposes(fake({ asksFirst: () => true, taken: { ok: true, left: "before" } }), "sylo people withdraw --id x");
+    expect(back.answer).toBe("Taken back before it went out.");
+    expect(back.proposed).toEqual([]);
+  });
+
+  test("keep, on a yes, the approved words for the approved contact, and say why when it can't", async () => {
+    const carry = (contacts: Fake, command: string) => {
+      const { ctx } = session();
+      Object.assign(ctx, { people: contacts });
+      const action = { kind: "send", members: { to: ["Jack"], text: "Bring  the tent\n" }, connection: "contact-rec-jack", run: "turn-1" } as const;
+      return COMMAND_LINE.carryOut(command, action, { ctx, signal: new AbortController().signal, idempotencyKey: "key" });
+    };
+    const people = fake({ asksFirst: () => true });
+    expect((await carry(people, "people tell")).text).toContain('Kept for "Jack".');
+    await carry(people, "people ask");
+    expect(people.kept).toEqual([
+      { kind: "request", contact: "rec-jack", text: "Bring  the tent\n" },
+      { kind: "ask", contact: "rec-jack", text: "Bring  the tent\n" },
+    ]);
+    const gone = fake({ refuses: "no_contact" });
+    expect(await carry(gone, "people tell")).toMatchObject({ error: "not_found" });
+    expect(gone.kept).toEqual([]);
   });
 });
 

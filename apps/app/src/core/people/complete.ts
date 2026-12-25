@@ -12,10 +12,12 @@ import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import { appLog } from "../diagnostics/app-log.ts";
 import { claimCard, forgetUnclaimed, publishCard, syncCards } from "./cards.ts";
 import { contactOf, NOT_THEM_MS, readContacts } from "./contact-store.ts";
+import { OLD_LINK } from "./furthest-pins.ts";
 import { keepLink, type LinkToKeep } from "./keep-link.ts";
-import { isCheckRefusal, isStopping, type LinksContext, type LinksDevice } from "./link-context.ts";
+import { type HeldPins, type InviteParts, isCheckRefusal, isStopping, type LinksContext, type LinksDevice } from "./link-context.ts";
 import { type CardFace, type ContactBody, changeRecords, INVITE_KIND, type InviteBody, type Kept, parseInvite, readKind } from "./link-records.ts";
 import type { ListedInvite } from "./links-backend.ts";
+import { mayRead, noteWait } from "./person-reads.ts";
 import { type Notice, removeHere } from "./removal.ts";
 
 /** How often the inviter's phone reads its invites while the contacts list is on screen (rule 51.2). */
@@ -25,14 +27,20 @@ export const COMPLETE_EVERY_MS = 30_000;
 export interface Completed {
   readonly linked: number;
   readonly notices: readonly Notice[];
+  /** Whether a link waits for the person's Sylo alone. */
+  readonly asleep: boolean;
+  /** Whether the invites, their records or the blocks couldn't be read: then nobody knows whether a link waits, and what was known of it stands. */
+  readonly unread?: true;
 }
 
-const NOTHING: Completed = Object.freeze({ linked: 0, notices: [] });
+const NOTHING: Completed = Object.freeze({ linked: 0, notices: [], asleep: false });
+const UNREAD: Completed = Object.freeze({ linked: 0, notices: [], asleep: false, unread: true });
 
-/** How often one redeemer's record is read at most while its redemption waits: four times an hour. */
-export const PERSON_READ_EVERY_MS = 900_000;
-
-type Outcome = "linked" | "removed" | "unchecked" | "wait";
+/**
+ * What became of a redemption. `old`: it links nobody, since the person made the invite before a pin of a later line of the contact's was signed (rule 51.3).
+ * `asleep`: it passed what can be checked without the person's Sylo, whose list can't be read now: it goes on once that can be, whenever that is.
+ */
+type Outcome = "linked" | "removed" | "unchecked" | "old" | "wait" | "asleep";
 
 /** Reads the person's invites and completes each new redemption; a phone's alone, and nothing while a stop of all sharing is under way. */
 export async function completeLinks(ctx: LinksContext): Promise<Completed> {
@@ -45,7 +53,7 @@ export async function completeLinks(ctx: LinksContext): Promise<Completed> {
   }
   const [listed, records] = await Promise.all([ctx.routes.listInvites(), readKind(device, ctx.records, INVITE_KIND, parseInvite)]);
   if (!listed.ok || !records.ok) {
-    return NOTHING;
+    return UNREAD;
   }
   await prune(ctx, listed.value, records.value);
   const byId = new Map(records.value.map((record) => [record.id, record]));
@@ -62,12 +70,21 @@ export async function completeLinks(ctx: LinksContext): Promise<Completed> {
   const blocks = await ctx.blocks.listBlocks();
   if (!blocks.ok) {
     // nothing is linked on a guess about whom the person blocked
-    return NOTHING;
+    return UNREAD;
   }
   const blocked = new Set(blocks.value.map((block) => block.account));
   // the boxes the redeemers' redemptions stored for this account, read before their records exist here
   await syncCards(ctx);
-  return passOver(ctx, device, todo, byId, blocked, newestOf(listed.value));
+  return passOver(ctx, device, { todo, byId, blocked, newest: newestOf(listed.value), held: await ctx.heldPins() });
+}
+
+/** What a pass goes by: the redemptions to complete, the person's invites, whom they blocked, and the pins their Sylo holds, where that could be read. */
+interface Pass {
+  readonly todo: readonly ListedInvite[];
+  readonly byId: ReadonlyMap<string, Kept<InviteBody>>;
+  readonly blocked: ReadonlySet<string>;
+  readonly newest: ReadonlyMap<string, number>;
+  readonly held: HeldPins | undefined;
 }
 
 /** The newest redemption not undone of each redeemer: an older one of theirs is no link of its own (rule 51.3). */
@@ -81,74 +98,36 @@ function newestOf(listed: readonly ListedInvite[]): ReadonlyMap<string, number> 
   return newest;
 }
 
-async function passOver(
-  ctx: LinksContext,
-  device: LinksDevice,
-  todo: readonly ListedInvite[],
-  byId: ReadonlyMap<string, Kept<InviteBody>>,
-  blocked: ReadonlySet<string>,
-  newest: ReadonlyMap<string, number>,
-): Promise<Completed> {
+async function passOver(ctx: LinksContext, device: LinksDevice, pass: Pass): Promise<Completed> {
   let linked = 0;
+  let asleep = false;
   const notices: Notice[] = [];
-  for (const invite of todo) {
-    const record = byId.get(invite.id);
-    let outcome: Outcome;
-    if ((invite.used ?? 0) < (newest.get(invite.usedBy ?? "") ?? 0)) {
-      // the same person redeemed a newer invite: that one is the link, and this one's secret goes
-      await markDone(ctx, device, invite, record, "linked");
-      outcome = "removed";
-    } else {
-      outcome = await completeOne(ctx, device, invite, record, blocked);
-    }
-    if (outcome === "wait" && ctx.now() > (invite.used ?? 0) + NOT_THEM_MS) {
-      // abandoned past "Not them"'s window: removed silently, and its secret goes
-      outcome = await removeSilently(ctx, device, invite, record);
-    }
+  for (const invite of pass.todo) {
+    const record = pass.byId.get(invite.id);
+    const outcome = await takeOne(ctx, device, invite, record, pass);
     if (outcome === "wait" && record?.body.secret !== undefined) {
       // a wait once its record was read (or skipped for a read too soon): the next read waits its turn
       await noteWait(ctx, device.account(), invite.usedBy ?? "");
     }
     appLog.record("people.links", { outcome, step: "complete" });
     linked += outcome === "linked" ? 1 : 0;
-    if (outcome === "unchecked") {
+    asleep ||= outcome === "asleep";
+    if (outcome === "unchecked" || outcome === "old") {
       notices.push({ kind: "unchecked", at: ctx.now() });
     }
   }
-  return { linked, notices };
+  return { linked, notices, asleep };
 }
 
-function readsKey(me: Uint8Array): string {
-  return `sylo.people.reads.${encodeBase64url(me)}`;
-}
-
-async function readsOf(ctx: LinksContext, me: Uint8Array): Promise<Record<string, number>> {
-  try {
-    const value: unknown = JSON.parse((await ctx.store.get(readsKey(me))) ?? "{}");
-    return typeof value === "object" && value !== null ? (value as Record<string, number>) : {};
-  } catch {
-    return {};
+/** One redemption completed, or let go: for a newer one of the same person's, or past "Not them"'s window. */
+async function takeOne(ctx: LinksContext, device: LinksDevice, invite: ListedInvite, record: Kept<InviteBody> | undefined, pass: Pass): Promise<Outcome> {
+  if ((invite.used ?? 0) < (pass.newest.get(invite.usedBy ?? "") ?? 0)) {
+    // the same person redeemed a newer invite: that one is the link, and this one's secret goes
+    await markDone(ctx, device, invite, record, "linked");
+    return "removed";
   }
-}
-
-/** Whether a waiting redeemer's record may be read again now: at most once in `PERSON_READ_EVERY_MS`, across app starts. */
-async function mayRead(ctx: LinksContext, me: Uint8Array, account: string): Promise<boolean> {
-  const last = (await readsOf(ctx, me))[account];
-  const now = ctx.now();
-  return last === undefined || now < last || now - last >= PERSON_READ_EVERY_MS;
-}
-
-/** Notes that `account`'s redemption waits, so its record isn't read again for a while; notes older than a day go. */
-async function noteWait(ctx: LinksContext, me: Uint8Array, account: string): Promise<void> {
-  const now = ctx.now();
-  const reads = await readsOf(ctx, me);
-  const last = reads[account];
-  if (last !== undefined && now >= last && now - last < PERSON_READ_EVERY_MS) {
-    // a pass that didn't read keeps the time of the read before it
-    return;
-  }
-  const kept = Object.fromEntries(Object.entries(reads).filter(([, at]) => now - at < 86_400_000));
-  await ctx.store.set(readsKey(me), JSON.stringify({ ...kept, [account]: now }));
+  const outcome = await completeOne(ctx, device, invite, record, pass);
+  return outcome === "wait" && ctx.now() > (invite.used ?? 0) + NOT_THEM_MS ? abandon(ctx, device, invite, record, pass.held) : outcome;
 }
 
 /** The `invite` records whose invite is cancelled, ran out unused, or the backend no longer keeps: deleted, so no record holds a secret for nothing. */
@@ -173,7 +152,7 @@ async function completeOne(
   device: LinksDevice,
   invite: ListedInvite,
   record: Kept<InviteBody> | undefined,
-  blocked: ReadonlySet<string>,
+  { blocked, held }: Pass,
 ): Promise<Outcome> {
   if (blocked.has(invite.usedBy ?? "")) {
     // never pinned, never handed over, never undone (rule 51)
@@ -184,16 +163,38 @@ async function completeOne(
     // the record hasn't reached this device yet: it waits (past "Not them"'s window, the redeemer is removed silently)
     return "wait";
   }
-  const checked = await checkRedemption(ctx, device, invite, secret);
+  const proven = checkProof(device, invite, secret);
+  if (proven === undefined) {
+    return fail(ctx, device, invite, record);
+  }
+  if (held === undefined) {
+    // no pin is signed that wasn't held against the Sylo's first
+    return "asleep";
+  }
+  const checked = await checkRedemption(ctx, device, invite, proven);
   if (checked === "wait") {
     return "wait";
   }
-  if (checked === "fail") {
-    return fail(ctx, device, invite, record);
-  }
-  const kept = await keepLink(ctx, device, { ...checked, side: "inviter", made: invite.used ?? 0, shown: 0 });
+  return checked === "fail" ? fail(ctx, device, invite, record) : keepOne(ctx, device, invite, record, checked, held);
+}
+
+/** Keeps the link of a redemption that passed its checks, and gives the redeemer the person's card. */
+async function keepOne(
+  ctx: LinksContext,
+  device: LinksDevice,
+  invite: ListedInvite,
+  record: Kept<InviteBody>,
+  checked: Checked,
+  held: HeldPins,
+): Promise<Outcome> {
+  const kept = await keepLink(ctx, device, { ...checked, side: "inviter", made: invite.used ?? 0, asked: record.body.made, shown: 0 }, held);
   if (!kept.ok) {
-    return "wait";
+    if (kept.code !== OLD_LINK) {
+      return "wait";
+    }
+    // it ends here and now, and takes nothing with it: an undo or a removal at the backend would end the link there is with them
+    await markDone(ctx, device, invite, record, "removed");
+    return "old";
   }
   await forgetUnclaimed(ctx, checked.account);
   if (kept.kept) {
@@ -204,27 +205,38 @@ async function completeOne(
   return "linked";
 }
 
-/** What a redemption that passed its checks gives to keep: everything of `LinkToKeep` but the side, the time and the card the person shows. */
-type Checked = Omit<LinkToKeep, "side" | "made" | "shown">;
+/** What a redemption that passed its checks gives to keep: everything of `LinkToKeep` but the side, the times and the card the person shows. */
+type Checked = Omit<LinkToKeep, "side" | "made" | "asked" | "shown">;
 
-/**
- * The redemption's checks, in order: the join proof against the kept secret, then the redeemer's served line against the proof's first id,
- * then the redeemer's card where one came. `fail` for any that fails; `wait` for what may pass later (an answer that didn't come, a line
- * not served that far yet).
- */
-async function checkRedemption(ctx: LinksContext, device: LinksDevice, invite: ListedInvite, secret: Uint8Array): Promise<Checked | "fail" | "wait"> {
+/** What a redemption whose join proof passed names: only then are the account and first id the backend gave taken (rule 32). */
+interface Proven {
+  readonly account: Uint8Array;
+  readonly first: Uint8Array;
+  readonly parts: InviteParts;
+}
+
+/** The redemption's first check: the join proof against the kept secret. Undefined where it fails. */
+function checkProof(device: LinksDevice, invite: ListedInvite, secret: Uint8Array): Proven | undefined {
   const named = namedBy(invite);
   if (named === undefined) {
-    return "fail";
+    return undefined;
   }
   const { id, account, first, proof } = named;
   const parts = { secret, inviter: device.account(), invite: id };
   const proven = device.checkAcceptProof({ ...parts, redeemer: account, first, proof });
   if (!proven.ok) {
     appLog.record("people.links", { outcome: "unchecked", step: "proof", code: proven.code });
-    return "fail";
+    return undefined;
   }
-  // only now are the account and first id the backend named taken (rule 32)
+  return { account, first, parts };
+}
+
+/**
+ * The checks after the proof's, in order: the redeemer's served line against the proof's first id, then the redeemer's card where one came. `fail` for any
+ * that fails; `wait` for what may pass later (an answer that didn't come, a line not served that far yet).
+ */
+async function checkRedemption(ctx: LinksContext, device: LinksDevice, invite: ListedInvite, proven: Proven): Promise<Checked | "fail" | "wait"> {
+  const { account, first, parts } = proven;
   if (!(await mayRead(ctx, device.account(), invite.usedBy ?? ""))) {
     return "wait";
   }
@@ -249,7 +261,7 @@ async function checkRedemption(ctx: LinksContext, device: LinksDevice, invite: L
   }
   return {
     account: invite.usedBy ?? "",
-    invite: id,
+    invite: parts.invite,
     key: key.key,
     ...(card === undefined ? {} : { card }),
     person: { line: person.line, card: person.card },
@@ -323,6 +335,34 @@ async function removeKept(ctx: LinksContext, device: LinksDevice, account: strin
   if (was !== undefined) {
     await removeHere(ctx, [was]);
   }
+}
+
+/**
+ * A redemption given up past "Not them"'s window: its secret goes, and the redeemer is removed silently, but for one the person is linked with otherwise,
+ * whom nothing of this one touches.
+ */
+async function abandon(
+  ctx: LinksContext,
+  device: LinksDevice,
+  invite: ListedInvite,
+  record: Kept<InviteBody> | undefined,
+  held: HeldPins | undefined,
+): Promise<Outcome> {
+  const contacts = await readContacts(device, ctx);
+  if (!contacts.ok) {
+    return "wait";
+  }
+  const { usedBy = "" } = invite;
+  const isKept = contactOf(contacts.value, usedBy) !== undefined;
+  if (!isKept && held === undefined) {
+    // whether the Sylo holds a pin of theirs can't be said now
+    return "asleep";
+  }
+  if (!isKept && held?.has(usedBy) !== true) {
+    return removeSilently(ctx, device, invite, record);
+  }
+  await markDone(ctx, device, invite, record, "removed");
+  return "removed";
 }
 
 /** This side's row naming the redeemer deleted, and anything kept of them; the other side sees nothing (rule 58). */

@@ -85,8 +85,7 @@ const WATCH_MS = 250;
 // it, so the "down" or the giving up it would say waits one watch, once, for what was queued to be heard first.
 const LATE_MS = 50;
 // After each failed attempt, in milliseconds; a restart (1001) is retried within two seconds. Capped low: a Sylo back from a stall is found within seconds.
-// Here only one socket is ever current, but on Android a socket let go of before it opened still waits natively until the edge cuts it (React
-// Native's close() does nothing before open), so a Sylo that hangs upgrades can have two or three of a phone's waiting at once.
+// Only one socket is ever current, and one let go of before it opened is cancelled on every platform (on Android by plugins/sylo-websocket-module.kt).
 const BACKOFF_MS: readonly number[] = [500, 1000, 2000, 4000, 8000, 10_000];
 // How long a socket's opening handshake may take before the attempt counts as failed: a phone's WebSocket waits on an upgrade with no limit
 // of its own, and neither a retry nor a return to the front starts another attempt while one is under way.

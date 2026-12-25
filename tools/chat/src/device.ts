@@ -15,6 +15,9 @@ export const SESSION_SCOPES = ["conversation", "core"] as const;
 const SESSION_MS = 3_600_000;
 /** The reads a session's root may spend at the backend (backend API spec, rule 28). */
 const SESSION_READS = 10_000;
+/** The longest a sub-intent naming `peers` lasts (crypto objects spec, rule 344), and the reads the app gives one. */
+const PEERS_MS = 60_000;
+const PEERS_READS = 1000;
 
 /** Where an intent the device signed goes: the person's Unlock Log. Fire and forget: the session doesn't wait for it. */
 export type IntentLog = (intent: Uint8Array, device: SigningDevice) => void;
@@ -48,6 +51,18 @@ export class SigningDevice implements SessionSigner {
    * the scopes' keys sealed to the activation. Undefined for a key that isn't an activation key, or a scope with no current epoch.
    */
   session(activationKey: string): SessionFrame | undefined {
+    return this.#released(activationKey, SESSION_SCOPES, SESSION_MS, { kind: "session", reads: SESSION_READS });
+  }
+
+  /**
+   * A sub-intent that names `peers` alone, for a minute (crypto objects spec, rule 344): the secret your Sylo seals an item to a contact with, or opens what
+   * came with. Asked for by name (./people-requests.ts) and never as the chat's own `subIntent`, so the chat client releases it to no ask.
+   */
+  peers(activationKey: string): SessionFrame | undefined {
+    return this.#released(activationKey, ["peers"], PEERS_MS, { kind: "sub", reads: PEERS_READS, parent: new Uint8Array(32) });
+  }
+
+  #released(activationKey: string, names: readonly string[], lasts: number, as: TapeMap): SessionFrame | undefined {
     const keyObject = decodeBase64url(activationKey);
     const decoded = keyObject === undefined ? undefined : this.crypto.decodeObject("activation-key", keyObject);
     if (keyObject === undefined || decoded === undefined || !decoded.ok) {
@@ -55,23 +70,14 @@ export class SigningDevice implements SessionSigner {
     }
     const now = this.#now();
     const scopes: { scope: string; epoch: number }[] = [];
-    for (const scope of SESSION_SCOPES) {
+    for (const scope of names) {
       const current = this.chain.currentEpoch(scope, now);
       if (!current.ok) {
         return undefined;
       }
       scopes.push({ scope, epoch: current.epoch });
     }
-    const members: TapeMap = {
-      kind: "session",
-      account: this.account,
-      bundle: this.chain.last().head,
-      scopes,
-      nbf: now,
-      exp: now + SESSION_MS,
-      reads: SESSION_READS,
-      aud: decoded.id,
-    };
+    const members: TapeMap = { ...as, account: this.account, bundle: this.chain.last().head, scopes, nbf: now, exp: now + lasts, aud: decoded.id };
     const signed = this.device.sign("intent", members, "background");
     const sealed = signed.ok ? this.device.sealIntentKeys({ activationKey: keyObject, intent: signed.signed }) : undefined;
     if (!signed.ok || sealed === undefined || !sealed.ok) {

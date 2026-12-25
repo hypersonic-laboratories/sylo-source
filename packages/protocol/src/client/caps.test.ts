@@ -222,6 +222,17 @@ describe("the registry of capabilities", () => {
     expect(ADVERTISED_CAPS).toContain("pod_bundles");
   });
 
+  it("lists requests as a named capability with no minor, whose cards reach no connection that says it without contacts", () => {
+    expect(CAPS.requests).not.toHaveProperty("minor");
+    expect(ADVERTISED_CAPS).toContain("requests");
+    expect(settleCaps(["contacts", "requests"])).toEqual(["contacts", "requests"]);
+    const card: ServerFrame = { type: "request_gone", ids: ["D".repeat(22)] };
+    expect(forCaps(card, new Set(ADVERTISED_CAPS))).toEqual(card);
+    for (const said of ["contacts", "requests"]) {
+      expect(() => forCaps(card, new Set(ADVERTISED_CAPS.filter((cap) => cap !== said)))).toThrow("unknown_frame");
+    }
+  });
+
   it("lists contacts as a named capability with no minor: a hello that says it settles it, and its frames reach no connection that didn't", () => {
     const entry: { readonly what?: string; readonly minor?: number } = CAPS.contacts;
     expect(entry.minor).toBeUndefined();

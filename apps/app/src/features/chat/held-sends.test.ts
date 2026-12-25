@@ -134,6 +134,26 @@ describe("words sent with no chat linked go once it links, once", () => {
     expect(first.send).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps the words selected in the message it answers, from the composer's strip to the chat that links", () => {
+    useChat.setState({ reference: { kind: "reply", label: "for 8", chat: "main", messageId: "s:said-2", who: "sylo", selected: "for\n8" } });
+    say("make it 9");
+    const send = vi.fn();
+    attach(
+      { send, steer: vi.fn(), getSnapshot: () => ({ items: [{ key: "s:said-2", seq: 2 }], cards: [], runs: [] }) } as unknown as CoreChat,
+      vi.fn(),
+      "user-1",
+    );
+    expect(send.mock.calls[0]?.[1]).toMatchObject({ replyTo: { messageId: "said-2", quote: "for 8", selected: "for\n8" } });
+  });
+
+  it("ends Select with a send, and with it the reply to the words selected", () => {
+    const reply = vi.fn();
+    useChat.getState().setSelecting("s:said-2", null, null, reply);
+    expect(useChat.getState()).toMatchObject({ selecting: "s:said-2", selectReply: reply });
+    say("make it 9");
+    expect(useChat.getState()).toMatchObject({ selecting: null, selectReply: null });
+  });
+
   it("goes to the side chat it was written in", () => {
     showThread("side-1");
     say("one");

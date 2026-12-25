@@ -297,6 +297,20 @@ describe("an opened browser", () => {
     expect(await sylo.store.runs.get("id1")).toMatchObject({ status: "done", brief: "Find the menu and tell me what the mains cost." });
   });
 
+  test.each([true, false])("made a task by words passed on, it keeps a clean start only where the work that passed them on was clean: %s", async (clean) => {
+    const sylo = host(scriptedModel([{ text: ["Told her."] }]));
+    // Nothing from outside as every other check reads it: `cleanStart` alone says what a message to a contact counts.
+    const from = { source: () => LEGACY_SOURCE, ownersTurn: () => true, readOutside: () => false, carriesOutside: () => false };
+    await sylo.runs.conversation({ ...from, cleanStart: () => true }).start(OPEN, SIGNAL, undefined);
+    await sylo.drive();
+    await sylo.runs.takeOver("id1");
+    await sylo.runs.handBack("id1", HANDED_BACK);
+    await sylo.runs.conversation({ ...from, cleanStart: () => clean }).steer("id1", "Tell Ana about the lantern.", SIGNAL);
+    await sylo.drive();
+    expect(sylo.reports).toMatchObject([{ ended: "done" }]);
+    expect(sylo.reports[0]?.cleanStart).toBe(clean ? true : undefined);
+  });
+
   test("its words handing it back while held are its note, and it looks at the page itself", async () => {
     const model = scriptedModel([{ text: ["Signed in and on your account page."] }]);
     const sylo = host(model);

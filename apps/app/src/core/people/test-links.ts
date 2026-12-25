@@ -9,7 +9,9 @@ import { STAGING_LINK_HOST } from "@sylo/protocol/deployments";
 import type { Answered, Applied, RecordChange, StoredRecord } from "../devices/backend.ts";
 import { type DeviceStore, memoryStore } from "../platform/device-store.ts";
 import type { PeopleFailure } from "./backend.ts";
-import { ContactsClient } from "./contacts-client.ts";
+import { ContactsClient, heldPins } from "./contacts-client.ts";
+import { FurthestPins, type PinPlace } from "./furthest-pins.ts";
+import { JoinedLinks } from "./joined-links.ts";
 import type { Done, InviteParts, LinksContext, LinksDevice, PeoplePlace } from "./link-context.ts";
 import type { CardPutAnswer, LinkRoutes, ListedCard, ListedInvite, ListedPhoto, ServedPerson } from "./links-backend.ts";
 import { Outbox } from "./outbox.ts";
@@ -87,6 +89,14 @@ export class LinkWorld {
   /** An account the backend holds, with its line. */
   add(account: Uint8Array): void {
     this.lines.set(b64(account), [firstIdOf(account), Uint8Array.of(9)]);
+  }
+
+  /** The line of `side`'s account starts over, and that side's phone knows it: its new first id. */
+  startOver(side: Side): Uint8Array {
+    const first = firstIdOf(side.device.me).map((byte) => byte ^ 0xff);
+    this.lines.set(side.account, [first, Uint8Array.of(9)]);
+    Object.assign(side.ctx, { firstId: async () => first });
+    return first;
   }
 
   #failed(name: string): boolean {
@@ -491,12 +501,23 @@ export class FakeLinksDevice implements LinksDevice {
 
   checkContactPin(pin: Uint8Array): PinChecked {
     try {
-      const read = JSON.parse(new TextDecoder().decode(pin)) as { contact: string };
+      const read = JSON.parse(new TextDecoder().decode(pin)) as { contact: string; identity?: string };
       const contact = bytesOf(read.contact);
-      return { ok: true, contact, n: 1, line: new Uint8Array(32), epoch: 1, identity: identityOf(contact) };
+      const identity = read.identity === undefined ? identityOf(contact) : bytesOf(read.identity);
+      return { ok: true, contact, n: 1, line: new Uint8Array(32), epoch: 1, identity };
     } catch {
       return { ok: false, code: "invalid_object" };
     }
+  }
+
+  pinPlace(contact: Uint8Array, pin: Uint8Array): PinPlace | undefined {
+    const read = JSON.parse(new TextDecoder().decode(pin)) as { contact: string; first?: string; at?: number };
+    const first = read.first === undefined ? new Uint8Array(32) : bytesOf(read.first);
+    return read.contact === b64(contact) ? { first, n: 1, line: new Uint8Array(32), rotations: 0, epoch: 1, at: read.at ?? 0 } : undefined;
+  }
+
+  isPinStart(contact: Uint8Array, pin: Uint8Array): boolean {
+    return this.pinPlace(contact, pin) !== undefined;
   }
 
   signContactPin(input: SignPinInput): PinSigned {
@@ -509,7 +530,8 @@ export class FakeLinksDevice implements LinksDevice {
     if (first === undefined || (input.firstId !== undefined && !same(first, input.firstId))) {
       return { ok: false, code: "contact_mismatch" };
     }
-    return { ok: true, pin: new TextEncoder().encode(JSON.stringify({ contact: b64(input.contact), first: b64(first), by: b64(this.me) })) };
+    const pin = { contact: b64(input.contact), first: b64(first), by: b64(this.me), at: this.#world.now };
+    return { ok: true, pin: new TextEncoder().encode(JSON.stringify(pin)) };
   }
 
   requestProof(): Uint8Array {
@@ -741,6 +763,9 @@ export function sideOf(
     person: async (other) => world.person(account, b64(other)),
     outbox,
     store,
+    furthest: new FurthestPins(store, () => world.now),
+    joined: new JoinedLinks(store),
+    heldPins: () => heldPins(client),
     photos: kept,
     linkHost: LINK_HOST,
     firstId: async () => first,

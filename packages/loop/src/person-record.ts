@@ -13,6 +13,13 @@
 import type { AttachmentRef } from "@sylo/protocol/client/attachments";
 import type { Message } from "./store.ts";
 
+/** The message a person's reply answers, as the record keeps it (client protocol, rule 640). */
+export interface RepliedTo {
+  readonly messageId: string;
+  readonly quote: string;
+  readonly selected?: string;
+}
+
 /**
  * What the person wrote: a `send`, a `steer` (with `runId`) or a card's answer (with `cardId`), as a writer makes it and a store keeps it. A reader never holds this, it holds the
  * `PersonMessage` it narrows to, which can say none of this. Content: `text`.
@@ -35,9 +42,10 @@ export interface PersonRecord {
   readonly attachments?: readonly AttachmentRef[];
   /**
    * The message a reply answers (client protocol, rule 640): its id, which the edge has checked is a message of this thread, and the part of its
-   * words the reply quotes. The quote lines of rule 261 stay in `text`. Content: `quote`.
+   * words the reply quotes. The quote lines of rule 261 stay in `text`. `selected` holds the words the person selected in it, when they replied to a
+   * part alone, as their screen drew them. Content: `quote` and `selected`.
    */
-  readonly replyTo?: { readonly messageId: string; readonly quote: string };
+  readonly replyTo?: RepliedTo;
   /**
    * A message the person spoke: how long the take ran, and the id of the clip the audio is kept under while there is one (the voice store).
    * Its `text` is the transcript, which is what the person said as far as your Sylo and every other reader is concerned.
@@ -72,7 +80,7 @@ export interface PersonMessage {
   /** The pictures and files it carries (client protocol, rule 547): their references, never their bytes. */
   readonly attachments?: readonly AttachmentRef[];
   /** The message a reply answers: its id and the part of its words the reply quotes (those are words of the message it answers, never of this one). */
-  readonly replyTo?: { readonly messageId: string; readonly quote: string };
+  readonly replyTo?: RepliedTo;
 }
 
 /**

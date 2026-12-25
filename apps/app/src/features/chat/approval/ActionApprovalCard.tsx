@@ -22,6 +22,7 @@
  *
  * - It draws an `Ask` (./ask.ts) and nothing else: a real approval reaches it through ./live.ts (the dock above the composer, ApprovalDock),
  *   the sample chat's through ./SampleApproval.tsx. The card never asks which.
+ * - A message to a contact is headed by who it goes to, drawn as the People screens draw them: their photo or initials, never a creature.
  * - Glyphs by kind: send a paper plane, calendar a calendar with a plus, share people and arrows, delete a bin, pay a card, a call a
  *   phone, other a checked shield.
  * - "Not now" is a step smaller and plainer than the yes (36 pt against 44, medium against semibold), and no haptic.
@@ -36,6 +37,7 @@
 import { t } from "@lingui/core/macro";
 import type { SymbolViewProps } from "expo-symbols";
 import { StyleSheet, View } from "react-native";
+import { PersonDisc } from "@/features/people/PersonDisc";
 import { useLanguageUpdates } from "@/i18n/Provider";
 import { Button, leftToRight, Text } from "@/ui";
 import { askHead, askPreview } from "../asks/preview";
@@ -92,7 +94,7 @@ export function ActionApprovalCard({ ask, fresh = false, light = "still", glass 
   const whole = ask.wholeDetail === true;
   const detail = ask.detail ? (
     // a command is drawn left to right whatever letters it holds (a drawing only; the yes is for the words as they are)
-    <Detail text={whole ? leftToRight(ask.detail) : ask.detail} unfolded={whole} mono={whole} />
+    <Detail text={whole ? leftToRight(ask.detail) : ask.detail} unfolded={whole || ask.unfolded === true} mono={whole} />
   ) : null;
   return (
     <CardShell
@@ -106,12 +108,21 @@ export function ActionApprovalCard({ ask, fresh = false, light = "still", glass 
     >
       <View style={styles.body}>
         <View>
-          <CardHead
-            title={ask.title}
-            surface={ask.surface}
-            site={ask.surface ? undefined : ask.site}
-            {...(ART[ask.glyph] ? { art: ART[ask.glyph] } : { glyph: GLYPH[ask.glyph] })}
-          />
+          {ask.person ? (
+            <View style={styles.personHead}>
+              <PersonDisc name={ask.person.name} account={ask.person.account} photo={ask.person.photo} />
+              <View style={styles.personWords}>
+                <CardHead title={ask.title} surface={ask.surface} />
+              </View>
+            </View>
+          ) : (
+            <CardHead
+              title={ask.title}
+              surface={ask.surface}
+              site={ask.surface ? undefined : ask.site}
+              {...(ART[ask.glyph] ? { art: ART[ask.glyph] } : { glyph: GLYPH[ask.glyph] })}
+            />
+          )}
           {draft ? <ExpandButton onPress={draft.onOpenEditor} /> : null}
         </View>
         {ask.reason ? (
@@ -212,4 +223,7 @@ const styles = StyleSheet.create({
   // the panel's own rhythm between its pieces (CardShell)
   body: { gap: 12 },
   leftOff: { gap: 2 },
+  // CardHead's own row, with the person's disc where its glyph stands
+  personHead: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
+  personWords: { flex: 1 },
 });

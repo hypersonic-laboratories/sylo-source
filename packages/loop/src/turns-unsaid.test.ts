@@ -42,7 +42,7 @@ interface Harness {
   readonly requests: SummaryRequest[];
   /** The seqs the host answers `unsaid` with, as the edge's record of removed notes would. */
   readonly unsaid: Set<number>;
-  send(text: string): Promise<void>;
+  send(text: string, replyTo?: PersonRecord["replyTo"]): Promise<void>;
   ended(count: number): Promise<void>;
 }
 
@@ -99,8 +99,8 @@ function harness(model: StreamFn, keepsWork: boolean, overrides: Partial<TurnsHo
     store,
     requests,
     unsaid,
-    send: async (text) => {
-      const message: PersonRecord = { from: "person", text, clientMessageId: `client-${++clients}` };
+    send: async (text, replyTo) => {
+      const message: PersonRecord = { from: "person", text, clientMessageId: `client-${++clients}`, ...(replyTo === undefined ? {} : { replyTo }) };
       const stored = await store.transcript.admit(message, now);
       turns.admit(stored.message);
       await drive();
@@ -205,6 +205,32 @@ describe("a message a removed note was said in, in a later turn's history", () =
     await sylo.ended(2);
     expect(said(model.calls.at(-1)?.messages ?? [], FACT)).toBe(true);
     expect(failed.length).toBeGreaterThan(0);
+  });
+});
+
+describe("a reply to a message a removed note was said in", () => {
+  // Out of the history the turn reads, near enough to be among the latest it looks through, and so far back that it is read by its id.
+  test.for([80, 600])("gives the turn the words they quote and none of the rest, %s messages later", async (later) => {
+    const model = readingModel((_results, n) => ({ text: [`Reply ${n}.`] }));
+    const sylo = harness(model.streamFn, false);
+    await sylo.send(`My usual, since the spring, is an ${FACT}.`);
+    await sylo.ended(1);
+    for (let n = 0; n < later; n += 1) {
+      await sylo.store.transcript.commit({ from: "sylo", text: `Note ${n}.`, messageId: `n-${n}` }, n);
+    }
+    const reply = ["> My usual\n\nGet me that", { messageId: "client-1", quote: "My usual" }] as const;
+    await sylo.send(...reply);
+    await sylo.ended(2);
+    expect(said(model.calls.at(-1)?.messages ?? [], FACT)).toBe(true);
+    for (const seq of await firstExchange(sylo.store)) {
+      sylo.unsaid.add(seq);
+    }
+    sylo.unsaid.add(1);
+    await sylo.send(...reply);
+    await sylo.ended(3);
+    const asked = model.calls.at(-1)?.messages ?? [];
+    expect(said(asked.slice(-1), "My usual")).toBe(true);
+    expect(said(asked, FACT)).toBe(false);
   });
 });
 

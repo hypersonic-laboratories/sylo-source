@@ -27,6 +27,8 @@ export type Reference = {
   /** A reply: the message's id and whose it is. */
   readonly messageId?: string;
   readonly who?: "sylo" | "you";
+  /** A reply to the words selected in the message: those words, whole (./reply.ts `selectedPart`); the label is them on one line, cut. */
+  readonly selected?: string;
   /**
    * The thing's own key as the wire carries it after the label, "skill: book-a-table" (a Hub item's kind and id): what an edge from before the Hub read the item
    * by finds it through. It is the loop's, never the person's words: the chip, the sent bubble and a screen reader all use the label alone.

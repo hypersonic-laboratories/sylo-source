@@ -15,6 +15,8 @@ export interface ActionPhrases {
   readonly more: (first: string, rest: number) => string;
   readonly someone: string;
   readonly send: (to: string) => string;
+  /** A message to one of the person's contacts. */
+  readonly tell: (name: string) => string;
   readonly event: string;
   readonly addEvent: (title: string) => string;
   readonly changeEvent: (title: string) => string;
@@ -79,6 +81,7 @@ const EN = {
     more: (first, rest) => `${first} and ${rest} more`,
     someone: "someone",
     send: (to) => `sending an email to ${to}`,
+    tell: (name) => `sending a message to ${name}`,
     event: "an event",
     addEvent: (title) => `adding ${title} to your calendar`,
     changeEvent: (title) => `changing ${title} on your calendar`,
@@ -121,6 +124,7 @@ const KO = {
     more: (first, rest) => `${first} 외 ${rest}명`,
     someone: "누군가",
     send: (to) => `${to}에게 이메일 보내기`,
+    tell: (name) => `${name}에게 메시지 보내기`,
     event: "일정",
     addEvent: (title) => `캘린더에 ${title} 추가하기`,
     changeEvent: (title) => `캘린더의 ${title} 바꾸기`,
@@ -163,6 +167,7 @@ const ES = {
     more: (first, rest) => `${first} y ${rest} más`,
     someone: "alguien",
     send: (to) => `enviar un correo a ${to}`,
+    tell: (name) => `enviar un mensaje a ${name}`,
     event: "un evento",
     addEvent: (title) => `agregar ${title} a tu calendario`,
     changeEvent: (title) => `cambiar ${title} en tu calendario`,

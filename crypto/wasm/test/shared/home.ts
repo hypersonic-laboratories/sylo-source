@@ -206,7 +206,7 @@ export function defineHomeTests(runtime: string, load: () => Promise<CompiledMod
       for (const other of [{ part: 3 }, { package: new Uint8Array(16) }, { account: new Uint8Array(32) }, { account: new Uint8Array() }]) {
         expect(crypto.decodePackagePartHeader({ ...input, ...other })).toEqual({ ok: false, code: "wrong_context" });
       }
-      expect(crypto.decodePackagePartHeader({ ...input, prefix: new Uint8Array(4096).fill(0x81) })).toEqual({ ok: false, code: "too_large" });
+      expect(crypto.decodePackagePartHeader({ ...input, prefix: new Uint8Array(4096).fill(0x81) })).toEqual({ ok: false, code: "malformed" });
       expect(crypto.decodePackagePartHeader({ ...input, prefix: part.subarray(0, 40), length: 40 })).toEqual({ ok: false, code: "malformed" });
       // An instance with a server makes no home operation, but its backend stores packages as any other does.
       const own = SyloCrypto.instantiate(await load(), { environment: "local", server: new Uint8Array(32).fill(0x5e) });

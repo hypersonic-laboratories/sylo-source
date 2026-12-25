@@ -2743,10 +2743,8 @@ test("a client and a server pass every frame both ways through the codec", () =>
     reader,
     cardsSide,
     [{ type: "hello", minor: CAPS_MINOR, afterSeq: 0, caps: ["contacts", "requests"] }],
-    [{ type: "welcome", minor: CAPS_MINOR, latestSeq: 0, serverMinor: CAPS_MINOR, caps: ["contacts"] }],
+    [{ type: "welcome", minor: CAPS_MINOR, latestSeq: 0, serverMinor: CAPS_MINOR, caps: ["contacts", "requests"] }],
   );
-  // `CAPS` names `requests` with the last of its frames, so no hello settles it yet.
-  cardsSide.caps = new Set([...cardsSide.caps, "requests"]);
   pass(
     reader,
     cardsSide,

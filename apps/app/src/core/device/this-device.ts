@@ -21,6 +21,8 @@ import type { ExportSource } from "../export/export-core.ts";
 import { type PushDevice, pushDevice } from "../notifications/push-device.ts";
 import type { PairingDevices } from "../pairing/devices.ts";
 import { type PeopleBackend, peopleBackend } from "../people/backend.ts";
+import { FurthestPins } from "../people/furthest-pins.ts";
+import { JoinedLinks } from "../people/joined-links.ts";
 import { recordPrompt } from "../people/line-words.ts";
 import type { LinksContext } from "../people/link-context.ts";
 import { linkRoutes } from "../people/links-backend.ts";
@@ -284,7 +286,7 @@ function worse(a: RotationStake, b: RotationStake): RotationStake {
 }
 
 /** What linking two people works with (core/people/people.ts): everything of `LinksContext` this device's backend gives. */
-export type LinksSource = Pick<LinksContext, "device" | "reader" | "routes" | "blocks" | "records" | "person" | "firstId" | "setUp">;
+export type LinksSource = Pick<LinksContext, "device" | "reader" | "routes" | "blocks" | "records" | "person" | "firstId" | "setUp" | "furthest" | "joined">;
 
 export function thisDevice(
   store: DeviceStore,
@@ -495,6 +497,10 @@ export function thisDevice(
     await takeUp(next, device, true);
     return next;
   };
+  // Where the pins of the contacts stand, as this device knows it itself: one note for the pin keeper and for the links.
+  const furthest = new FurthestPins(store);
+  // The links this phone joined while the Sylo's list couldn't be read, which it alone finishes: they go with the notes.
+  const joined = new JoinedLinks(store);
   // The approval cards name each account by the label of its record, as this device reads them for the connected accounts too.
   const labels = new ConnectionLabels();
   // What this device keeps of the log: the entries it appended, which the reader checks the log against.
@@ -503,12 +509,15 @@ export function thisDevice(
    * Erases this phone's devices of `account` (base64url), deleted at the backend: the current one when it is that account's, and each one the
    * index keeps aside for it, with their keys; the index forgets their slots. Nothing of another account's, or of the spare, is touched.
    * `kit`: the account is deleted, so the Kit saved for it goes too. A removed device leaves it: the item is synced to every phone on the
-   * Apple or Google account, and the account lives on for the others.
+   * Apple or Google account, and the account lives on for the others. What this device noted of the account's contacts goes with it either way.
    */
   const eraseAccount = (account: string, { kit = false }: { kit?: boolean } = {}): Promise<void> =>
     inTurn(async () => {
       if (kit) {
         await kitStore?.forget(account).catch(() => undefined);
+        // while the device is still here to name the account, so a stop is taken up again; its keys go whatever becomes of the notes
+        await furthest.forget(account).catch(() => undefined);
+        await joined.forget(account).catch(() => undefined);
       }
       // Only an account that is deleted takes a rotation its device kept with it: there is no account left for the new root key to be
       // the only copy of. Any other erase is refused while one is kept (app-device.ts `forget`).
@@ -518,6 +527,11 @@ export function thisDevice(
         await current.forget(how);
       }
       await forgetAside(account, how);
+      if (!kit) {
+        // after the device, whose erase may be refused: one that stays keeps them
+        await furthest.forget(account).catch(() => undefined);
+        await joined.forget(account).catch(() => undefined);
+      }
     });
   /** Erases each device the index keeps aside for `account`, with its keys; the index forgets their slots. */
   const forgetAside = async (account: string, how: { readonly rotation?: "abandon" }): Promise<void> => {
@@ -895,6 +909,7 @@ export function thisDevice(
           const listed = await peopleBackend(() => forSession(target), target).listBlocks();
           return listed.ok ? { ok: true, value: new Set(listed.value.map((block) => block.account)) } : { ok: false, code: listed.reason };
         },
+        furthest,
       );
     },
     links: (backendToken) => {
@@ -921,6 +936,8 @@ export function thisDevice(
         },
         firstId: async (account) => (await readFirstKept(store, account))?.id,
         setUp: () => current.publishNow(target),
+        furthest,
+        joined,
       };
     },
     deletion: (backendToken, onDeleted) =>

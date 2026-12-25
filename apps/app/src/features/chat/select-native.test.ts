@@ -35,6 +35,15 @@ describe("Android's Select starts on the held word", () => {
     expect(kotlin).not.toMatch(/startActionMode/);
   });
 
+  it("has Reply beside Done everywhere but on Android, for the words selected as the press begins", () => {
+    expect(done).toMatch(/reply && Platform\.OS !== "android" \?/);
+    expect(done).toMatch(/onPressIn=\{\(\) => \{\s*selected\.current = selectedWords\(\);/);
+    expect(done).toMatch(/selected\.current \?\? selectedWords\(\)[\s\S]*setSelecting\(null\);\s*reply\(words\)/);
+    // the iPhone's field has a selection of its own, which it reads out for it
+    expect(words).toMatch(/onSelectionChange/);
+    expect(words).toMatch(/offerSelected\(/);
+  });
+
   it("is linked into the Android build", () => {
     const config = JSON.parse(read("../../../modules/sylo-select/expo-module.config.json")) as { platforms: string[]; android: { modules: string[] } };
     expect(config.platforms).toEqual(["android"]);

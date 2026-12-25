@@ -145,7 +145,7 @@ export interface ViewTasks {
 }
 
 export interface ViewsParts {
-  readonly box: Pick<BoxLife, "endpoint" | "viewers" | "keepRelay" | "keptRelay" | "nextView" | "startViews">;
+  readonly box: Pick<BoxLife, "endpoint" | "viewers" | "keepRelay" | "keptRelay" | "lendRelay" | "lentRelays" | "relayRevoked" | "nextView" | "startViews">;
   readonly bridge: Pick<BoxBridge, "browser" | "ended"> & { readonly minor?: number | undefined };
   readonly relays: ViewRelays;
   /** The person's own browser: its bridge for the views' own calls, and the relay that passes a view's sealed chunks. */
@@ -433,6 +433,9 @@ export class BoxViews {
   readonly #unwatched = new Map<string, () => void>();
   /** The box's relay credential this instance set, and when: it is used again for the views that come, until the box stops or it is old. */
   #relaySet: { readonly username: string; readonly at: number } | undefined;
+
+  /** The viewers' credentials this instance minted and has not tried to revoke, or is revoking now: any other the box's record names was left behind. */
+  readonly #lent = new Set<string>();
 
   constructor(parts: ViewsParts) {
     this.#parts = parts;
@@ -2576,6 +2579,7 @@ export class BoxViews {
       }
       await this.#settle(view.browser);
     }
+    await this.#revokeLeft();
     if (view.relay !== undefined) {
       await this.#revoke(view.relay);
     }
@@ -2637,7 +2641,7 @@ export class BoxViews {
 
   /**
    * The views an earlier instance of this object opened in the box that runs went with that instance, unseen by the box: each is closed
-   * there before this instance's first view, which also takes back the control one held (browser-box spec, rule 52). The relay an earlier instance set
+   * there before this instance's first view, which also takes back the control one held (browser-box spec, rule 52), and its viewer's credential is revoked. The relay an earlier instance set
    * is not used again: this instance sets its own before its first view.
    */
   async #clean(start: string): Promise<void> {
@@ -2657,11 +2661,17 @@ export class BoxViews {
     if (closed > 0) {
       this.#parts.log("box.view", { step: "stale_closed", views: closed });
     }
+    await this.#revokeLeft();
   }
 
   async #mint(holder: RelayHolder): Promise<RelayCredential | undefined> {
     try {
-      return await this.#parts.relays.mint(holder);
+      const relay = await this.#parts.relays.mint(holder);
+      if (relay !== undefined && holder === "viewer") {
+        this.#lent.add(relay.username);
+        this.#parts.box.lendRelay(relay.username);
+      }
+      return relay;
     } catch (error) {
       this.#parts.failed(error);
       return undefined;
@@ -2671,10 +2681,23 @@ export class BoxViews {
   async #revoke(username: string): Promise<void> {
     try {
       await this.#parts.relays.revoke(username);
+      this.#parts.box.relayRevoked(username);
     } catch (error) {
       this.#parts.failed(error);
       this.#parts.log("box.view", { step: "unrevoked" });
+    } finally {
+      this.#lent.delete(username);
     }
+  }
+
+  /** Revokes the viewers' credentials nobody streams through any more: an earlier instance's, and those whose revoke failed. One that fails again waits for the next. */
+  async #revokeLeft(): Promise<void> {
+    await Promise.all(
+      this.#parts.box
+        .lentRelays()
+        .filter((username) => !this.#lent.has(username))
+        .map((username) => this.#revoke(username)),
+    );
   }
 
   /**

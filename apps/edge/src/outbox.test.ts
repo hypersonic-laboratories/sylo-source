@@ -131,6 +131,7 @@ describe("outbox.never-drops-for-room", () => {
       expect(store.outbox.parked()).toBe(1);
       expect(store.outbox.unpark(60_000, Date.now())).toBe(0);
       expect(store.outbox.unpark(60_000, Date.now() + 61_000)).toBe(1);
+      expect(store.outbox.parkedSince()).toBeUndefined();
     });
   });
 

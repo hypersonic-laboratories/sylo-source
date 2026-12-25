@@ -19,16 +19,18 @@ import {
 import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import type pg from "pg";
 import * as z from "zod";
+import { sessionById } from "../auth/sessions.ts";
 import type { Core } from "../core.ts";
 import { deleteInBatches } from "../db/sweep.ts";
 import { type Answer, ok, refusal } from "./answers.ts";
 import { blockedEitherWay } from "./blocks.ts";
+import { newestHead } from "./chain.ts";
 import { deleteBoxesBetween } from "./contact-boxes.ts";
 import { wasDeleted } from "./deletion.ts";
 import { HourCounts, hasLine, limited, personRecordOf } from "./person-record.ts";
 import type { RouteHandler } from "./pipeline.ts";
 import { standingOf, standingRefusal } from "./standing.ts";
-import { inLockOrder, inSnapshot, userIdOf } from "./transaction.ts";
+import { inLockOrder, inSnapshot, Locks, userIdOf } from "./transaction.ts";
 
 type Queryable = Pick<pg.Pool, "query">;
 type InviteBody = z.output<typeof postInviteBodySchema>;
@@ -68,7 +70,7 @@ type HeldInvite = z.infer<typeof heldRow>;
 /** What the invite routes need beyond the pool: the core, which hashes a lookup key, and the multiplayer terms version the deployment names. */
 export interface InviteDeps {
   readonly pool: pg.Pool;
-  readonly core: Pick<Core, "inviteLookup">;
+  readonly core: Pick<Core, "inviteLookup" | "decodeBundleHead">;
   readonly required: string | undefined;
   /** The looks a user makes in an hour (rule 229): the spec's 60 unless a test gives fewer. */
   readonly looksPerHour?: number;
@@ -174,6 +176,36 @@ async function ownRefusal(client: Queryable, userId: string, deps: InviteDeps, n
   return line && !(await hasLine(client, userId)) ? refusal("line_required") : undefined;
 }
 
+/**
+ * From change `lockout-ends-invites` (rule 186), read holding the user's row: the request's session ended, or the device whose proof it
+ * carries is no longer listed by the newest stored head, while it waited for that row. A rotation removed that device and ended the account's
+ * unused invites (rule 198), so nothing it proves makes another after. The device counts, not the session: a session that never registered a
+ * device survives a rotation, and the proof's device need not be the session's. The chain is read inside the user's row, the allowed order.
+ */
+async function endedRefusal(
+  client: Queryable,
+  deps: InviteDeps,
+  asked: {
+    readonly userId: string;
+    readonly session: { readonly id: Uint8Array } | undefined;
+    readonly proof: { readonly device: Uint8Array } | undefined;
+    readonly now: number;
+  },
+): Promise<Answer | undefined> {
+  const { userId, session, proof, now } = asked;
+  if (session !== undefined && (await sessionById(client, session.id, userId, now)) === undefined) {
+    return refusal("unauthenticated");
+  }
+  return proof !== undefined && !(await listedNow(client, deps.core, userId, proof.device)) ? refusal("unauthenticated") : undefined;
+}
+
+/** Whether the user's newest stored head lists `device`. */
+async function listedNow(client: Queryable, core: Pick<Core, "decodeBundleHead">, userId: string, device: Uint8Array): Promise<boolean> {
+  const newest = await newestHead(client, userId);
+  const decoded = newest === undefined ? undefined : core.decodeBundleHead(newest.head);
+  return decoded?.ok === true && decoded.devices.some((listed) => sameBytes(listed, device));
+}
+
 /** Rule 186's step 2b, read holding the user's row, which the purge's step 1 takes to mark the deletion started: no invite is made after it. */
 async function startedRefusal(client: Queryable, userId: string): Promise<Answer | undefined> {
   return (await deletionStarted(client, [userId])) ? refusal("deletion_started") : undefined;
@@ -181,13 +213,13 @@ async function startedRefusal(client: Queryable, userId: string): Promise<Answer
 
 /**
  * `post_invite` (rule 186): after rule 10, in the transaction holding the invite row with the id, if any, and then the user's row (rule 234),
- * a restricted user, then terms below the multiplayer
- * version (or none, or a deployment naming none), then from 1.76 no line (`line_required`) and a purge that has started (`deletion_started`),
- * then an id already kept (answered as stored when it is this user's same invite, else `invite_taken`), then the limits. It stores the invite
+ * from change `lockout-ends-invites` a session that ended, or a proving device no longer listed, meanwhile (`unauthenticated`), then a
+ * restricted user, then terms below the multiplayer version (or none, or a deployment naming none), then from 1.76 no line (`line_required`)
+ * and a purge that has started (`deletion_started`), then an id already kept (answered as stored when it is this user's same invite, else `invite_taken`), then the limits. It stores the invite
  * with its card's box, which the backend never opens, and which runs out 7 days after it was made.
  */
 export function postInvite(deps: InviteDeps): RouteHandler {
-  return ({ user, body, now }) =>
+  return ({ user, body, now, session, proof }) =>
     inLockOrder(deps.pool, async (client, locks) => {
       const invite = body as InviteBody;
       // Rule 234's order: the invite row with the id, if one is kept (step 3 may delete one past its 90 days), then the user's row.
@@ -195,7 +227,10 @@ export function postInvite(deps: InviteDeps): RouteHandler {
       if (!(await locks.users([user.id])).has(user.id)) {
         return refusal("unauthenticated");
       }
-      const own = (await ownRefusal(client, user.id, deps, now, true)) ?? (await startedRefusal(client, user.id));
+      const own =
+        (await endedRefusal(client, deps, { userId: user.id, session, proof, now })) ??
+        (await ownRefusal(client, user.id, deps, now, true)) ??
+        (await startedRefusal(client, user.id));
       if (own !== undefined) {
         return own;
       }
@@ -577,6 +612,56 @@ export function listRedemptions(pool: pg.Pool): RouteHandler {
     const last = redemptions.at(-1);
     return ok(rows.length > limit && last !== undefined ? { redemptions, next: last.id } : { redemptions });
   };
+}
+
+/**
+ * The user's kept invites a rotation ends (rule 198, from change `lockout-ends-invites`): neither used nor cancelled, whatever their
+ * `expires`, so a clock that differs at the 7-day edge leaves none behind. By id.
+ */
+async function unusedInviteIds(db: Queryable, userId: string, now: number): Promise<Uint8Array[]> {
+  const { rows } = await db.query("SELECT id FROM api.invites WHERE user_id = $1 AND used IS NULL AND cancelled IS NULL AND made > $2 ORDER BY id", [
+    userId,
+    keptAt(now),
+  ]);
+  return rows.map((row: { id: Uint8Array }) => new Uint8Array(row.id));
+}
+
+const hexOf = (id: Uint8Array): string => Buffer.from(id).toString("hex");
+
+/**
+ * From change `lockout-ends-invites` (rule 198): the rows of the user's unused invites (`unusedInviteIds`), held before the user's row in rule
+ * 234's order, by a head that carries `!rotate`, which may end them. Answers the ids it holds. Read before they are held, so an invite stored
+ * after the read and before the user's row is held is not among them: `unusedInvitesHeld` tells, once the user's row is held and no other
+ * can be stored.
+ */
+export async function holdUnusedInvites(client: pg.PoolClient, userId: string, now: number): Promise<ReadonlySet<string>> {
+  const ids = await unusedInviteIds(client, userId, now);
+  await new Locks(client).invites(ids);
+  return new Set(ids.map(hexOf));
+}
+
+/**
+ * Whether every unused invite of the user is one `holdUnusedInvites` holds, read once the user's row is held: `post_invite` stores one only
+ * while it holds that row, so none can be added after. When one isn't held, it can't be taken now out of rule 234's order: the head's
+ * transaction starts again, and holds it with the rest before the user's row.
+ */
+export async function unusedInvitesHeld(db: Queryable, userId: string, now: number, held: ReadonlySet<string>): Promise<boolean> {
+  return (await unusedInviteIds(db, userId, now)).every((id) => held.has(hexOf(id)));
+}
+
+/**
+ * From change `lockout-ends-invites` (rule 198): a rotation head ends every kept invite of its account that is neither used nor cancelled,
+ * one past `expires` too, in the transaction that stores it, as `delete_invite` cancels one (rule 187), so a look and a redemption refuse
+ * each as any cancelled invite, with the same reads. The transaction holds each of their rows already (`holdUnusedInvites`), so this waits on
+ * none. `cancelled` is no earlier than `made`: an invite stored by a request that began after this one holds a later `made`. A used invite
+ * is left as it is, and nothing undoes a cancel.
+ */
+export async function endUnusedInvites(db: Queryable, userId: string, now: number): Promise<number> {
+  const ended = await db.query(
+    "UPDATE api.invites SET cancelled = GREATEST($2::bigint, made) WHERE user_id = $1 AND used IS NULL AND cancelled IS NULL AND made > $3",
+    [userId, now, keptAt(now)],
+  );
+  return ended.rowCount ?? 0;
 }
 
 /** Deletes the invites kept 90 days from when they were made (the people spec, rule 16), and answers how many went. */

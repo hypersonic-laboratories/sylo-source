@@ -22,6 +22,8 @@ export type PeoplePage =
       readonly invites: readonly OpenInvite[];
       readonly stopping: boolean;
       readonly notices: readonly Notice[];
+      /** A link waits for the person's Sylo, which is connected but too old to finish it: "Update Sylo on … first." */
+      readonly syloTooOld?: boolean;
       /** Nobody linked and no invite open. */
       readonly empty: boolean;
     };
@@ -55,6 +57,7 @@ export function peoplePage(view: PeopleView | undefined, now: number): PeoplePag
     invites: view.invites,
     stopping: view.stopping,
     notices: view.notices,
+    syloTooOld: view.syloTooOld === true,
     empty: view.contacts.length === 0 && view.invites.length === 0,
   };
 }

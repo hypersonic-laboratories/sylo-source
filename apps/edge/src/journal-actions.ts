@@ -25,22 +25,34 @@ const OUTCOME_WORDS = { done: "Done", failed: "It didn't go through", interrupte
 
 const CARD_KINDS = { declined: "approval.declined", expired: "approval.expired", approved: "approval.given" } as const;
 
+/** A card as the journal is told of it; `command` is the one that proposed it. */
+export interface SettledCard {
+  readonly cardId: string;
+  readonly thread: string | undefined;
+  readonly command?: string;
+}
+
+/** Whether a card's command sends to one of the person's contacts, not to an address. */
+export const toContact = (command: string | undefined): boolean => command === "people tell" || command === "people ask";
+
 /** The entry for a card that left `open` (rule 315): written once, from the settled action object, after the card's state changed. */
-export function approvalDraft(card: { readonly cardId: string; readonly thread: string | undefined }, end: CardEnd, action: ApprovedAction): Draft {
+export function approvalDraft(card: SettledCard, end: CardEnd, action: ApprovedAction): Draft {
+  // A message to a contact is only kept by the yes: what is written when it goes is the outbox's own entry, so this one doesn't say it is done.
+  const kept = end.state === "approved" && end.outcome === "done" && toContact(card.command);
   return {
     kind: CARD_KINDS[end.state],
     thread: card.thread,
     ref: { card: card.cardId },
-    p: { act: actionWords(action), ...(end.state === "approved" ? { outcome: OUTCOME_WORDS[end.outcome] } : {}) },
+    p: { act: actionWords(action, undefined, card.command), ...(end.state === "approved" && !kept ? { outcome: OUTCOME_WORDS[end.outcome] } : {}) },
   };
 }
 
 /** The entry for an action that was carried out (rule 316): written only once the outcome is known to be `done`, so a send that failed never reads as sent. */
-export function connectorDraft(
-  card: { readonly cardId: string; readonly thread: string | undefined },
-  action: ApprovedAction,
-  zone: string | undefined,
-): Draft | undefined {
+export function connectorDraft(card: SettledCard, action: ApprovedAction, zone: string | undefined): Draft | undefined {
+  // The outbox writes a message to a contact as it goes (the people spec), which may be long after the yes, or never.
+  if (toContact(card.command)) {
+    return undefined;
+  }
   return connectorEntry({ card: card.cardId }, card.thread, action, zone);
 }
 
@@ -93,12 +105,12 @@ function connectorEntry(ref: DraftRef | undefined, thread: string | undefined, a
 }
 
 /** `sending an email to a@b.c and 2 more`, `paying Shop $4.50`: the action as a gerund (design 3.2); in the person's language when `language` names one. */
-export function actionWords(action: ApprovedAction, language?: string): string {
+export function actionWords(action: ApprovedAction, language?: string, command?: string): string {
   const { members } = action;
   const words = noticeWords(language).action;
   switch (action.kind) {
     case "send":
-      return words.send(recipients(members.to, words));
+      return (toContact(command) ? words.tell : words.send)(recipients(members.to, words));
     case "event":
       return members.target === undefined ? words.addEvent(text(members.title) ?? words.event) : words.changeEvent(text(members.title) ?? words.event);
     case "purchase":

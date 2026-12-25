@@ -2106,34 +2106,28 @@
     "why": "`readToken`: a command line, provider API, URL, file or mail format, not a person's words (matches: ^\\d{3}(?!\\d))"
   },
   {
+    "file": "packages/cli/src/namespaces/computer-at-home.ts",
+    "symbol": "computerRunAtHome",
+    "class": "syntax",
+    "why": "`computerRunAtHome`: reads the computer's own list of ops it announced, not a person's words (matches: includes(code_exec))"
+  },
+  {
     "file": "packages/cli/src/namespaces/computer-connected.ts",
     "symbol": "reach",
     "class": "syntax",
     "why": "`reach`: reads the computer's own list of ops it announced, not a person's words (matches: includes(code_exec))"
   },
   {
+    "file": "packages/cli/src/namespaces/computer-connected.ts",
+    "symbol": "WROTE_LINE",
+    "class": "own-line",
+    "why": "`WROTE_LINE`: parses the line the program `connectedWrite` wrote prints (matches: Wrote bytes)"
+  },
+  {
     "file": "packages/cli/src/namespaces/computer.ts",
     "symbol": "FIXED_MCP",
     "class": "syntax",
     "why": "`FIXED_MCP`: a command line, provider API, URL, file or mail format, not a person's words (matches: mcp list remove)"
-  },
-  {
-    "file": "packages/cli/src/namespaces/computer.ts",
-    "symbol": "HEADER",
-    "class": "syntax",
-    "why": "`HEADER`: an HTTP header's name in what a program printed, hidden as a secret, not a person's words (matches: proxy authorization set cookie cookie)"
-  },
-  {
-    "file": "packages/cli/src/namespaces/computer.ts",
-    "symbol": "NOTHING_TO_HIDE",
-    "class": "syntax",
-    "why": "`NOTHING_TO_HIDE`: JSON's own literals and our own mark where a header holds no value to hide, not a person's words (matches: null true false, a secret hidden)"
-  },
-  {
-    "file": "packages/cli/src/namespaces/computer.ts",
-    "symbol": "TOKEN",
-    "class": "syntax",
-    "why": "`TOKEN`: a command line, provider API, URL, file or mail format, not a person's words (matches: github pat glpat xox npm)"
   },
   {
     "file": "packages/cli/src/namespaces/computer.ts",

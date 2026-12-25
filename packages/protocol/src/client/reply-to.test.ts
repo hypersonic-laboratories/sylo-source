@@ -1,7 +1,8 @@
 // A reply names the message it answers (client protocol, rules 640 to 642): `replyTo` on a `send` and on a person's `message`, taken from minor 51,
 // left off below it, and the session writes it only where the connection takes it.
 import { describe, expect, it } from "vitest";
-import { decodeClientFrame, decodeServerFrame, encodeClientFrame, encodeServerFrame, receiveClientFrame } from "./codec.ts";
+import { ADVERTISED_CAPS, CAPS } from "./caps.ts";
+import { CAP_CLIENT_CHECKS, decodeClientFrame, decodeServerFrame, encodeClientFrame, encodeServerFrame, receiveClientFrame } from "./codec.ts";
 import { type ClientFrame, CODEC_MINOR, forMinor, MAX_REPLY_QUOTE, PROTOCOL_MINOR, REPLY_MINOR, type ServerFrame } from "./frames.ts";
 import { ChatSession, SESSION_MINOR, type Step } from "./session.ts";
 
@@ -21,11 +22,11 @@ function sent(step: Step): ClientFrame[] {
   });
 }
 
-function opened(minor: number): ChatSession {
+function opened(minor: number, caps?: string[]): ChatSession {
   const chat = new ChatSession({ afterSeq: 0, now: () => AT, newId: () => "c-1" });
   chat.connected();
   for (const frame of [
-    { type: "welcome", minor, latestSeq: 0, serverMinor: minor },
+    { type: "welcome", minor, latestSeq: 0, serverMinor: minor, ...(caps === undefined ? {} : { caps }) },
     { type: "presence", state: "idle", since: AT },
     { type: "pong" },
   ] as const) {
@@ -136,5 +137,39 @@ describe("the session's reply", () => {
     const chat = opened(REPLY_MINOR);
     const frames = sent(chat.sendAttached("look", ["a-1"], { thread: "side-1", replyTo }));
     expect(frames).toEqual([{ type: "send", clientMessageId: "c-1", text: "look", thread: "side-1", replyTo, attachments: ["a-1"] }]);
+  });
+});
+
+describe("the words selected in the message a reply answers (capability reply_selection)", () => {
+  const part = { ...replyTo, quote: "for 8", selected: "for 8" };
+  const partSend = { ...send, text: "> for 8\n\nmake it 9", replyTo: part } satisfies ClientFrame;
+
+  it("is a named capability with no minor, advertised and checked on what a client sends", () => {
+    expect(CAPS.reply_selection).not.toHaveProperty("minor");
+    expect(ADVERTISED_CAPS).toContain("reply_selection");
+    expect(CAP_CLIENT_CHECKS.map(([cap]) => cap)).toContain("reply_selection");
+  });
+
+  it("is 1 to 1024 units, its line breaks kept", () => {
+    const read = (selected: unknown) => decodeClientFrame(JSON.stringify({ v: 1, ...partSend, replyTo: { ...part, selected } })).ok;
+    expect(read("one\ntwo")).toBe(true);
+    expect(read("s".repeat(MAX_REPLY_QUOTE))).toBe(true);
+    for (const bad of ["", "s".repeat(MAX_REPLY_QUOTE + 1), "\ud800", 7]) {
+      expect(read(bad)).toBe(false);
+    }
+  });
+
+  it("is taken from a connection that said it, and refused as an invalid frame from one that did not", () => {
+    const wire = encodeClientFrame(partSend);
+    expect(receiveClientFrame("open", wire, { role: "client", minor: SESSION_MINOR, caps: new Set(["reply_selection"]) })).toMatchObject({
+      ok: true,
+      frame: partSend,
+    });
+    expect(receiveClientFrame("open", wire, { role: "client", minor: SESSION_MINOR })).toMatchObject({ ok: false, code: "invalid_frame" });
+  });
+
+  it("is written by the session to a server that said it, and left off for one that did not, which still gets the message and the quote", () => {
+    expect(sent(opened(SESSION_MINOR, ["reply_selection"]).send(partSend.text, { replyTo: part }))).toEqual([partSend]);
+    expect(sent(opened(SESSION_MINOR, []).send(partSend.text, { replyTo: part }))).toEqual([{ ...partSend, replyTo: { messageId: "m-7", quote: "for 8" } }]);
   });
 });

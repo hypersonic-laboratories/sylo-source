@@ -1,15 +1,22 @@
 // A whole file written over one that was read with a key hidden in it (the browser-box spec, rule 164): the text that comes holds the mark where the key
 // was, and the box, which alone has the file's bytes, puts each key back where its mark stands as it stood. It only ever goes back into the file it is in,
-// on a line that names it as before, and never to more places than it had there.
+// on a line that names it as before, and never to more places than it had there. A token or a header's value that the command hides in what it shows of the
+// file (`secretParts`) is such a key too: the box finds them by the same rules in the text it gave, so the marks it looks for are the ones that were shown.
+import { isUtf8 } from "node:buffer";
+import { HIDDEN_MARKS, HIDDEN_SECRET, secretParts } from "@sylo/protocol/box/secret-parts";
 import { HIDDEN_KEY, type KeptPlace } from "./kept.ts";
 
-const MARK = Buffer.from(HIDDEN_KEY, "utf8");
+type MarkText = (typeof HIDDEN_MARKS)[number];
+/** Each mark's bytes, which are ASCII: as many as it has characters. */
+const MARK_BYTES = HIDDEN_MARKS.map((mark) => ({ mark, bytes: Buffer.from(mark, "utf8") }));
 const LINE_FEED = 0x0a;
 /** The most of a line that is looked at on each side of a mark, and how many lines around it tell two places apart that stand alike on their lines. */
 const LINE_SIDE = 200;
 const LINES_AROUND = 40;
 /** The most comparisons one file is worked through for, so one of nothing but marks cannot hold the box: the marks left then stay text. */
 const MAX_COMPARED = 1 << 24;
+/** The largest file your Sylo's command shows, which so hides nothing in a larger one: the one it refuses to read. */
+const MAX_READ_BYTES = 1 << 20;
 /** A letter or a digit: what stands before a mark on its line names it when it has one. */
 const NAMES = /[\p{L}\p{N}]/u;
 
@@ -21,23 +28,82 @@ interface Stand {
 }
 
 interface Mark extends Stand {
+  readonly mark: MarkText;
   readonly at: number;
 }
 
 /** A place of the file that is replaced: the bytes hidden there, none where a mark is only text or the line goes on with something else. */
 interface Held extends Stand {
-  readonly key: string | undefined;
+  readonly key: Key | undefined;
 }
 
-/** A key that goes back: where its mark is in the new text, and the file's own bytes for it. */
+/**
+ * What is hidden at a place, one object for all places of one kept key. A secret of the command's is one of its own at each place: no read tells whether two
+ * of them are the same, so what goes back must not either.
+ */
+interface Key {
+  readonly bytes: Buffer;
+  /** What follows a header's value on its line, whose end is where that has the value end: with another there, how much of it is hidden is up to the value. */
+  readonly closedBy?: string;
+}
+
+/** A place of a file that a read of it hides, and the mark shown for it. */
+export interface HiddenPlace {
+  readonly start: number;
+  readonly end: number;
+  readonly mark: MarkText;
+}
+
+/** A key that goes back: where its mark is in the new text and how long that is, and the file's own bytes for it. */
 export interface PutBack {
   readonly at: number;
+  readonly length: number;
   readonly bytes: Buffer;
 }
 
 /** Whether `text` holds a mark at all: without one there is nothing to put back, and the file it replaces need not be read. */
 export function holdsMark(text: Buffer): boolean {
-  return text.includes(MARK);
+  return MARK_BYTES.some(({ bytes }) => text.includes(bytes));
+}
+
+/** The places of `file` that a read of it hides, in order: those of kept keys (`kept`), and in what the box shows of it with those hidden, the command's. */
+export function hiddenPlaces(file: Buffer, kept: readonly KeptPlace[]): readonly HiddenPlace[] {
+  // A key written as UTF-16 is a file's own way of writing: what comes is UTF-8, and those bytes have no place in it.
+  const keys = kept.filter(({ charset }) => charset === "utf8").map(({ start, end }): HiddenPlace => ({ start, end, mark: HIDDEN_KEY }));
+  const shown = withMarks(file, keys);
+  // The command reads neither of these, so it hid nothing there.
+  if (shown.length > MAX_READ_BYTES || !isUtf8(shown)) {
+    return keys;
+  }
+  const text = shown.toString("utf8");
+  const places: HiddenPlace[] = [];
+  let next = 0;
+  /** How much further on a byte of `file` is than it is in `shown`, past the keys before `next`. */
+  let ahead = 0;
+  let read = 0;
+  let at = 0;
+  for (const { start, end, mark } of secretParts(text)) {
+    const from = at + Buffer.byteLength(text.slice(read, start));
+    const to = from + Buffer.byteLength(text.slice(start, end));
+    let [first, last] = [from + ahead, to + ahead];
+    // The keys up to its end: one before it is a place of its own, and one in it goes with it. None is across an end of it: a header's value and a token
+    // begin and end at nothing the mark of a key has in it.
+    for (let key = keys[next]; key !== undefined && key.start < last; key = keys[++next]) {
+      const longer = key.end - key.start - HIDDEN_KEY.length;
+      ahead += longer;
+      last += longer;
+      if (key.start < first) {
+        places.push(key);
+        first += longer;
+      }
+    }
+    // The mark itself, where the file holds it as text, hides nothing.
+    if (text.slice(start, end) !== mark) {
+      places.push({ start: first, end: last, mark });
+    }
+    [read, at] = [end, to];
+  }
+  return [...places, ...keys.slice(next)];
 }
 
 /** How alike a mark and a place of the file stand: the lines above that are the same, and what follows on the line with the lines below. */
@@ -53,38 +119,39 @@ const isCloser = (one: Likeness, other: Likeness): boolean =>
 const alikeInAll = ({ above, below }: Likeness): number => above + below;
 
 /**
- * Which of the marks in `text` are keys of the `file` it replaces, whose hidden `places` are given: a mark whose line reads the same before it, and after it
+ * Which of the marks in `text` are keys of the `file` it replaces, whose places of `kept` keys are given: a mark whose line reads the same before it, and after it
  * too where nothing before it names it. Lines of the file that begin alike, with a key or with anything else, are told apart by the lines around them, above
  * and below. A mark that could be either of two different ones, or is one more than the file has places for, is no key's: a guess could put one service's
  * key in another's place, or a server's key in what is public.
  */
-export function keysBack(file: Buffer, places: readonly KeptPlace[], text: Buffer): readonly PutBack[] {
-  const held = heldIn(file, places);
+export function keysBack(file: Buffer, kept: readonly KeptPlace[], text: Buffer): readonly PutBack[] {
+  const held = heldIn(file, hiddenPlaces(file, kept));
   const lines = trimmedLines(held.shown);
   const newLines = trimmedLines(text);
   const work = new Work();
-  const back = [...grouped(standsIn(text))].flatMap(([before, marks]) => {
-    const alike = held.stands.get(before) ?? [];
-    const others = alike.length === 0 ? undefined : othersBeginning(before, alike, lines, work);
-    return others === undefined ? [] : keysAlike(marks, [...alike, ...others], comparing(newLines, lines, NAMES.test(before), work));
+  const back = [...grouped(standsIn(text))].flatMap(([line, marks]) => {
+    const alike = held.stands.get(line) ?? [];
+    const before = alike[0]?.before;
+    const others = before === undefined ? undefined : othersBeginning(before, alike, lines, work);
+    return before === undefined || others === undefined ? [] : keysAlike(marks, [...alike, ...others], comparing(newLines, lines, NAMES.test(before), work));
   });
   return back.sort((one, other) => one.at - other.at);
 }
 
 /** The keys that go back among `marks` and the `places` of the file that read the same before them on their lines. */
 function keysAlike(marks: readonly Mark[], places: readonly Held[], { compare, isNamed }: Comparing): PutBack[] {
-  const back = (at: number, key: string): PutBack => ({ at, bytes: Buffer.from(key, "latin1") });
+  const back = ({ at, mark }: Mark, { bytes }: Key): PutBack => ({ at, length: mark.length, bytes });
   // One key in every such place, and a place for every mark: there is nothing to tell apart.
   const only = places[0]?.key;
   if (only !== undefined && isNamed && marks.length <= places.length && places.every((place) => place.key === only)) {
-    return marks.map(({ at }) => back(at, only));
+    return marks.filter((mark) => endsAs(mark, only)).map((mark) => back(mark, only));
   }
-  const claims = new Map<string, (Likeness & { readonly at: number })[]>();
+  const claims = new Map<Key, (Likeness & { readonly mark: Mark })[]>();
   for (const mark of marks) {
     const found = closest(compare(mark, places));
-    if (found?.key !== undefined) {
+    if (found?.key !== undefined && endsAs(mark, found.key)) {
       const claimed = claims.get(found.key) ?? [];
-      claimed.push({ at: mark.at, above: found.above, below: found.below });
+      claimed.push({ mark, above: found.above, below: found.below });
       claims.set(found.key, claimed);
     }
   }
@@ -92,9 +159,12 @@ function keysAlike(marks: readonly Mark[], places: readonly Held[], { compare, i
     claimed.sort((one, other) => alikeInAll(other) - alikeInAll(one));
     const room = places.filter((place) => place.key === key).length;
     const kept = claimed.slice(0, room);
-    return isEachCloser(kept, claimed.slice(room)) ? kept.map(({ at }) => back(at, key)) : [];
+    return isEachCloser(kept, claimed.slice(room)) ? kept.map(({ mark }) => back(mark, key)) : [];
   });
 }
+
+/** Whether what follows `mark` on its line ends `key` where it ended in the file. */
+const endsAs = (mark: Mark, key: Key): boolean => key.closedBy === undefined || key.closedBy === mark.after.slice(0, 1);
 
 /** Whether every one of `kept` is closer than every one of `over`: than the most alike above and the most alike below of them, so each is looked at once. */
 function isEachCloser(kept: readonly Likeness[], over: readonly Likeness[]): boolean {
@@ -105,7 +175,7 @@ function isEachCloser(kept: readonly Likeness[], over: readonly Likeness[]): boo
   return kept.every((one) => isCloser(one, most));
 }
 
-type Compared = Likeness & { readonly key: string | undefined };
+type Compared = Likeness & { readonly key: Key | undefined };
 
 /** The place of `all` that is closer than every place of another key; none where there is no such one, or its mark is only text. */
 function closest(all: readonly Compared[]): Compared | undefined {
@@ -189,77 +259,93 @@ export function withKeys(text: Buffer, back: readonly PutBack[]): { readonly byt
   const spans: { start: number; end: number }[] = [];
   let done = 0;
   let length = 0;
-  for (const { at, bytes } of back) {
+  for (const { at, length: marked, bytes } of back) {
     parts.push(text.subarray(done, at), bytes);
     length += at - done + bytes.length;
     spans.push({ start: length - bytes.length, end: length });
-    done = at + MARK.length;
+    done = at + marked;
   }
   parts.push(text.subarray(done));
   return { bytes: Buffer.concat(parts), spans };
 }
 
-/** The file as a read of it shows it, and its marks by what is before them on their lines, each with the bytes it hides. */
-function heldIn(file: Buffer, places: readonly KeptPlace[]): { readonly shown: Buffer; readonly stands: ReadonlyMap<string, readonly Held[]> } {
+/** `file` with each of `places` shown as its mark. */
+function withMarks(file: Buffer, places: readonly HiddenPlace[]): Buffer {
   const parts: Buffer[] = [];
-  const keys = new Map<number, string>();
   let done = 0;
-  let length = 0;
-  for (const { start, end, charset } of places) {
-    // A key written as UTF-16 is a file's own way of writing: what comes is UTF-8, and those bytes have no place in it.
-    if (charset !== "utf8") {
-      continue;
-    }
-    parts.push(file.subarray(done, start), MARK);
-    length += start - done;
-    keys.set(length, file.subarray(start, end).toString("latin1"));
-    length += MARK.length;
+  for (const { start, end, mark } of places) {
+    parts.push(file.subarray(done, start), Buffer.from(mark, "utf8"));
     done = end;
   }
   parts.push(file.subarray(done));
-  const shown = Buffer.concat(parts);
-  return { shown, stands: grouped(standsIn(shown).map(({ at, ...stand }): Held => ({ ...stand, key: keys.get(at) }))) };
+  return Buffer.concat(parts);
 }
 
-function grouped<T extends Stand>(stands: readonly T[]): Map<string, T[]> {
-  const groups = new Map<string, T[]>();
-  for (const stand of stands) {
-    const group = groups.get(stand.before);
+/** The file as a read of it shows it, and its marks by what is before them on their lines, each with what it hides. */
+function heldIn(file: Buffer, places: readonly HiddenPlace[]): { readonly shown: Buffer; readonly stands: ReadonlyMap<string, readonly Held[]> } {
+  const shown = withMarks(file, places);
+  const placeAt = new Map<number, HiddenPlace>();
+  let ahead = 0;
+  for (const place of places) {
+    placeAt.set(place.start - ahead, place);
+    ahead += place.end - place.start - place.mark.length;
+  }
+  const kept = new Map<string, Key>();
+  const keyAt = ({ at, mark, after }: Mark): Key | undefined => {
+    const place = placeAt.get(at);
+    if (place === undefined) {
+      return undefined;
+    }
+    const bytes = file.subarray(place.start, place.end);
+    if (mark !== HIDDEN_KEY) {
+      return mark === HIDDEN_SECRET ? { bytes, closedBy: after.slice(0, 1) } : { bytes };
+    }
+    const value = bytes.toString("latin1");
+    const key = kept.get(value) ?? { bytes };
+    kept.set(value, key);
+    return key;
+  };
+  const stands = [...grouped(standsIn(shown))].map(([line, marks]) => [line, marks.map((mark): Held => ({ ...mark, key: keyAt(mark) }))] as const);
+  return { shown, stands: new Map(stands) };
+}
+
+/** `marks` by which mark each is and what is before it on its line. */
+function grouped(marks: readonly Mark[]): Map<string, Mark[]> {
+  const groups = new Map<string, Mark[]>();
+  for (const mark of marks) {
+    const line = `${mark.mark}\n${mark.before}`;
+    const group = groups.get(line);
     if (group === undefined) {
-      groups.set(stand.before, [stand]);
+      groups.set(line, [mark]);
     } else {
-      group.push(stand);
+      group.push(mark);
     }
   }
   return groups;
 }
 
 function standsIn(text: Buffer): Mark[] {
-  const stands: Mark[] = [];
+  const found: { readonly at: number; readonly mark: MarkText }[] = [];
+  for (const { mark, bytes } of MARK_BYTES) {
+    for (let at = text.indexOf(bytes); at !== -1; at = text.indexOf(bytes, at + bytes.length)) {
+      found.push({ at, mark });
+    }
+  }
+  found.sort((one, other) => one.at - other.at);
   let line = 0;
   let lineStart = 0;
   let lineEnd = text.indexOf(LINE_FEED);
-  for (let at = text.indexOf(MARK); at !== -1; at = text.indexOf(MARK, at + MARK.length)) {
+  return found.map(({ at, mark }) => {
     while (lineEnd !== -1 && lineEnd < at) {
       line += 1;
       lineStart = lineEnd + 1;
       lineEnd = text.indexOf(LINE_FEED, lineStart);
     }
-    const end = at + MARK.length;
-    stands.push({
-      at,
-      before: text
-        .subarray(Math.max(lineStart, at - LINE_SIDE), at)
-        .toString("utf8")
-        .trimStart(),
-      after: text
-        .subarray(end, Math.min(end + LINE_SIDE, lineEnd === -1 ? text.length : lineEnd))
-        .toString("utf8")
-        .trimEnd(),
-      line,
-    });
-  }
-  return stands;
+    const end = at + mark.length;
+    const before = text.subarray(Math.max(lineStart, at - LINE_SIDE), at).toString("utf8");
+    const after = text.subarray(end, Math.min(end + LINE_SIDE, lineEnd === -1 ? text.length : lineEnd)).toString("utf8");
+    return { at, mark, before: before.trimStart(), after: after.trimEnd(), line };
+  });
 }
 
 const trimmedLines = (text: Buffer): string[] =>

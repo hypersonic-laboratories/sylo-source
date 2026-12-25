@@ -86,6 +86,13 @@ describe("a reply", () => {
     endLive();
   });
 
+  test("carries the words selected in the message, when it answers those alone", () => {
+    const send = replying([{ key: "s:said-2", seq: 2 }]);
+    sendLive("> for 8\n\nmake it 9", { rowId: "s:said-2", quote: "for 8", selected: "for 8" });
+    expect(sentOf(send)[0]?.[1]).toEqual({ replyTo: { messageId: "said-2", quote: "for 8", selected: "for 8" } });
+    endLive();
+  });
+
   test("goes with its quote lines alone when the message is still on its way, or is not in the chat, or is not a message", () => {
     const send = replying([{ key: "p:sending" }]);
     sendLive("> Hi\n\nthere", { rowId: "p:sending", quote: "Hi" });

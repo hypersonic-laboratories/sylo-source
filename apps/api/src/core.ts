@@ -58,6 +58,11 @@ export interface DecodedHead {
    * is a plain head if its chain takes it at all.
    */
   readonly signers: boolean;
+  /**
+   * Whether it carries a device-change statement (`change`, crypto objects rule 114). That is no authority, but where a trusted `biometric` key signed it the head moves
+   * the trusted set all the same (rule 331, step 3), and only the chain shows whose key did.
+   */
+  readonly change: boolean;
   /** Whether it carries `!rotate` (crypto objects rule 336): a rotation head, once the chain with it verifies. */
   readonly rotation: boolean;
   /**

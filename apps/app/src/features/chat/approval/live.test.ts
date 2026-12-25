@@ -11,9 +11,10 @@ import type { SocketLike } from "@/core/chat/connection";
 import { type ApprovalSigned, approvalWords } from "../../../core/chat/approval";
 import { askFacts } from "../../../core/chat/asks.fixtures";
 import { asksOf } from "../../../core/chat/asks-by-chat";
-import { ChatStore } from "../../../core/chat/store";
+import { type ApprovalView, ChatStore } from "../../../core/chat/store";
 import { newPressRest, REST_MS } from "../cards/rest";
 import type { Ask } from "./ask";
+import { contactFor, newContactMemo } from "./contact";
 import { chatPort, declineNow, dropHeld, heldFor, holdYes, keepOnlyAsPressed, keepOnlyOpen, SEND_BEFORE, sendHeldOnLeaving, undoYes, useHeld } from "./held";
 import {
   asksIn,
@@ -93,6 +94,9 @@ const ACTIONS: Record<string, TapeMap> = {
       { name: "map.png", media: "image/png", size: 4096, hash: new Uint8Array(32) },
     ],
   },
+  // a message to a contact, whose connection holds the id of their record; the second contact's name reads as an address
+  amFjaw: { ...BASE, connection: "contact-rec-1", kind: "send", to: ["Jack"], text: LONG_TEXT },
+  bWFpbHk: { ...BASE, connection: "contact-rec-2", kind: "send", to: ["sam@example.com"], text: "I land at 6." },
   ZXZlbnQ: { ...BASE, kind: "event", title: "Review", start: AT + 3_600_000, end: AT + 7_200_000, note: "Bring the layouts." },
   YnV5: { ...BASE, kind: "purchase", merchant: "example.com", amount: 1250, currency: "EUR", payment: "site-card" },
   ZGVs: { ...BASE, kind: "delete", what: "email", items: ["m1", "m2"] },
@@ -136,6 +140,7 @@ async function chat(options: { canSign?: boolean; sign?: () => string | undefine
         const object = ACTIONS[action];
         return object === undefined ? undefined : approvalWords(object, (connection) => (connection === "mail-1" ? "me@example.com" : undefined));
       },
+      connectionOf: (action: string) => ACTIONS[action]?.connection as string | undefined,
       // this device's key asks the person first, so an approval comes back later, or doesn't
       sign: async (card: { readonly action: string }): Promise<ApprovalSigned> => {
         asked += 1;
@@ -290,6 +295,77 @@ describe("a card arriving", () => {
     // the file's identity is the device's to look up by, not a word the card draws
     expect(ask.rows.every((row) => !("of" in row))).toBe(true);
     expect(ask.label).toContain("Attached: \u2068menu.pdf\u2069 (2 KB), Not in your Library.");
+  });
+
+  describe("a message to a contact", () => {
+    const Jack = { id: "rec-1", name: "Jack Smith", account: "acc-1", photo: "data:image/jpeg;base64,AA" };
+    const Sam = { id: "rec-2", name: "sam@example.com", account: "acc-2" };
+    const Nameless = { id: "rec-1", account: "acc-1" };
+    const asked = async (action: string, contact?: { id: string; account: string; name?: string; photo?: string }, more: object = {}) => {
+      const t = await chat();
+      t.socket.receive(card("card-1", action));
+      const [view] = t.store.getSnapshot().approvals;
+      return liveAsk({
+        cardId: "card-1",
+        ...(view === undefined ? {} : { view }),
+        name: NAME,
+        now: AT,
+        onApprove: () => {},
+        onDecline: () => {},
+        onUndo: () => {},
+        onOpenEditor: () => {},
+        ...(contact === undefined ? {} : { contact }),
+        ...more,
+      });
+    };
+
+    test("asks whether to send this to them, says why, and shows the words whole with Send and Not now", async () => {
+      const ask = await asked("amFjaw", Jack);
+      expect(ask.title).toBe("Send this to Jack Smith?");
+      expect(ask.surface).toBe("Sylo read something from outside before writing this.");
+      expect(ask.person).toEqual({ name: "Jack Smith", account: "acc-1", photo: Jack.photo });
+      expect(ask.rows).toEqual([]);
+      expect(ask.detail).toBe(LONG_TEXT);
+      expect(ask.unfolded).toBe(true);
+      expect(ask.draft).toBeUndefined();
+      expect(ask.answers).toMatchObject({ commit: "Send", hold: false, keeps: "Nothing is sent." });
+      expect(ask.answers).not.toHaveProperty("always");
+      expect(ask.label).toContain("Send this to Jack Smith? Sylo read something from outside before writing this. Line 1 of");
+      expect(ask.receipts.done?.text).toBe("Approved. Its own card shows whether it was sent.");
+    });
+
+    test("is named by the action until this device has read its contacts, and by no name where the contact has none", async () => {
+      const unread = await asked("amFjaw");
+      expect(unread.title).toBe("Send this to Jack?");
+      expect(unread.person).toEqual({ name: "Jack", account: "rec-1" });
+      expect((await asked("amFjaw", Nameless)).title).toBe("Send this to someone with no name yet?");
+      expect((await asked("amFjaw", Nameless)).person).toEqual({ account: "acc-1" });
+    });
+
+    test("is no email, even to a contact whose name reads as an address", async () => {
+      // Before this device has read its contacts too.
+      for (const [ask, account] of [[await asked("bWFpbHk", Sam), "acc-2"] as const, [await asked("bWFpbHk"), "rec-2"] as const]) {
+        expect(ask).toMatchObject({ title: "Send this to sam@example.com?", rows: [], detail: "I land at 6.", person: { account } });
+        expect(ask.draft).toBeUndefined();
+      }
+    });
+
+    test("leaves every other send as it was", async () => {
+      const ask = await asked("c2VuZA");
+      expect(ask.title).toBe("Sylo drafted an email");
+      expect(ask.person).toBeUndefined();
+      expect(ask.unfolded).toBeUndefined();
+    });
+
+    test("keeps who it was for once answered, when the card's connection is gone from the chat", () => {
+      const memo = newContactMemo();
+      const contacts = [Jack, Sam];
+      const view = { cardId: "card-1", connection: "contact-rec-1" } as ApprovalView;
+      expect(contactFor(memo, { cardId: "card-1", view }, contacts)).toBe(Jack);
+      expect(contactFor(memo, { cardId: "card-1" }, contacts)).toBe(Jack);
+      expect(contactFor(memo, { cardId: "card-2" }, contacts)).toBeUndefined();
+      expect(contactFor(memo, { cardId: "card-3", view: { ...view, cardId: "card-3", connection: "mail-1" } }, contacts)).toBeUndefined();
+    });
   });
 
   test("names a call to a number the person allowed by the label their own list holds", async () => {

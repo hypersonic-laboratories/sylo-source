@@ -18,6 +18,7 @@
  */
 
 import { t } from "@lingui/core/macro";
+import { contactOf } from "@sylo/protocol/client/requests";
 import type { ApprovalReceipt, ApprovalView } from "@/core/chat/store";
 import { i18n } from "@/i18n";
 import { type ApprovalWords, withAllowedLabel } from "../../../core/chat/approval";
@@ -28,6 +29,7 @@ import { repeatWords } from "../../../core/vault/pay-core";
 import type { ReceiptSpec } from "../cards/CardShell";
 import type { DrawnCard, PressRest } from "../cards/rest";
 import { type Ask, type AskDraft, type AskGlyph, askLabel } from "./ask";
+import type { ContactFace } from "./contact";
 import { type Dropped, type HeldYes, LONG_WINDOW } from "./held";
 
 /** The receipts a real card can become, by what happened. */
@@ -270,7 +272,30 @@ export type LiveAskInput = LiveCard & {
   onAlways?: () => void;
   /** The label the person's own list holds for a number they allowed (client protocol, rule 919), which a call's card to one names. */
   allowedLabel?: (number: string) => string | undefined;
+  /** The contact the card's message goes to, from this device's own list (./contact.ts). */
+  contact?: ContactFace;
 };
+
+/**
+ * A message to a contact, which only asks when the work read something from outside (commands spec, rule 280): who it goes to and why it asks
+ * head the card, and its words follow whole. The contact is named by this device's list, and by the signed action until that is read.
+ */
+function contactAsk(name: string, words: ApprovalWords, connection: string | undefined, contact: ContactFace | undefined) {
+  if (words.kind !== "send" || words.contact === undefined) return undefined;
+  const who = contact === undefined ? words.contact : contact.name;
+  const photo = contact?.photo;
+  return {
+    title: who === undefined ? t`Send this to someone with no name yet?` : t`Send this to ${who}?`,
+    surface: t`${name} read something from outside before writing this.`,
+    person: {
+      ...(who === undefined ? {} : { name: who }),
+      account: contact?.account ?? contactOf(connection) ?? "",
+      ...(photo === undefined ? {} : { photo }),
+    },
+    // kept to be sent when a phone next lets it, so the yes can't say it is done: the message's own card does
+    done: { mark: "done", text: t`Approved. Its own card shows whether it was sent.` } satisfies ReceiptSpec,
+  };
+}
 
 /** One real approval as the card shows it. */
 export function liveAsk(input: LiveAskInput): Ask {
@@ -323,8 +348,12 @@ export function liveAsk(input: LiveAskInput): Ask {
 
   const commit = commitWords(words);
   // an email is a draft the person may change: its card says so, where any other ask says what Sylo wants to do
+  const toContact = contactAsk(name, words, view?.connection, input.contact);
   const isEmail = words.email !== undefined;
-  const title = isEmail ? t`${name} drafted an email` : t`${name} wants to ${{ ask: words.ask }}`;
+  const title = toContact?.title ?? (isEmail ? t`${name} drafted an email` : t`${name} wants to ${{ ask: words.ask }}`);
+  const surface = toContact?.surface ?? words.account;
+  // the title says who a message to a contact is for
+  const shown = toContact === undefined ? words.rows : [];
   // a send with no text says so where the text would be: an empty box would read as something missing
   const detail = words.body === "" ? undefined : words.body;
   // a purchase that repeats one made in the last day says so, in the same words as the payment request (client protocol, rule 1001)
@@ -357,10 +386,11 @@ export function liveAsk(input: LiveAskInput): Ask {
     id: input.cardId,
     title,
     glyph: isEmail ? "mail" : GLYPH[words.kind],
-    surface: words.account,
+    surface,
+    ...(toContact === undefined ? {} : { person: toContact.person, unfolded: true }),
     reason,
     // a row's `of` is how this device found the file, not something the card shows
-    rows: words.rows.map(({ label, value, note }) => (note === undefined ? { label, value } : { label, value, note })),
+    rows: shown.map(({ label, value, note }) => (note === undefined ? { label, value } : { label, value, note })),
     detail,
     ...(words.code === undefined ? {} : { wholeDetail: true }),
     until,
@@ -384,8 +414,11 @@ export function liveAsk(input: LiveAskInput): Ask {
               : {}),
           },
     outcome,
-    receipts: liveReceipts(name, commit.keeps, seconds, input.onUndo, input.onSendNow, yesTo(words)),
-    label: askLabel({ title, where: words.account, reason, rows: words.rows, detail, until, problem }),
+    receipts: {
+      ...liveReceipts(name, commit.keeps, seconds, input.onUndo, input.onSendNow, yesTo(words)),
+      ...(toContact === undefined ? {} : { done: toContact.done }),
+    },
+    label: askLabel({ title, where: surface, reason, rows: shown, detail, until, problem }),
   };
 }
 

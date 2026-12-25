@@ -283,6 +283,31 @@ describe("while the computer is away", { timeout: 20_000 }, () => {
     await vi.waitFor(() => expect(opened.reach.view.waiting).toEqual([id]));
   });
 
+  it("leaves a reply to the words selected in a message as a reply to the message: a computer on an earlier build refuses the whole item for the rest", async () => {
+    const world = await HomeWorld.make();
+    const relay = new FakeRelay(world);
+    relay.state = "asleep";
+    const device = world.homeDevice();
+    const left: string[] = [];
+    const opened = chat(world, relay, {
+      device: {
+        ...device,
+        mailboxPut: (id, frame, ticket) => {
+          left.push(frame);
+          return device.mailboxPut(id, frame, ticket);
+        },
+      },
+    });
+    const replyTo = { messageId: "m-1", quote: "for 8" };
+    const clientMessageId = opened.newId();
+    opened.session.send("> for 8\n\nmake it 9", { clientMessageId, replyTo: { ...replyTo, selected: "for 8" } });
+    opened.connection.start();
+    await vi.waitFor(() => expect(opened.reach.view.waiting).toEqual([clientMessageId]));
+    expect(left.map((frame) => (JSON.parse(frame) as { replyTo?: unknown }).replyTo)).toEqual([replyTo]);
+    // the outbox keeps them, for a channel whose computer takes them
+    expect(opened.session.pending.map(({ frame }) => frame)).toMatchObject([{ replyTo: { ...replyTo, selected: "for 8" } }]);
+  });
+
   it("signs a one-turn intent for the ticket's activation: one turn, 12 hours, the least budget, naming its item, its keys sealed to that activation", async () => {
     const world = await HomeWorld.make();
     const relay = new FakeRelay(world);

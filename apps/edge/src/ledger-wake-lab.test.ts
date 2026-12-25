@@ -80,8 +80,10 @@ describe("a hold that wakes the chat", () => {
   });
 
   // Breaks if a hold whose turn failed is taken again at once: with the model away or the day's limit reached that is a turn, and a notice, without end.
-  it("waits, when the model fails its turn, for a message of theirs that is answered", { timeout: 60_000 }, async () => {
-    const [name, said] = ["wake-fails", "Hold h1 is due now"];
+  it.for([
+    { name: "wake-fails", late: 5000, said: "Hold h1 is due now" },
+    { name: "wake-fails-late", late: 3 * 24 * 60 * MIN, said: "Hold h1 was missed" },
+  ])("waits, when the model fails its turn, for a message of theirs that is answered ($said)", { timeout: 60_000 }, async ({ name, late, said }) => {
     const device = await opened(name);
     const line: { state: "up" | "away" } = { state: "up" };
     const scripted = readingModel((_results, call) => {
@@ -96,7 +98,7 @@ describe("a hold that wakes the chat", () => {
     device.send({ type: "send", clientMessageId: "m-1", text: "In 2 minutes say where the table stands" });
     await replied(device, "Reply 2.");
     line.state = "away";
-    vi.setSystemTime(Date.now() + 2 * MIN + 5000);
+    vi.setSystemTime(Date.now() + 2 * MIN + late);
     await ring(name);
     await vi.waitFor(() => expect(scripted.calls.length).toBeGreaterThan(2), { timeout: 10_000 });
     const failed = scripted.calls.length;

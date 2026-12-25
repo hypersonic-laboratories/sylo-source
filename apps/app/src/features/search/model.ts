@@ -240,3 +240,18 @@ export const WORDS = {
 export function closeLabel(wide: boolean): string {
   return wide ? WORDS.close : WORDS.cancel;
 }
+
+/** The empty state's picture (pt), the space round and between its parts, and the space over it where there is room. */
+export const STATE_ART = 120;
+export const STATE_GAP = 16;
+const STATE_TOP = 48;
+
+/**
+ * How the empty state is laid out in the `room` left for it, over the keyboard on a phone: as drawn while that fits, then without the picture, then
+ * close under the pills, so the words are what stays in view. Not measured yet, it is as drawn.
+ */
+export function stateRoom(room: number | undefined, words: number | undefined, art: boolean): { readonly art: boolean; readonly top: number } {
+  if (room === undefined || words === undefined) return { art, top: STATE_TOP };
+  const picture = art && STATE_TOP + STATE_ART + STATE_GAP + words + STATE_GAP <= room;
+  return { art: picture, top: picture || STATE_TOP + words + STATE_GAP <= room ? STATE_TOP : STATE_GAP };
+}

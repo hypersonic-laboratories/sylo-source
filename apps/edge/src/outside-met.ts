@@ -100,6 +100,8 @@ export async function citesOutside(
 const PREFIX = "memory-search.outside:";
 /** The ids whose marks a sweep dropped while their work may still have been going: such work is never read as clean when it ends (`OutsideMet.swept`). */
 const SWEPT_KEY = "memory-search.outside-swept";
+/** Beside a mark every one of whose words the ask before a message to a contact counts as clean (`excusing`). */
+const EXCUSED_PREFIX = "memory-search.outside-excused:";
 /** The most swept ids kept: the newest. */
 const MOST_SWEPT = 1000;
 
@@ -406,11 +408,35 @@ export class OutsideMet {
     return this.#sweptIds().includes(id);
   }
 
+  /** Whether the kept marks say that `id` read nothing from outside; false for a mark, or a list of them, that isn't in the form it is written in. */
+  clean(id: string): boolean {
+    const swept: unknown = this.#kv.get(SWEPT_KEY);
+    return this.#kv.get(PREFIX + id) === undefined && (swept === undefined || (Array.isArray(swept) && !swept.includes(id)));
+  }
+
+  /**
+   * Runs `mark`, which marks `id` for words that the ask before a message to a contact counts as clean though this record cannot tell them so: what a routine's run
+   * said that read nothing from outside. Only that ask reads it (`excused`), and only until anything else marks `id`; to every other reader the mark is one like any.
+   */
+  excusing(id: string, mark: () => void): void {
+    const only = !this.met(id) || this.excused(id);
+    mark();
+    if (only && this.met(id)) {
+      this.#kv.put(EXCUSED_PREFIX + id, true);
+    }
+  }
+
+  /** Whether nothing marked `id` but what `excusing` did. */
+  excused(id: string): boolean {
+    return this.met(id) && this.#kv.get(EXCUSED_PREFIX + id) === true && !this.swept(id);
+  }
+
   /** `id` ended. */
   end(id: string): void {
     this.#drop(id);
     this.#reads.delete(id);
     this.#kv.delete(PREFIX + id);
+    this.#kv.delete(EXCUSED_PREFIX + id);
   }
 
   /**
@@ -555,6 +581,7 @@ export class OutsideMet {
       this.#sweep();
     }
     this.#kv.put(PREFIX + id, this.#now());
+    this.#kv.delete(EXCUSED_PREFIX + id);
   }
 
   #bump(id: string): void {
@@ -572,6 +599,7 @@ export class OutsideMet {
     for (const { key } of dropped) {
       this.#drop(key.slice(PREFIX.length));
       this.#kv.delete(key);
+      this.#kv.delete(EXCUSED_PREFIX + key.slice(PREFIX.length));
     }
   }
 

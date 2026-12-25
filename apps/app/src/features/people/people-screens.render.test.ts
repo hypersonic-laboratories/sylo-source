@@ -24,6 +24,8 @@ import { chrome, measure, node, REQUIRE, shoot } from "../../ui/headlessChrome.t
 
 const scaling = vi.hoisted(() => ({ scale: 1, dark: false, width: 390 }));
 
+// the computer's name comes from the chat's device list, as the chat names it
+vi.mock("@/features/chat/use-home-chat", () => ({ useComputerName: () => "your computer" }));
 vi.mock("@/session/session", () => ({ useSession: () => undefined }));
 vi.mock("@/state/onboarding", () => ({ useOnboarding: () => "hedgehog", usePersonName: () => undefined }));
 vi.mock("@/features/settings/details/store", () => ({ useDetails: () => undefined }));
@@ -238,6 +240,7 @@ const PEOPLE_CASES: readonly PeopleCase[] = [
   { name: "empty", view: read({ myCard: undefined, contacts: [], invites: [] }) },
   { name: "list", view: read() },
   { name: "stopping", view: read({ stopping: true, notices: [{ kind: "not_connected", name: "Lee", at: NOW }] }) },
+  { name: "sylo-too-old", view: read({ syloTooOld: true }) },
   { name: "invite-error", view: read(), acts: { ...RESTING, inviteError: "You’ve made a lot of invites today. Try again tomorrow." } },
   { name: "invite-card", view: read({ myCard: undefined }), acts: { ...RESTING, inviteStep: "card" } },
   { name: "invite-terms", view: read(), acts: { ...RESTING, inviteStep: "terms" } },
@@ -384,6 +387,11 @@ describe("Settings › People, every state", () => {
     expect(page).toContain("Stop all sharing is still finishing.");
     expect(page).toContain("You’re not connected to Lee any more.");
     expect(people("stopping")).toMatch(/aria-disabled="true"[^>]*>|aria-label="Invite someone"[^>]*aria-disabled="true"/);
+  });
+
+  it("says to update Sylo on the computer while a link waits on one too old to finish it, and nothing of it otherwise", () => {
+    expect(words(people("sylo-too-old"))).toContain("Update Sylo on your computer first.");
+    expect(words(people("list"))).not.toContain("Update Sylo");
   });
 
   it("asks for the card first with a sheet that leads to My card, and puts the Terms sheet up for an invite that needs them", () => {

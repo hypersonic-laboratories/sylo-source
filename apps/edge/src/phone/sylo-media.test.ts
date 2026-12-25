@@ -59,6 +59,7 @@ describe("what a call's object reports", () => {
           told.push(event);
           return Promise.resolve();
         },
+        partNamed: () => false,
         partCut: () => false,
       };
       const started: PhoneCallEvent = { type: "part_started", call: CALL, part: "p", sequence: 1, offsetMs: 9000, gapMs: 4000 };

@@ -56,7 +56,7 @@ describe("sylo ledger", () => {
     expect(page("schedule", "run")).toContain("To run it once later (in 5 minutes, at 3): sylo ledger hold --in or --at");
     expect(page("schedule", "run")).toContain("With their devices away, that waits for one to come back.");
     expect(page("ledger", "hold")).toContain("a run of one of their routines");
-    expect(page("ledger", "hold")).toContain("With their devices away it waits for one to come back; over a day late it wakes nothing and stays on the board.");
+    expect(page("ledger", "hold")).toContain("With their devices away it waits for one to come back; over a day late, ask first whether they still want it.");
   });
 
   test("files several asks in one call, with the task that carries them", async () => {

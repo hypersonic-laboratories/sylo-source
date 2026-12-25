@@ -31,6 +31,7 @@ type Detail = Pick<
   | "turn"
   | "opener"
   | "page"
+  | "cleanStart"
   | "next"
   | "notes"
   | "blockers"
@@ -58,12 +59,13 @@ export function detailMembers(run: Detail): Record<string, unknown> {
   };
 }
 
-/** What a run keeps of where it began (rule 172): its turn, the message that opened the reply, and the page a page job owns. */
+/** What a run keeps of where it began (rule 172): its turn, the message that opened the reply, the page a page job owns, and whether its start was clean. */
 function startMembers(run: Detail): Record<string, unknown> {
   return {
     ...(run.turn === undefined ? {} : { turn: run.turn }),
     ...(run.opener === undefined ? {} : { opener: run.opener }),
     ...(run.page === undefined ? {} : { page: run.page }),
+    ...(run.cleanStart === true ? { cleanStart: true } : {}),
   };
 }
 
@@ -90,6 +92,7 @@ export function readDetail(record: Readonly<Record<string, unknown>>): Detail {
     ...readTurn(record),
     ...readOpener(record),
     ...readPage(record),
+    ...(record.cleanStart === true ? { cleanStart: true } : {}),
     ...(typeof emoji === "string" && isTaskEmoji(emoji) ? { emoji } : {}),
     ...(typeof progress === "number" && Number.isInteger(progress) && progress >= 0 && progress <= 100 ? { progress } : {}),
     ...(typeof brief === "string" && brief !== "" ? { brief } : {}),

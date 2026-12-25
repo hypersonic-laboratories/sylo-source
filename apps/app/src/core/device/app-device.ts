@@ -20,6 +20,7 @@ import type {
   LineActBegun,
   LogHead,
   Pairing,
+  PersonChecked,
   Pinned,
   PlatformDevice,
   PlatformKey,
@@ -64,6 +65,7 @@ import {
   WEB_LOGIN_MS,
   type WebLength,
 } from "../pairing/devices.ts";
+import type { PinPlace } from "../people/furthest-pins.ts";
 import type { LinksDevice } from "../people/link-context.ts";
 import { isOnLine, type LineChecked, type LineSigner, type OnLine, USE_PHONE } from "../people/own-line.ts";
 import { PEERS_CORE } from "../people/peers-core.ts";
@@ -3278,6 +3280,8 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
       account: () => this.account(),
       checkContactPin: (pin, held) => this.checkContactPin(pin, held),
       signContactPin: (input) => this.signContactPin(input),
+      pinPlace: (contact, pin) => this.#pinPlace(contact, pin),
+      isPinStart: (contact, pin) => refusedOnThrow(() => this.#pinStart(contact, pin)).ok,
       requestProof: (request) => this.requestProof({ ...request, account: this.account() }),
       sealRecord: (scope, ctx, plaintext) => this.#sealRecord(scope, ctx, plaintext),
       openRecord: (scope, ctx, envelope) => this.openRecord(scope, ctx, envelope),
@@ -3288,7 +3292,15 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
   checkContactPin(pin: Uint8Array, held?: Uint8Array): PinChecked {
     const checked = refusedOnThrow(() => this.#openedChain().verifyContactPin({ pin, ...(held === undefined ? {} : { held }) }));
     return checked.ok
-      ? { ok: true, contact: checked.contact, n: checked.n, line: checked.line, epoch: checked.epoch, identity: checked.identity }
+      ? {
+          ok: true,
+          contact: checked.contact,
+          n: checked.n,
+          line: checked.line,
+          epoch: checked.epoch,
+          identity: checked.identity,
+          rotations: checked.rotations,
+        }
       : { ok: false, code: checked.code };
   }
 
@@ -3328,17 +3340,9 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
           if (first === undefined) {
             return { ok: false as const, code: "stale_line" };
           }
-          const checked = this.#crypto.verifyPerson({
-            contact: input.contact,
-            first,
-            line: rest,
-            ...(input.card === undefined ? {} : { card: input.card }),
-            pin: null,
-            firstId: input.firstId,
-            // first sight from a link or a join proof: statement 0 is fixed by the first id, so the walk follows each handoff that passes
-            // its check, and a contact who once locked a device out is linked at its current identity (people spec, rule 32)
-            handoffs: true,
-          });
+          // first sight from a link or a join proof: statement 0 is fixed by the first id, so the walk follows each handoff that passes
+          // its check, and a contact who once locked a device out is linked at its current identity (people spec, rule 32)
+          const checked = this.#walk({ contact: input.contact, first, line: rest, card: input.card, pin: null, firstId: input.firstId, handoffs: true });
           if (!checked.ok) {
             return checked;
           }
@@ -3356,8 +3360,10 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
    * Checks what the backend served of a contact (`verify_person`, rule 350) and signs a contact pin of what the check gives (rule 349), with
    * the background key; nothing is sent. Left without `from`, the contact is at first sight: for a check the person makes as they link. With
    * `from`, the walk starts there, and only where that is a start (`#pinStart`): one that passes its check, or one this device signed itself
-   * before a rotation of the account's own (rule 349); any other is refused `no_start`, never taken as first sight. No handoff is
-   * followed here (`moved`): taking another identity waits for a check the person confirms (people spec, rule 35.4). With `at`, the pin is
+   * before a rotation of the account's own (rule 349); any other is refused `no_start`, never taken as first sight. From a pin the walk
+   * follows each handoff a signer it already trusts signed, so a contact who locked a device out is pinned at the new identity at once, on
+   * this device's own check alone and with nothing asked (people spec, rule 35.4), once a card of that identity is served (`no_card`
+   * before). At first sight it does so only with the first id a link or a join proof gave (`moved` without one). With `at`, the pin is
    * signed at that statement (client protocol rule 1112, `ahead`): `stale_line` where the served line doesn't reach it yet, `contact_mismatch`
    * where another statement stands there. Never on a web device (`full_device_required`).
    */
@@ -3379,17 +3385,18 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
     if (!walk.ok) {
       return walk;
     }
-    const checked = this.#crypto.verifyPerson({
+    // Walking from a held pin, the pin already fixes statement 0 (rule 350). With no pin (`input.from` absent), linking passes the
+    // first id from the link or the join proof (people rule 32), and a served line that doesn't begin there is `contact_mismatch`.
+    const firstId = firstIdFor(input, held);
+    const checked = this.#walk({
       contact: input.contact,
       first: walk.first,
       line: walk.line,
-      ...(input.card === undefined ? {} : { card: input.card }),
+      card: input.card,
       pin: held,
-      // Walking from a held pin, the pin already fixes statement 0 (rule 350). With no pin (`input.from` absent), linking passes the
-      // first id from the link or the join proof (people rule 32), and a served line that doesn't begin there is `contact_mismatch`.
-      firstId: firstIdFor(input, held),
-      // only at first sight with a first id: from a held pin a new identity waits for the person's own check (rule 35.4)
-      handoffs: held === null && input.firstId !== undefined,
+      firstId,
+      // what ties the walk to the person is the pin, or that first id: with neither, the backend's word alone names no new identity
+      handoffs: held !== null || firstId !== null,
     });
     if (!checked.ok) {
       return checked;
@@ -3398,7 +3405,8 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
       return { ok: false, code: "moved" };
     }
     const mismatched = input.at !== undefined && (checked.n !== input.at.n || compareBytes(checked.line, input.at.line) !== 0);
-    const epoch = checked.card?.epoch ?? held?.epoch;
+    // the epoch held is one of the identity held: of a new one only its own card tells (rule 350)
+    const epoch = checked.card?.epoch ?? (held?.rotations === checked.rotations ? held.epoch : undefined);
     if (mismatched || epoch === undefined) {
       return { ok: false, code: mismatched ? "contact_mismatch" : "no_card" };
     }
@@ -3417,6 +3425,25 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
     };
     const signed = this.#holder.background("contact-pin", members);
     return signed.ok ? { ok: true, pin: signed.signed } : signed;
+  }
+
+  /**
+   * The core's `verify_person` over a served line of any length (rule 350, step 1): a page of `WALK_PAGE` statements at a time, each from where the
+   * one before ended, and the card with the last alone. What the pages in between give is for the walk only.
+   */
+  #walk(input: Omit<Parameters<SyloCrypto["verifyPerson"]>[0], "card"> & { readonly card: Uint8Array | undefined }): Result<PersonChecked> {
+    const { card, line, ...rest } = input;
+    let pin = input.pin;
+    for (let from = 0; ; from += WALK_PAGE - 1) {
+      const isLast = line.length - from <= WALK_PAGE;
+      const page = line.slice(from, from + WALK_PAGE);
+      const checked = this.#crypto.verifyPerson({ ...rest, line: page, pin, ...(isLast && card !== undefined ? { card } : {}) });
+      if (isLast || !checked.ok || checked.moved) {
+        return checked;
+      }
+      // the next page begins with the statement this one ended at; the epoch held goes on only under the identity it is of
+      pin = { ...checked, epoch: input.pin?.rotations === checked.rotations ? input.pin.epoch : 0 };
+    }
   }
 
   /**
@@ -3448,6 +3475,23 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
       return { ok: false, code: NO_START };
     }
     return { ok: true, held: signed };
+  }
+
+  /** Where `pin` says it stands on `contact`'s line, as the core reads it: checked by nothing here, `#pinStart` and `checkContactPin` do that. */
+  #pinPlace(contact: Uint8Array, pin: Uint8Array): PinPlace | undefined {
+    const decoded = refusedOnThrow(() => this.#crypto.decodeObject("contact-pin", pin));
+    if (!decoded.ok) {
+      return undefined;
+    }
+    const { contact: whose, first, n, line, rotations, epoch, at } = decoded.object;
+    const isTheirs = whose instanceof Uint8Array && compareBytes(whose, contact) === 0;
+    if (!(isTheirs && first instanceof Uint8Array && line instanceof Uint8Array)) {
+      return undefined;
+    }
+    const numbers = [n, rotations, epoch, at];
+    return numbers.every((each) => typeof each === "number")
+      ? { first, line, n: Number(n), rotations: Number(rotations), epoch: Number(epoch), at: Number(at) }
+      : undefined;
   }
 
   /**
@@ -4836,6 +4880,9 @@ function webEntriesOf(decoded: { readonly ok: boolean; readonly object?: TapeMap
   }
   return entries;
 }
+
+/** The most statements the core checks in one run of a contact's line (rule 350, step 1). */
+const WALK_PAGE = 256;
 
 /** A pin given to walk from that is none (rule 349): the contact waits for the person to link again. */
 const NO_START = "no_start";

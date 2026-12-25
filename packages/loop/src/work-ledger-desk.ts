@@ -31,7 +31,6 @@ import {
   MAX_ROW_LINKS,
   MAX_SEQS,
   MAX_TIMED_HOLDS,
-  MIN_HOLD_WAIT_MS,
   mergeSeen,
   messagesOf,
   type QuestionRow,
@@ -45,18 +44,17 @@ import { splitQuoted } from "./quote.ts";
 import { seesSideChats } from "./side-chats.ts";
 import { type Committed, isTheirs } from "./store.ts";
 import { LedgerRefused, type SaidFrom, type WorkLedgerStore } from "./work-ledger-store.ts";
-import { HoldWakes, WAKE_STALE_MS } from "./work-ledger-wake.ts";
+import { HoldWakes } from "./work-ledger-wake.ts";
 
 /** The newest closed rows of a chat that `sylo ledger show`, `--closed` and `--all` look through. `--find` and `--id` look through every closed row the chat keeps. */
 const CLOSED_READ = 200;
 
 /**
- * Whether a hold may be handed to the conversation now: due, not yet woken, not marked `outside` (a delayed instruction must not run with the person away), and
- * not one that fell due long ago and was never taken (left to the board). The one predicate `#arm` (does the object need an alarm now) and `#dueHolds` (what a
- * turn is offered) both use, so an alarm is never asked for a hold no turn will take.
+ * Whether a hold may be handed to the conversation: due, not yet woken and not marked `outside` (a delayed instruction must not run with the person away). One missed
+ * while every device was away is handed over as late (`wakeText`). The one predicate `#arm` (does the object need an alarm now) and `#dueHolds` (what a turn is offered)
+ * both use, so an alarm is never asked for a hold no turn will take.
  */
-const offerable = (row: LedgerRow, now: number): row is HoldRow =>
-  row.kind === "hold" && row.status === "due" && row.woke === undefined && row.outside !== true && now - (row.wake ?? row.updated) < WAKE_STALE_MS;
+const offerable = (row: LedgerRow): row is HoldRow => row.kind === "hold" && row.status === "due" && row.woke === undefined && row.outside !== true;
 
 /** How long a side chat counts as active for the main chat's board line, and how many it names. */
 const TODAY_MS = 24 * 60 * 60_000;
@@ -762,7 +760,7 @@ export class WorkLedgerDesk {
     const waiting = rows.filter((row): row is HoldRow => row.kind === "hold" && row.status === "open" && row.wake !== undefined);
     const next = waiting.length === 0 ? undefined : Math.min(...waiting.map((row) => row.wake ?? Number.POSITIVE_INFINITY));
     this.#nextWake = next;
-    const dueNow = rows.some((row) => this.#isOffered(row, now));
+    const dueNow = rows.some((row) => this.#isOffered(row));
     this.#dueMaybe = dueNow;
     if (dueNow) {
       this.#host.wakeAt?.(now);
@@ -773,7 +771,7 @@ export class WorkLedgerDesk {
 
   /**
    * The due holds not yet woken, oldest first: a hold whose time has come falls due here too, so a turn that starts before the alarm finds it. A hold marked
-   * `outside` is never offered (a delayed instruction must not run with the person away), and nor is one that fell due long ago and was never taken.
+   * `outside` is never offered (a delayed instruction must not run with the person away).
    */
   async #dueHolds(): Promise<readonly HoldRow[]> {
     if (!this.#host.enabled()) {
@@ -787,7 +785,7 @@ export class WorkLedgerDesk {
       .serialize(async () => {
         await this.#flipDue(now);
         const rows = await this.#host.store.open();
-        const due = rows.filter((row): row is HoldRow => this.#isOffered(row, now)).sort((a, b) => (a.wake ?? a.updated) - (b.wake ?? b.updated));
+        const due = rows.filter((row): row is HoldRow => this.#isOffered(row)).sort((a, b) => (a.wake ?? a.updated) - (b.wake ?? b.updated));
         const waiting = rows.filter((row): row is HoldRow => row.kind === "hold" && row.status === "open" && row.wake !== undefined);
         this.#nextWake = waiting.length === 0 ? undefined : Math.min(...waiting.map((row) => row.wake ?? Number.POSITIVE_INFINITY));
         this.#dueMaybe = due.length > 0;
@@ -802,8 +800,8 @@ export class WorkLedgerDesk {
   }
 
   /** Whether a turn may take `row` now: a hold it may be handed (`offerable`) that no failed turn gave back since (`#givenBack`). */
-  #isOffered(row: LedgerRow, now: number): row is HoldRow {
-    return offerable(row, now) && !this.#givenBack.has(row.id);
+  #isOffered(row: LedgerRow): row is HoldRow {
+    return offerable(row) && !this.#givenBack.has(row.id);
   }
 
   /** The holds failed turns gave back may be taken again, and the object is asked to wake for them. */
@@ -1953,9 +1951,9 @@ export class WorkLedgerDesk {
     if (wake === undefined && after === undefined) {
       return `Kept ${id}. Nothing wakes this chat for it: it stays on the board, to do once it has happened.`;
     }
-    // Session keys go an hour after the last device does, and a hold over a day late is never offered to a turn (`offerable`).
+    // Session keys go an hour after the last device does, and a hold over a day late is put to them as missed (`wakeText`).
     const away =
-      "With their devices away it waits for one to come back, and over a day late it only stays on the board: say so if they may be away, else only that it is set.";
+      "With their devices away it waits for one to come back, and over a day late they are asked first whether they still want it: say so if they may be away, else only that it is set.";
     return wake === undefined
       ? `Kept ${id}. This chat wakes for it once its task finishes well, with the board as it stands then. ${away}`
       : `Kept ${id}. This chat wakes for it when its time comes, with the board as it stands then. ${away} Do not set it again or put today's status in it.`;
@@ -1978,13 +1976,16 @@ export class WorkLedgerDesk {
     return { afterLane, asked };
   }
 
-  /** A hold that waits for a time: not with a task, not past the farthest or nearer than the nearest, and not more than the most such holds open at once. */
+  /**
+   * A hold that waits for a time: not with a task, not a time that has come or past the farthest, and not more than the most such holds open at once.
+   * The minute it waits at least is the command's to judge, by the clock it counted from: this one reads later, and would refuse every `--in 1m`.
+   */
   async #mayWait(after: string | undefined, wake: number, now: number): Promise<void> {
     if (after !== undefined) {
       throw notAllowed("A hold waits for a task or for a time, not both.");
     }
-    if (wake < now + MIN_HOLD_WAIT_MS || wake > now + MAX_HOLD_WAIT_MS) {
-      throw notAllowed("A hold waits at least a minute and at most 31 days.");
+    if (wake <= now || wake > now + MAX_HOLD_WAIT_MS) {
+      throw notAllowed("A hold waits for a time ahead, at most 31 days.");
     }
     const timed = (await this.#host.store.open()).filter((row) => row.kind === "hold" && row.wake !== undefined).length;
     if (timed >= MAX_TIMED_HOLDS) {

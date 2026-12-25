@@ -269,6 +269,8 @@ export interface WorkRecord {
   readonly places?: readonly number[];
   /** The turn read outside content (a page, a mail, a program's output, a task's report): its results are outside words. */
   readonly outside?: true;
+  /** Whether a message to a contact counts its results as outside words (the commands spec, rule 280), where that is not what `outside` says. No other check reads it. */
+  readonly asks?: boolean;
   /** The turn read or wrote a sensitive fact: its results were not kept, and its replies go into no summary. */
   readonly sensitive?: true;
   /**
@@ -288,6 +290,8 @@ export interface HistorySummary {
   readonly upTo: number;
   /** It was made from outside words (a record, a task's note, an email's heads-up, or a reply that may restate them). */
   readonly outside?: true;
+  /** As a record's `asks`. */
+  readonly asks?: boolean;
   /**
    * The notebook kept beside it (`notebookOf`): the heads of the results it covers, oldest first, one line each, written without a model before the summary
    * was, so a value the summary left out is still there to read. Absent when nothing was covered that had a result.
@@ -555,11 +559,22 @@ function hiddenResult(call: KeptCall): string {
   return call.result === CONTACT_RESULT_LINE ? call.result : SENSITIVE_RESULT_LINE;
 }
 
+/** Whether a message to a contact counts what this holds as outside words: as every check does, unless it says otherwise. */
+export function asksOf(kept: { readonly outside?: true; readonly asks?: boolean }): boolean {
+  return kept.asks ?? kept.outside === true;
+}
+
+/** `asks` as a record or a summary keeps it: only where `outside` does not say the same. */
+export function asksBeside(outside: boolean, asks: boolean | undefined): { readonly asks?: boolean } {
+  return asks === undefined || asks === outside ? {} : { asks };
+}
+
 /** What a turn's run keeps: its commands by step and what each returned, within the record's bounds. Undefined when it ran none. */
 export function recordOf(
   messages: readonly Message[],
   turn: Pick<WorkRecord, "turn" | "at" | "seqs" | "time" | "answered"> & {
     readonly outside: boolean;
+    readonly asks?: boolean | undefined;
     readonly sensitive: boolean;
     readonly skip?: (id: string, args: ToolCall["arguments"]) => boolean;
     /** By command id: how many of the turn's messages it had written when that command's step was saved (`markSteps`). */
@@ -600,6 +615,7 @@ export function recordOf(
     steps: withinRecord(steps),
     ...(turn.placed === undefined ? {} : { places }),
     ...(turn.outside ? { outside: true as const } : {}),
+    ...asksBeside(turn.outside, turn.asks),
     ...(turn.sensitive ? { sensitive: true as const } : {}),
     time: turn.time,
   };
@@ -802,13 +818,13 @@ function stepMessages(record: WorkRecord, whole: boolean, floor: number): { read
  * The records to replay among `kept` (the messages in view, oldest first), each step before the first message at or after its place (`placesOf`), as pi's
  * messages by that message's seq: the turn reads as it ran, the words it wrote before a step ahead of it and its reply after. Each is read as kept, unless a
  * batch trimmed it (`trimmedRecords`): then each result is cut. A step whose place is past the last message in view goes after it (`end`). `outside`: one
- * of them holds outside words. Records at or below `floor` are read without their results.
+ * of them holds outside words; `asks`: one holds words that a message to a contact counts so (`asksOf`). Records at or below `floor` are read without their results.
  */
 export function replayOf(
   kept: readonly Committed[],
   records: readonly WorkRecord[],
   floor = 0,
-): { readonly before: ReadonlyMap<number, Message[]>; readonly end: readonly Message[]; readonly outside: boolean } {
+): { readonly before: ReadonlyMap<number, Message[]>; readonly end: readonly Message[]; readonly outside: boolean; readonly asks: boolean } {
   const first = kept.at(0)?.seq;
   // A record placed just after a message (a turn that wrote nothing) belongs before the next one: one from right before the first in view is shown.
   const shown = first === undefined ? [] : records.filter((record) => record.at > first - 1).toSorted((a, b) => a.at - b.at);
@@ -825,7 +841,7 @@ export function replayOf(
         before.set(place, [...(before.get(place) ?? []), ...step.messages]);
       }
     });
-  return { before, end, outside: shown.some((record) => record.outside === true) };
+  return { before, end, outside: shown.some((record) => record.outside === true), asks: shown.some(asksOf) };
 }
 
 /** Heads the summary as the history reads it. */

@@ -4,7 +4,7 @@ import coverage from "@sylo/vectors/coverage.json" with { type: "json" };
 import { claimedCases, parseVectorFile, VectorFields, type VectorValue } from "@sylo/vectors/vectors";
 import { describe, expect, it, test } from "vitest";
 import connectors from "../../../docs/specs/connectors/v1.vectors.json?raw";
-import { authenticatedFor, type LookedMessage, mailCode, mailLinks, mailLinksCounted } from "./mail-code.ts";
+import { authenticatedFor, type LookedMessage, mailCode, mailCodeReceived, mailLinks, mailLinksCounted } from "./mail-code.ts";
 
 const file = parseVectorFile(connectors, "connectors", 1);
 /** This runner's name in packages/vectors/coverage.json. */
@@ -142,6 +142,41 @@ describe("the emailed code", () => {
         code: "482913",
       });
     });
+  });
+});
+
+describe("the emailed code, among more than one message from the site", () => {
+  const Submit = 1_791_300_000_000;
+  const Ours = "mx.google.com; dkim=pass header.i=@example.com; dmarc=pass (p=REJECT) header.from=example.com";
+  const Forged = "mx.google.com; spf=pass smtp.mailfrom=attacker.test; dmarc=fail (p=NONE) header.from=example.com";
+  const mail = (digits: string, seconds: number, authentication?: string): LookedMessage => ({
+    from: "no-reply@example.com",
+    received: Submit + seconds * 1_000,
+    subject: "Sign in",
+    text: `Your verification code is ${digits}.`,
+    authentication,
+  });
+  const taken = (...messages: LookedMessage[]) => mailCode({ site: ["example.com"], submit: Submit, messages });
+
+  it("takes the one the provider vouches for over a later one that only says it is from the site", () => {
+    for (const later of [Forged, undefined]) {
+      expect(taken(mail("482913", 5, Ours), mail("111111", 20, later))).toEqual({ ok: true, code: "482913" });
+      expect(taken(mail("111111", 20, later), mail("482913", 5, Ours))).toEqual({ ok: true, code: "482913" });
+    }
+  });
+
+  it("takes the newest of those it vouches for, and of the rest when it vouches for none that holds a code", () => {
+    expect(taken(mail("482913", 5, Ours), mail("736450", 20, Ours))).toEqual({ ok: true, code: "736450" });
+    expect(taken(mail("482913", 5), mail("736450", 20))).toEqual({ ok: true, code: "736450" });
+    const welcome: LookedMessage = { ...mail("", 30, Ours), subject: "Welcome", text: "Glad you are here." };
+    expect(taken(mail("482913", 5), mail("736450", 20), welcome)).toEqual({ ok: true, code: "736450" });
+  });
+
+  it("spends only what came up to the one it took, so the later one is there for a look soon after", () => {
+    const look = { site: ["example.com"], submit: Submit, messages: [mail("482913", 5, Ours), mail("736450", 20)] };
+    const spent = mailCodeReceived(look, "482913") ?? Number.NaN;
+    expect(spent).toBe(Submit + 5_000);
+    expect(mailCode({ ...look, messages: look.messages.filter((message) => message.received > spent) })).toEqual({ ok: true, code: "736450" });
   });
 });
 

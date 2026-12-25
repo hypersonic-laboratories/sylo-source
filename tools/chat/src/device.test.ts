@@ -16,12 +16,12 @@ function bytes(text: string): Uint8Array {
   return decoded;
 }
 
-/** A device whose account starts with an epoch of each session scope and of `files`, and a Sylo's activation in an instance of its own. */
-async function deviceAndSylo(log?: Parameters<typeof unlockLog>[0]) {
+/** A device whose account starts with an epoch of each session scope and of one other, and a Sylo's activation in an instance of its own. */
+async function deviceAndSylo(log?: Parameters<typeof unlockLog>[0], other = "files") {
   const module = await loadModule();
   const crypto = SyloCrypto.instantiate(module, { environment: "local" });
   const device = crypto.createDevDevice();
-  const genesis = device.genesis({ at: AT, epochs: ["conversation", "core", "files"].map((scope) => ({ scope, epoch: 1, from: AT })) });
+  const genesis = device.genesis({ at: AT, epochs: ["conversation", "core", other].map((scope) => ({ scope, epoch: 1, from: AT })) });
   if (!genesis.ok) {
     throw new Error(genesis.code);
   }
@@ -57,6 +57,26 @@ describe("the terminal's signing device", () => {
         { scope: "core", epoch: 1 },
       ],
     });
+  });
+
+  it("signs a sub-intent for `peers` alone, for a minute, once the chain lists an epoch of it", async () => {
+    const { signing, chain, activation } = await deviceAndSylo(undefined, "peers");
+    const frame = signing.peers(encodeBase64url(activation.keyObject));
+    if (frame === undefined) {
+      throw new Error("no sub-intent");
+    }
+    expect(activation.openIntentKeys({ chain, intent: bytes(frame.intent), now: AT + 2000, sealed: bytes(frame.sealedKeys) })).toMatchObject({
+      ok: true,
+      kind: "sub",
+      role: "background",
+      nbf: AT + 1000,
+      exp: AT + 1000 + 60_000,
+      released: [{ scope: "peers", epoch: 1 }],
+    });
+    const without = await deviceAndSylo();
+    expect(without.signing.peers(encodeBase64url(without.activation.keyObject))).toBeUndefined();
+    // The chat itself releases it to no ask: a session with this signer leaves one open.
+    expect("subIntent" in signing).toBe(false);
   });
 
   it("signs nothing for what isn't an activation key, and a session for another activation doesn't open in this one", async () => {

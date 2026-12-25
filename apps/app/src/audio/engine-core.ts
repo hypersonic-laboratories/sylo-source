@@ -287,6 +287,8 @@ export class MusicEngine {
     }
     this.tell("pause");
     this.deps.backend.unload();
+    // The song's own cover is on this device as a file for the lock screen: it goes with the song, whatever comes next.
+    this.deps.backend.picture(undefined);
     this.lockScreenOn = false;
     if (next === undefined) {
       this.clear();
@@ -296,7 +298,6 @@ export class MusicEngine {
       this.startCurrent();
       return;
     }
-    this.deps.backend.picture(undefined);
     this.needsApp = false;
     this.position = 0;
     this.refill();

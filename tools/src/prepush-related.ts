@@ -83,9 +83,9 @@ function importerMap(root: string, files: ReadonlySet<string>, workspaces: Reado
   return importers;
 }
 
-/** Where these projects' test files are: their own folders, and the edge's workerd project also runs the extension's link tests. */
+/** Where these projects' test files are: their own folders, and the edge's workerd project also runs the extension's link tests and the people harness's. */
 export function testFolders(projects: readonly string[]): string[] {
-  return projects.includes("apps/edge") ? [...projects, "apps/extension/test/workerd"] : [...projects];
+  return projects.includes("apps/edge") ? [...projects, "apps/extension/test/workerd", "tools/chat/test/workerd"] : [...projects];
 }
 
 /**

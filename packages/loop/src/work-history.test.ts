@@ -1443,6 +1443,32 @@ describe("what a turn marks and what it asks of the host", () => {
     expect(clean.sylo.replays.at(-1)?.work).toBe(false);
   });
 
+  test.each([
+    { outside: true, asks: false },
+    { outside: false, asks: true },
+  ])("what a message to a contact counts goes beside the outside mark, through records and the summary: $outside, $asks", async ({ outside, asks }) => {
+    const views: Partial<Parameters<NonNullable<TurnsHost<Clock>["replaysOutside"]>>[1]>[] = [];
+    const model = readingModel((_results, n) => ({ text: [`Reply ${n}: ${"talking about the trip ".repeat(60)}`] }));
+    const says = {
+      workOf: () => ({ outside, asks, sensitive: false }),
+      outsideIn: () => outside,
+      asksIn: () => asks,
+      replaysOutside: (_turn: string, view: (typeof views)[number]) => views.push(view),
+    };
+    const sylo = harness(model.streamFn, undefined, true, says);
+    for (let turn = 1; turn <= 31; turn += 1) {
+      await sylo.send(`Message ${turn}: ${"more about the trip ".repeat(40)}`);
+      await sylo.ended(turn);
+    }
+    const work = await new WorkKeeper(sylo.store.checkpoints).read(undefined);
+    expect(work.records.at(-1)?.outside).toBe(outside ? true : undefined);
+    expect(work.records.at(-1)?.asks).toBe(asks);
+    expect(work.summary?.outside).toBe(outside ? true : undefined);
+    expect(work.summary?.asks).toBe(asks);
+    expect(views[1]).toMatchObject({ work: outside, asks });
+    expect(views.at(-1)).toMatchObject({ work: outside, asks });
+  });
+
   test("a summary keeps the floor it was made under", async () => {
     const { sylo } = await talk({ sensitiveFloor: () => 2 });
     expect((await new WorkKeeper(sylo.store.checkpoints).read(undefined)).summary?.floor).toBe(2);

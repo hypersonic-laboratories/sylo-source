@@ -11,7 +11,7 @@
  * - My card: the card read, the name from the profile until the person types, the birthday from Personal info once it's read; Save.
  */
 import { createStore, type StoreApi } from "zustand/vanilla";
-import { CARD_CREATURES, type CardCreature, drawnCreature } from "@/core/people/contact-store";
+import { CARD_CREATURES, type CardCreature, type ContactKeys, drawnCreature } from "@/core/people/contact-store";
 import type { Label } from "@/core/people/link-records";
 import { cardNameProblem, type MyCard, type MyPhoto, type People, type PeopleView, type SafetyCode } from "@/core/people/people";
 import { INVITE_WORDS } from "./invite-words";
@@ -204,6 +204,7 @@ export interface ContactPageState {
 export function createContactPage(people: People, id: string, { say = quiet }: { readonly say?: Say } = {}): StoreApi<ContactPageState> {
   let live = false;
   let coded = false;
+  let keys: ContactKeys | undefined;
   return createStore<ContactPageState>()((set, get) => {
     const put = (next: Partial<ContactPageState>) => {
       if (live) set(next);
@@ -219,8 +220,10 @@ export function createContactPage(people: People, id: string, { say = quiet }: {
         () => live,
         (view) => {
           set({ view });
-          // the digits are read once the contact is there
-          if (!coded && view.state === "ready" && view.contacts.some((each) => each.id === id)) void readCode();
+          const contact = view.state === "ready" ? view.contacts.find((each) => each.id === id) : undefined;
+          // the digits are read once the contact is there, and again when their keys changed: they're of the keys the contact has now
+          if (contact !== undefined && (!coded || (keys !== undefined && contact.keys !== keys))) void readCode();
+          keys = contact?.keys ?? keys;
         },
         () => get().view,
       );

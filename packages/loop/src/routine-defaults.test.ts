@@ -609,7 +609,10 @@ describe("routineMemory", () => {
       },
       latest: async (afterSeq: number, limit: number) => all.filter((message) => message.seq > afterSeq).slice(-limit),
     };
-    expect(words(await routineMessages(transcript, [10]))).toEqual(["Dana wants the phone back.", "Shipped it", "Great."]);
+    const read = await routineMessages(transcript, [10]);
+    expect(words(read)).toEqual(["Dana wants the phone back.", "Shipped it", "Great."]);
+    // each says its place, so the host can look up who wrote it
+    expect(read.map(({ seq }) => seq)).toEqual([10, 11, 12]);
     // a stretch that can't be read is left out, not thrown
     const failing = { around: async () => Promise.reject(new Error("sealed")), latest: async () => Promise.reject(new Error("sealed")) };
     expect(await routineMessages(failing, [10])).toEqual([]);

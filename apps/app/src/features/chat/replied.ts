@@ -2,7 +2,7 @@
 // and 640). A reply that names the message by id goes to that one, however many others open with the same words; one that names none (a reply
 // from before ids, or your Sylo's own) goes to the latest earlier message whose words the quote opens, as the line over the quote reads it.
 import { rowHolds } from "./legacy-split";
-import { plainText, splitReply } from "./reply";
+import { plainText, splitReply, whoseQuoteBefore } from "./reply";
 
 /** A row as finding the message goes: yours (`id` is `p:` and the id of the message) or your Sylo's (`serverId` is `s:` and its id). */
 export type RepliedRow = {
@@ -45,6 +45,14 @@ export function repliedRow<R extends RepliedRow>(rows: readonly R[], id: string)
     if (comparable(splitReply(each.text).body).startsWith(start)) return each;
   }
   return null;
+}
+
+/** Whose message the row `id` answers: the one it names by id, which its quote may be the middle of; a reply that names none goes by the quote's words. */
+export function whoseAnswered(quote: string, rows: readonly RepliedRow[], id: string): "you" | "sylo" | null {
+  const named = rows.find((row) => row.id === id)?.replyToId;
+  if (named === undefined) return whoseQuoteBefore(quote, rows, id);
+  const row = rowNamed(rows, named);
+  return row === undefined ? null : row.kind === "user" ? "you" : "sylo";
 }
 
 /**

@@ -205,6 +205,21 @@ describe("the work that has read outside content", () => {
     expect(new OutsideMet(kv).swept("live-task")).toBe(true);
   });
 
+  it("is clean only while nothing kept says otherwise, and never by a mark or a list that can't be read", () => {
+    const kv = storage();
+    const met = new OutsideMet(kv);
+    expect(met.clean("turn-1")).toBe(true);
+    met.mark("turn-1");
+    expect(met.clean("turn-1")).toBe(false);
+    expect(met.clean("turn-2")).toBe(true);
+    kv.put("memory-search.outside:turn-2", "torn");
+    expect(met.clean("turn-2")).toBe(false);
+    kv.put("memory-search.outside-swept", ["turn-3"]);
+    expect([met.clean("turn-3"), met.clean("turn-4")]).toEqual([false, true]);
+    kv.put("memory-search.outside-swept", "torn");
+    expect(met.clean("turn-4")).toBe(false);
+  });
+
   it("is marked at the gate, before the command's own handler, and only by a command that reads outside content", async () => {
     const met = new OutsideMet(storage());
     const seen: boolean[] = [];

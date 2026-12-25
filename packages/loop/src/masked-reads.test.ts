@@ -56,6 +56,14 @@ describe("withoutPaymentNumbers", () => {
     expect(read).toEqual({ ...quoting, replyTo: { messageId: quoting.replyTo?.messageId, quote: "my card is [card number]" } });
   });
 
+  it("masks the words selected in the message a reply answers", async () => {
+    const store = memoryStore();
+    const replyTo = { messageId: "reply-1", quote: "You typed", selected: `You typed ${CARD}.` };
+    const { message } = await store.transcript.admit(person("this", { replyTo }), 1);
+    const [read] = await withoutPaymentNumbers(store.transcript).bySeqs([message.seq]);
+    expect(read).toEqual({ ...message, replyTo: { ...replyTo, selected: "You typed [card number]." } });
+  });
+
   it("hands over your Sylo's message and a message with no payment number as the very objects the store answered", async () => {
     const { store, plain, reply } = await filled();
     const view = withoutPaymentNumbers(store.transcript);

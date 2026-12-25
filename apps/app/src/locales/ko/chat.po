@@ -698,6 +698,10 @@ msgstr "{Name}: 여행 정보가 필요해요"
 msgid "{name} pays with it once you say yes to the amount"
 msgstr "금액을 확인하면 {name}의 결제가 이 카드로 진행돼요"
 
+#: src/features/chat/approval/live.ts
+msgid "{name} read something from outside before writing this."
+msgstr "{name}: 외부 내용을 읽은 뒤에 쓴 글이에요."
+
 #: src/features/chat/noted/words.ts
 msgid "{Name} remembered {fact}."
 msgstr "{Name}의 기억에 추가됨: {fact}."
@@ -2050,6 +2054,10 @@ msgstr "승인됨"
 #: src/features/sylo/useApprovalsList.ts
 msgid "Approved · {when}"
 msgstr "승인됨 · {when}"
+
+#: src/features/chat/approval/live.ts
+msgid "Approved. Its own card shows whether it was sent."
+msgstr "승인했어요. 보냈는지는 메시지 카드에서 볼 수 있어요."
 
 #: src/features/sidechats/AppsList.tsx
 #: src/features/sylo/journal/items/groups.ts
@@ -6307,6 +6315,7 @@ msgstr "반복"
 
 #: src/features/chat/HoverActions.tsx
 #: src/features/chat/MessageMenu.tsx
+#: src/features/chat/SelectingDone.tsx
 msgid "Reply"
 msgstr "답장"
 
@@ -6613,6 +6622,14 @@ msgstr "답변 보내기"
 #: src/features/chat/cards/requests/OtpCard.tsx
 msgid "Send the code"
 msgstr "인증 번호 보내기"
+
+#: src/features/chat/approval/live.ts
+msgid "Send this to {who}?"
+msgstr "{who}님에게 보낼까요?"
+
+#: src/features/chat/approval/live.ts
+msgid "Send this to someone with no name yet?"
+msgstr "아직 이름이 없는 사람에게 보낼까요?"
 
 #: src/features/chat/cards/artifacts/EmailCard.tsx
 msgid "Send to {first}"

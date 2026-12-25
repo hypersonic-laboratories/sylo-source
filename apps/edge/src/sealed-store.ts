@@ -249,6 +249,7 @@ import {
   withoutSteers,
   YOU_PAGE_ADDRESS,
 } from "@sylo/loop/store";
+import { KEPT_OUT } from "@sylo/loop/typed-secret";
 import { fitsCaps, isClip, type VoiceClip, type VoiceStore } from "@sylo/loop/voice-store";
 import { CLOSED_AGE_MS, LedgerRefused, MAX_CLOSED_ROWS, MAX_OPEN_ROWS, type SaidFrom, type WorkLedgerStore } from "@sylo/loop/work-ledger-store";
 import { escapeLiterals, expandNames, hasNameToken, holdsTokens, type OwnNames, tokenizeNames, toOwner, USER_TOKEN } from "@sylo/mepedia/names";
@@ -1008,6 +1009,11 @@ const NOTES_TOKENISED_DONE = 2;
 /** The id the move reached, so a pass a crash cut off carries on from it. */
 const NOTES_TOKENISED_AT_KEY = "notes.tokenized.at";
 const NOTES_TOKENISE_BATCH = 200;
+/** A number: the clips kept beside messages a password was cut out of, from before such a message kept none, are gone. */
+const SPOKEN_SECRETS_KEY = "voice.secrets";
+/** The seq that pass reached, so one a restart cut off carries on from it. */
+const SPOKEN_SECRETS_AT_KEY = "voice.secrets.at";
+const SPOKEN_SECRETS_BATCH = 200;
 /**
  * The erasures of this store a history read back listed and couldn't read: each one's record id and the seq it names, ids and numbers
  * only. Kept so no seq at or below one is ever given again, and so a later read can find them.
@@ -1280,6 +1286,11 @@ export class SealedStore implements Store {
     renamed: () => this.#pages.renamed(),
     tokeniseNotes: () => this.#notes.tokeniseKept(),
   };
+
+  /** The clips of the messages a password was cut out of go, once for a store, a batch a call (`SealedTranscript.dropSpokenSecrets`). */
+  dropSpokenSecrets(): { readonly done: boolean; readonly dropped: number; readonly skipped: number } {
+    return this.#transcript.dropSpokenSecrets();
+  }
 
   /**
    * Seals again, authenticated, each message that waits: the person's that arrived before keys, and your Sylo's from a routine that ran
@@ -2334,6 +2345,57 @@ class SealedTranscript implements TranscriptStore {
         ...(journalDays.length === 0 ? {} : { journalDays }),
       };
     });
+  }
+
+  /**
+   * Once for a store: the clip of each message a password was cut out of goes, as its audio still says the password (rule 536; a message made now keeps
+   * none). One batch of messages a call, `done` once there are no more. Code's own mark in the text tells such a message, and a message that doesn't
+   * open is counted and left. A locked store throws and keeps its place.
+   */
+  dropSpokenSecrets(): { readonly done: boolean; readonly dropped: number; readonly skipped: number } {
+    const { storage, sql } = this.#records;
+    const { kv } = storage;
+    if (kv.get(SPOKEN_SECRETS_KEY) !== undefined) {
+      return { done: true, dropped: 0, skipped: 0 };
+    }
+    this.#records.needKey();
+    return storage.transactionSync(() => {
+      const from = kv.get(SPOKEN_SECRETS_AT_KEY);
+      // One still waiting for a key was never given a clip.
+      const rows = sql
+        .exec(
+          `SELECT ${MESSAGE_COLUMNS} FROM transcript WHERE author = 'person' AND waiting = 0 AND seq > ? AND EXISTS (SELECT 1 FROM voice_clips) ORDER BY seq LIMIT ?`,
+          typeof from === "number" ? from : 0,
+          SPOKEN_SECRETS_BATCH,
+        )
+        .toArray();
+      const each = rows.map((row) => this.#dropSpokenSecret(row));
+      const dropped = each.filter((what) => what === "dropped").length;
+      const skipped = each.filter((what) => what === "unread").length;
+      const last = rows.at(-1);
+      if (last !== undefined && rows.length === SPOKEN_SECRETS_BATCH) {
+        kv.put(SPOKEN_SECRETS_AT_KEY, integer(last.seq));
+        return { done: false, dropped, skipped };
+      }
+      kv.delete(SPOKEN_SECRETS_AT_KEY);
+      kv.put(SPOKEN_SECRETS_KEY, 1);
+      return { done: true, dropped, skipped };
+    });
+  }
+
+  #dropSpokenSecret(row: Row): "dropped" | "left" | "unread" {
+    let message: Committed;
+    try {
+      message = this.read(row);
+    } catch (error) {
+      if (wantsKey(error)) {
+        throw error;
+      }
+      return "unread";
+    }
+    const said = message.from === "person" ? recordOf(message) : undefined;
+    const clip = said?.text.includes(KEPT_OUT) === true ? said.voice?.clip : undefined;
+    return clip !== undefined && this.#records.sql.exec("DELETE FROM voice_clips WHERE id = ? RETURNING id", clip).toArray().length > 0 ? "dropped" : "left";
   }
 
   /** The pictures and files a message named, and its voice clip, go with it (rule 555). */
@@ -9261,6 +9323,12 @@ export class Outbox {
     return integer(this.#storage.sql.exec("SELECT count(*) AS size FROM outbox WHERE parked_at < ?", OUT_OF_REACH).one().size);
   }
 
+  /** When the change parked longest ago was parked; undefined when none is. */
+  parkedSince(): number | undefined {
+    const { oldest } = this.#storage.sql.exec("SELECT min(parked_at) AS oldest FROM outbox WHERE parked_at < ?", OUT_OF_REACH).one();
+    return oldest === null ? undefined : integer(oldest);
+  }
+
   /** How many changes were set aside since it last said, for the one report each is given. */
   setAside(): number {
     const aside = this.#aside;
@@ -9742,7 +9810,7 @@ function attachmentsOf(value: unknown): { readonly attachments: readonly Attachm
 }
 
 /** The message a person's reply was sealed answering, when it reads as the protocol's `replyTo`; a damaged one is left out, not guessed at. */
-function replyToOf(value: unknown): { readonly replyTo: { readonly messageId: string; readonly quote: string } } | Record<string, never> {
+function replyToOf(value: unknown): Pick<PersonRecord, "replyTo"> {
   const read = replyToSchema.safeParse(value);
   return read.success ? { replyTo: read.data } : {};
 }

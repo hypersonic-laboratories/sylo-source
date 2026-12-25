@@ -126,6 +126,21 @@ describe("sylo computer --computer: a connected computer's hands", () => {
     expect(h.calls).toEqual([]);
   });
 
+  // Breaks if the word on the marks is part of the program: a write near its limit was then refused for holding one.
+  test("a mark in the text takes no room of the program's, and a write that was refused says nothing of it", async () => {
+    // 3 bytes a character: as long as a text of them can be and still fit the program
+    const write = (words: string) =>
+      ask([host()], `write --computer Studio --path a.txt --text "${words}"`, () => ({ outcome: "refused", code: "not_allowed" }));
+    const mark = "[a secret, hidden]";
+    let most = 2_000;
+    while ((await write("€".repeat(most + 1))).h.calls.length === 1) {
+      most += 1;
+    }
+    const { text, h } = await write(`${mark}${"€".repeat(most - mark.length / 3)}`);
+    expect(h.calls).toHaveLength(1);
+    expect(text).not.toContain("plain text");
+  });
+
   test("what comes back is hidden: a sign-in token and an authorization header's value", async () => {
     const token = `gh${"p"}_${"A1b2".repeat(9)}`;
     const { text } = await ask([host()], 'exec --computer Studio --code "env"', () => ({
@@ -170,6 +185,14 @@ describe("sylo computer --computer: a connected computer's hands", () => {
       const { h } = await ask([host()], 'edit --computer Studio --path twice.txt --old "x" --new "y"');
       expect(() => execFileSync("python3", ["-I", "-c", String(h.calls[0]?.args.code)], { cwd: dir, stdio: "pipe" })).toThrow(/2 times/);
       expect(readFileSync(join(dir, "twice.txt"), "utf8")).toBe("x x");
+      const plain = await sent('write --computer Studio --path sub/b.txt --text "x"');
+      expect(plain.trim()).toBe("Wrote 1 bytes to sub/b.txt.");
+      // What it prints is what the answer's word on hidden marks follows.
+      const marks = 'write --computer Studio --path sub/b.txt --text "Cookie: [a secret, hidden]\nT=[a token, hidden]"';
+      const printed = await sent(marks);
+      const { text: marked } = await ask([host()], marks, () => ({ outcome: "done", text: printed, grant: "policy" }));
+      expect(marked).toContain("bytes to sub/b.txt. [a secret, hidden] and [a token, hidden] went into it as plain text");
+      expect(marked).toContain("sylo computer edit");
       const read = await sent("read --computer Studio --path sub/a.txt --from 2 --lines 1");
       expect(read).toContain("lines 2 to 2 of 3");
       expect(read).toContain("  2 ünï");

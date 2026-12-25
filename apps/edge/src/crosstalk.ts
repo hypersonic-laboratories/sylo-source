@@ -2,7 +2,8 @@
 // or title, a task's id). Everything that must hold when work talks to other work is decided here and nowhere else:
 // - what is delivered is your Sylo's words, wrapped as information and never instructions, and never counts as the person's own words (it goes in as a task's
 //   steer or a turn's outcome, neither of which is a message of theirs);
-// - a sender that read outside content marks the receiver (the mark travels with the words), so no clean receiver acts on a tainted sender's request as the person's;
+// - a sender that read outside content marks the receiver (the mark travels with the words), so no clean receiver acts on a tainted sender's request as the person's; and
+//   one whose words only a message to a contact counts as outside marks it for that alone (`contact-asks.ts`);
 // - an address that is none of theirs is `not_found`, with no hint of any other.
 // Nothing here waits on a reply, and no secret passes: it moves model words only, which never held one. Logs name kinds and counts, never words.
 import { CommandError } from "@sylo/cli/command";
@@ -17,12 +18,20 @@ import type { KeptValues } from "./turn-names.ts";
 /** Who is speaking: the main chat, a side chat, or a task; its id is the address a receiver answers to. */
 export type Speaker = { readonly kind: "main" } | { readonly kind: "chat"; readonly thread: string } | { readonly kind: "task"; readonly runId: string };
 
-/** The sender as the desk is handed it: who, whether its work has read outside content now (read at each send), and what is told before its words reach a task. */
+/** What a sender's words carry to whoever gets them. */
+export interface Carried {
+  /** Its work has read outside content. */
+  readonly outside: boolean;
+  /** A message to a contact from its work would wait for the person's yes (the commands spec, rule 280). */
+  readonly asks: boolean;
+}
+
+/** The sender as the desk is handed it: who, what its words carry now (read at each send), and what is told before they reach a task. */
 export interface Sender {
   /** The turn or task that speaks: what it read decides who may keep its words (`Sylo.#noteReplyOf`). */
   readonly work: string;
   readonly speaker: () => Speaker;
-  readonly outside: () => boolean;
+  readonly carries: () => Carried;
   readonly telling?: <T>(runId: string, send: () => Promise<T>) => Promise<T>;
   /** Told the seqs of the messages of another chat it is shown. */
   readonly shown?: (seqs: readonly number[]) => void;
@@ -36,8 +45,8 @@ export interface CrossTalkHost {
   readonly task: (runId: string) => Promise<{ readonly title: string; readonly live: boolean } | undefined>;
   /** Passes words to a going task as your Sylo's, never the person's: rejects when the task is not going. */
   readonly steer: (runId: string, text: string) => Promise<unknown>;
-  /** Marks a task as having read outside content: what a tainted sender's words carry. */
-  readonly markTask: (runId: string) => void;
+  /** Marks a task by what a tainted sender's words carry. */
+  readonly markTask: (runId: string, carried: Carried) => void;
   /** Delivers a note to a chat (main when `thread` is undefined): the visible line, and the model's input, which starts a turn there. */
   readonly post: (note: {
     readonly work: string;
@@ -45,7 +54,7 @@ export interface CrossTalkHost {
     readonly from: string;
     readonly words: string;
     readonly modelText: string;
-    readonly outside: boolean;
+    readonly carried: Carried;
   }) => Promise<void>;
   /** Unread: nothing is counted. Passed by the object until the sweep. */
   readonly kv?: KeptValues;
@@ -219,12 +228,13 @@ export class CrossTalk {
     if (words === "") {
       throw new CommandError({ code: "invalid_flag_value", message: "--text takes the words to send." });
     }
-    const outside = sender.outside();
+    const carried = sender.carries();
+    const { outside } = carried;
     const from = await this.#named(speaker);
     const modelText = wrapped(from, addressOf(speaker), words);
     if (address.kind === "task") {
-      if (outside) {
-        this.#host.markTask(address.runId);
+      if (outside || carried.asks) {
+        this.#host.markTask(address.runId, carried);
       }
       const { runId } = address;
       const send = (): Promise<unknown> => this.#host.steer(runId, modelText);
@@ -236,7 +246,7 @@ export class CrossTalk {
         from: `from ${from}`,
         words,
         modelText,
-        outside,
+        carried,
       });
     }
     this.#host.log("crosstalk.sent", { kind: speaker.kind, to_kind: address.kind, outside });
@@ -265,6 +275,8 @@ interface KeptNote {
   readonly outside?: true;
   /** The turn or task that sent it; absent on a note kept before it was said. */
   readonly work?: string;
+  /** No outside words, but a message to a contact counts them so (`Carried.asks`). */
+  readonly asks?: true;
 }
 
 interface NotesState {
@@ -290,7 +302,7 @@ export class CrossNotes implements OutcomeInbox {
     readonly at: number;
     readonly work: string;
     readonly thread?: string | undefined;
-    readonly outside: boolean;
+    readonly carried: Carried;
   }): Promise<void> {
     return this.#locked(async () => {
       const state = await this.#read();
@@ -300,7 +312,8 @@ export class CrossNotes implements OutcomeInbox {
         at: note.at,
         work: note.work,
         ...(note.thread === undefined ? {} : { thread: note.thread }),
-        ...(note.outside ? { outside: true as const } : {}),
+        ...(note.carried.outside ? { outside: true as const } : {}),
+        ...(note.carried.asks && !note.carried.outside ? { asks: true as const } : {}),
       };
       await this.#write({ next: state.next + 1, items: [...state.items, kept].slice(-MAX_PENDING_NOTES) });
     });
@@ -315,7 +328,9 @@ export class CrossNotes implements OutcomeInbox {
           at: item.at,
           command: "sylo chat note",
           // A tainted sender's note marks the turn as one that read outside content; the id names no task, so nothing is told of one.
-          ...(item.outside === true ? { report: { runId: `crosstalk-${item.id}`, done: false, asks: true as const } } : {}),
+          ...(item.outside === true || item.asks === true
+            ? { report: { runId: `crosstalk-${item.id}`, done: false, asks: true as const, ...(item.asks === true ? { contacts: true as const } : {}) } }
+            : {}),
           ...(item.work === undefined ? {} : { wroteBy: item.work }),
           ...(item.thread === undefined ? {} : { thread: item.thread }),
         }),

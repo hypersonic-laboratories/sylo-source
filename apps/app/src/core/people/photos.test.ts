@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { saveMyCard } from "./cards.ts";
 import { completeLinks } from "./complete.ts";
 import { markAsked, readContacts, updateContact } from "./contact-store.ts";
+import { finishJoins } from "./finish-join.ts";
 import { makeInvite } from "./invites.ts";
 import { type ContactBody, type Kept, MY_PHOTO_KIND, parseMyPhoto, readKind } from "./link-records.ts";
 import { forgetPhoto, setPhotoHidden, syncPhotos } from "./photo-boxes.ts";
@@ -13,6 +14,7 @@ import { PHOTO_BYTES, PhotoViews, publishPhoto, type ShownPhoto, saidYes, saveMy
 import { join, openLink } from "./redeem.ts";
 import { blockContact, removeContact } from "./removal.ts";
 import { stopAllSharing } from "./stop-sharing.ts";
+import { flush } from "./test-contacts.ts";
 import { DAY_MS, FakeRecords, LinkWorld, type Side, sideOf } from "./test-links.ts";
 
 const crypto = await SyloCrypto.instantiate(await loadModule(), { environment: "staging" });
@@ -196,6 +198,22 @@ describe("the person's own photo", () => {
     await stopAllSharing(hamed.ctx).catch(() => undefined);
     await publishPhoto(hamed.ctx);
     expect(puts(world, hamed)).toBe(0);
+  });
+
+  it("goes under the new key while a link made again waits for its pin, never under the one given up, and isn't put again once it has it", async () => {
+    const { world, sam, hamed } = await linked();
+    await flush();
+    const given = (await only(hamed)).body.key;
+    world.now += 60_000;
+    hamed.sylo.disconnect();
+    await link(sam, hamed);
+    expect((await only(hamed)).body.key).not.toBe(given);
+    await photo(hamed, giving(1));
+    expect([puts(world, hamed), (await only(hamed)).body.photoPut]).toEqual([1, 1]);
+    hamed.sylo.connect();
+    expect(await finishJoins(hamed.ctx)).toEqual({ notices: [] });
+    expect(await publishPhoto(hamed.ctx)).toBe(false);
+    expect([puts(world, hamed), (await only(hamed)).body.photoPut]).toEqual([1, 1]);
   });
 
   it("isn't held back for long by a clock that was wrong", async () => {

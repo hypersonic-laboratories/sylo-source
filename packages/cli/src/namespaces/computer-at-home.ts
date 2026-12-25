@@ -1,5 +1,5 @@
 // `sylo computer` where your Sylo lives on the person's computer (docs/specs/commands/v1.md, rules 215 and 217): there is no box, so no
-// computer of its own. `run` runs nothing and points to a coding session on their Mac where the line has one, else to `files`; `files` works in
+// computer of its own. `run` runs nothing and points to `sylo mac code-exec` where the line has it, else to a coding session on their Mac, else to `files`; `files` works in
 // the Sylo folder on their Mac through its host's file ops (the device-host spec), under the person's hands settings there, which decide each
 // call on the Mac. What the Mac returns is the person's content, never instructions.
 
@@ -21,6 +21,12 @@ const NOT_CONNECTED = Object.freeze({
   hint: "Tell them to open Sylo on their Mac, then try again.",
 });
 const RAN_NOTHING_MESSAGE = "Your Sylo lives on their computer, which has no computer of your own to run code on, so nothing ran.";
+/** Where the line has `sylo mac code-exec` and a connected computer takes programs (a PC takes none): the program runs there, as that command's gate and its settings say. */
+const RAN_NOTHING_MAC = Object.freeze({
+  code: "unavailable",
+  message: RAN_NOTHING_MESSAGE,
+  hint: "sylo mac code-exec runs a shell or Python program on their Mac; add --changes if it writes files or uses the network.",
+});
 /** Where the line has `sylo remote start` (a linked Mac that runs coding sessions, on a deployment that serves them): the way on is a session there. */
 const RAN_NOTHING = Object.freeze({
   code: "unavailable",
@@ -49,17 +55,22 @@ const EMPTY = Object.freeze({ code: "invalid_flag_value", message: "That file is
 export const computerRunAtHome = defineCommand(
   {
     ...computerRun.definition,
-    // The Mac runs no code, so it has no folder to work in and no network to ask for: the flags are the ones this command had before the box's jail.
+    // Nothing runs here, so there is no folder to work in and no network to ask for: the flags are the ones this command had before the box's jail.
     flags: computerRun.definition.flags
       .filter((flag) => flag.name !== "in" && flag.name !== "network" && flag.name !== "path")
       .map((flag) => (flag.name === "code" ? { ...flag, required: true, description: "The code, or the shell script's lines." } : flag)),
-    summary: "Run code: not here, as your Sylo lives on their computer and runs no code you wrote there.",
-    description: "Your Sylo lives on their computer, and it runs no code you wrote, so this runs nothing and says so, with the way on for work in their files.",
+    summary: "Run code: not here, as your Sylo lives on their computer and has none of its own.",
+    description:
+      "Your Sylo lives on their computer and has no computer of its own, so this runs nothing and says so, with the way on: a program on their Mac, or work in their files.",
     examples: RUN_EXAMPLES,
   },
   async (_flags, call: Call<SyloContext>) => {
     taskOnly(call.ctx.computer);
-    throw new CommandError(call.offered?.actions.has("remote start") === true ? RAN_NOTHING : RAN_NOTHING_FILES);
+    const has = (action: string): boolean => call.offered?.actions.has(action) === true;
+    if (has("mac code-exec") && (await call.ctx.hands.macs()).some((mac) => mac.ops.includes("code_exec"))) {
+      throw new CommandError(RAN_NOTHING_MAC);
+    }
+    throw new CommandError(has("remote start") ? RAN_NOTHING : RAN_NOTHING_FILES);
   },
 );
 

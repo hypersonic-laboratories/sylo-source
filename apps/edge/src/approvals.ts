@@ -30,7 +30,7 @@ import {
 } from "@sylo/protocol/client/frames";
 import { LEGACY_SOURCE, readStoredSource, type WorkSource } from "@sylo/protocol/client/work-source";
 import { Correspondents, handleOf } from "./correspondents.ts";
-import { actionWords, type CardEnd } from "./journal-actions.ts";
+import { actionWords, type CardEnd, type SettledCard, toContact } from "./journal-actions.ts";
 import { type Log, logEvent } from "./log.ts";
 import { addressedAsReplyAll } from "./reply-card.ts";
 import type { RecordContext, Sealer } from "./sealed-store.ts";
@@ -297,7 +297,7 @@ export interface DeskHost {
    * words. It queues, and never fails or holds up the card.
    */
   journal?: {
-    cardSettled(card: { readonly cardId: string; readonly thread: string | undefined; readonly work: string }, end: CardEnd, action: ApprovedAction): void;
+    cardSettled(card: SettledCard & { readonly work: string }, end: CardEnd, action: ApprovedAction): void;
     /** An action that went out with no card (one that reaches other people, or a purchase with the site's own card): the entry the connector's record writes, and none of an approval (rule 72). */
     carriedOut?(
       work: { readonly origin: Origin; readonly id: string; readonly thread: string | undefined },
@@ -1138,7 +1138,8 @@ export class ApprovalDesk {
     }
     const result = cardOutcome(outcome);
     this.#log("approval.carried_out", { kind: card.kind, outcome: result });
-    if (result === "done") {
+    // A contact is no address a later send may go to.
+    if (result === "done" && !toContact(card.command)) {
       this.#remember(() => ({ kind: card.kind, members: this.#approved(action).action.members }));
     }
     if (card.kind === "purchase") {
@@ -1228,7 +1229,11 @@ export class ApprovalDesk {
       return;
     }
     try {
-      journal.cardSettled({ cardId: card.cardId, thread: card.thread, work: card.work }, end, this.#approved(this.#open(card).action).action);
+      journal.cardSettled(
+        { cardId: card.cardId, thread: card.thread, work: card.work, command: card.command },
+        end,
+        this.#approved(this.#open(card).action).action,
+      );
     } catch (error) {
       // The object didn't decode: no entry is better than one that says what the card didn't.
       this.#host.failed(error);
@@ -1324,7 +1329,7 @@ export class ApprovalDesk {
   wordsOf(cardId: string, language?: string): string | undefined {
     try {
       const card = this.#card(cardId);
-      return card === undefined || card.state !== "open" ? undefined : actionWords(this.#approved(this.#open(card).action).action, language);
+      return card === undefined || card.state !== "open" ? undefined : actionWords(this.#approved(this.#open(card).action).action, language, card.command);
     } catch {
       return undefined;
     }

@@ -54,7 +54,7 @@ import {
 } from "./computer-jail.ts";
 import { STAGED_PREFIX, Streams, type StreamsOptions } from "./computer-put.ts";
 import { HIDDEN_KEY, hideKept, KEPT_FORM_BYTES, KeptOverflow, type KeptPlace, type KeptStore, keptPlaces } from "./kept.ts";
-import { holdsMark, keysBack, withKeys } from "./kept-back.ts";
+import { hiddenPlaces, holdsMark, keysBack, withKeys } from "./kept-back.ts";
 
 /** What a run's code sees of the environment, and nothing else: no variable of the broker's, the start's secret above all (rule 161). */
 const RUN_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
@@ -796,22 +796,28 @@ export class Computer {
   }
 
   /**
-   * `text` as it is written over the file that `read` reads: where a read of that file showed a kept key's mark and the text has it as it stood, the
-   * key's own bytes go back (`keysBack`), and the file keeps its mode. Any other mark is text. A key goes back only into the file that holds it, and
+   * `text` as it is written over the file that `read` reads: where a read of that file showed the mark of something hidden and the text has it as it stood,
+   * the file's own bytes go back (`keysBack`), and the file keeps its mode. Any other mark is text. A key goes back only into the file that holds it, and
    * only where a read of the new one hides it whole: the beginning of one, hidden only at a file's end, would show with text after it.
    */
   async #withKeysOf(read: () => Promise<ReadFile>, text: Buffer): Promise<{ readonly bytes: Buffer; readonly kept: number; readonly mode: number }> {
     const asSent = { bytes: text, kept: 0, mode: 0o644 };
-    if (this.#kept === undefined || !holdsMark(text)) {
+    if (!holdsMark(text)) {
       return asSent;
     }
     try {
       const file = await read();
-      const back = keysBack(file.bytes, await this.#hiddenIn(file.bytes), text);
-      const all = withKeys(text, back);
-      const isHidden = covered(await this.#hiddenIn(all.bytes), all.spans);
-      const whole = back.filter((_, at) => isHidden[at]);
-      return whole.length === 0 ? asSent : { bytes: withKeys(text, whole).bytes, kept: whole.length, mode: file.mode };
+      let back = keysBack(file.bytes, await this.#hiddenIn(file.bytes), text);
+      // Looked at once more without the ones that would show, as what hid another may have been in one of them; if any would still show, none goes back.
+      for (let lap = 0; lap < 2 && back.length > 0; lap++) {
+        const { bytes, spans } = withKeys(text, back);
+        const isHidden = covered(hiddenPlaces(bytes, await this.#hiddenIn(bytes)), spans);
+        if (!isHidden.includes(false)) {
+          return { bytes, kept: back.length, mode: file.mode };
+        }
+        back = back.filter((_, at) => isHidden[at]);
+      }
+      return asSent;
     } catch (error) {
       // No file of that name, one too large to read, or one with more places than are worked through: nothing of it is known, so the text is written as it is.
       if (error instanceof CallEnded) {
@@ -986,7 +992,7 @@ function shownAt(bytes: Buffer, piece: Buffer, hidden: readonly KeptPlace[]): nu
 const shifted = (place: KeptPlace, by: number): KeptPlace => ({ ...place, start: place.start + by, end: place.end + by });
 
 /** For each of `places`, whether it is whole inside one of `hidden`; both are in order. */
-function covered(hidden: readonly KeptPlace[], places: readonly { readonly start: number; readonly end: number }[]): boolean[] {
+function covered(hidden: readonly Pick<KeptPlace, "start" | "end">[], places: readonly { readonly start: number; readonly end: number }[]): boolean[] {
   let at = 0;
   return places.map(({ start, end }) => {
     while ((hidden[at]?.end ?? Number.POSITIVE_INFINITY) < end) {

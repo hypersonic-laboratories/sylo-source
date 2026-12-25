@@ -105,6 +105,9 @@ interface World {
   /** What each cut told the calls desk, and whether the call's record can name it. */
   readonly cuts: { readonly call: string; readonly part: string; readonly into: readonly PartPlace[] }[];
   named: boolean;
+  /** How many cuts of the core were asked for, and whether the next ones throw. */
+  tried: number;
+  broken: boolean;
   /** One column of the kept parts' rows, in order, or of their chunks. */
   rows(column: string, table?: string): unknown[];
   intent: LiveIntent | undefined;
@@ -151,6 +154,8 @@ async function inWorld(use: (world: World) => Promise<void>): Promise<void> {
       refusals,
       cuts: [],
       named: true,
+      tried: 0,
+      broken: false,
       rows: (column, table = "call_parts") =>
         state.storage.sql
           .exec(`SELECT ${column} AS value FROM ${table} ORDER BY ${table === "call_parts" ? "sequence" : "idx"}`)
@@ -161,9 +166,20 @@ async function inWorld(use: (world: World) => Promise<void>): Promise<void> {
         const host: RecordingsHost = {
           storage: state.storage,
           phoneCall: () => object,
-          keys,
+          keys: {
+            holds: (scope) => keys.holds(scope),
+            seal: (ctx, plaintext) => keys.seal(ctx, plaintext),
+            cutRecordingPart: (input) => {
+              world.tried += 1;
+              if (world.broken) {
+                throw new RangeError("out of memory");
+              }
+              return keys.cutRecordingPart(input);
+            },
+          },
           backend: backendOf,
           intent: () => Promise.resolve(world.intent),
+          partNamed: () => world.named,
           partCut: (call, part, into) => {
             if (world.named) {
               world.cuts.push({ call, part, into });
@@ -347,6 +363,11 @@ describe("a call's recording, taken and stored", { timeout: 30_000 }, () => {
         [after.record.id, true],
       ]);
       expect(world.rows("code")).toEqual(["no_record", null]);
+      // Nothing of it is opened or sealed again while its record can't name what a cut makes, on this pass or the next.
+      const logged = world.logged.length;
+      await recordings.flush();
+      expect(world.tried).toBe(0);
+      expect(world.logged.length).toBe(logged);
       expect(recordings.partBytes(CALL, long.record.id)?.length).toBe(world.rows("size")[0]);
 
       world.named = true;
@@ -356,6 +377,26 @@ describe("a call's recording, taken and stored", { timeout: 30_000 }, () => {
         [20_000, true],
         [500, true],
       ]);
+      expect(same(heard(world, recordings), [long.audio, after.audio])).toBe(true);
+    });
+  });
+
+  // Breaks if one part's failure ends the pass, as it did: every part after it waited on it for good.
+  it("stores the parts after a long one whose cut throws, and cuts that one on a later pass", async () => {
+    await inWorld(async (world) => {
+      const long = sealPart(world.pk, 0, 0, new Array(28).fill(SEGMENT_BYTES));
+      const after = sealPart(world.pk, 1, 150_000, [8000]);
+      world.broken = true;
+      const recordings = world.recordings(objectWith([long, after]));
+      const { parts } = await recordings.collect(CALL);
+      expect(parts.map(({ id, stored }) => [id, stored])).toEqual([
+        [long.record.id, false],
+        [after.record.id, true],
+      ]);
+      expect(world.logged.join("\n")).toContain('"op":"cut","outcome":"failed"');
+      world.broken = false;
+      await recordings.flush();
+      expect(recordings.parts(CALL).every(({ stored }) => stored)).toBe(true);
       expect(same(heard(world, recordings), [long.audio, after.audio])).toBe(true);
     });
   });

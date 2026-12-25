@@ -28,6 +28,7 @@ function peopleOf(side: Side, more: Partial<PeopleInput> = {}): People {
     records: side.ctx.records,
     person: side.ctx.person,
     firstId: side.ctx.firstId,
+    furthest: side.ctx.furthest,
     store: side.store,
     linkHost: side.ctx.linkHost,
     client: () => side.client,

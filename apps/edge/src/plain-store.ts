@@ -3191,7 +3191,7 @@ function jsonOrNull(value: unknown): string | null {
 }
 
 /** The message a row's reply answers, when it reads as the protocol's `replyTo`; a damaged one is left out, not guessed at. */
-function replyToOf(value: SqlStorageValue | undefined): { readonly replyTo: { readonly messageId: string; readonly quote: string } } | Record<string, never> {
+function replyToOf(value: SqlStorageValue | undefined): Pick<PersonRecord, "replyTo"> {
   if (typeof value !== "string") {
     return {};
   }

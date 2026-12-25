@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { withoutTokens } from "@sylo/protocol/box/secret-parts";
 import { MAX_FILE_WORDS } from "@sylo/protocol/client/files";
 import { describe, expect, test } from "vitest";
 import { asksFirst } from "../autonomy.ts";
@@ -23,19 +24,7 @@ import { ManualsRead } from "../run.ts";
 import { fakeContext } from "../testing.ts";
 import { executeTool } from "../tool.ts";
 import { syloCommandLine } from "./catalog.ts";
-import {
-  boxFileName,
-  COMPUTER,
-  COMPUTER_WITH_FILES_IN,
-  fileName,
-  freeName,
-  isWebPage,
-  LIMITED,
-  OUTPUT_LINE,
-  printedText,
-  withoutTokens,
-  workspacePath,
-} from "./computer.ts";
+import { boxFileName, COMPUTER, COMPUTER_WITH_FILES_IN, fileName, freeName, isWebPage, LIMITED, OUTPUT_LINE, printedText, workspacePath } from "./computer.ts";
 import { FILE_ID, fakeFiles, entry as fileEntry, filesSession } from "./files.fixture.ts";
 import { COMMAND_LINE, NOW, session } from "./session.fixture.ts";
 
@@ -1378,6 +1367,19 @@ describe("sylo computer exec, read, write and edit: Sylo's own coder on its comp
     expect(some).toContain(`${mark} is in it 2 times as plain text`);
   });
 
+  test("write says the same of a header's value and a token hidden in what was read", async () => {
+    const write = (kept: number, text: string): Promise<string> =>
+      session({ computer: { ...fakeComputer(), write: async () => kept } }).run(`sylo computer write --path a --text "${text}"`);
+    const [header, token] = ["Cookie: [a secret, hidden]", "T=[a token, hidden]"];
+    expect(await write(1, header)).toBe("Wrote 26 bytes to ~/Sylo/a. The hidden secret in it stayed where it was.");
+    expect(await write(3, `${header} ${token} K=[a kept key, hidden]`)).toMatch(/The 3 hidden secrets in it stayed where they were\.$/u);
+    const none = await write(0, header);
+    expect(none).toContain("[a secret, hidden] is in it as plain text, not a secret: a secret stays only on a line that had it");
+    expect(none).toContain("sylo computer edit");
+    expect(none).not.toContain("sylo-secret");
+    expect(await write(1, `${header} ${token}`)).toContain("[a secret, hidden] or [a token, hidden] is in it as plain text");
+  });
+
   test("write says a computer without folder paths is running and takes the file at the top, never that it could not start", async () => {
     const said = await session({ computer: fakeComputer({ refuse: new ComputerRefused("no_paths") }) }).run(
       'sylo computer write --path app/main.py --text "x"',
@@ -1417,6 +1419,8 @@ describe("sylo computer exec, read, write and edit: Sylo's own coder on its comp
     // The mark of a hidden key: looked for in the file, which may hold it, and explained when it isn't there; what takes a text's place is never judged.
     const old = await edit({ kind: "not_once", times: 0 }, '--old "T=[a kept key, hidden]" --new "T=1"');
     expect(old.said).toMatch(/^error invalid_flag_value: That text is not in the file, so nothing was changed\. \[a kept key, hidden\] only stands for a key/u);
+    const header = await edit({ kind: "not_once", times: 0 }, '--old "Cookie: [a secret, hidden]" --new "Cookie: a=1"');
+    expect(header.said).toContain("[a secret, hidden] only stands for a secret where one is hidden from you.");
     for (const words of ['--old "T=[a kept key, hidden]" --new "T=1"', '--old "T=" --new "T=[a kept key, hidden]"']) {
       expect((await edit({ kind: "edited" }, words)).said).toBe("Edited ~/Sylo/app/a.txt.");
     }

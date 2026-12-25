@@ -85107,6 +85107,32 @@
       "error": "invalid_frame"
     },
     {
+      "id": "receive-send-reply-to-selected-cap",
+      "description": "The words selected in the message it answers, from a connection that said reply_selection (rule 640)",
+      "operation": "receive",
+      "inputs": {
+        "phase": "open",
+        "minor": 273,
+        "caps": ["reply_selection"],
+        "wire": "{\"v\":1,\"type\":\"send\",\"clientMessageId\":\"6f1c2b9e-3d4a-4c8e-9b7f-0a1e2d3c4b5a\",\"text\":\"> for 8\\n\\nmake it 9\",\"replyTo\":{\"messageId\":\"m-7\",\"quote\":\"for 8\",\"selected\":\"for 8\"}}"
+      },
+      "expected": {
+        "phase": "open",
+        "type": "send"
+      }
+    },
+    {
+      "id": "receive-send-reply-to-selected-no-cap",
+      "description": "and refused from one that did not (rule 642)",
+      "operation": "receive",
+      "inputs": {
+        "phase": "open",
+        "minor": 273,
+        "wire": "{\"v\":1,\"type\":\"send\",\"clientMessageId\":\"6f1c2b9e-3d4a-4c8e-9b7f-0a1e2d3c4b5a\",\"text\":\"> for 8\\n\\nmake it 9\",\"replyTo\":{\"messageId\":\"m-7\",\"quote\":\"for 8\",\"selected\":\"for 8\"}}"
+      },
+      "error": "invalid_frame"
+    },
+    {
       "id": "round-trip-send-reply-to-no-quote",
       "description": "Both members are there (rule 640)",
       "operation": "round_trip",

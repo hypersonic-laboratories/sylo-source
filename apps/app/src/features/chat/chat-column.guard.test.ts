@@ -96,3 +96,13 @@ describe("the composer is a child of the chat column, never a view lifted over t
     expect(src).toMatch(/follower\.toEnd\(endTarget\(\{ contentLength: state\.contentLength, scrollLength: state\.scrollLength \}\)\);\s*settleRest\(\);/);
   });
 });
+
+// Seen 47 px left of the messages at 1280: the web's list wraps its footer in a plain block, where a column's own centring in a flex row or column does nothing.
+describe("what waits at the end of the chat stands in the messages' column", () => {
+  it("is centred on the web by its margins, which a plain block keeps too", () => {
+    const src = code("Transcript.web.tsx");
+    const footer = src.slice(src.indexOf("ListFooterComponent={"), src.indexOf("estimatedItemSize="));
+    expect(footer).toMatch(/style=\{\[styles\.column, styles\.end, \{ maxWidth: colMax \}\]\}/);
+    expect(src).toMatch(/end:\s*\{\s*marginHorizontal:\s*"auto"\s*\}/);
+  });
+});

@@ -34,8 +34,10 @@ import { type Href, router, useIsFocused } from "expo-router";
 import { type ReactNode, useEffect, useMemo } from "react";
 import { Platform, Share, StyleSheet, View } from "react-native";
 import { useStore } from "zustand";
+import { updateFirstLine } from "@/core/home/copy";
 import type { People } from "@/core/people/people";
 import { announce } from "@/design";
+import { useComputerName } from "@/features/chat/use-home-chat";
 import { LOADING_BLOCK } from "@/features/settings/activity/layout";
 import { PageNote, PROBLEM_ICON } from "@/features/settings/PageNote";
 import { BLOCK_AIR, NOTE } from "@/features/settings/page-air";
@@ -164,6 +166,7 @@ function Ready({ page, acts, on }: { page: PeoplePage & { kind: "ready" }; acts:
       {page.notices.map((notice) => (
         <Note key={`${notice.kind}-${notice.at}`} text={noticeWords(notice)} />
       ))}
+      {page.syloTooOld === true ? <TooOldNote /> : null}
       <Group>
         <Row
           leading={page.myCard === undefined ? undefined : <PersonDisc name={page.myCard.name} account={page.myCard.account} photo={page.myCard.photo} />}
@@ -290,6 +293,11 @@ function Ready({ page, acts, on }: { page: PeoplePage & { kind: "ready" }; acts:
 
 function Note({ text }: { text: string }) {
   return <QuietLine first text={text} />;
+}
+
+/** A link waits for the person's Sylo, whose computer runs one too old to finish it: the words a move in says for the same. */
+function TooOldNote() {
+  return <Note text={updateFirstLine(useComputerName())} />;
 }
 
 function Loading() {

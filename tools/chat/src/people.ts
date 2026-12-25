@@ -4,12 +4,12 @@
 // (docs/ops/people-harness.md). The steps follow the app's own (apps/app/src/core/people) in what they send and check; what the app keeps in
 // sealed `core` records a script keeps in its own file beside the dev device's, `~/.sylo/people-<env>.json`, its owner's alone.
 //
-// What it leaves to a phone: the screens, the hand-over of each pin to the person's Sylo (`contacts_set`, rule 45) and the moves home and back
-// that hand them again. Nothing here prints or logs a key, a token, a secret or an invite link: a link goes to a file of its own.
+// What goes through the person's Sylo, the hand-over of each pin among it, is ./people-requests.ts; the screens, and the moves home and back that hand
+// the pins again, are a phone's. Nothing here prints or logs a key, a token, a secret or an invite link: a link goes to a file of its own.
 import { INVITE_LIMITS } from "@sylo/protocol/api/routes";
 import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import { type InviteLink, readInviteLink, writeInviteLink } from "@sylo/protocol/invite-link";
-import type { Answer, ListedInvite, PeopleBackend } from "./people-backend.ts";
+import type { Answer, ListedInvite, PeopleBackend, PersonReport } from "./people-backend.ts";
 import type { CardFace, Done, LineMaker, PeopleDevice } from "./people-device.ts";
 import { type Files, readObjectFile } from "./sign-in.ts";
 
@@ -66,8 +66,17 @@ export interface Contact {
   readonly photo?: { readonly rev: number; readonly size?: number };
 }
 
+/** A `contact` record as last written to the person's own records (rule 59). */
+interface KeptRecord {
+  readonly id: string;
+  readonly version: number;
+  readonly body: string;
+}
+
 /** What the script keeps for one dev user. Secrets in it (invite secrets, contact keys) never leave the file. */
 export interface PersonState {
+  /** The dev user's account: a contact who is none of this computer's dev users is somebody else, whom no request, question, mute or report goes to. */
+  readonly account?: string;
   /** The id of the account's line statement 0, base64url. */
   readonly first?: string;
   readonly card?: CardFace & { readonly rev: number };
@@ -78,6 +87,23 @@ export interface PersonState {
   readonly blocked: Readonly<Record<string, { readonly name?: string; readonly at: number }>>;
   /** What `show --save` kept of the backend's side, by name. */
   readonly snapshots: Readonly<Record<string, readonly string[]>>;
+  /** The contact records at the backend, by the contact's account: where the person's Sylo finds a contact's name. */
+  readonly records?: Readonly<Record<string, KeptRecord>>;
+  /** The test texts the scripts wrote as this person: the only words of a card a step prints. */
+  readonly texts?: readonly string[];
+}
+
+/** How many of its test texts the script remembers for one person. */
+const MAX_TEXTS = 200;
+
+/** The kind of the person's own record of a contact (rule 59). */
+const CONTACT_KIND = "contact";
+
+/** What the app writes of a contact in its record (rule 59): never more than this script knows. */
+function recordBody(account: string, contact: Contact): string {
+  const { invite, key, made, side, label, card, rev, shown } = contact;
+  const accepted = side === "redeemer" || contact.accepted === true;
+  return JSON.stringify({ account, invite, key, made, side, label, card, rev, shown, asked: { accepted, family: false, page: false } });
 }
 
 const EMPTY: PersonState = { invites: {}, contacts: {}, blocked: {}, snapshots: {} };
@@ -113,6 +139,15 @@ export class PeopleStore {
     return { ...EMPTY, ...(entry as PersonState) };
   }
 
+  /** The dev users this computer scripted: only their accounts, and the test texts they were given. */
+  scripted(): { readonly accounts: ReadonlySet<string>; readonly texts: ReadonlySet<string> } {
+    const all = Object.keys(readObjectFile(this.#files, this.#path)).map((user) => this.read(user));
+    return {
+      accounts: new Set(all.flatMap(({ account }) => (account === undefined ? [] : [account]))),
+      texts: new Set(all.flatMap(({ texts }) => texts ?? [])),
+    };
+  }
+
   write(user: string, state: PersonState): void {
     const all = readObjectFile(this.#files, this.#path);
     this.#files.writeText(this.#path, `${JSON.stringify({ ...all, [user]: state }, null, 2)}\n`);
@@ -130,11 +165,12 @@ export interface PersonInput {
   readonly now?: () => number;
 }
 
-function short(account: string): string {
-  return `${account.slice(0, 8)}…`;
+/** An account id or a record's as a step prints it: its start, which a step takes back as its name. */
+export function short(id: string): string {
+  return `${id.slice(0, 8)}…`;
 }
 
-function day(ms: number): string {
+export function day(ms: number): string {
   return new Date(ms).toISOString().slice(0, 16).replace("T", " ");
 }
 
@@ -181,8 +217,126 @@ export class ScriptedPerson {
   }
 
   #save(next: PersonState): void {
-    this.#state = next;
-    this.#store.write(this.user, next);
+    this.#state = { ...next, account: this.account };
+    this.#store.write(this.user, this.#state);
+  }
+
+  /** Keeps whose account this is, so the other dev user's steps know it for a test account of this computer's. */
+  remembered(): void {
+    if (this.#state.account !== this.account) {
+      this.#save(this.#state);
+    }
+  }
+
+  /** A contact by name or the start of their account id, who must be a dev user of this computer's. */
+  testContact(who: string): { readonly account: string; readonly name: string } {
+    const [account, contact] = this.#find(who);
+    this.mustBeTest(account);
+    return { account, name: contact.card?.name ?? short(account) };
+  }
+
+  isTest(account: string): boolean {
+    return this.#store.scripted().accounts.has(account);
+  }
+
+  /** The id of the record a contact is kept in, which their Sylo's cards name a message to them by (commands spec, rule 280). */
+  recordOf(account: string): string | undefined {
+    return this.#state.records?.[account]?.id;
+  }
+
+  /** What this person chose about a contact: the label, and whether they said yes to them. */
+  standsWith(account: string): { readonly label: Label; readonly saidYes: boolean } {
+    const [, contact] = this.#find(account);
+    return { label: contact.label, saidYes: this.#saidYes(contact) };
+  }
+
+  /** Refuses an account no dev user of this computer signed in as. */
+  mustBeTest(account: string): void {
+    if (!this.isTest(account)) {
+      throw new PeopleError(
+        `${this.nameOf(account)} isn't a test account this computer scripts, and this step acts toward no one else (a dev user is known here once \`show\` ran as them)`,
+      );
+    }
+  }
+
+  /** The name on a contact's card, or on the card of someone this person blocked; else the start of their account id. */
+  nameOf(account: string): string {
+    return this.#state.contacts[account]?.card?.name ?? this.#state.blocked[account]?.name ?? short(account);
+  }
+
+  /** Remembers a test text a step is about to have said as this person. */
+  writes(text: string): void {
+    this.#save({ ...this.#state, texts: [...(this.#state.texts ?? []).filter((each) => each !== text), text].slice(-MAX_TEXTS) });
+  }
+
+  /** A card's words as a step may print them: a test text in quotes, and of any other only how long it is. */
+  shown(text: string): string {
+    return this.#store.scripted().texts.has(text) ? JSON.stringify(text) : `${[...text].length} characters, none of this script's own test texts`;
+  }
+
+  #withRecord(account: string, record: KeptRecord | undefined): void {
+    const { [account]: _gone, ...others } = this.#state.records ?? {};
+    this.#save({ ...this.#state, records: record === undefined ? others : { ...others, [account]: record } });
+  }
+
+  /**
+   * Brings the person's own `contact` records (rule 59) to the contacts kept here, as the app writes them: their Sylo finds a contact's name there, and one with no
+   * record is nobody it can send to. A record's id is kept before it is sent, so a write whose answer was lost is followed by the next and never made twice.
+   */
+  async keepRecords(): Promise<string[]> {
+    const gone = Object.entries(this.#state.records ?? {}).filter(([account]) => this.#state.contacts[account] === undefined);
+    for (const [account, record] of gone) {
+      const deleted = await this.#changeRecord(record, () => ({ op: "delete" }));
+      if (deleted.code !== undefined && deleted.code !== "version_conflict") {
+        throw new PeopleError(`a contact's record wasn't deleted: ${deleted.code}`);
+      }
+      this.#withRecord(account, undefined);
+    }
+    let written = 0;
+    for (const [account, contact] of Object.entries(this.#state.contacts)) {
+      const body = recordBody(account, contact);
+      const held = this.#state.records?.[account] ?? { id: encodeBase64url(this.#device.random(16)), version: 0, body: "" };
+      if (held.body === body) {
+        continue;
+      }
+      this.#withRecord(account, held);
+      const put = await this.#changeRecord(held, (version) => {
+        const sealed = this.#device.sealRecord({ kind: CONTACT_KIND, id: held.id, version }, body, this.#now());
+        return sealed.ok ? { op: "put", envelope: sealed.envelope } : sealed.code;
+      });
+      if (put.code !== undefined) {
+        throw new PeopleError(`a contact's record wasn't written: ${put.code}`);
+      }
+      this.#withRecord(account, { id: held.id, version: put.version, body });
+      written += 1;
+    }
+    const counts = [written > 0 ? `${written} written` : undefined, gone.length > 0 ? `${gone.length} deleted` : undefined].filter(
+      (each) => each !== undefined,
+    );
+    return counts.length === 0 ? [] : [`contact records: ${counts.join(", ")}`];
+  }
+
+  /** The record's next version, and the one after it where a change was made whose answer never came. */
+  async #changeRecord(
+    record: KeptRecord,
+    change: (version: number) => { readonly op: "delete" } | { readonly op: "put"; readonly envelope: Uint8Array } | string,
+  ): Promise<{ readonly version: number; readonly code?: string }> {
+    let code = "";
+    for (const version of [record.version + 1, record.version + 2]) {
+      const made = change(version);
+      if (typeof made === "string") {
+        return { version, code: made };
+      }
+      const answer = await this.#backend.changeset([{ ...made, scope: "core", kind: CONTACT_KIND, id: record.id, version }]);
+      if (answer.ok) {
+        return { version };
+      }
+      code = answer.code;
+      if (code !== "version_conflict") {
+        return { version, code: said(answer) };
+      }
+    }
+    return { version: record.version, code };
   }
 
   #withContact(account: string, contact: Contact | undefined): void {
@@ -215,13 +369,23 @@ export class ScriptedPerson {
     if (own.value.card === undefined) {
       lines.push(await this.#putPeerCard());
     }
-    const card = this.#state.card;
-    if (card === undefined) {
-      this.#save({ ...this.#state, card: { ...face, rev: 1 } });
-    }
-    const mine = card ?? { ...face, rev: 1 };
+    const mine = this.#state.card ?? { ...face, rev: 1 };
+    this.#save({ ...this.#state, card: mine });
     lines.push(`my card: ${mine.name} (${mine.creature}), rev ${mine.rev}`);
     return lines;
+  }
+
+  /** Why this account may not write to a contact now, as far as the backend says (rules 2 and 4): restricted, or no yes to the Terms it asks for. */
+  async heldBack(): Promise<string | undefined> {
+    const standing = await this.#backend.standing();
+    if (!standing.ok) {
+      return `the backend didn't say ${this.user}'s standing: ${said(standing)}`;
+    }
+    const { restricted, terms, required } = standing.value;
+    if (restricted) {
+      return `${this.user} is restricted`;
+    }
+    return required !== undefined && (terms === undefined || terms < required) ? `${this.user} hasn't accepted the Terms: people terms ${required}` : undefined;
   }
 
   async #standing(): Promise<string> {
@@ -838,6 +1002,36 @@ export class ScriptedPerson {
     return [`blocked ${contact.card?.name ?? short(account)}`];
   }
 
+  /** Takes a block back, by the name kept with it or the start of the account id. It links nobody again: that takes a new invite. */
+  async unblock(who: string): Promise<{ readonly account: string; readonly lines: string[] }> {
+    const named = Object.keys(this.#state.blocked).filter((each) => each.startsWith(who) || this.nameOf(each).toLowerCase() === who.toLowerCase());
+    const [account] = named;
+    if (named.length !== 1 || account === undefined) {
+      throw new PeopleError(named.length === 0 ? `${this.user} blocked nobody called ${who}` : `${who} names more than one of those ${this.user} blocked`);
+    }
+    const name = this.nameOf(account);
+    const undone = await this.#backend.unblock(account);
+    if (!undone.ok) {
+      throw new PeopleError(`the block wasn't taken back: ${said(undone)}`);
+    }
+    const { [account]: _gone, ...others } = this.#state.blocked;
+    this.#save({ ...this.#state, blocked: others });
+    return { account, lines: [`unblocked ${name}: linked again only through a new invite`] };
+  }
+
+  /** Reports `account` with the signed items a card gave (rules 5 and 49): what a person reviewing it reads, so the script sends only what test accounts wrote. */
+  async report(account: string, about: Pick<PersonReport, "target" | "reason" | "evidence">): Promise<string[]> {
+    this.mustBeTest(account);
+    const sent = await this.#backend.report({ account, ...about });
+    if (!sent.ok) {
+      throw new PeopleError(`the report wasn't taken: ${said(sent)}`);
+    }
+    const { length } = about.evidence;
+    return [
+      `reported ${this.nameOf(account)} (${about.target}, ${about.reason}): ${length} signed item${length === 1 ? "" : "s"} sent, ${sent.value.evidence ? "kept" : "not kept"} by the backend`,
+    ];
+  }
+
   /** "Not them" (rule 52): the inviter undoes the redemption within 30 days of it; both rows and both cards go at the backend. */
   async notThem(who: string): Promise<string[]> {
     const [account, contact] = this.#find(who);
@@ -852,6 +1046,29 @@ export class ScriptedPerson {
     return [`not them: ${contact.card?.name ?? short(account)}'s join undone`];
   }
 
+  /** Takes back an invite nobody used, and leaves one that is settled. Of one that was used the backend changes nothing and says nothing, so its list is read after. */
+  async cancelInvite(id: string): Promise<void> {
+    if (this.#state.invites[id]?.done !== undefined) {
+      return;
+    }
+    await this.#cancel(id);
+    const listed = await this.#backend.listInvites();
+    if (!listed.ok) {
+      throw new PeopleError(`couldn't read ${this.user}'s invites: ${said(listed)}`);
+    }
+    if (listed.value.find((each) => each.id === id)?.used !== undefined) {
+      throw new PeopleError(`it was used, and ${this.user}'s next sync links the two`);
+    }
+    this.#done(id, "cancelled");
+  }
+
+  async #cancel(id: string): Promise<void> {
+    const cancelled = await this.#backend.cancelInvite(id);
+    if (!cancelled.ok) {
+      throw new PeopleError(`an invite wasn't cancelled: ${said(cancelled)}`);
+    }
+  }
+
   /** Stop all sharing (rule 58): every open invite cancelled, every contact removed silently; blocks and the person's own card stay. */
   async stopSharing(): Promise<string[]> {
     const listed = await this.#backend.listInvites();
@@ -861,10 +1078,7 @@ export class ScriptedPerson {
     const now = this.#now();
     const open = listed.value.filter((each) => each.used === undefined && each.cancelled === undefined && now <= each.expires);
     for (const invite of open) {
-      const cancelled = await this.#backend.cancelInvite(invite.id);
-      if (!cancelled.ok) {
-        throw new PeopleError(`an invite wasn't cancelled: ${said(cancelled)}`);
-      }
+      await this.#cancel(invite.id);
       this.#done(invite.id, "cancelled");
     }
     const contacts = Object.keys(this.#state.contacts);

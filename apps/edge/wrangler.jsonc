@@ -300,6 +300,7 @@
     "@sylo/protocol/box/recognisers": "../../packages/protocol/src/box/recognisers.ts",
     "@sylo/protocol/box/registrable-domain": "../../packages/protocol/src/box/registrable-domain.ts",
     "@sylo/protocol/box/scope": "../../packages/protocol/src/box/scope.ts",
+    "@sylo/protocol/box/secret-parts": "../../packages/protocol/src/box/secret-parts.ts",
     "@sylo/protocol/box/sign-in-words": "../../packages/protocol/src/box/sign-in-words.ts",
     "@sylo/protocol/box/view": "../../packages/protocol/src/box/view.ts",
     "@sylo/protocol/client/artifacts": "../../packages/protocol/src/client/artifacts.ts",

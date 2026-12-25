@@ -2179,7 +2179,7 @@ export function readBoxComputerPut(text: string): number | undefined {
   return members?.size === 1 && wholeNumber(put) && put <= MAX_COMPUTER_STREAM_BYTES ? put : undefined;
 }
 
-/** How many hidden keys a `computer_put`'s answer to its last part says went back into the file (rule 164): none from a box before `COMPUTER_KEPT_PUT_MINOR`. */
+/** How many hidden secrets a `computer_put`'s answer to its last part says went back into the file (rule 164): none from a box before `COMPUTER_KEPT_PUT_MINOR`. */
 export function readBoxComputerPutKept(text: string): number {
   const kept = jsonMembers(text)?.get("kept");
   return wholeNumber(kept) ? kept : 0;

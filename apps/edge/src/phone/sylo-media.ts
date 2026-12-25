@@ -63,6 +63,7 @@ export class SyloCallMedia {
       keys: host.keys,
       backend: host.backend,
       intent: host.intent,
+      partNamed: (call, part) => this.calls?.partNamed(call, part) === true,
       partCut: (call, part, into) => this.calls?.partCut(call, part, into) === true,
       log: host.log,
     });

@@ -533,6 +533,11 @@ export interface Run {
    * before sources: it reads as the conversation, by the person (`sourceOrLegacy`).
    */
   readonly source?: WorkSource;
+  /**
+   * The work that started it said it had nothing from outside, and nor had what started that (the commands spec, rule 280): fixed when it starts, and carried to
+   * the task Try again starts. Absent where that is not known, which the one question that reads it takes for a start from outside. No other check reads it.
+   */
+  readonly cleanStart?: true;
   readonly progress?: number;
   readonly brief?: string;
   /** Oldest first, at most `MAX_RUN_HISTORY_STEPS`; the sync sends the latest `MAX_RUN_STEPS` and a `run_detail` a page of `MAX_RUN_DETAIL_STEPS` (client protocol, rules 281, 322 and 849). */

@@ -19,6 +19,8 @@ export interface LiveCalls {
   call(callId: string): ListenableCall | undefined;
   /** What the call's object reported: the desk names a gap in the transcript, and a stream lost for good in the call's state. */
   recording(event: RecordingEvent): Promise<void>;
+  /** Whether a kept call's record can be read now and names the part, so a cut of it can take its place there. */
+  partNamed(callId: string, part: string): boolean;
   /** A kept call's part was cut into shorter ones, which its record now names in its place: false when no record names it, or none can be read. */
   partCut(callId: string, part: string, into: readonly PartPlace[]): boolean;
 }

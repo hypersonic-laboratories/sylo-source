@@ -230,6 +230,10 @@ interface World {
   readonly frames: Map<WebSocket, ServerFrame[]>;
   readonly minted: RelayHolder[];
   readonly revoked: string[];
+  /** The viewers' credentials the box's record holds as lent. */
+  lent: string[];
+  /** Whether the TURN key's API refuses a revoke now. */
+  revokeFails: boolean;
   readonly tasks: string[];
   /** Whether the person held the browser, for each hand-back the views made. */
   readonly gave: boolean[];
@@ -336,6 +340,8 @@ function world(): World {
     frames: new Map(),
     minted: [],
     revoked: [],
+    lent: [],
+    revokeFails: false,
     tasks: [],
     gave: [],
     held: new Set<string>(),
@@ -391,6 +397,11 @@ function world(): World {
           w.relay = username;
         },
         keptRelay: () => w.relay,
+        lendRelay: (username) => void w.lent.push(username),
+        lentRelays: () => [...w.lent],
+        relayRevoked: (username) => {
+          w.lent = w.lent.filter((each) => each !== username);
+        },
         nextView: () => `pfx-${++viewIds}`,
         startViews: () => w.stale,
       },
@@ -413,7 +424,12 @@ function world(): World {
           minted += 1;
           return { urls: holder === "box" ? BOX_TURN : TURN, username: `${holder}-${minted}`, credential: `secret-${minted}` };
         },
-        revoke: async (username) => void w.revoked.push(username),
+        revoke: async (username) => {
+          if (w.revokeFails) {
+            throw new Error("the TURN key answered 500");
+          }
+          w.revoked.push(username);
+        },
       },
       tasks: {
         state: () => w.state,
@@ -490,7 +506,7 @@ function world(): World {
       send: (socket, frame) => w.frames.set(socket, [...(w.frames.get(socket) ?? []), frame]),
       log: (event, fields) => void w.logs.push([event, fields]),
       failed: (error) => {
-        if (!w.windowFails) {
+        if (!w.windowFails && !w.revokeFails) {
           throw error;
         }
         w.failures.push(error);
@@ -3095,6 +3111,49 @@ describe("the end of views", () => {
     // The box's own relay is revoked by the box's stop (the box's record keeps it), not here.
     expect(w.revoked).toEqual(["viewer-1"]);
     expect(w.viewers).toEqual([1, 0]);
+  });
+
+  it("keeps a viewer's credential as lent until it is revoked, and leaves an open view's alone", async () => {
+    const w = world();
+    const ana = device();
+    const first = await offer(w, ana);
+    expect(w.lent).toEqual(["viewer-1"]);
+    await offer(w, device());
+    expect(w.lent).toEqual(["viewer-1", "viewer-3"]);
+    expect(w.revoked).toEqual([]);
+    w.views.receive(ana, { type: "view_close", view: first.view });
+    await settled();
+    expect(w.revoked).toEqual(["viewer-1"]);
+    expect(w.lent).toEqual(["viewer-3"]);
+  });
+
+  it("revokes the viewers' credentials an earlier instance left, before its own first view", async () => {
+    const w = world();
+    w.lent = ["viewer-old"];
+    await offer(w, device());
+    expect(w.revoked).toEqual(["viewer-old"]);
+    expect(w.lent).not.toContain("viewer-old");
+    expect(w.lent).toHaveLength(1);
+  });
+
+  it("tries a revoke that failed again when the next view ends", async () => {
+    const w = world();
+    const ana = device();
+    const first = await offer(w, ana);
+    w.revokeFails = true;
+    w.views.receive(ana, { type: "view_close", view: first.view });
+    await settled();
+    expect(w.revoked).toEqual([]);
+    expect(w.lent).toEqual(["viewer-1"]);
+    expect(w.logs).toContainEqual(["box.view", { step: "unrevoked" }]);
+    w.revokeFails = false;
+    const ben = device();
+    const second = await offer(w, ben);
+    w.views.receive(ben, { type: "view_close", view: second.view });
+    await settled();
+    expect(w.revoked).toContain("viewer-1");
+    expect(w.revoked).toHaveLength(2);
+    expect(w.lent).toEqual([]);
   });
 
   it("closes in the box the views an earlier instance opened before its own first, then replaces the relay that instance set", async () => {

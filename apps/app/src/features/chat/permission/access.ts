@@ -1,6 +1,6 @@
 // Location and notifications as the person turns them on after the guided start: in Settings, or from a PermissionAsk card their Sylo writes when they
 // ask in the chat (client protocol, change `permission_ask`). Nothing here asks the phone by itself: a press is the person's own, so the system's
-// prompt may show from it; where the system will not show it again, a press opens the phone's own settings for this app instead.
+// prompt may show from it; where the system will not show it again, a press opens the phone's settings instead: this app's page, or its notification page.
 import { t } from "@lingui/core/macro";
 import type { LocationAccess } from "../onboarding/place";
 

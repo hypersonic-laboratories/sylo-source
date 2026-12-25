@@ -27,7 +27,7 @@ import {
   recordAnswerFrameSchema,
   SendPace,
 } from "@sylo/protocol/client/home";
-import type { Pending } from "@sylo/protocol/client/session";
+import { type Pending, withoutSelected } from "@sylo/protocol/client/session";
 import type { SocketFactory, SocketLike } from "../chat/connection.ts";
 import type { ChannelEnd, ChannelStart, HeadsServer, HomeDevice, VerifiedHomeTicket } from "./device.ts";
 import { Mailbox } from "./mailbox.ts";
@@ -117,6 +117,14 @@ export interface HomeBackWord {
   readonly aside?: number;
   /** From a cloud that says `home_back_partial`: it took that package's records alone, beside a Sylo that ran meanwhile, not the computer's whole copy. */
   readonly partial?: true;
+}
+
+/**
+ * A message as it is left at the relay: without the words selected in the message it answers, since a computer on an earlier build refuses the whole item for a
+ * member it does not know, and nothing says which build will read it. The reply's quote says them.
+ */
+function forMailbox(frame: Pending["frame"]): Pending["frame"] {
+  return frame.type === "send" && frame.replyTo?.selected !== undefined ? { ...frame, replyTo: withoutSelected(frame.replyTo) } : frame;
 }
 
 export interface HomeReachOptions {
@@ -819,7 +827,7 @@ class HomeSocket implements SocketLike {
     }
     const mailbox = this.#reach.mailbox;
     for (const { frame } of mailbox.outbox(this.#reach.options.pending())) {
-      const put = device.mailboxPut(frame.clientMessageId, encodeClientFrame(frame), ticket);
+      const put = device.mailboxPut(frame.clientMessageId, encodeClientFrame(forMailbox(frame)), ticket);
       if (put !== undefined) {
         // marked first: the relay's answer may come before the send returns
         mailbox.put(frame.clientMessageId);

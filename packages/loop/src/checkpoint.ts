@@ -271,7 +271,7 @@ export interface RunCheckpoint {
   readonly boxMs?: number;
   /**
    * The newest `seq` of the chat the task started in that it reads as history: the last messages up to it, in the chat it started in. Absent for
-   * a run that reads no chat (a routine's, an import's, an opened browser), for one the chat search is closed to (a browser task, one the person's own
+   * a run that reads no chat (a routine's, an import's), for one the chat search is closed to (a browser task, an opened browser, one the person's own
    * live turn did not start, one that follows a skill: it reads only the message of the person's in `startedBy`), and for one saved before this mark.
    */
   readonly historyTo?: number;

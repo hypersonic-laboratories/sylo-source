@@ -150,6 +150,8 @@ export default defineConfig({
       "../../packages/diagnostics/src/**/*.test.ts",
       // The extension's link runner against the real edge object, which only workerd can run.
       "../../apps/extension/test/workerd/**/*.test.ts",
+      // The people harness's two scripted accounts, each against its own real edge object.
+      "../../tools/chat/test/workerd/**/*.test.ts",
     ],
     exclude: [
       ...configDefaults.exclude,

@@ -1,6 +1,7 @@
 // Adding and removing a device on an account that has a line (crypto objects spec, rule 357; backend API spec, rules 22 and 209), both
 // phones' cores real and against the relay of the backend's routes, as pairing.test.ts runs them. The relay is held to the one rule this
-// is about: a head that changes the trusted set is stored only with the line statement that states it. The core's on-line call is a
+// is about: a head that changes the trusted set is stored only with the line statement that states it, and no other head with one (`rule22`,
+// which the backend's own tests hold it to on real heads of the same kinds, person-record-core.test.ts). The core's on-line call is a
 // native instance's alone, so it is stood in for by one that holds the real head back until its statement is signed, and says
 // `line_mismatch`, as the core does, for a change that leaves the trusted set as it was. What is checked is what the phones do around it:
 // the approving phone sends the head and its statement in one request, the new phone waits for the head as served, a failure in between
@@ -61,8 +62,8 @@ interface Options {
   readonly here?: boolean;
   /** Whether the build reads the line at all (`RELEASE.peers`); off, the approver is given none. */
   readonly reads?: boolean;
-  /** What the backend does with the approver's head and statement: stores them (the default), loses them, or stores them and loses its answer. */
-  readonly stores?: "yes" | "no" | "silently" | "second";
+  /** What the backend does with the approver's head and statement: stores them (the default), loses them, stores them and loses its answer, or refuses them. */
+  readonly stores?: "yes" | "no" | "silently" | "second" | "refused";
   /** The new phone posts its head before the approving phone's request lands. */
   readonly joinerFirst?: boolean;
   /** What the core says of the served line when it is checked on its own; it passes when left out. */
@@ -89,6 +90,19 @@ async function world(options: Options = {}) {
     opened.chain.drop();
     return moved;
   };
+  /** What the backend does with the approver's next head and statement. */
+  const backend = { stores: options.stores };
+  const isStored = (head: Uint8Array): boolean => between.heads.some((each) => encodeBase64url(each) === encodeBase64url(head));
+  /** What rule 22 refuses a head for, with the `line` it came with or none: undefined for a head it takes, or holds already. */
+  const rule22 = (head: Uint8Array, statement?: Uint8Array): "line_missing" | "invalid_request" | undefined => {
+    if (isStored(head)) {
+      return undefined;
+    }
+    if (statement === undefined) {
+      return hasLine && moves(head) ? "line_missing" : undefined;
+    }
+    return backend.stores !== "refused" && moves(head) ? undefined : "invalid_request";
+  };
   /** Each head the backend stored with its statement, in one request. */
   const together: { head: Uint8Array; line: Uint8Array }[] = [];
   /** Every try of the approving phone's head with its statement, as its bytes. */
@@ -98,12 +112,10 @@ async function world(options: Options = {}) {
   const joinerWent = new Promise<void>((resolve) => {
     releaseApprover = resolve;
   });
-  const isStored = (head: Uint8Array): boolean => between.heads.some((each) => encodeBase64url(each) === encodeBase64url(head));
   const joinerBackend: typeof between.joiner = {
     ...between.joiner,
-    // rule 22: on an account that has a line, a head that changes the trusted set with no statement is `line_missing`
     postHead: async (token, head) => {
-      if (hasLine && !isStored(head) && moves(head)) {
+      if (rule22(head) === "line_missing") {
         refusedBare.push(head);
         releaseApprover?.();
         return { ok: false, code: "line_missing" };
@@ -118,14 +130,18 @@ async function world(options: Options = {}) {
         await joinerWent;
       }
       tries.push(`${encodeBase64url(head)}.${encodeBase64url(statement)}`);
-      if (options.stores === "no" || (options.stores === "second" && tries.length === 1)) {
+      if (backend.stores === "no" || (backend.stores === "second" && tries.length === 1)) {
         return "network";
+      }
+      const refused = rule22(head, statement);
+      if (refused !== undefined) {
+        return { refused };
       }
       const stored = await between.approver.postHead(head);
       if (stored === "stored") {
         together.push({ head, line: statement });
       }
-      if (options.stores === "silently") {
+      if (backend.stores === "silently") {
         return "network";
       }
       return stored === "failed" ? { refused: "bundle_refused" } : stored;
@@ -252,7 +268,8 @@ async function world(options: Options = {}) {
     taken,
     acts,
     asks,
-    moves,
+    rule22,
+    backend,
     line,
     pair,
   };
@@ -331,6 +348,31 @@ describe("approving a new phone with a trusted key, on an account that has a lin
     expect(w.together).toEqual([]);
     expect(w.kept).toEqual([]);
     expect(w.signedIn).toEqual([]);
+  });
+
+  it("a backend that refuses the head and its statement: both phones are told, neither keeps anything of it, and the same two pair once it takes them", async () => {
+    // what the backend did to every one of these until change `line-with-device-change`
+    const w = await world({ stores: "refused" });
+    await w.pair();
+    await until(() => w.approve.getSnapshot().step === "ended" && w.join.getSnapshot().step === "ended", 4000);
+    expect(w.approve.getSnapshot().ended).toEqual({ code: "invalid_request", line: "Something went wrong, so nothing was added. Start again." });
+    expect(w.join.getSnapshot().ended).toEqual({ code: "declined", line: "Your other device said no, so this one wasn't added." });
+    expect([w.tries.length, w.between.heads.length, w.approverDevice.devices().heads().length]).toEqual([1, 1, 1]);
+    expect([w.kept, w.signedIn]).toEqual([[], []]);
+    w.backend.stores = "yes";
+    await w.pair();
+    await until(() => w.join.getSnapshot().step === "joined" && w.approve.getSnapshot().step === "added");
+    expect([w.together.length, w.between.heads.length, w.kept.length]).toEqual([1, 2, 1]);
+    // the head that landed is a new one: nothing of the refused one was sent again
+    expect(new Set(w.tries).size).toBe(2);
+  });
+
+  it("the same refusal once the new phone had claimed: it waits for a head that never comes, then says it couldn't finish, and nothing is kept", async () => {
+    const w = await world({ stores: "refused", joinerFirst: true });
+    await w.pair();
+    await until(() => w.approve.getSnapshot().step === "ended" && w.join.getSnapshot().step === "ended", 4000);
+    expect(w.join.getSnapshot().ended).toEqual({ code: "head_missing", line: "This device couldn't finish joining your account. Start again." });
+    expect([w.refusedBare.length, w.between.heads.length, w.kept, w.signedIn]).toEqual([1, 1, [], []]);
   });
 
   it("the request stored and its answer lost: the chain shows it, and the pairing goes through", async () => {
@@ -436,6 +478,8 @@ describe("a computer or a browser, which signs no line statement", () => {
 });
 
 describe("removing a device a trusted key added, on an account that has a line", () => {
+  /** Rule 22's two refusals as `post_bundle_head` answers them: `line_missing` is the detail of a refused bundle, the other a code of its own. */
+  const refusal = (code: "line_missing" | "invalid_request") => (code === "line_missing" ? { refused: "bundle_refused", detail: code } : { refused: code });
   /** Two phones on the account, the second approved by the first's trusted key, and the routes a removal uses, held to the same rule. */
   async function paired(options: Options & { posts?: "stored" | "network" | "line_missing" | "silently" } = {}) {
     const w = await world(options);
@@ -458,8 +502,9 @@ describe("removing a device a trusted key added, on an account that has a line",
           w.between.heads.push(head);
           return "network" as const;
         }
-        if (answers.posts === "line_missing" || (statement === undefined && w.moves(head))) {
-          return { refused: "bundle_refused", detail: "line_missing" };
+        const refused = answers.posts === "line_missing" ? answers.posts : w.rule22(head, statement);
+        if (refused !== undefined) {
+          return refusal(refused);
         }
         w.between.heads.push(head);
         return "stored" as const;
@@ -533,6 +578,21 @@ describe("removing a device a trusted key added, on an account that has a line",
     expect(await w.approverStore.get("sylo.devices.pending")).toBeUndefined();
     expect(w.pushed).toEqual([]);
     expect(device.heads()).toHaveLength(2);
+  });
+
+  it("a backend that refuses the head and its statement: nothing is noted, kept or sent on, and the removal goes through once it takes them", async () => {
+    // what the backend did to every one of these until change `line-with-device-change`
+    const w = await paired();
+    w.backend.stores = "refused";
+    const device = w.approverDevice.devices();
+    const input = { device, routes: w.routes, store: w.approverStore, target: w.target, prompt: "Remove", line: line(w) };
+    expect(await removeDevice(input)).toEqual({ ok: false, code: "invalid_request" });
+    expect(removalLine("invalid_request")).toBe("Something went wrong, so nothing was removed. Try again.");
+    expect(await w.approverStore.get("sylo.devices.pending")).toBeUndefined();
+    expect([w.pushed, device.heads().length, w.between.heads.length]).toEqual([[], 2, 2]);
+    w.backend.stores = "yes";
+    expect(await removeDevice(input)).toEqual({ ok: true, state: "removed" });
+    expect([w.pushed.length, w.between.heads.length]).toEqual([1, 3]);
   });
 
   it("no answer, and the chain then shows the head stored: kept and sent on at once", async () => {

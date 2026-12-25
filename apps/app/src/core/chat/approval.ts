@@ -10,6 +10,7 @@ import type { TapeMap, TapeValue } from "@sylo/crypto";
 import { encodeBase64url } from "@sylo/protocol/base64url";
 import { callVoices } from "@sylo/protocol/client/call";
 import { isFileName } from "@sylo/protocol/client/files";
+import { contactOf } from "@sylo/protocol/client/requests";
 
 export const actionKinds = ["send", "event", "purchase", "delete", "share", "call", "app", "code"] as const;
 export type ActionKind = (typeof actionKinds)[number];
@@ -41,6 +42,8 @@ export interface ApprovalWords {
   readonly body?: string;
   /** A send's parts as an editor takes them (client protocol, rules 748 to 752): the person may change these before they approve. */
   readonly email?: EmailParts;
+  /** The contact a message goes to, by the name the signed action gives them: it is no email, and nothing on it is edited. */
+  readonly contact?: string;
   /** A coding program's question before a tool, as the Remote screens place it on its run (crypto objects spec, rule 225). */
   readonly code?: CodeAsk;
   /** A call's number when it is one the person allowed (crypto objects spec, rule 263), so the card can name it by the label their list holds. */
@@ -282,6 +285,9 @@ function sendWords(object: TapeMap, account: string): ApprovalWords {
     }
   }
   optionalRow(rows, t`In reply to`, text(object.reply) === undefined ? undefined : t`An earlier message`);
+  if (contactOf(text(object.connection)) !== undefined) {
+    return { kind: "send", ask: t`send a message`, account, rows, body: text(object.text) ?? "", contact: texts(object.to).join(", ") };
+  }
   const email: EmailParts = { to: texts(object.to), cc: texts(object.cc), subject: text(object.subject) ?? "", text: text(object.text) ?? "" };
   return { kind: "send", ask: t`send a message`, account, rows, body: email.text, email };
 }

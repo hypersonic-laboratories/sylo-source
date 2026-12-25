@@ -807,6 +807,8 @@ export const CAP_CLIENT_CHECKS: readonly (readonly [Cap, (frame: ClientFrame | H
   ["remote_transcript_pictures", (frame) => (frame.type === "remote_picture" ? "unknown_frame" : undefined)],
   // The app's language is taken only from a connection that said `reply_language`.
   ["reply_language", (frame) => (frame.type === "language_set" ? "unknown_frame" : undefined)],
+  // The words selected in the message a reply answers are taken only from a connection that said `reply_selection`.
+  ["reply_selection", (frame) => (frame.type === "send" && frame.replyTo?.selected !== undefined ? "invalid_frame" : undefined)],
   ["screen_holds", (frame) => (frame.type === "view_open" && frame.screen !== undefined ? "invalid_frame" : undefined)],
   ["signin_hold", (frame) => (frame.type === "signin_hold" ? "unknown_frame" : undefined)],
   ["signin_vault_unreadable", (frame) => (frame.type === "signin_hold" && frame.why === "vault_unreadable" ? "invalid_frame" : undefined)],
@@ -830,7 +832,7 @@ export function undeclaredCap(
   speech: Speech,
   checks: readonly (readonly [Cap, (frame: ClientFrame | HostFrame) => "invalid_frame" | "unknown_frame" | undefined])[] = CAP_CLIENT_CHECKS,
 ): "invalid_frame" | "unknown_frame" | undefined {
-  // `requests` joins `CAPS` with the last of its frames; until then what only it defines is refused by name (rules 1113 and 1170 to 1175).
+  // What `requests` defines takes `contacts` too, so it is asked of the two together, not as one of `checks` (rules 1113 and 1170 to 1175).
   const asks = speaksRequests(speech.caps) ? undefined : usesRequests(frame);
   if (asks !== undefined) {
     return asks;

@@ -129,7 +129,15 @@ export const READS: Readonly<Record<string, readonly string[]>> = {
     "tools/src/test-tmp/",
   ],
   "apps/bench": ["apps/edge/vitest.worker.ts", "tools/src/bench/fixtures/fixtures.json", "tools/src/bench/smoke.json", "tools/src/bench/daily/memory.json"],
-  "apps/edge": ["apps/browser/src/broker/", "apps/extension/src/", "apps/extension/test/real-edge/stack/", "apps/extension/test/workerd/", "apps/keyrelease/"],
+  "apps/edge": [
+    "apps/browser/src/broker/",
+    "apps/extension/src/",
+    "apps/extension/test/real-edge/stack/",
+    "apps/extension/test/workerd/",
+    "apps/keyrelease/",
+    "tools/chat/src/",
+    "tools/chat/test/workerd/",
+  ],
   "apps/extension": [
     "apps/api/src/cors.ts",
     "apps/browser/test-fixtures/",
@@ -196,7 +204,20 @@ export const READS: Readonly<Record<string, readonly string[]>> = {
     "tools/src/test-tmp/",
     "apps/desktop/src-tauri/host-core/tests/fixtures/stream/",
   ],
-  "tools/chat": ["apps/edge/src/fixtures/bench-history.json", "tools/src/test-tmp/"],
+  "tools/chat": [
+    "apps/edge/src/approvals.ts",
+    "apps/edge/src/connect.ts",
+    "apps/edge/src/fixtures/bench-history.json",
+    "apps/edge/src/test-backend.ts",
+    "apps/edge/src/test-clock.ts",
+    "apps/edge/src/test-device.ts",
+    "apps/edge/src/test-peers.ts",
+    "apps/edge/src/test-two-people.ts",
+    "apps/edge/src/turn-host.ts",
+    "packages/loop/src/agent-run.ts",
+    "packages/loop/src/testing.ts",
+    "tools/src/test-tmp/",
+  ],
   "packages/vectors": ["docs/specs/client-protocol/v1.md", "docs/specs/commands/v1.md"],
 };
 

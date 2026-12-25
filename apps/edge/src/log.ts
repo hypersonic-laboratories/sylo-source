@@ -412,6 +412,7 @@ export type LogEvent =
   | "memoryIndex.queryFailed"
   | "memoryIndex.search"
   | "voice.unread"
+  | "voice.secrets"
   | "activity.unread"
   | "work_ledger.unread"
   | "client_log.unread"

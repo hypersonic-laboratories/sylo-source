@@ -6,8 +6,9 @@
 import { encodeBase64url } from "@sylo/protocol/base64url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ContactsClient } from "./contacts-client.ts";
-import { ADDS_PER_SECOND, PERSON_EVERY_MS, PERSON_READS_PER_PASS, PinKeeper, startPinKeeper } from "./pin-keeper.ts";
-import { accountOf, FakePinSource, FakePinsDevice, FakeSylo, flush, readPin } from "./test-contacts.ts";
+import { ADDS_PER_SECOND, PERSON_READS_PER_PASS, PinKeeper, startPinKeeper } from "./pin-keeper.ts";
+import { PERSON_EVERY_MS } from "./pin-looks.ts";
+import { accountOf, FakePinSource, FakePinsDevice, FakeSylo, fakePin, flush, readPin } from "./test-contacts.ts";
 
 interface Rig {
   readonly sylo: FakeSylo;
@@ -102,6 +103,14 @@ describe("a pin the Sylo lacks", () => {
     expect(sylo.adds()).toEqual([accountOf(1)]);
     expect(readPin(sylo.contacts.get(accountOf(1)) ?? "").n).toBe(3);
     expect(readPin(sylo.contacts.get(accountOf(2)) ?? "").n).toBe(5);
+  });
+
+  it("one the Sylo holds at the same place, which another of the person's devices signed, is left, or the two would replace it by turns", async () => {
+    const { sylo, keeper } = rig(1, { connected: false });
+    sylo.contacts.set(accountOf(1), encodeBase64url(fakePin({ contact: accountOf(1), n: 0, own: 0, by: "mac" })));
+    sylo.connect();
+    await settle(keeper);
+    expect(sylo.adds()).toEqual([]);
   });
 
   it("a pin the Sylo refuses isn't sent again on that connection, and is on the next", async () => {
@@ -291,11 +300,14 @@ describe("bounds a Sylo can't push past", () => {
   it("a record another device keeps moving is tried again a few passes at most", async () => {
     const { sylo, keeper, source, device } = rig(1, { connected: false });
     device.own = 1;
-    source.routes.changeset = async () => ({ ok: false as const, code: "version_conflict" as const, conflicts: [{ index: 0, version: 1 }] });
+    const writes = vi.fn(async () => ({ ok: false as const, code: "version_conflict" as const, conflicts: [{ index: 0, version: 1 }] }));
+    source.routes.changeset = writes;
     sylo.connect();
     await settle(keeper);
-    expect(device.signs.length).toBeLessThanOrEqual(4);
-    expect(device.signs.length).toBeGreaterThan(1);
+    expect(writes.mock.calls.length).toBeLessThanOrEqual(4);
+    expect(writes.mock.calls.length).toBeGreaterThan(1);
+    // the pin signed in the first is the one each writes again
+    expect(device.signs).toHaveLength(1);
   });
 
   it("a Sylo that speaks without end gets passes no closer than five seconds apart", async () => {

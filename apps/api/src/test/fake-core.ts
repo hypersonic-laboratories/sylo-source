@@ -95,7 +95,10 @@ export interface FakeHead {
   readonly keys?: readonly string[];
   /** A rotation head's rotation epochs, by scope. */
   readonly floors?: readonly { readonly scope: string; readonly epoch: number }[];
-  /** A head that changes the trusted set (crypto objects rule 331), which a line states with a `set` statement; a rotation head moves the line too. */
+  /**
+   * A head that changes the trusted set (crypto objects rule 331), which a line states with a `set` statement; a rotation head moves the line too. Only a head with a
+   * trusted signer's statement (`kind`) or a device change (`changeBy`) can: `fakeHead` makes no other.
+   */
   readonly changesSet?: boolean;
 }
 
@@ -103,6 +106,9 @@ export interface FakeHead {
 export const FAKE_IDENTITY = new Uint8Array(32).fill(7);
 
 export function fakeHead(head: FakeHead): Uint8Array {
+  if (head.changesSet === true && head.kind === undefined && head.changeBy === undefined) {
+    throw new Error("a fake head that changes the trusted set needs `kind` or `changeBy`: no real head does it with neither");
+  }
   const { pad = 0, ...rest } = head;
   return new TextEncoder().encode(JSON.stringify({ fake: "head", ...rest, padding: "x".repeat(pad) }));
 }
@@ -505,7 +511,7 @@ function decodeHead(bytes: Uint8Array): CoreResult<DecodedHead & { readonly raw:
     ? raw.epochs.map((entry) => ({ scope: String(Reflect.get(entry, "scope")), epoch: Number(Reflect.get(entry, "epoch")) }))
     : FAKE_SCOPES.map((scope) => ({ scope, epoch: 1 }));
   const changeBy = typeof raw.changeBy === "string" ? (decodeBase64url(raw.changeBy) ?? null) : null;
-  return { ok: true, seq, devices, identity, web, epochs, ...rotationOf(raw), changeBy, raw };
+  return { ok: true, seq, devices, identity, web, epochs, ...rotationOf(raw), change: changeBy !== null, changeBy, raw };
 }
 
 // What a root key rotation reads of a fake head: the head before, the wrap named, `recovery`, `!rotate` and the known keys' labels.
@@ -593,6 +599,7 @@ export class FakeCore implements Core {
           wrap: decoded.wrap,
           recovery: decoded.recovery,
           signers: decoded.signers,
+          change: decoded.changeBy !== null,
           rotation: decoded.rotation,
           keys: decoded.keys,
         }

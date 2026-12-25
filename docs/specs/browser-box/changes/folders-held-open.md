@@ -12,8 +12,8 @@ The box now opens each folder without following a link, from `~/Sylo` down, and 
 `/proc/self/fd/<n>/<name>` is the entry `<name>` of the folder `<n>` holds, whatever is at the folder's own path by then, as `openat` and `renameat` name it. It is one
 piece of the broker (`computer-folder.ts`), which every file call goes through.
 
-A folder is opened to go through it and not to read it (`O_PATH` on Linux), so one its user may enter but not read (mode 0300 or 0100) takes a put, an edit and a read
-of a file named in it, as before. A listing opens each folder once, from the one it is in, and holds that one only while it has more folders to go to. It stops when its
+A folder is opened to go through it and not to read it (`O_PATH` on Linux), so one its user may enter but not read works as before for
+a file named in it: with mode 0300 it takes a put, an edit and a read, with mode 0100 a read. A listing opens each folder once, from the one it is in, and holds that one only while it has more folders to go to. It stops when its
 call's budget ends or the call is cancelled (rules 20 and 21), where it used to go on for no one and hold the computer's line. The folders are gone through in
 the order of their names, so in a tree of more than 100000 entries what is left out is, for the most part, what the answer would name last.
 

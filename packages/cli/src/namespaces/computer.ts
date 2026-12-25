@@ -3,6 +3,7 @@
 // ~/Sylo, puts a document in as Markdown or a file of the person's Files in as its own bytes, and keeps a file from it: a text file as a new document,
 // any other as a file in the person's Files. What code prints, and what a file holds, is outside content: a result shows it indented, never as an instruction.
 import { COMPUTER_FOLDER_NAME, COMPUTER_JOB_ID, HIDDEN_KEPT_KEY, MAX_COMPUTER_STREAM_BYTES } from "@sylo/protocol/box/ops";
+import { HIDDEN_MARKS, withoutTokens } from "@sylo/protocol/box/secret-parts";
 import { startsAsPage } from "@sylo/protocol/client/doc-page";
 import { fileNameOf, MAX_FILE_BYTES, MAX_FILE_WORDS } from "@sylo/protocol/client/files";
 import { type Call, CommandError, defineCommand, defineNamespace, defineRouted, type Namespace } from "../command.ts";
@@ -25,7 +26,16 @@ import {
   type SyloContext,
 } from "../context.ts";
 import type { ModelError } from "../output.ts";
-import { COMPUTER_FLAG, connectedEdit, connectedExec, connectedRead, connectedRoute, connectedWrite, unreachable } from "./computer-connected.ts";
+import {
+  COMPUTER_FLAG,
+  connectedEdit,
+  connectedExec,
+  connectedRead,
+  connectedRoute,
+  connectedWrite,
+  unreachable,
+  withMarksSaid,
+} from "./computer-connected.ts";
 import { type ComputerProgram, defineComputerMcp } from "./computer-mcp.ts";
 import { line as fileLine, quoted, savedEntry } from "./files.ts";
 
@@ -676,10 +686,10 @@ const KEEPS_CHANGING = Object.freeze({
   message: "A program on the computer keeps writing that file, so nothing was changed.",
   hint: "sylo computer jobs shows what is running; edit the file once that program is done with it.",
 });
-const OLD_HIDES_KEY = Object.freeze({
+const oldHides = (mark: string): ModelError => ({
   code: "invalid_flag_value",
-  message: `That text is not in the file, so nothing was changed. ${HIDDEN_KEPT_KEY} only stands for a key where one is hidden from you.`,
-  hint: "Quote the lines around it; a hidden key stays where it is.",
+  message: `That text is not in the file, so nothing was changed. ${mark} only stands for ${mark === HIDDEN_KEPT_KEY ? "a key" : "a secret"} where one is hidden from you.`,
+  hint: `Quote the lines around it; a hidden ${mark === HIDDEN_KEPT_KEY ? "key" : "secret"} stays where it is.`,
 });
 const NO_WRITE = Object.freeze({
   code: "unavailable",
@@ -766,7 +776,7 @@ export const computerWrite = defineRouted(
     action: "write",
     summary: "Write a whole text file in ~/Sylo on your computer, making its folders.",
     description:
-      "Replaces the file at --path (made, with its folders) with --text, up to 20000 characters. A key hidden in the file stays where --text has its mark on the same line as before. For part of a file use sylo computer edit, for more write it in pieces from exec. It writes your own words, so a file it makes is not outside content.",
+      "Replaces the file at --path (made, with its folders) with --text, up to 20000 characters. What is hidden in a file of ~/Sylo stays where --text has its mark on the same line as before; with --computer nothing hidden is put back, so change such a file with sylo computer edit. For part of a file use edit, for more write it in pieces from exec. It writes your own words, so a file it makes is not outside content.",
     gate: "write",
     flags: [
       { name: "path", type: "string", description: "The file: its path in ~/Sylo, such as tidepool/index.html.", required: true, maxLength: 240 },
@@ -790,10 +800,12 @@ export const computerWrite = defineRouted(
     const path = filePath(flags.path, flags.in);
     const bytes = new TextEncoder().encode(flags.text);
     const kept = await refusedAsModel(() => write.call(call.ctx.computer, path, bytes));
-    return `Wrote ${size(bytes.length)} to ${FOLDER}/${path}.${keysSaid(flags.text, kept)}`;
+    return `Wrote ${size(bytes.length)} to ${FOLDER}/${path}.${hiddenSaid(flags.text, kept)}`;
   },
   async (flags, ctx) =>
-    flags.computer === undefined ? undefined : await connectedRoute(flags.computer, connectedWrite(flags.path, flags.in, flags.text), ctx, withoutTokens),
+    flags.computer === undefined
+      ? undefined
+      : await connectedRoute(flags.computer, connectedWrite(flags.path, flags.in, flags.text), ctx, (text) => withMarksSaid(withoutTokens(text), flags.text)),
 );
 
 export const computerEdit = defineRouted(
@@ -833,7 +845,8 @@ export const computerEdit = defineRouted(
     const edited = await refusedAsModel(() => edit.call(call.ctx.computer, path, flags.old, flags.new));
     if (edited.kind !== "edited") {
       // A file may hold the mark itself, so what quotes it is looked for as any text is, and explained only when it is not there.
-      throw new CommandError(edited.kind === "not_once" && edited.times === 0 && flags.old.includes(HIDDEN_KEPT_KEY) ? OLD_HIDES_KEY : notEdited(edited));
+      const standsFor = HIDDEN_MARKS.find((mark) => flags.old.includes(mark));
+      throw new CommandError(standsFor !== undefined && edited.kind === "not_once" && edited.times === 0 ? oldHides(standsFor) : notEdited(edited));
     }
     return `Edited ${FOLDER}/${path}.`;
   },
@@ -843,15 +856,24 @@ export const computerEdit = defineRouted(
       : await connectedRoute(flags.computer, connectedEdit(flags.path, flags.in, flags.old, flags.new), ctx, withoutTokens),
 );
 
-/** What became of the marks of hidden keys in a text written over a file: how many keys stayed where they were, and how many marks are only text in it. */
-function keysSaid(text: string, kept: number): string {
-  const asText = text.split(HIDDEN_KEPT_KEY).length - 1 - kept;
-  const stayed = kept === 0 ? "" : ` ${kept === 1 ? "The hidden key in it stayed where it was" : `The ${kept} hidden keys in it stayed where they were`}.`;
+/**
+ * What became of the marks in a text written over a file: how many of what they hide stayed where it was, and how many marks are only text in it. The box counts
+ * the ones that stayed together, so where a text has marks of more than one kind they are told together too.
+ */
+function hiddenSaid(text: string, kept: number): string {
+  const marks = HIDDEN_MARKS.filter((mark) => text.includes(mark));
+  const asText = marks.reduce((sum, mark) => sum + text.split(mark).length - 1, 0) - kept;
+  const what = marks.every((mark) => mark === HIDDEN_KEPT_KEY) ? "key" : "secret";
+  const stayed =
+    kept === 0 ? "" : ` ${kept === 1 ? `The hidden ${what} in it stayed where it was` : `The ${kept} hidden ${what}s in it stayed where they were`}.`;
   if (asText <= 0) {
     return stayed;
   }
   const times = asText === 1 ? "" : ` ${asText} times`;
-  return `${stayed} ${HIDDEN_KEPT_KEY} is in it${times} as plain text, not a key: a key stays only on a line that had it. In code, $(sylo-secret <name>) gives a kept key.`;
+  const code = marks.includes(HIDDEN_KEPT_KEY)
+    ? " In code, $(sylo-secret <name>) gives a kept key."
+    : " To change other lines and leave it, use sylo computer edit.";
+  return `${stayed} ${marks.join(" or ")} is in it${times} as plain text, not a ${what}: a ${what} stays only on a line that had it.${code}`;
 }
 
 /** Why an edit left the file as it was, in the words the model reads. */
@@ -976,7 +998,7 @@ async function putDocument(value: string, ctx: SyloContext): Promise<string> {
   const name = fileName(found.entry.title);
   const bytes = new TextEncoder().encode(found.text);
   const kept = await refusedAsModel(() => ctx.computer.put(name, bytes));
-  return `Put document #${id} in ${FOLDER} as ${JSON.stringify(name)}, ${size(bytes.length)}.${keysSaid(found.text, kept)}`;
+  return `Put document #${id} in ${FOLDER} as ${JSON.stringify(name)}, ${size(bytes.length)}.${hiddenSaid(found.text, kept)}`;
 }
 
 /**
@@ -1238,139 +1260,6 @@ function compareCodePoints(a: string, b: string): number {
     }
   }
   return left.length - right.length;
-}
-
-/**
- * A sign-in token of a shape the usual services give (GitHub's, GitLab's, Slack's, npm's, Hugging Face's, AWS's access key ids, and the
- * `sk-` keys of model providers): what a run printed never shows one (rule 123), as the coding programs and `gh` keep their sign-ins in
- * the home folder a run can read. It hides a token printed by mistake; it is no wall against code written to get one out.
- */
-const TOKEN =
-  /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|npm_[A-Za-z0-9]{20,}|hf_[A-Za-z0-9]{20,}|A[KS]IA[A-Z0-9]{16}|sk-[A-Za-z0-9_-]{20,})/g;
-/** What a hidden token is shown as. */
-export const HIDDEN_TOKEN = "[a token, hidden]";
-/** What a hidden header's value is shown as. */
-export const HIDDEN_SECRET = "[a secret, hidden]";
-/**
- * A `Cookie`, `Set-Cookie` or `Authorization` header up to its value, also as a JSON member or a `--header` argument: the quote before its name, the name, what
- * joins the two, and the quote its value opens with. The value is a session a program printed (a `curl -v`, a request log), the person's own whatever shape it has.
- */
-const HEADER = /(["']?)\b((?:proxy-)?authorization|set-cookie|cookie)(["']?)(\s*[:=]\s*)(["']?)/gi;
-/** The rest of a string up to the quote that closes it: an escaped quote is the string's own (`\"`, and the shell's `'\''` in single quotes), and a line's end ends it. */
-const TO_CLOSING = { '"': /(?:\\.|[^"\\\r\n]+)*/y, "'": /(?:'\\''|\\.|[^'\\\r\n]+)*/y, "`": /(?:\\.|[^`\\\r\n]+)*/y } as const;
-const TO_LINE_END = /[^\r\n]*/y;
-/** A value as a header line has it, whose quotes are its own to the line's end: it opens with a pair, `theme="dark"; id=1`, or a scheme and a pair, `Digest username="ana"`. */
-const HEADER_VALUE = /(?:[\w-]+[ \t]+)?[\w!#$%&*+.^|~[\]-]+=(?![=>])/y;
-/** What stands before the quote of a later pair of a header line that opens with none: `flag; theme="dark"`. */
-const LATER_PAIR = /;[ \t]*[\w!#$%&*+.^|~[\]-]+=$/;
-/** A JSON member that holds no value, or a value hidden already. */
-const NOTHING_TO_HIDE = /(?:null|true|false)(?=\s*[,}\]\r\n]|\s*$)|\[a secret, hidden\]/y;
-/** Up to the first string of a list, and from one string to the next: over line breaks, as a program prints a list of `set-cookie` values. */
-const LIST_OPENS = /\[\s*[a-z]{0,2}(?=["'`])/iy;
-const LIST_GOES_ON = /["'`]?\s*[,+]\s*[a-z]{0,2}(?=["'`])/iy;
-const LIST_CLOSES = /["'`]?\s*(?:,\s*)?\]/y;
-
-const isQuote = (char: string): char is keyof typeof TO_CLOSING => char === '"' || char === "'" || char === "`";
-
-/** Where what `pattern` (sticky) matches at `from` ends: `from` itself where it matches nothing. */
-function endOf(pattern: RegExp, text: string, from: number): number {
-  pattern.lastIndex = from;
-  return pattern.test(text) ? pattern.lastIndex : from;
-}
-
-/** Where the line at a place ends, for places asked in order: found once a line, as one line may be a whole file with a header every few characters. */
-function lineEndsOf(text: string): (from: number) => number {
-  let known = -1;
-  return (from) => {
-    if (from > known) {
-      known = endOf(TO_LINE_END, text, from);
-    }
-    return known;
-  };
-}
-
-/** How a bracket changes the depth it stands in. */
-const DEPTHS: Readonly<Record<string, number>> = { "(": 1, "[": 1, "{": 1, ")": -1, "]": -1, "}": -1 };
-
-/** Where a line of code's or one-line JSON's value ends, up to `lineEnd`: at the first quote past it or, where it holds strings, where it closes. */
-function expressionEnd(text: string, from: number, lineEnd: number): number {
-  let depth = 0;
-  let hasString = false;
-  let isPast = false;
-  for (let at = from; at < lineEnd; at += 1) {
-    const char = text.charAt(at);
-    if (isQuote(char)) {
-      if (isPast) {
-        return at;
-      }
-      hasString = true;
-      at = endOf(TO_CLOSING[char], text, at + 1);
-    } else if (depth === 0 && ",;)]}".includes(char)) {
-      if (hasString) {
-        return at;
-      }
-      isPast = true;
-    } else {
-      depth += DEPTHS[char] ?? 0;
-    }
-  }
-  return lineEnd;
-}
-
-/** Where a value no quote opens ends: a header line's at the line's end, as its quotes are its own; any other where its expression does. */
-function bareEnd(text: string, from: number, lineEnd: number): number {
-  const end = endOf(HEADER_VALUE, text, from) > from ? lineEnd : expressionEnd(text, from, lineEnd);
-  return LATER_PAIR.test(text.slice(from, end)) ? lineEnd : end;
-}
-
-/** The parts of a value at `from` to hide: the strings of a list, one by one, so its lines stay as they are; else the value whole. */
-function hiddenParts(text: string, from: number, quote: string, lineEndAt: (from: number) => number): readonly (readonly [number, number])[] {
-  if (isQuote(quote)) {
-    return [[from, endOf(TO_CLOSING[quote], text, from)]];
-  }
-  const parts: [number, number][] = [];
-  let last = from;
-  for (let at = endOf(LIST_OPENS, text, from); at > last; at = endOf(LIST_GOES_ON, text, last)) {
-    const opens = text.charAt(at);
-    last = isQuote(opens) ? endOf(TO_CLOSING[opens], text, at + 1) : at;
-    parts.push([at + 1, last]);
-  }
-  if (parts.length === 0) {
-    return [[from, bareEnd(text, from, lineEndAt(from))]];
-  }
-  // a list that goes on with anything but a string: the rest of its line may hold more of it
-  return endOf(LIST_CLOSES, text, last) > last ? parts : [...parts, [last + 1, lineEndAt(last + 1)]];
-}
-
-/** `text` with the value of every cookie and authorization header hidden, to the quote that closes it or, where none was opened, its own end. */
-function withoutHeaders(text: string): string {
-  const lineEndAt = lineEndsOf(text);
-  let out = "";
-  let at = 0;
-  for (const head of text.matchAll(HEADER)) {
-    const [whole, before = "", , after, , opened] = head;
-    const from = head.index + whole.length;
-    // a header named inside a value already hidden, or one with nothing in it
-    if (head.index < at || (opened === "" && endOf(NOTHING_TO_HIDE, text, from) > from)) {
-      continue;
-    }
-    // the value's own quote closes it; else the one the whole header stands in (`-H "Cookie: a=1"`), unless that closed after the name
-    for (const [start, end] of hiddenParts(text, from, opened || (after === "" ? before : ""), lineEndAt)) {
-      if (end > start) {
-        out += `${text.slice(at, start)}${HIDDEN_SECRET}`;
-        at = end;
-      }
-    }
-  }
-  return out + text.slice(at);
-}
-
-/**
- * `text` with every token of `TOKEN`'s shapes and every cookie and authorization header's value hidden: the one masker of what reaches the model from the
- * computer (rule 123), applied to what a program printed, a file read and a job's latest output, before it is a result, a step or a log.
- */
-export function withoutTokens(text: string): string {
-  return withoutHeaders(text).replace(TOKEN, HIDDEN_TOKEN);
 }
 
 /**
