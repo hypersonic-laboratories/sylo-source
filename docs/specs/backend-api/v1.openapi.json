@@ -29165,6 +29165,1422 @@
         "x-sylo-proof": false,
         "x-sylo-body-limit": 0
       }
+    },
+    "/v1/ops/feedback": {
+      "get": {
+        "operationId": "list_feedback",
+        "summary": "The reports to the team, without a word of them, for the review page",
+        "security": [
+          {
+            "review": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 22,
+              "maxLength": 22,
+              "pattern": "^[A-Za-z0-9_-]*$"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "show",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": ["open", "handled"]
+            }
+          },
+          {
+            "name": "Sylo-Key",
+            "in": "header",
+            "required": false,
+            "description": "The name of the service key that signed it. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            }
+          },
+          {
+            "name": "Sylo-Body-Digest",
+            "in": "header",
+            "required": false,
+            "description": "Base64url of the SHA-256 of the body, as the signature covers it, so the signature is checked before the body is read. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "minLength": 43,
+              "maxLength": 43,
+              "pattern": "^[A-Za-z0-9_-]*$"
+            }
+          },
+          {
+            "name": "Sylo-Account",
+            "in": "header",
+            "required": false,
+            "description": "Base64url of the account id the request acts for. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "minLength": 43,
+              "maxLength": 43,
+              "pattern": "^[A-Za-z0-9_-]*$"
+            }
+          },
+          {
+            "name": "Sylo-Time",
+            "in": "header",
+            "required": false,
+            "description": "The time it was signed, in milliseconds, decimal. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:0|[1-9][0-9]{0,15})$"
+            }
+          },
+          {
+            "name": "Sylo-Nonce",
+            "in": "header",
+            "required": false,
+            "description": "Base64url of 16 random bytes, new for every request. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "minLength": 22,
+              "maxLength": 22,
+              "pattern": "^[A-Za-z0-9_-]*$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "reports": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                          },
+                          "kind": {
+                            "type": "string",
+                            "maxLength": 32,
+                            "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+                          },
+                          "reason": {
+                            "type": "string",
+                            "maxLength": 32,
+                            "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+                          },
+                          "category": {
+                            "type": "string",
+                            "maxLength": 32,
+                            "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+                          },
+                          "at": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "note": {
+                            "type": "boolean"
+                          },
+                          "screenshot": {
+                            "type": "boolean"
+                          },
+                          "answers": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "handled": {
+                            "type": "object",
+                            "properties": {
+                              "reviewer": {
+                                "type": "string"
+                              },
+                              "at": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": ["reviewer", "at"],
+                            "additionalProperties": {}
+                          }
+                        },
+                        "required": ["id", "kind", "at", "note", "screenshot", "answers"],
+                        "additionalProperties": {}
+                      }
+                    },
+                    "next": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                    }
+                  },
+                  "required": ["reports"],
+                  "additionalProperties": {}
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "x-sylo-callers": ["review"],
+        "x-sylo-intent": "refused",
+        "x-sylo-needs-account": false,
+        "x-sylo-proof": false,
+        "x-sylo-body-limit": 0
+      }
+    },
+    "/v1/ops/feedback/{report}": {
+      "get": {
+        "operationId": "get_feedback",
+        "summary": "A report to the team, whole, with its answers, recorded with the reviewer",
+        "security": [
+          {
+            "review": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "report",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 22,
+              "maxLength": 22,
+              "pattern": "^[A-Za-z0-9_-]*$"
+            }
+          },
+          {
+            "name": "reviewer",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Sylo-Key",
+            "in": "header",
+            "required": false,
+            "description": "The name of the service key that signed it. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            }
+          },
+          {
+            "name": "Sylo-Body-Digest",
+            "in": "header",
+            "required": false,
+            "description": "Base64url of the SHA-256 of the body, as the signature covers it, so the signature is checked before the body is read. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "minLength": 43,
+              "maxLength": 43,
+              "pattern": "^[A-Za-z0-9_-]*$"
+            }
+          },
+          {
+            "name": "Sylo-Account",
+            "in": "header",
+            "required": false,
+            "description": "Base64url of the account id the request acts for. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "minLength": 43,
+              "maxLength": 43,
+              "pattern": "^[A-Za-z0-9_-]*$"
+            }
+          },
+          {
+            "name": "Sylo-Time",
+            "in": "header",
+            "required": false,
+            "description": "The time it was signed, in milliseconds, decimal. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:0|[1-9][0-9]{0,15})$"
+            }
+          },
+          {
+            "name": "Sylo-Nonce",
+            "in": "header",
+            "required": false,
+            "description": "Base64url of 16 random bytes, new for every request. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "minLength": 22,
+              "maxLength": 22,
+              "pattern": "^[A-Za-z0-9_-]*$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "maxLength": 32,
+                      "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+                    },
+                    "reason": {
+                      "type": "string",
+                      "maxLength": 32,
+                      "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+                    },
+                    "reply": {
+                      "type": "string"
+                    },
+                    "note": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "build": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    },
+                    "category": {
+                      "type": "string",
+                      "maxLength": 32,
+                      "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+                    },
+                    "screenshot": {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "^[A-Za-z0-9_-]*$"
+                    },
+                    "at": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "handled": {
+                      "type": "object",
+                      "properties": {
+                        "reviewer": {
+                          "type": "string"
+                        },
+                        "at": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": ["reviewer", "at"],
+                      "additionalProperties": {}
+                    },
+                    "answerable": {
+                      "type": "boolean"
+                    },
+                    "answers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                          },
+                          "text": {
+                            "type": "string"
+                          },
+                          "reviewer": {
+                            "type": "string"
+                          },
+                          "at": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "outcome": {
+                            "type": "string",
+                            "enum": ["sending", "sent", "refused", "unknown", "no_address", "off"]
+                          }
+                        },
+                        "required": ["id", "text", "reviewer", "at", "outcome"],
+                        "additionalProperties": {}
+                      }
+                    }
+                  },
+                  "required": ["id", "kind", "at", "answerable", "answers"],
+                  "additionalProperties": {}
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "x-sylo-callers": ["review"],
+        "x-sylo-intent": "refused",
+        "x-sylo-needs-account": false,
+        "x-sylo-proof": false,
+        "x-sylo-body-limit": 0
+      }
+    },
+    "/v1/ops/feedback/{report}/handled": {
+      "post": {
+        "operationId": "post_feedback_handled",
+        "summary": "Mark a report to the team handled, by the reviewer named",
+        "security": [
+          {
+            "review": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "report",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 22,
+              "maxLength": 22,
+              "pattern": "^[A-Za-z0-9_-]*$"
+            }
+          },
+          {
+            "name": "Sylo-Key",
+            "in": "header",
+            "required": false,
+            "description": "The name of the service key that signed it. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            }
+          },
+          {
+            "name": "Sylo-Body-Digest",
+            "in": "header",
+            "required": false,
+            "description": "Base64url of the SHA-256 of the body, as the signature covers it, so the signature is checked before the body is read. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "minLength": 43,
+              "maxLength": 43,
+              "pattern": "^[A-Za-z0-9_-]*$"
+            }
+          },
+          {
+            "name": "Sylo-Account",
+            "in": "header",
+            "required": false,
+            "description": "Base64url of the account id the request acts for. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "minLength": 43,
+              "maxLength": 43,
+              "pattern": "^[A-Za-z0-9_-]*$"
+            }
+          },
+          {
+            "name": "Sylo-Time",
+            "in": "header",
+            "required": false,
+            "description": "The time it was signed, in milliseconds, decimal. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:0|[1-9][0-9]{0,15})$"
+            }
+          },
+          {
+            "name": "Sylo-Nonce",
+            "in": "header",
+            "required": false,
+            "description": "Base64url of 16 random bytes, new for every request. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "minLength": 22,
+              "maxLength": 22,
+              "pattern": "^[A-Za-z0-9_-]*$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reviewer": {
+                    "type": "string"
+                  }
+                },
+                "required": ["reviewer"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                    },
+                    "handled": {
+                      "type": "object",
+                      "properties": {
+                        "reviewer": {
+                          "type": "string"
+                        },
+                        "at": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": ["reviewer", "at"],
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": ["id", "handled"],
+                  "additionalProperties": {}
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "x-sylo-callers": ["review"],
+        "x-sylo-intent": "refused",
+        "x-sylo-needs-account": false,
+        "x-sylo-proof": false,
+        "x-sylo-body-limit": 4096
+      }
+    },
+    "/v1/ops/feedback/{report}/answers": {
+      "post": {
+        "operationId": "post_feedback_answer",
+        "summary": "Email the person who sent a report the reviewer's answer, once for its id",
+        "security": [
+          {
+            "review": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "report",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 22,
+              "maxLength": 22,
+              "pattern": "^[A-Za-z0-9_-]*$"
+            }
+          },
+          {
+            "name": "Sylo-Key",
+            "in": "header",
+            "required": false,
+            "description": "The name of the service key that signed it. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            }
+          },
+          {
+            "name": "Sylo-Body-Digest",
+            "in": "header",
+            "required": false,
+            "description": "Base64url of the SHA-256 of the body, as the signature covers it, so the signature is checked before the body is read. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "minLength": 43,
+              "maxLength": 43,
+              "pattern": "^[A-Za-z0-9_-]*$"
+            }
+          },
+          {
+            "name": "Sylo-Account",
+            "in": "header",
+            "required": false,
+            "description": "Base64url of the account id the request acts for. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "minLength": 43,
+              "maxLength": 43,
+              "pattern": "^[A-Za-z0-9_-]*$"
+            }
+          },
+          {
+            "name": "Sylo-Time",
+            "in": "header",
+            "required": false,
+            "description": "The time it was signed, in milliseconds, decimal. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:0|[1-9][0-9]{0,15})$"
+            }
+          },
+          {
+            "name": "Sylo-Nonce",
+            "in": "header",
+            "required": false,
+            "description": "Base64url of 16 random bytes, new for every request. Service requests only (rule 11).",
+            "schema": {
+              "type": "string",
+              "minLength": 22,
+              "maxLength": 22,
+              "pattern": "^[A-Za-z0-9_-]*$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 22,
+                    "maxLength": 22,
+                    "pattern": "^[A-Za-z0-9_-]*$"
+                  },
+                  "text": {
+                    "type": "string"
+                  },
+                  "reviewer": {
+                    "type": "string"
+                  }
+                },
+                "required": ["id", "text", "reviewer"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                    },
+                    "at": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "outcome": {
+                      "type": "string",
+                      "enum": ["sending", "sent", "refused", "unknown", "no_address", "off"]
+                    }
+                  },
+                  "required": ["id", "at", "outcome"],
+                  "additionalProperties": {}
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Refused, or failed: the spec's error table gives each code's status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            },
+            "headers": {
+              "Sylo-Api-Version": {
+                "description": "The major.minor this backend implements (rule 7)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "x-sylo-callers": ["review"],
+        "x-sylo-intent": "refused",
+        "x-sylo-needs-account": false,
+        "x-sylo-proof": false,
+        "x-sylo-body-limit": 32768
+      }
     }
   },
   "components": {

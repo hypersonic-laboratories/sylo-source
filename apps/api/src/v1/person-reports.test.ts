@@ -220,7 +220,7 @@ describe("what the team hears of a person report", () => {
     });
   });
 
-  it("links to the review page's queue where the deployment has one, and nothing else: no report, and no link on a reply's report", async () => {
+  it("links to the list the report is on where the deployment has a review page, and names no report", async () => {
     const queue = "https://review.example.com/";
     const backend = await started({ reviewPage: queue });
     const ana = await person(backend, "dev-a");
@@ -240,8 +240,8 @@ describe("what the team hears of a person report", () => {
     expect(personMail?.html).toContain(`href="${queue}"`);
     expect(personMail?.html).toContain(">Open the review queue</a>");
     expect(JSON.stringify(personMail)).not.toContain(String(sent.json?.id));
-    expect(replyMail?.text).not.toContain(queue);
-    expect(replyMail?.text).toContain("Read it where the backend keeps reports");
+    expect(replyMail?.text).toContain(`Open the reports to the team: ${queue}feedback\n`);
+    expect(replyMail?.text).not.toContain("Read it where the backend keeps reports");
     const plain = await started();
     const cy = await person(plain, "dev-c");
     expect((await report(plain, cy, personReport(ana))).status).toBe(200);

@@ -10,6 +10,7 @@ import {
   deletionCancelledEmail,
   deletionRequestedEmail,
   deviceEmail,
+  feedbackAnswerEmail,
   nudgeEmail,
   otherEmail,
   PRODUCTION_DOWNLOAD_PAGE,
@@ -31,6 +32,7 @@ const emails = {
   requested: (language: EmailLanguage) => deletionRequestedEmail(AT, language),
   cancelled: (language: EmailLanguage) => deletionCancelledEmail(language),
   deleted: (language: EmailLanguage) => deletedEmail(AT, language),
+  reportAnswer: (language: EmailLanguage) => feedbackAnswerEmail("Fixed <now>.\nUpdate the app.", AT, language),
 };
 
 /** Every href an email's HTML carries, unescaped. */

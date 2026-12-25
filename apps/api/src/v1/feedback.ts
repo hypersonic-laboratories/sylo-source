@@ -149,7 +149,7 @@ export function sweepFeedback(db: Pick<pg.Pool, "query">, now: number): Promise<
 
 /**
  * The team's notice by email, through the sender sign-in codes go through, to the addresses the deployment names: one message to them all, so
- * one outcome is logged for it. Where the deployment has a review page, a person report's notice links to its queue.
+ * one outcome is logged for it. Where the deployment has a review page, the notice links to the list the report is on there.
  */
 export function emailNotice(sender: EmailSender, to: readonly string[], log: Logger, reviewPage?: string): NoticeSender {
   // One address goes as the string sign-in codes are sent to; several as the list the API takes.
@@ -163,14 +163,14 @@ export function emailNotice(sender: EmailSender, to: readonly string[], log: Log
 }
 
 /**
- * The notice's words: what kind of report came, a reply's reason, and when, in UTC; for a person report where the deployment has a review page,
- * the link to its queue, which names no report (rule 116). Never a word of the report, nor whose it is.
+ * The notice's words: what kind of report came, a reply's reason, and when, in UTC; and where the deployment has a review page, the link to the
+ * list the report is on there, which names no report (rule 116). Never a word of the report, nor whose it is.
  */
 export function noticeEmail(notice: FeedbackNotice, reviewPage?: string): Pick<EmailMessage, "subject" | "text" | "html" | "attachments"> {
   const { what, subject } = noticeWords(notice);
   const when = `${new Date(notice.at).toISOString().slice(0, 19).replace("T", " ")} UTC`;
-  // The queue's address comes from the deployment's config, an origin; the layout checks it and escapes it as it does any link.
-  const queue = notice.kind === "person" ? reviewPage : undefined;
+  // The page's address comes from the deployment's config, an origin; the layout checks it and escapes it as it does any link.
+  const button = reviewPage === undefined ? undefined : reviewButton(notice.kind, reviewPage);
   // The team's own email, on the layout every email uses (the generic one, ../mail/EMAILS.md), in English.
   return otherEmail({
     language: "en",
@@ -178,11 +178,16 @@ export function noticeEmail(notice: FeedbackNotice, reviewPage?: string): Pick<E
     preview: `Came in at ${when}.`,
     heading: what,
     paragraphs: [`It came in at ${when}.`],
-    ...(queue === undefined
-      ? { note: "Read it where the backend keeps reports: docs/ops/feedback.md in the repository says how." }
-      : { button: { label: "Open the review queue", url: queue } }),
+    ...(button === undefined ? { note: "Read it where the backend keeps reports: docs/ops/feedback.md in the repository says how." } : { button }),
     reason: "You got this because this address gets the team's report notices.",
   });
+}
+
+// The list a report is on: a person report's is the page's queue, and a report to the team is on the other one (rule 241).
+function reviewButton(kind: FeedbackNotice["kind"], reviewPage: string): { readonly label: string; readonly url: string } {
+  return kind === "person"
+    ? { label: "Open the review queue", url: reviewPage }
+    : { label: "Open the reports to the team", url: new URL("/feedback", reviewPage).href };
 }
 
 // What kind of report came, in the notice's words: a person report says what it is about (its target) and why, and nothing of whom.

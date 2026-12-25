@@ -19,11 +19,17 @@ export interface EmailMessage {
    * nudge). Their values are made by us from fixed text and a URL we built, never from anything a person sent.
    */
   readonly headers?: Readonly<Record<"List-Unsubscribe" | "List-Unsubscribe-Post", string>>;
+  /**
+   * True for a message that must never reach anyone twice: a try whose end is unknown is not made again, so it stays `unknown`. An answer to a
+   * report is one (rule 241). Without it, a second copy is better than none, as for a sign-in code.
+   */
+  readonly once?: true;
 }
 
 /**
  * How a send ended: `sent`; `refused`, when the sending service said it won't send it, so it didn't go out; or `unknown`, when no answer said
- * either way (a timeout, a dropped connection, the service's own failure or its rate limit), after one more try: it may have gone out.
+ * either way (a timeout, a dropped connection, the service's own failure or its rate limit), after one more try unless the message is `once`: it
+ * may have gone out.
  */
 export type SendResult = "sent" | "refused" | "unknown";
 
@@ -106,7 +112,8 @@ interface Attempt {
 
 /**
  * Sends through Cloudflare Email Sending's REST API with no SDK: one POST per try, and a second try only when the first was unknown. The API
- * takes no idempotency key, so a second try after an answer lost on the way may send the email twice: the same code, for the same challenge.
+ * takes no idempotency key, so a second try after an answer lost on the way may send the email twice: the same code, for the same challenge. A
+ * message marked `once` gets no second try.
  * A message with the inline mark that the API refuses as malformed (a 400; not a bounce, a token or a permission) is sent once more without it: an email whose header shows
  * the mark's alt text beats a sign-in code that never comes. That fallback is logged (`email.sent` with `bare`), so it is seen and fixed.
  */
@@ -139,10 +146,10 @@ export function cloudflareSender(config: EmailConfig, log: Logger, send: typeof 
       return { outcome: "unknown" };
     }
   }
-  // One try and, if no answer said either way, one more.
+  // One try and, if no answer said either way, one more, but for a message that may not go twice.
   async function settled(message: EmailMessage): Promise<Attempt> {
     const first = await attempt(message);
-    return first.outcome === "unknown" ? attempt(message) : first;
+    return first.outcome === "unknown" && message.once !== true ? attempt(message) : first;
   }
   return {
     async send(message) {

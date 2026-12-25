@@ -1,5 +1,6 @@
 // Content-free events, one JSON line each on stdout: a name and primitive fields (counts, codes and durations), never request or response
-// bodies, headers, rows, ids that name a person, or an error's message.
+// bodies, headers, rows, ids that name a person, or an error's message. The one address in them is a reviewer's own, a member of the team, on the
+// lines that say who read, handled or answered a report to it (`feedback.read`, `feedback.handled`, `feedback.answered`: rule 241).
 
 export type LogEvent =
   | "auth.request"
@@ -45,7 +46,10 @@ export type LogEvent =
   | "deletion.wipe_waiting"
   | "deletion.wiped"
   | "email.sent"
+  | "feedback.answered"
+  | "feedback.handled"
   | "feedback.notice"
+  | "feedback.read"
   | "feedback.received"
   | "health.failed"
   | "mail.notice"

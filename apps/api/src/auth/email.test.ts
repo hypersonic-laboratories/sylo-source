@@ -151,4 +151,22 @@ describe("sending through Cloudflare Email Sending", () => {
     expect(await lost.send.send(message)).toBe("unknown");
     expect(lost.sent).toHaveLength(2);
   });
+
+  it("never tries a message marked `once` again after an unknown end, and tells the API nothing of the mark", async () => {
+    const once = { ...message, once: true } as const;
+    const timeout = async () => {
+      throw new DOMException("The operation timed out.", "TimeoutError");
+    };
+    for (const second of [ok({ delivered: ["person@example.com"] }), failed(400, 10202)]) {
+      const lost = sender(timeout, second);
+      expect(await lost.send.send(once)).toBe("unknown");
+      expect(lost.sent).toHaveLength(1);
+    }
+    const limited = sender(failed(429, 10004), ok({ delivered: ["person@example.com"] }));
+    expect([await limited.send.send(once), limited.sent.length]).toEqual(["unknown", 1]);
+    // A request the API refused outright sent nothing, so it still goes without the mark, once.
+    const bare = sender(failed(400, 10001), timeout, ok({ delivered: ["person@example.com"] }));
+    expect([await bare.send.send(once), bare.sent.length]).toEqual(["unknown", 2]);
+    expect(Object.keys(JSON.parse(String(bare.sent[0]?.init.body)))).not.toContain("once");
+  });
 });

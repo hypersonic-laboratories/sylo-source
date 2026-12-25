@@ -389,6 +389,44 @@ export function deletionCancelledEmail(language: EmailLanguage = "en"): Rendered
   return draw(cancelledWords, language);
 }
 
+// ── an answer to a report ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+const answerWords: Words<[answer: readonly Block[], when: string]> = {
+  en: (answer, when) => ({
+    subject: "An answer from the Sylo team",
+    preview: `About the report you sent on ${when}.`,
+    heading: "About your report",
+    blocks: answer,
+    note: "More to tell us? In Sylo, go to Settings, Help & support, Report an issue.",
+    reason: `You got this because you sent the Sylo team a report from the app on ${when}.`,
+  }),
+  ko: (answer, when) => ({
+    subject: "사일로 팀에서 답변을 드려요",
+    preview: `${when}에 보내 주신 신고에 대한 답변이에요.`,
+    heading: "보내 주신 신고에 대해",
+    blocks: answer,
+    note: "더 알려 주실 내용이 있나요? 사일로의 설정, 도움말 및 지원, 문제 신고에서 보내 주세요.",
+    reason: `${when}에 앱에서 사일로 팀에 신고를 보내 주셔서 드리는 메일이에요.`,
+  }),
+  es: (answer, when) => ({
+    subject: "Una respuesta del equipo de Sylo",
+    preview: `Sobre el reporte que enviaste el ${when}.`,
+    heading: "Sobre tu reporte",
+    blocks: answer,
+    note: "¿Quieres contarnos algo más? En Sylo, ve a Ajustes, Ayuda y soporte, Reportar un problema.",
+    reason: `Recibes esto porque enviaste un reporte al equipo de Sylo desde la app el ${when}.`,
+  }),
+};
+
+/**
+ * The team's answer to a report the person sent (rule 241): a reviewer's own words, each line of them a paragraph, inside our words in the person's
+ * language. It says when the report came and nothing of what it said, since an inbox is less private than the app it was sent from.
+ */
+export function feedbackAnswerEmail(answer: string, reported: number, language: EmailLanguage = "en"): RenderedEmail {
+  const lines = answer.split("\n").map((line) => line.trim());
+  return draw(answerWords, language, lines.filter((line) => line !== "").map(text), dayAndTime(reported, language));
+}
+
 // ── any other email ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** What any other email says: a heading, a sentence or two, and at most one button and one quieter note (./EMAILS.md). */

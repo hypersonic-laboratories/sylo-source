@@ -248,6 +248,15 @@ export const feedbackKinds = ["reply", "issue", "person"] as const;
 export const feedbackReasons = ["offensive", "harmful", "inaccurate", "other"] as const;
 /** The most a report's texts hold, in code points, and its screenshot, in bytes (rule 114). */
 export const feedbackLimits = { reply: 32_000, note: 1000, text: 4000, screenshot: 4_194_304 } as const;
+/** The most an answer to a report holds, in code points (rule 241). */
+export const FEEDBACK_ANSWER_MAX = 4000;
+/** Which reports to the team `list_feedback` lists (rule 241): the ones nobody has handled, unless it asks for the others. */
+export const feedbackShown = ["open", "handled"] as const;
+/**
+ * How an answer's email ended (rule 241): the sender's three outcomes; `sending`, while its send may still be on its way; and `no_address` and
+ * `off`, for a person with no address and a deployment with no email, where nothing was sent and nothing is kept.
+ */
+export const feedbackAnswerOutcomes = ["sending", "sent", "refused", "unknown", "no_address", "off"] as const;
 /** How long the push services keep a join notice, and how long `get_join_notice` answers an ask (rules 154 and 156). */
 export const JOIN_NOTICE_MS = 300_000;
 /** The join notice's limits (rule 155, provisional): asks in ten minutes and in a day, from the whole account and from one session. */
@@ -669,6 +678,10 @@ export const postSlackLinkVerifyBodySchema = z.strictObject({ code: z.string().r
 /** `put_slack_state` (rule 218): when an install state stops being good, in ms, at most ten minutes after the request. */
 export const putSlackStateBodySchema = z.strictObject({ expires_at: z.int().min(0).max(MAX_INT) });
 
+/** `post_feedback_handled` (rule 241): who handled the report. */
+export const postFeedbackHandledBodySchema = z.strictObject({ reviewer });
+/** `post_feedback_answer` (rule 241): the answer's id, which the page's form carries so a form sent twice is one email; its words; and whose they are. */
+export const postFeedbackAnswerBodySchema = z.strictObject({ id: pathParams.report, text: words(FEEDBACK_ANSWER_MAX), reviewer });
 /** `post_lift` (rule 183): the reviewer, and why, in their own words. */
 export const postLiftBodySchema = z.strictObject({ reviewer, note: words(feedbackLimits.note) });
 /**
@@ -1200,6 +1213,39 @@ export const responseSchemas = {
     // With `next`, when the page ends inside that epoch: the number of the last card answered, to send back beside `before`.
     seq: integer(1).exactOptional(),
   }),
+  list_feedback: z.looseObject({
+    reports: z.array(
+      z.looseObject({
+        id: idText,
+        kind: name,
+        reason: name.exactOptional(),
+        category: name.exactOptional(),
+        at: time,
+        note: z.boolean(),
+        screenshot: z.boolean(),
+        answers: integer(0),
+        handled: z.looseObject({ reviewer: z.string(), at: time }).exactOptional(),
+      }),
+    ),
+    next: idText.exactOptional(),
+  }),
+  get_feedback: z.looseObject({
+    id: idText,
+    kind: name,
+    reason: name.exactOptional(),
+    reply: z.string().exactOptional(),
+    note: z.string().exactOptional(),
+    text: z.string().exactOptional(),
+    build: z.record(z.string(), z.string()).exactOptional(),
+    category: name.exactOptional(),
+    screenshot: encoded().exactOptional(),
+    at: time,
+    handled: z.looseObject({ reviewer: z.string(), at: time }).exactOptional(),
+    answerable: z.boolean(),
+    answers: z.array(z.looseObject({ id: idText, text: z.string(), reviewer: z.string(), at: time, outcome: z.enum(feedbackAnswerOutcomes) })),
+  }),
+  post_feedback_handled: z.looseObject({ id: idText, handled: z.looseObject({ reviewer: z.string(), at: time }) }),
+  post_feedback_answer: z.looseObject({ id: idText, at: time, outcome: z.enum(feedbackAnswerOutcomes) }),
   get_evidence: z.looseObject({
     entries: z
       .array(
@@ -1732,6 +1778,35 @@ export const routes: readonly Route[] = [
     needsAccount: false,
     query: { reviewer: reviewerQuery },
     requiredQuery: ["reviewer"],
+  }),
+  // From change `reports-panel` (rule 241): the reports to the team, for the review page alone. The list holds no word of a report; a read names its
+  // reviewer, and is recorded.
+  route("list_feedback", "GET", "/v1/ops/feedback", "The reports to the team, without a word of them, for the review page", {
+    callers: REVIEW,
+    intent: "refused",
+    needsAccount: false,
+    query: { after: pathParams.report, limit: decimal(1, 100), show: z.enum(feedbackShown) },
+  }),
+  route("get_feedback", "GET", "/v1/ops/feedback/{report}", "A report to the team, whole, with its answers, recorded with the reviewer", {
+    callers: REVIEW,
+    intent: "refused",
+    needsAccount: false,
+    query: { reviewer: reviewerQuery },
+    requiredQuery: ["reviewer"],
+  }),
+  route("post_feedback_handled", "POST", "/v1/ops/feedback/{report}/handled", "Mark a report to the team handled, by the reviewer named", {
+    callers: REVIEW,
+    intent: "refused",
+    needsAccount: false,
+    bodyLimit: 4096,
+    body: postFeedbackHandledBodySchema,
+  }),
+  route("post_feedback_answer", "POST", "/v1/ops/feedback/{report}/answers", "Email the person who sent a report the reviewer's answer, once for its id", {
+    callers: REVIEW,
+    intent: "refused",
+    needsAccount: false,
+    bodyLimit: 32_768,
+    body: postFeedbackAnswerBodySchema,
   }),
 ];
 

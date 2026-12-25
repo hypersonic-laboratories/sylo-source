@@ -26,7 +26,7 @@ const REVIEWER = encodeBase64url(new TextEncoder().encode("\u{1F994}".repeat(320
 const VALUES = [4096, 2048, 1024, 512, 256, 128, 65, 64]
   .map((length) => "a".repeat(length))
   .concat([text(32), `routine:${text(16)}`, "a".repeat(32), text(16), `T${"A".repeat(20)}`, `U${"A".repeat(20)}`])
-  .concat([REVIEWER, TIME, "4294967295", "1000", "999", "500", "200", "100", "50", "20", "10", "2345", "ABCD", "2222"]);
+  .concat([REVIEWER, TIME, "4294967295", "1000", "999", "500", "200", "100", "50", "20", "10", "2345", "ABCD", "2222", "handled"]);
 
 function longest(schema: { safeParse(value: unknown): { readonly success: boolean } }, member: string): string {
   const value = VALUES.find((each) => schema.safeParse(each).success);

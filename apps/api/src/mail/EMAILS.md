@@ -13,6 +13,7 @@ The contract is the backend API spec, rules 126 and 210 to 215 (`docs/specs/back
 | Recovery words changed | a recovery wrap replaces another (rule 212) | no | `recoveryEmail`, queued in `v1/ark-wraps.ts` and `v1/bundle.ts` |
 | Reminder | 2 days after a sign-in that started no account, once (rule 213) | yes, `/mail/stop` (rule 214) | `nudgeEmail`, `outbox.ts` |
 | Deletion asked, cancelled, done | rule 126 | no | `deletion*Email`, `v1/deletion.ts` |
+| The team's answer to a report | a reviewer sends one from the review page (rule 241) | no, a reviewer writes each | `feedbackAnswerEmail`, `v1/feedback-review.ts` |
 | The team's report notice | a report comes in (rule 116) | no, it goes to the team | `otherEmail`, `v1/feedback.ts` |
 
 Queued notices go through `api.mail_outbox`: the request writes a row in its own transaction and the minute's sweep sends it (`sendNotices`).

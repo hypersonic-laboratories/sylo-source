@@ -123,8 +123,8 @@ export interface Config {
   /** The key-release Worker's service public keys by name, none to four (rule 104): each makes only its requests, for deposits and chains. */
   readonly keyreleaseServiceKeys: ReadonlyMap<string, Uint8Array>;
   /**
-   * The review page's service public keys by name, none to four (rule 180): each makes only the review routes (`list_reports`, `post_review`,
-   * `post_lift`), and none of them a request for any account. None, and the deployment has no review page: every review route is refused.
+   * The review page's service public keys by name, none to four (rule 180): each makes only the review routes (its rules 180 and
+   * 241), and none of them a request for any account. None, and the deployment has no review page: every review route is refused.
    */
   readonly reviewServiceKeys: ReadonlyMap<string, Uint8Array>;
   /**
@@ -133,7 +133,7 @@ export interface Config {
    */
   readonly slackServiceKeys: ReadonlyMap<string, Uint8Array>;
   /**
-   * The review page's queue, which a person report's notice links to (rule 116): its origin, given exactly where the deployment holds review keys
+   * The review page, whose lists a report's notice links to (rule 116): its origin, given exactly where the deployment holds review keys
    * and refused where it holds none, so a deployment with a review page never sends a notice without the link.
    */
   readonly reviewPage: string | undefined;

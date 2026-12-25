@@ -38,6 +38,7 @@ import { deleteDeposit, getDeposit, putDeposit, sweepDeposits } from "./v1/depos
 import { deleteDevice, getDevices, putDevice, sweepLogins } from "./v1/devices.ts";
 import { getEvidence } from "./v1/evidence.ts";
 import { type NoticeSender, postFeedback, sweepFeedback } from "./v1/feedback.ts";
+import { getFeedback, listFeedback, postFeedbackAnswer, postFeedbackHandled } from "./v1/feedback-review.ts";
 import { postIntent, sweepIntents } from "./v1/intents.ts";
 import { deleteInvite, listInvites, listRedemptions, postInvite, postInvitePeek, postInviteUndo, postRedemption, sweepInvites } from "./v1/invites.ts";
 import { getJoinNotice, type JoinNoticeLimits, postJoinNotice, sweepJoinNotices } from "./v1/join-notice.ts";
@@ -231,12 +232,17 @@ export function createBackend<Settings extends object>(deps: BackendDeps<Setting
     ...blobs,
   };
   const review = { pool, notifier, log };
+  const feedback = { pool, email: deps.email, reviewEmail: config.reviewLogin?.email, log };
   const reviewHandlers = {
     list_reports: listReports(pool),
     post_review: postReview(review),
     post_lift: postLift(review),
     list_cards: listCards(pool),
     get_evidence: getEvidence(pool),
+    list_feedback: listFeedback(pool),
+    get_feedback: getFeedback(feedback),
+    post_feedback_handled: postFeedbackHandled(feedback),
+    post_feedback_answer: postFeedbackAnswer(feedback),
   };
   const wipe = deps.wipe ?? (config.edgeOrigin === undefined ? undefined : edgeWipe(config.edgeOrigin, tokens, now));
   const purging = {

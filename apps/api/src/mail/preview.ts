@@ -17,6 +17,7 @@ import {
   deletionCancelledEmail,
   deletionRequestedEmail,
   deviceEmail,
+  feedbackAnswerEmail,
   nudgeEmail,
   otherEmail,
   recoveryEmail,
@@ -37,6 +38,7 @@ export const SAMPLES: Readonly<Record<string, (language: EmailLanguage) => Rende
   "deletion-requested": (language) => deletionRequestedEmail(AT + 7 * 86_400_000, language),
   "deletion-cancelled": (language) => deletionCancelledEmail(language),
   deleted: (language) => deletedEmail(AT, language),
+  "report-answer": (language) => feedbackAnswerEmail("Thank you for telling us.\n\nWe found the cause and fixed it. Update the app to get it.", AT, language),
   other: (language) =>
     otherEmail({
       language,

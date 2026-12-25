@@ -412,9 +412,45 @@ describe("the route table", () => {
 
   test("the review page calls its routes, which no other caller calls, with no intent and no account (rule 180)", () => {
     const reviewed = routes.filter((route) => route.callers.includes("review"));
-    expect(reviewed.map((route) => route.name)).toEqual(["list_reports", "post_review", "post_lift", "list_cards", "get_evidence"]);
+    expect(reviewed.map((route) => route.name)).toEqual([
+      "list_reports",
+      "post_review",
+      "post_lift",
+      "list_cards",
+      "get_evidence",
+      "list_feedback",
+      "get_feedback",
+      "post_feedback_handled",
+      "post_feedback_answer",
+    ]);
     for (const route of reviewed) {
       expect([route.callers, route.intent, route.needsAccount, route.proof]).toEqual([["review"], "refused", false, false]);
+    }
+  });
+
+  test("the team's reports are decoded for the review page alone: a read names its reviewer, and an answer its id, its words and theirs (rule 241)", () => {
+    const report = encodeBase64url(new Uint8Array(16).fill(5));
+    const reviewer = "reviewer@example.com";
+    const named = encodeBase64url(new TextEncoder().encode(reviewer));
+    const decode = (method: string, target: string, body?: unknown, credentials: "review" | "bearer" | "signature" = "review") =>
+      decodeRequest({ credentials, method, target, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    expect(decode("GET", "/v1/ops/feedback?show=handled")).toMatchObject({ ok: true, params: { show: "handled" } });
+    expect(decode("GET", `/v1/ops/feedback/${report}?reviewer=${named}`)).toMatchObject({ ok: true, params: { report, reviewer } });
+    expect(decode("GET", `/v1/ops/feedback/${report}`)).toEqual({ ok: false, code: "invalid_request" });
+    const answer = { id: report, text: "Thank you.", reviewer };
+    expect(decode("POST", `/v1/ops/feedback/${report}/answers`, answer)).toMatchObject({ ok: true, body: answer });
+    for (const wrong of [
+      { ...answer, text: "" },
+      { ...answer, text: "a\0b" },
+      { ...answer, text: "x".repeat(4001) },
+      { ...answer, id: "x" },
+      { ...answer, to: "x@example.com" },
+    ]) {
+      expect(decode("POST", `/v1/ops/feedback/${report}/answers`, wrong)).toEqual({ ok: false, code: "invalid_request" });
+    }
+    for (const credentials of ["bearer", "signature"] as const) {
+      expect(decode("GET", "/v1/ops/feedback", undefined, credentials)).toEqual({ ok: false, code: "caller_not_allowed" });
+      expect(decode("POST", `/v1/ops/feedback/${report}/answers`, answer, credentials)).toEqual({ ok: false, code: "caller_not_allowed" });
     }
   });
 
