@@ -108,11 +108,6 @@ export interface TurnCheckpoint {
   /** With `follows`: the tasks of this chat its note named as running, by id (the commands spec, rule 82). */
   readonly named?: readonly string[];
   /**
-   * Every item of the intake plan the turn began on is a question the person wants answered (`questionTurnOf`, set from the plan's compile alone): the turn answers
-   * once, in one reply, in a mode with question turns. Kept here so it holds through a restart.
-   */
-  readonly questionTurn?: true;
-  /**
    * The turn read, or was given, a message that came over Slack (`PersonRecord.via`): it is never the owner's turn, nor is any follow-up of it (`Turns.ownersTurn`, the Slack
    * gateway spec 3.2). Sticky: once set it is carried to every follow-up and kept through a restart, which a `via` read from a record alone could not promise once the message
    * has left the queue. Content-free.
@@ -431,7 +426,6 @@ type TurnMarks = Pick<
   | "acted"
   | "named"
   | "greeting"
-  | "questionTurn"
   | "store"
   | "via"
   | "thread"
@@ -444,28 +438,9 @@ type TurnMarks = Pick<
  * undefined when a member isn't what this version writes.
  */
 function readMarks(value: Record<string, unknown>): TurnMarks | undefined {
-  const {
-    reaction,
-    offer,
-    reacted,
-    handOff,
-    handedOn,
-    follows,
-    claimed,
-    claimedFrom,
-    ran,
-    acted,
-    named,
-    greeting,
-    questionTurn,
-    store,
-    via,
-    thread,
-    replyTo,
-    lead,
-  } = value;
+  const { reaction, offer, reacted, handOff, handedOn, follows, claimed, claimedFrom, ran, acted, named, greeting, store, via, thread, replyTo, lead } = value;
   const texts = [reaction, offer, handedOn, follows, replyTo, lead, thread].every((text) => text === undefined || typeof text === "string");
-  const flags = [reacted, handOff, greeting, questionTurn, store, claimed, via].every((flag) => flag === undefined || flag === true);
+  const flags = [reacted, handOff, greeting, store, claimed, via].every((flag) => flag === undefined || flag === true);
   const lists = listsOf(named, ran, acted);
   const from = isCountArray(claimedFrom) ? claimedFrom : undefined;
   if (!texts || !flags || lists === undefined) {
@@ -479,9 +454,9 @@ function readMarks(value: Record<string, unknown>): TurnMarks | undefined {
     >),
     ...(from === undefined || from.length === 0 ? {} : { claimedFrom: from }),
     ...(typeof thread === "string" && thread !== "" ? { thread } : {}),
-    ...(Object.fromEntries(Object.entries({ reacted, handOff, claimed, greeting, questionTurn, store, via }).filter(([, flag]) => flag === true)) as Pick<
+    ...(Object.fromEntries(Object.entries({ reacted, handOff, claimed, greeting, store, via }).filter(([, flag]) => flag === true)) as Pick<
       TurnMarks,
-      "reacted" | "handOff" | "claimed" | "greeting" | "questionTurn" | "store" | "via"
+      "reacted" | "handOff" | "claimed" | "greeting" | "store" | "via"
     >),
   };
 }
@@ -733,8 +708,6 @@ export function readRunState(value: unknown): RunState | undefined {
     stood,
     silent,
     held,
-    toldWaited,
-    toldStarted,
   } = value;
   const usage = readUsage(value.usage);
   const ledger = readLedger(value.ledger);
@@ -756,7 +729,7 @@ export function readRunState(value: unknown): RunState | undefined {
     isStringArray(manuals) &&
     isOptionalStrings(told) &&
     isHeld(held) &&
-    areMarks([stood, silent, toldWaited, toldStarted]);
+    areMarks([stood, silent]);
   if (!valid || usage === undefined || ledger === undefined || acts === undefined) {
     return undefined;
   }
@@ -780,7 +753,7 @@ export function readRunState(value: unknown): RunState | undefined {
     ledger,
     manuals,
     ...(told === undefined ? {} : { told }),
-    ...setMarks({ stood, silent, toldWaited, toldStarted }),
+    ...setMarks({ stood, silent }),
     ...(held ? { held } : {}),
     ...acts,
   };

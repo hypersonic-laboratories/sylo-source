@@ -15,8 +15,6 @@ import { onboardingNote, type PromptOnboarding } from "./onboarding.ts";
 import {
   type GreetingFacts,
   greetingNote,
-  HAND_OFF_NOTE,
-  LAST_STEP_NOTE,
   MAX_PROMPT_TASKS,
   PREFIX_LIMIT,
   type PromptAutonomy,
@@ -106,16 +104,11 @@ export interface PrefixOptions {
   readonly nudge?: string;
   /** A greeting turn's first message, its instruction (the client protocol, rule 216), which both of its calls carry after the prompt. */
   readonly greeting?: string;
-  /** The last call of a message turn past its step cap is told to hand the rest on (`warnLastStep`); a greeting turn has no such warning. */
-  readonly handOff?: boolean;
 }
 
 /** The prefix of one call with this prompt and these tools, in estimated tokens. */
 export function measurePrefix(input: PromptInput, tools: readonly ToolDefinition[], options: PrefixOptions): PrefixMeasure {
   const texts = promptParts(input).map((part, at) => ({ name: part.name, text: at === 0 ? part.text : `\n\n${part.text}` }));
-  if (options.wrapUp && options.handOff === true) {
-    texts.push({ name: "hand-off note", text: `\n\n${HAND_OFF_NOTE}` });
-  }
   if (options.wrapUp) {
     texts.push({ name: "wrap-up note", text: `\n\n${WRAP_UP_NOTE}` });
     // A wrap-up that left the person no words is asked once more, with its own note after the first (`WRAP_UP_UNSAID`).
@@ -128,10 +121,6 @@ export function measurePrefix(input: PromptInput, tools: readonly ToolDefinition
     texts.push({ name: "greeting note", text: options.greeting });
   }
   if (options.task !== undefined) {
-    // A task's last-step note stays in its transcript, so its wrap-up call carries both notes.
-    if (options.wrapUp) {
-      texts.push({ name: "last-step note", text: `\n\n${LAST_STEP_NOTE}` });
-    }
     texts.push({ name: "task message", text: taskInstructions(options.task.title, options.task.brief) });
   }
   for (const tool of tools) {
@@ -515,7 +504,7 @@ export function measureLargestCalls(index: string, tools: readonly ToolDefinitio
 
 /**
  * What the largest call of `place` carries after its prompt, as each way a call can come: a task's longest first message, a greeting turn's instruction (rule 216), and a
- * reaction turn's nudge in place of the wrap-up note it never gets. The loop sends no other nudge, claim or hand-off note, so none is counted here.
+ * reaction turn's nudge in place of the wrap-up note it never gets. The loop sends no other nudge or claim note, so none is counted here.
  */
 function largestNotes(place: Place): Partial<PrefixOptions>[] {
   if (place !== "conversation") {

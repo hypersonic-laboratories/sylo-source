@@ -639,11 +639,6 @@
       "types": "./dist/chrome-gate.d.ts",
       "default": "./dist/chrome-gate.js"
     },
-    "./task-going": {
-      "@sylo/source": "./src/task-going.ts",
-      "types": "./dist/task-going.d.ts",
-      "default": "./dist/task-going.js"
-    },
     "./task-naming": {
       "@sylo/source": "./src/task-naming.ts",
       "types": "./dist/task-naming.d.ts",

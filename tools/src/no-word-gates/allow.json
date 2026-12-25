@@ -1915,12 +1915,6 @@
   },
   {
     "file": "apps/edge/src/sylo.ts",
-    "symbol": "Sylo.host",
-    "class": "display",
-    "why": "`Sylo.host`: counts the question marks in the last words of an ask for a log field, which decides nothing (matches: match([?？؟]))"
-  },
-  {
-    "file": "apps/edge/src/sylo.ts",
     "symbol": "Sylo.left",
     "class": "own-line",
     "why": "`Sylo.left`: parses a line our own ledger or host wrote (matches: startsWith(pass:))"
@@ -3228,12 +3222,6 @@
     "why": "`readsManualOnly`: reads the `--help` flag of a parsed command line the model wrote, never the person's words (matches: includes(--help))"
   },
   {
-    "file": "packages/loop/src/task-going.ts",
-    "symbol": "GOING_ERROR",
-    "class": "own-line",
-    "why": "`GOING_ERROR`: parses a line our own code wrote (the start door's fixed refusal naming a going task), never a person's words (matches: error task going Task already working this)"
-  },
-  {
     "file": "packages/loop/src/task-naming.ts",
     "symbol": "ENGLISH_WORDS",
     "class": "display",
@@ -3295,12 +3283,6 @@
   },
   {
     "file": "packages/loop/src/turns.ts",
-    "symbol": "looksAtWorkers",
-    "class": "own-line",
-    "why": "`looksAtWorkers`: parses a line our own ledger or receipt wrote (matches: task peek)"
-  },
-  {
-    "file": "packages/loop/src/turns.ts",
     "symbol": "outcomeLine",
     "class": "own-line",
     "why": "`outcomeLine`: parses a line our own ledger or receipt wrote (matches: Already kept kept sensitive)"
@@ -3310,18 +3292,6 @@
     "symbol": "startsPlainHelper",
     "class": "own-line",
     "why": "`startsPlainHelper`: parses a line our own ledger or receipt wrote (matches: task start)"
-  },
-  {
-    "file": "packages/loop/src/turns.ts",
-    "symbol": "startsWorker",
-    "class": "own-line",
-    "why": "`startsWorker`: parses a line our own ledger or receipt wrote (matches: task start)"
-  },
-  {
-    "file": "packages/loop/src/turns.ts",
-    "symbol": "steersWorker",
-    "class": "own-line",
-    "why": "`steersWorker`: parses a line our own ledger or receipt wrote (matches: task steer)"
   },
   {
     "file": "packages/loop/src/typed-secret.ts",

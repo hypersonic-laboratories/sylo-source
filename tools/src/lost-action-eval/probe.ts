@@ -18,9 +18,9 @@
 import { writeFileSync } from "node:fs";
 import { syloCommandLine } from "@sylo/cli/catalog";
 import { fakeContext, type Web } from "@sylo/cli/testing";
-import { FRONT_SOFT_MS, FRONT_TURN_LIMITS, newModelEventStream, type RunState, startAgentRun } from "@sylo/loop/agent-run";
+import { FRONT_TURN_LIMITS, newModelEventStream, type RunState, startAgentRun } from "@sylo/loop/agent-run";
 import { messageCheck } from "@sylo/loop/message-nudge";
-import { HAND_OFF_NOTE, HELPER_MIXED_NOTE, HELPER_STARTED_NOTE, systemPrompt } from "@sylo/loop/prompt";
+import { HELPER_MIXED_NOTE, HELPER_STARTED_NOTE, systemPrompt } from "@sylo/loop/prompt";
 import { startsPlainHelper } from "@sylo/loop/turns";
 import { modelModules } from "../journal-eval/edge.ts";
 
@@ -411,7 +411,6 @@ async function turn(s: Scenario, trial: number, key: string) {
     tool: { commandLine: line, ctx },
     limits: FRONT_TURN_LIMITS,
     thinking: "off",
-    warnLastStep: { note: HAND_OFF_NOTE, afterMs: FRONT_SOFT_MS },
     handOff: { isStart: startsPlainHelper, note: HELPER_STARTED_NOTE, mixedNote: HELPER_MIXED_NOTE },
     nudge: (text, a, b, c, d) => messageCheck(text, a, b, c, { said: s.ask }, d),
     reply: {

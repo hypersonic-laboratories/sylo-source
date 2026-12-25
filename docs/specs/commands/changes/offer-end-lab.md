@@ -2,6 +2,7 @@
 
 - **PR:** to be numbered at merge
 - **Rules:** one new rule at the end of the loop spec's reply-checks section, numbered at merge (no new action, no new flag, no wire change, no client protocol minor or capability; lab loop mode only)
+- **Superseded:** removed by `lab-replies-unchecked` (2026-12-03), and its code since deleted; kept as the record of what was removed
 
 **The rule.** In a lab chat turn, when the turn's closing reply is held whole (`claimsHeld`), the turn did something that succeeded (a ledger line does not count), and the reply's last paragraph ends in a question after words that already tell what happened, the turn's own model is asked once whether those closing questions are only an offer to do more ("Want me to check back?"), with nothing the person has to answer. A yes deletes them from the reply before it is written; the words before them are the reply. The same model answers on the same budget and the same spend line as the turn (chat), with the standing check's deadline (6 seconds); a call that fails, is cut off or answers anything but exactly `{"optional":true}` is a no, and the reply goes out as written.
 

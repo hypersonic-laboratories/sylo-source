@@ -3186,7 +3186,6 @@
     "packages/loop/src/agent-run-commits-whole.test.ts": 0.03,
     "packages/loop/src/agent-run-goal.test.ts": 0.08,
     "packages/loop/src/agent-run-mac-in-the-way.test.ts": 0.04,
-    "packages/loop/src/agent-run-offer-end.test.ts": 0.06,
     "packages/loop/src/agent-run-refused.test.ts": 0.04,
     "packages/loop/src/agent-run-restart.test.ts": 0.09,
     "packages/loop/src/agent-run-steered.test.ts": 0.05,

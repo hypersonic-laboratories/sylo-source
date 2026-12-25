@@ -17,17 +17,9 @@ import { parseArgs } from "node:util";
 import { commandNames, syloCommandLine } from "@sylo/cli/catalog";
 import type { SyloContext } from "@sylo/cli/context";
 import { fakeContext } from "@sylo/cli/testing";
-import {
-  FRONT_SOFT_MS,
-  FRONT_TURN_LIMITS,
-  LOST_ACTION_FALLBACK,
-  newModelEventStream,
-  type RunState,
-  startAgentRun,
-  type TypedCommandReport,
-} from "@sylo/loop/agent-run";
+import { FRONT_TURN_LIMITS, LOST_ACTION_FALLBACK, newModelEventStream, type RunState, startAgentRun, type TypedCommandReport } from "@sylo/loop/agent-run";
 import { messageCheck } from "@sylo/loop/message-nudge";
-import { HAND_OFF_NOTE, HELPER_MIXED_NOTE, HELPER_STARTED_NOTE, systemPrompt } from "@sylo/loop/prompt";
+import { HELPER_MIXED_NOTE, HELPER_STARTED_NOTE, systemPrompt } from "@sylo/loop/prompt";
 import { startsPlainHelper } from "@sylo/loop/turns";
 import { modelModules } from "../journal-eval/edge.ts";
 
@@ -297,7 +289,6 @@ async function turn(
       tool: { commandLine: line, ctx },
       limits: FRONT_TURN_LIMITS,
       thinking: "off",
-      warnLastStep: { note: HAND_OFF_NOTE, afterMs: FRONT_SOFT_MS },
       handOff: { isStart: startsPlainHelper, note: HELPER_STARTED_NOTE, mixedNote: HELPER_MIXED_NOTE },
       nudge: (text, commandsRun, actionsDone, acted, counted) => messageCheck(text, commandsRun, actionsDone, acted, { said: entry.ask }, counted),
       reply: {

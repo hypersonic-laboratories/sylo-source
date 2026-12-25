@@ -45,9 +45,9 @@ import type { Placed } from "./todo-list.ts";
 /**
  * Which check refused a write, for `command.ran`'s `why` (content-free): `owner` (not the person's own live turn), `swept` (an outside read swept it), `not_asked` (their words asked for
  * no such thing), `skill` (work held to a skill's steps), `follow_up` (the one more turn a claim earned), `limit` (as many as one turn sets),
- * `question` (the plan said the question needs no command, so the turn's commands are refused), `code` (lab: only code takes a reminder or a to-do off, from the person's own words).
+ * `code` (lab: only code takes a reminder or a to-do off, from the person's own words).
  */
-export type RefusalWhy = "owner" | "swept" | "not_asked" | "skill" | "follow_up" | "limit" | "question" | "code";
+export type RefusalWhy = "owner" | "swept" | "not_asked" | "skill" | "follow_up" | "limit" | "code";
 
 /**
  * The reason a command's end carries: the note kept for its work only when it is a to-do, reminder or note add or edit command that was refused or failed. A command that ran, or any other, sets no

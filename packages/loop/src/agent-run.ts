@@ -28,26 +28,15 @@ import { commandOfCall, SYLO_TOOL } from "@sylo/cli/tool";
 import type { ComputerWord } from "@sylo/protocol/client/frames";
 import { type ModelProblemKind, modelProblemFrom, type SpendLimitKind, spendLimitFrom } from "@sylo/protocol/client/model";
 import { DashStream, plainDashes } from "@sylo/protocol/client/plain-dashes";
-import type { OpRow } from "@sylo/protocol/work-ledger";
 import type { SameAct } from "./act.ts";
 import { ActsMade, type ActsSaved } from "./acts-made.ts";
 import { lastStepPicturesWithin, toldPages, withoutPageForm } from "./browser-context.ts";
-import {
-  CLAIMED_REPORTED_LINE_POINTS,
-  claimedLine,
-  opLedgerLines,
-  type RoutineRecord,
-  routineRecordLines,
-  SESSION_READ_COMMAND,
-  sessionReadDigest,
-} from "./claimed.ts";
+import { claimedLine, type RoutineRecord, routineRecordLines } from "./claimed.ts";
 import { type FitLimits, fitContext, heldChars, OUTCOME_ID, RoomFit, SAVED_RESULT_CHARS } from "./context-fit.ts";
-import { type BlockerClass, commandsOf, failureOf } from "./failure-outcome.ts";
 import type { FirstCall, FirstRequest } from "./first-call.ts";
 import type { GoalReason, GoalVerdict } from "./goal-check.ts";
 import { userContent } from "./history.ts";
 import { latestWindowsOnly } from "./mac-windows.ts";
-import { OFFER_END_ASK_MS, type OfferEndAsk, trailingQuestions } from "./offer-end.ts";
 import {
   announcesWork,
   claimsDoingNow,
@@ -60,10 +49,7 @@ import {
   promisesFollowUp,
 } from "./promises.ts";
 import {
-  EARLY_STEP_LEFT,
-  EARLY_STEP_NOTE,
   isToldNote,
-  LAST_STEP_NOTE,
   limitNamedNote,
   quoted,
   resumeNote,
@@ -368,9 +354,6 @@ export const FRONT_CALL_HOLD_MS = 10_000;
 /** A message of the person's that steers a turn lets it go on from a command that has run this long, so their words are read at once. */
 export const STEER_RELEASE_MS = 2_000;
 
-/** A front turn that has run this long is told to hand what's left to a helper at its next step boundary, whatever step it is on. */
-export const FRONT_SOFT_MS = 20_000;
-
 /**
  * The chat turn has no count of steps, commands or dollars: what bounds it is its holds. A worker is not started while a send, a booking or a payment the turn went on
  * without is still going (it would do that job a second time); a wrap-up that left the person no words with results in hand is asked once more; and a picture or a clip
@@ -465,10 +448,6 @@ export interface RunState {
   readonly made?: readonly string[];
   /** The presses and typing in a page or on a screen this run's calls made (`ActsMade.pressed`), by action; none when absent. */
   readonly pressed?: readonly string[];
-  /** The run was told the person has waited (`WaitNote`): kept so a run carried on in a later slice, or after a restart, is told once and no more. */
-  readonly toldWaited?: true;
-  /** The run started a helper and was told it has the job (`StartedNote`): kept so a run carried on later still knows its job went to a helper. */
-  readonly toldStarted?: true;
 }
 
 export interface DurableRun {
@@ -517,21 +496,6 @@ export interface Nudge {
   readonly silent?: true;
 }
 
-/**
- * The note a run is given once, at the step boundary after a step that started a helper, in place of ending there (`HandOff`): the helper has
- * that job now, and the run goes on with whatever else it was asked.
- */
-export interface StartedNote {
-  readonly isStart: (command: string) => boolean;
-  readonly note: string;
-  /** The note in its place when the run has told them nothing yet, where `note` lets the reply end with no words: they'd hear nothing at all. */
-  readonly untold?: string;
-  /** The note in place of both when the run was already told the person has waited (`WaitNote`), so the helper it starts is the hand-off that note asked for. */
-  readonly afterWait?: string;
-  /** With it, a step after the note that ran only commands looking at the helpers ends the run, as the note says there's nothing to look at. */
-  readonly isPeek?: (command: string) => boolean;
-}
-
 /** What a step did about a hand-off: `all` its commands were successful starts, `mixed` some were and some were not, none otherwise. */
 function handOffOf(handOff: HandOff, assistant: AgentMessage | undefined, results: readonly ToolResultMessage[]): "all" | "mixed" | undefined {
   const starts = startsIn(handOff.isStart, assistant, results);
@@ -548,16 +512,6 @@ function startsIn(isStart: (command: string) => boolean, assistant: AgentMessage
   }
   const commands = new Map(assistant.content.flatMap((part) => (part.type === "toolCall" ? [[part.id, commandOfCall(part.arguments) ?? ""] as const] : [])));
   return results.filter((result) => didAct(result) && !result.isError && isStart(commands.get(result.toolCallId) ?? "")).length;
-}
-
-/**
- * A note a run reads once, at its first step boundary at or after `at` (in the slice's `now()` time), such as that the person has waited a while.
- * Which slice reaches the time does not matter: a run carried on in a later slice, or after a restart, that was not told yet is told at its first
- * boundary past `at`, and one that was told is not told again (`RunState.toldWaited`).
- */
-export interface WaitNote {
-  readonly at: number;
-  readonly note: string;
 }
 
 /** A command line as a repeat of it is counted: the same words, whatever the spaces between them. */
@@ -582,12 +536,6 @@ function stallCallsOf(messages: readonly Message[]): StallCall[] {
     }
   }
   return calls;
-}
-
-/** A note read before a run's last step that may run commands, and, with `afterMs`, sooner: at the first step boundary that long into the run. */
-export interface LastStepWarning {
-  readonly note: string;
-  readonly afterMs?: number;
 }
 
 export interface AgentRunOptions<C> {
@@ -650,7 +598,7 @@ export interface AgentRunOptions<C> {
    */
   readonly workNow?: () => string | undefined;
   /**
-   * The line for a turn whose intake plan steered a task that is going, once it has (`MessageTurnWay.steeredTurn`): what the person reads where the run would say "That isn't done"
+   * The line for a turn whose intake plan steered a task that is going, once it has: what the person reads where the run would say "That isn't done"
    * (a reply that lost its call, or a command refused), once and only when the run has said nothing else. That job is the task's and was passed on, so nothing is lost; the plan's own first line stands in.
    */
   readonly steeredLine?: () => string | undefined;
@@ -658,31 +606,20 @@ export interface AgentRunOptions<C> {
   readonly askOnly?: () => boolean;
   /** Lab: true for a turn no person line started (an outcome, a wake, a follow-up): a lost call there commits no "That isn't done", which would have no subject and be false. */
   readonly noPersonLine?: () => boolean;
-  /** Tells the model once that the person has been waiting (`WaitNote`): a note, never an end. */
-  readonly waitNote?: WaitNote;
-  /** Asked after each step that ran commands: true ends its steps as running out of them does, with the wrap-up call after. */
-  readonly overTime?: () => boolean;
   /**
    * The time (in the slice's `now()` time) by which the run must have written its first word: at a boundary after a round of commands at or past it, with nothing written yet,
-   * the steps end as `overTime` ends them and the wrap-up call (no commands) answers from what the results hold. A bound on the first word, not on the run: words already written
+   * the steps end as running out of them does and the wrap-up call (no commands) answers from what the results hold. A bound on the first word, not on the run: words already written
    * stand, and a run that ends in its own reply is not touched.
    */
   readonly answerBy?: number;
   /** Ends the run once it has started a helper: the chat stays free of whatever the helper is for. */
   readonly handOff?: HandOff;
-  /** Tells the run once, after it has started a helper, that the helper has that job (`StartedNote`); a run with `handOff` ends there instead. */
-  readonly startedNote?: StartedNote;
   /** What a call the run goes on without answers, in place of the loop's own words (`CallHold.stillRunning`); with `limits.callHoldMs` only. */
   readonly stillRunning?: string;
   /** The word for the person's computers in a held `sylo mac` call's words (`CallHold.computer`); a Mac's when absent. */
   readonly computer?: () => ComputerWord;
   /** With `limits.callHoldMs`: what is left of the run's deadline, in ms, which no held call outlasts (`CallHold.capMs`). */
   readonly holdCap?: () => number;
-  /**
-   * Told once, when a reply that runs no commands follows a message of the person's the run was handed while it worked: the reply answered
-   * that message, and the run goes on with what was asked before rather than ending there. None: that reply ends the run.
-   */
-  readonly backToJobNote?: string;
   /** What each model call reads of the run's messages, which stay as they are; `fitContext` when absent: older command results cut to their head. */
   readonly transformContext?: (messages: AgentMessage[]) => Promise<AgentMessage[]>;
   /**
@@ -721,11 +658,6 @@ export interface AgentRunOptions<C> {
   /** How much the model thinks before each reply; not at all when absent. The wrap-up call never thinks. */
   readonly thinking?: ThinkingLevel;
   /**
-   * Tells the model before its last step that may run commands to answer in it, so it doesn't run out mid-search and need the wrap-up.
-   * `true` reads `LAST_STEP_NOTE`; a `LastStepWarning` reads its own note, and, with `afterMs`, also at the first step boundary that long into the run.
-   */
-  readonly warnLastStep?: boolean | LastStepWarning;
-  /**
    * Asked about a reply that ran no commands, once per run: a note back means the reply promised or claimed an action it didn't take, and the
    * model is called again with the note rather than the run ending on it. `commandsRun` counts every call; `actionsDone` only those of this
    * run whose action does something and succeeded (`SyloToolDetails.acted`), with each card outcome it read; `acted` names those actions; `started`
@@ -759,11 +691,6 @@ export interface AgentRunOptions<C> {
    * the reports of the tasks a turn tells. Absent in every other mode.
    */
   readonly sources?: { readonly carried?: () => readonly PageSeen[] };
-  /**
-   * Lab's turn: a turn whose last browser or Mac command failed with a blocker class, and after which no command succeeded, closes on code's two sentences for that
-   * class (`turnFailureMessage`), whatever the model wrote; the reply is held whole, takes no sources and is not sent back by any check.
-   */
-  readonly failureLine?: (blocker: BlockerClass) => string;
   /** Lab: the intake's read of the person's message wants the link to each thing (`links`, a field of the turn or the run's record, never a pattern over words), so the links in the words stay links. */
   readonly keepsLinks?: () => boolean;
   /** Lab's task replies pass the one reply boundary (`ReplyWriterOptions.plainLinks`) without `claimsActsOnly`, which a task does not take. */
@@ -797,17 +724,11 @@ export interface AgentRunOptions<C> {
   readonly slackTier?: () => SlackTurn | undefined;
   /**
    * For a run that speaks (a chat turn): its replies stream as they are written through the one reply boundary (progress words, `plainLinks`) and only their commit waits
-   * (`#holdOf`); the ledger the reply is read against has the turn's reads and the chat's op rows too (`claimsRows`).
+   * (`#holdOf`); the ledger the reply is read against has the turn's reads too.
    */
   readonly claimsActsOnly?: true;
   /** Lab: whether the turn's message is a memory message, whose model words beside a command are never shown as progress (`ReplyWriterOptions.silentProgress`). */
   readonly memoryMessage?: () => boolean;
-  /**
-   * With `claimsActsOnly`: the conversation's op ledger, newest last (`OpRow`), as the edge's host-call seam wrote it: the desk's chat-control, earlier turns, the plan's
-   * commands and tasks. The claim check reads them beside the turn's commands, and a reply that claims a Mac or session act or limit must cite a matching row
-   * (`CLAIMED_OPS_INSTRUCTION`). Absent: the check reads the run's own commands alone, as before.
-   */
-  readonly claimsRows?: readonly OpRow[];
   /**
    * With `claimsActsOnly`: what the host's records hold of each of the person's routines right now (`RoutineRecord`). A reply that names a routine by its
    * title beside a run word ("ran", "running", "started") is checked with that routine's line among the turn's lookups, so it cannot say a run happened, is happening or
@@ -815,14 +736,8 @@ export interface AgentRunOptions<C> {
    */
   readonly routineRecords?: () => readonly RoutineRecord[];
   /**
-   * With `claimsActsOnly`: whether every question a held closing reply ends on is an optional offer (`offer-end.ts`), asked of the turn's own model once the run has
-   * acted and its reply came whole. A yes deletes those questions from the reply before anything is written (`PiRun.#spoken`); a throw, a stop, a late answer
-   * (`OFFER_END_ASK_MS`), `signal` aborted (the reply was sent back instead) or any other answer leaves the reply as written. Absent: no reply is cut.
-   */
-  readonly offerEnd?: (ask: OfferEndAsk, signal: AbortSignal) => Promise<boolean>;
-  /**
-   * With `claimsActsOnly`: the line code writes under the closing reply when the turn made an offer (a record the person's yes resolves), after
-   * `offerEnd`'s cut, so it is never cut. Absent, or none: the reply is as written.
+   * With `claimsActsOnly`: the line code writes under the closing reply when the turn made an offer (a record the person's yes
+   * resolves). Absent, or none: the reply is as written.
    */
   readonly offerLine?: () => string | undefined;
   /**
@@ -830,8 +745,6 @@ export interface AgentRunOptions<C> {
    * receipt line under the closing reply ("Saved note #12."), unless the reply already says its number, so a reply never says "Noted" with no number. Absent: no line.
    */
   readonly noteReceipt?: () => boolean;
-  /** With `claimsActsOnly`: a read of a coding session (`sylo remote read`) is a ledger line of the session's own lines, not of the header its answer begins with (`sessionReadDigest`). */
-  readonly sessionReads?: true;
 }
 
 /** What the log says of one goal check: words and booleans only. `unread` is a check that gave no answer, so the reply stood. */
@@ -1077,10 +990,6 @@ export function signedRoutineLine(outcome: string): string {
  * loses it the same way on a resend, so it offers no retry.
  */
 export const LOST_ACTION_FALLBACK = "That isn't done: I wasn't able to carry it out just now.";
-/** What the person reads when a reply the claim check sent back (`AgentRunOptions.claimed`) is answered with nothing: the held claim is never committed, and nothing shows it was made. */
-export const CLAIM_UNSAID = "Nothing I ran shows that anything was made or sent for this, so treat it as not done.";
-/** What the person reads when a lab turn's reply the claim check sent back is answered with nothing: its commands went through, so it says that and plainly not the rest (`claimsHeld`). */
-export const CLAIM_UNSAID_TURN = "What I ran went through, but nothing I saw shows the rest, so treat the rest as not done.";
 /**
  * What a run is told once the commands of a response that wrote words are done: those words showed only while the commands ran and are not kept, so the person
  * has read nothing from the run yet, and its reply now is the whole answer, not a line that follows them.
@@ -1162,24 +1071,12 @@ class PiRun<C> implements AgentRun {
   #claimsHeldNow: boolean = false;
   /** The model call under way is a gated reply (`#holdOf`): it streams as it is written, and only its commit waits for the claim check. */
   #gatedNow: boolean = false;
-  /** Lab: the class the turn's failure is told by (`AgentRunOptions.failureLine`) while a reply that may be its closing one is held whole. */
-  #failedNow: BlockerClass | undefined;
-  /** The model call under way was held whole, nothing of it streamed (`#on`): the one reply `offerEnd` may shorten, as no frame of it was sent. */
-  #wholeNow: boolean = false;
   /** The run's last reply while it stands as the answer; see `AgentRunResult.standable`. */
   #standable: StandableReply | undefined;
   /** The last reply that answered the person, as they got it: what the check of its claims reads (`AgentRunResult.claimable`). */
   #answerText = "";
   /** The last words the model said in this process, as the person gets them: what a hand-off may read a promise from, said beside the start or in a step before it. */
   #lastText = "";
-  /** The last-step note was given: a free step after it leaves the count where it was, and the note isn't given twice. */
-  #warned: boolean = false;
-  #warnedEarly: boolean = false;
-  #toldWaited: boolean = false;
-  #toldStarted: boolean = false;
-  /** The run was handed a message of the person's after it had run commands; and whether it was told to go back to its job since. */
-  #interjected: boolean = false;
-  #toldBackToJob: boolean = false;
   /** The summary the next model call's messages were rebuilt for, if it is the call right after one was made (`CallSeries.rebase`). */
   #rebase: CallRebase | undefined;
   /** How many results the last call read as a stand-in (`fitContext`'s cut), to tell a call that cut more. */
@@ -1188,15 +1085,10 @@ class PiRun<C> implements AgentRun {
   #progressGone: boolean = false;
   /** The reply a check sent back was shown as progress, not committed: if the reply after the check adds nothing, it is the one message (`#heldAnswer`). */
   #promiseHeld: boolean = false;
-  /** Messages committed when the person last wrote to it while it worked, and before the reply being decided: words between say it went on. */
-  #committedAtSteer = 0;
-  #committedBeforeReply = 0;
   /** Messages committed when the person's latest message was taken: a reply held as progress is the answer only if nothing was committed for that message since. */
   #committedAtInput = 0;
   /** The note the wrap-up call reads when the run ended by handing work to a helper, which never counts as running out of steps. */
   #handOffNote: string | undefined;
-  /** When the run began, in its slice's time when it has one: where a last-step warning's `afterMs` counts from. */
-  readonly #beganAt: number;
   /** The text of the reply that earned the nudge, until the next reply shows whether it was the answer. */
   #promised: string | undefined;
   /** How many commands the run had run when a reply last lost its action (a command typed as text, call markup): the person's action is undone while none has run since. */
@@ -1271,11 +1163,10 @@ class PiRun<C> implements AgentRun {
   #replyWriter(options: AgentRunOptions<C>): ReplyWriter {
     const { dropsNonReplies, holdsReplies, said, instructed } = options;
     // The reply after a check's commands says nothing when they changed nothing in the reply it checked, which the person has: that is no message.
-    // So is one after the worker-started note, which asks for no words: a "[Waiting on the check]" would reach them as a bubble.
     return new ReplyWriter(this.#replyTarget(options.reply), {
       book: this.#book,
       // Every check's note offers a reply of nothing ("reply with nothing"), so a reply to one that says only that is no message either (`#promised`).
-      dropsNonReplies: () => this.#stood || this.#promised !== undefined || this.#toldStarted || this.#toldBackToJob || dropsNonReplies?.() === true,
+      dropsNonReplies: () => this.#stood || this.#promised !== undefined || dropsNonReplies?.() === true,
       ...(holdsReplies === undefined ? {} : { holdsReplies }),
       ...(said === undefined ? {} : { said }),
       ...(instructed === undefined ? {} : { instructed }),
@@ -1286,7 +1177,6 @@ class PiRun<C> implements AgentRun {
         ? {}
         : { pagesSeen: () => pagesOf(this.#messages, options.sources?.carried?.() ?? []), keepsLinks: () => options.keepsLinks?.() === true }),
       gated: () => this.#gatedNow,
-      holdsOffer: () => this.#gatedNow && this.#offerEndOpen(),
       holdsProgress: () => options.claimsActsOnly === true,
       silentProgress: () => options.memoryMessage?.() === true,
       // Lab's one reply boundary: read where lab's other reply rules are.
@@ -1307,7 +1197,6 @@ class PiRun<C> implements AgentRun {
     // the person's own line may hold more than the catalogue: their Hub apps' commands are commands too
     this.#book = commandBook(options.tool?.commandLine.catalog.actions);
     this.#history = options.history;
-    this.#beganAt = options.slice?.now() ?? Date.now();
     const { durable } = options;
     this.#manuals = new ManualsRead(durable?.resume?.manuals ?? []);
     this.#acts = new ActsMade(actsOf(options.barred, durable?.resume), options.sameAct);
@@ -1456,10 +1345,6 @@ class PiRun<C> implements AgentRun {
       }
     }
     if (fresh.length > 0) {
-      if (this.#toolCalls > 0) {
-        this.#interjected = true;
-        this.#committedAtSteer = this.#committed;
-      }
       this.personWrote();
       this.#letGoStale(fresh);
     }
@@ -1686,8 +1571,6 @@ class PiRun<C> implements AgentRun {
     this.#stood = state.stood === true;
     this.#silent = state.silent === true;
     this.#sentBackWords = state.held ?? "";
-    this.#toldWaited = state.toldWaited === true;
-    this.#toldStarted = state.toldStarted === true;
     this.#ledger = new Map(Object.entries(state.ledger));
     this.#taken = [...state.taken];
     for (const seq of state.taken) {
@@ -1879,7 +1762,7 @@ class PiRun<C> implements AgentRun {
     if (this.#overCalls()) {
       return "commands";
     }
-    return this.#options.overTime?.() === true || this.#overAnswerBy() ? "time" : "stuck";
+    return this.#overAnswerBy() ? "time" : "stuck";
   }
 
   async #drive(opening: Opening): Promise<AgentRunResult> {
@@ -1970,8 +1853,7 @@ class PiRun<C> implements AgentRun {
     if (this.#options.claimsActsOnly === true && !this.#hasLedger()) {
       return {};
     }
-    // A lab reply that is read after it is written is judged beside the chat's op rows too, as a held one is, so a claim citing a desk row is not called unbacked.
-    return { claimable: { text: this.#answerText, ledger: [...opLedgerLines(this.#options.claimsRows), ...this.#ledgerLines(true, this.#answerText)] } };
+    return { claimable: { text: this.#answerText, ledger: this.#ledgerLines(true, this.#answerText) } };
   }
 
   /**
@@ -2033,21 +1915,10 @@ class PiRun<C> implements AgentRun {
       return [
         {
           ended,
-          line: this.#ledgerLine(commands.get(message.toolCallId) ?? actionOf(message), ended, answer),
+          line: claimedLine(commands.get(message.toolCallId) ?? actionOf(message), ended, answer),
         },
       ];
     });
-  }
-
-  /**
-   * One line of the ledger. A read of a coding session is the session's own lines (`sessionReads`): the first line of its answer is a fixed header that says nothing of what
-   * the session did.
-   */
-  #ledgerLine(command: string, ended: "done" | "refused" | "waiting for their tap" | "read", answer: string): string {
-    if (ended === "read" && this.#options.sessionReads === true && SESSION_READ_COMMAND.test(command)) {
-      return claimedLine(command, ended, sessionReadDigest(answer), CLAIMED_REPORTED_LINE_POINTS);
-    }
-    return claimedLine(command, ended, answer);
   }
 
   /** The kind of trouble the model named (rule 926), and the account's limit that refused its call, when the run failed on one. */
@@ -2107,18 +1978,9 @@ class PiRun<C> implements AgentRun {
       this.#dashes.flush();
       this.#claimsHeldNow = this.#holdsClaim();
       this.#gatedNow = this.#claimsHeldNow && this.#holdOf() === "gated";
-      this.#failedNow = this.#failureOf();
     }
     // A reply held whole shows nothing until it is written; a gated one streams, and only its commit waits for the claim check.
-    const holds =
-      this.#options.speaks === "answers" ||
-      this.#promised !== undefined ||
-      this.#silent ||
-      (this.#claimsHeldNow && !this.#gatedNow) ||
-      this.#failedNow !== undefined;
-    if (event.type === "message_start" && event.message.role === "assistant") {
-      this.#wholeNow = holds;
-    }
+    const holds = this.#options.speaks === "answers" || this.#promised !== undefined || this.#silent || (this.#claimsHeldNow && !this.#gatedNow);
     // A run with no tool, or one wrapping up, runs no command after its reply: there is nothing to start ahead of.
     if (this.#options.writing !== undefined && this.#options.tool !== undefined && this.#phase !== "wrap_up") {
       this.#writing(event);
@@ -2234,15 +2096,12 @@ class PiRun<C> implements AgentRun {
     const nudged = this.#promised !== undefined;
     // A reply that came of the model layer's ask is held to the same checks as any other: what a check's note asks of the model is only what the person asked
     // (`aboutReply`), so a reply that describes text it read is never sent back to act on it, and a false "Done" after the ask is caught like one without it.
-    const failure = this.#failureSaid(answers && finished, message);
-    const spoken = failure ?? (await this.#spoken(text, answers, finished, message));
+    const spoken = this.#spoken(text, answers, finished);
     // A reply to the nudge that runs its commands says nothing before them: the person has the promise, and the task's card or its result
     // follows. One that runs none is the honest word the note asks for.
     const given = nudged && !answers ? "" : spoken;
-    // What a gated reply streamed is cut at the end the host cut (`#closing`), so the offer is not committed with the rest.
-    const cut = this.#gatedNow && spoken !== text && spoken.trim() !== "" && text.startsWith(spoken) ? spoken : undefined;
-    const { owes, tail } = this.#closingExtras(failure, { answers, finished }, message, given);
-    await this.#write(given, finished, answers, owes, cut, tail, failure !== undefined);
+    const { owes, tail } = this.#closingExtras({ answers, finished }, message, given);
+    await this.#write(given, finished, answers, owes, tail);
     await this.#sayUndone(answers && finished, given);
     // the reply that ends the check's step ends the check: what comes after it (a new message's reply) is said
     if (silent && answers && finished) {
@@ -2257,7 +2116,7 @@ class PiRun<C> implements AgentRun {
     await this.#save();
   }
 
-  /** The line code writes under a closing reply when the turn made an offer (`AgentRunOptions.offerLine`): only a reply that stands, after the cut, and not one sent back. */
+  /** The line code writes under a closing reply when the turn made an offer (`AgentRunOptions.offerLine`): only a reply that stands, and not one sent back. */
   #offerTail(answers: boolean, finished: boolean, message: AssistantMessage, given: string): string | undefined {
     if (!(answers && finished && this.#promised === undefined && message.stopReason === "stop" && given.trim() !== "")) {
       return undefined;
@@ -2292,15 +2151,12 @@ class PiRun<C> implements AgentRun {
    * check sent back that stands as the answer (`stands`) is the answer the person already has. Any other response's words are progress, shown while its
    * commands run (`ReplyWriter.end`); the run is then told that line is gone, in place of being told the person has read it.
    */
-  async #write(given: string, finished: boolean, answers: boolean, owes: readonly string[], cut?: string, tail?: string, failure = false): Promise<void> {
+  async #write(given: string, finished: boolean, answers: boolean, owes: readonly string[], tail?: string): Promise<void> {
     const sentBack = this.#promised !== undefined;
-    // A gated reply's cut end (an optional offer) is not committed.
     const progress = await this.#endWriting(given, finished, owes, {
       answer: answers && finished && !sentBack,
       calls: !answers,
-      ...(cut === undefined ? {} : { cut }),
       ...(tail === undefined ? {} : { tail }),
-      ...(failure ? { noSources: true as const } : {}),
     });
     this.#promiseHeld = sentBack && progress;
     this.#holdWords(given, { progress, finished, answers, sentBack });
@@ -2523,17 +2379,7 @@ class PiRun<C> implements AgentRun {
    * that only promises an action gets one nudge: the run is called again with a note instead of ending on the promise, and a background
    * run holds the promise back until it's known to be its answer.
    */
-  async #spoken(text: string, answers: boolean, finished: boolean, message: AssistantMessage): Promise<string> {
-    // Asked at once, beside the claim check that is the long pole of a lab reply; a reply sent back instead never uses the answer (`offer.stop`).
-    const offer = this.#offerEndStart(text, answers, finished, message);
-    try {
-      return await this.#spokenAs(text, answers, finished, message, offer);
-    } finally {
-      offer?.stop();
-    }
-  }
-
-  async #spokenAs(text: string, answers: boolean, finished: boolean, message: AssistantMessage, offer: OfferEndCall | undefined): Promise<string> {
+  #spoken(text: string, answers: boolean, finished: boolean): string {
     const quiet = this.#options.speaks === "answers";
     const promised = this.#promised;
     this.#promised = undefined;
@@ -2548,119 +2394,11 @@ class PiRun<C> implements AgentRun {
     if (promised !== undefined && answers && finished && text.trim() === "") {
       this.#answered = promised.trim() !== "";
       this.#standable = undefined;
-      return this.#closing(this.#heldAnswer(promised, text, quiet), offer, answers, finished, message);
+      return this.#heldAnswer(promised, text, quiet);
     }
-    // A run that told them something, then was told a worker has the job or to go back to its own, may end with no words: what it said stands.
-    const handedOn = (this.#toldStarted || this.#toldBackToJob) && this.#committed > 0;
-    // The reply stands: a trailing optional offer is cut from it here, once, so everything downstream (frames, the message, the claim ledger, chips) reads the same words.
-    const stands = await this.#closing(text, offer, answers, finished, message);
-    this.#answered = finished && answers && (stands.trim() !== "" || handedOn || this.#askedCard());
-    this.#standable = this.#standableAnswer(stands, quiet);
-    return quiet && !answers ? "" : stands;
-  }
-
-  /**
-   * Starts the offer-end call (`AgentRunOptions.offerEnd`) for a reply that may end on an optional offer, or nothing. Every condition holds or the reply is never touched, and
-   * each stands alone (agent-run-offer-end.test.ts holds each to a test): the host wired the call (`offerEnd`, the only lab gate); the reply came whole with nothing streamed
-   * (`#wholeNow`) or streamed gated, its last short paragraph held back until the reply ended (`#gatedNow`, `ReplyWriterOptions.holdsOffer`); it is a main or wrap-up phase reply
-   * that answers and stopped on its own; a command did something since the person's latest message (a ledger line does not count); the last command that did or was refused
-   * since then went through; no card since then; and its last paragraph ends in a question (`trailingQuestions`) with words before it.
-   */
-  #offerEndStart(text: string, answers: boolean, finished: boolean, message: AssistantMessage): OfferEndCall | undefined {
-    const ask = this.#options.offerEnd;
-    if (ask === undefined || !answers || !finished || message.stopReason !== "stop" || !(this.#wholeNow || this.#gatedNow) || !this.#offerEndOpen()) {
-      return undefined;
-    }
-    const sinceInput = this.#sinceInput();
-    const did = this.#startedActions(sinceInput).filter((action) => !action.startsWith("ledger "));
-    const found = trailingQuestions(text);
-    if (found === undefined) {
-      return undefined;
-    }
-    const asked = this.#messages.flatMap((each) => {
-      const input = this.#held.get(each);
-      // The person's own words when the input holds them, else what the input says (a task's mail), never a card's outcome.
-      const words = [input?.own, input?.kind === "outcome" ? undefined : input?.text].find((said) => said !== undefined && said.trim() !== "");
-      return words === undefined ? [] : [words];
-    });
-    const request: OfferEndAsk = { asked: asked.slice(-3), did, reply: found.head, end: found.end };
-    const controller = new AbortController();
-    const unlisten = this.#onStop(() => controller.abort());
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<false>((resolve) => {
-      timer = setTimeout(() => {
-        controller.abort();
-        resolve(false);
-      }, OFFER_END_ASK_MS);
-    });
-    const answer = Promise.race([ask(request, controller.signal).catch(() => false), late]);
-    return {
-      head: found.head,
-      text,
-      answer,
-      stop: () => {
-        controller.abort();
-        clearTimeout(timer);
-        unlisten();
-      },
-    };
-  }
-
-  /**
-   * The conditions of an offer-end call that hold before a reply is written, so a gated reply can hold its last paragraph back for it: the host wired the call, the run is not
-   * over, a command did something since the person's latest message, the last that did or was refused went through, and no card was opened since.
-   */
-  #offerEndOpen(): boolean {
-    if (this.#options.offerEnd === undefined || this.#phase === "closed") {
-      return false;
-    }
-    const sinceInput = this.#sinceInput();
-    const did = this.#startedActions(sinceInput).filter((action) => !action.startsWith("ledger "));
-    return did.length > 0 && !sinceInput.some((each) => each.role === "toolResult" && isCard(each)) && !this.#askedCard() && this.#lastActWent(sinceInput);
-  }
-
-  /**
-   * The one place a model-written closing reply is decided (`#spokenAs`, both exits that commit model words): `words` without a trailing optional offer, or as they are. The call
-   * `offer` was started early, beside the claim check, for the reply as the model wrote it; when other words stand (the reply the claim check sent back, answered with nothing, so
-   * the promised one stands) a fresh call is made on them, under the same deadline. Any no, throw or late answer leaves the words unchanged.
-   */
-  async #closing(words: string, offer: OfferEndCall | undefined, answers: boolean, finished: boolean, message: AssistantMessage): Promise<string> {
-    if (offer?.text === words) {
-      return this.#withoutOffer(words, offer);
-    }
-    const fresh = words.trim() === "" ? undefined : this.#offerEndStart(words, answers, finished, message);
-    if (fresh === undefined) {
-      return words;
-    }
-    try {
-      return await this.#withoutOffer(words, fresh);
-    } finally {
-      fresh.stop();
-    }
-  }
-
-  /** The last command since the person's latest message that did something or was refused went through: not a refusal and not an error, so the person has nothing left to hear of. A card is no such command (`isCard`): it is the card gate's; with none, there is nothing to veto (the act gate's). */
-  #lastActWent(since: readonly AgentMessage[]): boolean {
-    const last = since.findLast(
-      (each): each is ToolResultMessage =>
-        each.role === "toolResult" &&
-        !each.toolCallId.startsWith(OUTCOME_ID) &&
-        !actionOf(each).startsWith("ledger ") &&
-        actionOf(each) !== "chat react" &&
-        !readsManual(each) &&
-        !isCard(each) &&
-        (didAct(each) || refusedBy(each) || touchedBy(each)),
-    );
-    return last === undefined || (didAct(last) && !last.isError);
-  }
-
-  /** `text` without the questions the call found optional, or as it is: only a yes from a run still going, to an exact suffix of the reply. */
-  async #withoutOffer(text: string, offer: OfferEndCall): Promise<string> {
-    const optional = await offer.answer;
-    if (optional !== true || this.#stopped || this.#yielded || text !== offer.text || !text.startsWith(offer.head) || offer.head.trim() === "") {
-      return text;
-    }
-    return offer.head.trimEnd();
+    this.#answered = finished && answers && (text.trim() !== "" || this.#askedCard());
+    this.#standable = this.#standableAnswer(text, quiet);
+    return quiet && !answers ? "" : text;
   }
 
   /** The run set a reaction on the person's message (`sylo chat react`). */
@@ -2668,32 +2406,15 @@ class PiRun<C> implements AgentRun {
     return this.#sinceInput().some((message) => message.role === "toolResult" && !message.isError && actionOf(message) === "chat react");
   }
 
-  /** What goes with a closing reply besides its words: the Connect card of each app a command found not connected (client protocol, rule 291), written by code, and the offer's tail. Neither goes with code's failure outcome, a reply sent back with a nudge, or a run that speaks only its answers. */
+  /** What goes with a closing reply besides its words: the Connect card of each app a command found not connected (client protocol, rule 291), written by code, and the offer's tail. Neither goes with a reply sent back with a nudge, or a run that speaks only its answers. */
   #closingExtras(
-    failure: string | undefined,
     reply: { readonly answers: boolean; readonly finished: boolean },
     message: AssistantMessage,
     given: string,
   ): { readonly owes: readonly string[]; readonly tail: string | undefined } {
-    if (failure !== undefined) {
-      return { owes: [], tail: undefined };
-    }
     const { answers, finished } = reply;
     const owes = answers && finished && this.#promised === undefined && this.#options.speaks !== "answers" ? this.#manuals.owed() : [];
     return { owes, tail: this.#offerTail(answers, finished, message, given) };
-  }
-
-  /** Code's failure sentences for the reply that closes a turn that ended on a failed browser or Mac command (`AgentRunOptions.failureLine`); undefined for any other reply. */
-  #failureSaid(closes: boolean, message: AssistantMessage): string | undefined {
-    return this.#failedNow !== undefined && closes && message.stopReason === "stop" ? this.#options.failureLine?.(this.#failedNow) : undefined;
-  }
-
-  /** The class a turn's failure is told by (`AgentRunOptions.failureLine`): its browser or Mac commands since the person's latest input, read as `failureOf` does. */
-  #failureOf(): BlockerClass | undefined {
-    if (this.#options.failureLine === undefined) {
-      return undefined;
-    }
-    return failureOf(commandsOf(this.#sinceInput()));
   }
 
   /** What the run has read and done since the person's latest message it took: an earlier message's card or reaction is not the answer to this one. */
@@ -2706,7 +2427,7 @@ class PiRun<C> implements AgentRun {
     return this.#sinceInput().some((message) => message.role === "toolResult" && !message.isError && actionOf(message) === "chat ask");
   }
 
-  /** The words that stand when the reply after a nudge says nothing: the reply before it, a quiet run's held words, unless it is the one the claim check sent back (`CLAIM_UNSAID`). */
+  /** The words that stand when the reply after a nudge says nothing: the reply before it, a quiet run's held words. */
   #heldAnswer(promised: string, text: string, quiet: boolean): string {
     const held = this.#promiseHeld;
     this.#promiseHeld = false;
@@ -3011,9 +2732,8 @@ class PiRun<C> implements AgentRun {
     // A reply that ran no commands answered the person. Messages that came while it was written are a new exchange: they wait for the next
     // run, with its own steps and ceiling, rather than this one calling the model again.
     if (turn.toolResults.length === 0) {
-      return this.#endOrBackToJob();
+      return END;
     }
-    this.#committedBeforeReply = this.#committed;
     if (this.#endsForRoom()) {
       return END;
     }
@@ -3028,92 +2748,21 @@ class PiRun<C> implements AgentRun {
    * Whether the steps end here for want of room: the wrap-up call follows, as it does for its steps, commands or time.
    */
   #endsForRoom(): boolean {
-    if (this.#steps >= this.#maxSteps() || this.#options.overTime?.() === true || this.#overAnswerBy() || this.#overCalls()) {
+    if (this.#steps >= this.#maxSteps() || this.#overAnswerBy() || this.#overCalls()) {
       this.#capped = "steps";
       return true;
     }
     return false;
   }
 
-  /**
-   * Where a reply ran no commands: the end, unless it followed a message the person sent while the run worked, which it answered: then the run is
-   * told once to go on with what was asked before (`backToJobNote`), within its steps. A run whose job went to a helper has none to go back to.
-   */
-  #endOrBackToJob(): AgentTurnDecision | undefined {
-    const note = this.#options.backToJobNote;
-    // Words it wrote beside its commands since the person wrote ("391. Back to the bikes now.") show it went back to its job by itself.
-    const wentOn = this.#committedBeforeReply > this.#committedAtSteer;
-    const handedOn = this.#toldStarted;
-    if (note === undefined || !this.#interjected || wentOn || handedOn || this.#toldBackToJob || this.#steps >= this.#maxSteps()) {
-      return END;
-    }
-    this.#toldBackToJob = true;
-    this.#agent.steer({ role: "system", content: note, timestamp: Date.now() });
-    return undefined;
-  }
-
-  /** At a boundary the run goes on from: it ends going round in circles or looking at the helper that has its job, else it reads the notes due. */
+  /** At a boundary the run goes on from: it ends going round in circles. */
   #betweenSteps(turn: AgentTurnContext): AgentTurnDecision | undefined {
     if (this.#stalled(turn)) {
       // Always the wrap-up call: what it said beside its commands was progress, not an answer to what went wrong.
       this.#capped = "steps";
       return END;
     }
-    if (this.#peekedAfterStarted(turn.message)) {
-      // Like a hand-off: words already said stand as its answer; a run that said nothing gets the wrap-up call.
-      if (this.#committed === 0) {
-        this.#capped = "steps";
-      } else {
-        this.#answered = true;
-      }
-      return END;
-    }
-    this.#warnLastStep();
-    // A step that started the helper by itself already took the hand-off the wait note would have asked for.
-    this.#noteStarted(turn.toolResults);
-    this.#noteWaited();
     return undefined;
-  }
-
-  /** Gives the waiting note once, at the first boundary at or after its time, whichever slice reaches it. */
-  #noteWaited(): void {
-    const wait = this.#options.waitNote;
-    if (wait === undefined || this.#toldWaited || this.#toldStarted || (this.#options.slice?.now() ?? Date.now()) < wait.at) {
-      return;
-    }
-    this.#toldWaited = true;
-    this.#agent.steer({ role: "system", content: wait.note, timestamp: Date.now() });
-  }
-
-  /** Whether the run, told its helper has the job, just ran a step of nothing but looks at the helpers (`StartedNote.isPeek`). */
-  #peekedAfterStarted(assistant: AgentMessage | undefined): boolean {
-    const isPeek = this.#options.startedNote?.isPeek;
-    if (isPeek === undefined || !this.#toldStarted || assistant?.role !== "assistant") {
-      return false;
-    }
-    const commands = assistant.content.flatMap((part) => (part.type === "toolCall" ? [commandOfCall(part.arguments) ?? ""] : []));
-    return commands.length > 0 && commands.every(isPeek);
-  }
-
-  /**
-   * Gives the started note once, at the first boundary at or after a start that went through, read from the run's whole record: a step that
-   * left by another exit (its slice ended, a restart) is told at the next one, so the wait note never asks it to start a second.
-   */
-  #noteStarted(results: readonly ToolResultMessage[]): void {
-    const started = this.#options.startedNote;
-    if (started === undefined || this.#toldStarted || this.#startsSoFar(started.isStart, results) === 0) {
-      return;
-    }
-    this.#toldStarted = true;
-    this.#agent.steer({ role: "system", content: this.#startedNoteText(started), timestamp: Date.now() });
-  }
-
-  /** The started note the run reads: the wait note's hand-off if it was told that, else the untold one if they've heard nothing, else the plain one. */
-  #startedNoteText(started: StartedNote): string {
-    if (this.#toldWaited && started.afterWait !== undefined) {
-      return started.afterWait;
-    }
-    return this.#committed === 0 && started.untold !== undefined ? started.untold : started.note;
   }
 
   /** Whether the run is past `answerBy` with no word written: its next call is the wrap-up. */
@@ -3248,28 +2897,6 @@ class PiRun<C> implements AgentRun {
         said.trim() !== "" && this.#phase === "main" && !this.#wasNudged && this.#options.speaks !== "answers" ? this.#standing(said, results) : undefined;
     }
     return true;
-  }
-
-  /** Gives the run's last-step note once: before its last step that may run commands, or sooner once it has run past the note's `afterMs`. */
-  #warnLastStep(): void {
-    const warning = this.#options.warnLastStep;
-    if (warning === undefined || warning === false || this.#warned) {
-      return;
-    }
-    // A background run (`true`) that is asked for a page is told, with a few steps left, to write it, not to keep researching until the last note forbids more commands.
-    if (warning === true && !this.#warnedEarly && this.#steps === this.#maxSteps() - EARLY_STEP_LEFT) {
-      this.#warnedEarly = true;
-      this.#agent.steer({ role: "system", content: EARLY_STEP_NOTE, timestamp: Date.now() });
-    }
-    const { note, afterMs }: LastStepWarning = warning === true ? { note: LAST_STEP_NOTE } : warning;
-    const late = afterMs !== undefined && (this.#options.slice?.now() ?? Date.now()) - this.#beganAt > afterMs;
-    // The same note comes before the step that may run the run's last commands (`maxToolCalls`), so it answers then, not cut off mid-search.
-    const { maxToolCalls, maxToolCallsPerStep } = this.#options.limits;
-    const lastCalls = maxToolCalls !== undefined && Number.isFinite(maxToolCalls) && this.#toolCalls + (maxToolCallsPerStep ?? 1) >= maxToolCalls;
-    if (late || lastCalls || this.#steps === this.#maxSteps() - 1) {
-      this.#warned = true;
-      this.#agent.steer({ role: "system", content: note, timestamp: Date.now() });
-    }
   }
 
   #outcome(): RunOutcome {
@@ -3462,8 +3089,6 @@ class PiRun<C> implements AgentRun {
       ...(this.#stood ? { stood: true as const } : {}),
       ...(this.#silent ? { silent: true as const } : {}),
       ...(this.#sentBackWords === "" ? {} : { held: this.#sentBackWords }),
-      ...(this.#toldWaited ? { toldWaited: true as const } : {}),
-      ...(this.#toldStarted ? { toldStarted: true as const } : {}),
     };
   }
 }
@@ -3535,11 +3160,11 @@ const KIND_KEY = "callKind";
 
 /**
  * Which of the loop's calls a model call is, for the model layer's `model.call` log alone (it changes nothing sent): a turn's as `TurnKind` names it (`message`,
- * `reaction`, `greeting`) or `question` for a question turn, a run's as its place (`task`, `browser`), or the intake's plan (`intake`).
+ * `reaction`, `greeting`), a run's as its place (`task`, `browser`), or the intake's plan (`intake`).
  */
-export type CallKind = "message" | "reaction" | "greeting" | "question" | "task" | "browser" | "intake";
+export type CallKind = "message" | "reaction" | "greeting" | "task" | "browser" | "intake";
 
-const CALL_KINDS: ReadonlySet<string> = new Set<CallKind>(["message", "reaction", "greeting", "question", "task", "browser", "intake"]);
+const CALL_KINDS: ReadonlySet<string> = new Set<CallKind>(["message", "reaction", "greeting", "task", "browser", "intake"]);
 
 /** The options with the call's kind named (`CallKind`). */
 export function withCallKind(options: Parameters<StreamFn>[2], kind: CallKind): NonNullable<Parameters<StreamFn>[2]> {
@@ -3833,14 +3458,6 @@ function toolsOf<C>(sylo: AgentTool | undefined, tool: SyloTool<C> | undefined):
     return [];
   }
   return [sylo];
-}
-
-/** The offer-end call of one reply (`#offerEndStart`): the answer to wait for, and `stop`, which cancels the call and its timer. */
-interface OfferEndCall {
-  readonly head: string;
-  readonly text: string;
-  readonly answer: Promise<boolean>;
-  readonly stop: () => void;
 }
 
 function textOf(message: AssistantMessage): string {

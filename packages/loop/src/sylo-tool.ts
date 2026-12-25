@@ -179,8 +179,8 @@ export interface CallHold {
   readonly holdMs: number;
   readonly steerAfterMs: number;
   /**
-   * With `holdMs`: the most a call may hold the run from now, read when the call is held, in ms (a duration, so the host's clock and this one are never mixed). A turn
-   * with a deadline (`MessageTurnWay.questionTurns`) gives what is left of it, so no call holds the reply past it.
+   * With `holdMs`: the most a call may hold the run from now, read when the call is held, in ms (a duration, so the host's clock and this one are never mixed). A run
+   * with a deadline (`AgentRunOptions.holdCap`) gives what is left of it, so no call holds the reply past it.
    */
   readonly capMs?: () => number;
   /**

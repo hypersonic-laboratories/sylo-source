@@ -11,7 +11,6 @@ import {
   BACKGROUND_RUN_LIMITS,
   BROWSER_RUN_LIMITS,
   FRONT_CALL_HOLD_MS,
-  FRONT_SOFT_MS,
   FRONT_TURN_LIMITS,
   finishesCut,
   firstRequest,
@@ -33,11 +32,10 @@ import {
 import { decodeCheckpoint, encodeCheckpoint, readRunState } from "./checkpoint.ts";
 import { FirstCall, keyOf } from "./first-call.ts";
 import { messageCheck } from "./message-nudge.ts";
-import { EARLY_STEP_NOTE, HELPER_MIXED_NOTE, HELPER_STARTED_NOTE, INSTRUCTION_RULE, LAST_STEP_NOTE, toldNote, WRAP_UP_NOTE } from "./prompt.ts";
+import { HELPER_MIXED_NOTE, HELPER_STARTED_NOTE, INSTRUCTION_RULE, toldNote, WRAP_UP_NOTE } from "./prompt.ts";
 import type { Committed, PersonRecord, SyloMessage } from "./store.ts";
 import { InFlightCommands, MAKE_CALL_HOLD_MS, spendMeter, toolSchemaProblem } from "./sylo-tool.ts";
 import { type Scripted, scriptedModel, textOf, usage } from "./testing.ts";
-import { startsWorker } from "./turns.ts";
 
 interface Services {
   readonly ran: string[];
@@ -336,15 +334,6 @@ const commandLine = CommandLine.build([
 const HAND_OFF = { isStart: (command: string): boolean => command.startsWith("sylo time start"), note: HELPER_STARTED_NOTE, mixedNote: HELPER_MIXED_NOTE };
 
 const LIMITS: RunLimits = { maxSteps: 4, maxCostUsd: 1, maxToolCallsPerStep: 3 };
-/** A run bound to four steps: the steps' count is shared behaviour of any run its caller bounds (a reaction's, a greeting's). */
-const BOUNDED_TURN: RunLimits = {
-  maxSteps: 4,
-  maxCostUsd: 0.05,
-  maxToolCallsPerStep: 5,
-  callHoldMs: FRONT_CALL_HOLD_MS,
-  answersUnsaid: true,
-};
-
 function person(seq: number, text: string): Committed<PersonRecord> {
   return { from: "person", text, clientMessageId: `client-${seq}`, seq, at: seq };
 }
@@ -979,41 +968,15 @@ describe("a run's commands cap", () => {
     expect(open).toMatchObject({ outcome: "done", toolCalls: 6 });
   });
 
-  test("gives the last-step note before the step that may run the last commands, once, and a run with no cap is not warned early", async () => {
-    const three: Scripted = { commands: ["sylo time now", "sylo time now", "sylo time now"] };
-    const warned = (model: ReturnType<typeof scriptedModel>): number[] =>
-      model.calls.map((call) => call.messages.filter((message) => message.role === "system" && message.content === LAST_STEP_NOTE).length);
-    const capped = scriptedModel([three, three, { text: ["Done."] }]);
-    await startAgentRun(harness(capped.streamFn, { limits: { ...LIMITS, maxSteps: 20, maxToolCalls: 6 }, warnLastStep: true }).options).done;
-    expect(warned(capped)).toEqual([0, 1, 1]);
-    const open = scriptedModel([three, three, { text: ["Done."] }]);
-    await startAgentRun(harness(open.streamFn, { limits: { ...LIMITS, maxSteps: 20 }, warnLastStep: true }).options).done;
-    expect(warned(open)).toEqual([0, 0, 0]);
-  });
-
   test("holds no task's or turn's ceiling, and a routine only to its spend", () => {
     expect(BACKGROUND_RUN_LIMITS).toEqual({});
     expect(BROWSER_RUN_LIMITS).toEqual({});
     expect(FRONT_TURN_LIMITS).toEqual({ callHoldMs: FRONT_CALL_HOLD_MS, guardsWorker: true, answersUnsaid: true, makeHoldMs: MAKE_CALL_HOLD_MS });
-    expect(FRONT_SOFT_MS).toBe(20_000);
     expect(ROUTINE_RUN_LIMITS).toEqual({ maxCostUsd: 0.25 });
   });
 });
 
 describe("a run's last steps and what it wrote", () => {
-  const busy: Scripted = { commands: ["sylo time now"] };
-
-  test("tells a background run, once and with a few steps left, to write the page it was asked for, and a front turn nothing of the kind", async () => {
-    const limits: RunLimits = { ...LIMITS, maxSteps: 8 };
-    const model = scriptedModel([busy, busy, busy, busy, busy, busy, busy, busy, { text: ["Noon."] }]);
-    await startAgentRun(harness(model.streamFn, { limits, warnLastStep: true }).options).done;
-    const early = model.calls.map((call) => call.messages.filter((message) => message.role === "system" && message.content === EARLY_STEP_NOTE).length);
-    expect(early).toEqual([0, 0, 0, 1, 1, 1, 1, 1, 1]);
-    const front = scriptedModel([busy, busy, busy, busy, busy, busy, busy, busy, { text: ["Noon."] }]);
-    await startAgentRun(harness(front.streamFn, { limits, warnLastStep: { note: "Hand on." } }).options).done;
-    expect(front.calls.some((call) => call.messages.some((message) => message.content === EARLY_STEP_NOTE))).toBe(false);
-  });
-
   test("says a run wrote a document when its last doc write left it ready, and not for a piece still being written", async () => {
     const piece = await startAgentRun(
       harness(scriptedModel([{ commands: ["sylo doc write --more"] }, { text: ["Done."] }, { text: ["Done."] }, { text: ["Done."] }]).streamFn).options,
@@ -1071,104 +1034,6 @@ describe("a run's last steps and what it wrote", () => {
     expect(wrote.wrote).toBe(true);
     const read = await startAgentRun(harness(scriptedModel([{ commands: ["sylo time now"] }, { text: ["Noon."] }]).streamFn).options).done;
     expect(read.wrote).toBeUndefined();
-  });
-
-  test("reads a front turn's own last-step note once, before its last step with commands", async () => {
-    const note = "Hand what's left to a helper.";
-    const model = scriptedModel([busy, busy, busy, busy, { text: ["Noon."] }]);
-    await startAgentRun(harness(model.streamFn, { limits: BOUNDED_TURN, warnLastStep: { note, afterMs: FRONT_SOFT_MS } }).options).done;
-    const notes = model.calls.map((call) => call.messages.filter((message) => message.role === "system" && message.content === note).length);
-    expect(notes).toEqual([0, 0, 0, 1, 1]);
-    expect(model.calls.some((call) => call.messages.some((message) => message.role === "system" && message.content === LAST_STEP_NOTE))).toBe(false);
-  });
-
-  test("reads it at the next step boundary once a front turn has run past its soft deadline, and still once", async () => {
-    vi.useFakeTimers();
-    try {
-      const note = "Hand what's left to a helper.";
-      const model = scriptedModel([busy, busy, { text: ["Noon."] }]);
-      const slow: StreamFn = (...args) => {
-        vi.advanceTimersByTime(21_000);
-        return model.streamFn(...args);
-      };
-      const options = harness(slow, { limits: BOUNDED_TURN, warnLastStep: { note, afterMs: FRONT_SOFT_MS } }).options;
-      await startAgentRun({ ...options, slice: { endsAt: Date.now() + 600_000, reserveMs: 0, now: () => Date.now() } }).done;
-      const notes = model.calls.map((call) => call.messages.filter((message) => message.role === "system" && message.content === note).length);
-      expect(notes).toEqual([0, 1, 1]);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  test("reads its waiting note once, at the first step boundary at or after its time, whichever slice reaches it", async () => {
-    vi.useFakeTimers();
-    try {
-      const note = "They've waited a minute.";
-      const steps = () => scriptedModel([busy, busy, busy, { text: ["Noon."] }]);
-      const paced =
-        (model: ReturnType<typeof scriptedModel>): StreamFn =>
-        (...args) => {
-          vi.advanceTimersByTime(25_000);
-          return model.streamFn(...args);
-        };
-      const slice = () => ({ endsAt: Date.now() + 600_000, reserveMs: 0, now: () => Date.now() });
-      const timed = steps();
-      await startAgentRun({ ...harness(paced(timed), { waitNote: { at: Date.now() + 40_000, note } }).options, slice: slice() }).done;
-      expect(timed.calls.map((call) => call.messages.filter((message) => message.role === "system" && message.content === note).length)).toEqual([0, 0, 1, 1]);
-      // A run carried on in a later slice, past the time and not yet told, is told at its first boundary, once.
-      const later = steps();
-      await startAgentRun({ ...harness(paced(later), { waitNote: { at: Date.now() - 1_000, note } }).options, slice: slice() }).done;
-      expect(later.calls.map((call) => call.messages.filter((message) => message.role === "system" && message.content === note).length)).toEqual([0, 1, 1, 1]);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  test("a run that was told its waiting note keeps that in its save, reads it back after a restart, and is not told again", async () => {
-    vi.useFakeTimers();
-    try {
-      const note = "They've waited a minute.";
-      const paced =
-        (model: ReturnType<typeof scriptedModel>): StreamFn =>
-        (...args) => {
-          vi.advanceTimersByTime(25_000);
-          return model.streamFn(...args);
-        };
-      const slice = () => ({ endsAt: Date.now() + 600_000, reserveMs: 0, now: () => Date.now() });
-      const count = (call: { readonly messages: readonly Message[] }) =>
-        call.messages.filter((message) => message.role === "system" && message.content === note).length;
-      const saves: RunState[] = [];
-      const durable = { id: "turn-1", save: async (state: RunState) => void saves.push(state) };
-      const first = scriptedModel([busy, busy, busy, { text: ["Noon."] }]);
-      await startAgentRun({ ...harness(paced(first), { durable, waitNote: { at: Date.now() + 20_000, note } }).options, slice: slice() }).done;
-      // Saved with the run: the first save after the note was read is marked, the ones before it are not.
-      const told = saves.find((state) => state.toldWaited === true);
-      expect(told).toBeDefined();
-      expect(saves[0]?.toldWaited).toBeUndefined();
-      // And read back from what is stored, as a restart reads it.
-      const stored = readRunState(JSON.parse(JSON.stringify(told)));
-      expect(stored?.toldWaited).toBe(true);
-      // A run carried on from it in another slice, past the time, is not told a second time.
-      const second = scriptedModel([busy, { text: ["Noon."] }]);
-      await startAgentRun({
-        ...harness(paced(second), {
-          durable: { id: "turn-1", save: async () => undefined, ...(stored === undefined ? {} : { resume: stored }) },
-          waitNote: { at: Date.now() - 1_000, note },
-        }).options,
-        slice: slice(),
-      }).done;
-      // (The note rides on the calls it was told at and is not part of the saved messages, so a run that forgot it was told would read it again here.)
-      expect(second.calls.map(count)).toEqual([0, 0]);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  test("does not read it for a fast front turn that ends before its last step", async () => {
-    const note = "Hand what's left to a helper.";
-    const model = scriptedModel([busy, { text: ["Noon."] }]);
-    await startAgentRun(harness(model.streamFn, { limits: BOUNDED_TURN, warnLastStep: { note, afterMs: FRONT_SOFT_MS } }).options).done;
-    expect(model.calls.flatMap((call) => call.messages.filter((message) => message.role === "system" && message.content === note))).toHaveLength(0);
   });
 });
 
@@ -1342,135 +1207,43 @@ describe("a run held to a few steps with no wrap-up", () => {
   });
 });
 
-describe("a run resumed after the slice that started its task", () => {
-  const Browser = 'sylo task start --browser --title "Signing in" --brief "Sign in to the site."';
-  const Worker = { isStart: startsWorker, note: "The task has that job now." };
-  const Wait = "They've been waiting: start a worker now with sylo task start.";
-  const notes = (call: { messages: readonly Message[] } | undefined, note: string): number =>
-    (call?.messages ?? []).filter((message) => message.role === "system" && message.content === note).length;
+describe("a run that starts a helper", () => {
+  const On = { text: ["On it."], commands: ["sylo time start"] };
 
-  test("is told its task has the job, and never told to start one, whichever exit its earlier step took", async () => {
-    let late = false;
-    const slice = () => ({ endsAt: 5, reserveMs: 0, now: () => (late ? 10 : 0) });
-    const saves: RunState[] = [];
-    const durable = { id: "turn-1", save: async (state: RunState) => void saves.push(state) };
-    const first = scriptedModel([{ commands: ["sylo time now", Browser] }, { text: ["unused"] }]);
-    const streamed: StreamFn = (...args) => {
-      late = true;
-      return first.streamFn(...args);
-    };
-    const options = { startedNote: Worker, waitNote: { at: 100, note: Wait } };
-    expect(await startAgentRun({ ...harness(streamed, { durable, ...options }).options, slice: slice() }).done).toMatchObject({ outcome: "yielded" });
-    const stored = readRunState(JSON.parse(JSON.stringify(saves.at(-1))));
-    late = false;
-    const second = scriptedModel([{ commands: ["sylo time now"] }, { text: ["It is going."] }]);
-    const resumed = { id: "turn-1", save: async () => undefined, ...(stored === undefined ? {} : { resume: stored }) };
-    // Resumed past the wait note's time.
-    const later = () => ({ endsAt: 10_000, reserveMs: 0, now: () => 200 });
-    await startAgentRun({ ...harness(second.streamFn, { durable: resumed, ...options }).options, slice: later() }).done;
-    expect(second.calls.map((call) => notes(call, Wait))).not.toContain(1);
-    expect(notes(second.calls.at(-1), Worker.note)).toBe(1);
-  });
-});
-
-describe("a run told that a helper it started has that job", () => {
-  const Started = { isStart: (command: string): boolean => command.startsWith("sylo time start"), note: "The helper has that job now: end your reply." };
-  const toldIn = (call: { messages: readonly Message[] } | undefined): number =>
-    (call?.messages ?? []).filter((message) => message.role === "system" && message.content === Started.note).length;
-
-  test("is told once, at the boundary after the first step whose start went through, and goes on in the same reply", async () => {
+  test("goes on in the same reply, whatever it starts, and is told nothing of it", async () => {
     const model = scriptedModel([
       { text: ["Looking first."], commands: ["sylo time now"] },
-      { text: ["On it."], commands: ["sylo time start"] },
-      { text: ["And the other one."], commands: ["sylo time start"] },
+      On,
+      { ...On, text: ["And the other one."] },
       { text: ["Both are going."] },
     ]);
-    const run = harness(model.streamFn, { limits: { ...LIMITS, maxSteps: 10 }, startedNote: Started });
-    const result = await startAgentRun(run.options).done;
-    expect(model.calls.map(toldIn)).toEqual([0, 0, 1, 1]);
-    expect(result.outcome).toBe("done");
+    const run = harness(model.streamFn, { limits: { ...LIMITS, maxSteps: 10 } });
+    expect((await startAgentRun(run.options).done).outcome).toBe("done");
     expect(run.services.ran).toHaveLength(3);
+    const told = model.calls.flatMap((call) => call.messages.filter((message) => message.role === "system").map((message) => message.content));
+    // Besides the prompt, only the line that says what they have already read.
+    const besides = told.filter((text) => text !== model.calls[0]?.messages[0]?.content);
+    expect(besides.filter((text) => !String(text).startsWith("They have already read this from you in this turn:"))).toEqual([]);
   });
 
-  test("is never told for a start refused, a step that started nothing, or without the note", async () => {
-    const refused = scriptedModel([{ text: ["Trying."], commands: ["sylo time refuse"] }, { text: ["It wouldn't go."] }]);
-    await startAgentRun(harness(refused.streamFn, { startedNote: { ...Started, isStart: (command) => command.startsWith("sylo time refuse") } }).options).done;
-    expect(refused.calls.map(toldIn)).toEqual([0, 0]);
-    const none = scriptedModel([{ text: ["Looking."], commands: ["sylo time now"] }, { text: ["Done."] }]);
-    await startAgentRun(harness(none.streamFn, { startedNote: Started }).options).done;
-    expect(none.calls.map(toldIn)).toEqual([0, 0]);
-    const without = scriptedModel([{ text: ["On it."], commands: ["sylo time start"] }, { text: ["Going."] }]);
-    await startAgentRun(harness(without.streamFn).options).done;
-    expect(without.calls.map(toldIn)).toEqual([0, 0]);
+  test("has not answered when it ends with no words, though it wrote some beside the command", async () => {
+    const model = scriptedModel([On, { text: [""] }]);
+    expect(await startAgentRun(harness(model.streamFn).options).done).toMatchObject({ outcome: "done", answered: false });
   });
 
-  test("is told the untold note in its place when it started the helper before telling them anything, so they hear a line", async () => {
-    const Untold = { ...Started, untold: "They've heard nothing yet: tell them in a line." };
-    const quiet = scriptedModel([{ commands: ["sylo time start"] }, { text: ["It's going."] }]);
-    const result = await startAgentRun(harness(quiet.streamFn, { startedNote: Untold }).options).done;
-    const notes = (call: { messages: readonly Message[] } | undefined): string[] =>
-      (call?.messages ?? []).flatMap((message) => (message.role === "system" && typeof message.content === "string" ? [message.content] : []));
-    expect(notes(quiet.calls[1])).toContain(Untold.untold);
-    expect(notes(quiet.calls[1])).not.toContain(Started.note);
-    expect(result).toMatchObject({ outcome: "done", answered: true, messages: 1 });
-    const said = scriptedModel([{ text: ["On it."], commands: ["sylo time start"] }, { text: [""] }]);
-    await startAgentRun(harness(said.streamFn, { startedNote: Untold }).options).done;
-    expect(notes(said.calls[1])).toContain(Started.note);
-    expect(notes(said.calls[1])).not.toContain(Untold.untold);
-  });
-
-  test("has answered when it ends with no words after telling them something, and not when it told them nothing", async () => {
-    const said = scriptedModel([{ text: ["On it."], commands: ["sylo time start"] }, { text: [""] }]);
-    const told = await startAgentRun(harness(said.streamFn, { startedNote: Started }).options).done;
-    expect(told).toMatchObject({ outcome: "done", answered: true, messages: 1 });
-    const silent = scriptedModel([{ commands: ["sylo time start"] }, { text: [""] }]);
-    expect(await startAgentRun(harness(silent.streamFn, { startedNote: Started }).options).done).toMatchObject({ answered: false, messages: 0 });
-    const unnoted = scriptedModel([{ text: ["On it."], commands: ["sylo time start"] }, { text: [""] }]);
-    expect(await startAgentRun(harness(unnoted.streamFn).options).done).toMatchObject({ answered: false });
-  });
-
-  test('a model that ends with "Nothing to add." after the note has that line delivered as it wrote it: no word is read for silence', async () => {
-    for (const last of ["Nothing to add.", "On it, it's going in the background.\n\nNothing to add."]) {
-      const model = scriptedModel([{ text: ["On it."], commands: ["sylo time start"] }, { text: [last] }]);
-      const run = harness(model.streamFn, { startedNote: Started, dropsNonReplies: () => true });
+  test("a last line that says there is nothing to add, or sits in brackets, is delivered as it wrote it: no word is read for silence", async () => {
+    for (const last of ["Nothing to add.", "On it, it's going in the background.\n\nNothing to add.", "[Waiting on the check]"]) {
+      const run = harness(scriptedModel([On, { text: [last] }]).streamFn, { dropsNonReplies: () => true });
       expect(await startAgentRun(run.options).done).toMatchObject({ outcome: "done", answered: true });
       expect(run.committed.map((message) => message.text).join("\n")).toContain(last);
-      expect(model.calls.map(toldIn)).toEqual([0, 1]);
     }
-  });
-
-  test("ends at a step after the note that only looks at the helpers, answered, and goes on past a look that comes with more or before the note", async () => {
-    const Peeking = { ...Started, isPeek: (command: string): boolean => command.startsWith("sylo time peek") };
-    const peeked = scriptedModel([{ text: ["On it."], commands: ["sylo time start"] }, { commands: ["sylo time peek"] }, { text: ["Still going."] }]);
-    const run = harness(peeked.streamFn, { limits: { ...LIMITS, maxSteps: 10 }, startedNote: Peeking });
-    expect(await startAgentRun(run.options).done).toMatchObject({ outcome: "done", answered: true, messages: 1 });
-    expect(peeked.calls).toHaveLength(2);
-    const more = scriptedModel([{ text: ["On it."], commands: ["sylo time start"] }, { commands: ["sylo time peek", "sylo time now"] }, { text: ["It's 9."] }]);
-    await startAgentRun(harness(more.streamFn, { limits: { ...LIMITS, maxSteps: 10 }, startedNote: Peeking }).options).done;
-    expect(more.calls).toHaveLength(3);
-    const before = scriptedModel([{ text: ["Looking."], commands: ["sylo time peek"] }, { text: ["On it."], commands: ["sylo time start"] }, { text: [""] }]);
-    await startAgentRun(harness(before.streamFn, { limits: { ...LIMITS, maxSteps: 10 }, startedNote: Peeking }).options).done;
-    expect(before.calls).toHaveLength(3);
-    const unruled = scriptedModel([{ text: ["On it."], commands: ["sylo time start"] }, { commands: ["sylo time peek"] }, { text: ["Still going."] }]);
-    await startAgentRun(harness(unruled.streamFn, { limits: { ...LIMITS, maxSteps: 10 }, startedNote: Started }).options).done;
-    expect(unruled.calls).toHaveLength(3);
-  });
-
-  test("sends a bracketed line written after the note as the model wrote it", async () => {
-    const model = scriptedModel([{ text: ["On it."], commands: ["sylo time start"] }, { text: ["[Waiting on the check]"] }]);
-    const run = harness(model.streamFn, { startedNote: Started });
-    expect(await startAgentRun(run.options).done).toMatchObject({ answered: true });
-    expect(run.committed.map((message) => message.text)).toEqual(["On it.", "[Waiting on the check]"]);
   });
 });
 
 describe("a run the person wrote to while it worked", () => {
-  const BackToJob = "Now go back to what they asked before.";
-  const toldIn = (call: { messages: readonly Message[] } | undefined): number =>
-    (call?.messages ?? []).filter((message) => message.role === "system" && message.content === BackToJob).length;
-  const steeredMidJob = (scripted: Scripted[], options: Partial<AgentRunOptions<Services>> = {}) => {
+  const steeredMidJob = (scripted: Scripted[]) => {
     const model = scriptedModel(scripted);
-    const run = harness(model.streamFn, { limits: { ...LIMITS, maxSteps: 10 }, ...options });
+    const run = harness(model.streamFn, { limits: { ...LIMITS, maxSteps: 10 } });
     let agentRun: ReturnType<typeof startAgentRun> | undefined;
     let wrote = false;
     run.services.during = () => {
@@ -1483,58 +1256,22 @@ describe("a run the person wrote to while it worked", () => {
     return { model, run, done: agentRun.done };
   };
 
-  test("is told once, after the reply that answered it, to go back to its job, and goes on", async () => {
-    const { model, run, done } = steeredMidJob(
-      [{ text: ["On it."], commands: ["sylo time now"] }, { text: ["391."] }, { commands: ["sylo time now --zone UTC"] }, { text: ["Here are the three."] }],
-      { backToJobNote: BackToJob },
-    );
+  test("answers it beside its commands and goes on with its job", async () => {
+    const { run, done } = steeredMidJob([
+      { text: ["On it."], commands: ["sylo time now"] },
+      { text: ["391. Back to it."], commands: ["sylo time now --zone UTC"] },
+      { text: ["Here are the three."] },
+    ]);
     expect(await done).toMatchObject({ outcome: "done", answered: true });
-    expect(model.calls.map(toldIn)).toEqual([0, 0, 1, 1]);
-    expect(run.committed.map((message) => message.text)).toEqual(["On it.", "391.", "Here are the three."]);
-  });
-
-  test("ends with no words once its job was already done, and has answered", async () => {
-    const { model, run, done } = steeredMidJob(
-      [{ text: ["On it."], commands: ["sylo time now"] }, { text: ["391, and the three are above."] }, { text: [""] }],
-      {
-        backToJobNote: BackToJob,
-      },
-    );
-    expect(await done).toMatchObject({ outcome: "done", answered: true });
-    expect(model.calls).toHaveLength(3);
-    expect(run.committed.map((message) => message.text)).toEqual(["On it.", "391, and the three are above."]);
-  });
-
-  test("isn't told when it wrote beside its commands since, having gone back to its job by itself", async () => {
-    const { model, run, done } = steeredMidJob(
-      [
-        { text: ["On it."], commands: ["sylo time now"] },
-        { text: ["391. Back to it."], commands: ["sylo time now --zone UTC"] },
-        { text: ["Here are the three."] },
-      ],
-      { backToJobNote: BackToJob },
-    );
-    expect(await done).toMatchObject({ outcome: "done", answered: true });
-    expect(model.calls.map(toldIn)).toEqual([0, 0, 0]);
     expect(run.committed.map((message) => message.text)).toEqual(["On it.", "391. Back to it.", "Here are the three."]);
   });
 
-  test("isn't told when its job went to a helper it started, as the helper has it", async () => {
-    const { model, done } = steeredMidJob([{ text: ["On it."], commands: ["sylo time start", "sylo time now"] }, { text: ["391."] }], {
-      backToJobNote: BackToJob,
-      startedNote: { isStart: (command) => command.startsWith("sylo time start"), note: "The helper has that job now." },
-    });
-    expect(await done).toMatchObject({ outcome: "done", answered: true });
-    expect(model.calls.map(toldIn)).toEqual([0, 0]);
-  });
-
-  test("ends at that reply without the note, or when it wrote before the run had run anything", async () => {
-    const without = steeredMidJob([{ text: ["On it."], commands: ["sylo time now"] }, { text: ["391."] }]);
-    expect(await without.done).toMatchObject({ outcome: "done", answered: true });
-    expect(without.model.calls).toHaveLength(2);
+  test("ends at a reply that runs no commands, whether it wrote while the run worked or before it had run anything", async () => {
+    const midJob = steeredMidJob([{ text: ["On it."], commands: ["sylo time now"] }, { text: ["391."] }]);
+    expect(await midJob.done).toMatchObject({ outcome: "done", answered: true });
+    expect(midJob.model.calls).toHaveLength(2);
     const model = scriptedModel([{ text: ["Hello."] }]);
-    const run = harness(model.streamFn, { backToJobNote: BackToJob, input: [person(1, "Hi"), person(2, "Are you there?")] });
-    await startAgentRun(run.options).done;
+    await startAgentRun(harness(model.streamFn, { input: [person(1, "Hi"), person(2, "Are you there?")] }).options).done;
     expect(model.calls).toHaveLength(1);
   });
 });
@@ -1760,16 +1497,13 @@ describe("a background run", () => {
     expect(result).toMatchObject({ outcome: "done", answered: true });
   });
 
-  test("thinks before each reply but not in its wrap-up, and is told before its last step that may run commands", async () => {
+  test("thinks before each reply but not in its wrap-up", async () => {
     const commands = { commands: ["sylo time now"] };
     const model = scriptedModel([commands, commands, commands], { text: ["Here's what I have."] });
-    const run = harness(model.streamFn, { limits: { ...LIMITS, maxSteps: 3 }, thinking: "low", warnLastStep: true, speaks: "answers" });
+    const run = harness(model.streamFn, { limits: { ...LIMITS, maxSteps: 3 }, thinking: "low", speaks: "answers" });
     const result = await startAgentRun(run.options).done;
     expect(model.calls.map((call) => call.options?.reasoning)).toEqual(["low", "low", "low", undefined]);
     expect(model.calls.at(-1)?.options?.toolChoice).toBe("none");
-    const notes = (call: number): string[] => (model.calls[call]?.messages ?? []).filter((message) => message.role === "system").map(textOf);
-    expect(notes(1)).not.toContain(LAST_STEP_NOTE);
-    expect(notes(2)).toContain(LAST_STEP_NOTE);
     expect(run.committed.map((message) => message.text)).toEqual(["Here's what I have."]);
     expect(result).toMatchObject({ outcome: "step_cap", answered: true });
   });
@@ -2677,15 +2411,14 @@ describe("the acts a turn made, which the follow-up it earns never makes again",
     expect(fromStore(midway as RunState).pressed).toEqual(["browser click"]);
   });
 
-  test("a run with no cap on commands a reply runs twelve in one step, and is told nothing about a last step", async () => {
+  test("a run with no cap on commands a reply runs twelve in one step", async () => {
     const commands = Array.from({ length: 12 }, () => "sylo time now");
     const model = scriptedModel([{ commands }, { text: ["Done."] }]);
     const unbounded = { maxSteps: Infinity, maxCostUsd: Infinity, maxToolCallsPerStep: Infinity, maxToolCalls: Infinity };
-    const run = harness(model.streamFn, { limits: unbounded, warnLastStep: true });
+    const run = harness(model.streamFn, { limits: unbounded });
     await startAgentRun(run.options).done;
     expect(run.services.ran).toHaveLength(12);
     expect(JSON.stringify(model.calls)).not.toContain("limit_reached");
-    expect(JSON.stringify(model.calls.at(-1)?.messages)).not.toContain(LAST_STEP_NOTE);
   });
 
   test("a task started is an act: the run hands it on, and a start of it again is refused before the handler", async () => {

@@ -38,13 +38,6 @@ const LEAD: Readonly<Record<Voice, (title: string) => string>> = Object.freeze({
   ko: (title) => `"${title}" 작업을 끝내지 못했어요.`,
 });
 
-/** What a failed conversation turn did not finish, where there is no task title to name: "that". */
-const TURN_LEAD: Readonly<Record<Voice, string>> = Object.freeze({
-  en: "I couldn't finish that.",
-  es: "No pude terminar eso.",
-  ko: "그 일을 끝내지 못했어요.",
-});
-
 const TITLE_MOST = 80;
 
 /** A task's title as the object of "I couldn't finish": one line, no stop of its own (it would add a sentence), the first word in lower case when it is an ordinary one. */
@@ -66,15 +59,6 @@ export function failureMessage(title: string, blocker: BlockerClass, language?: 
   const named = titleInSentence(title, voice);
   const lead = LEAD[voice](named);
   return `${lead} ${NEXT_STEP[voice][blocker]}`;
-}
-
-/**
- * Lab's message for a conversation turn that tried a browser or Mac command and could not finish it: the same two sentences as a task's, written here and never by
- * the model. No source is named under it.
- */
-export function turnFailureMessage(blocker: BlockerClass, language?: string): string {
-  const voice = voiceOf(language);
-  return `${TURN_LEAD[voice]} ${NEXT_STEP[voice][blocker]}`;
 }
 
 /** The class of a command error by its code, set once where a result is made (`SyloToolDetails.blocker`): by the code the command answered with, never by the words of its text. */
@@ -104,59 +88,4 @@ const BLOCKER_OF_CODE: Readonly<Record<string, BlockerClass>> = Object.freeze({
 /** The class a command's error code stands for, or undefined when it is not the tool failing (a wrong flag, a missing item, a stale reference). */
 export function blockerOfCode(code: string | undefined): BlockerClass | undefined {
   return code === undefined ? undefined : BLOCKER_OF_CODE[code];
-}
-
-/** The tools a failure is read for: a task started with one reads only its commands, any other work reads all three families. */
-export type FailureTool = "browser" | "mac" | "computer";
-const TOOLS: ReadonlySet<string> = new Set<FailureTool>(["browser", "mac", "computer"]);
-
-/** One command of a turn or a task as `failureOf` reads it: its action ("browser click"), whether it came back an error, and the class its code stands for. */
-export interface CommandOutcome {
-  readonly action: string;
-  readonly error: boolean;
-  readonly blocker?: BlockerClass | undefined;
-}
-
-interface ToolResultLike {
-  readonly role: "toolResult";
-  readonly isError: boolean;
-  readonly details?: unknown;
-}
-
-function isToolResult(message: { readonly role: string }): message is ToolResultLike {
-  return message.role === "toolResult";
-}
-
-/** The commands among a conversation's messages, as `failureOf` reads them: one per result, with the action and the blocker class its details carry. The one reading a turn and a task share. */
-export function commandsOf(messages: readonly { readonly role: string }[]): CommandOutcome[] {
-  return messages.filter(isToolResult).map((message) => {
-    const details = typeof message.details === "object" && message.details !== null ? message.details : undefined;
-    const action: unknown = details === undefined ? undefined : Reflect.get(details, "action");
-    const blocker: unknown = details === undefined ? undefined : Reflect.get(details, "blocker");
-    return {
-      action: typeof action === "string" ? action : "",
-      error: message.isError,
-      blocker: typeof blocker === "string" && blocker in NEXT_STEP.en ? (blocker as BlockerClass) : undefined,
-    };
-  });
-}
-
-const toolOf = (command: CommandOutcome): string => command.action.split(" ", 1)[0] ?? "";
-
-/**
- * The class that blocked work that ended on a failure, read from the fields its commands carry. A task started with a tool (`tool`) failed when one of that tool's commands came back an error
- * with a class and none of that tool's commands worked in the whole run, whatever other commands did. A turn, and a task with no tool, failed when the last command of the three tools came back
- * an error with a class and no command worked after it. The one function that decides, for a turn and for a task.
- */
-export function failureOf(commands: readonly CommandOutcome[], tool?: FailureTool): BlockerClass | undefined {
-  if (tool !== undefined) {
-    const own = commands.filter((each) => toolOf(each) === tool);
-    return own.some((each) => !each.error) ? undefined : own.findLast((each) => each.error && each.blocker !== undefined)?.blocker;
-  }
-  const last = commands.findLastIndex((each) => TOOLS.has(toolOf(each)));
-  const failing = commands[last];
-  if (failing === undefined || !failing.error || failing.blocker === undefined) {
-    return undefined;
-  }
-  return commands.slice(last + 1).some((each) => !each.error) ? undefined : failing.blocker;
 }

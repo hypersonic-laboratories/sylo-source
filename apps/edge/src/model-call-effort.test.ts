@@ -91,7 +91,7 @@ describe("a model call's line", () => {
 
   // Breaks if either field is put before one the person's record already kept: the record keeps an entry's first fields, so each earlier field must keep its place.
   it("puts both after every field it logged before, so the record keeps what it kept", async () => {
-    const report = await reported("deepseek/deepseek-v4.1-flash-1017", { reasoning: "high", metadata: { callKind: "question" } });
+    const report = await reported("deepseek/deepseek-v4.1-flash-1017", { reasoning: "high", metadata: { callKind: "message" } });
     const { effort: _effort, kind: _kind, ...bare } = report as ModelCallReport & { readonly effort?: unknown; readonly kind?: unknown };
     const withBoth = Object.keys(logged(report));
     const without = Object.keys(logged(bare as ModelCallReport));

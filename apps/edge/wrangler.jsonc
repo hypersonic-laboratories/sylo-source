@@ -253,7 +253,6 @@
     "@sylo/loop/sweep-judge": "../../packages/loop/src/sweep-judge.ts",
     "@sylo/loop/told": "../../packages/loop/src/told.ts",
     "@sylo/loop/sylo-tool": "../../packages/loop/src/sylo-tool.ts",
-    "@sylo/loop/task-going": "../../packages/loop/src/task-going.ts",
     "@sylo/loop/task-naming": "../../packages/loop/src/task-naming.ts",
     "@sylo/loop/turns": "../../packages/loop/src/turns.ts",
     "@sylo/loop/typed-secret": "../../packages/loop/src/typed-secret.ts",

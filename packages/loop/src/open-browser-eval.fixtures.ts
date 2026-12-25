@@ -135,7 +135,6 @@ export function promptFor(options: { readonly chrome?: boolean; readonly tasks?:
     syloName: "Max",
     settings: { name: "Jack", timeZone: "America/Los_Angeles" },
     tasks: options.tasks ?? [],
-    ledger: true,
     // (what Sylo knows of the person: the ask "my airline's check-in page" takes it that it knows the airline, as the person's brief in the prompt would say)
     slots: { user: "Jack Kim. Always flies Delta Air Lines." },
     ...(options.chrome === true ? { chrome: { browsers: [{ name: "Jack's MacBook", online: true }] } } : {}),
@@ -144,7 +143,7 @@ export function promptFor(options: { readonly chrome?: boolean; readonly tasks?:
 }
 
 /** The task list while a browser is open for the person. */
-export const OPEN_TASK: PromptTask = { id: OPENED.id, title: "Your browser", waiting: false, open: true, startedAt: NOW - 90_000, brief: OPENED.ask };
+export const OPEN_TASK: PromptTask = { id: OPENED.id, title: "Your browser", waiting: false, open: true };
 
 export interface Message {
   readonly role: "system" | "user" | "assistant" | "tool";

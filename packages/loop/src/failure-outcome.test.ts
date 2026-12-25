@@ -1,6 +1,6 @@
 // biome-ignore-all lint/security/noSecrets: Korean and Spanish words, not secrets.
 import { describe, expect, test } from "vitest";
-import { type BlockerClass, blockerOfCode, type CommandOutcome, commandsOf, failureMessage, failureOf, turnFailureMessage } from "./failure-outcome.ts";
+import { type BlockerClass, blockerOfCode, failureMessage } from "./failure-outcome.ts";
 
 const CLASSES: readonly BlockerClass[] = ["mac_in_use", "signed_out", "site_blocked", "declined", "unavailable", "other"];
 const sentences = (text: string): string[] => text.split(/(?<=[.!?])\s+/u).filter((each) => each !== "");
@@ -38,70 +38,10 @@ describe("a failed task's message is written by code", () => {
   });
 });
 
-describe("a conversation turn that ended on a failed browser or Mac command", () => {
-  const failed = (blocker: BlockerClass | undefined, action = "browser open"): CommandOutcome => ({ action, error: true, blocker });
-  const worked = (action = "browser read"): CommandOutcome => ({ action, error: false });
-
-  test("is told by the class its last such command's error carries", () => {
-    expect(failureOf([failed("site_blocked")])).toBe("site_blocked");
-    expect(failureOf([worked(), failed("signed_out", "mac do")])).toBe("signed_out");
-    expect(failureOf([failed("unavailable", "computer start")])).toBe("unavailable");
-  });
-
-  test("is not one when a command succeeded after it, when the error carries no class, or for a command of no tool", () => {
-    expect(failureOf([failed("site_blocked"), worked("note add")])).toBeUndefined();
-    expect(failureOf([failed(undefined)])).toBeUndefined();
-    expect(failureOf([failed("declined", "todo add")])).toBeUndefined();
-    expect(failureOf([])).toBeUndefined();
-  });
-
-  test("an error's code decides its class, never its text", () => {
-    expect(blockerOfCode("box_unavailable")).toBe("unavailable");
-    expect(blockerOfCode("browser_unreachable")).toBe("unavailable");
-    expect(blockerOfCode("load_failed")).toBe("site_blocked");
-    expect(blockerOfCode("unknown_flag")).toBeUndefined();
-    expect(blockerOfCode(undefined)).toBeUndefined();
-  });
-
-  test("a task started with a tool fails when none of that tool's commands worked, whatever other commands did after", () => {
-    const run = [failed("unavailable"), worked("web read"), worked("note add")];
-    expect(failureOf(run)).toBeUndefined();
-    expect(failureOf(run, "browser")).toBe("unavailable");
-    expect(failureOf([failed("unavailable"), worked("browser read")], "browser")).toBeUndefined();
-    expect(failureOf([worked("web read")], "browser")).toBeUndefined();
-  });
-
-  test("is two sentences of code's, in each language, never a title or a question", () => {
-    expect(turnFailureMessage("signed_out")).toBe("I couldn't finish that. It needs you signed in there first.");
-    expect(turnFailureMessage("other", "es")).toBe("No pude terminar eso. Dime y lo intento de nuevo.");
-    expect(turnFailureMessage("other", "ko")).toBe("그 일을 끝내지 못했어요. 말씀해 주시면 다시 해 볼게요.");
-    expect(sentences(turnFailureMessage("declined"))).toHaveLength(2);
-  });
-});
-
-describe("the one function that decides, for a task that ended done over failed commands", () => {
-  const toolResult = (action: string, isError: boolean, text: string, blocker?: string) => ({
-    role: "toolResult",
-    isError,
-    details: { action, ...(blocker === undefined ? {} : { blocker }) },
-    content: [{ type: "text", text }],
-  });
-
-  test("reads a task's messages as commands, and a done run whose last browser command was an error with a class is a failure", () => {
-    const messages = [
-      { role: "user", content: "Your task: sign in" },
-      toolResult("browser open", true, "browser_unreachable: the box could not be reached", "site_blocked"),
-      { role: "assistant", content: [{ type: "text", text: "I tried and the page did not load." }] },
-    ];
-    expect(commandsOf(messages)).toEqual([{ action: "browser open", error: true, blocker: "site_blocked" }]);
-    expect(failureOf(commandsOf(messages))).toBe("site_blocked");
-  });
-
-  test("is no failure when a command worked after it, or when the last one names no class, or when only a note command failed", () => {
-    expect(
-      failureOf(commandsOf([toolResult("browser open", true, "timed out", "site_blocked"), toolResult("browser read", false, "the page text")])),
-    ).toBeUndefined();
-    expect(failureOf(commandsOf([toolResult("browser click", true, "something odd")]))).toBeUndefined();
-    expect(failureOf(commandsOf([toolResult("note add", true, "timed out")]))).toBeUndefined();
-  });
+test("an error's code decides its class, never its text", () => {
+  expect(blockerOfCode("box_unavailable")).toBe("unavailable");
+  expect(blockerOfCode("browser_unreachable")).toBe("unavailable");
+  expect(blockerOfCode("load_failed")).toBe("site_blocked");
+  expect(blockerOfCode("unknown_flag")).toBeUndefined();
+  expect(blockerOfCode(undefined)).toBeUndefined();
 });

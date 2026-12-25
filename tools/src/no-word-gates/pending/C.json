@@ -240,26 +240,6 @@
     "why": "meaning read by code; the slice replaces it with the model's reading"
   },
   {
-    "file": "packages/loop/src/question-lines.ts",
-    "symbol": "CHILD_LIKE",
-    "why": "meaning read by code; the slice replaces it with the model's reading"
-  },
-  {
-    "file": "packages/loop/src/question-lines.ts",
-    "symbol": "CHILD_OTHER",
-    "why": "meaning read by code; the slice replaces it with the model's reading"
-  },
-  {
-    "file": "packages/loop/src/question-lines.ts",
-    "symbol": "CHILD_SELF",
-    "why": "meaning read by code; the slice replaces it with the model's reading"
-  },
-  {
-    "file": "packages/loop/src/question-lines.ts",
-    "symbol": "EXPLAIN_ASK",
-    "why": "meaning read by code; the slice replaces it with the model's reading"
-  },
-  {
     "file": "packages/loop/src/runs.ts",
     "symbol": "QUESTION_START",
     "why": "meaning read by code; the slice replaces it with the model's reading"

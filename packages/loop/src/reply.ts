@@ -166,11 +166,6 @@ export interface ReplyWriterOptions {
    */
   readonly gated?: () => boolean;
   /**
-   * Asked as each model reply starts, for a gated one: true when the run may still cut an optional offer from its end (`offerEnd`). Its last paragraph, while it is short and not
-   * the first, then waits for the paragraph after it or the reply's end, so the offer is cut before any of it shows.
-   */
-  readonly holdsOffer?: () => boolean;
-  /**
    * True where a response's words beside a command are progress at any length (lab): a gated reply's words past the hold still stream, and a response that ends with a command takes
    * them back (`end`'s `calls`) and keeps them as progress, so the reply after the commands is the one message. A reply that cannot be taken back is held whole, never released by length.
    */
@@ -200,9 +195,6 @@ export interface ReplyWriterOptions {
   /** Lab: the person's own words for this reply ask for a link, so the web links in the words stay links (`readSources`). Their pages still go to the sources. */
   readonly keepsLinks?: () => boolean;
 }
-
-/** The longest a reply's last paragraph is held back for an offer to be cut from it (`ReplyWriterOptions.holdsOffer`), in UTF-16 units: a longer one is content. */
-export const OFFER_HOLD_CHARS = 240;
 
 /** The message being streamed, for the sync a connection gets when it opens mid-reply. */
 export interface Streaming {
@@ -293,8 +285,6 @@ export class ReplyWriter {
   #queued = 0;
   /** The web addresses the model wrote in the messages of this reply so far, in order: the pages it named come first among the sources. */
   readonly #cited: string[] = [];
-  /** The reply being ended is code's failure outcome: it takes no sources trailer (`end`). */
-  #noSources = false;
   /** Whether the reply being streamed is committed by the one reply boundary (`ReplyWriterOptions.plainLinks`); undefined until it starts. */
   #plain: boolean | undefined;
   /** The apps whose Connect card a message of this writer holds, so a card is never shown twice in a turn. */
@@ -323,8 +313,6 @@ export class ReplyWriter {
   #progressEnd: (() => void) | undefined;
   /** Whether the reply being streamed is gated (`ReplyWriterOptions.gated`); undefined until it starts. */
   #gate: boolean | undefined;
-  /** Whether its last short paragraph waits for an offer to be cut from it (`ReplyWriterOptions.holdsOffer`); undefined until it starts. */
-  #offerTail: boolean | undefined;
   /** The response is ending (`end`): the check has ruled, so what is first sent now cannot be taken back. */
   #settling: boolean = false;
   /** The messages of a gated reply that ended and wait for the check to rule: committed when the response ends (`end`), forgotten when it is taken back. */
@@ -506,28 +494,7 @@ export class ReplyWriter {
     finalText: string,
     finished: boolean,
     owed: readonly string[] = [],
-    how: {
-      readonly answer?: boolean;
-      readonly cut?: string;
-      readonly calls?: boolean;
-      readonly tail?: string;
-      /** Lab: the reply is code's failure outcome, and no source is named under it. */
-      readonly noSources?: true;
-    } = {},
-  ): Promise<boolean> {
-    this.#noSources = how.noSources === true;
-    try {
-      return await this.#end(finalText, finished, owed, how);
-    } finally {
-      this.#noSources = false;
-    }
-  }
-
-  async #end(
-    finalText: string,
-    finished: boolean,
-    owed: readonly string[],
-    how: { readonly answer?: boolean; readonly cut?: string; readonly calls?: boolean; readonly tail?: string },
+    how: { readonly answer?: boolean; readonly calls?: boolean; readonly tail?: string } = {},
   ): Promise<boolean> {
     this.#settling = true;
     const decided = await this.#decide(finalText, finished, how.answer, how.calls === true);
@@ -572,7 +539,7 @@ export class ReplyWriter {
     }
     this.#clearText();
     // the flags stay until the last message is committed
-    this.#commit(finished, how.cut, how.tail, how.calls !== true);
+    this.#commit(finished, how.tail, how.calls !== true);
     // A reply that ended right after a full frame has no message that goes on from it.
     this.#carry = undefined;
     // A gated reply's messages wait for this: the check has ruled, and what it let stand is committed, in the order it was written.
@@ -658,7 +625,6 @@ export class ReplyWriter {
     this.#plain = undefined;
     this.#holds = undefined;
     this.#gate = undefined;
-    this.#offerTail = undefined;
     this.#settling = false;
     this.#toldNow = undefined;
     this.#deciding = undefined;
@@ -907,7 +873,7 @@ export class ReplyWriter {
   /** The committed message with the work's own pages named under it when it is the reply's last: the frame's alone, never a delta. */
   #withSources(body: string, closing: boolean): string {
     const pages = this.#options.pagesSeen;
-    return this.#sources() && closing && !this.#noSources && body !== "" && pages !== undefined ? `${body}${sourcesTrailer(this.#cited, pages())}` : body;
+    return this.#sources() && closing && body !== "" && pages !== undefined ? `${body}${sourcesTrailer(this.#cited, pages())}` : body;
   }
 
   /** The start of `linked` that can be sent now: what may yet be a citation or the closing source block of the reply waits. */
@@ -930,24 +896,8 @@ export class ReplyWriter {
    * just came of it); undefined when all of it may go.
    */
   #heldAt(current: Writing, taken: string, added: string): number | undefined {
-    const offer = this.#offerHeldAt(taken + current.unsent);
     // a message the instruction cut may yet leave with nothing waits whole for the commit, which streams what the cut keeps (`#settled`)
-    const echo = this.#echoHeld(current, taken, added) ? 0 : undefined;
-    const holds = [offer, echo].filter((at): at is number => at !== undefined);
-    return holds.length === 0 ? undefined : Math.min(...holds);
-  }
-
-  /**
-   * Where the words of a gated reply stop for now so an optional offer can still be cut from its end (`ReplyWriterOptions.holdsOffer`): the start of its last paragraph, while that
-   * paragraph is short and is not the first (an offer needs words before it). The paragraph shows when another begins, when it outgrows `OFFER_HOLD_CHARS`, or when the reply ends.
-   */
-  #offerHeldAt(all: string): number | undefined {
-    this.#offerTail ??= this.gated() && this.#options.holdsOffer?.() === true;
-    if (!this.#offerTail) {
-      return undefined;
-    }
-    const start = all.lastIndexOf("\n\n");
-    return start > 0 && all.length - start < OFFER_HOLD_CHARS ? start : undefined;
+    return this.#echoHeld(current, taken, added) ? 0 : undefined;
   }
 
   /**
@@ -992,20 +942,17 @@ export class ReplyWriter {
    * Ends the message being written and hands it to the commit chain, without waiting for it. One whose reply was cut off (`finished` false)
    * leaves out the end that may yet have been a command.
    */
-  #commit(finished = true, cut?: string, tail?: string, closing = false): void {
+  #commit(finished = true, tail?: string, closing = false): void {
     const current = this.#current;
     if (current === undefined) {
       return;
     }
     // What the deltas sent is the start of it (`filterTyped` only grows), and the message frame replaces them with the whole.
     const filtered = filterTyped(current.raw, finished, this.#book, current.known);
-    const whole = withoutInstructionEcho(filtered.text, this.#options.instructed?.() ?? false);
-    // The reply's end the host cut (an optional offer: `end`'s `cut`) is not sent or committed, when what is kept is the start of the reply's last message and nothing was
-    // written before it. Words that do not match are left as they are.
-    const clean = cut !== undefined && cut.trim() !== "" && this.#waiting.length === 0 && cut.length < whole.length && whole.startsWith(cut) ? cut : whole;
-    // A line code writes under the reply (`end`'s `tail`: an offer's), after the cut: the message frame carries it with the words, and a reply with no words has none.
+    const clean = withoutInstructionEcho(filtered.text, this.#options.instructed?.() ?? false);
+    // A line code writes under the reply (`end`'s `tail`: an offer's): the message frame carries it with the words, and a reply with no words has none.
     const ending = tail === undefined || tail.trim() === "" || clean.trim() === "" ? clean : `${clean.trimEnd()}\n\n${tail.trim()}`;
-    const settled = this.#settled(current, ending, filtered.commands === 0, whole.trim() === "" && filtered.text.trim() !== "", closing);
+    const settled = this.#settled(current, ending, filtered.commands === 0, clean.trim() === "" && filtered.text.trim() !== "", closing);
     if (settled === undefined) {
       this.#current = undefined;
       return;

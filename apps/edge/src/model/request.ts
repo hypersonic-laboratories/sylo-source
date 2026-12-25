@@ -622,7 +622,7 @@ export const NOTE_MARK = "[A note from the system that runs you, not a message f
 
 /**
  * The notes written after the conversation's last message, when that is the model's reply that ran no command (the nudge after a promise)
- * or a command's result (the wrap-up's note, a task's last-step note): they end the request, right where the model writes next. With
+ * or a command's result (the wrap-up's note): they end the request, right where the model writes next. With
  * nothing after it, a request would end on the reply, which OpenRouter takes as a prefill to carry on, writing more text and calling no
  * tool; and a note folded into the prompt reads far from there, and changes the prompt's cached prefix.
  */

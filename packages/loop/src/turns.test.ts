@@ -43,7 +43,6 @@ import { reportText, type TaskReport, TaskReports } from "./task-report.ts";
 import { type MemoryStore, type ModelCall, memoryStore, outcomesRead, type Scripted, scriptedModel, textOf, usage } from "./testing.ts";
 import {
   FRONT_TURN_KEY,
-  looksAtWorkers,
   MAC_NOTES_KEY,
   type MessageTurnWay,
   NOTICES,
@@ -54,7 +53,6 @@ import {
   STILL_LINE,
   type StarvedReport,
   startsPlainHelper,
-  startsWorker,
   TURN_SILENCE_MS,
   type TurnOutcome,
   type TurnReport,
@@ -3646,18 +3644,7 @@ describe("which commands start a helper that ends the turn", () => {
     expect(startsPlainHelper("sylo task peek")).toBe(false);
     // a call that leaves `sylo` off (`task start ...`) is the same call, which the command line runs
     expect(startsPlainHelper('task start --title "Finding flights" --brief "Direct."')).toBe(true);
-    expect(startsWorker('task start --browser --title "Signing in" --brief "Sign in."')).toBe(true);
     expect(startsPlainHelper("tasks start --title x")).toBe(false);
-    // A worker that does a job, plain or in a browser, is one the chat turn may be told about; a browser opened for the person is theirs.
-    expect(startsWorker('sylo task start --browser --title "Signing in" --brief "Sign in."')).toBe(true);
-    expect(startsWorker('sylo task start --title "Finding flights" --brief "Direct."')).toBe(true);
-    expect(startsWorker('sylo task start --open --title "Your browser"')).toBe(false);
-    expect(startsWorker("sylo task peek")).toBe(false);
-    // A look at how the workers are going, which the started note says there is no need for.
-    expect(looksAtWorkers("sylo task peek")).toBe(true);
-    expect(looksAtWorkers("sylo task peek --id 0be034b8")).toBe(true);
-    expect(looksAtWorkers("sylo task peeked")).toBe(false);
-    expect(looksAtWorkers('sylo task steer --id 0be034b8 --text "Go to the other site."')).toBe(false);
   });
 });
 
@@ -4545,42 +4532,6 @@ describe("a turn reads the side chats only in the main chat (TurnsHost.sideChats
   });
 });
 
-describe("a lab turn's closing reply loses an optional offer it ends on (TurnsHost.offerEnds)", () => {
-  const eggs = 'sylo mac notes-add --text "eggs"';
-  const Offer = "Want me to add anything else?";
-  const Reply = `Added eggs to your notes. ${Offer}`;
-  async function lab(way: MessageTurnWay | "loop", extra: Partial<TurnsHost<Clock>>) {
-    const model = scriptedModel([{ commands: [eggs] }, { text: [Reply] }, { text: ["Fine."] }]);
-    const sylo = host(
-      model.streamFn,
-      way === "loop" ? undefined : LOOP_TURNS_OPTIONS.limits,
-      memoryStore(),
-      undefined,
-      extra,
-      way === "loop" ? undefined : way,
-    );
-    await sylo.send("Add eggs to my notes");
-    await sylo.release();
-    await sylo.ended(1);
-    return { sylo, model };
-  }
-
-  test("G1: it is passed only with the lab hold and a host that has it: the default way and a host without the call write the reply as the model did", async () => {
-    let calls = 0;
-    const offerEnds = (): Promise<boolean> => {
-      calls += 1;
-      return Promise.resolve(true);
-    };
-    const plain = await lab("loop", { claimed: () => Promise.resolve(false), offerEnds });
-    expect(plain.sylo.committed()).toEqual([Reply]);
-    const noReplyChecks = await lab({} satisfies MessageTurnWay, { claimed: () => Promise.resolve(false), offerEnds });
-    expect(noReplyChecks.sylo.committed()).toEqual([Reply]);
-    const noCall = await lab(LOOP_TURNS_OPTIONS.message ?? {}, { claimed: () => Promise.resolve(false) });
-    expect(noCall.sylo.committed()).toEqual([Reply]);
-    expect(calls).toBe(0);
-  });
-});
-
 describe("what a provider's cache reads: the prompt and the history stay the same bytes from one turn to the next", () => {
   const minute = 60_000;
 
@@ -4981,24 +4932,7 @@ describe("what a provider's cache reads: the prompt and the history stay the sam
 
 describe("a chat turn that runs long, in lab", () => {
   const labTurns = LOOP_TURNS_OPTIONS;
-  // No mode sets the wait or hand-off notes now: the way below carries them as a mode still could, and lab's own way is shown to carry none.
-  const wait = { afterMs: 15_000, note: "They have been waiting a while: finish now or start a task." };
-  const handedOff = "The task has that job now: tell them in one line.";
-  const way = {
-    ...labTurns.message,
-    waitNote: wait,
-    handedOffNote: handedOff,
-    workerStartedNote: "The task has that job.",
-    workerStartedUntoldNote: "The task has that job: tell them.",
-  };
-  /** How many system messages in a model call say `note`. */
-  const told = (call: ModelCall | undefined, note: string | undefined): number =>
-    call?.messages.filter((message) => message.role === "system" && message.content === note).length ?? 0;
-  const toldIn = (model: ReturnType<typeof scriptedModel>, note: string | undefined): number[] => model.calls.map((call) => told(call, note));
-
-  test("lab's own way tells a long turn nothing: no wait note, no hand-off note, and the turn goes on until it is done", async () => {
-    expect(labTurns.message ?? {}).not.toHaveProperty("waitNote");
-    expect(labTurns.message ?? {}).not.toHaveProperty("workerStartedNote");
+  test("lab's own way tells a long turn nothing, and the turn goes on until it is done", async () => {
     const [first, second] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
     const model = scriptedModel([
       { commands: ["sylo time now"], hold: first.promise },
@@ -5021,33 +4955,6 @@ describe("a chat turn that runs long, in lab", () => {
       .join("\n");
     expect(systemText).not.toMatch(/waiting a while|waited a minute|has that job now/iu);
     expect(sylo.committed()).toEqual(["Done."]);
-  });
-
-  test("tells a turn that finishes in time nothing, however many steps it takes", async () => {
-    const gate = Promise.withResolvers<void>();
-    const model = scriptedModel([{ commands: ["sylo time now"], hold: gate.promise }, { commands: ["sylo time now"] }, { text: ["It is noon."] }]);
-    const sylo = host(model.streamFn, labTurns.limits, undefined, undefined, {}, way);
-    await sylo.send("What time is it?");
-    await sylo.release();
-    await expect.poll(() => model.calls.length).toBe(1);
-    sylo.tick(6000);
-    gate.resolve();
-    await sylo.ended(1);
-    expect(toldIn(model, wait.note)).toEqual([0, 0, 0]);
-    expect(sylo.committed()).toEqual(["It is noon."]);
-  });
-
-  test("is not told in the default's chat turn, which has the 20 s hand-off of its own", async () => {
-    const gate = Promise.withResolvers<void>();
-    const model = scriptedModel([{ commands: ["sylo time now"], hold: gate.promise }, { text: ["Done."] }]);
-    const sylo = host(model.streamFn);
-    await sylo.send("What time is it?");
-    await sylo.release();
-    await expect.poll(() => model.calls.length).toBe(1);
-    sylo.tick(25_000);
-    gate.resolve();
-    await sylo.ended(1);
-    expect(toldIn(model, wait.note)).toEqual([0, 0]);
   });
 });
 
@@ -5556,7 +5463,7 @@ describe("a lab chat turn's reply is read by no check and stands as the model wr
   async function lab(script: readonly Scripted[]) {
     const model = scriptedModel(script);
     const spy = (): ((...args: unknown[]) => Promise<boolean>) => vi.fn((..._args: unknown[]) => Promise.resolve(true));
-    const asks = { claimed: spy(), doing: spy(), standing: spy(), offerEnds: spy() };
+    const asks = { claimed: spy(), doing: spy(), standing: spy() };
     const sylo = host(
       model.streamFn,
       labTurns.limits,

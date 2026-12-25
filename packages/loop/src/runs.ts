@@ -103,7 +103,6 @@ import { type HubAppState, hubAppsState } from "./hub-apps-state.ts";
 import { readingMasked } from "./masked-reads.ts";
 import { limitNotice, noticeEnd, REPLY_TOO_LONG_TEXT, WRITTEN_UP_TEXT } from "./notice-end.ts";
 import { noticeWordsFor } from "./notice-words.ts";
-import type { OfferEndAsk } from "./offer-end.ts";
 import { onFileLine } from "./on-file.ts";
 import { chatWords, recordedWords, recordOf, tapOnOutside } from "./person-record.ts";
 import { holdsAnyPicks } from "./picks-owed.ts";
@@ -245,11 +244,6 @@ export interface RunsHost<C> {
     runId: string,
     browser: boolean,
   ): ((reply: string, ledger: readonly string[], signal: AbortSignal, others?: readonly string[]) => Promise<boolean | "denied">) | undefined;
-  /**
-   * One call of the turn's own model, booked as `runId`'s, that says whether every question a task's closing reply ends on is an optional offer (`offer-end.ts`), once the task
-   * acted and its reply came whole. Asked under `OFFER_END_ASK_MS`; `cancel` is given the call's abort. Absent: no reply is cut.
-   */
-  offerEnds?(runId: string, browser: boolean, ask: OfferEndAsk, cancel: (abort: () => void) => void): Promise<boolean>;
   /** Passed by the edge and read by nothing: the goal check is gone (left optional until the sweep deletes the three hooks). */
   goalCheck?(runId: string, browser: boolean): ((request: GoalRequest, signal: AbortSignal) => Promise<GoalVerdictRead | undefined>) | undefined;
   goalChecked?(report: GoalReport): void;
@@ -754,8 +748,6 @@ export interface RunsOptions {
    * names 0: it skips a firing while one runs). The person's own Sylo never passes it, so the queue's guard (`MAX_QUEUED_RUNS`) is the only limit there.
    */
   readonly maxWaiting?: number | (() => number);
-  /** The tasks as the conversation's prompt lists them also say when each started and the asks it carries (`PromptInput.ledger`). */
-  readonly ledger?: boolean;
   /** How many browser tasks work in the browser at once, each in a window of its own (the commands spec, rule 82); the rest wait. */
   readonly browserSlots?: number | (() => number);
   /** How long an opened browser stays open with nobody watching or driving it (the commands spec, rule 101). */
@@ -1382,7 +1374,6 @@ export class Runs<C> {
   readonly #watches = new Map<string, BrowserWatch>();
   readonly #maxRuns: () => number;
   readonly #maxWaiting: () => number;
-  readonly #ledger: boolean;
   readonly #browserSlots: () => number;
   /** A browser task is about to take the box from an opened browser it closes: that one's box stays up for it. */
   #boxWanted: boolean = false;
@@ -1477,7 +1468,6 @@ export class Runs<C> {
     this.#watchTimes = options.watch ?? WATCH_TIMES;
     this.#maxRuns = countOf(options.maxRuns, MAX_RUNS);
     this.#maxWaiting = countOf(options.maxWaiting, MAX_QUEUED_RUNS);
-    this.#ledger = options.ledger === true;
     this.#browserSlots = countOf(options.browserSlots, BROWSER_SLOTS);
     this.#openIdleMs = options.openIdleMs ?? OPEN_IDLE_MS;
     this.#lockSlowMs = lockLimit(options.lockSlowMs, LOCK_SLOW_MS);
@@ -1947,8 +1937,6 @@ export class Runs<C> {
           ...lastStep(live.run),
           ...(live.open === true ? { open: true } : {}),
           ...browserOf(live),
-          // A ledger quotes the brief only of a task whose brief is the person's own: one that read or carried outside content keeps to its title.
-          ...(this.#ledger ? ledgerOf(live) : {}),
         };
       });
   }
@@ -7579,15 +7567,6 @@ function waitsForOf(live: Live): { readonly waitsFor: "tap" | "mac" | "you" } | 
     return { waitsFor: "tap" };
   }
   return live.hostWait === undefined ? {} : { waitsFor: "mac" };
-}
-
-/**
- * What a ledger adds to a task in the prompt: when it started and, only if the brief is the person's own, the brief. A task that read or carried
- * outside content keeps to its title there, so words from outside never reach the conversation's prompt through it.
- */
-function ledgerOf(live: Live): { readonly startedAt: number; readonly brief?: string } {
-  const brief = live.ownBrief === true ? live.run.brief : undefined;
-  return { startedAt: live.run.startedAt, ...(brief === undefined ? {} : { brief }) };
 }
 
 /** What the run last did, for the list of tasks going: its newest step that is not words that reached it. */

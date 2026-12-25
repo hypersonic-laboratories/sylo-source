@@ -472,8 +472,6 @@ interface CallRow {
   provider?: string;
   /** The first chunks of text as `[ms from the turn's start, characters so far]`: how the endpoint paces its first words. */
   firstText?: [number, number][];
-  /** The call's request carries the refusal of a command the plan said the question needs none of (`QUESTION_NO_LOOKUP`): the model asked for one first. */
-  refused?: true;
 }
 
 /** Reads a call's streamed body off a clone and records what it held and when each part first arrived (`CallRow`). Never throws. */
@@ -761,9 +759,6 @@ async function main(): Promise<void> {
           at: Date.now() - turnStart.at,
         };
         calls.push(call);
-        if (body.includes("this question needs no command")) {
-          call.refused = true;
-        }
         if (lag > 0) {
           // a slow provider: each model call answers this much later, so a turn runs past the silence line's 10 s as a busy one does
           await settle(lag);

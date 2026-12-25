@@ -2502,7 +2502,7 @@ describe("an act the intake plan carries is done before the turn's model runs", 
 });
 
 // Owner-4 F3: "Search from Oakland instead" while a task searches. The plan steers the task and leaves an item to the turn's model (so its first line is only a live step), and the turn's reply
-// loses its call: the person read "That isn't done" 20 s before the task's result. A turn whose plan steered a task says the plan's own first line, once (`MessageTurnWay.steeredTurn`, lab's).
+// loses its call: the person read "That isn't done" 20 s before the task's result. A turn whose plan steered a task says the plan's own first line, once.
 describe("a turn whose intake plan steered a task that is going", () => {
   test("a plan that steered nothing (its steer was demoted to a question) keeps 'That isn't done' for a lost call", async () => {
     const model = pair([{ text: planText("On it.", [{ words: "use United instead", route: "answer" }]) }], [{ text: [], lost: "typed" }]);

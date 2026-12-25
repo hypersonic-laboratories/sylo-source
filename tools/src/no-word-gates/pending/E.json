@@ -36,17 +36,7 @@
   },
   {
     "file": "packages/loop/src/agent-run.ts",
-    "symbol": "PiRun.did",
-    "why": "meaning read by code; the slice replaces it with the model's reading"
-  },
-  {
-    "file": "packages/loop/src/agent-run.ts",
     "symbol": "PiRun.found",
-    "why": "meaning read by code; the slice replaces it with the model's reading"
-  },
-  {
-    "file": "packages/loop/src/agent-run.ts",
-    "symbol": "PiRun.last",
     "why": "meaning read by code; the slice replaces it with the model's reading"
   },
   {
@@ -282,11 +272,6 @@
   {
     "file": "packages/loop/src/claimed.ts",
     "symbol": "SESSION_READ",
-    "why": "meaning read by code; the slice replaces it with the model's reading"
-  },
-  {
-    "file": "packages/loop/src/claimed.ts",
-    "symbol": "SESSION_READ_COMMAND",
     "why": "meaning read by code; the slice replaces it with the model's reading"
   },
   {

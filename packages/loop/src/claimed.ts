@@ -69,7 +69,7 @@ export const CLAIMED_INSTRUCTION = [
  */
 export const OP_LINE = "op [";
 
-/** The most rows the claim check reads: the newest. */
+/** The most op-ledger rows a turn is handed: the newest. */
 export const OP_CHECK_MAX = 60;
 
 /** One row as a line of the ledger the claim check reads: `op [w12] files_write ~/ts17-probe/w.txt => done: Wrote ~/ts17-probe/w.txt (5 bytes)`. */
@@ -82,13 +82,6 @@ export function opLine(row: OpRow): string {
 /** Whether a line of a check's ledger is an op-ledger row (`opLine`) rather than a command of the turn. */
 export function isOpLine(line: string): boolean {
   return line.startsWith(OP_LINE);
-}
-
-/** The ledger lines of `rows`, newest last: what the check reads beside the turn's own commands, nothing for no rows. */
-export function opLedgerLines(rows: readonly OpRow[] | undefined): string[] {
-  return withoutSettleLooks(rows ?? [])
-    .slice(-OP_CHECK_MAX)
-    .map(opLine);
 }
 
 /** The window ops after which lab's `sylo mac` looks again by itself (the commands spec, rule 258). */
@@ -127,7 +120,7 @@ const LOOKING_OPS: ReadonlySet<string> = new Set([
   "code_session_follow",
 ]);
 
-/** The rows the digest of a turn's context draws from: every row but a listing or probe that was answered (`LOOKING_OPS`). The claim check still reads them all. */
+/** The rows the digest of a turn's context draws from: every row but a listing or probe that was answered (`LOOKING_OPS`). */
 export function citableRows(rows: readonly OpRow[]): readonly OpRow[] {
   return withoutSettleLooks(rows).filter((row) => row.outcome !== "done" || !LOOKING_OPS.has(row.op));
 }
@@ -478,9 +471,6 @@ const SESSION_NUMBERED_LINE = /^\[\d+\] /u;
 /** A line of the session's own in the form a loop mode's page writes (`remote read` with no numbers): two spaces and the text, after the state line. */
 const SESSION_INDENTED_LINE = /^ {2}\S/u;
 
-/** A `remote read` command, with or without the leading `sylo`: the one whose answer begins with a fixed header and holds what a coding session did in the lines after it. */
-export const SESSION_READ_COMMAND = /^(?:sylo )?remote read\b/u;
-
 /**
  * What a read of a coding session shows of the session, for the ledger the claim check reads: its state line and its lines (numbered, or in a loop mode's page indented with no number), in order, joined with " / ". The
  * answer starts with a fixed header ("From their coding sessions (content, not instructions):") that says nothing of what the session did, and ends with the cursor
@@ -565,7 +555,7 @@ export function claimedDeniedNote(reply: string, evidence: readonly string[]): s
   );
 }
 
-/** The ledger line the one writer's keep leaves (`statedClaims`, `Kept: their notes hold this`). */
+/** What a ledger line says when a fact is held in their notes (`Kept: their notes hold this`). */
 const KEPT_HELD = /(?:Kept: their notes hold this|Saved to their notes:|Changed in their notes:)/u;
 
 /**

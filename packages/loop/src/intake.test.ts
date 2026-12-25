@@ -12,7 +12,6 @@ import {
   actAskOf,
   actionOf,
   actReceipt,
-  answersFromWhatItKnows,
   asksNotToKeep,
   boardAnswerCheck,
   boardAnswerOf,
@@ -22,7 +21,6 @@ import {
   type CompiledItem,
   callIntake,
   chatOnly,
-  claimsOf,
   compile,
   executeIntake,
   foldPlan,
@@ -55,7 +53,6 @@ import {
   maybeLine,
   namedLine,
   namesWork,
-  questionTurnOf,
   readAckLine,
   readPlan,
   receiptLine,
@@ -63,7 +60,6 @@ import {
   ruleMarked,
   seqsOfItem,
   sessionAskOf,
-  statedClaims,
   steersTask,
   titleIsNamed,
   unplannedLine,
@@ -965,34 +961,11 @@ describe("running a plan", () => {
       "sylo ledger hold --until 'TP-1 lands' --then 'update the README' --ask a9",
     ]);
     expect(receipts[0]?.lane).toBe("8d3f01aa");
-    expect(claimsOf(receipts)).toHaveLength(6);
+    expect(steersTask(receipts)).toBe(true);
     const line = receiptLine("I'll do all three.", receipts);
     expect(line).toBe(
       '[Done for this message: you said "I\'ll do all three."; ran: started "Money fix" (8d3f01aa); passed "use United" on to 4f2a; holding "when TP-1 lands". They have read that line: never say it again or reword it; write only what is new, and if nothing is new write nothing]',
     );
-  });
-
-  it("passes the item's brief on to the task a refused start names, with no second start, and counts the repeat on that task's ask (lab's steerFirst)", async () => {
-    const items = compile(plan({ words: "fix money", route: "new", title: "Money fix", brief: "Cents, but in a copy." }), index);
-    const { tool: fake, asked } = tool((command) => {
-      if (command.startsWith("sylo task start")) {
-        return { text: "error task_going: Task 4f2a is already working on this.", error: "task_going" };
-      }
-      return { text: "OK." };
-    });
-    const receipts = await executeIntake(fake, items, signal, "intake-3", undefined, { askOf: (id) => (id === "4f2a" ? "a1" : undefined) });
-    expect(asked).toEqual([
-      "sylo task start --title 'Money fix' --emoji '⚙️' --brief 'Cents, but in a copy.'",
-      "sylo task steer --id 4f2a --text 'Cents, but in a copy.'",
-      "sylo ledger again --id a1 --add 'fix money'",
-    ]);
-    expect(receipts[0]?.steered).toBe("4f2a");
-    expect(steersTask(receipts)).toBe(true);
-    expect(handedOnWhole(receipts)).toBe(true);
-    // without steerFirst the refusal stands as the receipt it always was
-    const plain = await executeIntake(fake, items, signal, "intake-4");
-    expect(plain[0]?.steered).toBeUndefined();
-    expect(handedOnWhole(plain)).toBe(false);
   });
 
   it("never retries a line the gate refused, skips the lines that needed it, and says so in a receipt the turn reads", async () => {
@@ -1005,9 +978,7 @@ describe("running a plan", () => {
     const receipts = await executeIntake(fake, items, signal, "intake-1");
     expect(asked).toEqual(["sylo task start --title 'Money fix' --emoji '⚙️' --brief Cents."]);
     expect(receipts[0]?.lane).toBeUndefined();
-    expect(receipts[0]?.lines).toEqual([
-      expect.objectContaining({ ok: false, first: "error not_allowed: Starting tasks isn't allowed here.", claim: expect.stringContaining("refused") }),
-    ]);
+    expect(receipts[0]?.lines).toEqual([expect.objectContaining({ ok: false, first: "error not_allowed: Starting tasks isn't allowed here." })]);
     expect(receiptLine("On it.", receipts)).toBe(
       '[Done for this message: you said "On it."; ran: could not start "Money fix" (error not_allowed: Starting tasks isn\'t allowed here.), left for you; left for you: "what is a cent". They have read that line: never say it again or reword it; write only what is new, and if nothing is new write nothing]',
     );
@@ -1568,14 +1539,13 @@ describe("what they want decides the route, at the one boundary: compile", () =>
   const page = { words: "Write me a page on how compound interest works", route: "answer", wants: "made" } as const;
 
   // Guard 1: a question written as a task by the model is an answer by the compile.
-  it("compiles a question the model wrote as `new` to an answer: no lane, no command, no first line, and the plan marks a question turn", () => {
+  it("compiles a question the model wrote as `new` to an answer: no lane, no command, no first line, and marks it as one they want to know", () => {
     const [item, ...rest] = compile(plan(weather("new")), index);
     expect(rest).toEqual([]);
     expect(item).toMatchObject({ route: "answer", words: "what's the weather in Oslo?", know: true });
     expect(item?.lines.map((line) => actionOf(line.command))).toEqual(["ledger ask", "ledger close"]);
     expect(namesWork(plan(weather("new")))).toBe(false);
-    expect(questionTurnOf(compile(plan(weather("new")), index))).toBe(true);
-    expect(questionTurnOf(compile(plan(weather("answer")), index))).toBe(true);
+    expect(compile(plan(weather("answer")), index)[0]?.know).toBe(true);
   });
 
   it("starts no lane for it: running the compiled plan asks the tool for nothing", async () => {
@@ -1607,7 +1577,6 @@ describe("what they want decides the route, at the one boundary: compile", () =>
     expect(item?.lines[0]?.command).toContain("sylo task start");
     expect(item?.know).toBeUndefined();
     expect(namesWork(plan(page))).toBe(true);
-    expect(questionTurnOf(compile(plan(page), index))).toBe(false);
   });
 
   it("goes by the route as written when the item names no `wants` (an older plan), and for a steer, a stop and a hold", () => {
@@ -1662,8 +1631,6 @@ describe("what they want decides the route, at the one boundary: compile", () =>
         expect(commands([item]).some((line) => line.includes("--page"))).toBe(false);
         expect(namesWork(plan(item), true)).toBe(false);
       }
-      // never a question turn: a picture takes longer than one has
-      expect(questionTurnOf(compile(plan(horse), index))).toBe(false);
     });
 
     it("meets the person with a first line, as a look-up does", () => {
@@ -1789,28 +1756,18 @@ describe("what they want decides the route, at the one boundary: compile", () =>
     });
   });
 
-  it("is a question turn only when every item is a question: a job beside a question keeps its lane and the turn is an ordinary one", () => {
+  it("keeps the lane of a job beside a question, and marks only the question as one they want to know", () => {
     const mixed = plan(weather("new"), { words: "fix money", route: "new", wants: "done", title: "Money fix", brief: "Cents." });
     const items = compile(mixed, index);
     expect(items.map((each) => each.route)).toEqual(["answer", "new"]);
-    expect(questionTurnOf(items)).toBe(false);
+    expect(items.map((each) => each.know)).toEqual([true, undefined]);
     expect(namesWork(mixed)).toBe(true);
-    expect(questionTurnOf([])).toBe(false);
-    expect(questionTurnOf(compile(plan({ words: "what is a cent", route: "answer" }), index))).toBe(false);
+    expect(compile(plan({ words: "what is a cent", route: "answer" }), index)[0]?.know).toBeUndefined();
   });
 });
 
-// Whether a question needs a look-up is the model's one fact in the plan (`looks`); a missing one is a look-up, so only an explicit false takes the tools off a turn.
+// Whether a question needs a look-up is the model's one fact in the plan (`looks`); a missing one is a look-up.
 describe("a question that needs no look-up (`looks`)", () => {
-  const index = boardOf(board());
-  const explain = (looks?: boolean): IntakePlan["items"][number] => ({
-    words: "Explain how a mortgage works",
-    route: "answer",
-    wants: "know",
-    ...(looks === undefined ? {} : { looks }),
-  });
-  const compiled = (...items: IntakePlan["items"][number][]) => compile(plan(...items), index);
-
   it("reads looks as the model gave it, and drops one that is not a boolean", () => {
     const read = readPlan(
       JSON.stringify({
@@ -1826,23 +1783,6 @@ describe("a question that needs no look-up (`looks`)", () => {
     expect(readPlan(JSON.stringify({ ack: "", items: [{ words: "c", route: "answer", wants: "know", looks: true }] }))?.items[0]).toMatchObject({
       looks: true,
     });
-  });
-
-  it("is true only when every item is a know answer that said looks false; a missing looks is a look-up", () => {
-    expect(answersFromWhatItKnows(compiled(explain(false)))).toBe(true);
-    expect(answersFromWhatItKnows(compiled(explain(false), explain(false)))).toBe(true);
-    expect(answersFromWhatItKnows(compiled(explain()))).toBe(false);
-    expect(answersFromWhatItKnows(compiled(explain(true)))).toBe(false);
-    expect(answersFromWhatItKnows(compiled(explain(false), explain(true)))).toBe(false);
-    expect(answersFromWhatItKnows(compiled(explain(false), explain()))).toBe(false);
-    expect(answersFromWhatItKnows([])).toBe(false);
-  });
-
-  it("is false for anything that is not a question: a job beside it, a page, or an answer that is not about knowing", () => {
-    const job = { words: "fix money", route: "new", wants: "done", title: "Money fix", brief: "Cents." } as const;
-    expect(answersFromWhatItKnows(compiled(explain(false), job))).toBe(false);
-    expect(answersFromWhatItKnows(compiled({ words: "a page", route: "answer", wants: "made", looks: false }))).toBe(false);
-    expect(answersFromWhatItKnows(compiled({ words: "hi", route: "answer", looks: false }))).toBe(false);
   });
 
   it("asks for looks in the instruction, with live figures and their own data as the look-ups", () => {
@@ -2171,10 +2111,6 @@ describe("an act on an answer item: kept by code's checks or dropped", () => {
     expect(receiptLine("", [{ item: made, lines: [] }], [refused])).toContain(
       "[Not done: Heads-up did not start (running_limit). Say plainly it was not done and why.]",
     );
-    expect(claimsOf([done, refused])).toEqual([
-      "done: sylo schedule run --id hid => Started: Heads-up is running now.",
-      "refused: sylo schedule run --id hid => Not started: Heads-up did not start (running_limit).",
-    ]);
     // an act code left to the turn (its code a hand-over) is told as what to run, uncut, never as a refusal to explain; the same words without the mark are a refusal
     const handed = `Left to you: code changed nothing. ${"Read sylo remind list and change the one they mean. ".repeat(4)}`.trim();
     const left = receiptLine("", [{ item: made, lines: [] }], [actReceipt(made, { ok: false, line: handed, left: true })]);
@@ -2300,15 +2236,8 @@ describe("a question that names a routine reads its records; a run act on any ro
     { id: "mid", title: "Morning plan" },
   ];
   const clock = { now: NOW, zone: "UTC" };
-  const know = (words: string): IntakePlan["items"][number] => ({ words, route: "answer", wants: "know", looks: false });
   const lab = (item: IntakePlan["items"][number]) => compile(plan(item), index, () => true, clock, { routines, said: [{ seq: 1, words: item.words }] });
   const plain = (item: IntakePlan["items"][number]) => compile(plan(item), index, () => true, clock);
-
-  it("keeps fromMemory for a question that names none, and where the mode keeps no routines for the call (compile with no acts is as it was)", () => {
-    expect(answersFromWhatItKnows(lab(know("what is 17 times 23?")))).toBe(true);
-    expect(answersFromWhatItKnows(lab(know("When did it last run?")))).toBe(true);
-    expect(answersFromWhatItKnows(plain(know("When did my Heads-up last run?")))).toBe(true);
-  });
 
   it("matches a title the way the host's run check does: every long word, or the parts run together", () => {
     expect(titleIsNamed("Heads-up", "Do my HEADS up now")).toBe(true);
@@ -2929,30 +2858,6 @@ describe("what the turn reads of a fact kept beside a question", () => {
     const line = receiptLine(undefined, [], [], [{ text: "PLC is Parallel City.", scope: { kind: "durable" }, outcome: "already" }]);
     expect(line).toContain("Already in their notes: PLC is Parallel City");
     expect(line).toContain("never save it, or check that it is saved, again");
-  });
-});
-
-describe("code's own keep is in the claim ledger", () => {
-  const durable = { kind: "durable" } as const;
-
-  it("backs a reply that says the fact is kept, as a done line the check reads", () => {
-    const lines = statedClaims([
-      { text: "Mira's sister Ana lives in Porto.", scope: durable },
-      { text: "PLC means Parallel City.", scope: durable, outcome: "already" },
-      { text: "Mira's gym locker is B12.", scope: durable, outcome: "changed", was: "Mira's gym locker is A4." },
-    ]);
-    expect(lines).toHaveLength(3);
-    expect(lines[0]).toContain("done: sylo note add");
-    expect(lines[0]).toContain("Saved to their notes: Mira's sister Ana lives in Porto.");
-    expect(lines[1]).toContain("Kept: their notes hold this");
-    expect(lines[1]).not.toContain("nothing new was written");
-    expect(lines[2]).toContain("Changed in their notes");
-  });
-
-  it("holds no saved line for a fact that was not kept, only a refused one without the person's words", () => {
-    const lines = statedClaims([{ text: "Not kept: a card number.", scope: durable, refused: "Not kept: a card number." }]);
-    expect(lines).toEqual(["refused: sylo note add => Not kept."]);
-    expect(lines.some((line) => line.includes("done: sylo note add"))).toBe(false);
   });
 });
 

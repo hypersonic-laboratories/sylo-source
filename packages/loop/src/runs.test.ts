@@ -2033,12 +2033,10 @@ describe("steering a run", () => {
       expect(seen).toEqual([{ id: "", title: "", waiting: false, elsewhere: true }]);
       expect(JSON.stringify(seen)).not.toMatch(/knee|CASPIAN|id1/u);
     }
-    // What a main-chat turn is handed, rendered: the prompt's list says a count and no word of the task, in either list mode.
-    for (const ledger of [false, true]) {
-      const listed = promptParts({ index: "", now: NOW, ledger, tasks: sylo.runs.tasks(undefined) }).find((part) => part.name === "tasks")?.text ?? "";
-      expect(listed).toContain("1 task is going in other chats; what it is stays in those chats.");
-      expect(listed).not.toMatch(/knee|CASPIAN|id1|Find a/u);
-    }
+    // What a main-chat turn is handed, rendered: the prompt's list says a count and no word of the task.
+    const listed = promptParts({ index: "", now: NOW, tasks: sylo.runs.tasks(undefined) }).find((part) => part.name === "tasks")?.text ?? "";
+    expect(listed).toContain("1 task is going in other chats; what it is stays in those chats.");
+    expect(listed).not.toMatch(/knee|CASPIAN|id1|Find a/u);
     // Its own chat reads it whole; the reader-less account view is unchanged.
     expect(sylo.runs.tasks("side-1")).toEqual([expect.objectContaining({ id: "id1", title: canary })]);
     expect(sylo.runs.tasks("side-1")[0]?.elsewhere).toBeUndefined();
@@ -4928,20 +4926,6 @@ describe("a task reports to the conversation (the commands spec, rule 82)", () =
     expect(checkpoint).toBeUndefined();
   });
 
-  test("a ledger carries the brief of a task whose brief is the person's own, and only the title of one that read outside content", async () => {
-    const own = host(scriptedModel([]), { ledger: true });
-    await own.runs.conversation({ source: () => LEGACY_SOURCE, ownersTurn: () => true, readOutside: () => false }).start(FLIGHTS, SIGNAL, undefined);
-    expect(own.runs.allTasks()).toMatchObject([{ title: FLIGHTS.title, brief: FLIGHTS.brief }]);
-    const outside = host(scriptedModel([]), { ledger: true });
-    await outside.runs.conversation({ source: () => LEGACY_SOURCE, ownersTurn: () => true, readOutside: () => true }).start(FLIGHTS, SIGNAL, undefined);
-    const [listed] = outside.runs.allTasks();
-    expect(listed).toMatchObject({ title: FLIGHTS.title });
-    expect(listed).not.toHaveProperty("brief");
-    const plain = host(scriptedModel([]));
-    await plain.runs.conversation({ source: () => LEGACY_SOURCE, ownersTurn: () => true, readOutside: () => false }).start(FLIGHTS, SIGNAL, undefined);
-    expect(plain.runs.allTasks()[0]).not.toHaveProperty("brief");
-  });
-
   test("their words are kept sealed in the task's checkpoint, so a restart hands the task the same words", async () => {
     const words = "Find me flights to Lisbon.";
     const store = memoryStore();
@@ -5419,10 +5403,6 @@ describe("a lab task's closing reply is read by no check and ends the task", () 
       asked.push("claimed");
       return async () => true;
     },
-    offerEnds: async () => {
-      asked.push("offerEnds");
-      return true;
-    },
     goalCheck: () => {
       asked.push("goalCheck");
       return async () => undefined;
@@ -5430,7 +5410,7 @@ describe("a lab task's closing reply is read by no check and ends the task", () 
   });
   const labWay: RunsOptions = {};
 
-  test("it ends on its first closing reply, as written, with no claim, offer or goal ask and one model call per step", async () => {
+  test("it ends on its first closing reply, as written, with no claim or goal ask and one model call per step", async () => {
     const asked: string[] = [];
     const model = scriptedModel([{ commands: ['sylo note add --text "Lisbon"'] }, { text: [Reply] }, { text: ["never reached"] }]);
     const sylo = host(model, labWay, undefined, undefined, undefined, false, spied(asked));

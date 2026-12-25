@@ -1,4 +1,4 @@
-// Core memory's part of the prompt: who carries it, where it sits, what opens it, and that it keeps to its own rail without taking room from the ledger. Pure.
+// Core memory's part of the prompt: who carries it, where it sits, what opens it, and that it keeps to its own rail. Pure.
 
 import { estimateTokens } from "@sylo/protocol/tokens";
 import { describe, expect, it } from "vitest";
@@ -48,17 +48,5 @@ describe("core memory in the prompt", () => {
   it("cuts what was handed over past the rail, so nothing a host fills it with can move the prompt further", () => {
     const part = partOf({ ...LAB, slots: { core: "9".repeat(20_000) } });
     expect(estimateTokens(`\n\n${part?.text}`)).toBeLessThanOrEqual(CORE_MEMORY_SLOT_TOKENS);
-  });
-
-  it("takes no room from the ledger: the tasks listed are the same with core memory full or empty", () => {
-    const tasks = Array.from({ length: 8 }, (_unused, at) => ({
-      id: `${at}`.padStart(8, "a"),
-      title: `Task ${at} ${"word ".repeat(30)}`,
-      waiting: false,
-      startedAt: 0,
-      asks: ["x".repeat(200)],
-    }));
-    const ledger = (core: string) => promptParts({ ...LAB, tasks, ledger: true, slots: { core } }).at(-1)?.text;
-    expect(ledger("9".repeat(20_000))).toBe(ledger(""));
   });
 });

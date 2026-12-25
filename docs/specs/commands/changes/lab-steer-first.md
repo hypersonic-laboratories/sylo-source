@@ -2,6 +2,7 @@
 
 - **PR:** the pull request that adds this file
 - **Rules:** no new rule number, action, flag or wire member, no capability and no client protocol minor; adds the error code `task_going` to `sylo task start`'s answers in lab only. Lab only: the default mode and production are unchanged.
+- **Superseded in part:** the start door, its `task_going` refusal and the pass-on of a refused start were removed by `lab-no-clocks`, and their code since deleted
 
 **Why.** A follow-up that named a running task by its card's title started a second task and left the running one unsteered. The intake call read the board, which names a task filed under an ask by its id alone, so nothing it read said which task a message was about.
 

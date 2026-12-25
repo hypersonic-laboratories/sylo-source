@@ -2,7 +2,6 @@
 // sensitive fact must not reach, rule 372) that reads the reply a message turn ended on and says whether it promises to keep watching or check
 // back, or, for a turn that ran no command, whether it says work is under way, or, for any turn, whether it tells of a change its commands do not show.
 import { type ClaimedBatch, claimedRequest, readClaimed, readClaimedVerdict } from "@sylo/loop/claimed";
-import { type OfferEndAsk, offerEndRequest, readOfferEnd } from "@sylo/loop/offer-end";
 import { doingRequest, readDoing, readStanding, standingRequest } from "@sylo/loop/standing";
 import type { LabelModel } from "./note-labels.ts";
 
@@ -24,16 +23,6 @@ export async function askDoing(model: LabelModel, reply: string, signal?: AbortS
   const { system, user, maxTokens } = doingRequest(reply, running);
   const answer = await model({ system, user, maxTokens, ...(signal === undefined ? {} : { signal }) });
   return answer.text !== undefined && readDoing(answer.text);
-}
-
-/**
- * Whether every question the end of a turn's closing reply holds is an optional offer (`offerEndRequest`). A call that fails or is cut off, or an answer that is not
- * exactly `{"optional":true}`, is a no: the reply then stands as the model wrote it.
- */
-export async function askOfferEnd(model: LabelModel, ask: OfferEndAsk, signal?: AbortSignal): Promise<boolean> {
-  const { system, user, maxTokens } = offerEndRequest(ask);
-  const answer = await model({ system, user, maxTokens, ...(signal === undefined ? {} : { signal }) });
-  return answer.text !== undefined && readOfferEnd(answer.text);
 }
 
 /**

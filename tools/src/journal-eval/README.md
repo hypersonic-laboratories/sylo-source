@@ -23,7 +23,7 @@ facts a right answer states.
 
 Each question is run as a turn of the person's own is: through `startAgentRun`, the loop every turn of the edge goes through, with the front turn's
 limits (`FRONT_TURN_LIMITS`: four steps that run commands, four free manual steps, five commands a step, a cost ceiling, then the wrap-up call) and the
-notes `Turns#messageRun` gives a turn the person's words started (the hand-off note before the last step or after 20 s, a helper started ends the turn, a
+notes `Turns#messageRun` gives a turn the person's words started (a helper started ends the turn, a
 promise without action is sent back once). The model is called through the edge's own stream (`createModelStreamFn`: the request it builds, the routing,
 the retries, system notes sent as the notes they are on the wire). The prompt (`systemPrompt`), the history (`historyMessages`, the newest messages in
 view as the turn windows them, task and routine posts read as tasks' notes), the recall block after the person's words (`recallIndex`, `recallBlock`),

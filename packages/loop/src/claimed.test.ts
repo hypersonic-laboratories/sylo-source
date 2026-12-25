@@ -19,10 +19,8 @@ import {
   claimedTurnNote,
   didLines,
   isOpLine,
-  OP_CHECK_MAX,
   OP_LINE,
   opDigestHoldsHostText,
-  opLedgerLines,
   opLine,
   proseOf,
   readClaimed,
@@ -668,22 +666,10 @@ describe("the conversation's op ledger", () => {
     expect(opDigest([])).toBe("");
     // one line is bounded by the row's own text cap, so a row can never take the digest
     expect(opDigest([{ ...wrote, text: "y".repeat(MAX_OP_TEXT) }]).length).toBeLessThanOrEqual(OP_DIGEST_CHARS);
-    // the check reads more rows than the digest shows, and only the newest of those
-    const many = Array.from({ length: OP_CHECK_MAX + 2 }, (_, at) => ({
-      id: `w${at}`,
-      op: "files_read",
-      target: `~/f${at}`,
-      outcome: "done" as const,
-      text: "Read it.",
-    }));
-    const lines = opLedgerLines(many);
-    expect(lines).toHaveLength(OP_CHECK_MAX);
-    expect(lines[0]).toContain(`[w2]`);
-    expect(opLedgerLines(undefined)).toEqual([]);
     expect(OP_LINE).toBe("op [");
   });
 
-  test("the looks that only read a window again after an action are left out of the digest and the check's rows; a look after anything else stays", () => {
+  test("the looks that only read a window again after an action are left out of the digest; a look after anything else stays", () => {
     const row = (id: string, op: string, target: string, outcome: OpRow["outcome"] = "done"): OpRow => ({ id, op, target, outcome, text: `${op} ${target}.` });
     const clicked = row("w1", "click", "Notes");
     const settles = [row("w2", "look", "Notes"), row("w3", "look", "Notes")];
@@ -694,17 +680,16 @@ describe("the conversation's op ledger", () => {
     const rows = [clicked, ...settles, row("w5", "files_read", "~/a"), own, typed, other, failed];
     expect(withoutSettleLooks(rows)).toEqual([clicked, row("w5", "files_read", "~/a"), own, typed, other, failed]);
     expect(citableRows(rows).map((each) => each.id)).toEqual(["w1", "w5", "w4", "w7", "w6", "w8"]);
-    expect(opLedgerLines(rows).some((line) => line.includes("[w2]") || line.includes("[w3]"))).toBe(false);
-    // A do of eight steps, each with its window's looks after the last, leaves the acts in the check's 60 rows.
+    // A do of eight steps, each with its window's looks after the last, leaves the acts alone.
     const batch = Array.from({ length: 40 }, (_, at): OpRow[] => [
       row(`a${at}`, "key", "Notes"),
       row(`b${at}`, "look", "Notes"),
       row(`c${at}`, "look", "Notes"),
     ]).flat();
-    expect(opLedgerLines(batch)).toHaveLength(40);
+    expect(withoutSettleLooks(batch)).toHaveLength(40);
   });
 
-  test("listings and probes the Mac answered are left out of the digest, so the acts are not crowded out; a refused look and the check's own rows stay", () => {
+  test("listings and probes the Mac answered are left out of the digest, so the acts are not crowded out; a refused look stays", () => {
     const listing: OpRow = { id: "w20", op: "code_sessions", target: "Mac", outcome: "done", text: "Listed 3 sessions." };
     const refusedListing: OpRow = { id: "w21", op: "code_folders", target: "Mac", outcome: "refused", code: "offline", text: "Their Mac is offline." };
     expect(citableRows([read, listing, wrote, refusedListing])).toEqual([read, wrote, refusedListing]);
@@ -714,8 +699,6 @@ describe("the conversation's op ledger", () => {
     );
     expect(opDigest(citableRows([wrote, ...flood]))).toContain("[w12]");
     expect(opDigest([wrote, ...flood])).not.toContain("[w12]");
-    // the claim check reads every row
-    expect(opLedgerLines([listing, wrote])).toHaveLength(2);
   });
 
   test("a digest holds the host's words only for a done row it shows: a refusal's line is the shared table's", () => {

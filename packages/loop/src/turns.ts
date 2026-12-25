@@ -37,7 +37,6 @@ import {
   type AgentRunOptions,
   type AgentRunResult,
   actedIn,
-  type CallKind,
   FRONT_CALL_HOLD_MS,
   FRONT_TURN_LIMITS,
   firstRequest,
@@ -113,7 +112,6 @@ import {
   actionOf,
   actReceipt,
   answeredByBoard,
-  answersFromWhatItKnows,
   type BoardAnswerWhy,
   type BoardIndex,
   boardOf,
@@ -123,7 +121,6 @@ import {
   callIntake,
   cardRefused,
   chatOnly,
-  claimsOf,
   compile,
   executeIntake,
   foldedText,
@@ -164,7 +161,6 @@ import {
   type OwnActReceipt,
   ownAskOf,
   planStartsTask,
-  questionTurnOf,
   readAckLine,
   readPlan,
   receiptLine,
@@ -175,7 +171,6 @@ import {
   sentencesOf,
   seqsOfItem,
   sessionAskOf,
-  statedClaims,
   steeredByPlan,
   unplannedLine,
   withFolderMatches,
@@ -187,7 +182,6 @@ import { isLateId, LateResults } from "./late-results.ts";
 import { readingMasked, withoutPaymentNumbersIn } from "./masked-reads.ts";
 import { limitNotice, noticeEnd, WRITTEN_UP_TEXT } from "./notice-end.ts";
 import { noticeWordsFor } from "./notice-words.ts";
-import type { OfferEndAsk } from "./offer-end.ts";
 import type { OnboardingHost, OnboardingSkip } from "./onboarding.ts";
 import { chatWords, ownWords, recordedWords, recordOf, tapOnOutside, viaOf, viewWords } from "./person-record.ts";
 import { claimsDoingNow, claimsStarted, promisesAction, promisesFollowUp } from "./promises.ts";
@@ -218,7 +212,7 @@ import {
   withSlots,
   withSyloName,
 } from "./prompt.ts";
-import { CHILD_READER_LINE, QUESTION_NO_LOOKUP, QUESTION_TURN_ANSWER_FIRST, readerIsChild, UNSORTED_ASK_ROUTE } from "./question-lines.ts";
+import { UNSORTED_ASK_ROUTE } from "./question-lines.ts";
 import { bodyOf, holdsWords, quoteOf, splitQuoted, withQuote } from "./quote.ts";
 import {
   mayStart,
@@ -434,10 +428,9 @@ export interface TurnsHost<C> {
   readonly reactions?: Pick<ReactionStore, "between">;
   /**
    * Told which check refused a command of the turn `turnId` that writes a note, as it does, for the log of that command (`why`: content-free, nothing of the words). It
-   * changes nothing that is refused: `question` (the plan said the question needs no command), `owner` (not the person's own turn), `not_asked` (nothing of theirs asked
-   * for it), `limit` (as many as a turn changes).
+   * changes nothing that is refused: `owner` (not the person's own turn), `not_asked` (nothing of theirs asked for it), `limit` (as many as a turn changes).
    */
-  readonly refused?: (turnId: string, why: "question" | "owner" | "not_asked" | "limit") => void;
+  readonly refused?: (turnId: string, why: "owner" | "not_asked" | "limit") => void;
   /** The person's reactions waiting for a turn, and when the turns they started began; no reaction starts a turn when absent. */
   readonly reactionInbox?: ReactionInbox;
   /** Where the server saw the person's message `seq` come from, in a few words ("phone", "desktop app on Bison"): it opens the message's text as the model reads it; none when unknown. */
@@ -738,17 +731,9 @@ export interface TurnsHost<C> {
   intakeAct?(report: IntakeActReport): void;
   /**
    * The conversation's op ledger (`OpRow`), newest last, as the edge's host-call seam wrote it: the desk's chat-control stop, earlier turns' commands, the plan's
-   * commands and tasks. Every turn reads a compact digest of it in its context (`work-history.opLedgerMessage`), and a lab turn's claim check reads the rows beside
-   * the turn's commands, so a reply that claims a Mac or session act or limit must cite a matching row. Absent: no digest, and no row is checked.
+   * commands and tasks. Every turn reads a compact digest of it in its context (`work-history.opLedgerMessage`). Absent: no digest.
    */
   opLedger?(thread: string | undefined): readonly OpRow[] | Promise<readonly OpRow[]>;
-  /**
-   * Whether every question `ask.end` (the end of a turn's closing reply) holds is an optional offer, after a turn that did what the person asked: a call of the turn's own
-   * model, so it reads any language (`offerEndRequest`). Asked only where `claimed` is present, as the claim check reads that
-   * reply, with `standing`'s deadline (`OFFER_END_ASK_MS`) and cancelling. A yes deletes those questions from the reply before it is written (`AgentRunOptions.offerEnd`).
-   * Absent: no reply is cut, and one that throws counts as no.
-   */
-  offerEnds?(ask: OfferEndAsk, cancel: (abort: () => void) => void): Promise<boolean>;
   /**
    * The quick replies that fit `reply`, a message turn's last, after what the person `asked`, the names of the `apps` they connected and the `cards` (Connect cards) the turn put on screen (`chipsRequest`): a call
    * of the turn's own model, so it reads any language, asked only after the reply is out, so it adds nothing to the person's wait. None is a usual answer. The call is to give up
@@ -939,8 +924,6 @@ export interface TurnsHost<C> {
   typedCommand?(report: TypedCommandReport): void;
   /** The person's words were read by the intake call (`MessageTurnWay.intake`): content-free counts and times. */
   intaken?(report: IntakeReport): void;
-  /** Lab (`steerFirst`): how many of a plan's task starts were refused for a task already on the job and passed on to it instead; counts only. Called once a plan has run, only when one was. */
-  steeredInstead?(count: number): void;
   /** Passed by the edge, read by nothing in the loop: the shape of a plan and where the time went (`PlanShapeReport`). */
   planShaped?(report: PlanShapeReport): void;
   /** Lab: a turn's first call made ahead of its intake plan was adopted or let go (`MessageTurnWay.speculateFirst`): the outcome, times and tokens, never content. */
@@ -1436,8 +1419,6 @@ interface TurnView {
   readonly shown: readonly number[];
   /** What the attachments of the messages in view, and of those the turn answers, add to them. */
   readonly extras: ReadonlyMap<number, MessageExtra>;
-  /** The conversation's op ledger as the turn read it (`TurnsHost.opLedger`), newest last: the digest in its context and the rows its claim check reads. */
-  readonly ops: readonly OpRow[];
   /** Lab: what this turn sends of the general memory (`#generalMemory`), made with the view because a copy after a forget changes the history it is sent beside. */
   readonly general?: Delivered;
   /** Set when the history no longer replays what the turn before it read: a block or words withdrawn, or the thread's summary moved. The turn's first call says so. */
@@ -2046,7 +2027,7 @@ export interface IntakeReport {
   /** Lab: how many items are changes to their Vault or autonomy (`own: true`), and how many routed `new` as code reads them (`routeOf`), not as the model wrote the route. Absent without a plan. */
   readonly own?: number;
   readonly newRouted?: number;
-  /** How many items said the answer needs no look-up (`looks: false`): a turn of those alone answers from what the model knows, with no thinking. Absent when none did. */
+  /** How many items said the answer needs no look-up (`looks: false`): a count for the log alone. Absent when none did. */
   readonly fromMemory?: number;
   /** ms from the call's start to the first character of the first line. */
   readonly firstMs?: number;
@@ -2090,8 +2071,6 @@ interface IntakeRecord {
   /** What the turn reads of it (`receiptLine`); while `pending`, the words that say some of it may not have run. */
   readonly line: string;
   readonly plan?: IntakePlan;
-  /** The commands that changed something or were refused, as lines of the turn's claim ledger. */
-  readonly claims?: readonly string[];
   /** A command of the plan ran and ended well. */
   readonly ran?: boolean;
   /** The plan handed every message it read on whole and its first line went out (`handedOnWhole`): the turn that takes them makes no model call of its own. */
@@ -2119,16 +2098,11 @@ export interface CodeTurnReport {
 /** What a turn takes from a batch's intake. */
 interface IntakeTaken {
   readonly line: string;
-  readonly claims: readonly string[];
   readonly ran: boolean;
   /** A first line went out for these messages. */
   readonly acked: boolean;
-  /** True: every item of the plan is a question (`questionTurnOf`): the turn answers once, in one reply (`MessageTurnWay.questionTurns`). */
-  readonly question?: true;
   /** Every item of the plan is an `answer` that carries no act: nothing was asked to be done (`answersOnly`), though some may look things up. */
   readonly answersOnly?: true;
-  /** With `question`: no item needs a look-up (`answersFromWhatItKnows`): the turn's commands are refused and it answers from what it knows (`ChatTurns.#noLookupTool`). */
-  readonly fromMemory?: true;
   /** An item of the plan is asked of their Claude Code sessions (`sessionAskOf`): this turn is never moved on, since only a turn may type into a session. */
   readonly sessions?: true;
   /** Every item of the plan changes their Vault or their Sylo's own autonomy (`ownAskOf`): the turn's first `task start` is refused once (`ChatTurns.#refusingOwnStart`). */
@@ -2230,51 +2204,23 @@ export interface MessageTurnWay {
   readonly firstLineMs?: number;
   /** Lab: the silence guard's time, in place of `TURN_SILENCE_MS`. */
   readonly silenceMs?: number;
-  /** True: a plan's task start refused for a task already on the job is passed on to that task as a steer (`executeIntake`). */
-  readonly steerFirst?: true;
-  /** A turn whose plan holds only questions (`TurnCheckpoint.questionTurn`) answers once, in one reply, within these bounds. */
-  readonly questionTurns?: {
-    readonly readHoldMs: number;
-    readonly turnMs: number;
-    readonly answerByMs?: number;
-    readonly thinking?: Exclude<ThinkingLevel, "off">;
-    readonly memoryThinking?: ThinkingLevel;
-    readonly startsTasks?: true;
-    /** What a refused look-up is told in place of `QUESTION_NO_LOOKUP`. */
-    readonly noLookupLine?: string;
-    /** A read of the person's own memory passes the no-look-up refusal. */
-    readonly readsOwnMemory?: true;
-    /** A refused look-up lets a web search or read through. */
-    readonly looksUp?: true;
-  };
   /** What a command it goes on without should lead it to do next, in place of the loop's "answer the person now: say it's still going". */
   readonly heldCallHint?: string;
-  /** True: the prompt lists the tasks going as a ledger (`PromptInput.ledger`). */
-  readonly ledger?: true;
   /** True: a chat turn's first call starts while the intake call is out and is adopted only on a byte-equal request (`FirstCall`). */
   readonly speculateFirst?: true;
 }
 
 /** What `#messageRun` sets of a run's options. */
 type MessageRunOptions =
-  | "offerEnd"
   | "claimsActsOnly"
   | "memoryMessage"
   | "settled"
-  | "sessionReads"
   | "limits"
   | "nudge"
   | "watch"
   | "dropsNonReplies"
-  | "said"
-  | "instructed"
-  | "warnLastStep"
-  | "handOff"
-  | "startedNote"
-  | "waitNote"
   | "stillRunning"
   | "computer"
-  | "backToJobNote"
   | "thinking"
   | "askOnly"
   | "steeredLine"
@@ -2333,28 +2279,20 @@ interface Turn {
    * The turn is then never tried again (`#retry`), handed on as a task (`#movedOn`) nor carried on in the next slice (`#close`). Memory only.
    */
   stopAsked?: true;
-  /** The commands the intake plan ran that changed something or were refused: lines of the claim ledger the turn's last reply is checked against. */
-  readonly intakeClaims: string[];
   /** The acts the intake plan's commands made, or may have made: the follow-up of the turn is barred from them as from the acts of the turn's own commands. */
   readonly intakeActs: string[];
   /** The intake plan steered a task that was going, and the steer went through: the line the person reads if the run's reply is lost or its command refused Memory only: a restart reads it from the plan's record. */
   intakeSteered: string | undefined;
-  /** The plan only answers (`questionTurnOf`): nothing was asked to be done, so the run's lost call says no "That isn't done". Memory only. */
+  /** The plan only answers (`answersOnly`): nothing was asked to be done, so the run's lost call says no "That isn't done". Memory only. */
   askOnly: boolean;
   /** An intake command ran and ended well: the turn's reply is not asked whether it promises work that nothing does. */
   intakeRan: boolean;
-  /** The plan said every item of this question turn is answered from what the model knows: no command (`ChatTurns.#noLookupTool`). */
-  fromMemory: boolean;
-  /** The plan holds a session ask (`sessionAskOf`): the turn is never moved to the background. Memory only, like `fromMemory`. */
+  /** The plan holds a session ask (`sessionAskOf`): the turn is never moved to the background. Memory only. */
   sessionAsk: boolean;
   /** Every item of the plan is a change to their Vault or autonomy (`ownAskOf`): the turn's first `task start` is refused once. Memory only. */
   ownAsk: boolean;
-  /** Lab: the person's own data put into the turn's context outside their messages (brief, notes index, Lately, recalled notes, general memory): sources for a date's month (`replyFacts`). */
-  memory: string;
   /** The intake call gave no plan (`IntakeRead.unsorted`): the run reads the code-chosen route line. */
   unsorted: boolean;
-  /** The conversation's op ledger as this turn read it (`TurnView.ops`): the claim check reads the rows, and a lab reply must cite one for a Mac or session act. */
-  readonly ops: readonly OpRow[];
 }
 
 interface Running extends Turn {
@@ -2392,7 +2330,7 @@ function outsideMark(ledger: { readonly outside: boolean } | undefined): { reado
 /** What `sylo note add` answers when a note holds the words: saved just now, or already there. Any other answer (a hold for a replacement, a refusal) is not a keep. */
 const SAVED_NOTE = /^(?:Saved note #\d+|Saved\.|That's already in your notes as)/u;
 
-/** What kind of work the plan's items were, marked on the taken plan: a session's ask, a question, one answered from what it knows. */
+/** What kind of work the plan's items were, marked on the taken plan: a session's ask, their own settings, questions alone. */
 function withKinds(taken: IntakeTaken, items: readonly CompiledItem[]): IntakeTaken {
   const owned = ownAskOf(items) ? { ...taken, own: true as const } : taken;
   const asked =
@@ -2407,8 +2345,7 @@ function withKinds(taken: IntakeTaken, items: readonly CompiledItem[]): IntakeTa
         item.know === true,
     );
   const sorted = sessionAskOf(items) ? { ...owned, sessions: true as const } : owned;
-  const marked = asked ? { ...sorted, answersOnly: true as const } : sorted;
-  return questionTurnOf(items) ? { ...marked, question: true, ...(answersFromWhatItKnows(items) ? { fromMemory: true as const } : {}) } : marked;
+  return asked ? { ...sorted, answersOnly: true as const } : sorted;
 }
 
 /**
@@ -2424,29 +2361,13 @@ function onlyAnswers(...taken: readonly (IntakeTaken | undefined)[]): boolean {
   return taken.some((each) => each?.answersOnly === true);
 }
 
-type QuestionBounds = NonNullable<MessageTurnWay["questionTurns"]>;
-
-/** The person's own memory: reading it is never the look-up a question that needs none is spared (notes, details, the journal, pages). */
-function readsOwnMemory(namespace: string): boolean {
-  return namespace === "note" || namespace === "details" || namespace === "journal" || namespace === "page";
-}
-
 /** The inputs of a message turn with what its notes call to mind and the lines told beside the person's words (`ChatTurns.#recalled`), and what is kept of them. */
 interface RecalledInputs {
   readonly inputs: readonly TurnInput[];
   readonly added: string;
-  /** What the notes' recall alone put into the input: the person's own data, unlike the rest of `added` (the model's ack, hints, packet, static lines). */
-  readonly recall?: string;
   readonly hub?: string;
   readonly memory?: { readonly text: string; readonly marker: MemoryMarker };
 }
-
-/**
- * Whether the turn a message starts is guessed to be a question turn (`ChatTurns.#speculate`): measured on the local rig, a plan that only files the ask is a question turn for
- * a question and for a statement of a fact alike (it wants to know, and answers), and not for a word or two with no question mark ("shorter", "thanks"), which is a correction
- * or an acknowledgement. A wrong guess costs one aborted call.
- */
-const guessesQuestion = (said: string): boolean => [...said.trim()].length > 15;
 
 export type { SpeculateReport };
 
@@ -2525,8 +2446,6 @@ export class ChatTurns<C> {
   #opener: { readonly turnId: string; readonly upTo: number; messageId: string | undefined } | undefined;
   /** The turns that ended answered in a mode that keeps a late read quiet (`quietLateReads`): ids only, in memory, the newest `MOVED_KEPT`. */
   #answered = new Set<string>();
-  /** The turns that are question turns in a mode that has them (`questionTurns`): ids only, in memory, the newest `MOVED_KEPT`. A late read of one rides the next turn. */
-  #questioned = new Set<string>();
   /** How the `sylo mac` commands those turns released ended, until a turn tells the conversation (`LateResults`). */
   readonly #late: LateResults;
   readonly #notes: TurnsShared["notes"];
@@ -3365,7 +3284,7 @@ export class ChatTurns<C> {
   #toChat(late: LateCommand, thread: string | undefined, read: () => void, turn?: string): void {
     // A read the turn let go of, ended after that turn had answered: the chat's next turn reads it, and it starts none. An act, a failed
     // command and anything on the Mac, a device or a computer is never one: the person hears how those ended.
-    if (late.reads === true && late.on === "background" && turn !== undefined && (this.#answered.has(turn) || this.#questioned.has(turn))) {
+    if (late.reads === true && late.on === "background" && turn !== undefined && this.#answered.has(turn)) {
       this.#late.add(late, this.#host.now(), thread, read, turn, true);
       return;
     }
@@ -4193,8 +4112,6 @@ export class ChatTurns<C> {
       !result.answered ||
       kindOf(checkpoint) !== "message" ||
       isFollowUp(checkpoint) ||
-      // A question turn is one reply: buttons would be a second Sylo message under the answer.
-      checkpoint.questionTurn === true ||
       noticeFor(result, checkpoint, this.#host.dayLimited?.() === true, this.#host.weekLimited?.() === true) !== undefined ||
       !chipsAsked({ reply: standable.text, acted: standable.acted, helpers: standable.helpers, afterWork: true })
     ) {
@@ -4561,7 +4478,7 @@ export class ChatTurns<C> {
     // The plan the intake call made, with its first line out: its commands run below, once the turn is the one running here, as the model's own would.
     phase("intake_read");
     const planned = await intake?.read;
-    const turn = this.#startTurn(checkpoint, resume, { shown: view.shown, said: this.#saidIn(from), wrote: intake?.wrote ?? [], ops: view.ops });
+    const turn = this.#startTurn(checkpoint, resume, { shown: view.shown, said: this.#saidIn(from), wrote: intake?.wrote ?? [] });
     phase("intake_run");
     const intaken = await this.#intakeRun(turn, intake, planned, tool);
     this.#liveFirst(turn, intake?.step.end);
@@ -4660,7 +4577,8 @@ export class ChatTurns<C> {
     readonly slots: Awaited<ReturnType<typeof homeSlots>>;
     readonly recalling: Promise<string | undefined> | undefined;
     readonly line: string | undefined;
-    readonly answerFirst: string | undefined;
+    /** The line a turn whose ask was never sorted reads after the person's words (`UNSORTED_ASK_ROUTE`). */
+    readonly route: string | undefined;
     readonly board: string | undefined;
     readonly general: Delivered | undefined;
     /** Lab: a fits turn's taste sheet (`#tastes`), put beside the recall. Never the call made ahead's: it is asked after the plan. */
@@ -4687,7 +4605,7 @@ export class ChatTurns<C> {
       "input" in from ? (await this.#inlined(from.input, view.seqs, checkpoint.turnId)).map((each) => this.#shown(each, view.extras.get(each.seq))) : [],
       recalling,
       args.line,
-      args.answerFirst,
+      args.route,
       args.board,
       args.general,
       args.ahead !== true,
@@ -4756,7 +4674,6 @@ export class ChatTurns<C> {
     if (only === undefined || !isMessage(only.seq) || this.#asked.get(only)?.replyTo !== undefined) {
       return undefined;
     }
-    const bounds = guessesQuestion(this.#saidIn(from)) ? this.#message.questionTurns : undefined;
     const call = new FirstCall(
       streamFn,
       (report) => {
@@ -4783,7 +4700,7 @@ export class ChatTurns<C> {
         slots,
         recalling,
         line: CHAT_RECEIPT,
-        answerFirst: bounds === undefined ? undefined : questionLine(this.#saidIn(from)),
+        route: undefined,
         board,
         general: view.general,
         ahead: true,
@@ -4793,9 +4710,9 @@ export class ChatTurns<C> {
       }
       const request = await firstRequest({
         ...this.#requestOf(checkpoint, view, undefined, prompt, tail, recalled, from.input),
-        thinking: this.#thinkingFor(bounds, false),
-        // the kind the run's own first call names (`#startRun`), for the guess the thinking is asked at
-        callKind: turnCallKind("message", bounds !== undefined),
+        thinking: messageThinking(this.#message),
+        // the kind the run's own first call names (`#startRun`)
+        callKind: "message",
         tool,
       });
       if (request === undefined) {
@@ -4837,7 +4754,6 @@ export class ChatTurns<C> {
     const resume = "resume" in from ? from.resume : undefined;
     const input = "input" in from ? from.input : undefined;
     const thread = this.#thread;
-    const questioning = this.#questionTurn(turn);
     // Lab: a fits turn's taste sheet, asked after the plan and before the first call, so it reaches the call that writes the reply. A resumed turn replays what it kept.
     // It is asked once the recall has settled, whose meaning scores pick its traits and related notes: the opening waits for the recall next, so this adds no wait.
     if (fits !== undefined) {
@@ -4855,15 +4771,12 @@ export class ChatTurns<C> {
       slots,
       recalling,
       line: intaken?.line,
-      answerFirst: this.#readsLine(turn, questioning),
+      route: turn.unsorted ? UNSORTED_ASK_ROUTE : undefined,
       board,
       general: view.general,
       ...(tastes === undefined ? {} : { tastes }),
       phase,
     });
-    turn.memory = [...Object.values(slots ?? {}), recalled.recall, tastes, recalled.memory?.text]
-      .filter((part) => part !== undefined && part !== "")
-      .join("\n");
     phase("kept_state");
     if (resume === undefined) {
       await this.#keepState(checkpoint, stateBlock, recalled.added, recalled.hub, epoch, recalled.memory, view.since);
@@ -4871,12 +4784,12 @@ export class ChatTurns<C> {
     phase("agent_run");
     const run = startAgentRun({
       streamFn,
-      // Named on each call for the model layer's log, read from the turn's kind and the plan's compile (`#questionTurn`): so the log counts chat turns alone.
-      callKind: turnCallKind(kind, questioning !== undefined),
+      // Named on each call for the model layer's log, read from the turn's kind: so the log counts chat turns alone.
+      callKind: kind,
       ...this.#requestOf(checkpoint, view, resume, prompt, tail, recalled, input),
       ...this.#barOptions(checkpoint),
-      ...(tool === undefined ? {} : { tool: this.#noLookupTool(turn, questioning, resume, tool) }),
-      ...this.#questionHold(turn, questioning, withCallHold(this.#runFor(kind, turn))),
+      ...(tool === undefined ? {} : { tool }),
+      ...withCallHold(this.#runFor(kind, turn)),
       ...this.#compactionFor(kind, checkpoint.turnId),
       ...this.#workNowFor(kind, checkpoint.turnId, since),
       ...(first === undefined ? {} : { first }),
@@ -5005,7 +4918,7 @@ export class ChatTurns<C> {
   #startTurn(
     checkpoint: TurnCheckpoint,
     resume: RunState | undefined,
-    parts: { readonly shown: Turn["shown"]; readonly said: string; readonly wrote: number[]; readonly ops: readonly OpRow[] },
+    parts: { readonly shown: Turn["shown"]; readonly said: string; readonly wrote: number[] },
   ): Turn {
     return {
       checkpoint,
@@ -5023,17 +4936,13 @@ export class ChatTurns<C> {
       acks: [],
       instructed: false,
       claims: false,
-      intakeClaims: [],
       intakeActs: [],
       intakeSteered: undefined,
       askOnly: false,
       intakeRan: false,
-      fromMemory: false,
       sessionAsk: false,
       ownAsk: false,
-      memory: "",
       unsorted: false,
-      ops: parts.ops,
     };
   }
 
@@ -5065,7 +4974,6 @@ export class ChatTurns<C> {
       now: this.#host.promptNow?.(checkpoint.startedAt) ?? checkpoint.startedAt,
       ...(kind === "reaction" ? { reaction: true } : {}),
       tasks: this.#host.tasks?.() ?? [],
-      ...(this.#message.ledger === true ? { ledger: true } : {}),
       ...withSyloName(this.#host.syloName?.(), this.#host.syloLook?.()),
       ...withSettings(this.#host.settings?.()),
       ...withMacs(this.#host.macs?.()),
@@ -5142,135 +5050,6 @@ export class ChatTurns<C> {
       .join("\n");
   }
 
-  /** How much a turn thinks before each reply: a question turn as its bounds say, and with `memoryThinking` when its plan needs no look-up (its commands are refused, so thinking only delays the first word). */
-  #thinkingOf(turn: Turn): ThinkingLevel {
-    return this.#thinkingFor(this.#questionTurn(turn), turn.fromMemory);
-  }
-
-  /** `#thinkingOf` for a question turn's bounds (none for another turn) and whether its plan answers from memory: no turn needed, so a call made ahead asks the same. */
-  #thinkingFor(asked: MessageTurnWay["questionTurns"] | undefined, fromMemory: boolean): ThinkingLevel {
-    return (fromMemory ? asked?.memoryThinking : undefined) ?? asked?.thinking ?? messageThinking(this.#message);
-  }
-
-  /**
-   * The bounds of a question turn, or none: the turn's plan held only questions (`TurnCheckpoint.questionTurn`, set by the plan's compile alone and read here, never
-   * worked out again) in a mode that has question turns. The turn is also noted as one, so a read it lets go of rides the chat's next turn (`#toChat`).
-   */
-  #questionTurn(turn: Turn): NonNullable<MessageTurnWay["questionTurns"]> | undefined {
-    const bounds = this.#message.questionTurns;
-    if (bounds === undefined || turn.checkpoint.questionTurn !== true) {
-      return undefined;
-    }
-    const { turnId } = turn.checkpoint;
-    if (!this.#questioned.has(turnId)) {
-      this.#questioned.add(turnId);
-      if (this.#questioned.size > MOVED_KEPT) {
-        this.#questioned = new Set([...this.#questioned].slice(-MOVED_KEPT / 2));
-      }
-    }
-    return bounds;
-  }
-
-  /**
-   * A question turn's reply waits on a read for `readHoldMs`, and no call holds it past `turnMs` from the turn's start: a read still running then is let go of (its
-   * result rides the next turn) and the reply says what it has. The held-call words tell it to answer now, in this one reply. With `answerByMs`, a turn that has
-   * written no word by then and ran commands is asked for its answer from what it has (`AgentRunOptions.answerBy`), so the first word has a bound that no run of reads can move.
-   */
-  #questionHold<T extends Pick<AgentRunOptions<C>, "limits" | "stillRunning" | "holdCap" | "answerBy">>(
-    turn: Turn,
-    bounds: { readonly readHoldMs: number; readonly turnMs: number; readonly answerByMs?: number } | undefined,
-    run: T,
-  ): T {
-    if (bounds === undefined) {
-      return run;
-    }
-    const deadline = turn.checkpoint.startedAt + bounds.turnMs;
-    return {
-      ...run,
-      limits: { ...run.limits, callHoldMs: bounds.readHoldMs },
-      stillRunning: stillRunningText(QUESTION_HELD_CALL_HINT),
-      holdCap: () => deadline - this.#host.now(),
-      ...(bounds.answerByMs === undefined ? {} : { answerBy: turn.checkpoint.startedAt + bounds.answerByMs }),
-    };
-  }
-
-  /** The one line a turn reads after the person's words: a question turn writes the answer now; a turn whose ask was never sorted reads how to route it. */
-  #readsLine(turn: Turn, questioning: object | undefined): string | undefined {
-    if (questioning !== undefined) {
-      return questionLine(turn.said);
-    }
-    return turn.unsorted ? UNSORTED_ASK_ROUTE : undefined;
-  }
-
-  /**
-   * A question the plan says needs no look-up is answered with no command round: the gate refuses a command and tells the model to answer. A resumed turn, or a plan that
-   * did not say, keeps the turn's tools. The first call is not asked with tool choice none: measured, a model that wants the calculator then writes the command as
-   * markup, which is cut out and asked again, so a sum came back as "lost my train of thought" in 6 of 12 turns and an explanation took longer, not less.
-   */
-  #noLookupTool(turn: Turn, questioning: QuestionBounds | undefined, resume: RunState | undefined, tool: SyloTool<C>): SyloTool<C> {
-    // Whatever else the mode lets a question turn do (lab: `startsTasks`, a permission), a command is refused once the plan said the question needs none.
-    const questions =
-      questioning !== undefined && turn.fromMemory && resume === undefined
-        ? this.#refusingCommands(tool, questioning, turn.checkpoint.turnId)
-        : this.#refusingStarts(tool, questioning);
-    return questions;
-  }
-
-  /**
-   * The turn's tool with every look-up refused once the plan has said the question needs none (`answersFromWhatItKnows`); the model is told to answer. Only a command of gate
-   * class `read` is what the plan said is not needed, and `skill` and `help` are how a turn learns to do its own work, so they pass, as do `calc` and `ui`, which look nothing
-   * up: a sum of figures the turn has, and how a table is shown (two totals for one conversion, and no calc run, in the staging head-to-head of 2026-11-26). A write or a consequential command goes to the
-   * tool's own gate: the call mislabelled a note, a to-do or a reminder as a question (measured: its `note add` was refused `not_allowed` and the reply said "Noted"), and a
-   * question that needs no look-up never writes, so nothing is lost by letting the message be done.
-   */
-  #refusingCommands(tool: SyloTool<C>, bounds: QuestionBounds | undefined, turnId: string): SyloTool<C> {
-    const inner = this.#refusingStarts(tool, bounds);
-    const rest = inner.gate;
-    const ownMemory = bounds?.readsOwnMemory === true;
-    return {
-      ...inner,
-      gate: async (call, signal, asking) =>
-        call.gate === "read" &&
-        call.namespace !== "skill" &&
-        call.namespace !== "help" &&
-        call.namespace !== "calc" &&
-        call.namespace !== "ui" &&
-        call.action !== "help" &&
-        !(ownMemory && readsOwnMemory(call.namespace)) &&
-        !(bounds?.looksUp === true && call.namespace === "web")
-          ? this.#noLookup(turnId, bounds?.noLookupLine ?? QUESTION_NO_LOOKUP)
-          : rest?.(call, signal, asking),
-    };
-  }
-
-  /** The refusal of a look-up in a turn the plan said needs none; the host is told the check, for the log (`TurnsHost.refused`). */
-  #noLookup(turnId: string, line: string): { readonly code: string; readonly message: string; readonly hint: string } {
-    this.#host.refused?.(turnId, "question");
-    return { code: "not_allowed", message: line, hint: line };
-  }
-
-  /**
-   * The turn's tool with its first `task start` refused: a question is answered in this reply, not by a task, so the model is told so once and answers from what it has.
-   * A browser opened for the person to use (`--open`) is not a task's job and passes. Every other command goes to the tool's own gate.
-   */
-  #refusingStarts(tool: SyloTool<C>, bounds: QuestionBounds | undefined): SyloTool<C> {
-    if (bounds === undefined || bounds.startsTasks === true) {
-      return tool;
-    }
-    let refused = false;
-    const inner = tool.gate;
-    return {
-      ...tool,
-      gate: async (call, signal, asking) => {
-        if (!refused && call.namespace === "task" && call.action === "start" && call.flags.open !== true) {
-          refused = true;
-          return { code: "not_allowed", message: QUESTION_NO_TASK, hint: QUESTION_NO_TASK_HINT };
-        }
-        return inner?.(call, signal, asking);
-      },
-    };
-  }
-
   /** The lead is the whole reply: the run ends done at the results of the step that set it; the lead is then committed alone (`#close`). */
   #leadEndsRun(turn: Turn): Pick<AgentRunOptions<C>, "settled"> {
     return { settled: () => turn.checkpoint.lead !== undefined };
@@ -5284,8 +5063,7 @@ export class ChatTurns<C> {
       memoryMessage: () => this.#memoryTurns.has(turn.checkpoint.turnId),
       ...this.#leadEndsRun(turn),
       limits: this.#limits,
-      // A question turn thinks as its bounds say (low; none when its plan says what the model knows answers it); every other turn as its way does.
-      thinking: this.#thinkingOf(turn),
+      thinking: messageThinking(way),
       steeredLine: () => turn.intakeSteered,
       restartsOnSteer: true as const,
       // A turn where code confirmed standing behaviour has no action to lose: a reply the suppression emptied is not "That isn't done".
@@ -5435,7 +5213,6 @@ export class ChatTurns<C> {
       seqs: new Set(kept.map((message) => message.seq)),
       shown: kept.filter((message) => message.from === "person").map((message) => message.seq),
       extras,
-      ops,
     };
   }
 
@@ -6070,22 +5847,22 @@ export class ChatTurns<C> {
     shown: readonly TurnInput[],
     recalling: Promise<string | undefined> | undefined,
     intaken?: string,
-    answerFirst?: string,
+    route?: string,
     board?: string,
     general?: Delivered,
     report = true,
     tastes?: string,
   ): Promise<RecalledInputs> {
-    // A channel turn is told nothing the person's data makes (their kept notes, ended tasks, board, apps, sensitive lines, skills, Hub apps): only the fixed line that tells it to answer now.
+    // A channel turn is told nothing the person's data makes (their kept notes, ended tasks, board, apps, sensitive lines, skills, Hub apps): only the fixed line that tells it how to route an ask that was never sorted.
     if (this.#channel(checkpoint.turnId) && kind === "message" && "input" in from) {
       void recalling?.catch(() => undefined);
       return this.#channelInputs(
         shown,
         shown.findLastIndex((each) => isMessage(each.seq)),
-        answerFirst,
+        route,
       );
     }
-    return await this.#recalledFull(checkpoint, kind, from, shown, recalling, intaken, answerFirst, board, general, report, tastes);
+    return await this.#recalledFull(checkpoint, kind, from, shown, recalling, intaken, route, board, general, report, tastes);
   }
 
   async #recalledFull(
@@ -6095,7 +5872,7 @@ export class ChatTurns<C> {
     shown: readonly TurnInput[],
     recalling: Promise<string | undefined> | undefined,
     intaken?: string,
-    answerFirst?: string,
+    route?: string,
     board?: string,
     general?: Delivered,
     report = true,
@@ -6125,8 +5902,8 @@ export class ChatTurns<C> {
       this.#waitedLine(checkpoint.turnId),
       // Last, so the model reads what was already done for these messages after everything else it is told: kept with the turn like the rest.
       intaken === "" ? undefined : intaken,
-      // After everything else: a question turn is told to write the answer now (`QUESTION_TURN_ANSWER_FIRST`), and the line is kept with the turn like the rest.
-      answerFirst,
+      // After everything else, and kept with the turn like the rest.
+      route,
     ].filter((part) => part !== undefined);
     // The state of the person's Hub apps follows the rest, kept with the turn apart from it: it is the one part a replay puts back only while it is still true.
     const hub = await this.#hubAppsLine(from.input.map((each) => each.seq));
@@ -6141,7 +5918,6 @@ export class ChatTurns<C> {
     ].filter((part) => part !== "");
     const kept = {
       ...(general === undefined ? {} : { memory: { text: general.text, marker: general.marker } }),
-      ...(recall === undefined ? {} : { recall }),
     };
     this.#reportMemory(report ? general : undefined, shown_.preload);
     if (attached.length === 0) {
@@ -6156,14 +5932,14 @@ export class ChatTurns<C> {
     };
   }
 
-  /** The inputs of a channel turn: the message as it is, with the answer-now line when there is one (`#recalled`). */
-  #channelInputs(shown: readonly TurnInput[], last: number, answerFirst: string | undefined): RecalledInputs {
-    if (last < 0 || answerFirst === undefined || answerFirst === "") {
+  /** The inputs of a channel turn: the message as it is, with the route line when there is one (`#recalled`). */
+  #channelInputs(shown: readonly TurnInput[], last: number, route: string | undefined): RecalledInputs {
+    if (last < 0 || route === undefined || route === "") {
       return { inputs: shown, added: "" };
     }
     return {
-      inputs: shown.map((each, at) => (at === last ? { ...each, text: [each.text, answerFirst].filter((part) => part !== "").join("\n\n") } : each)),
-      added: answerFirst,
+      inputs: shown.map((each, at) => (at === last ? { ...each, text: [each.text, route].filter((part) => part !== "").join("\n\n") } : each)),
+      added: route,
     };
   }
 
@@ -6918,23 +6694,6 @@ export class ChatTurns<C> {
     return run;
   }
 
-  /** Lab: where a refused start's words go instead, with the ask of the task they go to for the count on the board. None where the mode has no `steerFirst`. */
-  #steerFirstOf(read: IntakeRead): { readonly askOf: (lane: string) => string | undefined } | undefined {
-    if (this.#message.steerFirst !== true) {
-      return undefined;
-    }
-    const { asks } = boardOf(read.board);
-    return { askOf: (lane) => [...asks].find(([, lanes]) => lanes.includes(lane))?.[0] };
-  }
-
-  /** How many starts of the plan were passed on to a task already on the job (counts only). */
-  #toldSteeredInstead(receipts: readonly ItemReceipt[]): void {
-    const count = receipts.filter((each) => each.steered !== undefined).length;
-    if (count > 0) {
-      this.#host.steeredInstead?.(count);
-    }
-  }
-
   async #intakeExecuteNow(
     read: IntakeRead,
     tool: SyloTool<C> | undefined,
@@ -6963,7 +6722,7 @@ export class ChatTurns<C> {
       }
       const line = unplannedLine("");
       await this.#keepIntake({ ...base(), state: "done", line });
-      return { line, claims: [], ran: false, ...out(), ...notHanded };
+      return { line, ran: false, ...out(), ...notHanded };
     }
     begin?.();
     // The plan's commands are acts of the turn like the model's: noted at the same boundary, so the turn's follow-up is barred from a start the plan made.
@@ -7019,26 +6778,17 @@ export class ChatTurns<C> {
             );
       // A plan of two or more jobs hands each task its own words: a task given the whole message does the others' parts too (two tasks, each answering both).
       const split = items.filter((each) => each.route === "new").length > 1;
-      const steerFirst = this.#steerFirstOf(read);
-      const receipts = await executeIntake(
-        agent,
-        items,
-        stop.signal,
-        `intake-${seqs[0] ?? 0}`,
-        (done, words) => {
-          if (mark !== undefined) {
-            mark.done = done;
-            mark.words = split ? words : undefined;
-          }
-        },
-        steerFirst,
-      ).finally(() => {
+      const receipts = await executeIntake(agent, items, stop.signal, `intake-${seqs[0] ?? 0}`, (done, words) => {
+        if (mark !== undefined) {
+          mark.done = done;
+          mark.words = split ? words : undefined;
+        }
+      }).finally(() => {
         clearTimeout(timer);
         if (mark !== undefined) {
           mark.executing -= 1;
         }
       });
-      this.#toldSteeredInstead(receipts);
       // A question's ask stays open until its reply is spoken (`#ledgerSettled`).
       this.#openKnows.push(...receipts.flatMap((each) => (each.item.know === true && each.item.answered !== true && each.ask !== undefined ? [each.ask] : [])));
       this.#openKnows.splice(0, Math.max(0, this.#openKnows.length - OPEN_KNOWS_KEPT));
@@ -7062,7 +6812,7 @@ export class ChatTurns<C> {
           (failed: unknown) => this.#host.failed?.(failed),
         );
       }
-      return { line: maybeLine(ack), claims: [], ran: false, ...out(), ...notHanded, acted };
+      return { line: maybeLine(ack), ran: false, ...out(), ...notHanded, acted };
     }
   }
 
@@ -7781,19 +7531,17 @@ export class ChatTurns<C> {
     acted: readonly string[],
     carried: readonly CarriedAct[],
   ): Promise<IntakeTaken> {
-    const claims = claimsOf(carried.map((each) => each.receipt));
     const ran = carried.some((each) => each.own.outcome !== "refused");
     await this.#keepIntake({
       ...base,
       state: "done",
       line: text,
-      ...(claims.length === 0 ? {} : { claims }),
       ...(ran ? { ran } : {}),
       handedOn: true,
       handed: base.seqs,
       ...(acted.length === 0 ? {} : { acted }),
     });
-    return { line: text, claims, ran, acked: true, acks: [text], handedOn: true, handed: base.seqs, acted };
+    return { line: text, ran, acked: true, acks: [text], handedOn: true, handed: base.seqs, acted };
   }
 
   /** The first line the person reads for a plan: stored when the compiled plan leaves nothing to the turn's model, else shown as a live step; "" when none was stored. */
@@ -7885,9 +7633,8 @@ export class ChatTurns<C> {
     const acked = ack !== "";
     // The plan passed the person's words on to a task that was going: what they asked for the task is done, whatever the turn's own reply does (`steeredLineOf`).
     const steered = steeredByPlan(receipts, read.ack);
-    // The acts code did are read and claimed beside the plan's commands, but never decide who speaks for a message: an item that carried one is the turn's to answer (`handedOnWhole`).
+    // The acts code did are read beside the plan's commands, but never decide who speaks for a message: an item that carried one is the turn's to answer (`handedOnWhole`).
     const { line, chat } = this.#lineOf(ack, read, receipts, acts, stated);
-    const claims = [...statedClaims(stated), ...claimsOf([...receipts, ...acts])];
     // An item left to the model is filed as an ask by the plan; that filing alone is not work that ran.
     const ran =
       receipts.some((each) => each.item.route !== "answer" && each.lines.some((one) => one.ok)) || acts.some((each) => each.lines.some((one) => one.ok));
@@ -7906,7 +7653,6 @@ export class ChatTurns<C> {
       ...base,
       state: "done",
       line,
-      ...(claims.length === 0 ? {} : { claims }),
       ...(ran ? { ran } : {}),
       ...(handedOn ? { handedOn } : {}),
       ...(whole.length === 0 ? {} : { handed: whole }),
@@ -7922,7 +7668,6 @@ export class ChatTurns<C> {
     }
     return {
       line,
-      claims,
       ran,
       acked,
       acks: acked ? [ack] : [],
@@ -7991,7 +7736,6 @@ export class ChatTurns<C> {
       ? undefined
       : {
           line: mine.flatMap((each) => (each.line === "" ? [] : [lineOf(each)])).join("\n"),
-          claims: mine.flatMap((each) => each.claims ?? []),
           ran: mine.some((each) => each.ran === true),
           acked: mine.some((each) => outAck(each) !== ""),
           acks: mine.flatMap((each) => (outAck(each) === "" ? [] : [outAck(each)])),
@@ -8014,7 +7758,6 @@ export class ChatTurns<C> {
       ? undefined
       : {
           line,
-          claims: taken.flatMap((each) => each.claims),
           ran: taken.some((each) => each.ran),
           acked,
           acks: taken.flatMap((each) => each.acks),
@@ -8047,12 +7790,6 @@ export class ChatTurns<C> {
             }
             this.#running = Object.assign(turn, { run: new EarlyRun(intake.stop) });
           });
-    // A plan of questions alone (the compile's word, `questionTurnOf`) makes the turn a question turn; a turn that carries an earlier plan over is not one.
-    if (first?.question === true && read.kept === undefined && this.#message.questionTurns !== undefined) {
-      turn.checkpoint = { ...turn.checkpoint, questionTurn: true };
-      // Held in memory only: a restart resumes with the turn's tools, as it did.
-      turn.fromMemory = first.fromMemory === true;
-    }
     turn.sessionAsk = first?.sessions === true || read.kept?.sessions === true;
     turn.askOnly = askedOnly(read, first);
     turn.ownAsk = first?.own === true || read.kept?.own === true;
@@ -8066,7 +7803,6 @@ export class ChatTurns<C> {
       turn.acked = taken.acked;
       turn.acks.push(...taken.acks);
       turn.intakeRan = taken.ran;
-      turn.intakeClaims.push(...taken.claims);
       turn.intakeActs.push(...taken.acted);
       turn.intakeSteered ??= taken.steered;
       turn.sent ||= taken.acked;
@@ -8117,7 +7853,6 @@ export class ChatTurns<C> {
       });
       const taken = this.#intakeMerge(read.kept, read.fresh.length === 0 ? undefined : await this.#intakeExecute(read, held.tool, stop, held.turnId));
       if (taken !== undefined) {
-        running.intakeClaims.push(...taken.claims);
         running.intakeActs.push(...taken.acted);
         running.intakeSteered ??= taken.steered;
         running.intakeRan ||= taken.ran;
@@ -9283,18 +9018,6 @@ const MOVED_KEPT = 64;
 /** The most question asks a turn layer keeps open for their reply (`ChatTurns.#openKnows`). */
 const OPEN_KNOWS_KEPT = 32;
 
-/** What a read a question turn let go of at its deadline tells the model (`ChatTurns.#questionHold`): this reply is the answer, and it says plainly what it could not get. */
-const QUESTION_HELD_CALL_HINT =
-  "Answer now, in this reply, with what you have. If the figure did not come, say plainly that you could not get it. Do not say you are still checking, and do not run it again.";
-/** What the one refused `task start` of a question turn says (`ChatTurns.#refusingStarts`). */
-const QUESTION_NO_TASK = "A question is answered in this reply, not by a task.";
-const QUESTION_NO_TASK_HINT = "Answer from what you have, or read what you need with a command now, and say plainly what you could not get.";
-
-/** The line a question turn reads after the person's words: write the answer now, and for a child when their words say one reads it. One function for the turn and the call made ahead of it. */
-function questionLine(said: string): string {
-  return readerIsChild(said) ? `${QUESTION_TURN_ANSWER_FIRST} ${CHILD_READER_LINE}` : QUESTION_TURN_ANSWER_FIRST;
-}
-
 /** What started a turn, for its report. */
 function startOf(checkpoint: TurnCheckpoint): TurnReport["started"] {
   if (checkpoint.reaction !== undefined) {
@@ -9304,11 +9027,6 @@ function startOf(checkpoint: TurnCheckpoint): TurnReport["started"] {
     return "greeting";
   }
   return checkpoint.handedOn === undefined ? "message" : "handed_on";
-}
-
-/** The kind a turn's calls name to the model layer (`CallKind`): a question turn's `question`, any other's its own kind. */
-function turnCallKind(kind: TurnKind, question: boolean): CallKind {
-  return question ? "question" : kind;
 }
 
 /** What a checkpoint's turn answers. */
@@ -9329,21 +9047,6 @@ function kindOf(checkpoint: TurnCheckpoint): TurnKind {
  */
 export function startsPlainHelper(command: string): boolean {
   return /^\s*(?:sylo\s+)?task\s+start\b/.test(command) && !/\s--(?:open|browser)\b/.test(command);
-}
-
-/** Whether a command starts a worker that does a job, plain or in a browser; a browser opened for the person to use is theirs, not a worker's job. */
-export function startsWorker(command: string): boolean {
-  return /^\s*(?:sylo\s+)?task\s+start\b/.test(command) && !/\s--open\b/.test(command);
-}
-
-/** Whether a command passes words on to a task that is going (`sylo task steer`): the turn's job is then that task's, as if it had started it. */
-export function steersWorker(command: string): boolean {
-  return /^\s*(?:sylo\s+)?task\s+steer\b/.test(command);
-}
-
-/** Whether a command only looks at how the workers are going. */
-export function looksAtWorkers(command: string): boolean {
-  return /^\s*(?:sylo\s+)?task\s+peek\b/.test(command);
 }
 
 const GREETING_RUN = Object.freeze({ limits: GREETING_TURN_LIMITS, dropsNonReplies: () => true });

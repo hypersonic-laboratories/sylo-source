@@ -110,11 +110,6 @@
     "why": "meaning read by code; the slice replaces it with the model's reading"
   },
   {
-    "file": "apps/edge/src/sylo.ts",
-    "symbol": "Sylo.offerEnds",
-    "why": "meaning read by code; the slice replaces it with the model's reading"
-  },
-  {
     "file": "packages/loop/src/own-words-tongues.ts",
     "symbol": "ES_CLAUSE_END",
     "why": "meaning read by code; the slice replaces it with the model's reading"

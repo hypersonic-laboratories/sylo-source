@@ -241,7 +241,6 @@ describe("the prompt prefix", () => {
     expect(names(greeted)).not.toContain("nudge note");
     expect(names(reacted)).toContain("nudge note");
     expect(names(reacted)).not.toContain("wrap-up note");
-    expect(names(reacted)).not.toContain("hand-off note");
   });
 
   test("bounds the paired browsers' line for every set of names, in any script, in the cloud and at home, by the line measured, beside the Macs that share the 8 hosts", () => {

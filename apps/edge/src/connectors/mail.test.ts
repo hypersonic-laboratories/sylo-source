@@ -215,8 +215,7 @@ const unfenced = (body: string): string =>
 
 /** What each of the model's calls read last: the tool result of the call before it, or the turn's input. */
 function lastReads(scripted: ScriptedModel): string[] {
-  // Not the front turn's hand-off note, which comes after the result before its last step with commands.
-  return scripted.calls.map((call) => unfenced(textOf(call.messages.findLast((message) => !textOf(message).startsWith("Wrap up here:")))));
+  return scripted.calls.map((call) => unfenced(textOf(call.messages.at(-1))));
 }
 
 /** The cards' outcomes the scripted model's calls read, after its first `skip` calls: results of calls made in its place, never the person's words. */

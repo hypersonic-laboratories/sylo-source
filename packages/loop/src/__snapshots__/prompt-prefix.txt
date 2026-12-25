@@ -37,10 +37,9 @@ autonomy                 -        72
 date                    23        23
 wrap-up note             -        54
 wrap-up again            -        14
-last-step note           -        83
 task message            45       853
 tool sylo               93        93
-total                 5301      8693
+total                 5301      8610
 Limit: 9000.
 Prompt prefix of a browser task, estimated tokens (system prompt, tools and chat template)
 part            new person   largest
@@ -57,8 +56,7 @@ autonomy                 -        72
 date                    23        23
 wrap-up note             -        54
 wrap-up again            -        14
-last-step note           -        83
 task message            45       853
 tool sylo               93        93
-total                 5308      8299
+total                 5308      8216
 Limit: 9000.

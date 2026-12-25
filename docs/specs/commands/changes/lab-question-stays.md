@@ -2,6 +2,7 @@
 
 - **PR:** the pull request that adds this file
 - **Rules:** none amended; no new wire op, code or frame, no capability, no client protocol minor. Lab only: the default mode and the router read no question turn and are byte for byte as before. Amends #3089 (a question turn no longer moves on its rounds of commands), #3119 (the line committed before a look-up's commands, and the move at its first round, are gone) and #3033 (the refusal of commands for a question that needs no look-up applies in lab again). Not deep-gated.
+- **Superseded:** question turns, their bounds and the refusal of a look-up were removed by `lab-no-clocks`, and their code since deleted; kept as the record of what was removed
 
 **Why.** A move to the background is a second writer: it commits a fixed line as its own message, the task shows its own chip, and the task commits its answer under another message id, whole. Every moved look-up therefore cost the person an extra bubble and a chip, for an answer that was in hand 2.6 to 5.6 s after the move. The rounds of commands were a guess at "long"; the rig's moved look-ups ran 6 to 12 model calls, all retries of a failing read.
 

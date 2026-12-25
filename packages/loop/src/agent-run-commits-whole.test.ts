@@ -80,7 +80,6 @@ function run(replies: readonly Scripted[], limits: RunLimits = LIMITS) {
     onTaken: async () => {},
     durable: { id: "turn-1", save: async (_state: RunState) => undefined },
     claimsActsOnly: true,
-    sessionReads: true,
     // As the lab host wires it: the offer line a turn's own offer would get (none made here).
     offerLine: () => undefined,
   };

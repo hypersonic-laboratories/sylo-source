@@ -81,7 +81,6 @@ import { wordsOf } from "@sylo/loop/lately";
 import { withoutPaymentNumbers } from "@sylo/loop/masked-reads";
 import { type InstalledSkill, installedSkillsOf } from "@sylo/loop/mode-skills";
 import { fetchForecast } from "@sylo/loop/morning-brief";
-import { OFFER_END_ASK_MS } from "@sylo/loop/offer-end";
 import { keptLine } from "@sylo/loop/on-file";
 import { asksFor, type OwnWords, wroteName } from "@sylo/loop/own-words";
 import { type PageTraceRecord, skeletonOf } from "@sylo/loop/page-own-trace";
@@ -991,7 +990,7 @@ import {
 } from "./sparks.ts";
 import { weekLowLine } from "./sparks-words.ts";
 import { countRows, type SqlRows } from "./sql-rows.ts";
-import { askClaimed, askClaimedAcross, askDoing, askOfferEnd, askStanding } from "./standing-ask.ts";
+import { askClaimed, askClaimedAcross, askDoing, askStanding } from "./standing-ask.ts";
 import type { StickerStore } from "./sticker-book.ts";
 import { isKnownZone, StickerWire } from "./sticker-wire.ts";
 import { type AlreadyTrue, didItsJob, earnsTaskDone, offeredStickers, type StickerSighting, Stickers, stickerSources } from "./stickers.ts";
@@ -20446,32 +20445,6 @@ export class Sylo extends DurableObject<SyloEnv> {
       // What the records hold of each routine (lab's only: none elsewhere), read by the claim check of a reply that names a routine beside a run word.
       routineRecords: (turnId) => this.#routineRuns?.records(turnId) ?? [],
       intakeAct: (report) => this.#log("intake.act", { kind: report.kind, outcome: report.outcome, why: report.why }),
-      // The questions a lab turn's held closing reply ends on, after it acted: the turn's own model says whether all are optional offers, and a yes has them cut from the reply
-      // before it is written. Asked beside the claim check, with the same deadline as `standing`; a no, a throw or a late answer leaves the reply as written.
-      offerEnds: async (ask, cancel) => {
-        const model = labelModel(this.#modelSource(), this.#log, "turn", this.#spend.as("chat"));
-        if (model === undefined) {
-          return false;
-        }
-        const controller = new AbortController();
-        cancel(() => controller.abort());
-        const timer = setTimeout(() => controller.abort(), OFFER_END_ASK_MS);
-        const started = Date.now();
-        try {
-          const optional = await askOfferEnd(model, ask, controller.signal);
-          // Content-free: whether the reply's trailing questions were read as optional, how long the call took, whether it was cut short, and the size of the cut: no words of the reply, the ask or the commands.
-          this.#log("turn.offer", {
-            optional,
-            ms: Date.now() - started,
-            cut: controller.signal.aborted,
-            chars: ask.end.length,
-            questions: (ask.end.match(/[?？؟]/gu) ?? []).length,
-          });
-          return optional;
-        } finally {
-          clearTimeout(timer);
-        }
-      },
       // The quick replies under a reply: the turn's own model reads the exchange once the turn is over, and any it picks arrive as one message below it.
       chips: async (reply, cancel, asked, apps, cards, copyable) => {
         const model = labelModel(this.#modelSource(), this.#log, "turn", this.#spend.as("chat"));
@@ -20727,7 +20700,6 @@ export class Sylo extends DurableObject<SyloEnv> {
           ...(report.own === undefined ? {} : { own: report.own, new_routed: report.newRouted ?? 0 }),
           ...intakeCounts(report),
         }),
-      steeredInstead: (count) => this.#log("turn.intake_steered", { steered_instead: count }),
       // a turn's first call made ahead of its intake plan, adopted or let go: the outcome, times and tokens.
       speculated: (report: SpeculateReport) =>
         this.#log("turn.speculate", {
@@ -20948,32 +20920,6 @@ export class Sylo extends DurableObject<SyloEnv> {
             this.#log("run.claimed", { unbacked, commands: ledger.length, ms: Date.now() - started, cut: signal.aborted });
             return unbacked;
           };
-        },
-        // A task's closing reply that ends on an optional offer, in a mode that holds a chat turn's the same way (`TaskWay.offerEnds`): the turn's own model says whether every question
-        // at its end is optional, as a lab turn's is asked, booked to the task. Asked beside the claim check; a no, a throw or a late answer leaves the reply as written.
-        offerEnds: async (runId, browser, ask, cancel) => {
-          const model = labelModel(this.#modelSource(), this.#log, "turn", this.#runSpend(runId, browser ? "browser" : "tasks"));
-          if (model === undefined) {
-            return false;
-          }
-          const controller = new AbortController();
-          cancel(() => controller.abort());
-          const timer = setTimeout(() => controller.abort(), OFFER_END_ASK_MS);
-          const started = Date.now();
-          try {
-            const optional = await askOfferEnd(model, ask, controller.signal);
-            // Content-free, as `turn.offer` is: no words of the reply, the ask or the commands.
-            this.#log("run.offer", {
-              optional,
-              ms: Date.now() - started,
-              cut: controller.signal.aborted,
-              chars: ask.end.length,
-              questions: (ask.end.match(/[?？؟]/gu) ?? []).length,
-            });
-            return optional;
-          } finally {
-            clearTimeout(timer);
-          }
         },
         goalChecked: (report) => this.#log("run.goal", { ...report }),
         goalEnded: (runId, goal) => this.#workLedger.goalEnded(runId, goal),

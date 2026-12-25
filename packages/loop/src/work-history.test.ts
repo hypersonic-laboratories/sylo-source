@@ -1235,6 +1235,15 @@ describe("what a record keeps, and how much", () => {
     ).toEqual(["b"]);
   });
 
+  test("the model's own words are no part of a record: the commands and their results alone are kept", () => {
+    const [call, result] = stepOf("a", "sylo web search --query x", "plain") as [AssistantMessage, Message];
+    const spoken = { ...call, content: [{ type: "text" as const, text: "Looking canary." }, ...call.content] };
+    const closing = { ...call, content: [{ type: "text" as const, text: "Done. Want me to check canary?" }] };
+    const kept = recordOf([spoken, result, closing], turnOf);
+    expect(kept?.steps.flat().map((each) => each.result)).toEqual(["plain"]);
+    expect(JSON.stringify(kept)).not.toContain("canary");
+  });
+
   test("a Vault or Personal Info command's result is never kept, whichever way the command is written", () => {
     for (const command of ["sylo vault show --name bank", "sylo DETAILS show", "details show"]) {
       const kept = recordOf(stepOf("a", command, "the password is hunter2"), turnOf);

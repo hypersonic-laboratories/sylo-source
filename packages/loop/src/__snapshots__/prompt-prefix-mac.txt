@@ -37,8 +37,7 @@ autonomy                 -        72
 date                    23        23
 wrap-up note             -        54
 wrap-up again            -        14
-last-step note           -        83
 task message            45       853
 tool sylo               93        93
-total                 5325      8726
+total                 5325      8643
 Limit: 9000.

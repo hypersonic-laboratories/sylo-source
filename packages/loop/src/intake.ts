@@ -13,7 +13,6 @@ import { plainTitle } from "@sylo/protocol/client/plain-title";
 import { MAX_HOLD_THEN, MAX_HOLD_UNTIL, MAX_HOLD_WAIT_MS, MAX_LANE_TITLE, MIN_HOLD_WAIT_MS } from "@sylo/protocol/work-ledger";
 import { DIGEST_HEADER } from "@sylo/protocol/work-ledger-text";
 import { type StreamFn, withCallKind, withCallSeries } from "./agent-run.ts";
-import { claimedLine } from "./claimed.ts";
 import type { Edited, Proposed, Removal } from "./code-reply.ts";
 import { DOMAINS, type Domain, type Scope, scopeOf } from "./domains.ts";
 import { fenced, isRecord, PERSON_TOKEN_LINE, parseObject } from "./extract.ts";
@@ -21,7 +20,6 @@ import { folderName, hasParts, hasWord } from "./folder-words.ts";
 import type { RemovalKind } from "./own-words.ts";
 import { asksNotToKeep } from "./standing-cue.ts";
 import { type NoteTrait, readTrait } from "./store.ts";
-import { goingTaskOf } from "./task-going.ts";
 
 export { asksNotToKeep };
 
@@ -661,7 +659,7 @@ function readTexts(value: Readonly<Record<string, unknown>>): Partial<Record<Tex
   return texts;
 }
 
-/** `looks` as the item gave it: only a boolean counts, so a missing or odd one reads as a look-up (`answersFromWhatItKnows`). */
+/** `looks` as the item gave it: only a boolean counts, so a missing or odd one reads as a look-up. */
 function looksOf(value: unknown): { looks?: boolean } {
   return typeof value === "boolean" ? { looks: value } : {};
 }
@@ -1206,8 +1204,6 @@ export interface CompiledItem {
   readonly know?: true;
   /** Lab: the plan's first line answered this question from the board (`boardAnswerOf`), so its ask is closed and nothing is left for the turn's model. Set by `compile` alone. */
   readonly answered?: true;
-  /** With `know`: the answer needs no look-up (the item said `looks: false`); a missing `looks` is a look-up, so only an explicit false sets it (`answersFromWhatItKnows`). */
-  readonly fromMemory?: true;
   /** The item is asked of their Claude Code sessions: the turn's own model sends it, so that turn is never moved to the background (`sessionAskOf`). */
   readonly sessions?: true;
   /** The item changes their Vault or their Sylo's own autonomy (`IntakeItem.own`): the turn's model runs the command, and a turn of such items alone starts no task (`ownAskOf`). */
@@ -1935,7 +1931,7 @@ function answerOf(item: IntakeItem, knowOpen?: true): CompiledItem {
   if (!know) {
     return answered;
   }
-  return item.looks === false ? { ...answered, know: true, fromMemory: true } : { ...answered, know: true };
+  return { ...answered, know: true };
 }
 
 const withoutBrief = (item: IntakeItem): IntakeItem => {
@@ -2455,22 +2451,6 @@ export function titleIsNamed(title: string, body: string): boolean {
   return (long.length === 0 ? mine : long).every((word) => words.has(word)) || holdsRun(theirs, mine.join(""));
 }
 
-/**
- * Whether the plan `compile` made asks the person only to be told something: every item is one they want to know of, and an answer. The turn's one reply is then the
- * whole of it (`TurnCheckpoint.questionTurn`, read by the turn layer and set from here alone).
- */
-export function questionTurnOf(items: readonly CompiledItem[]): boolean {
-  return items.length > 0 && items.every((item) => item.know === true && item.route === "answer");
-}
-
-/**
- * Whether a question turn needs no look-up: every item is a question the model answers from what it knows (`looks: false`). A missing `looks` is a look-up, so a plan
- * that did not say keeps the turn's tools. The one place tools come off a turn (`Turns.#startRun`).
- */
-export function answersFromWhatItKnows(items: readonly CompiledItem[]): boolean {
-  return questionTurnOf(items) && items.every((item) => item.fromMemory === true);
-}
-
 /** `<namespace> <action>` of a line of a plan. */
 export function actionOf(command: string): string {
   const [, namespace = "", action = ""] = command.split(" ");
@@ -2486,8 +2466,6 @@ export interface LineReceipt {
   readonly ok: boolean;
   /** The first line of its answer. */
   readonly first: string;
-  /** The command changed something, or was refused: it belongs in the turn's claim ledger (`claimedLine`). */
-  readonly claim?: string;
   /** Code left the act to the turn (its receipt's code is a hand-over, `handedToModel`): the line says what to run, and is told as that, uncut, never as a refusal. */
   readonly left?: true;
 }
@@ -2497,8 +2475,6 @@ export interface ItemReceipt {
   readonly lines: readonly LineReceipt[];
   /** The id of the task the item started. */
   readonly lane?: string;
-  /** Lab's `steerFirst`: the task whose start was refused for a task already on the job, and that the item's words were passed to instead (`sylo task steer`). */
-  readonly steered?: string;
   /** The id of the ask the item's plan filed (lab keeps a question's ask open until its reply is spoken, `CompileOptions.knowOpen`). */
   readonly ask?: string;
 }
@@ -2512,13 +2488,12 @@ function firstLine(text: string): string {
 }
 
 /** The receipt of one item: its lines and the ids they gave. */
-function receiptOf(item: CompiledItem, lines: readonly LineReceipt[], made: Made, steered?: string): ItemReceipt {
+function receiptOf(item: CompiledItem, lines: readonly LineReceipt[], made: Made): ItemReceipt {
   return {
     item,
     lines,
     ...(made.lane === undefined ? {} : { lane: made.lane }),
     ...(made.ask === undefined ? {} : { ask: made.ask }),
-    ...(steered === undefined ? {} : { steered }),
   };
 }
 
@@ -2535,12 +2510,10 @@ async function runLine(tool: AgentTool, id: string, line: IntakeLine, command: s
     .then((result) => ({ result }))
     .catch((error: unknown) => ({ error }));
   if ("error" in done) {
-    return { command, ok: false, first: "It could not be run.", claim: claimedLine(command, "refused", "It could not be run.") };
+    return { command, ok: false, first: "It could not be run." };
   }
   const text = done.result.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
-  const details: { readonly error?: string | undefined; readonly acted?: boolean } | undefined = isRecord(done.result.details)
-    ? done.result.details
-    : undefined;
+  const details: { readonly error?: string | undefined } | undefined = isRecord(done.result.details) ? done.result.details : undefined;
   const ok = details?.error === undefined && done.result.isError !== true;
   const first = firstLine(text);
   if (ok && line.makes !== undefined) {
@@ -2549,51 +2522,7 @@ async function runLine(tool: AgentTool, id: string, line: IntakeLine, command: s
       made[line.makes] = found;
     }
   }
-  return { command, ok, first, ...(ok && details?.acted !== true ? {} : { claim: claimedLine(command, ok ? "done" : "refused", first) }) };
-}
-
-/** A refused start's words, passed to the task that is already on the job (`task_going`): the steer, then the count on that task's ask. `steered` is set only when the steer went through. */
-async function passedOn(at: {
-  readonly tool: AgentTool;
-  readonly named: string;
-  readonly calls: number;
-  readonly item: CompiledItem;
-  readonly going: string;
-  readonly askOf: ((lane: string) => string | undefined) | undefined;
-  readonly signal: AbortSignal;
-  readonly made: Made;
-}): Promise<{ readonly calls: number; readonly lines: LineReceipt[]; readonly steered?: string }> {
-  const { tool, named, item, going, signal, made } = at;
-  const steer = `sylo task steer --id ${quote(going)} ${flag("text", item.brief ?? item.words)}`;
-  const sent = await runLine(tool, `${named}-${at.calls + 1}`, { command: steer }, steer, signal, made);
-  const ask = sent.ok ? at.askOf?.(going) : undefined;
-  if (ask === undefined) {
-    return { calls: at.calls + 1, lines: [sent], ...(sent.ok ? { steered: going } : {}) };
-  }
-  const again = `sylo ledger again --id ${quote(ask)} ${flag("add", item.words)}`;
-  const counted = await runLine(tool, `${named}-${at.calls + 2}`, { command: again, optional: true }, again, signal, made);
-  return { calls: at.calls + 2, lines: [sent, counted], steered: going };
-}
-
-/** One line of a plan, run; a start refused for a task already on the job (lab's `steerFirst`) is passed on to that task instead, and the refused start is no line of the receipt. */
-async function runOrPassOn(at: {
-  readonly tool: AgentTool;
-  readonly named: string;
-  readonly calls: number;
-  readonly line: IntakeLine;
-  readonly command: string;
-  readonly item: CompiledItem;
-  readonly signal: AbortSignal;
-  readonly made: Made;
-  readonly steerFirst: { readonly askOf: (lane: string) => string | undefined } | undefined;
-}): Promise<{ readonly calls: number; readonly lines: LineReceipt[]; readonly steered?: string }> {
-  const { tool, named, line, command, item, signal, made, steerFirst } = at;
-  const receipt = await runLine(tool, `${named}-${at.calls}`, line, command, signal, made);
-  const going = steerFirst !== undefined && !receipt.ok && line.makes === "lane" && !signal.aborted ? goingTaskOf(receipt.first) : undefined;
-  if (going === undefined) {
-    return { calls: at.calls, lines: [receipt] };
-  }
-  return passedOn({ tool, named, calls: at.calls, item, going, askOf: steerFirst?.askOf, signal, made });
+  return { command, ok, first };
 }
 
 /**
@@ -2611,8 +2540,6 @@ export async function executeIntake(
    * or more items hands each task its item's words and not the whole message (`IntakeMark.words`); the caller decides whether the plan is one.
    */
   doing?: (done: string | undefined, words: string | undefined) => void,
-  /** Lab's `steerFirst`: where a start refused for a task already on the job (`task_going`) is passed on to that task instead; `askOf` is the ask of a task on the board, to count the repeat. */
-  steerFirst?: { readonly askOf: (lane: string) => string | undefined },
 ): Promise<readonly ItemReceipt[]> {
   const receipts: ItemReceipt[] = [];
   let calls = 0;
@@ -2620,7 +2547,6 @@ export async function executeIntake(
     for (const item of items) {
       const lines: LineReceipt[] = [];
       const made: Made = {};
-      let steered: string | undefined;
       doing?.(item.done, item.words);
       for (const line of item.lines) {
         const command = line.command.replace("{lane}", made.lane ?? "").replace("{ask}", made.ask ?? "");
@@ -2631,12 +2557,10 @@ export async function executeIntake(
           lines.push({ command, ok: false, first: "Not run: the time for it was used up." });
           continue;
         }
-        const ran = await runOrPassOn({ tool, named, calls: calls + 1, line, command, item, signal, made, steerFirst });
-        calls = ran.calls;
-        lines.push(...ran.lines);
-        steered = ran.steered ?? steered;
+        calls += 1;
+        lines.push(await runLine(tool, `${named}-${calls}`, line, command, signal, made));
       }
-      receipts.push(receiptOf(item, lines, made, steered));
+      receipts.push(receiptOf(item, lines, made));
     }
   } finally {
     doing?.(undefined, undefined);
@@ -2653,8 +2577,6 @@ const IDS_IN = /--id (\S+)/gu;
 interface Ended {
   readonly item: CompiledItem;
   readonly lane: string | undefined;
-  /** Lab's `steerFirst`: the task a refused start's words were passed to instead. */
-  readonly steered?: string | undefined;
   readonly tasks: string;
   readonly failed: string | undefined;
   readonly unkept: string;
@@ -2671,11 +2593,8 @@ function placeWords(place: CompiledItem["browser"]): string {
 }
 
 const ENDED: Readonly<Record<IntakeRoute, (ended: Ended) => string | undefined>> = Object.freeze({
-  new: ({ item, lane, steered, failed, unkept, ok }) => {
+  new: ({ item, lane, failed, unkept, ok }) => {
     const named = item.title ?? item.words;
-    if (steered !== undefined) {
-      return ok ? `passed "${item.words}" on to ${steered}, which is already on it${unkept}` : `could not pass on "${item.words}" (${failed}), left for you`;
-    }
     const where = placeWords(item.browser);
     return ok ? `started "${named}"${where} (${lane})${unkept}` : `could not start "${named}"${failed === undefined ? "" : ` (${failed})`}, left for you`;
   },
@@ -2694,7 +2613,7 @@ function failedWork({ item, lines }: ItemReceipt): string | undefined {
 
 /** The plan passed the person's words on to a task that was going (`sylo task steer`), and it went through: the job is that task's, and nothing the turn's own reply loses is lost. */
 export function steersTask(receipts: readonly ItemReceipt[]): boolean {
-  return receipts.some((receipt) => (receipt.item.route === "steer" || receipt.steered !== undefined) && wholeItem(receipt));
+  return receipts.some((receipt) => receipt.item.route === "steer" && wholeItem(receipt));
 }
 
 /** What the person reads of a steered task when the turn's own words are lost: the plan's first line, or this when it wrote none. No promise, no dash, no job's name. */
@@ -2716,7 +2635,7 @@ function wholeItem(receipt: ItemReceipt): boolean {
   return (
     (receipt.item.route !== "answer" || answeredByBoard(receipt.item)) &&
     failedWork(receipt) === undefined &&
-    (receipt.item.route !== "new" || receipt.lane !== undefined || receipt.steered !== undefined)
+    (receipt.item.route !== "new" || receipt.lane !== undefined)
   );
 }
 
@@ -2976,7 +2895,7 @@ function doneWords(receipt: ItemReceipt): string | undefined {
   const board = item.route === "hold" ? undefined : lines.find((line) => ledger(line) && !line.ok);
   const unkept = board === undefined ? "" : ` (the board could not be updated: ${board.first})`;
   const tasks = work.flatMap((line) => [...line.command.matchAll(IDS_IN)].map((each) => each[1] ?? "")).join(", ");
-  return ENDED[item.route]({ item, lane, steered: receipt.steered, tasks, failed: failedWork(receipt), unkept, ok: wholeItem(receipt) });
+  return ENDED[item.route]({ item, lane, tasks, failed: failedWork(receipt), unkept, ok: wholeItem(receipt) });
 }
 
 /** What every line a turn reads after an intake call ends with: the first line is the person's already, so the turn's reply never says it again (`ReplyWriter`'s `said` cuts a repeat, `dropsNonReplies` a reply with no words). */
@@ -3107,14 +3026,14 @@ function actCommand(act: CompiledAct | undefined): string {
   return act.kind === "remind" ? "sylo remind add" : "sylo todo add";
 }
 
-/** What an act made of the item that carried it: one line, the host's own first line of it, and a claim for the turn's ledger (`claimedLine`) the host's receipt backs. */
+/** What an act made of the item that carried it: one line, and the host's own first line of it. */
 export function actReceipt(item: CompiledItem, ended: { readonly ok: boolean; readonly line: string; readonly left?: boolean }): ItemReceipt {
   const command = actCommand(item.act ?? item.watch);
   const left = ended.left === true && !ended.ok;
   const first = oneLine(ended.line, left ? LEFT_LINE_POINTS : ACT_LINE_POINTS);
   return {
     item,
-    lines: [{ command, ok: ended.ok, first, claim: claimedLine(command, ended.ok ? "done" : "refused", first), ...(left ? { left: true as const } : {}) }],
+    lines: [{ command, ok: ended.ok, first, ...(left ? { left: true as const } : {}) }],
   };
 }
 
@@ -3150,42 +3069,6 @@ export function namedLine(line: string, words: string): string {
   const chars = Array.from(own);
   const quoted = chars.length > NAMED_CHARS ? `${chars.slice(0, NAMED_CHARS - 3).join("")}...` : own;
   return `[Done for your message "${quoted}": ${line.slice(FOR_THIS.length + FOR_THIS_END.length)}`;
-}
-
-/**
- * What code's own keep did before the reply, as lines of the claim ledger: the write ran under no command of the turn's model, so without them the check reads "nothing done" for a
- * reply that truthfully says the fact is kept, sends it back, and the model saves again and speaks a second time.
- */
-export function statedClaims(stated: readonly Stated[]): readonly string[] {
-  // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: one claim per kind of thing kept, each in its own words
-  return stated.flatMap((each) => {
-    if (each.instruction !== undefined) {
-      return [
-        claimedLine(
-          "sylo brief instruction",
-          each.instruction === "kept" ? "done" : "refused",
-          each.instruction === "kept" ? "Kept as a standing instruction." : "Not kept.",
-        ),
-      ];
-    }
-    // The line holds none of the person's words: it only tells the reply check that this statement was not kept.
-    if (each.refused !== undefined) {
-      return each.named === true ? [] : [claimedLine("sylo note add", "refused", "Not kept.")];
-    }
-    const command = `sylo note add ${flag("text", each.text)}`;
-    if (each.named === true) {
-      return [claimedLine("sylo profile name", "done", `Their name is set to ${each.text}.`)];
-    }
-    if (each.outcome === "already") {
-      return [claimedLine(command, "done", `Kept: their notes hold this (kept earlier, and this message is now one more source of it): ${each.text}`)];
-    }
-    return [claimedLine(command, "done", `${each.outcome === "changed" ? "Changed in" : "Saved to"} their notes: ${each.text}`)];
-  });
-}
-
-/** Every command of the plan that changed something or was refused, as a line of the claim ledger. */
-export function claimsOf(receipts: readonly ItemReceipt[]): readonly string[] {
-  return receipts.flatMap((receipt) => receipt.lines.flatMap((line) => line.claim ?? []));
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------

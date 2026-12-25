@@ -1254,7 +1254,7 @@ describe("an answer whose words are out of date by the time it ends (`ReplyTarge
 // A gated reply (`ReplyWriterOptions.gated`, a target that `takesBack`): it streams as it is written, its deltas are marked gated, and nothing is committed until the response
 // ends (`end`), once the check has ruled. `takeBack` forgets all of it, with one replace for each message that streamed, and the corrected reply starts under the first id.
 describe("a gated reply", () => {
-  function gated(options: { readonly offer?: boolean; readonly takes?: boolean } = {}) {
+  function gated(options: { readonly takes?: boolean } = {}) {
     const sent: { readonly frame: DeltaFrame; readonly gated: boolean }[] = [];
     const committed: SyloMessage[] = [];
     const lines: string[] = [];
@@ -1269,7 +1269,7 @@ describe("a gated reply", () => {
         return () => void lines.push(`end ${text}`);
       },
     };
-    const reply = new ReplyWriter(target, { gated: () => true, ...(options.offer === true ? { holdsOffer: () => true } : {}) });
+    const reply = new ReplyWriter(target, { gated: () => true });
     return { reply, sent, committed, lines };
   }
   const Long = `${"A mortgage is a loan against a home. ".repeat(12)}`;
@@ -1343,34 +1343,6 @@ describe("a gated reply", () => {
     expect(committed).toEqual([]);
     await reply.end("", true, [], { answer: true });
     expect(committed.map((message) => message.messageId)).toEqual(["m1", "m2"]);
-  });
-
-  // Guard G4: a short last paragraph waits for the reply's end, so an optional offer can be cut from it before any of it shows.
-  test("a short last paragraph is held until the reply ends when an offer may be cut (holdsOffer), and a long one is not", async () => {
-    const { reply, sent, committed } = gated({ offer: true });
-    await reply.append(`${Long.trim()}\n\n`);
-    await reply.append("Want me to ");
-    await reply.append("check back?");
-    const shown = (): string => sent.map((each) => each.frame.text).join("");
-    expect(shown()).toBe(Long.trim());
-    expect(shown()).not.toContain("Want me");
-    await reply.end(`${Long.trim()}\n\nWant me to check back?`, true, [], { answer: true });
-    expect(committed[0]?.text).toBe(`${Long.trim()}\n\nWant me to check back?`);
-    expect(shown()).toContain("Want me to check back?");
-  });
-
-  test("an end the host cut is neither sent nor committed", async () => {
-    const { reply, sent, committed } = gated({ offer: true });
-    await reply.append(`${Long.trim()}\n\nWant me to check back?`);
-    await reply.end(Long.trim(), true, [], { answer: true, cut: Long.trim() });
-    expect(committed).toEqual([{ from: "sylo", messageId: "m1", text: Long.trim() }]);
-    expect(sent.map((each) => each.frame.text).join("")).not.toContain("Want me");
-  });
-
-  test("a paragraph past the offer hold streams as it is written", async () => {
-    const { reply, sent } = gated({ offer: true });
-    await reply.append(`${Long.trim()}\n\n${"More detail follows here. ".repeat(12)}`);
-    expect(sent.map((each) => each.frame.text).join("")).toContain("More detail follows here. More detail");
   });
 });
 

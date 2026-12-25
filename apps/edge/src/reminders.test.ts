@@ -458,11 +458,11 @@ describe("whyOfEnd: a kept refusal reason reaches only the refused to-do or remi
     expect(whyOfEnd({ action: "remind add", outcome: "refused" }, "limit")).toBe("limit");
   });
 
-  it("a refused note add or edit carries it too, the question check included", () => {
-    expect(whyOfEnd({ action: "note add", outcome: "refused" }, "question")).toBe("question");
+  it("a refused note add or edit carries it too", () => {
+    expect(whyOfEnd({ action: "note add", outcome: "refused" }, "not_asked")).toBe("not_asked");
     expect(whyOfEnd({ action: "note edit", outcome: "error" }, "not_asked")).toBe("not_asked");
-    expect(whyOfEnd({ action: "note add", outcome: "ran" }, "question")).toBeUndefined();
-    expect(whyOfEnd({ action: "note list", outcome: "refused" }, "question")).toBeUndefined();
+    expect(whyOfEnd({ action: "note add", outcome: "ran" }, "not_asked")).toBeUndefined();
+    expect(whyOfEnd({ action: "note list", outcome: "refused" }, "not_asked")).toBeUndefined();
   });
 
   it("a command that ran, or any other command, sets no reason, so a stale one cannot attach to it", () => {
