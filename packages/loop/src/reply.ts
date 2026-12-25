@@ -177,7 +177,7 @@ export interface ReplyWriterOptions {
   readonly holdsProgress?: () => boolean;
   /**
    * Lab: true on a memory message (the turn's code settled what it asks before the model ran): the model's words beside a command are dropped, never shown as a progress line, since they
-   * are written from a history that does not yet hold the outcome. Code's own step label (`how.line`) still shows.
+   * are written from a history that does not yet hold the outcome.
    */
   readonly silentProgress?: () => boolean;
   /**
@@ -203,8 +203,6 @@ export interface ReplyWriterOptions {
 
 /** The longest a reply's last paragraph is held back for an offer to be cut from it (`ReplyWriterOptions.holdsOffer`), in UTF-16 units: a longer one is content. */
 export const OFFER_HOLD_CHARS = 240;
-/** The step line that shows while a reply taken back is answered again (`ReplyWriter.takeBack`). */
-export const TAKEN_BACK_LABEL = "Checking that";
 
 /** The message being streamed, for the sync a connection gets when it opens mid-reply. */
 export interface Streaming {
@@ -511,7 +509,6 @@ export class ReplyWriter {
     how: {
       readonly answer?: boolean;
       readonly cut?: string;
-      readonly line?: string;
       readonly calls?: boolean;
       readonly tail?: string;
       /** Lab: the reply is code's failure outcome, and no source is named under it. */
@@ -530,12 +527,12 @@ export class ReplyWriter {
     finalText: string,
     finished: boolean,
     owed: readonly string[],
-    how: { readonly answer?: boolean; readonly cut?: string; readonly line?: string; readonly calls?: boolean; readonly tail?: string },
+    how: { readonly answer?: boolean; readonly cut?: string; readonly calls?: boolean; readonly tail?: string },
   ): Promise<boolean> {
     this.#settling = true;
     const decided = await this.#decide(finalText, finished, how.answer, how.calls === true);
     if (decided === "progress") {
-      return await this.#becomeProgress(finalText, how.line, this.#options.silentProgress?.() === true);
+      return await this.#becomeProgress(finalText, this.#options.silentProgress?.() === true);
     }
     if (decided === "stale") {
       this.#angle = "";
@@ -586,10 +583,9 @@ export class ReplyWriter {
   }
 
   /**
-   * A gated reply the check refused (`ReplyWriterOptions.gated`) is taken back: every message of it that streamed and is not committed is told so with a `delta` that replaces its
+   * A gated reply that will not stand (`ReplyWriterOptions.gated`) is taken back: every message of it that streamed and is not committed is told so with a `delta` that replaces its
    * text with none (`replace`), and the writer forgets all of it, as if nothing of the reply had been written. The corrected reply that follows starts under the id the first message
-   * streamed under, so it lands in the same bubble. Nothing is committed: `end` after it commits only what is written next (its `line`, `TAKEN_BACK_LABEL`, shows as the turn's step
-   * line until that reply begins). Safe to call when nothing was sent: then nothing is told.
+   * streamed under, so it lands in the same bubble. Nothing is committed: `end` after it commits only what is written next. Safe to call when nothing was sent: then nothing is told.
    */
   takeBack(): void {
     const ids = [...this.#waiting.map((message) => message.messageId), ...(this.#current?.messageId === undefined ? [] : [this.#current.messageId])];
@@ -669,14 +665,9 @@ export class ReplyWriter {
     this.#spent.clear();
   }
 
-  /** The progress line a response becomes: code's own step label, else its words cut short; on a memory message its words are never shown. */
-  #progressText(words: string, line: string | undefined, silent: boolean): string | undefined {
-    return silent ? line : (line ?? progressLabel(words));
-  }
-
-  /** The response was held whole and is not an answer: its words are one progress line, and the writer is ready for the next response. */
-  async #becomeProgress(words: string, line?: string, silent = false): Promise<boolean> {
-    const label = this.#target.progress === undefined ? undefined : this.#progressText(words, line, silent);
+  /** The response was held whole and is not an answer: its words cut short are one progress line (none on a memory message), and the writer is ready for the next response. */
+  async #becomeProgress(words: string, silent: boolean): Promise<boolean> {
+    const label = this.#target.progress === undefined || silent ? undefined : progressLabel(words);
     this.#undecided = "";
     this.#angle = "";
     this.#weighed = "";

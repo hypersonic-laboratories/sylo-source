@@ -33,7 +33,6 @@ export type LogEvent =
   | "turn.resumed"
   | "turn.failed"
   | "turn.typed_command"
-  | "turn.must_say"
   | "turn.intake"
   | "turn.intake_steered"
   | "turn.speculate"

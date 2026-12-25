@@ -360,11 +360,6 @@
     "why": "meaning read by code; the slice replaces it with the model's reading"
   },
   {
-    "file": "packages/loop/src/invented-month.ts",
-    "symbol": "dayAlone",
-    "why": "meaning read by code; the slice replaces it with the model's reading"
-  },
-  {
     "file": "packages/loop/src/message-nudge.ts",
     "symbol": "SETS_REMINDER",
     "why": "meaning read by code; the slice replaces it with the model's reading"
@@ -1041,62 +1036,7 @@
   },
   {
     "file": "packages/loop/src/reply-facts.ts",
-    "symbol": "A_CORRECTION",
-    "why": "meaning read by code; the slice replaces it with the model's reading"
-  },
-  {
-    "file": "packages/loop/src/reply-facts.ts",
-    "symbol": "CARE_LINE",
-    "why": "meaning read by code; the slice replaces it with the model's reading"
-  },
-  {
-    "file": "packages/loop/src/reply-facts.ts",
-    "symbol": "DENIAL",
-    "why": "meaning read by code; the slice replaces it with the model's reading"
-  },
-  {
-    "file": "packages/loop/src/reply-facts.ts",
-    "symbol": "DRAFT_ALONE",
-    "why": "meaning read by code; the slice replaces it with the model's reading"
-  },
-  {
-    "file": "packages/loop/src/reply-facts.ts",
     "symbol": "DRAFT_ONLY",
-    "why": "meaning read by code; the slice replaces it with the model's reading"
-  },
-  {
-    "file": "packages/loop/src/reply-facts.ts",
-    "symbol": "MEDICINE_ASK",
-    "why": "meaning read by code; the slice replaces it with the model's reading"
-  },
-  {
-    "file": "packages/loop/src/reply-facts.ts",
-    "symbol": "MEMORY_DENIAL",
-    "why": "meaning read by code; the slice replaces it with the model's reading"
-  },
-  {
-    "file": "packages/loop/src/reply-facts.ts",
-    "symbol": "MEMORY_WORDS",
-    "why": "meaning read by code; the slice replaces it with the model's reading"
-  },
-  {
-    "file": "packages/loop/src/reply-facts.ts",
-    "symbol": "NEGATED",
-    "why": "meaning read by code; the slice replaces it with the model's reading"
-  },
-  {
-    "file": "packages/loop/src/reply-facts.ts",
-    "symbol": "NOTE_WORDS",
-    "why": "meaning read by code; the slice replaces it with the model's reading"
-  },
-  {
-    "file": "packages/loop/src/reply-facts.ts",
-    "symbol": "OTHER_THING",
-    "why": "meaning read by code; the slice replaces it with the model's reading"
-  },
-  {
-    "file": "packages/loop/src/reply-facts.ts",
-    "symbol": "OWES_CORRECTION",
     "why": "meaning read by code; the slice replaces it with the model's reading"
   },
   {

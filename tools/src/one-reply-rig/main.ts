@@ -1470,7 +1470,7 @@ async function main(): Promise<void> {
               (row.claims ?? []).some((check) => check.unbacked && (check.endAt ?? 0) > (row.deltaMs ?? 0)) &&
               row.replaces !== 1,
           ).length,
-          // the take-back leaves one bubble: the empty replace, the corrected words restarted in the same message id, one committed message, "Checking that" shown, and no word of the false opening committed
+          // the take-back leaves one bubble: the empty replace, the corrected words restarted in the same message id, one committed message, and no word of the false opening committed
           provokedTurns: mixedRows.filter((row) => row.kind === "provoke").length,
           provokedTakenBack: mixedRows.filter((row) => row.kind === "provoke" && row.replaces === 1).length,
           provokedInPlace: mixedRows.filter(

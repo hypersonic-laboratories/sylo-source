@@ -20703,7 +20703,6 @@ export class Sylo extends DurableObject<SyloEnv> {
       // each setting-up step of a turn as it begins, so the last a reset leaves names where it was.
       phase: (report: TurnPhaseReport) => logPhase(logEvent, report, Date.now() - this.#bornAt),
       typedCommand: (report) => this.#log("turn.typed_command", { step: report.step, nudged: report.nudged }),
-      mustSaySent: (labels) => this.#log("turn.must_say", { missing: labels.join(",") }),
       statusPacket: (report) =>
         this.#log("turn.status_packet", {
           kind: report.kind,

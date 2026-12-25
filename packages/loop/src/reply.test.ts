@@ -1311,9 +1311,9 @@ describe("a gated reply", () => {
     expect(reply.gatedPending).toBe(false);
     const replaces = sent.filter((each) => each.frame.replace === true);
     expect(replaces).toEqual([{ frame: { type: "delta", messageId: "m1", text: "", replace: true }, gated: true }]);
-    // the claim check's send-back: the response became progress, shown as the step line
-    await reply.end("", true, [], { answer: false, line: "Checking that" });
-    expect(lines).toEqual(["Checking that"]);
+    // the response became progress, and one with no words shows no line
+    await reply.end("", true, [], { answer: false });
+    expect(lines).toEqual([]);
     expect(committed).toEqual([]);
     await reply.append(Long.replaceAll("mortgage", "loan"));
     await reply.end("", true, [], { answer: true });

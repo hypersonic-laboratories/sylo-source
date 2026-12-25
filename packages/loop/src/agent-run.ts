@@ -46,7 +46,6 @@ import { type BlockerClass, commandsOf, failureOf } from "./failure-outcome.ts";
 import type { FirstCall, FirstRequest } from "./first-call.ts";
 import type { GoalReason, GoalVerdict } from "./goal-check.ts";
 import { userContent } from "./history.ts";
-import { withoutInventedMonth } from "./invented-month.ts";
 import { latestWindowsOnly } from "./mac-windows.ts";
 import { OFFER_END_ASK_MS, type OfferEndAsk, trailingQuestions } from "./offer-end.ts";
 import {
@@ -75,8 +74,8 @@ import {
   WRAP_UP_UNSAID,
   type WrapUpKind,
 } from "./prompt.ts";
-import { type ReplyTarget, ReplyWriter, type Streaming, TAKEN_BACK_LABEL, type UiBlockReport, withoutMarkup, withoutTypedCommands } from "./reply.ts";
-import { deniesMemory, deniesSend, IdStream, type MustSay, mustSayMissing, mustSayNote, withoutMemoryDenial, withoutRunIds } from "./reply-facts.ts";
+import { type ReplyTarget, ReplyWriter, type Streaming, type UiBlockReport, withoutMarkup, withoutTypedCommands } from "./reply.ts";
+import { IdStream, withoutRunIds } from "./reply-facts.ts";
 import { type PageSeen, pagesOf } from "./reply-sources.ts";
 import { type RunCompaction, RunCompactor } from "./run-compaction.ts";
 import type { SlackTurn } from "./slack-tier.ts";
@@ -253,19 +252,6 @@ function actsOf(given: readonly string[] | undefined, resume: RunState | undefin
     ...(resume?.pressed === undefined ? {} : { pressed: resume.pressed }),
   };
 }
-
-/** The commands that type the person's words into one of their sessions (`replyFacts`). */
-const SENDS: ReadonlySet<string> = new Set(["remote send", "task steer"]);
-
-/** The note the facts check sends a reply back with when it says a send that went did not. */
-const FACTS_NOTE = "Not what the commands show: say it again from the status above; a send that went was passed on, never say otherwise.";
-
-/** The note a reply is sent back with when it says a save failed or a correction is owed and code refused nothing: what the notes hold now is the whole answer. */
-const MEMORY_NOTE =
-  "Their notes are what code wrote this turn and before. No save failed and no correction is owed unless a line says Not kept. Say what the notes hold now, and nothing about a save failing.";
-
-/** What a reply becomes when every sentence of it denied a memory write and code said nothing else this turn. */
-const MEMORY_FALLBACK = "Your notes are up to date.";
 
 /** The actions, as `<namespace> <action>`, of the commands in `messages` that did something and succeeded. */
 export function actedActions(messages: readonly Message[]): ReadonlySet<string> {
@@ -764,8 +750,6 @@ export interface AgentRunOptions<C> {
   readonly detached?: (action: string, reads?: true) => () => void;
   /** Hears of a model reply that wrote `sylo` commands as text, which ran nothing and which the person never got. */
   readonly onTypedCommand?: (report: TypedCommandReport) => void;
-  /** A held reply was sent back for what it must say (`replyFacts.mustSay`): the labels, never the reply. */
-  readonly onMustSay?: (labels: readonly string[]) => void;
   /** A block the model wrote was committed rewritten or as plain text (`UiBlockReport`). */
   readonly onUiBlock?: (report: UiBlockReport) => void;
   /** Lab's map blocks: places the pins of a committed message's `Map` (`ReplyWriterOptions.placeBlock`). Absent in every other mode. */
@@ -818,20 +802,6 @@ export interface AgentRunOptions<C> {
   readonly claimsActsOnly?: true;
   /** Lab: whether the turn's message is a memory message, whose model words beside a command are never shown as progress (`ReplyWriterOptions.silentProgress`). */
   readonly memoryMessage?: () => boolean;
-  /**
-   * Lab's status check: what code knows of the reply the turn is about to give. `sent` holds the sessions the turn typed into before the run that answered
-   * ok, so the reply may not say a send did not go: one that denies a send that went is sent back once to be said again (`AgentRun.#factsNudge`). How long the reply is, the
-   * model was told (the status packet's header, `QUESTION_TURN_ANSWER_FIRST`); what streamed is what stays.
-   */
-  readonly replyFacts?: () => {
-    readonly sent?: readonly string[] | undefined;
-    /** What the reply must say, or with `absent` must not: a reply that fails one is sent back once with a note naming them (`mustSayMissing`). */
-    readonly mustSay?: readonly MustSay[] | undefined;
-    /** The person's own data the turn read outside their messages and tool results (brief, notes index, recalled notes): a month in it is given, not invented. */
-    readonly sources?: string | undefined;
-    /** Code refused a note write this turn, or a note was removed: only then may the reply say a save failed (`deniesMemory`). */
-    readonly memoryRefused?: boolean | undefined;
-  };
   /**
    * With `claimsActsOnly`: the conversation's op ledger, newest last (`OpRow`), as the edge's host-call seam wrote it: the desk's chat-control, earlier turns, the plan's
    * commands and tasks. The claim check reads them beside the turn's commands, and a reply that claims a Mac or session act or limit must cite a matching row
@@ -1188,19 +1158,12 @@ class PiRun<C> implements AgentRun {
   /** How many times the run was sent back to finish a page it wrote in pieces (`unfinishedPage`): its own count, apart from the one nudge a check earns. */
   #pageSent: number = 0;
   #pageNudge: Nudge | undefined;
-  /** The send-back of `replyFacts`, and whether it was made: once per run. */
-  #factsNudge: Nudge | undefined;
-  #factsHeld: string | undefined;
   /** The model call under way started with a change in the run's ledger that the claim check will read its closing reply against (`claimsHeld`): its words are held. */
   #claimsHeldNow: boolean = false;
   /** The model call under way is a gated reply (`#holdOf`): it streams as it is written, and only its commit waits for the claim check. */
   #gatedNow: boolean = false;
   /** Lab: the class the turn's failure is told by (`AgentRunOptions.failureLine`) while a reply that may be its closing one is held whole. */
   #failedNow: BlockerClass | undefined;
-  /** The claim check took back the reply that streamed: the send-back step shows the "checking" line until its reply begins (`TAKEN_BACK_LABEL`). */
-  #takenBack: boolean = false;
-  /** The reply that stands had a month cut from a date (`#closingText`): a gated reply streamed it, so it is taken back and written again without it. */
-  #monthCut: boolean = false;
   /** The model call under way was held whole, nothing of it streamed (`#on`): the one reply `offerEnd` may shorten, as no frame of it was sent. */
   #wholeNow: boolean = false;
   /** The run's last reply while it stands as the answer; see `AgentRunResult.standable`. */
@@ -2279,7 +2242,6 @@ class PiRun<C> implements AgentRun {
     // What a gated reply streamed is cut at the end the host cut (`#closing`), so the offer is not committed with the rest.
     const cut = this.#gatedNow && spoken !== text && spoken.trim() !== "" && text.startsWith(spoken) ? spoken : undefined;
     const { owes, tail } = this.#closingExtras(failure, { answers, finished }, message, given);
-    this.#takeBackMonth(given);
     await this.#write(given, finished, answers, owes, cut, tail, failure !== undefined);
     await this.#sayUndone(answers && finished, given);
     // the reply that ends the check's step ends the check: what comes after it (a new message's reply) is said
@@ -2293,14 +2255,6 @@ class PiRun<C> implements AgentRun {
     this.#partial = [];
     this.#partialRunsOn = [];
     await this.#save();
-  }
-
-  /** A gated reply that streamed an invented month (`#monthCut`) is taken back, so the words without it are written in its place. */
-  #takeBackMonth(given: string): void {
-    if (this.#monthCut && this.#gatedNow && given.trim() !== "") {
-      this.#writer.takeBack();
-    }
-    this.#monthCut = false;
   }
 
   /** The line code writes under a closing reply when the turn made an offer (`AgentRunOptions.offerLine`): only a reply that stands, after the cut, and not one sent back. */
@@ -2340,13 +2294,10 @@ class PiRun<C> implements AgentRun {
    */
   async #write(given: string, finished: boolean, answers: boolean, owes: readonly string[], cut?: string, tail?: string, failure = false): Promise<void> {
     const sentBack = this.#promised !== undefined;
-    // A reply that was taken back shows the step line until the send-back step's reply begins; a gated reply's cut end (an optional offer) is not committed.
-    const line = this.#takenBack ? TAKEN_BACK_LABEL : undefined;
-    this.#takenBack = false;
+    // A gated reply's cut end (an optional offer) is not committed.
     const progress = await this.#endWriting(given, finished, owes, {
       answer: answers && finished && !sentBack,
       calls: !answers,
-      ...(line === undefined ? {} : { line }),
       ...(cut === undefined ? {} : { cut }),
       ...(tail === undefined ? {} : { tail }),
       ...(failure ? { noSources: true as const } : {}),
@@ -2586,9 +2537,9 @@ class PiRun<C> implements AgentRun {
     const quiet = this.#options.speaks === "answers";
     const promised = this.#promised;
     this.#promised = undefined;
-    const nudge = this.#nudgeFor(text, answers, finished) ?? this.#factsNudgeFor(text, answers, message);
+    const nudge = this.#nudgeFor(text, answers, finished);
     if (nudge !== undefined) {
-      return this.#sentBack(nudge, text, quiet);
+      return this.#sendBackWords(nudge, text, quiet);
     }
     if (this.#settlesOnStood(text, promised !== undefined, answers, finished)) {
       return "";
@@ -2602,19 +2553,10 @@ class PiRun<C> implements AgentRun {
     // A run that told them something, then was told a worker has the job or to go back to its own, may end with no words: what it said stands.
     const handedOn = (this.#toldStarted || this.#toldBackToJob) && this.#committed > 0;
     // The reply stands: a trailing optional offer is cut from it here, once, so everything downstream (frames, the message, the claim ledger, chips) reads the same words.
-    const stands = await this.#closing(this.#closingText(text, answers), offer, answers, finished, message);
+    const stands = await this.#closing(text, offer, answers, finished, message);
     this.#answered = finished && answers && (stands.trim() !== "" || handedOn || this.#askedCard());
     this.#standable = this.#standableAnswer(stands, quiet);
     return quiet && !answers ? "" : stands;
-  }
-
-  /** A nudge sends the reply back. When the claim check said its streamed words are not backed, they are taken back first, before anything of them is committed (`ReplyWriter.takeBack`). */
-  #sentBack(nudge: Nudge, text: string, quiet: boolean): string {
-    if (nudge === this.#factsNudge && this.#gatedNow) {
-      this.#writer.takeBack();
-      this.#takenBack = true;
-    }
-    return this.#sendBackWords(nudge, text, quiet);
   }
 
   /**
@@ -2768,10 +2710,6 @@ class PiRun<C> implements AgentRun {
   #heldAnswer(promised: string, text: string, quiet: boolean): string {
     const held = this.#promiseHeld;
     this.#promiseHeld = false;
-    // The rewrite the facts check asked for said nothing: the reply it replaced stands.
-    if (this.#factsNudge !== undefined && promised === this.#factsHeld) {
-      return this.#closingText(promised, true);
-    }
     return quiet || held ? promised : text;
   }
 
@@ -2799,10 +2737,8 @@ class PiRun<C> implements AgentRun {
     const page = nudge === this.#pageNudge;
     const said = page && text === this.#lostLine() ? "" : text;
     // A page's step is no check of the reply's words: it does not hold the run to reads.
-    // The step a facts check earns is no check of the reply's words either, so it neither holds the run to reads nor bars the claim check from reading what it writes.
-    this.#sendBack(nudge, said, quiet, !page && nudge !== this.#factsNudge);
-    // A turn's reply the claim check or the facts check sent back was held: the person has not read it, and does not.
-    return quiet || nudge === this.#factsNudge ? "" : said;
+    this.#sendBack(nudge, said, quiet, !page);
+    return quiet ? "" : said;
   }
 
   /** The run is called again with `nudge` instead of ending on `text`, which the person has unless the run is a background one's, held back. */
@@ -2841,86 +2777,6 @@ class PiRun<C> implements AgentRun {
         })
       : undefined;
     return typeof nudge === "string" ? { note: nudge, stands: false } : nudge;
-  }
-
-  /**
-   * The facts check of a held lab reply (`replyFacts`), before the claim check and with its own send-back: a reply that says a send that went did not, that says a save failed
-   * when none did, or that misses a must-say, is sent back once with a note, and the rewrite is read by the claim check as any reply. The same conditions as the claim check's
-   * for a step to be left; a reply the host gives no facts for, or that holds nothing, is not asked.
-   */
-  #factsNudgeFor(text: string, answers: boolean, message: AssistantMessage): Nudge | undefined {
-    const facts = this.#options.replyFacts?.();
-    if (
-      facts === undefined ||
-      this.#factsHeld !== undefined ||
-      !answers ||
-      message.stopReason !== "stop" ||
-      text.trim() === "" ||
-      this.#phase !== "main" ||
-      this.#stopped ||
-      this.#steps >= this.#maxSteps() ||
-      this.#overCeiling() ||
-      this.#overCalls()
-    ) {
-      return undefined;
-    }
-    const sent = [...(facts.sent ?? []), ...this.#sessionSends()];
-    const missing = mustSayMissing(text, facts.mustSay ?? []);
-    const denied = sent.length > 0 && deniesSend(text);
-    const forgot = deniesMemory(text) && !this.#memoryRefused(facts);
-    if (!denied && !forgot && missing.length === 0) {
-      return undefined;
-    }
-    this.#factsHeld = text;
-    this.#factsNudge = {
-      note: [denied ? FACTS_NOTE : "", forgot ? MEMORY_NOTE : "", missing.length === 0 ? "" : mustSayNote(missing)].filter((part) => part !== "").join(" "),
-      stands: false,
-    };
-    return this.#factsNudge;
-  }
-
-  /** Code refused a note write this turn (the plan's, or one of the run's), or a note was removed: the only cases a reply may say a save failed. */
-  #memoryRefused(facts: { readonly memoryRefused?: boolean | undefined }): boolean {
-    return (
-      facts.memoryRefused === true ||
-      this.#ledgerEntries(false).some((entry) => /^(?:refused: sylo note |done: sylo note (?:remove|forget|delete))/u.test(entry.line))
-    );
-  }
-
-  /** The sessions this run typed into that answered ok, one word each: the commands that type are `remote send` and `task steer`. */
-  #sessionSends(): string[] {
-    return this.#messages.flatMap((message) => (message.role === "toolResult" && !message.isError && SENDS.has(actionOf(message)) ? ["a session"] : []));
-  }
-
-  /** The closing reply `text` as it stands: with a month no source gave, or a save failure code never had, taken out of it. */
-  #closingText(text: string, answers: boolean): string {
-    const facts = this.#options.replyFacts?.();
-    // Lab only (`replyFacts`): a month the turn's sources never gave is cut from a date in the reply, in place, so the day stands as written.
-    if (!answers || facts === undefined) {
-      return text;
-    }
-    const dated = withoutInventedMonth(text, `${this.#givenText()}\n${facts.sources ?? ""}`);
-    // A rewrite that still says a save failed, with no refusal of code's behind it, loses those sentences; left with none, code's own line this turn stands, else a plain one.
-    const cut = deniesMemory(dated) && !this.#memoryRefused(facts) ? withoutMemoryDenial(dated) || (this.#committed > 0 ? "" : MEMORY_FALLBACK) : dated;
-    this.#monthCut = cut !== text;
-    return cut;
-  }
-
-  /**
-   * What the person and the tools gave this turn: their own words (not the lines the host and the model added after them: the intake ack, the packet, hints), and every result
-   * (mail, documents, notes); never the model's own earlier replies. A message with no own words (an imported one, a tap) is read whole, as it is a source.
-   */
-  #givenText(): string {
-    const earlier = this.#history.filter((message) => message.role === "user");
-    const results = this.#history.filter((message) => message.role === "toolResult");
-    const mine = this.#messages.map((message) => {
-      const own = message.role === "user" ? this.#held.get(message)?.own : undefined;
-      return own === undefined ? message : userContent(own, { lines: [], pictures: [] }, message.timestamp);
-    });
-    return [...earlier, ...results, ...mine]
-      .flatMap((message) => (message.role === "user" || message.role === "toolResult" ? [message.content] : []))
-      .map((content) => (typeof content === "string" ? content : content.map((part) => (part.type === "text" ? part.text : "")).join(" ")))
-      .join("\n");
   }
 
   /**

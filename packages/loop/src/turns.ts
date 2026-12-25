@@ -937,8 +937,6 @@ export interface TurnsHost<C> {
   reactionSkipped?(reason: "limit" | "stale"): void;
   /** A model reply wrote `sylo` commands as text, which ran nothing and which the person never got. */
   typedCommand?(report: TypedCommandReport): void;
-  /** Passed by the edge, read by nothing in the loop: the labels of what a held reply missed. */
-  mustSaySent?(labels: readonly string[]): void;
   /** The person's words were read by the intake call (`MessageTurnWay.intake`): content-free counts and times. */
   intaken?(report: IntakeReport): void;
   /** Lab (`steerFirst`): how many of a plan's task starts were refused for a task already on the job and passed on to it instead; counts only. Called once a plan has run, only when one was. */
@@ -4895,7 +4893,6 @@ export class ChatTurns<C> {
       onTaken: this.#runTaker(turn, checkpoint),
       onError: (error) => this.#host.failed?.(error),
       onTypedCommand: (report) => this.#host.typedCommand?.(report),
-      onMustSay: (labels) => this.#host.mustSaySent?.(labels),
       ...this.#writingOption(),
       onUiBlock: (report) => this.#host.uiBlock?.(report),
       ...placing(placeForTurn(this.#host, checkpoint.turnId)),
