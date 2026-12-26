@@ -75,6 +75,11 @@ export interface OutboxInput {
   readonly client: () => Pick<ContactsClient, "set"> | undefined;
   readonly device: () => Promise<RecordsDevice | undefined>;
   readonly records: RecordRoutes;
+  /**
+   * Has the chat with an account stay in the person's list (core/chats/chats.ts), before a Sylo on their computer is told that the contact's row is gone with
+   * nothing to say why (the client protocol, rule 1113). False while that isn't answered. None where this app has no chats.
+   */
+  readonly keepListed?: ((account: string) => Promise<boolean>) | undefined;
 }
 
 /** The answers that say the Sylo didn't hear a change: it is sent again. */
@@ -213,12 +218,20 @@ export class Outbox {
       return 0;
     }
     const records = entries.filter((entry): entry is RecordEntry => entry.to === "records");
-    const left: OutboxEntry[] = await this.#lists(
+    const lists = await this.#lists(
       entries.filter((entry): entry is SyloEntry => entry.to === "sylo"),
       records,
     );
-    if (records.length > 0 && !(await this.#records(records))) {
-      left.push(...records);
+    const left: OutboxEntry[] = [...lists];
+    // where the person has chats such a contact's records go last: until then another device finds them, and does the whole act (rule 1113)
+    const waiting = new Set(this.#input.keepListed === undefined ? [] : lists.filter(({ forget }) => forget === true).map(({ account }) => account));
+    const [later, now] = [true, false].map((isLater) => records.filter((entry) => waiting.has(accountOf(entry) ?? "") === isLater)) as [
+      RecordEntry[],
+      RecordEntry[],
+    ];
+    left.push(...later);
+    if (now.length > 0 && !(await this.#records(now))) {
+      left.push(...now);
     }
     await this.#keep(left);
     if (left.length > 0) {
@@ -236,16 +249,22 @@ export class Outbox {
         // the link made since is newer than the removal, and so are the words between the two
         continue;
       }
-      const told =
-        entry.forget === true && linked === undefined
-          ? undefined
-          : await this.#input.client()?.set({ list: entry.list, op: entry.op, account: entry.account, ...(entry.forget === true ? { forget: true } : {}) });
-      // a refusal is the Sylo's last word on it (a full list, its own account): kept, it would be sent forever
-      if (told === undefined || (!told.ok && UNANSWERED.has(told.code))) {
+      const isHeld = entry.forget === true && linked === undefined;
+      if (isHeld || !(await this.#tells(entry))) {
         left.push(entry);
       }
     }
     return left;
+  }
+
+  /** Tells the Sylo one change; false when it didn't hear it. A removal that takes the words along waits for the chat's place in the person's list. */
+  async #tells({ list, op, account, forget }: SyloEntry): Promise<boolean> {
+    if (forget === true && (await this.#input.keepListed?.(account)) === false) {
+      return false;
+    }
+    const told = await this.#input.client()?.set({ list, op, account, ...(forget === true ? { forget } : {}) });
+    // a refusal is the Sylo's last word on it (a full list, its own account): kept, it would be sent forever
+    return told !== undefined && (told.ok || !UNANSWERED.has(told.code));
   }
 
   /** The accounts the records hold a contact for whose link isn't one waiting to go: linked again since. Undefined when they can't be read now. */

@@ -13,6 +13,7 @@ import { type Config, ENVIRONMENTS, type Environment } from "./config.ts";
 import {
   type CancelRecord,
   type ChainTrust,
+  type ChatMessageNames,
   type Core,
   type CoreResult,
   type DecodedEnvelope,
@@ -24,12 +25,14 @@ import {
   type HeldChain,
   type KeyCaller,
   type KeyNeed,
+  type LineStatementNames,
   type LogEntryFields,
   type PartName,
   type PeerItemNames,
   type Pin,
   type ProofForm,
   type ServiceRequest,
+  type TalkCardNames,
   type VerifiedActivation,
   type VerifiedCancel,
   type VerifiedChain,
@@ -40,6 +43,17 @@ import {
   type VerifiedServiceRequest,
   type WebEntry,
 } from "./core.ts";
+
+/** What a decoded chat message names (crypto objects rule 379): its chat, its sender and its card's number. */
+function messageNames(object: TapeMap): ChatMessageNames {
+  const { chat, from, card } = object;
+  const number = typeof card === "object" && card !== null && !(card instanceof Uint8Array) && !Array.isArray(card) ? (card as TapeMap) : undefined;
+  const [rotations, n] = [number?.rotations, number?.n];
+  if (typeof chat !== "string" || !(from instanceof Uint8Array) || typeof rotations !== "number" || typeof n !== "number") {
+    throw new Error("the core decoded a chat message without its chat, its sender or its card");
+  }
+  return { chat, from, card: { rotations, n } };
+}
 
 /** The tag of an invite's lookup, the hash of its lookup key (the people spec, rule 25). */
 const INVITE_LOOKUP_HASH = "sylo/v1/invite-lookup-hash";
@@ -468,16 +482,46 @@ class WasmCore implements Core {
     this.#use((crypto) => crypto.checkPeerItem({ item, card: padCard(crypto, names) }));
   }
 
-  decodeLineStatement(statement: Uint8Array): CoreResult<{ readonly n: number }> {
+  decodeLineStatement(statement: Uint8Array): CoreResult<LineStatementNames> {
     const decoded = this.#use((crypto) => crypto.decodeObject("peer-line", statement));
     if (!decoded.ok) {
       return decoded;
     }
-    const { n } = decoded.object;
-    if (typeof n !== "number") {
-      throw new Error("the core decoded a line statement without its number");
+    const { n, rotations, identity } = decoded.object;
+    if (typeof n !== "number" || typeof rotations !== "number" || !(identity instanceof Uint8Array)) {
+      throw new Error("the core decoded a line statement without its number, its rotations or its identity");
     }
-    return { ok: true, n };
+    return { ok: true, n, rotations, identity };
+  }
+
+  directChat(a: Uint8Array, b: Uint8Array): CoreResult<{ readonly chat: string }> {
+    return this.#use((crypto) => crypto.directChat(a, b));
+  }
+
+  decodeChatMessage(message: Uint8Array): CoreResult<ChatMessageNames> {
+    const decoded = this.#use((crypto) => crypto.decodeObject("chat-message", message));
+    return decoded.ok ? { ok: true, ...messageNames(decoded.object) } : decoded;
+  }
+
+  decodeTalkCard(card: Uint8Array): CoreResult<TalkCardNames> {
+    const decoded = this.#use((crypto) => crypto.decodeObject("talk-card", card));
+    if (!decoded.ok) {
+      return decoded;
+    }
+    const { account, rotations, n } = decoded.object;
+    if (!(account instanceof Uint8Array) || typeof rotations !== "number" || typeof n !== "number") {
+      throw new Error("the core decoded a talk card without its account or its number");
+    }
+    return { ok: true, account, rotations, n };
+  }
+
+  checkChatMessage(message: Uint8Array, card: Uint8Array, identity: Uint8Array | null): CoreResult<ChatMessageNames & { readonly cardSigned: boolean | null }> {
+    const checked = this.#use((crypto) => crypto.checkChatMessage({ message, card, identity }));
+    if (!checked.ok) {
+      return checked;
+    }
+    const { chat, from, card: number } = checked.message;
+    return { ok: true, chat, from, card: { rotations: number.rotations, n: number.n }, cardSigned: checked.cardSigned };
   }
 
   async openChain(heads: readonly Uint8Array[], pinned: Pin | null): Promise<CoreResult<{ readonly chain: HeldChain }>> {

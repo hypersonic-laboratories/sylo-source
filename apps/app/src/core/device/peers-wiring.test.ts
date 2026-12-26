@@ -127,11 +127,15 @@ describe("the wiring, as written", () => {
     expect(device.match(/\bpeers: (?!boolean)[^,\n]+,/g) ?? []).toEqual(["peers: signsLine,"]);
     expect(device.match(/\btakeLine\(\{/g) ?? []).toHaveLength(1);
     expect(device.match(/\bpublishRecord\(/g) ?? []).toHaveLength(1);
-    // a join's own line, and the record of a person being linked: each in what is given only under the option
-    expect(device.match(/\breadOwnRecord\(/g) ?? []).toHaveLength(2);
+    // a join's own line, the record of a person being linked, and the line a chat's card is checked on and the talk card a chat is signed under or
+    // sealed to: each in what is given only under the option
+    expect(device.match(/\breadOwnRecord\(/g) ?? []).toHaveLength(4);
     const links = device.slice(device.indexOf("links: (backendToken) => {"), device.indexOf("deletion: (backendToken, onDeleted)"));
     expect(links).toMatch(/^links: \(backendToken\) => \{\s*if \(options\.peers !== true \|\| apiOrigin === undefined\) \{\s*return undefined;/);
     expect(links.match(/\breadOwnRecord\(/g) ?? []).toHaveLength(1);
+    const chats = device.slice(device.indexOf("chats: (backendToken, edgeOrigin) => {"), device.indexOf("pairing: () =>"));
+    expect(chats).toMatch(/^chats: \(backendToken, edgeOrigin\) => \{\s*if \(options\.peers !== true \|\| apiOrigin === undefined\) \{\s*return undefined;/);
+    expect(chats.match(/\breadOwnRecord\(/g) ?? []).toHaveLength(2);
     // the pin keeper's source, a contact's record read among it, is given only under the option
     expect(device).toMatch(/pins: \(backendToken\) => \{\s*if \(options\.peers !== true \|\| apiOrigin === undefined\) \{\s*return undefined;/);
     expect(device.match(/\bpinSource\(/g) ?? []).toHaveLength(1);

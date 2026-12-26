@@ -12580,6 +12580,51 @@
                           "pattern": "^[A-Za-z0-9_-]*$"
                         }
                       },
+                      "chat": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string",
+                            "pattern": "^d\\.[A-Za-z0-9_-]{43}$"
+                          },
+                          "messages": {
+                            "minItems": 1,
+                            "maxItems": 21,
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "message": {
+                                  "type": "string",
+                                  "minLength": 2,
+                                  "maxLength": 27307,
+                                  "pattern": "^[A-Za-z0-9_-]*$"
+                                },
+                                "seq": {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": ["message", "seq"],
+                              "additionalProperties": false
+                            }
+                          },
+                          "cards": {
+                            "minItems": 1,
+                            "maxItems": 21,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 2,
+                              "maxLength": 2731,
+                              "pattern": "^[A-Za-z0-9_-]*$"
+                            }
+                          }
+                        },
+                        "required": ["name", "messages", "cards"],
+                        "additionalProperties": false
+                      },
                       "okay": {
                         "type": "boolean",
                         "const": true
@@ -29293,9 +29338,60 @@
                               "required": ["item", "check", "mine"],
                               "additionalProperties": {}
                             }
+                          },
+                          "chat": {
+                            "type": "object",
+                            "properties": {
+                              "name": {
+                                "type": "string"
+                              },
+                              "messages": {
+                                "minItems": 1,
+                                "maxItems": 21,
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "message": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "pattern": "^[A-Za-z0-9_-]*$"
+                                    },
+                                    "seq": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "card": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "pattern": "^[A-Za-z0-9_-]*$"
+                                    },
+                                    "mine": {
+                                      "type": "boolean"
+                                    },
+                                    "check": {
+                                      "type": "string",
+                                      "enum": ["unchecked", "current", "earlier", "rotated"]
+                                    },
+                                    "line": {
+                                      "type": "string",
+                                      "enum": ["now", "replaced", "none"]
+                                    },
+                                    "known": {
+                                      "type": "boolean"
+                                    }
+                                  },
+                                  "required": ["message", "seq", "card", "mine", "check", "line", "known"],
+                                  "additionalProperties": {}
+                                }
+                              }
+                            },
+                            "required": ["name", "messages"],
+                            "additionalProperties": {}
                           }
                         },
-                        "required": ["at", "items"],
+                        "required": ["at"],
                         "additionalProperties": {}
                       }
                     }

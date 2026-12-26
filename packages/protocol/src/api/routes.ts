@@ -290,6 +290,17 @@ export const EVIDENCE_LIMITS = { items: 21, itemBytes: 61_424, bytes: 1_048_576,
  * card of a higher epoch, a rotation or a line started over had replaced that card by then.
  */
 export const evidenceChecks = ["unchecked", "current", "earlier", "rotated", "restarted"] as const;
+/**
+ * A chat's messages as a person report's evidence (change `chats`, rule 240): 1 to 21 signed messages, each at most 20480 bytes (the envelope's limit
+ * holds the message: crypto objects rule 379), with the talk cards they name, each at most 2048 (rule 375), all together within `EVIDENCE_LIMITS.bytes`.
+ */
+export const CHAT_EVIDENCE_LIMITS = { messages: 21, messageBytes: 20_480, cardBytes: 2048 } as const;
+/**
+ * What the backend could tell of a chat message in a report (rule 240): its `check`, `unchecked` when the crypto core refuses it under its card, else
+ * `rotated`, `current` or `earlier` by the card; and its card's `line`, whose identity signed it: the account's line now, a line it started over, or none.
+ */
+export const chatEvidenceChecks = ["unchecked", "current", "earlier", "rotated"] as const;
+export const chatEvidenceLines = ["now", "replaced", "none"] as const;
 /** The most entries one person report holds: a repeat past it is counted and answered, and adds nothing (the people spec, rule 7). */
 export const PERSON_REPORT_ENTRIES = 50;
 /** The most blocks a user holds (rule 178; the people spec, rule 1). */
@@ -582,6 +593,21 @@ export const feedbackBuildSchema = z.strictObject({
   update: printable.exactOptional(),
   commit: z.string().regex(COMMIT).exactOptional(),
 });
+/** A chat's messages in a person report (rule 240): the chat's name, each message with its `seq` there, and the talk cards they name. */
+const chatEvidenceSchema = z.strictObject({
+  name: z.string().regex(/^d\.[A-Za-z0-9_-]{43}$/),
+  messages: z
+    .array(z.strictObject({ message: bytes(1, CHAT_EVIDENCE_LIMITS.messageBytes), seq: integer(1) }))
+    .min(1)
+    .max(CHAT_EVIDENCE_LIMITS.messages),
+  cards: z.array(bytes(1, CHAT_EVIDENCE_LIMITS.cardBytes)).min(1).max(CHAT_EVIDENCE_LIMITS.messages),
+});
+
+/** The bytes of a chat's evidence as rule 240 counts them: the messages' and the cards', decoded. */
+export function chatEvidenceBytes(chat: { readonly messages: readonly { readonly message: Uint8Array }[]; readonly cards: readonly Uint8Array[] }): number {
+  return chat.messages.reduce((sum, each) => sum + each.message.length, 0) + chat.cards.reduce((sum, card) => sum + card.length, 0);
+}
+
 /** A report to the team (rules 113 and 114): a reply with its text, or an issue with the app's build. A member of the other kind is refused. */
 export const postFeedbackBodySchema = z.discriminatedUnion("kind", [
   z.strictObject({
@@ -607,13 +633,17 @@ export const postFeedbackBodySchema = z.discriminatedUnion("kind", [
       account: bytes(32, 32),
       note: words(feedbackLimits.note).exactOptional(),
       evidence: z.array(bytes(1, EVIDENCE_LIMITS.itemBytes)).min(1).max(EVIDENCE_LIMITS.items).exactOptional(),
+      // From change `chats` (rule 240), in its place: a chat's messages and the talk cards they name, with the same okay.
+      chat: chatEvidenceSchema.exactOptional(),
       okay: z.literal(true).exactOptional(),
     })
     .refine(
       (body) =>
-        (body.evidence === undefined) === (body.okay === undefined) &&
-        (body.evidence ?? []).reduce((sum, item) => sum + item.length, 0) <= EVIDENCE_LIMITS.bytes,
-      "evidence comes with okay, and is at most 1048576 bytes together",
+        !(body.evidence !== undefined && body.chat !== undefined) &&
+        (body.evidence === undefined && body.chat === undefined) === (body.okay === undefined) &&
+        (body.evidence ?? []).reduce((sum, item) => sum + item.length, 0) <= EVIDENCE_LIMITS.bytes &&
+        (body.chat === undefined || chatEvidenceBytes(body.chat) <= EVIDENCE_LIMITS.bytes),
+      "evidence or a chat's messages, not both, comes with okay, and is at most 1048576 bytes together",
     ),
 ]);
 
@@ -1269,16 +1299,39 @@ export const responseSchemas = {
   }),
   post_feedback_handled: z.looseObject({ id: idText, handled: z.looseObject({ reviewer: z.string(), at: time }) }),
   post_feedback_answer: z.looseObject({ id: idText, at: time, outcome: z.enum(feedbackAnswerOutcomes) }),
+  // From change `chats` (rule 240), an entry carries a chat's messages, `chat`, in place of `items`: one or the other.
   get_evidence: z.looseObject({
     entries: z
       .array(
-        z.looseObject({
-          at: time,
-          items: z
-            .array(z.looseObject({ item: encoded(), check: z.enum(evidenceChecks), mine: z.boolean(), replaced: time.exactOptional() }))
-            .min(1)
-            .max(EVIDENCE_LIMITS.items),
-        }),
+        z
+          .looseObject({
+            at: time,
+            items: z
+              .array(z.looseObject({ item: encoded(), check: z.enum(evidenceChecks), mine: z.boolean(), replaced: time.exactOptional() }))
+              .min(1)
+              .max(EVIDENCE_LIMITS.items)
+              .exactOptional(),
+            chat: z
+              .looseObject({
+                name: z.string(),
+                messages: z
+                  .array(
+                    z.looseObject({
+                      message: encoded(),
+                      seq: integer(1),
+                      card: encoded(),
+                      mine: z.boolean(),
+                      check: z.enum(chatEvidenceChecks),
+                      line: z.enum(chatEvidenceLines),
+                      known: z.boolean(),
+                    }),
+                  )
+                  .min(1)
+                  .max(CHAT_EVIDENCE_LIMITS.messages),
+              })
+              .exactOptional(),
+          })
+          .refine((entry) => (entry.items === undefined) !== (entry.chat === undefined), "an entry carries items or a chat's messages"),
       )
       .max(PERSON_REPORT_ENTRIES),
   }),

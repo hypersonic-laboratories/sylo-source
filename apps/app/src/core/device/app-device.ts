@@ -83,6 +83,7 @@ import { boundCore, type ServerCore } from "../server/core.ts";
 import { coreLogReader, type LogReader } from "../unlock-log/core-reader.ts";
 import type { CardKeys, HeldCode, PurchaseSigned } from "../vault/card-keys.ts";
 import type { Answer, BiometricCheck, PresenceClass, VaultKeys } from "../vault/keys.ts";
+import { keptBorneOut } from "./borne-out.ts";
 import { CancelKeeper } from "./cancel-keeper.ts";
 // biome-ignore lint/correctness/useImportExtensions: without an extension, Metro takes crypto.native.ts on phones and crypto.ts on the web.
 import { openCrypto } from "./crypto";
@@ -91,6 +92,7 @@ import { type KeyLevel, LOCKED_ANSWER, type PlatformKeys } from "./key-store.ts"
 import { devKeyholder, type Keyholder, keyAlias, type Naming, type PresenceCheck, platformKeyholder } from "./keyholder.ts";
 import type { OpenCrypto } from "./open-crypto.ts";
 import { APP_FRONT, PeersReleases, readPeersTimes } from "./peers-release.ts";
+import type { PhoneChats } from "./phone-chats.ts";
 // biome-ignore lint/correctness/useImportExtensions: without an extension, Metro takes platform-keys.native.ts on phones and platform-keys.ts on the web.
 import { platformKeys } from "./platform-keys";
 import type { RemoteGrantDevice } from "./remote-grant.ts";
@@ -472,6 +474,7 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
   readonly #headsMoved = new Set<() => void>();
   /** This instance completed a rotation: the device kept in its slot is the one opened again, which this instance must never erase. */
   #superseded: boolean = false;
+  #phoneChats: PhoneChats | undefined;
   /** Whether the core makes rotations (`#coreRotates`), once asked. */
   #rotates: boolean | undefined;
   /** This device's part in the account's talk keys, once asked for: one object for this instance's life. */
@@ -3052,6 +3055,55 @@ export class AppDevice implements EnrollingDevice, LoggingDevice {
     }
     this.#talk ??= this.#talkPart(maker);
     return this.#talk;
+  }
+
+  /** This phone's part in its person's chats, one for as long as this device is: undefined where it has no part in the talk keys they are sealed with. */
+  phoneChats(): PhoneChats | undefined {
+    const maker = this.#lineMaker();
+    if (maker === undefined || (this.#crypto.coreVersion ?? 0) < TALK_CORE) {
+      return undefined;
+    }
+    const borne = keptBorneOut(this.#crypto);
+    this.#phoneChats ??= {
+      id: this.id,
+      core: this.#crypto,
+      account: () => this.account(),
+      sealChats: (name, slot, plaintext) => this.sealChats(name, slot, plaintext),
+      openChats: (name, slot, envelope) => this.openChats(name, slot, envelope),
+      rotations: () => this.#openedChain().state().rotations,
+      checkOwnCard: (card) => {
+        const checked = refusedOnThrow(() => this.#openedChain().verifyOwnTalkCard(card));
+        return checked.ok ? { rotations: checked.rotations, n: checked.n, pk: checked.pk, spk: checked.spk, apk: checked.apk } : undefined;
+      },
+      livesAtHome: () => this.livesAtHome(),
+      bornOut: (statements) => {
+        const line = refusedOnThrow(() => ({ ok: true as const, known: borne({ chain: this.#openedChain(), heads: this.#heads }, statements) }));
+        return line.ok ? line.known : undefined;
+      },
+      openTalk: (record) => {
+        const opened = refusedOnThrow(() => maker.openTalk({ chain: this.#openedChain(), ...record, seen: null }));
+        if (!opened.ok) {
+          return undefined;
+        }
+        const { keys, talk } = opened;
+        // every call that signs or seals is given the chain as it is now, so the core holds `newest` against the account's own chain each time (rule 374)
+        const chain = (): BundleChain => this.#openedChain();
+        return {
+          keys,
+          openKeySet: (input) => refusedOnThrow(() => talk.openKeySet(input)),
+          openMessage: (input) => refusedOnThrow(() => talk.openMessage(input)),
+          makeKeySet: (input) => refusedOnThrow(() => talk.makeKeySet({ ...input, chain: chain() })),
+          sealMessage: (input) => refusedOnThrow(() => talk.sealMessage({ ...input, chain: chain() })),
+          makeRemoval: (input) => refusedOnThrow(() => talk.makeRemoval({ ...input, chain: chain() })),
+          makeCardEntries: (input) => refusedOnThrow(() => talk.makeCardEntries({ ...input, chain: chain() })),
+          makeAlert: (input) => refusedOnThrow(() => talk.makeAlert({ ...input, chain: chain() })),
+          sealAlertKeys: (input) => refusedOnThrow(() => talk.sealAlertKeys({ ...input, chain: chain() })),
+          drop: () => talk.drop(),
+        };
+      },
+      requestProof: (request) => this.requestProof(request),
+    };
+    return this.#phoneChats;
   }
 
   #talkPart(maker: PlatformDevice): TalkDevice {

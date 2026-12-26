@@ -8,7 +8,7 @@ import { MemoryShelf, storeOn } from "./test-store.ts";
 import { asRow, b64u, made, World, without } from "./test-world.ts";
 
 const CHAT = "d.8Tvc0rD2Hl3hWjyaprAw5-GgTY1Tk5-h1lP0Bd-bRn8";
-const words = (text: string) => ({ id: made(text, 16), words: text, at: 5 });
+const words = (text: string) => ({ id: made(text, 16), words: text, at: 5, with: "QmVu" });
 const listed: ChatListRow = {
   chat: CHAT,
   with: "sam",
@@ -217,7 +217,16 @@ describe.skipIf(noPhoneCore)("a chat in the store", async () => {
     const by = openerFor(world);
     other.restate();
     const ahead = { ...world.lines, pins: [other.known(1, false)] };
-    const now = { newest: { seq: world.newest.seq, run: b64u(world.newest.run) }, log: { n: world.log.n, id: b64u(world.log.id) }, gone: true };
+    const now = {
+      newest: { seq: world.newest.seq, run: b64u(world.newest.run) },
+      log: { n: world.log.n, id: b64u(world.log.id) },
+      gone: true,
+      removals: { n: 2, id: b64u(world.at(4).id) },
+    };
+    const numbered = [
+      { n: 1, seq: 1, id: b64u(world.at(1).id), removal: one ?? "" },
+      { n: 2, seq: 4, id: b64u(world.at(4).id), removal: four ?? "" },
+    ];
     // what its object says to whoever asks at the end: the two that were taken back have their removal in the envelope's place
     const asked = gone.map((row) => {
       const removal = new Map([
@@ -235,8 +244,8 @@ describe.skipIf(noPhoneCore)("a chat in the store", async () => {
         (held) => held.takeNewer(gone.slice(1, 7), by([])),
         (held) => held.openAgain(by([1])),
         (held) => held.takeOlder(gone.slice(0, 2), by([1])),
-        (held) => held.takeRemoval(1, one ?? ""),
-        (held) => held.takeRemoval(4, four ?? ""),
+        (held) => held.takeRemovals(numbered.slice(0, 1)),
+        (held) => held.takeRemovals(numbered.slice(1)),
         (held) => held.takeEntries(3, entries.slice(2, 4), by([1, 2])),
         (held) => held.takeLines(ahead),
         (held) => held.takeNewer(gone.slice(7, 9), by([1, 2])),
@@ -251,13 +260,15 @@ describe.skipIf(noPhoneCore)("a chat in the store", async () => {
       goOn: (held) => {
         held.takeLines(world.lines);
         held.takeEntries(1, entries, by());
-        held.takeNewer(asked.slice(held.newest.seq === 0 ? 1 : held.low - 1), by());
+        // it asks for the removals by their numbers alone: a message held isn't read again
+        held.takeNewer(asked.slice(held.newest.seq === 0 ? 1 : held.newest.seq), by(), now.removals);
         held.takeOlder(asked.slice(0, held.low - 1), by());
+        held.takeRemovals(numbered.slice(held.removals), { after: held.removals });
         held.openAgain(by());
         held.takeEpoch(3);
         held.takeNow(now);
       },
-      writes: 33,
+      writes: 34,
     };
   }
 
@@ -415,6 +426,7 @@ describe.skipIf(noPhoneCore)("a chat in the store", async () => {
       cards: [],
       epoch: 1,
       closed: [],
+      removals: { n: 0 },
       gone: false,
     };
     expect(place.keepHead(head)).toBe(true);
@@ -457,7 +469,7 @@ describe.skipIf(noPhoneCore)("a chat in the store", async () => {
     give(held);
     const before = shelf.writes;
     held.takeLines(world.lines);
-    held.takeNow({ newest: { seq: 0, run: "A".repeat(43) }, log: { n: 0, id: "A".repeat(43) }, gone: false });
+    held.takeNow({ newest: { seq: 0, run: "A".repeat(43) }, log: { n: 0, id: "A".repeat(43) }, gone: false, removals: { n: 0 } });
     expect(shelf.writes).toBe(before);
   });
 });

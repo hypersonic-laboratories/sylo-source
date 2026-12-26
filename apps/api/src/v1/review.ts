@@ -90,7 +90,8 @@ async function entriesOf(pool: pg.Pool, ids: readonly string[]): Promise<Map<str
     return byReport;
   }
   const { rows } = await pool.query(
-    "SELECT e.report, e.target, e.reason, e.note, e.at, (SELECT count(*)::int FROM api.person_report_evidence v WHERE v.entry = e.evidence) AS evidence " +
+    "SELECT e.report, e.target, e.reason, e.note, e.at, ((SELECT count(*) FROM api.person_report_evidence v WHERE v.entry = e.evidence) + " +
+      "(SELECT count(*) FROM api.person_report_chat_evidence c WHERE c.entry = e.evidence))::int AS evidence " +
       "FROM api.person_report_entries e WHERE e.report = ANY($1::text[]) AND e.target IS NOT NULL ORDER BY e.report, e.at, e.ctid",
     [ids],
   );

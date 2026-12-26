@@ -6,7 +6,9 @@
 //   appPresence.subscribe(listener)    // heard "hidden" (kept for a short trip: say so), "away" (let go now), "front" (in front again with the connection
 //                                      // kept), "back" (in front after "away": connect), each with how long the app was in the background
 //   (the app's own is ./app-presence-platform.ts, which reads AppState; this file has no platform in it, so a test can drive it)
-//   appPresence.keep(holding)          // a screen that shows a browser, or the Music player while its play-ahead window fills, says it is holding one in the background
+//   appPresence.keep(holding)          // a screen that shows a browser, or the Music player while its play-ahead window fills, says it is holding one in the background;
+//                                      // and a chat with another person while a message of the person's own is on its way to it (core/chats/sending.ts), which
+//                                      // calls `recheck` once it has its answer
 //   appPresence.hold(holding)          // the same, kept on this side alone: the chat while a message waits for its ack (or, on the web, while its connection is
 //                                      // open); the device's keeper is not told, so it raises no cover and runs no service for it
 //   appPresence.needs(ready)           // the connection says it can be kept: the server must be able to be told the app is hidden (client protocol, rule 1018)

@@ -3,6 +3,8 @@
 // person's own note. Sent with the session's backend token alone: a report takes no proof, so a device that can't sign still sends one.
 // Nothing of a report is kept or logged here.
 import {
+  CHAT_EVIDENCE_LIMITS,
+  chatEvidenceBytes,
   EVIDENCE_LIMITS,
   feedbackLimits,
   type feedbackReasons,
@@ -39,7 +41,8 @@ export type PersonTarget = (typeof personTargets)[number];
 /**
  * A person the person reports (rule 179): the account's id (b64u of 32 bytes), what the report is about (themselves, or a card of theirs), why, and what they
  * add in their own words. `evidence` is the card's signed items, b64u, the reported one first: only what the reporter said yes to on the sheet (people spec, rule 6),
- * so it goes with `okay`, and without it nothing goes that the reporter didn't write.
+ * so it goes with `okay`, and without it nothing goes that the reporter didn't write. `chat`, in its place, is a chat's messages the reporter said yes to, as the
+ * sheet listed them (the backend API spec, rule 240).
  */
 export interface PersonReport {
   readonly account: string;
@@ -47,6 +50,14 @@ export interface PersonReport {
   readonly reason: PersonReason;
   readonly note?: string;
   readonly evidence?: readonly string[];
+  readonly chat?: ChatPart;
+}
+
+/** A chat's messages as a report carries them (rule 240): the chat's name, each signed message with its `seq`, and the talk cards they name, each once. */
+export interface ChatPart {
+  readonly name: string;
+  readonly messages: readonly { readonly message: Uint8Array; readonly seq: number }[];
+  readonly cards: readonly Uint8Array[];
 }
 
 /** What the app is, as an issue carries it (rule 114): nothing of the person. */
@@ -157,20 +168,49 @@ export function feedbackSender(target: FeedbackTarget): FeedbackSender {
         return Promise.resolve({ ok: false, reason: "failed" });
       }
       const note = report.note === undefined ? undefined : words(report.note.trim(), feedbackLimits.note);
-      const evidence = report.evidence ?? [];
-      if (evidenceThatFits(evidence).length < evidence.length) {
-        // the person was shown what goes: none of it is left out here
+      const shown = shownPart(report);
+      if (shown === undefined) {
         return Promise.resolve({ ok: false, reason: "failed" });
       }
-      return post({
-        kind: "person",
-        target: report.target,
-        reason: report.reason,
-        account: report.account,
-        ...(note === undefined ? {} : { note }),
-        ...(evidence.length === 0 ? {} : { evidence, okay: true }),
-      });
+      return post({ kind: "person", target: report.target, reason: report.reason, account: report.account, ...(note === undefined ? {} : { note }), ...shown });
     },
+  };
+}
+
+/**
+ * What goes with a person report beside its words: a card's items or a chat's messages with the okay, or nothing. Undefined where the person was shown more than
+ * goes, or both kinds at once: none of it is cut down here.
+ */
+function shownPart(report: PersonReport): object | undefined {
+  const evidence = report.evidence ?? [];
+  const chat = report.chat === undefined ? undefined : chatOf(report.chat);
+  if (evidenceThatFits(evidence).length < evidence.length || chat === null || (chat !== undefined && evidence.length > 0)) {
+    return undefined;
+  }
+  if (chat !== undefined) {
+    return { chat, okay: true };
+  }
+  return evidence.length === 0 ? {} : { evidence, okay: true };
+}
+
+/** A chat's part as the backend takes it (rule 240), b64u; null where it holds more than a report may, which the sheet never lists. */
+function chatOf(
+  chat: ChatPart,
+): { readonly name: string; readonly messages: readonly { message: string; seq: number }[]; readonly cards: readonly string[] } | null {
+  const isWithin =
+    chat.messages.length >= 1 &&
+    chat.messages.length <= CHAT_EVIDENCE_LIMITS.messages &&
+    chat.cards.length >= 1 &&
+    chat.messages.every(({ message }) => message.length <= CHAT_EVIDENCE_LIMITS.messageBytes) &&
+    chat.cards.every((card) => card.length <= CHAT_EVIDENCE_LIMITS.cardBytes) &&
+    chatEvidenceBytes(chat) <= EVIDENCE_LIMITS.bytes;
+  if (!isWithin) {
+    return null;
+  }
+  return {
+    name: chat.name,
+    messages: chat.messages.map(({ message, seq }) => ({ message: encodeBase64url(message), seq })),
+    cards: chat.cards.map((card) => encodeBase64url(card)),
   };
 }
 

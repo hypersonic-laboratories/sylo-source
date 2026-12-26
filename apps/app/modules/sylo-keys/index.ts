@@ -66,6 +66,13 @@ declare class SyloKeysModule extends NativeModule {
   noticeKeep?(sealed: Uint8Array): Promise<void>;
   /** Removes the sealed notice keys and the extension's key from the shared group. */
   noticeWipe?(): void;
+  /**
+   * iOS only, and only in a build whose extension opens a chat's alert: the alert keys' own key in the shared group (65 bytes), made on first use as
+   * the notice key is; null with no group. `alertKeep` keeps the sealed alert keys there in place of what was, and `alertWipe` removes both.
+   */
+  alertKey?(): Promise<Uint8Array | null>;
+  alertKeep?(sealed: Uint8Array): Promise<void>;
+  alertWipe?(): void;
 }
 
 export const SyloKeys = requireOptionalNativeModule<SyloKeysModule>("SyloKeys");

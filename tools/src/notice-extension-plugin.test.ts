@@ -326,7 +326,14 @@ describe("the notification extension's target", () => {
     expect(target.productType).toBe('"com.apple.product-type.app-extension"');
     const phases = (target.buildPhases as { value: string; comment: string }[]).map((phase) => [phase.comment, filesOfPhase(edited, phase.value)]);
     expect(Object.fromEntries(phases)).toEqual({
-      Sources: ["NotificationService.swift in Sources", "NoticeOpener.swift in Sources", "NoticeContent.swift in Sources", "NoticeKeychain.swift in Sources"],
+      Sources: [
+        "NotificationService.swift in Sources",
+        "NoticeOpener.swift in Sources",
+        "NoticeContent.swift in Sources",
+        "ChatAlert.swift in Sources",
+        "AlertOpener.swift in Sources",
+        "NoticeKeychain.swift in Sources",
+      ],
       Resources: [],
       Frameworks: ["SyloCryptoMobile.xcframework in Frameworks"],
     });
@@ -414,7 +421,7 @@ describe("what the extension's Swift may touch", () => {
     const calls = [...source.matchAll(/SecItem(?:CopyMatching|Add|Update|Delete)\((.+?) as CFDictionary/g)].map((match) => match[1]?.trim());
     expect(calls.length).toBeGreaterThan(0);
     for (const argument of calls) {
-      expect(argument).toMatch(/^(?:query|itemQuery\(group: group\)|keyQuery\(group: group\))$/);
+      expect(argument).toMatch(/^(?:query|itemQuery\(group: group, slot: slot\)|keyQuery\(group: group, slot: slot\))$/);
     }
     // Every query it builds names the group it was given.
     for (const builder of ["itemQuery", "keyQuery", "keyAttributes"]) {

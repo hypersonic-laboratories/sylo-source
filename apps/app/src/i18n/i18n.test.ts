@@ -24,13 +24,18 @@ const LOCALES_DIR = filePathOf(new URL("../locales", import.meta.url));
 /** The areas of lingui.config.ts: one catalog each. */
 const AREAS = ["chat", "mepedia", "settings", "people", "music", "core"] as const;
 
-/** A PO file's messages, id and translation, as the extractor writes them (one quoted string per line, joined when wrapped). */
-function readPo(path: string): { id: string; str: string }[] {
-  const out: { id: string; str: string }[] = [];
+/** A PO file's messages, id, translation and context, as the extractor writes them (one quoted string per line, joined when wrapped). */
+function readPo(path: string): { id: string; str: string; context?: string }[] {
+  const out: { id: string; str: string; context?: string }[] = [];
   let field: "id" | "str" | null = null;
+  let context: string | undefined;
   for (const line of (ts.sys.readFile(path) ?? "").split("\n")) {
-    if (line.startsWith("msgid ")) {
-      out.push({ id: JSON.parse(line.slice(6)) as string, str: "" });
+    if (line.startsWith("msgctxt ")) {
+      context = JSON.parse(line.slice(8)) as string;
+      field = null;
+    } else if (line.startsWith("msgid ")) {
+      out.push({ id: JSON.parse(line.slice(6)) as string, str: "", ...(context === undefined ? {} : { context }) });
+      context = undefined;
       field = "id";
     } else if (line.startsWith("msgstr ")) {
       (out.at(-1) as { str: string }).str = JSON.parse(line.slice(7)) as string;
@@ -126,6 +131,127 @@ describe("the catalogs", () => {
       const wrong = translated.filter((m) => placeholders(m.str).join() !== placeholders(m.id).join()).map((m) => `${locale}: ${m.id}`);
       expect(wrong).toEqual([]);
     }
+  });
+});
+
+/**
+ * Messages that one area translates one way and another area another, found when the guard below was written (Dec 24). The catalogs are merged into one
+ * per language (catalog-ko.ts, catalog-es.ts), the later area winning, so only one of each pair is ever shown and the others are dead. Each wants a context
+ * where the meanings differ ("Report", "Code", "Link"), or the same words where they don't. Taken off this list as each is fixed; nothing is added to it.
+ */
+const KNOWN_CLASHES: ReadonlySet<string> = new Set([
+  "es Add a picture",
+  "es Add {0}",
+  "es All",
+  "es Asking {name} for your plan…",
+  "es Changed",
+  "es Changes",
+  "es Clear",
+  "es Created",
+  "es How long",
+  "es Link",
+  "es Made by your Sylo",
+  "es Made {day}",
+  "es Message {name}",
+  "es New",
+  "es New chat",
+  "es Nothing here yet.",
+  "es Nothing was added.",
+  "es Pause",
+  "es Remove",
+  "es Removed",
+  "es Rename",
+  "es Replaced",
+  "es Report",
+  "es Reset to default",
+  "es Sharing",
+  "es This Mac",
+  "es This week’s Sparks used",
+  "es Today at {time}",
+  "es Used",
+  "es Yesterday at {time}",
+  "es used",
+  "es {seconds}s",
+  "ko Access",
+  "ko Add a picture",
+  "ko Add {0}",
+  "ko Asking {name} for your plan…",
+  "ko Changed",
+  "ko Changes",
+  "ko Check your connection, then try again.",
+  "ko Clear",
+  "ko Code",
+  "ko Created",
+  "ko Editing",
+  "ko Heads-up",
+  "ko How long",
+  "ko Keep holding",
+  "ko Link",
+  "ko Made by your Sylo",
+  "ko Made {day}",
+  "ko Mepedia",
+  "ko More",
+  "ko Move here",
+  "ko New",
+  "ko Not available yet",
+  "ko Nothing was added.",
+  "ko Now",
+  "ko Pause",
+  "ko Phone",
+  "ko Place",
+  "ko Rename",
+  "ko Replaced",
+  "ko Report",
+  "ko Reset to default",
+  "ko Sharing",
+  "ko That didn’t work. Try again.",
+  "ko This week’s Sparks used",
+  "ko Used",
+  "ko Voice",
+  "ko Yes",
+  "ko You said not now. Nothing changed.",
+  "ko Your Sylo is busy. Try again in a moment.",
+  "ko {count, plural, one {# item} other {# items}}",
+  "ko {first} and {second}",
+]);
+
+describe("a message two areas share", () => {
+  // the merged catalog keeps one translation per id: another area's would change words the person sees today, where this area isn't even on the screen
+  it("has the same words in each area, in each language, unless a context tells them apart", () => {
+    const found: string[] = [];
+    for (const locale of ["ko", "es"] as const) {
+      const byId = new Map<string, Map<string, string>>();
+      for (const area of AREAS) {
+        for (const m of readPo(`${LOCALES_DIR}/${locale}/${area}.po`)) {
+          const key = `${m.context ?? ""}\u0004${m.id}`;
+          const areas = byId.get(key) ?? new Map<string, string>();
+          areas.set(area, m.str);
+          byId.set(key, areas);
+        }
+      }
+      for (const [key, areas] of byId) {
+        const id = key.split("\u0004")[1] as string;
+        if (new Set(areas.values()).size > 1 && !KNOWN_CLASHES.has(`${locale} ${id}`)) {
+          found.push(`${locale} ${id}: ${[...areas].map(([area, str]) => `${area} "${str}"`).join(", ")}`);
+        }
+      }
+    }
+    expect(found).toEqual([]);
+  });
+
+  it("is still a clash for each one allowed above, so a fixed one leaves the list", () => {
+    const still = new Set<string>();
+    for (const locale of ["ko", "es"] as const) {
+      const byId = new Map<string, Set<string>>();
+      for (const area of AREAS) {
+        for (const m of readPo(`${LOCALES_DIR}/${locale}/${area}.po`)) {
+          if (m.context !== undefined) continue;
+          byId.set(m.id, (byId.get(m.id) ?? new Set()).add(m.str));
+        }
+      }
+      for (const [id, strs] of byId) if (strs.size > 1) still.add(`${locale} ${id}`);
+    }
+    expect([...KNOWN_CLASHES].filter((each) => !still.has(each))).toEqual([]);
   });
 });
 

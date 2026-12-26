@@ -178,7 +178,9 @@ vi.mock("@/features/settings/parts", async (original) => {
 });
 
 import { filePathOf } from "../../../test-support/file-path";
-import { type ContactState, ContactView } from "./ContactScreen.tsx";
+import { EXAMPLES, type Example, ExampleChats } from "../../core/chats/example-chats.ts";
+import { ContactMessage, ContactMute } from "../people-chats/ContactChat.tsx";
+import { type ContactHandlers, type ContactState, ContactView } from "./ContactScreen.tsx";
 import { type CardState, MyCardView } from "./MyCardScreen.tsx";
 import { type PeopleActs, PeopleView } from "./PeopleScreen.tsx";
 import { peoplePage } from "./people-model.ts";
@@ -287,8 +289,18 @@ const CONTACT_CASES: readonly ContactCase[] = [
   { name: "contact-problem", state: { ...CONTACT_BASE, contact: { problem: "offline" } } },
 ];
 
-function contactOf(c: ContactCase) {
-  return createElement(ContactView, { state: c.state, onLabel: noop, onAsk: noop, onConfirm: noop, onReport: noop, onBack: noop, onAgain: noop });
+function contactOf(c: ContactCase, chat?: ContactHandlers["chat"]) {
+  return createElement(ContactView, { state: c.state, onLabel: noop, onAsk: noop, onConfirm: noop, onReport: noop, onBack: noop, onAgain: noop, chat });
+}
+
+/** A contact's page where this device has chats: the chat with them is one of the examples, under Jack's page. */
+function chatPage(example: Example) {
+  const chats = new ExampleChats({ of: [example] });
+  const face = { id: JACK.id, account: example.account, name: JACK.name };
+  return contactOf(CONTACT_CASES[0] as ContactCase, {
+    message: createElement(ContactMessage, { chats, contact: face }),
+    mute: createElement(ContactMute, { chats, contact: face }),
+  });
 }
 
 type CardCase = { name: string; state: CardState };
@@ -490,6 +502,19 @@ describe("a contact's page, every state", () => {
     for (const act of ["Remove", "Block", "Report"]) expect(page).toContain(act);
   });
 
+  it("has Message under the photo and Mute once there is a chat, or says they can't get messages yet, where this device has chats", () => {
+    const html = (element: ReturnType<typeof createElement>) => (setLocale("en"), renderToStaticMarkup(element));
+    const talking = html(chatPage(EXAMPLES.talking));
+    expect(talking).toContain(">Message<");
+    expect(talking).toContain("Mute");
+    const notYet = html(chatPage(EXAMPLES.notYet));
+    expect(notYet).toContain("Jack can’t get messages yet");
+    expect(notYet).not.toContain(">Message<");
+    expect(notYet).not.toContain("Mute");
+    // without chats the page is the one it was
+    expect(html(contactOf(CONTACT_CASES[0] as ContactCase))).not.toMatch(/>Message<|Mute|get messages yet/u);
+  });
+
   it("says the keys moved, or don't match, as the Sylo's list says them; and says nothing alarming for the person's own stale pin", () => {
     expect(words(contactPage("contact-moved"))).toContain("Waiting for Sam’s new keys.");
     expect(contactPage("contact-changed")).toMatch(/role="alert"[^>]*>Jack’s keys don’t match\. Remove them and connect again\.</);
@@ -588,6 +613,8 @@ const SHOWN: readonly { name: string; element: () => ReturnType<typeof createEle
     element: () => contactOf(CONTACT_CASES.find((c) => c.name === name) as ContactCase),
   })),
   ...["card", "card-photo", "card-photo-error"].map((name) => ({ name, element: () => cardOf(CARD_CASES.find((c) => c.name === name) as CardCase) })),
+  { name: "contact-chat", element: () => chatPage(EXAMPLES.talking) },
+  { name: "contact-not-yet", element: () => chatPage(EXAMPLES.notYet) },
 ];
 
 function sheet(combo: (typeof COMBOS)[number]): string {

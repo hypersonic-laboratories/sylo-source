@@ -15,6 +15,7 @@
 
 import { extensionStoreId } from "@sylo/protocol/extension-store";
 import type { HostFacts } from "./core/desktop/home-facts";
+import { rememberedProfile } from "./core/diagnostics/local-store";
 import { ownServerOn } from "./core/server/switch";
 import { runsInStoreBuild } from "./features/hub/store-now";
 
@@ -62,6 +63,17 @@ export function callsMode(environment: string, asked: string | undefined): "soon
 // asked first, whatever the marker says: it is what writes down, on a launch of the build's own bundle, that this install is a store build, for an update that has no marker
 const REMEMBERED_STORE_BUILD = runsInStoreBuild();
 export const STORE_BUILD: boolean = process.env.EXPO_PUBLIC_SYLO_STORE === "1" || REMEMBERED_STORE_BUILD;
+
+/**
+ * Whether this JavaScript is for store review (eas.json's `review` profile): scripts/eas-ship.sh names the profile in a review build's own bundle,
+ * and in every update it publishes for the review channel, the only channel review builds follow. A bundle that names none (an update published
+ * some other way) goes by the profile an earlier launch of this install's own bundle kept (core/diagnostics/start.ts), so an unmarked update on a
+ * review build still keeps chats out.
+ */
+function forStoreReview(): boolean {
+  const profile = process.env.EXPO_PUBLIC_SYLO_BUILD_PROFILE;
+  return profile === undefined ? rememberedProfile()?.profile === "review" : profile === "review";
+}
 
 export const RELEASE = {
   /**
@@ -132,10 +144,19 @@ export const RELEASE = {
   talkKeys: TESTING_ENVS.includes(process.env.EXPO_PUBLIC_SYLO_ENV ?? ""),
 
   /**
-   * Chats between two people. Closed in every build: there is no way to open one yet. While it is, nothing the app finds of the talk keys is said
-   * anywhere, since it would name something a person can't use.
+   * Chats between two people (core/chats, features/people-chats; multiplayer phase 3). On in staging and local builds, where the team tries them
+   * between its own accounts: a phone makes and keeps the chats, the list and the alerts, behind the talk keys it needs. On only where `talkKeys`
+   * is, so never in production, whose backend refuses every talk card and every chat's evidence, and whose edge refuses every chat's object in code.
+   * Off, nothing of chats is drawn, made or asked, and nothing the app finds of the talk keys is said anywhere. Web and desktop have no chats yet,
+   * whatever this says (`chatsHere`).
+   *
+   * Off in a build for store review (eas.json's `review` profile, which takes staging's environment): that build goes to Apple and Google, and from
+   * there may reach the public, before the steps below are done. The team's TestFlight and Play builds have chats.
+   *
+   * Before it is on in production: a checker on the phone or Apple's word that contacts-only chats need none (design section 9), production push
+   * keys, a named person who answers reports, the Terms and privacy lines, an independent security review, and a lock-out proven on a real phone.
    */
-  chats: false,
+  chats: TESTING_ENVS.includes(process.env.EXPO_PUBLIC_SYLO_ENV ?? "") && !forStoreReview(),
 
   /**
    * Linking two people (core/people/people.ts; multiplayer phase 1, the people spec's rules 50 to 60): invites, joining, completing a link,

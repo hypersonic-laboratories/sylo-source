@@ -17,7 +17,7 @@ that lists its path; `core` is everything else in `src`. `mock/`, `dev/`, `local
 | `chat`     | `features/{chat,sylo,call,calls,voice,sidechats,stickers}`, `app/(app)/chat`, `app/sylo`, `app/call.tsx`                                                                         |
 | `mepedia`  | `features/{mepedia,ideas,library,things,today,feed}`, `app/(app)/{mepedia,ideas,things,today,feed}`, `app/library`, `app/idea.tsx`                             |
 | `settings` | `features/{settings,vault,onboarding,pairing,keys,autonomy,privacy,unlock-log,web-device}`, `screens/(onboarding)`, `app/settings`, `app/pairing`                                    |
-| `people`   | `features/people` (contacts, blocks, reports, invites, groups; a guard, `scripts/people-words.guard.test.ts`, fails any bare text there)                                         |
+| `people`   | `features/{people,people-chats}` (contacts, blocks, reports, invites, chats with them; a guard, `scripts/people-words.guard.test.ts`, fails any bare text there)               |
 | `music`    | `apps/music`, `app/(app)/music`                                                                                                                                                       |
 | `core`     | everything else: `ui`, `nav`, `i18n/words.ts`, `features/{hub,apps,routines,search,...}`, `app/(app)/{hub,drive,apps,remote}`, the other routes, shared hooks                     |
 

@@ -88,6 +88,7 @@ export const USER_TABLES = [
   "sessions",
   "feedback",
   "person_report_evidence",
+  "person_report_chat_evidence",
   "person_report_entries",
   "person_reports",
   "blocks",

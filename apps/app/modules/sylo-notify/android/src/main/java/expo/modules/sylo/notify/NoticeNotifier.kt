@@ -1,5 +1,6 @@
 // Draws the notifications of a sealed notice, once the phone has opened it: your Sylo's messages as one conversation per chat that each new
-// message is added to, and a line for a card or a task. Words only ever arrive here from the headless task, after the crypto core opened them.
+// message is added to, and a line for a card or a task; and a chat's alert, a person's message in the one notification of their chat. Words only ever
+// arrive here from the headless task, after the crypto core opened them.
 package expo.modules.sylo.notify
 
 import android.app.NotificationChannel
@@ -48,11 +49,25 @@ class NoticeSpec : Record {
   @Field var nid: String = ""
 }
 
+/** A chat's alert once the background task opened it (core/notifications/notice-task.ts `openChatAlert`): `name` is the one the person's own device keeps. */
+class ChatAlertSpec : Record {
+  @Field var chat: String = ""
+  @Field var from: String = ""
+  @Field var name: String = ""
+  @Field var words: String = ""
+  @Field var id: String = ""
+  @Field var at: Long = 0
+  @Field var nid: String = ""
+}
+
 object NoticeNotifier {
   /** The channel expo-notifications made when the person was asked (src/core/notifications): the person's own settings for it hold here too. */
   private const val CHANNEL = "default"
   private const val SCHEME_META = "im.sylo.notify.SCHEME"
   private const val SEQ = "seq"
+  /** The extra a chat's message keeps its id in, so the same message is never added to its chat's notification twice. */
+  private const val MESSAGE_ID = "mid"
+  private val ACCOUNT = Regex("[A-Za-z0-9_-]{43}")
   private const val TAG = "SyloNotify"
   private const val DEFAULT_LOOK = "hedgehog"
   /** The one conversation shortcut: every chat of the Sylo shares it, so the system lists one conversation, and sign-out removes one id. */
@@ -76,7 +91,7 @@ object NoticeNotifier {
   /** Draws the fixed words for `nid` if nothing drew it by now. */
   fun sweep(context: Context, nid: String) {
     val kind = waiting.remove(nid) ?: return
-    showGeneric(context, kind)
+    showGeneric(context, kind, nid)
   }
 
   fun show(context: Context, spec: NoticeSpec) {
@@ -106,14 +121,65 @@ object NoticeNotifier {
     notify(context, id, builder)
   }
 
-  fun showGeneric(context: Context, kind: String) {
+  /**
+   * A chat's alert: the sender's name over the words, added to the one notification of that chat (a message already in it is not added again), with the
+   * sender's initials in a circle; on a locked screen that hides what a notification says, "New message" alone. A tap opens the app at
+   * `<scheme>://notice?k=chat&p=<the sender's account>`, which opens their chat (src/core/notifications/notice-link.ts).
+   */
+  fun showChat(context: Context, spec: ChatAlertSpec) {
+    settle(spec.nid)
+    if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+      return
+    }
+    ensureChannel(context)
+    // The fixed words drawn for this very alert while the phone was still opening it (a slow start) give way to the words themselves; another chat's stay.
+    NotificationManagerCompat.from(context).cancel(genericChatId(spec.nid))
+    val id = idOf("chat:${spec.chat}")
+    val face = monogram(spec.name)
+    val sender = Person.Builder().setName(spec.name).setKey("chat:${spec.from}").setIcon(IconCompat.createWithBitmap(face)).build()
+    val manager = context.getSystemService(NotificationManager::class.java)
+    val shown = manager.activeNotifications.firstOrNull { it.id == id }
+    val style =
+      shown?.let { NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(it.notification) }
+        ?: NotificationCompat.MessagingStyle(Person.Builder().setName("You").build())
+    if (style.messages.none { it.extras.getString(MESSAGE_ID) == spec.id }) {
+      val added = NotificationCompat.MessagingStyle.Message(spec.words, spec.at, sender)
+      added.extras.putString(MESSAGE_ID, spec.id)
+      style.addMessage(added)
+    }
+    val words = genericWords(context, "chat")
+    val public =
+      NotificationCompat.Builder(context, CHANNEL).setSmallIcon(icon(context)).setContentTitle(appName(context)).setContentText(words).build()
+    val builder =
+      base(context, id, "chat", null, null, words, face, null, null)
+        .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+        .setPublicVersion(public)
+        .setStyle(style)
+        .setContentIntent(chatTap(context, id, spec.from))
+    notify(context, id, builder)
+  }
+
+  /** `nid` is the push's: a chat's fixed words are a notification of their own for each alert, so one chat's opened alert never takes another's away. */
+  fun showGeneric(context: Context, kind: String, nid: String? = null) {
     if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) {
       return
     }
     ensureChannel(context)
     val words = genericWords(context, kind)
+    val id = if (kind == "chat") genericChatId(nid) else idOf("generic:$kind")
+    // A chat's message is a person's, not the Sylo's: its fixed words go under the app's name, with no face of the Sylo's, and a tap opens the Chats page.
+    if (kind == "chat") {
+      val title = appName(context)
+      val builder =
+        base(context, id, kind, null, null, words, monogram(title), null, null)
+          .setContentTitle(title)
+          .setContentText(words)
+          .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+          .setContentIntent(chatTap(context, id, null))
+      notify(context, id, builder)
+      return
+    }
     val title = genericTitle(context)
-    val id = idOf("generic:$kind")
     notify(context, id, base(context, id, kind, null, null, words, avatar(context, title), null, null).setContentTitle(title).setContentText(words))
   }
 
@@ -225,6 +291,19 @@ object NoticeNotifier {
     return Intent(Intent.ACTION_VIEW, uri).setPackage(context.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
   }
 
+  // A tap on a chat's alert: `<scheme>://notice?k=chat&p=<account>`, or without `p` for the fixed words, which open the Chats page.
+  private fun chatTap(context: Context, id: Int, from: String?): PendingIntent {
+    val uri =
+      Uri.Builder().scheme(scheme(context)).authority("notice").appendQueryParameter("k", "chat").apply {
+        from?.takeIf { ACCOUNT.matches(it) }?.let { appendQueryParameter("p", it) }
+      }.build()
+    val intent = Intent(Intent.ACTION_VIEW, uri).setPackage(context.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+    return PendingIntent.getActivity(context, id, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+  }
+
+  // The app's own name, as the launcher shows it: the title of a chat's fixed words.
+  private fun appName(context: Context): String = context.applicationInfo.loadLabel(context.packageManager).toString()
+
   private fun scheme(context: Context): String {
     val meta = context.packageManager.getApplicationInfo(context.packageName, android.content.pm.PackageManager.GET_META_DATA).metaData
     return meta?.getString(SCHEME_META) ?: "sylo"
@@ -319,6 +398,9 @@ object NoticeNotifier {
       manager.createNotificationChannel(NotificationChannel(CHANNEL, context.getString(R.string.sylo_alert_channel), NotificationManager.IMPORTANCE_HIGH))
     }
   }
+
+  // A chat's fixed words, for the alert `nid`; one with no id (no task was started for it) shares the one id of such alerts.
+  private fun genericChatId(nid: String?): Int = idOf(if (nid == null) "generic:chat" else "generic:chat:$nid")
 
   // The same chat and kind always get the same id, so a new message updates the notification on screen instead of adding another.
   private fun idOf(key: String): Int = key.hashCode() and 0x7fffffff

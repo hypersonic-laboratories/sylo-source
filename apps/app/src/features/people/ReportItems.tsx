@@ -16,8 +16,23 @@ import { REPORT_PERSON_WORDS } from "./report";
 import type { ReportItemsState } from "./report-items";
 import { headOf, timeOf } from "./requests/request-words";
 
-/** `name`: the person's own name for whom they report; none for someone who isn't a contact any more. */
-export function ReportItems({ store, name, disabled }: { store: StoreApi<ReportItemsState>; name: string | undefined; disabled: boolean }) {
+/**
+ * `name`: the person's own name for whom they report; none for someone who isn't a contact any more. `title` and `line` name the switch and say what goes, a
+ * card's words unless given.
+ */
+export function ReportItems({
+  store,
+  name,
+  disabled,
+  title = REPORT_PERSON_WORDS.include(),
+  line = REPORT_PERSON_WORDS.includeLine(),
+}: {
+  store: StoreApi<ReportItemsState>;
+  name: string | undefined;
+  disabled: boolean;
+  title?: string;
+  line?: string;
+}) {
   useLanguageUpdates();
   const { on, read, turn, again } = useStore(store);
   const said = read === undefined ? undefined : read.ok ? REPORT_PERSON_WORDS.items() : REPORT_PERSON_WORDS.noItems();
@@ -26,7 +41,7 @@ export function ReportItems({ store, name, disabled }: { store: StoreApi<ReportI
   }, [said, read]);
   return (
     <View style={styles.all}>
-      <ToggleRow title={REPORT_PERSON_WORDS.include()} line={REPORT_PERSON_WORDS.includeLine()} value={on} onChange={turn} disabled={disabled} />
+      <ToggleRow title={title} line={line} value={on} onChange={turn} disabled={disabled} />
       {on && read === undefined ? (
         <View accessibilityLiveRegion="polite">
           <Note tone="secondary" text={REPORT_PERSON_WORDS.loadingItems()} />

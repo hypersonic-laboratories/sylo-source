@@ -22,7 +22,7 @@
 import { decodeBase64url } from "@sylo/protocol/base64url";
 import { NO_AUDIT } from "@sylo/protocol/client/audit-sink";
 import { type Href, router } from "expo-router";
-import { Platform } from "react-native";
+import { AppState, Platform } from "react-native";
 import { endDeletedSession, endErasedSession, endSession } from "@/auth/endSession";
 import { startPaint } from "@/boot/keep/app";
 import { appPresence } from "@/core/app-presence-platform";
@@ -43,6 +43,8 @@ import type { SealedViewDevice } from "@/core/browser/sealed";
 import { closeCache, openCache, openCacheSealedAtRest, prepareShelf, readCached, wipeKeptShelf, writeCached } from "@/core/cache/cache";
 import { firstFrame } from "@/core/chat/first-frame";
 import { type ChatInput, chatStore } from "@/core/chat/use-chat";
+import { chatsHere } from "@/core/chats/chats";
+import { openPhoneSocket } from "@/core/chats/phone-socket";
 import { endWebLogin } from "@/core/companion/end-login";
 import { takeStorageNotice } from "@/core/companion/storage-notice";
 import { companionCore as buildCompanionCore, companion, companionChatInput } from "@/core/companion/use-companion";
@@ -76,13 +78,14 @@ import { isGuest, onGuestChange } from "@/core/guest";
 import { routeRecordsThrough } from "@/core/home/records";
 import { TicketShelf } from "@/core/home/tickets";
 import { onLinkArrived, routeNotice } from "@/core/links/held-link";
+import { keepAlertKeys } from "@/core/notifications/alert-keys";
 import { askWhenRoutineSigned } from "@/core/notifications/ask-on-routine";
 import { readNoticeLink, TASKS_ROUTE } from "@/core/notifications/notice-link";
 import { keepNoticeLook } from "@/core/notifications/notice-look";
 import { type NotificationsCore, tappedPlace } from "@/core/notifications/notifications-core";
 import { offerWhenItMatters } from "@/core/notifications/offer";
 import { keepPreviewsOn } from "@/core/notifications/previews";
-import { wipeNoticeKeys } from "@/core/notifications/push-module";
+import { alertKeysHere, settleAlertKeys, wipeNoticeKeys } from "@/core/notifications/push-module";
 import { TapRouting } from "@/core/notifications/tap-routing";
 import { notificationsCore } from "@/core/notifications/use-notifications";
 import { chosen, forgetProfile, type KnownProfile, type Profile, saveProfile } from "@/core/onboarding/profile";
@@ -95,6 +98,7 @@ import { ContactsClient } from "@/core/people/contacts-client";
 import { Mismatched } from "@/core/people/mismatched";
 import { createPeople } from "@/core/people/people";
 import { photoShelf } from "@/core/people/photo-shelf";
+import { PinFollows } from "@/core/people/pin-follows";
 import { startPinKeeper } from "@/core/people/pin-keeper";
 import { RequestsClient } from "@/core/people/requests-client";
 import { blocksTellSylo } from "@/core/people/told-blocks";
@@ -347,6 +351,8 @@ class SessionOwner {
   }
 
   #build(pin: Pin | undefined): void {
+    // the alert keys an install before this one, or a run with chats on, left behind go before anything is written (core/notifications/push-module.native.ts)
+    settleAlertKeys(RELEASE.chats);
     const store = deviceStore();
     const endpoints = readEndpoints(pin);
     const isCompanion = thisPageLogin(Platform.OS) === "companion";
@@ -1182,8 +1188,9 @@ function accountBody(h: Hooks, o: SessionOwner, install: Install) {
     device,
     endpoints: endpoints.ok ? endpoints.value : undefined,
     sessions,
-    openThread: (kind, id) => taps.heard({ kind, id }),
+    openThread: (kind, id, link) => taps.heard({ kind, id, ...(link === undefined ? {} : { link }) }),
     pinned: install.pin !== undefined,
+    chats: RELEASE.chats,
   });
   useEffect(() => {
     notificationsRef.current = notifications;
@@ -1266,7 +1273,30 @@ function accountBody(h: Hooks, o: SessionOwner, install: Install) {
   );
   // the contacts whose keys the keeper finds not to match, which their pages say
   const mismatched = useMemo(() => (pinSource === undefined ? undefined : new Mismatched()), [pinSource]);
-  useEffect(() => startPinKeeper({ keeps: RELEASE.peers, chat, client: contacts, source: pinSource, mismatched }), [chat, contacts, pinSource, mismatched]);
+  // what the chats ask of whichever pin keeper there is (core/people/pin-follows.ts)
+  const follows = useMemo(() => (RELEASE.chats ? new PinFollows() : undefined), []);
+  useEffect(
+    () => startPinKeeper({ keeps: RELEASE.peers, chat, client: contacts, source: pinSource, mismatched, follows }),
+    [chat, contacts, pinSource, mismatched, follows],
+  );
+  const peoplePlace = Platform.OS === "ios" || Platform.OS === "android" ? "phone" : DESKTOP ? "desktop" : "web";
+  // the person's chats with other people (core/chats/chats.ts), behind `RELEASE.chats`: on a phone alone, and never in a companion
+  const chats = useMemo(
+    () =>
+      follows === undefined || mismatched === undefined
+        ? undefined
+        : chatsHere({
+            enabled: RELEASE.chats && isSignedIn && isOnAccount && !isCompanion,
+            place: peoplePlace,
+            source: () => (sessions === undefined || !endpoints.ok ? undefined : device?.chats?.(() => sessions.backendToken(), endpoints.value.edgeOrigin)),
+            open: openPhoneSocket,
+            presence: appPresence,
+            follow: follows.follow,
+            mismatched,
+          }),
+    [follows, mismatched, isSignedIn, isOnAccount, isCompanion, peoplePlace, sessions, endpoints, device],
+  );
+  useEffect(() => chats?.start(), [chats]);
   // linking two people (core/people/people.ts): on a phone it makes and joins invites and completes links at start; the desktop app removes
   // and blocks; a web device reads alone (people spec, rule 51). Behind `RELEASE.people`; never in a companion
   const contactsRef = useRef(contacts);
@@ -1276,7 +1306,7 @@ function accountBody(h: Hooks, o: SessionOwner, install: Install) {
     if (source === undefined || !endpoints.ok) return undefined;
     return createPeople({
       enabled: RELEASE.people,
-      place: Platform.OS === "ios" || Platform.OS === "android" ? "phone" : DESKTOP ? "desktop" : "web",
+      place: peoplePlace,
       ...source,
       store,
       linkHost: linkHostFor(endpoints.value.env),
@@ -1284,9 +1314,31 @@ function accountBody(h: Hooks, o: SessionOwner, install: Install) {
       client: () => contactsRef.current,
       ...(chat === undefined ? {} : { chat }),
       ...(mismatched === undefined ? {} : { mismatched }),
+      ...(chats === undefined ? {} : { keepListed: (account: string) => chats.keepListed(account) }),
     });
-  }, [isSignedIn, isOnAccount, sessions, device, isCompanion, endpoints, store, chat, mismatched]);
+  }, [isSignedIn, isOnAccount, sessions, device, isCompanion, peoplePlace, endpoints, store, chat, mismatched, chats]);
   useEffect(() => links?.start(), [links]);
+  // the alert keys of the person's chats (core/notifications/alert-keys.ts), for the code that draws a chat's alert on this phone: in a build where chats are open
+  // and that code is there, made again when the contacts change and when the app comes forward, and held by the notifications core, which wipes them at
+  // sign-out (every other way out of a session wipes them too: wipeNoticeKeys)
+  useEffect(() => {
+    // an install pinned to a person's server gets no push at all, so none either: there is no notifications core
+    const host = chats === undefined || notifications === undefined ? undefined : alertKeysHere(RELEASE.chats);
+    if (chats === undefined || notifications === undefined || host === undefined) return;
+    const keeper = keepAlertKeys(
+      host,
+      { item: () => chats.alertItem(), ...(links === undefined ? {} : { onChange: (listener: () => void) => links.subscribe(listener) }) },
+      (failure) => appLog.record("push.alert_keys", { failure }),
+    );
+    notifications.holdAlertKeeper(keeper);
+    const foreground = AppState.addEventListener("change", (state) => {
+      if (state === "active") keeper.refresh();
+    });
+    return () => {
+      foreground.remove();
+      keeper.stop();
+    };
+  }, [chats, links, notifications]);
   // what the screens may say of the account's talk keys (core/people/talk-words.ts): nothing while chats are closed
   const talk = useMemo(
     () => (RELEASE.chats && isSignedIn && isOnAccount && sessions !== undefined && !isCompanion ? device?.talk?.(() => sessions.backendToken()) : undefined),
@@ -1522,6 +1574,7 @@ function accountBody(h: Hooks, o: SessionOwner, install: Install) {
       people,
       links,
       talk,
+      chats,
       requests,
       sealedView,
       pairing,
@@ -1569,6 +1622,7 @@ function accountBody(h: Hooks, o: SessionOwner, install: Install) {
     people,
     links,
     talk,
+    chats,
     requests,
     sealedView,
     pairing,

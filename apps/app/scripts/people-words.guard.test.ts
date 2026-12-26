@@ -26,6 +26,8 @@ const WORDLESS = new Set([
   "features/people/requests/RequestMenu.tsx",
   "features/people/requests/RequestSheets.tsx",
   "features/people/requests/RowRequests.tsx",
+  "features/people-chats/PersonRow.tsx",
+  "features/people-chats/ReachedRow.tsx",
 ]);
 
 const isSource = (name: string) => /\.tsx?$/.test(name) && !/\.test\./.test(name);

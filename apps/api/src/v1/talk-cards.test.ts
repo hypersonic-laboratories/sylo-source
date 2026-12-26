@@ -8,6 +8,7 @@ import { CONTACT_LIMITS, PERSON_LIMITS, responseSchemas } from "@sylo/protocol/a
 import { encodeBase64url } from "@sylo/protocol/base64url";
 import pg from "pg";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import * as z from "zod";
 import { sweepPeople } from "../backend.ts";
 import { bearer, devSignIn, emailSignIn, json, type RawAnswer, type SignedIn, START, startBackend, type TestBackend } from "../test/backend.ts";
 import { type FakeHead, type FakeTalkCard, fakeHead, fakeHeadId, fakeStatement, fakeStatementId, fakeTalkCard } from "../test/fake-core.ts";
@@ -387,6 +388,27 @@ describe("the talk card in a person's record (rule 237)", () => {
     }
     expect(talkIn(await record(ana, ben.id))).toEqual(NONE);
     expect(answered(await record(cat, ana.id))).toEqual([404, { error: "person_unknown" }]);
+  });
+
+  it("is read by a build from before change chats as it read the record then: its shape takes members it doesn't know", async () => {
+    const backend = await started();
+    const { ana, ben } = await linked(backend);
+    await put(ana, talk(ana, 1));
+    // `get_person`'s answer as such a build parses it, frozen here as it was before the change: loose, and with no talk card.
+    const name = z.string().regex(/^[A-Za-z0-9_-]+$/);
+    const before = z.looseObject({
+      account: name.length(43),
+      first: name.exactOptional(),
+      line: z.array(name).max(PERSON_LIMITS.page).exactOptional(),
+      more: z.literal(true).exactOptional(),
+      card: name.exactOptional(),
+      at: z.int().min(0).exactOptional(),
+    });
+    for (const asker of [ana, ben]) {
+      const answer = await record(asker, ana.id);
+      expect(talkIn(answer)).toEqual(served(talk(ana, 1), START));
+      expect(before.safeParse(answer.json).success).toBe(true);
+    }
   });
 
   it("serves the edge the card of a contact of the account it names", async () => {

@@ -10,6 +10,7 @@ import type { Environment } from "../config.ts";
 import type {
   CancelRecord,
   ChainTrust,
+  ChatMessageNames,
   Core,
   CoreResult,
   DecodedEnvelope,
@@ -21,10 +22,12 @@ import type {
   HeldChain,
   KeyCaller,
   LineState,
+  LineStatementNames,
   PeerItemNames,
   Pin,
   ProofForm,
   ServiceRequest,
+  TalkCardNames,
   VerifiedCancel,
   VerifiedChain,
   VerifiedIntent,
@@ -206,10 +209,56 @@ export interface FakeTalkCard {
   /** A code verifying it refuses with. */
   readonly refuse?: string;
   readonly salt?: string;
+  /** The identity that signed it is `fakeIdentityOf(signer)`, for `checkChatMessage` alone; `fakeIdentity(signed)` unless given. */
+  readonly signer?: string;
 }
 
 export function fakeTalkCard(card: FakeTalkCard): Uint8Array {
   return new TextEncoder().encode(JSON.stringify({ fake: "talk-card", ...card }));
+}
+
+/**
+ * A fake signed chat message (crypto objects rule 379): its chat, its sender, the number of the card it names, and `key`, which stands for the talk
+ * signing key that signed it. The fake's `checkChatMessage` takes it under a fake talk card of its sender and that number whose `salt` is that `key`.
+ */
+export interface FakeChatMessage {
+  readonly chat: string;
+  /** The sender, base64url. */
+  readonly from: string;
+  readonly rotations?: number;
+  readonly n?: number;
+  readonly key?: string;
+  /** What it says: nothing checks it. */
+  readonly words?: string;
+  /** A code decoding it refuses with. */
+  readonly undecodable?: string;
+  readonly pad?: number;
+}
+
+export function fakeChatMessage(message: FakeChatMessage): Uint8Array {
+  const { pad = 0, ...rest } = message;
+  return new TextEncoder().encode(JSON.stringify({ fake: "chat-message", ...rest, padding: "x".repeat(pad) }));
+}
+
+function fakeMessageNames(message: Uint8Array): CoreResult<ChatMessageNames> {
+  const raw = parse(message, "chat-message");
+  if (raw === undefined) {
+    return { ok: false, code: "malformed" };
+  }
+  if (typeof raw.undecodable === "string") {
+    return { ok: false, code: raw.undecodable };
+  }
+  const from = decodeBase64url(String(raw.from));
+  if (from === undefined || from.length !== 32 || typeof raw.chat !== "string") {
+    return { ok: false, code: "invalid_object" };
+  }
+  return { ok: true, chat: raw.chat, from, card: { rotations: Number(raw.rotations ?? 0), n: Number(raw.n ?? 1) } };
+}
+
+/** The name the fake gives the direct chat of two accounts: `d.` and 43 characters, the same whichever is given first (crypto objects rule 377). */
+export function fakeDirectChat(a: Uint8Array, b: Uint8Array): string {
+  const [low, high] = Buffer.compare(Buffer.from(a), Buffer.from(b)) < 0 ? [a, b] : [b, a];
+  return `d.${encodeBase64url(sha256("direct-chat", low, high))}`;
 }
 
 /** A fake line statement: what the fake core checks of one against a fake chain and the line held (crypto objects rules 356 and 358). */
@@ -228,6 +277,14 @@ export interface FakeStatement {
   readonly refuse?: string;
   readonly salt?: string;
   readonly pad?: number;
+  /** The rotation heads it says its chain held at it, 0 unless given; it says the identity is `fakeIdentity` of them, or `fakeIdentityOf(identity)`. */
+  readonly rotations?: number;
+  readonly identity?: string;
+}
+
+/** An identity key named by a word, for a fake statement or talk card whose identity isn't the one its count of rotations gives. */
+export function fakeIdentityOf(word: string): Uint8Array {
+  return sha256("identity-of", word);
 }
 
 export function fakeStatement(statement: FakeStatement): Uint8Array {
@@ -793,10 +850,59 @@ export class FakeCore implements Core {
     this.itemChecks += 1;
   }
 
-  decodeLineStatement(statement: Uint8Array): CoreResult<{ readonly n: number }> {
+  decodeLineStatement(statement: Uint8Array): CoreResult<LineStatementNames> {
     const raw = parse(statement, "line");
-    return raw === undefined ? { ok: false, code: "malformed" } : { ok: true, n: Number(raw.n) };
+    if (raw === undefined) {
+      return { ok: false, code: "malformed" };
+    }
+    const rotations = Number(raw.rotations ?? 0);
+    return { ok: true, n: Number(raw.n), rotations, identity: typeof raw.identity === "string" ? fakeIdentityOf(raw.identity) : fakeIdentity(rotations) };
   }
+
+  directChat(a: Uint8Array, b: Uint8Array): CoreResult<{ readonly chat: string }> {
+    return Buffer.from(a).equals(Buffer.from(b)) ? { ok: false, code: "wrong_account" } : { ok: true, chat: fakeDirectChat(a, b) };
+  }
+
+  decodeChatMessage(message: Uint8Array): CoreResult<ChatMessageNames> {
+    return fakeMessageNames(message);
+  }
+
+  decodeTalkCard(card: Uint8Array): CoreResult<TalkCardNames> {
+    const raw = parse(card, "talk-card");
+    const account = raw === undefined ? undefined : decodeBase64url(String(raw.account));
+    if (raw === undefined || account === undefined || account.length !== 32) {
+      return { ok: false, code: "malformed" };
+    }
+    return { ok: true, account, rotations: Number(raw.rotations ?? 0), n: Number(raw.n) };
+  }
+
+  // Rule 379's `check_chat_message` as the fake reads a fake message and a fake talk card, in the rule's order: the card, the message, the account, the
+  // number, the key. The identity that signed the card is `fakeIdentity` of its `signed`, its `rotations` unless that is given.
+  checkChatMessage(message: Uint8Array, card: Uint8Array, identity: Uint8Array | null): CoreResult<ChatMessageNames & { readonly cardSigned: boolean | null }> {
+    const held = parse(card, "talk-card");
+    if (held === undefined) {
+      return { ok: false, code: "malformed" };
+    }
+    const names = fakeMessageNames(message);
+    if (!names.ok) {
+      return names;
+    }
+    if (held.account !== encodeBase64url(names.from)) {
+      return { ok: false, code: "wrong_account" };
+    }
+    if (Number(held.rotations ?? 0) !== names.card.rotations || Number(held.n) !== names.card.n) {
+      return { ok: false, code: "unknown_key" };
+    }
+    this.messageChecks += 1;
+    if ((parse(message, "chat-message")?.key ?? "") !== (held.salt ?? "")) {
+      return { ok: false, code: "bad_signature" };
+    }
+    const signer = typeof held.signer === "string" ? fakeIdentityOf(held.signer) : fakeIdentity(Number(held.signed ?? held.rotations ?? 0));
+    return { ...names, cardSigned: identity === null ? null : Buffer.from(identity).equals(Buffer.from(signer)) };
+  }
+
+  /** How many chat messages reached their signature: what a test of rule 240 counts. */
+  messageChecks = 0;
 
   decodeRequestProof(proof: Uint8Array): CoreResult<ProofForm> {
     const raw = parse(proof, "proof");

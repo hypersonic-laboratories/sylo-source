@@ -12,12 +12,19 @@ import type { DeviceStore } from "../platform/device-store.ts";
 import { listContact } from "./people-notes.ts";
 import { inTurn } from "./turns.ts";
 
-/** Where a pin that passed its check stands: its line's first id, and the number and id of the statement. */
+/**
+ * Where a pin that passed its check stands: its line's first id, and the number and id of the statement; and, as the pin itself states it (crypto objects
+ * spec, rule 349), how many lock-outs the contact had there.
+ */
 export interface PinPlace {
   readonly first: Uint8Array;
   readonly n: number;
   readonly line: Uint8Array;
+  readonly rotations?: number | undefined;
 }
+
+/** A line of a contact's this device pinned, as the core's checks take it, with the count of their lock-outs the pin states where that was noted. */
+export type PinnedLine = KnownLine & { readonly rotations?: number };
 
 /** The walk to a pin just signed: the contact's line as served, from statement 0, and the number of the statement it began at, already checked. */
 export interface PinWalk {
@@ -25,12 +32,13 @@ export interface PinWalk {
   readonly line: readonly Uint8Array[];
 }
 
-/** One line in the note, its statements the last ones before and at `n`, base64url as everything here. */
+/** One line in the note, its statements the last ones before and at `n`, base64url as everything here, and the pin's count of lock-outs where noted. */
 interface KeptLine {
   readonly first: string;
   readonly n: number;
   readonly id: string;
   readonly statements: readonly string[];
+  readonly rotations?: number;
 }
 
 function historyKey(me: string, contact: string): string {
@@ -39,12 +47,13 @@ function historyKey(me: string, contact: string): string {
 
 function keptLine(value: unknown): KeptLine | undefined {
   const member = (name: string): unknown => (typeof value === "object" && value !== null ? Reflect.get(value, name) : undefined);
-  const [first, n, id, statements] = [member("first"), member("n"), member("id"), member("statements")];
+  const [first, n, id, statements, rotations] = [member("first"), member("n"), member("id"), member("statements"), member("rotations")];
   if (typeof first !== "string" || typeof id !== "string" || typeof n !== "number" || !Number.isSafeInteger(n) || n < 0) {
     return undefined;
   }
   const walked = Array.isArray(statements) && statements.every((each) => typeof each === "string") ? (statements as string[]) : [];
-  return { first, n, id, statements: walked.length <= n ? walked : [] };
+  const counted = typeof rotations === "number" && Number.isSafeInteger(rotations) && rotations >= 0 ? { rotations } : {};
+  return { first, n, id, statements: walked.length <= n ? walked : [], ...counted };
 }
 
 async function read(store: DeviceStore, key: string): Promise<KeptLine[]> {
@@ -59,16 +68,20 @@ async function read(store: DeviceStore, key: string): Promise<KeptLine[]> {
   return (Array.isArray(value) ? value : []).flatMap((each) => keptLine(each) ?? []);
 }
 
-/** `was` moved to `place`: never back, and with the statements between only where they are all there. */
+/**
+ * `was` moved to `place`: never back, and with the statements between only where they are all there. A note from before the count of lock-outs was kept
+ * takes it from the next pass over the same pin.
+ */
 function moved(was: KeptLine | undefined, place: PinPlace, walk: PinWalk | undefined): KeptLine {
   if (was !== undefined && was.n > place.n) {
     return was;
   }
   const id = encodeBase64url(place.line);
+  const counted = place.rotations === undefined ? {} : { rotations: place.rotations };
   if (was?.n === place.n && was.id === id) {
-    return was;
+    return place.rotations === undefined || was.rotations === place.rotations ? was : { ...was, ...counted };
   }
-  const at = { first: encodeBase64url(place.first), n: place.n, id };
+  const at = { first: encodeBase64url(place.first), n: place.n, id, ...counted };
   if (walk === undefined || walk.line.length <= place.n) {
     return { ...at, statements: [] };
   }
@@ -106,15 +119,16 @@ async function note(store: DeviceStore, me: string, contact: string, place: PinP
 }
 
 /** Every line of `contact`'s this device pinned, as the crypto core's checks of a chat's log take them: oldest first, today's last. */
-export async function pinnedLines(store: DeviceStore, me: string, contact: string): Promise<readonly KnownLine[]> {
+export async function pinnedLines(store: DeviceStore, me: string, contact: string): Promise<readonly PinnedLine[]> {
   const account = decodeBase64url(contact) ?? new Uint8Array();
-  return (await read(store, historyKey(me, contact))).flatMap((each): KnownLine[] => {
+  return (await read(store, historyKey(me, contact))).flatMap((each): PinnedLine[] => {
     const [id, at, ...statements] = [each.first, each.id, ...each.statements].map((text) => decodeBase64url(text));
     if (id === undefined || at === undefined) {
       return [];
     }
     const line = statements.filter((statement) => statement !== undefined);
     const isWhole = line.length > 0 && line.length === statements.length;
-    return [{ account, id, statement: { n: each.n, id: at }, ...(isWhole ? { line } : {}) }];
+    const counted = each.rotations === undefined ? {} : { rotations: each.rotations };
+    return [{ account, id, statement: { n: each.n, id: at }, ...(isWhole ? { line } : {}), ...counted }];
   });
 }

@@ -199,11 +199,11 @@ export function contactNotes(store: DeviceStore): DeviceNotes {
         return;
       }
       const me = encodeBase64url(device.account());
-      const place = `${pin.n}:${encodeBase64url(pin.line)}`;
+      const place = `${pin.n}:${encodeBase64url(pin.line)}:${pin.rotations}`;
       if (noted.get(`${me}.${contact}`) === place) {
         return;
       }
-      await notePin(store, me, contact, { first: pin.first, n: pin.n, line: pin.line }, walk)
+      await notePin(store, me, contact, { first: pin.first, n: pin.n, line: pin.line, rotations: pin.rotations }, walk)
         .then(() => noted.set(`${me}.${contact}`, place))
         .catch(() => undefined);
     },

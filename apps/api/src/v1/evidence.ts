@@ -10,6 +10,7 @@ import type pg from "pg";
 import * as z from "zod";
 import type { Core, PeerItemNames } from "../core.ts";
 import { ok, refusal } from "./answers.ts";
+import { chatEvidenceOf } from "./chat-evidence.ts";
 import { cardKey } from "./person-record.ts";
 import type { ReviewHandler } from "./pipeline.ts";
 
@@ -149,9 +150,17 @@ function markOf(core: Core, { item, names, mine }: NamedItem, cards: readonly Ca
   return { item, check: REPLACED_BY[used.by], mine, replaced: used.replaced };
 }
 
-/** Whether an entry's evidence of `bytes` still fits the report `report`, held by its row: its evidence is at most 4194304 bytes together. */
+/**
+ * Whether an entry's evidence of `bytes` still fits the report `report`, held by its row: its evidence is at most 4194304 bytes together, the items of rule
+ * 208 and, from change `chats`, the messages of rule 240 with each card of an entry once.
+ */
 export async function evidenceFits(db: Queryable, report: string, bytes: number): Promise<boolean> {
-  const { rows } = await db.query("SELECT coalesce(sum(octet_length(item)), 0)::int AS held FROM api.person_report_evidence WHERE report = $1", [report]);
+  const { rows } = await db.query(
+    "SELECT ((SELECT coalesce(sum(octet_length(item)), 0) FROM api.person_report_evidence WHERE report = $1) + " +
+      "(SELECT coalesce(sum(octet_length(message)), 0) FROM api.person_report_chat_evidence WHERE report = $1) + " +
+      "(SELECT coalesce(sum(octet_length(card)), 0) FROM (SELECT DISTINCT entry, card FROM api.person_report_chat_evidence WHERE report = $1) c))::int AS held",
+    [report],
+  );
   return z.strictObject({ held: z.int() }).parse(rows[0]).held + bytes <= EVIDENCE_LIMITS.reportBytes;
 }
 
@@ -171,12 +180,25 @@ export async function storeEvidence(db: Queryable, report: string, userId: strin
 
 const evidenceRow = z.strictObject({
   entry: z.string(),
-  at: z.int(),
   item: z.instanceof(Uint8Array),
   checked: z.enum(["unchecked", "current", "earlier", "rotated", "restarted"]),
   mine: z.boolean(),
   replaced: z.int().nullable(),
 });
+
+/** A report's items by the entry that names them, each in the order sent. */
+async function itemsOf(pool: pg.Pool, report: string): Promise<ReadonlyMap<string, readonly Record<string, unknown>[]>> {
+  const { rows } = await pool.query("SELECT entry, item, checked, mine, replaced FROM api.person_report_evidence WHERE report = $1 ORDER BY entry, n", [
+    report,
+  ]);
+  const byEntry = new Map<string, Record<string, unknown>[]>();
+  for (const row of rows.map((each: unknown) => evidenceRow.parse(each))) {
+    const held = byEntry.get(row.entry) ?? [];
+    held.push({ item: encodeBase64url(row.item), check: row.checked, mine: row.mine, ...(row.replaced === null ? {} : { replaced: row.replaced }) });
+    byEntry.set(row.entry, held);
+  }
+  return byEntry;
+}
 
 /**
  * `get_evidence` (rule 208): a person report's entries that carry evidence, in the order they came, each with its `at` and its items in the
@@ -196,25 +218,21 @@ export function getEvidence(pool: pg.Pool): ReviewHandler {
     if (kept.rowCount === 0) {
       return refusal("report_not_found");
     }
-    const { rows } = await pool.query(
-      "SELECT v.entry, e.at, v.item, v.checked, v.mine, v.replaced FROM api.person_report_evidence v " +
-        "JOIN api.person_report_entries e ON e.report = v.report AND e.evidence = v.entry WHERE v.report = $1 ORDER BY e.at, e.ctid, v.n",
+    // Each entry that carries evidence, in the order they came: rule 208's items, or from change `chats` a chat's messages (rule 240).
+    const { rows: order } = await pool.query(
+      "SELECT evidence, at FROM api.person_report_entries WHERE report = $1 AND evidence IS NOT NULL ORDER BY at, ctid",
       [report],
     );
-    const entries: { at: number; items: Record<string, unknown>[] }[] = [];
-    let last: string | undefined;
-    for (const row of rows.map((each: unknown) => evidenceRow.parse(each))) {
-      if (row.entry !== last) {
-        entries.push({ at: row.at, items: [] });
-        last = row.entry;
-      }
-      entries.at(-1)?.items.push({
-        item: encodeBase64url(row.item),
-        check: row.checked,
-        mine: row.mine,
-        ...(row.replaced === null ? {} : { replaced: row.replaced }),
+    const [items, chats] = [await itemsOf(pool, report), await chatEvidenceOf(pool, report)];
+    const entries = order
+      .map((each: unknown) => z.strictObject({ evidence: z.string(), at: z.int() }).parse(each))
+      .flatMap(({ evidence, at }): readonly Record<string, unknown>[] => {
+        const [held, chat] = [items.get(evidence), chats.get(evidence)];
+        if (held !== undefined) {
+          return [{ at, items: held }];
+        }
+        return chat === undefined ? [] : [{ at, chat }];
       });
-    }
     return ok({ entries });
   };
 }

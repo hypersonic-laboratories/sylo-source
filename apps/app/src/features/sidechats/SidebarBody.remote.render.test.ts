@@ -29,6 +29,8 @@ vi.mock("@/design", async () => {
 vi.mock("@/features/apps/label", () => ({ appLabel: () => "Main chat" }));
 vi.mock("@/features/chat/approval/source", () => ({ useAskThreads: () => () => false }));
 vi.mock("@/features/hands/ThisMac", () => ({ ThisMacRow: () => null }));
+// the chats with people have tests of their own, and none on the web where this sidebar is drawn
+vi.mock("@/features/people-chats/SidebarPeople", () => ({ SidebarPeople: () => null }));
 vi.mock("@/features/things/motion", () => ({ useListMotion: () => ({ settle: undefined, enter: undefined, exit: undefined }) }));
 vi.mock("@/nav/accessory/store", () => ({ useShell: Object.assign(() => null, { getState: () => ({ tab: shell.tab }), subscribe: () => () => {} }) }));
 vi.mock("@/nav/shortcuts", () => ({ ariaKeys: () => "", SHORTCUTS: { sidebar: { key: "b" } } }));

@@ -349,6 +349,10 @@ function RootStack() {
                 <Stack.Screen name="idea" options={detailOptions} />
                 {/* A task, opened from anywhere (Tasks, Chat, the Journal, a search, a link): the one task detail, a sheet over the page it came from */}
                 <Stack.Screen name="task/[id]" options={detailOptions} />
+                {/* The chats with people: the list, one chat, and a new message, which is a sheet over the list. All three go to Chat where there are none */}
+                <Stack.Screen name="chats/index" />
+                <Stack.Screen name="chats/[id]" />
+                <Stack.Screen name="chats/new" options={detailOptions} />
                 {/* A routine, opened from Tasks' Routines (or the Journal): its edit page, the app's one sheet over the page it came from */}
                 <Stack.Screen name="routine/[id]" options={detailOptions} />
                 {/* the pod's live browser: full screen, a true modal across folds. The web lies it over the page you are on: a wide window

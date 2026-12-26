@@ -284,6 +284,30 @@ export interface PeerItemNames {
   readonly epoch: number;
 }
 
+/**
+ * What a line statement says of itself (crypto objects rule 356), read with no signature checked: its number, the count of rotation heads its chain held
+ * at it, and the account's identity public key after it. The backend checked each statement it stored against the chain (rule 358).
+ */
+export interface LineStatementNames {
+  readonly n: number;
+  readonly rotations: number;
+  readonly identity: Uint8Array;
+}
+
+/** What a chat's signed message says of itself (crypto objects rule 379): its chat, its sender and the number of the talk card whose key signs it. */
+export interface ChatMessageNames {
+  readonly chat: string;
+  readonly from: Uint8Array;
+  readonly card: { readonly rotations: number; readonly n: number };
+}
+
+/** What a talk card says of itself (crypto objects rule 375): its account and its number. */
+export interface TalkCardNames {
+  readonly account: Uint8Array;
+  readonly rotations: number;
+  readonly n: number;
+}
+
 export interface Core {
   /** The environment whose verifier this core is, fixed when it was made. */
   readonly environment: Environment;
@@ -314,7 +338,22 @@ export interface Core {
    * Rule 48 for a line statement (`decode_object` with type `peer-line`), checking no signature: its number, which says whether it is a
    * first statement (number 0, crypto objects rule 356). The backend takes a first statement by `put_line` alone (backend API rule 209).
    */
-  decodeLineStatement(statement: Uint8Array): CoreResult<{ readonly n: number }>;
+  decodeLineStatement(statement: Uint8Array): CoreResult<LineStatementNames>;
+  /**
+   * The name of the direct chat of two accounts (crypto objects rule 377, `direct_chat`), the same whichever is given first; `wrong_account` for one
+   * account twice. Anyone who holds both ids works it out.
+   */
+  directChat(a: Uint8Array, b: Uint8Array): CoreResult<{ readonly chat: string }>;
+  /** Rule 48 for a chat's signed message (`decode_object` with type `chat-message`), checking no signature: what it says of itself, which anyone can write. */
+  decodeChatMessage(message: Uint8Array): CoreResult<ChatMessageNames>;
+  /** Rule 48 for a talk card (`decode_object` with type `talk-card`), checking no signature: what it says of itself, which anyone can write. */
+  decodeTalkCard(card: Uint8Array): CoreResult<TalkCardNames>;
+  /**
+   * Crypto objects rule 379's `check_chat_message`, for a report, with no key: the message against the talk card it names, which anyone can make up. With
+   * `identity`, an identity key of the sender's line, `cardSigned` says whether that key signed the card; null without one. Any refusal means this card
+   * doesn't bear the message out.
+   */
+  checkChatMessage(message: Uint8Array, card: Uint8Array, identity: Uint8Array | null): CoreResult<ChatMessageNames & { readonly cardSigned: boolean | null }>;
   /**
    * Rule 48 for a signed peer item (`decode_object` with type `peer-item`), checking no signature: the two accounts and the epoch it names
    * (crypto objects rule 351). What an item says of itself, and no more: anyone can write these members.

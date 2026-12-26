@@ -15,6 +15,7 @@ export const LATE_FIRST_SEGMENTS: readonly string[] = [
   "apps-host-probe",
   "browser",
   "call",
+  "chats",
   "clamp-vectors",
   "code",
   "document",

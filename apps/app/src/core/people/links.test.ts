@@ -13,6 +13,7 @@ import type { ContactNotes } from "./contact-talk.ts";
 import { cancelInvite, makeInvite, openInvites } from "./invites.ts";
 import { isStopping } from "./link-context.ts";
 import { CONTACT_KIND, type ContactBody, INVITE_KIND, type InviteBody } from "./link-records.ts";
+import { Outbox } from "./outbox.ts";
 import { checkRedemptions, join, type LinkLook, openLink } from "./redeem.ts";
 import { blockContact, endingsOf, notThem, removeContact, rowsGone } from "./removal.ts";
 import { contactSafetyCode, ownSafetyCode } from "./safety.ts";
@@ -889,6 +890,50 @@ describe("whose words go with the contact (rules 60 and 73)", () => {
     world.rows.clear();
     expect(await rowsGone(hamed.ctx)).toMatchObject([{ kind: "not_connected" }]);
     expect(removals(hamed)).toEqual([true]);
+  });
+
+  it("the chat with them stays in the person's list first, then the Sylo hears of it, and their records go last", async () => {
+    const { hamed } = await linked();
+    const told: string[] = [];
+    let isListed = false;
+    const outbox = new Outbox({
+      store: hamed.store,
+      key: async () => "sylo.people.outbox.chats",
+      client: () => hamed.client,
+      device: async () => hamed.device,
+      records: hamed.records,
+      keepListed: async (account) => {
+        told.push(account);
+        return isListed;
+      },
+    });
+    world.rows.clear();
+    await rowsGone({ ...hamed.ctx, outbox });
+    // nobody answered: nothing of it is done, so another device finds it whole
+    expect([told, removals(hamed), hamed.records.of("contact").size, hamed.records.of("contact-pin").size]).toEqual([[...told], [], 1, 1]);
+    expect(told.length).toBeGreaterThan(0);
+    isListed = true;
+    hamed.sylo.silent = true;
+    const flushed = outbox.flush();
+    await flush();
+    hamed.sylo.disconnect();
+    expect(await flushed).toBe(3);
+    // the Sylo didn't hear it, so the records stay too
+    expect(hamed.records.of("contact").size).toBe(1);
+    hamed.sylo.silent = false;
+    hamed.sylo.connect();
+    expect(await outbox.flush()).toBe(0);
+    expect([removals(hamed).at(-1), hamed.records.of("contact").size, hamed.records.of("contact-pin").size]).toEqual([true, 0, 0]);
+    expect(new Set(told)).toEqual(new Set(hamed.sylo.sets.filter(({ op }) => op === "remove").map(({ account }) => account)));
+  });
+
+  it("any other end of a contact says nothing of the chat, and waits for nobody but the Sylo", async () => {
+    const { hamed } = await linked();
+    const keepListed = vi.fn(async () => false);
+    const input = { store: hamed.store, key: async () => "sylo.people.outbox.chats", client: () => hamed.client };
+    const outbox = new Outbox({ ...input, device: async () => hamed.device, records: hamed.records, keepListed });
+    expect(await removeContact({ ...hamed.ctx, outbox }, (await contacts(hamed))[0]?.id ?? "")).toEqual({ ok: true });
+    expect([keepListed.mock.calls, removals(hamed), hamed.records.of("contact").size]).toEqual([[], [undefined], 0]);
   });
 
   it("a removal, a block, a stop of all sharing and Not them on either side keep the records for a report", async () => {

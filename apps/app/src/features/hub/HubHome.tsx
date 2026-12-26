@@ -12,6 +12,7 @@ import { type NativeScrollEvent, type NativeSyntheticEvent, Platform, ScrollView
 
 import { knockout, typeScale, useTheme } from "@/design";
 import { useAsksElsewhere } from "@/features/chat/approval/source";
+import { usePeopleUnread } from "@/features/people-chats/use-people-unread";
 import { useSideChatsUnread } from "@/features/sidechats/store";
 import { toggleSidebar } from "@/features/sidechats/toggle";
 import { useLanguageUpdates } from "@/i18n/updates";
@@ -46,7 +47,8 @@ const CARD_H = 236;
 function SidebarRound() {
   useLanguageUpdates();
   const { colors } = useTheme();
-  const unread = useSideChatsUnread();
+  const threadsUnread = useSideChatsUnread();
+  const unread = usePeopleUnread() || threadsUnread;
   const asks = useAsksElsewhere();
   const dot = unread || asks;
   return (

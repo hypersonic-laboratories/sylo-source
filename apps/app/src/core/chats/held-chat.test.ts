@@ -81,17 +81,232 @@ describe.skipIf(noPhoneCore)("a chat this device holds", async () => {
     expect(held.shown(1)).toEqual({ as: "unknown" });
   });
 
+  /** `by`'s removal of the message at `seq`, at a number, as the socket gives it. */
+  const removalOf = (world: World, by: World["me"], seq: number, n = 1) => {
+    const { id } = world.at(seq);
+    return { n, seq, id: b64u(id), removal: b64u(world.removal(by, id)) };
+  };
+  /** The removals of a world after the number `from`, as `/removals` gives them. */
+  const removalsOf = (world: World, from = 0) =>
+    world.removals.slice(from).map(({ removal, ...rest }) => ({ ...rest, id: b64u(rest.id), removal: b64u(removal) }));
+  const nowOf = (world: World) => ({
+    newest: { seq: world.newest.seq, run: b64u(world.newest.run) },
+    log: { n: world.log.n, id: b64u(world.log.id) },
+    gone: false,
+    removals: world.removed,
+  });
+  /** Has a device ask for removals as long as there is something to ask for, and gives the numbers it asked after. */
+  const asksOf = (held: HeldChat, world: World): number[] => {
+    const asked: number[] = [];
+    for (;;) {
+      const ask = held.asksRemovals;
+      asked.push(ask.after);
+      if (held.takeRemovals(removalsOf(world, ask.after), ask) === "taken") {
+        return asked;
+      }
+    }
+  };
+  const standing = (held: HeldChat): readonly string[] => Array.from({ length: held.newest.seq - held.low + 1 }, (_, at) => held.shown(held.low + at).as);
+
   test("takes a message away on its sender's word from the socket, and on nobody else's", () => {
     const world = chat("One", "Two");
     const { held, open } = whole(world);
-    held.takeRemoval(1, b64u(world.removal(world.me, world.at(1).id)));
-    held.takeRemoval(1, b64u(world.removal(world.other, world.at(2).id)));
+    held.takeRemovals([removalOf(world, world.me, 1)]);
+    held.takeRemovals([{ ...removalOf(world, world.other, 2), seq: 1 }]);
     expect(held.shown(1).as).toBe("words");
-    held.takeRemoval(9, b64u(world.removal(world.other, world.at(1).id)));
-    held.takeRemoval(1, b64u(world.removal(world.other, world.at(1).id)));
+    held.takeRemovals([{ ...removalOf(world, world.other, 1), seq: 9 }]);
+    held.takeRemovals([removalOf(world, world.other, 1)]);
     expect(held.shown(1)).toEqual({ as: "removed" });
     expect(open().shown(1)).toEqual({ as: "removed" });
     expect(open().shown(2).as).toBe("words");
+  });
+
+  test("hears of what was taken back while it was away by its number, and asks for no more than it lacks", () => {
+    const world = chat("One", "Two", "Three");
+    const { held, open } = whole(world);
+    world.takeBack(world.other, 1);
+    expect(held.takeNow(nowOf(world))).toEqual({ messages: false, log: false, removals: true });
+    expect(asksOf(held, world)).toEqual([0]);
+    expect([held.removals, held.shown(1).as]).toEqual([1, "removed"]);
+    expect(held.takeNow(nowOf(world))).toEqual({ messages: false, log: false, removals: false });
+    const next = open();
+    expect([next.removals, next.shown(1).as]).toEqual([1, "removed"]);
+    // the one it got to comes again at its number, and nothing before it does
+    world.takeBack(world.me, 2);
+    world.takeBack(world.other, 3);
+    expect(next.takeNow(nowOf(world))).toMatchObject({ removals: true });
+    expect(asksOf(next, world)).toEqual([0]);
+    expect([next.removals, next.asksRemovals.after, standing(next)]).toEqual([3, 2, ["removed", "removed", "removed"]]);
+  });
+
+  test("has the ones between asked for when the socket skips a number, and takes at once what it brought", () => {
+    const world = chat("One", "Two", "Three");
+    const { held, open } = whole(world);
+    world.takeBack(world.other, 1);
+    world.takeBack(world.other, 3);
+    expect(held.takeRemovals(removalsOf(world, 1))).toBe("hole");
+    expect([held.removals, standing(held)]).toEqual([0, ["words", "words", "removed"]]);
+    expect(open().removals).toBe(0);
+    asksOf(held, world);
+    expect([held.removals, held.shown(1).as]).toEqual([2, "removed"]);
+  });
+
+  test("goes on past a number that an answer leaves out, and waits for none", () => {
+    const world = chat("One", "Two", "Three");
+    const { held } = whole(world);
+    const [one, , three] = [removalOf(world, world.other, 1, 1), undefined, removalOf(world, world.other, 3, 3)];
+    expect(held.takeRemovals([one, three], held.asksRemovals)).toBe("taken");
+    expect([held.removals, standing(held)]).toEqual([3, ["removed", "words", "removed"]]);
+  });
+
+  test("a device that reads a chat for the first time begins at the removal its newest page was read at", () => {
+    const world = chat("One", "Two", "Three", "Four");
+    world.takeBack(world.other, 1);
+    world.takeBack(world.other, 3);
+    const { held } = deviceOf(world);
+    held.takeEntries(1, entriesOf(world), world.opener);
+    held.takeNewer(rowsOf(world).slice(1), world.opener, world.removed);
+    expect([held.low, held.removals, held.shown(3).as]).toEqual([3, 2, "removed"]);
+    expect(held.takeNow(nowOf(world))).toMatchObject({ removals: false });
+    world.takeBack(world.me, 2);
+    expect(asksOf(held, world)).toEqual([1]);
+    held.takeOlder(rowsOf(world).slice(0, 2), world.opener);
+    expect([held.removals, standing(held)]).toEqual([3, ["removed", "removed", "removed", "words"]]);
+  });
+
+  test.for(["newer", "older"] as const)(
+    "keeps a removal that comes before its message, for a page of %s messages that was read earlier, over a restart too",
+    (which) => {
+      const world = chat("One", "Two", "Three", "Four");
+      const rows = rowsOf(world);
+      const [late, first] = which === "newer" ? [rows.slice(2), rows.slice(0, 2)] : [rows.slice(0, 3), rows.slice(2)];
+      const seq = which === "newer" ? 3 : 1;
+      for (const restarts of [false, true]) {
+        const { held, open } = deviceOf(world);
+        held.takeEntries(1, entriesOf(world), world.opener);
+        held.takeNewer(first, world.opener);
+        expect(held.takeRemovals([removalOf(world, world.other, seq)])).toBe("taken");
+        const next = restarts ? open() : held;
+        expect(next.removals).toBe(1);
+        // the page was read before the removal came, so its row still has the words
+        expect(which === "newer" ? next.takeNewer(late, world.opener) : next.takeOlder(late, world.opener)).toBe("taken");
+        expect([next.shown(seq).as, open().shown(seq).as]).toEqual(["removed", "removed"]);
+      }
+    },
+  );
+
+  test("takes an older removal of a slow socket's though its number has passed", () => {
+    const world = chat("One", "Two", "Three");
+    const { held, open } = whole(world);
+    // an answer that left the first one out, which only the socket brings
+    held.takeRemovals([removalOf(world, world.other, 3, 2)], held.asksRemovals);
+    expect([held.removals, standing(held)]).toEqual([2, ["words", "words", "removed"]]);
+    expect(held.takeRemovals([removalOf(world, world.other, 1, 1)])).toBe("taken");
+    expect([held.removals, held.shown(1).as, open().shown(1).as]).toEqual([2, "removed", "removed"]);
+  });
+
+  test("begins from the first again when the object was set back, and what was taken back stays so", () => {
+    const back = (...seqs: readonly number[]): World => {
+      const world = chat("One", "Two", "Three", "Four", "Five");
+      for (const seq of seqs) {
+        world.takeBack(seq % 2 === 1 ? world.other : world.me, seq);
+      }
+      return world;
+    };
+    // before: 1, 2 and 3 were taken back. The object stands where only 1 was, and other removals have come since
+    for (const [seqs, asked] of [
+      [[], [0]],
+      [[1], [0]],
+      [[1, 4, 5], [0]],
+      [
+        [1, 4, 5, 2],
+        [2, 0],
+      ],
+    ] as const) {
+      const { held, open } = whole(chat("One", "Two", "Three", "Four", "Five"));
+      asksOf(held, back(1, 2, 3));
+      const world = back(...seqs);
+      expect(held.takeNow(nowOf(world))).toMatchObject({ removals: seqs.length > 0 });
+      expect(asksOf(held, world)).toEqual(asked);
+      expect(held.removals).toBe(seqs.length);
+      const gone: ReadonlySet<number> = new Set([1, 2, 3, ...seqs]);
+      expect(standing(open())).toEqual([1, 2, 3, 4, 5].map((seq) => (gone.has(seq) ? "removed" : "words")));
+    }
+  });
+
+  test("counts nothing of an answer that was asked for before it began from the first again", () => {
+    const world = chat("One", "Two", "Three");
+    const { held } = whole(world);
+    world.takeBack(world.other, 1);
+    world.takeBack(world.me, 2);
+    asksOf(held, world);
+    const ask = { after: held.removals };
+    held.takeNow({ ...nowOf(world), removals: { n: 0 } });
+    world.takeBack(world.other, 3);
+    expect(held.takeRemovals(removalsOf(world, ask.after), ask)).toBe("hole");
+    expect([held.removals, held.shown(3).as]).toEqual([0, "removed"]);
+  });
+
+  test("never counts a removal that it neither took nor keeps, at whatever write the app ended", () => {
+    const world = chat("One", "Two", "Three", "Four", "Five");
+    const [rows, at] = [rowsOf(world), world.entries.length];
+    // a card that isn't in the log yet signs the first two, and the message of the second and of the third isn't here yet
+    world.other.nextCard();
+    world.takeBack(world.other, 1);
+    world.takeBack(world.other, 3);
+    world.takeBack(world.me, 4);
+    world.takeBack(world.me, 2);
+    world.enter(world.other);
+    const entries = entriesOf(world) as readonly string[];
+    const steps: readonly ((held: HeldChat) => unknown)[] = [
+      (held) => held.takeEntries(1, entries.slice(0, at), world.opener),
+      (held) => held.takeNewer(rows.slice(0, 2), world.opener),
+      (held) => held.takeRemovals(removalsOf(world).slice(0, 2), held.asksRemovals),
+      (held) => held.takeRemovals(removalsOf(world).slice(2, 3)),
+      (held) => held.takeNewer(rows.slice(2, 4), world.opener),
+      (held) => held.takeEntries(at + 1, entries.slice(at), world.opener),
+      (held) => held.takeRemovals(removalsOf(world).slice(3)),
+      (held) => held.takeNewer(rows.slice(4), world.opener),
+    ];
+    const last = deviceOf(world);
+    for (const step of steps) {
+      step(last.held);
+    }
+    expect(standing(last.held)).toEqual(["removed", "removed", "removed", "removed", "words"]);
+    for (let writes = 0; writes < last.shelf.writes; writes += 1) {
+      const { held, open, shelf } = deviceOf(world);
+      shelf.room = writes;
+      for (const step of steps) {
+        step(held);
+      }
+      shelf.room = Number.POSITIVE_INFINITY;
+      const next = open();
+      // every page it reads from here on was read before any of them came: only what it kept, or asks for now, can take them away
+      next.takeEntries(next.raw.length + 1, entries.slice(next.raw.length), world.opener);
+      next.takeNewer(rows.slice(next.newest.seq), world.opener);
+      next.openAgain(world.opener);
+      next.takeRemovals(removalsOf(world, next.removals), { after: next.removals });
+      expect([writes, ...standing(next)]).toEqual([writes, "removed", "removed", "removed", "removed", "words"]);
+    }
+  });
+
+  test("takes nothing of a chat that broke, and no removal of another form", () => {
+    const world = chat("One");
+    const { held } = whole(world);
+    expect(() => held.takeRemovals([{ ...removalOf(world, world.other, 1), removal: "not base64url!" }])).toThrow(BadAnswer);
+    expect(() => held.takeRemovals([{ ...removalOf(world, world.other, 1), id: "c2hvcnQ" }])).toThrow(BadAnswer);
+    expect(held.removals).toBe(0);
+    held.takeNow({ ...nowOf(world), log: { n: 1, id: "A".repeat(43) } });
+    world.takeBack(world.other, 1);
+    expect(held.takeRemovals(removalsOf(world))).toBe("broken");
+    expect([held.removals, held.shown(1).as]).toEqual([0, "words"]);
+  });
+
+  test("says at once that the other person's account was deleted, over a restart too", () => {
+    const world = chat("One", "Two");
+    const { held, open } = whole(world);
+    held.takeGone();
+    expect([held.gone, open().gone]).toEqual([true, true]);
   });
 
   test("knows a removal it can't check yet once the card that signed it is in the log", () => {
@@ -117,7 +332,7 @@ describe.skipIf(noPhoneCore)("a chat this device holds", async () => {
     const { held, open } = deviceOf(world);
     held.takeEntries(1, (entriesOf(world) as readonly string[]).slice(0, at), world.opener);
     held.takeNewer(rowsOf(world), before === "words" ? world.opener : none);
-    held.takeRemoval(1, b64u(removal(1)));
+    held.takeRemovals([removalOf(world, world.other, 1)]);
     // and one a page brings again, in the envelope's place
     held.takeNewer([asRow(without(world.at(3), removal(3)))], none);
     const next = open();
@@ -131,7 +346,7 @@ describe.skipIf(noPhoneCore)("a chat this device holds", async () => {
   test("keeps words that a removal nobody can check asks away, and takes the true one that comes after it, though it is early", () => {
     const world = chat("One");
     const { held, shelf } = whole(world);
-    held.takeRemoval(1, b64u(world.removal(world.me, world.at(1).id)));
+    held.takeRemovals([removalOf(world, world.me, 1)]);
     held.openAgain(world.opener);
     expect(held.shown(1).as).toBe("words");
     const at = world.entries.length;
@@ -251,7 +466,7 @@ describe.skipIf(noPhoneCore)("a chat this device holds", async () => {
       held.takeEntries(1, entries.slice(0, at), world.opener);
       held.takeNewer(rowsOf(world), world.opener);
       shelf.room = shelf.writes + writes;
-      held.takeRemoval(1, b64u(removal));
+      held.takeRemovals([{ n: 1, seq: 1, id: b64u(world.at(1).id), removal: b64u(removal) }]);
       shelf.room = Number.POSITIVE_INFINITY;
       const next = open();
       if (writes < 2) {
@@ -281,13 +496,12 @@ describe.skipIf(noPhoneCore)("a chat this device holds", async () => {
     expect(held.takeEntries(1, entriesOf(world) as readonly string[], world.opener)).toBe("whole");
     expect(shelf.writes).toBe(writes);
     expect([held.shown(1), held.shown(2)]).toEqual(shown);
-    const now = () => ({ newest: { seq: world.newest.seq, run: b64u(world.newest.run) }, log: { n: world.log.n, id: b64u(world.log.id) }, gone: false });
-    expect(held.takeNow(now())).toEqual({ messages: false, log: false });
+    expect(held.takeNow(nowOf(world))).toEqual({ messages: false, log: false, removals: false });
     world.say(world.other, "Three");
-    expect(held.takeNow(now())).toEqual({ messages: true, log: false });
+    expect(held.takeNow(nowOf(world))).toEqual({ messages: true, log: false, removals: false });
     world.other.nextCard();
     world.enter(world.other);
-    expect(held.takeNow(now())).toEqual({ messages: true, log: true });
+    expect(held.takeNow(nowOf(world))).toEqual({ messages: true, log: true, removals: false });
     // messages from past the next one: the ones between are read first, and nothing of these is taken
     world.say(world.me, "Four");
     expect(held.takeNewer([asRow(world.at(4))], world.opener)).toBe("hole");
@@ -462,9 +676,9 @@ describe.skipIf(noPhoneCore)("a chat this device holds", async () => {
     const { held } = deviceOf(world);
     held.takeEntries(1, entriesOf(world) as readonly string[], world.opener);
     held.takeNewer([asRow(without(world.at(1))), asRow(without(world.at(2)))], world.opener);
-    held.takeNow({ newest: { seq: 2, run: b64u(world.newest.run) }, log: { n: world.log.n, id: b64u(world.log.id) }, gone: true });
+    held.takeNow({ newest: { seq: 2, run: b64u(world.newest.run) }, log: { n: world.log.n, id: b64u(world.log.id) }, gone: true, removals: { n: 0 } });
     expect([held.shown(1).as, held.shown(2).as]).toEqual(["gone", "missing"]);
-    held.takeNow({ newest: { seq: 2, run: b64u(world.newest.run) }, log: { n: world.log.n, id: b64u(world.log.id) }, gone: false });
+    held.takeNow({ newest: { seq: 2, run: b64u(world.newest.run) }, log: { n: world.log.n, id: b64u(world.log.id) }, gone: false, removals: { n: 0 } });
     expect(held.gone).toBe(true);
   });
 

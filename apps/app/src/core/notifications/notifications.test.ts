@@ -5,7 +5,7 @@ import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import { describe, expect, it, vi } from "vitest";
 import type { FetchFn } from "../device/enroll.ts";
 import { appLog } from "../diagnostics/app-log.ts";
-import { NotificationsCore, type PushModule, type PushPermission, tappedKind, tappedPlace } from "./notifications-core.ts";
+import { NotificationsCore, type PushModule, type PushPermission, shownInFront, tappedChatLink, tappedKind, tappedPlace } from "./notifications-core.ts";
 import { apnsEnvironment, type PushSigner, pushDevice, pushServiceOf } from "./push-device.ts";
 
 const ORIGIN = "https://api.example.com";
@@ -52,7 +52,7 @@ function fakeBackend(status = 200) {
 function fakeModule(permission: PushPermission = "undetermined", answer: PushPermission = "granted") {
   const state = { permission, asked: 0, dismissed: 0, forgotten: 0, token: APNS_TOKEN as string | undefined };
   const tokenListeners = new Set<(token: string) => void>();
-  const openListeners = new Set<(kind: string | undefined) => void>();
+  const openListeners = new Set<(kind: string | undefined, id?: string, link?: string) => void>();
   const module: PushModule = {
     permission: async () => ({ status: state.permission, canAskAgain: state.permission === "undetermined" }),
     ask: async () => {
@@ -89,9 +89,9 @@ function fakeModule(permission: PushPermission = "undetermined", answer: PushPer
         listener(token);
       }
     },
-    tap: (kind?: string) => {
+    tap: (kind?: string, link?: string) => {
       for (const listener of openListeners) {
-        listener(kind);
+        listener(kind, undefined, link);
       }
     },
   };
@@ -135,6 +135,67 @@ describe("pushDevice", () => {
     );
     expect(await android.register("fcm", "fcm-token", { sealed: true })).toBe("ok");
     expect(backend.seen.filter((seen) => seen.path.endsWith("/push")).map((seen) => seen.body)).toEqual([
+      { service: "fcm", token: "fcm-token", sealed: true },
+      { service: "fcm", token: "fcm-token" },
+    ]);
+  });
+
+  it("tells the backend this app opens a chat's alert only when it does, beside sealed", async () => {
+    const backend = fakeBackend();
+    const target = { origin: ORIGIN, backendToken: async () => "t", fetch: backend.fetchFn };
+    await pushDevice(async () => signer, target, { platform: "android", environment: "staging" }).register("fcm", "fcm-token", { sealed: true, chats: true });
+    await pushDevice(async () => signer, target, { platform: "android", environment: "staging" }).register("fcm", "fcm-token", { sealed: true, chats: false });
+    await pushDevice(async () => signer, target, { platform: "ios", environment: "staging", app: "im.sylo.app.staging" }).register("apns", APNS_TOKEN, {
+      sealed: true,
+      chats: true,
+    });
+    expect(backend.seen.filter((seen) => seen.path.endsWith("/push")).map((seen) => seen.body)).toEqual([
+      { service: "fcm", token: "fcm-token", sealed: true, chats: true },
+      { service: "fcm", token: "fcm-token", sealed: true },
+      { service: "apns", token: APNS_TOKEN, environment: "production", app: "im.sylo.app.staging", sealed: true, chats: true },
+    ]);
+  });
+
+  it("registers the token again without chats when a backend from before chat alerts refuses it, also in a build that names its app", async () => {
+    const backend = fakeBackend();
+    const fetchFn: typeof backend.fetchFn = async (url, init) => {
+      const answer = await backend.fetchFn(url, init);
+      return String(init.body ?? "").includes('"chats"') ? Response.json({ error: "invalid_request" }, { status: 400 }) : answer;
+    };
+    const target = { origin: ORIGIN, backendToken: async () => "t", fetch: fetchFn };
+    const record = vi.spyOn(appLog, "record");
+    const ios = pushDevice(async () => signer, target, { platform: "ios", environment: "staging", app: "im.sylo.app.staging" });
+    expect(await ios.register("apns", APNS_TOKEN, { sealed: true, chats: true })).toBe("ok");
+    const android = pushDevice(async () => signer, target, { platform: "android", environment: "staging" });
+    expect(await android.register("fcm", "fcm-token", { sealed: true, chats: true })).toBe("ok");
+    expect(backend.seen.filter((seen) => seen.path.endsWith("/push")).map((seen) => seen.body)).toEqual([
+      { service: "apns", token: APNS_TOKEN, environment: "production", app: "im.sylo.app.staging", sealed: true, chats: true },
+      { service: "apns", token: APNS_TOKEN, environment: "production", app: "im.sylo.app.staging", sealed: true },
+      { service: "fcm", token: "fcm-token", sealed: true, chats: true },
+      { service: "fcm", token: "fcm-token", sealed: true },
+    ]);
+    expect(record.mock.calls.filter(([event, fields]) => event === "push.registered" && fields?.step === "token").map(([, fields]) => fields)).toEqual([
+      { service: "apns", outcome: "ok", step: "token", http_status: 200, without_chats: true },
+      { service: "fcm", outcome: "ok", step: "token", http_status: 200, without_chats: true },
+    ]);
+    record.mockRestore();
+  });
+
+  it("goes down to the fixed words for a backend that knows neither chats nor sealed, where the build names no app", async () => {
+    const backend = fakeBackend();
+    const fetchFn: typeof backend.fetchFn = async (url, init) => {
+      const answer = await backend.fetchFn(url, init);
+      const body = String(init.body ?? "");
+      return body.includes('"chats"') || body.includes('"sealed"') ? Response.json({ error: "invalid_request" }, { status: 400 }) : answer;
+    };
+    const android = pushDevice(
+      async () => signer,
+      { origin: ORIGIN, backendToken: async () => "t", fetch: fetchFn },
+      { platform: "android", environment: "staging" },
+    );
+    expect(await android.register("fcm", "fcm-token", { sealed: true, chats: true })).toBe("ok");
+    expect(backend.seen.filter((seen) => seen.path.endsWith("/push")).map((seen) => seen.body)).toEqual([
+      { service: "fcm", token: "fcm-token", sealed: true, chats: true },
       { service: "fcm", token: "fcm-token", sealed: true },
       { service: "fcm", token: "fcm-token" },
     ]);
@@ -404,6 +465,52 @@ describe("NotificationsCore", () => {
     expect(calls.slice(3)).toEqual(["third.stop"]);
   });
 
+  it("says chats with the token only where the module opens a chat's alert, which a build with chats closed never does", async () => {
+    const backend = fakeBackend();
+    const os = fakeModule("granted");
+    await new NotificationsCore({ ...os.module, opensSealedNotices: true }, iosDevice(backend), "apns", () => undefined).start();
+    await new NotificationsCore({ ...os.module, opensSealedNotices: true, opensChatAlerts: true }, iosDevice(backend), "apns", () => undefined).start();
+    expect(backend.seen.filter((seen) => seen.path.endsWith("/push")).map((seen) => seen.body)).toEqual([
+      { service: "apns", token: APNS_TOKEN, environment: "production", sealed: true },
+      { service: "apns", token: APNS_TOKEN, environment: "production", sealed: true, chats: true },
+    ]);
+  });
+
+  it("has the session's alert keeper wipe the alert keys at sign-out, the module's host where there is none, and stops it when disposed", async () => {
+    const backend = fakeBackend();
+    const os = fakeModule("granted");
+    const calls: string[] = [];
+    const module: PushModule = {
+      ...os.module,
+      alertKeys: { key: async () => new Uint8Array(65), keep: async () => undefined, wipe: () => calls.push("alerts.wipe") },
+    };
+    const keeper = (name: string) => ({
+      refresh: () => calls.push(`${name}.refresh`),
+      stop: () => calls.push(`${name}.stop`),
+      wipe: () => calls.push(`${name}.wipe`),
+    });
+    await new NotificationsCore(module, iosDevice(backend), "apns", () => undefined).forget();
+    expect(calls).toEqual(["alerts.wipe"]);
+    const core = new NotificationsCore(module, iosDevice(backend), "apns", () => undefined);
+    core.holdAlertKeeper(keeper("first"));
+    core.holdAlertKeeper(keeper("second"));
+    await core.forget();
+    expect(calls.slice(1)).toEqual(["first.stop", "second.stop", "second.wipe"]);
+    const disposed = new NotificationsCore(module, iosDevice(backend), "apns", () => undefined);
+    disposed.holdAlertKeeper(keeper("third"));
+    disposed.dispose();
+    expect(calls.slice(4)).toEqual(["third.stop"]);
+  });
+
+  it("hands on the link a tap on a chat's alert opens", async () => {
+    const os = fakeModule("granted");
+    const tapped: (string | undefined)[][] = [];
+    const core = new NotificationsCore(os.module, iosDevice(fakeBackend()), "apns", (kind, _id, link) => tapped.push([kind, link]));
+    await core.start();
+    os.tap("chat", "notice?k=chat");
+    expect(tapped).toEqual([["chat", "notice?k=chat"]]);
+  });
+
   it("removes the token on sign-out even when this launch never registered it (the person refused the permission, or the token came late)", async () => {
     const backend = fakeBackend();
     const os = fakeModule("denied");
@@ -444,6 +551,24 @@ describe("a tapped notification's kind", () => {
 
   it("is APNs's kind beside aps, which expo-notifications gives only in the trigger's payload on iOS", () => {
     expect(tappedKind(null, { aps: { alert: { body: "A browser logged in to your Sylo" } }, kind: "login" })).toBe("login");
+  });
+
+  it("opens a chat's alert at its sender, whom the extension put beside the kind, and at the Chats page where it didn't", () => {
+    const from = "S".repeat(43);
+    expect(tappedChatLink(null, { aps: {}, kind: "chat", alert: "AAAA", from })).toBe(`notice?k=chat&p=${from}`);
+    expect(tappedChatLink(null, { aps: {}, kind: "chat", alert: "AAAA" })).toBe("notice?k=chat");
+    expect(tappedChatLink(null, { aps: {}, kind: "chat", from: "not an account" })).toBe("notice?k=chat");
+    expect(tappedChatLink(null, { aps: {}, kind: "message", from })).toBeUndefined();
+  });
+
+  it("shows a chat's alert with the app in front unless its chat is the one open, and no other kind", () => {
+    const sam = "S".repeat(43);
+    const kim = "K".repeat(43);
+    const payload = { aps: {}, kind: "chat", from: sam };
+    expect([shownInFront(null, payload, undefined), shownInFront(null, payload, kim), shownInFront(null, payload, sam)]).toEqual([true, true, false]);
+    // one the extension couldn't open names no sender: it shows, whichever chat is open
+    expect(shownInFront(null, { aps: {}, kind: "chat" }, sam)).toBe(true);
+    expect(shownInFront(null, { aps: {}, kind: "message" }, undefined)).toBe(false);
   });
 
   it("is no kind when neither carries one as text", () => {

@@ -8,7 +8,7 @@ import { encodeBase64url } from "@sylo/protocol/base64url";
 import type pg from "pg";
 import * as z from "zod";
 import { deleteInBatches } from "../db/sweep.ts";
-import { evidenceFits, type MarkedItem, storeEvidence } from "./evidence.ts";
+import { evidenceFits } from "./evidence.ts";
 
 const DAY_MS = 86_400_000;
 /** How long a person report is kept from its newest entry (rule 115; the people spec, rule 8). */
@@ -22,19 +22,28 @@ const openRow = z.strictObject({ id: z.string(), kept: z.int() });
 export type EvidenceKept = "kept" | "dropped";
 
 /**
+ * The evidence an entry came with, rule 208's items or rule 240's chat messages: the bytes it takes in the report, and what marks and stores it under the
+ * report's id, answering the id the entry names it by. It is marked only when it is stored.
+ */
+export interface EntryEvidence {
+  readonly bytes: number;
+  store(report: string): Promise<string>;
+}
+
+/**
  * Stores a person report in the transaction holding the reporter's row: folded into their open report about the account, or a new one. Answers
  * the report's id, and whether the entry was kept (false past a report's 50, where only its time is, so it counts toward the day).
  *
- * An entry that came with evidence (rule 208) keeps it while the report's evidence stays at most 4194304 bytes together: `marks` then makes
- * each item's check, at this moment, and the items are stored with the entry. Past that the entry is stored without it, and past the
- * report's 50 nothing but the time is, so no check is made for either: `evidence` says which.
+ * An entry that came with evidence (rule 208, or a chat's messages, rule 240) keeps it while the report's evidence stays at most 4194304 bytes together:
+ * `evidence` then makes each item's check, at this moment, and the items are stored with the entry. Past that the entry is stored without it, and past
+ * the report's 50 nothing but the time is, so no check is made for either: the answer's `evidence` says which.
  */
 export async function storePersonReport(
   client: Pick<pg.PoolClient, "query">,
   userId: string,
   body: PersonReportBody,
   now: number,
-  marks?: () => Promise<readonly MarkedItem[]>,
+  marks?: EntryEvidence,
 ): Promise<{ readonly id: string; readonly kept: boolean; readonly evidence?: EvidenceKept }> {
   // The report's row is held, so a reviewer closing it at once either closes it first (and this one starts a new report) or waits for this entry.
   const { rows } = await client.query(
@@ -53,7 +62,8 @@ export async function storePersonReport(
   } else {
     await client.query("UPDATE api.person_reports SET newest = GREATEST(newest, $2) WHERE id = $1", [id, now]);
   }
-  const evidence = marks === undefined ? null : await keptEvidence(client, { id, userId, body }, marks);
+  const fits = marks !== undefined && (await evidenceFits(client, id, marks.bytes));
+  const evidence = fits ? await marks.store(id) : null;
   await client.query("INSERT INTO api.person_report_entries (report, user_id, at, target, reason, note, evidence) VALUES ($1, $2, $3, $4, $5, $6, $7)", [
     id,
     userId,
@@ -64,17 +74,6 @@ export async function storePersonReport(
     evidence,
   ]);
   return { id, kept: true, ...(marks === undefined ? {} : { evidence: evidence === null ? ("dropped" as const) : ("kept" as const) }) };
-}
-
-// An entry's evidence, stored with its checks while the report's evidence stays within its 4194304 bytes: the id the entry names it by, or
-// null for evidence left out, for which no check is made.
-async function keptEvidence(
-  client: Pick<pg.PoolClient, "query">,
-  entry: { readonly id: string; readonly userId: string; readonly body: PersonReportBody },
-  marks: () => Promise<readonly MarkedItem[]>,
-): Promise<string | null> {
-  const size = (entry.body.evidence ?? []).reduce((sum, item) => sum + item.length, 0);
-  return (await evidenceFits(client, entry.id, size)) ? storeEvidence(client, entry.id, entry.userId, await marks()) : null;
 }
 
 /** Deletes the person reports kept 90 days from their newest entry (rule 115), with their entries and their evidence, and answers how many went. */

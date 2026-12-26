@@ -89,6 +89,7 @@ export function Transcript({
   topCut,
   onPastTopCut,
   footer,
+  restsAtFoot,
   waitsBelow = false,
   composer,
   bottomInset,
@@ -658,6 +659,7 @@ export function Transcript({
               ref={innerRef}
               // turns differ in kind and hold their own state (a card's pick, a ledger left open): never reused
               recycleItems={false}
+              {...(restsAtFoot ? { alignItemsAtEnd: true } : null)}
               data={items}
               extraData={listExtra}
               // the first row's key is its own (./held-rows.ts): a page landing above it makes it a row measured anew

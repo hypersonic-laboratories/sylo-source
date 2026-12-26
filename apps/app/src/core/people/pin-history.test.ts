@@ -28,6 +28,24 @@ describe("the lines a pin stood on", () => {
     expect(await known(store)).toEqual([[1, 5, [102, 103, 104, 105]]]);
   });
 
+  test("keeps the count of lock-outs a pin states, takes it for a note from before it was kept, and drops it where a place it isn't given for", async () => {
+    const store = memoryStore();
+    const counts = async () => (await pinnedLines(store, ME, CONTACT)).map((each) => [each.statement?.n, each.rotations]);
+    // a note an earlier build wrote, with no count
+    await notePin(store, ME, CONTACT, place(1, 2));
+    expect(await counts()).toEqual([[2, undefined]]);
+    // the next pass over the same pin, from a pin that states it
+    await notePin(store, ME, CONTACT, { ...place(1, 2), rotations: 1 });
+    expect(await counts()).toEqual([[2, 1]]);
+    // the same pin with no count given leaves it, and the next one with none given drops it, since it was the place before's
+    await notePin(store, ME, CONTACT, place(1, 2));
+    expect(await counts()).toEqual([[2, 1]]);
+    await notePin(store, ME, CONTACT, place(1, 3));
+    expect(await counts()).toEqual([[3, undefined]]);
+    await notePin(store, ME, CONTACT, { ...place(1, 4), rotations: 2 });
+    expect(await counts()).toEqual([[4, 2]]);
+  });
+
   test("a pin another device moved has no statements here, and the ones before it no longer lead to it", async () => {
     const store = memoryStore();
     await notePin(store, ME, CONTACT, place(1, 2), { from: 0, line: served(1, 3) });

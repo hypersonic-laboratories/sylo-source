@@ -1,6 +1,7 @@
 /**
  * The iPhone's notification service extension (backend API spec, rule 109): a target of its own, `SyloNotice`, that opens a sealed notice with
- * the notice keys the app keeps for it (src/core/notifications/notice-keys.ts) and shows its words in place of the fixed ones. Its Swift is
+ * the notice keys the app keeps for it (src/core/notifications/notice-keys.ts) and shows its words in place of the fixed ones, and a chat's alert with
+ * the alert keys (src/core/notifications/alert-keys.ts), under its sender's name. Its Swift is
  * modules/sylo-keys/notice-extension/ and the key module's NoticeKeychain.swift, copied into ios/SyloNotice/ at prebuild; it links the crypto
  * core's static library the app links (crypto/mobile's SyloCryptoMobile.xcframework) for the core's three C functions.
  *
@@ -32,6 +33,8 @@ const SOURCES = [
   path.join(MODULE, "notice-extension", "NotificationService.swift"),
   path.join(MODULE, "notice-extension", "NoticeOpener.swift"),
   path.join(MODULE, "notice-extension", "NoticeContent.swift"),
+  path.join(MODULE, "notice-extension", "ChatAlert.swift"),
+  path.join(MODULE, "notice-extension", "AlertOpener.swift"),
   path.join(MODULE, "ios", "NoticeKeychain.swift"),
 ];
 const BRIDGING_HEADER = path.join(MODULE, "notice-extension", "SyloNotice-Bridging-Header.h");

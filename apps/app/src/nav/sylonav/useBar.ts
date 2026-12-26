@@ -19,6 +19,7 @@ import { movedHint } from "@/features/apps/hint";
 import { HUB_HREF } from "@/features/apps/hub";
 import { appLabel } from "@/features/apps/label";
 import { useAsksElsewhere } from "@/features/chat/approval/source";
+import { usePeopleUnread } from "@/features/people-chats/use-people-unread";
 import { useSideChatsUnread } from "@/features/sidechats/store";
 import { toggleSidebar, useSidebarOpen } from "@/features/sidechats/toggle";
 import { useUpdateWaiting } from "@/features/update/use-update-waiting";
@@ -105,7 +106,9 @@ export function useBar(active: AppId | null): Bar {
   const tasksBadge = useTasksBadge();
   // the desktop app's new version waiting for Restart marks the sidebar button too (features/update/DesktopUpdateFrame shows the line)
   const updating = useUpdateWaiting();
-  const live = { chat: chatBadge, tasks: tasksBadge, dot: unread || asks || updating };
+  // someone wrote: a dot on Chat, where nothing else is said there, and on the sidebar's button, which leads to them
+  const people = usePeopleUnread();
+  const live = { chat: chatBadge ?? (people ? "" : null), tasks: tasksBadge, dot: unread || asks || updating || people };
   const shown = useShownBadges(live);
   // What a relaunch can draw and the sync will agree with: waiting decisions and tasks in flight, a card waiting in another chat, and the sidebar's dot for a
   // reply not yet opened (the rows' own dots are kept with the list, features/sidechats/store.ts, so the dot and the rows it stands for are drawn together).

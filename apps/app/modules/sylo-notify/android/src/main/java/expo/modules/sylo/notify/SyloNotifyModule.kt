@@ -11,9 +11,11 @@ class SyloNotifyModule : Module() {
 
       AsyncFunction("show") { spec: NoticeSpec -> NoticeNotifier.show(context(), spec) }
 
+      AsyncFunction("showChat") { spec: ChatAlertSpec -> NoticeNotifier.showChat(context(), spec) }
+
       AsyncFunction("showGeneric") { kind: String, nid: String? ->
         nid?.let { NoticeNotifier.settle(it) }
-        NoticeNotifier.showGeneric(context(), kind)
+        NoticeNotifier.showGeneric(context(), kind, nid)
       }
 
       Function("settle") { nid: String -> NoticeNotifier.settle(nid) }

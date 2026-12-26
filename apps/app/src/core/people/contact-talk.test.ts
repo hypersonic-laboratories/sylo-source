@@ -196,14 +196,15 @@ describe.skipIf(noPhoneCore)("where the pins for a contact stood", () => {
     const pin = await linked(between);
     await notes.pinned(device, contact, device.checkContactPin(pin), { from: 0, line: ben.backend.line });
     const [before] = await pinnedLines(ana.store, me, contact);
-    expect(before).toMatchObject({ account: ben.device.account(), statement: { n: 0 } });
+    // with the count of lock-outs the pin states, so a chat needs no read of the line for it
+    expect(before).toMatchObject({ account: ben.device.account(), statement: { n: 0 }, rotations: 0 });
     expect(before).not.toHaveProperty("line");
     await lockedOut(ben);
     const moved = device.checkContactPin(await linked(between));
     await notes.pinned(device, contact, moved, { from: 0, line: ben.backend.line });
     const after = await pinnedLines(ana.store, me, contact);
     expect(after).toEqual([
-      { account: ben.device.account(), id: before?.id, statement: { n: 1, id: moved.ok ? moved.line : undefined }, line: [ben.backend.line[1]] },
+      { account: ben.device.account(), id: before?.id, statement: { n: 1, id: moved.ok ? moved.line : undefined }, line: [ben.backend.line[1]], rotations: 1 },
     ]);
     // an older pin met again, as another device's record may hold, moves nothing back
     await contactNotes(ana.store).pinned(device, contact, device.checkContactPin(pin));

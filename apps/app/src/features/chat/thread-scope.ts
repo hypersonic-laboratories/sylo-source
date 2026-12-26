@@ -23,6 +23,7 @@
  * - `resend`: what "Retry" under a message that did not go does when the thread is not Chat's (a coding session's send): it acts on that send (./send-foot.ts
  *   `pressFor`), never on the main chat's connection.
  * - `passive`: set by a thread that settles its own sends (Remote): "Try now" is never offered under a message on its way.
+ * - `actions`: what a hold on a message offers, for a thread that isn't your Sylo's record (a chat with a person): these and nothing else.
  * - `openFile`: what opens a file a link in the thread names (a coding session's reply naming a file in its folders). Only this thread's: no opener is kept
  *   anywhere else, so a link in Chat never fetches a file from a coding session's computer.
  */
@@ -32,6 +33,7 @@ import { type StoreApi, useStore } from "zustand";
 import type { FileLinkOpener } from "@/fx/file-link";
 
 import { chatDraft, type Draft } from "./draft";
+import type { MessageAction } from "./MessageMenu";
 import { type ChatStore, useChat } from "./store";
 
 export type ThreadStore = StoreApi<ChatStore>;
@@ -61,6 +63,7 @@ export interface ThreadScopeValue {
   readonly discard?: ((id: string) => void) | undefined;
   /** The thread settles its own sends: a message on its way has no "Try now" (a press could reach no one sooner), and one in doubt is checked, not pressed. */
   readonly passive?: true | undefined;
+  readonly actions?: ((id: string) => readonly MessageAction[]) | undefined;
   readonly openFile?: FileLinkOpener | undefined;
 }
 

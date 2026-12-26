@@ -137,6 +137,43 @@ describe("a person's report", () => {
     expect(backend.taken).toHaveLength(2);
   });
 
+  it("sends a chat's messages with the reporter's okay, never beside a card's items, and nothing past what a report holds", async () => {
+    const backend = standIn();
+    const chat = { name: `d.${"A".repeat(43)}`, messages: [{ message: new Uint8Array([1, 2]), seq: 7 }], cards: [new Uint8Array([3])] };
+    await sender(backend.fetch).reportPerson({ account: Account, target: "person", reason: "harassment", chat });
+    expect(backend.taken[0]?.body).toEqual({
+      kind: "person",
+      target: "person",
+      reason: "harassment",
+      account: decodeBase64url(Account),
+      // the spec's schema reads each message and card as its bytes
+      chat: { name: chat.name, messages: [{ message: new Uint8Array([1, 2]), seq: 7 }], cards: [new Uint8Array([3])] },
+      okay: true,
+    });
+    const item = encodeBase64url(new Uint8Array([9]));
+    const refused = [
+      { chat, evidence: [item] },
+      { chat: { ...chat, messages: [] } },
+      { chat: { ...chat, cards: [] } },
+      { chat: { ...chat, messages: Array.from({ length: 22 }, () => chat.messages[0] as { message: Uint8Array; seq: number }) } },
+      { chat: { ...chat, messages: [{ message: new Uint8Array(20_481), seq: 1 }] } },
+      { chat: { ...chat, cards: [new Uint8Array(2049)] } },
+    ];
+    // refused here, before anything is asked: the backend would refuse them too, but nothing the person wasn't shown leaves the phone
+    let asked = 0;
+    const counted = (url: string, init: RequestInit) => {
+      asked += 1;
+      return backend.fetch(url, init);
+    };
+    for (const extra of refused) {
+      expect(await sender(counted).reportPerson({ account: Account, target: "person", reason: "spam", ...extra }), JSON.stringify(Object.keys(extra))).toEqual({
+        ok: false,
+        reason: "failed",
+      });
+    }
+    expect([asked, backend.taken.length]).toEqual([0, 1]);
+  });
+
   it("leaves out an empty note", async () => {
     const backend = standIn();
     await sender(backend.fetch).reportPerson({ account: Account, target: "person", reason: "spam", note: "   " });

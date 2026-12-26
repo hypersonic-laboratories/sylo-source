@@ -399,7 +399,11 @@ vi.mock("@/core/notifications/notice-look", () => ghost.module());
 vi.mock("@/core/notifications/notifications-core", () => ghost.module());
 vi.mock("@/core/notifications/offer", () => ghost.module());
 vi.mock("@/core/notifications/previews", () => ghost.module());
-vi.mock("@/core/notifications/push-module", () => ({ wipeNoticeKeys: () => world.log.push("noticeKeys.wipe") }));
+vi.mock("@/core/notifications/push-module", () => ({
+  wipeNoticeKeys: () => world.log.push("noticeKeys.wipe"),
+  settleAlertKeys: () => undefined,
+  alertKeysHere: () => undefined,
+}));
 vi.mock("@/core/onboarding/profile", () => ghost.module());
 vi.mock("@/core/onboarding/use-profile-sync", () => ghost.module());
 vi.mock("@/core/pairing/backend", () => ghost.module());

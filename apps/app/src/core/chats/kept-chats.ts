@@ -3,21 +3,64 @@
 import { decodeBase64url, encodeBase64url } from "@sylo/protocol/base64url";
 import type { ChatListRow } from "@sylo/protocol/chat";
 import type { SealedCache } from "../cache/sealed-cache.ts";
-import type { ChatHead, ChatPlace } from "./held-chat.ts";
+import type { ChatHead, ChatPlace, EarlyRemoval } from "./held-chat.ts";
 import type { HeldMessage } from "./messages.ts";
 
-/** A message of this device's own that no answer took yet: signed again with the same id at each try, so it is in the chat once. */
+/** A message as it was signed and sealed, with what its request carries beside it: sent as it is until the chat answers (the chats spec, rule 9). */
+export interface SealedMessage {
+  readonly card: { readonly rotations: number; readonly n: number };
+  readonly count: number;
+  readonly epoch: number;
+  readonly log: number;
+  readonly envelope: Uint8Array;
+  /** The SHA-256 of the envelope: what the person's next message names as `prev`. */
+  readonly hash: Uint8Array;
+  readonly alert: Uint8Array;
+  readonly set?: Uint8Array;
+  /** The newest message this device had when it sealed it: the chat puts it after that. */
+  readonly after: number;
+}
+
+/**
+ * A message of this device's own that this phone's checked chain doesn't hold yet. It goes once: the same request again until the chat answers, and signed
+ * again under the same id only where the chat says it stored nothing (rule 9), so it is in the chat once.
+ */
 export interface WaitingMessage {
   readonly id: Uint8Array;
   readonly words: string;
   readonly reply?: Uint8Array;
   readonly at: number;
+  /** The other person's account: what opens the chat to send it where no screen shows it. */
+  readonly with: string;
+  readonly sealed?: SealedMessage;
+  /** The chat took it, at this place by its answer. It stays here until the chain this device checked holds it there. */
+  readonly taken?: number;
+  /** Why it won't go by itself: the chat's word for good, or what this device found that ends the chat. */
+  readonly failed?: string;
+}
+
+/** A message of the person's own to take back for everyone, until the chat has the removal (rule 24). */
+export interface WaitingRemoval {
+  readonly id: Uint8Array;
+  readonly with: string;
+  /** Signed once, and sent as it is from then on. */
+  readonly removal?: Uint8Array;
 }
 
 /** How far the person read in a chat, until the list's row has it. */
 export interface ReadPlace {
   readonly seq: number;
   readonly count: number;
+}
+
+/**
+ * How far this device got putting the account's card `number` into every chat of the list (the chats spec, rule 18; ./card-walk.ts): the chats that have
+ * it or never can take it, and those that wait for something about them to change, by account, with how they stood and since when.
+ */
+export interface KeptCardWalk {
+  readonly number: { readonly rotations: number; readonly n: number };
+  readonly done: readonly string[];
+  readonly parked: readonly { readonly with: string; readonly stand: string; readonly at: number }[];
 }
 
 /** What this build writes in every slot beside the value: a slot of another form is one this build can't read. */
@@ -27,12 +70,20 @@ const ENTRIES_TOGETHER = 32;
 
 const LIST = "list";
 const READS = "reads";
+/** The account's own line of statements, by which what was read of a chat still counts where nobody can be asked. */
+const OWN_LINE = "line";
+/** How far the walk for the card owed to the chats got. */
+const CARD_WALK = "card";
 /** The ids of the chats that have slots, each at the number its slots go by: an envelope names its slot in the clear, and a chat's id says who talks with whom. */
 const CHATS = "chats";
 const headOf = (chat: number): string => `head:${chat}`;
 const waitingOf = (chat: number): string => `waiting:${chat}`;
+const removingOf = (chat: number): string => `removing:${chat}`;
 const entriesOf = (chat: number, chunk: number): string => `entries:${chat}:${chunk}`;
 const messagesOf = (chat: number, page: number): string => `messages:${chat}:${page}`;
+const earlyOf = (chat: number, page: number): string => `early:${chat}:${page}`;
+/** What of a chat is read again from its object once it is let go of. */
+const READ_AGAIN = ["entries", "messages", "early"] as const;
 
 /** Bytes as JSON has them here: an object of this one member, which nothing else that is kept has. */
 const BYTES = "b64u";
@@ -104,6 +155,25 @@ export class KeptChats {
     return this.#write(null, READS, reads);
   }
 
+  /** The account's own line, whole, as it was last borne out by this device's chain; empty with none. */
+  ownLine(): readonly Uint8Array[] {
+    return this.#read<readonly Uint8Array[]>(null, OWN_LINE) ?? [];
+  }
+
+  keepOwnLine(statements: readonly Uint8Array[]): boolean {
+    return this.#write(null, OWN_LINE, statements);
+  }
+
+  /** How far the walk for the card owed got; undefined with none, or one that doesn't read. */
+  cardWalk(): KeptCardWalk | undefined {
+    const kept = this.#read<unknown>(null, CARD_WALK);
+    return isCardWalk(kept) ? kept : undefined;
+  }
+
+  keepCardWalk(walk: KeptCardWalk): boolean {
+    return this.#write(null, CARD_WALK, walk);
+  }
+
   /** What waits to be sent in a chat, in the order it was written. */
   waiting(chat: string): readonly WaitingMessage[] {
     return this.#of<readonly WaitingMessage[]>(chat, waitingOf) ?? [];
@@ -118,9 +188,30 @@ export class KeptChats {
     return this.isOpen;
   }
 
-  /** The chats where something waits. */
+  /** The removals that wait to go in a chat, in the order they were made. */
+  removing(chat: string): readonly WaitingRemoval[] {
+    return this.#of<readonly WaitingRemoval[]>(chat, removingOf) ?? [];
+  }
+
+  keepRemoving(chat: string, removing: readonly WaitingRemoval[]): boolean {
+    if (removing.length > 0) {
+      return this.#keep(chat, removingOf, removing);
+    }
+    this.#cache?.drop(removingOf(this.#chats.indexOf(chat)));
+    return this.isOpen;
+  }
+
+  /** The chats where a message waits. */
   waitingChats(): readonly string[] {
     return this.#chats.filter((_, at) => this.#cache?.has(waitingOf(at)) === true);
+  }
+
+  /** The chats where anything of the person's own waits to go, a removal too, each with the other person's account. */
+  owedChats(): readonly { readonly chat: string; readonly with: string }[] {
+    return this.#chats.flatMap((chat) => {
+      const owed = [...this.waiting(chat), ...this.removing(chat)][0];
+      return owed === undefined ? [] : [{ chat, with: owed.with }];
+    });
   }
 
   /** Where one chat lies (./held-chat.ts). */
@@ -130,6 +221,8 @@ export class KeptChats {
       keepHead: (head) => this.#keepHead(chat, head),
       messages: (page) => this.#of<readonly HeldMessage[]>(chat, (at) => messagesOf(at, page)),
       keepMessages: (page, messages) => this.#keep(chat, (at) => messagesOf(at, page), messages),
+      early: (page) => this.#of<readonly EarlyRemoval[]>(chat, (at) => earlyOf(at, page)) ?? [],
+      keepEarly: (page, removals) => this.#keep(chat, (at) => earlyOf(at, page), removals),
       entries: () => this.#entries(chat),
       addEntries: (held, added) => this.#addEntries(chat, held, added),
     };
@@ -140,7 +233,7 @@ export class KeptChats {
     this.#heads.delete(chat);
     const at = this.#chats.indexOf(chat);
     // the head first: without it nothing else of the chat counts
-    for (const slot of [headOf(at), ...(this.#cache?.slotsOf(`entries:${at}`) ?? []), ...(this.#cache?.slotsOf(`messages:${at}`) ?? [])]) {
+    for (const slot of [headOf(at), ...READ_AGAIN.flatMap((kind) => this.#cache?.slotsOf(`${kind}:${at}`) ?? [])]) {
       this.#cache?.drop(slot);
     }
   }
@@ -210,4 +303,18 @@ export class KeptChats {
     const json = JSON.stringify({ form: FORM, chat, value }, written);
     return this.#cache?.writeJson(slot, new TextEncoder().encode(json)) ?? false;
   }
+}
+
+function isCardWalk(value: unknown): value is KeptCardWalk {
+  const member = (of: unknown, name: string): unknown => (typeof of === "object" && of !== null ? Reflect.get(of, name) : undefined);
+  const number = member(value, "number");
+  const [done, parked] = [member(value, "done"), member(value, "parked")];
+  return (
+    Number.isSafeInteger(member(number, "rotations")) &&
+    Number.isSafeInteger(member(number, "n")) &&
+    Array.isArray(done) &&
+    done.every((each) => typeof each === "string") &&
+    Array.isArray(parked) &&
+    parked.every((each) => typeof member(each, "with") === "string" && typeof member(each, "stand") === "string" && Number.isFinite(member(each, "at")))
+  );
 }

@@ -34,7 +34,7 @@ import {
 } from "./link-records.ts";
 import type { LinkRoutes } from "./links-backend.ts";
 import type { Mismatched } from "./mismatched.ts";
-import { Outbox } from "./outbox.ts";
+import { Outbox, type OutboxInput } from "./outbox.ts";
 import { PERSON_READ_EVERY_MS } from "./person-reads.ts";
 import { type PhotoPlace, setPhotoHidden, syncPhotos } from "./photo-boxes.ts";
 import { PhotoViews, photoAddress, publishPhoto, readMyPhoto, saveMyPhoto } from "./photos.ts";
@@ -181,6 +181,8 @@ export interface PeopleInput {
   };
   /** The contacts whose keys this device found not to match (./pin-keeper.ts), whatever the Sylo says of them. */
   readonly mismatched?: Pick<Mismatched, "has" | "subscribe">;
+  /** What the person's list of chats is told before a contact is forgotten (./outbox.ts). */
+  readonly keepListed?: OutboxInput["keepListed"];
   readonly now?: () => number;
   readonly random?: (bytes: number) => Uint8Array;
   readonly later?: Later;
@@ -247,6 +249,7 @@ class PeopleCore implements People {
       client: input.client,
       device: input.device,
       records: input.records,
+      keepListed: input.keepListed,
     });
     this.#ctx = {
       device: input.device,

@@ -57,7 +57,7 @@ vi.mock("react-native-mmkv", () => ({
 const CHAT = "d.8Tvc0rD2Hl3hWjyaprAw5-GgTY1Tk5-h1lP0Bd-bRn8";
 const [ann, kim] = [made("Ann's account", 32), made("Kim's account", 32)];
 const [first, second] = [made("a device", 16), made("another device", 16)];
-const waiting = [{ id: made("One", 16), words: "Are you coming on Friday?", at: 5 }];
+const waiting = [{ id: made("One", 16), words: "Are you coming on Friday?", at: 5, with: "QmVu" }];
 const disk = (): Map<string, unknown> => phone.disks.get("sylo-chats") ?? new Map();
 /** Everything on the shelf as text, as whoever has the phone's files would see it. */
 const seen = (): string =>

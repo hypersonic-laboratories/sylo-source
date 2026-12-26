@@ -54,7 +54,7 @@ const settings = [
 /** Music: the app's own folder and its routes. */
 const music = ["apps/music", "app/(app)/music"];
 /** Everything another person can see or send: every file here writes its words with the macros, with no bare text (scripts/people-words.guard.test.ts reads this list). */
-export const people = ["features/people"];
+export const people = ["features/people", "features/people-chats"];
 
 const config: LinguiConfig = {
   locales: ["en", "ko", "es"],

@@ -1,8 +1,9 @@
 // Where a tap on a notification of a sealed notice goes. The phone's notification opens the app at `<scheme>://notice?k=<kind>&t=<chat>&s=<place>`
-// (modules/sylo-notify), or for a card `k=card&t=<chat>&c=<ask>`, which the router would take for a route that is not there: it is read here first
+// (modules/sylo-notify), or for a card `k=card&t=<chat>&c=<ask>`, or for a chat's alert `k=chat&p=<the sender's account>`, which the router would take for a route that is not there: it is read here first
 // (src/app/+native-intent.ts), and the chat is told which message or card to open in memory (features/chat/open-message-store.ts), the way a link to
 // a message is.
 import { REMOTE_SESSION_KEY } from "@sylo/protocol/client/notice";
+import { holdChatTap } from "./chat-tap.ts";
 
 /**
  * What the chat's own store (features/chat/open-message-store.ts) takes: a message of the conversation, by its place in the main chat or a side chat; or
@@ -12,6 +13,8 @@ import { REMOTE_SESSION_KEY } from "@sylo/protocol/client/notice";
 export type MessageTarget = { readonly seq: number; readonly thread?: string; readonly card?: { readonly id?: string } };
 
 export const CHAT_ROUTE = "/chat";
+/** The Chats page, which a tap on a chat's alert opens: the page then opens the sender's chat (./chat-tap.ts). */
+export const CHATS_ROUTE = "/chats";
 export const TASKS_ROUTE = "/things";
 export const REMOTE_ROUTE = "/code";
 
@@ -25,16 +28,24 @@ const CODING_ASK = /^code[0-9a-z]{6,16}$/;
 
 const LINK = /^(?:[a-z][a-z0-9+.-]*:\/\/)?\/?notice\?(.*)$/i;
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
+/** An account id, base64url of 32 bytes. */
+const ACCOUNT = /^[A-Za-z0-9_-]{43}$/;
 
 export type NoticeTap =
   | { readonly kind: "message"; readonly target: MessageTarget | undefined }
   | { readonly kind: "card"; readonly target: MessageTarget }
   | { readonly kind: "task" }
-  | { readonly kind: "remote"; readonly session?: string };
+  | { readonly kind: "remote"; readonly session?: string }
+  | { readonly kind: "chat"; readonly from?: string };
 
 /** A coding session's tap: that session when the link names one by a session key, else the list. */
 function remoteTap(session: string | null): NoticeTap {
   return session !== null && REMOTE_SESSION_KEY.test(session) ? { kind: "remote", session } : { kind: "remote" };
+}
+
+/** A chat's alert: whose chat, where the link names an account; one that names none opens the Chats page alone. */
+function chatTapOf(from: string | null): NoticeTap {
+  return from !== null && ACCOUNT.test(from) ? { kind: "chat", from } : { kind: "chat" };
 }
 
 /** The tap a link is, or undefined when it is some other link. A place that isn't a number, or a chat id that isn't one, is left out, never guessed. */
@@ -50,6 +61,9 @@ export function readNoticeLink(link: string): NoticeTap | undefined {
   if (kind === "task") {
     return { kind };
   }
+  if (kind === "chat") {
+    return chatTapOf(params.get("p"));
+  }
   if (kind === "card") {
     const ask = params.get("c");
     if (ask !== null && CODING_ASK.test(ask)) {
@@ -64,15 +78,22 @@ export function readNoticeLink(link: string): NoticeTap | undefined {
 
 /**
  * The route a notification link opens, with the message or card it names handed to the chat first; undefined for a link that isn't one. A card opens
- * the chat it is in (the main chat when the link names none) and is marked there; a finished task opens the person's tasks, and a coding session that waits opens that session in Remote (the list when the notice named none).
+ * the chat it is in (the main chat when the link names none) and is marked there; a finished task opens the person's tasks, and a coding session that waits opens that session in Remote (the list when the notice named none). A chat's alert opens the Chats page, with the
+ * sender handed to `openChat` (./chat-tap.ts), which opens their chat.
  */
-export function routeNoticeLink(link: string, open: (target: MessageTarget) => void): string | undefined {
+export function routeNoticeLink(link: string, open: (target: MessageTarget) => void, openChat: (account: string) => void = holdChatTap): string | undefined {
   const tap = readNoticeLink(link);
   if (tap === undefined) {
     return undefined;
   }
   if (tap.kind === "task") {
     return TASKS_ROUTE;
+  }
+  if (tap.kind === "chat") {
+    if (tap.from !== undefined) {
+      openChat(tap.from);
+    }
+    return CHATS_ROUTE;
   }
   if (tap.kind === "remote") {
     return tap.session === undefined ? REMOTE_ROUTE : `${REMOTE_ROUTE}/${tap.session}`;

@@ -17,6 +17,9 @@
  * Route: /report-person?contact=<the contact's record id>, from a contact's page (ContactScreen). The address carries the record's own random id,
  * never an account id (people spec, rule 32): the sheet finds the account in the person's own contacts as it sends. Or /report-person?card=<the card's record id>, from
  * a card's menu: the account is the card's, and what was sent goes only while "Include what was sent" is on and as it is listed under it (./ReportItems.tsx).
+ * Or /report-person?chat=<the chat's address>[&message=<a row's key>], from a chat (features/people-chats): the account is the chat's, and its messages go only
+ * while "Include messages" is on and as they are listed: the held message of theirs and up to 20 before it, or with none their newest and 20 before it
+ * (core/chats/reported.ts; the chats spec, rule 35).
  */
 
 import { Trans } from "@lingui/react/macro";
@@ -36,6 +39,7 @@ import { useSession } from "@/session/session";
 import { Button, Field, lastWordsTogether, PressableScale, Text } from "@/ui";
 import { ReportItems } from "./ReportItems";
 import { PERSON_NOTE_MAX, personReasons, personReport, REPORT_PERSON_WORDS, reportedCard, reportedPart, reportPersonProblem } from "./report";
+import { chatAccount, chatReads, chatReported, hasChats } from "./report-chat";
 import { createReportItems, itemsToSend } from "./report-items";
 
 /** The account of the contact whose record id is `contact`, read from the person's own contacts; none when it isn't one of theirs. */
@@ -55,11 +59,21 @@ function cardNamed(id: string | undefined): { readonly card: RequestCard; readon
 
 export function ReportPersonSheet() {
   useLanguageUpdates();
-  const params = useLocalSearchParams<{ contact?: string; card?: string }>();
+  const params = useLocalSearchParams<{ contact?: string; card?: string; chat?: string; message?: string }>();
+  // whom a report from a chat is about, by the person's own name for them, once the chat's messages were read; none where the session has no chats
+  const [chatName, setChatName] = useState<string | undefined>(undefined);
+  const [isChat] = useState(() => params.chat !== undefined && hasChats());
   // the card as the sheet opened: one whose record goes meanwhile is still reported, with what is listed
   const [opened] = useState(() => cardNamed(params.card));
+  // each read of the chat's messages keeps its own part: exactly the list on screen goes, and only while it is listed
+  const [reads] = useState(chatReads);
   const [items] = useState(() =>
     createReportItems(async () => {
+      if (isChat) {
+        const whom = await chatAccount(params.chat);
+        setChatName(whom?.name);
+        return reads.read(chatReported(whom?.account, params.message));
+      }
       const [deck, on] = [useSession.getState().requests, cardNamed(params.card)];
       return deck === undefined || on === undefined ? { ok: false } : deck.reportItems(on.card, reportedPart(on.card).part);
     }),
@@ -69,6 +83,12 @@ export function ReportPersonSheet() {
     if (params.card !== undefined) {
       const card = (opened ?? cardNamed(params.card))?.card;
       return card === undefined ? undefined : reportedCard(card, itemsToSend(items.getState()));
+    }
+    if (isChat) {
+      const account = (await chatAccount(params.chat))?.account;
+      const shown = items.getState();
+      const chat = itemsToSend(shown) === undefined ? undefined : reads.partOf(shown.read);
+      return account === undefined ? undefined : { account, ...(chat === undefined ? {} : { chat }) };
     }
     const account = await accountOf(params.contact);
     return account === undefined ? undefined : { account };
@@ -128,17 +148,17 @@ export function ReportPersonSheet() {
   };
 
   return (
-    <SettingsDialog label={REPORT_PERSON_WORDS.title()} leaving={leaving} onDismiss={close}>
+    <SettingsDialog label={params.message === undefined ? REPORT_PERSON_WORDS.title() : REPORT_PERSON_WORDS.titleMessage()} leaving={leaving} onDismiss={close}>
       {sent ? (
         <Thanks />
       ) : (
         <>
           <View style={styles.head}>
             <Text variant="title.2" accessibilityRole="header">
-              <Trans>Report this person</Trans>
+              {params.message === undefined ? <Trans>Report this person</Trans> : <Trans>Report this message</Trans>}
             </Text>
             <Text variant="footnote" color="secondary" testID="report-person-sends">
-              {params.card === undefined ? REPORT_PERSON_WORDS.sends() : REPORT_PERSON_WORDS.sendsCard()}
+              {params.card === undefined && !isChat ? REPORT_PERSON_WORDS.sends() : REPORT_PERSON_WORDS.sendsCard()}
             </Text>
           </View>
           <View role="radiogroup" aria-label={REPORT_PERSON_WORDS.reasons()} style={styles.reasons}>
@@ -196,6 +216,15 @@ export function ReportPersonSheet() {
             inputStyle={styles.note}
           />
           {params.card === undefined ? null : <ReportItems store={items} name={opened?.name} disabled={sending} />}
+          {isChat ? (
+            <ReportItems
+              store={items}
+              name={chatName}
+              disabled={sending}
+              title={REPORT_PERSON_WORDS.includeChat()}
+              line={params.message === undefined ? REPORT_PERSON_WORDS.includeChatLine() : REPORT_PERSON_WORDS.includeLine()}
+            />
+          ) : null}
           {error ? <ErrorLine text={error} /> : null}
           <View style={styles.actions}>
             <Button

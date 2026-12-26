@@ -10,8 +10,10 @@ import { t } from "@lingui/core/macro";
  * with it only where the reporter turns that on, under words that say what goes and to whom (rule 6), and only as the sheet then lists it (./report-items.ts). The reported person is never told. The day's 20 reports are shared with every other report (rule 7). The same in lab
  * and in the default mode.
  */
-import type { PersonReason, PersonReport } from "@/core/feedback/feedback";
-import type { ReportItem } from "@/core/people/report-items";
+import { encodeBase64url } from "@sylo/protocol/base64url";
+import type { ReportedChat } from "@/core/chats/face";
+import type { ChatPart, PersonReason, PersonReport } from "@/core/feedback/feedback";
+import type { ItemsRead, ReportItem } from "@/core/people/report-items";
 import type { RequestCard } from "@/core/people/request-cards";
 
 export const personReasons = (): readonly { id: PersonReason; title: string; line: string }[] => [
@@ -35,6 +37,7 @@ export function personReport(input: {
   note: string;
   target?: PersonReport["target"];
   evidence?: readonly string[];
+  chat?: ChatPart;
 }): PersonReport {
   const note = input.note.trim();
   return {
@@ -43,7 +46,30 @@ export function personReport(input: {
     reason: input.reason,
     ...(note ? { note } : null),
     ...(input.evidence === undefined ? null : { evidence: input.evidence }),
+    ...(input.chat === undefined ? null : { chat: input.chat }),
   };
+}
+
+/** A chat's messages as the sheet lists them (./ReportItems.tsx), the reported one first, as a card's are; none to list, and the report goes without them. */
+export function chatItems(chat: ReportedChat | undefined): ItemsRead {
+  if (chat === undefined || chat.messages.length === 0) {
+    return { ok: false };
+  }
+  const items = chat.messages.toReversed().map(
+    (message): ReportItem => ({
+      signed: encodeBase64url(message.signed),
+      mine: message.mine,
+      at: message.at,
+      kind: "message",
+      says: { text: message.words },
+    }),
+  );
+  return { ok: true, items, short: chat.short };
+}
+
+/** What a report from a chat carries (the backend API spec, rule 240): the messages the sheet listed, oldest first, with their numbers and cards. */
+export function chatPart(chat: ReportedChat): ChatPart {
+  return { name: chat.name, messages: chat.messages.map((message) => ({ message: message.signed, seq: message.seq })), cards: chat.cards };
 }
 
 /** What a report from a card is about, and which of its two items the reporter means: theirs to the person, else their answer, else the person's own. */
@@ -65,11 +91,17 @@ export function reportedCard(
 
 export const REPORT_PERSON_WORDS = {
   title: (): string => t`Report this person`,
+  /** From a message held in a chat: the report is about the person, and what goes begins with that message. */
+  titleMessage: (): string => t`Report this message`,
   /** What the sheet says before Send: what goes, and that they aren't told. */
   sends: (): string => t`Your report includes their account and what you choose here, and nothing from your chats. They’re not told you reported them.`,
   /** The same from a card, where what was sent may go too, by the switch below it. */
   sendsCard: (): string => t`Your report includes their account and what you choose here. They’re not told you reported them.`,
   include: (): string => t`Include what was sent`,
+  /** From a chat: the messages, by the switch below it. */
+  includeChat: (): string => t`Include messages`,
+  /** The okay's words from a chat's menu, where no one message was held: what goes, whose, and who reads it. */
+  includeChatLine: (): string => t`Their newest message and up to 20 before it, yours too. The people who review reports read them.`,
   /** The words the reporter's okay is given to: what goes, whose, and who reads it. */
   includeLine: (): string => t`This one and up to 20 before it between you two, yours too. The people who review reports read them.`,
   loadingItems: (): string => t`Getting what was sent. If you send now, it isn’t included.`,

@@ -368,7 +368,7 @@ function MessageMenuLayer({
   );
 }
 
-type MessageAction = {
+export type MessageAction = {
   key: "reply" | "copy" | "select" | "share" | "report" | "delete";
   label: string;
   icon: SymbolViewProps["name"];
@@ -394,6 +394,7 @@ export function replyTo(message: Pick<HeldMessage, "id" | "serverId" | "who" | "
 
 /** What you can do with a message: the menu's items, and the bubble's accessibility actions (VoiceOver, TalkBack). */
 export function messageActions(message: Omit<HeldMessage, "frame"> & { frame?: HeldFrame }, thread?: MessageThread): MessageAction[] {
+  if (thread?.actions !== undefined) return [...thread.actions(message.id)];
   const words = plainText(message.text);
   const all: MessageAction[] = [
     {

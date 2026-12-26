@@ -27,9 +27,10 @@ export type PushSent = "ok" | "refused" | "network";
 export interface PushDevice {
   /**
    * Registers `token` as this device's, for `service`; an APNs token for the environment its build is signed for. `sealed` says this app opens
-   * a sealed notice (backend API spec, rule 109), so a push to it carries the message itself, readable only here.
+   * a sealed notice (backend API spec, rule 109), so a push to it carries the message itself, readable only here. `chats` says it opens a chat's
+   * alert as well (rules 105 and 238): only such a token is sent one, and any other gets nothing for a chat at all.
    */
-  register(service: PushService, token: string, options?: { readonly sealed?: boolean }): Promise<PushSent>;
+  register(service: PushService, token: string, options?: { readonly sealed?: boolean; readonly chats?: boolean }): Promise<PushSent>;
   /** Removes this device's token, so no notification reaches it once its person signed out here. */
   remove(): Promise<PushSent>;
 }
@@ -54,6 +55,34 @@ export function pushServiceOf(platform: DevicePlatform): PushService | undefined
     default:
       return undefined;
   }
+}
+
+type Answered = { readonly sent: PushSent; readonly status?: number };
+
+/**
+ * Puts the token with what this app opens, and again with less where a backend from before a member refuses it: `went` says which way it went, for the
+ * app's own log. A backend from before chat alerts refuses `chats` as an invalid request, whatever else the build names: the token goes again without it,
+ * so the phone still hears of everything else, and of a chat nothing until a backend that knows the member has the token again. A backend from before
+ * sealed notices (backend API 1.15) refuses `sealed` the same way: the token goes again without it, so the phone still hears of everything, in the fixed
+ * words. Not for a build that names its app: a backend that knows `app` (1.57) knows `sealed`, so its 400 is for an app it does not list, and one that
+ * knows neither refuses the token with or without `sealed`.
+ */
+async function putToken(
+  put: (members: { readonly sealed?: true; readonly chats?: true }) => Promise<Answered>,
+  opens: { readonly sealed: boolean; readonly chats: boolean; readonly namesApp: boolean },
+): Promise<Answered & { readonly went: { readonly downgraded?: true; readonly without_chats?: true } }> {
+  const sealed = opens.sealed ? { sealed: true as const } : {};
+  let pushed = await put({ ...sealed, ...(opens.chats ? { chats: true as const } : {}) });
+  const isOld = () => pushed.sent !== "ok" && pushed.status === 400;
+  const withoutChats = opens.chats && isOld();
+  if (withoutChats) {
+    pushed = await put(sealed);
+  }
+  const downgraded = !opens.namesApp && opens.sealed && isOld();
+  if (downgraded) {
+    pushed = await put({});
+  }
+  return { ...pushed, went: { ...(downgraded ? { downgraded: true as const } : {}), ...(withoutChats ? { without_chats: true as const } : {}) } };
 }
 
 /**
@@ -109,17 +138,12 @@ export function pushDevice(
       // A backend that does not list the app refuses the token, and it is not set again without the app: under the default topic Apple would refuse every notification.
       const app = build.app === undefined ? {} : { app: build.app };
       const environment = service === "apns" ? { environment: apnsEnvironment(build.environment), ...app } : {};
-      const put = (sealed: boolean) =>
-        call(device, "PUT", `${path}/push`, JSON.stringify({ service, token, ...environment, ...(sealed ? { sealed: true } : {}) }));
-      let pushed = await put(options?.sealed === true);
-      // A backend from before sealed notices (backend API 1.15) refuses the member as an invalid request: the token goes again without it, so
-      // the phone still hears of everything, in the fixed words. Not for a build that names its app: a backend that knows `app` (1.57) knows
-      // `sealed`, so its 400 is for an app it does not list, and one that knows neither refuses the token with or without `sealed`.
-      const downgraded = build.app === undefined && options?.sealed === true && pushed.sent !== "ok" && pushed.status === 400;
-      if (downgraded) {
-        pushed = await put(false);
-      }
-      appLog.record("push.registered", { service, outcome: pushed.sent, step: "token", http_status: pushed.status, ...(downgraded ? { downgraded } : {}) });
+      const pushed = await putToken((members) => call(device, "PUT", `${path}/push`, JSON.stringify({ service, token, ...environment, ...members })), {
+        sealed: options?.sealed === true,
+        chats: options?.chats === true,
+        namesApp: build.app !== undefined,
+      });
+      appLog.record("push.registered", { service, outcome: pushed.sent, step: "token", http_status: pushed.status, ...pushed.went });
       return pushed.sent;
     },
     remove: async () => {

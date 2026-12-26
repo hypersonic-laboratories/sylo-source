@@ -14,7 +14,8 @@ export interface ReportItem {
   readonly signed: string;
   readonly mine: boolean;
   readonly at: number;
-  readonly kind: "request" | "ask" | "answer";
+  /** `message`: a chat's message (core/chats/reported.ts). */
+  readonly kind: "request" | "ask" | "answer" | "message";
   readonly says: { readonly text: string } | { readonly did: "on_it" | "seen" };
 }
 

@@ -137,7 +137,7 @@ async function notesOf(store: DeviceStore, me: string): Promise<string[]> {
 }
 
 const CHAT = "d.a-chat-with-sam";
-const WAITING = [{ id: new Uint8Array(16), words: "See you on Friday", at: NOW }];
+const WAITING = [{ id: new Uint8Array(16), words: "See you on Friday", at: NOW, with: "QmVu" }];
 
 /** Whether anything of `me`'s chats lies on this phone. */
 function keepsChatsOf(me: string): boolean {

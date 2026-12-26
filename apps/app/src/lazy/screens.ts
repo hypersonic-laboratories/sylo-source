@@ -56,6 +56,9 @@ import s9990 from "@/screens/app-card";
 import s601 from "@/screens/apps-host-probe";
 import s24 from "@/screens/browser";
 import s25 from "@/screens/call";
+import s9821 from "@/screens/chats/[id]";
+import s9820 from "@/screens/chats/index";
+import s9822 from "@/screens/chats/new";
 import s600 from "@/screens/clamp-vectors";
 import s26 from "@/screens/document";
 import s27 from "@/screens/email-draft";
@@ -205,6 +208,9 @@ export const SCREENS: Record<string, () => React.ComponentType> = {
   history: () => s29,
   idea: () => s30,
   lab: () => s31,
+  "chats/[id]": () => s9821,
+  "chats/index": () => s9820,
+  "chats/new": () => s9822,
   "clamp-vectors": () => s600,
   "app-card": () => s9990,
   "apps-host-probe": () => s601,

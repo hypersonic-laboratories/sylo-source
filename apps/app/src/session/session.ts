@@ -17,6 +17,7 @@ import type { BackupsSource } from "@/core/backups/packages";
 import type { BillingApi } from "@/core/billing/billing-api";
 import type { SealedViewDevice } from "@/core/browser/sealed";
 import type { ChatStore } from "@/core/chat/store";
+import type { Chats } from "@/core/chats/face";
 import type { CompanionCore, CompanionSnapshot } from "@/core/companion/companion-core";
 import type { Endpoints } from "@/core/config/endpoints";
 import type { ConnectCore } from "@/core/connect/connect-core";
@@ -143,6 +144,11 @@ export type SessionState = {
    */
   talk: TalkSource | undefined;
   /**
+   * The person's chats with other people (core/chats/face.ts, with the hooks beside it), behind `RELEASE.chats`: none on the web, in the desktop app, in a
+   * companion, and before this device is on the account.
+   */
+  chats: Chats | undefined;
+  /**
    * The requests and questions between the person and their contacts, as their cards (features/people/requests), once the chat is up and where the build keeps
    * contacts; none in a companion. On a connection that doesn't speak them there are no cards.
    */
@@ -209,6 +215,7 @@ export const useSession = create<SessionState>()(() => ({
   people: undefined,
   links: undefined,
   talk: undefined,
+  chats: undefined,
   requests: undefined,
   sealedView: undefined,
   pairing: undefined,

@@ -7,13 +7,15 @@ import { encodeBase64url } from "@sylo/protocol/base64url";
 import type pg from "pg";
 import type * as z from "zod";
 import type { EmailMessage, EmailSender } from "../auth/email.ts";
+import { type Deployment, isLenient } from "../config.ts";
 import type { Core } from "../core.ts";
 import { deleteInBatches } from "../db/sweep.ts";
 import type { Logger } from "../log.ts";
 import { otherEmail } from "../mail/templates.ts";
 import { ok, refusal } from "./answers.ts";
-import { markItems, namedItems } from "./evidence.ts";
-import { type PersonReportBody, storePersonReport } from "./person-reports.ts";
+import { chatBytes, markMessages, namedMessages, storeChatEvidence } from "./chat-evidence.ts";
+import { markItems, namedItems, storeEvidence } from "./evidence.ts";
+import { type EntryEvidence, type PersonReportBody, storePersonReport } from "./person-reports.ts";
 import type { RouteHandler } from "./pipeline.ts";
 import { asUser } from "./transaction.ts";
 
@@ -47,6 +49,8 @@ export interface FeedbackDeps {
   readonly notice: NoticeSender | undefined;
   /** How many reports a user sends in a UTC day before `rate_limited`: the spec's 20, unless a test runs many. */
   readonly perDay: number;
+  /** Where the backend runs: a chat's messages are taken only where chats are open (change `chats`, rule 240). */
+  readonly deployment: Deployment;
 }
 
 /**
@@ -88,7 +92,7 @@ export function postFeedback(deps: FeedbackDeps): RouteHandler {
 
 /**
  * A person report (rule 179): the user's own account is `own_account`; evidence holding anything that isn't a peer item between the two
- * accounts is `evidence_invalid` (rule 208), which needs nothing stored; then the day's 20 (`rate_limited`), which it counts toward like any
+ * accounts is `evidence_invalid` (rule 208), and so is a chat's that isn't of their direct chat (rule 240), which needs nothing stored; then the day's 20 (`rate_limited`), which it counts toward like any
  * report; then it folds into the user's open report about the account, or starts one, with each item's check made then. The notice and the
  * log line follow only a stored entry, and name the target and the reason alone: never the reporter, the account or the note, and nothing
  * of the evidence, not even that there was any.
@@ -103,7 +107,9 @@ async function postPersonReport(deps: FeedbackDeps, context: Parameters<RouteHan
     return refusal("own_account");
   }
   const items = body.evidence === undefined ? undefined : namedItems(deps.core, reporter, body.account, body.evidence);
-  if (body.evidence !== undefined && items === undefined) {
+  // no chat is open on a deployment held as production is, a standalone one too (rule 236): nothing of one is taken there, as no card is
+  const messages = body.chat === undefined || !isLenient(deps.deployment) ? undefined : namedMessages(deps.core, reporter, body.account, body.chat);
+  if ((body.evidence !== undefined && items === undefined) || (body.chat !== undefined && messages === undefined)) {
     return refusal("evidence_invalid");
   }
   let kept = false;
@@ -111,8 +117,7 @@ async function postPersonReport(deps: FeedbackDeps, context: Parameters<RouteHan
     if ((await sentToday(client, user.id, now)) >= deps.perDay) {
       return refusal("rate_limited");
     }
-    const marks = items === undefined ? undefined : () => markItems(client, deps.core, user.id, body.account, items, now);
-    const stored = await storePersonReport(client, user.id, body, now, marks);
+    const stored = await storePersonReport(client, user.id, body, now, evidenceOf(client, { deps, user: user.id, body, now }, items, messages));
     kept = stored.kept;
     return ok({ id: stored.id, at: now, ...(stored.evidence === undefined ? {} : { evidence: stored.evidence }) });
   });
@@ -121,6 +126,35 @@ async function postPersonReport(deps: FeedbackDeps, context: Parameters<RouteHan
     deps.notice?.({ kind: "person", reason: body.reason, target: body.target, at: now });
   }
   return answer;
+}
+
+/** What an entry's evidence takes and how it is marked and stored: rule 208's items, or rule 240's chat messages; none for an entry without. */
+function evidenceOf(
+  client: Pick<pg.PoolClient, "query">,
+  entry: { readonly deps: FeedbackDeps; readonly user: string; readonly body: PersonReportBody; readonly now: number },
+  items: ReturnType<typeof namedItems>,
+  messages: ReturnType<typeof namedMessages>,
+): EntryEvidence | undefined {
+  const { deps, user, body, now } = entry;
+  if (items !== undefined) {
+    return {
+      bytes: items.reduce((sum, each) => sum + each.item.length, 0),
+      store: async (report) => storeEvidence(client, report, user, await markItems(client, deps.core, user, body.account, items, now)),
+    };
+  }
+  if (messages !== undefined && body.chat !== undefined) {
+    const chat = body.chat.name;
+    return {
+      bytes: chatBytes(messages),
+      store: async (report) =>
+        storeChatEvidence(
+          client,
+          { report, userId: user, chat },
+          await markMessages(client, deps.core, { reporter: user, reported: body.account }, messages, now),
+        ),
+    };
+  }
+  return undefined;
 }
 
 /** How many reports the user sent this UTC day (rule 113): to the team, and each person report's entries, those past a report's 50 among them. */

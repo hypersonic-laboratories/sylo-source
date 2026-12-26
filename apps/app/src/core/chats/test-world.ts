@@ -56,6 +56,9 @@ export interface MadeCard extends TalkNumber {
   readonly bytes: Uint8Array;
 }
 
+/** What anybody sees of a person whose keys a phone holds for real, which nothing here can sign for: their line, and the talk card they published. */
+export type Published = Pick<Person, "account" | "line" | "rotations"> & { readonly card: Omit<MadeCard, "talk"> };
+
 /** One person: their root key, their line and their newest talk card. */
 export class Person {
   readonly account: Uint8Array;
@@ -84,6 +87,11 @@ export class Person {
 
   get #identity(): Uint8Array {
     return bytesIn(make(this.#core, "crypto-objects", "derive_account", { ark: this.#ark }).identity);
+  }
+
+  /** Their identity key now, as a pin of theirs would hold it. */
+  get identity(): Uint8Array {
+    return this.#identity;
   }
 
   #label(what: string): string {
@@ -130,11 +138,21 @@ export class Person {
 
   /** A lock-out: another root key, a statement that hands the line over, and the new identity's first card. */
   lockOut(): void {
+    this.rotate();
+    this.firstCard();
+  }
+
+  /** A lock-out by a build that makes no talk card: another root key and the statement that hands the line over, and the card as it was. */
+  rotate(): void {
     const was = this.#identity;
     this.#ark = made(this.#label("ark"));
     this.#head = made(this.#label("head"));
     this.rotations += 1;
     this.#state("rotate", was);
+  }
+
+  /** The first card of the identity there is now, as the next device of theirs that makes talk keys makes it. */
+  firstCard(): void {
     this.card = this.#makeCard(1);
   }
 
@@ -144,6 +162,11 @@ export class Person {
     this.line = [];
     this.#state("first");
     this.nextCard();
+  }
+
+  static published(core: SyloCrypto, { account, line, rotations, card }: Published): Person {
+    const person = new Person(core, "a phone's own");
+    return Object.assign(person, { account, line, rotations, card: { ...card, talk: nothing() } });
   }
 
   /** Another who holds all that this one does now, and goes on alone: a phone about to be locked out, or whoever has its keys. */
@@ -240,14 +263,18 @@ export class World {
   readonly pair: ChatPair;
   readonly entries: Uint8Array[] = [];
   readonly rows: Row[] = [];
+  /** The removals, each at its number: the first is 1. */
+  readonly removals: { readonly n: number; readonly seq: number; readonly id: Uint8Array; readonly removal: Uint8Array }[] = [];
   readonly secrets: Secret[] = [];
   readonly #carried = new Map<string, { readonly first: string; readonly count: number }>();
   readonly #said = new Map<string, { readonly count: number; readonly hash: Uint8Array }>();
 
-  constructor(core: SyloCrypto) {
+  /** `me` may be one person shared by several chats, each with another `other`, named so that each has an account of their own. */
+  constructor(core: SyloCrypto, me?: Published | Person, other = "Ben") {
     this.core = core;
-    this.me = new Person(core, "Ana");
-    this.other = new Person(core, "Ben");
+    const given = me instanceof Person || me === undefined ? me : Person.published(core, me);
+    this.me = given ?? new Person(core, "Ana");
+    this.other = new Person(core, other);
     const named = core.directChat(this.me.account, this.other.account);
     if (!named.ok) {
       throw new Error("no chat of these two");
@@ -256,8 +283,8 @@ export class World {
   }
 
   /** Two people whose entries are both in, as this device's own opened the chat, with a key set. */
-  static open(core: SyloCrypto): World {
-    const world = new World(core);
+  static open(core: SyloCrypto, me?: Person, other?: string): World {
+    const world = new World(core, me, other);
     world.enter(world.me, { other: world.other.line[0]?.id ?? nothing() });
     world.enter(world.other, { by: world.me });
     world.renew();
@@ -274,12 +301,27 @@ export class World {
     return { n: this.entries.length, id: last === undefined ? nothing() : this.entryId(last) };
   }
 
+  /** The newest removal, as the object says where the chat stands. */
+  get removed(): { readonly n: number; readonly id?: string } {
+    const last = this.removals.at(-1);
+    return last === undefined ? { n: 0 } : { n: last.n, id: b64u(last.id) };
+  }
+
   entryId(entry: Uint8Array): Uint8Array {
     const read = this.core.decodeObject("chat-card", entry);
     if (!read.ok) {
       throw new Error(`an entry of the tests' own is refused: ${read.code}`);
     }
     return read.id;
+  }
+
+  /** The same chat, opened by the other person, with one whose keys a phone holds for real. */
+  static openedWith(core: SyloCrypto, me: Published): World {
+    const world = new World(core, me);
+    world.enter(world.other, { other: world.me.line[0]?.id ?? nothing() });
+    world.enter(world.me, { by: world.other });
+    world.renew();
+    return world;
   }
 
   /** What this device knows of the two lines when it is up to date. */
@@ -339,7 +381,7 @@ export class World {
 
   /** The key set of `epoch`, by `by`, for these cards. */
   set(epoch: number, by: Person, cards: readonly Person[]): Uint8Array {
-    const order = cards.toSorted((one, two) => compare(one.account, two.account));
+    const order = cards.toSorted((one, two) => compareBytes(one.account, two.account));
     const said = {
       chat: this.pair.chat,
       epoch,
@@ -431,11 +473,46 @@ export class World {
     });
   }
 
+  /** A message a phone sealed itself, as the chat takes it next. */
+  takeSealed(row: Omit<Row, "seq" | "at" | "run" | "size" | "hash"> & { readonly envelope: Uint8Array }): Row {
+    return this.take(this.#placed(row));
+  }
+
+  /** Entries a phone put in, as they came: the statements they carry count as told. */
+  put(entries: readonly Uint8Array[]): void {
+    for (const entry of entries) {
+      const read = this.core.decodeObject("chat-card", entry);
+      const person = read.ok ? [this.me, this.other].find((each) => b64u(each.account) === b64u(bytesIn(read.object.of))) : undefined;
+      const line = read.ok ? (read.object.line as readonly Uint8Array[]) : [];
+      const last = line.at(-1);
+      const said = last === undefined ? undefined : this.core.decodeObject("peer-line", last);
+      if (person !== undefined && said?.ok === true) {
+        this.#carried.set(b64u(person.account), { first: b64u(person.line[0]?.id ?? nothing()), count: Number(said.object.n) + 1 });
+      }
+      this.entries.push(entry);
+    }
+  }
+
+  /** A removal a phone signed, of the message at `seq`: the object gives it the next number, and forgets the envelope. */
+  removeWith(seq: number, removal: Uint8Array): void {
+    const { id } = this.at(seq);
+    this.forget(seq, removal);
+    this.removals.push({ n: this.removals.length + 1, seq, id, removal });
+  }
+
   /** `from`'s signed removal of the message `id`. */
   removal(from: Person, id: Uint8Array): Uint8Array {
     const { rotations, n, talk } = from.card;
     const said = { chat: this.pair.chat, from: from.account, card: { rotations, n }, id, at: NOON, talk };
     return bytesIn(make(this.core, TALK, "make_removal", said).removal);
+  }
+
+  /** `from` takes back the message at `seq`: the object gives the removal the next number, and forgets the envelope. */
+  takeBack(from: Person, seq: number): void {
+    const { id } = this.at(seq);
+    const removal = this.removal(from, id);
+    this.forget(seq, removal);
+    this.removals.push({ n: this.removals.length + 1, seq, id, removal });
   }
 
   /** The object forgets the envelope of the message at `seq`, with a removal or without one. */
@@ -457,7 +534,7 @@ export function without({ envelope: _, ...row }: Row, removal?: Uint8Array): Row
   return { ...row, ...(removal === undefined ? {} : { removal }) };
 }
 
-function compare(one: Uint8Array, two: Uint8Array): number {
+export function compareBytes(one: Uint8Array, two: Uint8Array): number {
   const at = one.findIndex((byte, index) => byte !== two[index]);
   return at === -1 ? 0 : (one[at] ?? 0) - (two[at] ?? 0);
 }

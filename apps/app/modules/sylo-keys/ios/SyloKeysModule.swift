@@ -330,6 +330,37 @@ public final class SyloKeysModule: Module {
         NoticeKeychain.wipe(group: group)
       }
     }
+
+    // --- The alert keys of the person's chats (NoticeKeychain.swift, `NoticeSlot.alert`): the same shared group, a key and an item of their
+    // own, which the extension opens a chat's alert with (crypto objects spec, rule 382). ---
+
+    AsyncFunction("alertKey") { () -> Data? in
+      guard let group = NoticeKeychain.group() else {
+        return nil
+      }
+      do {
+        return try NoticeKeychain.publicKey(group: group, slot: .alert)
+      } catch {
+        throw KeyFailureException("alert key \(error)")
+      }
+    }
+
+    AsyncFunction("alertKeep") { (sealed: Data) in
+      guard let group = NoticeKeychain.group() else {
+        throw KeyFailureException("no notice group in this build")
+      }
+      do {
+        try NoticeKeychain.store(group: group, sealed: sealed, slot: .alert)
+      } catch {
+        throw KeyFailureException("alert keep \(error)")
+      }
+    }
+
+    Function("alertWipe") { () in
+      if let group = NoticeKeychain.group() {
+        NoticeKeychain.wipe(group: group, slot: .alert)
+      }
+    }
   }
 }
 

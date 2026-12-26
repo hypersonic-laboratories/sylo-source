@@ -50,6 +50,8 @@ export type TranscriptProps = {
    * the list's life, so a card keeps its state while rows arrive above it.
    */
   footer?: ReactNode;
+  /** Rows too few to fill the page rest on its foot, over the composer, as in a chat between people; without it they begin at the top. */
+  restsAtFoot?: boolean;
   /** Something at the end waits on you (an ask in `footer`): the jump-to-latest circle carries its dot while the end is out of view. */
   waitsBelow?: boolean;
   /** The composer: rides the keyboard (frame-exact, UI thread) and its height insets the list. */

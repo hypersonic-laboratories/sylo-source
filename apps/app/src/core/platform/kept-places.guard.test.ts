@@ -55,9 +55,13 @@ describe("the MMKV stores", () => {
       "sylo (state/storage.ts)",
       // the app's log, its sent marks and the build's remembered profile: the log is cleared at the sign-in that takes a shared phone
       "sylo-diagnostics (core/diagnostics/local-store.ts)",
-      // which notices were seen and the previews switch
+      // which notices and chat alerts were seen (message ids alone, never words), the previews switch, and whether chats were on at the last start
+      // (the alert keys item is wiped on a first run and once chats turn off)
+      "sylo-push (core/notifications/alert-seen.ts)",
+      "sylo-push (core/notifications/alert-seen.ts)",
       "sylo-push (core/notifications/notice-seen.ts)",
       "sylo-push (core/notifications/notice-seen.ts)",
+      "sylo-push (core/notifications/push-module.native.ts)",
       "sylo-push (core/notifications/push-module.native.ts)",
       "sylo-push (core/notifications/push-module.native.ts)",
       // the cloud browser's screen size

@@ -27,6 +27,7 @@ import type { ContactsChat, ContactsClient, ListEntry } from "./contacts-client.
 import type { FurthestPins, PinPlace } from "./furthest-pins.ts";
 import type { Mismatched } from "./mismatched.ts";
 import { type RecordRefused, type RecordTarget, readOwnRecord } from "./own-line.ts";
+import type { PinFollows } from "./pin-follows.ts";
 import { type LookFor, PERSON_EVERY_MS, PinLooks } from "./pin-looks.ts";
 
 /** The scope and kind of a pin's record (the people spec, rule 35.2). */
@@ -832,10 +833,16 @@ export function startPinKeeper(input: {
   readonly client: PinKeeperInput["client"] | undefined;
   readonly source: PinSource | undefined;
   readonly mismatched?: PinKeeperInput["mismatched"];
+  /** What the chats ask of whichever keeper runs (./pin-follows.ts). */
+  readonly follows?: Pick<PinFollows, "over"> | undefined;
 }): (() => void) | undefined {
   if (!input.keeps || input.chat === undefined || input.client === undefined || input.source === undefined) {
     return undefined;
   }
   const keeper = new PinKeeper({ chat: input.chat, client: input.client, source: input.source, mismatched: input.mismatched });
-  return () => keeper.dispose();
+  const end = input.follows?.over(keeper);
+  return () => {
+    end?.();
+    keeper.dispose();
+  };
 }

@@ -122,6 +122,7 @@ const ALLOWED_ASKS = [
   ...NOTIFICATION_ASKS,
   "core/pairing/joiner.ts", // the joining device asking the account's devices to look
   "core/deletion/use-deletion.ts", // the account's deletion, with Face ID or the passcode
+  "core/chats/live-socket.ts", // a chat's pass, asked of the person's own object as its socket opens: no permission of the OS
   "features/chat/attachments/use-roll.ts", // the photo library, from the attach button
   "features/chat/attachments/roll.ts", // the same, under its newer name
   "features/chat/paste/import-readings.ts", // a reading of another AI's export

@@ -1,7 +1,8 @@
 // A tap on a sealed notice's notification: the link the phone opens the app with names the chat and message, which the chat is told in memory,
 // and the router is given the chat, or the tasks for a finished task; a link that isn't one is left to the others.
 import { describe, expect, it } from "vitest";
-import { CHAT_ROUTE, REMOTE_ROUTE, readNoticeLink, routeNoticeLink, TASKS_ROUTE } from "./notice-link.ts";
+import { onChatTap, takeChatTap } from "./chat-tap.ts";
+import { CHAT_ROUTE, CHATS_ROUTE, REMOTE_ROUTE, readNoticeLink, routeNoticeLink, TASKS_ROUTE } from "./notice-link.ts";
 
 const link = (query: string, scheme = "sylo") => `${scheme}://notice?${query}`;
 
@@ -67,6 +68,46 @@ describe("a notification's link", () => {
     // a key beside a card that is not a coding session's opens nothing of Remote
     expect(readNoticeLink(link(`k=card&c=card1&r=${uuid}`))).toEqual({ kind: "card", target: { seq: 0, card: { id: "card1" } } });
     expect(opened).toEqual([]);
+  });
+
+  it("opens the Chats page for a chat's alert, and hands it the sender, whose chat the page opens", () => {
+    const sam = "S".repeat(43);
+    const handed: string[] = [];
+    expect(
+      routeNoticeLink(
+        link(`k=chat&p=${sam}`),
+        () => undefined,
+        (account) => handed.push(account),
+      ),
+    ).toBe(CHATS_ROUTE);
+    // the fixed words name nobody, and what isn't an account is never guessed at
+    expect(
+      routeNoticeLink(
+        link("k=chat"),
+        () => undefined,
+        (account) => handed.push(account),
+      ),
+    ).toBe(CHATS_ROUTE);
+    expect(
+      routeNoticeLink(
+        link("k=chat&p=../x"),
+        () => undefined,
+        (account) => handed.push(account),
+      ),
+    ).toBe(CHATS_ROUTE);
+    expect(handed).toEqual([sam]);
+    expect(readNoticeLink(link(`k=chat&p=${sam}&t=x`))).toEqual({ kind: "chat", from: sam });
+  });
+
+  it("holds the sender of a tapped alert for the Chats page, which takes it once", () => {
+    const sam = "S".repeat(43);
+    let told = 0;
+    const stop = onChatTap(() => {
+      told += 1;
+    });
+    routeNoticeLink(link(`k=chat&p=${sam}`), () => undefined);
+    stop();
+    expect([told, takeChatTap(), takeChatTap()]).toEqual([1, sam, undefined]);
   });
 
   it("never guesses a place it can't read", () => {

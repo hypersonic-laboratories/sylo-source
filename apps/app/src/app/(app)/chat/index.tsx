@@ -141,6 +141,7 @@ import {
   useOlderCards,
   useRequestedCard,
 } from "@/features/people/requests/use-card-places";
+import { usePeopleUnread } from "@/features/people-chats/use-people-unread";
 import { useCurrentSideChat, useSideChatsUnread } from "@/features/sidechats/store";
 import { ThreadMenu } from "@/features/sidechats/ThreadMenu";
 import { threadTitle } from "@/features/sidechats/title";
@@ -377,7 +378,8 @@ export default function Chat() {
   // chat that was still loading its history has none, or a long history's first draw would flash "What can I take off your plate?" over it.
   const emptyDrawn = useRef(false);
   emptyDrawn.current = emptyDrawnAfter(emptyDrawn.current, items.length, side !== null, synced);
-  const sideUnread = useSideChatsUnread();
+  const threadsUnread = useSideChatsUnread();
+  const sideUnread = usePeopleUnread() || threadsUnread;
   // a temporary chat (client protocol rules 1127 to 1134; lab only): offered in a new side chat until its first message, then this same screen in a temporary state
   // (`?ghost=1`, dev on sample data: a pretend connection stands in, features/chat/ghost/pretend.ts)
   const pretendGhost = DEV_STATES && MOCK && params.ghost === "1";

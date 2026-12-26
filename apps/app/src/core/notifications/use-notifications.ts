@@ -26,9 +26,11 @@ export interface NotificationsInput {
    * What a tap on a notification does, given the kind it carried and the notification's id: opens the conversation, the person's tasks, or the person's
    * devices (`tappedPlace`), once the app can (./tap-routing.ts).
    */
-  readonly openThread: (kind: string | undefined, id?: string) => void;
+  readonly openThread: (kind: string | undefined, id?: string, link?: string) => void;
   /** The install is pinned to a person's server, which can send no push: no token is registered and no permission asked. */
   readonly pinned?: boolean;
+  /** Whether chats are open in this build (`RELEASE.chats`): only then is the backend told this phone opens a chat's alert, where it does. */
+  readonly chats?: boolean;
 }
 
 /** The notifications core while the person is signed in on a phone, or undefined (the web, no backend, nobody signed in). */
@@ -40,13 +42,13 @@ export function notificationsCore(h: Hooks, input: NotificationsInput): Notifica
     openThread.current = input.openThread;
   });
   const made = h.memo(() => {
-    const module = pushModule();
+    const module = pushModule(input.chats === true);
     const service = pushServiceOf(devicePlatform(Platform.OS));
     const push = sessions === undefined || endpoints === undefined ? undefined : device?.push(() => sessions.backendToken());
     if (!isSignedIn || input.pinned === true || module === undefined || service === undefined || push === undefined) {
       return undefined;
     }
-    const core = new NotificationsCore(module, push, service, (kind, id) => openThread.current(kind, id));
+    const core = new NotificationsCore(module, push, service, (kind, id, link) => openThread.current(kind, id, link));
     // An iPhone's notification extension opens notices with the keys this keeps for it (./notice-keys.ts), for the session's account alone.
     const host = module.noticeKeys;
     const forNotices = sessions === undefined ? undefined : device?.noticeKeys?.(() => sessions.backendToken());
@@ -55,7 +57,7 @@ export function notificationsCore(h: Hooks, input: NotificationsInput): Notifica
         ? undefined
         : () => keepNoticeKeys(host, forNotices.device, (failure) => appLog.record("push.notice_keys", { failure }));
     return { core, keepNotices };
-  }, [isSignedIn, device, endpoints, sessions, input.pinned]);
+  }, [isSignedIn, device, endpoints, sessions, input.pinned, input.chats]);
   const core = made?.core;
   h.effect(() => {
     if (made === undefined) {

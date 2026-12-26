@@ -35,4 +35,9 @@ if the person were there.
 **Order.** The backend goes out before the edge and the app that ask. The relay's rule 161 stays as it is: a home account asks for no `chat`
 notification in this version.
 
-**Migration:** one table for talk cards, `0054_talk_cards.sql`, and one column for a push token's `chats`, `0055_push_chats.sql`.
+**Evidence, as built.** Rule 240 is built in a later PR with no new rule number: its "as built" list says the readings it took, among them that a card
+of a third account, one twice or one no message names is refused with the rest, and that `rotated` goes by the account's records rather than an opened
+chain. `get_evidence` answers a chat's entries as `chat` in place of `items`, and the review page draws them.
+
+**Migration:** one table for talk cards, `0054_talk_cards.sql`, and one column for a push token's `chats`, `0055_push_chats.sql`; for rule 240, one
+table for a chat's messages in a report, `0056_chat_evidence.sql`.

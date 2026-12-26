@@ -47,6 +47,25 @@ final class NoticeKeychainTests: XCTestCase {
     XCTAssertNil(NoticeKeychain.keyAttributes(group: group, access: access, secureEnclave: false)[kSecAttrTokenID as String])
   }
 
+  func testTheAlertKeysHaveAnItemAndAKeyOfTheirOwnInTheSameSharedGroup() throws {
+    let item = NoticeKeychain.itemQuery(group: group, slot: .alert)
+    XCTAssertEqual(item[kSecAttrAccessGroup as String] as? String, group)
+    XCTAssertEqual(item[kSecAttrService as String] as? String, "im.sylo.alert")
+    XCTAssertEqual(item[kSecAttrSynchronizable as String] as? Bool, false)
+    let key = NoticeKeychain.keyQuery(group: group, slot: .alert)
+    XCTAssertEqual(key[kSecAttrAccessGroup as String] as? String, group)
+    XCTAssertEqual(key[kSecAttrApplicationTag as String] as? Data, Data("im.sylo.alert.key".utf8))
+    // never the notice keys' item or key: a wipe of one leaves the other, and an item is never sealed to the other's key
+    XCTAssertNotEqual(NoticeSlot.alert.service, NoticeSlot.notice.service)
+    XCTAssertNotEqual(NoticeSlot.alert.keyTag, NoticeSlot.notice.keyTag)
+    var error: Unmanaged<CFError>?
+    let access = try XCTUnwrap(SecAccessControlCreateWithFlags(kCFAllocatorDefault, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly, [.privateKeyUsage], &error))
+    let privateAttributes = try XCTUnwrap(
+      NoticeKeychain.keyAttributes(group: group, access: access, secureEnclave: true, slot: .alert)[kSecPrivateKeyAttrs as String] as? [String: Any])
+    XCTAssertEqual(privateAttributes[kSecAttrApplicationTag as String] as? Data, Data("im.sylo.alert.key".utf8))
+    XCTAssertEqual(privateAttributes[kSecAttrAccessGroup as String] as? String, group)
+  }
+
   func testTheGroupIsTheOneTheBuildWroteAndNoneWhereItWroteNone() throws {
     XCTAssertEqual(NoticeKeychain.group(in: try bundle([NoticeKeychain.groupInfoKey: group])), group)
     XCTAssertNil(NoticeKeychain.group(in: try bundle([:])))

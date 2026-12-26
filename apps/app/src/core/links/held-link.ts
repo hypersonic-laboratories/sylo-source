@@ -7,6 +7,7 @@
 import { requireOptionalNativeModule } from "expo";
 import { Platform } from "react-native";
 
+import { holdChatTap } from "../notifications/chat-tap.ts";
 import { type MessageTarget, readNoticeLink, routeNoticeLink } from "../notifications/notice-link.ts";
 
 /** The part of expo-linking's native module this reads. */
@@ -88,9 +89,17 @@ export function routeNotice(link: string, open: (target: MessageTarget) => void)
     return undefined;
   }
   const first = takeHeld(link);
-  return routeNoticeLink(link, (target) => {
-    if (first) {
-      open(target);
-    }
-  });
+  return routeNoticeLink(
+    link,
+    (target) => {
+      if (first) {
+        open(target);
+      }
+    },
+    (account) => {
+      if (first) {
+        holdChatTap(account);
+      }
+    },
+  );
 }

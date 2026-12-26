@@ -133,6 +133,8 @@ publish() {
   # Unsigned until the security pass, which signs the updates (EAS_UPDATE_PRIVATE_KEY, --private-key-path).
   (
     export_profile_env "${profile}"
+    # A review update names its profile, as a review build's own bundle does: the app keeps chats out of what a store reviews (src/release.ts).
+    if [[ ${profile} == review ]]; then export EXPO_PUBLIC_SYLO_BUILD_PROFILE=review; fi
     eas update --non-interactive --channel "${channel}" --environment "${ENVIRONMENT}" --platform "${platform}" --message "${BRANCH}@${SHA:0:12}"
   ) || die "the ${channel} update for ${platform} did not publish"
   upload_sourcemaps "${platform}"

@@ -20,15 +20,18 @@ import { devicesRoutes } from "../devices/backend.ts";
 import type { DevicesSource } from "../devices/devices-core.ts";
 import { removedAt } from "../devices/removed.ts";
 import type { ExportSource } from "../export/export-core.ts";
+import { type AlertCandidate, alertCandidate } from "../notifications/alert-keys.ts";
 import { type PushDevice, pushDevice } from "../notifications/push-device.ts";
 import type { PairingDevices } from "../pairing/devices.ts";
 import { type PeopleBackend, peopleBackend } from "../people/backend.ts";
-import { contactNotes } from "../people/contact-talk.ts";
+import { contactOf } from "../people/contact-store.ts";
+import { contactNotes, heldTalk } from "../people/contact-talk.ts";
 import { FurthestPins } from "../people/furthest-pins.ts";
 import { JoinedLinks } from "../people/joined-links.ts";
 import { noteBeforeFirst } from "../people/line-over.ts";
 import { recordPrompt } from "../people/line-words.ts";
 import type { LinksContext } from "../people/link-context.ts";
+import { CONTACT_KIND, parseContact, readKind } from "../people/link-records.ts";
 import { linkRoutes } from "../people/links-backend.ts";
 import {
   type LineReader,
@@ -42,10 +45,11 @@ import {
   takeLine,
 } from "../people/own-line.ts";
 import { forgetPeopleNotes } from "../people/people-notes.ts";
-import { type PinSource, pinSource } from "../people/pin-keeper.ts";
+import { pinnedLines } from "../people/pin-history.ts";
+import { type PinSource, pinSource, readPins } from "../people/pin-keeper.ts";
 import { TalkKeeper } from "../people/talk-keeper.ts";
 import type { TalkDevice, TalkLook } from "../people/talk-keys.ts";
-import { lookAndNote } from "../people/talk-owed.ts";
+import { lookAndNote, noteInChats, owedToChats } from "../people/talk-owed.ts";
 import { talkRoutes } from "../people/talk-routes.ts";
 import type { DeviceStore } from "../platform/device-store.ts";
 import { type BackendTarget, fetchChain, postHead } from "../recovery/backend.ts";
@@ -73,6 +77,7 @@ import { devicePlatform, deviceProblemOf, type EnrollResult, enrollDevice, type 
 import { hostFollowed } from "./host-followed.ts";
 import { deviceMakingReport, type MakingReport } from "./making.ts";
 import { reportMoveFailure, reportOpenFailure, reportScopesFailure, reportSetAside } from "./move-report.ts";
+import type { ChatsSource } from "./phone-chats.ts";
 // biome-ignore lint/correctness/useImportExtensions: without an extension, Metro takes platform-kit.native.ts on phones and platform-kit.ts on the web.
 import { platformKit } from "./platform-kit";
 import type { RemoteGrantDevice } from "./remote-grant.ts";
@@ -283,6 +288,8 @@ export interface ThisDevice {
    * keeps none up (`RELEASE.talkKeys` off) or has no backend.
    */
   talk?(backendToken: () => Promise<string>): TalkSource | undefined;
+  /** What the person's chats (core/chats) work with on this device, with the person's backend token and the edge that serves them; undefined with no backend. */
+  chats?(backendToken: () => Promise<string>, edgeOrigin: string): ChatsSource | undefined;
 }
 
 /** What the last look at the account's talk keys came to, one now, and word of each that ends. */
@@ -1184,6 +1191,86 @@ export function thisDevice(
           return device === undefined || device.movable ? undefined : talk.lookNow(device, target);
         },
         subscribe: (listener) => talk.subscribe(listener),
+      };
+    },
+    chats: (backendToken, edgeOrigin) => {
+      if (options.peers !== true || apiOrigin === undefined) {
+        return undefined;
+      }
+      const target = backend(apiOrigin, backendToken);
+      return {
+        phone: async () => {
+          const device = await settled().catch(() => undefined);
+          const removed = device === undefined ? undefined : await removedAt(store, device.id).catch(() => "unknown" as const);
+          if (device === undefined || removed === "unknown") {
+            return undefined;
+          }
+          return (removed === undefined ? device.phoneChats() : undefined) ?? "none";
+        },
+        signer: async () => (await forSession(target))?.phoneChats(),
+        talkRecords: () => vaultRecords(target).list("talk"),
+        line: async (account) => {
+          const read = await readOwnRecord(target, account);
+          return read.ok ? read.line : undefined;
+        },
+        talkCard: async (account) => {
+          const read = await readOwnRecord(target, account);
+          return read.ok ? (read.talk ?? "none") : undefined;
+        },
+        // the card held of a contact is the one of the link their `contact` record names: one of a link that was ended is none
+        contactCard: async (me, contact) => {
+          const device = await forSession(target);
+          const read = device === undefined ? undefined : await readKind(device, devicesRoutes({ ...target, edgeOrigin: "" }), CONTACT_KIND, parseContact);
+          if (read?.ok !== true) {
+            return undefined;
+          }
+          const record = contactOf(read.value, encodeBase64url(contact));
+          if (record === undefined) {
+            return "none";
+          }
+          const held = await heldTalk(store, encodeBase64url(me), record.body.account, record.body.invite);
+          return { ...(held.held === undefined ? {} : { card: held.held.card }), conflict: held.conflict };
+        },
+        livesAtHome: async () => {
+          const device = await settled().catch(() => undefined);
+          try {
+            return device?.livesAtHome();
+          } catch {
+            return undefined;
+          }
+        },
+        pins: (me, contact) => pinnedLines(store, encodeBase64url(me), encodeBase64url(contact)),
+        // the card the account's chats may not have yet, as the look at its talk keys noted it in this device's own store, and the note that they all have it
+        cardOwed: (me) => owedToChats(store, encodeBase64url(me)),
+        cardInChats: (me, number) => noteInChats(store, encodeBase64url(me), number),
+        cardLooked: (listener) => talk?.subscribe(listener) ?? (() => undefined),
+        // the contacts as this device holds them, for the alert keys (core/notifications/alert-keys.ts): each `contact` record's name, the card held under the link
+        // it names, the identity of the pin kept of them where it passes its check here, and the backend's list of blocks; nothing an alert brought
+        alertPeople: async (me) => {
+          const device = await forSession(target);
+          const pinsDevice = device?.pinsDevice();
+          if (device === undefined || pinsDevice === undefined || encodeBase64url(device.account()) !== encodeBase64url(me)) {
+            return undefined;
+          }
+          const routes = devicesRoutes({ ...target, edgeOrigin: "" });
+          const [contacts, pins, blocks] = await Promise.all([
+            readKind(device, routes, CONTACT_KIND, parseContact),
+            readPins(pinsDevice, routes),
+            peopleBackend(() => forSession(target), target).listBlocks(),
+          ]);
+          if (!contacts.ok || !pins.ok || !blocks.ok) {
+            return undefined;
+          }
+          const pinOf = new Map(pins.value.map((kept) => [kept.account, kept.pin]));
+          const candidates: AlertCandidate[] = [];
+          for (const { body } of contacts.value) {
+            const pin = pinOf.get(body.account);
+            const held = await heldTalk(store, encodeBase64url(me), body.account, body.invite);
+            candidates.push(alertCandidate(body, held, pin === undefined ? undefined : pinsDevice.checkContactPin(pin)));
+          }
+          return { candidates, blocked: new Set(blocks.value.map((block) => block.account)) };
+        },
+        edgeOrigin,
       };
     },
     pairing: () =>

@@ -14,6 +14,11 @@ export type MessageBody =
       readonly count: number;
       readonly prev: Uint8Array;
       readonly seen: ChatRunPlace;
+      /**
+       * The signed message as it opened: what a report carries, with the person's okay (the chats spec, rule 35). Kept here only, in the sealed store with
+       * its words, and gone with them when it is taken back. None for one an older build opened, which can't be sent.
+       */
+      readonly signed?: Uint8Array;
     }
   /** It wasn't opened yet: the log entry it names isn't here, or its key set isn't; or the set there is didn't open (`shut`). */
   | { readonly kind: "closed"; readonly envelope: Uint8Array; readonly shut: boolean }

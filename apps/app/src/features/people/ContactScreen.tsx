@@ -28,13 +28,14 @@
  */
 import { t } from "@lingui/core/macro";
 import { type Href, router, useLocalSearchParams } from "expo-router";
-import { useEffect, useMemo } from "react";
+import { type ReactNode, useEffect, useMemo } from "react";
 import { StyleSheet, View } from "react-native";
 import { useStore } from "zustand";
 import type { PeopleContact } from "@/core/people/contact-store";
 import { LABELS, type Label } from "@/core/people/link-records";
 import type { People, PeoplePlace, SafetyCode } from "@/core/people/people";
 import { announce } from "@/design";
+import { ContactMessage, ContactMute } from "@/features/people-chats/ContactChat";
 import { ChoicesRow } from "@/features/settings/controls";
 import { birthdayWords } from "@/features/settings/details/model";
 import { PageNote, PROBLEM_ICON } from "@/features/settings/PageNote";
@@ -85,6 +86,8 @@ export interface ContactHandlers {
   readonly onPick?: (open: boolean) => void;
   readonly onHidePhoto?: (hide: boolean) => void;
   readonly onLinkPage?: (page: PersonPage | undefined) => void;
+  /** The chat with them, where this device has chats: Message under their photo, and Mute. */
+  readonly chat?: { readonly message: ReactNode; readonly mute: ReactNode } | undefined;
 }
 
 const PEOPLE_ICON = { ios: "person.2.circle", android: "group", web: "group" };
@@ -146,6 +149,17 @@ function ContactLive({ people, id }: { people: People; id: string }) {
     onLinkPage: (linked) => void page.linkPage(linked?.ref, linked?.name),
   };
   const contacts = view?.state === "ready" ? view.contacts : [];
+  const chats = useSession((s) => s.chats);
+  if (chats !== undefined && typeof contact === "object" && "id" in contact) {
+    const chat = { message: <ContactMessage chats={chats} contact={contact} />, mute: <ContactMute chats={chats} contact={contact} /> };
+    return (
+      <ContactView
+        state={{ contact, place: people.place, code, confirming, busy, error, pages, contacts, picking, pagesLoading, keeps }}
+        {...handlers}
+        chat={chat}
+      />
+    );
+  }
   return <ContactView state={{ contact, place: people.place, code, confirming, busy, error, pages, contacts, picking, pagesLoading, keeps }} {...handlers} />;
 }
 
@@ -207,7 +221,7 @@ export function ContactView({ state, ...on }: { state: ContactState } & ContactH
   return (
     <SettingsPage title={name}>
       <View style={styles.hero}>
-        <PersonDisc name={contact.name} account={contact.account} photo={contact.photo} size={72} />
+        <PersonDisc name={contact.name} account={contact.account} photo={contact.photo} size={on.chat === undefined ? 72 : 96} />
         {contact.birthday === undefined ? null : (
           <Text variant="subheadline" color="secondary">
             {`${PEOPLE_WORDS.birthday()} · ${birthdayWords(detailBirthday(contact.birthday))}`}
@@ -223,10 +237,12 @@ export function ContactView({ state, ...on }: { state: ContactState } & ContactH
             {...(contact.photoHidden === true ? {} : { accessibilityHint: PEOPLE_WORDS.hidePhotoHint(name) })}
           />
         ) : null}
+        {on.chat === undefined ? null : <View style={styles.message}>{on.chat.message}</View>}
       </View>
       {notice === "moved" ? <QuietLine text={PEOPLE_WORDS.moved(name)} /> : null}
       {notice === "changed" ? <ErrorLine text={PEOPLE_WORDS.changed(name)} style={styles.error} /> : null}
       {canChange ? null : <QuietLine text={PEOPLE_WORDS.changesOnPhone()} />}
+      {on.chat?.mute}
       <Group>
         <ChoicesRow
           id="contact-label"
@@ -324,6 +340,7 @@ function whyNoCode(why: Exclude<CodeShown, { readonly text: string }>["why"], na
 
 const styles = StyleSheet.create({
   hero: { alignItems: "center", gap: 8, marginTop: BLOCK_AIR },
+  message: { alignSelf: "stretch", marginTop: 8 },
   loading: { marginTop: BLOCK_AIR, marginHorizontal: 16, alignItems: "stretch" },
   error: { marginHorizontal: 16, marginBottom: 12 },
   confirm: { paddingHorizontal: 16, paddingBottom: 14, gap: 10 },

@@ -181,6 +181,11 @@
       "types": "./dist/chat.d.ts",
       "default": "./dist/chat.js"
     },
+    "./chat-read": {
+      "@sylo/source": "./src/chat-read.ts",
+      "types": "./dist/chat-read.d.ts",
+      "default": "./dist/chat-read.js"
+    },
     "./client/artifacts": {
       "@sylo/source": "./src/client/artifacts.ts",
       "types": "./dist/client/artifacts.d.ts",

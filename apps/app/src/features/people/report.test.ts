@@ -4,7 +4,17 @@ import { personReasons as SPEC_REASONS } from "@sylo/protocol/api/routes";
 import { describe, expect, it, vi } from "vitest";
 import type { ItemsRead, ReportItem } from "../../core/people/report-items";
 import { cardOf } from "../../core/people/test-requests";
-import { PERSON_NOTE_MAX, personReasons, personReport, REPORT_PERSON_WORDS, reportedCard, reportedPart, reportPersonProblem } from "./report";
+import {
+  chatItems,
+  chatPart,
+  PERSON_NOTE_MAX,
+  personReasons,
+  personReport,
+  REPORT_PERSON_WORDS,
+  reportedCard,
+  reportedPart,
+  reportPersonProblem,
+} from "./report";
 import { createReportItems, itemsToSend } from "./report-items";
 
 // a made-up account id: b64u of 32 bytes
@@ -107,5 +117,44 @@ describe("what was sent, on the sheet", () => {
     reads[0]?.(shown);
     await new Promise((done) => setTimeout(done, 0));
     expect(store.getState().read).toBeUndefined();
+  });
+});
+
+describe("a report from a chat", () => {
+  const signed = (words: string) => new TextEncoder().encode(`signed ${words}`);
+  const chat = {
+    name: `d.${"A".repeat(43)}`,
+    messages: [
+      { seq: 4, mine: true, at: 1, words: "stop", signed: signed("stop") },
+      { seq: 5, mine: false, at: 2, words: "never", signed: signed("never") },
+    ],
+    cards: [new Uint8Array([1]), new Uint8Array([2])],
+    short: true,
+  };
+
+  it("lists the messages the reported one first, as a card's items are, each with whose it is and its words", () => {
+    const read = chatItems(chat);
+    expect(read).toMatchObject({ ok: true, short: true });
+    expect(read.ok ? read.items.map((item) => [item.mine, item.kind, "text" in item.says ? item.says.text : ""]) : []).toEqual([
+      [false, "message", "never"],
+      [true, "message", "stop"],
+    ]);
+    expect(chatItems(undefined)).toEqual({ ok: false });
+    expect(chatItems({ ...chat, messages: [] })).toEqual({ ok: false });
+  });
+
+  it("carries exactly the messages listed, oldest first, with their numbers and the cards, and goes about the person", () => {
+    expect(chatPart(chat)).toEqual({
+      name: chat.name,
+      messages: [
+        { message: signed("stop"), seq: 4 },
+        { message: signed("never"), seq: 5 },
+      ],
+      cards: chat.cards,
+    });
+    const report = personReport({ account: "a", reason: "harassment", note: "", chat: chatPart(chat) });
+    expect(report).toMatchObject({ target: "person", chat: { name: chat.name } });
+    expect(Object.hasOwn(report, "evidence")).toBe(false);
+    expect(Object.hasOwn(personReport({ account: "a", reason: "spam", note: "" }), "chat")).toBe(false);
   });
 });

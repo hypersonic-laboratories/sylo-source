@@ -3,6 +3,7 @@ import { useMemo } from "react";
 import { useShell } from "@/nav/accessory/store";
 
 import { jumpToReplied } from "./jump-to-replied";
+import type { MessageAction } from "./MessageMenu";
 import type { ReferenceThread } from "./reference-actions";
 import { type ThreadCan, type ThreadStore, useIsChat, useThreadScope } from "./thread-scope";
 
@@ -18,6 +19,8 @@ export type MessageThread = {
   readonly reference: () => ReferenceThread | undefined;
   readonly focus: () => void;
   readonly jump: (id: string) => void;
+  /** A thread's own list of what its messages offer, in place of the chat's (./thread-scope `actions`). */
+  readonly actions?: ((id: string) => readonly MessageAction[]) | undefined;
 };
 
 export const bumpComposerFocus = () => useShell.setState((s) => ({ composerFocus: s.composerFocus + 1 }));
@@ -35,6 +38,7 @@ export function useMessageThread(): MessageThread {
       reference: () => (isChat ? undefined : { store: scope.store, chat: scope.chat ?? "thread", ...(scope.draft ? { draft: scope.draft } : null) }),
       focus: scope.focusComposer ?? (isChat ? bumpComposerFocus : nothing),
       jump: scope.jump ?? ((id) => void jumpToReplied(id)),
+      ...(scope.actions === undefined ? null : { actions: scope.actions }),
     }),
     [scope, isChat],
   );

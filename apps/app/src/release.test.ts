@@ -1,6 +1,7 @@
 // Computer use is in a build only for the environments a Mac may be linked in: local, staging and production. Any other build has none.
 // Approvals are in every build, on real approvals.
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { filePathOf } from "../test-support/file-path";
 
 // device storage that outlives a module reset, as a phone's does between launches (the update that has no marker reads what the launch before kept)
 const disk = vi.hoisted(() => new Map<string, string | boolean>());
@@ -203,12 +204,50 @@ describe("RELEASE.talkKeys", () => {
 });
 
 describe("RELEASE.chats", () => {
-  it("is closed in every build", async () => {
+  it("is on exactly where talkKeys is: staging and local builds, never production or a build that names no environment", async () => {
     for (const env of ["staging", "local", "production", undefined]) {
       vi.stubEnv("EXPO_PUBLIC_SYLO_ENV", env);
+      vi.stubEnv("EXPO_PUBLIC_SYLO_STORE", undefined);
       vi.resetModules();
-      expect((await import("./release")).RELEASE.chats).toBe(false);
+      const { RELEASE } = await import("./release");
+      expect(RELEASE.chats).toBe(RELEASE.talkKeys);
+      expect(RELEASE.chats).toBe(env === "staging" || env === "local");
     }
+  });
+
+  it("is on in a staging store build, which is what the team's phones run", async () => {
+    vi.stubEnv("EXPO_PUBLIC_SYLO_ENV", "staging");
+    vi.stubEnv("EXPO_PUBLIC_SYLO_STORE", "1");
+    vi.stubEnv("EXPO_PUBLIC_SYLO_BUILD_PROFILE", "testflight");
+    vi.resetModules();
+    expect((await import("./release")).RELEASE.chats).toBe(true);
+  });
+
+  it("is off in a build for store review, and in an update published for the review channel, both of which name that profile", async () => {
+    vi.stubEnv("EXPO_PUBLIC_SYLO_ENV", "staging");
+    vi.stubEnv("EXPO_PUBLIC_SYLO_STORE", "1");
+    vi.stubEnv("EXPO_PUBLIC_SYLO_BUILD_PROFILE", "review");
+    vi.resetModules();
+    expect((await import("./release")).RELEASE.chats).toBe(false);
+  });
+
+  it("is off in an update that names no profile on an install whose own bundle was a review build's", async () => {
+    disk.set("sylo.build-profile", JSON.stringify({ build: "41", profile: "review" }));
+    vi.stubEnv("EXPO_PUBLIC_SYLO_ENV", "staging");
+    vi.stubEnv("EXPO_PUBLIC_SYLO_BUILD_PROFILE", undefined);
+    vi.resetModules();
+    expect((await import("./release")).RELEASE.chats).toBe(false);
+    disk.set("sylo.build-profile", JSON.stringify({ build: "41", profile: "testflight" }));
+    vi.resetModules();
+    expect((await import("./release")).RELEASE.chats).toBe(true);
+  });
+
+  it("is named in every update the ship script publishes for the review channel", async () => {
+    // the app's tests have no Node types: the one call this makes, typed here (as samples-not-shipped.guard.test.ts does)
+    const node = Reflect.get(globalThis, "process") as unknown as { getBuiltinModule(id: string): unknown };
+    const { readFileSync } = node.getBuiltinModule("node:fs") as { readFileSync(path: string, encoding: "utf8"): string };
+    const ship = readFileSync(filePathOf(new URL("../scripts/eas-ship.sh", import.meta.url)), "utf8");
+    expect(ship).toMatch(/if \[\[ \$\{profile\} == review \]\]; then export EXPO_PUBLIC_SYLO_BUILD_PROFILE=review; fi/);
   });
 });
 

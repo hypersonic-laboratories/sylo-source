@@ -25,11 +25,14 @@ import { useEffect, useRef, useState } from "react";
 import { Platform, StyleSheet, View } from "react-native";
 import { MOCK } from "@/api";
 import { endSession } from "@/auth/endSession";
+import { useUnsentMessages } from "@/core/chats/use-chats";
 import { duration, ms } from "@/design";
+import { unsentWords } from "@/features/people-chats/chat-words";
 import { useLanguageUpdates } from "@/i18n/Provider";
 import { deviceFamily } from "@/keys/mock";
 import { preloadWalk } from "@/lazy/walk-screen";
 import { leaveApp } from "@/nav/leaveApp";
+import { useSession } from "@/session/session";
 import { FIRST_STEP, useOnboarding } from "@/state/onboarding";
 import { Button, DeclineButton, lastWordsTogether, Text, useSheetClose } from "@/ui";
 import { familyWord } from "./account-lines";
@@ -68,6 +71,8 @@ export function LogOutScreen() {
   const answered = useRef(false);
   const family = deviceFamily();
   const familyName = familyWord(family);
+  // messages to people that haven't gone are lost with the session, so the person is told before, how many there are or that it can't be told
+  const unsent = unsentWords(useUnsentMessages(useSession((s) => s.chats)));
   const here = family === "browser" ? t`this browser` : t`this ${familyName}`;
 
   const keep = () => {
@@ -120,6 +125,11 @@ export function LogOutScreen() {
         <Text variant="body" color="secondary" lineBreakStrategyIOS="push-out">
           {lastWordsTogether(logOutLine(here, family !== "browser"))}
         </Text>
+        {unsent === undefined ? null : (
+          <Text variant="body" lineBreakStrategyIOS="push-out" testID="logout-unsent">
+            {unsent}
+          </Text>
+        )}
       </View>
       <ProtoNote lead={t`Prototype: you’ll come back through the start.`} />
       <View style={styles.actions}>

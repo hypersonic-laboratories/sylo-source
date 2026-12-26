@@ -78,7 +78,7 @@ function giveStep(core: SyloCrypto, device: Device, held: HeldChat, step: Step):
     held.takeLines(linesOf(held.pair, step.lines));
   } else {
     const { newest, log, gone } = step.now;
-    held.takeNow({ newest: { seq: newest.seq, run: b64u(newest.run) }, log: { n: log.n, id: b64u(log.id) }, gone });
+    held.takeNow({ newest: { seq: newest.seq, run: b64u(newest.run) }, log: { n: log.n, id: b64u(log.id) }, gone, removals: { n: 0 } });
   }
 }
 

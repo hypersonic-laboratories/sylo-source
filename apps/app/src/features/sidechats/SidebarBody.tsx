@@ -36,6 +36,7 @@ import { appLabel } from "@/features/apps/label";
 import { useAskThreads } from "@/features/chat/approval/source";
 import { useGhostOpen } from "@/features/chat/ghost/lifetime";
 import { ThisMacRow } from "@/features/hands/ThisMac";
+import { SidebarPeople } from "@/features/people-chats/SidebarPeople";
 import { useListMotion } from "@/features/things/motion";
 import { useRowHeld } from "@/features/things/row-held";
 import { useLanguageUpdates } from "@/i18n/Provider";
@@ -341,6 +342,7 @@ export function SidebarBody({ open, docked = false, onHide }: SidebarBodyProps) 
                       <View testID="sidebar-own-pending" />
                     ) : (
                       <>
+                        {docked ? null : <SidebarPeople />}
                         <SectionLabel
                           trailing={
                             <>

@@ -3,7 +3,9 @@
 // a notification, which opens the conversation, the person's devices for a notice that a browser logged in or a device was added, or the
 // page that approves a device for a notice that one asks to join (rules 109 and 156); and the token removed when the person signs out here. No screen of its own: the hook in
 // use-notifications.ts hands it to whichever screen asks for the permission, with words of its own, and Settings.
+
 import { appLog } from "../diagnostics/app-log.ts";
+import type { AlertKeeper, AlertKeysHost } from "./alert-keys.ts";
 import type { NoticeKeeper, NoticeKeysHost } from "./notice-keys.ts";
 import type { PushDevice, PushService } from "./push-device.ts";
 
@@ -19,10 +21,10 @@ export interface PushModule {
   /** Hears each new token the OS gives the app; returns the stop. */
   onToken(listener: (token: string) => void): () => void;
   /**
-   * Hears a tap on one of our notifications, the one that started the app included, with the kind it carries and the notification's id
-   * (the same tap can be told twice: ./tap-routing.ts opens it once); returns the stop.
+   * Hears a tap on one of our notifications, the one that started the app included, with the kind it carries, the notification's id (the same tap can
+   * be told twice: ./tap-routing.ts opens it once) and, for an iPhone's chat alert, the link it opens (`tappedChatLink`); returns the stop.
    */
-  onOpen(listener: (kind: string | undefined, id?: string) => void): () => void;
+  onOpen(listener: (kind: string | undefined, id?: string, link?: string) => void): () => void;
   /** Clears the notifications shown, once the person is looking at the app. */
   dismissAll(): Promise<void>;
   /**
@@ -34,6 +36,13 @@ export interface PushModule {
   readonly opensSealedNotices?: boolean;
   /** Where an iPhone's notification extension finds its notice keys (./notice-keys.ts); absent on Android, whose app opens notices itself. */
   readonly noticeKeys?: NoticeKeysHost;
+  /**
+   * Whether this build opens a chat's alert itself (the iPhone's extension, or Android's background task, with the alert keys of core/notifications/alert-keys.ts),
+   * in a build where chats are open: the backend is then told so, and sends this phone a chat's alert. Absent or false, it sends none.
+   */
+  readonly opensChatAlerts?: boolean;
+  /** Where the code that draws a chat's alert finds its alert keys (core/notifications/alert-keys.ts); absent in a build that opens none. */
+  readonly alertKeys?: AlertKeysHost;
 }
 
 /**
@@ -49,6 +58,35 @@ export function tappedPlace(kind: string | undefined): "conversation" | "devices
     return "tasks";
   }
   return kind === "login" || kind === "device" ? "devices" : "conversation";
+}
+
+/**
+ * The link a tap on a chat's alert opens (./notice-link.ts), from what the iPhone's extension put beside `kind` once it opened the alert: `from`, the
+ * sender's account, which opens their chat. One the extension didn't open (the fixed words) opens the Chats page; any other kind, no link.
+ */
+export function tappedChatLink(data: unknown, payload: unknown): string | undefined {
+  if (tappedKind(data, payload) !== "chat") {
+    return undefined;
+  }
+  for (const holder of [data, payload]) {
+    const from: unknown = typeof holder === "object" && holder !== null ? Reflect.get(holder, "from") : undefined;
+    if (typeof from === "string" && /^[A-Za-z0-9_-]{43}$/.test(from)) {
+      return `notice?k=chat&p=${from}`;
+    }
+  }
+  return "notice?k=chat";
+}
+
+/**
+ * Whether a notification that arrives with the app in front is shown: a chat's alert is, unless its chat is the one open in front (`inFront`, the other
+ * person's account), as the extension named its sender beside `kind`; every other kind isn't, since the person is looking at the app already.
+ */
+export function shownInFront(data: unknown, payload: unknown, inFront: string | undefined): boolean {
+  if (tappedKind(data, payload) !== "chat") {
+    return false;
+  }
+  const link = tappedChatLink(data, payload);
+  return inFront === undefined || link !== `notice?k=chat&p=${inFront}`;
 }
 
 /**
@@ -96,20 +134,21 @@ export class NotificationsCore {
   readonly #module: PushModule;
   readonly #device: PushDevice;
   readonly #service: PushService;
-  readonly #onOpen: (kind: string | undefined, id?: string) => void;
+  readonly #onOpen: (kind: string | undefined, id?: string, link?: string) => void;
   readonly #listeners = new Set<() => void>();
   readonly #stops: (() => void)[] = [];
   #snapshot: NotificationsSnapshot = INITIAL;
   #registering: Promise<void> | undefined;
   #isDisposed: boolean = false;
   #noticeKeeper: NoticeKeeper | undefined;
+  #alertKeeper: AlertKeeper | undefined;
   readonly #now: () => number;
 
   constructor(
     module: PushModule,
     device: PushDevice,
     service: PushService,
-    onOpen: (kind: string | undefined, id?: string) => void,
+    onOpen: (kind: string | undefined, id?: string, link?: string) => void,
     now: () => number = Date.now,
   ) {
     this.#module = module;
@@ -129,7 +168,7 @@ export class NotificationsCore {
   /** Hears taps and new tokens, reads the permission, and registers this device's token if the person already allowed notifications. */
   async start(): Promise<void> {
     this.#stops.push(
-      this.#module.onOpen((kind, id) => this.#onOpen(kind, id)),
+      this.#module.onOpen((kind, id, link) => this.#onOpen(kind, id, link)),
       this.#module.onToken((token) => {
         void this.#register(token);
       }),
@@ -177,6 +216,12 @@ export class NotificationsCore {
     this.#noticeKeeper = keeper;
   }
 
+  /** Holds what keeps the alert keys of the person's chats (core/notifications/alert-keys.ts) for this session: stopped with it, and the one that wipes them at sign-out. */
+  holdAlertKeeper(keeper: AlertKeeper): void {
+    this.#alertKeeper?.stop();
+    this.#alertKeeper = keeper;
+  }
+
   /** The person signs out here: the backend forgets this device's token first, so nothing reaches it once the session ends. */
   async forget(): Promise<void> {
     this.dispose();
@@ -190,6 +235,16 @@ export class NotificationsCore {
       }
     } catch {
       // a key module that fails here doesn't keep the person signed in; the backend forgets the token below, so no notice reaches this phone
+    }
+    // The alert keys go the same way: no chat's alert of this account's opens here once the person has signed out.
+    try {
+      if (this.#alertKeeper === undefined) {
+        this.#module.alertKeys?.wipe();
+      } else {
+        this.#alertKeeper.wipe();
+      }
+    } catch {
+      // as above: the token goes below, so no alert reaches this phone
     }
     // What this account's notifications said must not stay in the shade for whoever signs in next.
     await this.#module.dismissAll().catch(() => undefined);
@@ -224,6 +279,7 @@ export class NotificationsCore {
   dispose(): void {
     this.#isDisposed = true;
     this.#noticeKeeper?.stop();
+    this.#alertKeeper?.stop();
     for (const stop of this.#stops.splice(0)) {
       stop();
     }
@@ -236,7 +292,12 @@ export class NotificationsCore {
     // One registration at a time: a new token the OS gives meanwhile goes after it.
     const before = this.#registering ?? Promise.resolve();
     const registering = before.then(async () => {
-      const sent = this.#isDisposed ? "refused" : await this.#device.register(this.#service, token, { sealed: this.#module.opensSealedNotices === true });
+      const sent = this.#isDisposed
+        ? "refused"
+        : await this.#device.register(this.#service, token, {
+            sealed: this.#module.opensSealedNotices === true,
+            chats: this.#module.opensChatAlerts === true,
+          });
       const at = this.#now();
       this.#set(sent === "ok" ? { registered: true, registeredAt: at, failure: undefined } : { registered: false, failure: { at, code: sent } });
     });

@@ -29,6 +29,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAsksElsewhere } from "@/features/chat/approval/source";
 import { ChatHeader } from "@/features/chat/ChatHeader";
 import { useMainHeaderLine } from "@/features/chat/header-line";
+import { usePeopleUnread } from "@/features/people-chats/use-people-unread";
 import { useSideChatsUnread } from "@/features/sidechats/store";
 import { toggleSidebar } from "@/features/sidechats/toggle";
 import { useLanguageUpdates } from "@/i18n/updates";
@@ -82,7 +83,8 @@ export function TabHeaderRow({ trailing, ...buttons }: TabButtonsProps & { trail
   const name = useAgentName();
   // the main chat's words, so this pill and Chat's say the same thing at once
   const { status, taskOf, working } = useMainHeaderLine();
-  const unread = useSideChatsUnread();
+  const threadsUnread = useSideChatsUnread();
+  const unread = usePeopleUnread() || threadsUnread;
   const asks = useAsksElsewhere();
   return (
     <ChatHeader
